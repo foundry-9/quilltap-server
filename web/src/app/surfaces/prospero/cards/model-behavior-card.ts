@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 
 import {
   PROJECT_SETTING_SAVES,
@@ -12,7 +12,7 @@ import { CollapsibleCard, CollapsibleCardBody, CollapsibleCardIcon } from '../..
 import { Icon } from '../../../ui/icon';
 import { InlineBrahmaProfileSelect } from '../../../ui/inline-brahma-profile-select';
 import { takenChoice } from '../../../ui/taken-choice';
-import { NotPortedNotice } from '../../../workspace/doors';
+import { ProjectToolSettings } from '../../salon-tools/project-tool-settings';
 import { WebSearchProviderSelect } from '../../settings-providers/web-search/web-search-provider-select';
 import { triStateSetting, triStateValue } from '../tri-state';
 
@@ -24,13 +24,11 @@ let nextModelBehaviorCardId = 0;
  * search provider and the tools a new chat starts without. Each is saved as it
  * is chosen. The port of `ModelBehaviorCard`
  * (`app/prospero/[id]/components/ModelBehaviorCard.tsx`).
- *
- * The tool settings dialog is lane L6's (`web/port/L17/divergences.md`).
  */
 @Component({
   selector: 'qt-project-model-behavior-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CollapsibleCard, CollapsibleCardBody, CollapsibleCardIcon, Icon, InlineBrahmaProfileSelect, WebSearchProviderSelect],
+  imports: [CollapsibleCard, CollapsibleCardBody, CollapsibleCardIcon, Icon, InlineBrahmaProfileSelect, ProjectToolSettings, WebSearchProviderSelect],
   host: { class: 'contents' },
   template: `
     <qt-collapsible-card
@@ -137,7 +135,7 @@ let nextModelBehaviorCardId = 0;
             <button
               type="button"
               class="qt-button qt-button-secondary qt-button-sm"
-              (click)="notPorted.say('The tool settings dialog')"
+              (click)="settingTools.set(true)"
             >
               Configure
             </button>
@@ -145,6 +143,14 @@ let nextModelBehaviorCardId = 0;
         </div>
       </ng-template>
     </qt-collapsible-card>
+    @if (settingTools()) {
+      <qt-project-tool-settings
+        [projectId]="project().id"
+        [disabledTools]="project().defaultDisabledTools ?? []"
+        [disabledToolGroups]="project().defaultDisabledToolGroups ?? []"
+        (closed)="settingTools.set(false)"
+      />
+    }
   `,
 })
 export class ProjectModelBehaviorCard {
@@ -155,7 +161,7 @@ export class ProjectModelBehaviorCard {
   readonly chosen = output<ProjectSettingSave>();
 
   protected readonly id = `qt-project-model-behavior-${++nextModelBehaviorCardId}`;
-  protected readonly notPorted = inject(NotPortedNotice);
+  protected readonly settingTools = signal(false);
   protected readonly saves = PROJECT_SETTING_SAVES;
   protected readonly takenChoice = takenChoice;
   protected readonly triStateSetting = triStateSetting;

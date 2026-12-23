@@ -143,6 +143,7 @@ test('a turn shows the reply', async ({ page, provider }) => {
 });
 ```
 
+- A function's answer may also call tools: `{ toolCalls: [{ name: 'rng', arguments: { type: 6 } }] }`. The server runs them and asks again, with each result as a `tool` message.
 - `provider.requests` is every request it got; `provider.chatRequests` is the bodies of the chat ones, so a spec can check what the server sent (the model, the messages, the tools).
 - It is reset before each test (requests forgotten, default reply back).
 - It paints pictures too, at `POST <provider.baseUrl>/images/generations`: the server is started with `OPENAI_BASE_URL` set to the stand-in, so an image profile of the "OpenAI" provider (with any made-up key) gets its pictures there. By default each picture is a plain 64-pixel square. `provider.painting` is a function of the request that answers the PNGs (`plainPicture([r, g, b])`) or `{ status, message, code }` for a refusal; one that waits keeps the attempt running. `provider.imageRequests` is what was asked for. `web/e2e/l30/studio.ts` shows the key and the profile being made.

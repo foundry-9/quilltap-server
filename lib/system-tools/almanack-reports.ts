@@ -21,6 +21,7 @@ import { buildContentDisposition } from '@/lib/api/content-disposition';
 import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { generateAndSaveAlmanack } from '@/lib/tools/almanack';
+import { runStoppable } from '@/lib/process/stoppable-runs';
 import type { CoreProgressEvent } from '@/lib/progress/operation-progress';
 import { operationProgressSseResponse } from '@/lib/progress/operation-progress-sse';
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
@@ -122,7 +123,7 @@ export async function handleCapabilitiesReportGenerate(req: Request, context: Re
   try {
     logger.info('[System Tools v1] Generating Almanack', { userId: user.id, tracked: !!progressId });
 
-    const result = await generateAndSaveAlmanack(user.id, {
+    const result = await runStoppable('almanack-report', () => generateAndSaveAlmanack(user.id, {
       progressId,
       // The report is its link (refactor 4.17 Phase 8 part 2): its meta was
       // written with its bytes, and its link id is what list, get and delete
@@ -131,7 +132,7 @@ export async function handleCapabilitiesReportGenerate(req: Request, context: Re
         logger.debug('[System Tools v1] Almanack filed as its link', { userId: user.id, linkId: mountLinkId });
         return mountLinkId;
       },
-    });
+    }));
 
     logger.info('[System Tools v1] Almanack generated successfully', {
       userId: user.id,

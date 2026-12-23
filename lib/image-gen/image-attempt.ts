@@ -35,6 +35,7 @@ import type { ImageSpendLogType } from '@/lib/schemas/llm-log.types';
 import type { ImageProfile } from '@/lib/schemas/types';
 import type { ImageGenParams, ImageGenResponse } from '@quilltap/plugin-sdk';
 import { buildImageGenParams, type BuildImageGenParamsOptions } from './params-builder';
+import { untilRunStopped } from '@/lib/process/stoppable-runs';
 
 const LOG_CONTEXT = 'image-gen.image-attempt';
 
@@ -127,7 +128,7 @@ export function makeLoggedImageAttempt(options: LoggedImageAttemptOptions): Imag
 
     const startedAt = Date.now();
     try {
-      const response = await provider.generateImage(params, apiKey);
+      const response = await untilRunStopped(() => provider.generateImage(params, apiKey));
       await record(profile, startedAt, {
         content: response.images?.[0]?.revisedPrompt
           || `Generated ${response.images?.length ?? 0} image(s)${rerouted ? ' (Concierge reroute)' : ''}`,

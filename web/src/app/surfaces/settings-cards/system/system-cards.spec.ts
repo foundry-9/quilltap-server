@@ -340,11 +340,16 @@ describe('the pieces other lanes fill', () => {
     await until(() => expect(sent(requests, 'PUT', url)).toEqual([{ providerName: 'wire' }]));
   });
 
-  it('the state editor is asked for and forgotten, and a log opens in its viewer until it is closed', async () => {
-    const state = await mounted(GeneralStateCard);
+  it('the state editor opens on the general tier, and is forgotten when it closes', async () => {
+    const state = await mounted(GeneralStateCard, { 'GET /api/v1/settings/general-state': { state: { season: 'autumn' } } });
     state.element.querySelector('button')!.click();
+    await state.until(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain('General State'));
+    await state.until(() => expect(document.querySelector('textarea')?.value).toContain('"season": "autumn"'));
+    button('Close', document.querySelector<HTMLElement>('[role="dialog"]')!).click();
     await state.until(() => expect(document.querySelector('qt-settings-card-part')).toBeNull());
-    clearBody();
+  });
+
+  it('a log opens in its viewer until it is closed', async () => {
     const logs = await mounted(LlmLogsCard, {
       'GET /api/v1/llm-logs?limit=20': { logs: [{ id: 'one', type: 'CHAT_MESSAGE', provider: 'P', modelName: 'm', createdAt: '2026-10-13T10:00:00.000Z', usage: { promptTokens: 1000, completionTokens: 234, totalTokens: 1234 }, durationMs: 2345, request: { messageCount: 1, toolCount: 0, messages: [{ role: 'user', content: 'Good evening.', contentLength: 13 }] }, response: { content: 'And to you.', contentLength: 11 } }] },
     });

@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal } from '@angular/core';
 
 import { PIP_IMPORTANCE_CLASS, CALL_BOARD_STACK_CAP, capStack, offersWideView, stackImportance } from '@/lib/ui/salon/call-board';
@@ -10,6 +11,7 @@ import { Modal } from '../../ui/modal';
 import { Tooltip } from '../../ui/tooltip';
 import { MessageRow } from '../salon/message-row';
 import { SalonSession } from '../salon/salon-session';
+import { SalonSlot } from '../salon/salon-slot';
 import { AnnouncementBarContents, FoldedMentions } from './announcement-bar';
 import { CallBoard } from './call-board-state';
 
@@ -41,7 +43,7 @@ export class CallBoardHeader {
 @Component({
   selector: 'qt-call-board-entry',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AnnouncementBarContents, FoldedMentions, Icon, MessageRow, Modal],
+  imports: [AnnouncementBarContents, FoldedMentions, Icon, MessageRow, Modal, NgTemplateOutlet, SalonSlot],
   host: { class: 'contents' },
   template: `
     <div
@@ -74,7 +76,7 @@ export class CallBoardHeader {
               Open larger
             </button>
           }
-          <qt-message-row [message]="message()" presentation="board" />
+          <ng-container [ngTemplateOutlet]="words" />
           @if (wide()) {
             <qt-modal
               [title]="wideTitle()"
@@ -85,11 +87,19 @@ export class CallBoardHeader {
               [dirty]="false"
               (closed)="wide.set(false)"
             >
-              <div class="qt-call-board-dialog-message"><qt-message-row [message]="message()" presentation="board" /></div>
+              <div class="qt-call-board-dialog-message"><ng-container [ngTemplateOutlet]="words" /></div>
             </qt-modal>
           }
         </div>
       }
+      <ng-template #words>
+        <!-- An operator's run of a tool keeps its result as JSON: its card reads it. The header has said whose it is. -->
+        @if (message().role === 'TOOL') {
+          <qt-salon-slot piece="tool-message" [with]="{ message: message(), embedded: true }" />
+        } @else {
+          <qt-message-row [message]="message()" presentation="board" />
+        }
+      </ng-template>
     </div>
   `,
 })

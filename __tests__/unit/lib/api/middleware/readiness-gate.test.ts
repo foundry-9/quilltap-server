@@ -24,7 +24,7 @@ jest.mock('@/lib/startup/startup-state', () => ({
 
 import { readSourceFiles, stripComments } from '../../../../helpers/source-tree';
 
-const { checkServerReadiness, withContext } = require('@/lib/api/middleware/context');
+const { checkServerReadiness, createContextHandler } = require('@/lib/api/middleware/context');
 const { startupState } = require('@/lib/startup/startup-state');
 
 function notResolved(pepperState: string): void {
@@ -47,7 +47,7 @@ describe('checkServerReadiness', () => {
     notResolved('needs-passphrase');
 
     const gate = await checkServerReadiness();
-    const route = await withContext(jest.fn());
+    const route = await createContextHandler(jest.fn())(new Request('http://localhost/api/v1/things'));
 
     expect(gate.status).toBe(423);
     expect(await gate.json()).toEqual({ error: 'Locked', unlockUrl: '/unlock', pepperState: 'needs-passphrase' });
@@ -59,7 +59,7 @@ describe('checkServerReadiness', () => {
     notResolved('needs-setup');
 
     const gate = await checkServerReadiness();
-    const route = await withContext(jest.fn());
+    const route = await createContextHandler(jest.fn())(new Request('http://localhost/api/v1/things'));
 
     expect(gate.status).toBe(503);
     expect(await gate.json()).toEqual({ error: 'Setup required', setupUrl: '/setup', pepperState: 'needs-setup' });
@@ -71,9 +71,9 @@ describe('checkServerReadiness', () => {
     const [context] = readSourceFiles({ roots: ['lib/api/middleware/context.ts'] });
     const [pluginRoutes] = readSourceFiles({ roots: ['server/routes/plugin-routes/[...path]/route.ts'] });
     const contextText = stripComments(context.text);
-    const builder = contextText.slice(contextText.indexOf('async function buildRequestContext'));
+    const builder = contextText.slice(contextText.indexOf('async function serveWithContext'));
 
-    expect(builder).toMatch(/^async function buildRequestContext[^{]*\{\s*const notReady = await checkServerReadiness\(\);/);
+    expect(builder).toMatch(/^async function serveWithContext\([\s\S]*?\): Promise<ApiResponse> \{\s*const notReady = await checkServerReadiness\(\);/);
     expect(contextText.match(/unlockUrl: '\/unlock'/g)).toHaveLength(1);
     expect(stripComments(pluginRoutes.text)).toMatch(/await checkServerReadiness\(\)/);
     expect(stripComments(pluginRoutes.text)).not.toMatch(/ensureServerReady|PepperNotReadyError|unlockUrl/);

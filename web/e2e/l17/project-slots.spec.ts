@@ -13,8 +13,6 @@ const DIALOGS: [card: string, button: string, dialog: RegExp][] = [
 ];
 for (const [card, button, dialog] of DIALOGS) {
   test.describe(`the dialog behind ${button}`, () => {
-    notPortedYet('L6', `the dialog behind ${button} on a project’s page`);
-
     test('opens', async ({ page, instance }) => {
       const project = `The Cabinet, ${card}`;
       await openProject(page, await makeProject(instance, project), project);

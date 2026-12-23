@@ -64,6 +64,7 @@ Each has a spec, named here.
 3. **Closing a scene says so before it leaves out an item half written.** React files only items with both a lead and a text, and leaves the rest out without a word. `scene-close.spec.ts`, "asks before it leaves out an item half written".
 4. **Edits to the proposed standing facts survive a step back.** React asks for new proposals on every step forward, and the edits go. Angular asks again only when the items have changed. `scene-close.spec.ts`, "keeps an edit to them through a step back".
 5. **A proposal on the history card that is drawn up afresh leaves the operator's own wording in view.** React puts the new proposal in its place and the words are gone. `history-card.spec.ts`, "keeps the operator’s wording when the proposal is drawn up afresh, where React drops it".
+6. **"Keep editing" goes back to the words, with the caret where it was.** An editor in a dialog keeps its focus at an Escape (`editor/rich-editor.ts`), and a dialog that closes gives an editor back its selection (`ui/dialog-focus.ts`). React's editor gives up its focus at the Escape, so inside the workspace the dialog does not take the key for its own: no question is asked, and what is typed next goes nowhere. `rich-editor.spec.ts`, "leaves the editor, but not one in a dialog, whose Escape it is"; `dialog-focus.spec.ts`, "hands an editor back its caret as well as its focus"; and `web/e2e/l7/caret.spec.ts` for a letter, a note to the cast and a memory.
 
 ## What is written is what was shown
 

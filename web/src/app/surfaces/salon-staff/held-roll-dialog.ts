@@ -42,7 +42,8 @@ type EffectPin = NonNullable<Pins['effects']>[string];
   template: `
     <!-- A held roll waits for an answer: it cannot be dismissed without one. -->
     <qt-modal [title]="'Pascal holds: ' + dealt().title" maxWidth="2xl" [closeOnClickOutside]="false" [closeOnEscape]="false" [dirty]="false">
-      <div class="qt-intervention space-y-4" data-testid="custom-tool-intervention">
+      <!-- A gap, not space-y: the log's hosts are display: contents, which a margin does not reach. -->
+      <div class="qt-intervention flex flex-col gap-4" data-testid="custom-tool-intervention">
         <p class="text-sm qt-text-secondary">
           {{ reached() }}. The cards are dealt but not yet shown — adjust what you like, then deal it. No one at the table will know you touched the deck.
           @if (waiting() > 0) {
@@ -51,7 +52,7 @@ type EffectPin = NonNullable<Pins['effects']>[string];
         </p>
         <!-- An oracle that looks things up can be minutes about it. -->
         @if (asking()) {
-          <qt-salon-slot piece="agent-run-log" />
+          <qt-salon-slot piece="agent-run-log" [with]="{ variant: 'inline' }" />
         }
 
         @if (hold().eligible.params.length > 0) {

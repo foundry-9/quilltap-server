@@ -7,14 +7,14 @@
  */
 
 import fs from 'fs';
-import path from 'path';
 import { Readable } from 'stream';
 import { createContextParamsHandler } from '@/lib/api/middleware';
-import { retrieveTemporaryBackup } from '@/lib/backup/temporary-storage';
+import { deleteBackupArchive, retrieveTemporaryBackup } from '@/lib/backup/temporary-storage';
 import { logger } from '@/lib/logger';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
 import { notFound, serverError } from '@/lib/api/responses';
 import { toError } from '@/lib/error-utils';
+import { openStoppable, RunStoppedError } from '@/lib/process/stoppable-runs';
 
 /**
  * GET /api/v1/system/backup/[id] - Download a backup
@@ -57,24 +57,28 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
       // Create a Node.js ReadStream and convert to Web ReadableStream
       const nodeStream = fs.createReadStream(zipPath);
-      const webStream = Readable.toWeb(nodeStream) as ReadableStream;
+      let run: { end: () => void } | null = null;
 
       // Schedule cleanup of the temp zip file after the stream is consumed
       nodeStream.on('close', () => {
-        fs.unlink(zipPath, (err) => {
-          if (err) {
-            logger.warn('[System Backup v1] Failed to clean up backup zip after download', {
-              zipPath,
-              error: err.message,
-            });
-          }
-          // Also try to remove the parent temp directory
-          const tempDir = path.dirname(zipPath);
-          fs.rm(tempDir, { recursive: true, force: true }, () => {
-            // Best-effort cleanup, ignore errors
-          });
-        });
+        // A lock waits for the run, so the file is gone before it finishes.
+        void deleteBackupArchive(zipPath).finally(() => run?.end());
       });
+
+      // The archive is not encrypted by the database key: a lock breaks the
+      // download off, as an error, so a short file is never taken for whole.
+      try {
+        run = openStoppable('backup-download', {
+          onStop: () => {
+            logger.info('[System Backup v1] Backup download stopped by a lock', { backupId: id });
+            nodeStream.destroy(new RunStoppedError());
+          },
+        });
+      } catch (error) {
+        nodeStream.destroy();
+        throw error;
+      }
+      const webStream = Readable.toWeb(nodeStream) as ReadableStream;
 
       return new Response(webStream, {
         status: 200,

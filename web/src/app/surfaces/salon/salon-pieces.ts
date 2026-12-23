@@ -15,13 +15,19 @@ import type { Provider } from '@angular/core';
 import { SALON_KEEPING } from '../salon-keeping/salon-keeping';
 import { SALON_LOADERS, type SalonLoaders } from './salon-places';
 
-export const SALON_PIECES: SalonLoaders = {
+/** Not exported: a bed that takes the pieces takes what they share too (`SALON_PIECE_PROVIDERS`). */
+const SALON_PIECES: SalonLoaders = {
   pieces: {
     'cost-summary': () => import('../salon-keeping/chat-cost-summary').then((m) => m.ChatCostSummary),
     'inspector-toggle': () => import('../salon-keeping/inspector-toggle').then((m) => m.InspectorToggle),
     'llm-inspector': () => import('../salon-keeping/llm-inspector').then((m) => m.LlmInspector),
     'line-actions': () => import('../salon-keeping/line-actions').then((m) => m.LineActions),
     'scene-dividers': () => import('../salon-keeping/scene-dividers').then((m) => m.SceneDividers),
+    'tool-message': () => import('../salon-tools/salon-tool-message').then((m) => m.SalonToolMessage),
+    'pending-tool-calls': () => import('../salon-tools/pending-tool-calls').then((m) => m.PendingToolCalls),
+    'agent-run-log': () => import('../salon-tools/salon-agent-run-log').then((m) => m.SalonAgentRunLog),
+    dice: () => import('../salon-tools/dice').then((m) => m.SalonDice),
+    'custom-tools-button': () => import('../salon-tools/custom-tools-button').then((m) => m.CustomToolsButton),
     'announcement-group': () => import('../salon-staff/announcement-group').then((m) => m.AnnouncementGroup),
     'announcement-bar': () => import('../salon-staff/announcement-bar').then((m) => m.AnnouncementBar),
     courier: () => import('../salon-staff/courier-bubble').then((m) => m.CourierBubble),
@@ -40,6 +46,10 @@ export const SALON_PIECES: SalonLoaders = {
     'search-replace': () => import('../salon-keeping/chat-search-replace').then((m) => m.ChatSearchReplace),
     'scene-close': () => import('../salon-keeping/scene-close-dialog').then((m) => m.SceneCloseDialog),
     disguise: () => import('./change-of-face').then((m) => m.SalonChangeOfFace),
+    'tool-settings': () => import('../salon-tools/chat-tool-settings').then((m) => m.ChatToolSettings),
+    'run-tool': () => import('../salon-tools/run-tool-dialog').then((m) => m.RunToolDialog),
+    'custom-tool': () => import('../salon-tools/custom-tool-run-dialog').then((m) => m.CustomToolRunDialog),
+    'state-editor': () => import('../salon-tools/salon-state-editor').then((m) => m.SalonStateEditor),
     'insert-announcement': () => import('../salon-staff/insert-announcement-dialog').then((m) => m.InsertAnnouncementDialog),
     'compose-mail': () => import('../salon-staff/compose-mail-dialog').then((m) => m.ComposeMailDialog),
     inform: () => import('../salon-staff/inform-dialog').then((m) => m.InformDialog),

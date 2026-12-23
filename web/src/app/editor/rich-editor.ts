@@ -19,6 +19,8 @@ import {
   $getRoot,
   $getSelection,
   $isRangeSelection,
+  COMMAND_PRIORITY_BEFORE_EDITOR,
+  KEY_ESCAPE_COMMAND,
   type LexicalCommand,
   type LexicalEditor,
 } from 'lexical'
@@ -28,6 +30,7 @@ import { $selectionIsInListItem, registerFormattingCommands } from '@/lib/editor
 import { registerImagePaste } from '@/lib/editor/lexical/plugins/image-paste'
 import { registerComposerKeyboard } from '@/lib/editor/lexical/plugins/keyboard'
 import { getEditorMarkdown } from '@/lib/editor/lexical/plugins/markdown-bridge'
+import { dialogOf } from '@/lib/ui/dialog-routing'
 import { DEFAULT_TOUCH_RETURN, type TouchReturn } from '@/lib/keyboard/touch-return'
 
 import { registerDocReferenceChips } from './doc-ref/doc-ref-chip'
@@ -49,6 +52,18 @@ export interface EditorSubmit {
  * Enter on a blank last line of a code block leaves the block first.
  */
 export type EditorEnterMode = 'document' | 'chat' | 'composition'
+
+/**
+ * Lexical gives up focus at an Escape. In a dialog the Escape is the dialog's:
+ * it may ask whether the words are to go, and "Keep editing" returns to an
+ * editor that still has its caret. Outside one, Escape still leaves the editor.
+ */
+const keepFocusInDialog: EditorPlugin = (editor) =>
+  editor.registerCommand(
+    KEY_ESCAPE_COMMAND,
+    () => dialogOf(editor.getRootElement()) !== null,
+    COMMAND_PRIORITY_BEFORE_EDITOR,
+  )
 
 /**
  * `qt-rich-editor`: the Quilltap rich-text editor, Lexical over Markdown. It
@@ -355,7 +370,7 @@ export class RichEditor {
           }),
       ])
     }
-    mount.register([registerFormattingCommands, registerDocReferenceChips])
+    mount.register([registerFormattingCommands, registerDocReferenceChips, keepFocusInDialog])
 
     this.hostPlugins = untracked(this.plugins)
     this.removeHostPlugins = mount.register(this.hostPlugins)
