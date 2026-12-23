@@ -21,6 +21,7 @@ test('a project’s new chats start without a tool that was switched off', async
   await expect(settings.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   await settings.getByRole('checkbox', { name: /^Random Number/ }).uncheck();
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Default tool settings saved')).toBeVisible();
   await expect(settings).toBeHidden();
   await expect(card).toContainText('1 tool disabled');
   expect((await projectRecord(instance, project)).defaultDisabledTools).toEqual(['rng']);
@@ -74,8 +75,9 @@ test.describe('from the chat’s sidebar', () => {
     const chatId = await makeChat(instance, 'No Dice');
     speak(provider, OPENING);
     await openChat(page, chatId, OPENING);
+    await page.getByRole('button', { name: 'Expand chat sidebar' }).click();
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
-    await page.getByRole('button', { name: /^Tools/ }).last().click();
+    await page.getByRole('button', { name: 'Tools…' }).click();
     const settings = dialog(page, 'LLM Tool Settings');
     await settings.getByRole('checkbox', { name: /^Random Number/ }).uncheck();
     await settings.getByRole('button', { name: 'Save', exact: true }).click();

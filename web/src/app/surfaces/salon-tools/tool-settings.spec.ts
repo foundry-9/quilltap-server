@@ -80,6 +80,7 @@ describe('a chat’s tool settings', () => {
   it('warn when a character’s profile refuses tools altogether', async () => {
     await open({ participants: [seat('seat-percival', 'Percival Quoin', 'llm', { connectionProfile: { allowToolUse: false } })] });
     expect(words(dialog())).toContain('Tools disabled by connection profile');
+    expect(words(dialog())).toContain('The current connection profile has “Allow tool use” turned off. No tools will be sent to the LLM regardless of the settings below.');
   });
 });
 

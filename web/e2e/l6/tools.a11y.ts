@@ -7,7 +7,29 @@ import { isTurn, latch, line, makeChat, openChat, quiet, say, speak } from '../l
 import { makeProject, openCard, openProject } from '../l17/arrange';
 import { LOCKPICK, cards, command, dialog, fileInGeneral, hasResult } from './support';
 
-const KNOWN: readonly KnownFinding[] = [];
+const KNOWN: readonly KnownFinding[] = [
+  {
+    state: /^(a call under way|a call’s request and response|the dice|the list of tools|a tool’s form|the roster|a custom tool’s form)$/,
+    ui: 'react',
+    rule: 'label-content-name-mismatch',
+    target: /qt-chat-sidebar-collapsed-avatar|button\[title="(Percival Quoin|Ada Thimble) \(#2\)"\]/,
+    reason: 'A character in the folded sidebar shows an initial and a turn number, which its accessible name does not begin with. L4 owns the sidebar.',
+  },
+  {
+    state: /^(the tool settings|the state editor, with a fault in it)$/,
+    ui: 'react',
+    rule: 'label-content-name-mismatch',
+    target: /qt-formatting-/,
+    reason: 'The formatting toolbar on the page behind the dialog: its buttons show H1 and are named otherwise. L8 owns the toolbar.',
+  },
+  {
+    state: 'the dice',
+    ui: 'both',
+    rule: 'aria-required-children',
+    target: /bottom-full/,
+    reason: 'The dice menu holds steppers and number fields beside its items, which role="menu" does not allow. The markup is React’s, ported as it is.',
+  },
+];
 const OPENING = 'The kettle is on.';
 
 test('a tool’s calls pass axe, at work and done', async ({ page, ui, instance, provider }) => {

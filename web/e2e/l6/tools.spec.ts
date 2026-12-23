@@ -7,30 +7,35 @@ import { LOCKPICK, cards, command, dialog, fileInGeneral, hasResult } from './su
 
 const OPENING = 'The kettle is on.';
 
-test('a tool is run from the dialog, and its result stands in the chat', async ({ page, instance, provider, ui }) => {
-  const chatId = await makeChat(instance, 'A Quiet Wager');
-  speak(provider, OPENING);
-  await openChat(page, chatId, OPENING);
+test.describe('in a column with no room for the Call Board', () => {
+  // On the Call Board React prints a run's stored JSON where the column draws its card, so the card is looked for in the column.
+  test.use({ viewport: { width: 900, height: 800 } });
 
-  await command(page, 'tool');
-  const list = dialog(page, 'Run Tool');
-  await list.getByRole('textbox', { name: 'Search tools' }).fill('random');
-  await list.getByRole('button', { name: /Random Number/ }).click();
-  const form = dialog(page, /^Run Tool: /);
-  await expect(form.getByRole('button', { name: 'Run Tool', exact: true })).toBeDisabled();
-  await form.getByRole('spinbutton').first().fill('20');
-  await form.getByRole('checkbox', { name: /Private \(whisper\)/ }).check();
-  await form.getByRole('button', { name: 'Run Tool', exact: true }).click();
-  await expect(form).toBeHidden();
+  test('a tool is run from the dialog, and its result stands in the chat', async ({ page, instance, provider, ui }) => {
+    const chatId = await makeChat(instance, 'A Quiet Wager');
+    speak(provider, OPENING);
+    await openChat(page, chatId, OPENING);
 
-  await notPortedYetStep(ui, 'L5', 'the chip a run of the operator’s is folded into', () =>
-    page.getByRole('button', { name: /^Prospero tool run/ }).click(),
-  );
-  const card = cards(page, 'rng');
-  await expect(card).toContainText('Success');
-  await expect(card).toContainText('whisper');
-  await card.getByRole('button', { name: /Tool Response/ }).click();
-  await expect(card).toContainText(/d20/);
+    await command(page, 'tool');
+    const list = dialog(page, 'Run Tool');
+    await list.getByRole('textbox', { name: 'Search tools' }).fill('random');
+    await list.getByRole('button', { name: /Random Number/ }).click();
+    const form = dialog(page, /^Run Tool: /);
+    await expect(form.getByRole('button', { name: 'Run Tool', exact: true })).toBeDisabled();
+    await form.getByRole('spinbutton').first().fill('20');
+    await form.getByRole('checkbox', { name: /Private \(whisper\)/ }).check();
+    await form.getByRole('button', { name: 'Run Tool', exact: true }).click();
+    await expect(form).toBeHidden();
+
+    await notPortedYetStep(ui, 'L5', 'the chip a run of the operator’s is folded into', () =>
+      page.getByRole('button', { name: /^Prospero tool run/ }).click(),
+    );
+    const card = cards(page, 'rng');
+    await expect(card).toContainText('Success');
+    await expect(card).toContainText('whisper');
+    await card.getByRole('button', { name: /Tool Response/ }).click();
+    await expect(card).toContainText(/d20/);
+  });
 });
 
 test.describe('a form half filled', () => {

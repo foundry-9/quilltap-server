@@ -57,6 +57,7 @@ describe('Run Tool', () => {
     expect(button(dialog(), 'Run Tool').disabled).toBe(true);
     expect(words(dialog())).toContain('Arguments preview (incomplete)');
     fill(control('query'), 'the lamp');
+    expect(words(dialog())).toContain('Excluded from every character\'s context — the run stays between you and Prospero');
     labelled('Private (whisper)').click();
     await until(() => expect(button(dialog(), 'Run Tool').disabled).toBe(false));
     const reads = server.asked('GET', `/api/v1/chats/${CHAT_ID}`).length;

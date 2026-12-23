@@ -67,6 +67,7 @@ describe('Pascal’s table', () => {
   it('deals the roster, then the chosen tool’s form, and back', async () => {
     const { until } = await open();
     expect(words(dialog().querySelector('h2')!)).toBe('Pascal\'s Table');
+    expect(button(dialog(), 'New contrivance…').disabled).toBe(false);
     pick('Force the Lock');
     await until(() => expect(words(dialog().querySelector('h2')!)).toBe('Run Force the Lock'));
     expect(words(dialog())).not.toContain('Spin the Wheel');
@@ -98,11 +99,23 @@ describe('Pascal’s table', () => {
     expect(labelled('Roll privately').checked).toBe(true);
   });
 
+  it('says it is reading while the roster is out', async () => {
+    let answer = (_: unknown) => {};
+    const salon = await openDialogs({ [ROSTER]: () => new Promise((resolve) => (answer = resolve)) });
+    await salon.host.dialogs.open('custom-tool');
+    // Not `until`, which waits for the page to be stable: it is not while a query is out.
+    await vi.waitFor(() => expect(words(dialog())).toContain('Consulting Pascal’s ledger…'));
+    answer({ tools: [WHEEL], errors: [] });
+    await salon.until(() => expect(words(dialog())).toContain('Spin the Wheel'));
+    expect(words(dialog())).not.toContain('Consulting Pascal');
+  });
+
   it('a whispering tool starts private, and one with nothing to set says so', async () => {
     const { until } = await open();
     pick('Spin the Wheel');
     await until(() => expect(words(dialog())).toContain('There is nothing to do but spin.'));
     expect(labelled('Roll privately').checked).toBe(true);
+    expect(words(dialog())).toContain('The outcome is whispered to you alone. No character sees it, and it stays out of every character’s context.');
     expect(words(dialog())).not.toContain('What this tool can quote');
     expect(words(dialog())).not.toContain('Presets');
   });
@@ -137,7 +150,7 @@ describe('Pascal’s table', () => {
     pick('Force the Lock');
     await until(() => expect(words(dialog())).toContain('What this tool can quote'));
     const said = words(dialog());
-    for (const part of ['{{value}}', '{{dice}}', '{{params.bonus}} Skill bonus added to the roll.', '{{metadata.hasKey}}', '{{state.player.health}}', 'sent exactly as written, braces and all', 'a key or path that is missing simply leaves its placeholder standing', 'may also write: state.doors.opened . The record']) {
+    for (const part of ['Pascal substitutes these when he writes the outcome. They belong to the tool’s own messages,', '{{value}}', '{{dice}}', '{{params.bonus}} Skill bonus added to the roll.', '{{metadata.hasKey}}', '{{state.player.health}}', 'sent exactly as written, braces and all', 'a key or path that is missing simply leaves its placeholder standing', 'may also write: state.doors.opened . The record']) {
       expect(said).toContain(part);
     }
     expect(dialog().querySelector('details')!.textContent).toContain('It may clear their hands, feet slots. Only when you run it as a character');
@@ -152,6 +165,7 @@ describe('presets', () => {
   it('are filed in the character’s own vault, or the store chosen, under a name that can be a file’s', async () => {
     const { until, server, toasts } = await open({ tool: { name: 'unlock', asCharacterId: null } }, { [`PUT ${file('vault')}`]: {} });
     await until(() => expect(words(dialog())).toContain('Save into'));
+    expect(words(dialog())).toContain('They are kept wherever the tool itself might be: the character’s vault, their groups’ stores, the project’s, or Quilltap General — and the nearest one of a name wins.');
     expect(button(dialog(), 'Save preset').disabled).toBe(true);
     const name = dialog().querySelector<HTMLInputElement>('[aria-label="Name to save this preset under"]')!;
     fill(name, 'bo/ld');
