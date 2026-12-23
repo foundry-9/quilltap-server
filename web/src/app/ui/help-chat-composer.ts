@@ -246,7 +246,10 @@ export class HelpChatComposer implements OnInit {
     this.text.set('');
     this.textChanged.emit('');
     const field = this.field()?.nativeElement;
-    if (field) field.style.height = 'auto';
+    if (!field) return;
+    // Written here too: a send in the same turn as the last keystroke leaves the bound value unchanged, so it would not be drawn.
+    field.value = '';
+    field.style.height = 'auto';
   }
 
   private fit(field: HTMLTextAreaElement): void {

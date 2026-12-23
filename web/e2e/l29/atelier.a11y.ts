@@ -11,7 +11,7 @@ import { beginDraft, openAtelier, openSection, tokenRow } from './atelier';
 /** Each is in React's markup, the same on both UIs, so it is recorded and reported, not fixed. */
 const KNOWN: readonly KnownFinding[] = [
   {
-    state: 'a contrast that falls short',
+    state: /^(a contrast that falls short|the typed controls)$/,
     ui: 'both',
     rule: 'label-content-name-mismatch',
     target: /\.qt-button-ghost/,
@@ -22,7 +22,8 @@ const KNOWN: readonly KnownFinding[] = [
     ui: 'both',
     rule: 'target-size',
     target: /input\[type="checkbox"\]$/,
-    reason: '"Changed only" in the editor\'s sticky toolbar is a 13 pixel checkbox without the clear space around it that axe asks for in its place. Seen only while the page behind the dialog is scrolled to the icons.',
+    sometimes: true,
+    reason: '"Changed only" in the editor\'s sticky toolbar is a 13 pixel checkbox without the clear space around it that axe asks for in its place. Seen only while the page behind the dialog is scrolled to the icons, and how far that is depends on the fonts.',
   },
 ];
 
@@ -53,6 +54,7 @@ test('an open draft passes axe', async ({ page, ui }) => {
   await expect(card.getByRole('button', { name: 'Ask Calliope' }).first()).toBeVisible();
   // The preview off, so the app does not wear the bad colour while it is audited.
   await page.getByRole('button', { name: 'Stop preview' }).click();
+  await card.scrollIntoViewIfNeeded();
   await audit(page, ui, 'a contrast that falls short', KNOWN);
 
   await page.getByRole('button', { name: 'Components' }).click();
