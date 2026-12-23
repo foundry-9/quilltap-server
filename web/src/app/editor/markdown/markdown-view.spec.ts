@@ -273,3 +273,44 @@ describe('qt-markdown-view: HTML from the server', () => {
     expect(view.innerHTML).toBe('<p><em>rendered here</em></p>');
   });
 });
+
+describe('qt-markdown-view: renders that overlap', () => {
+  /** Renders that finish when the spec says so, in the order it says. */
+  function heldRenders() {
+    const finish: Array<() => void> = [];
+    const prototype = MarkdownView.prototype as unknown as { render: (content: string) => Promise<DocumentFragment> };
+    vi.spyOn(prototype, 'render').mockImplementation(
+      (content) =>
+        new Promise((resolve) => {
+          finish.push(() => {
+            const nodes = document.createDocumentFragment();
+            nodes.append(content);
+            resolve(nodes);
+          });
+        }),
+    );
+    return finish;
+  }
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('shows each one that finishes, though the words have moved on: a long reply never stands still', async () => {
+    const finish = heldRenders();
+    const { fixture, element } = mount(Host);
+    const text = () => element.querySelector('qt-markdown-view')?.textContent;
+    const host = fixture.componentInstance;
+    for (const words of ['One', 'One two', 'One two three']) {
+      host.content.set(words);
+      fixture.detectChanges();
+    }
+    const last = finish.length - 1;
+    finish[last - 2]();
+    await vi.waitFor(() => expect(text()).toBe('One'));
+    finish[last]();
+    await vi.waitFor(() => expect(text()).toBe('One two three'));
+    // One overtaken by a newer never puts the older words back.
+    finish[last - 1]();
+    await quiet(fixture);
+    expect(text()).toBe('One two three');
+  });
+});

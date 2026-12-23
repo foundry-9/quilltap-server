@@ -31,7 +31,7 @@ import { Icon } from '../../ui/icon';
 import { ImageProfilePicker } from '../../ui/image-profile-picker';
 import { Spinner } from '../../ui/spinner';
 import { ToastService } from '../../ui/toast.service';
-import { NotPortedNotice } from '../../workspace/doors';
+import { ImageModal } from '../salon/image-modal';
 import { CharacterSearch } from './character-search';
 import { GenerationAttemptLog } from './generation-attempt-log';
 import { GenerationOptionsPanel } from './generation-options-panel';
@@ -64,11 +64,13 @@ export interface PictureModalView {
 
 /**
  * The full-screen picture with its Download, Copy, Share and Close buttons
- * (`components/chat/ImageModal.tsx`, lane L3): a component with one input,
- * `view`, a {@link PictureModalView}. Absent until that lane provides it; the
- * generator then says it is not ported.
+ * (`components/chat/ImageModal.tsx`): a component with one input, `view`, a
+ * {@link PictureModalView}. The Salon's (lane L3).
  */
-export const PICTURE_MODAL = new InjectionToken<Type<unknown>>('qt picture modal');
+export const PICTURE_MODAL = new InjectionToken<Type<unknown>>('qt picture modal', {
+  providedIn: 'root',
+  factory: () => ImageModal,
+});
 
 const NO_PROFILES: ImageProfileRow[] = [];
 
@@ -209,9 +211,7 @@ const PROMPT_PLACEHOLDER =
     </section>
 
     @if (preview(); as picture) {
-      @if (pictureModal) {
-        <ng-container [ngComponentOutlet]="pictureModal" [ngComponentOutletInputs]="{ view: picture }" />
-      }
+      <ng-container [ngComponentOutlet]="pictureModal" [ngComponentOutletInputs]="{ view: picture }" />
     }
   `,
 })
@@ -241,8 +241,7 @@ export class ImageGenerator {
   private readonly search = viewChild.required<CharacterSearch>('search');
   private readonly profilesQuery = injectImageProfiles<ImageProfileRow>();
   private readonly toasts = inject(ToastService);
-  private readonly notPorted = inject(NotPortedNotice);
-  protected readonly pictureModal = inject(PICTURE_MODAL, { optional: true });
+  protected readonly pictureModal = inject(PICTURE_MODAL);
 
   protected readonly profile = computed(
     () => (this.profilesQuery.data() ?? NO_PROFILES).find((profile) => profile.id === this.profileId()) ?? null,
@@ -316,10 +315,6 @@ export class ImageGenerator {
   }
 
   protected view(image: GeneratedImageFile): void {
-    if (!this.pictureModal) {
-      this.notPorted.say('The full-screen picture viewer');
-      return;
-    }
     this.preview.set({ src: image.filepath, filename: image.filename, close: () => this.preview.set(null) });
   }
 

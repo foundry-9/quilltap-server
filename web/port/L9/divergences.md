@@ -12,5 +12,4 @@ Not census lines:
 
 Left for other lanes (spec 3 §4.4):
 
-- **The Salon (L3)** opens and holds a terminal: the composer's button, the shortcut, the pane drawn into the terminal tab, the picker, and the readers of `quilltap:terminal-exited` and `quilltap:chat-update`. Until it lands, the flows in `web/e2e/l9/terminal.spec.ts` and `terminal.a11y.ts` are declared `notPortedYet` on L3 and the terminal tab is empty.
 - **The Call Board's dialog** (`CallBoardDialog.tsx`, L5) is a wrapper of six settings on the modal; `terminal-dialog-launcher.ts` sets them on `qt-modal` itself.

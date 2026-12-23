@@ -27,56 +27,14 @@ import remarkGfm from 'remark-gfm'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { Glyph } from '@/components/ui/glyph'
 import { MENTION_OPEN, splitMentionMarkers } from '@/lib/chat/mention-markers'
-import type { AtlasCard, AtlasOrigin } from '@/lib/schemas/atlas.types'
+import type { AtlasCard } from '@/lib/schemas/atlas.types'
+import { atlasTierLabel, type AbsentMentionChip, type MentionChipData } from '@/lib/ui/salon/mention-chips'
 
-/** One chip, as `?action=absent-mentions` returns it (less the message id). */
-export interface AbsentMentionChip {
-  kind?: 'person'
-  characterId: string
-  /** The name or alias exactly as written in the message. */
-  text: string
-  /** Longer names that hold `text` inside them; the chip passes over an occurrence within one. */
-  longer?: string[]
-  /** The name they go by here, when they are in the room in disguise (the operator's sidebar row only). */
-  disguisedAs?: string
-  card: {
-    name: string
-    aliases: string[]
-    pronouns: string | null
-    /** Age and public progressions, one line each. */
-    facts: string[]
-    body: string
-  }
-}
-
-/** One thing's chip, as `?action=atlas-mentions` returns it (less the message id). */
-export interface AtlasMentionChip {
-  kind: 'thing'
-  entryId: string
-  /** The term exactly as written in the message. */
-  text: string
-  card: AtlasCard
-}
-
-/** Any chip: a person's or a thing's. */
-export type MentionChipData = AbsentMentionChip | AtlasMentionChip
+// The chip shapes moved to `lib/ui/salon/mention-chips.ts`, which the Angular Salon shares (5.0 port).
+export type { AbsentMentionChip, AtlasMentionChip, MentionChipData } from '@/lib/ui/salon/mention-chips'
 
 /** The chips for the message being rendered, indexed as the markers number them. */
 export const MentionChipsContext = createContext<ReadonlyArray<MentionChipData> | null>(null)
-
-/** Where an entry is filed, for the popup. */
-function atlasTierLabel(origin: AtlasOrigin): string {
-  switch (origin.scope) {
-    case 'general':
-      return 'Quilltap General'
-    case 'project':
-      return `Project · ${origin.name}`
-    case 'group':
-      return `Group · ${origin.name}`
-    case 'character':
-      return `${origin.name}'s vault`
-  }
-}
 
 /**
  * An Atlas entry's card: the popup of a thing's chip, and of an entry in the

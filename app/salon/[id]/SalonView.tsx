@@ -1296,7 +1296,6 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
     chatId: id,
     chat,
     fetchChat,
-    participants: participantsWithImpersonation,
     disguises,
   })
 
