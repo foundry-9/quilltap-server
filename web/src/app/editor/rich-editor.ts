@@ -239,14 +239,30 @@ export class RichEditor {
     return this.mount ? getEditorMarkdown(this.mount.editor, EDITOR_TRANSFORMERS) : this.value()
   }
 
-  /** Replace the document with `markdown`. */
+  /** Replace the document with `markdown`. It is there to read when this returns. */
   setMarkdown(markdown: string): void {
     this.replaceDocument(markdown)
+    this.commit()
   }
 
-  /** Put `text` in a paragraph of its own at the top, an empty one after it, and focus. */
+  /**
+   * Put `text` in a paragraph of its own at the top, an empty one after it,
+   * and focus. It is there to read, and `changed` has been sent, when this
+   * returns.
+   */
   prependText(text: string): void {
-    if (this.mount) prependEditorText(this.mount.editor, text)
+    if (!this.mount) return
+    prependEditorText(this.mount.editor, text)
+    this.commit()
+  }
+
+  /**
+   * Commit what the editor has pending. Lexical batches an update to the end
+   * of the task, which is soon enough for a key; a host that calls a method
+   * and reads the Markdown in the same breath is not kept waiting.
+   */
+  private commit(): void {
+    this.mount?.editor.update(() => {}, { discrete: true })
   }
 
   /**
