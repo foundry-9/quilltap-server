@@ -225,7 +225,12 @@ export class SortableList {
     if (from < 0) return false;
     const rects = this.items().map((item) => item.element.getBoundingClientRect());
     this.drag.set({ id, from, over: from, rects, delta: { x: 0, y: 0 } });
-    this.announcement.set(`Picked up draggable item ${id}.`);
+    const picked = `Picked up draggable item ${id}.`;
+    this.announcement.set(picked);
+    // As `@dnd-kit` does, the next thing said is where it is: over its own place.
+    setTimeout(() => {
+      if (this.drag() && this.announcement() === picked) this.announceOver(id, id);
+    });
     return true;
   }
 
@@ -235,8 +240,12 @@ export class SortableList {
     const over = nearestIndex(drag.rects, drag.from, delta);
     this.drag.set({ ...drag, delta, over });
     if (over !== drag.over) {
-      this.announcement.set(`Draggable item ${drag.id} was moved over droppable area ${this.items()[over]?.id()}.`);
+      this.announceOver(drag.id, this.items()[over]?.id());
     }
+  }
+
+  private announceOver(id: string, over: string | undefined): void {
+    this.announcement.set(`Draggable item ${id} was moved over droppable area ${over}.`);
   }
 
   private drop(): void {

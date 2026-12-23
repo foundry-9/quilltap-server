@@ -96,7 +96,7 @@ describe('qt-sortable-list', () => {
     const { host, handle, said, key, element, item } = render();
     expect(item('a').getAttribute('aria-describedby')).toBe(element.querySelector('[hidden]')!.id);
     expect((await key('Space', handle('a'))).defaultPrevented).toBe(true);
-    expect(said()).toBe('Picked up draggable item a.');
+    expect(said()).toBe('Draggable item a was moved over droppable area a.');
     await key('ArrowUp');
     await key('ArrowDown');
     await key('ArrowDown');
