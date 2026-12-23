@@ -75,10 +75,13 @@ export async function openChat(page: Page, chatId: string, opening: string): Pro
   await page.goto(`/workspace?open=salon&chatId=${chatId}`);
   await expect(line(page, opening)).toBeVisible();
   await quiet(page);
+  await expect(composer(page)).toBeEditable();
 }
 
 /** Types a line and sends it with the button. */
 export async function say(page: Page, text: string): Promise<void> {
+  // A composer still shut after a turn takes no keys.
+  await expect(composer(page)).toBeEditable();
   await composer(page).click();
   await page.keyboard.type(text);
   await sendButton(page).click();
