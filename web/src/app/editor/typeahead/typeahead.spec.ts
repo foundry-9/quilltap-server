@@ -1,5 +1,5 @@
 import { signal } from '@angular/core'
-import { $getSelection, $isRangeSelection, $isTextNode, BLUR_COMMAND, FOCUS_COMMAND, type LexicalEditor } from 'lexical'
+import { $getRoot, $getSelection, $isRangeSelection, $isTextNode, BLUR_COMMAND, FOCUS_COMMAND, type LexicalEditor } from 'lexical'
 
 import { findTrigger } from '@/lib/char-insert/trigger'
 import type { TriggerConfig } from '@/lib/char-insert/types'
@@ -351,6 +351,7 @@ describe('registerTypeahead', () => {
   it('closes when the editor loses focus and opens again when it has it back', () => {
     const editor = mount()
     editor.seed('!a')
+    editor.root.blur()
     editor.editor.dispatchCommand(BLUR_COMMAND, new FocusEvent('blur'))
     expect(editor.menuRows()).toBeNull()
 
@@ -358,8 +359,43 @@ describe('registerTypeahead', () => {
     editor.type('p')
     expect(editor.menuRows()).toBeNull()
 
+    editor.root.focus()
     editor.editor.dispatchCommand(FOCUS_COMMAND, new FocusEvent('focus'))
     expect(editor.menuRows()).toEqual(['apple', 'apricot'])
+  })
+
+  it('opens again when the focus came back while the editor could not be edited', () => {
+    const editor = mount()
+    editor.seed('!a')
+    expect(editor.menuRows()).toEqual(['apple', 'apricot'])
+    editor.root.blur()
+    editor.editor.dispatchCommand(BLUR_COMMAND, new FocusEvent('blur'))
+    expect(editor.menuRows()).toBeNull()
+
+    // Lexical sends no focus command to an editor that is not editable.
+    editor.editor.setEditable(false)
+    editor.root.focus()
+    editor.editor.setEditable(true)
+    // The click that brought the focus back put the caret after the text.
+    editor.editor.update(() => void $getRoot().selectEnd(), { discrete: true })
+
+    editor.type('p')
+    expect(editor.menuRows()).toEqual(['apple', 'apricot'])
+  })
+
+  it('still picks on Space after the highlight was moved when the options are worked out again', async () => {
+    const editor = mount()
+    editor.seed('!ap')
+    editor.press('ArrowDown')
+    expect(editor.activeRow()).toBe('apricot')
+
+    // The same query, new options: a query's data arriving, say.
+    fruit.set(['apple', 'apricot', 'apex'])
+    await editor.settle()
+    expect(editor.menuRows()).toEqual(['apple', 'apricot', 'apex'])
+
+    expect(editor.press(' ').handled).toBe(true)
+    expect(picks).toEqual(['apricot<ap'])
   })
 
   it('redraws when what the consumer reads changes, and keeps the highlight in range', async () => {

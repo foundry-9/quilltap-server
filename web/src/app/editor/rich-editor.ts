@@ -19,7 +19,6 @@ import {
   $getRoot,
   $getSelection,
   $isRangeSelection,
-  CLEAR_HISTORY_COMMAND,
   type LexicalCommand,
   type LexicalEditor,
 } from 'lexical'
@@ -28,11 +27,11 @@ import { focusEditor, prependEditorText, scrollEditorIntoView } from '@/lib/edit
 import { $selectionIsInListItem, registerFormattingCommands } from '@/lib/editor/lexical/plugins/formatting-commands'
 import { registerImagePaste } from '@/lib/editor/lexical/plugins/image-paste'
 import { registerComposerKeyboard } from '@/lib/editor/lexical/plugins/keyboard'
-import { getEditorMarkdown, setEditorMarkdown } from '@/lib/editor/lexical/plugins/markdown-bridge'
+import { getEditorMarkdown } from '@/lib/editor/lexical/plugins/markdown-bridge'
 import { DEFAULT_TOUCH_RETURN, type TouchReturn } from '@/lib/keyboard/touch-return'
 
 import { registerDocReferenceChips } from './doc-ref/doc-ref-chip'
-import { EDITOR_TRANSFORMERS, mountLexical, type EditorPlugin, type LexicalMount } from './lexical-mount'
+import { EDITOR_TRANSFORMERS, loadMarkdown, mountLexical, type EditorPlugin, type LexicalMount } from './lexical-mount'
 
 /** What a send carries. `establishedFact`: send this one line as established fact. */
 export interface EditorSubmit {
@@ -175,6 +174,8 @@ export class RichEditor {
   private readonly mounted = signal<LexicalEditor | null>(null)
   /** The `value` last taken in, so the same value given again does not reset the document. */
   private lastValue: string | null = null
+  /** The Markdown the editor held when it was destroyed. */
+  private lastMarkdown: string | null = null
   private removeKeyboard: (() => void) | null = null
   /** What the keyboard handler was last registered with. */
   private keyboardFor: string | null = null
@@ -218,6 +219,8 @@ export class RichEditor {
     })
 
     inject(DestroyRef).onDestroy(() => {
+      // A host that saves its draft as it goes away asks after this has run.
+      if (this.mount) this.lastMarkdown = getEditorMarkdown(this.mount.editor, EDITOR_TRANSFORMERS)
       this.removeKeyboard?.()
       this.mount?.dispose()
       this.mount = null
@@ -234,9 +237,15 @@ export class RichEditor {
     if (this.mount) scrollEditorIntoView(this.mount.editor, options)
   }
 
-  /** The document as Markdown. */
+  /**
+   * The document as Markdown. Once the editor is destroyed, the document as it
+   * was at that moment: a child is destroyed before its host, and a host that
+   * flushes a draft from its own `onDestroy` must get what was written, not
+   * the `value` it first passed in.
+   */
   getMarkdown(): string {
-    return this.mount ? getEditorMarkdown(this.mount.editor, EDITOR_TRANSFORMERS) : this.value()
+    if (this.mount) return getEditorMarkdown(this.mount.editor, EDITOR_TRANSFORMERS)
+    return this.lastMarkdown ?? this.value()
   }
 
   /** Replace the document with `markdown`. It is there to read when this returns. */
@@ -313,7 +322,7 @@ export class RichEditor {
     // The document, as `ComposerSyncPlugin` and `MarkdownBridgePlugin` first load it.
     const markdown = untracked(this.value)
     this.lastValue = markdown
-    setEditorMarkdown(editor, markdown, EDITOR_TRANSFORMERS)
+    loadMarkdown(editor, markdown, composer ? 'composer' : 'document', true)
 
     // Editor to host: every edit, never the load.
     mount.register([
@@ -366,9 +375,8 @@ export class RichEditor {
     this.lastValue = markdown
     const editor = this.mount?.editor
     if (!editor) return
-    setEditorMarkdown(editor, markdown, EDITOR_TRANSFORMERS)
     // React makes a new editor for a new document; the composer keeps its own.
-    if (untracked(this.enterMode) === 'document') editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined)
+    loadMarkdown(editor, markdown, untracked(this.enterMode) === 'document' ? 'document' : 'composer', false)
   }
 }
 

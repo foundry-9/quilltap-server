@@ -5,8 +5,9 @@
  * scrolls the viewport, applies ephemeral highlight animation, and
  * reports the resolved pixel position for the gutter eye icon.
  *
- * Framework-free: React's `DocumentFocusPlugin` and the Angular editor both
- * call {@link runDocumentFocus} (5.0 port, A7).
+ * Framework-free (5.0 port, A7): React's `DocumentFocusPlugin` calls
+ * {@link runDocumentFocus}. Nothing in the Angular app calls it yet: the lane
+ * that ports Document Mode (L8) calls it with `qt-rich-editor`'s `editor()`.
  *
  * Scriptorium Phase 3.6
  *

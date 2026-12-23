@@ -10,14 +10,14 @@
  */
 
 import { registerFormattingCommands } from '@/lib/editor/lexical/plugins/formatting-commands'
-import { $importMarkdownWith } from '@/lib/editor/lexical/markdown-bridge'
 import { COMPOSER_TRANSFORMERS } from '@/components/chat/lexical/plugins/MarkdownBridgePlugin'
+import { createMarkdownBridgeState, initializeMarkdownBridge } from '@/lib/editor/lexical/plugins/markdown-bridge'
 import type { LexicalEditor } from 'lexical'
 
 import { describeAction, type FuzzSequence, type PlacedSelection } from '../../../../web/src/app/editor/pin/fuzz-model'
-import { savedMarkdown, step } from '../../../../web/src/app/editor/pin/lexical-driver'
+import { savedMarkdown } from '../../../../web/src/app/editor/pin/lexical-driver'
 import { performFuzz, shapesAndSelection } from '../../../../web/src/app/editor/pin/lexical-fuzz'
-import { EDITOR_TRANSFORMERS, mountLexical } from '../../../../web/src/app/editor/lexical-mount'
+import { EDITOR_TRANSFORMERS, loadMarkdown, mountLexical } from '../../../../web/src/app/editor/lexical-mount'
 import { mount, settle } from '../react-driver'
 
 export interface StepResult {
@@ -85,8 +85,22 @@ export async function runSequence(sequence: FuzzSequence): Promise<SequenceResul
   })
   const angular = angularMount.editor
   try {
-    await step(react, () => $importMarkdownWith(react, sequence.md, COMPOSER_TRANSFORMERS), settle)
-    await step(angular, () => $importMarkdownWith(angular, sequence.md, EDITOR_TRANSFORMERS), settle)
+    // Each side loads the document as its host does: React's document editors
+    // through `MarkdownBridgePlugin`'s first load, Angular's through
+    // `qt-rich-editor`'s own (`loadMarkdown`). An empty document is one of the
+    // documents.
+    await settle(() =>
+      initializeMarkdownBridge(react, createMarkdownBridgeState(sequence.md), {
+        transformers: COMPOSER_TRANSFORMERS,
+        initialMarkdown: sequence.md,
+        input: sequence.md,
+      }),
+    )
+    await settle(() => loadMarkdown(angular, sequence.md, 'document', true))
+    await settle(() => {
+      react.update(() => {}, { discrete: true })
+      angular.update(() => {}, { discrete: true })
+    })
     const note = (action: string, leftOut: string | null): boolean => {
       const reactSaved = savedMarkdown(react, COMPOSER_TRANSFORMERS)
       const angularSaved = savedMarkdown(angular, EDITOR_TRANSFORMERS)

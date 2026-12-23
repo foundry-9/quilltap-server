@@ -17,9 +17,12 @@
  * {@link syncComposerValue}. Because the editor does not write back to `value`
  * on keystrokes, this `value → editor` sync is free of a feedback loop.
  *
- * Framework-free: React's `ComposerSyncPlugin` and the Angular editor both go
- * through the three functions here, sharing one {@link ComposerSyncState}
- * (5.0 port, A7).
+ * Framework-free (5.0 port, A7): React's `ComposerSyncPlugin` goes through
+ * the functions here, sharing one {@link ComposerSyncState}. The Angular
+ * editor (`qt-rich-editor`) does not call them: it loads a new `value`
+ * itself, reports each edit through `changed`, and its host reads
+ * `getMarkdown()` when it saves a draft, which is safe from the host's own
+ * destroy hook.
  *
  * @module lib/editor/lexical/plugins/composer-sync
  */

@@ -151,3 +151,59 @@ test('pasted text goes in as text, a line to a paragraph', async ({ page }) => {
   });
   await expect(saved(page)).toHaveText('start pasted *as it is*\nsecond line');
 });
+
+// --- the editor's host: an empty document, a new document, a spell disabled ---
+
+const savedText = (page: Page) => saved(page).evaluate((element) => element.textContent);
+
+test('Enter in an empty document, then a letter, saves a blank line and the letter', async ({ page }) => {
+  await page.getByRole('button', { name: 'Empty the document' }).click();
+  await editor(page).click();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('x');
+  await expect.poll(() => savedText(page)).toBe('\nx');
+});
+
+test('a block button works on an empty document', async ({ page }) => {
+  await page.getByRole('button', { name: 'Empty the document' }).click();
+  await editor(page).click();
+  await page.getByRole('button', { name: 'Heading' }).click();
+  await page.keyboard.type('x');
+  await expect(editor(page).getByRole('heading', { name: 'x' })).toBeVisible();
+  await expect.poll(() => savedText(page)).toBe('## x');
+});
+
+test('a new document does not pull the keyboard into the editor', async ({ page }) => {
+  await page.keyboard.type('being written');
+  await expect(saved(page)).toHaveText('being written');
+  const load = page.getByRole('button', { name: 'Load the sample' });
+  await load.click();
+  await expect(editor(page).getByRole('heading', { name: 'The Brass Orchard' })).toBeVisible();
+  await expect(load).toBeFocused();
+  // Typed with the focus on the button: none of it is the document's.
+  await page.keyboard.type('qqq');
+  await expect(load).toBeFocused();
+  await expect(editor(page)).not.toContainText('qqq');
+});
+
+test('a menu opens again after the focus came back while the editor was disabled', async ({ page }) => {
+  const menu = page.getByRole('listbox');
+  await page.keyboard.type(':smi');
+  await expect(menu).toBeVisible();
+
+  await saved(page).click();
+  await expect(menu).toBeHidden();
+  const disabled = page.getByRole('button', { name: 'Disabled' });
+  await disabled.click();
+  await expect(editor(page)).toHaveAttribute('contenteditable', 'false');
+  // The click lands on an editor that cannot be edited, and is given the focus all the same.
+  await editor(page).click();
+  await expect(editor(page)).toBeFocused();
+  await disabled.click();
+  await expect(editor(page)).toHaveAttribute('contenteditable', 'true');
+  await expect(editor(page)).toBeFocused();
+
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(' :smi');
+  await expect(menu).toBeVisible();
+});

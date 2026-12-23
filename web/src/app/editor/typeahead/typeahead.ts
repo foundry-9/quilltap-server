@@ -381,7 +381,12 @@ export function registerTypeahead<T>(editor: LexicalEditor, spec: TypeaheadSpec<
     const queryChanged = resolution?.match.matchingString !== match.matchingString
     resolution = { match, range }
     // A new query puts the highlight back on the first row, as mounting does.
-    if (queryChanged) rawSelectedIndex = 0
+    if (queryChanged) {
+      rawSelectedIndex = 0
+      // The guard's `resetNavigated`, which runs when the query changes and
+      // not when the options under the same query do.
+      navigated = false
+    }
     if (!wasOpen) {
       navigated = false
       host = new TypeaheadMenuHost({
@@ -444,7 +449,12 @@ export function registerTypeahead<T>(editor: LexicalEditor, spec: TypeaheadSpec<
         return
       }
       const match = guardedTriggerFn(text)
-      navigated = false
+      // Lexical sends no focus command while the editor cannot be edited, so
+      // a focus that came back then went unseen: ask the document.
+      if (blurred) {
+        const root = editor.getRootElement()
+        if (root !== null && root.ownerDocument.activeElement === root) blurred = false
+      }
       spec.onQueryChange?.(match ? match.matchingString : null)
       if (match !== null && !$isSelectionOnEntityBoundary(match.leadOffset) && !blurred) {
         // `tryToPositionRange`.

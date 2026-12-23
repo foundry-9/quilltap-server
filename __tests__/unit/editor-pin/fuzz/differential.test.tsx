@@ -22,6 +22,8 @@ import { report, runSequence } from './differential'
 
 const FIRST_SEED = 1
 const SEEDS = 400
+/** Sequences run again from an empty document: the document a new field opens on. */
+const EMPTY_SEEDS = 150
 
 describe('the random differential test: the Angular mount of the editor is wired as React\'s is', () => {
   beforeAll(standInForTheBrowser)
@@ -37,5 +39,17 @@ describe('the random differential test: the Angular mount of the editor is wired
     expect(differences).toEqual([])
     // The generator still makes sequences worth the name.
     expect(steps).toBeGreaterThan(SEEDS * 5)
+  }, 300_000)
+
+  it(`agrees over ${EMPTY_SEEDS} sequences that start from an empty document`, async () => {
+    const differences: string[] = []
+    let steps = 0
+    for (let seed = FIRST_SEED; seed < FIRST_SEED + EMPTY_SEEDS; seed++) {
+      const result = await runSequence({ ...generate(seed), md: '' })
+      steps += result.steps.length
+      if (result.differsAt !== -1) differences.push(report(result))
+    }
+    expect(differences).toEqual([])
+    expect(steps).toBeGreaterThan(EMPTY_SEEDS * 5)
   }, 300_000)
 })

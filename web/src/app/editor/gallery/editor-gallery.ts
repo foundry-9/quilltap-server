@@ -119,6 +119,20 @@ const CSS_SAMPLE = `.orchard {\n  color: var(--color-foreground);\n  padding: 1r
           </select>
         </label>
       </div>
+      <!-- What a host does to the editor from outside: a new document, and a spell of not being editable. -->
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="The host's hand">
+        <button type="button" class="qt-button qt-button-secondary qt-button-sm" (click)="load('')">Empty the document</button>
+        <button type="button" class="qt-button qt-button-secondary qt-button-sm" (click)="load(sample)">Load the sample</button>
+        <button
+          type="button"
+          class="qt-button qt-button-secondary qt-button-sm"
+          [attr.aria-pressed]="disabled()"
+          (mousedown)="$event.preventDefault()"
+          (click)="disabled.set(!disabled())"
+        >
+          Disabled
+        </button>
+      </div>
       <div class="relative">
         <!-- What a host mounts is settled when its editor is made, so a move between a document and the composer makes a new one. -->
         @for (kind of [host()]; track kind) {
@@ -129,6 +143,7 @@ const CSS_SAMPLE = `.orchard {\n  color: var(--color-foreground);\n  padding: 1r
             minHeight="12rem"
             placeholder="Write something"
             [value]="start()"
+            [disabled]="disabled()"
             [enterMode]="enterMode()"
             [touchReturn]="touchReturn.touchReturn()"
             [plugins]="plugins"
@@ -157,6 +172,8 @@ export class EditorGallery {
   protected readonly host = computed(() => (this.enterMode() === 'document' ? 'document' : 'composer'))
   /** What the editor opens with: the sample, then what was written when the host last changed. */
   protected readonly start = signal(SAMPLE)
+  protected readonly sample = SAMPLE
+  protected readonly disabled = signal(false)
   protected readonly picker = signal<CharProfile | null>(null)
   protected readonly markdown = signal(SAMPLE)
   protected readonly last = signal('Nothing yet.')
@@ -188,6 +205,12 @@ export class EditorGallery {
   protected refresh(): void {
     if (this.timer) clearTimeout(this.timer)
     this.timer = setTimeout(() => this.markdown.set(this.editor().getMarkdown()), 300)
+  }
+
+  /** Give the editor another document, as a host does when a different one is opened in it. */
+  protected load(markdown: string): void {
+    this.editor().setMarkdown(markdown)
+    this.markdown.set(markdown)
   }
 
   protected setMode(mode: EditorEnterMode): void {

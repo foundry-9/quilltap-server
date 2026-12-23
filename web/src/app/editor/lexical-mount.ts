@@ -36,6 +36,8 @@ import {
   $createParagraphNode,
   $getRoot,
   $getSelection,
+  $setSelection,
+  CLEAR_HISTORY_COMMAND,
   createEditor,
   HISTORY_MERGE_TAG,
   mergeRegister,
@@ -45,7 +47,9 @@ import {
 } from 'lexical'
 
 import { DOC_REFERENCE_DATA_TRANSFORMER } from '@/lib/editor/lexical/doc-reference'
-import { composerTransformers } from '@/lib/editor/lexical/markdown-bridge'
+import { DEFAULT_LIST_INDENT_UNIT, setListIndentUnit } from '@/lib/editor/lexical/list-indentation'
+import { $importMarkdownWith, composerTransformers } from '@/lib/editor/lexical/markdown-bridge'
+import { setEditorMarkdown } from '@/lib/editor/lexical/plugins/markdown-bridge'
 import { CODEC_NODES } from '@/lib/editor/lexical/nodes'
 import { composerTheme } from '@/lib/editor/lexical/theme'
 
@@ -148,4 +152,50 @@ export function mountLexical(element: HTMLElement, options: LexicalMountOptions)
       editor.setRootElement(null)
     },
   }
+}
+
+/** The kind of host an editor is mounted for: a document's editor, or the chat composer. */
+export type EditorHost = 'document' | 'composer'
+
+/**
+ * Put `markdown` into a mounted editor as its host's React counterpart does.
+ * `first` is the load at mount; after it, a load is a new `value` from the
+ * host.
+ *
+ * **A document** (`MarkdownBridgePlugin`'s first load, in an editor React
+ * makes anew for each document by `key`). Empty Markdown at mount imports
+ * nothing, so the paragraph the mount seeded stays: Enter, and a block button
+ * on the empty document, have a block to work on. A later load stands in for
+ * React's new editor: no selection (so the load does not pull the keyboard's
+ * focus into the editor, as Lexical's import would with one), the remembered
+ * list indentation forgotten, an empty document one empty paragraph, and the
+ * undo history cleared.
+ *
+ * **The composer** (`ComposerSyncPlugin`, one editor for the chat's life):
+ * the root is cleared and the Markdown imported, an empty value leaving an
+ * empty root, as React's does.
+ *
+ * Tagged `external-sync`, which every listener that reports an edit skips.
+ */
+export function loadMarkdown(editor: LexicalEditor, markdown: string, host: EditorHost, first: boolean): void {
+  if (host === 'composer') {
+    setEditorMarkdown(editor, markdown, EDITOR_TRANSFORMERS)
+    return
+  }
+  if (first && !markdown) return
+  editor.update(
+    () => {
+      if (!first) {
+        $setSelection(null)
+        setListIndentUnit(editor, DEFAULT_LIST_INDENT_UNIT)
+      }
+      if (markdown) {
+        $importMarkdownWith(editor, markdown, EDITOR_TRANSFORMERS)
+      } else {
+        $getRoot().clear().append($createParagraphNode())
+      }
+    },
+    { tag: 'external-sync' },
+  )
+  if (!first) editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined)
 }

@@ -10,6 +10,7 @@ import {
   UNDO_COMMAND,
 } from 'lexical'
 
+import { DEFAULT_LIST_INDENT_UNIT, getListIndentUnit } from '@/lib/editor/lexical/list-indentation'
 import { INSERT_HEADING_COMMAND } from '@/lib/editor/lexical/plugins/formatting-commands'
 import type { TouchReturn } from '@/lib/keyboard/touch-return'
 
@@ -375,6 +376,115 @@ describe('RichEditor', () => {
       editor.dispatchCommand(UNDO_COMMAND, undefined)
       commit(editor)
       expect(editor.getMarkdown()).toBe('one')
+    })
+  })
+
+  describe('an empty document', () => {
+    const paragraphs = (editor: RichEditor): number => editor.editor()!.read('latest', () => $getRoot().getChildrenSize())
+
+    it('opens on one empty paragraph, as React\'s document editors do', async () => {
+      const { editor } = await start('', 'document')
+      expect(paragraphs(editor)).toBe(1)
+      expect(editor.getMarkdown()).toBe('')
+    })
+
+    it('Enter then a letter saves a blank line and the letter', async () => {
+      const { editor, editable } = await start('', 'document')
+      caretToEnd(editor)
+      await perform(editor.editor()!, { key: 'Enter' }, async (work) => void (await work()))
+      typeText(editor, 'x')
+      expect(editor.getMarkdown()).toBe('\nx')
+      expect(editable.isConnected).toBe(true)
+    })
+
+    it('a block button works on the empty document', async () => {
+      const { editor } = await start('', 'document')
+      caretToEnd(editor)
+      editor.dispatchCommand(INSERT_HEADING_COMMAND, 'h2')
+      commit(editor)
+      typeText(editor, 'x')
+      expect(editor.getMarkdown()).toBe('## x')
+    })
+
+    it('a value that becomes empty leaves one empty paragraph', async () => {
+      const { fixture, host, editor } = await start('- one\n- two', 'document')
+      host.value.set('')
+      await settle(fixture)
+      expect(paragraphs(editor)).toBe(1)
+      expect(editor.getMarkdown()).toBe('')
+
+      editor.setMarkdown('text')
+      editor.setMarkdown('')
+      expect(paragraphs(editor)).toBe(1)
+    })
+
+    it('the composer starts on, and clears to, an empty root, as React\'s does', async () => {
+      const { fixture, host, editor } = await start('', 'chat')
+      // `ComposerSyncPlugin`'s first sync clears the root too.
+      expect(paragraphs(editor)).toBe(0)
+      host.value.set('sent')
+      await settle(fixture)
+      host.value.set('')
+      await settle(fixture)
+      expect(paragraphs(editor)).toBe(0)
+    })
+  })
+
+  describe('a new document in the same editor', () => {
+    it('takes no selection, so it does not pull the focus in', async () => {
+      const { fixture, host, editor, editable } = await start('one', 'document')
+      caretToEnd(editor)
+      typeText(editor, ' more')
+      const elsewhere = document.createElement('input')
+      document.body.appendChild(elsewhere)
+      elsewhere.focus()
+
+      host.value.set('another document')
+      await settle(fixture)
+      commit(editor)
+
+      expect(editor.editor()!.read('latest', $getSelection)).toBeNull()
+      expect(document.activeElement).toBe(elsewhere)
+      expect(editable.contains(document.activeElement)).toBe(false)
+      expect(editor.getMarkdown()).toBe('another document')
+    })
+
+    it('forgets the list indentation the last document was written in', async () => {
+      const { fixture, host, editor } = await start('- a\n    - b', 'document')
+      expect(editor.getMarkdown()).toBe('- a\n    - b')
+      host.value.set('')
+      await settle(fixture)
+      caretToEnd(editor)
+      typeText(editor, 'x')
+      host.value.set('plain')
+      await settle(fixture)
+      expect(getListIndentUnit(editor.editor()!)).toBe(DEFAULT_LIST_INDENT_UNIT)
+    })
+
+    it('does not report the load as an edit', async () => {
+      const { fixture, host } = await start('one', 'document')
+      host.value.set('')
+      await settle(fixture)
+      host.value.set('two')
+      await settle(fixture)
+      expect(host.changes).toEqual([])
+    })
+  })
+
+  describe('once it is destroyed', () => {
+    it('still gives the Markdown it held, not the value it was first given', async () => {
+      const { fixture, editor } = await start('first draft', 'document')
+      caretToEnd(editor)
+      typeText(editor, ' and more')
+      fixture.destroy()
+      expect(editor.getMarkdown()).toBe('first draft and more')
+    })
+
+    it('the same for the composer', async () => {
+      const { fixture, editor } = await start('')
+      typeText(editor, 'unsent')
+      fixture.destroy()
+      expect(editor.getMarkdown()).toBe('unsent')
     })
   })
 })

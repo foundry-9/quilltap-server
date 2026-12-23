@@ -4,6 +4,8 @@
  *   FUZZ_FROM=1 FUZZ_COUNT=50000 npx jest __tests__/unit/editor-pin/fuzz/explore.test.tsx
  *   FUZZ_SEED=4711 npx jest __tests__/unit/editor-pin/fuzz/explore.test.tsx     (one seed, written out in full)
  *
+ *   FUZZ_EMPTY=1 FUZZ_FROM=1 FUZZ_COUNT=5000 npx jest …                        (each sequence from an empty document)
+ *
  *   FUZZ_CASE='{"md":"a b","actions":[…]}' npx jest …                         (a sequence written by hand)
  *
  * Without those variables it does nothing, so the ordinary suites do not pay
@@ -38,7 +40,7 @@ describe('the random differential test, at large', () => {
       let steps = 0
       for (let seed = from; seed < from + count; seed++) {
         const written = process.env.FUZZ_CASE
-        const result = await runSequence(written ? { seed, ...JSON.parse(written) } : generate(seed))
+        const result = await runSequence(written ? { seed, ...JSON.parse(written) } : process.env.FUZZ_EMPTY ? { ...generate(seed), md: '' } : generate(seed))
         steps += result.steps.length
         if (result.bothThrewAt !== -1) bothThrew += 1
         if (result.differsAt !== -1) differences.push(report(result))
