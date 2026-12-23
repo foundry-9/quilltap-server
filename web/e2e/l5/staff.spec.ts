@@ -85,18 +85,21 @@ test.describe('in a wide chat', () => {
     await say(page, 'Good heavens.');
     await quiet(page);
     const header = notice(page, 'The Librarian');
-    const top = async () => Math.round((await header.boundingBox())!.y);
-    await expect.poll(async () => (await top()) > 0).toBe(true);
-    let settled = -1;
-    await expect.poll(async () => {
-      const [was, now] = [settled, await top()];
-      settled = now;
-      return was === now;
-    }).toBe(true);
-    const before = await top();
+    await expect(header).toBeVisible();
+    // Where it stands as it is clicked: a slow page may still be moving until then.
+    await page.evaluate(() => {
+      const listen = (event: MouseEvent) => {
+        const top = (event.target as Element).closest('button')!.getBoundingClientRect().top;
+        document.documentElement.dataset['clickedAt'] = String(top);
+      };
+      document.addEventListener('click', listen, { capture: true, once: true });
+    });
     await header.click();
     await expect(page.getByText('Item 1 is overdue.')).toBeVisible();
-    await expect.poll(async () => Math.abs((await top()) - before) <= 2).toBe(true);
+    const before = Number(await page.evaluate(() => document.documentElement.dataset['clickedAt']));
+    expect(before).toBeGreaterThan(0);
+    const moved = async () => Math.abs(((await header.boundingBox())?.y ?? -1) - before);
+    await expect.poll(moved, { message: 'pixels the notice moved from under the pointer' }).toBeLessThanOrEqual(2);
   });
 
   test('six notices are four and a way to the rest', async ({ page, instance, provider }) => {
