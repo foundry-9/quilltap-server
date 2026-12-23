@@ -20,21 +20,16 @@ import {
   DYNAMIC_BACKGROUND_REFRESH_MAX,
   DYNAMIC_BACKGROUND_REFRESH_MIN,
 } from '@/lib/schemas/settings.types'
+import { parseRefreshMinutes } from '@/lib/settings/card-fields'
 import type { ChatSettings, DynamicBackgroundsSettings as DynamicBackgroundsSettingsValue } from './types'
 import { DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS } from './types'
+
+export { parseRefreshMinutes }
 
 export interface DynamicBackgroundsSettingsProps {
   settings: ChatSettings
   saving: boolean
   onChange: (updates: Partial<DynamicBackgroundsSettingsValue>) => Promise<void>
-}
-
-/** A typed interval clamped into bounds, or null when it is not a whole number. */
-export function parseRefreshMinutes(text: string): number | null {
-  const trimmed = text.trim()
-  if (!/^\d+$/.test(trimmed)) return null
-  const value = Number.parseInt(trimmed, 10)
-  return Math.min(DYNAMIC_BACKGROUND_REFRESH_MAX, Math.max(DYNAMIC_BACKGROUND_REFRESH_MIN, value))
 }
 
 export function DynamicBackgroundsSettings({ settings, saving, onChange }: DynamicBackgroundsSettingsProps) {

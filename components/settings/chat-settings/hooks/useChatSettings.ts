@@ -18,6 +18,7 @@ import { useMemo } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query/keys'
 import { apiErrorMessage } from '@/lib/query/fetcher'
+import { mergeConciergeUpdate } from '@/lib/settings/concierge-settings'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { readChatSettings, useChatSettingsMutation, type ChatSettingsPatch } from '@/hooks/useChatSettingsMutation'
 import { useConnectionProfilesQuery, useEmbeddingProfilesQuery, useImageProfilesQuery } from '@/lib/hooks/use-profiles'
@@ -45,9 +46,7 @@ import {
   DEFAULT_WARDROBE_IMAGE_SETTINGS,
   DynamicBackgroundsSettings,
   DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS,
-  ConciergeSettings,
   ConciergeSettingsUpdate,
-  DEFAULT_CONCIERGE_SETTINGS,
   AutonomousRoomSettings,
   ThinkingDisplaySettings,
   DEFAULT_THINKING_DISPLAY_SETTINGS,
@@ -200,15 +199,7 @@ export function useChatSettings(): UseChatSettingsReturn {
       handleDynamicBackgroundsChange: merge('dynamicBackgrounds', 'Failed to update dynamic backgrounds settings', DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS),
       // Two nested objects inside; each is merged with its defaults.
       handleConciergeUpdate: async (updates: ConciergeSettingsUpdate): Promise<void> => {
-        const current = readChatSettings(queryClient)?.conciergeSettings ?? DEFAULT_CONCIERGE_SETTINGS
-        const { display, preScreen, ...topLevel } = updates
-        const next: ConciergeSettings = {
-          ...DEFAULT_CONCIERGE_SETTINGS,
-          ...current,
-          ...topLevel,
-          display: { ...DEFAULT_CONCIERGE_SETTINGS.display, ...current.display, ...(display ?? {}) },
-          preScreen: { ...DEFAULT_CONCIERGE_SETTINGS.preScreen, ...current.preScreen, ...(preScreen ?? {}) },
-        }
+        const next = mergeConciergeUpdate(readChatSettings(queryClient)?.conciergeSettings, updates)
         await write({ conciergeSettings: next }, "Failed to update the Concierge's settings")
       },
       handleTimezoneChange: set('timezone', 'Failed to update timezone'),

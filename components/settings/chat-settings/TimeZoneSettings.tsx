@@ -12,37 +12,13 @@
  */
 
 import { useId, useState } from 'react'
+import { browserTimeZone, isKnownTimeZone, supportedTimeZones } from '@/lib/settings/card-fields'
 import type { ChatSettings } from './types'
 
 export interface TimeZoneSettingsProps {
   settings: ChatSettings
   saving: boolean
   onTimezoneChange: (timezone: string | null) => Promise<void>
-}
-
-function browserTimeZone(): string | null {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || null
-  } catch {
-    return null
-  }
-}
-
-function supportedTimeZones(): string[] {
-  try {
-    return Intl.supportedValuesOf('timeZone')
-  } catch {
-    return []
-  }
-}
-
-function isKnownTimeZone(tz: string): boolean {
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz })
-    return true
-  } catch {
-    return false
-  }
 }
 
 export function TimeZoneSettings({ settings, saving, onTimezoneChange }: TimeZoneSettingsProps) {
