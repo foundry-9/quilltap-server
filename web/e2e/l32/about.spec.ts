@@ -15,7 +15,7 @@ test.beforeEach(async ({ page }) => {
 test('the page says all it has to say', async ({ page }) => {
   const year = new Date().getFullYear();
   const years = year > 2025 ? `2025-${year}` : '2025';
-  const words = (await page.locator('.qt-page-container').innerText())
+  const words = (await page.locator('.qt-about-intro').innerText())
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean);
