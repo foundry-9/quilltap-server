@@ -57,6 +57,8 @@ export const SETTINGS_CARD_VIEWS: SettingsCardViewMap = {
   'conversation-summaries-regenerate': () => import('../settings-cards/memory/conversation-summary-regenerate-card').then((m) => m.ConversationSummaryRegenerateCard),
 
   // Characters & Prompts
+  'roleplay-templates': () => import('../settings-cards/templates/roleplay-templates-card').then((m) => m.RoleplayTemplatesCard),
+  prompts: () => import('../settings-cards/prompts/prompts-card').then((m) => m.PromptsCard),
   'core-whisper': () => import('../settings-cards/chat/core-whisper-card').then((m) => m.CoreWhisperCard),
   taboo: () => import('../settings-cards/system/taboo-card').then((m) => m.TabooCard),
   'character-generation': () => import('../settings-cards/system/character-generation-card').then((m) => m.CharacterGenerationCard),
@@ -64,6 +66,7 @@ export const SETTINGS_CARD_VIEWS: SettingsCardViewMap = {
   // Images
   'story-backgrounds': () => import('../settings-cards/chat/story-backgrounds-card').then((m) => m.StoryBackgroundsCard),
   'wardrobe-images': () => import('../settings-cards/chat/wardrobe-images-card').then((m) => m.WardrobeImagesCard),
+  'default-aesthetics': () => import('../settings-cards/system/default-aesthetics-card').then((m) => m.DefaultAestheticsCard),
   'image-description': () => import('../settings-cards/chat/image-description-card').then((m) => m.ImageDescriptionCard),
 
   // Games & Tools
