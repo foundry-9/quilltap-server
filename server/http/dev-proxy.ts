@@ -2,8 +2,8 @@
  * The Angular dev server behind the Node server (the Angular UI in
  * development; 5.0 port, spec 2 §5.2).
  *
- * `npm run dev` starts `ng serve` (`server/dev-angular.ts`). It listens on `QUILLTAP_NG_DEV_URL` (default
- * `http://127.0.0.1:4200`) and the browser never talks to it: every request
+ * `npm run dev` starts `ng serve` (`server/dev-angular.ts`). It listens on `QUILLTAP_NG_DEV_URL` (by
+ * default 1,200 above Quilltap's own port: 4200 for 3000) and the browser never talks to it: every request
  * that is not under `/api/`, and the dev server's reload socket, is sent on
  * from here. The browser's address is always the Node server's, so the origin
  * gate sees one origin and the Angular side needs no proxy configuration.
@@ -63,7 +63,7 @@ function standIn(status: number, text: string, extra: Record<string, string> = {
  * only after its first successful build, so one that `npm run dev` started and
  * that is still running is compiling, or waiting for an error to be fixed.
  */
-function unreachable(target: URL, error: unknown, ownPid: number | undefined): Response {
+function unreachable(target: URL, error: unknown, { ownPid, problem }: DevProxyOptions): Response {
   const context = { target: target.origin, error: getErrorMessage(error) };
   if (ownPid !== undefined && isPidAlive(ownPid)) {
     log.debug('The Angular dev server is still starting', context);
@@ -76,6 +76,7 @@ function unreachable(target: URL, error: unknown, ownPid: number | undefined): R
     );
   }
   log.warn('The Angular dev server did not answer', context);
+  if (problem !== undefined) return standIn(502, `The Angular app is not running.\n${problem}\n`);
   if (ownPid !== undefined) {
     return standIn(
       502,
@@ -93,13 +94,15 @@ function unreachable(target: URL, error: unknown, ownPid: number | undefined): R
 export interface DevProxyOptions {
   /** The dev server's process id, when `npm run dev` started it. */
   ownPid?: number;
+  /** Why `npm run dev` could not start one, and the cure. */
+  problem?: string;
   fetchImpl?: typeof fetch;
 }
 
 /** Answers a request that is not under `/api/` with the dev server's answer. */
 export function createDevProxyHandler(
   target: URL,
-  { ownPid, fetchImpl = fetch }: DevProxyOptions = {},
+  { ownPid, problem, fetchImpl = fetch }: DevProxyOptions = {},
 ): (request: Request) => Promise<Response> {
   return async (request) => {
     const { pathname, search } = requestUrl(request);
@@ -127,7 +130,7 @@ export function createDevProxyHandler(
       } as RequestInit);
     } catch (error) {
       if (request.signal.aborted) throw error;
-      return unreachable(target, error, ownPid);
+      return unreachable(target, error, { ownPid, problem });
     }
 
     const answer = new Headers();

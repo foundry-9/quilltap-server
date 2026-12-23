@@ -96,6 +96,10 @@ describe('prepareAngularPages and createPagesHandlerFor', () => {
     const source = await prepareAngularPages({ dev: true, env: { QUILLTAP_NG_DEV_URL: 'http://127.0.0.1:1' } })
     expect(source).toEqual({ ui: 'angular', devTarget: new URL('http://127.0.0.1:1') })
     expect(await prepareAngularPages({ dev: true, env: { QUILLTAP_NG_DEV_PID: '4321' } })).toMatchObject({ devServerPid: 4321 })
+    expect(await prepareAngularPages({ dev: true, env: { PORT: '3005', QUILLTAP_NG_DEV_PROBLEM: 'too old' } })).toMatchObject({
+      devTarget: new URL('http://127.0.0.1:4205'),
+      devServerProblem: 'too old',
+    })
     expect(typeof createPagesHandlerFor(source)).toBe('function')
   })
 

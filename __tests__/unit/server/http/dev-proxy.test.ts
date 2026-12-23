@@ -14,36 +14,47 @@ import { WebSocket, WebSocketServer } from 'ws'
 
 import { createDevProxyHandler, createDevProxyUpgrade } from '@/server/http/dev-proxy'
 import { ANGULAR_PAGE_CONTENT_SECURITY_POLICY } from '@/server/http/security-headers'
-import { DEFAULT_NG_DEV_URL, resolveNgDevUrl } from '@/server/ui-choice'
+import { defaultNgDevUrl, resolveNgDevUrl } from '@/server/ui-choice'
 
 const TARGET = new URL('http://127.0.0.1:4200')
 
 describe('resolveNgDevUrl', () => {
   it('defaults to the dev server on loopback', () => {
-    expect(DEFAULT_NG_DEV_URL).toBe('http://127.0.0.1:4200')
-    expect(resolveNgDevUrl(undefined).href).toBe('http://127.0.0.1:4200/')
-    expect(resolveNgDevUrl('  ').href).toBe('http://127.0.0.1:4200/')
+    expect(resolveNgDevUrl({}).href).toBe('http://127.0.0.1:4200/')
+    expect(resolveNgDevUrl({ QUILLTAP_NG_DEV_URL: '  ', PORT: '' }).href).toBe('http://127.0.0.1:4200/')
+  })
+
+  it.each([
+    ['3000', 4200],
+    ['3005', 4205],
+    ['3006', 4206],
+    ['65000', 63800],
+    ['0', 4200],
+    ['nonsense', 4200],
+  ])("gives a server on port %s its own, %i", (port, expected) => {
+    expect(defaultNgDevUrl(port)).toBe(`http://127.0.0.1:${expected}`)
+    expect(resolveNgDevUrl({ PORT: port }).port).toBe(String(expected))
   })
 
   it('takes another address', () => {
-    expect(resolveNgDevUrl('http://localhost:4300').origin).toBe('http://localhost:4300')
+    expect(resolveNgDevUrl({ QUILLTAP_NG_DEV_URL: 'http://localhost:4300', PORT: '3005' }).origin).toBe('http://localhost:4300')
   })
 
   it('refuses what is not an http(s) URL', () => {
-    expect(() => resolveNgDevUrl('not a url')).toThrow('QUILLTAP_NG_DEV_URL is not a URL')
-    expect(() => resolveNgDevUrl('file:///etc/passwd')).toThrow('must be an http: or https: URL')
+    expect(() => resolveNgDevUrl({ QUILLTAP_NG_DEV_URL: 'not a url' })).toThrow('QUILLTAP_NG_DEV_URL is not a URL')
+    expect(() => resolveNgDevUrl({ QUILLTAP_NG_DEV_URL: 'file:///etc/passwd' })).toThrow('must be an http: or https: URL')
   })
 })
 
 describe('createDevProxyHandler', () => {
-  function proxyWith(answer: Response | Error, ownPid?: number) {
+  function proxyWith(answer: Response | Error, ownPid?: number, problem?: string) {
     const calls: { url: string; init: RequestInit }[] = []
     const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
       calls.push({ url: String(input), init: init ?? {} })
       if (answer instanceof Error) throw answer
       return answer
     }) as typeof fetch
-    return { handle: createDevProxyHandler(TARGET, { ownPid, fetchImpl }), calls }
+    return { handle: createDevProxyHandler(TARGET, { ownPid, problem, fetchImpl }), calls }
   }
 
   it('asks the dev server for the same path and query, as itself', async () => {
@@ -113,6 +124,17 @@ describe('createDevProxyHandler', () => {
     const text = await res.text()
     expect(text).toContain('is being built')
     expect(text).not.toContain('dev:web')
+  })
+
+  it('says why npm run dev could not start one', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { handle } = proxyWith(new TypeError('fetch failed'), undefined, 'This Node is too old.')
+    const res = await handle(new Request('http://localhost:3000/'))
+    expect(res.status).toBe(502)
+    const text = await res.text()
+    expect(text).toContain('This Node is too old.')
+    expect(text).not.toContain('dev:web')
+    jest.restoreAllMocks()
   })
 
   it('says the dev server has stopped, and does not try again, once that process is gone', async () => {

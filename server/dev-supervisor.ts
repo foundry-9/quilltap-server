@@ -27,7 +27,9 @@
  *   before the first server, and keeps running while the server restarts; it
  *   stops when `npm run dev` ends, however that comes about. When something
  *   already answers at its address, that is used and none is started. Its
- *   output is printed with `[ng]` in front of each line. If it exits by itself
+ *   output is printed with `[ng]` in front of each line. When this Node is too
+ *   old for the Angular CLI none is started, and the terminal and the pages
+ *   say which Node is needed. If it exits by itself
  *   the server goes on, and its pages say so.
  *
  * This process loads nothing from `lib/` but the pure `process/withheld-env.ts`:
@@ -43,9 +45,9 @@ import path from 'node:path';
 
 import { loadEnvConfig } from '@next/env';
 
-import { isAnswering, planAngularDev, startAngularDevServer, type AngularDevServer } from './dev-angular';
+import { isAnswering, nodeProblem, planAngularDev, startAngularDevServer, type AngularDevServer } from './dev-angular';
 import { DEV_RESTART_FILES, decideOnServerExit } from './dev-restart';
-import { NG_DEV_PID_VARIABLE } from './ui-choice';
+import { NG_DEV_PID_VARIABLE, NG_DEV_PROBLEM_VARIABLE } from './ui-choice';
 
 const ROOT = process.cwd();
 const DEV_ENTRY = path.join(ROOT, 'server', 'dev.mts');
@@ -69,6 +71,8 @@ const digests = new Map<string, string | null>(DEV_RESTART_FILES.map((rel) => [r
 
 let server: ChildProcess | null = null;
 let angular: AngularDevServer | null = null;
+/** Why the Angular dev server could not be started, for the server to show on its pages. */
+let angularProblem: string | null = null;
 let startedAt = 0;
 let restartedAt = 0;
 let restarting = false;
@@ -100,7 +104,12 @@ async function startAngular(): Promise<void> {
     return;
   }
   if (await isAnswering(plan.url)) {
-    say(`Something already answers at ${plan.url.origin}; using it as the Angular dev server. If it belongs to another checkout, set QUILLTAP_NG_DEV_URL to a free port`);
+    say(`Something already answers at ${plan.url.origin}; using it as the Angular dev server. If that is not what you want, stop it or set QUILLTAP_NG_DEV_URL to a free port`);
+    return;
+  }
+  angularProblem = nodeProblem(ROOT);
+  if (angularProblem) {
+    say(`${angularProblem} Until then the API answers and no page loads`);
     return;
   }
   if (stopping) return;
@@ -127,7 +136,7 @@ function startServer(): void {
   startedAt = Date.now();
   const child = spawn(process.execPath, [DEV_ENTRY], {
     cwd: ROOT,
-    env: { ...process.env, [NG_DEV_PID_VARIABLE]: angular?.pid?.toString() },
+    env: { ...process.env, [NG_DEV_PID_VARIABLE]: angular?.pid?.toString(), [NG_DEV_PROBLEM_VARIABLE]: angularProblem ?? undefined },
     stdio: 'inherit',
   });
   server = child;

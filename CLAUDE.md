@@ -96,7 +96,7 @@ The code is built on chokepoints: for most decisions there is one function allow
 
 ### Working environment
 
-- Dev runs via `npm run dev` (nearly always running, holds the instance lock) at `http://localhost:3000/`; it starts the Angular dev server itself (`[ng]` lines, port 4200, not an address to open), and a save under `web/src` reaches the page; a saved change to a route or `lib/` is served by the next request, and a change to `server/main.ts`, `server/dev.mts`, `vite.config.mts` or `server/externals.json` restarts it. Track it by tailing `logs/combined.log` (UTC timestamps).
+- Dev runs via `npm run dev` (nearly always running, holds the instance lock) at `http://localhost:3000/`; it starts the Angular dev server itself (`[ng]` lines, 1,200 above its own port, not an address to open), and a save under `web/src` reaches the page; a saved change to a route or `lib/` is served by the next request, and a change to `server/main.ts`, `server/dev.mts`, `vite.config.mts` or `server/externals.json` restarts it. Track it by tailing `logs/combined.log` (UTC timestamps).
 - macOS dev: account for BSD tool variants; GNU coreutils and `gnu-sed` are installed under `g`-prefixed names (`gsed`, etc.).
 - Plan large changes with your most capable model and delegate well-specified subtasks to cheaper agents. Don't use `git stash` or worktrees with agents.
 

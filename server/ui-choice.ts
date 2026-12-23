@@ -1,6 +1,6 @@
 /**
  * Which UI the server answers pages with, and where the Angular dev server
- * is, read from the environment (`QUILLTAP_UI`, `QUILLTAP_NG_DEV_URL`).
+ * is, read from the environment (`QUILLTAP_UI`, `QUILLTAP_NG_DEV_URL`, `PORT`).
  *
  * Imports nothing, so that both readers can load it: `server/http/pages.ts`,
  * in the server, and `server/dev-supervisor.ts`, which must decide the same
@@ -18,12 +18,29 @@ export function resolveUi(value: string | undefined): QuilltapUi {
   throw new Error(`QUILLTAP_UI must be "react" or "angular", not "${value}"`);
 }
 
-/** Where `ng serve` listens unless `QUILLTAP_NG_DEV_URL` says otherwise. */
-export const DEFAULT_NG_DEV_URL = 'http://127.0.0.1:4200';
+/** Quilltap's port when `PORT` is unset, and the Angular dev server's beside it. */
+const DEFAULT_PORT = 3000;
+const DEFAULT_NG_PORT = 4200;
 
-/** The dev server's address from `QUILLTAP_NG_DEV_URL`; throws when it is not an `http:` or `https:` URL. */
-export function resolveNgDevUrl(value: string | undefined): URL {
-  const raw = value?.trim() || DEFAULT_NG_DEV_URL;
+/**
+ * Where `ng serve` listens when `QUILLTAP_NG_DEV_URL` is unset: as far above
+ * Quilltap's own port as 4200 is above 3000 (3005 gives 4205), so that two
+ * servers running at once never share one.
+ */
+export function defaultNgDevUrl(port: string | undefined): string {
+  const own = Number(port?.trim() || DEFAULT_PORT);
+  const offset = DEFAULT_NG_PORT - DEFAULT_PORT;
+  let ngPort = DEFAULT_NG_PORT;
+  if (Number.isInteger(own) && own > 0 && own <= 65_535) ngPort = own + offset <= 65_535 ? own + offset : own - offset;
+  return `http://127.0.0.1:${ngPort}`;
+}
+
+/**
+ * The Angular dev server's address, from `QUILLTAP_NG_DEV_URL` or, without it,
+ * from `PORT`; throws when the first is not an `http:` or `https:` URL.
+ */
+export function resolveNgDevUrl(env: Record<string, string | undefined>): URL {
+  const raw = env.QUILLTAP_NG_DEV_URL?.trim() || defaultNgDevUrl(env.PORT);
   let url: URL;
   try {
     url = new URL(raw);
@@ -42,3 +59,9 @@ export function resolveNgDevUrl(value: string | undefined): URL {
  * can tell a dev server that is still compiling from one nobody is running.
  */
 export const NG_DEV_PID_VARIABLE = 'QUILLTAP_NG_DEV_PID';
+
+/**
+ * Set by `npm run dev` on the server it starts when it could not start the
+ * Angular dev server at all: the reason and the cure, for the page to show.
+ */
+export const NG_DEV_PROBLEM_VARIABLE = 'QUILLTAP_NG_DEV_PROBLEM';

@@ -45,7 +45,7 @@ import type { Duplex } from 'node:stream';
 
 import { toError } from '@/lib/error-utils';
 import { logger } from '@/lib/logger';
-import { NG_DEV_PID_VARIABLE, resolveNgDevUrl } from '@/server/ui-choice';
+import { NG_DEV_PID_VARIABLE, NG_DEV_PROBLEM_VARIABLE, resolveNgDevUrl } from '@/server/ui-choice';
 
 import { createDevProxyHandler, createDevProxyUpgrade } from './dev-proxy';
 import { alreadySent, type NodeBindings } from './node-bridge';
@@ -102,21 +102,21 @@ export { resolveUi, type QuilltapUi } from '@/server/ui-choice';
  */
 export type PagesSource =
   | { ui: 'react'; nextHandle: NextRequestHandler }
-  /** Development: the Angular dev server the pages are relayed to, and its process id when `npm run dev` started it. */
-  | { ui: 'angular'; devTarget: URL; devServerPid?: number }
+  /** Development: the Angular dev server the pages are relayed to; its process id when `npm run dev` started it, or why it could not. */
+  | { ui: 'angular'; devTarget: URL; devServerPid?: number; devServerProblem?: string }
   /** Production: the Angular build's files, listed at start. */
   | { ui: 'angular'; files: StaticFiles };
 
 /** The pages handler over a {@link PagesSource}. */
 export function createPagesHandlerFor(source: PagesSource): NodePagesHandler {
   if (source.ui === 'react') return createPagesHandler(source.nextHandle);
-  const serve = 'devTarget' in source ? createDevProxyHandler(source.devTarget, { ownPid: source.devServerPid }) : createStaticHandler(source.files);
+  const serve = 'devTarget' in source ? createDevProxyHandler(source.devTarget, { ownPid: source.devServerPid, problem: source.devServerProblem }) : createStaticHandler(source.files);
   return (request) => serve(request);
 }
 
 export interface AngularPagesOptions {
   dev: boolean;
-  /** Read once, here: `QUILLTAP_NG_DEV_URL`, and the process id `npm run dev` passes on. */
+  /** Read once, here: `QUILLTAP_NG_DEV_URL` and `PORT`, and what `npm run dev` passes on. */
   env?: Record<string, string | undefined>;
   /** Where the Angular build is looked for. */
   cwd?: string;
@@ -131,10 +131,10 @@ export interface AngularPagesOptions {
 export async function prepareAngularPages(options: AngularPagesOptions): Promise<PagesSource> {
   const env = options.env ?? process.env;
   if (options.dev) {
-    const devTarget = resolveNgDevUrl(env.QUILLTAP_NG_DEV_URL);
+    const devTarget = resolveNgDevUrl(env);
     const devServerPid = Number(env[NG_DEV_PID_VARIABLE]) || undefined;
     log.info('Serving the Angular app from its dev server', { target: devTarget.origin, startedByNpmRunDev: devServerPid !== undefined });
-    return { ui: 'angular', devTarget, devServerPid };
+    return { ui: 'angular', devTarget, devServerPid, devServerProblem: env[NG_DEV_PROBLEM_VARIABLE] || undefined };
   }
   const root = await findStaticRoot(options.cwd);
   if (!root) {

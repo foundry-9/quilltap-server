@@ -9,7 +9,7 @@ import { createServer, type AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 
-import { isAnswering, planAngularDev, startAngularDevServer } from '@/server/dev-angular'
+import { isAnswering, nodeProblem, planAngularDev, startAngularDevServer } from '@/server/dev-angular'
 
 describe('planAngularDev', () => {
   it.each([undefined, '', 'angular'])('starts ng serve on the default address when QUILLTAP_UI is %p', (ui) => {
@@ -18,6 +18,10 @@ describe('planAngularDev', () => {
       url: new URL('http://127.0.0.1:4200'),
       ngArgs: ['serve', '--host', '127.0.0.1', '--port', '4200'],
     })
+  })
+
+  it('gives a server on another port its own', () => {
+    expect(planAngularDev({ PORT: '3005' })).toMatchObject({ url: new URL('http://127.0.0.1:4205') })
   })
 
   it.each([
@@ -40,6 +44,41 @@ describe('planAngularDev', () => {
     [{ NODE_ENV: 'production' }],
   ])('starts none for %p', (env) => {
     expect(planAngularDev(env)).toEqual({ kind: 'none' })
+  })
+})
+
+describe('nodeProblem', () => {
+  let dir: string
+  beforeAll(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-node-problem-'))
+    fs.mkdirSync(path.join(dir, 'node_modules/@angular/cli'), { recursive: true })
+    fs.writeFileSync(
+      path.join(dir, 'node_modules/@angular/cli/package.json'),
+      JSON.stringify({ engines: { node: '^22.22.3 || ^24.15.0 || >=26.0.0' } }),
+    )
+  })
+  afterAll(() => {
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  it.each(['22.22.3', '24.15.0', '24.19.0', '27.1.0'])('has nothing against Node %s', (version) => {
+    expect(nodeProblem(dir, version)).toBeNull()
+  })
+
+  it.each([
+    ['24.13.1', '24.15.0', 'nvm use 24'],
+    ['25.1.0', '26.0.0', 'nvm use 26'],
+  ])('says what Node %s lacks: %s', (version, needed, cure) => {
+    const problem = nodeProblem(dir, version)
+    expect(problem).toContain(`This is Node ${version}`)
+    expect(problem).toContain(`needs Node ${needed} or later`)
+    expect(problem).toContain(cure)
+    expect(problem).not.toContain('\n')
+  })
+
+  it('reads the installed CLI, and leaves a missing one to ng', () => {
+    expect(nodeProblem(process.cwd(), '18.0.0')).toContain('This is Node 18.0.0')
+    expect(nodeProblem(path.join(dir, 'nowhere'), '18.0.0')).toBeNull()
   })
 })
 
