@@ -8,7 +8,6 @@ import { expect, notPortedYet, test } from '../support/harness';
 import { makeProject, openCard, openProject } from './arrange';
 
 const CARDS: [lane: string, title: string][] = [
-  ['L16', 'Disguises (0)'],
   ['L7', 'History'],
 ];
 for (const [lane, title] of CARDS) {

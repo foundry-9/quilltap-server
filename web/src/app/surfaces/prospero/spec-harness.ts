@@ -71,6 +71,8 @@ export function projectServer(first: Partial<Project> = {}) {
       providerName: null,
       providers: [{ providerName: 'WIRE', displayName: 'The Wire', ready: true }],
     },
+    'GET /api/v1/projects/p1/disguises': { disguises: [] },
+    'GET /api/v1/projects/p1/disguises?action=folders': { folders: [] },
     'GET /api/v1/projects/p1/wardrobe': { wardrobeItems: [] },
     'GET /api/v1/projects/p1/wardrobe?action=folders': { folders: [] },
     'GET /api/v1/projects/p1/wardrobe?action=instructions': { content: '' },

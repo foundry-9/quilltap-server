@@ -2,10 +2,11 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 
 import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container';
 
-import { NotPortedNotice } from '../../../workspace/doors';
 import { injectAtlasList } from '../../atlas/atlas-data';
 import { AtlasDialog } from '../../atlas/atlas-dialog';
 import { injectInventoryList } from '../../inventory/inventory-data';
+import { injectDisguiseList } from '../../disguises/disguises-data';
+import { DisguisesDialog } from '../../disguises/disguises-dialog';
 import { InventoryDialog } from '../../inventory/inventory-dialog';
 import { EmbeddedPhotoGallery } from '../../library/embedded-photo-gallery';
 import { AestheticEditorField, type AestheticAutosave } from '../../settings-cards/system/aesthetic-editor-field';
@@ -15,7 +16,6 @@ import { WardrobeInstructionsSection } from '../../wardrobe/wardrobe-instruction
 import { PhysicalDescriptionCard } from '../cards/physical-description-card';
 import { CharacterPageContext } from '../page-context';
 import { SECTION_CARD } from '../section-card';
-import { injectDisguiseCount } from '../shelf-counts';
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -82,7 +82,7 @@ const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one 
 
     <qt-section-card title="Disguises" anchor="disguises" [description]="disguisesWords()">
       <ng-template qtCardActions>
-        <button type="button" class="qt-button-primary" [disabled]="page.readOnly()" (click)="notPorted.say('The Disguises library')">Open disguises</button>
+        <button type="button" class="qt-button-primary" [disabled]="page.readOnly()" (click)="disguisesDialog.open({ characterId: page.characterId() })">Open disguises</button>
       </ng-template>
       <p class="qt-text-small qt-text-secondary">
         False faces for {{ name }} to wear in a chat — a name, a manner and a look that are not their own. Only {{ name }} may be given the ones kept here; their groups’, the project’s and General’s shelves are open to them too. No character can read a word of any of them.
@@ -95,7 +95,7 @@ export class AppearanceSection {
   protected readonly wardrobe = inject(WardrobeDialog);
   protected readonly inventory = inject(InventoryDialog);
   protected readonly atlas = inject(AtlasDialog);
-  protected readonly notPorted = inject(NotPortedNotice);
+  protected readonly disguisesDialog = inject(DisguisesDialog);
   protected readonly guidelinesUrl = computed(() => `/api/v1/characters/${this.page.characterId()}?action=depiction-guidelines`);
   protected readonly guidelinesAutosave: AestheticAutosave = {
     run: (write) => this.page.autosave.run(write, 'The depiction guidelines could not be saved.'),
@@ -114,7 +114,8 @@ export class AppearanceSection {
     shared: true,
   });
   private readonly atlasEntries = injectAtlasList(() => ({ scope: 'character', id: this.page.characterId() }), { includeArchived: false }).entries;
-  private readonly disguises = injectDisguiseCount(this.page.characterId);
+  private readonly disguises = injectDisguiseList(() => ({ scope: 'character', id: this.page.characterId() }), { includeArchived: false })
+    .disguises;
 
   protected readonly wardrobeWords = computed(() => {
     if (!this.garments.fetched()) return 'What they own and what they may borrow.';
@@ -134,6 +135,6 @@ export class AppearanceSection {
   protected readonly inventoryWords = computed(() => `${counted(this.objects().length, 'object', 'objects')} within ${this.page.name()}'s reach.`);
   protected readonly atlasWords = computed(() => `${counted(this.atlasEntries().length, 'entry', 'entries')} in ${this.page.name()}'s private atlas.`);
   protected readonly disguisesWords = computed(
-    () => `${counted(this.disguises(), 'disguise', 'disguises')} kept in ${this.page.name()}'s own vault.`,
+    () => `${counted(this.disguises().length, 'disguise', 'disguises')} kept in ${this.page.name()}'s own vault.`,
   );
 }

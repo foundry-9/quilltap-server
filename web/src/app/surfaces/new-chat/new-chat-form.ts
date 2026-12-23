@@ -28,6 +28,7 @@ import { Icon } from '../../ui/icon';
 import { ImageProfilePicker } from '../../ui/image-profile-picker';
 import { booleanCodec, persistentState } from '../../ui/persistent-state';
 import { SubpromptPicker } from '../character/subprompts/subprompt-picker';
+import { DisguiseSelector } from '../disguises/disguise-selector';
 import { ScenarioBrowserDialog } from '../scenarios/scenario-browser-dialog';
 import { ScenarioBuilderDialog } from '../scenarios/scenario-builder-dialog';
 import { injectScenarioRefBody } from '../scenarios/scenario-ref-body';
@@ -48,15 +49,16 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
  * each control writes an override, never a default.
  *
  * The slots of other lanes are marked in the template where React draws the
- * piece, each with what it reads and what it calls: the off-duty
- * hint (L5), "Arrives as" (L16). The scenario text is the rich editor alone; the
- * Markdown field's toolbar and source view are L8's.
+ * piece, each with what it reads and what it calls: the off-duty hint (L5).
+ * The scenario text is the rich editor alone; the Markdown field's toolbar and
+ * source view are L8's.
  */
 @Component({
   selector: 'qt-new-chat-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     AutonomousRoomCard,
+    DisguiseSelector,
     Icon,
     ImageProfilePicker,
     OutfitSelector,
@@ -382,9 +384,16 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
               (selectionsChanged)="store.setOutfitSelections($event)"
             />
           }
-          <!-- Slot, when there is a cast: DisguiseSelector (components/disguises, L16), the same seats; reads
-               store.defaults()?.disguiseModes and previousDisguises, answers with
-               store.setDisguiseSelections(selections). -->
+          @if (outfitCharacters().length > 0) {
+            <qt-disguise-selector
+              [characters]="outfitCharacters()"
+              [defaultModes]="store.defaults()?.disguiseModes"
+              [previousDisguises]="store.defaults()?.previousDisguises"
+              [disabled]="store.creating()"
+              [projectId]="store.selectedProjectId()"
+              (selectionsChanged)="store.setDisguiseSelections($event)"
+            />
+          }
 
           @if (!isAutonomous()) {
             <div>

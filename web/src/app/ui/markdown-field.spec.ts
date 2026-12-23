@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import type { ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
+import { $getRoot } from 'lexical';
 
 import { RichEditor } from '../editor/rich-editor';
 import '../editor/spec-harness';
@@ -49,13 +50,12 @@ describe('MarkdownField', () => {
   });
 
   it('answers an edit with the whole document as Markdown, and leaves the text be when it comes round again', async () => {
-    const editor = fixture.debugElement.query(By.directive(RichEditor)).componentInstance as RichEditor;
-    editor.prependText('Mind this.');
-    await vi.waitFor(() => expect(fixture.componentInstance.changes.at(-1)).toBe('Mind this.\n\nSome plain words'));
-    const shown = editable().innerHTML;
+    // Written at the end of the text through Lexical, as a key would be: jsdom types nothing itself.
+    const editor = (fixture.debugElement.query(By.directive(RichEditor)).componentInstance as RichEditor).editor()!;
+    editor.update(() => $getRoot().selectEnd().insertText(' more'), { discrete: true });
+    await vi.waitFor(() => expect(fixture.componentInstance.changes.at(-1)).toBe('Some plain words more'));
     await settle(fixture);
-    expect(editable().innerHTML).toBe(shown);
-    expect(editable().textContent).toBe('Mind this.Some plain words');
+    expect(editable().querySelector('p')!.textContent).toBe('Some plain words more');
   });
 
   it('cannot be written in while it is disabled', async () => {

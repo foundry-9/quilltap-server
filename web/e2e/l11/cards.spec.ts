@@ -177,6 +177,15 @@ test('the Atlas opens on what only they know', async ({ page, instance }) => {
   await expect(page.getByRole('dialog').filter({ hasText: 'Atlas' })).toContainText('Barnabas Yarrow');
 });
 
+test('the Disguises open on their own shelf', async ({ page, instance }) => {
+  const made = await makeCharacter(instance, 'Marcus Teale');
+  await openPage(page, made, 'Marcus Teale');
+  await section(page, 'Appearance');
+  await expect(card(page, 'Disguises')).toContainText("0 disguises kept in Marcus Teale's own vault.");
+  await page.getByRole('button', { name: 'Open disguises' }).click();
+  await expect(page.getByRole('dialog').filter({ hasText: 'New disguise' })).toContainText('Marcus Teale');
+});
+
 test('the depiction guidelines and the timestamps save themselves', async ({ page, instance }) => {
   const made = await makeCharacter(instance, 'Lavinia Croft');
   await openPage(page, made, 'Lavinia Croft');

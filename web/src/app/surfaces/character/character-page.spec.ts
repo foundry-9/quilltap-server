@@ -8,6 +8,7 @@ import { clearBody, settle } from '../../testing/dom';
 import { button, buttons, dialog, field, mountAurora, text, type } from '../aurora/spec-harness';
 import { WorkspaceBackdropRegistry } from '../../workspace/workspace-backdrop';
 import { AtlasDialog } from '../atlas/atlas-dialog';
+import { DisguisesDialog } from '../disguises/disguises-dialog';
 import { InventoryDialog } from '../inventory/inventory-dialog';
 import { NewChatDialogs } from '../new-chat/new-chat-dialogs';
 import { CharacterHeader, type HeaderAction } from './character-header';
@@ -222,6 +223,15 @@ describe('qt-character-page', () => {
     await bed.until(() => expect(puts(bed).at(-1)).toEqual({ defaultTimestampConfig: { ...own, mode: 'START_ONLY' } }));
     modes().find((one) => one.value === 'NONE')!.click();
     await bed.until(() => expect(puts(bed).at(-1)).toEqual({ defaultTimestampConfig: null }));
+  });
+
+  it('Appearance: the Disguises are counted, and open on their own shelf', async () => {
+    const shelf = { [`GET ${DETAIL}/disguises`]: { disguises: [{ id: 'd1', name: 'The Harbour Master' }] } };
+    const bed = await openPage(server({}, shelf).routes, { initialSection: 'appearance' });
+    await bed.until(() => expect(text(card('Disguises'))).toContain("1 disguise kept in Ada's own vault."));
+    const open = vi.spyOn(TestBed.inject(DisguisesDialog), 'open').mockImplementation(() => undefined);
+    button('Open disguises').click();
+    expect(open).toHaveBeenCalledWith({ characterId: ID });
   });
 
   it('Appearance: the depiction guidelines want a vault to be kept in', async () => {

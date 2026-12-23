@@ -80,6 +80,7 @@ const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }
     { route: '/api/v1/disguises/[disguiseId]', actions: ['held-mail', 'discard-held-mail'] },
     { route: '/api/v1/characters/[id]/disguises/[disguiseId]', actions: ['held-mail', 'discard-held-mail'] },
   ],
+  'web/src/app/surfaces/disguises/disguises-data.ts': [{ route: '/api/v1/disguises', actions: ['move-to-tier', 'copy-to-tier'] }],
   'packages/quilltap/lib/db-commands.js': [{ route: '/api/v1/characters/[id]', actions: ['archive', 'rehydrate'] }],
   'packages/quilltap/lib/docs-commands.js': [
     {

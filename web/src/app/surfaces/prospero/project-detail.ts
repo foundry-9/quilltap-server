@@ -11,6 +11,7 @@ import { injectDynamicBackground } from '../home/dynamic-background';
 import { ProjectAtlasCard } from './cards/atlas-card';
 import { ProjectCharactersCard } from './cards/characters-card';
 import { ProjectChatsSection } from './cards/chats-section';
+import { ProjectDisguisesCard } from './cards/disguises-card';
 import { ProjectFilesCard } from './cards/files-card';
 import { ProjectImageGenerationCard } from './cards/image-generation-card';
 import { ProjectInventoryCard } from './cards/inventory-card';
@@ -42,6 +43,7 @@ import { injectProjectDetail } from './project-detail-data';
     ProjectAtlasCard,
     ProjectCharactersCard,
     ProjectChatsSection,
+    ProjectDisguisesCard,
     ProjectFilesCard,
     ProjectHeader,
     ProjectImageGenerationCard,
@@ -100,7 +102,11 @@ import { injectProjectDetail } from './project-detail-data';
             (toggled)="cards.toggle('inventory')"
           />
           <qt-project-atlas-card [projectId]="project.id" [expanded]="open.atlas" (toggled)="cards.toggle('atlas')" />
-          <!-- Slot (L16): the Disguises card, open.disguises. -->
+          <qt-project-disguises-card
+            [projectId]="project.id"
+            [expanded]="open.disguises"
+            (toggled)="cards.toggle('disguises')"
+          />
           <!-- Slot (L7): the History card, open.history. -->
           <qt-project-characters-card
             [project]="project"

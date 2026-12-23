@@ -147,7 +147,7 @@ test('the cards are shut on a second visit, and open one by one', async ({ page,
   const id = await makeProject(instance, 'The Umbrella Stand');
   await openProject(page, id, 'The Umbrella Stand');
   await page.reload();
-  for (const title of ['Files', 'The Scriptorium', 'Scenarios', 'Wardrobe', 'Inventory', 'The Atlas', 'Characters', 'Model Behavior', 'Project Settings', 'Image Generation']) {
+  for (const title of ['Files', 'The Scriptorium', 'Scenarios', 'Wardrobe', 'Inventory', 'The Atlas', 'Disguises', 'Characters', 'Model Behavior', 'Project Settings', 'Image Generation']) {
     await expect(cardHead(page, title)).toHaveAttribute('aria-expanded', 'false');
   }
   await openCard(page, 'Files');
@@ -164,6 +164,8 @@ test('the cards are shut on a second visit, and open one by one', async ({ page,
   await expect(inventory.getByRole('searchbox').first()).toBeVisible();
   const atlas = await openCard(page, /^The Atlas/);
   await expect(atlas.getByRole('searchbox').first()).toBeVisible();
+  const disguises = await openCard(page, /^Disguises/);
+  await expect(disguises.getByRole('searchbox').first()).toBeVisible();
 });
 
 test('a chat is listed, opened, and taken out of the project', async ({ page, instance }) => {

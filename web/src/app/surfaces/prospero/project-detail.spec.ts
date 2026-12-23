@@ -351,6 +351,13 @@ describe('qt-project-detail', () => {
     await bed.until(() => expect(text(header(bed, 'The Atlas'))).toContain('The Atlas (1)'));
   });
 
+  it('counts the disguises on the project’s own shelf', async () => {
+    const disguise = { id: 'd1', name: 'The Harbour Master', aliases: [], archived: false, origin: { scope: 'project', id: 'p1', name: 'The Harbour Almanac' } };
+    const bed = await show({ ...projectServer().routes, 'GET /api/v1/projects/p1/disguises': { disguises: [disguise] } });
+    await bed.until(() => expect(text(header(bed, 'Disguises'))).toContain('Disguises (1)'));
+    expect(text(card(bed, 'Disguises'))).toContain('The Harbour Master');
+  });
+
   it('sets the chats in two columns while the wide layout is on', async () => {
     const server = projectServer();
     server.setChats([chat('1')]);

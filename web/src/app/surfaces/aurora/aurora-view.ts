@@ -19,9 +19,9 @@ import { Icon } from '../../ui/icon';
 import { PageTitle } from '../../ui/page-title';
 import { HIDES_BY_TAGS } from '../../ui/quick-hide-rule';
 import { ToastService } from '../../ui/toast.service';
-import { NotPortedNotice } from '../../workspace/doors';
 import { WorkspaceTabRef, inTabDrilldown } from '../../workspace/workspace-tab';
 import { CharacterPage } from '../character/character-page';
+import { DisguisesDialog } from '../disguises/disguises-dialog';
 import { CharacterCard, type CardProfile, type CharacterSwitch } from './character-card';
 import { CharacterDeleteDialog } from './character-delete-dialog';
 import { CharacterImportDialog } from './character-import-dialog';
@@ -134,7 +134,7 @@ const WITH_ARCHIVED: CharactersListFilters = { archived: 'include' };
               type="button"
               class="qt-button qt-toolbar-button"
               title="The library of false faces: General's shelf, and every character's, group's and project's"
-              (click)="notPorted.say('The Disguises library')"
+              (click)="disguises.open()"
             >
               <qt-icon name="mask" class="w-4 h-4" />
               Disguises
@@ -222,7 +222,7 @@ export class AuroraView {
   private readonly dialogs = inject(DialogService);
   private readonly hidesByTags = inject(HIDES_BY_TAGS);
   private readonly tab = inject(WorkspaceTabRef, { optional: true });
-  protected readonly notPorted = inject(NotPortedNotice);
+  protected readonly disguises = inject(DisguisesDialog);
   protected readonly backgroundStyle = injectSubsystemBackgroundStyle('aurora');
 
   protected readonly drilldown = inTabDrilldown(() => (this.tab?.tab().payload as AuroraTabPayload | undefined)?.groupId);

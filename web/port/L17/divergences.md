@@ -47,11 +47,9 @@ The Scriptorium card is `qt-group-linked-stores-card` (`web/src/app/surfaces/aur
 
 Spec 3 §4.4: this lane owns the slot, the lane named owns what goes in it, and whichever merges second wires the two. These are open, not one of the three accepted reasons; each stays here until then. Each slot is a comment in the template named, and `web/e2e/l17/project-slots.spec.ts` has a `notPortedYet` flow for each, to be deleted with the wiring.
 
-- `string: Disguises (` — open on L16: the Disguises card is not drawn (`DisguisesPanel`). The slot follows the Atlas card.
-
 Missing pieces the census does not count, since their words are in the other lane's files:
 
-- The History card (`HistoryCard`, L7): `project-detail.ts`, after the Disguises card's slot.
+- The History card (`HistoryCard`, L7): `project-detail.ts`, after the Disguises card.
 - The tool settings dialog behind Configure (`ProjectToolSettingsModal`, L6) and the state editor behind View/Edit (`StateEditorModal`, L6): `cards/model-behavior-card.ts` and `cards/settings-card.ts`. The buttons say they are not ported.
 - Quick-hide: the roster asks `HIDES_BY_TAGS` and the chats ask `QuickHideState.shouldHideChat` (`web/src/app/data/quick-hide.ts`). Nothing is hidden until L7 provides that state.
 - The instructions editor's formatting toolbar, its "edit source" toggle and its `:` and `\` typeaheads: `MarkdownLexicalEditor` (`components/markdown-editor`, L8). `cards/settings-card.ts` mounts `qt-rich-editor` alone in the same frame.
