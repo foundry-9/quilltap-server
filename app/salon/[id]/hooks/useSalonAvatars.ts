@@ -8,12 +8,10 @@ import { queryKeys } from '@/lib/query/keys'
 import { useRealtimeFallbackPoll, useRealtimeRefetchInterval, useRealtimeTopic } from '@/hooks/useRealtime'
 import { showErrorToast, showInfoToast } from '@/lib/toast'
 import { useOpenTasksQueueAction } from '@/components/tools/tasks-queue/hooks/useOpenTasksQueueAction'
-import { BRAHMA_CARINA_ANSWERER_ID } from '@/lib/services/carina/brahma-answerer'
-import { staffAvatar } from '@/lib/chat/staff-display-names'
-import { avatarAt, indexAvatarTimeline, type SalonAvatarSegment } from '@/lib/chat/salon-avatar'
+import { resolveMessageAvatar } from '@/lib/ui/salon/message-avatar'
+import { indexAvatarTimeline, type SalonAvatarSegment } from '@/lib/chat/salon-avatar'
 import { EMPTY_DISGUISE_OVERLAY, type DisguiseOverlay } from '@/lib/hooks/use-disguise-ledger'
-import type { Chat, CharacterData, Message } from '@/components/chat/types'
-import type { useParticipants } from './useParticipants'
+import type { Chat, Message } from '@/components/chat/types'
 
 /** Fallback re-read cadence for the avatar watch, while the socket is down. */
 const AVATAR_POLL_INTERVAL_MS = 5000
@@ -33,13 +31,11 @@ export function useSalonAvatars({
   chatId: id,
   chat,
   fetchChat,
-  participants,
   disguises = EMPTY_DISGUISE_OVERLAY,
 }: {
   chatId: string
   chat: Chat | null
   fetchChat: () => Promise<void>
-  participants: Pick<ReturnType<typeof useParticipants>, 'getParticipantById' | 'getFirstUserCharacter' | 'getFirstCharacter'>
   /** The chat's disguise overlay (`useDisguiseLedger`); empty when nobody is disguised. */
   disguises?: DisguiseOverlay
 }) {
@@ -141,140 +137,20 @@ export function useSalonAvatars({
     [avatarTimelineQuery.data],
   )
 
-  /**
-   * A character's face at the moment of one message. When the timeline
-   * answers, its URL stands alone (the enriched `defaultImage` would win in
-   * `<Avatar>` and carries the chat's current look). Otherwise the
-   * character's current avatar, exactly as before the timeline existed.
-   */
-  const faceAt = useCallback((
-    character: { id: string; avatarUrl?: string | null; defaultImage?: CharacterData['defaultImage'] | null },
-    message: Message,
-  ): { avatarUrl: string | null; defaultImage: CharacterData['defaultImage'] | null; placeholder?: boolean } => {
-    const answer = avatarAt(avatarTimelineIndex, character.id, message.createdAt, character.avatarUrl ?? null)
-    if (answer.from === 'character-current') {
-      return { avatarUrl: character.avatarUrl ?? null, defaultImage: character.defaultImage ?? null }
-    }
-    // A disguise with no portrait yet: the mask, never the character's face.
-    if (answer.placeholder) return { avatarUrl: null, defaultImage: null, placeholder: true }
-    return { avatarUrl: answer.url, defaultImage: null }
-  }, [avatarTimelineIndex])
-
-  /**
-   * A seat's line under the name in force when it was written. A disguised
-   * line takes the disguise's name (no title) and carries `disguise` for the
-   * mask glyph; any other line is left as it was.
-   */
-  const asSpoken = useCallback(<T extends { name: string; title: string | null | undefined }>(
-    participantId: string | null | undefined,
-    message: Message,
-    avatar: T,
-  ): T & { disguise?: { name: string; wearerName: string } } => {
-    const disguiseName = disguises.nameAt(participantId, message.createdAt)
-    if (!disguiseName) return avatar
-    return { ...avatar, name: disguiseName, title: null, disguise: { name: disguiseName, wearerName: avatar.name } }
-  }, [disguises])
-
   // Read off the chat once, so the memo below names exactly what it uses.
   const chatParticipants = chat?.participants
   const offSceneCharacters = chat?.offSceneCharacters
   const chatUser = chat?.user
-  // The participant helpers are stable callbacks; the object holding them is
-  // not, so the memo below names the helpers.
-  const { getParticipantById, getFirstUserCharacter, getFirstCharacter } = participants
 
-  /**
-   * A character named by id — a seated participant (wearing the face of the
-   * moment) else an off-scene card — or undefined when neither knows them.
-   */
-  const castMemberAvatar = useCallback((characterId: string, message: Message) => {
-    const participant = chatParticipants?.find(p => p.character?.id === characterId)
-    if (participant?.character) {
-      return asSpoken(participant.id, message, {
-        name: participant.character.name,
-        characterId: participant.character.id,
-        title: participant.character.title ?? null,
-        ...faceAt(participant.character, message),
-      })
-    }
-    const offScene = offSceneCharacters?.find(c => c.id === characterId)
-    if (offScene) {
-      return { name: offScene.name, title: offScene.title, avatarUrl: offScene.avatarUrl, defaultImage: null }
-    }
-    return undefined
-  }, [chatParticipants, offSceneCharacters, faceAt, asSpoken])
-
-  const getMessageAvatar = useCallback((message: Message) => {
-    // Ad-hoc announcement bubble (Insert Announcement composer button), or a
-    // Pascal outcome its tool has the rolling character announce
-    // (`announceAsCharacter`). customAnnouncer takes precedence over
-    // systemSender: when both are set, the named speaker wears the bubble.
-    if (message.customAnnouncer) {
-      if (message.customAnnouncer.kind === 'character' && message.customAnnouncer.characterId) {
-        const known = castMemberAvatar(message.customAnnouncer.characterId, message)
-        if (known) return known
-        // Character no longer exists; render with a placeholder name so the
-        // bubble is still legible.
-        return { name: 'Off-scene character', title: null, avatarUrl: null, defaultImage: null }
-      }
-      if (message.customAnnouncer.kind === 'custom') {
-        return {
-          name: message.customAnnouncer.displayName || 'Announcement',
-          title: null,
-          avatarUrl: null,
-          defaultImage: null,
-        }
-      }
-    }
-    // Staff-authored messages render with the member's own name and face,
-    // from the one table in lib/chat/staff-display-names.ts. Carina (null
-    // there) and an unrecognised sender fall through.
-    const staff = staffAvatar(message.systemSender)
-    if (staff) {
-      return { ...staff, defaultImage: null }
-    }
-    // Carina (inline LLM queries): a reference answer renders with the ANSWERER
-    // character's own avatar — there is no dedicated Carina staff avatar. Resolve
-    // them via carinaMeta.answererId among participants, then off-scene cards,
-    // then a legible placeholder.
-    if (message.systemSender === 'carina') {
-      const answererId = message.carinaMeta?.answererId
-      // The Brahma Console pseudocharacter has no character record; render its
-      // reference card with the dedicated Brahma name + avatar.
-      if (answererId === BRAHMA_CARINA_ANSWERER_ID) {
-        return { name: 'Brahma', title: null, avatarUrl: '/images/avatars/brahma-avatar.webp', defaultImage: null }
-      }
-      if (answererId) {
-        const known = castMemberAvatar(answererId, message)
-        if (known) return known
-      }
-      return { name: 'Carina', title: null, avatarUrl: null, defaultImage: null }
-    }
-    if (message.participantId) {
-      const participant = getParticipantById(message.participantId)
-      if (participant) {
-        if (participant.type === 'CHARACTER' && participant.character) {
-          return asSpoken(participant.id, message, { name: participant.character.name, characterId: participant.character.id, title: participant.character.title, ...faceAt(participant.character, message) })
-        }
-      }
-    }
-    if (message.role === 'USER') {
-      const userChar = getFirstUserCharacter()
-      if (userChar) {
-        const seatId = chatParticipants?.find(p => p.character?.id === userChar.id)?.id
-        return asSpoken(seatId, message, { name: userChar.name, characterId: userChar.id, title: userChar.title, ...faceAt(userChar, message) })
-      } else if (chatUser) {
-        return { name: chatUser.name || 'User', title: null, avatarUrl: chatUser.image ?? null, defaultImage: null }
-      }
-    } else if (message.role === 'ASSISTANT') {
-      const character = getFirstCharacter()
-      if (character) {
-        const seatId = chatParticipants?.find(p => p.character?.id === character.id)?.id
-        return asSpoken(seatId, message, { name: character.name, characterId: character.id, title: character.title, ...faceAt(character, message) })
-      }
-    }
-    return null
-  }, [getParticipantById, getFirstUserCharacter, getFirstCharacter, chatUser, castMemberAvatar, faceAt, asSpoken, chatParticipants])
+  // Who each bubble is drawn as: `lib/ui/salon/message-avatar.ts`, which the
+  // Angular Salon shares (5.0 port).
+  const getMessageAvatar = useCallback((message: Message) => resolveMessageAvatar({
+    participants: chatParticipants,
+    offSceneCharacters,
+    user: chatUser,
+    timeline: avatarTimelineIndex,
+    nameAt: (participantId, at) => disguises.nameAt(participantId, at),
+  }, message), [chatParticipants, offSceneCharacters, chatUser, avatarTimelineIndex, disguises])
 
   return { handleRegenerateAvatar, getMessageAvatar }
 }
