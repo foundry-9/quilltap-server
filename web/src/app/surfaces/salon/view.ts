@@ -29,6 +29,8 @@ import { reportWorkspaceBackdrop } from '../../workspace/workspace-backdrop';
 import { WorkspacePortals, WorkspaceTabRef, portalKey, tabTitle } from '../../workspace/workspace-tab';
 import { WorkspaceService } from '../../workspace/workspace.service';
 import { DISGUISE_OVERLAY } from '../disguises/disguise-overlay';
+import { ChatDocuments } from '../document/chat-documents';
+import { SalonDocuments } from '../document/salon-documents';
 import { TerminalMode } from '../terminal/terminal-mode';
 import { TerminalPane } from '../terminal/terminal-pane';
 import { TerminalSessionPicker } from '../terminal/terminal-session-picker';
@@ -39,7 +41,7 @@ import { MessageReveal } from './message-reveal';
 import { SalonOwnDialogs } from './own-dialogs';
 import { PortalPane } from './portal-pane';
 import { RoomControls } from './room-controls';
-import { SalonDialogs, SalonDialogsOutlet } from './salon-dialogs';
+import { SalonDialogsOutlet } from './salon-dialogs';
 import { SALON_PIECES } from './salon-pieces';
 import { SALON_LOADERS } from './salon-places';
 import { SALON_PROVIDERS, SalonSession } from './salon-session';
@@ -69,6 +71,7 @@ const MAX_SPOKEN_CHARS = 300;
     DialogPaneForTab,
     PortalPane,
     SalonDialogsOutlet,
+    SalonDocuments,
     SalonOwnDialogs,
     SalonSlot,
     SkipBanner,
@@ -86,6 +89,7 @@ const MAX_SPOKEN_CHARS = 300;
     // The room's disguises, for the drawer's cards and Compose Mail (L16's token).
     { provide: DISGUISE_OVERLAY, useFactory: () => inject(SalonSession).disguises },
     AutoScroll,
+    ChatDocuments,
     MessageReveal,
     RoomControls,
     TerminalMode,
@@ -128,6 +132,7 @@ const MAX_SPOKEN_CHARS = 300;
               }
             </div>
           </div>
+          <qt-salon-documents />
           @if (terminalPane(); as pane) {
             <qt-portal-pane [target]="pane.target" [qtDialogPaneForTab]="pane.tabId">
               <qt-terminal-pane
@@ -165,7 +170,6 @@ const MAX_SPOKEN_CHARS = 300;
 export class SalonView {
   protected readonly session = inject(SalonSession);
   protected readonly terminal = inject(TerminalMode);
-  private readonly dialogs = inject(SalonDialogs);
   private readonly scroll = inject(AutoScroll);
   private readonly toasts = inject(ToastService);
   private readonly workspace = inject(WorkspaceService);
@@ -300,7 +304,6 @@ export class SalonView {
   /** Only the Salon in front (or whose terminal is) answers its chords; the others are kept alive behind it (#263). */
   private answerKeys(): void {
     const enabled = () => salonOwnsKeyboard(this.workspace.state(), this.tab.id);
-    shortcut('salon.toggle-document', () => void this.dialogs.open('document-picker'), { enabled });
     shortcut(
       'salon.toggle-terminal',
       () => {

@@ -125,7 +125,7 @@ export class SalonOwnDialogs {
     inject(DestroyRef).onDestroy(() => {
       if (this.later !== null) clearTimeout(this.later);
     });
-    // L8's dialog answers it through ComposerState; without that dialog the file is not taken.
+    // L8's dialog answers it through ComposerState; where nobody provides that dialog (a spec) the file is not taken.
     effect(() => {
       if (!this.session.composer.conflict()) return;
       untracked(() => {

@@ -167,6 +167,8 @@ export class HelpChatComposer implements OnInit {
       const field = this.field()?.nativeElement;
       if (!field) return;
       untracked(() => {
+        // Written here too: words that come straight back after a send are the bound value of before, so they would not be drawn.
+        field.value = this.text();
         this.fit(field);
         field.focus();
         field.setSelectionRange(field.value.length, field.value.length);

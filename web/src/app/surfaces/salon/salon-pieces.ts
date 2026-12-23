@@ -13,8 +13,12 @@
 import type { SalonLoaders } from './salon-places';
 
 export const SALON_PIECES: SalonLoaders = {
-  pieces: {},
+  pieces: {
+    'formatting-toolbar': () => import('../document/salon-pieces').then((m) => m.SalonFormattingToolbar),
+  },
   dialogs: {
     disguise: () => import('./change-of-face').then((m) => m.SalonChangeOfFace),
+    'document-picker': () => import('../document/salon-pieces').then((m) => m.SalonDocumentPicker),
+    'file-conflict': () => import('../document/salon-pieces').then((m) => m.SalonFileConflict),
   },
 };
