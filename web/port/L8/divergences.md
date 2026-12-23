@@ -59,4 +59,3 @@ React's side is left as it is; each of these is a loss of text or a wrong mark i
 The same on both UIs, and kept:
 
 - **A document opened by a `qtap://` link gets its tab in the pane that has the focus,** over the chat; one opened from the picker goes opposite the chat. The composer's button goes on saying "Open document" until the chat is next read.
-- **A reader at the end of a long chat is left some way above it when a document opens beside it,** because the narrower lines are taller. The Salon's scroller (L3) follows a change of height only.
