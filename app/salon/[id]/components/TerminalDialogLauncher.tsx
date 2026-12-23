@@ -3,15 +3,10 @@
 import { useState } from 'react'
 import { Terminal } from '@/components/terminal/Terminal'
 import { TerminalEmbedActions, useTerminalEmbedControls } from '@/components/terminal/useTerminalEmbedControls'
+import { terminalStateText } from '@/lib/ui/terminal/embed'
 import { CallBoardDialog } from './CallBoardDialog'
 
-/** How the session stands, in words, for the entry. */
-export function terminalStateText(exited: boolean, state: string): string {
-  if (exited) return 'The session has ended.'
-  if (state === 'live') return 'The session is running.'
-  if (state === 'connecting') return 'Reaching the session…'
-  return 'The session cannot be reached.'
-}
+export { terminalStateText }
 
 /**
  * An Ariel terminal announced on the Call Board. The column is too narrow for
