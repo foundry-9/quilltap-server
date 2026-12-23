@@ -17,16 +17,9 @@ import {
   type FileEffectStore,
 } from '@/lib/pascal/custom-tool.types'
 import type { DraftFileGesture } from '@/lib/pascal/tool-draft'
+import { FILE_STORES, type FileEffectField } from '@/lib/ui/custom-tools/effects'
 
-/** The store choices, in the order the select offers them. */
-const FILE_STORES: ReadonlyArray<{ value: FileEffectStore; label: string }> = [
-  { value: 'project', label: 'The chat’s project' },
-  { value: 'character', label: 'The rolling character’s vault' },
-  { value: 'general', label: 'Quilltap General' },
-]
-
-/** A filing field an issue can land on. */
-export type FileEffectField = 'folder' | 'title' | 'content'
+export type { FileEffectField }
 
 interface FileEffectFieldsProps {
   /** Used to give each control a stable id for its label. */

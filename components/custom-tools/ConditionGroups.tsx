@@ -13,21 +13,11 @@
 
 import { Fragment, useState, type ReactNode } from 'react'
 import { groupsOf, type ConditionJoiner } from '@/lib/pascal/tool-draft'
+import { judgeLineSlotEdit } from '@/lib/ui/custom-tools/conditions'
 
 /**
- * The one-key-per-line rule, for both chip lists. One comparator object
- * carries each key once, so an edit that would put a chip on the same slot as
- * another chip of its line is refused and `describe`d in `notice`; another
- * line is another object, and may repeat it.
- *
- * Typing is the exception (#266). A key is typed a character at a time, and
- * on the way to `hp_max` it passes through `hp` — refusing that keystroke
- * would make the key untypeable. So an edit `isKeyEdit` says only changes the
- * typed key is always applied; while it collides the notice stays up (and
- * `validateDraft` refuses the save), and it clears once the key moves on. An
- * edit that leaves a colliding chip's slot alone (its operand) is applied
- * too. Only a discrete change that *lands* on a taken slot — a subject or
- * comparator picked from a list — is refused.
+ * The one-key-per-line rule (`judgeLineSlotEdit`), for both chip lists: an
+ * edit it refuses is `describe`d in `notice` and goes no further.
  */
 export function useLineSlotGuard<C extends { id: string; joiner?: ConditionJoiner }>(
   conditions: readonly C[],
@@ -38,10 +28,8 @@ export function useLineSlotGuard<C extends { id: string; joiner?: ConditionJoine
 ) {
   const [notice, setNotice] = useState<string | null>(null)
   const update = (id: string, next: C) => {
-    const prev = conditions.find((c) => c.id === id)
-    const line = groupsOf(conditions).find((group) => group.some((c) => c.id === id)) ?? []
-    const collides = line.some((c) => c.id !== id && sameSlot(c, next))
-    if (collides && !(prev && (sameSlot(prev, next) || isKeyEdit(prev, next)))) {
+    const { collides, refused } = judgeLineSlotEdit(conditions, next, sameSlot, isKeyEdit)
+    if (refused) {
       setNotice(describe(next))
       return
     }

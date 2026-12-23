@@ -33,6 +33,7 @@ export const WORKSPACE_VIEWS: WorkspaceViewMap = {
   terminal: () => import('../surfaces/terminal/terminal-view').then((m) => m.TerminalView),
   atlas: () => import('../surfaces/atlas/atlas-control-dialog').then((m) => m.AtlasView),
   inventory: () => import('../surfaces/inventory/inventory-control-dialog').then((m) => m.InventoryView),
+  'custom-tools': () => import('../surfaces/custom-tools/custom-tools-view').then((m) => m.CustomToolsView),
   'theme-editor': () => import('../surfaces/theme-editor/theme-editor-view').then((m) => m.ThemeEditorView),
   'theme-specimens': () => import('../surfaces/theme-specimens/specimen-gallery-view').then((m) => m.SpecimenGalleryView),
   wardrobe: () => import('../surfaces/wardrobe/wardrobe-control-dialog').then((m) => m.WardrobeView),

@@ -37,17 +37,23 @@ import {
 import {
   findParameterReferences,
   issuesAt,
-  nextDraftId,
   numericParamNames,
-  parseNumberText,
   renameParameterEverywhere,
   slugFromTitle,
   type DraftIssue,
   type DraftParameter,
-  type NumberOrParamValue,
   type ToolDraft,
 } from '@/lib/pascal/tool-draft'
 import type { InterventionFieldKey } from '@/lib/pascal/custom-tool.types'
+import {
+  INSTANCE_RESEARCH_WARNING,
+  RESEARCHED_CONSULT_NOTE,
+  RESEARCH_OPTIONS,
+  coerceIdentifier,
+  describeRollRange,
+  newDraftParameter,
+  parameterOfType,
+} from '@/lib/ui/custom-tools/builder'
 import { GateSection } from './GateSection'
 import { InterventionToggle, ToolFieldInterventionToggle } from './InterventionToggle'
 import { IssueLines } from './IssueLines'
@@ -61,44 +67,6 @@ interface BuilderFormProps {
   onChange: (next: ToolDraft) => void
   disabled?: boolean
 }
-
-/** Strip a typed name down to the identifier grammar, live. */
-function coerceIdentifier(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, '')
-    .replace(/^[^a-z]+/, '')
-    .slice(0, 64)
-}
-
-/** The research choice under the Consult toggle, with each option's helper line. */
-const RESEARCH_OPTIONS: ReadonlyArray<{ value: ToolDraft['llmResearch']; label: string; helper: string }> = [
-  {
-    value: 'none',
-    label: 'No research',
-    helper: 'One question to the utility model, with nothing but the prompt to go on. Quick, cheap, and none the wiser.',
-  },
-  {
-    value: 'chat',
-    label: 'This chat’s stores',
-    helper:
-      'The answer is researched in the document stores the character who ran the tool can already read, and not a shelf further.',
-  },
-  {
-    value: 'instance',
-    label: 'The whole instance',
-    helper: 'The answer is researched across everything in the instance.',
-  },
-]
-
-/** Said of every researched consult, whichever reach. */
-const RESEARCHED_CONSULT_NOTE =
-  'A researched consult reads the conversation it is run from, runs on the Brahma inline model, and may take some minutes about it.'
-
-/** The plain warning the instance reach carries. */
-const INSTANCE_RESEARCH_WARNING =
-  'Warning: the answer may draw on anything in this instance — every vault, every other conversation, ' +
-  'concealed documents included — and it will be posted into the scene.'
 
 export function BuilderForm({ draft, issues, onChange, disabled = false }: Readonly<BuilderFormProps>) {
   /** While true, editing the title keeps regenerating the name slug (§4.1). */
@@ -159,15 +127,7 @@ export function BuilderForm({ draft, issues, onChange, disabled = false }: Reado
     update({
       parameters: [
         ...draft.parameters,
-        {
-          id: nextDraftId('new-param'),
-          name: '',
-          type: 'number',
-          defaultValue: '0',
-          description: '',
-          min: '',
-          max: '',
-        },
+        newDraftParameter(),
       ],
     })
   }
@@ -217,48 +177,7 @@ export function BuilderForm({ draft, issues, onChange, disabled = false }: Reado
   const rollFieldError = (field: 'min' | 'max' | 'multiplier' | 'offset') =>
     fieldError((w) => w.section === 'roll' && w.field === field)
 
-  const rangeReadout = useMemo(() => {
-    const r = draft.rollRange
-    const part = (value: NumberOrParamValue, fallback: string) =>
-      value.kind === 'param'
-        ? `“${value.name}”`
-        : value.kind === 'state'
-          ? `state:${value.path}`
-          : value.kind === 'inventory'
-            ? `inventory:${value.path}`
-            : value.text.trim() === ''
-            ? fallback
-            : value.text.trim()
-
-    const min = part(r.min, '0')
-    const max = part(r.max, '1')
-    const pieces = [`Draws uniformly in [${min}, ${max})`]
-    const multiplier = part(r.multiplier, '1')
-    if (multiplier !== '1') pieces.push(`then ×${multiplier}`)
-    const offset = part(r.offset, '0')
-    if (offset !== '0') pieces.push(`then +${offset}`)
-    if (r.round) pieces.push('then rounds')
-
-    const sentence = `${pieces.join(', ')}.`
-
-    // When fully literal, also show the resulting value bounds.
-    const allLiteral = [r.min, r.max, r.multiplier, r.offset].every((v) => v.kind === 'literal')
-    if (!allLiteral) return sentence
-    const minN = r.min.kind === 'literal' && r.min.text.trim() !== '' ? parseNumberText(r.min.text) : 0
-    const maxN = r.max.kind === 'literal' && r.max.text.trim() !== '' ? parseNumberText(r.max.text) : 1
-    const multiplierN = r.multiplier.kind === 'literal' && r.multiplier.text.trim() !== '' ? parseNumberText(r.multiplier.text) : 1
-    const offsetN = r.offset.kind === 'literal' && r.offset.text.trim() !== '' ? parseNumberText(r.offset.text) : 0
-    if (![minN, maxN, multiplierN, offsetN].every(Number.isFinite)) return sentence
-    const lowRaw = minN * multiplierN + offsetN
-    const highRaw = maxN * multiplierN + offsetN
-    let low = Math.min(lowRaw, highRaw)
-    let high = Math.max(lowRaw, highRaw)
-    if (r.round) {
-      low = Math.round(low)
-      high = Math.round(high)
-    }
-    return `${sentence} Values land in [${low}, ${high}).`
-  }, [draft.rollRange])
+  const rangeReadout = useMemo(() => describeRollRange(draft.rollRange), [draft.rollRange])
 
   return (
     <div className="space-y-4">
@@ -488,15 +407,7 @@ export function BuilderForm({ draft, issues, onChange, disabled = false }: Reado
                 <select
                   value={param.type}
                   onChange={(e) =>
-                    updateParam(param.id, {
-                      type: e.target.value as DraftParameter['type'],
-                      // A type change re-seats the default in the new type's widget.
-                      defaultValue:
-                        e.target.value === 'boolean' ? false : String(param.defaultValue ?? ''),
-                      ...(e.target.value === 'string' || e.target.value === 'boolean'
-                        ? { min: '', max: '' }
-                        : {}),
-                    })
+                    updateParam(param.id, parameterOfType(param, e.target.value as DraftParameter['type']))
                   }
                   disabled={disabled}
                   className="qt-select qt-select-sm"
