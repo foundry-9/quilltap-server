@@ -58,21 +58,21 @@ export class DocumentDownload {
         }
       }
       @case ('docx') {
-        <qt-file-preview-docx [html]="rendered.data() ?? null" [loading]="rendered.isLoading()" [error]="failure(rendered.error(), 'The document would not open')" />
+        <qt-file-preview-docx [html]="rendered.data() ?? null" [loading]="rendered.isLoading()" [error]="documentError()" />
       }
       @case ('diagram') {
-        <qt-diagram-file-view [path]="entry().relativePath" [content]="text.data() ?? null" [loading]="text.isLoading()" [error]="failure(text.error(), 'The diagram would not open')" />
+        <qt-diagram-file-view [path]="entry().relativePath" [content]="text.data() ?? null" [loading]="text.isLoading()" [error]="textError()" />
       }
       @case ('markdown') {
         @defer (on immediate) {
-          <qt-file-preview-text [file]="file()" [content]="text.data() ?? null" [loading]="text.isLoading()" [error]="failure(text.error(), 'The file would not open')" />
+          <qt-file-preview-text [file]="file()" [content]="text.data() ?? null" [loading]="text.isLoading()" [error]="textError()" />
         } @placeholder {
           <div class="animate-pulse qt-text-secondary p-6">Opening the file…</div>
         }
       }
       @case ('text') {
         @defer (on immediate) {
-          <qt-file-preview-text [file]="file()" [content]="text.data() ?? null" [loading]="text.isLoading()" [error]="failure(text.error(), 'The file would not open')" />
+          <qt-file-preview-text [file]="file()" [content]="text.data() ?? null" [loading]="text.isLoading()" [error]="textError()" />
         } @placeholder {
           <div class="animate-pulse qt-text-secondary p-6">Opening the file…</div>
         }
@@ -110,9 +110,15 @@ export class DocumentViewer {
     };
   });
 
-  protected failure(error: unknown, fallback: string): string | null {
-    return error ? apiErrorMessage(error, fallback) : null;
-  }
+  protected readonly documentError = computed(() => {
+    const error = this.rendered.error();
+    return error ? apiErrorMessage(error, 'The document would not open') : null;
+  });
+  protected readonly textError = computed(() => {
+    const error = this.text.error();
+    if (!error) return null;
+    return this.kind() === 'diagram' ? apiErrorMessage(error, 'The diagram would not open') : apiErrorMessage(error, 'The file would not open');
+  });
 }
 
 /**

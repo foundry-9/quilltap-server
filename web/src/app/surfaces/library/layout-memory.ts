@@ -1,4 +1,4 @@
-import { Injectable, Injector, inject, runInInjectionContext, type WritableSignal } from '@angular/core';
+import { Injectable, Injector, inject, runInInjectionContext, untracked, type WritableSignal } from '@angular/core';
 
 import type { LibraryLayout } from '@/lib/library/views';
 import type { PersistentStateCodec } from '@/lib/ui/persistent-state';
@@ -26,7 +26,8 @@ export class LayoutMemory {
   for(key: string): WritableSignal<LibraryLayout | null> {
     let layout = this.layouts.get(key);
     if (!layout) {
-      layout = runInInjectionContext(this.injector, () => persistentState<LibraryLayout | null>(key, null, layoutCodec));
+      // First asked for inside a `computed`, where an effect may not be made.
+      layout = untracked(() => runInInjectionContext(this.injector, () => persistentState<LibraryLayout | null>(key, null, layoutCodec)));
       this.layouts.set(key, layout);
     }
     return layout;

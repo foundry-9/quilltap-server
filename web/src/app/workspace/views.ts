@@ -24,4 +24,7 @@ export type WorkspaceViewLoader = () => Promise<Type<unknown>>;
 /** One loader per ported tab kind. */
 export type WorkspaceViewMap = Partial<Record<TabKind, WorkspaceViewLoader>>;
 
-export const WORKSPACE_VIEWS: WorkspaceViewMap = {};
+export const WORKSPACE_VIEWS: WorkspaceViewMap = {
+  files: () => import('../surfaces/files/files-view').then((m) => m.FilesView),
+  photos: () => import('../surfaces/photos/photos-view').then((m) => m.PhotosView),
+};
