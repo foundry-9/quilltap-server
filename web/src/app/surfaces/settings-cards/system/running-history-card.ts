@@ -55,7 +55,6 @@ interface ProfileRow {
         </div>
       }
       <qt-instance-number-setting
-        url="/api/v1/settings/history"
         field="standingFactsCapWords"
         label="Keep each history’s standing facts under"
         unit="words"
@@ -64,6 +63,7 @@ interface ProfileRow {
         loadFailure="Failed to load the history settings"
         saveFailure="Failed to save the history settings"
         saved="Standing facts cap saved"
+        [url]="url"
         [queryKey]="key"
         [fallback]="defaults.standingFactsCapWords"
         [min]="cap.minValue ?? 100"
@@ -77,7 +77,6 @@ interface ProfileRow {
         </ng-container>
       </qt-instance-number-setting>
       <qt-instance-number-setting
-        url="/api/v1/settings/history"
         field="recentEntries"
         label="Show up to"
         unit="recent entries"
@@ -86,6 +85,7 @@ interface ProfileRow {
         loadFailure="Failed to load the history settings"
         saveFailure="Failed to save the history settings"
         saved="Recent History length saved"
+        [url]="url"
         [queryKey]="key"
         [fallback]="defaults.recentEntries"
         [min]="recent.minValue ?? 0"
@@ -102,6 +102,7 @@ interface ProfileRow {
   `,
 })
 export class RunningHistoryCard {
+  protected readonly url = '/api/v1/settings/history';
   protected readonly key = queryKeys.settings.history;
   protected readonly defaults = HistorySettingsSchema.parse({});
   protected readonly cap = HistorySettingsSchema.shape.standingFactsCapWords.unwrap();
@@ -109,7 +110,7 @@ export class RunningHistoryCard {
   protected readonly profiles = injectConnectionProfiles<ProfileRow>({ staleTime: Infinity });
   protected readonly engine = injectInstanceSetting<{ profileId?: string | null }>({
     queryKey: queryKeys.settings.history,
-    url: '/api/v1/settings/history',
+    url: this.url,
     saved: 'The record-keeper’s engine is saved',
     failed: (error) => apiErrorMessage(error, 'Failed to save the history settings'),
   });

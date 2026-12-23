@@ -21,7 +21,6 @@ import { injectInstanceSetting } from '../shared/instance-setting';
   template: `
     <div class="space-y-6">
       <qt-instance-number-setting
-        url="/api/v1/settings/brahma-console"
         field="maxAgentTurns"
         label="Let the Console take up to"
         unit="turns"
@@ -30,6 +29,7 @@ import { injectInstanceSetting } from '../shared/instance-setting';
         loadFailure="Failed to load Brahma Console settings"
         saveFailure="Failed to save Brahma Console settings"
         saved="Console turn budget saved"
+        [url]="url"
         [queryKey]="key"
         [fallback]="fallback"
         [min]="1"
@@ -62,11 +62,12 @@ import { injectInstanceSetting } from '../shared/instance-setting';
   `,
 })
 export class BrahmaConsoleCard {
+  protected readonly url = '/api/v1/settings/brahma-console';
   protected readonly key = queryKeys.settings.brahmaConsole;
   protected readonly fallback = DEFAULT_BRAHMA_MAX_AGENT_TURNS;
   protected readonly engine = injectInstanceSetting<{ inlineConnectionProfileId?: string | null }>({
     queryKey: queryKeys.settings.brahmaConsole,
-    url: '/api/v1/settings/brahma-console',
+    url: this.url,
     saved: 'Inline Brahma engine saved',
     failed: (error) => getErrorMessage(error, 'Failed to save Brahma Console settings'),
   });

@@ -18,7 +18,6 @@ import { InstanceNumberSetting } from '../shared/instance-number-setting';
   host: { class: 'block' },
   template: `
     <qt-instance-number-setting
-      url="/api/v1/settings/character-log"
       field="retentionDays"
       label="Keep Log lines for"
       unit="days"
@@ -27,6 +26,7 @@ import { InstanceNumberSetting } from '../shared/instance-number-setting';
       loadFailure="Failed to load the Log's settings"
       saveFailure="Failed to save the Log's settings"
       saved="Log retention saved"
+      [url]="url"
       [queryKey]="key"
       [fallback]="fallback"
       [min]="min"
@@ -42,6 +42,7 @@ import { InstanceNumberSetting } from '../shared/instance-number-setting';
   `,
 })
 export class CharacterLogCard {
+  protected readonly url = '/api/v1/settings/character-log';
   protected readonly key = queryKeys.settings.characterLog;
   protected readonly fallback = CharacterLogSettingsSchema.parse({}).retentionDays;
   /** The server's bounds. */

@@ -36,7 +36,6 @@ import { injectInstanceSetting } from '../shared/instance-setting';
         </div>
       }
       <qt-instance-number-setting
-        url="/api/v1/settings/calliope"
         field="maxAgentTurns"
         label="Let Calliope take up to"
         unit="turns"
@@ -45,6 +44,7 @@ import { injectInstanceSetting } from '../shared/instance-setting';
         loadFailure="Failed to load Calliope's settings"
         saveFailure="Failed to save Calliope's settings"
         saved="Calliope's turn budget saved"
+        [url]="url"
         [queryKey]="key"
         [fallback]="fallback"
         [min]="1"
@@ -60,11 +60,12 @@ import { injectInstanceSetting } from '../shared/instance-setting';
   `,
 })
 export class CalliopeCard {
+  protected readonly url = '/api/v1/settings/calliope';
   protected readonly key = queryKeys.settings.calliope;
   protected readonly fallback = DEFAULT_CALLIOPE_MAX_AGENT_TURNS;
   protected readonly engine = injectInstanceSetting<{ connectionProfileId?: string | null }>({
     queryKey: queryKeys.settings.calliope,
-    url: '/api/v1/settings/calliope',
+    url: this.url,
     saved: 'Calliope’s engine saved',
     failed: (error) => getErrorMessage(error, 'Failed to save Calliope’s settings'),
   });

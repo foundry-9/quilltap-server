@@ -26,7 +26,6 @@ interface BackgroundRoute {
   host: { class: 'block' },
   template: `
     <qt-instance-number-setting #dial
-      url="/api/v1/settings/chat-parallel-calls"
       field="maxParallelCalls"
       label="Run at most"
       unit="calls at a time"
@@ -35,6 +34,7 @@ interface BackgroundRoute {
       loadFailure="Failed to load parallel-call settings"
       saveFailure="Failed to save parallel-call settings"
       saved="Parallel calls saved"
+      [url]="url"
       [queryKey]="key"
       [fallback]="fallback"
       [min]="min"
@@ -61,6 +61,7 @@ interface BackgroundRoute {
   `,
 })
 export class ChatParallelCallsCard {
+  protected readonly url = '/api/v1/settings/chat-parallel-calls';
   protected readonly key = queryKeys.settings.chatParallelCalls;
   protected readonly fallback = ChatParallelCallsSettingsSchema.parse({}).maxParallelCalls;
   /** The server's bounds. */

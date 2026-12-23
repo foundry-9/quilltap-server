@@ -17,7 +17,6 @@ import { InstanceNumberSetting } from '../shared/instance-number-setting';
   host: { class: 'block' },
   template: `
     <qt-instance-number-setting
-      url="/api/v1/settings/data-retention"
       field="staleChatDays"
       label="Keep inactive chats&rsquo; working data for"
       unit="days"
@@ -26,6 +25,7 @@ import { InstanceNumberSetting } from '../shared/instance-number-setting';
       loadFailure="Failed to load data-retention settings"
       saveFailure="Failed to save data-retention settings"
       saved="Retention window saved"
+      [url]="url"
       [queryKey]="key"
       [fallback]="fallback"
       [min]="min"
@@ -41,6 +41,7 @@ import { InstanceNumberSetting } from '../shared/instance-number-setting';
   `,
 })
 export class DataRetentionCard {
+  protected readonly url = '/api/v1/settings/data-retention';
   protected readonly key = queryKeys.settings.dataRetention;
   protected readonly fallback = DataRetentionSettingsSchema.parse({}).staleChatDays;
   /** The server's bounds. */

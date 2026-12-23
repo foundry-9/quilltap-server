@@ -16,7 +16,6 @@ import { InstanceNumberSetting } from '../shared/instance-number-setting';
   host: { class: 'block' },
   template: `
     <qt-instance-number-setting
-      url="/api/v1/settings/character-generation"
       field="maxParallelCalls"
       label="Send the model at most"
       unit="calls at a time"
@@ -25,6 +24,7 @@ import { InstanceNumberSetting } from '../shared/instance-number-setting';
       loadFailure="Failed to load character-generation settings"
       saveFailure="Failed to save character-generation settings"
       saved="Parallel calls saved"
+      [url]="url"
       [queryKey]="key"
       [fallback]="fallback"
       [min]="min"
@@ -40,6 +40,7 @@ import { InstanceNumberSetting } from '../shared/instance-number-setting';
   `,
 })
 export class CharacterGenerationCard {
+  protected readonly url = '/api/v1/settings/character-generation';
   protected readonly key = queryKeys.settings.characterGeneration;
   protected readonly fallback = CharacterGenerationSettingsSchema.parse({}).maxParallelCalls;
   /** The server's bounds. */
