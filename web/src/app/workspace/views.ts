@@ -30,5 +30,6 @@ export const WORKSPACE_VIEWS: WorkspaceViewMap = {
   settings: () => import('../surfaces/settings/settings-view').then((m) => m.SettingsView),
   files: () => import('../surfaces/files/files-view').then((m) => m.FilesView),
   photos: () => import('../surfaces/photos/photos-view').then((m) => m.PhotosView),
+  prospero: () => import('../surfaces/prospero/prospero-view').then((m) => m.ProsperoView),
   aurora: () => import('../surfaces/aurora/aurora-view').then((m) => m.AuroraView),
 };

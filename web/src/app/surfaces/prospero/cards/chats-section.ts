@@ -1,0 +1,107 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  computed,
+  effect,
+  inject,
+  input,
+  viewChild,
+} from '@angular/core';
+
+import { projectChatTagIds } from '@/lib/projects/project-page';
+
+import { HIDES_BY_TAGS } from '../../../ui/quick-hide-rule';
+import { notPortedSentence } from '../../../workspace/doors';
+import type { ProjectChats } from '../project-chats-data';
+
+/**
+ * A project's chats, read a page at a time as the foot of the list comes into
+ * view: the port of `ChatsSection`
+ * (`app/prospero/[id]/components/ChatsSection.tsx`).
+ *
+ * The cards are L2's and are not drawn yet; quick-hide's rule for a chat's
+ * Concierge state is L7's (`web/port/L17/divergences.md`).
+ */
+@Component({
+  selector: 'qt-project-chats-section',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'contents' },
+  template: `
+    @if (list().loading()) {
+      <div class="mt-8">
+        <h2 class="qt-heading-3 qt-text mb-4">Chats</h2>
+        <div class="qt-loading-state py-12 qt-text-secondary">
+          <p>Loading chats...</p>
+        </div>
+      </div>
+    } @else {
+      <div class="mt-8">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="qt-heading-3 qt-text">
+            Chats
+            @if (list().total() > 0) {
+              <span class="ml-2 text-base font-normal qt-text-secondary">({{ visible().length }})</span>
+            }
+          </h2>
+          <a [href]="newChatHref()" class="qt-button qt-button-primary">New Chat</a>
+        </div>
+
+        @if (visible().length === 0) {
+          <div class="rounded-2xl qt-border border-dashed qt-bg-card px-8 py-12 text-center qt-shadow-sm">
+            <p class="mb-4 text-lg qt-text-secondary">
+              {{ list().chats().length === 0 ? 'No chats in this project yet.' : 'No visible chats (some may be hidden).' }}
+            </p>
+            <a [href]="newChatHref()" class="font-medium qt-text-primary hover:opacity-80">Start a new chat</a>
+          </div>
+        } @else {
+          <!-- Slot (L2): a grid of ChatCard, one for each of visible() through projectChatCard, action "remove",
+               (removed) to list().removeChat; two columns from xl up while ContentWidth.isWide. -->
+          <p class="qt-text-small qt-text-secondary">{{ cardsPending }}</p>
+
+          <div #foot class="qt-loading-state">
+            @if (list().loadingMore()) {
+              <p class="qt-text-secondary">Loading more chats...</p>
+            } @else if (list().hasMore()) {
+              <button type="button" class="qt-button qt-button-ghost" (click)="list().loadMore()">Load more</button>
+            } @else {
+              <p class="qt-text-xs qt-text-secondary">All chats loaded</p>
+            }
+          </div>
+        }
+      </div>
+    }
+  `,
+})
+export class ProjectChatsSection {
+  readonly projectId = input.required<string>();
+  readonly list = input.required<ProjectChats>();
+
+  private readonly hidesByTags = inject(HIDES_BY_TAGS);
+  private readonly foot = viewChild<ElementRef<HTMLElement>>('foot');
+
+  protected readonly cardsPending = notPortedSentence('The chat card');
+  protected readonly newChatHref = computed(() => `/salon/new?projectId=${this.projectId()}`);
+  protected readonly visible = computed(() =>
+    this.list()
+      .chats()
+      .filter((chat) => !this.hidesByTags(projectChatTagIds(chat))),
+  );
+
+  constructor() {
+    // Watched afresh after each page, so a foot still in view asks for the next.
+    effect((onCleanup) => {
+      const foot = this.foot()?.nativeElement;
+      const list = this.list();
+      if (!foot || !list.hasMore() || list.loadingMore()) return;
+      const observer = new IntersectionObserver(
+        ([entry]) => {
+          if (entry?.isIntersecting) void list.loadMore();
+        },
+        { threshold: 0.1 },
+      );
+      observer.observe(foot);
+      onCleanup(() => observer.disconnect());
+    });
+  }
+}
