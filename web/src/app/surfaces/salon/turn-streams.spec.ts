@@ -188,6 +188,22 @@ describe('interrupting', () => {
     expect(toasts.info).toHaveBeenCalledWith('Stopped. The floor is yours, and the room is paused.');
   });
 
+  it('says nothing of a pause as a stopped line closes, when the room has been resumed by then', async () => {
+    const server = new SalonServer([], { participants: [seat('seat-ada', 'Ada Thimble', 'user'), seat('seat-percival', 'Percival Quoin'), seat('seat-inez', 'Inez Marrow')] }, { [STOP]: { stopped: 1 } });
+    const { session, toasts, until } = await openSalon(BareSalon);
+    const turn = await speaking(server);
+    const sent = session.streams.send(line('Go on.'));
+    turn.frame({ kind: 'content', text: 'I was about to' });
+    await until(() => expect(session.streams.streaming()).toBe(true));
+    await session.streams.stop();
+    await session.setPauseState(false);
+    turn.frame({ kind: 'chainComplete', reason: 'paused', paused: true, nextSpeakerId: null, chainDepth: 0 });
+    turn.end();
+    await sent;
+    expect(session.isPaused()).toBe(false);
+    expect(toasts.info.mock.calls.map(([said]) => said)).toEqual(['Stopped. The floor is yours, and the room is paused.']);
+  });
+
   it('lets go of the stream itself when the server cannot be told, and the floor is free', async () => {
     const server = new SalonServer([], {}, { [STOP]: () => jsonResponse({}, 500) });
     const { session, until } = await openSalon(BareSalon);

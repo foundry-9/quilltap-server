@@ -600,13 +600,15 @@ export class TurnStreams {
             await this.data.fetchChat();
           },
           onChainComplete: async (event) => {
+            // A line that was stopped has said so, and the person may have pressed Resume before it closed.
+            const stopped = this.stopping();
             this.resetLiveTurn();
             if (kind === 'storyteller') this.concurrentStreams.set([]);
             this.respondingParticipantId.set(null);
             this.host.scrollOnStreamComplete();
             await this.data.fetchChat();
             if (kind !== 'open') {
-              this.announceQuietRoom(event);
+              if (!stopped) this.announceQuietRoom(event);
               notifyQueueChange();
             }
             this.focusComposer();

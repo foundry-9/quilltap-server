@@ -555,13 +555,15 @@ export function useSSEStreaming({
           await fetchChat()
         },
         onChainComplete: async (event) => {
+          // A line that was stopped has said so, and the person may have pressed Resume before it closed.
+          const stopped = stoppingRef.current
           resetLiveTurn()
           if (kind === 'storyteller') setConcurrentStreams([])
           setRespondingParticipantId(null)
           scrollOnStreamComplete()
           await fetchChat()
           if (kind !== 'open') {
-            announceChainPause(event)
+            if (!stopped) announceChainPause(event)
             notifyQueueChange()
           }
           focusInput()

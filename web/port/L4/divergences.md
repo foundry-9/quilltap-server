@@ -79,5 +79,6 @@ Never seen in React either, but for the first:
 
 - **Create New NPC and Summon from Lore are hidden when every character is already in the chat,** which is when they are most wanted.
 - **A second character of the operator's own has a model's buttons on its card** (Speak as, Remove), where the first has Skip.
+- **Three notices at once cover Send.** They stack in the bottom right corner of the window, and at 1280 by 900 the third lifts the first over the button. A pointer that rests there holds them all for as long as it rests.
 - **Concepts Named shows its small pictures** when pictures are hidden.
 - **The folded strip's faces** have names that do not begin with the initial they show; **the speaker selector's listbox has no name** (`web/e2e/l4/room.a11y.ts`).
