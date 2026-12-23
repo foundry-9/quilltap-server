@@ -56,6 +56,10 @@ const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }
   ],
   'components/tools/tasks-queue/hooks/useTasksQueue.ts': [{ route: '/api/v1/system/tools', actions: ['tasks-queue-start', 'tasks-queue-stop'] }],
   'hooks/useChatMentions.ts': [{ route: '/api/v1/chats/[id]', actions: ['absent-mentions', 'atlas-mentions'] }],
+  'web/src/app/surfaces/salon-keeping/scene-close-draft.ts': [
+    { route: '/api/v1/chats/[id]', actions: ['scene-close-draft', 'scene-close-standing', 'scene-close'] },
+  ],
+  'web/src/app/surfaces/salon-keeping/scoped-search-replace.ts': [{ route: '/api/v1/search-replace', actions: ['preview', 'execute'] }],
   'web/src/app/surfaces/salon/chat-mentions.ts': [{ route: '/api/v1/chats/[id]', actions: ['absent-mentions', 'atlas-mentions'] }],
   'hooks/useAutonomousRoomAction.ts': [{ route: '/api/v1/chats/[id]/autonomous-room', actions: ['start', 'pause', 'stop', 'resume'] }],
   'web/src/app/surfaces/aurora/aurora-view.ts': [{ route: '/api/v1/characters/[id]', actions: ['favorite', 'toggle-controlled-by', 'toggle-carina'] }],

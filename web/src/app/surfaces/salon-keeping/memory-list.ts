@@ -154,6 +154,7 @@ export const MEMORY_SEARCH_DEBOUNCE_MS = 300;
         maxWidth="xl"
         bodyClass="flex-1 overflow-y-auto p-6"
         footerClass="qt-dialog-footer-default flex justify-end"
+        [dirty]="false"
         (closed)="digest.set(null)"
       >
         <qt-memory-card [memory]="memory" />
