@@ -40,7 +40,7 @@ import { SalonPictures } from './salon-pictures';
         </qt-tooltip>
         @if (images().length > 0) {
           <qt-tooltip [content]="images().length > 1 ? 'Save an image to a photo album' : 'Save image to a photo album'">
-            <button type="button" class="qt-chat-message-action-icon" aria-label="Save image to a photo album" (click)="pictures.save(message(), images()[0].id)">
+            <button type="button" class="qt-chat-message-action-icon disabled:opacity-30 disabled:cursor-not-allowed" aria-label="Save image to a photo album" [disabled]="unsaved()" (click)="pictures.save(message(), images()[0].id)">
               <qt-icon name="bookmark" />
             </button>
           </qt-tooltip>

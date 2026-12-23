@@ -72,9 +72,9 @@ describe('a line of the transcript', () => {
   });
 
   it('is not to be changed until the server has it', async () => {
-    const { row, until } = await show([message('m-1', 'USER', 'Saved.'), message('temp-user-1', 'USER', 'On its way.')]);
+    const { row, until } = await show([message('m-1', 'USER', 'Saved.'), message('temp-user-1', 'USER', 'On its way.', { attachments: [{ id: 'f', filename: 'map.png', filepath: 'files/map.png', mimeType: 'image/png' }] })]);
     await until(() => expect(row('temp-user-1')).not.toBeNull());
-    for (const name of ['Edit message', 'Delete message', 'Re-attribute to a different participant', 'Resend this message']) {
+    for (const name of ['Edit message', 'Delete message', 'Re-attribute to a different participant', 'Resend this message', 'Save image to a photo album']) {
       expect(button(row('temp-user-1'), name).disabled).toBe(true);
     }
     expect(button(row('temp-user-1'), 'Copy message').disabled).toBe(false);
