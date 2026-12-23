@@ -33,7 +33,7 @@ const KNOWN: readonly KnownFinding[] = [
     ui: 'react',
     rule: 'label-content-name-mismatch',
     target: /aria-label="(Inez Marrow|Percival Quoin)"\]/,
-    reason: "In the header, a name shortened for room to its initials is named in full. Angular cuts the name on screen, not in the text.",
+    reason: "In the header, a name shortened for room to its initials is named in full. Angular's name has the initials in it too.",
   },
   {
     state: 'the board',

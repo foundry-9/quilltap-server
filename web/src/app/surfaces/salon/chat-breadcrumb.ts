@@ -13,7 +13,7 @@ import {
 } from '@angular/core';
 
 import { characterAvatarSrc } from '@/lib/characters/avatar-src';
-import { chooseDensity, DENSITIES, TITLE_MEASURE_MAX_PX, type BreadcrumbDensity } from '@/lib/ui/salon/breadcrumb';
+import { abbreviateName, chooseDensity, DENSITIES, TITLE_MEASURE_MAX_PX, type BreadcrumbDensity } from '@/lib/ui/salon/breadcrumb';
 
 import { IMAGES_HIDDEN } from '../../ui/avatar';
 import { copyToClipboard } from '../../ui/copy-to-clipboard';
@@ -22,9 +22,6 @@ import { Tooltip, TooltipContent } from '../../ui/tooltip';
 import { SalonPictures } from './salon-pictures';
 import { SalonSession } from './salon-session';
 import { SalonSlot } from './salon-slot';
-
-/** The most room a shortened name takes; past it the name is cut off on screen, not in the text. */
-const SHORT_NAME_REM = 3;
 
 /**
  * The chat's header in the page toolbar: its project, its company, its
@@ -128,9 +125,11 @@ const SHORT_NAME_REM = 3;
               <span class="text-xs font-medium qt-text-secondary">{{ name.charAt(0).toUpperCase() }}</span>
             </span>
           }
-          @if (density !== 'avatar') {
-            <!-- Whole in the text at every width, so what is read out is what is shown. -->
-            <span class="truncate" [style.max-width.rem]="density === 'abbrev' ? shortNameRem : null">{{ name }}</span>
+          @if (density === 'full') {
+            <span>{{ name }}</span>
+          } @else if (density === 'abbrev') {
+            <!-- The link is named "PQ, Percival Quoin": what is shown, then what it stands for (WCAG 2.5.3). -->
+            <span>{{ abbreviate(name) }}<span class="sr-only">, {{ label }}</span></span>
           }
         </a>
         @if (density !== 'full' && !measuring) {
@@ -152,7 +151,7 @@ export class ChatBreadcrumb {
   protected readonly id = copyToClipboard();
   protected readonly densities = DENSITIES;
   protected readonly titleMax = TITLE_MEASURE_MAX_PX;
-  protected readonly shortNameRem = SHORT_NAME_REM;
+  protected readonly abbreviate = abbreviateName;
 
   protected readonly density = signal<BreadcrumbDensity>('full');
   protected readonly title = computed(() => this.session.chat()?.title ?? '');
