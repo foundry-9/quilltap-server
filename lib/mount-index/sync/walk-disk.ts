@@ -30,6 +30,7 @@ import { isValidUtf8, textNameRequiresText } from '@/lib/mount-index/path-utils'
 import { isSidecarPath, parseSidecar, partnerPathFor } from './sidecar';
 import { DISK_TEMP_SUFFIX, type SyncEntry, type SyncEntryMap } from './types';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 export interface DiskWalkResult {
   entries: SyncEntryMap;
@@ -102,8 +103,9 @@ export async function walkDisk(
         bytes = await fs.readFile(absolutePath);
       } catch (err) {
         unreadable.push(relativePath);
+        logger.warn('[Sync] Could not read a file', { relativePath, error: getErrorMessage(err) });
         warnings.push(
-          `Could not read ${relativePath}: ${getErrorMessage(err)}`
+          `Could not read ${relativePath}: ${publicErrorMessage(err)}`
         );
         return false;
       }
@@ -153,8 +155,9 @@ export async function walkDisk(
         // (A real run has already created it by this point.)
         if (relativeDir === '' && err.code === 'ENOENT') return;
         unreadable.push(relativeDir || '.');
+        logger.warn('[Sync] Could not read a folder', { relativeDir, error: getErrorMessage(err) });
         warnings.push(
-          `Could not read ${relativeDir || 'the target directory'}: ${getErrorMessage(err)}`
+          `Could not read ${relativeDir || 'the target directory'}: ${publicErrorMessage(err)}`
         );
       },
     },

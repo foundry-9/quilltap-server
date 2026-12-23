@@ -7,7 +7,10 @@ import { describe, it, expect, beforeEach, jest } from '@jest/globals'
 
 jest.mock('@/lib/startup/plugin-initialization', () => ({
   initializePlugins: jest.fn(async () => ({ success: true, warnings: [], errors: [] })),
-  getPluginSystemState: jest.fn(() => ({ initialized: true })),
+  getPluginSystemState: jest.fn(() => ({
+    initialized: true,
+    registry: { errors: [{ name: 'qtap-plugin-a', error: "Cannot find module '/srv/quill/plugins/a/index.js'" }] },
+  })),
 }))
 
 import * as plugins from '../../../server/routes/v1/system/plugins/route'
@@ -39,6 +42,9 @@ describe('system plugins', () => {
   it('?action=state answers without the request context', async () => {
     const res = await plugins.GET(req('http://localhost/api/v1/system/plugins?action=state'))
     expect(res.status).toBe(200)
+    expect((await res.json()).state.registry.errors).toEqual([
+      { name: 'qtap-plugin-a', error: 'Cannot find module a path on the server' },
+    ])
   })
 
   it('an unknown action is a 400', async () => {

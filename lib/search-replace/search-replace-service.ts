@@ -21,6 +21,7 @@ import type {
   SearchReplaceResult,
 } from './types';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 /**
  * The fields of one memory a search and replace would rewrite: content,
@@ -196,9 +197,8 @@ async function runScopedReplace(
             chatsAffected++;
           }
         } catch (error) {
-          const errorMsg = `Failed to update messages in chat ${chatId}: ${getErrorMessage(error)}`;
-          logger.error(errorMsg);
-          errors.push(errorMsg);
+          logger.error('Failed to update messages in a chat', { chatId, error: getErrorMessage(error) });
+          errors.push(`Failed to update messages in chat ${chatId}: ${publicErrorMessage(error)}`);
         }
       }
     }

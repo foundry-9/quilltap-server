@@ -80,6 +80,7 @@ import {
 } from '@/lib/characters/archive-bundles';
 import type { RepositoryContainer } from '@/lib/database/repositories';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { isFileReferenceRetargetDone } from '@/lib/instance-settings';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { realpathDeepest } from '@/lib/paths/resolve-inside';
@@ -409,7 +410,7 @@ export async function settleStrayFiles(
     } catch (error) {
       const message = getErrorMessage(error);
       logger.error(`[StrayFiles] Failed to ${what} a stray file`, { relativePath: file.relativePath }, toError(error));
-      outcome.errors.push(`${file.relativePath}: ${message}`);
+      outcome.errors.push(`${file.relativePath}: ${publicErrorMessage(error)}`);
       return false;
     }
   };

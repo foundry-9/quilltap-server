@@ -53,6 +53,7 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { requireMainDb } from '@/lib/database/repositories/main-db';
 import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client';
@@ -154,7 +155,7 @@ export async function applyRestoredFileFold(
     try {
       result.linkMetaWritten = (await getRepositories().docMountLinkMeta.addRows(refold.meta, refold.subjects)).meta;
     } catch (error) {
-      result.warnings.push(`Failed to record link meta for restored files: ${getErrorMessage(error)}`);
+      result.warnings.push(`Failed to record link meta for restored files: ${publicErrorMessage(error)}`);
       logger.warn('Failed to record link meta for re-matched restored files', { context: LOG_CONTEXT, error: getErrorMessage(error) });
     }
   }
@@ -175,7 +176,7 @@ export async function applyRestoredFileFold(
   try {
     result.aliasesWritten = await getRepositories().docMountLinkAliases.addAliases(aliasesToWrite);
   } catch (error) {
-    result.warnings.push(`Failed to record aliases for restored files: ${getErrorMessage(error)}`);
+    result.warnings.push(`Failed to record aliases for restored files: ${publicErrorMessage(error)}`);
     logger.warn('Failed to record aliases for restored files', { context: LOG_CONTEXT, error: getErrorMessage(error) });
   }
 
@@ -186,7 +187,7 @@ export async function applyRestoredFileFold(
     result.projectSubjectsWritten = facts.projectSubjects;
     result.refiledFoldersWritten = facts.refiledFolders;
   } catch (error) {
-    result.warnings.push(`Failed to record the captions and projects of restored files: ${getErrorMessage(error)}`);
+    result.warnings.push(`Failed to record the captions and projects of restored files: ${publicErrorMessage(error)}`);
     logger.warn('Failed to move restored file rows\' facts onto their links', { context: LOG_CONTEXT, error: getErrorMessage(error) });
   }
 
@@ -202,7 +203,7 @@ export async function applyRestoredFileFold(
   try {
     result.rowsRewritten = rewriteMainDbReferences(db, retargeter).reduce((sum, h) => sum + h.rewritten, 0);
   } catch (error) {
-    result.warnings.push(`Failed to re-address restored file references: ${getErrorMessage(error)}`);
+    result.warnings.push(`Failed to re-address restored file references: ${publicErrorMessage(error)}`);
     logger.warn('Failed to re-address restored file references', { context: LOG_CONTEXT, error: getErrorMessage(error) });
   }
   if (storedFiles.size > 0) {

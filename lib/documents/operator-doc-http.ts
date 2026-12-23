@@ -9,9 +9,11 @@
  * onto the status codes and messages the two routes share — a resolution
  * failure is a 400, a missing file a 404, a stale mtime or a taken rename
  * target a 409, a store that cannot take the write (being converted) a 423,
- * anything else a 500 — so a route keeps only what is its own:
- * chat_documents rows, Librarian announcements, the standalone history
- * sentinel. The open response, the recent-documents rows and path resolution
+ * a path the store or the disk refuses a 400 with a plain reason, anything
+ * else a 500 with at most the system's error code (the log has the error
+ * whole: its message can name a place on disk) — so a route keeps only what
+ * is its own: chat_documents rows, Librarian announcements, the standalone
+ * history sentinel. The open response, the recent-documents rows and path resolution
  * are shared here too, so the two routes do not copy them.
  *
  * The Zod shapes both routes validate against live here too, so the request
@@ -23,11 +25,12 @@
 
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { successResponse, badRequest, conflict, notFound, serverError, errorResponse, type ApiResponse } from '@/lib/api/responses';
+import { successResponse, badRequest, conflict, notFound, serverFailure, errorResponse, type ApiResponse } from '@/lib/api/responses';
 import type { DocEditScope, ResolvedPath } from '@/lib/doc-edit';
 import { DatabaseStoreError } from '@/lib/mount-index/database-store';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import type { StoreNameLookup } from '@/lib/chat-documents/store-ref';
 import {
@@ -137,13 +140,76 @@ function capitalize(text: string): string {
 }
 
 // ============================================================================
+// A failure
+// ============================================================================
+
+/** Codes the path resolver and the stores refuse a path with. Their messages are written for a reader and name no place on disk. */
+const PATH_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  'INVALID_PATH',
+  'TRAVERSAL_ATTEMPT',
+  'ACCESS_DENIED',
+  'NOT_FOUND',
+  'MISSING_CONTEXT',
+  'UNSUPPORTED',
+  'INVALID',
+]);
+
+/** Reasons whose own messages name a place on disk, so they are never sent: a path no file can have, and a store whose folder is not there. */
+const PATH_ERRNO_REASONS: Readonly<Record<string, string>> = {
+  EEXIST: 'part of that path is a file, not a folder',
+  ENOTDIR: 'part of that path is a file, not a folder',
+  EISDIR: 'that path is a folder, not a file',
+  ENAMETOOLONG: 'that path is too long',
+  ELOOP: 'that path goes round in a circle of links',
+  PATH_OUTSIDE_BASE: 'that path leads outside the store',
+  STORE_UNAVAILABLE: "the store's folder cannot be reached from the server",
+};
+
+function errorCode(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' ? code : '';
+}
+
+/** Why the path itself cannot be used, for the person who sent it, or null when the path is not what is wrong. */
+function pathRefusal(error: unknown): string | null {
+  const code = errorCode(error);
+  return PATH_REFUSAL_CODES.has(code) ? publicErrorMessage(error) : (PATH_ERRNO_REASONS[code] ?? null);
+}
+
+/**
+ * The answer every action here gives a failure it has no better one for: a
+ * path the store refuses is a 400 with the reason, and anything else a 500
+ * with at most the system's error code. The log gets the error whole.
+ *
+ * @param verb what was attempted, as in "Could not <verb> <what>"
+ * @param what the document as the client named it
+ */
+function documentFailure(
+  error: unknown,
+  verb: string,
+  what: string,
+  log: DocumentHttpLog,
+  fields: Record<string, unknown>,
+): ApiResponse {
+  const logged = { ...log.fields, ...fields, code: errorCode(error) || undefined, error: getErrorMessage(error) };
+  const badPath = pathRefusal(error);
+  if (badPath) {
+    logger.warn(`Refused to ${verb} a ${log.subject} at that path`, logged);
+    return badRequest(`Could not ${verb} ${what}: ${badPath}`);
+  }
+  logger.error(`Failed to ${verb} ${log.subject}`, logged);
+  return serverFailure(`Failed to ${verb} document`, error);
+}
+
+// ============================================================================
 // Resolve
 // ============================================================================
 
 /**
  * Resolve a document's path with the operator override, or the 400 that says
- * it does not resolve. Resolve once and pass the result on: rename and delete
- * take an already-resolved path.
+ * why it does not resolve (a 500 when the path is not what is wrong). Resolve
+ * once and pass the result on: rename and delete take an already-resolved
+ * path.
  */
 export async function resolveDocumentForRoute(
   ctx: DocumentAccessContext,
@@ -154,15 +220,14 @@ export async function resolveDocumentForRoute(
   try {
     return { ok: true, resolved: await resolveOperatorDocPath(ctx, target) };
   } catch (error) {
-    const message = getErrorMessage(error);
-    logger.warn(`Failed to resolve ${log.subject} path for ${verb}`, {
-      ...log.fields,
-      filePath: target.filePath,
-      scope: target.scope,
-      mountPoint: target.mountPoint,
-      error: message,
-    });
-    return { ok: false, response: badRequest(`Could not resolve ${target.filePath}: ${message}`) };
+    return {
+      ok: false,
+      response: documentFailure(error, verb, target.filePath, log, {
+        filePath: target.filePath,
+        scope: target.scope,
+        mountPoint: target.mountPoint,
+      }),
+    };
   }
 }
 
@@ -172,9 +237,9 @@ export async function resolveDocumentForRoute(
 
 /**
  * Open (or create) a document for a route: the opened file, a 404 when a
- * named file is missing, a 500 on anything else. The route records its own
- * chat_documents row and builds its own response around
- * {@link openedDocumentPayload}.
+ * named file is missing, a 400 when a new one cannot be made in the folder
+ * named, a 500 on anything else. The route records its own chat_documents row
+ * and builds its own response around {@link openedDocumentPayload}.
  */
 export async function openDocumentResponse(
   ctx: DocumentAccessContext,
@@ -191,15 +256,15 @@ export async function openDocumentResponse(
     }
     const refused = storeRefusalResponse(error, 'create', log);
     if (refused) return { ok: false, response: refused };
-    const message = getErrorMessage(error);
-    logger.error(`Failed to open ${log.subject}`, {
-      ...log.fields,
-      filePath: params.filePath,
-      scope: params.scope,
-      mountPoint: params.mountPoint,
-      error: message,
-    });
-    return { ok: false, response: serverError(`Failed to open document: ${message}`) };
+    return {
+      ok: false,
+      response: documentFailure(error, 'open', params.filePath || 'a new document', log, {
+        filePath: params.filePath,
+        targetFolder: params.targetFolder,
+        scope: params.scope,
+        mountPoint: params.mountPoint,
+      }),
+    };
   }
 }
 
@@ -250,7 +315,8 @@ export function openedDocumentPayload<D>(
 
 /**
  * Read a document for the editor: `{ content, mtime }` on success, 400 when
- * the path does not resolve, 404 when the file is missing, 500 otherwise.
+ * the path does not resolve or names no file, 404 when the file is missing,
+ * 500 otherwise.
  */
 export async function readDocumentResponse(
   ctx: DocumentAccessContext,
@@ -274,8 +340,6 @@ export async function readDocumentResponse(
     });
   } catch (error) {
     const code = error instanceof Error && 'code' in error ? (error as NodeJS.ErrnoException).code : undefined;
-    const message = getErrorMessage(error);
-
     if (code === 'ENOENT') {
       // notFound() appends "not found" to its argument, which would produce
       // "File not found: X not found" — use errorResponse so the client sees
@@ -283,14 +347,7 @@ export async function readDocumentResponse(
       return errorResponse(`File not found: ${target.filePath}`, 404);
     }
 
-    logger.error(`Failed to read ${log.subject}`, {
-      ...log.fields,
-      filePath: target.filePath,
-      scope: target.scope,
-      code,
-      error: message,
-    });
-    return serverError(`Failed to read document: ${message}`);
+    return documentFailure(error, 'read', target.filePath, log, { filePath: target.filePath, scope: target.scope });
   }
 }
 
@@ -320,45 +377,11 @@ function storeRefusalResponse(error: unknown, action: string, log: DocumentHttpL
 // Write
 // ============================================================================
 
-/** Codes the path resolver and the stores refuse a path with. Their messages are written for a reader and name no place on disk. */
-const PATH_REFUSAL_CODES: ReadonlySet<string> = new Set([
-  'INVALID_PATH',
-  'TRAVERSAL_ATTEMPT',
-  'ACCESS_DENIED',
-  'NOT_FOUND',
-  'MISSING_CONTEXT',
-  'UNSUPPORTED',
-  'INVALID',
-]);
-
-/** What the disk says of a path no file can have. Its own messages name the path in full, so they are never sent. */
-const PATH_ERRNO_REASONS: Readonly<Record<string, string>> = {
-  EEXIST: 'part of that path is a file, not a folder',
-  ENOTDIR: 'part of that path is a file, not a folder',
-  EISDIR: 'that path is a folder, not a file',
-  ENAMETOOLONG: 'that path is too long',
-  ELOOP: 'that path goes round in a circle of links',
-  PATH_OUTSIDE_BASE: 'that path leads outside the store',
-};
-
-function errorCode(error: unknown): string {
-  const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === 'string' ? code : '';
-}
-
-/** Why the path itself cannot be written, for the person who sent it, or null when the path is not what is wrong. */
-function pathRefusal(error: unknown): string | null {
-  const code = errorCode(error);
-  return PATH_REFUSAL_CODES.has(code) ? getErrorMessage(error) : (PATH_ERRNO_REASONS[code] ?? null);
-}
-
 /**
  * Write a document from the editor. A stale mtime ({@link DocumentConflictError})
  * is a 409 telling the user to reload, and so is a held path under
  * `createOnly`, in its own words. A path the store refuses is a 400 with the
- * reason ({@link pathRefusal}); any other failure a 500 that carries at most
- * the system's error code, since its message can name a place on disk (the log
- * has it whole).
+ * reason, any other failure a 500 ({@link documentFailure}).
  */
 export async function writeDocumentResponse(
   ctx: DocumentAccessContext,
@@ -373,7 +396,7 @@ export async function writeDocumentResponse(
 
     if (error instanceof DocumentReadOnlyError) {
       logger.warn(`Refused an editor write to a read-only ${log.subject}`, { ...log.fields, filePath: params.filePath });
-      return { ok: false, response: badRequest(message) };
+      return { ok: false, response: badRequest(error.message) };
     }
 
     if (error instanceof DocumentConflictError && params.createOnly) {
@@ -393,26 +416,14 @@ export async function writeDocumentResponse(
     const refused = storeRefusalResponse(error, 'write', log);
     if (refused) return { ok: false, response: refused };
 
-    const badPath = pathRefusal(error);
-    if (badPath) {
-      logger.warn(`Refused to write a ${log.subject} at that path`, {
-        ...log.fields,
+    return {
+      ok: false,
+      response: documentFailure(error, 'write', params.filePath, log, {
         filePath: params.filePath,
         scope: params.scope,
         createOnly: params.createOnly === true,
-        error: message,
-      });
-      return { ok: false, response: badRequest(`Could not write ${params.filePath}: ${badPath}`) };
-    }
-
-    logger.error(`Failed to write ${log.subject}`, {
-      ...log.fields,
-      filePath: params.filePath,
-      scope: params.scope,
-      error: message,
-    });
-    const code = errorCode(error);
-    return { ok: false, response: serverError(`Failed to write document${/^E[A-Z0-9]+$/.test(code) ? ` (${code})` : ''}`) };
+      }),
+    };
   }
 }
 
@@ -446,7 +457,7 @@ export function resolveRenameTarget(
  * the route already resolved (so it is not resolved twice); the target is
  * resolved here. A taken destination is a 409, a missing source a 404, a
  * folder a 400, a store that cannot rename (`DatabaseStoreError`
- * UNSUPPORTED) a 400, anything else a 500.
+ * UNSUPPORTED) or a name the disk will not hold a 400, anything else a 500.
  */
 export async function renameDocumentResponse(
   ctx: DocumentAccessContext,
@@ -473,20 +484,19 @@ export async function renameDocumentResponse(
     }
     return { ok: false, response: badRequest(`Path is not a file: ${params.oldFilePath}`) };
   } catch (error) {
-    const message = getErrorMessage(error);
     if (error instanceof DatabaseStoreError && error.code === 'UNSUPPORTED') {
-      return { ok: false, response: badRequest(message) };
+      return { ok: false, response: badRequest(error.message) };
     }
     const refused = storeRefusalResponse(error, 'rename', log);
     if (refused) return { ok: false, response: refused };
-    logger.error(`Failed to rename ${log.subject}`, {
-      ...log.fields,
-      from: params.oldFilePath,
-      to: params.newFilePath,
-      scope: params.scope,
-      error: message,
-    });
-    return { ok: false, response: serverError(`Failed to rename document: ${message}`) };
+    return {
+      ok: false,
+      response: documentFailure(error, 'rename', params.oldFilePath, log, {
+        from: params.oldFilePath,
+        to: params.newFilePath,
+        scope: params.scope,
+      }),
+    };
   }
 }
 
@@ -515,14 +525,13 @@ export async function deleteDocumentResponse(
   } catch (error) {
     const refused = storeRefusalResponse(error, 'delete', log);
     if (refused) return { ok: false, response: refused };
-    const message = getErrorMessage(error);
-    logger.error(`Failed to delete ${log.subject}`, {
-      ...log.fields,
-      filePath: target.filePath,
-      scope: target.scope,
-      error: message,
-    });
-    return { ok: false, response: serverError(`Failed to delete document: ${message}`) };
+    return {
+      ok: false,
+      response: documentFailure(error, 'delete', target.filePath, log, {
+        filePath: target.filePath,
+        scope: target.scope,
+      }),
+    };
   }
 }
 

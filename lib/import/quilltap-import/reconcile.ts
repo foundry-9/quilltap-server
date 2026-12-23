@@ -9,6 +9,7 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type {
   Character,
@@ -186,7 +187,7 @@ async function discardScaffoldVault(
     }
   } catch (error) {
     const msg = getErrorMessage(error);
-    warnings.push(`Failed to remove the placeholder vault for an imported character: ${msg}`);
+    warnings.push(`Failed to remove the placeholder vault for an imported character: ${publicErrorMessage(error)}`);
     moduleLogger.warn('Failed to discard scaffold vault', {
       characterId,
       scaffoldMountId,
@@ -304,7 +305,7 @@ async function reconcileMessageAttachments(
         rewritten++;
       }
     } catch (error) {
-      warnings.push(`Failed to reconcile the attachments of an imported chat's messages: ${getErrorMessage(error)}`);
+      warnings.push(`Failed to reconcile the attachments of an imported chat's messages: ${publicErrorMessage(error)}`);
       moduleLogger.warn('Failed to reconcile message attachments', { chatId, error: getErrorMessage(error) });
     }
   }
@@ -361,7 +362,7 @@ export async function reconcileRelationships(
       moduleLogger.debug('Reconciled imported row', { entity, id, fields: [...changed] });
     } catch (error) {
       warnings.push(
-        `Failed to reconcile ${noun} relationships: ${getErrorMessage(error)}`
+        `Failed to reconcile ${noun} relationships: ${publicErrorMessage(error)}`
       );
       moduleLogger.warn(`Failed to reconcile ${noun}`, {
         id,
@@ -482,7 +483,7 @@ export async function reconcileRelationships(
     } catch (error) {
       warnings.push(
         `Failed to reconcile character relationships: ${
-          getErrorMessage(error)
+          publicErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to reconcile character', {
@@ -590,7 +591,7 @@ export async function reconcileRelationships(
     } catch (error) {
       warnings.push(
         `Failed to reconcile chat relationships: ${
-          getErrorMessage(error)
+          publicErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to reconcile chat', {

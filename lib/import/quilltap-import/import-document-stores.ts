@@ -28,6 +28,7 @@ import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-n
 import { emptyStore } from '@/lib/mount-index/delete-store-cascade';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { sha256OfString } from '@/lib/utils/sha256';
 import { withImportedItemFileGlyph } from './import-glyphs';
 
@@ -214,7 +215,7 @@ export async function importDocumentStores(
       counts.mountPoints++;
     } catch (error) {
       const msg = getErrorMessage(error);
-      warnings.push(`Failed to import mount point "${mp.name}": ${msg}`);
+      warnings.push(`Failed to import mount point "${mp.name}": ${publicErrorMessage(error)}`);
       moduleLogger.warn('Failed to import mount point', { name: mp.name, error: msg });
     }
   }
@@ -247,7 +248,7 @@ export async function importDocumentStores(
         mountPointId: targetMountId,
         error: msg,
       });
-      warnings.push(`Skipped folder "${String(folder.path)}": ${msg}`);
+      warnings.push(`Skipped folder "${String(folder.path)}": ${publicErrorMessage(error)}`);
       continue;
     }
 
@@ -292,8 +293,8 @@ export async function importDocumentStores(
       rememberFolder(created.id);
       counts.folders++;
     } catch (error) {
-      const msg = getErrorMessage(error);
-      warnings.push(`Failed to import folder "${folderPath}": ${msg}`);
+      moduleLogger.warn('Part of an imported document store was left out', { error: getErrorMessage(error) });
+      warnings.push(`Failed to import folder "${folderPath}": ${publicErrorMessage(error)}`);
     }
   }
 
@@ -375,8 +376,8 @@ export async function importDocumentStores(
       }
       counts.documents++;
     } catch (error) {
-      const msg = getErrorMessage(error);
-      warnings.push(`Failed to import document "${doc.relativePath}": ${msg}`);
+      moduleLogger.warn('Part of an imported document store was left out', { error: getErrorMessage(error) });
+      warnings.push(`Failed to import document "${doc.relativePath}": ${publicErrorMessage(error)}`);
     }
   }
 
@@ -389,8 +390,8 @@ export async function importDocumentStores(
       try {
         await globalRepos.docMountFileLinks.bindLinkGroup(anchor, memberId);
       } catch (error) {
-        const msg = getErrorMessage(error);
-        warnings.push(`Failed to restore hard link for group "${exportedGroupId}": ${msg}`);
+        moduleLogger.warn('Part of an imported document store was left out', { error: getErrorMessage(error) });
+        warnings.push(`Failed to restore hard link for group "${exportedGroupId}": ${publicErrorMessage(error)}`);
       }
     }
   }
@@ -451,8 +452,8 @@ export async function importDocumentStores(
       }
       counts.blobs++;
     } catch (error) {
-      const msg = getErrorMessage(error);
-      warnings.push(`Failed to import blob "${blob.relativePath}": ${msg}`);
+      moduleLogger.warn('Part of an imported document store was left out', { error: getErrorMessage(error) });
+      warnings.push(`Failed to import blob "${blob.relativePath}": ${publicErrorMessage(error)}`);
     }
   }
 
@@ -491,9 +492,9 @@ export async function importDocumentStores(
       existingLinkKeys.add(key);
       counts.projectLinks++;
     } catch (error) {
-      const msg = getErrorMessage(error);
+      moduleLogger.warn('Part of an imported document store was left out', { error: getErrorMessage(error) });
       warnings.push(
-        `Failed to link project ${targetProjectId} to mount point ${targetMountId}: ${msg}`
+        `Failed to link project ${targetProjectId} to mount point ${targetMountId}: ${publicErrorMessage(error)}`
       );
     }
   }
@@ -575,7 +576,7 @@ async function importStoreLinkMeta(
       written = (await getRepositories().docMountLinkMeta.addRows(meta, subjects)).meta;
     } catch (error) {
       const msg = getErrorMessage(error);
-      warnings.push(`Failed to import the details of document-store files: ${msg}`);
+      warnings.push(`Failed to import the details of document-store files: ${publicErrorMessage(error)}`);
       moduleLogger.warn('Failed to import store link meta', { records: records.length, error: msg });
     }
   }

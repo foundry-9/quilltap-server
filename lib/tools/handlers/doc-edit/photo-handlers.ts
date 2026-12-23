@@ -39,6 +39,7 @@ import {
   actingCharacterIsOpaqueToVaults,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 import { isCharacterCaller, isHiddenFromCharacterCaller } from '@/lib/doc-edit/path-resolver';
 
@@ -373,9 +374,9 @@ export async function handleListImages(
         : page.map(img => formatListedImageLine(img)).join('\n');
       return { success: true, result, formattedText: formatted };
     } catch (err) {
-      const msg = getErrorMessage(err);
+      const msg = publicErrorMessage(err);
       logger.warn('list_images semantic branch failed; falling back to listing', {
-        error: msg,
+        error: getErrorMessage(err),
         characterId: context.characterId,
       });
       // Fall through to the listing branch on embedding/search failure.

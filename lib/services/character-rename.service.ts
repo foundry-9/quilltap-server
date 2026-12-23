@@ -45,6 +45,7 @@ import {
   type TextRewriteHit,
 } from '@/lib/search-replace/character-plan';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 type Repos = RequestContext['repos'];
 
@@ -342,7 +343,7 @@ export async function runCharacterRename(
           } catch (err) {
             const message = getErrorMessage(err);
             logger.error('[CharacterRename] Failed to replace in chat messages', { characterId, chatId, error: message });
-            errors.push(`Failed to update messages in chat ${chatId}: ${message}`);
+            errors.push(`Failed to update messages in chat ${chatId}: ${publicErrorMessage(err)}`);
           }
         }
       }

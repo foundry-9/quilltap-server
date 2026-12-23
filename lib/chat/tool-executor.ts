@@ -135,6 +135,7 @@ import {
   type ToolOffer,
 } from '@/lib/tools/effects';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { publicToolResult, toolFailureText } from '@/lib/tool-failure';
 
 export interface ToolCallRequest {
   name: string;
@@ -358,7 +359,22 @@ const BUILT_IN_TOOLS = new Set<string>([
   'read_mail',
 ]);
 
+/**
+ * Run one tool call: the one door every surface goes through (the Salon's and
+ * the help chat's loops, Carina, the consoles and one-shot runs through
+ * `processToolCalls`; Run Tool directly). A failure leaves it with no place on
+ * the server's disk in its text (`publicToolResult`), since what comes out is
+ * sent to a model and saved in the transcript.
+ */
 export async function executeToolCallWithContext(
+  toolCall: ToolCallRequest,
+  context: ToolExecutionContext
+): Promise<ToolResult> {
+  return publicToolResult(await runToolCall(toolCall, context), toolCall.arguments);
+}
+
+/** The call itself: admitted, routed to its handler, and its result shaped. */
+async function runToolCall(
   toolCall: ToolCallRequest,
   context: ToolExecutionContext
 ): Promise<ToolResult> {
@@ -1305,7 +1321,7 @@ export async function executeToolCallWithContext(
           error: undefined,
         };
       } catch (err) {
-        const errorMsg = getErrorMessage(err, 'Unknown error reading terminal');
+        const errorMsg = toolFailureText(err, 'terminal_read', 'Unknown error reading terminal');
         return {
           toolName: 'terminal_read',
           success: false,
@@ -1350,7 +1366,7 @@ export async function executeToolCallWithContext(
           error: undefined,
         };
       } catch (err) {
-        const errorMsg = getErrorMessage(err, 'Unknown error listing terminals');
+        const errorMsg = toolFailureText(err, 'terminal_list', 'Unknown error listing terminals');
         return {
           toolName: 'terminal_list',
           success: false,
@@ -1372,7 +1388,7 @@ export async function executeToolCallWithContext(
       toolName: toolCall.name,
       success: false,
       result: null,
-      error: getErrorMessage(error),
+      error: toolFailureText(error, toolCall.name),
     };
   }
 }
