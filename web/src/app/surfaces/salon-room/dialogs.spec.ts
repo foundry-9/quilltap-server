@@ -1,6 +1,7 @@
 import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import '../../editor/spec-harness';
 import { clearBody, pressKey } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
 import { CHAT_ID, SalonServer, button, message, seat } from '../salon/testing';
@@ -33,6 +34,10 @@ const dialog = (name?: string) =>
   [...document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')].find((one) => !name || one.textContent?.includes(name)) ?? null;
 const row = (name: string) => [...dialog()!.querySelectorAll('button')].find((one) => one.textContent?.includes(name));
 
+const rich = (name: string) => dialog()!.querySelector<HTMLElement>(`[contenteditable][aria-label="${name}"]`)!;
+/** Longer than React waits before it takes the focus back. */
+const aMomentLater = () => new Promise((resolve) => setTimeout(resolve, 150));
+
 afterEach(() => {
   clearBody();
   localStorage.clear();
@@ -63,6 +68,22 @@ describe('Add Character', () => {
     write(dialog()!.querySelector<HTMLInputElement>('input')!, 'milli');
     await until(() => expect(row('Horace Pym')).toBeUndefined());
     expect(row('Mabel Thrush')).toBeTruthy();
+  });
+
+  it('starts on the search', async () => {
+    const { until } = await open();
+    await until(() => expect(document.activeElement).toBe(dialog()!.querySelector('input')));
+  });
+
+  it('never takes the focus back from another field', async () => {
+    const { pick, fixture } = await open();
+    const search = dialog()!.querySelector<HTMLInputElement>('input')!;
+    await pick('Mabel Thrush');
+    rich('Join scenario').focus();
+    writeRich(fixture, 'Join scenario', 'She came in ');
+    await aMomentLater();
+    expect(document.activeElement).toBe(rich('Join scenario'));
+    expect(search.value).toBe('');
   });
 
   it('starts from the character’s own profile, and keeps the operator’s pick for that character alone (#274)', async () => {
@@ -135,6 +156,25 @@ class MadeOnTheSpot {
 const made = vi.fn();
 
 describe('Create Ad-hoc NPC', () => {
+  it('starts on the name', async () => {
+    new SalonServer(lines(), {}, { 'GET /api/v1/connection-profiles': { profiles: PROFILES } });
+    const { until } = await openRoom(MadeOnTheSpot);
+    await until(() => expect(document.activeElement?.id).toBe('npc-name'));
+  });
+
+  it('never takes the focus back from another field', async () => {
+    new SalonServer(lines(), {}, { 'GET /api/v1/connection-profiles': { profiles: PROFILES } });
+    const { until, fixture } = await openRoom(MadeOnTheSpot);
+    const name = () => dialog()!.querySelector<HTMLInputElement>('#npc-name')!;
+    await until(() => expect(name()).toBeTruthy());
+    write(name(), 'Horace Pym');
+    rich('NPC description').focus();
+    writeRich(fixture, 'NPC description', 'A footman ');
+    await aMomentLater();
+    expect(document.activeElement).toBe(rich('NPC description'));
+    expect(name().value).toBe('Horace Pym');
+  });
+
   it('sends what was written, and hands the new character on', async () => {
     const server = new SalonServer(lines(), {}, {
       'GET /api/v1/connection-profiles': { profiles: PROFILES },

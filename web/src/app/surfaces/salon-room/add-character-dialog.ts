@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, linkedSignal, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { QueryClient, injectQuery } from '@tanstack/angular-query';
 
 import { errorSentence } from '@/lib/api/contract/errors';
@@ -29,6 +29,7 @@ import { SalonDialogRef } from '../salon/salon-dialogs';
 import { SalonSession } from '../salon/salon-session';
 import { OutfitSelector, type OutfitSelection } from '../wardrobe/outfit-selector';
 import { CreateNpcDialog } from './create-npc-dialog';
+import { FirstField } from './first-field';
 import { RoomSeats } from './room-seats';
 
 /** The "Controlled By" choice that is the operator, not a profile. */
@@ -56,6 +57,7 @@ interface ProfileRow {
     Avatar,
     CreateNpcDialog,
     DisguiseSelector,
+    FirstField,
     Icon,
     MarkdownField,
     Modal,
@@ -91,6 +93,7 @@ interface ProfileRow {
             <span class="qt-label mb-2">Select Character</span>
             <input
               #search
+              qtFirstField
               type="text"
               aria-label="Search characters"
               placeholder="Search characters..."
@@ -262,7 +265,6 @@ export class AddCharacterDialog {
   private readonly seats = inject(RoomSeats);
   private readonly toasts = inject(ToastService);
   private readonly queryClient = inject(QueryClient);
-  private readonly search = viewChild<ElementRef<HTMLInputElement>>('search');
 
   protected readonly userValue = USER_IMPERSONATION_VALUE;
   protected readonly makerClass =
@@ -338,15 +340,6 @@ export class AddCharacterDialog {
     const character = this.selected();
     return character ? [{ id: character.id, name: character.name, isUserControlled: this.byOperator() }] : [];
   });
-
-  constructor() {
-    effect((onCleanup) => {
-      const box = this.search()?.nativeElement;
-      if (!box) return;
-      const timer = setTimeout(() => box.focus(), 100);
-      onCleanup(() => clearTimeout(timer));
-    });
-  }
 
   /** One just made or summoned, to be added with the usual choices. */
   protected choose(characterId: string): void {

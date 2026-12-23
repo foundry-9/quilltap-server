@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, output, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, output, signal } from '@angular/core';
 import { QueryClient } from '@tanstack/angular-query';
 
 import type { CharacterCreatedResponse } from '@/lib/api/contract/responses/characters';
@@ -13,6 +13,7 @@ import { MarkdownField } from '../../ui/markdown-field';
 import { Modal, ModalFooter } from '../../ui/modal';
 import { Spinner } from '../../ui/spinner';
 import { ToastService } from '../../ui/toast.service';
+import { FirstField } from './first-field';
 
 interface ProfileRow {
   id: string;
@@ -34,7 +35,7 @@ const postJson = (body: unknown): RequestInit => ({
 @Component({
   selector: 'qt-create-npc-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon, MarkdownField, Modal, ModalFooter, Spinner],
+  imports: [FirstField, Icon, MarkdownField, Modal, ModalFooter, Spinner],
   host: { class: 'contents' },
   template: `
     <qt-modal
@@ -52,7 +53,7 @@ const postJson = (body: unknown): RequestInit => ({
         <div class="space-y-4">
           <div>
             <label for="npc-name" class="qt-label mb-2">Name <span class="qt-text-destructive">*</span></label>
-            <input #nameBox id="npc-name" type="text" placeholder="Enter NPC name" class="qt-input" [value]="name()" [disabled]="creating()" (input)="name.set(nameBox.value)" />
+            <input #nameBox qtFirstField id="npc-name" type="text" placeholder="Enter NPC name" class="qt-input" [value]="name()" [disabled]="creating()" (input)="name.set(nameBox.value)" />
           </div>
           <div>
             <span class="qt-label mb-2">Description <span class="qt-text-destructive">*</span></span>
@@ -124,7 +125,6 @@ export class CreateNpcDialog {
 
   private readonly toasts = inject(ToastService);
   private readonly queryClient = inject(QueryClient);
-  private readonly nameBox = viewChild<ElementRef<HTMLInputElement>>('nameBox');
 
   protected readonly name = signal('');
   protected readonly description = signal('');
@@ -147,16 +147,6 @@ export class CreateNpcDialog {
       this.picked() !== null ||
       this.avatar() !== null,
   );
-
-  constructor() {
-    // The dialog takes the focus first; the name has it once there is a name to fill in.
-    effect((onCleanup) => {
-      const box = this.nameBox()?.nativeElement;
-      if (!box) return;
-      const timer = setTimeout(() => box.focus(), 100);
-      onCleanup(() => clearTimeout(timer));
-    });
-  }
 
   protected chooseAvatar(input: HTMLInputElement): void {
     const file = input.files?.[0];
