@@ -27,6 +27,10 @@ import { checkContrast, compileTheme, resolveTheme, validateThemeDocument, type 
 import { THEME_REGISTRY_VIEW, validationContextFor } from '../theme-bundle';
 import { applyChangeSet, type ChangeSet, type ChangeTarget } from './change-set';
 
+import type { ContrastChange, JudgedIssue } from './review.types';
+
+export type { ContrastChange, JudgedIssue };
+
 const logger = createServiceLogger('CalliopeJudge');
 
 /** A draft as the judge needs it. */
@@ -35,26 +39,6 @@ export interface JudgeInput extends ChangeTarget {
   manifest: unknown;
   /** Every file in the draft, bundle-relative. */
   files: Iterable<string>;
-}
-
-export interface JudgedIssue {
-  severity: 'error' | 'warning';
-  /** Where it comes from: validation (incl. the type check and the scoper), the hook lint. */
-  source: 'validation' | 'hooks';
-  message: string;
-  /** Line in the stylesheet, when the issue is in it. */
-  line?: number;
-}
-
-/** One contrast pair in one mode, before and after. */
-export interface ContrastChange {
-  foreground: string;
-  background: string;
-  kind: string;
-  mode: 'light' | 'dark';
-  threshold: number;
-  before: { status: ContrastFinding['status']; ratio?: number };
-  after: { status: ContrastFinding['status']; ratio?: number; reason?: string };
 }
 
 export type ChangeSetJudgement =

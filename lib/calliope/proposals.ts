@@ -24,16 +24,15 @@ import type { ChatEvent } from '@/lib/schemas/types'
 import { ChangeSetSchema, type ChangeSet } from '@/lib/themes/assist/change-set'
 import { assessProposal, draftRevisionOf, type ProposalDraftSource, type ProposalReview } from '@/lib/themes/assist'
 
+import type { ProposalDecision, ProposalState, ProposalView } from './proposals.types'
+
+export type { ProposalDecision, ProposalState, ProposalView }
+
 const logger = createServiceLogger('CalliopeProposals')
 
 type Repos = ReturnType<typeof getRepositories>
 
 export const THEME_PROPOSE_TOOL_NAME = 'theme_propose'
-
-/** What the author has decided; absent while it is offered. */
-export type ProposalDecision = 'kept' | 'discarded'
-
-export type ProposalState = 'offered' | 'kept' | 'discarded' | 'stale'
 
 /** A stored proposal, read back. */
 export interface StoredProposal {
@@ -44,22 +43,6 @@ export interface StoredProposal {
   /** The draft revision it was judged against when she made it. */
   draftRevision: string | null
   decision: ProposalDecision | null
-}
-
-/** A stored proposal as the author is shown it, judged against the draft as it now is. */
-export interface ProposalView {
-  id: string
-  createdAt: string
-  title: string
-  reason: string
-  state: ProposalState
-  /** The draft has changed since she made it (it may still apply). */
-  draftChanged: boolean
-  /** What it does now; null when it is stale. */
-  review: ProposalReview | null
-  /** Why it no longer applies (stale only). */
-  staleReason: string | null
-  operations: ChangeSet['operations']
 }
 
 interface ToolRowContent {

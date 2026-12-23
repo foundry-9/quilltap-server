@@ -33,6 +33,7 @@ import { useConsoleAttachments } from '@/components/brahma-console/hooks/useCons
 import { useConnectionProfiles } from '@/hooks/useConnectionProfiles'
 import { expectedFromRoute, isPictureRefusal, type PictureRefusal } from '@/lib/console-engine/picture-consent'
 import { pictureLine } from './picture-line'
+import { askAgainText } from '@/lib/ui/theme-editor/calliope-transcript'
 import {
   CALLIOPE_API,
   createCalliopeChat,
@@ -74,10 +75,6 @@ interface PictureAttempts {
   setKey: string
   tried: string[]
   failedName: string | null
-}
-
-function askAgainText(p: ProposalView): string {
-  return `Your proposal "${p.title}" no longer applies to the draft as it is now (${p.staleReason ?? 'it has changed'}). Please read the draft again and propose it afresh.`
 }
 
 export function CalliopePanel({ draftId, draftName, seed, actions, onClose }: CalliopePanelProps) {
