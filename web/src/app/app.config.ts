@@ -6,6 +6,7 @@ import { DataFeedback } from './data/feedback';
 import { provideQueryClient } from './data/query-client';
 import { provideRealtime } from './data/realtime.service';
 import { provideNavPanels } from './surfaces/home/nav-panels';
+import { provideDiagrams } from './surfaces/document/diagrams/provide-diagrams';
 import { NewChatDialogs } from './surfaces/new-chat/new-chat-dialogs';
 import { ImageGenerationDialogs } from './surfaces/generate-image/image-generation-dialogs';
 import { ImageGenerationDoor } from './surfaces/library/doors';
@@ -39,5 +40,7 @@ export const appConfig: ApplicationConfig = {
     { provide: NewChatDoor, useExisting: NewChatDialogs },
     // The image upload dialog's "Generate with AI" opens the quick Generate Image dialog.
     { provide: ImageGenerationDoor, useExisting: ImageGenerationDialogs },
+    // Diagram files, and the diagram fences and links of a document, are drawn (lane L8).
+    provideDiagrams(),
   ],
 };
