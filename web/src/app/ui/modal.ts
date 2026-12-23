@@ -41,7 +41,7 @@ const MAX_WIDTH_CLASSES: Record<ModalSize, string> = {
 };
 
 /** The discard question's body: what is lost, and that it stays lost. */
-const DISCARD_BODY =
+export const DISCARD_BODY =
   'There are changes here not yet saved. Close this dialog now and they are lost for good; there is no fetching them back.';
 
 /** What a modal tells the pieces drawn inside it. */

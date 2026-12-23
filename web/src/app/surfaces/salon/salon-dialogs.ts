@@ -40,6 +40,8 @@ export class SalonDialogs {
       this.notice.say(SALON_DIALOG_NAMES[id]);
       return;
     }
+    // Asked for again while it is open, it keeps what has been typed in it.
+    if (payload === undefined && this.open$().some((dialog) => dialog.id === id)) return;
     const component = await load();
     const ref = new SalonDialogRef(payload, () => this.close(id));
     const injector = Injector.create({ parent: this.injector, providers: [{ provide: SalonDialogRef, useValue: ref }] });

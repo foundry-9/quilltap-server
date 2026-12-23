@@ -4,7 +4,7 @@
  * from Ariel's announcement, in the Call Board's dialog and inline.
  */
 
-import { expect, notPortedYet, recordedDifference, test } from '../support/harness';
+import { expect, recordedDifference, test } from '../support/harness';
 import { announcement, chatTab, hidePane, makeChat, openChat, openTerminal, runCommand, runLine, runningTerminals, terminalInput, terminalTab } from './support';
 
 test('open a terminal, run a command, close it', async ({ page, instance }) => {
@@ -84,8 +84,6 @@ test('with other terminals running, the picker offers them', async ({ page, inst
 });
 
 test.describe('on the Call Board', () => {
-  notPortedYet('L5', 'the Call Board, and the folded announcements that open there');
-
   test('from the Call Board a terminal opens in a dialog, and closing the dialog leaves it running', async ({ page, instance }) => {
     const title = 'On the board';
     const chatId = await makeChat(instance, title);
@@ -117,7 +115,6 @@ test.describe('on the Call Board', () => {
 });
 
 test.describe('in a narrow chat', () => {
-  notPortedYet('L5', 'the folded announcement a terminal opens in');
   test.use({ viewport: { width: 800, height: 900 } });
 
   test('a terminal is drawn in its announcement, folds, and stays folded', async ({ page, instance }) => {

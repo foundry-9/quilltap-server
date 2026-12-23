@@ -155,6 +155,7 @@ const MAX_SPOKEN_CHARS = 300;
           />
           <qt-salon-own-dialogs (messageWanted)="toMessage($event)" />
           <qt-salon-dialogs />
+          <qt-salon-slot piece="held-rolls" />
         </div>
         <qt-salon-slot piece="llm-inspector" />
         <qt-salon-slot piece="sidebar" />
