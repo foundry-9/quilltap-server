@@ -9,21 +9,13 @@
 import { useId, useState } from 'react'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import { DirectoryPicker } from './DirectoryPicker'
+import { storeChanges } from '@/lib/library/document-stores'
 import type { DocumentStore, UpdateDocumentStoreData } from '../types'
 
 interface EditDocumentStoreDialogProps {
   store: DocumentStore | null
   onClose: () => void
   onSubmit: (id: string, data: UpdateDocumentStoreData) => void
-}
-
-function parsePatterns(raw: string): string[] {
-  return raw.split(',').map(p => p.trim()).filter(Boolean)
-}
-
-function samePatterns(a: string[], b: string[] | undefined): boolean {
-  const other = b ?? []
-  return a.length === other.length && a.every((p, i) => p === other[i])
 }
 
 /**
@@ -53,26 +45,10 @@ export function EditDocumentStoreDialog({ store, onClose, onSubmit }: EditDocume
     const includeStr = (formData.get('includePatterns') as string) ?? ''
     const excludeStr = (formData.get('excludePatterns') as string) ?? ''
 
-    // Send only what changed (#169): a field the operator never touched must
-    // not be re-sent, so an edit can never re-enable a disabled store or
-    // reclassify its type by accident.
-    const data: UpdateDocumentStoreData = {}
-    if (name !== store.name) data.name = name
-    if (mountType !== store.mountType) data.mountType = mountType
-    if (storeType !== store.storeType) data.storeType = storeType
-    if (enabled !== store.enabled) data.enabled = enabled
-    const nextBasePath = isDatabaseBacked ? '' : basePath
-    if (nextBasePath !== (store.basePath ?? '')) data.basePath = nextBasePath
-
-    if (!isDatabaseBacked) {
-      // An emptied field is sent as an empty list, so patterns can be cleared.
-      const includePatterns = parsePatterns(includeStr)
-      const excludePatterns = parsePatterns(excludeStr)
-      if (!samePatterns(includePatterns, store.includePatterns)) data.includePatterns = includePatterns
-      if (!samePatterns(excludePatterns, store.excludePatterns)) data.excludePatterns = excludePatterns
-    }
-
-    onSubmit(store.id, data)
+    onSubmit(
+      store.id,
+      storeChanges(store, { name, mountType, storeType, basePath, enabled, includePatterns: includeStr, excludePatterns: excludeStr }),
+    )
   }
 
   return (

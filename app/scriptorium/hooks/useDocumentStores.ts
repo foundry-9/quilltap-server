@@ -19,8 +19,10 @@ import { useDocumentStoresQuery, type DocumentStoresResponse } from '@/lib/hooks
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
 import {
+  convertCompleteMessage,
   convertDocumentStore,
   createDocumentStore,
+  deconvertCompleteMessage,
   deconvertDocumentStore,
   deleteDocumentStore,
   scanCompleteMessage,
@@ -165,17 +167,7 @@ export function useDocumentStores(): UseDocumentStoresReturn {
       await refresh(id)
 
       const cr = result.convertResult
-      const previousBasePath = result.previousBasePath
-      const partsA = [
-        `${cr.filesMigrated} file${cr.filesMigrated === 1 ? '' : 's'} migrated`,
-      ]
-      if (cr.blobsWritten > 0) partsA.push(`${cr.blobsWritten} binary blob${cr.blobsWritten === 1 ? '' : 's'}`)
-      if (cr.filesSkipped > 0) partsA.push(`${cr.filesSkipped} skipped`)
-      if (cr.errors.length > 0) partsA.push(`${cr.errors.length} error${cr.errors.length === 1 ? '' : 's'}`)
-      const suffix = previousBasePath
-        ? `. Your original files at ${previousBasePath} remain on disk and are yours to keep or delete.`
-        : '. Your original files remain on disk.'
-      showSuccessToast(`Converted to database: ${partsA.join(', ')}${suffix}`)
+      showSuccessToast(convertCompleteMessage(result))
 
       return cr
     } catch (err) {
@@ -201,12 +193,8 @@ export function useDocumentStores(): UseDocumentStoresReturn {
 
       await refresh(id)
 
-      // A deconvert that could not write every file is refused outright (the
-      // store stays as it was), so a result here is always a complete one.
       const dr = result.deconvertResult
-      const parts = [`${dr.filesWritten} document${dr.filesWritten === 1 ? '' : 's'}`]
-      if (dr.blobsWritten > 0) parts.push(`${dr.blobsWritten} blob${dr.blobsWritten === 1 ? '' : 's'}`)
-      showSuccessToast(`Deconverted to filesystem: ${parts.join(', ')} written to ${targetPath}`)
+      showSuccessToast(deconvertCompleteMessage(dr, targetPath))
 
       return dr
     } catch (err) {

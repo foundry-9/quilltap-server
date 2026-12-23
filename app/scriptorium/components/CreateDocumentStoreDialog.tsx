@@ -9,6 +9,7 @@
 import { useId, useState } from 'react'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import { DirectoryPicker } from './DirectoryPicker'
+import { newStoreBody } from '@/lib/library/document-stores'
 import type { CreateDocumentStoreData } from '../types'
 
 interface CreateDocumentStoreDialogProps {
@@ -34,23 +35,9 @@ export function CreateDocumentStoreDialog({ open, onClose, onSubmit }: CreateDoc
     const includeStr = (formData.get('includePatterns') as string) ?? ''
     const excludeStr = (formData.get('excludePatterns') as string) ?? ''
 
-    const data: CreateDocumentStoreData = {
-      name,
-      basePath: isDatabaseBacked ? '' : basePath,
-      mountType,
-      storeType,
-    }
-
-    if (!isDatabaseBacked) {
-      if (includeStr.trim()) {
-        data.includePatterns = includeStr.split(',').map(p => p.trim()).filter(Boolean)
-      }
-      if (excludeStr.trim()) {
-        data.excludePatterns = excludeStr.split(',').map(p => p.trim()).filter(Boolean)
-      }
-    }
-
-    onSubmit(data)
+    onSubmit(
+      newStoreBody({ name, mountType, storeType, basePath, includePatterns: includeStr, excludePatterns: excludeStr }),
+    )
   }
 
   return (
