@@ -13,7 +13,6 @@
 import { computed, type Signal } from '@angular/core';
 import { injectQuery } from '@tanstack/angular-query';
 
-import { atlasCollectionUrl, encodeAtlasContainer } from '@/lib/atlas/container';
 import { disguiseCollectionUrl, encodeDisguiseContainer } from '@/lib/disguises/container';
 import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
@@ -54,19 +53,6 @@ export function injectWardrobeReach(characterId: () => string): Signal<WardrobeR
 }
 
 const CURRENT = { includeArchived: false };
-
-/** Entries in the character's private atlas, the archived left out. */
-export function injectAtlasCount(characterId: () => string): Signal<number> {
-  const query = injectQuery(() => {
-    const container = { scope: 'character' as const, id: characterId() };
-    return {
-      queryKey: queryKeys.atlas.list(encodeAtlasContainer(container), CURRENT),
-      queryFn: async ({ signal }: { signal: AbortSignal }) =>
-        (await apiFetch<{ entries?: unknown[] }>(atlasCollectionUrl(container), { signal }))?.entries ?? [],
-    };
-  });
-  return computed(() => query.data()?.length ?? 0);
-}
 
 /** Disguises kept in the character's own vault, the archived left out. */
 export function injectDisguiseCount(characterId: () => string): Signal<number> {

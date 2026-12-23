@@ -27,6 +27,7 @@ import { Icon } from '../../ui/icon';
 import { booleanCodec, persistentState } from '../../ui/persistent-state';
 import { NotPortedNotice } from '../../workspace/doors';
 import { AutonomousRoomCard } from './autonomous-room-card';
+import { SubpromptPicker } from '../character/subprompts/subprompt-picker';
 import { NewChatStore } from './new-chat-store';
 
 /** Whether **More options** was left open, remembered per browser (React's key). */
@@ -40,7 +41,7 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
  * each control writes an override, never a default.
  *
  * The slots of other lanes are marked in the template where React draws the
- * piece, each with what it reads and what it calls: subprompts (L11), the image
+ * piece, each with what it reads and what it calls: the image
  * profile picker (L22), the off-duty hint (L5), the scenario select, its
  * browser and the Scenario Builder (L20), the outfit selector (L13), "Arrives
  * as" (L16), the date and time card (L23). The scenario text is the rich
@@ -49,7 +50,7 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
 @Component({
   selector: 'qt-new-chat-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AutonomousRoomCard, Icon, RichEditor],
+  imports: [AutonomousRoomCard, Icon, RichEditor, SubpromptPicker],
   host: { class: 'block new-chat-form space-y-6' },
   template: `
     <!-- Always shown: the connection profile and, with the picker folded, who
@@ -188,8 +189,13 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
             }
             <div>
               <span class="mb-2 qt-label">Subprompts</span>
-              <!-- Slot: SubpromptPicker (components/subprompts, L11); reads
-                   sc.selectedSubpromptIds, answers with store.setSubprompts(sc.character.id, ids). -->
+              <qt-subprompt-picker
+                [characterId]="sc.character.id"
+                [characterName]="sc.character.name"
+                [selectedIds]="sc.selectedSubpromptIds ?? []"
+                [disabled]="store.creating()"
+                (changed)="store.setSubprompts(sc.character.id, $event)"
+              />
             </div>
           }
 

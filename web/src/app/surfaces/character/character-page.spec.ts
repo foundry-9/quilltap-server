@@ -4,7 +4,10 @@ import { queryKeys } from '@/lib/query/keys';
 
 import { clearBody, settle } from '../../testing/dom';
 import { button, buttons, dialog, field, mountAurora, text, type } from '../aurora/spec-harness';
+import { WorkspaceBackdropRegistry } from '../../workspace/workspace-backdrop';
+import { AtlasDialog } from '../atlas/atlas-dialog';
 import { InventoryDialog } from '../inventory/inventory-dialog';
+import { NewChatDialogs } from '../new-chat/new-chat-dialogs';
 import { CharacterHeader, type HeaderAction } from './character-header';
 import { CharacterPage } from './character-page';
 import { DETAIL, card, choose, editor, openPage, puts, refusal, saveState, server, writes } from './spec-harness';
@@ -290,6 +293,59 @@ describe('qt-character-page', () => {
       await bed.until(() => expect(dialog()).not.toBeNull());
       expect(buttons('Start Chat')).toHaveLength(1);
     });
+  });
+
+  it('Start Chat opens New Chat with the character, once by itself when the shelf’s Chat asked', async () => {
+    const open = vi.spyOn(NewChatDialogs.prototype, 'openFrom').mockReturnValue(undefined);
+    const bed = await openPage(server().routes, { openChat: true });
+    expect(open.mock.calls).toEqual([[{ characterId: 'c1', characterName: 'Ada' }, 'tab-aurora']]);
+    button('Start Chat').click();
+    await settle(bed.fixture);
+    expect(open).toHaveBeenCalledTimes(2);
+    open.mockRestore();
+  });
+
+  it('opens the Atlas over the character, and counts its entries', async () => {
+    const bed = await openPage(server({}, { 'GET /api/v1/characters/c1/atlas': { entries: [{ id: 'a1' }] } }).routes, { initialSection: 'appearance' });
+    const open = vi.spyOn(bed.fixture.debugElement.injector.get(AtlasDialog), 'open').mockReturnValue(undefined as never);
+    await bed.until(() => expect(text(card('The Atlas'))).toContain("1 entry in Ada's private atlas."));
+    button('Open atlas').click();
+    expect(open).toHaveBeenCalledWith({ characterId: 'c1' });
+  });
+
+  it('Chat Defaults: the image profile saves as chosen, and none is null', async () => {
+    const bed = await openPage(
+      server({ defaultImageProfileId: 'i1' }, {
+        'GET /api/v1/image-profiles?sortByCharacter=c1': { profiles: [{ id: 'i1', name: 'The Easel', provider: 'OPENAI', modelName: 'm' }] },
+      }).routes,
+      { initialSection: 'chat-defaults' },
+    );
+    const picker = () => document.querySelector<HTMLSelectElement>('[aria-label="Image profile"]')!;
+    await bed.until(() => expect(picker().value).toBe('i1'));
+    choose(picker(), '');
+    await bed.until(() => expect(puts(bed)).toEqual([{ defaultImageProfileId: null }]));
+  });
+
+  it('wears its dynamic background once that has loaded, and gives it to the workspace', async () => {
+    const collage = '/api/v1/dynamic-backgrounds/image?seed=1';
+    vi.stubGlobal('Image', class {
+      onload: (() => void) | null = null;
+      set src(_: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    });
+    const status = { enabled: true, available: true, url: collage };
+    const asked = (orientation: string) => `GET /api/v1/system/dynamic-backgrounds?scope=character&orientation=${orientation}&id=c1`;
+    const bed = await openPage(
+      server({}, {
+        'GET /api/v1/settings/chat': { dynamicBackgrounds: { enabled: true, refreshMinutes: 10, allowUncensored: false } },
+        [asked('landscape')]: status,
+        [asked('portrait')]: status,
+      }).routes,
+    );
+    const page = document.querySelector<HTMLElement>('.qt-character-page')!;
+    await bed.until(() => expect(page.style.getPropertyValue('--story-background-url')).toBe(`url('${collage}')`));
+    expect(bed.fixture.debugElement.injector.get(WorkspaceBackdropRegistry).entries()['tab-aurora']).toEqual({ url: collage, isSalon: false });
   });
 
   it('deletes after its dialog, and leaves', async () => {

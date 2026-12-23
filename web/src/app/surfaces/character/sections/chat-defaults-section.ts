@@ -7,6 +7,7 @@ import { settingsGroupHref } from '@/lib/settings/hrefs';
 import type { Character } from '@/lib/ui/character/types';
 
 import { injectChatSettings } from '../../../data/chat-settings';
+import { ImageProfilePicker } from '../../../ui/image-profile-picker';
 import { notPortedSentence } from '../../../workspace/doors';
 import { characterRequest } from '../character-request';
 import { elementId } from '../element-id';
@@ -25,7 +26,7 @@ const PARTNER_FAILURE = 'The default partner could not be saved.';
 @Component({
   selector: 'qt-character-chat-defaults-section',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SECTION_CARD, TriStateSelect],
+  imports: [ImageProfilePicker, SECTION_CARD, TriStateSelect],
   host: { class: 'block space-y-6' },
   template: `
     @let one = page.character();
@@ -64,9 +65,12 @@ const PARTNER_FAILURE = 'The default partner could not be saved.';
     </qt-section-card>
 
     <qt-section-card title="Image generation profile" anchor="image-profile" description="The image profile chats with them use. Optional.">
-      <!-- Slot: ImageProfilePicker (components/image-profiles, L22), over defaultImageProfileId, saved with
-           'The image profile could not be saved.' -->
-      <p class="qt-text-small qt-text-secondary">{{ imageProfileNotPorted }}</p>
+      <qt-image-profile-picker
+        [value]="one.defaultImageProfileId || null"
+        [characterId]="page.characterId()"
+        [disabled]="page.readOnly()"
+        (chosen)="save({ defaultImageProfileId: $event }, 'The image profile could not be saved.')"
+      />
     </qt-section-card>
 
     <qt-section-card title="Timestamps" anchor="timestamps" description="Timestamp injection for a new chat in which they are the only character.">
@@ -102,7 +106,6 @@ export class ChatDefaultsSection {
   protected readonly userActs = USER_CONTROLLED_PROFILE_ID;
   protected readonly providersHref = settingsGroupHref('connections');
   protected readonly partnerFieldId = elementId('partner');
-  protected readonly imageProfileNotPorted = notPortedSentence('The image profile picker');
   protected readonly timestampsNotPorted = notPortedSentence('The timestamp settings card');
 
   private readonly agentModeRead = injectChatSettings((settings) => settings.agentModeSettings?.defaultEnabled ?? false);

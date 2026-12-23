@@ -1,7 +1,7 @@
 /** The character page's lists and dialogs (L11): subprompts, scenarios, progressions, metadata, renaming, the Inventory. */
 
 import { expect, test } from '../support/harness';
-import { card, makeCharacter, openPage, read, section } from './arrange';
+import { card, makeCharacter, makeChat, openPage, read, section } from './arrange';
 
 test('a subprompt is added, and edited', async ({ page, instance }) => {
   const made = await makeCharacter(instance, 'Wilhelmina Ash');
@@ -122,4 +122,60 @@ test('the sections keep their distances', async ({ page, instance }) => {
   await section(page, 'Abilities');
   await expect(card(page, 'Control')).toBeVisible();
   await expect.poll(gaps).toEqual({ between: [24, 24, 24], inside: [16, 16, 16, 16] });
+});
+
+test("the character's conversations are cards that open, and are deleted after asking", async ({ page, instance }) => {
+  const made = await makeCharacter(instance, 'Theodora Wick');
+  const chat = await makeChat(instance, 'Tea at the lock gates', made.id);
+  await openPage(page, made, 'Theodora Wick', '?section=history&anchor=conversations');
+  const tea = card(page, 'Conversations').getByRole('button').filter({ has: page.getByRole('heading', { name: 'Tea at the lock gates' }) });
+  await expect(tea).toBeVisible();
+  // The card ends the list: nothing is left under it but the section card's own padding.
+  const under = () =>
+    card(page, 'Conversations').evaluate((one) => {
+      const [body, list] = [one.querySelector('.qt-section-card-body')!, [...one.querySelectorAll('.qt-entity-card')].at(-1)!];
+      return Math.round(body.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom);
+    });
+  await expect.poll(under).toBe(0);
+  await tea.getByRole('button', { name: 'Delete chat' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete chat' }).click();
+  await expect(card(page, 'Conversations').getByText('No conversations with Theodora Wick yet')).toBeVisible();
+  await instance.api(`/api/v1/chats/${chat}`, { expect: 404 });
+});
+
+test('Start Chat opens New Chat with the character seated', async ({ page, instance }) => {
+  const made = await makeCharacter(instance, 'Jemima Stroud');
+  await openPage(page, made, 'Jemima Stroud');
+  await page.getByRole('button', { name: 'Start Chat' }).click();
+  const newChat = page.getByRole('dialog', { name: /^Start Chat/ });
+  await expect(newChat).toContainText('Jemima Stroud');
+  await expect(newChat.getByRole('button', { name: 'Start Chat' })).toBeEnabled();
+});
+
+test('the Atlas opens on what only they know', async ({ page, instance }) => {
+  const made = await makeCharacter(instance, 'Barnabas Yarrow');
+  await openPage(page, made, 'Barnabas Yarrow');
+  await section(page, 'Appearance');
+  await expect(card(page, 'The Atlas')).toContainText("0 entries in Barnabas Yarrow's private atlas.");
+  await page.getByRole('button', { name: 'Open atlas' }).click();
+  await expect(page.getByRole('dialog').filter({ hasText: 'Atlas' })).toContainText('Barnabas Yarrow');
+});
+
+test('the default image profile saves as it is chosen, and can be none again', async ({ page, instance }) => {
+  const made = await makeCharacter(instance, 'Cressida Loam');
+  const { json: key } = await instance.api<{ apiKey?: { id: string }; id?: string }>('/api/v1/api-keys', {
+    method: 'POST',
+    body: { provider: 'OPENAI', label: 'Easel key', apiKey: 'not-a-real-key' },
+  });
+  await instance.api('/api/v1/image-profiles', {
+    method: 'POST',
+    body: { name: 'The Brass Easel', provider: 'OPENAI', apiKeyId: key?.apiKey?.id ?? key?.id, modelName: 'gpt-image-1', parameters: {} },
+  });
+  await openPage(page, made, 'Cressida Loam');
+  await section(page, 'Chat Defaults');
+  const picker = page.getByRole('combobox', { name: 'Image profile' });
+  await picker.selectOption({ label: 'The Brass Easel (gpt-image-1)' });
+  await expect.poll(async () => (await read(instance, made.id)).defaultImageProfileId ?? null).not.toBeNull();
+  await picker.selectOption({ label: 'No image generation' });
+  await expect.poll(async () => (await read(instance, made.id)).defaultImageProfileId ?? null).toBeNull();
 });

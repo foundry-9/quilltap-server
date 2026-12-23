@@ -4,7 +4,17 @@ import { button, buttons, dialog, mountAurora, text, type } from '../aurora/spec
 import { ConversationsTab } from './conversations-tab';
 import { DETAIL, refusal, writes } from './spec-harness';
 
-const chat = (n: number) => ({ id: `t${n}`, title: `Tea ${n}`, scriptoriumStatus: 'none', tags: [], _count: { messages: n } });
+const chat = (n: number) => ({
+  id: `t${n}`,
+  title: `Tea ${n}`,
+  createdAt: '2026-01-02T00:00:00.000Z',
+  updatedAt: '2026-01-02T00:00:00.000Z',
+  scriptoriumStatus: 'none',
+  tags: [],
+  messages: [],
+  summaryExcerpt: `Where tea ${n} stands.`,
+  _count: { messages: n, memories: 4 },
+});
 const pageUrl = (offset: number, search = '') => `GET ${DETAIL}?action=chats&limit=10&offset=${offset}${search ? `&search=${search}` : ''}`;
 
 async function show(routes: Record<string, RouteAnswer>) {
@@ -25,6 +35,18 @@ describe('qt-character-conversations-tab', () => {
     expect(text(bed.element)).toContain('No conversations with Ada yet');
     expect(bed.element.querySelector('a[href="/aurora/c1?action=chat"]')).not.toBeNull();
     expect(button('Refresh Conversation Archive').disabled).toBe(true);
+  });
+
+  it('draws each as the chat card, with where things stand', async () => {
+    const bed = await show({
+      [pageUrl(0)]: { chats: [{ ...chat(1), title: null }], total: 1 },
+      'POST /api/v1/chats/t1?action=reextract-memories': { turnCount: 2 },
+    });
+    expect(titles()).toEqual(['Chat with Ada']);
+    expect(text(bed.element.querySelector('qt-chat-card'))).toContain('Where tea 1 stands.');
+    button('4 memories — delete and re-extract').click();
+    await bed.until(() => button('Rebuild memories', dialog()!).click());
+    await bed.until(() => expect(writes(bed).map(({ asked }) => asked)).toEqual(['POST /api/v1/chats/t1?action=reextract-memories']));
   });
 
   it('searches on the server, from the first page', async () => {

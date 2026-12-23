@@ -4,17 +4,18 @@ import { QueryClient, injectQuery, keepPreviousData } from '@tanstack/angular-qu
 import { getErrorMessage } from '@/lib/error-utils';
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
+import { transformCharacterChatToCardData, type CharacterChatShape } from '@/lib/ui/chat-card';
 
 import { RealtimeService } from '../../data/realtime.service';
-import { DialogService } from '../../ui/dialog.service';
+import { ChatActions } from '../../ui/chat-actions';
 import { Icon } from '../../ui/icon';
 import { ListPager } from '../../ui/list-pager';
 import { HIDES_BY_TAGS } from '../../ui/quick-hide-rule';
 import { ToastService } from '../../ui/toast.service';
 import { notifyQueueChange } from '../../workspace/queue-status-badges';
 import { injectOpenTasksQueueAction } from '../../workspace/tasks-queue/open-tasks-queue-action';
+import { ChatCard } from '../salon-list/chat-card';
 import { characterRequest } from './character-request';
-import { ConversationRow, type CharacterChat } from './conversation-row';
 
 const CHATS_PER_PAGE = 10;
 /** How often a watch reads again while the socket is down. */
@@ -32,11 +33,11 @@ interface IndexWatch {
 }
 
 interface ChatPage {
-  chats: CharacterChat[];
+  chats: CharacterChatShape[];
   total: number;
 }
 
-const NO_CHATS: CharacterChat[] = [];
+const NO_CHATS: CharacterChatShape[] = [];
 
 /**
  * A character's conversations, a page at a time, searched on the server: the
@@ -50,7 +51,7 @@ const NO_CHATS: CharacterChat[] = [];
 @Component({
   selector: 'qt-character-conversations-tab',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ConversationRow, Icon, ListPager],
+  imports: [ChatCard, Icon, ListPager],
   host: { class: 'block' },
   template: `
     @if (query.isPending()) {
@@ -109,10 +110,22 @@ const NO_CHATS: CharacterChat[] = [];
         } @else {
           <div class="space-y-4 transition-opacity" [class]="query.isPlaceholderData() ? 'opacity-60' : ''" [attr.aria-busy]="query.isPlaceholderData()">
             @for (chat of visible(); track chat.id) {
-              <!-- Slot: the chat card (components/chat/ChatCard.tsx, L2), with showAvatars false, showPreview and useRelativeDates true. -->
-              <qt-conversation-row [chat]="chat" [characterName]="characterName()" (deleted)="deleteChat($event)" (renderPressed)="renderChat($event)" />
+              <qt-chat-card
+                [chat]="chat"
+                [showAvatars]="false"
+                showPreview
+                useRelativeDates
+                action="delete"
+                [characterName]="characterName()"
+                (deleted)="deleteChat($event)"
+                (memoriesPressed)="chatActions.reextractMemories($event)"
+                (renderPressed)="renderChat($event)"
+              />
             }
-            <qt-list-pager [(page)]="page" [total]="total()" [pageSize]="pageSize" [disabled]="query.isPlaceholderData()" noun="conversations" />
+            <!-- Left out for a single page: even empty, the pager's element would keep the last card from being the last child, with a gap under it. -->
+            @if (total() > pageSize) {
+              <qt-list-pager [(page)]="page" [total]="total()" [pageSize]="pageSize" [disabled]="query.isPlaceholderData()" noun="conversations" />
+            }
           </div>
         }
       </div>
@@ -127,7 +140,7 @@ export class ConversationsTab {
 
   private readonly queryClient = inject(QueryClient);
   private readonly toasts = inject(ToastService);
-  private readonly dialogs = inject(DialogService);
+  protected readonly chatActions = inject(ChatActions);
   private readonly hidesByTags = inject(HIDES_BY_TAGS);
   // Both kinds of asking queue the same job.
   private readonly openTasksQueue = injectOpenTasksQueueAction('CONVERSATION_RENDER');
@@ -156,7 +169,11 @@ export class ConversationsTab {
   });
   protected readonly chats = computed(() => this.query.data()?.chats ?? NO_CHATS);
   protected readonly total = computed(() => this.query.data()?.total ?? 0);
-  protected readonly visible = computed(() => this.chats().filter((chat) => !this.hidesByTags((chat.tags ?? []).map(({ tag }) => tag.id))));
+  protected readonly visible = computed(() =>
+    this.chats()
+      .filter((chat) => !this.hidesByTags((chat.tags ?? []).map(({ tag }) => tag.id)))
+      .map(transformCharacterChatToCardData),
+  );
   protected readonly failure = computed(() => {
     const error = this.query.error();
     return error ? apiErrorMessage(error, 'Failed to load conversations') : null;
@@ -199,18 +216,7 @@ export class ConversationsTab {
   }
 
   protected async deleteChat(chatId: string): Promise<void> {
-    const confirmed = await this.dialogs.confirm({
-      body: 'Consign this chat to oblivion? Every message in it goes, and it cannot be undone.',
-      confirmLabel: 'Delete chat',
-      tone: 'danger',
-    });
-    if (!confirmed) return;
-    try {
-      await characterRequest(`/api/v1/chats/${chatId}`, { method: 'DELETE' }, 'Failed to delete chat');
-    } catch (error) {
-      this.toasts.error(getErrorMessage(error, 'Failed to delete chat'));
-      return;
-    }
+    if (!(await this.chatActions.deleteChat(chatId))) return;
     // The next conversation slides up into the gap; the page before is shown
     // when this emptied the last one.
     const lastPage = Math.max(0, Math.ceil((this.total() - 1) / CHATS_PER_PAGE) - 1);

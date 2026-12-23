@@ -31,12 +31,14 @@ import { HIDES_BY_TAGS } from '../../ui/quick-hide-rule';
 import { ToastService } from '../../ui/toast.service';
 import { NotPortedNotice } from '../../workspace/doors';
 import { EntityTabs, type EntityTab } from '../../workspace/entity-tabs';
-import { injectOpenNewChat } from '../../workspace/workspace-navigate';
+import { reportWorkspaceBackdrop } from '../../workspace/workspace-backdrop';
 import { onTabActivated, tabTitle } from '../../workspace/workspace-tab';
 import { CharacterDeleteDialog } from '../aurora/character-delete-dialog';
+import { injectDynamicBackground } from '../home/dynamic-background';
 import { InventoryDialog } from '../inventory/inventory-dialog';
 import { AvatarPicker, fileForAvatarPicker } from '../library/avatar-picker';
 import { ImageUploadDialog } from '../library/image-upload-dialog';
+import { injectNewChatDialog } from '../new-chat/new-chat-dialogs';
 import { ArchiveCharacterDialog } from './archive-character-dialog';
 import { CharacterHeader, type HeaderAction } from './character-header';
 import { characterRequest } from './character-request';
@@ -114,9 +116,9 @@ type PageDialog = 'avatar' | 'upload' | 'external-prompt' | 'archive' | 'delete'
       }
     </ng-template>
 
-    <!-- Slot: the page's dynamic background (hooks/useDynamicBackground.ts, L1): its picture is this element's
-         story background variable and the tab's backdrop. -->
-    <div class="character-page qt-character-page qt-page-container min-h-screen qt-text">
+    <!-- Marked with the dynamic background's address, the theme's page background stands aside; the workspace
+         backdrop paints the picture. -->
+    <div class="character-page qt-character-page qt-page-container min-h-screen qt-text" [style.--story-background-url]="backgroundUrl()">
       <qt-character-header [rehydrating]="rehydrating()" (asked)="act($event)" />
 
       @if (page.readOnly()) {
@@ -206,7 +208,13 @@ export class LoadedCharacterPage {
   private readonly injector = inject(Injector);
   private readonly inventory = inject(InventoryDialog);
   private readonly notPorted = inject(NotPortedNotice);
-  private readonly openNewChat = injectOpenNewChat();
+  private readonly openNewChat = injectNewChatDialog();
+
+  private readonly dynamicUrl = injectDynamicBackground('character', () => this.characterId());
+  protected readonly backgroundUrl = computed(() => {
+    const url = this.dynamicUrl();
+    return url ? `url('${url}')` : null;
+  });
 
   protected readonly tabs = CHARACTER_PAGE_TABS;
   /** The section showing; a deep link that arrives while the page is open moves to its own. */
@@ -229,6 +237,7 @@ export class LoadedCharacterPage {
         if (anchor) this.scrollTo(anchor);
       },
     });
+    reportWorkspaceBackdrop(this.dynamicUrl, () => false);
     tabTitle(() => entityTabTitle('character', this.character().name));
     // Coming back to the tab reads the counts again; the tab itself has the row re-read.
     onTabActivated(() => void this.page.refetchStats());
@@ -264,7 +273,7 @@ export class LoadedCharacterPage {
   }
 
   private startChat(): void {
-    this.openNewChat({ characterId: this.characterId() });
+    this.openNewChat({ characterId: this.characterId(), characterName: this.page.name() });
   }
 
   protected act(action: HeaderAction): void {

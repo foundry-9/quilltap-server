@@ -2,7 +2,7 @@
 
 import { expect, type Locator, type Page } from '@playwright/test';
 
-import type { Instance } from '../support/instance';
+import { OPERATOR_NAME, type Instance } from '../support/instance';
 
 export interface Made {
   id: string;
@@ -24,6 +24,25 @@ export async function makeCharacter(instance: Instance, name: string, fields: Re
 export async function read(instance: Instance, id: string): Promise<Record<string, unknown>> {
   const { json } = await instance.api<{ character: Record<string, unknown> }>(`/api/v1/characters/${id}`);
   return json!.character;
+}
+
+/** A chat between the operator and one character, on the instance's own connection profile (the stand-in). */
+export async function makeChat(instance: Instance, title: string, characterId: string): Promise<string> {
+  const { json: listed } = await instance.api<{ profiles: Array<{ id: string }> }>('/api/v1/connection-profiles');
+  const connectionProfileId = listed!.profiles[0].id;
+  const { json: cast } = await instance.api<{ characters: Array<{ id: string; name: string }> }>('/api/v1/characters');
+  const operator = cast!.characters.find((one) => one.name === OPERATOR_NAME)!;
+  const { json } = await instance.api<{ chat: { id: string } }>('/api/v1/chats', {
+    method: 'POST',
+    body: {
+      title,
+      participants: [
+        { type: 'CHARACTER', characterId, connectionProfileId },
+        { type: 'CHARACTER', characterId: operator.id, controlledBy: 'user' },
+      ],
+    },
+  });
+  return json!.chat.id;
 }
 
 /** Open a character's page by its address. */

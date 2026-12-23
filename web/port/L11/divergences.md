@@ -58,11 +58,9 @@ Missing pieces the census does not count, since their words are in the other lan
 
 - L12: the kind picker (`CharacterKindPicker`, in `sections/details-section.ts`); the AI Wizard and the optimizer (`character-page.ts`, `act`).
 - L13: the Wardrobe dialog and its portrait maker (`character-page.ts` and `sections/appearance-section.ts`), the wardrobe instructions (`sections/appearance-section.ts`), "Let this character choose their opening outfit" (`sections/abilities-section.ts`).
-- L15: the Atlas dialog. L16: the Disguises library. Both in `sections/appearance-section.ts`. The counts beside them, and the wardrobe's, are read by `shelf-counts.ts` until those lanes' own reads take its place.
+- L16: the Disguises library, in `sections/appearance-section.ts`. The count beside it, and the wardrobe's (L13), are read by `shelf-counts.ts` until those lanes' own reads take its place.
 - L7: the memories and Search & Replace (`sections/history-section.ts`), the model log viewer (`llm-logs-section.ts`), the Hidden placeholder (`character-page.ts`).
-- L2: `qt-chat-card` in place of `conversation-row.ts`, with "delete and re-extract memories"; the New Chat dialog, which `character-page.ts` opens through the shell's door.
-- L22: the image profile picker. L23: the timestamps. Both in `sections/chat-defaults-section.ts`.
-- L1: the page's dynamic background (`character-page.ts`).
+- L23: the timestamps, in `sections/chat-defaults-section.ts`.
 - L8: the prose editors' toolbar, source toggle and typeaheads, and the tint on `{{char}}` and `{{user}}` (`fields/prose-editor.ts`).
 - L24: `qtap://` links in a prompt's preview (`prompt-markdown.ts`).
 

@@ -1,13 +1,15 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 
 import { NotPortedNotice, notPortedSentence } from '../../../workspace/doors';
+import { injectAtlasList } from '../../atlas/atlas-data';
+import { AtlasDialog } from '../../atlas/atlas-dialog';
 import { injectInventoryList } from '../../inventory/inventory-data';
 import { InventoryDialog } from '../../inventory/inventory-dialog';
 import { EmbeddedPhotoGallery } from '../../library/embedded-photo-gallery';
 import { PhysicalDescriptionCard } from '../cards/physical-description-card';
 import { CharacterPageContext } from '../page-context';
 import { SECTION_CARD } from '../section-card';
-import { injectAtlasCount, injectDisguiseCount, injectWardrobeReach } from '../shelf-counts';
+import { injectDisguiseCount, injectWardrobeReach } from '../shelf-counts';
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -61,7 +63,7 @@ const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one 
 
     <qt-section-card title="The Atlas" anchor="atlas" [description]="atlasWords()">
       <ng-template qtCardActions>
-        <button type="button" class="qt-button-primary" [disabled]="page.readOnly()" (click)="notPorted.say('The Atlas')">Open atlas</button>
+        <button type="button" class="qt-button-primary" [disabled]="page.readOnly()" (click)="atlas.open({ characterId: page.characterId() })">Open atlas</button>
       </ng-template>
       <p class="qt-text-small qt-text-secondary">
         Things only {{ name }} knows of — a private motorcar, a hidden room. When one is spoken of, {{ name }} alone is told what is written here; the project’s and General’s atlases are told to everyone seated.
@@ -81,6 +83,7 @@ const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one 
 export class AppearanceSection {
   protected readonly page = inject(CharacterPageContext);
   protected readonly inventory = inject(InventoryDialog);
+  protected readonly atlas = inject(AtlasDialog);
   protected readonly notPorted = inject(NotPortedNotice);
   protected readonly guidelinesNotPorted = notPortedSentence('The depiction guidelines editor');
 
@@ -89,7 +92,7 @@ export class AppearanceSection {
     includeArchived: false,
     shared: true,
   });
-  private readonly atlasEntries = injectAtlasCount(this.page.characterId);
+  private readonly atlasEntries = injectAtlasList(() => ({ scope: 'character', id: this.page.characterId() }), { includeArchived: false }).entries;
   private readonly disguises = injectDisguiseCount(this.page.characterId);
 
   protected readonly wardrobeWords = computed(() => {
@@ -105,7 +108,7 @@ export class AppearanceSection {
   private readonly objects = computed(() => this.carriedList.items().filter((item) => !item.isArchetype));
   protected readonly carried = computed(() => this.objects().filter((item) => item.equippedByDefault));
   protected readonly inventoryWords = computed(() => `${counted(this.objects().length, 'object', 'objects')} within ${this.page.name()}'s reach.`);
-  protected readonly atlasWords = computed(() => `${counted(this.atlasEntries(), 'entry', 'entries')} in ${this.page.name()}'s private atlas.`);
+  protected readonly atlasWords = computed(() => `${counted(this.atlasEntries().length, 'entry', 'entries')} in ${this.page.name()}'s private atlas.`);
   protected readonly disguisesWords = computed(
     () => `${counted(this.disguises(), 'disguise', 'disguises')} kept in ${this.page.name()}'s own vault.`,
   );
