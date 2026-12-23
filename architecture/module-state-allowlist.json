@@ -10,7 +10,7 @@
     { "file": "lib/background-jobs/child/plugin-readiness.ts", "name": "settled", "reason": "job-child-only", "note": "The child's plugin-readiness gate." },
     { "file": "lib/chat/stream-frames.ts", "name": "ENCODER_PROFILES", "reason": "per-copy-by-design", "note": "Tags on TextEncoder objects; the call chain that makes an encoder is the one that encodes with it." },
     { "file": "lib/chat/stream-frame-schema.ts", "name": "reportedKinds", "reason": "per-copy-by-design", "note": "Warn-once set for unknown frame kinds; a second copy warns once more." },
-    { "file": "lib/chat/turn-manager/server-logger.ts", "name": "if (effect)", "reason": "already-process-wide", "note": "Gives the turn manager's log sink, held by processSingleton, the server's logger; a second evaluation sets the same one." },
+    { "file": "lib/chat/turn-manager/server-logger.ts", "name": "if", "reason": "already-process-wide", "note": "Gives the turn manager's log sink, held by processSingleton, the server's logger; a second evaluation sets the same one." },
     { "file": "lib/database/backends/sqlite/backend.ts", "name": "tableColumnCache", "reason": "memo-cache", "note": "Column names per connection; a miss re-reads." },
     { "file": "lib/database/backends/sqlite/child-client.ts", "name": "readonlyDatabase", "reason": "job-child-only", "note": "The child's read-only connection." },
     { "file": "lib/database/config.ts", "name": "cachedConfig", "reason": "memo-cache", "note": "The database config read from the environment; only tests reset or replace it." },

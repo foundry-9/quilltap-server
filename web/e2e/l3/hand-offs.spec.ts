@@ -21,7 +21,7 @@ test.describe('the formatting toolbar', () => {
     await page.keyboard.type('It was raining');
     await page.keyboard.press('ControlOrMeta+a');
     await page.getByRole('button', { name: /^Bold/ }).click();
-    await expect(composer(page).locator('strong')).toHaveText('It was raining');
+    await expect(composer(page).getByRole('strong')).toHaveText('It was raining');
   });
 });
 

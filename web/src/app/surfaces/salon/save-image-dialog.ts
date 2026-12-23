@@ -191,6 +191,7 @@ export class SaveImageDialog {
 
   protected readonly albums = injectQuery(() => {
     const { url, queryKey } = albumsOf(this.request().target);
+    // eslint-disable-next-line @tanstack/query/exhaustive-deps -- the key names what the URL is built from (the item's URL itself, or the chat's id)
     return {
       queryKey,
       queryFn: async ({ signal }: { signal: AbortSignal }) => {
