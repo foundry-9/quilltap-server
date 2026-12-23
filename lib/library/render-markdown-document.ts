@@ -27,7 +27,7 @@ interface HastNode {
 }
 
 /** react-markdown's rule for raw HTML it is not told to skip: it is text. */
-function rehypeRawAsText() {
+export function rehypeRawAsText() {
   const walk = (node: HastNode): void => {
     for (const child of node.children ?? []) {
       if (child.type === 'raw') child.type = 'text'
