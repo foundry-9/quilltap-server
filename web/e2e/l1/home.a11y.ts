@@ -6,7 +6,7 @@ import { arrangeHome } from './arrange';
 
 const KNOWN: readonly KnownFinding[] = [
   {
-    state: /^(Home with its bands|a portrait card open|the Theme panel open|narrow: Home)$/,
+    state: /^(Home with its bands|a portrait card open|the Theme panel open)$/,
     ui: 'both',
     rule: 'label-content-name-mismatch',
     // While its card is open axe names the button by the card that describes it.

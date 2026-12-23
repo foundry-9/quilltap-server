@@ -12,6 +12,7 @@ import { DataFeedback } from '../../data/feedback';
 import { QuickHideState, type QuickHideChat, type QuickHideTag } from '../../data/quick-hide';
 import { configureQueryTestBed, createTestQueryClient, routedFetch, type RouteAnswer } from '../../testing/query-harness';
 import { fakeSession } from '../../testing/workspace';
+import { windowContainer } from '../../ui/dialog-layer';
 
 export function recentChat(over: Partial<RecentChat> = {}): RecentChat {
   return {
@@ -125,7 +126,7 @@ export function mountHome<T>(
   const fixture: ComponentFixture<T> = TestBed.createComponent(component);
   for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
   const element = fixture.nativeElement as HTMLElement;
-  document.body.appendChild(element);
+  windowContainer()?.appendChild(element);
   fixture.detectChanges();
   return { fixture, element, requests };
 }
