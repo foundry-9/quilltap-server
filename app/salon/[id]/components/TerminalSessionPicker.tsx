@@ -10,6 +10,7 @@
 
 import { BaseModal } from '@/components/ui/BaseModal'
 import { Icon } from '@/components/ui/icon'
+import { formatStartedAt } from '@/lib/ui/terminal/embed'
 import type { TerminalSessionMeta } from '@/components/chat/hooks/terminalModeApi'
 
 interface TerminalSessionPickerProps {
@@ -18,15 +19,6 @@ interface TerminalSessionPickerProps {
   onAttach: (sessionId: string) => void
   onSpawnNew: () => void
   onClose: () => void
-}
-
-function formatStartedAt(iso: string): string {
-  try {
-    const date = new Date(iso)
-    return date.toLocaleString()
-  } catch {
-    return iso
-  }
 }
 
 export default function TerminalSessionPicker({

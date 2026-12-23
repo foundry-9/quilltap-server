@@ -34,17 +34,12 @@ import {
 } from '@/lib/settings/registry';
 import type { SettingsTabPayload } from '@/lib/workspace/types';
 
-import {
-  SUBSYSTEM_BACKDROP_REPORTER,
-  injectAllSubsystemInfo,
-  injectSubsystemBackgroundStyle,
-} from '../../theme/subsystem-info';
+import { injectAllSubsystemInfo, injectSubsystemBackgroundStyle } from '../../theme/subsystem-info';
 import { BrandName } from '../../ui/brand-name';
 import { CollapsibleCard, CollapsibleCardBadge, CollapsibleCardBody } from '../../ui/collapsible-card';
 import { Icon } from '../../ui/icon';
 import { PageTitle } from '../../ui/page-title';
 import { shortcut } from '../../workspace/shortcut';
-import { reportWorkspaceBackdrop } from '../../workspace/workspace-backdrop';
 import { WorkspaceTabRef } from '../../workspace/workspace-tab';
 import { AttentionStrip, injectAttentionChips } from './attention-strip';
 import { ChatSettingsState } from './chat-settings-state';
@@ -98,8 +93,6 @@ let nextPageId = 0;
   providers: [
     ChatSettingsState,
     provideSettingsCardMaps(SETTINGS_CARD_VIEWS, PROVIDERS_CARD_PARTS),
-    // The page's picture joins the workspace's one arbitrated backdrop.
-    { provide: SUBSYSTEM_BACKDROP_REPORTER, useValue: (url: () => string | null) => reportWorkspaceBackdrop(url, () => false) },
   ],
   host: { class: 'contents' },
   template: `
