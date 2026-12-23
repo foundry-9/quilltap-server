@@ -140,6 +140,27 @@ test.describe('a slow read', () => {
   });
 });
 
+test('the sidebar is there from the first drawing of a chat, however late the code comes, and moves no line aside', async ({ page, instance, provider }) => {
+  const chatId = await makeChat(instance, 'Prompt Curtain');
+  speak(provider, OPENING);
+  await openChat(page, chatId, OPENING);
+  // What is on the page in the first frame that shows a line, kept where the test can read it.
+  await page.addInitScript(() => {
+    const look = () => {
+      if (!document.querySelector('.qt-chat-message-row')) return requestAnimationFrame(look);
+      document.documentElement.dataset['firstDrawn'] = document.querySelector('.qt-chat-sidebar-collapsed') ? 'with the sidebar' : 'without it';
+    };
+    requestAnimationFrame(look);
+  });
+  await page.route(/\.js$/, async (route) => {
+    await new Promise((later) => setTimeout(later, 200));
+    await route.continue().catch(() => {});
+  });
+  await page.reload();
+  await expect(line(page, OPENING)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.dataset['firstDrawn'])).toBe('with the sidebar');
+});
+
 test('the drawer is made wider, and stays so', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'Elbow Room');
   speak(provider, OPENING);

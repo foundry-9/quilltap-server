@@ -4,28 +4,17 @@
  * announcement.
  */
 
-import { audit, type KnownFinding } from '../support/axe';
+import { audit } from '../support/axe';
 import { expect, test } from '../support/harness';
 import { announcement, hidePane, makeChat, openChat, openTerminal, runCommand, terminalInput } from './support';
-
-/** In the Salon's sidebar (lane L4), not in a terminal; React's markup, which is frozen (decision D16). */
-const KNOWN: readonly KnownFinding[] = [
-  {
-    state: /^(the session picker|the terminal dialog|a terminal in its announcement|a folded terminal)$/,
-    ui: 'both',
-    rule: 'label-content-name-mismatch',
-    target: /qt-chat-sidebar-collapsed-avatar|button\[title="Percival Quoin \(#2\)"\]/,
-    reason: "A character in the folded sidebar shows an initial and a turn number, which its accessible name does not begin with. L4 owns the sidebar.",
-  },
-];
 
 test('the terminal pane passes axe', async ({ page, ui, instance }) => {
   const title = 'A quiet hour';
   await openTerminal(page, await makeChat(instance, title), title);
   await runCommand(page, 5);
-  await audit(page, ui, 'the terminal pane', KNOWN);
+  await audit(page, ui, 'the terminal pane');
   await page.getByRole('button', { name: 'Kill terminal and close pane', exact: true }).click();
-  await audit(page, ui, 'the terminal pane, asked to kill', KNOWN);
+  await audit(page, ui, 'the terminal pane, asked to kill');
 });
 
 test('the session picker passes axe', async ({ page, ui, instance }) => {
@@ -34,7 +23,7 @@ test('the session picker passes axe', async ({ page, ui, instance }) => {
   await openChat(page, chatId);
   await page.getByRole('button', { name: 'Open terminal', exact: true }).click();
   await expect(page.getByRole('button', { name: 'New terminal' })).toBeVisible();
-  await audit(page, ui, 'the session picker', KNOWN);
+  await audit(page, ui, 'the session picker');
 });
 
 test.describe('on the Call Board', () => {
@@ -45,7 +34,7 @@ test.describe('on the Call Board', () => {
     await announcement(page).click();
     await page.getByRole('button', { name: 'Open the terminal', exact: true }).click();
     await expect(terminalInput(page)).toBeFocused();
-    await audit(page, ui, 'the terminal dialog', KNOWN);
+    await audit(page, ui, 'the terminal dialog');
   });
 });
 
@@ -58,8 +47,8 @@ test.describe('in a narrow chat', () => {
     await hidePane(page, title);
     await announcement(page).click();
     await expect(terminalInput(page)).toBeFocused();
-    await audit(page, ui, 'a terminal in its announcement', KNOWN);
+    await audit(page, ui, 'a terminal in its announcement');
     await page.getByRole('button', { name: 'Collapse', exact: true }).click();
-    await audit(page, ui, 'a folded terminal', KNOWN);
+    await audit(page, ui, 'a folded terminal');
   });
 });

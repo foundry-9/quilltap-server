@@ -33,13 +33,6 @@ const KNOWN: readonly KnownFinding[] = [
     ui: 'both',
     reason: 'Mermaid gives its drawing role="img" and no name, inside a button that has one, in both UIs.',
   },
-  {
-    rule: 'label-content-name-mismatch',
-    target: /qt-chat-sidebar-collapsed-avatar|button\[title="(Percival Dunmore|Hester Quill) \(#2\)"\]/,
-    state: 'a chat with a document beside it',
-    ui: 'both',
-    reason: 'A character in the folded sidebar shows an initial and a turn number, which its accessible name does not begin with. L4 owns the sidebar.',
-  },
 ];
 
 let store: Store;

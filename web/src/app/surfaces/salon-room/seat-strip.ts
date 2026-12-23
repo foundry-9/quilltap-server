@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
 
-import { Avatar } from '../../ui/avatar';
+import { seatFaceLabel } from '@/lib/ui/salon/seat-face-label';
+
+import { Avatar, IMAGES_HIDDEN, getAvatarSrc } from '../../ui/avatar';
 import { Icon } from '../../ui/icon';
 import { DisguisePortrait } from '../disguises/disguise-preview';
 import { RoomControls } from '../salon/room-controls';
@@ -52,6 +54,8 @@ import { TurnOrder } from './turn-order';
                 <div class="qt-participant-status-overlay qt-participant-status-overlay-absent"><qt-icon name="log-out" class="w-2.5 h-2.5" /></div>
               }
             </div>
+            <!-- Apart, so that the initial and the number are read as two words. -->
+            &ngsp;
             @if (face.position) {
               <span class="qt-chat-sidebar-collapsed-position-badge" [class]="face.badge">{{ face.position }}</span>
             }
@@ -67,6 +71,7 @@ export class SeatStrip {
   protected readonly session = inject(SalonSession);
   protected readonly controls = inject(RoomControls);
   private readonly order = inject(TurnOrder);
+  private readonly imagesHidden = inject(IMAGES_HIDDEN);
 
   protected readonly faces = computed(() => {
     const speaking = this.session.streams.responding();
@@ -80,6 +85,8 @@ export class SeatStrip {
       const status = seat.status || 'active';
       const standing = status === 'active' ? '' : ` [${status}]`;
       const position = turn?.position ?? null;
+      // A disguise with no portrait shows the mask, and an avatar with no picture the initial.
+      const pictured = disguise ? !disguise.portraitUrl || !this.imagesHidden() : !this.imagesHidden() && !!getAvatarSrc(seat.character);
 
       const frame = ['qt-chat-sidebar-collapsed-avatar'];
       if (turn?.status === 'inactive') frame.push('qt-chat-sidebar-collapsed-avatar-inactive');
@@ -95,7 +102,7 @@ export class SeatStrip {
         badge: positionClass(turn?.status),
         frame: frame.join(' '),
         tip: `${name}${standing}${theirTurn ? ' (current turn)' : ''}${position ? ` (#${position})` : ''}`,
-        label: `${name}${standing}${position ? ` ${position}` : ''}, expand sidebar`,
+        label: seatFaceLabel({ name, standing, position, pictured }),
       };
     });
   });

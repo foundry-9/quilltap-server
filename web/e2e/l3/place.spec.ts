@@ -76,6 +76,21 @@ async function atRest(page: Page): Promise<void> {
 async function readBack(page: Page): Promise<{ name: string; at: () => Promise<number> }> {
   await newest(page).hover();
   await page.mouse.wheel(0, -5000);
+  // One long line may fill the view, and then none begins in it: on to where one does.
+  await expect
+    .poll(async () => {
+      await atRest(page);
+      const begins = await (await transcript(page)).evaluate((box) => {
+        const { top, height } = box.getBoundingClientRect();
+        return [...box.querySelectorAll('.qt-chat-message-row')].some((one) => {
+          const down = one.getBoundingClientRect().top - top;
+          return down >= 0 && down < height / 2;
+        });
+      });
+      if (!begins) await page.mouse.wheel(0, -120);
+      return begins;
+    })
+    .toBe(true);
   return lineRead(page);
 }
 
@@ -84,8 +99,8 @@ async function lineRead(page: Page): Promise<{ name: string; at: () => Promise<n
   await expect(jump(page)).toBeVisible();
   await atRest(page);
   const name = await (await transcript(page)).evaluate((box) => {
-    const from = box.getBoundingClientRect().top;
-    const row = [...box.querySelectorAll('.qt-chat-message-row')].find((one) => one.getBoundingClientRect().top >= from);
+    const { top: from, bottom: to } = box.getBoundingClientRect();
+    const row = [...box.querySelectorAll('.qt-chat-message-row')].map((one) => ({ one, at: one.getBoundingClientRect().top })).find(({ at }) => at >= from && at < to)?.one;
     return /Entry \d+ of the log\.|And the tide\?|Is the log in order\?|Noted, at length\./.exec(row?.textContent ?? '')?.[0] ?? '';
   });
   expect(name).not.toBe('');

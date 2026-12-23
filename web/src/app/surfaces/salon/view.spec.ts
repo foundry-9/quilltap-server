@@ -92,8 +92,10 @@ describe('the Salon', () => {
   });
 
   it('has no composer where the operator plays nobody', async () => {
-    const { element } = await open(new SalonServer([], { participants: [seat('seat-percival', 'Percival Quoin')] }));
-    expect(element.querySelector('.qt-chat-composer')).toBeNull();
+    const { element, until } = await open(new SalonServer([], { participants: [seat('seat-percival', 'Percival Quoin')] }));
+    // The notice in its place has the composer's look.
+    await until(() => expect(element.textContent).toContain('You have not taken a seat at this table'));
+    expect(element.querySelector('qt-chat-composer')).toBeNull();
   });
 
   it('reads the transcript again when a terminal of this chat ends, and not for another’s', async () => {

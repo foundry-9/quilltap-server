@@ -130,7 +130,7 @@ test.describe('in the Salon', () => {
   test('A Change of Face', async ({ page, ui, instance }) => {
     await hang(instance, 'Count Orlov', { outfit: ['Monocle'] });
     await page.goto(`/salon/${await chatWith(instance, 'At the Hotel Splendide', await character(instance, ADA))}`);
-    await page.getByRole('button', { name: new RegExp(`^${ADA}.*, expand sidebar$`) }).click();
+    await page.getByRole('button', { name: new RegExp(`, ${ADA}.*, expand sidebar$`) }).click();
     await page.getByRole('button', { name: `A change of face for ${ADA}` }).click();
     const dialog = page.getByRole('dialog', { name: 'A Change of Face' });
     await dialog.getByRole('button', { name: /Count Orlov/ }).click();

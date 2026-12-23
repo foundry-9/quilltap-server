@@ -29,6 +29,7 @@ import { reportWorkspaceBackdrop } from '../../workspace/workspace-backdrop';
 import { WorkspacePortals, WorkspaceTabRef, portalKey, tabTitle } from '../../workspace/workspace-tab';
 import { WorkspaceService } from '../../workspace/workspace.service';
 import { DISGUISE_OVERLAY } from '../disguises/disguise-overlay';
+import { ChatSidebar } from '../salon-room/chat-sidebar';
 import { SALON_ROOM_PROVIDERS, connectSalonRoom } from '../salon-room/providers';
 import { ChatDocuments } from '../document/chat-documents';
 import { SalonDocuments } from '../document/salon-documents';
@@ -68,6 +69,7 @@ const MAX_SPOKEN_CHARS = 300;
   imports: [
     ChatBreadcrumb,
     ChatComposer,
+    ChatSidebar,
     DialogPaneForTab,
     PortalPane,
     SalonDialogsOutlet,
@@ -156,7 +158,8 @@ const MAX_SPOKEN_CHARS = 300;
           <qt-salon-slot piece="held-rolls" />
         </div>
         <qt-salon-slot piece="llm-inspector" />
-        <qt-salon-slot piece="sidebar" />
+        <!-- Drawn with the chat, and not in a slot: loaded after it, it would push the lines aside as it came. -->
+        <qt-chat-sidebar />
       </div>
     } @else if (session.data.loading()) {
       <div class="flex items-center justify-center min-h-screen"><p class="text-lg">Loading chat...</p></div>

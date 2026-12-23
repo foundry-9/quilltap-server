@@ -31,7 +31,7 @@ test.describe('in the Salon', () => {
     const chatId = await chatWith(instance, 'At the Hotel Splendide', await character(instance, ADA));
     await page.goto(`/salon/${chatId}`);
     // The sidebar starts folded to a strip of faces; one of them unfolds it.
-    await page.getByRole('button', { name: new RegExp(`^${ADA}.*, expand sidebar$`) }).click();
+    await page.getByRole('button', { name: new RegExp(`, ${ADA}.*, expand sidebar$`) }).click();
 
     let dialog = await openFace(page);
     await expect(dialog.getByText(`${ADA}, as themself`)).toBeVisible();

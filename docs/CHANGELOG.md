@@ -128,6 +128,7 @@
 
 #### Fixes
 
+- In the folded chat sidebar, each character's button is named by what it shows, its initial and turn number, and then the character's name, so voice control can find it (WCAG 2.5.3). Both UIs.
 - Pressing Stop and then Resume quickly in a room no longer brings up "Auto-responses are paused. Press Resume in the sidebar" when they are running. Both UIs.
 - Create Ad-hoc NPC and Add Character no longer take the caret back a moment after they open. Typing in another field within a tenth of a second sent the rest of the sentence to the name or the search box. Both UIs.
 - Typing a `/` command and pressing Enter at once now runs it (React UI). The composer's list could be a few letters behind the typing, so `/tool` and a quick Enter left part of the word in the message box and the list open over the dialog, or sent the line. The same fix covers Tab, and the `@`, `#`, `:` and `\` lists.
