@@ -340,16 +340,18 @@ describe('the pieces other lanes fill', () => {
     await until(() => expect(sent(requests, 'PUT', url)).toEqual([{ providerName: 'wire' }]));
   });
 
-  it('the state editor and the log viewer are asked for and forgotten', async () => {
+  it('the state editor is asked for and forgotten, and a log opens in its viewer until it is closed', async () => {
     const state = await mounted(GeneralStateCard);
     state.element.querySelector('button')!.click();
     await state.until(() => expect(document.querySelector('qt-settings-card-part')).toBeNull());
     clearBody();
     const logs = await mounted(LlmLogsCard, {
-      'GET /api/v1/llm-logs?limit=20': { logs: [{ id: 'one', type: 'CHAT_MESSAGE', provider: 'P', modelName: 'm', createdAt: '2026-10-13T10:00:00.000Z', usage: { totalTokens: 1234 }, durationMs: 2345 }] },
+      'GET /api/v1/llm-logs?limit=20': { logs: [{ id: 'one', type: 'CHAT_MESSAGE', provider: 'P', modelName: 'm', createdAt: '2026-10-13T10:00:00.000Z', usage: { promptTokens: 1000, completionTokens: 234, totalTokens: 1234 }, durationMs: 2345, request: { messageCount: 1, toolCount: 0, messages: [{ role: 'user', content: 'Good evening.', contentLength: 13 }] }, response: { content: 'And to you.', contentLength: 11 } }] },
     });
     await logs.until(() => expect(logs.element.textContent).toMatch(/1,234 tokens\s*2\.3s/));
     logs.element.querySelector<HTMLElement>('[role="button"]')!.click();
+    await logs.until(() => expect(document.querySelector('[data-qt-modal]')?.textContent).toContain('Good evening.'));
+    document.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
     await logs.until(() => expect(document.querySelector('qt-settings-card-part')).toBeNull());
   });
 });

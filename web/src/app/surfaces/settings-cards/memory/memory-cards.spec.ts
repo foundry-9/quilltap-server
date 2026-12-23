@@ -103,10 +103,12 @@ describe('the Maintenance card', () => {
     await until(() => expect(control('Smallest cluster').value).toBe('3'));
   });
 
-  it('says that a run by hand is not ported yet, and forgets it was asked', async () => {
+  it('opens a run by hand, for any character, and forgets it when it is closed', async () => {
     const { until } = await mounted();
     await until(() => expect(hasButton('Run maintenance…')).toBe(true));
     button('Run maintenance…').click();
+    await until(() => expect(document.querySelector('#maintenance-target')).not.toBeNull());
+    document.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
     await until(() => expect(document.querySelector('qt-settings-card-part')).toBeNull());
   });
 });
