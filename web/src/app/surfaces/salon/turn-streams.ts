@@ -698,7 +698,9 @@ export class TurnStreams {
       if (this.roundCloseAnnounced) return;
       this.roundCloseAnnounced = true;
       this.toasts.info(
-        `The round is complete — everyone has had their say. ${drawer ? 'Post a line, or press Next Round in the sidebar.' : 'Post a line to begin another.'}`,
+        drawer
+          ? 'The round is complete — everyone has had their say. Post a line, or press Next Round in the sidebar.'
+          : 'The round is complete — everyone has had their say. Post a line to begin another.',
       );
       return;
     }
@@ -706,7 +708,9 @@ export class TurnStreams {
       if (this.operatorFloorAnnounced) return;
       this.operatorFloorAnnounced = true;
       this.toasts.info(
-        `Your line is in the record. Every character present is yours to play, so nobody answers${drawer ? ' — stop speaking as one of them, or bring in another, should you want company' : ''}.`,
+        drawer
+          ? 'Your line is in the record. Every character present is yours to play, so nobody answers — stop speaking as one of them, or bring in another, should you want company.'
+          : 'Your line is in the record. Every character present is yours to play, so nobody answers.',
       );
       return;
     }
@@ -715,18 +719,24 @@ export class TurnStreams {
       if (this.heldTurnAnnounced) return;
       this.heldTurnAnnounced = true;
       this.toasts.info(
-        `Your remark is in the record. The room stays paused${drawer ? ' — nudge a character for a single turn, or press Resume.' : NO_RESUME}`,
+        drawer
+          ? 'Your remark is in the record. The room stays paused — nudge a character for a single turn, or press Resume.'
+          : `Your remark is in the record. The room stays paused${NO_RESUME}`,
       );
       return;
     }
     if (this.host.isPaused() || isAllLLMChat(this.host.participantsAsBase())) return;
     if (event.reason === 'error') {
       this.toasts.warning(
-        `A character's turn failed, so auto-responses are paused${drawer ? '. Press Resume in the sidebar to carry on.' : NO_RESUME}`,
+        drawer
+          ? 'A character\'s turn failed, so auto-responses are paused. Press Resume in the sidebar to carry on.'
+          : `A character's turn failed, so auto-responses are paused${NO_RESUME}`,
       );
     } else {
       this.toasts.info(
-        `Auto-responses are paused${drawer ? '. Press Resume in the sidebar to let the others answer.' : NO_RESUME}`,
+        drawer
+          ? 'Auto-responses are paused. Press Resume in the sidebar to let the others answer.'
+          : `Auto-responses are paused${NO_RESUME}`,
       );
     }
   }
