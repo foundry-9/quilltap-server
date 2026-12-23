@@ -22,6 +22,7 @@ export const SALON_PIECES: SalonLoaders = {
     'storyteller-board': () => import('../salon-staff/storyteller-board').then((m) => m.StorytellerBoard),
     'concierge-badge': () => import('../salon-staff/concierge-badge').then((m) => m.ConciergeBadge),
     'held-rolls': () => import('../salon-staff/held-rolls').then((m) => m.HeldRolls),
+    'formatting-toolbar': () => import('../document/salon-pieces').then((m) => m.SalonFormattingToolbar),
   },
   dialogs: {
     disguise: () => import('./change-of-face').then((m) => m.SalonChangeOfFace),
@@ -29,5 +30,7 @@ export const SALON_PIECES: SalonLoaders = {
     'compose-mail': () => import('../salon-staff/compose-mail-dialog').then((m) => m.ComposeMailDialog),
     inform: () => import('../salon-staff/inform-dialog').then((m) => m.InformDialog),
     whisper: () => import('../salon-staff/whisper-dialog').then((m) => m.WhisperDialog),
+    'document-picker': () => import('../document/salon-pieces').then((m) => m.SalonDocumentPicker),
+    'file-conflict': () => import('../document/salon-pieces').then((m) => m.SalonFileConflict),
   },
 };

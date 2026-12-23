@@ -14,6 +14,7 @@ import { REMARK_MATH_OPTIONS, normalizeMathDelimiters } from '@/lib/markdown/mat
 import { QtapLink } from '@/components/qtap/QtapLink'
 import dynamic from 'next/dynamic'
 import { hasDiagramFence } from '@/lib/markdown/diagrams'
+import { processContent } from '@/lib/help-guide/topic-content'
 
 /**
  * The diagram door, loaded only for a page that has a diagram fence: the help
@@ -36,48 +37,6 @@ interface HelpTopicReaderProps {
   onBack: () => void
   onNavigateDoc: (docId: string) => void
   onNavigatePage: (url: string) => void
-}
-
-/**
- * Strip YAML frontmatter from markdown content
- */
-function stripFrontmatter(content: string): string {
-  const match = content.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/)
-  return match ? content.slice(match[0].length) : content
-}
-
-/**
- * Remove LLM-only sections that should not be shown to human readers:
- * - "## In-Chat Navigation"
- * - "## In-Chat Settings Access"
- */
-function removeLlmSections(content: string): string {
-  const sectionsToRemove = ['## In-Chat Navigation', '## In-Chat Settings Access']
-  let result = content
-  for (const header of sectionsToRemove) {
-    const headerIndex = result.indexOf(header)
-    if (headerIndex === -1) continue
-    // Find the next H2 after this section, or end of content
-    const afterHeader = result.indexOf('\n## ', headerIndex + header.length)
-    if (afterHeader === -1) {
-      // Remove from header to end
-      result = result.slice(0, headerIndex).trimEnd()
-    } else {
-      // Remove from header to next H2
-      result = result.slice(0, headerIndex) + result.slice(afterHeader)
-    }
-  }
-  return result
-}
-
-/**
- * Process "Related Pages" section links to use document IDs instead of filenames.
- * Transforms [Title](filename.md) links within the Related Pages section.
- */
-function processContent(content: string): string {
-  let result = stripFrontmatter(content)
-  result = removeLlmSections(result)
-  return result.trim()
 }
 
 export function HelpTopicReader({

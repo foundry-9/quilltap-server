@@ -3,9 +3,9 @@ import { ChangeDetectionStrategy, Component, DestroyRef, Injector, computed, eff
 import { getErrorMessage } from '@/lib/error-utils';
 import { findFileByName, formatFrontmatterValue, parseFrontmatter, processWikilinks } from '@/lib/library/markdown-document';
 import type { FileInfo } from '@/lib/library/preview-file';
-import { isDiagramLinkTarget, isRelativeDiagramLinkTarget } from '@/lib/markdown/diagrams';
 
 import { MarkdownView } from '../../editor/markdown/markdown-view';
+import { markDiagramLink } from '../document/diagrams/mark-diagram-link';
 import { markQtapLink } from '../qtap-links/inert-mark';
 import { DOCUMENT_EMBEDS, type EmbedDocument } from './doors';
 
@@ -26,12 +26,6 @@ function linkTarget(href: string): { name: string; heading?: string } {
   }
   const [path, heading] = href.split('#');
   return { name: decodeURIComponent(path.split('/').pop() || path), heading: heading ? decodeURIComponent(heading) : undefined };
-}
-
-function element(tag: string, className: string): HTMLElement {
-  const made = document.createElement(tag);
-  made.className = className;
-  return made;
 }
 
 /**
@@ -124,7 +118,7 @@ export class MarkdownDocumentView {
   protected dress(root: HTMLElement): void {
     this.clearEmbeds();
     this.links = [];
-    for (const image of [...root.querySelectorAll('img')]) this.dressDiagramLink(image);
+    for (const image of [...root.querySelectorAll('img')]) markDiagramLink(image, { relative: true });
     for (const link of [...root.querySelectorAll('a')]) this.dressLink(link);
     this.markBroken();
     this.undoEmbeds = this.embeds.map((embed) => runInInjectionContext(this.injector, () => embed(root, this.keptAt())));
@@ -164,33 +158,6 @@ export class MarkdownDocumentView {
       button.className = exists ? 'qt-wikilink cursor-pointer' : 'qt-wikilink qt-wikilink-broken';
       if (exists) button.removeAttribute('title');
       else button.title = 'File not found';
-    }
-  }
-
-  /** An image whose target is a diagram file: its label, until its source is read and drawn (#768, #769). */
-  private dressDiagramLink(image: HTMLImageElement): void {
-    const src = image.getAttribute('src') ?? '';
-    const relative = isRelativeDiagramLinkTarget(src);
-    if (!relative && !isDiagramLinkTarget(src)) return;
-    let mark: HTMLElement;
-    if (relative || /^qtap:/i.test(src)) {
-      mark = element('span', 'qt-diagram-link qt-diagram-link--unread');
-      mark.title = src;
-    } else {
-      mark = element('a', 'qt-link qt-diagram-link--unread');
-      mark.setAttribute('href', src);
-      mark.setAttribute('target', '_blank');
-      mark.setAttribute('rel', 'noopener noreferrer');
-    }
-    mark.dataset['href'] = src;
-    mark.textContent = image.alt || src;
-    const paragraph = image.parentElement?.localName === 'p' ? image.parentElement : null;
-    image.replaceWith(mark);
-    // A drawing is block content, which a paragraph may not hold.
-    if (paragraph) {
-      const block = element('div', 'qt-diagram-link-block');
-      block.append(...paragraph.childNodes);
-      paragraph.replaceWith(block);
     }
   }
 }

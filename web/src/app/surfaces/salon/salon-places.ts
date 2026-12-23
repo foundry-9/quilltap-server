@@ -65,7 +65,7 @@ export interface SalonPieceInputs {
   /** L7: the chat's totals in the toolbar (`ChatCostSummary`). */
   'cost-summary': Record<string, never>;
   /** L8: the formatting toolbar over the composer in composition mode (`qt-formatting-toolbar`). */
-  'formatting-toolbar': { disabled: boolean };
+  'formatting-toolbar': { disabled: boolean; editor: import('lexical').LexicalEditor | null; source: HTMLTextAreaElement | null };
 }
 
 export type SalonPiece = keyof SalonPieceInputs;
