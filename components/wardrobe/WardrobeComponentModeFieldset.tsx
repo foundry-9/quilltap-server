@@ -13,13 +13,9 @@
  * @module components/wardrobe/WardrobeComponentModeFieldset
  */
 
-/** What travels with a composite outfit: its components, or nothing. */
-export type ComponentMode = 'move' | 'copy' | 'none'
+import { COMPONENT_MODE_NOTE, componentModeOptions, type ComponentMode } from '@/lib/ui/wardrobe/component-mode'
 
-/** The starting choice for a move or a copy. */
-export function defaultComponentMode(mode: 'move' | 'copy'): ComponentMode {
-  return mode === 'move' ? 'move' : 'copy'
-}
+export { defaultComponentMode, type ComponentMode } from '@/lib/ui/wardrobe/component-mode'
 
 interface WardrobeComponentModeFieldsetProps {
   mode: 'move' | 'copy'
@@ -43,17 +39,7 @@ export function WardrobeComponentModeFieldset({
   name,
   disabled = false,
 }: WardrobeComponentModeFieldsetProps) {
-  const options =
-    mode === 'move'
-      ? ([
-          { value: 'move', label: 'Move the components along with it' },
-          { value: 'copy', label: 'Copy the components (originals stay behind)' },
-          { value: 'none', label: 'Leave the components behind' },
-        ] as const)
-      : ([
-          { value: 'copy', label: 'Copy the components along with it' },
-          { value: 'none', label: 'Copy the outfit alone' },
-        ] as const)
+  const options = componentModeOptions(mode)
 
   return (
     <fieldset>
@@ -74,9 +60,7 @@ export function WardrobeComponentModeFieldset({
         ))}
       </div>
       <p className="qt-text-xs qt-text-secondary mt-1">
-        {destination === 'wardrobe'
-          ? 'All or nothing — the choice covers every component, nested pieces included. Only components living in the same wardrobe travel; pieces from a shared tier stay put. The transferred outfit is rewired to point at whichever components arrive with it.'
-          : 'All or nothing — the choice covers every component, nested pieces included. Only components filed in this wardrobe travel; pieces borrowed from a shared tier stay put. Copied components take a "(copy)" title, and the outfit is rewired to point at them.'}
+        {COMPONENT_MODE_NOTE[destination]}
       </p>
     </fieldset>
   )

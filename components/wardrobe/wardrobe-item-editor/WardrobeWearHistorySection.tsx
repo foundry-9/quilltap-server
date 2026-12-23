@@ -22,14 +22,9 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { formatDate } from '@/lib/format-time'
 import { formatWornWhen } from '@/lib/wardrobe/wear-display'
-import type { WardrobeWearHistory } from '@/lib/schemas/wardrobe-wear.types'
+import type { WardrobeWearHistoryResponse } from '@/lib/ui/wardrobe/wear-history.types'
 
-/** The `?action=wear-history` response. */
-export interface WardrobeWearHistoryResponse {
-  history: WardrobeWearHistory
-  wearers: Array<{ characterId: string | null; name: string; avatarUrl: string | null }>
-  lastWornChat: { id: string; title: string } | null
-}
+export type { WardrobeWearHistoryResponse }
 
 interface WardrobeWearHistorySectionProps {
   itemId: string
