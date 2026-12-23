@@ -20,6 +20,7 @@ import { ToastService } from '../../ui/toast.service';
 import { Tooltip } from '../../ui/tooltip';
 import { injectWorkspaceNavigate } from '../../workspace/workspace-navigate';
 import { TagDisplay } from '../aurora/tags/tag-display';
+import { ConciergeMark } from '../salon-staff/concierge-mark';
 
 /** What the card's action button does: delete the chat, or take it out of the project. */
 export type ChatCardAction = 'delete' | 'remove';
@@ -32,16 +33,13 @@ export type ChatCardAction = 'delete' | 'remove';
  * The host is the card itself, so a list's spacing falls on it. Pressing
  * anywhere but a control opens the chat's tab.
  *
- * One slot belongs to another lane and is empty until it lands: the
- * Concierge's mark beside the title (L5).
- *
  * @example
  * <qt-chat-card [chat]="card" action="delete" (deleted)="remove($event)" />
  */
 @Component({
   selector: 'qt-chat-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AvatarStack, Icon, TagDisplay, Tooltip],
+  imports: [AvatarStack, ConciergeMark, Icon, TagDisplay, Tooltip],
   hostDirectives: [ActivateOnKey],
   host: {
     class: 'block qt-entity-card chat-card relative cursor-pointer hover:qt-bg-surface-alt transition-colors',
@@ -111,9 +109,7 @@ export type ChatCardAction = 'delete' | 'remove';
                 </button>
               </qt-tooltip>
             }
-            <!-- Slot: the Concierge's mark (components/chat/ConciergeMark.tsx, L5), from
-                 chat().conciergeState, conciergeSetBy, conciergeReason and dangerCategories,
-                 with the classes "text-sm flex-shrink-0". -->
+            <qt-concierge-mark [conciergeState]="chat().conciergeState" [conciergeSetBy]="chat().conciergeSetBy" [conciergeReason]="chat().conciergeReason" [dangerCategories]="chat().dangerCategories" markClass="text-sm flex-shrink-0" />
             @if (chat().isAutonomous) {
               <qt-tooltip content="Autonomous character-to-character room">
                 <span
