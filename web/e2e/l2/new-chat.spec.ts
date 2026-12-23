@@ -5,6 +5,8 @@
  * the server.
  */
 
+import type { Locator } from '@playwright/test';
+
 import { expect, test } from '../support/harness';
 import { OPERATOR_NAME } from '../support/instance';
 import {
@@ -21,6 +23,12 @@ import {
   playTick,
 } from './cast';
 
+/** The gap, in pixels, between the bottom of one thing and the top of the next. */
+const gap = async (above: Locator, below: Locator) => {
+  const [first, second] = [await above.boundingBox(), await below.boundingBox()];
+  return first && second ? Math.round(second.y - (first.y + first.height)) : null;
+};
+
 test('an empty list says so, and its link opens the dialog', async ({ page, instance }) => {
   await makeCompany(instance);
   await openChatList(page);
@@ -31,9 +39,8 @@ test('an empty list says so, and its link opens the dialog', async ({ page, inst
   await expect(dialog(page).getByRole('button', { name: 'Start Chat' })).toBeDisabled();
 
   await test.step('the form keeps its distance from the cast picker above it', async () => {
-    const mode = await dialog(page).getByRole('group', { name: 'Your part in this chat' }).boundingBox();
-    const options = await dialog(page).getByRole('button', { name: 'More options' }).boundingBox();
-    expect(options!.y - (mode!.y + mode!.height)).toBeCloseTo(24, 0);
+    const mode = dialog(page).getByRole('group', { name: 'Your part in this chat' });
+    await expect.poll(() => gap(mode, dialog(page).getByRole('button', { name: 'More options' }))).toBe(24);
   });
 
   await dialog(page).getByRole('button', { name: 'Cancel' }).click();
@@ -127,10 +134,10 @@ test('the cards keep their distance, and a chat is deleted from its card', async
   await expect(cards(page)).toHaveCount(2);
 
   await test.step('the cards fill the list and do not touch', async () => {
-    const boxes = await cards(page).evaluateAll((all) => all.map((card) => card.getBoundingClientRect().toJSON() as DOMRect));
-    expect(boxes[1]!.top - boxes[0]!.bottom).toBeCloseTo(16, 0);
-    expect(boxes[0]!.width).toBeGreaterThan(400);
-    expect(boxes[0]!.width).toBeCloseTo(boxes[1]!.width, 0);
+    const width = async (card: Locator) => Math.round((await card.boundingBox())?.width ?? 0);
+    await expect.poll(() => gap(cards(page).first(), cards(page).last())).toBe(16);
+    await expect.poll(() => width(cards(page).first())).toBeGreaterThan(400);
+    await expect.poll(async () => (await width(cards(page).first())) - (await width(cards(page).last()))).toBe(0);
   });
 
   const doomed = cards(page).filter({ hasText: `${ODILE} + ` }).filter({ hasNotText: TOBIAS });

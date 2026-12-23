@@ -10,8 +10,11 @@ import {
 import { injectRoleplayTemplates } from '../../../data/profiles';
 import { CollapsibleCard, CollapsibleCardBody, CollapsibleCardIcon } from '../../../ui/collapsible-card';
 import { Icon } from '../../../ui/icon';
-import { NotPortedNotice, notPortedSentence } from '../../../workspace/doors';
-import { takenChoice, triStateSetting, triStateValue } from '../taken-choice';
+import { InlineBrahmaProfileSelect } from '../../../ui/inline-brahma-profile-select';
+import { takenChoice } from '../../../ui/taken-choice';
+import { NotPortedNotice } from '../../../workspace/doors';
+import { WebSearchProviderSelect } from '../../settings-providers/web-search/web-search-provider-select';
+import { triStateSetting, triStateValue } from '../tri-state';
 
 let nextModelBehaviorCardId = 0;
 
@@ -22,13 +25,12 @@ let nextModelBehaviorCardId = 0;
  * is chosen. The port of `ModelBehaviorCard`
  * (`app/prospero/[id]/components/ModelBehaviorCard.tsx`).
  *
- * Three pieces are other lanes' (`web/port/L17/divergences.md`): the engine's
- * select (L23), the provider's select (L22) and the tool settings dialog (L6).
+ * The tool settings dialog is lane L6's (`web/port/L17/divergences.md`).
  */
 @Component({
   selector: 'qt-project-model-behavior-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CollapsibleCard, CollapsibleCardBody, CollapsibleCardIcon, Icon],
+  imports: [CollapsibleCard, CollapsibleCardBody, CollapsibleCardIcon, Icon, InlineBrahmaProfileSelect, WebSearchProviderSelect],
   host: { class: 'contents' },
   template: `
     <qt-collapsible-card
@@ -95,28 +97,36 @@ let nextModelBehaviorCardId = 0;
           </div>
 
           <div class="p-3 rounded-lg qt-border qt-bg-surface">
-            <h4 class="qt-label qt-text mb-1">Inline Brahma Engine</h4>
+            <h4 [id]="id + '-engine'" class="qt-label qt-text mb-1">Inline Brahma Engine</h4>
             <p class="qt-text-xs qt-text-secondary mb-2">
               The connection profile Brahma consults on when summoned with <code>&#64;Brahma:</code> or
               <code>&#64;Brahma?</code> in this project's chats. Leave on inherit to use the engine named under Settings
               &rarr; Games &amp; Tools &rarr; Brahma Console.
             </p>
-            <!-- Slot (L23): InlineBrahmaProfileSelect, inheritLabel "Inherit from global setting",
-                 class "qt-input w-full max-w-xs", saved with saves.brahmaConnectionProfile. -->
-            <p class="qt-text-small">{{ enginePending }}</p>
+            <qt-inline-brahma-profile-select
+              inheritLabel="Inherit from global setting"
+              selectClass="qt-input w-full max-w-xs"
+              [labelledBy]="id + '-engine'"
+              [value]="project().brahmaConnectionProfileId"
+              (chosen)="chosen.emit(saves.brahmaConnectionProfile($event))"
+            />
           </div>
 
           <div class="p-3 rounded-lg qt-border qt-bg-surface">
-            <h4 class="qt-label qt-text mb-1">Web Search Provider</h4>
+            <h4 [id]="id + '-search'" class="qt-label qt-text mb-1">Web Search Provider</h4>
             <p class="qt-text-xs qt-text-secondary mb-2">
               The wire service the <code>search_web</code> tool sends its queries through in this project's chats. A chat
               may name its own; leave on inherit to use the one named under Settings &rarr; Games &amp; Tools &rarr; Web
               Search Provider. Should it lack a key or fail, the next in line is tried. A profile's native web search
               ignores this.
             </p>
-            <!-- Slot (L22): WebSearchProviderSelect, inheritLabel "Inherit from global setting",
-                 class "qt-input w-full max-w-xs", saved with saves.webSearchProvider. -->
-            <p class="qt-text-small">{{ providerPending }}</p>
+            <qt-web-search-provider-select
+              inheritLabel="Inherit from global setting"
+              selectClass="qt-input w-full max-w-xs"
+              [labelledBy]="id + '-search'"
+              [value]="project().webSearchProviderName"
+              (chosen)="chosen.emit(saves.webSearchProvider($event))"
+            />
           </div>
 
           <div class="flex items-center justify-between p-3 rounded-lg qt-border qt-bg-surface">
@@ -149,8 +159,6 @@ export class ProjectModelBehaviorCard {
   protected readonly saves = PROJECT_SETTING_SAVES;
   protected readonly takenChoice = takenChoice;
   protected readonly triStateSetting = triStateSetting;
-  protected readonly enginePending = notPortedSentence('The engine picker');
-  protected readonly providerPending = notPortedSentence('The provider picker');
   protected readonly templates = injectRoleplayTemplates<{ id: string; name: string }>();
 
   protected readonly agentMode = computed(() => triStateValue(this.project().defaultAgentModeEnabled));

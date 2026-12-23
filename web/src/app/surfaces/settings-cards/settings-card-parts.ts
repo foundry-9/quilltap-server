@@ -3,7 +3,7 @@ import { InjectionToken, type Type } from '@angular/core';
 /**
  * `SETTINGS_CARD_PARTS`: the pieces of this lane's cards that other lanes own
  * (spec 3 §4.4: the slot is here, the component is theirs). **A lane fills one
- * by adding its row**, as `enclaveEditor` has.
+ * by adding its row**, as `enclaveEditor` and `webSearchProviderSelect` have.
  * The component is created with the inputs named here and is listened to for
  * the outputs named here, and no others. Until a row is there, a dialog's
  * button says the piece has not been ported, and a piece drawn in place says
@@ -31,6 +31,8 @@ export type SettingsCardParts = Partial<Record<SettingsCardPart, () => Promise<T
 
 export const SETTINGS_CARD_PARTS: SettingsCardParts = {
   enclaveEditor: () => import('../new-chat/edit-enclave-modal').then((m) => m.EditEnclaveModal),
+  webSearchProviderSelect: () =>
+    import('../settings-providers/web-search/web-search-provider-select').then((m) => m.WebSearchProviderSelect),
 };
 
 /** The parts as the cards read them; a spec provides its own. */

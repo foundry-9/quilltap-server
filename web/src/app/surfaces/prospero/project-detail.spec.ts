@@ -141,12 +141,17 @@ describe('qt-project-detail', () => {
   it('saves each setting as it is chosen, and says so', async () => {
     const bed = await show(projectServer().routes);
     await bed.until(() => expect(setting(bed, 'Default Image Profile').options).toHaveLength(2));
+    await bed.until(() => expect(setting(bed, 'Inline Brahma Engine').options).toHaveLength(2));
+    await bed.until(() => expect(setting(bed, 'Web Search Provider').options).toHaveLength(2));
     expect(setting(bed, 'Default Image Profile').options[1].textContent!.trim()).toBe('Etchings (OPENAI / inkwell)');
     const steps: [string, string, object, string][] = [
       ['Agent Mode', 'enabled', { defaultAgentModeEnabled: true }, 'Agent mode enabled by default for project'],
       ['Agent Mode', 'inherit', { defaultAgentModeEnabled: null }, 'Agent mode set to inherit from global/character'],
       ['Answer Confirmation', 'OFF', { answerConfirmationOverride: 'OFF' }, 'Answer confirmation disabled by default for project'],
       ['Default Roleplay Template', 't1', { defaultRoleplayTemplateId: 't1' }, 'Default roleplay template set for project'],
+      ['Inline Brahma Engine', 'cp1', { brahmaConnectionProfileId: 'cp1' }, 'Inline Brahma engine set for project'],
+      ['Inline Brahma Engine', '', { brahmaConnectionProfileId: null }, 'Inline Brahma engine set to inherit from global'],
+      ['Web Search Provider', 'WIRE', { webSearchProviderName: 'WIRE' }, 'Web search provider set for project'],
       ['Avatar Generation', 'disabled', { defaultAvatarGenerationEnabled: false }, 'Avatar generation disabled by default for project'],
       ['Default Image Profile', 'i1', { defaultImageProfileId: 'i1' }, 'Default image profile set for project'],
       ['Announce Lantern Images to Characters', 'enabled', { defaultAlertCharactersOfLanternImages: true }, 'Lantern image announcements enabled by default for project'],
@@ -182,6 +187,11 @@ describe('qt-project-detail', () => {
     choose(setting(bed, 'Agent Mode'), 'enabled');
     await bed.until(() => expect(bed.toasts()).toEqual(['Not today']));
     expect(setting(bed, 'Agent Mode').value).toBe('disabled');
+    await bed.until(() => expect(setting(bed, 'Web Search Provider').options).toHaveLength(2));
+    choose(setting(bed, 'Web Search Provider'), 'WIRE');
+    await bed.until(() => expect(puts(bed)).toHaveLength(2));
+    await settle(bed.fixture);
+    expect(setting(bed, 'Web Search Provider').value).toBe('');
   });
 
   it('says how many tools a new chat starts without, and follows a change made elsewhere', async () => {
@@ -260,6 +270,26 @@ describe('qt-project-detail', () => {
     });
     expect(text(card(bed, 'Characters'))).toContain('No visible characters (some may be hidden).');
     await bed.until(() => expect(text(bed.element)).toContain('Chats (1)'));
+  });
+
+  it('edits the project’s own house style, from its own files', async () => {
+    const bed = await show(projectServer().routes);
+    const editor = (label: string) => card(bed, 'Image Generation').querySelector<HTMLElement>(`[role="textbox"][aria-label="${label}"]`);
+    await bed.until(() => expect(editor('Default Character Aesthetic')?.textContent).toContain('Long faces, quiet hands.'));
+    expect(editor('Default Image Aesthetic')?.textContent?.trim()).toBe('');
+  });
+
+  it('counts the project’s scenarios and offers them for editing', async () => {
+    const bed = await show({
+      ...projectServer().routes,
+      'GET /api/v1/projects/p1/scenarios': {
+        scenarios: [{ path: 'Scenarios/quay.md', filename: 'quay', name: 'The Quayside', isDefault: false, body: 'Fog.' }],
+        warnings: [],
+      },
+    });
+    await bed.until(() => expect(text(header(bed, 'Scenarios'))).toBe('Scenarios (1) Reusable starting scenes for new chats in this project'));
+    expect(text(card(bed, 'Scenarios'))).toContain('The Quayside');
+    expect(bed.client.getQueryData(queryKeys.scenarios.project('p1', false))).toBeDefined();
   });
 
   it('links a store', async () => {

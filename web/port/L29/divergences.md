@@ -38,4 +38,3 @@ Not census lines:
 
 - Calliope's messages are drawn by `qt-markdown-view`. React's `MessageContent` adds to them the copy button on a code block, `qtap://` links and diagram fences; those belong to L3 (and L8, L24), and nothing in this lane changes when they reach the shared view.
 - The help button beside the page heading ("Help: Theme Editor") is drawn by `qt-page-title` and shows nothing until L31 provides `HelpTopics`.
-- The Files section's link "Open Quilltap General in the Scriptorium" opens the `scriptorium` tab, which is L19's.

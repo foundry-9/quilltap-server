@@ -40,10 +40,10 @@ function element(tag: string, className: string): HTMLElement {
  * (`components/files/FilePreview/MarkdownDocumentView.tsx`); the host owns the
  * scroll container.
  *
- * The HTML goes to the page through `qt-markdown-view`'s one door. Diagrams
- * and `qtap://` links are other lanes' (`DOCUMENT_EMBEDS`): until one is
- * provided a diagram fence stays its code, a diagram link its label and a
- * `qtap://` link the inert mark React draws outside a chat.
+ * The HTML goes to the page through `qt-markdown-view`'s one door. Its
+ * `qtap://` links and diagrams are brought to life by `DOCUMENT_EMBEDS`; until
+ * lane L8 provides the diagrams' a fence stays its code and a diagram link its
+ * label.
  */
 @Component({
   selector: 'qt-markdown-document-view',

@@ -47,17 +47,12 @@ The Scriptorium card is `qt-group-linked-stores-card` (`web/src/app/surfaces/aur
 
 Spec 3 §4.4: this lane owns the slot, the lane named owns what goes in it, and whichever merges second wires the two. These are open, not one of the three accepted reasons; each stays here until then. Each slot is a comment in the template named, and `web/e2e/l17/project-slots.spec.ts` has a `notPortedYet` flow for each, to be deleted with the wiring.
 
-- `api: /api/v1/projects/[id]/scenarios` — open on L20: the Scenarios card is not drawn. It is `ScenariosManager` and `ScenariosIcon` (`components/scenarios`) over `useScenarioMutator`. The slot is in `project-detail.ts`, after the Scriptorium card, open while `open.scenarios`.
-- `key: read scenarios.project` — open on L20: the same card's list.
-- `string: Scenarios (` — open on L20: the same card's title.
-- `string: Wardrobe (` — open on L13: the Wardrobe card is not drawn (`WardrobeBrowser`, `WardrobeInstructionsSection`, `WardrobeItemOverlays`). The slot follows the Scenarios card's.
+- `string: Wardrobe (` — open on L13: the Wardrobe card is not drawn (`WardrobeBrowser`, `WardrobeInstructionsSection`, `WardrobeItemOverlays`). The slot follows the Scenarios card.
 - `string: Disguises (` — open on L16: the Disguises card is not drawn (`DisguisesPanel`). The slot follows the Atlas card.
-- `api: /api/v1/projects/[id]?action=aesthetic` — open on L23: the two aesthetic editors of the Image Generation card (`AestheticEditorField`). The card says they are not ported. The slot is in `cards/image-generation-card.ts`.
 
 Missing pieces the census does not count, since their words are in the other lane's files:
 
 - The History card (`HistoryCard`, L7): `project-detail.ts`, after the Disguises card's slot.
-- The inline Brahma engine's select (`InlineBrahmaProfileSelect`, L23) and the web search provider's (`WebSearchProviderSelect`, L22): `cards/model-behavior-card.ts`. Each says it is not ported.
 - The tool settings dialog behind Configure (`ProjectToolSettingsModal`, L6) and the state editor behind View/Edit (`StateEditorModal`, L6): `cards/model-behavior-card.ts` and `cards/settings-card.ts`. The buttons say they are not ported.
 - Quick-hide: the roster asks `HIDES_BY_TAGS` and the chats ask `QuickHideState.shouldHideChat` (`web/src/app/data/quick-hide.ts`). Nothing is hidden until L7 provides that state.
 - The instructions editor's formatting toolbar, its "edit source" toggle and its `:` and `\` typeaheads: `MarkdownLexicalEditor` (`components/markdown-editor`, L8). `cards/settings-card.ts` mounts `qt-rich-editor` alone in the same frame.

@@ -20,6 +20,5 @@ Not census lines: places where L20 leaves room for a component another lane port
 
 Not census lines. Everything is in `web/src/app/surfaces/scenarios/`; each component's comment has an example.
 
-- **New Chat** (L2, `new-chat/new-chat-form.ts`) and **the Scenarios card of a group** (L10, `aurora/groups/group-scenarios-card.ts`): filled by this lane.
-- **Left for L17, the Scenarios card of a project:** `qt-scenarios-manager` in a `qt-collapsible-card`, fed by `injectScenarioMutator`, as the group's card does it. The list key is `queryKeys.scenarios.project`.
+- **New Chat** (L2, `new-chat/new-chat-form.ts`), **the Scenarios card of a group** (L10, `aurora/groups/group-scenarios-card.ts`) and **of a project** (L17, `prospero/cards/scenarios-card.ts`): filled.
 - **Left for the lane that ports the Salon's scenario control** (`components/chat/ChatScenarioControl.tsx`): `qt-scenario-select`, `qt-scenario-browser-dialog`, `injectScenarioRefBody`, and `qt-scenario-builder-dialog` with `chatId`.

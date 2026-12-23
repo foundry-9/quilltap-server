@@ -11,13 +11,15 @@ test("a group's shelf is stocked by hand and by the Host", async ({ page, instan
   const card = page.getByRole('button', { name: /^Scenarios \(1\)/ });
   await expect(card).toBeVisible();
   // It stands as far under the stores card as the page's sections do (24 pixels, measured between the headers).
-  const [stores, scenarios] = await Promise.all([
-    page.getByRole('button', { name: /^The Scriptorium/ }).boundingBox(),
-    card.boundingBox(),
-  ]);
-  const gap = scenarios!.y - stores!.y - stores!.height;
-  expect(gap).toBeGreaterThanOrEqual(24);
-  expect(gap).toBeLessThanOrEqual(30);
+  const gap = async () => {
+    const [stores, scenarios] = [await page.getByRole('button', { name: /^The Scriptorium/ }).boundingBox(), await card.boundingBox()];
+    return stores && scenarios ? scenarios.y - stores.y - stores.height : null;
+  };
+  await expect(async () => {
+    const now = await gap();
+    expect(now).toBeGreaterThanOrEqual(24);
+    expect(now).toBeLessThanOrEqual(30);
+  }).toPass({ timeout: 5_000 });
 
   await card.click();
   await page.getByRole('radio', { name: 'Set The Hangar as group default' }).click();

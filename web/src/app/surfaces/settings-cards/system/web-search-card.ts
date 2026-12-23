@@ -16,7 +16,7 @@ interface WebSearchSettings {
 /**
  * The Web Search Provider card: which service carries the `search_web` tool's
  * queries for the whole instance (#433). The select is lane L22's
- * (`WebSearchProviderSelect`). The port of `WebSearchSettings`.
+ * (`qt-web-search-provider-select`). The port of `WebSearchSettings`.
  */
 @Component({
   selector: 'qt-web-search-card',

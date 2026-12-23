@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import type { ComponentFixture } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 
+import { RichEditor } from '../editor/rich-editor';
 import '../editor/spec-harness';
 import { clearBody, mount, settle } from '../testing/dom';
 import { MarkdownField } from './markdown-field';
@@ -47,14 +49,11 @@ describe('MarkdownField', () => {
   });
 
   it('answers an edit with the whole document as Markdown, and leaves the text be when it comes round again', async () => {
-    const field = editable();
-    field.focus();
-    const paragraph = field.querySelector('p')!;
-    const added = document.createTextNode(' more');
-    paragraph.appendChild(added);
-    await vi.waitFor(() => expect(fixture.componentInstance.changes.at(-1)).toBe('Some plain words more'));
+    const editor = fixture.debugElement.query(By.directive(RichEditor)).componentInstance as RichEditor;
+    editor.prependText('Mind this.');
+    await vi.waitFor(() => expect(fixture.componentInstance.changes.at(-1)).toBe('Mind this.\n\nSome plain words'));
     await settle(fixture);
-    expect(editable().querySelector('p')!.textContent).toBe('Some plain words more');
+    expect([...editable().querySelectorAll('p')].map((p) => p.textContent)).toEqual(['Mind this.', 'Some plain words']);
   });
 
   it('cannot be written in while it is disabled', async () => {

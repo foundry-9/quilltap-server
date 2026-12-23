@@ -122,7 +122,6 @@ React writes these with an HTML entity and the census compares the source as wri
 
 Slots, each empty until its lane fills it by adding a row to `SETTINGS_CARD_PARTS` (`web/src/app/surfaces/settings-cards/settings-card-parts.ts`). Until then a dialog’s button says that it has not been ported, and a field says so in its place.
 
-- `webSearchProviderSelect` on the Web Search Provider card — lane L22. `cards.spec.ts` marks that card as expected to fail on Angular; drop the mark with the slot.
 - `maintenanceDialog` on the Maintenance card (“Run maintenance…”) — lane L7.
 - `logViewer` on the LLM Logs card — lane L7.
 - `stateEditor` on the General State card — lane L6.

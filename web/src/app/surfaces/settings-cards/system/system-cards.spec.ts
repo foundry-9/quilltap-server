@@ -321,7 +321,10 @@ describe('the pieces other lanes fill', () => {
   };
 
   it('say they are not ported until one is given', async () => {
-    const { element, until } = await mounted(WebSearchCard, quiet);
+    const { element, until } = await mountSettings(WebSearchCard, {
+      providers: [SPOKEN, { provide: SETTINGS_CARD_PARTS_MAP, useValue: {} }],
+      routes: quiet,
+    });
     await until(() => expect(element.textContent).toContain('The search provider list has not been ported'));
     expect(element.textContent).toContain('None of the installed providers has an API key yet.');
   });

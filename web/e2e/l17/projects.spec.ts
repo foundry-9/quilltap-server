@@ -95,11 +95,59 @@ test('a setting is saved as it is chosen, and stands after a reload', async ({ p
   await expect(page.getByRole('combobox', { name: 'Agent Mode' })).toHaveValue('disabled');
 });
 
+test('the engine Brahma answers on, and the search provider, are inherited until one is named', async ({ page, instance }) => {
+  const id = await makeProject(instance, 'The Switchboard');
+  await openProject(page, id, 'The Switchboard');
+  const card = await openCard(page, 'Model Behavior');
+  const engine = card.getByRole('combobox', { name: 'Inline Brahma Engine' });
+  await expect(engine).toHaveValue('');
+  await expect(card.getByRole('combobox', { name: 'Web Search Provider' })).toHaveValue('');
+  // The instance's own profile, the stand-in.
+  await expect(engine.getByRole('option')).toHaveCount(2);
+  await engine.selectOption({ index: 1 });
+  await expect(page.getByText('Inline Brahma engine set for project')).toBeVisible();
+  await expect(engine).not.toHaveValue('');
+  await expect.poll(async () => (await projectRecord(instance, id)).brahmaConnectionProfileId).toBe(await engine.inputValue());
+});
+
+test('a project has a house style of its own, for scenes and for people', async ({ page, instance }) => {
+  const id = await makeProject(instance, 'The Paint Box');
+  await openProject(page, id, 'The Paint Box');
+  const card = await openCard(page, 'Image Generation');
+  const people = card.getByRole('textbox', { name: 'Default Character Aesthetic' });
+  await expect(people).toBeVisible();
+  const scenes = card.getByRole('textbox', { name: 'Default Image Aesthetic' });
+  await scenes.click();
+  await page.keyboard.type('Wet ink on rough paper.');
+  await card.getByRole('button', { name: 'Save', exact: true }).first().click();
+  await expect(card.getByText('Saved', { exact: true })).toBeVisible();
+
+  await page.reload();
+  await openCard(page, 'Image Generation');
+  await expect(scenes).toHaveText('Wet ink on rough paper.');
+  await expect(people).toHaveText('');
+});
+
+test("a project's shelf of scenarios is stocked from its page", async ({ page, instance }) => {
+  await openProject(page, await makeProject(instance, 'The Night Ferry'), 'The Night Ferry');
+  await openCard(page, 'Scenarios (0)');
+  await page.getByRole('button', { name: '+ New scenario' }).click();
+  const editor = page.getByRole('dialog', { name: 'New scenario' });
+  await editor.getByRole('textbox', { name: 'Filename' }).fill('quayside');
+  await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('The Quayside');
+  await editor.getByRole('textbox', { name: 'Scenario body', exact: true }).click();
+  await page.keyboard.type('Rope, tar and fog.');
+  await editor.getByRole('button', { name: 'Create scenario' }).click();
+  await expect(editor).toBeHidden();
+  await expect(cardHead(page, 'Scenarios (1)')).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Set The Quayside as project default' })).toBeVisible();
+});
+
 test('the cards are shut on a second visit, and open one by one', async ({ page, instance }) => {
   const id = await makeProject(instance, 'The Umbrella Stand');
   await openProject(page, id, 'The Umbrella Stand');
   await page.reload();
-  for (const title of ['Files', 'The Scriptorium', 'Inventory', 'The Atlas', 'Characters', 'Model Behavior', 'Project Settings', 'Image Generation']) {
+  for (const title of ['Files', 'The Scriptorium', 'Scenarios', 'Inventory', 'The Atlas', 'Characters', 'Model Behavior', 'Project Settings', 'Image Generation']) {
     await expect(cardHead(page, title)).toHaveAttribute('aria-expanded', 'false');
   }
   await openCard(page, 'Files');

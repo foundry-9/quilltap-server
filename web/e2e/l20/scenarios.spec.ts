@@ -189,17 +189,20 @@ test('the page keeps its spacing', async ({ page, instance }) => {
     return Math.round(second.y - first.y - first.height);
   };
   // The rows share a hairline, and the first stands a little under the buttons (12 pixels, and what the row of buttons is taller than one).
-  expect(await gap(row(page, 'Spire One'), row(page, 'Spire Two'))).toBe(0);
+  await expect.poll(() => gap(row(page, 'Spire One'), row(page, 'Spire Two'))).toBe(0);
   const make = page.getByRole('button', { name: '+ New scenario', includeHidden: true });
   const first = page.getByRole('listitem').filter({ has: page.getByRole('radio', { includeHidden: true }) }).first();
-  const atRest = await gap(make, first);
-  expect(atRest).toBeGreaterThanOrEqual(12);
-  expect(atRest).toBeLessThanOrEqual(16);
+  let atRest = 0;
+  await expect(async () => {
+    atRest = await gap(make, first);
+    expect(atRest).toBeGreaterThanOrEqual(12);
+    expect(atRest).toBeLessThanOrEqual(16);
+  }).toPass({ timeout: 5_000 });
   // An open dialog moves nothing beneath it.
   await make.click();
   const editor = page.getByRole('dialog', { name: 'New scenario' });
   await expect(editor).toBeVisible();
-  expect(await gap(make, first)).toBe(atRest);
+  await expect.poll(() => gap(make, first)).toBe(atRest);
   // The editor's fields stand 16 pixels apart.
-  expect(await gap(editor.getByRole('textbox', { name: 'Filename' }), editor.getByText('Name', { exact: true }))).toBe(16);
+  await expect.poll(() => gap(editor.getByRole('textbox', { name: 'Filename' }), editor.getByText('Name', { exact: true }))).toBe(16);
 });

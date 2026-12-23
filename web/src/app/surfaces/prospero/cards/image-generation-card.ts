@@ -10,8 +10,9 @@ import {
 import { injectImageProfiles } from '../../../data/profiles';
 import { CollapsibleCard, CollapsibleCardBody, CollapsibleCardIcon } from '../../../ui/collapsible-card';
 import { Icon } from '../../../ui/icon';
-import { notPortedSentence } from '../../../workspace/doors';
-import { takenChoice, triStateSetting, triStateValue } from '../taken-choice';
+import { takenChoice } from '../../../ui/taken-choice';
+import { AestheticEditorField } from '../../settings-cards/system/aesthetic-editor-field';
+import { triStateSetting, triStateValue } from '../tri-state';
 
 interface ImageProfileOption {
   id: string;
@@ -27,13 +28,12 @@ let nextImageGenerationCardId = 0;
  * Lantern announces its work, the page's background and the house style. The
  * port of `ImageGenerationCard`
  * (`app/prospero/[id]/components/ImageGenerationCard.tsx`). It spans the
- * grid, since it holds the two aesthetic editors, which are L23's and not
- * drawn yet (`web/port/L17/divergences.md`).
+ * grid, since it holds the two aesthetic editors.
  */
 @Component({
   selector: 'qt-project-image-generation-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CollapsibleCard, CollapsibleCardBody, CollapsibleCardIcon, Icon],
+  imports: [AestheticEditorField, CollapsibleCard, CollapsibleCardBody, CollapsibleCardIcon, Icon],
   host: { class: 'contents' },
   template: `
     <qt-collapsible-card
@@ -136,9 +136,16 @@ let nextImageGenerationCardId = 0;
                 default.
               </p>
             </div>
-            <!-- Slot (L23): two AestheticEditorField, "Default Image Aesthetic" (kind lantern) and
-                 "Default Character Aesthetic" (kind aurora), over this project's ?action=aesthetic. -->
-            <p class="qt-text-small">{{ editorsPending }}</p>
+            <qt-aesthetic-editor-field
+              label="Default Image Aesthetic"
+              description="Overall look for scenes and backgrounds in this project."
+              [url]="aestheticUrl('lantern')"
+            />
+            <qt-aesthetic-editor-field
+              label="Default Character Aesthetic"
+              description="How people and outfits are depicted in this project's images."
+              [url]="aestheticUrl('aurora')"
+            />
           </div>
         </div>
       </ng-template>
@@ -156,13 +163,16 @@ export class ProjectImageGenerationCard {
   protected readonly saves = PROJECT_SETTING_SAVES;
   protected readonly takenChoice = takenChoice;
   protected readonly triStateSetting = triStateSetting;
-  protected readonly editorsPending = notPortedSentence('The aesthetic editor');
   protected readonly profiles = injectImageProfiles<ImageProfileOption>();
 
   protected readonly avatarGeneration = computed(() => triStateValue(this.project().defaultAvatarGenerationEnabled));
   protected readonly profileId = computed(() => this.project().defaultImageProfileId ?? '');
   protected readonly announcing = computed(() => triStateValue(this.project().defaultAlertCharactersOfLanternImages));
   protected readonly displayMode = computed<BackgroundDisplayMode>(() => this.project().backgroundDisplayMode || 'theme');
+
+  protected aestheticUrl(kind: 'lantern' | 'aurora'): string {
+    return `/api/v1/projects/${this.project().id}?action=aesthetic&kind=${kind}`;
+  }
 
   protected chooseBackground(value: string): void {
     this.chosen.emit(PROJECT_SETTING_SAVES.backgroundDisplayMode(value as BackgroundDisplayMode));

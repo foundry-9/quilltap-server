@@ -32,6 +32,8 @@ describe('the select of engines that may use tools', () => {
     shown().value = '';
     shown().dispatchEvent(new Event('change'));
     expect(heard).toEqual([null]);
+    // It shows what is saved until the save lands.
+    expect(shown().value).toBe('prim');
   });
 
   it('names a choice that has lost its tools, or gone', async () => {

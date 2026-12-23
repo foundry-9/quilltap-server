@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
 import { injectConnectionProfiles } from '../data/profiles';
+import { takenChoice } from './taken-choice';
 
 /** A connection profile, as far as the picker reads one. */
 interface ProfileRow {
@@ -44,7 +45,7 @@ interface ProfileRow {
       [id]="selectId()"
       [attr.aria-labelledby]="labelledBy() ?? null"
       [disabled]="disabled() || profiles.isLoading()"
-      (change)="chosen.emit(select.value || null)"
+      (change)="chosen.emit(takenChoice(select, selected()) || null)"
     >
       <option value="" [selected]="selected() === ''">{{ inheritLabel() }}</option>
       @if (missing()) {
@@ -71,6 +72,7 @@ export class InlineBrahmaProfileSelect {
   /** The profile chosen, or null for the inherited one. */
   readonly chosen = output<string | null>();
 
+  protected readonly takenChoice = takenChoice;
   protected readonly profiles = injectConnectionProfiles<ProfileRow>({ staleTime: Infinity });
   protected readonly selected = computed(() => this.value() ?? '');
   private readonly chosenProfile = computed(() => this.profiles.data()?.find((one) => one.id === this.selected()));

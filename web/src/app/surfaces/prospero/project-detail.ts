@@ -16,6 +16,7 @@ import { ProjectImageGenerationCard } from './cards/image-generation-card';
 import { ProjectInventoryCard } from './cards/inventory-card';
 import { ProjectModelBehaviorCard } from './cards/model-behavior-card';
 import { ProjectHeader } from './cards/project-header';
+import { ProjectScenariosCard } from './cards/scenarios-card';
 import { ProjectSettingsCard } from './cards/settings-card';
 import { injectProjectBackground } from './project-background';
 import { injectProjectCards } from './project-cards';
@@ -45,6 +46,7 @@ import { injectProjectDetail } from './project-detail-data';
     ProjectImageGenerationCard,
     ProjectInventoryCard,
     ProjectModelBehaviorCard,
+    ProjectScenariosCard,
     ProjectSettingsCard,
   ],
   host: { class: 'contents' },
@@ -78,7 +80,12 @@ import { injectProjectDetail } from './project-detail-data';
             [expanded]="open.documentStores"
             (expandedChange)="cards.toggle('documentStores')"
           />
-          <!-- Slot (L20): the Scenarios card, open.scenarios. -->
+          <qt-project-scenarios-card
+            [projectId]="project.id"
+            [projectName]="project.name"
+            [expanded]="open.scenarios"
+            (toggled)="cards.toggle('scenarios')"
+          />
           <!-- Slot (L13): the Wardrobe card, open.wardrobe. -->
           <qt-project-inventory-card
             [projectId]="project.id"

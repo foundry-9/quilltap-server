@@ -1,8 +1,7 @@
-import { ChangeDetectionStrategy, Component, effect, input, output, signal } from '@angular/core';
-
-import { getErrorMessage } from '@/lib/error-utils';
+import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 
 import { MarkdownView } from '../../../editor/markdown/markdown-view';
+import { plainMarkdown } from '../../../ui/plain-markdown';
 
 /**
  * Markdown drawn as bare elements, as react-markdown draws it with no
@@ -16,8 +15,8 @@ import { MarkdownView } from '../../../editor/markdown/markdown-view';
   imports: [MarkdownView],
   host: { class: 'block' },
   template: `
-    @if (html(); as rendered) {
-      <qt-markdown-view [html]="rendered" (rendered)="tidy($event)" />
+    @if (html(); as drawn) {
+      <qt-markdown-view [html]="drawn" (rendered)="rendered.emit($event)" />
     }
   `,
 })
@@ -27,33 +26,5 @@ export class PlainMarkdown {
   readonly gfm = input(false);
   readonly rendered = output<HTMLElement>();
 
-  protected readonly html = signal('');
-
-  constructor() {
-    effect((onCleanup) => {
-      const content = this.content();
-      const gfm = this.gfm();
-      let current = true;
-      onCleanup(() => {
-        current = false;
-      });
-      import('@/lib/markdown/render-plain-markdown')
-        .then(({ renderPlainMarkdown }) => renderPlainMarkdown(content, { gfm }))
-        .then(
-          (html) => {
-            if (current) this.html.set(html);
-          },
-          (error: unknown) => console.error('[PlainMarkdown] Failed to render', { error: getErrorMessage(error) }),
-        );
-    });
-  }
-
-  protected tidy(root: HTMLElement): void {
-    // react-markdown takes the address off a link it does not know the scheme
-    // of, so a `qtap://` link is only its words here (its own mark is L24's).
-    for (const link of root.querySelectorAll('a')) {
-      if (/^qtap:/i.test(link.getAttribute('href') ?? '')) link.removeAttribute('href');
-    }
-    this.rendered.emit(root);
-  }
+  protected readonly html = plainMarkdown(this.content, this.gfm);
 }

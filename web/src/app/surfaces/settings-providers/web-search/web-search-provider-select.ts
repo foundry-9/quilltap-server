@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
+import { takenChoice } from '../../../ui/taken-choice';
 import { injectWebSearchSettings, type WebSearchProviderOption } from './web-search-settings';
 
 const NO_PROVIDERS: WebSearchProviderOption[] = [];
@@ -37,7 +38,7 @@ const NO_PROVIDERS: WebSearchProviderOption[] = [];
       [attr.title]="title() ?? null"
       [class]="selectClass()"
       [disabled]="disabled() || settings.isLoading()"
-      (change)="chosen.emit(choice.value || null)"
+      (change)="chosen.emit(takenChoice(choice, selected()) || null)"
     >
       <option value="" [selected]="selected() === ''">{{ emptyLabel() }}</option>
       @if (unusable(); as label) {
@@ -62,6 +63,7 @@ export class WebSearchProviderSelect {
   /** A provider's name, or null for the empty choice. */
   readonly chosen = output<string | null>();
 
+  protected readonly takenChoice = takenChoice;
   protected readonly settings = injectWebSearchSettings();
   private readonly providers = computed(() => this.settings.data()?.providers ?? NO_PROVIDERS);
   protected readonly ready = computed(() => this.providers().filter((provider) => provider.ready));

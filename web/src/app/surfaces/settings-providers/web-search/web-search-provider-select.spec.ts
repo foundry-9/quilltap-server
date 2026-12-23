@@ -39,6 +39,8 @@ describe('qt-web-search-provider-select', () => {
       select().dispatchEvent(new Event('change'));
     }
     expect(chosen).toEqual(['GAZETTE', null]);
+    // It shows what is saved until the save lands.
+    expect(select().value).toBe('WIRE');
   });
 
   it('shows a saved choice that can no longer run as passed over', async () => {

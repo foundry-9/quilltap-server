@@ -8,7 +8,6 @@ import { expect, notPortedYet, test } from '../support/harness';
 import { makeProject, openCard, openProject } from './arrange';
 
 const CARDS: [lane: string, title: string][] = [
-  ['L20', 'Scenarios (0)'],
   ['L13', 'Wardrobe (0)'],
   ['L16', 'Disguises (0)'],
   ['L7', 'History'],
@@ -24,33 +23,6 @@ for (const [lane, title] of CARDS) {
     });
   });
 }
-
-const FIELDS: [lane: string, card: string, name: string][] = [
-  ['L23', 'Model Behavior', 'Inline Brahma Engine'],
-  ['L22', 'Model Behavior', 'Web Search Provider'],
-];
-for (const [lane, card, name] of FIELDS) {
-  test.describe(`the setting ${name}`, () => {
-    notPortedYet(lane, `${name} on a project’s page`);
-
-    test('offers what is inherited', async ({ page, instance }) => {
-      const project = `The Annals, ${name}`;
-      await openProject(page, await makeProject(instance, project), project);
-      await expect((await openCard(page, card)).getByRole('combobox', { name })).toHaveValue('');
-    });
-  });
-}
-
-test.describe('the house style', () => {
-  notPortedYet('L23', 'the aesthetic editors on a project’s page');
-
-  test('has an editor for scenes and one for people', async ({ page, instance }) => {
-    await openProject(page, await makeProject(instance, 'The Paint Box'), 'The Paint Box');
-    await openCard(page, 'Image Generation');
-    await expect(page.getByRole('textbox', { name: 'Default Image Aesthetic' })).toBeVisible();
-    await expect(page.getByRole('textbox', { name: 'Default Character Aesthetic' })).toBeVisible();
-  });
-});
 
 const DIALOGS: [card: string, button: string, dialog: RegExp][] = [
   ['Project Settings', 'View/Edit', /State/],

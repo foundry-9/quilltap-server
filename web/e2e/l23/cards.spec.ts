@@ -98,8 +98,6 @@ test.beforeEach(async ({ page, instance }) => {
 
 for (const [id, title] of CARDS) {
   test(`${title} reads as in React`, async ({ page, ui }) => {
-    // The provider list is lane L22's; until it is here the Angular card has a sentence in its place.
-    test.fail(ui === 'angular' && id === 'web-search', 'not ported yet (L22): the web search provider list');
     await asRecorded(ui, await openCard(page, id, title), id);
   });
 }
