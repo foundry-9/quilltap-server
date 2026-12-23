@@ -347,10 +347,11 @@ export class Modal extends ModalFrame {
   }
 
   /**
-   * Escape and the close button: a busy dialog stays, a clean one closes, a
-   * dirty one asks first (#516).
+   * Escape and the close button (a `headerless` modal's own one calls this
+   * too): a busy dialog stays, a clean one closes, a dirty one asks first
+   * (#516).
    */
-  protected requestClose(): void {
+  requestClose(): void {
     if (this.busy()) return;
     if (!this.dirty()) {
       this.closed.emit();

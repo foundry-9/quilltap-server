@@ -1,8 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 
+import { resolveCharacterKind, type CharacterKind } from '@/lib/characters/kind';
 import type { DossierField, Pronouns } from '@/lib/ui/character/prose-fields';
 
 import { TagEditor } from '../../aurora/tags/tag-editor';
+import { CharacterKindPicker } from '../../character-new/kind-picker';
 import { TemplateTools } from '../cards/template-tools';
 import { MetadataCard } from '../cards/metadata-card';
 import { VaultCard } from '../cards/vault-card';
@@ -21,13 +23,12 @@ import { SECTION_CARD } from '../section-card';
 @Component({
   selector: 'qt-character-details-section',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CharacterDossierFields, CharacterFactsFields, MetadataCard, ProgressionsSection, SECTION_CARD, TagEditor, TemplateTools, VaultCard],
+  imports: [CharacterDossierFields, CharacterFactsFields, CharacterKindPicker, MetadataCard, ProgressionsSection, SECTION_CARD, TagEditor, TemplateTools, VaultCard],
   host: { class: 'block space-y-6' },
   template: `
     <qt-section-card title="Facts" anchor="facts" description="The particulars: what they are called, by whom, and since when.">
       <qt-character-facts-fields [name]="name" [title]="title" [aliases]="aliases" [pronouns]="pronouns" [birthday]="birthday" [disabled]="page.readOnly()">
-        <!-- Slot: the kind picker (components/characters/CharacterKindPicker.tsx, L12), saved with
-             page.autosave.saveNow({ kind }, 'The kind of character could not be saved.'). -->
+        <qt-character-kind-picker [kind]="kind()" [disabled]="page.readOnly()" (changed)="saveKind($event)" />
         <qt-tag-editor entityType="character" [entityId]="page.characterId()" />
       </qt-character-facts-fields>
     </qt-section-card>
@@ -64,6 +65,7 @@ export class DetailsSection {
     value: computed(() => this.page.character().aliases ?? []),
     change: (aliases) => void this.autosave.saveNow({ aliases }, 'The aliases could not be saved.'),
   };
+  protected readonly kind = computed(() => resolveCharacterKind(this.page.character()));
   protected readonly dossier: Record<DossierField, MarkdownFieldBinding> = {
     identity: this.prose('identity'),
     description: this.prose('description'),
@@ -72,6 +74,10 @@ export class DetailsSection {
     firstMessage: this.prose('firstMessage'),
     exampleDialogues: this.prose('exampleDialogues'),
   };
+
+  protected saveKind(kind: CharacterKind): void {
+    void this.autosave.saveNow({ kind }, 'The kind of character could not be saved.');
+  }
 
   private prose(field: DossierField): MarkdownFieldBinding {
     return markdownBinding(this.autosave, field, () => this.page.character()[field], this.page.externalToken);
