@@ -36,6 +36,7 @@ export const SETTINGS_CARD_VIEWS: SettingsCardViewMap = {
   'composer-spellcheck': () => import('../settings-cards/chat/composer-card').then((m) => m.ComposerCard),
   'composer-slash-commands': () => import('../settings-cards/chat/slash-commands-card').then((m) => m.SlashCommandsCard),
   'composer-doc-references': () => import('../settings-cards/chat/doc-references-card').then((m) => m.DocReferencesCard),
+  'text-replacements': () => import('../settings-cards/chat/text-replacement-card').then((m) => m.TextReplacementCard),
   'smart-typography': () => import('../settings-cards/chat/smart-typography-card').then((m) => m.SmartTypographyCard),
   'auto-scroll': () => import('../settings-cards/chat/auto-scroll-card').then((m) => m.AutoScrollCard),
   'token-display': () => import('../settings-cards/chat/token-display-card').then((m) => m.TokenDisplayCard),
@@ -87,10 +88,12 @@ export const SETTINGS_CARD_VIEWS: SettingsCardViewMap = {
   // Security
   'encryption-passphrase': () => import('../settings-cards/system/encryption-passphrase-card').then((m) => m.EncryptionPassphraseCard),
   'auto-lock': () => import('../settings-cards/system/auto-lock-card').then((m) => m.AutoLockCard),
+  'delete-all-data': () => import('../settings-cards/system/delete-all-data-card').then((m) => m.DeleteAllDataCard),
 
   // Data & Maintenance
   'llm-logging': () => import('../settings-cards/chat/llm-logging-card').then((m) => m.LlmLoggingCard),
   'llm-logs': () => import('../settings-cards/system/llm-logs-card').then((m) => m.LlmLogsCard),
+  'capabilities-report': () => import('../settings-cards/system/capabilities-report-card').then((m) => m.CapabilitiesReportCard),
   'tasks-queue': () => import('./cards/tasks-queue-card').then((m) => m.SettingsTasksQueueCard),
 };
 
