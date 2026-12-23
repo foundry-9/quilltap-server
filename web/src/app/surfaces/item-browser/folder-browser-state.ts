@@ -117,8 +117,11 @@ export function folderBrowserState<T extends BrowserItem>(
   const showShared = computed(() => current().showShared);
   const searching = computed(() => current().searching);
 
-  const view = signal({ key: untracked(containerKey), tier: OWN_TIER, folder: '' });
-  const selectModeState = signal({ key: untracked(containerKey), on: false });
+  // Nothing is read while the state is made: `options` may read a component's
+  // required inputs, which have no value yet. A key that is not the current
+  // container's reads as the root with nothing selected, so '' will do.
+  const view = signal({ key: '', tier: OWN_TIER, folder: '' });
+  const selectModeState = signal({ key: '', on: false });
   const newFolderState = signal({ key: '', name: '' });
 
   // Hiding shared tiers while inside one reads as the container's root.
