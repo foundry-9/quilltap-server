@@ -97,7 +97,9 @@ const stateClass = (state: OutcomeState, selected: boolean): string =>
         </div>
       }
 
-      <qt-issue-lines [errors]="errors()" [warnings]="warnings()" />
+      @if (errors().length + warnings().length > 0) {
+        <qt-issue-lines class="space-y-2" [errors]="errors()" [warnings]="warnings()" />
+      }
     </div>
   `,
 })

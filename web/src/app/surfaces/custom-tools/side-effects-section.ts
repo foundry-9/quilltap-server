@@ -259,7 +259,9 @@ const WHENS: ReadonlyArray<{ value: WhenChoice; label: string }> = [
             }
           }
 
-          <qt-issue-lines [errors]="row.errors" [warnings]="row.warnings" />
+          @if (row.errors.length + row.warnings.length > 0) {
+            <qt-issue-lines class="space-y-2" [errors]="row.errors" [warnings]="row.warnings" />
+          }
         </div>
       }
 

@@ -195,7 +195,9 @@ export class GateChip {
           @if (chips.notice(); as notice) {
             <p class="text-xs qt-text-destructive">{{ notice }}</p>
           }
-          <qt-issue-lines [errors]="sectionErrors()" />
+          @if (sectionErrors().length > 0) {
+            <qt-issue-lines class="space-y-1" [errors]="sectionErrors()" />
+          }
 
           <button type="button" class="qt-button qt-button-ghost qt-button-sm" (click)="add()"><qt-icon name="plus" class="w-3 h-3" /> add condition</button>
 

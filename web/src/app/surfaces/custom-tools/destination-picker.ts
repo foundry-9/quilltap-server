@@ -57,7 +57,7 @@ interface Shelf {
       [dirty]="false"
       (closed)="cancelled.emit()"
     >
-      <qt-modal-title titleClass="qt-card-title text-base">Where shall Pascal keep this contrivance?</qt-modal-title>
+      <qt-modal-title class="*:mb-3" titleClass="qt-card-title text-base">Where shall Pascal keep this contrivance?</qt-modal-title>
 
       @if (query.isLoading()) {
         <p class="text-sm qt-text-secondary">Surveying the premises…</p>

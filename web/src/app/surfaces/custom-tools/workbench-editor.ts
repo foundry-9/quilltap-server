@@ -195,7 +195,7 @@ function hasMoved(error: unknown): boolean {
           [dirty]="false"
           (closed)="moved.set(false)"
         >
-          <qt-modal-title titleClass="qt-card-title text-base">The file has moved under your hand</qt-modal-title>
+          <qt-modal-title class="*:mb-3" titleClass="qt-card-title text-base">The file has moved under your hand</qt-modal-title>
           <p class="text-sm">{{ here.path }} was changed by someone else since you opened it. Take theirs, or press yours?</p>
           <div class="flex justify-end gap-2">
             <button type="button" class="qt-button qt-button-secondary" [disabled]="saving()" (click)="takeTheirs()">Reload theirs</button>

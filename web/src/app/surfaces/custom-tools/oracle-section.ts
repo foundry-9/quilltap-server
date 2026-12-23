@@ -113,7 +113,9 @@ const REACHES: SegmentedOption<ToolDraft['llmResearch']>[] = RESEARCH_OPTIONS.ma
             <p [class]="hintClass(capError())">{{ capError() ?? capHint }}</p>
           </div>
 
-          <qt-issue-lines [warnings]="warnings()" />
+          @if (warnings().length > 0) {
+            <qt-issue-lines class="space-y-3" [warnings]="warnings()" />
+          }
         </div>
       } @else {
         <p class="text-xs qt-text-secondary">

@@ -287,7 +287,8 @@ const isBlankSheet = (text: string): boolean => text.replace(/\s/g, '') === '{}'
     <section class="qt-card p-3 space-y-2">
       <h3 class="qt-card-title text-sm">The exact bytes</h3>
       <p class="qt-hint">What Save would write — the form’s teaching surface.</p>
-      <pre class="text-xs font-mono qt-bg-muted rounded p-2 overflow-x-auto max-h-64 overflow-y-auto whitespace-pre">{{ bytes() }}</pre>
+      <!-- What scrolls must be reachable without a mouse. -->
+      <pre tabindex="0" class="text-xs font-mono qt-bg-muted rounded p-2 overflow-x-auto max-h-64 overflow-y-auto whitespace-pre">{{ bytes() }}</pre>
     </section>
   `,
 })
