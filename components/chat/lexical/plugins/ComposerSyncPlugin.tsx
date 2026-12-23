@@ -31,10 +31,13 @@
 
 import { useEffect, useRef } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { $getRoot, type LexicalEditor } from 'lexical'
-import { $exportComposerMarkdown, $importComposerMarkdown } from './MarkdownBridgePlugin'
-
-const PRESERVED_EXPORT_CHARS = ['*', '_', '`', '~']
+import { COMPOSER_TRANSFORMERS } from './MarkdownBridgePlugin'
+import {
+  createComposerSyncState,
+  flushComposerSync,
+  registerComposerSync,
+  syncComposerValue,
+} from '@/lib/editor/lexical/plugins/composer-sync'
 
 interface ComposerSyncPluginProps {
   /**
@@ -55,19 +58,9 @@ interface ComposerSyncPluginProps {
   suspendSync?: boolean
 }
 
-/** The editor's text as the draft markdown. */
-function readDraftMarkdown(editor: LexicalEditor): string {
-  let markdown = ''
-  editor.getEditorState().read(() => {
-    markdown = $exportComposerMarkdown(editor, PRESERVED_EXPORT_CHARS)
-  })
-  return markdown
-}
-
-/** Fast debounce for the Send-button presence flag (~1 frame batch). */
-const CONTENT_DEBOUNCE_MS = 100
-/** Slower debounce for draft serialization + persistence. */
-const DRAFT_DEBOUNCE_MS = 800
+// The value → editor push, the editor → page listener, the debounces and the
+// unmount flush live in `lib/editor/lexical/plugins/composer-sync.ts`, where
+// the Angular editor calls them too (5.0 port, A7).
 
 export function ComposerSyncPlugin({
   value,
@@ -77,10 +70,8 @@ export function ComposerSyncPlugin({
 }: ComposerSyncPluginProps): null {
   const [editor] = useLexicalComposerContext()
 
-  // Last `value` we pushed into the editor, so we only rewrite on real changes.
-  const lastSyncedRef = useRef<string | null>(null)
-  const contentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // The last `value` pushed into the editor and the two debounce timers.
+  const stateRef = useRef(createComposerSyncState())
   // The latest emitter, for the unmount flush below.
   const onPersistDraftRef = useRef(onPersistDraft)
   useEffect(() => {
@@ -91,47 +82,19 @@ export function ComposerSyncPlugin({
   // happens on external events only — typing does not touch `value`.
   useEffect(() => {
     if (suspendSync) return
-    if (lastSyncedRef.current === value) {
-      onContentChange(!!value.trim())
-      return
-    }
-    lastSyncedRef.current = value
-    editor.update(
-      () => {
-        $getRoot().clear()
-        if (value) {
-          $importComposerMarkdown(editor, value)
-        }
-      },
-      { tag: 'external-sync' },
-    )
-    onContentChange(!!value.trim())
+    syncComposerValue(editor, stateRef.current, value, {
+      transformers: COMPOSER_TRANSFORMERS,
+      onContentChange,
+    })
   }, [editor, value, suspendSync, onContentChange])
 
   // editor → page. Reports content presence (cheap text read) and, separately,
   // a debounced draft markdown. Never writes `value` back.
   useEffect(() => {
-    return editor.registerUpdateListener(({ editorState, tags }) => {
-      // Skip our own value → editor pushes.
-      if (tags.has('external-sync')) return
-
-      let hasContent = false
-      editorState.read(() => {
-        hasContent = $getRoot().getTextContent().trim().length > 0
-      })
-
-      if (contentTimerRef.current) clearTimeout(contentTimerRef.current)
-      contentTimerRef.current = setTimeout(() => {
-        onContentChange(hasContent)
-      }, CONTENT_DEBOUNCE_MS)
-
-      if (onPersistDraft) {
-        if (draftTimerRef.current) clearTimeout(draftTimerRef.current)
-        draftTimerRef.current = setTimeout(() => {
-          draftTimerRef.current = null
-          onPersistDraft(readDraftMarkdown(editor))
-        }, DRAFT_DEBOUNCE_MS)
-      }
+    return registerComposerSync(editor, stateRef.current, {
+      transformers: COMPOSER_TRANSFORMERS,
+      onContentChange,
+      onPersistDraft,
     })
   }, [editor, onContentChange, onPersistDraft])
 
@@ -141,13 +104,12 @@ export function ComposerSyncPlugin({
   // live only in this editor; the saved draft is what a remounted composer is
   // seeded from.
   useEffect(() => {
+    const state = stateRef.current
     return () => {
-      if (contentTimerRef.current) clearTimeout(contentTimerRef.current)
-      if (draftTimerRef.current) {
-        clearTimeout(draftTimerRef.current)
-        draftTimerRef.current = null
-        onPersistDraftRef.current?.(readDraftMarkdown(editor))
-      }
+      flushComposerSync(editor, state, {
+        transformers: COMPOSER_TRANSFORMERS,
+        getOnPersistDraft: () => onPersistDraftRef.current,
+      })
     }
   }, [editor])
 

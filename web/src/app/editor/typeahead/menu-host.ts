@@ -4,14 +4,14 @@
  * file keeps over the trigger's text.
  *
  * React is handed its anchor by `LexicalTypeaheadMenuPlugin`, which puts a box
- * on the window over the trigger and keeps it there. ProseMirror has no such
- * thing, so this is that half: one fixed box on the window's own container,
+ * on the window over the trigger and keeps it there. Without React there is
+ * no such thing, so this is that half: one fixed box on the window's own container,
  * placed from the trigger's coordinates, holding the one Angular menu
  * component. The menu is created when it opens and destroyed when it closes,
  * so the ARIA it writes on the editable (`aria-activedescendant`,
  * `aria-controls`, `aria-expanded`) goes with it.
  *
- * A ProseMirror plugin is not a component, so the menu is made with
+ * An editor plugin is not a component, so the menu is made with
  * `createComponent` in the injector the editor hands over, and rendered at
  * once on every change: the option under Enter is always the one on screen.
  */
@@ -116,7 +116,7 @@ export class TypeaheadMenuHost {
     if (!container) return null;
     const document = container.ownerDocument;
 
-    // Fixed, so the coordinates ProseMirror reports (the window's) are usable
+    // Fixed, so the coordinates the trigger's range reports (the window's) are usable
     // as they are and no ancestor's overflow clips the menu.
     const anchor = document.createElement('div');
     anchor.style.position = 'fixed';

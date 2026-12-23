@@ -1,8 +1,10 @@
 /**
- * The plugins a host gives the editor, in the order React mounts their
- * Lexical counterparts (`LexicalComposerWrapper`, `DocumentPane`,
- * `MarkdownLexicalEditor`). The order is part of the behaviour, so it is
- * written once, here:
+ * The plugins a host gives the editor, in the order React mounts them
+ * (`LexicalComposerWrapper`, `DocumentPane`, `MarkdownLexicalEditor`). Each is
+ * a function that registers on the Lexical editor; the typing aids are the
+ * one copy both UIs call (`lib/editor/lexical/plugins/`). The order is part
+ * of the behaviour (two handlers of one command at one priority run in the
+ * order they were registered), so it is written once, here:
  *
  *  1. the `:` emoji and `\` Unicode typeaheads, above text replacement: `:`
  *     and a space are word boundaries for both, and a typeahead takes the key
@@ -22,23 +24,48 @@
  * binds it to `<qt-rich-editor [plugins]>`.
  */
 
-import type { EnvironmentInjector } from '@angular/core'
-import type { Plugin } from 'prosemirror-state'
+import { effect, untracked, type EnvironmentInjector } from '@angular/core'
+import type { LexicalEditor } from 'lexical'
 
 import { EMOJI_PROFILE } from '@/lib/char-insert/profiles/emoji'
 import { UNICODE_PROFILE } from '@/lib/char-insert/profiles/unicode'
+import {
+  createPunctuationLintState,
+  registerPunctuationLint,
+  registerPunctuationLintHover,
+} from '@/lib/editor/lexical/plugins/punctuation-lint'
+import { registerSmartTypography } from '@/lib/editor/lexical/plugins/smart-typography'
+import { registerTemplateTokenHighlight } from '@/lib/editor/lexical/plugins/template-token-highlight'
+import { registerTextReplacement } from '@/lib/editor/lexical/plugins/text-replacement'
 import type { SmartTypographyOptions } from '@/lib/smart-typography/engine'
-import type { CompiledRules } from '@/lib/text-replacement/rules'
+import { EMPTY_COMPILED, type CompiledRules } from '@/lib/text-replacement/rules'
 
 import { charTypeaheadPlugin } from './char-insert/char-typeahead-plugin'
 import { docRefTypeaheadPlugin, type DocReferenceSource } from './doc-ref/doc-ref-typeahead-plugin'
+import type { EditorPlugin } from './lexical-mount'
 import type { MentionCharacterSource } from './mentions/mention-source'
 import { mentionTypeaheadPlugin } from './mentions/mention-typeahead-plugin'
-import { punctuationLintPlugin, type PunctuationLintInputs } from './punctuation-lint-plugin'
 import { slashCommandPlugin, type SlashCommandHost } from './slash/slash-command-plugin'
-import { smartTypographyPlugin } from './smart-typography-plugin'
-import { templateTokenPlugin, type TemplateTokenNames } from './template-token-plugin'
-import { textReplacementPlugin } from './text-replacement-plugin'
+
+/** What `PunctuationLintPlugin` is given: its setting and the chat's template. */
+export interface PunctuationLintInputs {
+  /** Whether warnings are on (the chat setting `smartTypographySettings.punctuationWarnings`, on unless set off). */
+  enabled: boolean
+  /**
+   * The chat's template leaves narration unmarked and quotes its dialogue
+   * (`isProseTemplate`): flag a draft with no dialogue, and preview narration
+   * and out-of-character asides.
+   */
+  proseMode: boolean
+}
+
+/** What `TemplateTokenHighlightPlugin` is given. */
+export interface TemplateTokenNames {
+  /** The character's own name: a candidate for `{{char}}`. */
+  characterName?: string | null
+  /** The default partner's name: a candidate for `{{user}}`. */
+  userName?: string | null
+}
 
 export interface EditorPluginOptions {
   /** Where the typeahead menus are created. */
@@ -63,18 +90,92 @@ export interface EditorPluginOptions {
   templateTokens?: () => TemplateTokenNames | null
 }
 
+/**
+ * A plugin whose options are read as passed (React registers it again when a
+ * prop changes): registered in a reaction, so it is registered again when what
+ * `register` read changes.
+ */
+function reregistering(
+  injector: EnvironmentInjector,
+  register: (editor: LexicalEditor) => (() => void) | undefined,
+): EditorPlugin {
+  return (editor) => {
+    let unregister: (() => void) | undefined
+    // An editor may well be built inside a reaction of its host's, where an effect cannot be made.
+    const reaction = untracked(() =>
+      effect(
+        () => {
+          unregister?.()
+          unregister = register(editor)
+        },
+        { injector },
+      ),
+    )
+    return () => {
+      reaction.destroy()
+      unregister?.()
+    }
+  }
+}
+
+let templateTokenEditors = 0
+
 /** The plugins for `options`, in React's order. */
-export function hostPlugins(options: EditorPluginOptions): Plugin[] {
+export function hostPlugins(options: EditorPluginOptions): EditorPlugin[] {
   const { injector } = options
-  const plugins: Plugin[] = []
+  const plugins: EditorPlugin[] = []
   if (options.emoji) plugins.push(charTypeaheadPlugin({ profile: EMOJI_PROFILE, enabled: options.emoji, injector }))
   if (options.unicode) plugins.push(charTypeaheadPlugin({ profile: UNICODE_PROFILE, enabled: options.unicode, injector }))
   if (options.mentions) plugins.push(mentionTypeaheadPlugin({ ...options.mentions, injector }))
   if (options.slashCommands) plugins.push(slashCommandPlugin({ host: options.slashCommands, injector }))
   if (options.docReferences) plugins.push(docRefTypeaheadPlugin({ source: options.docReferences, injector }))
-  if (options.smartTypography) plugins.push(smartTypographyPlugin(options.smartTypography))
-  if (options.textReplacements) plugins.push(textReplacementPlugin(options.textReplacements))
-  if (options.punctuationLint) plugins.push(punctuationLintPlugin(options.punctuationLint))
-  if (options.templateTokens) plugins.push(templateTokenPlugin(options.templateTokens))
+
+  const smartTypography = options.smartTypography
+  if (smartTypography) {
+    // Both rules off is the plugin switched off: it then substitutes nothing.
+    plugins.push((editor) =>
+      registerSmartTypography(editor, { getOptions: () => smartTypography() ?? { dashes: false, ellipsis: false } }),
+    )
+  }
+
+  const textReplacements = options.textReplacements
+  if (textReplacements) {
+    plugins.push((editor) =>
+      registerTextReplacement(editor, {
+        isEnabled: () => textReplacements() !== null,
+        getRules: () => textReplacements() ?? EMPTY_COMPILED,
+      }),
+    )
+  }
+
+  const punctuationLint = options.punctuationLint
+  if (punctuationLint) {
+    plugins.push((editor) => {
+      const state = createPunctuationLintState()
+      const painter = reregistering(injector, (e) => {
+        const inputs = punctuationLint()
+        return registerPunctuationLint(e, state, inputs ?? { enabled: false, proseMode: false })
+      })(editor)
+      const hover = registerPunctuationLintHover(editor, state)
+      return () => {
+        hover()
+        painter()
+      }
+    })
+  }
+
+  const templateTokens = options.templateTokens
+  if (templateTokens) {
+    plugins.push((editor) => {
+      // React's `useId`: this editor's key in the shared pool of ranges.
+      const instanceId = `qt-template-tokens-${(templateTokenEditors += 1)}`
+      return reregistering(injector, (e) => {
+        const names = templateTokens()
+        return names
+          ? registerTemplateTokenHighlight(e, { instanceId, characterName: names.characterName, userName: names.userName })
+          : undefined
+      })(editor)
+    })
+  }
   return plugins
 }

@@ -1,426 +1,584 @@
 /**
- * The engine every editor typeahead (`:` and `\`, `@`, `/`, `#`) runs on: the
- * port of `LexicalTypeaheadMenuPlugin` as the React composer uses it, with the
- * additions of `GuardedTypeaheadMenuPlugin`
- * (`components/chat/lexical/typeahead/`).
+ * The engine every editor typeahead (`:` and `\`, `@`, `/`, `#`) runs on:
+ * `LexicalTypeaheadMenuPlugin` and its `LexicalMenu` (`@lexical/react`), with
+ * the additions of `GuardedTypeaheadMenuPlugin`
+ * (`components/chat/lexical/typeahead/`), on a Lexical editor mounted without
+ * React. The trigger matching and the key handling are theirs, command for
+ * command and at their priorities; only the drawing differs, which is A4's
+ * `qt-typeahead-menu` through `menu-host.ts`.
  *
- * A consumer says where its trigger is, what the menu lists and what a pick
- * does; this keeps the menu in step with the caret and owns the keys:
+ * What is reproduced, and from where:
  *
- * - **↑ / ↓** move the highlight, wrapping. **Ctrl+N / Ctrl+P** do the same,
- *   as the emacs line keys do in a macOS text field.
- * - **Enter** and **Tab** pick the highlighted row. With nothing to pick they
- *   are left alone, so a typo plus Enter still sends, unless the consumer is
- *   holding them while its list loads. Shift+Enter is a line break.
- * - **Space** picks the highlighted row, but only once the writer has moved
- *   the highlight. Before that a space means what it always has.
- * - **Escape** closes the menu and keeps it closed for that trigger: the text
- *   stays as typed, more typing does not open it again, and a consumer's
- *   menu-free commit asks `isDismissed` and stands down. Moving off the
- *   trigger clears it.
+ * - **`LexicalTypeaheadMenuPlugin`**: an update listener reads the text of the
+ *   caret's node up to the caret, asks the consumer's trigger, reports the
+ *   query, and opens the menu once the browser's selection can be measured.
+ *   It closes when the trigger is gone, unless a composition is under way, and
+ *   when the editor stops being editable.
+ * - **`LexicalMenu`**: while the menu is open, and only then, ↑ / ↓, Escape,
+ *   Tab and Enter are Lexical commands at the consumer's priority. The
+ *   highlight is a remembered index held to the list's length; a new query
+ *   puts it back on the first row. A pick splits the query out of its text
+ *   node and hands that node to the consumer inside one `editor.update`.
+ * - **`GuardedTypeaheadMenuPlugin`**: at critical priority on every key,
+ *   Ctrl+N / Ctrl+P become ↓ / ↑, Space after the highlight was moved becomes
+ *   Tab, and Escape records its trigger as dismissed, so more typing does not
+ *   open it again and a consumer's menu-free commit can ask `isDismissed`.
+ *   Its remounting guard is not here: it exists for React's deferred open,
+ *   and this menu opens in the update that asked for it.
  *
- * The keys are taken through `handleKeyDown`, and only while the menu is open:
- * placed before the editor's keymaps, Enter picks an option before the
- * composer would send, and with the menu shut every key is the editor's.
- *
- * What the menu lists may come from signals (a query's data). Whatever a
- * consumer's functions read while the menu is worked out is followed, so the
- * menu redraws when it changes.
+ * Two things are this port's own, as they were before it moved to Lexical: the
+ * menu closes while the editor is not focused, and what the menu lists may
+ * come from signals, so it redraws when they change.
  */
 
-import { effect, signal, untracked, type EffectRef, type EnvironmentInjector, type WritableSignal } from '@angular/core';
-import { closeHistory } from 'prosemirror-history';
-import type { Transaction } from 'prosemirror-state';
-import type { EditorView } from 'prosemirror-view';
+import { effect, signal, untracked, type EffectRef, type EnvironmentInjector } from '@angular/core'
+import {
+  $getSelection,
+  $isRangeSelection,
+  $isTextNode,
+  BLUR_COMMAND,
+  COMMAND_PRIORITY_CRITICAL,
+  COMMAND_PRIORITY_LOW,
+  FOCUS_COMMAND,
+  getDOMSelection,
+  getDOMSelectionPoints,
+  KEY_ARROW_DOWN_COMMAND,
+  KEY_ARROW_UP_COMMAND,
+  KEY_DOWN_COMMAND,
+  KEY_ENTER_COMMAND,
+  KEY_ESCAPE_COMMAND,
+  KEY_TAB_COMMAND,
+  mergeRegister,
+  type CommandListenerPriority,
+  type LexicalEditor,
+  type RangeSelection,
+  type TextNode,
+} from 'lexical'
 
-import { caretContext, type CaretContext } from './caret-context';
-import { TypeaheadMenuHost, type TriggerBox, type TypeaheadMenuRow } from './menu-host';
+import type { TypeaheadTextMatch as MenuTextMatch } from '@/lib/editor/lexical/typeahead-shell'
 
-/** A trigger in the caret's run: offsets into `CaretContext.text` (the shape `findTrigger` returns). */
-export interface TriggerSpan {
-  /** Offset of the opener. */
-  start: number;
-  /** Offset one past the last query character. */
-  end: number;
-  /** The query, opener excluded. */
-  query: string;
+import { TypeaheadMenuHost, type TriggerBox, type TypeaheadMenuRow } from './menu-host'
+
+export type { MenuTextMatch }
+
+/**
+ * One trigger the writer pressed Escape on, by its text node and the opener's
+ * offset in it (`TypeaheadDismissal` of `GuardedTypeaheadMenuPlugin`).
+ */
+export interface TypeaheadDismissal {
+  isDismissed(nodeKey: string, leadOffset: number): boolean
+  dismiss(nodeKey: string, leadOffset: number): void
+  clear(): void
 }
 
-/** The trigger a menu is open on. */
-export interface OpenTrigger<M extends TriggerSpan = TriggerSpan> {
-  query: string;
-  /** The document position of the opener. */
-  from: number;
-  /** The document position one past the last query character. */
-  to: number;
-  context: CaretContext;
-  match: M;
+export function createTypeaheadDismissal(): TypeaheadDismissal {
+  let dismissed: { nodeKey: string; leadOffset: number } | null = null
+  return {
+    isDismissed: (nodeKey, leadOffset) =>
+      dismissed !== null && dismissed.nodeKey === nodeKey && dismissed.leadOffset === leadOffset,
+    dismiss: (nodeKey, leadOffset) => {
+      dismissed = { nodeKey, leadOffset }
+    },
+    clear: () => {
+      dismissed = null
+    },
+  }
 }
 
-/** How a row was picked: Enter, Tab or a moved highlight plus Space; the consumer's own Space; a press. */
-export type PickedBy = 'key' | 'space' | 'pointer';
-
-export interface TypeaheadSpec<T, M extends TriggerSpan = TriggerSpan> {
+export interface TypeaheadSpec<T> {
   /** The injector the menu and its reactions live in. */
-  injector: EnvironmentInjector;
+  injector: EnvironmentInjector
   /** `id` of the listbox, unique among the typeaheads of one editor. */
-  listboxId: string;
+  listboxId: string
   /** An extra class on the menu surface. */
-  menuClass?: string;
-  /** Whether the typeahead is on. Read on every change; off, it does nothing at all. */
-  enabled: () => boolean;
-  /** The trigger at the caret, or null. Runs on every change of the editor's state. */
-  trigger: (context: CaretContext, view: EditorView) => M | null;
-  /** What the menu lists for the open trigger, best first. */
-  options: (open: OpenTrigger<M>, view: EditorView) => readonly T[];
-  row: (option: T) => TypeaheadMenuRow;
-  /** What the menu says when it lists nothing. */
-  emptyLabel: (open: OpenTrigger<M>) => string;
+  menuClass?: string
   /**
-   * Whether Enter and Tab are held while the menu lists nothing: a list still
-   * on its way must not let Enter send the fragment as the message.
+   * Whether the typeahead is mounted. React unmounts a plugin whose setting is
+   * off; here it is asked on every update, and off, the menu does nothing.
    */
-  holdCommitKeys?: (open: OpenTrigger<M>) => boolean;
-  /** Whether a plain Space, the highlight not moved, picks `option` (as `'space'`). */
-  pickOnSpace?: (open: OpenTrigger<M>, option: T | undefined) => boolean;
-  /** Apply a pick. The menu is already closed. */
-  select: (view: EditorView, option: T, open: OpenTrigger<M>, by: PickedBy) => void;
-  /** The menu opened, or closed. */
-  openChanged?: (open: boolean, view: EditorView) => void;
-  /** The open trigger's query changed; null when the menu closed. */
-  queryChanged?: (query: string | null, view: EditorView) => void;
-}
-
-export interface Typeahead<M extends TriggerSpan = TriggerSpan> {
-  /** For the plugin's `view`: mounts the typeahead on an editor view. */
-  attach(view: EditorView): { update: (view: EditorView) => void; destroy: () => void };
-  /** For the plugin's `handleKeyDown`: the open menu's keys. */
-  handleKeyDown(view: EditorView, event: KeyboardEvent): boolean;
-  /** For the plugin's `handleDOMEvents`. */
-  domEvents: {
-    blur: (view: EditorView) => boolean;
-    focus: (view: EditorView) => boolean;
-  };
-  /** Work the menu out again: something it depends on changed outside the editor's state. */
-  refresh(view: EditorView): void;
-  /** The trigger the menu is open on, or null. */
-  openTrigger(view: EditorView): OpenTrigger<M> | null;
-  /** Whether the writer pressed Escape on the trigger whose opener is at `from`. */
-  isDismissed(view: EditorView, from: number): boolean;
+  enabled: () => boolean
+  /** The trigger in the text before the caret, or null. Runs inside a read of the editor's state. */
+  triggerFn: (text: string, editor: LexicalEditor) => MenuTextMatch | null
+  /** What the menu lists for `query`, best first. Signals read here are followed. */
+  options: (query: string) => readonly T[]
+  row: (option: T) => TypeaheadMenuRow
+  /** What the menu says when it lists nothing. */
+  emptyLabel: (query: string) => string
+  /** Apply a pick. Runs inside an `editor.update`; `node` holds exactly the trigger's text. */
+  onSelectOption: (option: T, node: TextNode | null, closeMenu: () => void, matchingString: string) => void
+  /** The query at the caret after every update; null where there is no trigger. */
+  onQueryChange?: (query: string | null) => void
+  onOpen?: () => void
+  onClose?: () => void
+  /** The priority of the open menu's keys. Lexical's default is low. */
+  commandPriority?: CommandListenerPriority
+  /** The consumer's dismissal record, when it has a commit path of its own. */
+  dismissal?: TypeaheadDismissal
 }
 
 /**
- * Dispatch `tr` as a history entry of its own: one undo takes it back and
- * gives the typed trigger back, and what is typed next is not folded into it.
- * React gets this from a tagged `editor.update`.
+ * What `LexicalMenu` hands a consumer's `menuRenderFn` while the menu is on
+ * screen: its `itemProps` and the matching string. A consumer with a key of
+ * its own on the open menu (the `@` typeahead's Space) reads it here.
  */
-export function dispatchAsOwnHistoryEntry(view: EditorView, tr: Transaction): void {
-  view.dispatch(closeHistory(tr).scrollIntoView());
-  view.dispatch(closeHistory(view.state.tr));
+export interface TypeaheadMenuProps<T> {
+  options: readonly T[]
+  /** The highlighted index, held to the list; -1 after an arrow on an empty list. */
+  selectedIndex: number | null
+  selectOptionAndCleanUp(option: T): void
+  matchingString: string
+}
+
+export interface Typeahead<T = unknown> {
+  /** Unmount: the listeners go, and an open menu closes. */
+  destroy(): void
+  /** Whether the menu is open. */
+  isOpen(): boolean
+  /** The open menu as `menuRenderFn` is handed it, or null while it is shut. */
+  menu(): TypeaheadMenuProps<T> | null
+  /** Work the menu out again: something it depends on changed outside the editor. */
+  refresh(): void
+}
+
+/** `getTextUpToAnchor` of `LexicalTypeaheadMenuPlugin`. */
+function getTextUpToAnchor(selection: RangeSelection): string | null {
+  const anchor = selection.anchor
+  if (anchor.type !== 'text') return null
+  const anchorNode = anchor.getNode()
+  if (!anchorNode.isSimpleText()) return null
+  return anchorNode.getTextContent().slice(0, anchor.offset)
+}
+
+/** `$caretText` of `GuardedTypeaheadMenuPlugin`. */
+function $caretText(): { nodeKey: string; text: string } | null {
+  const selection = $getSelection()
+  if (!$isRangeSelection(selection) || !selection.isCollapsed()) return null
+  const anchor = selection.anchor
+  if (anchor.type !== 'text') return null
+  const node = anchor.getNode()
+  if (!$isTextNode(node) || !node.isSimpleText()) return null
+  return { nodeKey: node.getKey(), text: node.getTextContent().slice(0, anchor.offset) }
+}
+
+/** `isSelectionOnEntityBoundary` of `LexicalTypeaheadMenuPlugin`. Read context only. */
+function $isSelectionOnEntityBoundary(offset: number): boolean {
+  if (offset !== 0) return false
+  const selection = $getSelection()
+  if ($isRangeSelection(selection)) {
+    const prevSibling = selection.anchor.getNode().getPreviousSibling()
+    return $isTextNode(prevSibling) && prevSibling.isTextEntity()
+  }
+  return false
+}
+
+/** `getFullMatchOffset` of `LexicalMenu`. */
+function getFullMatchOffset(documentText: string, entryText: string, offset: number): number {
+  let triggerOffset = offset
+  for (let i = triggerOffset; i <= entryText.length; i++) {
+    if (documentText.slice(-i) === entryText.substring(0, i)) triggerOffset = i
+  }
+  return triggerOffset
+}
+
+/** `$splitNodeContainingQuery` of `LexicalMenu`: a text node holding only the matched text. */
+function $splitNodeContainingQuery(match: MenuTextMatch): TextNode | null {
+  const selection = $getSelection()
+  if (!$isRangeSelection(selection) || !selection.isCollapsed()) return null
+  const anchor = selection.anchor
+  if (anchor.type !== 'text') return null
+  const anchorNode = anchor.getNode()
+  if (!anchorNode.isSimpleText()) return null
+  const selectionOffset = anchor.offset
+  const textContent = anchorNode.getTextContent().slice(0, selectionOffset)
+  const characterOffset = match.replaceableString.length
+  const queryOffset = getFullMatchOffset(textContent, match.matchingString, characterOffset)
+  const startOffset = selectionOffset - queryOffset
+  if (startOffset < 0) return null
+  let newNode
+  if (startOffset === 0) {
+    ;[newNode] = anchorNode.splitText(selectionOffset)
+  } else {
+    ;[, newNode] = anchorNode.splitText(startOffset, selectionOffset)
+  }
+  return newNode
 }
 
 /** No modifier held at all: Space and the arrows mean themselves only bare. */
 function isBare(event: KeyboardEvent): boolean {
-  return !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+  return !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
 }
 
-/** Take a key: nothing else acts on it, here or above the editor (a dialog's Escape). */
-function consume(event: KeyboardEvent): true {
-  event.preventDefault();
-  event.stopPropagation();
-  return true;
-}
+export function registerTypeahead<T>(editor: LexicalEditor, spec: TypeaheadSpec<T>): Typeahead<T> {
+  const commandPriority = spec.commandPriority ?? COMMAND_PRIORITY_LOW
+  const dismissal = spec.dismissal ?? createTypeaheadDismissal()
 
-interface Runtime<T, M extends TriggerSpan> {
-  menu: TypeaheadMenuHost;
-  open: OpenTrigger<M> | null;
-  options: readonly T[];
-  selected: number;
-  /** Whether the writer has moved the highlight since the menu opened or the query changed. */
-  navigated: boolean;
-  /** The opener position of the trigger the writer pressed Escape on, if any. */
-  dismissed: number | null;
+  /** `resolution` of the plugin: the open menu's trigger and where it is on screen. */
+  let resolution: { match: MenuTextMatch; range: Range } | null = null
+  let options: readonly T[] = []
+  /** `rawSelectedIndex` of `LexicalMenu`. */
+  let rawSelectedIndex: number | null = null
+  /** Whether the writer has moved the highlight since the menu opened or the editor last changed. */
+  let navigated = false
   /** The editor lost focus; the menu waits for it to come back. */
-  blurred: boolean;
-  /** Bumped by every change of the editor, so the reaction below reads what the menu now depends on. */
-  pulse: WritableSignal<number>;
-  watch: EffectRef | null;
-  stopFollowing: (() => void) | null;
-  destroyed: boolean;
-}
+  let blurred = false
+  let host: TypeaheadMenuHost | null = null
+  let unregisterMenuKeys: (() => void) | null = null
+  let stopFollowing: (() => void) | null = null
+  let destroyed = false
+  /** Bumped by every pass, so the reaction below reads what the menu now depends on. */
+  const pulse = signal(0)
 
-export function createTypeahead<T, M extends TriggerSpan = TriggerSpan>(spec: TypeaheadSpec<T, M>): Typeahead<M> {
-  // Per view, not per plugin: a plugin outlives the views of the states it is
-  // in, and may be in two editors at once.
-  const runtimes = new WeakMap<EditorView, Runtime<T, M>>();
+  /** `selectedIndex` of `LexicalMenu`: the remembered index, held to the list. */
+  const selectedIndex = (): number | null =>
+    rawSelectedIndex !== null ? Math.min(options.length - 1, rawSelectedIndex) : null
 
-  function triggerBox(view: EditorView, open: OpenTrigger<M>): TriggerBox {
-    const start = view.coordsAtPos(open.from);
-    const end = view.coordsAtPos(open.to);
-    return {
-      left: start.left,
-      top: start.top,
-      // A trigger broken across two lines hangs the menu from its first.
-      width: end.top === start.top ? Math.max(end.left - start.left, 0) : 0,
-      height: Math.max(start.bottom - start.top, 1),
-    };
+  function triggerBox(): TriggerBox {
+    const range = resolution?.range
+    // jsdom has no layout, and no `getBoundingClientRect` on a range.
+    const rect = range && typeof range.getBoundingClientRect === 'function' ? range.getBoundingClientRect() : null
+    return rect
+      ? { left: rect.left, top: rect.top, width: rect.width, height: Math.max(rect.height, 1) }
+      : { left: 0, top: 0, width: 0, height: 1 }
   }
 
-  function follow(view: EditorView, runtime: Runtime<T, M>): void {
-    if (runtime.stopFollowing) return;
-    const window = view.dom.ownerDocument.defaultView;
-    if (!window) return;
+  function follow(): void {
+    if (stopFollowing) return
+    const window = editor._window
+    if (!window) return
     const place = () => {
-      if (runtime.open) runtime.menu.place(triggerBox(view, runtime.open));
-    };
-    window.addEventListener('scroll', place, true);
-    window.addEventListener('resize', place);
-    runtime.stopFollowing = () => {
-      window.removeEventListener('scroll', place, true);
-      window.removeEventListener('resize', place);
-      runtime.stopFollowing = null;
-    };
+      if (resolution) host?.place(triggerBox())
+    }
+    window.addEventListener('scroll', place, true)
+    window.addEventListener('resize', place)
+    stopFollowing = () => {
+      window.removeEventListener('scroll', place, true)
+      window.removeEventListener('resize', place)
+      stopFollowing = null
+    }
   }
 
-  function close(view: EditorView, runtime: Runtime<T, M>): void {
-    if (!runtime.open) return;
-    runtime.open = null;
-    runtime.options = [];
-    runtime.selected = 0;
-    runtime.navigated = false;
-    runtime.menu.hide();
-    runtime.stopFollowing?.();
-    spec.openChanged?.(false, view);
-    spec.queryChanged?.(null, view);
-  }
-
-  function draw(view: EditorView, runtime: Runtime<T, M>): void {
-    const open = runtime.open;
-    if (!open) return;
-    runtime.options = spec.options(open, view);
-    if (runtime.selected >= runtime.options.length) runtime.selected = 0;
+  function draw(): void {
+    if (!resolution || !host) return
+    const query = resolution.match.matchingString
+    options = spec.options(query)
+    const index = selectedIndex()
     const model = {
-      rows: runtime.options.map((option) => spec.row(option)),
-      selectedIndex: runtime.options.length > 0 ? runtime.selected : null,
-      emptyLabel: spec.emptyLabel(open),
+      rows: options.map((option) => spec.row(option)),
+      selectedIndex: index !== null && options[index] !== undefined ? index : null,
+      emptyLabel: spec.emptyLabel(query),
       listboxId: spec.listboxId,
       menuClass: spec.menuClass ?? '',
-    };
+    }
+    const box = triggerBox()
     // Drawing is not something the reaction should follow.
-    untracked(() => runtime.menu.show(model, triggerBox(view, open)));
+    untracked(() => host?.show(model, box))
   }
 
-  /**
-   * Bring the menu in step with the editor. `reacting` is the reaction's own
-   * run, which must not ask for another.
-   */
-  function sync(view: EditorView, reacting: boolean): void {
-    const runtime = runtimes.get(view);
-    if (!runtime || runtime.destroyed) return;
+  /** `selectOptionAndCleanUp` of `LexicalMenu`. */
+  function selectOptionAndCleanUp(option: T): void {
+    const match = resolution?.match ?? null
+    editor.update(() => {
+      const textNodeContainingQuery = match !== null ? $splitNodeContainingQuery(match) : null
+      spec.onSelectOption(option, textNodeContainingQuery, closeTypeahead, match ? match.matchingString : '')
+    })
+  }
 
-    // `editable` follows the host's `disabled`: an editor that goes read-only
-    // must not leave a live menu hanging over it.
-    if (!spec.enabled() || view.composing || !view.editable) {
-      runtime.dismissed = null;
-      close(view, runtime);
-      return;
-    }
+  /** `updateSelectedIndex` of `LexicalMenu`. */
+  function updateSelectedIndex(index: number): void {
+    if (editor.getRootElement() === null) return
+    rawSelectedIndex = index
+    draw()
+  }
 
-    const context = caretContext(view.state);
-    const match = context ? spec.trigger(context, view) : null;
-    if (!context || !match) {
-      runtime.dismissed = null;
-      close(view, runtime);
-      return;
-    }
+  /** The keys `LexicalMenu` registers while it is mounted. */
+  function registerMenuKeys(): () => void {
+    return mergeRegister(
+      editor.registerCommand(
+        KEY_ARROW_DOWN_COMMAND,
+        (event) => {
+          const current = selectedIndex()
+          const next = current === null ? 0 : current !== options.length - 1 ? current + 1 : 0
+          updateSelectedIndex(next)
+          if (!options[next]) updateSelectedIndex(-1)
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          return true
+        },
+        commandPriority,
+      ),
+      editor.registerCommand(
+        KEY_ARROW_UP_COMMAND,
+        (event) => {
+          const current = selectedIndex()
+          const next = current === null ? options.length - 1 : current !== 0 ? current - 1 : options.length - 1
+          updateSelectedIndex(next)
+          if (!options[next]) updateSelectedIndex(-1)
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          return true
+        },
+        commandPriority,
+      ),
+      editor.registerCommand(
+        KEY_ESCAPE_COMMAND,
+        (event) => {
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          closeTypeahead()
+          return true
+        },
+        commandPriority,
+      ),
+      editor.registerCommand(
+        KEY_TAB_COMMAND,
+        (event) => {
+          const index = selectedIndex()
+          const option = index === null ? undefined : options[index]
+          if (option === undefined) return false
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          selectOptionAndCleanUp(option)
+          return true
+        },
+        commandPriority,
+      ),
+      editor.registerCommand(
+        KEY_ENTER_COMMAND,
+        (event: KeyboardEvent | null) => {
+          const index = selectedIndex()
+          const option = index === null ? undefined : options[index]
+          if (option === undefined || (event && event.shiftKey)) return false
+          if (event !== null) {
+            event.preventDefault()
+            event.stopImmediatePropagation()
+          }
+          selectOptionAndCleanUp(option)
+          return true
+        },
+        commandPriority,
+      ),
+    )
+  }
 
-    const from = context.start + match.start;
-    if (runtime.dismissed === from || runtime.blurred) {
-      close(view, runtime);
-      return;
-    }
-    runtime.dismissed = null;
+  function closeTypeahead(): void {
+    if (!resolution) return
+    resolution = null
+    options = []
+    rawSelectedIndex = null
+    navigated = false
+    unregisterMenuKeys?.()
+    unregisterMenuKeys = null
+    stopFollowing?.()
+    host?.hide()
+    host = null
+    spec.onClose?.()
+  }
 
-    const wasOpen = runtime.open !== null;
-    const queryChanged = runtime.open?.query !== match.query;
-    runtime.open = { query: match.query, from, to: context.start + match.end, context, match };
-    if (!wasOpen) {
-      follow(view, runtime);
-      spec.openChanged?.(true, view);
-    }
+  function openTypeahead(match: MenuTextMatch, range: Range): void {
+    const root = editor.getRootElement()
+    if (!root) return
+    const wasOpen = resolution !== null
+    const queryChanged = resolution?.match.matchingString !== match.matchingString
+    resolution = { match, range }
+    // A new query puts the highlight back on the first row, as mounting does.
     if (queryChanged) {
-      runtime.selected = 0;
-      runtime.navigated = false;
-      spec.queryChanged?.(match.query, view);
+      rawSelectedIndex = 0
+      // The guard's `resetNavigated`, which runs when the query changes and
+      // not when the options under the same query do.
+      navigated = false
     }
-    draw(view, runtime);
-    if (!reacting) runtime.pulse.update((count) => count + 1);
+    if (!wasOpen) {
+      navigated = false
+      host = new TypeaheadMenuHost({
+        injector: spec.injector,
+        target: root,
+        selected: (index) => {
+          const option = options[index]
+          if (option === undefined) return
+          rawSelectedIndex = index
+          selectOptionAndCleanUp(option)
+          editor.focus()
+        },
+        highlighted: (index) => {
+          if (!resolution || rawSelectedIndex === index) return
+          rawSelectedIndex = index
+          draw()
+        },
+      })
+      unregisterMenuKeys = registerMenuKeys()
+      follow()
+      spec.onOpen?.()
+    }
+    draw()
+  }
+
+  /** The consumer's trigger, minus one the writer dismissed (`guardedTriggerFn`). Read context only. */
+  function guardedTriggerFn(text: string): MenuTextMatch | null {
+    const match = spec.triggerFn(text, editor)
+    if (!match) {
+      dismissal.clear()
+      return null
+    }
+    const caret = $caretText()
+    if (caret && dismissal.isDismissed(caret.nodeKey, match.leadOffset)) return null
+    dismissal.clear()
+    return match
+  }
+
+  /** The plugin's update listener. `reacting` is the reaction's own run, which must not ask for another. */
+  function sync(reacting: boolean): void {
+    if (destroyed) return
+    if (!spec.enabled()) {
+      closeTypeahead()
+      return
+    }
+    editor.read('latest', () => {
+      if (!editor.isEditable()) {
+        closeTypeahead()
+        return
+      }
+      const closeUnlessComposing = () => {
+        if (!editor.isComposing()) closeTypeahead()
+      }
+      const editorWindow = editor._window || window
+      const range = editorWindow.document.createRange()
+      const selection = $getSelection()
+      const text = $isRangeSelection(selection) ? getTextUpToAnchor(selection) : null
+      if (!$isRangeSelection(selection) || !selection.isCollapsed() || text === null) {
+        closeUnlessComposing()
+        return
+      }
+      const match = guardedTriggerFn(text)
+      // Lexical sends no focus command while the editor cannot be edited, so
+      // a focus that came back then went unseen: ask the document.
+      if (blurred) {
+        const root = editor.getRootElement()
+        if (root !== null && root.ownerDocument.activeElement === root) blurred = false
+      }
+      spec.onQueryChange?.(match ? match.matchingString : null)
+      if (match !== null && !$isSelectionOnEntityBoundary(match.leadOffset) && !blurred) {
+        // `tryToPositionRange`.
+        const domSelection = getDOMSelection(editorWindow)
+        if (domSelection !== null && domSelection.isCollapsed) {
+          const points = getDOMSelectionPoints(domSelection, editor.getRootElement())
+          if (points.anchorNode != null && points.anchorOffset != null) {
+            try {
+              range.setStart(points.anchorNode, match.leadOffset)
+              range.setEnd(points.anchorNode, points.anchorOffset)
+              openTypeahead(match, range)
+              return
+            } catch {
+              // The browser's selection is not where the trigger is: no menu.
+            }
+          }
+        }
+      }
+      closeUnlessComposing()
+    })
+    if (!reacting) pulse.update((count) => count + 1)
   }
 
   /** The editor changed, or something outside it did: never part of whatever reaction the caller is in. */
-  function syncNow(view: EditorView): void {
-    untracked(() => sync(view, false));
-  }
+  const syncNow = (): void => untracked(() => sync(false))
 
-  function pick(view: EditorView, runtime: Runtime<T, M>, index: number, by: PickedBy): void {
-    const option = runtime.options[index];
-    const open = runtime.open;
-    if (option === undefined || !open) return;
-    close(view, runtime);
-    spec.select(view, option, open, by);
-    if (by === 'pointer') view.focus();
-  }
+  const unregister = mergeRegister(
+    editor.registerUpdateListener(syncNow),
+    editor.registerEditableListener((isEditable) => {
+      if (!isEditable) closeTypeahead()
+    }),
+    // The additions of `GuardedTypeaheadMenuPlugin`.
+    editor.registerCommand(
+      KEY_DOWN_COMMAND,
+      (event: KeyboardEvent) => {
+        if (!resolution || editor.isComposing()) return false
 
-  function move(view: EditorView, runtime: Runtime<T, M>, step: 1 | -1): void {
-    const count = runtime.options.length;
-    if (count === 0) return;
-    runtime.selected = (runtime.selected + step + count) % count;
-    draw(view, runtime);
-  }
+        if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && isBare(event)) {
+          navigated = true
+          return false
+        }
+
+        const lower = event.key.toLowerCase()
+        if ((lower === 'n' || lower === 'p') && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+          navigated = true
+          return editor.dispatchCommand(lower === 'n' ? KEY_ARROW_DOWN_COMMAND : KEY_ARROW_UP_COMMAND, event)
+        }
+
+        if (event.key === ' ' && isBare(event) && navigated) {
+          // Tab is the menu's own "pick the highlighted row" key.
+          return editor.dispatchCommand(KEY_TAB_COMMAND, event)
+        }
+
+        if (event.key === 'Escape') {
+          const target = editor.read('latest', () => {
+            const caret = $caretText()
+            if (!caret) return null
+            const match = spec.triggerFn(caret.text, editor)
+            return match ? { nodeKey: caret.nodeKey, leadOffset: match.leadOffset } : null
+          })
+          if (target) dismissal.dismiss(target.nodeKey, target.leadOffset)
+          // The menu's own Escape handler closes it.
+          return false
+        }
+
+        return false
+      },
+      COMMAND_PRIORITY_CRITICAL,
+    ),
+    // A menu at the caret of an editor nobody is typing in would hang over
+    // whatever took the focus. Never takes the event: a save on blur rides it.
+    editor.registerCommand(
+      BLUR_COMMAND,
+      () => {
+        blurred = true
+        closeTypeahead()
+        return false
+      },
+      COMMAND_PRIORITY_LOW,
+    ),
+    editor.registerCommand(
+      FOCUS_COMMAND,
+      () => {
+        if (blurred) {
+          blurred = false
+          syncNow()
+        }
+        return false
+      },
+      COMMAND_PRIORITY_LOW,
+    ),
+  )
+
+  // Whatever the consumer read to work the menu out (its switch, a query's
+  // data) is followed from here: when it changes, the menu is worked out
+  // again. An editor may well be built inside a reaction of its host's, where
+  // an effect cannot be made.
+  const watch: EffectRef = untracked(() =>
+    effect(
+      () => {
+        pulse()
+        sync(true)
+      },
+      { injector: spec.injector },
+    ),
+  )
 
   return {
-    attach(view) {
-      const runtime: Runtime<T, M> = {
-        menu: new TypeaheadMenuHost({
-          injector: spec.injector,
-          target: view.dom,
-          selected: (index) => pick(view, runtime, index, 'pointer'),
-          highlighted: (index) => {
-            if (!runtime.open || runtime.selected === index) return;
-            runtime.selected = index;
-            draw(view, runtime);
-          },
-        }),
-        open: null,
-        options: [],
-        selected: 0,
-        navigated: false,
-        dismissed: null,
-        blurred: false,
-        pulse: signal(0),
-        watch: null,
-        stopFollowing: null,
-        destroyed: false,
-      };
-      runtimes.set(view, runtime);
-
-      // Whatever the consumer read to work the menu out (its switch, a
-      // query's data) is followed from here: when it changes, the menu is
-      // worked out again. The pulse makes the reaction read afresh after the
-      // editor itself changed, since what is read depends on the trigger.
-      // An editor may well be built inside a reaction of its host's, where an
-      // effect cannot be made.
-      runtime.watch = untracked(() =>
-        effect(
-          () => {
-            runtime.pulse();
-            sync(view, true);
-          },
-          { injector: spec.injector },
-        ),
-      );
-      syncNow(view);
-
-      return {
-        update: syncNow,
-        destroy: () => {
-          runtime.destroyed = true;
-          runtime.watch?.destroy();
-          close(view, runtime);
-          runtimes.delete(view);
-        },
-      };
+    destroy() {
+      destroyed = true
+      watch.destroy()
+      unregister()
+      closeTypeahead()
     },
-
-    handleKeyDown(view, event) {
-      const runtime = runtimes.get(view);
-      if (!runtime?.open || view.composing) return false;
-      const open = runtime.open;
-      const highlighted = runtime.options[runtime.selected];
-      const { key } = event;
-
-      if (key === 'ArrowDown' || key === 'ArrowUp') {
-        if (event.ctrlKey || event.metaKey) return false;
-        if (isBare(event)) runtime.navigated = true;
-        // An empty menu still takes the arrows: it is on screen, and the
-        // caret must not wander off its trigger behind it.
-        move(view, runtime, key === 'ArrowDown' ? 1 : -1);
-        return consume(event);
-      }
-
-      const lower = key.toLowerCase();
-      if ((lower === 'n' || lower === 'p') && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
-        runtime.navigated = true;
-        move(view, runtime, lower === 'n' ? 1 : -1);
-        return consume(event);
-      }
-
-      const held = highlighted === undefined && (spec.holdCommitKeys?.(open) ?? false);
-
-      if (key === ' ' && isBare(event)) {
-        if (runtime.navigated) {
-          // Tab's meaning: pick the highlighted row.
-          if (highlighted !== undefined) {
-            pick(view, runtime, runtime.selected, 'key');
-            return consume(event);
+    isOpen: () => resolution !== null,
+    menu: () =>
+      resolution !== null
+        ? {
+            options,
+            selectedIndex: selectedIndex(),
+            selectOptionAndCleanUp,
+            matchingString: resolution.match.matchingString,
           }
-          return held;
-        }
-        if (spec.pickOnSpace?.(open, highlighted) && highlighted !== undefined) {
-          pick(view, runtime, runtime.selected, 'space');
-          return consume(event);
-        }
-        return false;
-      }
-
-      if (key === 'Escape') {
-        runtime.dismissed = open.from;
-        close(view, runtime);
-        return consume(event);
-      }
-
-      if (key === 'Tab') {
-        if (event.altKey || event.ctrlKey || event.metaKey) return false;
-        if (held) return true;
-        if (highlighted === undefined) return false;
-        pick(view, runtime, runtime.selected, 'key');
-        return consume(event);
-      }
-
-      if (key === 'Enter') {
-        if (held) return true;
-        // Shift+Enter is a line break, menu or no menu.
-        if (highlighted === undefined || event.shiftKey) return false;
-        pick(view, runtime, runtime.selected, 'key');
-        return consume(event);
-      }
-
-      return false;
-    },
-
-    domEvents: {
-      // A menu at the caret of an editor nobody is typing in would hang over
-      // whatever took the focus. Never takes the event: a save on blur rides it.
-      blur: (view) => {
-        const runtime = runtimes.get(view);
-        if (runtime) {
-          runtime.blurred = true;
-          close(view, runtime);
-        }
-        return false;
-      },
-      focus: (view) => {
-        const runtime = runtimes.get(view);
-        if (runtime?.blurred) {
-          runtime.blurred = false;
-          syncNow(view);
-        }
-        return false;
-      },
-    },
-
+        : null,
     refresh: syncNow,
-    openTrigger: (view) => runtimes.get(view)?.open ?? null,
-    isDismissed: (view, from) => runtimes.get(view)?.dismissed === from,
-  };
+  }
 }

@@ -32,6 +32,7 @@ import {
 } from './documentModeApi'
 import type { DocumentViewTarget } from '@/lib/folder-browser/document-actions'
 import { getErrorMessage } from '@/lib/error-utils'
+import type { FocusRequest } from '@/lib/editor/lexical/plugins/document-focus'
 
 export interface ActiveDocument {
   id: string
@@ -50,12 +51,9 @@ export interface ActiveDocument {
 
 export type DocumentMode = 'normal' | 'split' | 'focus'
 
-export interface FocusRequest {
-  anchor?: string
-  highlight?: string
-  line?: number
-  clear_focus?: boolean
-}
+// Moved to `lib/editor/lexical/plugins/document-focus.ts`, where the Angular
+// editor reads it too (5.0 port, A7); re-exported for this module's callers.
+export type { FocusRequest }
 
 /**
  * A doc_focus instruction surfaced from the LLM tool result, carrying the

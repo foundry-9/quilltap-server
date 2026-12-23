@@ -1,7 +1,9 @@
 /**
  * The editor's inline character typeahead, one implementation for two dataset
- * profiles: the port of `CharTypeaheadPlugin`
- * (`components/chat/lexical/plugins/CharTypeaheadPlugin.tsx`).
+ * profiles: `CharTypeaheadPlugin`
+ * (`components/chat/lexical/plugins/CharTypeaheadPlugin.tsx`) on the Lexical
+ * editor Angular mounts. The trigger, the commit and the commit key are
+ * React's, line for line; the menu is drawn by `../typeahead/typeahead.ts`.
  *
  * - **Emoji**: type `:` plus at least two characters and pick an emoji by
  *   name. A closing `:` on an exact shortcode (`:smile:`) commits without the
@@ -18,154 +20,227 @@
  * starts and ends, whether the caret is inside math) is `lib/char-insert/`'s.
  * This file asks the questions and applies the answers.
  *
- * Place it before the text-replacement plugin: `:` and the space are word
- * boundaries there too, and this takes the key only when it commits a
- * character, so a `:` typed after a replaceable word still fires the
- * replacement.
+ * Register it before text replacement: `:` and the space are word boundaries
+ * there too, and the commit key here sits at normal priority, above text
+ * replacement's low, taking the key only when it commits a character.
  */
 
-import type { EnvironmentInjector } from '@angular/core';
-import { Plugin } from 'prosemirror-state';
-import type { EditorView } from 'prosemirror-view';
+import type { EnvironmentInjector } from '@angular/core'
+import {
+  $getSelection,
+  $isRangeSelection,
+  $isTextNode,
+  COMMAND_PRIORITY_CRITICAL,
+  COMMAND_PRIORITY_NORMAL,
+  KEY_DOWN_COMMAND,
+  mergeRegister,
+  type LexicalEditor,
+  type TextNode,
+} from 'lexical'
 
-import { MENU_LIMIT } from '@/lib/char-insert/field';
-import { isInsideMathSpan } from '@/lib/char-insert/math-span';
-import { findTrigger } from '@/lib/char-insert/trigger';
-import { charMenuEntries, charMenuRow, resolveExactChar } from '@/lib/char-insert/typeahead';
-import type { CharEntry, CharProfile, TriggerMatch } from '@/lib/char-insert/types';
+import { MENU_LIMIT } from '@/lib/char-insert/field'
+import { isInsideMathSpan } from '@/lib/char-insert/math-span'
+import { findTrigger } from '@/lib/char-insert/trigger'
+import { charMenuEntries, charMenuRow, resolveExactChar } from '@/lib/char-insert/typeahead'
+import type { CharEntry, CharProfile } from '@/lib/char-insert/types'
+import { $isGluedToPreviousRun, $textBeforeCursor } from '@/lib/editor/lexical/trigger-context'
+import { $insertWithoutTrailingSpace, toMenuTextMatch } from '@/lib/editor/lexical/typeahead-shell'
 
-import { CharRecents } from '../../ui/char-recents';
-import { caretContext, gluedToPreviousRun, type CaretContext } from '../typeahead/caret-context';
-import { createTypeahead } from '../typeahead/typeahead';
-import { commitCharOverTrigger } from './insert-char';
+import { CharRecents } from '../../ui/char-recents'
+import type { EditorPlugin } from '../lexical-mount'
+import { createTypeaheadDismissal, registerTypeahead, type MenuTextMatch } from '../typeahead/typeahead'
+import { CHAR_INSERT_TAG } from './insert-char'
 
 export interface CharTypeaheadOptions {
   /** Which dataset this instance serves. Both profiles are mounted, side by side. Fixed for the plugin's life. */
-  profile: CharProfile;
+  profile: CharProfile
   /**
    * The profile's chat setting (`composerEmoji`, `composerUnicode`), read
    * live. It gates the typed trigger only, never the picker.
    */
-  enabled: () => boolean;
+  enabled: () => boolean
   /** The injector the menu is drawn in. */
-  injector: EnvironmentInjector;
+  injector: EnvironmentInjector
 }
 
-export function charTypeaheadPlugin(options: CharTypeaheadOptions): Plugin {
-  const { profile, enabled, injector } = options;
-  const recents = injector.get(CharRecents);
+export function charTypeaheadPlugin(options: CharTypeaheadOptions): EditorPlugin {
+  const { profile, enabled, injector } = options
+  const recents = injector.get(CharRecents)
 
-  /**
-   * Start the lazy fetch, once an opener is actually in play: an instance
-   * whose writer never types one never pays for the dataset. A failure is
-   * silent; typing is never held up.
-   */
-  function ensureIndex(view: EditorView): void {
-    if (profile.loader.getLoaded()) return;
-    void profile.loader.load().then((loaded) => {
-      // The dataset arriving is not a change of the document, so nothing else
-      // would open the menu on the query already typed.
-      if (loaded) typeahead.refresh(view);
-    });
-  }
+  return (editor: LexicalEditor) => {
+    // Escape on the menu dismisses its trigger; the menu-free commit below must
+    // honour that too, or `\deg` + Escape + space would still become `° `.
+    const dismissal = createTypeaheadDismissal()
 
-  /** The math bail and the glued-run rule, which the menu and the commit key share. */
-  function refused(context: CaretContext, match: TriggerMatch): boolean {
-    if (gluedToPreviousRun(context, match.start, profile.trigger)) return true;
-    // `$$\ph` is a formula being typed, not a request for φ. Checked against
-    // the text through the opener but not the query: a lone opener can never
-    // form a `\(` or `\[` delimiter, and a `$` glued to it (`$\ph`) must still
-    // read as math rather than as a trailing currency sign.
-    return profile.bailInsideMath && isInsideMathSpan(context.text.slice(0, match.start + 1));
-  }
+    /**
+     * Kick off the lazy fetch. Called only once an opener is actually in play, so
+     * an instance whose writer never types one never pays for the dataset.
+     */
+    const ensureIndex = (): void => {
+      if (profile.loader.getLoaded()) return
+      void profile.loader.load().then((loaded) => {
+        // The dataset arriving is not a change of the document, so nothing else
+        // would open the menu on the query already typed.
+        if (loaded) typeahead.refresh()
+      })
+    }
 
-  const typeahead = createTypeahead<CharEntry, TriggerMatch>({
-    injector,
-    listboxId: profile.ui.listboxId,
-    enabled,
-    /*
-     * Bail conditions, in order. They mirror text replacement's and must not
-     * drift from them; 3 to 5 are the caret context's.
+    /**
+     * Bail conditions, in order — these MIRROR Layer 1.5's and must not drift from
+     * them. 3-5 are enforced inside `$textBeforeCursor`.
      *
      *   1. feature disabled       4. inside a fenced code block
      *   2. IME composition        5. inside an inline `code` run
      *   3. no collapsed selection 6. inside a math span (Unicode only)
      *                             7. dataset not loaded yet
      */
-    trigger(context, view) {
-      const match = findTrigger(context.text, profile.trigger);
-      if (!match) return null;
+    const triggerFn = (text: string, activeEditor: LexicalEditor): MenuTextMatch | null => {
+      if (!enabled()) return null
+      if (activeEditor.isComposing()) return null
 
-      // A closed trigger (`:smile:`) is the commit key's business; if it
-      // reached here the alias did not resolve, and opening a menu again on
-      // the text the writer just closed would be a jack-in-the-box.
-      if (match.closed) return null;
-      if (refused(context, match)) return null;
+      const match = findTrigger(text, profile.trigger)
+      if (!match) return null
+      // A closed trigger (`:smile:`) is the keydown handler's business; if it
+      // reached here the alias did not resolve, and re-opening a menu on the
+      // text the user just closed would be a jack-in-the-box.
+      if (match.closed) return null
+
+      // `$$\ph` is a formula being typed, not a request for φ. Checked against
+      // the text through the opener but not the query: a lone opener can never
+      // form a `\(` / `\[` delimiter, and a `$` glued to it (`$\ph`) must still
+      // read as math rather than as a trailing currency sign.
+      if (profile.bailInsideMath && isInsideMathSpan(text.slice(0, match.start + 1))) return null
+
+      const current = $textBeforeCursor()
+      if (!current) return null
+      if ($isGluedToPreviousRun(current.node, match.start, profile.trigger)) return null
 
       if (!profile.loader.getLoaded()) {
-        ensureIndex(view);
-        return null;
+        ensureIndex()
+        return null
       }
-      return match;
-    },
-    options(open) {
-      const index = profile.loader.getLoaded();
-      return index ? charMenuEntries(profile, index, open.query, MENU_LIMIT) : [];
-    },
-    row: (entry) => charMenuRow(profile, entry),
-    emptyLabel: () => profile.ui.emptyLabel,
-    select(view, entry, open) {
-      // No suffix on the menu path: no commit key was swallowed, and an
-      // inserted character sits against punctuation.
-      commitCharOverTrigger(view, profile, entry.char, open, '', recents);
-    },
-  });
 
-  /**
-   * The menu-free commit key: emoji's closing `:` and Unicode's trailing
-   * space, which are the same idea with different punctuation. Takes the key
-   * only when it commits a character.
-   */
-  function handleCommitKey(view: EditorView, event: KeyboardEvent): boolean {
-    const commitKey = profile.commitKey;
-    if (!commitKey || event.key !== commitKey.key) return false;
-    if (!enabled() || view.composing) return false;
-
-    const index = profile.loader.getLoaded();
-    if (!index) {
-      // Only the emoji profile fetches from here: see `mayTriggerLoad`.
-      if (commitKey.mayTriggerLoad) ensureIndex(view);
-      return false;
+      return toMenuTextMatch(text, match)
     }
 
-    const context = caretContext(view.state);
-    if (!context) return false;
+    const commit = (nodeToReplace: TextNode | null, entry: CharEntry): void => {
+      editor.update(
+        () => {
+          // No trailing space: an inserted character is punctuation-adjacent,
+          // and writers frequently want `word😄`, `😄😄` or `x→y`. Deliberate
+          // divergence from the chip path — see $insertWithoutTrailingSpace.
+          $insertWithoutTrailingSpace(nodeToReplace, entry.char)
+        },
+        { tag: CHAR_INSERT_TAG },
+      )
+      recents.record(profile, entry.char)
+    }
 
-    // The commit key has not landed yet, and taking it stops it ever doing
-    // so; ask about the text as it would read.
-    const match = findTrigger(`${context.text}${commitKey.probeSuffix}`, profile.trigger);
-    if (!match) return false;
-    if (commitKey.requireClosed && !match.closed) return false;
-    const from = context.start + match.start;
-    // Escape on the menu dismissed this trigger: `\deg`, Escape, space must
-    // not still become `° `.
-    if (typeahead.isDismissed(view, from)) return false;
-    if (refused(context, match)) return false;
+    const typeahead = registerTypeahead<CharEntry>(editor, {
+      injector,
+      listboxId: profile.ui.listboxId,
+      enabled,
+      triggerFn,
+      options(query) {
+        const index = profile.loader.getLoaded()
+        return index ? charMenuEntries(profile, index, query, MENU_LIMIT) : []
+      },
+      row: (entry) => charMenuRow(profile, entry),
+      emptyLabel: () => profile.ui.emptyLabel,
+      onSelectOption(entry, nodeToReplace, closeMenu) {
+        commit(nodeToReplace, entry)
+        closeMenu()
+      },
+      dismissal,
+      /*
+       * CRITICAL, not NORMAL — and this is load-bearing. `KeyboardPlugin`
+       * registers KEY_ENTER_COMMAND at COMMAND_PRIORITY_HIGH to submit the
+       * message, so a lower-priority menu never sees Enter and picking a
+       * character with the keyboard silently sends the draft instead.
+       *
+       * Safe because these handlers exist ONLY while the menu is open. With
+       * the menu shut, Enter reaches KeyboardPlugin exactly as before.
+       */
+      commandPriority: COMMAND_PRIORITY_CRITICAL,
+    })
 
-    const entry = resolveExactChar(profile, index, match.query);
-    if (!entry) return false;
+    /**
+     * The menu-free commit keystroke: emoji's closing `:` and Unicode's trailing
+     * space, which are the same idea with different punctuation.
+     *
+     * Both `:` and ` ` are ALSO text-replacement word-boundary triggers, so this
+     * handler sits at COMMAND_PRIORITY_NORMAL, above text replacement's LOW.
+     * It swallows the keystroke (`return true`) ONLY when it commits a character.
+     */
+    const commitKey = profile.commitKey
+    const unregisterCommitKey = commitKey
+      ? editor.registerCommand(
+          KEY_DOWN_COMMAND,
+          (event: KeyboardEvent) => {
+            if (event.key !== commitKey.key) return false
+            if (!enabled()) return false
+            if (editor.isComposing()) return false
 
-    // `end` leaves the closer out, and the probe suffix is text not yet
-    // typed, so the range never runs past what is there.
-    commitCharOverTrigger(view, profile, entry.char, { from, to: context.start + match.end }, commitKey.insertSuffix, recents);
-    return true;
+            const charIndex = profile.loader.getLoaded()
+            if (!charIndex) {
+              // Only the emoji profile fetches from here — see `mayTriggerLoad`.
+              if (commitKey.mayTriggerLoad) ensureIndex()
+              return false
+            }
+
+            const target = editor.getEditorState().read(() => {
+              const current = $textBeforeCursor()
+              if (!current) return null
+
+              // The commit key has not landed yet — preventDefault below stops it
+              // ever doing so — so ask Tier B about the text as it WOULD read.
+              const match = findTrigger(`${current.text}${commitKey.probeSuffix}`, profile.trigger)
+              if (!match) return null
+              if (commitKey.requireClosed && !match.closed) return null
+              if ($isGluedToPreviousRun(current.node, match.start, profile.trigger)) return null
+              if (dismissal.isDismissed(current.node.getKey(), match.start)) return null
+              if (profile.bailInsideMath && isInsideMathSpan(current.text.slice(0, match.start + 1))) {
+                return null
+              }
+
+              const entry = resolveExactChar(profile, charIndex, match.query)
+              if (!entry) return null
+
+              return { nodeKey: current.node.getKey(), match, entry }
+            })
+
+            if (!target) return false
+
+            event.preventDefault()
+            editor.update(
+              () => {
+                const selection = $getSelection()
+                if (!$isRangeSelection(selection)) return
+
+                const node = selection.anchor.getNode()
+                if (!$isTextNode(node) || node.getKey() !== target.nodeKey) return
+
+                const text = node.getTextContent()
+                const { start, end } = target.match
+                // Bail if the world shifted under us between read and update.
+                if (end > text.length || text[start] !== profile.trigger.opener) return
+
+                const replacement = target.entry.char + commitKey.insertSuffix
+                const next = text.slice(0, start) + replacement + text.slice(end)
+                node.setTextContent(next)
+
+                const cursor = start + replacement.length
+                node.select(cursor, cursor)
+              },
+              { tag: CHAR_INSERT_TAG },
+            )
+            recents.record(profile, target.entry.char)
+            return true
+          },
+          COMMAND_PRIORITY_NORMAL,
+        )
+      : () => {}
+
+    return mergeRegister(unregisterCommitKey, () => typeahead.destroy())
   }
-
-  return new Plugin({
-    view: (view) => typeahead.attach(view),
-    props: {
-      handleKeyDown: (view, event) => typeahead.handleKeyDown(view, event) || handleCommitKey(view, event),
-      handleDOMEvents: typeahead.domEvents,
-    },
-  });
 }

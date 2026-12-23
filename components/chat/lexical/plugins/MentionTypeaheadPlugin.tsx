@@ -30,11 +30,7 @@ import { GuardedTypeaheadMenuPlugin } from '../typeahead/GuardedTypeaheadMenuPlu
 import type { MenuRenderFn, MenuTextMatch } from '@lexical/react/LexicalTypeaheadMenuPlugin'
 import {
   $getNodeByKey,
-  $getSelection,
-  $isLineBreakNode,
   $isParagraphNode,
-  $isRangeSelection,
-  $isRootNode,
   $isTextNode,
   COMMAND_PRIORITY_CRITICAL,
   HISTORIC_TAG,
@@ -43,13 +39,18 @@ import {
   KEY_ENTER_COMMAND,
   KEY_TAB_COMMAND,
   type LexicalEditor,
-  type LexicalNode,
-  type ParagraphNode,
   type TextNode,
 } from 'lexical'
 
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { $textBeforeCursor, $isGluedToPreviousRun } from '../typeahead/trigger-context'
+// The line-start helpers live in `lib/editor/lexical/mention-line-start.ts`, which the Angular editor shares (5.0 port).
+import {
+  $dropLeadingCharacter,
+  $firstNodeOfLine,
+  $lineStartOf,
+  type PendingLineStart,
+} from '@/lib/editor/lexical/mention-line-start'
 import {
   canKeepLineStartAt,
   classifyLineStartMention,
@@ -72,65 +73,6 @@ const LISTBOX_ID = 'qt-mention-typeahead-listbox'
 const EMPTY_LABEL = 'No such personage in the register'
 const LOADING_LABEL = 'Consulting the register\u2026'
 const ERROR_LABEL = 'The register could not be reached'
-
-/** A line-start `@Name` whose `@` is still awaiting its verdict. */
-interface PendingLineStart {
-  paragraphKey: string
-  /** Which `\n`-separated line of the paragraph (soft line breaks count). */
-  lineIndex: number
-  name: string
-}
-
-/**
- * The paragraph and line a node starts, when it starts a line of a top-level
- * paragraph — the only place a Carina query can live. Lists, quotes, headings
- * and table cells all put markdown before the `@`, so they never qualify.
- */
-function $lineStartOf(node: LexicalNode): { paragraph: ParagraphNode; lineIndex: number } | null {
-  const parent = node.getParent()
-  if (!$isParagraphNode(parent) || !$isRootNode(parent.getParent())) return null
-
-  const previous = node.getPreviousSibling()
-  if (previous !== null && !$isLineBreakNode(previous)) return null
-
-  let lineIndex = 0
-  for (let sibling: LexicalNode | null = previous; sibling !== null; sibling = sibling.getPreviousSibling()) {
-    if ($isLineBreakNode(sibling)) lineIndex += 1
-  }
-  return { paragraph: parent, lineIndex }
-}
-
-/** The first node of line `lineIndex` in `paragraph`, or null if the line is empty. */
-function $firstNodeOfLine(paragraph: ParagraphNode, lineIndex: number): LexicalNode | null {
-  let line = 0
-  let atLineStart = lineIndex === 0
-  for (const child of paragraph.getChildren()) {
-    if (atLineStart) return $isLineBreakNode(child) ? null : child
-    if ($isLineBreakNode(child)) {
-      line += 1
-      atLineStart = line === lineIndex
-    }
-  }
-  return null
-}
-
-/** Remove the first character of `node`, keeping a caret inside it in place. */
-function $dropLeadingCharacter(node: TextNode): void {
-  const selection = $getSelection()
-  const key = node.getKey()
-  const shift = (point: { key: string; offset: number }) =>
-    point.key === key && point.offset > 0 ? point.offset - 1 : null
-
-  const anchorOffset = $isRangeSelection(selection) ? shift(selection.anchor) : null
-  const focusOffset = $isRangeSelection(selection) ? shift(selection.focus) : null
-
-  node.spliceText(0, 1, '')
-
-  if ($isRangeSelection(selection)) {
-    if (anchorOffset !== null) selection.anchor.set(key, anchorOffset, 'text')
-    if (focusOffset !== null) selection.focus.set(key, focusOffset, 'text')
-  }
-}
 
 interface MenuKeyBindingsProps {
   editor: LexicalEditor

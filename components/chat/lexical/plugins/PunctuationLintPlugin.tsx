@@ -32,45 +32,19 @@
 import { useEffect, useRef } from 'react'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { $isCodeNode } from '@lexical/code'
 import {
-  $getRoot,
-  $getSelection,
-  $isDecoratorNode,
-  $isElementNode,
-  $isLineBreakNode,
-  $isRangeSelection,
-  $isTextNode,
-  type ElementNode,
-  type LexicalEditor,
-  type LexicalNode,
-} from 'lexical'
-
-import {
-  classifyProse,
-  lintPunctuation,
-  PUNCTUATION_RULE_MESSAGES,
-  type LintCaret,
-} from '@/lib/punctuation-lint/engine'
-
-import {
-  caretPointAt,
-  clipToSelection,
-  EMPTY_PAINTING,
-  highlightsSupported,
-  NARRATION_HIGHLIGHT_NAME,
-  NO_DIALOGUE_HIGHLIGHT_NAME,
-  OOC_HIGHLIGHT_NAME,
-  publishRanges,
-  PUNCTUATION_HIGHLIGHT_NAME,
-  type PaintedIssue,
-  type Painting,
-} from '@/lib/punctuation-lint/highlight-paint'
+  createPunctuationLintState,
+  registerPunctuationLint,
+  registerPunctuationLintHover,
+} from '@/lib/editor/lexical/plugins/punctuation-lint'
 
 // The highlight names, the shared registry, the selection clipping and the
 // hover's caret lookup know nothing of Lexical: they live in
 // `lib/punctuation-lint/highlight-paint.ts`, which the Angular editor's
-// plugin paints through as well.
+// plugin paints through as well. The half that knows Lexical (the editor's
+// text into the engine's input, the engine's offsets into DOM ranges, the two
+// registrations) lives in `lib/editor/lexical/plugins/punctuation-lint.ts`
+// (5.0 port, A7).
 export {
   NARRATION_HIGHLIGHT_NAME,
   NO_DIALOGUE_HIGHLIGHT_NAME,
@@ -78,195 +52,6 @@ export {
   PUNCTUATION_HIGHLIGHT_NAME,
   subtractRange,
 } from '@/lib/punctuation-lint/highlight-paint'
-
-/** A text node's place in its block's linted string. */
-interface Segment {
-  key: string
-  start: number
-  length: number
-}
-
-interface LintBlock {
-  /** `null` for a code block — a barrier the engine skips. */
-  text: string | null
-  segments: Segment[]
-  /** The element whose inline content this is (resolves an element caret). */
-  ownerKey: string
-}
-
-// ---------------------------------------------------------------------------
-// Editor → engine
-// ---------------------------------------------------------------------------
-
-/**
- * Flatten the document into text blocks. A block element's inline content
- * (text, line breaks, links, decorators) is one block; a nested block element
- * (a sub-list inside a list item, a paragraph inside a table cell) ends the
- * current block and contributes its own.
- */
-function $collectBlocks(): LintBlock[] {
-  const blocks: LintBlock[] = []
-
-  const walk = (element: ElementNode) => {
-    const ownerKey = element.getKey()
-    const before = blocks.length
-    let current: LintBlock | null = null
-    const flush = () => {
-      if (current) blocks.push(current)
-      current = null
-    }
-    const append = (node: LexicalNode) => {
-      current ??= { text: '', segments: [], ownerKey }
-      const text = current.text as string
-      if ($isTextNode(node)) {
-        const content = node.getTextContent()
-        if (node.hasFormat('code')) {
-          // Inline code is opaque: a run of non-space characters the engine
-          // can neither flag nor be misled by.
-          current.text = text + 'x'.repeat(content.length)
-        } else {
-          current.segments.push({ key: node.getKey(), start: text.length, length: content.length })
-          current.text = text + content
-        }
-      } else if ($isLineBreakNode(node)) {
-        current.text = text + '\n'
-      } else if ($isElementNode(node) && node.isInline()) {
-        node.getChildren().forEach(append)
-      } else if ($isDecoratorNode(node)) {
-        current.text = text + '￼'
-      }
-    }
-
-    for (const child of element.getChildren()) {
-      if ($isCodeNode(child)) {
-        flush()
-        blocks.push({ text: null, segments: [], ownerKey: child.getKey() })
-      } else if ($isElementNode(child) && !child.isInline()) {
-        flush()
-        walk(child)
-      } else {
-        append(child)
-      }
-    }
-    flush()
-    // An empty paragraph still counts: it is where the caret may be.
-    if (blocks.length === before) blocks.push({ text: '', segments: [], ownerKey })
-  }
-
-  walk($getRoot())
-  return blocks
-}
-
-/** Where the caret sits in block coordinates, or null without a collapsed caret. */
-function $caretFor(blocks: LintBlock[]): LintCaret | null {
-  const selection = $getSelection()
-  if (!$isRangeSelection(selection) || !selection.isCollapsed()) return null
-  const { key, offset, type } = selection.anchor
-  if (type !== 'text') {
-    // An element point — typically an empty paragraph. Offset 0 is its start;
-    // anything else is past its inline content.
-    const block = blocks.findIndex((b) => b.ownerKey === key)
-    if (block < 0) return null
-    return { block, offset: offset === 0 ? 0 : (blocks[block].text ?? '').length }
-  }
-  for (let block = 0; block < blocks.length; block++) {
-    const segment = blocks[block].segments.find((s) => s.key === key)
-    if (segment) return { block, offset: segment.start + offset }
-  }
-  return null
-}
-
-// ---------------------------------------------------------------------------
-// Engine → DOM
-// ---------------------------------------------------------------------------
-
-function firstTextNode(element: HTMLElement): Text | null {
-  const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT)
-  return walker.nextNode() as Text | null
-}
-
-/** Map a block offset back to a DOM text position. */
-function domPoint(
-  editor: LexicalEditor,
-  segments: Segment[],
-  offset: number,
-  edge: 'start' | 'end',
-): { node: Text; offset: number } | null {
-  const segment = segments.find((s) =>
-    edge === 'start'
-      ? offset >= s.start && offset < s.start + s.length
-      : offset > s.start && offset <= s.start + s.length,
-  )
-  if (!segment) return null
-  const element = editor.getElementByKey(segment.key)
-  const text = element ? firstTextNode(element) : null
-  if (!text) return null
-  const local = Math.min(offset - segment.start, text.length)
-  return { node: text, offset: local }
-}
-
-/** A DOM range over a block's `[start, end)`, or null when it cannot be mapped. */
-function rangeFor(
-  editor: LexicalEditor,
-  blocks: LintBlock[],
-  span: { block: number; start: number; end: number },
-): Range | null {
-  const segments = blocks[span.block]?.segments ?? []
-  const start = domPoint(editor, segments, span.start, 'start')
-  const end = domPoint(editor, segments, span.end, 'end')
-  if (!start || !end) return null
-  const range = document.createRange()
-  try {
-    range.setStart(start.node, start.offset)
-    range.setEnd(end.node, end.offset)
-  } catch {
-    return null
-  }
-  return range
-}
-
-function paint(editor: LexicalEditor, warnings: boolean, proseMode: boolean): Painting {
-  if ((!warnings && !proseMode) || !editor.getRootElement()) return EMPTY_PAINTING
-
-  const { blocks, caret } = editor.getEditorState().read(() => {
-    const collected = $collectBlocks()
-    return { blocks: collected, caret: $caretFor(collected) }
-  })
-  const texts = blocks.map((b) => b.text)
-
-  const ranges: Record<string, Range[]> = {}
-  const add = (name: string, range: Range) => (ranges[name] ??= []).push(range)
-  const specific: PaintedIssue[] = []
-  const general: PaintedIssue[] = []
-
-  if (warnings) {
-    for (const issue of lintPunctuation(texts, { caret, proseMode })) {
-      const range = rangeFor(editor, blocks, issue)
-      if (!range) continue
-      const message = PUNCTUATION_RULE_MESSAGES[issue.rule]
-      if (issue.rule === 'no-dialogue') {
-        add(NO_DIALOGUE_HIGHLIGHT_NAME, range)
-        general.push({ range, message })
-      } else {
-        add(PUNCTUATION_HIGHLIGHT_NAME, range)
-        specific.push({ range, message })
-      }
-    }
-  }
-
-  if (proseMode) {
-    for (const span of classifyProse(texts)) {
-      const range = rangeFor(editor, blocks, span)
-      if (range) add(span.kind === 'ooc' ? OOC_HIGHLIGHT_NAME : NARRATION_HIGHLIGHT_NAME, range)
-    }
-  }
-
-  return { explained: [...specific, ...general], ranges }
-}
-
-// ---------------------------------------------------------------------------
-// Plugin
-// ---------------------------------------------------------------------------
 
 interface PunctuationLintPluginProps {
   /**
@@ -282,68 +67,15 @@ export function PunctuationLintPlugin({ proseMode = false }: PunctuationLintPlug
   const { data: chatSettings } = useChatSettingsQuery()
   const enabled = chatSettings?.smartTypographySettings?.punctuationWarnings ?? true
 
-  const ownerRef = useRef(Symbol('punctuation-lint'))
-  const paintedRef = useRef<PaintedIssue[]>([])
+  const stateRef = useRef(createPunctuationLintState())
 
-  useEffect(() => {
-    const owner = ownerRef.current
-    // Without the CSS Custom Highlight API there is nothing to paint with.
-    if (!highlightsSupported()) return
-
-    let painting = EMPTY_PAINTING
-    const publish = () => publishRanges(owner, clipToSelection(painting, document.getSelection()))
-
-    const refresh = () => {
-      painting = paint(editor, enabled, proseMode)
-      paintedRef.current = painting.explained
-      publish()
-    }
-
-    refresh()
-    const unregister = editor.registerUpdateListener(refresh)
-    // A selection can change without an editor update (a drag, select-all
-    // before Lexical reconciles); only the clipping needs redoing, not the lint.
-    document.addEventListener('selectionchange', publish)
-    return () => {
-      document.removeEventListener('selectionchange', publish)
-      unregister()
-      paintedRef.current = []
-      publishRanges(owner, EMPTY_PAINTING)
-    }
-  }, [editor, enabled, proseMode])
+  useEffect(
+    () => registerPunctuationLint(editor, stateRef.current, { enabled, proseMode }),
+    [editor, enabled, proseMode],
+  )
 
   // Explain a painted mark on hover through the editable root's `title`.
-  useEffect(() => {
-    let root: HTMLElement | null = null
-    let shownTitle: string | null = null
-
-    const onMove = (event: MouseEvent) => {
-      if (!root) return
-      const point = paintedRef.current.length > 0 ? caretPointAt(event.clientX, event.clientY) : null
-      const hit = point
-        ? paintedRef.current.find((p) => {
-            try {
-              return p.range.comparePoint(point.node, point.offset) === 0
-            } catch {
-              return false
-            }
-          })
-        : undefined
-      const next = hit?.message ?? null
-      if (next === shownTitle) return
-      if (next) root.setAttribute('title', next)
-      else root.removeAttribute('title')
-      shownTitle = next
-    }
-
-    return editor.registerRootListener((nextRoot, previousRoot) => {
-      previousRoot?.removeEventListener('mousemove', onMove)
-      if (previousRoot && shownTitle) previousRoot.removeAttribute('title')
-      shownTitle = null
-      root = nextRoot
-      nextRoot?.addEventListener('mousemove', onMove)
-    })
-  }, [editor])
+  useEffect(() => registerPunctuationLintHover(editor, stateRef.current), [editor])
 
   return null
 }
