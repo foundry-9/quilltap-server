@@ -341,7 +341,7 @@ Departures and choices:
 |---|---|---|
 | `server.js` | `scripts/standalone-server-bootstrap.js` | 0 |
 | `package.json` | Next's standalone output (the root's own; the version guard and the migrations read its version) | 0 |
-| `dist/server/` | `vite build --app` (48 MB of it source maps, as §5.8 has it) | 72.7 → 72.7 |
+| `dist/server/` | `vite build --app` (48 MB of it source maps, as §5.8 has it; since 2026-12-23 the staging leaves source maps out) | 72.7 → 72.7 |
 | `.next/` | `next build --webpack`'s standalone output, and `.next/static` | 41.0 → 28.2 |
 | `node_modules/` | Next's own trace for the pages, then the externals' closure from a production install over it | 118.8 → 115.2 |
 | `public/`, `plugins/dist/`, `themes/bundled/`, `first-startup/` | the repository | 32.3 → 32.2 |
