@@ -7,6 +7,12 @@
  */
 
 import type { InventoryInheritableField, ResolvedInventoryItem } from '@/lib/schemas/inventory.types'
+import { parseJsonOr } from '@/lib/utils/safe-json'
+
+/** Metadata is a JSON object: not an array, not a bare value. */
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
 
 /** The body the editor sends for a create or an edit. */
 export type InventoryItemBody = Partial<
@@ -110,13 +116,9 @@ export function inventoryItemBody({
 }): InventoryItemBody | null {
   let metadata: Record<string, unknown> | undefined
   if (draft.metadataText.trim()) {
-    try {
-      const parsed = JSON.parse(draft.metadataText)
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object')
-      metadata = parsed as Record<string, unknown>
-    } catch {
-      return null
-    }
+    const parsed = parseJsonOr<Record<string, unknown> | null>(draft.metadataText, null, isJsonObject)
+    if (!parsed) return null
+    metadata = parsed
   }
   const full: InventoryItemBody = {
     name: draft.name.trim(),
