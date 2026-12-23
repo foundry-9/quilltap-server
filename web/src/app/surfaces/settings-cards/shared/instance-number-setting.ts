@@ -62,7 +62,7 @@ type Document = Record<string, unknown>;
               [disabled]="saving.isPending()"
               [qtValue]="draft() ?? storedText()"
               (qtValueChange)="draft.set($event)"
-              (blur)="commit()"
+              (qtCommit)="commit()"
               (keydown.enter)="entry.blur()"
             />
             <span class="qt-text-small qt-text-secondary">{{ unit() }} ({{ range() }}; the default is {{ fallback() }})</span>

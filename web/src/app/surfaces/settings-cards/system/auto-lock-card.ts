@@ -57,8 +57,8 @@ const DEFAULT_AUTO_LOCK: AutoLockSettings = { enabled: false, idleMinutes: 15 };
               [disabled]="writer.saving()"
               [qtValue]="minutes.value()"
               (qtValueChange)="minutes.set($event)"
-              (blur)="commitMinutes()"
-              (keydown.enter)="commitMinutes()"
+              (qtCommit)="commitMinutes()"
+              enterCommits
             />
             <span class="qt-text-small">minutes of inactivity</span>
           </div>
