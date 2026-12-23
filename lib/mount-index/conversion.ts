@@ -32,6 +32,7 @@ import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-i
 import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
 import { checkBasePathAvailability } from './base-path-availability';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 const logger = createServiceLogger('MountIndex:Conversion');
 
@@ -160,7 +161,7 @@ export async function convertMountPointToDatabase(
       basePath: mountPoint.basePath,
       reason: availability.reason,
     });
-    throw new Error(availability.message);
+    throw new Error(availability.storeMessage);
   }
 
   const repos = getRepositories();
@@ -226,7 +227,7 @@ export async function convertMountPointToDatabase(
             code,
             error: msg,
           });
-          result.errors.push({ relativePath: file.relativePath, error: `could not be read: ${msg}` });
+          result.errors.push({ relativePath: file.relativePath, error: `could not be read: ${publicErrorMessage(err)}` });
           continue;
         }
         // The disk says the file is not there, and the bytes were only ever
@@ -316,7 +317,7 @@ export async function convertMountPointToDatabase(
         },
         toError(err)
       );
-      result.errors.push({ relativePath: file.relativePath, error: msg });
+      result.errors.push({ relativePath: file.relativePath, error: publicErrorMessage(err) });
     }
   }
 
@@ -444,7 +445,7 @@ export async function writeStoreToDirectory(
         },
         toError(err)
       );
-      result.errors.push({ relativePath: doc.relativePath, error: msg });
+      result.errors.push({ relativePath: doc.relativePath, error: publicErrorMessage(err) });
     }
   }
 
@@ -472,7 +473,7 @@ export async function writeStoreToDirectory(
         },
         toError(err)
       );
-      result.errors.push({ relativePath: blob.relativePath, error: msg });
+      result.errors.push({ relativePath: blob.relativePath, error: publicErrorMessage(err) });
     }
   }
 
@@ -511,9 +512,10 @@ export async function writeStoreToDirectory(
         });
       }
     } catch (err) {
+      logger.warn('A converted file could not be read back', { mountPointId: mountPoint.id, relativePath: file.relativePath, error: getErrorMessage(err) });
       result.errors.push({
         relativePath: file.relativePath,
-        error: `could not be read back: ${getErrorMessage(err)}`,
+        error: `could not be read back: ${publicErrorMessage(err)}`,
       });
     }
   }

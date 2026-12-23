@@ -31,7 +31,8 @@ import {
   wardrobeItemNotFoundMessage,
   type WardrobeToolContext,
 } from './wardrobe-handler-shared';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 /** Every wardrobe tool runs in the same context (see `WardrobeToolContext`). */
 export type WardrobeArchiveToolContext = WardrobeToolContext;
@@ -133,7 +134,7 @@ export async function executeWardrobeArchiveTool(
       characterId: context.characterId,
     }, toError(error));
     return buildFailureResponse(
-      getErrorMessage(error, 'Unknown error during wardrobe archive'),
+      publicErrorMessage(error, 'Unknown error during wardrobe archive'),
     );
   }
 }

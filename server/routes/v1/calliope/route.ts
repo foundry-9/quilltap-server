@@ -29,6 +29,7 @@ import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engin
 import { readDraft, ThemeDraftNotFoundError } from '@/lib/themes/drafts';
 import { validateChatFile } from '@/lib/chat-files';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { API } from '@/lib/api/contract';
 import { createCalliopeChatSchema, discardUploadSchema, listSchema, pictureRouteQuerySchema } from '@/lib/api/contract/schemas/calliope';
 import { resolveConsolePictureRoute } from '@/lib/services/console-engine/picture-gate';
@@ -144,7 +145,7 @@ async function handleUpload(req: Request, context: RequestContext) {
   try {
     validateChatFile(file);
   } catch (error) {
-    return badRequest(getErrorMessage(error));
+    return badRequest(publicErrorMessage(error));
   }
 
   try {

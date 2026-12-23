@@ -59,8 +59,9 @@ import {
   renameSchema,
   setDefaultPartnerSchema,
 } from '@/lib/api/contract/schemas/characters';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
 import { runStoppable } from '@/lib/process/stoppable-runs';
+import { publicErrorMessage, withPublicErrors } from '@/lib/public-error-text';
 
 const optimizeStreamSchema = z.object({
   connectionProfileId: z.string().uuid(),
@@ -113,7 +114,7 @@ async function handleOptimizeStream(
     async start(controller) {
       const enqueue = (event: OptimizerProgressEvent) => {
         try {
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(withPublicErrors(event))}\n\n`));
         } catch {
           // Stream may be closed
         }
@@ -432,10 +433,10 @@ function hydratedPostHandlers(
         }
         if (error instanceof ArchiveVerificationError) {
           logger.error('[Characters v1] Archive bundle failed verification', { characterId: id }, error);
-          return serverError(error.message);
+          return serverError(publicErrorMessage(error));
         }
         logger.error('[Characters v1] Error archiving character', { characterId: id }, toError(error));
-        return serverError(getErrorMessage(error, 'Failed to archive character'));
+        return serverError(publicErrorMessage(error, 'Failed to archive character'));
       }
     },
 
@@ -463,14 +464,15 @@ function hydratedPostHandlers(
           return badRequest(error.message);
         }
         if (error instanceof CharacterRehydrationError) {
-          return badRequest(error.message);
+          logger.warn('[Characters v1] Character cannot be rehydrated', { characterId: id, error: error.message });
+          return badRequest(publicErrorMessage(error));
         }
         if (error instanceof ArchiveVerificationError || error instanceof ArchiveIntegrityError || error instanceof ArchiveFormatError) {
           logger.error('[Characters v1] Archive bundle failed rehydration verification', { characterId: id }, error);
-          return serverError(error.message);
+          return serverError(publicErrorMessage(error));
         }
         logger.error('[Characters v1] Error rehydrating character', { characterId: id }, toError(error));
-        return serverError(getErrorMessage(error, 'Failed to rehydrate character'));
+        return serverError(publicErrorMessage(error, 'Failed to rehydrate character'));
       }
     },
 

@@ -12,6 +12,7 @@
  */
 
 import { getErrorMessage } from '@/lib/error-utils'
+import { withoutDiskPaths } from '@/lib/public-error-text'
 import type { RouteAttempt } from '@/lib/schemas/chat.types'
 import {
   IMAGE_FAILURE_SUMMARIES,
@@ -105,7 +106,7 @@ export function describeImageFailure(input: {
     stage: input.stage,
     kind,
     summary: IMAGE_FAILURE_SUMMARIES[kind],
-    ...(detail ? { detail } : {}),
+    ...(detail ? { detail: withoutDiskPaths(detail) } : {}),
     durationMs: Math.max(0, (input.now ?? Date.now()) - input.startedAt),
     profilesTried: Math.max(1, input.trail?.length ?? 1),
   }

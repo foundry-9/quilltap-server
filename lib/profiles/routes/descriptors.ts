@@ -36,6 +36,7 @@ import { autoConfigureSchema, testConnectionSchema, testMessageSchema, addTagSch
 import { badRequest, created, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import type { ConnectionProfile, EmbeddingProfile, ImageProfile } from '@/lib/schemas/profile.types';
 import { DEFAULT_MAX_IMAGES_PER_REQUEST, DEFAULT_TOOL_RESULT_VERBATIM_TURNS } from '@/lib/schemas/profile.types';
 import {
@@ -250,7 +251,7 @@ async function handleAutoConfigureSuggestions(req: Request, { user }: RequestCon
     return successResponse({ suggestions: result });
   } catch (error) {
     logger.error(`${CONNECTION_LOG} Error auto-configuring profile`, {}, toError(error));
-    return serverError(getErrorMessage(error, 'Failed to auto-configure profile'));
+    return serverError(publicErrorMessage(error, 'Failed to auto-configure profile'));
   }
 }
 
@@ -321,7 +322,7 @@ async function handleAutoConfigureProfile(_req: Request, { user, repos }: Reques
     return successResponse({ profile: enrichedProfile, autoConfigureResult: result });
   } catch (error) {
     logger.error(`${CONNECTION_LOG} Error auto-configuring profile`, { profileId: profile.id }, toError(error));
-    return serverError(getErrorMessage(error, 'Failed to auto-configure connection profile'));
+    return serverError(publicErrorMessage(error, 'Failed to auto-configure connection profile'));
   }
 }
 
@@ -796,7 +797,7 @@ async function handleGenerate(req: Request, { user, repos }: RequestContext, id:
     // The sentence (the provider's own reason, for a refusal) is what a person
     // reads; the machine code goes beside it, as the uncensored retry answers
     // (#630), and the attempt record beside both (#595).
-    return errorResponse(result.message || result.error || 'Image generation failed', 400, {
+    return errorResponse(publicErrorMessage(result.message || result.error || 'Image generation failed'), 400, {
       code: result.code,
       extra: {
         ...(result.failure ? { failure: result.failure } : {}),

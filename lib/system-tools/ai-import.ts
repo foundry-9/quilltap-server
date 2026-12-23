@@ -19,6 +19,7 @@ import type {
 } from '@/lib/services/ai-import.service';
 import { getErrorMessage } from '@/lib/error-utils';
 import { runStoppable } from '@/lib/process/stoppable-runs';
+import { publicErrorMessage, withPublicErrors } from '@/lib/public-error-text';
 
 /** Every `AIImportStepName`, as an enum-like object (the mapped type keeps it exhaustive). */
 const AI_IMPORT_STEP_NAMES: { [K in AIImportStepName]: K } = {
@@ -99,7 +100,7 @@ export async function handleAIImportStream(req: Request, context: RequestContext
       async start(controller) {
         const enqueue = (event: AIImportProgressEvent) => {
           try {
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(withPublicErrors(event))}\n\n`));
           } catch {
             // Stream may be closed
           }
@@ -131,6 +132,6 @@ export async function handleAIImportStream(req: Request, context: RequestContext
       userId: user.id,
       error: errorMessage,
     });
-    return serverError(errorMessage);
+    return serverError(publicErrorMessage(error, 'AI import failed'));
   }
 }

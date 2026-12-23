@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { photosListQuerySchema } from '@/lib/api/contract/schemas/characters';
 import { logger } from '@/lib/logger';
-import { successResponse, created, badRequest, notFound, serverError } from '@/lib/api/responses';
+import { successResponse, created, badRequest, notFound, serverError, serverFailure } from '@/lib/api/responses';
 import type { CharacterPhotoSavedResponse } from '@/lib/api/contract/responses/characters';
 import {
   saveToCharacterGallery,
@@ -26,6 +26,7 @@ import {
 import { resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { linkIdField, refusedFileIdField } from '@/lib/schemas/stored-file-fields';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 export const GET = createContextParamsHandler<{ id: string }>(
   async (req: Request, { repos }, { id }) => {
@@ -59,7 +60,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
         return notFound('Character');
       }
       logger.error('[Characters/Photos v1] Error listing character gallery', { characterId: id }, toError(error));
-      return serverError(message);
+      return serverFailure('Failed to list character gallery', error);
     }
   }
 );
@@ -137,7 +138,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
 
       return created<CharacterPhotoSavedResponse>(result);
     } catch (error) {
-      const message = getErrorMessage(error, 'Failed to save photo');
+      const message = publicErrorMessage(error, 'Failed to save photo');
       if (message.startsWith('Character not found')) {
         return notFound('Character');
       }
@@ -153,7 +154,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
         return badRequest(message);
       }
       logger.error('[Characters/Photos v1] Error saving photo', { characterId: id }, toError(error));
-      return serverError(message);
+      return serverError(publicErrorMessage(error, 'Failed to save photo'));
     }
   }
 );

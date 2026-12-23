@@ -231,9 +231,7 @@ async function handleRequest(
 
     logger.error('Plugin route request failed', { method, error: errorDetails.message, duration });
 
-    return categoryErrorResponse('Internal Server Error', 'An unexpected error occurred while processing the plugin route', 500, {
-      details: errorDetails.message,
-    });
+    return categoryErrorResponse('Internal Server Error', 'An unexpected error occurred while processing the plugin route', 500);
   }
 }
 

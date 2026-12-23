@@ -36,6 +36,7 @@ import { quickCreateSchema, wizardRequestSchema } from '@/lib/api/contract/schem
 import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { runStoppable } from '@/lib/process/stoppable-runs';
+import { publicErrorMessage, withPublicErrors } from '@/lib/public-error-text';
 
 // ============================================================================
 // Action List
@@ -294,7 +295,8 @@ async function handleImport(req: Request, context: RequestContext) {
           hasAvatar: importedAvatar !== null,
         });
       } catch (parseError) {
-        return badRequest(getErrorMessage(parseError));
+        logger.debug('[Characters v1] Character file could not be read', { error: getErrorMessage(parseError) });
+        return badRequest(publicErrorMessage(parseError));
       }
     } else if (contentType?.includes('application/json')) {
       const body = await req.json();
@@ -306,7 +308,8 @@ async function handleImport(req: Request, context: RequestContext) {
       try {
         characterData = normalizeSTCardData(raw);
       } catch (parseError) {
-        return badRequest(getErrorMessage(parseError));
+        logger.debug('[Characters v1] Character file could not be read', { error: getErrorMessage(parseError) });
+        return badRequest(publicErrorMessage(parseError));
       }
     } else {
       return badRequest('Unsupported content type');
@@ -449,7 +452,7 @@ async function handleAiWizardStream(req: Request, context: RequestContext) {
     async start(controller) {
       const enqueue = (event: WizardProgressEvent) => {
         try {
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(withPublicErrors(event))}\n\n`));
         } catch {
           // Stream may be closed
         }

@@ -16,8 +16,9 @@ import { logger } from '@/lib/logger';
 import { badRequest, serverError, type ApiResponse } from '@/lib/api/responses';
 import { RestorePreviewSchema, RestoreSchema } from '@/lib/api/contract/schemas/system';
 import { API } from '@/lib/api/contract';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
 import { runStoppable } from '@/lib/process/stoppable-runs';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 // --- Action handlers ---
 
@@ -70,7 +71,7 @@ async function handlePreview(req: Request): Promise<ApiResponse> {
     });
   } catch (error) {
     logger.error('[System Restore v1] Error generating preview', { uploadId }, toError(error));
-    return serverError(getErrorMessage(error, 'Failed to preview backup'));
+    return serverError(publicErrorMessage(error, 'Failed to preview backup'));
   }
 }
 

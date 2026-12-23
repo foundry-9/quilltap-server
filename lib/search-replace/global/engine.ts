@@ -28,6 +28,7 @@
  */
 
 import { logger } from '@/lib/logger';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { createOperationProgressEmitter } from '@/lib/progress/operation-progress';
 import { createTextMatcher } from '../text-matcher';
 import { findReplaceTarget, REPLACE_TARGET_IDS, type ReplaceTargetId } from '../targets';
@@ -139,7 +140,7 @@ export async function previewGlobalReplace(
           records: 0,
           occurrences: 0,
           samples: [],
-          notes: [`This class could not be searched (${errorText(error)}).`],
+          notes: [`This class could not be searched (${publicErrorMessage(error)}).`],
         });
       }
     }
@@ -188,7 +189,7 @@ export async function executeGlobalReplace(
   try {
     stoppable = openStoppable('search-replace', { onStop: () => { requestGlobalReplaceStop(); } });
   } catch (error) {
-    endGlobalReplace(lock, { outcome: 'failed', result: null, error: errorText(error) });
+    endGlobalReplace(lock, { outcome: 'failed', result: null, error: publicErrorMessage(error) });
     throw error;
   }
 
@@ -243,7 +244,7 @@ export async function executeGlobalReplace(
         // could not be started at all (its records could not be listed).
         log.error('A class could not be rewritten', { targets: step.ids, error: errorText(error) });
         for (const id of step.ids) {
-          outcomes.push(emptyOutcome(id, [], [`This class could not be rewritten (${errorText(error)}).`]));
+          outcomes.push(emptyOutcome(id, [], [`This class could not be rewritten (${publicErrorMessage(error)}).`]));
         }
       }
     }
@@ -275,7 +276,7 @@ export async function executeGlobalReplace(
     return result;
   } catch (error) {
     progress.fail(errorText(error));
-    endGlobalReplace(lock, { outcome: 'failed', result: null, error: errorText(error) });
+    endGlobalReplace(lock, { outcome: 'failed', result: null, error: publicErrorMessage(error) });
     throw error;
   } finally {
     stoppable.end();

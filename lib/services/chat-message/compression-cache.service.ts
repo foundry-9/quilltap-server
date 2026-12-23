@@ -23,6 +23,7 @@ import {
   CompressibleMessage,
 } from '@/lib/chat/context/compression'
 import { getErrorMessage, toError } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
 import { runStoppable } from '@/lib/process/stoppable-runs'
 
 /**
@@ -405,7 +406,7 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
   const compressionPromise = runStoppable('chat-compression', runCompression)
     .catch((error: unknown): ContextCompressionResult => {
       compressionCache.delete(key)
-      return { compressionApplied: false, warnings: [`Compression failed: ${getErrorMessage(error)}`] }
+      return { compressionApplied: false, warnings: [`Compression failed: ${publicErrorMessage(error)}`] }
     })
 
   // Store the cache entry with the promise

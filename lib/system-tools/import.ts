@@ -20,6 +20,7 @@ import { peekFormat, readNdjsonLines, collectLegacyJson } from '@/lib/import/ndj
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { runStoppable } from '@/lib/process/stoppable-runs';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 // ============================================================================
 // Schemas
@@ -148,7 +149,7 @@ export async function handleImportPreview(req: Request, context: RequestContext)
           userId: user.id,
           error: getErrorMessage(err),
         });
-        return badRequest(getErrorMessage(err, 'Failed to read export file'));
+        return badRequest(publicErrorMessage(err, 'Failed to read export file'));
       }
     } else {
       // Legacy JSON-body path — kept for older clients. The frontend uploads
@@ -209,7 +210,7 @@ export async function handleImportExecute(req: Request, context: RequestContext)
           userId: user.id,
           error: getErrorMessage(err),
         });
-        return badRequest(getErrorMessage(err, 'Failed to read export file'));
+        return badRequest(publicErrorMessage(err, 'Failed to read export file'));
       }
 
       let rawOptions: unknown;

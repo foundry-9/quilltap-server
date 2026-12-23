@@ -16,6 +16,7 @@
 
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { logger } from '@/lib/logger';
+import { startupFailureText } from '@/lib/startup/failure-text';
 import { badRequest, errorResponse, serverError, successResponse, unauthorized, type ApiResponse } from '@/lib/api/responses';
 import {
   unlockRetryAfterSeconds,
@@ -30,6 +31,7 @@ import { getInstanceSettings } from '@/lib/instance-settings';
 import { allowRunsAfterUnlock, holdRunsForLock, runStoppable, stopRunsForLock } from '@/lib/process/stoppable-runs';
 import { holdRealtime, releaseRealtime } from '@/lib/realtime/bus';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 const unlockLogger = logger.child({ module: 'api-unlock' });
 
@@ -119,7 +121,7 @@ async function runUnlockAction(
       action,
       error: getErrorMessage(error),
     });
-    return serverError(getErrorMessage(error, 'Internal server error'));
+    return serverError(publicErrorMessage(error, 'Internal server error'));
   }
 }
 
@@ -462,11 +464,12 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
           error: getErrorMessage(err),
         });
         startupState.setPhase('failed');
-        startupState.setError(getErrorMessage(err));
+        const told = startupFailureText(err, 'after the unlock');
+        startupState.setError(told);
         startupProgress.publish({
           rawLabel: 'subsystem:errored',
           level: 'error',
-          detail: getErrorMessage(err),
+          detail: told,
         });
       }
     }, { mustFinish: 'Quilltap is still starting up' });
@@ -550,7 +553,7 @@ async function handleChangePassphrase(body: Record<string, unknown>): Promise<Ap
         {
           fileId: '',
           filename: '(all archives)',
-          reason: getErrorMessage(error),
+          reason: publicErrorMessage(error),
         },
       ],
     };

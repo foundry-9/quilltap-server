@@ -48,6 +48,8 @@ const READERS: Record<string, Reader> = {
   'lib/cli-core/plugins/load-module.ts': { uses: 4, reads: ['plugins/dist', 'plugins/dist/_sdk', 'node_modules'] },
   'lib/help/help-doc-sync.ts': { uses: 2, reads: ['help'] },
   'lib/paths.ts': { uses: 1, reads: ['themes/bundled'] },
+  // The folder itself, so that no answer names a path under it; nothing in it is read.
+  'lib/paths/disk-roots.ts': { uses: 1, reads: [] },
   'lib/plugins/installer.ts': { uses: 1, reads: ['plugins/dist'] },
   'lib/startup/version-guard.ts': { uses: 1, reads: ['package.json'] },
   'lib/terminal/shell-init.ts': {
