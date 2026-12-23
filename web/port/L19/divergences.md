@@ -14,7 +14,7 @@ Each line is one the census prints for L19 (`npx tsx scripts/port-census.ts L19`
 
 ## Slots
 
-None of this lane's own. A store's files are L18's Library browser, so its slots are the Library's (`web/port/L18/divergences.md`): diagrams (L8) and hidden pictures (L7). The help button beside the page's heading is L31's. The Scriptorium opens no document for editing: its previews are read-only in React too, so there is nothing to hand to L8.
+None of this lane's own. A store's files are L18's Library browser, so its slots are the Library's (`web/port/L18/divergences.md`): hidden pictures (L7). The help button beside the page's heading is L31's. The Scriptorium opens no document for editing: its previews are read-only in React too, so there is nothing to hand to L8.
 
 ## Found on both UIs, and kept
 

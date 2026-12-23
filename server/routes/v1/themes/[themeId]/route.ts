@@ -21,6 +21,7 @@ import os from 'node:os';
 import { API } from '@/lib/api/contract';
 import { createContextFreeHandler, whenServerReady } from '@/lib/api/middleware';
 import { toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 
 async function ensureInitialized() {
@@ -220,7 +221,7 @@ async function handleUninstall(themeId: string): Promise<Response> {
 
   const result = await uninstallThemeBundle(themeId);
   if (!result.success) {
-    return serverError(`Failed to uninstall theme: ${result.error}`);
+    return serverError(`Failed to uninstall theme: ${publicErrorMessage(result.error)}`);
   }
 
   if (refused) {

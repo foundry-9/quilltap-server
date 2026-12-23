@@ -10,10 +10,10 @@ import { openCard } from './record';
 const KNOWN: readonly KnownFinding[] = [
   {
     state: /^(Default Aesthetics|the template editor with a delimiter|the prompt editor)$/,
-    ui: 'react',
+    ui: 'both',
     rule: 'label-content-name-mismatch',
     target: /qt-formatting-/,
-    reason: 'the formatting toolbar in React’s Markdown field: “H1” is named “Heading 1 (H1)”, “1. …” “Ordered List”. The Angular toolbar is lanes L3 and L8’s.',
+    reason: "The Markdown field's toolbar: a button reading \"H1\" is named \"Heading 1 (H1)\", in both UIs (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).",
   },
   {
     state: 'what deleting everything would take',

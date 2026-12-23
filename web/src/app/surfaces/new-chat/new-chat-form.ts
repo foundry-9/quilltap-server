@@ -3,13 +3,10 @@ import {
   Component,
   booleanAttribute,
   computed,
-  effect,
   inject,
   input,
   output,
   signal,
-  untracked,
-  viewChild,
 } from '@angular/core';
 
 import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-prompt';
@@ -23,9 +20,9 @@ import { settingsGroupHref } from '@/lib/settings/hrefs';
 import { foldedFieldsInUse, offeredCharacterScenarios, scenarioPresetBody } from '@/lib/ui/new-chat/form-fields';
 
 import { injectUserCharacterNames } from '../../data/user-character-names';
-import { RichEditor } from '../../editor/rich-editor';
 import { Icon } from '../../ui/icon';
 import { ImageProfilePicker } from '../../ui/image-profile-picker';
+import { MarkdownField } from '../../ui/markdown-field';
 import { booleanCodec, persistentState } from '../../ui/persistent-state';
 import { SubpromptPicker } from '../character/subprompts/subprompt-picker';
 import { DisguiseSelector } from '../disguises/disguise-selector';
@@ -50,8 +47,6 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
  *
  * The slots of other lanes are marked in the template where React draws the
  * piece, each with what it reads and what it calls: the off-duty hint (L5).
- * The scenario text is the rich editor alone; the Markdown field's toolbar and
- * source view are L8's.
  */
 @Component({
   selector: 'qt-new-chat-form',
@@ -61,8 +56,8 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
     DisguiseSelector,
     Icon,
     ImageProfilePicker,
+    MarkdownField,
     OutfitSelector,
-    RichEditor,
     ScenarioBrowserDialog,
     ScenarioBuilderDialog,
     ScenarioSelect,
@@ -342,21 +337,13 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
             @if (hasPreset()) {
               <p class="mb-1 mt-2 text-xs qt-text-muted">Your notes here are added beneath the scenario above.</p>
             }
-            <div
-              class="rounded-lg border qt-border-default qt-bg-card qt-shadow-sm overflow-clip focus-within:outline-none focus-within:ring-2 focus-within:ring-ring"
-              role="group"
-              [attr.aria-label]="notesLabel()"
-            >
-              <!-- Slot: the Markdown field's toolbar and source view (components/markdown-editor, L8). -->
-              <qt-rich-editor
-                [value]="openingNotes"
-                [disabled]="store.creating()"
-                [ariaLabel]="notesLabel()"
-                lineHeight="1.6"
-                minHeight="6rem"
-                (changed)="notesTyped()"
-              />
-            </div>
+            <qt-markdown-field
+              minHeight="6rem"
+              [ariaLabel]="notesLabel()"
+              [value]="state().scenario"
+              [disabled]="store.creating()"
+              (changed)="store.setScenarioNotes($event)"
+            />
             @if (asking()) {
               <!-- Loaded when the Host is asked. -->
               @defer (on immediate) {
@@ -448,7 +435,6 @@ export class NewChatForm {
   protected readonly store = inject(NewChatStore);
   protected readonly state = this.store.state;
   private readonly characterName = injectUserCharacterNames();
-  private readonly editor = viewChild.required(RichEditor);
 
   protected readonly connectionsHref = settingsGroupHref('connections');
   protected readonly hostAvatar = STAFF_AVATARS.host ?? '/images/avatars/host-avatar.webp';
@@ -548,8 +534,6 @@ export class NewChatForm {
   protected readonly notesLabel = computed(() =>
     this.hasPreset() ? 'Additional scenario notes' : 'Starting scenario',
   );
-  /** The editor owns its text from here on; see `scenarioRevision`. */
-  protected readonly openingNotes = untracked(this.state).scenario;
 
   // --- More options ----------------------------------------------------------
   // Everything but the cast, the connection profile, the seat and the project
@@ -571,26 +555,11 @@ export class NewChatForm {
     }),
   );
 
-  constructor() {
-    // The scenario text was replaced from outside the editor: show the new text.
-    let shown = untracked(this.store.scenarioRevision);
-    effect(() => {
-      const revision = this.store.scenarioRevision();
-      if (revision === shown) return;
-      shown = revision;
-      untracked(() => this.editor().setMarkdown(this.state().scenario));
-    });
-  }
-
   protected toggleMoreOptions(): void {
     this.moreOptionsChosen.update((open) => !open);
   }
 
   protected setConciergeState(value: string): void {
     this.store.setConciergeState(value as ConciergeState);
-  }
-
-  protected notesTyped(): void {
-    this.store.setScenarioNotes(this.editor().getMarkdown());
   }
 }

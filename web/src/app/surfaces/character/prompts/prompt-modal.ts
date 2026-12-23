@@ -1,13 +1,13 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, input, output, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, input, output, signal } from '@angular/core';
 
 import { jsonEqual } from '@/lib/query/draft';
 import { INITIAL_FORM_DATA, type PromptFormData } from '@/lib/ui/character/system-prompts';
 import { PROMPT_FIELD_HINTS } from '@/lib/ui/prompt-fields/field-hints';
 
+import { MarkdownField } from '../../../ui/markdown-field';
 import { Modal, ModalFooter } from '../../../ui/modal';
 import { PromptFieldLabel } from '../../../ui/prompt-field-label';
 import { elementId } from '../element-id';
-import { ProseEditor } from '../fields/prose-editor';
 
 /**
  * Creates or edits one named system prompt. The port of `PromptModal`
@@ -17,7 +17,7 @@ import { ProseEditor } from '../fields/prose-editor';
 @Component({
   selector: 'qt-system-prompt-modal',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Modal, ModalFooter, PromptFieldLabel, ProseEditor],
+  imports: [MarkdownField, Modal, ModalFooter, PromptFieldLabel],
   host: { class: 'contents' },
   template: `
     @let form = this.form();
@@ -45,7 +45,7 @@ import { ProseEditor } from '../fields/prose-editor';
 
         <div>
           <qt-prompt-field-label [hint]="hint" label="Content" [required]="true" [helper]="helper" />
-          <qt-prose-editor ariaLabel="System prompt content" minHeight="12rem" [value]="form.content" (changed)="set({ content: $event })" />
+          <qt-markdown-field ariaLabel="System prompt content" minHeight="12rem" [value]="form.content" (changed)="set({ content: $event })" />
         </div>
 
         <div class="flex items-center gap-2">
@@ -87,7 +87,6 @@ export class PromptModal implements OnInit {
   protected readonly form = signal<PromptFormData>(INITIAL_FORM_DATA);
   protected readonly dirty = computed(() => !jsonEqual(this.form(), this.opening()));
   protected readonly incomplete = computed(() => !this.form().name.trim() || !this.form().content.trim());
-  private readonly editor = viewChild.required(ProseEditor);
 
   ngOnInit(): void {
     this.form.set({ ...this.opening() });
@@ -98,7 +97,6 @@ export class PromptModal implements OnInit {
   }
 
   protected submit(): void {
-    this.editor().flush();
     this.submitted.emit(this.form());
   }
 }

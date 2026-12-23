@@ -41,9 +41,8 @@ function element(tag: string, className: string): HTMLElement {
  * scroll container.
  *
  * The HTML goes to the page through `qt-markdown-view`'s one door. Its
- * `qtap://` links and diagrams are brought to life by `DOCUMENT_EMBEDS`; until
- * lane L8 provides the diagrams' a fence stays its code and a diagram link its
- * label.
+ * `qtap://` links and diagrams are brought to life by `DOCUMENT_EMBEDS`; where
+ * none is provided (a spec) a fence stays its code and a diagram link its label.
  */
 @Component({
   selector: 'qt-markdown-document-view',

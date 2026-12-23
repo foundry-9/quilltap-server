@@ -19,7 +19,7 @@
  * The whole tree is walked. Each of these fails:
  *   - a native binary anywhere but in node-pty, which ships its own prebuilds
  *     for macOS and Windows (and, built on Linux, that machine's build);
- *   - a symbolic link, or a `.env` file;
+ *   - a symbolic link, a source map, or a `.env` file;
  *   - a file that names the build machine's folders where Node would follow it
  *     (Next's own output records them as identifiers; there only a `file://`
  *     URL in a server file fails);
@@ -50,6 +50,7 @@ import {
   assertRecordedClosure,
   closureExternals,
   installedClosure,
+  isSourceMap,
   launcherSupplied,
   readExternals,
 } from './lib/standalone-tree.mjs';
@@ -122,6 +123,7 @@ export function findProblems(root) {
       continue;
     }
     if (/(?:^|\/)\.env(?:\.|$)/.test(path)) problems.push(`${path} is an environment file of the build machine`);
+    if (isSourceMap(path)) problems.push(`${path} is a source map; the tree ships none`);
     const bytes = readFileSync(join(root, path));
     const kind = nativeKind(bytes) ?? (path.endsWith('.node') ? 'an unrecognized native binary' : null);
     if (kind !== null) {

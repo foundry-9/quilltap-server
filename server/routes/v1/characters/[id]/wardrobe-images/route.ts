@@ -12,7 +12,7 @@
 
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { successResponse, badRequest, notFound, serverError } from '@/lib/api/responses';
+import { successResponse, badRequest, notFound, serverFailure } from '@/lib/api/responses';
 import { listWardrobeGalleryImages } from '@/lib/wardrobe/gallery-images';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 
@@ -39,7 +39,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
         { characterId: id },
         toError(error)
       );
-      return serverError(message);
+      return serverFailure('Failed to list wardrobe pictures', error);
     }
   }
 );

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, output, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 
 import { GENERAL_ATLAS_CONTAINER, atlasActionUrl, type AtlasContainer } from '@/lib/atlas/container';
 import {
@@ -21,9 +21,9 @@ import { injectAgentStreamRun } from '../../data/agent-stream-run';
 import { injectConnectionProfiles } from '../../data/profiles';
 import { AgentRunProgress } from '../../ui/agent-run-progress';
 import { Icon } from '../../ui/icon';
+import { MarkdownField } from '../../ui/markdown-field';
 import { Modal, ModalFooter } from '../../ui/modal';
 import { injectBrahmaProfileId } from './atlas-data';
-import { AtlasMarkdownField } from './atlas-markdown-field';
 
 /** What the Model select reads of a connection profile's row. */
 interface ProfileRow {
@@ -51,7 +51,7 @@ let nextWizardId = 0;
 @Component({
   selector: 'qt-atlas-lore-wizard',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AgentRunProgress, AtlasMarkdownField, Icon, Modal, ModalFooter],
+  imports: [AgentRunProgress, Icon, MarkdownField, Modal, ModalFooter],
   host: { class: 'contents' },
   template: `
     <qt-modal
@@ -118,11 +118,11 @@ let nextWizardId = 0;
 
           <div>
             <span class="qt-label mb-1 block">Further details (optional)</span>
-            <qt-atlas-markdown-field
+            <qt-markdown-field
               ariaLabel="Further details"
               minHeight="4rem"
-              [value]="details()"
-              (changed)="details.set($event.slice(0, detailsMax))"
+              [value]="detailsText()"
+              (changed)="detailsText.set($event)"
             />
             <p class="mt-1 qt-text-xs qt-text-muted">
               Facts Brahma ought to take as given, where to look, what to leave out, how long you would like it.
@@ -286,7 +286,6 @@ export class AtlasLoreWizard {
   protected readonly describe = describeBrahmaActivity;
   protected readonly listLabel = "Brahma's searches";
   protected readonly subjectMax = ATLAS_LORE_SUBJECT_MAX;
-  protected readonly detailsMax = ATLAS_LORE_DETAILS_MAX;
   protected readonly revisionMax = ATLAS_LORE_REVISION_MAX;
 
   protected readonly runner = injectAgentStreamRun<AtlasLoreDraftRequestInput, AtlasLoreResult>({
@@ -305,12 +304,13 @@ export class AtlasLoreWizard {
   private readonly brahmaProfileId = injectBrahmaProfileId(() => this.container());
 
   protected readonly subject = signal('');
-  protected readonly details = signal('');
+  /** The details as written; past the limit they are shown and not sent, as in React. */
+  protected readonly detailsText = signal('');
+  private readonly details = computed(() => this.detailsText().slice(0, ATLAS_LORE_DETAILS_MAX));
   protected readonly searchStores = signal(true);
   protected readonly chosenProfileId = signal<string | null>(null);
   protected readonly result = signal<AtlasLoreResult | null>(null);
   protected readonly revision = signal('');
-  private readonly detailsField = viewChild(AtlasMarkdownField);
 
   // Null until the operator picks: Brahma's own profile stands in, else the
   // default, else the first one with tools.
@@ -349,7 +349,6 @@ export class AtlasLoreWizard {
   }
 
   protected async start(revise?: { priorDraft: AtlasLoreDraft; revision: string }): Promise<void> {
-    this.detailsField()?.flush();
     const connectionProfileId = this.profileId();
     if (!connectionProfileId) return;
     const { scope, id } = this.container();

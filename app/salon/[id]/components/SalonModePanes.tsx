@@ -34,10 +34,10 @@ import {
   useWorkspacePortalRegistry,
   portalKey,
 } from '@/components/workspace/workspace-tab-context'
+import { useTabCloseGuard } from '@/components/workspace/useTabCloseGuard'
 import { DialogPaneScopeForTab } from '@/components/workspace/pane-dialog-layer'
 import { entityTabTitle } from '@/lib/workspace/tab-meta'
-import { paneOfTab, tabIdentity } from '@/lib/workspace/workspace-reducer'
-import type { PaneId, TabKind, WorkspaceState, WorkspaceTab } from '@/lib/workspace/types'
+import { documentPaneFor, findTabByIdentity } from '@/lib/workspace/child-tabs'
 
 /** One open document's editor pane, ready to portal into its tab. */
 export interface DocumentPaneDescriptor {
@@ -65,23 +65,13 @@ export interface SalonModePanesProps {
   terminalActive: boolean
   /** Close a specific document (called when its child tab is closed). */
   onCloseDocument: (docId: string) => void
+  /** Save every open document before the chat's own tab closes; the first one held open, or null. */
+  onSettleDocuments: () => Promise<string | null>
   onCloseTerminal: () => void
 }
 
-/** The id of an open tab with the same identity as `kind` + `payload`, or null. */
-function findTabByIdentity(tabs: Record<string, WorkspaceTab>, kind: TabKind, payload: unknown): string | null {
-  const identity = tabIdentity({ kind, payload })
-  return Object.values(tabs).find((t) => tabIdentity(t) === identity)?.id ?? null
-}
-
-/**
- * The pane a chat's new document tab opens in: the one opposite the chat's.
- * An unsplit workspace has the chat on the left, so the document opens on the
- * right, which splits it. A chat tab not found in either pane counts as left.
- */
-export function documentPaneFor(state: WorkspaceState, chatTabId: string): PaneId {
-  return paneOfTab(state, chatTabId) === 'right' ? 'left' : 'right'
-}
+// Moved to `lib/` (5.0 port, L8); re-exported for this module's callers.
+export { documentPaneFor }
 
 export function SalonModePanes(props: SalonModePanesProps) {
   const {
@@ -98,6 +88,7 @@ export function SalonModePanes(props: SalonModePanesProps) {
     terminalContent,
     terminalActive,
     onCloseDocument,
+    onSettleDocuments,
     onCloseTerminal,
   } = props
 
@@ -110,6 +101,17 @@ export function SalonModePanes(props: SalonModePanesProps) {
   // docId -> tabId for the document child tabs this view opened.
   const docTabsRef = useRef<Map<string, string>>(new Map())
   const termTabRef = useRef<string | null>(null)
+
+  // Closing the chat's own tab takes its documents down with it. One held open
+  // (a refused save, a version yet to be chosen) holds the chat, and its tab
+  // comes forward.
+  useTabCloseGuard(async () => {
+    const held = await onSettleDocuments()
+    if (held === null) return true
+    const displayTitle = documentPanes.find((p) => p.docId === held)?.displayTitle
+    ws?.openTab('document', { chatId: parentChatId, chatDocumentId: held, displayTitle })
+    return false
+  })
 
   // Reconcile the Document child tabs with the open-document set.
   useEffect(() => {

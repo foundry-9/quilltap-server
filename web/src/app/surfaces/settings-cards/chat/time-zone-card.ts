@@ -35,7 +35,7 @@ import { fieldId } from '../shared/field-id';
               [attr.aria-describedby]="id + '-status'"
               [qtValue]="draft()"
               (qtValueChange)="draft.set($event)"
-              (blur)="commit(draft())"
+              (qtCommit)="commit(draft())"
             />
             <button
               type="button"

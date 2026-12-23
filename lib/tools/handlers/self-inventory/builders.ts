@@ -70,6 +70,7 @@ import type {
   SelfInventorySection,
 } from '../../self-inventory-tool';
 import { getErrorMessage } from '@/lib/error-utils';
+import { toolFailureText } from '@/lib/tool-failure';
 import {
   roundPercent,
   mapVaultFiles,
@@ -803,7 +804,7 @@ export async function buildLastTurnSection(
       contextWindow: null,
       utilizationPercent: null,
       loggedAt: null,
-      message: `No LLM log and profile resolution failed: ${getErrorMessage(err)}`,
+      message: `No LLM log and profile resolution failed: ${toolFailureText(err, 'self_inventory')}`,
     };
   }
 }
@@ -980,7 +981,7 @@ export async function buildVaultWrapper(
       (err) => ({
         available: false as const,
         reason: 'error' as const,
-        message: getErrorMessage(err),
+        message: toolFailureText(err, 'self_inventory'),
       })
     );
   }
@@ -989,7 +990,7 @@ export async function buildVaultWrapper(
       (err) => ({
         available: false as const,
         reason: 'error' as const,
-        message: getErrorMessage(err),
+        message: toolFailureText(err, 'self_inventory'),
       })
     );
   }
@@ -997,7 +998,7 @@ export async function buildVaultWrapper(
     out.coreFiles = await buildVaultCoreFilesSection(character).catch((err) => ({
       available: false as const,
       reason: 'error' as const,
-      message: getErrorMessage(err),
+      message: toolFailureText(err, 'self_inventory'),
     }));
   }
   return out;
@@ -1013,14 +1014,14 @@ export async function buildVaultAccessWrapper(
     out.character = await buildVaultAccessCharacterSection(character, context).catch((err) => ({
       available: false as const,
       sharedVaultsEnabled: false,
-      message: getErrorMessage(err),
+      message: toolFailureText(err, 'self_inventory'),
     }));
   }
   if (parts.groups) {
     out.groups = await buildVaultAccessGroupsSection(character.id).catch((err) => ({
       available: false as const,
       reason: 'error' as const,
-      message: getErrorMessage(err),
+      message: toolFailureText(err, 'self_inventory'),
     }));
   }
   return out;
@@ -1187,28 +1188,28 @@ export async function buildContextSection(
 
   if (parts.project) {
     out.project = await buildContextProject(context.projectId ?? chat?.projectId ?? null).catch(
-      (err) => ({ available: false as const, message: getErrorMessage(err) })
+      (err) => ({ available: false as const, message: toolFailureText(err, 'self_inventory') })
     );
   }
 
   if (parts.groups) {
     out.groups = await buildContextGroups(character.id).catch((err) => ({
       available: false as const,
-      message: getErrorMessage(err),
+      message: toolFailureText(err, 'self_inventory'),
     }));
   }
 
   if (parts.characters) {
     out.characters = await buildContextCharacters(character, chat, context.callingParticipantId).catch((err) => ({
       available: false as const,
-      message: getErrorMessage(err),
+      message: toolFailureText(err, 'self_inventory'),
     }));
   }
 
   if (parts.files) {
     out.files = await buildContextFiles(context.chatId).catch((err) => ({
       available: false as const,
-      message: getErrorMessage(err),
+      message: toolFailureText(err, 'self_inventory'),
     }));
   }
 
