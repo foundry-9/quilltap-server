@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 
 import { Icon } from '../../ui/icon';
-import { NotPortedNotice } from '../../workspace/doors';
+import { NewProjectDialog } from '../prospero/new-project-dialog';
 
 /**
  * The home page's quick actions: Start a Chat, Start Autonomous Room, New
@@ -11,8 +11,7 @@ import { NotPortedNotice } from '../../workspace/doors';
  *
  * The links are the workspace's: its link interceptor opens the New Chat
  * dialog (`NewChatDoor`) or the tab. New Project opens Prospero's dialog
- * (`components/projects/CreateProjectDialog.tsx`, lane L17), which is not
- * ported yet, so until it is the button says so.
+ * (`NewProjectDialog`), which makes the project and says so itself.
  */
 @Component({
   selector: 'qt-home-quick-actions',
@@ -37,7 +36,7 @@ import { NotPortedNotice } from '../../workspace/doors';
         <span class="sm:hidden">Auto Room</span>
       </a>
 
-      <button type="button" (click)="newProject()" class="qt-button qt-button-secondary gap-2">
+      <button type="button" (click)="newProjectDialog.open()" class="qt-button qt-button-secondary gap-2">
         <qt-icon name="folder-plus" class="w-4 h-4" />
         <span class="hidden sm:inline">New Project</span>
         <span class="sm:hidden">Project</span>
@@ -52,10 +51,5 @@ import { NotPortedNotice } from '../../workspace/doors';
   `,
 })
 export class QuickActionsRow {
-  private readonly notPorted = inject(NotPortedNotice);
-
-  /** L17's slot: its Create Project dialog opens here, over `injectCreateProject`. */
-  protected newProject(): void {
-    this.notPorted.say('The New Project dialog');
-  }
+  protected readonly newProjectDialog = inject(NewProjectDialog);
 }

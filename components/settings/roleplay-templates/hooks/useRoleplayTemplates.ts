@@ -7,10 +7,8 @@ import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { useRoleplayTemplatesQuery } from '@/lib/hooks/use-profiles'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { useChatSettingsMutation } from '@/hooks/useChatSettingsMutation'
-import { RoleplayTemplate, TemplateFormData, DelimiterFormEntry, INITIAL_FORM_DATA, EMPTY_ADD_ONS } from '../types'
-import type { TemplateDelimiter, DelimiterAddOns, UnmarkedStyle } from '@/lib/schemas/template.types'
-import { DEFAULT_TAG_TOKEN_PATTERN } from '@/lib/schemas/template.types'
-import { generateFormattingPromptHint } from '@/lib/chat/template-prompt-hint'
+import { RoleplayTemplate, TemplateFormData, INITIAL_FORM_DATA } from '../types'
+import { templatePayload, templateToFormData, withFormattingHint } from '@/lib/ui/roleplay-templates/template-form'
 
 export interface UseRoleplayTemplatesReturn {
   // Data
@@ -50,142 +48,6 @@ export interface UseRoleplayTemplatesReturn {
   // Draft a kind-aware formatting paragraph from the current delimiters and
   // append it to the editable systemPrompt.
   appendFormattingHint: () => void
-}
-
-/** Convert a TemplateDelimiter (any kind) to a form entry. */
-function delimiterToFormEntry(d: TemplateDelimiter): DelimiterFormEntry {
-  const base = {
-    name: d.name,
-    buttonName: d.buttonName,
-    style: d.style,
-    // Sensible defaults for the fields not used by this kind.
-    delimiterMode: 'single' as const,
-    delimiterOpen: '',
-    delimiterClose: '',
-    marker: '',
-    tagOpen: '[',
-    tagClose: ']',
-    tokenPattern: DEFAULT_TAG_TOKEN_PATTERN,
-    hideDelimiter: d.hideDelimiter ?? false,
-    matchCurlyQuotes: false,
-    closeOptional: false,
-    addOns: { ...EMPTY_ADD_ONS, ...(d.addOns ?? {}) },
-  }
-
-  if (d.kind === 'linePrefix') {
-    return { ...base, kind: 'linePrefix', marker: d.marker }
-  }
-  if (d.kind === 'tagPrefix') {
-    return {
-      ...base,
-      kind: 'tagPrefix',
-      delimiterMode: 'pair',
-      tagOpen: d.open,
-      tagClose: d.close,
-      tokenPattern: d.tokenPattern || DEFAULT_TAG_TOKEN_PATTERN,
-    }
-  }
-
-  // wrap
-  const isPair = Array.isArray(d.delimiters)
-  return {
-    ...base,
-    kind: 'wrap',
-    delimiterMode: isPair ? 'pair' : 'single',
-    delimiterOpen: isPair ? (d.delimiters as [string, string])[0] : (d.delimiters as string),
-    delimiterClose: isPair ? (d.delimiters as [string, string])[1] : (d.delimiters as string),
-    matchCurlyQuotes: d.matchCurlyQuotes ?? false,
-    closeOptional: d.closeOptional ?? false,
-  }
-}
-
-/** True if any add-on is non-default (so it's worth persisting). */
-function hasAnyAddOn(a: DelimiterAddOns): boolean {
-  return a.bold || a.italic || a.reverse || a.underline !== 'none' || a.border !== 'none' || a.font !== ''
-}
-
-/**
- * The hide/add-on decorations for a form entry, omitted when at their defaults so
- * simple delimiters stay lean in storage and exports.
- */
-function decorationsFor(e: DelimiterFormEntry): { hideDelimiter?: boolean; addOns?: DelimiterAddOns } {
-  return {
-    ...(e.hideDelimiter ? { hideDelimiter: true } : {}),
-    ...(hasAnyAddOn(e.addOns) ? { addOns: e.addOns } : {}),
-  }
-}
-
-/** Convert form entries back to a TemplateDelimiter array, filtering empties. */
-function formEntriesToDelimiters(entries: DelimiterFormEntry[]): TemplateDelimiter[] {
-  return entries
-    .filter(e => e.name.trim() && e.buttonName.trim())
-    .map((e): TemplateDelimiter => {
-      const name = e.name.trim()
-      const buttonName = e.buttonName.trim()
-      const style = e.style.trim() || 'qt-chat-narration'
-      const deco = decorationsFor(e)
-
-      if (e.kind === 'linePrefix') {
-        return { kind: 'linePrefix', name, buttonName, marker: e.marker, style, ...deco }
-      }
-      if (e.kind === 'tagPrefix') {
-        return {
-          kind: 'tagPrefix',
-          name,
-          buttonName,
-          open: e.tagOpen,
-          close: e.tagClose,
-          tokenPattern: e.tokenPattern.trim() || undefined,
-          style,
-          ...deco,
-        }
-      }
-      return {
-        kind: 'wrap',
-        name,
-        buttonName,
-        delimiters: e.delimiterMode === 'pair'
-          ? [e.delimiterOpen, e.delimiterClose] as [string, string]
-          : e.delimiterOpen,
-        style,
-        ...deco,
-        ...(e.matchCurlyQuotes ? { matchCurlyQuotes: true } : {}),
-        ...(e.closeOptional ? { closeOptional: true } : {}),
-      }
-    })
-}
-
-/** The form's narration choice as stored: a string, a pair, or null (unmarked prose). */
-function narrationFromForm(f: TemplateFormData): string | [string, string] | null {
-  if (f.narrationDelimiterMode === 'none') return null
-  return f.narrationDelimiterMode === 'pair' ? [f.narrationOpen, f.narrationClose] : f.narrationOpen
-}
-
-/** The form's unmarked-text style as stored, or null when unstyled. */
-function unmarkedFromForm(f: TemplateFormData): UnmarkedStyle | null {
-  if (!f.unmarkedEnabled) return null
-  const style = f.unmarkedStyle.trim() || 'qt-roleplay-plain'
-  return hasAnyAddOn(f.unmarkedAddOns) ? { style, addOns: f.unmarkedAddOns } : { style }
-}
-
-/** Populate the form from a stored template (edit and copy-as-new share it). */
-function templateToFormData(template: RoleplayTemplate, name: string): TemplateFormData {
-  const delimiters = template.narrationDelimiters
-  const isPair = Array.isArray(delimiters)
-  const unmarked = template.unmarkedStyle ?? null
-  return {
-    name,
-    description: template.description || '',
-    systemPrompt: template.systemPrompt,
-    narrationDelimiterMode: delimiters === null ? 'none' : isPair ? 'pair' : 'single',
-    narrationOpen: isPair ? delimiters[0] : (delimiters || '*'),
-    narrationClose: isPair ? delimiters[1] : (delimiters || '*'),
-    delimiters: (template.delimiters || []).map(delimiterToFormEntry),
-    unmarkedEnabled: unmarked !== null,
-    unmarkedStyle: unmarked?.style ?? INITIAL_FORM_DATA.unmarkedStyle,
-    unmarkedAddOns: { ...EMPTY_ADD_ONS, ...(unmarked?.addOns ?? {}) },
-    markdownAsterisks: template.markdownAsterisks ?? true,
-  }
 }
 
 export function useRoleplayTemplates(): UseRoleplayTemplatesReturn {
@@ -271,15 +133,7 @@ export function useRoleplayTemplates(): UseRoleplayTemplatesReturn {
       setSaving(true)
       setSaveError(null)
 
-      const payload = {
-        name: formData.name,
-        description: formData.description,
-        systemPrompt: formData.systemPrompt,
-        narrationDelimiters: narrationFromForm(formData),
-        delimiters: formEntriesToDelimiters(formData.delimiters),
-        unmarkedStyle: unmarkedFromForm(formData),
-        markdownAsterisks: formData.markdownAsterisks,
-      }
+      const payload = templatePayload(formData)
 
       await saveMutation.mutateAsync({ id: editingTemplate?.id ?? null, payload })
       setSuccess(editingTemplate ? 'Template updated successfully' : 'Template created successfully')
@@ -315,16 +169,7 @@ export function useRoleplayTemplates(): UseRoleplayTemplatesReturn {
   }
 
   const appendFormattingHint = useCallback(() => {
-    setFormData(prev => {
-      const hint = generateFormattingPromptHint(
-        formEntriesToDelimiters(prev.delimiters),
-        narrationFromForm(prev),
-        { markdownAsterisks: prev.markdownAsterisks },
-      )
-      if (!hint) return prev
-      const separator = prev.systemPrompt.trim() ? '\n\n' : ''
-      return { ...prev, systemPrompt: prev.systemPrompt + separator + hint }
-    })
+    setFormData(withFormattingHint)
   }, [])
 
   const handleCopyAsNew = (template: RoleplayTemplate) => {

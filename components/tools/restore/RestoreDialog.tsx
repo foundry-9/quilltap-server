@@ -4,11 +4,9 @@ import { WizardModal, wizardStep } from '@/components/ui/WizardModal'
 import { useRestoreData } from './hooks/useRestoreData'
 import { RestoreItemSelector } from './RestoreItemSelector'
 import { RestoreProgress } from './RestoreProgress'
-import type { RestoreDialogProps, RestoreStep } from './types'
+import { RESTORE_STEPS } from '@/lib/ui/restore/types'
+import type { RestoreDialogProps } from './types'
 import { Spinner } from '@/components/ui/Spinner'
-
-/** The restore wizard's steps, in order. */
-const RESTORE_STEPS: ReadonlyArray<RestoreStep> = ['source', 'preview', 'mode', 'progress']
 
 function LoadingSpinner({ size = 4 }: { size?: number }) {
   return (

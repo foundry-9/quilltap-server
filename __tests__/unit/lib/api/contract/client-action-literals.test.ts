@@ -24,6 +24,7 @@ const ROOTS = ['app', 'components', 'hooks', 'lib', 'web/src', 'plugins/dist', '
 /** Files that build `?action=${…}`, the route each calls, and every name their callers pass. */
 const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }>> = {
   'app/prospero/[id]/hooks/useProjectDetail.ts': [{ route: '/api/v1/projects/[id]', actions: ['add-character', 'remove-character'] }],
+  'web/src/app/surfaces/prospero/project-detail-data.ts': [{ route: '/api/v1/projects/[id]', actions: ['add-character', 'remove-character'] }],
   'lib/ui/salon/chat-actions.ts': [
     {
       route: '/api/v1/chats/[id]',
@@ -59,6 +60,9 @@ const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }
   'hooks/useAutonomousRoomAction.ts': [{ route: '/api/v1/chats/[id]/autonomous-room', actions: ['start', 'pause', 'stop', 'resume'] }],
   'web/src/app/surfaces/aurora/aurora-view.ts': [{ route: '/api/v1/characters/[id]', actions: ['favorite', 'toggle-controlled-by', 'toggle-carina'] }],
   'web/src/app/surfaces/aurora/groups/group-members-data.ts': [{ route: '/api/v1/groups/[id]', actions: ['addMember', 'removeMember'] }],
+  'web/src/app/surfaces/settings-providers/cards/embedding-profiles-card.ts': [{ route: '/api/v1/embedding-profiles/[id]', actions: ['refit', 'reindex'] }],
+  'web/src/app/surfaces/settings-providers/plugins/plugins-card.ts': [{ route: '/api/v1/plugins', actions: ['install', 'uninstall'] }],
+  'web/src/app/surfaces/settings-providers/profiles/model-manager-modal.ts': [{ route: '/api/v1/models', actions: ['load', 'unload', 'download', 'remove'] }],
   'web/src/app/workspace/autonomous-room-badges.ts': [{ route: '/api/v1/chats/[id]/autonomous-room', actions: ['start', 'pause', 'stop', 'resume'] }],
   'web/src/app/workspace/tasks-queue/tasks-queue.ts': [{ route: '/api/v1/system/tools', actions: ['tasks-queue-start', 'tasks-queue-stop'] }],
   'lib/hooks/use-atlas.ts': [{ route: '/api/v1/atlas', actions: ['move-to-tier', 'copy-to-tier'] }],
@@ -71,11 +75,13 @@ const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }
     { route: '/api/v1/inventory', actions: ['move-to-tier', 'copy-to-tier'] },
     { route: '/api/v1/chats/[id]', actions: ['inventory-equip', 'inventory-unequip', 'inventory-reset-defaults', 'inventory-give'] },
   ],
+  'web/src/app/surfaces/wardrobe/wardrobe-transfer-dialog.ts': [{ route: '/api/v1/wardrobe', actions: ['move-to-tier', 'copy-to-tier'] }],
   'lib/hooks/use-disguises.ts': [
     { route: '/api/v1/disguises', actions: ['move-to-tier', 'copy-to-tier'] },
     { route: '/api/v1/disguises/[disguiseId]', actions: ['held-mail', 'discard-held-mail'] },
     { route: '/api/v1/characters/[id]/disguises/[disguiseId]', actions: ['held-mail', 'discard-held-mail'] },
   ],
+  'web/src/app/surfaces/disguises/disguises-data.ts': [{ route: '/api/v1/disguises', actions: ['move-to-tier', 'copy-to-tier'] }],
   'packages/quilltap/lib/db-commands.js': [{ route: '/api/v1/characters/[id]', actions: ['archive', 'rehydrate'] }],
   'packages/quilltap/lib/docs-commands.js': [
     {

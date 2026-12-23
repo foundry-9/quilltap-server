@@ -6,20 +6,9 @@
  * @module components/scenarios/types
  */
 
-export interface Scenario {
-  path: string
-  filename: string
-  name: string
-  description?: string
-  isDefault: boolean
-  rawIsDefault: boolean
-  /** True when the file carries `archived: true`. Absence of the key means active. */
-  archived: boolean
-  body: string
-  lastModified: string
-  createdAt: string
-  updatedAt: string
-}
+import type { Scenario } from '@/lib/ui/scenario/scenario-file'
+
+export type { Scenario }
 
 export interface ScenarioMutator {
   scenarios: Scenario[]

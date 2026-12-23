@@ -16,7 +16,10 @@
 import { SettingsCard } from '@/components/ui/SettingsCard'
 import type { ChatSettings, ImageProfile } from './types'
 import { DEFAULT_WARDROBE_IMAGE_SETTINGS } from './types'
+import { wardrobeImageProfileLabel } from '@/lib/ui/settings/card-fields'
 import { pickProfile } from '@/lib/profiles/pick'
+
+export { wardrobeImageProfileLabel }
 
 export interface WardrobeImageSettingsProps {
   settings: ChatSettings
@@ -25,12 +28,6 @@ export interface WardrobeImageSettingsProps {
   imageProfiles: ImageProfile[]
   onProfileChange: (profileId: string | null) => Promise<void>
   onGenerateFromToolsChange: (enabled: boolean) => Promise<void>
-}
-
-/** One profile's line in the picker, with the uncensored desks marked. */
-export function wardrobeImageProfileLabel(profile: ImageProfile): string {
-  const base = `${profile.name} (${profile.provider} - ${profile.modelName})`
-  return profile.isDangerousCompatible ? `${base} (uncensored)` : base
 }
 
 export function WardrobeImageSettings({

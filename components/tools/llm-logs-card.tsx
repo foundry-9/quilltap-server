@@ -9,6 +9,7 @@ import type { LLMLog } from '@/lib/schemas/types'
 import type { LLMLogListResponse } from '@/lib/api/contract/responses/llm-logs'
 import { getErrorMessage } from '@/lib/error-utils'
 import LLMLogViewerModal from '@/components/chat/LLMLogViewerModal'
+import { logTypeLabel as getTypeLabel } from '@/lib/llm/log-type-label'
 import { formatDateTime } from '@/lib/format-time'
 import { activateOnKey } from '@/components/ui/activate-on-key'
 import { Spinner } from '@/components/ui/Spinner'
@@ -31,29 +32,6 @@ export default function LLMLogsCard() {
 
   const formatDate = (dateString: string): string =>
     formatDateTime(dateString, { includeYear: false })
-
-  const getTypeLabel = (type: string): string => {
-    const labels: Record<string, string> = {
-      'CHAT_MESSAGE': 'Chat',
-      'TOOL_CONTINUATION': 'Tool',
-      'MEMORY_EXTRACTION': 'Memory',
-      'TITLE_GENERATION': 'Title',
-      'CONTEXT_COMPRESSION': 'Compression',
-      'SUMMARIZATION': 'Summary',
-      'IMAGE_PROMPT_CRAFTING': 'Image Prompt',
-      'CHARACTER_WIZARD': 'Wizard',
-      'IMAGE_DESCRIPTION': 'Image Desc',
-      'CUSTOM_TOOL_CONSULT': 'Custom Tool',
-      'CUSTOM_TOOL_RESEARCH': 'Custom Tool Research',
-      'VOICE_REWRITE': 'Voice Rewrite',
-      'SCENARIO_BUILDER': 'Scenario Builder',
-      'STORYTELLER_BID': 'Storyteller Bid',
-      'ATLAS_LORE_DRAFT': 'Atlas Lore Draft',
-      'WARDROBE_INSTRUCTION_DESIGN': 'Wardrobe Design',
-      'HISTORY': 'History',
-    }
-    return labels[type] || type
-  }
 
   return (
     <div className="qt-card p-6">

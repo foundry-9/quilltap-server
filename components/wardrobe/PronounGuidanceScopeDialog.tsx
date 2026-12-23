@@ -14,8 +14,7 @@
  */
 
 import { BaseModal } from '@/components/ui/BaseModal'
-import { pluralize } from '@/lib/folder-browser/view'
-import { standardPronounLabel } from '@/lib/characters/pronoun-presets'
+import { pronounGuidanceScopeQuestion } from '@/lib/ui/wardrobe/pronoun-guidance-wording'
 import type { PronounGuidanceChange, PronounGuidanceComponentMode } from '@/lib/schemas/wardrobe.types'
 
 export interface PronounGuidanceScopeDialogProps {
@@ -32,18 +31,7 @@ export interface PronounGuidanceScopeDialogProps {
   onCancel: () => void
 }
 
-/** The question itself, by what was chosen in the menu. */
-export function pronounGuidanceScopeQuestion(title: string, change: PronounGuidanceChange, changing: number): string {
-  const pieces = pluralize(changing, 'piece')
-  switch (change.op) {
-    case 'add':
-      return `"${title}" is henceforth cut for ${standardPronounLabel(change.subject)}. Shall its ${pieces} be marked likewise, or is the ensemble alone to bear the label?`
-    case 'remove':
-      return `"${title}" is no longer cut for ${standardPronounLabel(change.subject)}. Shall the same be struck from its ${pieces}, or only from the ensemble?`
-    case 'clear':
-      return `"${title}" is to be offered to one and all. Shall its ${pieces} be freed of ${changing === 1 ? 'its' : 'their'} guidance as well?`
-  }
-}
+export { pronounGuidanceScopeQuestion }
 
 export function PronounGuidanceScopeDialog({
   title,

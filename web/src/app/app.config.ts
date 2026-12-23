@@ -9,6 +9,7 @@ import { provideNavPanels } from './surfaces/home/nav-panels';
 import { NewChatDialogs } from './surfaces/new-chat/new-chat-dialogs';
 import { ImageGenerationDialogs } from './surfaces/generate-image/image-generation-dialogs';
 import { ImageGenerationDoor } from './surfaces/library/doors';
+import { provideQtapDocumentLinks } from './surfaces/qtap-links/dress-qtap-links';
 import { ToastService } from './ui/toast.service';
 import { NewChatDoor } from './workspace/doors';
 import { provideThemeSettingsOpener } from './workspace/startup-routes';
@@ -39,5 +40,7 @@ export const appConfig: ApplicationConfig = {
     { provide: NewChatDoor, useExisting: NewChatDialogs },
     // The image upload dialog's "Generate with AI" opens the quick Generate Image dialog.
     { provide: ImageGenerationDoor, useExisting: ImageGenerationDialogs },
+    // A `qtap://` link in a Library document opens what it names (lane L24).
+    provideQtapDocumentLinks(),
   ],
 };

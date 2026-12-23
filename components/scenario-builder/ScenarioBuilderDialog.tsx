@@ -15,7 +15,6 @@
  * and Use / Save stay enabled whatever the provider did.
  */
 
-import { truncateText } from '@/lib/utils/truncate-text'
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import BaseModal from '@/components/ui/BaseModal'
@@ -25,8 +24,7 @@ import { useConnectionProfiles } from '@/hooks/useConnectionProfiles'
 import { profileCanSearchWeb } from '@/lib/llm/profile-web-reach'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
-import { STAFF_AVATARS } from '@/lib/chat/staff-display-names'
-import type { AgentStreamToolCall } from '@/components/agent-stream/parse-agent-stream'
+import { HOST_AVATAR, defaultSceneName, describeHostActivity } from '@/lib/ui/scenario/scenario-builder'
 import { AgentRunProgress } from '@/components/agent-stream/AgentRunProgress'
 import { pickToolProfileId } from '@/components/agent-stream/pick-tool-profile'
 import { useScenarioBuilderRun } from './hooks/useScenarioBuilderRun'
@@ -36,6 +34,8 @@ import {
   type SaveScenarioTargetKey,
   type ScenarioBuilderCastMember,
 } from './SaveScenarioDialog'
+
+export { describeHostActivity }
 
 export type {
   SavedScenarioTarget,
@@ -64,45 +64,6 @@ export interface ScenarioBuilderDialogProps {
   saveTargets?: 'cast' | 'everywhere'
   /** The home Save preselects. */
   defaultSaveTarget?: SaveScenarioTargetKey
-}
-
-const HOST_AVATAR = STAFF_AVATARS.host ?? '/images/avatars/host-avatar.webp'
-
-/** One line of the Host's activity, by tool — the argument shown is the most telling one. */
-export function describeHostActivity(call: Pick<AgentStreamToolCall, 'name' | 'arguments'>): string {
-  const args = call.arguments ?? {}
-  const str = (key: string) => (typeof args[key] === 'string' ? (args[key] as string) : '')
-  // Queries go inside the Host's own quotation marks; strip any the model added.
-  const quoted = (key: string) => `“${str(key).trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')}”`
-  switch (call.name) {
-    case 'search_web':
-      return `Consulting the wider world about ${quoted('query')}`
-    case 'curl':
-      return `Reading ${str('url') || 'a page from the wider world'}`
-    case 'search':
-      return `Leafing through the stores for ${quoted('query')}`
-    case 'find_documents':
-      return str('text')
-        ? `Asking after documents about ${quoted('text')}`
-        : str('name')
-          ? `Asking after a document named ${quoted('name')}`
-          : 'Asking after the documents on hand'
-    case 'list_documents':
-      return `Surveying the shelves${str('folder') ? ` of ${str('folder')}` : str('store') ? ` of ${str('store')}` : ''}`
-    case 'doc_read_file':
-      return `Opening ${str('path') || str('uri') || 'a document'}`
-    case 'doc_grep':
-      return `Hunting through the papers for ${quoted('query')}`
-    case 'doc_list_files':
-      return `Surveying the shelves${str('folder') ? ` of ${str('folder')}` : ''}`
-    case 'doc_read_frontmatter':
-    case 'doc_read_heading':
-      return `Consulting ${str('path') || str('uri') || 'a document'}`
-    case 'submit_final_response':
-      return 'Setting the scene down on paper'
-    default:
-      return `Busying himself with ${call.name}`
-  }
 }
 
 export function ScenarioBuilderDialog({
@@ -198,7 +159,7 @@ export function ScenarioBuilderDialog({
     onClose()
   }
 
-  const defaultSaveName = truncateText([location.trim(), time.trim()].filter(Boolean).join(' — '), 100, { ellipsis: '' })
+  const defaultSaveName = defaultSceneName(location, time)
 
   const footer =
     view === 'inputs' ? (
@@ -465,7 +426,7 @@ export function ScenarioBuilderDialog({
           isOpen={saveOpen}
           onClose={() => setSaveOpen(false)}
           body={draft}
-          defaultName={defaultSaveName || 'A scene set by the Host'}
+          defaultName={defaultSaveName}
           projectId={projectId}
           projectName={projectName}
           cast={cast}

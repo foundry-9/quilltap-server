@@ -7,51 +7,7 @@ import { showAlert } from '@/lib/alert'
 import { errorSentence } from '@/lib/api/contract/errors'
 import { getErrorMessage } from '@/lib/error-utils'
 import { clientUuid } from '@/lib/utils/client-uuid'
-
-interface ReplacementPair {
-  id: string
-  oldValue: string
-  newValue: string
-  caseSensitive: boolean
-}
-
-interface ReplacementResult {
-  field: string
-  location: string
-  oldText: string
-  newText: string
-  context?: string
-}
-
-interface RenameSummary {
-  characterFields: number
-  physicalDescriptions: number
-  memories: number
-  chatTitles: number
-  chatMessages: number
-  total: number
-}
-
-interface RenamePreviewResponse {
-  characterId: string
-  characterName: string
-  dryRun: boolean
-  replacements: ReplacementResult[]
-  summary: RenameSummary
-  errors?: string[]
-}
-
-interface RenameReplacementBody {
-  oldValue: string
-  newValue: string
-  caseSensitive: boolean
-}
-
-interface RenameRequestBody {
-  dryRun: boolean
-  additionalReplacements: RenameReplacementBody[]
-  primaryRename?: RenameReplacementBody
-}
+import type { RenamePreviewResponse, RenameRequestBody, ReplacementPair } from '@/lib/ui/character/rename'
 
 interface RenameReplaceTabProps {
   characterId: string

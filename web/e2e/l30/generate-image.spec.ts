@@ -171,5 +171,7 @@ test('the parts of the studio stand apart', async ({ page, instance, provider })
   const options = page.locator('.qt-card', { hasText: 'Options for this picture' }).last();
   await expect.poll(() => gap(options, page.getByText('Quick Insert'))).toBe(16);
   // The search and the prompt share a row at this width.
-  expect((await box(promptBox(page))).x).toBeGreaterThan((await box(page.getByRole('button', { name: 'Other Characters...' }))).x + 150);
+  await expect
+    .poll(async () => (await box(promptBox(page))).x - (await box(page.getByRole('button', { name: 'Other Characters...' }))).x)
+    .toBeGreaterThan(150);
 });

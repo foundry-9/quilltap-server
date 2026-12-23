@@ -6,33 +6,9 @@ import { getErrorMessage } from '@/lib/error-utils'
 import { Icon } from '@/components/ui/icon'
 import { WizardModal } from '@/components/ui/WizardModal'
 import { DestructiveActions } from '@/components/ui/DestructiveActions'
-import type { DeleteSummary } from '@/lib/backup/restore-service'
+import { SUMMARY_ROWS, TEMPLATE_ROWS, getTotalCount, type DeleteSummary } from '@/lib/backup/delete-summary'
 import { Spinner } from '@/components/ui/Spinner'
 import { errorSentence } from '@/lib/api/contract/errors'
-
-/** The counted rows of a delete summary, in display order (templates follow separately). */
-const SUMMARY_ROWS: ReadonlyArray<{ label: string; count: (summary: DeleteSummary) => number }> = [
-  { label: 'Characters', count: (s) => s.characters },
-  { label: 'Chats', count: (s) => s.chats },
-  { label: 'Projects', count: (s) => s.projects },
-  { label: 'Tags', count: (s) => s.tags },
-  { label: 'Files', count: (s) => s.files },
-  { label: 'Memories', count: (s) => s.memories },
-  { label: 'API Keys', count: (s) => s.apiKeys },
-  { label: 'Connection Profiles', count: (s) => s.profiles.connection },
-  { label: 'Image Profiles', count: (s) => s.profiles.image },
-  { label: 'Embedding Profiles', count: (s) => s.profiles.embedding },
-]
-
-const TEMPLATE_ROWS: ReadonlyArray<{ label: string; count: (summary: DeleteSummary) => number }> = [
-  { label: 'Prompt Templates', count: (s) => s.templates.prompt },
-  { label: 'Roleplay Templates', count: (s) => s.templates.roleplay },
-]
-
-/** Everything the deletion removes (archive bundles are reported apart). */
-function getTotalCount(summary: DeleteSummary): number {
-  return [...SUMMARY_ROWS, ...TEMPLATE_ROWS].reduce((sum, row) => sum + row.count(summary), 0)
-}
 
 function SummaryRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (

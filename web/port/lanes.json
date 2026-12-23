@@ -31,7 +31,7 @@
     "L21": {"title":"Settings: the page, the registry and appearance","angular":["web/src/app/surfaces/settings"]},
     "L22": {"title":"Settings: providers, profiles and plugins","angular":["web/src/app/surfaces/settings-providers"]},
     "L23": {"title":"Settings: chat, memory, the Concierge and the system","angular":["web/src/app/surfaces/settings-cards"]},
-    "L24": {"title":"Backup, restore, import and export","angular":["web/src/app/surfaces/settings-data"]},
+    "L24": {"title":"Backup, restore, import and export","angular":["web/src/app/surfaces/settings-data","web/src/app/surfaces/qtap-links"]},
     "L25": {"title":"The setup wizard in Settings","angular":["web/src/app/surfaces/settings-wizard"]},
     "L26": {"title":"The Brahma Console","angular":["web/src/app/surfaces/brahma"]},
     "L27": {"title":"Pascal's Workbench","angular":["web/src/app/surfaces/custom-tools"]},

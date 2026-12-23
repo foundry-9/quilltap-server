@@ -21,7 +21,7 @@ import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import type { Project } from '../types'
 import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
 import { Icon } from '@/components/ui/icon'
-import { compareTitles } from '@/lib/utils/title-sort'
+import { rosterCandidates, visibleRoster } from '@/lib/projects/project-page'
 
 interface CharacterOption {
   id: string
@@ -60,27 +60,18 @@ export function CharactersCard({
   const rosterEditable = !project.allowAnyCharacter
 
   // Filter characters based on quick-hide rules, deduping any repeated ids
-  const visibleCharacters = useMemo(() => {
-    const seen = new Set<string>()
-    return project.characterRoster.filter(char => {
-      if (!char.id || seen.has(char.id)) return false
-      seen.add(char.id)
-      return !shouldHideByIds(char.tags || [])
-    })
-  }, [project.characterRoster, shouldHideByIds])
+  const visibleCharacters = useMemo(
+    () => visibleRoster(project.characterRoster, shouldHideByIds),
+    [project.characterRoster, shouldHideByIds],
+  )
 
   // Every live (non-archived) character, fetched only while the picker is open.
   const { data: charactersData, isLoading: charactersLoading } = useCharactersList<CharacterOption>(undefined, { enabled: expanded && rosterEditable && pickerOpen })
 
-  const candidates = useMemo(() => {
-    const onRoster = new Set(project.characterRoster.map(c => c.id))
-    const term = search.trim().toLowerCase()
-    return (charactersData ?? [])
-      .filter(c => !onRoster.has(c.id))
-      .filter(c => !shouldHideByIds(c.tags || []))
-      .filter(c => !term || c.name.toLowerCase().includes(term) || (c.title ?? '').toLowerCase().includes(term))
-      .sort((a, b) => compareTitles(a.name, b.name))
-  }, [charactersData, project.characterRoster, search, shouldHideByIds])
+  const candidates = useMemo(
+    () => rosterCandidates(charactersData ?? [], project.characterRoster, search, shouldHideByIds),
+    [charactersData, project.characterRoster, search, shouldHideByIds],
+  )
 
   const handleAdd = async (characterId: string) => {
     setAddingId(characterId)

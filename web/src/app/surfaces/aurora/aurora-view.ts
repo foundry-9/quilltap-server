@@ -19,9 +19,9 @@ import { Icon } from '../../ui/icon';
 import { PageTitle } from '../../ui/page-title';
 import { HIDES_BY_TAGS } from '../../ui/quick-hide-rule';
 import { ToastService } from '../../ui/toast.service';
-import { NotPortedNotice } from '../../workspace/doors';
-import { injectWorkspaceNavigate } from '../../workspace/workspace-navigate';
 import { WorkspaceTabRef, inTabDrilldown } from '../../workspace/workspace-tab';
+import { CharacterPage } from '../character/character-page';
+import { DisguisesDialog } from '../disguises/disguises-dialog';
 import { CharacterCard, type CardProfile, type CharacterSwitch } from './character-card';
 import { CharacterDeleteDialog } from './character-delete-dialog';
 import { CharacterImportDialog } from './character-import-dialog';
@@ -47,9 +47,9 @@ const WITH_ARCHIVED: CharactersListFilters = { archived: 'include' };
  * The Characters tab: the groups, every character as a card, and what is done
  * to them from the shelf. The port of `AuroraView` (`app/aurora/AuroraView.tsx`).
  *
- * A group opens in place, over the list, and the tab's payload may ask for one
- * (`/aurora/groups/<id>`). A character opens in its own tab; React draws the
- * character page in place of the list instead (`web/port/L10/divergences.md`).
+ * A character or a group opens in place of the list, and Back returns to it.
+ * The tab's payload may ask for a group (`/aurora/groups/<id>`); a character's
+ * own address opens the `character` tab instead (lane L11).
  */
 @Component({
   selector: 'qt-aurora-view',
@@ -58,6 +58,7 @@ const WITH_ARCHIVED: CharactersListFilters = { archived: 'include' };
     CharacterCard,
     CharacterDeleteDialog,
     CharacterImportDialog,
+    CharacterPage,
     CreateGroupDialog,
     EmptyStatePanel,
     GroupDetail,
@@ -69,7 +70,16 @@ const WITH_ARCHIVED: CharactersListFilters = { archived: 'include' };
   ],
   host: { class: 'contents' },
   template: `
-    @if (drilldown.selectedId()) {
+    @if (openCharacter(); as opened) {
+      <!-- Tracked by its id, so another character makes a new page and carries no draft across. -->
+      @for (id of [opened.id]; track id) {
+        @defer (on immediate) {
+          <qt-character-page [characterId]="id" [openChat]="opened.chat" (back)="openCharacter.set(null)" />
+        } @placeholder {
+          <p class="qt-text-muted p-8 text-center">Loading character…</p>
+        }
+      }
+    } @else if (drilldown.selectedId()) {
       <!-- Tracked by its id, so a deep link to another group makes a new page and carries no draft across. -->
       @for (groupId of [drilldown.selectedId()]; track groupId) {
         @defer (on immediate) {
@@ -124,7 +134,7 @@ const WITH_ARCHIVED: CharactersListFilters = { archived: 'include' };
               type="button"
               class="qt-button qt-toolbar-button"
               title="The library of false faces: General's shelf, and every character's, group's and project's"
-              (click)="notPorted.say('The Disguises library')"
+              (click)="disguises.open()"
             >
               <qt-icon name="mask" class="w-4 h-4" />
               Disguises
@@ -163,7 +173,8 @@ const WITH_ARCHIVED: CharactersListFilters = { archived: 'include' };
               <qt-character-card
                 [character]="character"
                 [profile]="profileOf(character)"
-                (opened)="navigate('/aurora/' + character.id)"
+                (opened)="openCharacter.set({ id: character.id, chat: false })"
+                (chatAsked)="openCharacter.set({ id: character.id, chat: true })"
                 (switched)="flip(character.id, $event)"
                 (deleteAsked)="deleting.set(character)"
               />
@@ -211,11 +222,12 @@ export class AuroraView {
   private readonly dialogs = inject(DialogService);
   private readonly hidesByTags = inject(HIDES_BY_TAGS);
   private readonly tab = inject(WorkspaceTabRef, { optional: true });
-  protected readonly notPorted = inject(NotPortedNotice);
-  protected readonly navigate = injectWorkspaceNavigate();
+  protected readonly disguises = inject(DisguisesDialog);
   protected readonly backgroundStyle = injectSubsystemBackgroundStyle('aurora');
 
   protected readonly drilldown = inTabDrilldown(() => (this.tab?.tab().payload as AuroraTabPayload | undefined)?.groupId);
+  /** The character shown in place of the shelf, and whether New Chat opens over it. */
+  protected readonly openCharacter = signal<{ id: string; chat: boolean } | null>(null);
   protected readonly groups = injectAuroraGroups();
 
   protected readonly openDialog = signal<'import' | 'reset' | 'summon' | 'group' | null>(null);

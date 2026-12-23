@@ -1,6 +1,18 @@
-import { ChangeDetectionStrategy, Component, Directive, computed, contentChild, input, output } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  Directive,
+  ElementRef,
+  afterRenderEffect,
+  computed,
+  contentChild,
+  input,
+  output,
+  viewChild,
+} from '@angular/core';
 
-import { Modal, ModalFooter, type ModalSize } from './modal';
+import { Modal, ModalFooter, ModalTitleIcon, type ModalSize } from './modal';
+import { Spinner } from './spinner';
 
 export { wizardStep } from '@/lib/ui/wizard-step';
 
@@ -8,6 +20,15 @@ export { wizardStep } from '@/lib/ui/wizard-step';
 export interface WizardPrimaryAction {
   label: string;
   disabled?: boolean;
+  /** Draws a spinner before the label, with these size classes (`w-4 h-4`). */
+  spinner?: string;
+  /**
+   * The action writes over the person's data, so only a press of its own may
+   * run it. It is drawn as a button of its own: the Next that led here is gone,
+   * and focus goes to the dialog rather than waiting on the new button for a
+   * second Enter. The second half of a double click does nothing.
+   */
+  guarded?: boolean;
 }
 
 /** Replaces the wizard's whole standard footer: `<ng-container qtWizardFooter>…</ng-container>`. */
@@ -22,12 +43,13 @@ export class WizardFooter {}
  *
  * `primary` names the forward action and `(primaryClicked)` answers it; Back
  * shows when `showBack` is set. A footer of the wizard's own is
- * `<ng-container qtWizardFooter>…</ng-container>`; `noFooter` shows none.
+ * `<ng-container qtWizardFooter>…</ng-container>`; `noFooter` shows none. An icon
+ * before the title is `<span qtModalTitleIcon>…</span>`.
  */
 @Component({
   selector: 'qt-wizard-modal',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Modal, ModalFooter],
+  imports: [Modal, ModalFooter, ModalTitleIcon, Spinner],
   host: { class: 'contents', '[attr.role]': 'null', '[attr.title]': 'null' },
   template: `
     <qt-modal
@@ -45,6 +67,9 @@ export class WizardFooter {}
       [hideFooter]="noFooter()"
       (closed)="closed.emit()"
     >
+      @if (titleIcon()) {
+        <ng-container qtModalTitleIcon><ng-content select="[qtModalTitleIcon]" /></ng-container>
+      }
       <ng-content />
       <ng-container qtModalFooter>
           @if (customFooter()) {
@@ -66,14 +91,19 @@ export class WizardFooter {}
               <button type="button" class="qt-button qt-button-secondary" [disabled]="busy()" (click)="closed.emit()">
                 {{ cancelLabel() }}
               </button>
-              @if (primary(); as forward) {
+              <!-- Tracked by the guard, so a guarded action never takes over the button before it. -->
+              @for (action of forward(); track action.guarded ?? false) {
                 <button
+                  #forwardButton
                   type="button"
                   class="qt-button qt-button-primary"
-                  [disabled]="forward.disabled ?? false"
-                  (click)="primaryClicked.emit()"
+                  [disabled]="action.disabled ?? false"
+                  (click)="press(action, $event)"
                 >
-                  {{ forward.label }}
+                  @if (action.spinner) {
+                    <qt-spinner [svgClass]="action.spinner" />
+                  }
+                  {{ action.label }}
                 </button>
               }
             }
@@ -124,8 +154,10 @@ export class WizardModal {
   readonly closed = output<void>();
   readonly finished = output<void>();
   readonly back = output<void>();
-  readonly primaryClicked = output<void>();
+  /** The forward button was pressed; carries the action it was drawn for. */
+  readonly primaryClicked = output<WizardPrimaryAction>();
 
+  protected readonly titleIcon = contentChild(ModalTitleIcon);
   protected readonly customFooter = contentChild(WizardFooter);
 
   protected readonly subtitle = computed(() => {
@@ -136,6 +168,30 @@ export class WizardModal {
   protected readonly footerClasses = computed(
     () => `qt-dialog-footer-default flex gap-3 flex-shrink-0 ${this.showBack() || this.done() ? 'justify-between' : ''}`,
   );
+
+  protected readonly forward = computed(() => {
+    const action = this.primary();
+    return action ? [action] : [];
+  });
+  private readonly forwardButton = viewChild<ElementRef<HTMLElement>>('forwardButton');
+
+  constructor() {
+    // The button a guarded action replaced took the focus with it: give it to the dialog.
+    let guarded = false;
+    afterRenderEffect(() => {
+      const button = this.forwardButton()?.nativeElement;
+      const now = this.primary()?.guarded ?? false;
+      const arrived = now && !guarded;
+      guarded = now;
+      if (!arrived || !button) return;
+      if (!document.querySelector(':focus')) button.closest<HTMLElement>('[data-qt-modal]')?.focus();
+    });
+  }
+
+  protected press(action: WizardPrimaryAction, event: MouseEvent): void {
+    if (action.guarded && event.detail > 1) return;
+    this.primaryClicked.emit(action);
+  }
 
   protected finish(): void {
     if (this.handleDone()) this.finished.emit();

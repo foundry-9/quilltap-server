@@ -5,6 +5,7 @@ import { errorSentence } from '@/lib/api/contract/errors'
 import { getErrorMessage } from '@/lib/error-utils'
 import { useDialogStateWithFileInput } from '@/hooks/useDialogState'
 import { useWizardState } from '@/hooks/useWizardState'
+import { INITIAL_IMPORT_STATE } from '@/lib/ui/api-keys'
 import type {
   ImportState,
   ImportStep,
@@ -33,27 +34,13 @@ interface UseImportKeysReturn {
   }
 }
 
-const initialState: ImportState = {
-  step: 'file',
-  selectedFile: null,
-  fileData: null,
-  passphrase: '',
-  keyPreviews: [],
-  signatureValid: true,
-  duplicateCount: 0,
-  duplicateHandling: 'skip',
-  importing: false,
-  importResult: null,
-  error: null,
-}
-
 export function useImportKeys({
   isOpen,
   onSuccess,
 }: UseImportKeysOptions): UseImportKeysReturn {
   const { state, setState, reset, fileInputRef } = useDialogStateWithFileInput({
     isOpen,
-    initialState,
+    initialState: INITIAL_IMPORT_STATE,
   })
 
   // Wizard step configuration

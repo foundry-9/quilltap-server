@@ -1,0 +1,145 @@
+/**
+ * What a character field block shows and what it calls, and the bindings that
+ * tie one to the page's autosave engine. The port of
+ * `components/characters/fields/types.ts` and
+ * `app/aurora/[id]/components/autosave-bindings.ts`.
+ *
+ * The blocks in `fields/` are presentational: the character page binds them
+ * to its engine with the functions here; the New Character form (L12) and the
+ * disguise editor (L16) bind them to state of their own.
+ *
+ * - **Text** (`textBinding`): the draft over the stored value; a draft on
+ *   every keystroke, sent on blur or Enter.
+ * - **Value** (`valueBinding`): the same for a structured value (pronouns, a
+ *   birthday) whose controls commit themselves.
+ * - **Markdown** (`markdownBinding`): drafts on change, sent after the idle
+ *   delay or on blur. It ignores the editor's changes until the person has
+ *   been in it, and takes a value written elsewhere only while the editor is
+ *   neither focused nor drafted, so a refetch never clobbers what is being
+ *   typed. `epoch` makes it take the value whatever holds it, after a
+ *   generator rewrote the row.
+ */
+
+import { computed, linkedSignal, signal, untracked, type Signal } from '@angular/core';
+
+import type { AutosaveFieldState, CharacterAutosave } from './character-autosave';
+
+export interface TextFieldBinding {
+  readonly value: Signal<string>;
+  change(value: string): void;
+  /** The person is done with the field (blur, Enter). */
+  commit?(): void;
+  /** The last save of this field failed; the text is still theirs. */
+  readonly failed?: Signal<boolean>;
+  /** A reason the value cannot be saved as it stands (an empty name). */
+  readonly error?: Signal<string | null>;
+}
+
+export interface MarkdownFieldBinding extends TextFieldBinding {
+  /** Keep the editor's own text whatever `value` says. */
+  readonly hold?: Signal<boolean>;
+  /** Goes up when the editor must take `value` afresh. */
+  readonly epoch?: Signal<number>;
+  /** Focus entered the field. */
+  focus?(): void;
+}
+
+export interface ValueBinding<T> {
+  readonly value: Signal<T>;
+  change(value: T): void;
+  commit?(): void;
+  readonly failed?: Signal<boolean>;
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  return !!a && !!b && typeof a === 'object' && typeof b === 'object' && JSON.stringify(a) === JSON.stringify(b);
+}
+
+interface Shown<T> {
+  value: T;
+  /** While a draft's last word stands: what was stored when it was drafted. */
+  heldOver?: { stored: T };
+}
+
+/**
+ * The value a field shows: its draft while there is one; after the draft
+ * goes, the last draft until the stored value moves from what it was (the
+ * save has reached the cache, or someone else wrote it); otherwise the stored
+ * value. The engine drops a draft the moment its save resolves, and the
+ * cached row reaches the page a tick later: without this the field would
+ * flash its old value.
+ *
+ * `discarded` counts the drafts given up because the person typed their way
+ * back to the stored value; one of those is not held.
+ */
+export function heldValue<T>(state: () => AutosaveFieldState, stored: () => T, discarded: () => number = () => 0): Signal<T> {
+  const shown = linkedSignal<{ state: AutosaveFieldState; stored: T; discarded: number }, Shown<T>>({
+    source: () => ({ state: state(), stored: stored(), discarded: discarded() }),
+    computation: (now, previous) => {
+      if (now.state.hasDraft) return { value: now.state.draft as T, heldOver: { stored: now.stored } };
+      const last = previous?.value;
+      if (last?.heldOver && previous?.source.discarded === now.discarded && sameValue(last.heldOver.stored, now.stored)) return last;
+      return { value: now.stored };
+    },
+  });
+  return computed(() => shown().value);
+}
+
+function draftBinding<T>(autosave: CharacterAutosave, key: string, stored: () => T, idle: boolean) {
+  const state = computed(() => autosave.field(key));
+  const discarded = signal(0);
+  return {
+    state,
+    value: heldValue(state, stored, discarded),
+    change: (value: T) => {
+      if (sameValue(value, untracked(stored))) {
+        discarded.update((n) => n + 1);
+        autosave.engine.discard(key);
+      } else {
+        autosave.engine.setDraft(key, value, idle ? { idle } : {});
+      }
+    },
+    commit: () => autosave.engine.commit(),
+    failed: computed(() => state().failed),
+  };
+}
+
+export function textBinding(autosave: CharacterAutosave, key: string, stored: () => string | null | undefined): TextFieldBinding {
+  const { state, value, change, commit, failed } = draftBinding(autosave, key, () => stored() ?? '', false);
+  return { value, change, commit, failed, error: computed(() => state().invalid) };
+}
+
+export function valueBinding<T>(autosave: CharacterAutosave, key: string, stored: () => T): ValueBinding<T> {
+  const { value, change, commit, failed } = draftBinding(autosave, key, stored, false);
+  return { value, change, commit, failed };
+}
+
+export function markdownBinding(
+  autosave: CharacterAutosave,
+  key: string,
+  stored: () => string | null | undefined,
+  epoch: Signal<number>,
+): MarkdownFieldBinding {
+  const { state, value, change, commit, failed } = draftBinding(autosave, key, () => stored() ?? '', true);
+  let visited = false;
+  const focused = signal(false);
+  return {
+    value,
+    change: (next) => {
+      if (visited) change(next);
+    },
+    focus: () => {
+      visited = true;
+      focused.set(true);
+    },
+    commit: () => {
+      focused.set(false);
+      commit();
+    },
+    failed,
+    error: computed(() => state().invalid),
+    hold: computed(() => focused() || state().hasDraft),
+    epoch,
+  };
+}

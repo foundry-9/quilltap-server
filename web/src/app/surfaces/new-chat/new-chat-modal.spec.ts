@@ -267,6 +267,29 @@ describe('the form', () => {
     expect(region().textContent).not.toContain('Using the project default');
   });
 
+  it('dresses each seat, the voiced ones first, and sends only the ones changed', async () => {
+    localStorage.setItem(MORE_OPTIONS_KEY, 'true');
+    const { created, close, refresh } = await openDialog(
+      { initialCharacterId: ODILE.id },
+      { defaults: (ids) => ({ ...defaultsFor(ids), outfitModes: { [ODILE.id]: 'llm_choose', [WREN.id]: 'none' } }) },
+    );
+    const seats = () => [...region().querySelectorAll<HTMLElement>('qt-character-outfit-section')];
+    await vi.waitFor(async () => {
+      await refresh();
+      expect(seats().map((seat) => seat.querySelector('button')?.textContent?.trim())).toEqual([
+        expect.stringMatching(/^Odile Marchbanks.*Dress Themselves$/),
+        expect.stringMatching(/^Wren Ashdown.*Undressed$/),
+      ]);
+    });
+    seats()[0]!.querySelector('button')!.click();
+    await refresh();
+    seats()[0]!.querySelector<HTMLInputElement>('input[value="none"]')!.click();
+    await refresh();
+    button('Start Chat').click();
+    await vi.waitFor(() => expect(close).toHaveBeenCalled());
+    expect(created()['outfitSelections']).toEqual([{ characterId: ODILE.id, mode: 'none' }]);
+  });
+
   it('disables the Concierge while he is off duty', async () => {
     localStorage.setItem(MORE_OPTIONS_KEY, 'true');
     const { refresh } = await openDialog({}, { settings: { conciergeSettings: { enabled: false } } });
@@ -276,7 +299,7 @@ describe('the form', () => {
     });
   });
 
-  it('says there is no provider yet, and that the Scenario Builder is not ported', async () => {
+  it('says there is no provider yet, and has the Host set the scene once there is one', async () => {
     localStorage.setItem(MORE_OPTIONS_KEY, 'true');
     await openDialog({}, { profiles: [] });
     expect(dialog().textContent).toContain('No connection profiles available');
@@ -286,9 +309,20 @@ describe('the form', () => {
 
     await openDialog();
     button('Ask the Host to set the scene').click();
-    expect(TestBed.inject(ToastService).toasts().map((t) => t.message)).toEqual([
-      'The Scenario Builder has not been ported to the Angular app yet.',
-    ]);
+    await vi.waitFor(() =>
+      expect([...document.querySelectorAll('.qt-dialog-title')].map((t) => t.textContent)).toContain('The Host sets the scene'),
+    );
+  });
+
+  it('sets how the chat keeps the date and time', async () => {
+    localStorage.setItem(MORE_OPTIONS_KEY, 'true');
+    const { refresh, store } = await openDialog();
+    const card = () => dialog().querySelector<HTMLElement>('qt-timestamp-config-card')!;
+    expect(card().querySelector('select')).toBeNull();
+    [...card().querySelectorAll<HTMLInputElement>('input[type="radio"]')].at(-2)!.click();
+    await refresh();
+    expect(store.state().timestampConfig?.mode).toBe('EVERY_MESSAGE');
+    expect(card().textContent).toContain('Timestamps will be injected with every message');
   });
 
   it('asks before Escape throws typed notes away, and shows a scene put in from outside', async () => {

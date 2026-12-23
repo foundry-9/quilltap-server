@@ -9,6 +9,5 @@ Not census lines, and left for other lanes (spec 3 §4.4). Each is an empty slot
 
 - In the chat card (`salon-list/chat-card.ts`): the Concierge's mark (`ConciergeMark`, L5).
 - In the chat list (`salon-list/salon-list-view.ts`): the SillyTavern import wizard (`ImportWizard`, L12), whose button says it is not ported yet; `importCompleted(chatId)` is what the wizard calls. Quick-hide (L7) provides `ChatVisibility` (`salon-list/chat-visibility.ts`); until then nothing is hidden and "Show Autonomous Rooms" is off.
-- In the cast picker (`new-chat/character-picker-panel.ts`) and in the form: the subprompt picker (`SubpromptPicker`, L11).
-- In the form (`new-chat/new-chat-form.ts`): the image profile picker (`ImageProfilePicker`, L22), the off-duty hint (`ConciergeOffDutyHint`, L5), the scenario select and its browser (`ScenarioSelect`, `ScenarioBrowserDialog`, `useScenarioRefBody`, L20), the Scenario Builder (`ScenarioBuilderDialog`, L20), whose button says it is not ported yet, the outfit selector (`OutfitSelector`, L13), "Arrives as" (`DisguiseSelector`, L16), the date and time card (`TimestampConfigCard`, L23), and the toolbar and source view of the Markdown field (`MarkdownLexicalEditor`, L8), around `qt-rich-editor`.
+- In the form (`new-chat/new-chat-form.ts`): the off-duty hint (`ConciergeOffDutyHint`, L5), and the toolbar and source view of the Markdown field (`MarkdownLexicalEditor`, L8), around `qt-rich-editor`.
 - The help button beside the page heading ("Help: Chats") is drawn by `qt-page-title` and shows nothing until L31 provides `HelpTopics`.

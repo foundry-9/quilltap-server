@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 
 import { clearBody } from '../../testing/dom';
-import { ToastService } from '../../ui/toast.service';
+import { NewProjectDialog } from '../prospero/new-project-dialog';
 import { QuickActionsRow } from './quick-actions-row';
 import { mountHome, words } from './spec-fixtures';
 
@@ -25,11 +25,10 @@ describe('QuickActionsRow', () => {
     expect(words(element)).not.toMatch(/continue/i);
   });
 
-  it('says the New Project dialog is not ported while lane L17 has not brought it', () => {
+  it('opens the Create Project dialog', async () => {
     const { element } = mountHome(QuickActionsRow);
     element.querySelector('button')!.click();
-    expect(TestBed.inject(ToastService).toasts().map((toast) => toast.message)).toEqual([
-      'The New Project dialog has not been ported to the Angular app yet.',
-    ]);
+    await vi.waitFor(() => expect(words(document.querySelector('[role="dialog"] h2')!)).toBe('Create Project'));
+    expect(TestBed.inject(NewProjectDialog).isOpen()).toBe(true);
   });
 });

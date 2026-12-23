@@ -46,6 +46,13 @@ export interface FullScreenImageView {
   caption: { title: string; note: string | null };
   /** Whether there is another picture to walk to; `previous` and `next` do it. */
   walkable: boolean;
+  /**
+   * Whether to offer Previous and Next just now: both wherever the pictures
+   * are walkable, but for a list with ends (the Wardrobe's history), which
+   * offers neither past its first nor past its last.
+   */
+  hasPrevious: boolean;
+  hasNext: boolean;
   /** False while a dialog opened from the viewer is up, so Escape closes only that. */
   keyboardActive: boolean;
   zIndexClass: string;
@@ -122,6 +129,10 @@ export class ItemImageViewer {
   readonly note = input<string | null>(null);
   /** There is more than one picture: Previous and Next are offered. */
   readonly walkable = input(false);
+  /** The first picture of a list with ends: no Previous. */
+  readonly atStart = input(false);
+  /** The last picture of a list with ends: no Next. */
+  readonly atEnd = input(false);
 
   readonly closed = output<void>();
   readonly previousChosen = output<void>();
@@ -158,6 +169,8 @@ export class ItemImageViewer {
     ],
     caption: { title: this.itemTitle(), note: this.note() },
     walkable: this.walkable(),
+    hasPrevious: this.walkable() && !this.atStart(),
+    hasNext: this.walkable() && !this.atEnd(),
     keyboardActive: !this.saving(),
     zIndexClass: 'z-[90]',
     close: () => this.closed.emit(),

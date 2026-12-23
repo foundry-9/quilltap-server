@@ -24,34 +24,10 @@ import { apiFetch, apiErrorMessage } from '@/lib/query/fetcher'
 import { formatRelativeDate } from '@/lib/format-time'
 import { useNow } from '@/hooks/useNow'
 import { WARDROBE_SLOT_TYPES, WARDROBE_SLOT_META } from '@/lib/schemas/wardrobe.types'
-import type { WardrobeItemType } from '@/lib/schemas/wardrobe.types'
+import { staleCount, type OutfitHistoryEntry, type OutfitHistoryResponse } from '@/lib/ui/wardrobe/outfit-history'
 import type { ConfirmFn } from '@/lib/alert'
 
-export interface OutfitHistorySlotItem {
-  itemId: string
-  title: string | null
-  archived: boolean
-  missing: boolean
-}
-
-export interface OutfitHistoryEntry {
-  index: number
-  at: string
-  source: string
-  actorCharacterId: string | null
-  actorName: string | null
-  /** Pascal entries: the custom tool that made the change. */
-  actorToolName: string | null
-  changedBy: string
-  isCurrent: boolean
-  summary: string
-  slots: Record<WardrobeItemType, OutfitHistorySlotItem[]>
-}
-
-export interface OutfitHistoryResponse {
-  currentIndex: number | null
-  entries: OutfitHistoryEntry[]
-}
+export type { OutfitHistoryEntry, OutfitHistoryResponse, OutfitHistorySlotItem } from '@/lib/ui/wardrobe/outfit-history'
 
 export interface OutfitHistoryTabProps {
   chatId: string
@@ -66,17 +42,6 @@ export interface OutfitHistoryTabProps {
   /** Throw away this character's staged edits (a staged pick included). */
   discardStagedEdits: () => void
   requestConfirmation: ConfirmFn
-}
-
-/** The ids in an entry that Wear again will leave off. */
-function staleCount(entry: OutfitHistoryEntry): number {
-  const ids = new Set<string>()
-  for (const slot of WARDROBE_SLOT_TYPES) {
-    for (const item of entry.slots[slot] ?? []) {
-      if (item.archived || item.missing) ids.add(item.itemId)
-    }
-  }
-  return ids.size
 }
 
 function EntrySlots({ entry }: { entry: OutfitHistoryEntry }) {

@@ -120,6 +120,9 @@ test('the account and the data directory are shown', async ({ page, instance }) 
 test('the cards stand apart', async ({ page }) => {
   const cards = page.locator('.qt-card');
   await expect(cards).toHaveCount(3);
-  const boxes = await cards.evaluateAll((all) => all.map((card) => card.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })));
-  expect(boxes.slice(1).map((box, i) => Math.round(box.top - boxes[i].bottom))).toEqual([24, 24]);
+  const gaps = async () => {
+    const boxes = await cards.evaluateAll((all) => all.map((card) => card.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })));
+    return boxes.slice(1).map((box, i) => Math.round(box.top - boxes[i].bottom));
+  };
+  await expect.poll(gaps).toEqual([24, 24]);
 });

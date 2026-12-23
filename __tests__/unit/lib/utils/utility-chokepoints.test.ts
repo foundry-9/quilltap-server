@@ -225,7 +225,7 @@ const BLOCKS: Block[] = [
       'components/library/LibraryBrowser.tsx':
         'path: a store\'s file names, as the folder browser sorts them (§5.1; seen once the pattern widened, §9 Phase 11)',
       // vocabulary — names the code ships.
-      'components/settings/api-keys/ApiKeyModal.tsx': 'vocabulary: provider display names (§9, Phase 2)',
+      'lib/ui/api-keys.ts': 'vocabulary: provider display names (§9, Phase 2)',
     },
     catches: [
       'items.sort((a, b) => a.name.localeCompare(b.name))',

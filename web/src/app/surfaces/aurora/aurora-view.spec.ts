@@ -9,6 +9,7 @@ import { jsonResponse, type RouteAnswer } from '../../testing/query-harness';
 import { HIDES_BY_TAGS } from '../../ui/quick-hide-rule';
 import { WorkspaceBackdropRegistry, provideSubsystemBackdropReporter } from '../../workspace/workspace-backdrop';
 import { WorkspaceService } from '../../workspace/workspace.service';
+import { DisguisesDialog } from '../disguises/disguises-dialog';
 import { AuroraView } from './aurora-view';
 import { button, buttons, character, dialog, field, mountAurora, text, type } from './spec-harness';
 
@@ -112,13 +113,29 @@ describe('qt-aurora-view', () => {
     await bed.until(() => expect(bed.toasts()).toEqual(['Failed to toggle favorite']));
   });
 
-  it('opens a character’s tab from anywhere on the card but its buttons', async () => {
-    const { workspace } = await show();
-    const openTab = vi.spyOn(workspace, 'openTab');
+  it('opens the character in place of the shelf from anywhere on the card but its buttons, and Back returns', async () => {
+    const bed = await show({
+      routes: {
+        'GET /api/v1/characters/c1': { character: ADA },
+        'GET /api/v1/characters/c1?action=stats': { stats: null, groups: [], vault: null },
+        'GET /api/v1/characters?controlledBy=user': { characters: [] },
+      },
+    });
+    const openTab = vi.spyOn(bed.workspace, 'openTab');
     button('Delete Ada').click();
-    expect(openTab).not.toHaveBeenCalled();
+    await settle(bed.fixture);
+    expect(shelf()).toContain('Ada');
+    button('Cancel', dialog()!).click();
+    await bed.until(() => expect(dialog()).toBeNull());
+
     card('Ada').click();
-    expect(openTab).toHaveBeenCalledWith('character', { characterId: 'c1' }, undefined);
+    await bed.until(() => expect(text(document.querySelector('h1'))).toBe('Ada'));
+    expect(shelf()).toEqual([]);
+    // In this tab, not in one of its own.
+    expect(openTab).not.toHaveBeenCalled();
+
+    button('← Back to Characters').click();
+    await bed.until(() => expect(shelf()).toContain('Ada'));
   });
 
   it('deletes with the choices made and says what went', async () => {
@@ -222,10 +239,15 @@ describe('qt-aurora-view', () => {
     expect(dialog()).not.toBeNull();
   });
 
-  it('says what of the shelf is not ported: the lore wizard and the disguises', async () => {
-    const bed = await show();
+  it('opens the Disguises library, on Quilltap General’s shelf', async () => {
+    await show();
+    const open = vi.spyOn(TestBed.inject(DisguisesDialog), 'open').mockImplementation(() => {});
     button('Disguises').click();
-    expect(bed.toasts()).toEqual(['The Disguises library has not been ported to the Angular app yet.']);
+    expect(open).toHaveBeenCalledWith();
+  });
+
+  it('says that the lore wizard is not ported', async () => {
+    const bed = await show();
     button('Summon From Lore').click();
     await settle(bed.fixture);
     expect(text(dialog())).toContain('The Summon From Lore wizard has not been ported to the Angular app yet.');
