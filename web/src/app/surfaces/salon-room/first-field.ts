@@ -1,5 +1,7 @@
 import { Directive, ElementRef, afterNextRender, inject } from '@angular/core';
 
+import { focusFirstField } from '@/lib/ui/first-field';
+
 /**
  * Marks the field a dialog starts on, which may be drawn only once something
  * has been read. There as the dialog opens, it is found by its
@@ -10,12 +12,6 @@ import { Directive, ElementRef, afterNextRender, inject } from '@angular/core';
 export class FirstField {
   constructor() {
     const field = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-    afterNextRender({
-      write: () => {
-        const held = document.activeElement;
-        // On the dialog itself, or on the page: whatever has it goes round the field.
-        if (!held || held.contains(field)) field.focus();
-      },
-    });
+    afterNextRender({ write: () => focusFirstField(field) });
   }
 }

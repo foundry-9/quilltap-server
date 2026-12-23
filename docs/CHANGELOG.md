@@ -126,6 +126,7 @@
 
 #### Fixes
 
+- Create Ad-hoc NPC and Add Character no longer take the caret back a moment after they open. Typing in another field within a tenth of a second sent the rest of the sentence to the name or the search box. Both UIs.
 - The end of a reply no longer takes the caret away from you (React UI). When a chat opened, a turn ended or a line came back to be sent again, the caret jumped to the message box even while you were typing in a dialog, a document, another field or a line being edited, so the rest of the sentence landed in the message box. It now moves only when nothing else has the focus. Help's Ask tab follows the same rule, and its box gets the caret back after a reply even when the conversation is slow to load.
 - A picture waiting in the Brahma Console's or Calliope's composer shows its thumbnail (#844). It used a `blob:` address, which the content security policy blocks; it is now a data URL. A picture over 10 MB shows the plain file icon.
 - In the Angular app, help chats and Calliope's conversation scroll to the end of a long answer. They stopped short of it.

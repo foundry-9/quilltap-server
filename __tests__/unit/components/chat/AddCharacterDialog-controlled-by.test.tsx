@@ -58,6 +58,20 @@ describe('AddCharacterDialog Controlled By (#274)', () => {
     expect(select.value).toBe('p2')
   })
 
+  it('starts on the search', async () => {
+    renderWithQuery(<AddCharacterDialog isOpen onClose={() => {}} chatId="c" existingCharacterIds={[]} onCharacterAdded={() => {}} />)
+    await waitFor(() => expect(screen.getByLabelText('Search characters')).toHaveFocus())
+  })
+
+  it('never takes the focus back from another field', async () => {
+    renderWithQuery(<AddCharacterDialog isOpen onClose={() => {}} chatId="c" existingCharacterIds={[]} onCharacterAdded={() => {}} />)
+    fireEvent.click((await screen.findAllByText('Ada Lovelace'))[0])
+    const select = await screen.findByLabelText('Controlled By')
+    select.focus()
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)) })
+    expect(select).toHaveFocus()
+  })
+
   /** The body of the add-participant POST, or undefined when none was sent. */
   const addBody = () => {
     const call = (global.fetch as jest.Mock).mock.calls.find(([u]) => String(u).includes('action=add-participant'))
