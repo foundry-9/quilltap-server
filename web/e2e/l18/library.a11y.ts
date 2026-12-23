@@ -21,7 +21,8 @@ const KNOWN: readonly KnownFinding[] = [
     ui: 'both',
     rule: 'target-size',
     target: /[Aa]ctions for/,
-    reason: "A tile's or a folder tile's ⋮ button is 21.8 pixels wide, against 24. Owner: coordinator.",
+    reason: "A tile's or a folder tile's ⋮ button is 21.8 pixels wide on macOS, against 24; wide enough with Linux's fonts. Owner: coordinator.",
+    sometimes: true,
   },
   ...(['aria-required-children', 'aria-required-parent', 'listitem'] as const).map((rule): KnownFinding => ({
     state: 'choosing where to move a file',
