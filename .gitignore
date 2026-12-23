@@ -184,3 +184,6 @@ help/help-index.json
 
 # The Angular CLI's build cache (ng build, ng serve, ng test)
 .angular/
+
+# Playwright output (the end-to-end harness, web/e2e/)
+test-results/

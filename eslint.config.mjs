@@ -165,8 +165,8 @@ const angularBlocks = [
   {
     name: 'quilltap/web: angular-eslint',
     files: ['web/**/*.ts'],
-    // The gates under web/scripts/ are Node scripts, not part of the app.
-    ignores: ['web/scripts/**'],
+    // The gates under web/scripts/ and the end-to-end harness under web/e2e/ run in Node, not in the app.
+    ignores: ['web/scripts/**', 'web/e2e/**'],
     extends: [...angular.configs.tsRecommended],
     processor: angular.processInlineTemplates,
     rules: {

@@ -31,6 +31,8 @@ Quilltap uses Jest for unit testing with the following goals:
 - **Integration tests** (`__tests__/integration/`, named `*.integration.test.*`) - Test migrations, repositories, the CLI and multi-module interactions against real SQLite, under `jest.integration.config.ts`. None lives in the unit tree (`__tests__/unit/helpers/tests-exercise-source-guard.test.ts` fails if one does)
   - A suite that needs the whole data layer (every migration, all three databases, `getRepositories()`) starts a throwaway instance with `startRealInstance` (`__tests__/helpers/real-instance.ts`) and copies the mock block from `__tests__/integration/lib/repositories/single-user-equivalence.integration.test.ts` (the real `better-sqlite3` by absolute path, the manager and repository factory unmocked, the checkpoint timers and instance lock stubbed). That suite's snapshot is the proof that the `userId` refactor phases change nothing a user sees.
 
+- **End-to-end tests** (`web/e2e/`, Playwright) - Drive a real browser against the built server on a fresh data folder, the same specs once per UI (React and Angular), with axe audits of the same pages. They are the 5.0 port's parity evidence. Their guide is [web/e2e/README.md](../../web/e2e/README.md): how to add a spec, run one project, use the provider stand-in and declare a surface that is not ported yet.
+
 This guide focuses on **unit tests**.
 
 ## Test Infrastructure

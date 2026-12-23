@@ -1289,13 +1289,16 @@
     background: transparent;
   }
 
-  /* Highlight.js syntax colors (oneDark-inspired) */
+  /* Highlight.js syntax colours: the theme's --qt-code-token-* set, the one
+     the code editor draws with, so a rendered block and the editor agree and
+     every token keeps its contrast against --qt-code-bg in every theme. */
   .hljs-keyword,
   .hljs-selector-tag,
   .hljs-literal,
   .hljs-section,
-  .hljs-link {
-    color: #c678dd;
+  .hljs-link,
+  .hljs-tag {
+    color: var(--qt-code-token-keyword);
   }
 
   .hljs-string,
@@ -1309,33 +1312,34 @@
   .hljs-variable,
   .hljs-template-tag,
   .hljs-template-variable {
-    color: #98c379;
+    color: var(--qt-code-token-string);
   }
 
   .hljs-comment,
   .hljs-quote,
   .hljs-deletion,
   .hljs-meta {
-    color: #5c6370;
+    color: var(--qt-code-token-comment);
   }
 
-  .hljs-keyword,
-  .hljs-selector-class,
-  .hljs-function,
-  .hljs-selector-id,
   .hljs-attr {
-    color: #61afef;
+    color: var(--qt-code-token-property);
+  }
+
+  .hljs-selector-class,
+  .hljs-selector-id {
+    color: var(--qt-code-token-selector);
+  }
+
+  .hljs-function {
+    color: var(--qt-code-token-function);
   }
 
   .hljs-number,
   .hljs-regexp,
   .hljs-built_in,
   .hljs-params {
-    color: #d19a66;
-  }
-
-  .hljs-tag {
-    color: #e06c75;
+    color: var(--qt-code-token-number);
   }
 
   .hljs-emphasis {

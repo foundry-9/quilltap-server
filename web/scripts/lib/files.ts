@@ -6,6 +6,9 @@
  * `--web-root <dir>` on the command line: every `.ts` file under that folder
  * instead, read from disk. The gates' self-tests use it to plant a violation
  * in a temporary folder and watch the gate fail.
+ *
+ * The end-to-end gate reads `web/e2e/` the same way (`e2eFiles`, with
+ * `--e2e-root <dir>` for its self-test).
  */
 
 import { execFileSync } from 'node:child_process'
@@ -39,30 +42,50 @@ export function webRootArgument(argv: readonly string[] = process.argv): string 
   return path.resolve(value)
 }
 
-/** The Angular app's source files, specs aside, sorted. */
-export function webSourceFiles(repoRoot: string, argv: readonly string[] = process.argv): GateFile[] {
-  const override = webRootArgument(argv)
+/** The `.ts` files under `root` that git tracks or would track, or, with `override`, every one under that folder on disk. */
+function filesUnder(repoRoot: string, root: string, override: string | null, keep: (file: string) => boolean): GateFile[] {
   if (override !== null) {
     const found: string[] = []
     walk(override, found)
     return found
-      .filter((file) => !isSpec(file))
+      .filter(keep)
       .sort()
       .map((file) => ({
         path: path.relative(path.dirname(override), file).split(path.sep).join('/'),
         content: readFileSync(file, 'utf8'),
       }))
   }
-  const listed = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', WEB_SOURCE_ROOT], {
+  const listed = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', root], {
     cwd: repoRoot,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   })
   return [...new Set(listed.split('\n'))]
-    .filter((file) => file.endsWith('.ts') && !isSpec(file))
+    .filter((file) => file.endsWith('.ts') && keep(file))
     .filter((file) => existsSync(path.join(repoRoot, file)))
     .sort()
     .map((file) => ({ path: file, content: readFileSync(path.join(repoRoot, file), 'utf8') }))
+}
+
+/** The Angular app's source files, specs aside, sorted. */
+export function webSourceFiles(repoRoot: string, argv: readonly string[] = process.argv): GateFile[] {
+  return filesUnder(repoRoot, WEB_SOURCE_ROOT, webRootArgument(argv), (file) => !isSpec(file))
+}
+
+export const E2E_ROOT = 'web/e2e'
+
+/** The value of `--e2e-root`, or null. */
+export function e2eRootArgument(argv: readonly string[] = process.argv): string | null {
+  const at = argv.indexOf('--e2e-root')
+  if (at === -1) return null
+  const value = argv[at + 1]
+  if (!value) throw new Error('--e2e-root needs a folder')
+  return path.resolve(value)
+}
+
+/** The end-to-end harness's files (specs, audits and support), sorted. */
+export function e2eFiles(repoRoot: string, argv: readonly string[] = process.argv): GateFile[] {
+  return filesUnder(repoRoot, E2E_ROOT, e2eRootArgument(argv), () => true)
 }
 
 export interface GateFinding {
