@@ -84,6 +84,39 @@ test('everything before a line is dismissed', async ({ page, instance, provider 
   await expect(action(line(page, 'Two sugars, please.'), CLOSE)).toBeVisible();
 });
 
+test('each close stands where it ended, whether the notices are on the Call Board or in the column', async ({ page, instance, provider }) => {
+  keepRecord(provider, OPENING, DRAFT);
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  const chatId = await openNewChat(page, instance, 'Elevenses');
+  type Line = { id: string; role: string; content: string; systemSender?: string | null; participantId?: string | null };
+  const lines = async () => (await instance.api<{ chat: { messages: Line[] } }>(`/api/v1/chats/${chatId}`)).json!.chat.messages;
+  const dismiss = (throughMessageId: string, title: string) =>
+    instance.api(`/api/v1/chats/${chatId}?action=scene-close`, { method: 'POST', body: { throughMessageId, title, dismiss: true, items: [] } });
+  const before = await lines();
+  const spoken = before.findIndex((one) => one.content === OPENING);
+  await dismiss(before[spoken - 1].id, 'Arrivals');
+  await dismiss(before[spoken].id, 'The kettle');
+  // The Librarian has said so, and nobody has spoken since.
+  await dismiss((await lines()).at(-1)!.id, 'Afterwards');
+
+  const tops = async () => {
+    const top = async (name: string | RegExp) => (await page.getByRole('separator', { name }).boundingBox())!.y;
+    return [await top('Dismissed: Arrivals'), (await line(page, OPENING).boundingBox())!.y, await top('Dismissed: The kettle'), await top('Dismissed: Afterwards')];
+  };
+  const inOrder = async () => {
+    for (const name of ['Arrivals', 'The kettle', 'Afterwards']) await expect(page.getByRole('separator', { name: `Dismissed: ${name}` })).toHaveCount(1);
+    // The rows are measured, and settle, after they are drawn.
+    await expect.poll(async () => { const all = await tops(); return all.every((y, at) => at === 0 || y > all[at - 1]); }).toBe(true);
+  };
+  await page.reload();
+  await expect(page.locator('.qt-call-board-header')).toBeVisible();
+  await inOrder();
+  await page.setViewportSize({ width: 860, height: 1000 });
+  await expect(page.locator('.qt-call-board-header')).toHaveCount(0);
+  await expect(page.locator('.qt-chat-announcement-group').first()).toBeVisible();
+  await inOrder();
+});
+
 test('the inspector shows what was asked of the model, from the toolbar and from a line', async ({ page, instance, provider }) => {
   keepRecord(provider, OPENING, DRAFT);
   await openNewChat(page, instance, 'A Look Behind the Curtain');

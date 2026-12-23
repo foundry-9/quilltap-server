@@ -95,6 +95,8 @@ describe('qt-slide-over-panel', () => {
       fixture.componentInstance.open.set(false);
       await settle(fixture);
       expect(panel().hasAttribute('inert')).toBe(true);
+      // Parked, it is no modal: a floating dialog asks for one before it takes an Escape.
+      expect(panel().hasAttribute('aria-modal')).toBe(false);
       expect(panel().getAttribute('data-open')).toBe('false');
       expect(scrim().getAttribute('data-open')).toBe('false');
     });

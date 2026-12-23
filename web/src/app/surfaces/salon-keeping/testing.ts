@@ -7,13 +7,11 @@ import type { LLMLog } from '@/lib/schemas/types';
 
 import { MessageReveal } from '../salon/message-reveal';
 import { SalonDialogs, SalonDialogsOutlet } from '../salon/salon-dialogs';
-import { SALON_PIECES } from '../salon/salon-pieces';
-import { SALON_LOADERS } from '../salon/salon-places';
+import { SALON_PIECE_PROVIDERS } from '../salon/salon-pieces';
 import { SALON_PROVIDERS } from '../salon/salon-session';
 import { connectSession, openSalon } from '../salon/testing';
 import { fakeSession } from '../../testing/workspace';
 import { ChatUpkeep } from './chat-upkeep';
-import { SALON_KEEPING } from './salon-keeping';
 
 /** A Salon with nothing on it but the dialogs opened by name. */
 @Component({
@@ -23,8 +21,7 @@ import { SALON_KEEPING } from './salon-keeping';
   template: `<qt-salon-dialogs />`,
   providers: [
     ...SALON_PROVIDERS,
-    ...SALON_KEEPING,
-    { provide: SALON_LOADERS, useValue: SALON_PIECES },
+    ...SALON_PIECE_PROVIDERS,
     { provide: MessageReveal, useValue: { reveal: vi.fn() } },
   ],
 })

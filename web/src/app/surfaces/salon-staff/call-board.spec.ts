@@ -7,8 +7,7 @@ import type { Message } from '@/lib/ui/salon/types';
 import { clearBody } from '../../testing/dom';
 import { AutoScroll } from '../salon/auto-scroll';
 import { MessageReveal } from '../salon/message-reveal';
-import { SALON_PIECES } from '../salon/salon-pieces';
-import { SALON_LOADERS } from '../salon/salon-places';
+import { SALON_PIECE_PROVIDERS } from '../salon/salon-pieces';
 import { SALON_PROVIDERS } from '../salon/salon-session';
 import { CHAT_ID, SalonServer, button, connectSession, message, openSalon } from '../salon/testing';
 import { Transcript } from '../salon/transcript';
@@ -176,18 +175,39 @@ describe('the Call Board', () => {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [Transcript],
   template: `<qt-transcript />`,
-  providers: [...SALON_PROVIDERS, AutoScroll, { provide: SALON_LOADERS, useValue: SALON_PIECES }],
+  providers: [...SALON_PROVIDERS, AutoScroll, ...SALON_PIECE_PROVIDERS],
 })
 class TranscribedSalon {
   readonly session = connectSession();
 }
 
 describe('the transcript beside it', () => {
-  it('gives each row the board’s cell first, and the column back when the chat narrows', async () => {
+  const widePage = () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ width: 1200, height: 600, top: 0, bottom: 600, left: 0, right: 1200 }) as DOMRect);
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600);
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(1200);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+  };
+
+  it('marks each closed scene where it ended: above the line a notice precedes, below the line, and after the last notice', async () => {
+    widePage();
+    const lines = [notice('n-1', 'Welcome.'), message('m-1', 'ASSISTANT', 'Tea?'), notice('n-2', 'Farewell.')];
+    const closes = lines.map((line, at) => ({ id: `c-${at}`, kind: 'filed', title: `Scene ${at}`, throughMessageId: line.id, throughAt: line.createdAt, removable: false, record: [], filings: [] }));
+    new SalonServer(lines, {}, { [`GET /api/v1/chats/${CHAT_ID}?action=scene-closes`]: { closes } });
+    const { element, session, until } = await openSalon(TranscribedSalon);
+    /** The scenes and the line of a row, in the order they stand. */
+    const row = (index: number) =>
+      [...element.querySelectorAll(`[data-index="${index}"] [role="separator"], [data-index="${index}"] [data-message-id="m-1"]`)].map((one) => one.getAttribute('aria-label') ?? 'the line');
+    await until(() => expect(element.querySelector('.qt-chat-messages')!.className).toContain('qt-chat-messages-with-board'));
+    await until(() => expect([row(0), row(1)]).toEqual([['Scene closed: Scene 0', 'the line', 'Scene closed: Scene 1'], ['Scene closed: Scene 2']]));
+
+    // In the column the notices are chips of their own, and each scene stands after them.
+    session.callBoard['room'].set(false);
+    await until(() => expect([row(0), row(1), row(2)]).toEqual([['Scene closed: Scene 0'], ['the line', 'Scene closed: Scene 1'], ['Scene closed: Scene 2']]));
+  });
+
+  it('gives each row the board’s cell first, and the column back when the chat narrows', async () => {
+    widePage();
     new SalonServer([notice('n-1', 'Welcome.'), message('m-1', 'ASSISTANT', 'Tea?')]);
     const { element, session, until } = await openSalon(TranscribedSalon);
     await until(() => expect(element.querySelector('.qt-chat-messages')!.className).toContain('qt-chat-messages-with-board'));

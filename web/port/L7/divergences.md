@@ -74,6 +74,7 @@ Each has a spec, named here.
 5. **A line is closed at, or dismissed before, only once it is saved.** React sends the id of a line the server does not know. `scene-close.spec.ts`, "are not made of a line the server does not have yet".
 6. **The report of a maintenance run can be scrolled from the keyboard.** In React it cannot (axe, `scrollable-region-focusable`). `web/e2e/l7/keeping.a11y.ts`.
 7. **A close's divider is a separator beside its button,** not around it: a separator may hold nothing to press (axe, `nested-interactive`). It looks the same. `web/e2e/l7/keeping.a11y.ts`.
+8. **The inspector, while it is shut, is no modal.** React's panel is `aria-modal` even when parked off screen, and a floating dialog leaves an Escape pressed outside it to any modal there is. So in React, Escape does not close Inform or Compose Mail once focus has left the dialog. `ui/slide-over-panel.spec.ts`, "marks the closed panel inert", and `web/e2e/l5/staff.spec.ts`, "is not lost to an Escape".
 
 ## Search and Replace is two things
 
