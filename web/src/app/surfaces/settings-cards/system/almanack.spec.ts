@@ -11,10 +11,14 @@ import { CapabilitiesReportCard } from './capabilities-report-card';
 const TOOLS = '/api/v1/system/tools?action=capabilities-report-';
 const REPORT = { reportId: 'r1', filename: 'almanack.md', content: '# The House\n\n| Room | Lamps |\n|---|---|\n| Attic | 2 |\n\n<script>x</script>' };
 
-/** A run the spec finishes when it likes. */
+/** An answer whose body the spec sends when it likes. */
 function held() {
-  let finish!: (answer: unknown) => void;
-  const answer = new Promise((resolve) => (finish = resolve));
+  let body!: ReadableStreamDefaultController<Uint8Array>;
+  const answer = new Response(new ReadableStream<Uint8Array>({ start: (controller) => void (body = controller) }));
+  const finish = (json: unknown) => {
+    body.enqueue(new TextEncoder().encode(JSON.stringify(json)));
+    body.close();
+  };
   return { finish, answer };
 }
 const card = (routes: Record<string, RouteAnswer>) =>
@@ -36,8 +40,6 @@ describe('the Almanack', () => {
     expect(TestBed.inject(AlmanackRun).state().running).toBe(true);
     finish(REPORT);
     await until(() => expect(dialog()).not.toBeNull());
-    // The renderer is fetched the first time it is wanted.
-    await import('@/lib/markdown/render-plain-markdown');
     await until(() => expect(dialog()?.querySelector('table')?.textContent ?? '').toContain('Attic'));
     // Raw HTML in a report is shown as words, never run.
     expect(dialog()!.querySelector('script')).toBeNull();
