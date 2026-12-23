@@ -14,31 +14,10 @@
  */
 
 import { useState, type KeyboardEvent } from 'react'
-import { STANDARD_PRONOUNS } from '@/lib/characters/pronoun-presets'
+import { PRONOUN_PRESETS, pronounPresetLabel } from '@/lib/ui/character/pronoun-picker'
 import type { Pronouns, ValueBinding } from './types'
 
-const PRONOUN_PRESETS = [
-  { label: 'Not set', value: null },
-  ...STANDARD_PRONOUNS,
-  { label: 'Custom', value: 'custom' as const },
-] as const
-
-/** The picker label for a set of pronouns: a preset's, *Not set* or *Custom*. */
-export function pronounPresetLabel(pronouns: Pronouns | null): string {
-  if (!pronouns) return 'Not set'
-  for (const preset of PRONOUN_PRESETS) {
-    if (
-      preset.value &&
-      preset.value !== 'custom' &&
-      preset.value.subject === pronouns.subject &&
-      preset.value.object === pronouns.object &&
-      preset.value.possessive === pronouns.possessive
-    ) {
-      return preset.label
-    }
-  }
-  return 'Custom'
-}
+export { pronounPresetLabel } from '@/lib/ui/character/pronoun-picker'
 
 export interface PronounsFieldProps {
   /** Base id; the select is `${id}`, the custom parts `${id}-subject` and so on. */

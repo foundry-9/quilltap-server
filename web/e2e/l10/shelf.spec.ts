@@ -3,7 +3,7 @@
  * character is deleted after its cascade is seen.
  */
 
-import { expect, recordedDifference, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { archiveCharacter, cardOf, makeCharacter, makeChat, namesShown, openShelf } from './arrange';
 
 test('the shelf leaves archived characters out until asked, then puts them last', async ({ page, instance }) => {
@@ -73,20 +73,21 @@ test('deleting a character shows what goes with it, and takes what was ticked', 
   await instance.api(`/api/v1/chats/${chat}`, { expect: 404 });
 });
 
-test.describe('a card opens its character', () => {
-  recordedDifference("web/port/L10/divergences.md, 'Loading character…': React draws the page in place of the list, Angular in its own tab");
-
-  test('the name and the card open the character tab, once', async ({ page, instance }) => {
-    await makeCharacter(instance, 'Osric Thimble');
-    await openShelf(page);
-    await cardOf(page, 'Osric Thimble').getByRole('link', { name: 'Osric Thimble', exact: true }).click();
-    await expect(page).toHaveURL(/open=character&/);
-    // Home, the shelf and the character.
-    await expect(page.getByRole('tab')).toHaveCount(3);
-
-    await page.getByRole('tab', { name: 'Characters · Aurora' }).click();
-    await cardOf(page, 'Osric Thimble').getByText('0 chats').click();
-    await expect(page).toHaveURL(/open=character&/);
-    await expect(page.getByRole('tab')).toHaveCount(3);
-  });
+test('the name and the card open the character in place of the shelf', async ({ page, instance }) => {
+  await makeCharacter(instance, 'Osric Thimble');
+  await openShelf(page);
+  const osric = page.getByRole('heading', { level: 1, name: 'Osric Thimble', exact: true });
+  for (const target of [
+    cardOf(page, 'Osric Thimble').getByRole('link', { name: 'Osric Thimble', exact: true }),
+    cardOf(page, 'Osric Thimble').getByText('0 chats'),
+  ]) {
+    await target.click();
+    await expect(osric).toBeVisible();
+    await expect(page).toHaveURL(/open=aurora/);
+    // Home and the shelf: the character has no tab of its own.
+    await expect(page.getByRole('tab')).toHaveCount(2);
+    await page.getByRole('button', { name: '← Back to Characters' }).click();
+    await expect(osric).toBeHidden();
+    await expect(cardOf(page, 'Osric Thimble')).toBeVisible();
+  }
 });

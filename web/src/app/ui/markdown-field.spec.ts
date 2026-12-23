@@ -52,8 +52,10 @@ describe('MarkdownField', () => {
     const editor = fixture.debugElement.query(By.directive(RichEditor)).componentInstance as RichEditor;
     editor.prependText('Mind this.');
     await vi.waitFor(() => expect(fixture.componentInstance.changes.at(-1)).toBe('Mind this.\n\nSome plain words'));
+    const shown = editable().innerHTML;
     await settle(fixture);
-    expect([...editable().querySelectorAll('p')].map((p) => p.textContent)).toEqual(['Mind this.', 'Some plain words']);
+    expect(editable().innerHTML).toBe(shown);
+    expect(editable().textContent).toBe('Mind this.Some plain words');
   });
 
   it('cannot be written in while it is disabled', async () => {

@@ -27,6 +27,7 @@ import { RichEditor } from '../../editor/rich-editor';
 import { Icon } from '../../ui/icon';
 import { ImageProfilePicker } from '../../ui/image-profile-picker';
 import { booleanCodec, persistentState } from '../../ui/persistent-state';
+import { SubpromptPicker } from '../character/subprompts/subprompt-picker';
 import { ScenarioBrowserDialog } from '../scenarios/scenario-browser-dialog';
 import { ScenarioBuilderDialog } from '../scenarios/scenario-builder-dialog';
 import { injectScenarioRefBody } from '../scenarios/scenario-ref-body';
@@ -46,10 +47,10 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
  * each control writes an override, never a default.
  *
  * The slots of other lanes are marked in the template where React draws the
- * piece, each with what it reads and what it calls: subprompts (L11), the
- * off-duty hint (L5), the outfit selector (L13), "Arrives as" (L16). The
- * scenario text is the rich editor alone; the Markdown field's toolbar and
- * source view are L8's.
+ * piece, each with what it reads and what it calls: the off-duty
+ * hint (L5), the outfit selector (L13), "Arrives as" (L16). The scenario text
+ * is the rich editor alone; the Markdown field's toolbar and source view are
+ * L8's.
  */
 @Component({
   selector: 'qt-new-chat-form',
@@ -62,6 +63,7 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
     ScenarioBrowserDialog,
     ScenarioBuilderDialog,
     ScenarioSelect,
+    SubpromptPicker,
     TimestampConfigCard,
   ],
   host: { class: 'block new-chat-form space-y-6' },
@@ -202,8 +204,13 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
             }
             <div>
               <span class="mb-2 qt-label">Subprompts</span>
-              <!-- Slot: SubpromptPicker (components/subprompts, L11); reads
-                   sc.selectedSubpromptIds, answers with store.setSubprompts(sc.character.id, ids). -->
+              <qt-subprompt-picker
+                [characterId]="sc.character.id"
+                [characterName]="sc.character.name"
+                [selectedIds]="sc.selectedSubpromptIds ?? []"
+                [disabled]="store.creating()"
+                (changed)="store.setSubprompts(sc.character.id, $event)"
+              />
             </div>
           }
 

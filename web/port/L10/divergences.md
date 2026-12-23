@@ -14,7 +14,6 @@ Each line is one the census prints for L10 (`npx tsx scripts/port-census.ts L10`
 Spec 3 §4.4: this lane owns the slot, the lane named owns what goes in it, and whichever merges second wires the two. These are open, not one of the three accepted reasons; each stays here until then.
 
 - `string: Loading wizard...` — open on L12: shown while the Summon From Lore wizard (`components/settings/ai-import/AIImportWizard.tsx`) loads. `summon-from-lore-dialog.ts` draws the dialog, its title and its Close button, and says the wizard is not ported.
-- `string: Loading character…` — open on L11: shown while the character page (`app/aurora/[id]/CharacterPage.tsx`) loads in place of the list. React draws that page inside the Characters tab; here a card opens the character's own tab, as the coordinator's brief for this lane says. When L11 lands, either the page is drawn in place (`aurora-view.ts`, beside the group page, with the card's links marked `data-workspace-in-place`) or the owner approves the difference and this line takes the date. `web/e2e/l10/shelf.spec.ts`, "a card opens its character", holds what Angular does now.
 
 Missing pieces the census does not count, since their words are in the other lane's files:
 

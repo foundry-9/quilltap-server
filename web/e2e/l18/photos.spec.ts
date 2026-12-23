@@ -7,7 +7,7 @@
 
 import type { Page } from '@playwright/test';
 
-import { expect, notPortedYet, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import type { Instance } from '../support/instance';
 import { characterWithAlbum, character, chooseAction, filesIn, openAlbum, picture, pictureViewer, uploadHere } from './library';
 
@@ -89,18 +89,13 @@ test('a picture becomes the avatar, and deleting it lists that use first', async
   });
 });
 
-test.describe('the avatar picker', () => {
-  // The picker is Angular's too, but the screens that open it are other lanes'.
-  notPortedYet('L11', 'the character page, whose avatar menu opens the avatar picker');
-
-  test('picks an avatar from the character’s album', async ({ page, instance }) => {
-    const { id } = await characterWithAlbum(instance, 'Desmond Pike');
-    await page.goto(`/aurora/${id}`);
-    await page.getByRole('button', exactly("Change Desmond Pike's avatar")).click();
-    await page.getByRole('menuitem', { name: 'Choose from photos…' }).click();
-    const picker = page.getByRole('dialog').filter({ hasText: 'Choose a picture to use as the avatar.' });
-    await picker.getByRole('button', exactly('Open dusk.webp')).click();
-    await expect.poll(() => avatarOf(instance, id)).not.toBeNull();
-    await expect(picker).toBeHidden();
-  });
+test('the avatar picker picks an avatar from the character’s album', async ({ page, instance }) => {
+  const { id } = await characterWithAlbum(instance, 'Desmond Pike');
+  await page.goto(`/aurora/${id}`);
+  await page.getByRole('button', exactly("Change Desmond Pike's avatar")).click();
+  await page.getByRole('menuitem', { name: 'Choose from photos…' }).click();
+  const picker = page.getByRole('dialog').filter({ hasText: 'Choose a picture to use as the avatar.' });
+  await picker.getByRole('button', exactly('Open dusk.webp')).click();
+  await expect.poll(() => avatarOf(instance, id)).not.toBeNull();
+  await expect(picker).toBeHidden();
 });

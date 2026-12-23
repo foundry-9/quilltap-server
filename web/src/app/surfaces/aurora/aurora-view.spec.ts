@@ -112,13 +112,29 @@ describe('qt-aurora-view', () => {
     await bed.until(() => expect(bed.toasts()).toEqual(['Failed to toggle favorite']));
   });
 
-  it('opens a character’s tab from anywhere on the card but its buttons', async () => {
-    const { workspace } = await show();
-    const openTab = vi.spyOn(workspace, 'openTab');
+  it('opens the character in place of the shelf from anywhere on the card but its buttons, and Back returns', async () => {
+    const bed = await show({
+      routes: {
+        'GET /api/v1/characters/c1': { character: ADA },
+        'GET /api/v1/characters/c1?action=stats': { stats: null, groups: [], vault: null },
+        'GET /api/v1/characters?controlledBy=user': { characters: [] },
+      },
+    });
+    const openTab = vi.spyOn(bed.workspace, 'openTab');
     button('Delete Ada').click();
-    expect(openTab).not.toHaveBeenCalled();
+    await settle(bed.fixture);
+    expect(shelf()).toContain('Ada');
+    button('Cancel', dialog()!).click();
+    await bed.until(() => expect(dialog()).toBeNull());
+
     card('Ada').click();
-    expect(openTab).toHaveBeenCalledWith('character', { characterId: 'c1' }, undefined);
+    await bed.until(() => expect(text(document.querySelector('h1'))).toBe('Ada'));
+    expect(shelf()).toEqual([]);
+    // In this tab, not in one of its own.
+    expect(openTab).not.toHaveBeenCalled();
+
+    button('← Back to Characters').click();
+    await bed.until(() => expect(shelf()).toContain('Ada'));
   });
 
   it('deletes with the choices made and says what went', async () => {

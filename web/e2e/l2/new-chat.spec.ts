@@ -17,10 +17,12 @@ import {
   castOf,
   chatsOf,
   dialog,
+  fileSubprompt,
   inRoster,
   makeCompany,
   openChatList,
   playTick,
+  subpromptsOf,
 } from './cast';
 
 /** The gap, in pixels, between the bottom of one thing and the top of the next. */
@@ -49,6 +51,7 @@ test('an empty list says so, and its link opens the dialog', async ({ page, inst
 });
 
 test('a chat with one character', async ({ page, instance }) => {
+  const brief = await fileSubprompt(instance, ODILE, 'Keep it brief');
   await openChatList(page);
   await page.getByRole('link', { name: 'New Chat', exact: true }).click();
 
@@ -66,6 +69,13 @@ test('a chat with one character', async ({ page, instance }) => {
     await expect(dialog(page).getByRole('combobox', { name: 'Connection Profile' })).not.toHaveValue('');
   });
 
+  await test.step('a subprompt is put in play, among the options', async () => {
+    await dialog(page).getByRole('button', { name: 'More options' }).click();
+    await dialog(page).getByRole('button', { name: /^Subprompts/ }).click();
+    await dialog(page).getByRole('checkbox', { name: 'Subprompt Keep it brief' }).check();
+    await expect(dialog(page).getByRole('button', { name: /^Subprompts\s*· 1 of 1 in play/ })).toBeVisible();
+  });
+
   await dialog(page).getByRole('button', { name: 'Start Chat' }).click();
   await expect(dialog(page)).toBeHidden();
   await expect(page.getByText('Chat created!')).toBeVisible();
@@ -73,6 +83,7 @@ test('a chat with one character', async ({ page, instance }) => {
 
   const [chat] = await chatsOf(instance);
   expect(await castOf(instance, chat!.id)).toEqual([`${ODILE}: llm`, `${OPERATOR_NAME}: user`]);
+  expect(await subpromptsOf(instance, chat!.id, ODILE)).toEqual([brief]);
   expect(page.url()).toContain(chat!.id);
 
   await openChatList(page);
@@ -89,6 +100,11 @@ test('a chat as two characters, from the rail, with more options', async ({ page
   await playTick(page, TOBIAS).check();
   await expect(dialog(page).getByText('You play this character.')).toHaveCount(2);
   await expect(page.getByRole('dialog', { name: 'Start Chat (3 characters)' })).toBeVisible();
+
+  await test.step('the seat the AI plays has its subprompts', async () => {
+    await dialog(page).getByRole('button', { name: /^Subprompts/ }).click();
+    await dialog(page).getByRole('checkbox', { name: 'Subprompt Keep it brief' }).check();
+  });
 
   await test.step('the fold opens, and what it holds is named once it is closed', async () => {
     const fold = dialog(page).getByRole('button', { name: 'More options' });
@@ -124,6 +140,7 @@ test('a chat as two characters, from the rail, with more options', async ({ page
   await expect.poll(async () => (await chatsOf(instance)).length).toBe(2);
   const chat = (await chatsOf(instance)).find((one) => one.participants.length === 3);
   expect(await castOf(instance, chat!.id)).toEqual([`${ODILE}: llm`, `${OPERATOR_NAME}: user`, `${TOBIAS}: user`]);
+  expect(await subpromptsOf(instance, chat!.id, ODILE)).toHaveLength(1);
   const { json } = await instance.api<{ chat: { scenarioText?: string | null; conciergeState?: string } }>(`/api/v1/chats/${chat!.id}`);
   expect(json?.chat.conciergeState).toBe('locked');
   expect(json?.chat.scenarioText).toContain('A lamp room above a foggy quay.');

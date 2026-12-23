@@ -43,4 +43,5 @@ export const WORKSPACE_VIEWS: WorkspaceViewMap = {
   aurora: () => import('../surfaces/aurora/aurora-view').then((m) => m.AuroraView),
   scriptorium: () => import('../surfaces/scriptorium/scriptorium-view').then((m) => m.ScriptoriumView),
   scenarios: () => import('../surfaces/scenarios/scenarios-view').then((m) => m.ScenariosView),
+  character: () => import('../surfaces/character/character-tab-view').then((m) => m.CharacterTabView),
 };
