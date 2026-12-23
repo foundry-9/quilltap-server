@@ -38,7 +38,6 @@ import { Icon } from '@/components/ui/icon'
 import { ProviderIcon } from '@/components/providers/ProviderIcon'
 import { ItemActionMenu, type MenuEntryLike } from '@/components/item-browser/ItemActionMenu'
 import { PersonaBadge } from '@/components/settings/PersonaBadge'
-import type { SettingsPersona } from '@/lib/settings/registry'
 import { ApiKeyModal } from '@/components/settings/api-keys/ApiKeyModal'
 import { ApiKeyCard } from '@/components/settings/api-keys/ApiKeyCard'
 import type { ApiKeyListRow } from '@/lib/api/contract/responses/api-keys'
@@ -49,13 +48,15 @@ import { ProfileEditorHost, useProfileEditor } from '@/components/profiles/Profi
 import { kindsOffered, providerRow, type ProfileProviderRow } from '@/components/profiles/provider-facts'
 import type { ImageProfileRow } from '@/lib/hooks/use-profiles'
 import {
+  COURIER_DISPLAY_NAME,
   COURIER_PROVIDER_GROUP,
   groupByProvider,
+  KIND_PERSONA,
   PROVIDER_PROFILE_KIND_LABELS,
+  providerCardDomId,
   type ProviderGroup,
   type ProviderProfileKind,
-} from './provider-groups'
-import { slugify } from '@/lib/utils/slug'
+} from '@/lib/settings/provider-groups'
 
 type ImageProfile = ImageProfileRow
 
@@ -64,17 +65,7 @@ type ProviderListing = ProfileProviderRow
 
 type Group = ProviderGroup<ApiKeyListRow, ConnectionProfile, ImageProfile, EmbeddingProfile>
 
-/** Who answers for each row kind (D1's persona mixing, inside one card). */
-const KIND_PERSONA: Record<ProviderProfileKind, SettingsPersona> = {
-  connection: 'forge',
-  image: 'lantern',
-  embedding: 'commonplace-book',
-}
-
 const EMPTY: never[] = []
-
-/** What the Courier's card is called; it is not a provider the list knows. */
-const COURIER_DISPLAY_NAME = 'The Courier'
 
 /** The Courier's card offers a Courier connection profile and nothing else. */
 const COURIER_OFFERS: Record<'key' | ProviderProfileKind, boolean> = {
@@ -84,10 +75,7 @@ const COURIER_OFFERS: Record<'key' | ProviderProfileKind, boolean> = {
   embedding: false,
 }
 
-/** The DOM id of a provider's card, so a link (an attention chip) can land on it. */
-export function providerCardDomId(provider: string): string {
-  return `provider-${slugify(provider, { trimSeparators: false })}`
-}
+export { providerCardDomId }
 
 export function ProvidersByProvider({ focusProvider }: { focusProvider?: string | null } = {}) {
   return (

@@ -16,35 +16,12 @@ import { Icon } from '@/components/ui/icon'
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { getErrorMessage } from '@/lib/error-utils'
+import { filterRegistryThemes, type RegistrySource, type RegistryTheme } from '@/lib/ui/theme/registry-browser'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
 interface ThemeBrowserProps {
   onRefreshThemes?: () => Promise<void>
-}
-
-interface RegistryTheme {
-  id: string
-  name: string
-  description?: string
-  author?: string
-  version?: string
-  tags?: string[]
-  registryUrl: string
-  verified: boolean
-  compatible: boolean
-  installed: boolean
-  previewColors?: {
-    light?: { background: string; primary: string; secondary: string; accent: string }
-    dark?: { background: string; primary: string; secondary: string; accent: string }
-  }
-}
-
-interface RegistrySource {
-  name: string
-  url: string
-  enabled: boolean
-  publicKey?: string
 }
 
 const EMPTY_SOURCES: RegistrySource[] = []
@@ -213,17 +190,7 @@ export function ThemeBrowser({ onRefreshThemes }: ThemeBrowserProps) {
 
   // ── Filtering ──────────────────────────────────────────────────────────
 
-  const filteredThemes = searchQuery.trim()
-    ? themes.filter((theme) => {
-        const query = searchQuery.toLowerCase()
-        return (
-          theme.name.toLowerCase().includes(query) ||
-          (theme.description?.toLowerCase().includes(query) ?? false) ||
-          (theme.tags?.some((tag) => tag.toLowerCase().includes(query)) ?? false) ||
-          (theme.author?.toLowerCase().includes(query) ?? false)
-        )
-      })
-    : themes
+  const filteredThemes = filterRegistryThemes(themes, searchQuery)
 
   // ── Render ─────────────────────────────────────────────────────────────
 
