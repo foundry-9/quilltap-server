@@ -26,9 +26,12 @@ const isHidden = (scroller: HTMLElement | null) => !scroller || scroller.clientH
  * changes size (a narrow chat stacks its rows with CSS alone). `rowElements` are
  * the drawn rows, each carrying `data-index`. Called in an injection context.
  *
- * While the chat's tab is hidden the rows keep the sizes they had and the
- * scroller its height and place. (React lets each drawn row shrink to nothing,
- * so the transcript is somewhere else when the tab comes back.)
+ * While the chat's tab is hidden no row is drawn, as in React: a terminal
+ * embedded in one would otherwise go on listening behind the terminal's own
+ * tab, and close that tab the moment the shell ends. The rows keep the sizes
+ * they had, and the scroller its place. (React measures each drawn row as
+ * nothing on its way out, so the transcript is somewhere else when the tab
+ * comes back.)
  */
 export function rowVirtualizer(source: {
   scroller: () => HTMLElement | null;
@@ -49,13 +52,7 @@ export function rowVirtualizer(source: {
       estimateSize: () => 150,
       overscan: 5,
       getItemKey: (index: number) => keys[index] ?? index,
-      observeElementRect: (instance, report) => {
-        let first = true;
-        return observeElementRect(instance, (rect) => {
-          if (first || rect.height > 0) report(rect);
-          first = false;
-        });
-      },
+      observeElementRect,
       observeElementOffset: (instance, report) =>
         observeElementOffset(instance, (offset, scrolling) => {
           if (!isHidden(instance.scrollElement)) report(offset, scrolling);

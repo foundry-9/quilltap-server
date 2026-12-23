@@ -86,12 +86,12 @@ test('an early line of a long chat is found by a search', async ({ page, instanc
 test.describe('behind another tab', () => {
   recordedDifference('React comes back many lines from where the reader was (web/port/L3/divergences.md, "A visit to another tab")');
 
-  /** Where the transcript is scrolled to. */
+  /** Where the transcript is scrolled to. Read in one go: a line can leave the page between two looks. */
   const place = (page: Page) =>
-    page.locator('.qt-chat-message-row').first().evaluate((row) => {
-      let box = row.parentElement!;
-      while (!/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!;
-      return { top: box.scrollTop, fromEnd: box.scrollHeight - box.scrollTop - box.clientHeight };
+    page.evaluate(() => {
+      let box = document.querySelector('.qt-chat-message-row')?.parentElement;
+      while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+      return box ? { top: box.scrollTop, fromEnd: box.scrollHeight - box.scrollTop - box.clientHeight } : { top: NaN, fromEnd: NaN };
     });
 
   test('a reader at the end comes back to the end, on the reply that came meanwhile', async ({ page, instance, provider }) => {
