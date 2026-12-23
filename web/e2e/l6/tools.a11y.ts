@@ -67,7 +67,7 @@ test('Run Tool passes axe', async ({ page, ui, instance, provider }) => {
   await command(page, 'tool');
   await expect(dialog(page, 'Run Tool').getByRole('button', { name: /Random Number/ })).toBeVisible();
   await audit(page, ui, 'the list of tools', KNOWN);
-  await dialog(page, 'Run Tool').getByRole('button', { name: /Random Number/ }).press('Enter');
+  await dialog(page, 'Run Tool').getByRole('button', { name: /Random Number/ }).click();
   await expect(dialog(page, /^Run Tool: /)).toContainText('Parameters');
   await audit(page, ui, 'a tool’s form', KNOWN);
 });
@@ -90,9 +90,12 @@ test('the tool settings and the state editor pass axe', async ({ page, ui, insta
   await openProject(page, await makeProject(instance, 'The Dry House'), 'The Dry House');
   // Open for both audits, so that what stands behind the dialogs is the same each time.
   await expect((await openCard(page, 'Project Settings')).getByRole('button', { name: 'Heading 1 (H1)' })).toBeVisible();
+  // axe reads only what the page is scrolled to, and a card that fills late moves the rest down.
+  const toolbarInView = () => page.getByRole('button', { name: 'Heading 1 (H1)', includeHidden: true }).first().scrollIntoViewIfNeeded();
   await (await openCard(page, 'Model Behavior')).getByRole('button', { name: 'Configure' }).click();
   const settings = dialog(page, 'Default Tool Settings');
   await expect(settings).toContainText('tools enabled');
+  await toolbarInView();
   await audit(page, ui, 'the tool settings', KNOWN);
   await settings.getByRole('button', { name: 'Cancel' }).click();
   await (await openCard(page, 'Project Settings')).getByRole('button', { name: 'View/Edit' }).click();
@@ -100,5 +103,6 @@ test('the tool settings and the state editor pass axe', async ({ page, ui, insta
   await editor.getByRole('button', { name: 'Edit' }).click();
   await editor.getByRole('textbox').fill('{');
   await expect(editor.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await toolbarInView();
   await audit(page, ui, 'the state editor, with a fault in it', KNOWN);
 });

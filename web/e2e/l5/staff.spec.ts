@@ -6,7 +6,7 @@
 
 import { expect, recordedDifference, test } from '../support/harness';
 import { messageText } from '../support/provider-stand-in';
-import { caretAtRest, composer, isTurn, line, makeChat, openChat, quiet, say, speak } from '../l3/support';
+import { composer, isTurn, line, makeChat, openChat, quiet, say, speak } from '../l3/support';
 import { announce, heldTool, notice, seatsOf, stacks } from './support';
 
 const OPENING = 'The kettle is on.';
@@ -229,11 +229,8 @@ test('the toolbar over the words sets them, in each dialog', async ({ page, inst
 
 test('an Escape in the emoji menu closes the menu, and the note stays', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'Small Pictures');
-  await page.clock.install();
   speak(provider, OPENING);
   await openChat(page, chatId, OPENING);
-  // React moves the caret to the composer shortly after a reply ends; the note is typed once it has.
-  await caretAtRest(page);
   await page.getByRole('button', { name: 'Inform the cast', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Inform the cast' });
   const body = dialog.getByRole('textbox', { name: 'What they are told', exact: true });

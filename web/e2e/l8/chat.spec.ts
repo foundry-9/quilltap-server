@@ -15,9 +15,14 @@ test.beforeEach(async ({ instance }) => {
   store = await makeStore(instance, `The Reading Room ${(made += 1)}`);
 });
 
-/** A chat of two, with `files` open beside it. */
+/**
+ * A chat of two, with `files` open beside it, whose opening turn is over: the
+ * page runs none when it opens. At a turn's end the open documents are read
+ * again, so a file written meanwhile would be shown, and be no change at all.
+ */
 async function chatWith(instance: Instance, files: Record<string, string>): Promise<{ id: string; documents: string[] }> {
   const id = await makeChat(instance);
+  await instance.api(`/api/v1/chats/${id}/messages`, { method: 'POST', body: { continueMode: true, opening: true } });
   const documents: string[] = [];
   for (const [filePath, content] of Object.entries(files)) {
     await writeFile(instance, store, filePath, content);
@@ -33,20 +38,11 @@ async function chatWith(instance: Instance, files: Record<string, string>): Prom
 const composer = (page: Page) => page.getByRole('textbox', { name: /message/i }).first();
 const shown = (page: Page) => editor(page).and(page.locator(':visible'));
 
-/** Open the chat, and wait for its opening turn to be over and for the document. */
+/** Open the chat, and wait for the document. */
 async function openChat(page: Page, id: string): Promise<void> {
   await page.goto(`/salon/${id}`);
-  await expect(page.getByText(/^Hester Quill's turn/)).toBeVisible();
+  await expect(button(page, 'Skip')).toBeVisible();
   await expect(shown(page)).toHaveText('As it was.');
-}
-
-/** Put the caret in the document and see it stay: the Salon, opening or its turn over, takes it back to the composer a moment later. */
-async function takeTheEditor(page: Page): Promise<void> {
-  await expect(async () => {
-    await shown(page).click();
-    for (let pause = 0; pause < 4; pause++) await takeABreath(page);
-    await expect(shown(page)).toBeFocused({ timeout: 100 });
-  }).toPass();
 }
 
 /** Say something to the chat, and wait for the answer: the end of a character's turn. */
@@ -67,7 +63,6 @@ test("a character's edit is shown when its turn ends, and is what a later save s
   await expect(shown(page)).toHaveText('A character wrote this.');
 
   await expect(page.getByText(/^Hester Quill's turn/)).toBeVisible();
-  await takeTheEditor(page);
   await typeAtEnd(page, ' And I this.');
   await leaveEditor(page);
   await expect.poll(() => readFile(instance, store, 'ledger.md')).toBe('A character wrote this. And I this.');
@@ -78,7 +73,6 @@ test("a character's edit is shown when its turn ends, and is what a later save s
 test('closing the tab saves what is unsaved and closes the document in the chat', async ({ page, instance }) => {
   const { id } = await chatWith(instance, { 'ledger.md': 'As it was.' });
   await openChat(page, id);
-  await takeTheEditor(page);
   await typeAtEnd(page, ' And more.');
   await takeABreath(page);
   await button(page, 'Exit document mode').click();
@@ -92,7 +86,6 @@ test('closing the tab saves what is unsaved and closes the document in the chat'
 test('a version yet to be chosen holds the document and its chat open', async ({ page, instance }) => {
   const { id } = await chatWith(instance, { 'ledger.md': 'As it was.' });
   await openChat(page, id);
-  await takeTheEditor(page);
   await writeFile(instance, store, 'ledger.md', 'A character wrote this.');
   await typeAtEnd(page, ' And I this.');
   await takeABreath(page);
@@ -146,7 +139,6 @@ test("a document a character's line links to opens in the chat", async ({ page, 
   // In a tab of its own, one only, and it is the chat's: a character may read what is written there.
   await expect(shown(page)).toHaveText('As it was.');
   await expect(page.getByRole('tab', { name: /ledger/ })).toHaveCount(1);
-  await takeTheEditor(page);
   await typeAtEnd(page, ' And more.');
   await leaveEditor(page);
   await expect.poll(() => readFile(instance, store, 'ledger.md')).toBe('As it was. And more.');

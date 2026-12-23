@@ -13,8 +13,8 @@
  * plain-string message pipeline.
  */
 export interface ComposerEditorHandle {
-  /** Focus the editor */
-  focus(options?: FocusOptions): void
+  /** Move the caret here, unless a person has it somewhere else (`lib/ui/composer-caret.ts`) */
+  offerCaret(options?: FocusOptions): void
   /** Scroll the editor container into view */
   scrollIntoView(options?: ScrollIntoViewOptions): void
   /** Synchronously read the current editor content as a markdown string */

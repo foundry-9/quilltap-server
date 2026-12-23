@@ -87,7 +87,6 @@ const MAX_SPOKEN_CHARS = 300;
     { provide: IMAGES_HIDDEN, useFactory: () => inject(QuickHideState, { optional: true })?.hideSalonImages ?? signal(false) },
     // The room's disguises, for the drawer's cards and Compose Mail (L16's token).
     { provide: DISGUISE_OVERLAY, useFactory: () => inject(SalonSession).disguises },
-    AutoScroll,
     ChatDocuments,
     MessageReveal,
     RoomControls,
@@ -267,6 +266,7 @@ export class SalonView {
   });
 
   protected toMessage(messageId: string): void {
+    this.scroll.leaveFor();
     this.transcript()
       ?.element()
       .querySelector(`[data-message-id="${CSS.escape(messageId)}"]`)

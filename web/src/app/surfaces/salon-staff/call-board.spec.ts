@@ -5,7 +5,6 @@ import { CALL_BOARD_COLLAPSED_KEY } from '@/lib/ui/salon/call-board';
 import type { Message } from '@/lib/ui/salon/types';
 
 import { clearBody } from '../../testing/dom';
-import { AutoScroll } from '../salon/auto-scroll';
 import { MessageReveal } from '../salon/message-reveal';
 import { SALON_PIECE_PROVIDERS } from '../salon/salon-pieces';
 import { SALON_PROVIDERS } from '../salon/salon-session';
@@ -19,7 +18,7 @@ import { CallBoardCell, CallBoardHeader } from './call-board';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CallBoardCell, CallBoardHeader],
   template: `<qt-call-board-header />@for (item of session.renderItems(); track item.id) { <qt-call-board-cell [item]="item" /> }`,
-  providers: [...SALON_PROVIDERS, AutoScroll, MessageReveal, ...SALON_PIECE_PROVIDERS],
+  providers: [...SALON_PROVIDERS, MessageReveal, ...SALON_PIECE_PROVIDERS],
 })
 class BoardedSalon {
   readonly session = connectSession();
@@ -42,7 +41,7 @@ const notice = (id: string, content: string, more: Partial<Message> = {}) =>
 async function open(lines: Message[], answers: Record<string, unknown> = {}) {
   new SalonServer(lines, {}, answers);
   const salon = await openSalon(BoardedSalon);
-  salon.session.callBoard.watch(viewport, document.createElement('div'));
+  salon.session.callBoard.watch(viewport);
   await salon.until(() => expect(salon.element.querySelector('.qt-call-board-header')).not.toBeNull());
   const entries = () => [...salon.element.querySelectorAll<HTMLElement>('.qt-call-board-entry')];
   return { ...salon, entries, header: (id: string) => document.getElementById(`message-${id}`)! };
@@ -183,7 +182,7 @@ describe('the Call Board', () => {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [Transcript],
   template: `<qt-transcript />`,
-  providers: [...SALON_PROVIDERS, AutoScroll, ...SALON_PIECE_PROVIDERS],
+  providers: [...SALON_PROVIDERS, ...SALON_PIECE_PROVIDERS],
 })
 class TranscribedSalon {
   readonly session = connectSession();
