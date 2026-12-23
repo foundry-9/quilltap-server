@@ -77,7 +77,7 @@ export function stubServer(routes: Record<string, RouteAnswer>, runs: (object[] 
 /** The frame a finished run ends with. */
 export const sceneFrame = (text: string) => ({ kind: 'agentResult', result: { scenario: text } });
 
-export const pageText = () => document.body.textContent!.replace(/\s+/g, ' ');
+export const pageText = () => document.documentElement.textContent!.replace(/\s+/g, ' ');
 
 export const button = (name: string, root: ParentNode = document) =>
   [...root.querySelectorAll<HTMLButtonElement>('button')].find(

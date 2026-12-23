@@ -24,27 +24,16 @@ import { withArchivedParam } from '@/components/scenarios/archived-query'
 import type { Scenario, ScenarioMutator } from '@/components/scenarios/types'
 import { errorSentence } from '@/lib/api/contract/errors'
 import { getErrorMessage } from '@/lib/error-utils'
-
-interface ListResponse {
-  mountPointId?: string | null
-  scenarios: Scenario[]
-  warnings?: string[]
-}
-
-interface MutateResponse {
-  scenarios: Scenario[]
-  warnings: string[]
-}
+import {
+  archivedScenarioInput,
+  defaultScenarioInput,
+  scenarioItemUrl,
+  type ScenarioListResponse as ListResponse,
+  type ScenarioMutateResponse as MutateResponse,
+} from '@/lib/ui/scenario/scenario-file'
 
 const NO_SCENARIOS: Scenario[] = []
 const NO_WARNINGS: string[] = []
-
-function encodePathSegment(p: string): string {
-  // Strip the Scenarios/ prefix if present and the .md extension; the API
-  // accepts the bare filename for ergonomic URLs.
-  const stripped = p.replace(/^Scenarios\//, '').replace(/\.md$/i, '')
-  return encodeURIComponent(stripped)
-}
 
 /**
  * @param basePath The scope's collection route.
@@ -80,10 +69,7 @@ export function useScenarioMutator(
 
   const itemUrl = useCallback(
     (scenarioPath: string, query = '') =>
-      withArchivedParam(
-        `${basePath}/${encodePathSegment(scenarioPath)}${query}`,
-        showArchived,
-      ),
+      scenarioItemUrl(basePath, scenarioPath, showArchived, query),
     [basePath, showArchived],
   )
 
@@ -198,12 +184,7 @@ export function useScenarioMutator(
       if (!current) {
         return { ok: false, error: 'Scenario not found in current list' }
       }
-      return updateScenario(scenarioPath, {
-        name: current.name,
-        ...(current.description !== undefined && { description: current.description }),
-        isDefault: true,
-        body: current.body,
-      })
+      return updateScenario(scenarioPath, defaultScenarioInput(current))
     },
     [scenarios, updateScenario],
   )
@@ -214,15 +195,7 @@ export function useScenarioMutator(
       if (!current) {
         return { ok: false, error: 'Scenario not found in current list' }
       }
-      return updateScenario(scenarioPath, {
-        name: current.name,
-        ...(current.description !== undefined && { description: current.description }),
-        // An archived scenario can never be the default; drop the claim on the
-        // way in rather than leaving a dead `isDefault: true` in the file.
-        isDefault: archived ? false : current.isDefault,
-        archived,
-        body: current.body,
-      })
+      return updateScenario(scenarioPath, archivedScenarioInput(current, archived))
     },
     [scenarios, updateScenario],
   )

@@ -10,26 +10,16 @@
  */
 
 import { useAgentStreamRun, type AgentStreamPhase } from '@/components/agent-stream/useAgentStreamRun'
-import type { AgentResultFrame } from '@/lib/chat/stream-frames'
 import type { ScenarioBuildRequestInput } from '@/lib/scenario-builder/request-schema'
+import { SCENARIO_BUILDER_MESSAGES, readScene } from '@/lib/ui/scenario/scenario-builder'
 
 export type ScenarioBuilderPhase = AgentStreamPhase
-
-const readScene = (frame: AgentResultFrame): string | null =>
-  typeof frame.result.scenario === 'string' ? frame.result.scenario : null
-
-const MESSAGES = {
-  cannotBegin: (status: number) => `The Host could not begin (HTTP ${status}).`,
-  noBody: 'The Host could not begin: no response arrived.',
-  wentQuiet: 'The Host went quiet before the scene was finished. Do try again.',
-  failed: 'The Host could not complete the enquiry.',
-}
 
 export function useScenarioBuilderRun() {
   const { result, ...rest } = useAgentStreamRun<ScenarioBuildRequestInput, string>({
     url: '/api/v1/scenario-builder?action=build',
     readDone: readScene,
-    messages: MESSAGES,
+    messages: SCENARIO_BUILDER_MESSAGES,
   })
   return { ...rest, scenario: result }
 }
