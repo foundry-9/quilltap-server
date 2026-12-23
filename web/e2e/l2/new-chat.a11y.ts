@@ -35,7 +35,7 @@ const KNOWN: readonly KnownFinding[] = [
     rule: 'target-size',
     target: /\.(px-2|qt-bg-destructive\\\/10|qt-bg-warning\\\/10|qt-bg-success\\\/10)$/,
     reason:
-      'The search-index badge is an icon button 16 pixels tall. It is always on the card, but its colour class follows the indexing of the new chat (none, transcribed, indexed), and axe names it by that class or by its padding.',
+      'The search-index badge is an icon button 16 pixels tall. It is always on the card; axe names it by its padding, or by its colour (which follows the indexing) when something else on the page, such as the new chat in its tab behind, has the same padding.',
   },
 ];
 
