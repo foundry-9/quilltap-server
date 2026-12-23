@@ -251,11 +251,11 @@ test('the rows and the editor keep their spacing', async ({ page, instance }) =>
     const [first, second] = await Promise.all([above.boundingBox(), below.boundingBox()]);
     return Math.round((second?.y ?? 0) - (first?.y ?? 0) - (first?.height ?? 0));
   };
-  expect(await gap(row(page, 'Spire One'), row(page, 'Spire Two'))).toBe(4);
+  await expect.poll(() => gap(row(page, 'Spire One'), row(page, 'Spire Two'))).toBe(4);
 
   await page.getByRole('button', { name: '+ New Entry' }).click();
   const editor = page.getByRole('dialog', { name: 'New Atlas entry' });
   // The name's group, then the aliases' label, a group apart.
-  expect(await gap(editor.getByRole('textbox', { name: 'Name', exact: true }), editor.getByText('Aliases', { exact: true }))).toBeGreaterThanOrEqual(8);
-  expect(await gap(editor.getByRole('textbox', { name: 'Graphic prompt' }), editor.getByText(/^0 \/ 200 characters$/))).toBeGreaterThanOrEqual(4);
+  await expect.poll(() => gap(editor.getByRole('textbox', { name: 'Name', exact: true }), editor.getByText('Aliases', { exact: true }))).toBeGreaterThanOrEqual(8);
+  await expect.poll(() => gap(editor.getByRole('textbox', { name: 'Graphic prompt' }), editor.getByText(/^0 \/ 200 characters$/))).toBeGreaterThanOrEqual(4);
 });
