@@ -49,9 +49,7 @@ Spec 3 §4.4: this lane owns the slot, the lane named owns what goes in it, and 
 
 Missing pieces the census does not count, since their words are in the other lane's files:
 
-- The History card (`HistoryCard`, L7): `project-detail.ts`, after the Disguises card.
 - The tool settings dialog behind Configure (`ProjectToolSettingsModal`, L6) and the state editor behind View/Edit (`StateEditorModal`, L6): `cards/model-behavior-card.ts` and `cards/settings-card.ts`. The buttons say they are not ported.
-- Quick-hide: the roster asks `HIDES_BY_TAGS` and the chats ask `QuickHideState.shouldHideChat` (`web/src/app/data/quick-hide.ts`). Nothing is hidden until L7 provides that state.
 - The instructions editor's formatting toolbar, its "edit source" toggle and its `:` and `\` typeaheads: `MarkdownLexicalEditor` (`components/markdown-editor`, L8). `cards/settings-card.ts` mounts `qt-rich-editor` alone in the same frame.
 
 ## Where Angular differs from React

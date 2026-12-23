@@ -18,8 +18,9 @@ import { SceneCloses } from './scene-closes';
   host: { class: 'contents' },
   template: `
     @let one = close();
-    <div class="flex items-center gap-2 my-3 px-4" role="separator" [attr.aria-label]="label()">
-      <div class="flex-1 border-t qt-border"></div>
+    <!-- The line is the separator, not the row, which holds a button: a separator may hold nothing to press. -->
+    <div class="flex items-center gap-2 my-3 px-4">
+      <div class="flex-1 border-t qt-border" role="separator" [attr.aria-label]="label()"></div>
       <button type="button" class="qt-button qt-button-ghost qt-text-small inline-flex items-center gap-1" (click)="open.set(true)">
         <qt-icon name="book" class="w-4 h-4" />
         {{ label() }}

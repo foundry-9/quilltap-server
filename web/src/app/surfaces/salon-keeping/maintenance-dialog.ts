@@ -106,7 +106,8 @@ interface CharacterRow {
         }
       </div>
 
-      <div class="flex-1 overflow-y-auto p-6">
+      <!-- Focusable, so that a report longer than its room can be scrolled from the keyboard. -->
+      <div class="flex-1 overflow-y-auto p-6" tabindex="0" role="group" aria-label="What the run would do">
         @if (error(); as reason) {
           <p class="qt-text-small qt-text-destructive mb-4">{{ reason }}</p>
         }

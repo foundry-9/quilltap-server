@@ -16,6 +16,4 @@ Spec 3 §4.4: this lane owns the slot, the lane named owns what goes in it, and 
 Missing pieces the census does not count, since their words are in the other lane's files:
 
 - The instructions editor's formatting toolbar, its "edit source" toggle and its `:` and `\` typeaheads: `MarkdownLexicalEditor` (`components/markdown-editor`, L8). `group-detail.ts` mounts `qt-rich-editor` alone in the same frame.
-- The History card on a group's page: `HistoryCard` (`components/history`, L7).
 - The Group State dialog: `StateEditorModal` (`components/state`, L6). The button says it is not ported.
-- Quick-hide on the shelf: `useQuickHide().shouldHideByIds` (`components/providers/quick-hide-provider.tsx`, L7). The shelf asks `HIDES_BY_TAGS` (`web/src/app/ui/quick-hide-rule.ts`), which hides nothing until L7 provides it.

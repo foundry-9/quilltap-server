@@ -16,7 +16,7 @@ Each is a door or an input that does nothing, or draws a plain form, until its l
 
 - **Diagrams**: `DIAGRAM_FILE_DRAWER` draws a `.mmd` or `.d2` file, and `DOCUMENT_EMBEDS` is given each Markdown document once it is drawn, to draw its diagram fences and diagram links, for L8. Until then a diagram fence is a code block and a diagram link is its label.
 - **A chat's gallery**, `qt-photo-gallery-modal`: the enlarged picture (`pictureView`, `ChatGalleryImageViewModal`), for L7, and the save dialog (`saveDialog`; L3 built it, `salon/save-image-dialog.ts`) are templates the caller hands in.
-- **Hidden images**: thumbnails read `IMAGES_HIDDEN` (`ui/avatar.ts`), which the lane that ports quick-hide's Images switch provides.
+- **Hidden images**: thumbnails read `IMAGES_HIDDEN` (`ui/avatar.ts`), which the Salon's view provides from quick-hide's Images switch.
 
 ## Found on both UIs, and kept
 

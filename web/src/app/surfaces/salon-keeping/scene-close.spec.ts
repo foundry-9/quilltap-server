@@ -249,6 +249,17 @@ describe('closing a scene', () => {
     expect(sent(DRAFT)).toHaveLength(1);
   });
 
+  it('is not closed by the second half of a double click on Next, where the closing button comes to stand', async () => {
+    const { sent, until } = await open({ [DRAFT]: slice(1, null, 0), [CLOSE]: filed });
+    await until(ready());
+    press('Next: confirm');
+    await until(() => button(dialog()!, 'Close the scene'));
+    button(dialog()!, 'Close the scene').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
+    await until(() => expect(sent(CLOSE)).toEqual([]));
+    press('Close the scene');
+    await until(() => expect(sent(CLOSE)).toHaveLength(1));
+  });
+
   it('asks before it leaves out an item half written', async () => {
     const { until, confirm } = await open({ [DRAFT]: slice(1, null, 0) });
     await until(ready());
