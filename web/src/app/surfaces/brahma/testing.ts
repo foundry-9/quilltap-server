@@ -31,7 +31,6 @@ export function tidy(): void {
   });
   afterEach(() => {
     clearBody();
-    localStorage.clear();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });

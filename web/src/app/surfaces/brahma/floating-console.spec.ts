@@ -1,10 +1,11 @@
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { FloatingConsole } from './floating-console';
 import { API, buttonNamed, configure, conversation, heldReply, seen, server, tidy, type, words } from './testing';
 
 tidy();
+afterEach(() => localStorage.clear());
 
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 

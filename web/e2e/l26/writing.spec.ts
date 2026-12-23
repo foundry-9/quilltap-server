@@ -99,6 +99,6 @@ test('what is written beside a query is notes, not a piece', async ({ page, prov
   await ask(console, 'A line about the ledger.');
   await expect(console.getByRole('toolbar', { name: 'Output controls' })).toHaveCount(1);
   await expect(said(console, 'The ledger is short.')).toBeVisible();
-  await expect(console.locator('.qt-console-notes')).toContainText('First, the ledger.');
-  await expect(console.locator('.qt-console-output')).toHaveCount(1);
+  await expect(console.getByText('Working notes:')).toHaveCount(1);
+  await expect(said(console, 'First, the ledger.')).toBeVisible();
 });

@@ -112,6 +112,6 @@ export class ConsoleBody {
     if (!this.active()) return;
     const holder = document.activeElement;
     const surface = this.frame().nativeElement.closest('[role="dialog"], [role="tabpanel"]') ?? this.frame().nativeElement;
-    if (!holder || holder === document.body || surface.contains(holder)) this.composer().focus();
+    if (!holder || holder.matches('body') || surface.contains(holder)) this.composer().focus();
   }
 }

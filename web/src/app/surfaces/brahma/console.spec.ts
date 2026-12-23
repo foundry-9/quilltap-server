@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { settle } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
@@ -8,6 +8,7 @@ import { BrahmaConsoleView } from './brahma-console-view';
 import { API, ENGINE, buttonNamed, configure, conversation, done, heldReply, mountPiece, reply, said, seen, server, tidy, type, words, type Answer, type Asked } from './testing';
 
 tidy();
+afterEach(() => localStorage.clear());
 
 const KEY = 'quilltap:brahma-console-last-id';
 const box = () => document.querySelector<HTMLTextAreaElement>('textarea')!;
