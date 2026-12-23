@@ -58,6 +58,8 @@ interface PendingEvent {
 interface BusState {
   sockets: Set<WebSocket>;
   pending: Map<string, PendingEvent>;
+  /** Deliveries that came due while held for a lock; null or absent when not held. */
+  held?: Array<() => void> | null;
 }
 
 declare global {
@@ -125,7 +127,12 @@ export function publishRealtime(topic: RealtimeTopic | string, id?: string): voi
     return;
   }
 
-  const timer = setTimeout(() => {
+  const flush = () => {
+    if (s.held) {
+      s.held.push(flush);
+      log.debug('Realtime event held — the instance is locked', { topic, id });
+      return;
+    }
     const entry = s.pending.get(key);
     s.pending.delete(key);
     fanOut({
@@ -137,12 +144,34 @@ export function publishRealtime(topic: RealtimeTopic | string, id?: string): voi
     if (entry && entry.coalesced > 0) {
       log.debug('Realtime publish flushed', { topic, id, coalesced: entry.coalesced });
     }
-  }, COALESCE_WINDOW_MS);
+  };
+  const timer = setTimeout(flush, COALESCE_WINDOW_MS);
   // Never hold the process open for a pending invalidation hint.
   timer.unref?.();
 
   s.pending.set(key, { topic, id, timer, coalesced: 0 });
   log.debug('Realtime publish queued', { topic, id });
+}
+
+/**
+ * Hold every event back for a lock. A socket opened before the lock stays open
+ * through it and must hear nothing until {@link releaseRealtime}; what comes
+ * due meanwhile is kept, so a tab left open still catches up.
+ */
+export function holdRealtime(): void {
+  const s = state();
+  s.held ??= [];
+  log.debug('Realtime events held for a lock', { sockets: s.sockets.size });
+}
+
+/** End a {@link holdRealtime} and deliver what it held. A no-op when nothing was held. */
+export function releaseRealtime(): void {
+  const s = state();
+  const held = s.held;
+  if (!held) return;
+  s.held = null;
+  log.debug('Realtime events released after an unlock', { events: held.length });
+  for (const deliver of held) deliver();
 }
 
 /**
@@ -173,5 +202,6 @@ export function __resetRealtimeBusForTests(): void {
   const s = state();
   for (const entry of s.pending.values()) clearTimeout(entry.timer);
   s.pending.clear();
+  s.held = null;
   s.sockets.clear();
 }

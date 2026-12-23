@@ -30,6 +30,7 @@ import { isScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary'
 import { getChatParallelCallsSettings, getInstanceSettings } from '@/lib/instance-settings'
 import { createCallGate, type CallGate } from '@/lib/utils/call-gate'
 import { getErrorMessage } from '@/lib/error-utils'
+import { runDetached } from '@/lib/process/stoppable-runs'
 
 /**
  * Rolling-window summarization cadence.
@@ -953,8 +954,9 @@ export async function rewriteContextSummary(
  * Used after message exchanges to keep summaries up to date
  */
 export function generateContextSummaryAsync(options: GenerateSummaryOptions): void {
-  // Run in background without waiting
-  generateContextSummary(options)
+  // Run in background without waiting, as a run of its own: the lock stops the
+  // model call and waits for the writes.
+  runDetached('summary-fold', () => generateContextSummary(options)
     .then(result => {
       if (result.success && result.wasGenerated) {
         logger.info(`[Context Summary] Generated summary for chat ${options.chatId}`)
@@ -964,7 +966,7 @@ export function generateContextSummaryAsync(options: GenerateSummaryOptions): vo
     })
     .catch(error => {
       logger.error(`[Context Summary] Error for chat ${options.chatId}:`, {}, error instanceof Error ? error : new Error(String(error)))
-    })
+    }))
 }
 
 /**

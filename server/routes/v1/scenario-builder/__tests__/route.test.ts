@@ -294,7 +294,7 @@ describe('POST /api/v1/scenario-builder?action=build — streaming', () => {
     expect(text).toContain('Rain on the cobbles.')
   })
 
-  it('passes the request signal through to runScenarioBuilder, and aborting it aborts that signal', async () => {
+  it('hands runScenarioBuilder a signal that the request aborts', async () => {
     let capturedSignal: AbortSignal | undefined
     runBuilder.mockImplementation(async (_opts, _controller, signal) => {
       capturedSignal = signal
@@ -305,7 +305,6 @@ describe('POST /api/v1/scenario-builder?action=build — streaming', () => {
     // Drain so the stream's start() callback (which calls runScenarioBuilder) has run.
     await drainText((res as unknown as { body: ReadableStream<Uint8Array> | null }).body)
 
-    expect(capturedSignal).toBe(controller.signal)
     expect(capturedSignal?.aborted).toBe(false)
 
     controller.abort()
