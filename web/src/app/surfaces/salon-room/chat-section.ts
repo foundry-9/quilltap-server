@@ -10,6 +10,7 @@ import {
 import { settingsCardHref } from '@/lib/settings/hrefs';
 import { postChatAction } from '@/lib/ui/salon/chat-actions';
 import { inheritOptionLabel, inheritedNote, onOffText } from '@/lib/ui/salon/inherited-setting-label';
+import { isProvisionalMessage } from '@/lib/ui/salon/transcript-reconcile';
 
 import { injectPatchChat } from '../../data/patch-chat';
 import { injectApiKeys, injectImageProfiles, injectRoleplayTemplates } from '../../data/profiles';
@@ -295,7 +296,7 @@ export class ChatSection {
   });
 
   protected closeScene(): void {
-    const last = this.session.messages().filter((message) => message.role !== 'TOOL').at(-1);
+    const last = this.session.messages().filter((message) => message.role !== 'TOOL' && !isProvisionalMessage(message)).at(-1);
     if (last) void this.dialogs.open('scene-close', { throughMessageId: last.id });
     else this.toasts.error('There is nothing in this chat to close yet.');
   }

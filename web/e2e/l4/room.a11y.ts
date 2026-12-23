@@ -25,10 +25,10 @@ const KNOWN: readonly KnownFinding[] = [
   },
   {
     state: /^(a line under review|Create NPC|Add Character)$/,
-    ui: 'react',
+    ui: 'both',
     rule: 'label-content-name-mismatch',
     target: /qt-formatting-button/,
-    reason: "The formatting toolbar's own buttons (H1, 1.), in every Markdown field React draws; Angular has no toolbar until L8.",
+    reason: "The formatting toolbar's own buttons (H1, 1.), in every Markdown field; Angular keeps React's markup until both change.",
   },
 ];
 

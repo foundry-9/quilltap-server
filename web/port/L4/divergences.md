@@ -76,9 +76,8 @@ Lane L5's, in a marked place of `voice-dialog.ts` (`ui/voice-rewrite-review-pane
 ## Until the other lanes land
 
 - **The restated line is not drawn** (L5). In the review of *In Their Own Words* the place for `qt-voice-rewrite-review-panel` holds a comment, `SEAM`, and until the panel is put there a restatement can be sent without having been seen or edited.
-- **Rebuild summary and Delete Memories say they are not ported** (L7). `room-housekeeping.ts` is what L7 provides beside the Salon's services.
+- **Rebuild summary and Delete Memories say they are not ported** (L7). `room-housekeeping.ts` holds their place: L7's `ChatUpkeep` has methods of the same names.
 - **Whisper** (L5) opens with `{ participantId, name }`; the gallery (L6) and search and replace open by name.
-- **The formatting toolbar** in the Markdown fields of the dialogs is L8's.
 
 ## Found on both UIs, and kept
 
