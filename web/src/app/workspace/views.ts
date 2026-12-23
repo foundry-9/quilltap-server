@@ -38,6 +38,7 @@ export const WORKSPACE_VIEWS: WorkspaceViewMap = {
   profile: () => import('../surfaces/profile/profile-view').then((m) => m.ProfileView),
   about: () => import('../surfaces/about/about-view').then((m) => m.AboutView),
   settings: () => import('../surfaces/settings/settings-view').then((m) => m.SettingsView),
+  'settings-wizard': () => import('../surfaces/settings-wizard/settings-wizard-view').then((m) => m.SettingsWizardView),
   files: () => import('../surfaces/files/files-view').then((m) => m.FilesView),
   photos: () => import('../surfaces/photos/photos-view').then((m) => m.PhotosView),
   prospero: () => import('../surfaces/prospero/prospero-view').then((m) => m.ProsperoView),
