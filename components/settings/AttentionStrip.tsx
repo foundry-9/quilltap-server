@@ -26,96 +26,35 @@ import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useApiKeysQuery, useProvidersQuery } from '@/lib/hooks/use-profiles'
-import { pluginProblemCount, usePluginsQuery } from '@/lib/hooks/use-plugins'
-import { getSettingsCard, settingsCardHref, type SettingsGroupId } from '@/lib/settings/registry'
+import { usePluginsQuery } from '@/lib/hooks/use-plugins'
+import {
+  attentionChipHref,
+  attentionChips,
+  findTroubledProfiles,
+  type AttentionApiKeyRow,
+  type AttentionChip,
+  type AttentionConditionId,
+  type AttentionProfileRow,
+  type AttentionProviderRow,
+  type BackfillProgressResponse,
+  type TasksQueueStatsResponse,
+} from '@/lib/settings/attention'
 import { useChatSettingsContext } from '@/components/settings/chat-settings/ChatSettingsProvider'
-import { mergeConciergeSettings } from '@/components/settings/concierge-settings/merge'
 import { Icon } from '@/components/ui/icon'
 
-export type AttentionConditionId =
-  | 'profile-key'
-  | 'concierge-off-duty'
-  | 'memory-backfill'
-  | 'failed-task'
-  | 'plugin-error'
-
-export interface AttentionChip {
-  id: AttentionConditionId
-  label: string
-  /** The card that fixes it. */
-  card: string
-  group: SettingsGroupId
-  /** For a missing-key chip with one troubled provider: the provider card to open. */
-  provider?: string
-}
-
-interface ApiKeyRow {
-  id: string
-  provider: string
-}
-
-interface ProfileRow {
-  id: string
-  name: string
-  provider: string
-  apiKeyId?: string | null
-}
-
-interface ProviderRow {
-  name: string
-  configRequirements?: { requiresApiKey?: boolean }
-}
-
-function chip(id: AttentionConditionId, label: string, cardId: string): AttentionChip {
-  const card = getSettingsCard(cardId)
-  if (!card) throw new Error(`Attention chip ${id} points at unregistered card ${cardId}`)
-  // A hosted card's chip opens its host (the Providers card) — the missing key
-  // is fixed from the provider's own card.
-  const target = card.hostedBy ? getSettingsCard(card.hostedBy)! : card
-  return { id, label, card: target.id, group: target.group }
-}
-
-function plural(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`
-}
-
-/** Profiles that cannot work as configured: a key that is gone, a required key never given, a provider plugin absent. */
-export function findTroubledProfiles(input: {
-  apiKeys: ApiKeyRow[] | undefined
-  providers: ProviderRow[] | undefined
-  connectionProfiles: ProfileRow[]
-  imageProfiles: ProfileRow[]
-  embeddingProfiles: ProfileRow[]
-}): ProfileRow[] {
-  const { apiKeys, providers } = input
-  if (!apiKeys) return []
-  const keyIds = new Set(apiKeys.map((k) => k.id))
-  const providerByName = providers ? new Map(providers.map((p) => [p.name, p])) : null
-  const missingKey = (p: ProfileRow) => !!p.apiKeyId && !keyIds.has(p.apiKeyId)
-
-  const troubled: ProfileRow[] = []
-  for (const p of input.connectionProfiles) {
-    const provider = providerByName?.get(p.provider)
-    const pluginAbsent = providerByName !== null && !provider
-    const keyRequiredButAbsent = !!provider?.configRequirements?.requiresApiKey && !p.apiKeyId
-    if (missingKey(p) || pluginAbsent || keyRequiredButAbsent) troubled.push(p)
-  }
-  for (const p of [...input.imageProfiles, ...input.embeddingProfiles]) {
-    if (missingKey(p)) troubled.push(p)
-  }
-  return troubled
-}
+export { findTroubledProfiles }
+export type { AttentionChip, AttentionConditionId }
 
 export function useAttentionChips(): { chips: AttentionChip[]; ready: boolean } {
   const { settings, loading, connectionProfiles, imageProfiles, embeddingProfiles, loadingProfiles } =
     useChatSettingsContext()
 
-  const apiKeys = useApiKeysQuery<ApiKeyRow>()
-  const providers = useProvidersQuery<ProviderRow>({ staleTime: Infinity })
+  const apiKeys = useApiKeysQuery<AttentionApiKeyRow>()
+  const providers = useProvidersQuery<AttentionProviderRow>({ staleTime: Infinity })
   const backfill = useQuery({
     queryKey: queryKeys.memories.backfillProgress,
     queryFn: ({ signal }) =>
-      apiFetch<{ progress: { remaining: number; inFlight: number } }>(
+      apiFetch<BackfillProgressResponse>(
         '/api/v1/memories?action=backfill-embeddings',
         { signal },
       ),
@@ -123,7 +62,7 @@ export function useAttentionChips(): { chips: AttentionChip[]; ready: boolean } 
   const tasks = useQuery({
     queryKey: queryKeys.system.tasksQueue,
     queryFn: ({ signal }) =>
-      apiFetch<{ stats: { failed: number } }>('/api/v1/system/tools?action=tasks-queue', { signal }),
+      apiFetch<TasksQueueStatsResponse>('/api/v1/system/tools?action=tasks-queue', { signal }),
   })
   const plugins = usePluginsQuery()
 
@@ -136,62 +75,31 @@ export function useAttentionChips(): { chips: AttentionChip[]; ready: boolean } 
     !tasks.isLoading &&
     !plugins.isLoading
 
-  const chips = useMemo(() => {
-    const lit: AttentionChip[] = []
-
-    const troubled = findTroubledProfiles({
-      apiKeys: apiKeys.data,
-      providers: providers.data,
-      connectionProfiles: connectionProfiles as ProfileRow[],
-      imageProfiles: imageProfiles as ProfileRow[],
-      embeddingProfiles: embeddingProfiles as ProfileRow[],
-    })
-    if (troubled.length > 0) {
-      const providers = new Set(troubled.map((p) => p.provider))
-      lit.push({
-        ...chip(
-          'profile-key',
-          troubled.length === 1
-            ? `“${troubled[0].name}” is missing its key or provider`
-            : `${plural(troubled.length, 'profile is', 'profiles are')} missing a key or provider`,
-          'api-keys',
-        ),
-        ...(providers.size === 1 ? { provider: troubled[0].provider } : {}),
-      })
-    }
-
-    if (settings && !mergeConciergeSettings(settings.conciergeSettings).enabled) {
-      lit.push(chip('concierge-off-duty', 'The Concierge is off duty', 'on-duty'))
-    }
-
-    const remaining = backfill.data?.progress?.remaining ?? 0
-    if (remaining > 0) {
-      lit.push(chip('memory-backfill', `${plural(remaining, 'memory awaits', 'memories await')} an embedding`, 'memory-backfill'))
-    }
-
-    const failed = tasks.data?.stats?.failed ?? 0
-    if (failed > 0) {
-      lit.push(chip('failed-task', `${plural(failed, 'background task has', 'background tasks have')} failed`, 'tasks-queue'))
-    }
-
-    // Refused by the scan, or switched on and failed to load (#586).
-    const pluginErrors = pluginProblemCount(plugins.data)
-    if (pluginErrors > 0) {
-      lit.push(chip('plugin-error', `${plural(pluginErrors, 'plugin needs', 'plugins need')} attention`, 'plugins'))
-    }
-
-    return lit
-  }, [
-    apiKeys.data,
-    providers.data,
-    connectionProfiles,
-    imageProfiles,
-    embeddingProfiles,
-    settings,
-    backfill.data,
-    tasks.data,
-    plugins.data,
-  ])
+  const chips = useMemo(
+    () =>
+      attentionChips({
+        settings,
+        apiKeys: apiKeys.data,
+        providers: providers.data,
+        connectionProfiles: connectionProfiles as AttentionProfileRow[],
+        imageProfiles: imageProfiles as AttentionProfileRow[],
+        embeddingProfiles: embeddingProfiles as AttentionProfileRow[],
+        backfill: backfill.data,
+        tasks: tasks.data,
+        plugins: plugins.data,
+      }),
+    [
+      apiKeys.data,
+      providers.data,
+      connectionProfiles,
+      imageProfiles,
+      embeddingProfiles,
+      settings,
+      backfill.data,
+      tasks.data,
+      plugins.data,
+    ],
+  )
 
   return { chips, ready }
 }
@@ -210,7 +118,7 @@ export function AttentionStrip({
       {chips.map((c) => (
         <li key={c.id}>
           <Link
-            href={c.provider ? `${settingsCardHref(c.card)}&provider=${encodeURIComponent(c.provider)}` : settingsCardHref(c.card)}
+            href={attentionChipHref(c)}
             className="qt-settings-attention-chip"
             data-condition={c.id}
             onClick={(e) => {

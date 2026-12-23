@@ -32,6 +32,13 @@ import type {
 import { STAFF_AVATARS } from '@/lib/chat/staff-display-names'
 import { settingsGroupHref } from '@/lib/settings/hrefs'
 import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-prompt'
+import {
+  castWithScenario,
+  foldedFieldsInUse,
+  offeredCharacterScenarios,
+  savedSceneSelection,
+  scenarioPresetBody,
+} from '@/lib/ui/new-chat/form-fields'
 
 // Loaded on demand: the builder (and the Markdown renderer behind its thinking
 // block) stays out of this surface's bundle until the Host is asked.
@@ -133,35 +140,18 @@ export function NewChatForm({ showSingleCharacterControls = false, onExpandPicke
    * always stays in the list, so an archived pick made a moment ago doesn't
    * blank the select out from under the user.
    */
-  const singleCharacterScenarios = useMemo(() => {
-    if (!singleLlm) return null
-    const visible = allCharacterScenarios.filter(
-      (s) => showArchivedScenarios || s.archived !== true || s.id === selectedCharacterScenarioId,
-    )
-    return visible.length > 0 ? visible : null
-  }, [singleLlm, allCharacterScenarios, showArchivedScenarios, selectedCharacterScenarioId])
+  const singleCharacterScenarios = useMemo(
+    () => offeredCharacterScenarios(allCharacterScenarios, showArchivedScenarios, selectedCharacterScenarioId),
+    [allCharacterScenarios, showArchivedScenarios, selectedCharacterScenarioId],
+  )
 
   // The body behind the one selection, previewed under the dropdown. Looked up
   // against the unfiltered character list: a scenario the form already points
   // at keeps previewing even after it's archived.
-  const selectedPresetBody = useMemo((): string | null => {
-    switch (scenarioSelection.kind) {
-      case 'project':
-        return projectScenarios.find((s) => s.path === scenarioSelection.path)?.body ?? null
-      case 'general':
-        return generalScenarios.find((s) => s.path === scenarioSelection.path)?.body ?? null
-      case 'group':
-        return (
-          groupScenarios.find(
-            (s) => s.path === scenarioSelection.path && s.groupId === scenarioSelection.groupId,
-          )?.body ?? null
-        )
-      case 'character':
-        return allCharacterScenarios.find((s) => s.id === scenarioSelection.scenarioId)?.content ?? null
-      default:
-        return null
-    }
-  }, [scenarioSelection, projectScenarios, generalScenarios, groupScenarios, allCharacterScenarios])
+  const selectedPresetBody = useMemo(
+    () => scenarioPresetBody(scenarioSelection, { projectScenarios, generalScenarios, groupScenarios, characterScenarios: allCharacterScenarios }),
+    [scenarioSelection, projectScenarios, generalScenarios, groupScenarios, allCharacterScenarios],
+  )
 
   // A pick from elsewhere carries no body in the option lists; read it by ref.
   const { data: storePreview } = useScenarioRefBody(
@@ -238,43 +228,17 @@ export function NewChatForm({ showSingleCharacterControls = false, onExpandPicke
   // clear the custom text it replaces. Otherwise the text stays as custom.
   const handleBuiltSceneSaved = async (target: SavedScenarioTarget) => {
     const fresh = await refetchScenarioTiers()
-    let selection: ScenarioSelection | null = null
-    if (target.kind === 'general') {
-      if (fresh?.general?.some((s) => s.path === target.path)) {
-        selection = { kind: 'general', path: target.path }
-      }
-    } else if (target.kind === 'project' && target.projectId === builderProjectId) {
-      if (fresh?.project?.some((s) => s.path === target.path)) {
-        selection = { kind: 'project', path: target.path }
-      }
-    } else if (target.kind === 'group') {
-      if (fresh?.group?.some((s) => s.groupId === target.groupId && s.path === target.path)) {
-        selection = { kind: 'group', groupId: target.groupId, path: target.path }
-      }
-    } else if (target.kind === 'character' && singleLlm?.character.id === target.characterId) {
+    const selection = savedSceneSelection(target, fresh, {
+      projectId: builderProjectId,
+      characterId: singleLlm?.character.id ?? null,
+    })
+    if (target.kind === 'character' && selection) {
       // The character's scenario list rides on the character record, which this
       // form does not refetch; add the new entry locally so it can be selected.
-      setSelectedCharacters((prev) =>
-        prev.map((sc) =>
-          sc.character.id === target.characterId
-            ? {
-                ...sc,
-                character: {
-                  ...sc.character,
-                  scenarios: [
-                    ...(sc.character.scenarios ?? []),
-                    { id: target.scenarioId, title: target.title, content: target.content },
-                  ],
-                },
-              }
-            : sc,
-        ),
-      )
-      selection = { kind: 'character', scenarioId: target.scenarioId }
+      setSelectedCharacters((prev) => castWithScenario(prev, target))
     }
     if (!selection) return
-    const picked = selection
-    setOverrides((prev) => ({ ...prev, scenario: { selection: picked, notes: '' } }))
+    setOverrides((prev) => ({ ...prev, scenario: { selection, notes: '' } }))
     setScenarioEditorKey((k) => k + 1)
   }
 
@@ -409,10 +373,7 @@ export function NewChatForm({ showSingleCharacterControls = false, onExpandPicke
   const singleDefaultPromptId = singleLlm ? resolveDefaultSystemPromptId(singleLlm.character) : null
 
   const showSystemPromptDropdown =
-    showSingleCharacterControls &&
-    singleLlm &&
-    singleLlm.character.systemPrompts &&
-    singleLlm.character.systemPrompts.length > 1
+    showSingleCharacterControls && singleLlm && (singleLlm.character.systemPrompts?.length ?? 0) > 1
 
   // --- More options --------------------------------------------------------
   // Everything but the cast, the connection profile, the seat and the project
@@ -434,31 +395,14 @@ export function NewChatForm({ showSingleCharacterControls = false, onExpandPicke
   // Folded fields that hold something — a value preselected by a project, a
   // character's chat defaults, a continuation or a pick — named under the
   // closed disclosure so nothing rides along unseen.
-  const outfitOverrides = state.outfitSelections.length
-  const disguiseOverrides = overrides.disguiseSelections?.length ?? 0
-  const foldedInUse: string[] = []
-  if (
-    showSystemPromptDropdown &&
-    singleLlm?.selectedSystemPromptId &&
-    singleLlm.selectedSystemPromptId !== singleDefaultPromptId
-  ) {
-    foldedInUse.push('System Prompt')
-  }
-  if (showSingleCharacterControls && (singleLlm?.selectedSubpromptIds?.length ?? 0) > 0) {
-    foldedInUse.push('Subprompts')
-  }
-  if (roleplayTemplates.length > 0 && state.roleplayTemplateId) foldedInUse.push('Roleplay Template')
-  if (state.imageProfileId) foldedInUse.push('Image Generation Profile')
-  if (state.conciergeState !== conciergeDefaultState) foldedInUse.push('The Concierge')
-  if (scenarioSelection.kind !== 'custom' || state.scenario.trim().length > 0) {
-    foldedInUse.push('Starting Scenario')
-  }
-  if (outfitCharacters.length > 0 && outfitOverrides > 0) foldedInUse.push('Starting Outfit')
-  if (outfitCharacters.length > 0 && disguiseOverrides > 0) foldedInUse.push('Arrives as')
-  if (!isAutonomous && state.avatarGenerationEnabled) foldedInUse.push('Auto-generate character avatars')
-  if (!isAutonomous && state.timestampConfig && state.timestampConfig.mode !== 'NONE') {
-    foldedInUse.push('Date and time')
-  }
+  const foldedInUse = foldedFieldsInUse({
+    singleLlm: showSingleCharacterControls ? singleLlm : null,
+    state,
+    overrides,
+    hasTemplates: roleplayTemplates.length > 0,
+    hasCast: outfitCharacters.length > 0,
+    conciergeDefaultState,
+  })
 
   // With the picker folded, the form names who the operator chats as.
   const showChattingAs = Boolean(onExpandPicker) && !isAutonomous && playedSeats.length > 0

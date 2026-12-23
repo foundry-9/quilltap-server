@@ -29,7 +29,7 @@ import {
 import type { WardrobeProposalInput } from '@/lib/wardrobe/proposal/types';
 import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container';
 
-import { agentStreamRun } from '../../data/agent-stream-run';
+import { injectAgentStreamRun } from '../../data/agent-stream-run';
 import { injectConnectionProfiles } from '../../data/profiles';
 import { AgentRunProgress } from '../../ui/agent-run-progress';
 import { Icon } from '../../ui/icon';
@@ -177,6 +177,7 @@ const NO_PROFILES: DesignProfile[] = [];
             label="Aurora is designing…"
             listLabel="Aurora's enquiries"
             [toolCalls]="runner.toolCalls()"
+            [reasoning]="runner.reasoning()"
             [describe]="describe"
           />
         }
@@ -276,7 +277,7 @@ export class ImportFromInstructionsModal {
   protected readonly instructionsMax = WARDROBE_DESIGN_INSTRUCTIONS_MAX;
   protected readonly revisionMax = WARDROBE_DESIGN_REVISION_MAX;
   protected readonly describe = describeAuroraActivity;
-  protected readonly runner = agentStreamRun<WardrobeDesignRequestInput, DesignDone>({
+  protected readonly runner = injectAgentStreamRun<WardrobeDesignRequestInput, DesignDone>({
     url: DESIGN_URL,
     readDone: readDesign,
     messages: DESIGN_MESSAGES,

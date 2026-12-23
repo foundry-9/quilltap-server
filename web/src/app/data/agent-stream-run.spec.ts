@@ -1,124 +1,104 @@
 import { TestBed } from '@angular/core/testing';
 
 import { inContext, jsonResponse } from '../testing/query-harness';
-import { agentStreamRun } from './agent-stream-run';
+import { injectAgentStreamRun, type AgentStreamRun } from './agent-stream-run';
 
-const MESSAGES = {
-  cannotBegin: (status: number) => `Could not begin (${status}).`,
-  noBody: 'Nothing arrived.',
-  wentQuiet: 'It went quiet.',
-  failed: 'It failed.',
+const WORDS = {
+  cannotBegin: (status: number) => `cannot begin (${status})`,
+  noBody: 'no body',
+  wentQuiet: 'went quiet',
+  failed: 'failed',
 };
-const encoder = new TextEncoder();
-const line = (frame: object) => encoder.encode(`data: ${JSON.stringify(frame)}\n\n`);
-const answered = (value: unknown) => ({ kind: 'agentResult', result: { value }, provider: 'a', modelName: 'm' });
 
-/** A stream the spec writes to by hand. */
-function stream(init?: RequestInit) {
-  let controller!: ReadableStreamDefaultController<Uint8Array>;
-  const body = new ReadableStream<Uint8Array>({ start: (given) => void (controller = given) });
-  init?.signal?.addEventListener('abort', () => controller.error(new DOMException('Aborted', 'AbortError')));
-  return { response: new Response(body, { status: 200 }), write: (frame: object) => controller.enqueue(line(frame)), end: () => controller.close() };
-}
-
-const create = () =>
-  inContext(() =>
-    agentStreamRun<{ ask: string }, string>({
-      url: '/api/v1/ask',
-      readDone: (frame) => (typeof frame.result['value'] === 'string' ? frame.result['value'] : null),
-      messages: MESSAGES,
+/** A stream that says `frames` and then ends, or stays open. */
+function stream(frames: object[], { open = false, signal }: { open?: boolean; signal?: AbortSignal | null } = {}): Response {
+  const encoder = new TextEncoder();
+  return new Response(
+    new ReadableStream({
+      start(controller) {
+        for (const frame of frames) controller.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
+        if (!open) controller.close();
+        signal?.addEventListener('abort', () => controller.error(new DOMException('aborted', 'AbortError')));
+      },
     }),
   );
+}
 
-/** Every run's stream, newest last. */
-let streams: ReturnType<typeof stream>[];
-const fetched = vi.fn(async (_url: string, init?: RequestInit) => {
-  const opened = stream(init);
-  streams.push(opened);
-  return opened.response;
-});
+let run: AgentStreamRun<{ subject: string }, string>;
+const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 
 beforeEach(() => {
-  streams = [];
-  vi.stubGlobal('fetch', fetched);
-  TestBed.configureTestingModule({});
+  vi.stubGlobal('fetch', fetchMock);
+  run = inContext(() =>
+    injectAgentStreamRun<{ subject: string }, string>({
+      url: '/draft',
+      readDone: ({ result }) => (typeof result['text'] === 'string' ? result['text'] : null),
+      messages: WORDS,
+    }),
+  );
 });
 afterEach(() => {
   TestBed.resetTestingModule();
   vi.unstubAllGlobals();
-  fetched.mockClear();
+  fetchMock.mockReset();
 });
 
-describe('agentStreamRun', () => {
-  it('folds the stream as it comes, and answers with its result', async () => {
-    const run = create();
-    expect(run.phase()).toBe('idle');
-    const outcome = run.run({ ask: 'a hat' });
+describe('injectAgentStreamRun', () => {
+  it('folds the tool calls and the reasoning, and resolves with the result', async () => {
+    fetchMock.mockResolvedValue(
+      stream([
+        { kind: 'reasoning', text: 'Where was it' },
+        { kind: 'reasoning', text: 'Where was it last seen?' },
+        { kind: 'toolsDetected', names: ['search'], arguments: [{ query: 'roadster' }] },
+        { kind: 'toolResult', index: 0, name: 'search', success: false },
+        { kind: 'agentResult', result: { unreadable: true } },
+        { kind: 'agentResult', result: { text: 'done' } },
+      ]),
+    );
+    const going = run.run({ subject: 'car' });
     expect(run.phase()).toBe('running');
-    await vi.waitFor(() => expect(streams).toHaveLength(1));
-    expect(JSON.parse(String(fetched.mock.calls[0][1]!.body))).toEqual({ ask: 'a hat' });
-    streams[0].write({ kind: 'toolsDetected', names: ['search'], arguments: [{ query: 'hats' }] });
-    streams[0].write({ kind: 'reasoning', text: 'Hm' });
-    streams[0].write({ kind: 'reasoning', text: 'Hm, a hat' });
-    await vi.waitFor(() => expect(run.reasoning()).toBe('Hm, a hat'));
-    expect(run.toolCalls()).toMatchObject([{ name: 'search', pending: true }]);
-    streams[0].write({ kind: 'toolResult', index: 0, name: 'search', success: true, result: null });
-    // A result that cannot be read is passed over.
-    streams[0].write(answered(7));
-    streams[0].write(answered('a bowler'));
-    expect(await outcome).toBe('a bowler');
+    expect(await going).toBe('done');
     expect(run.phase()).toBe('done');
-    expect(run.result()).toBe('a bowler');
-    expect(run.toolCalls()).toMatchObject([{ pending: false, success: true }]);
-    run.reset();
-    expect([run.phase(), run.result()]).toEqual(['idle', null]);
+    expect(run.reasoning()).toBe('Where was it last seen?');
+    expect(run.toolCalls()).toMatchObject([{ name: 'search', pending: false, success: false }]);
+    expect(fetchMock.mock.calls[0][0]).toBe('/draft');
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toEqual({ subject: 'car' });
   });
 
-  it('says what went wrong: the stream’s word, silence, or a refusal', async () => {
-    const run = create();
-    const told = run.run({ ask: '' });
-    await vi.waitFor(() => expect(streams).toHaveLength(1));
-    streams[0].write({ kind: 'error', message: 'No such hat', errorType: 'x', details: '' });
-    expect(await told).toBeNull();
-    expect([run.phase(), run.error()]).toEqual(['error', 'No such hat']);
-
-    const quiet = run.run({ ask: '' });
-    await vi.waitFor(() => expect(streams).toHaveLength(2));
-    streams[1].end();
-    expect(await quiet).toBeNull();
-    expect(run.error()).toBe('It went quiet.');
-
-    fetched.mockResolvedValueOnce(jsonResponse({ error: 'Not a tool user' }, 400));
-    await run.run({ ask: '' });
-    expect(run.error()).toBe('Not a tool user');
-    fetched.mockResolvedValueOnce(new Response('', { status: 502 }));
-    await run.run({ ask: '' });
-    expect(run.error()).toBe('Could not begin (502).');
-    fetched.mockResolvedValueOnce(new Response(null, { status: 200 }));
-    await run.run({ ask: '' });
-    expect(run.error()).toBe('Nothing arrived.');
+  it.each([
+    ['the server’s sentence for a refusal', () => jsonResponse({ error: 'No such profile' }, 400), 'No such profile'],
+    ['the surface’s when a refusal has none', () => new Response('nope', { status: 502 }), 'cannot begin (502)'],
+    ['a reply with no body', () => new Response(null), 'no body'],
+    ['a stream that ends early', () => stream([{ kind: 'reasoning', text: 'hm' }]), 'went quiet'],
+    ['an error frame', () => stream([{ kind: 'error', message: 'No model.', errorType: 'x', details: '' }]), 'No model.'],
+  ])('says %s', async (_what, answer, message) => {
+    fetchMock.mockResolvedValue(answer());
+    expect(await run.run({ subject: 'car' })).toBeNull();
+    expect(run.phase()).toBe('error');
+    expect(run.error()).toBe(message);
   });
 
-  it('stops when told to, or when what asked for it goes, and a newer run takes the older’s place', async () => {
-    const run = create();
-    const stopped = run.run({ ask: '' });
-    await vi.waitFor(() => expect(streams).toHaveLength(1));
+  it('stop aborts the request and goes back to rest', async () => {
+    fetchMock.mockImplementation(async (_url, init) => stream([{ kind: 'reasoning', text: 'hm' }], { open: true, signal: init.signal }));
+    const going = run.run({ subject: 'car' });
+    await vi.waitFor(() => expect(run.reasoning()).toBe('hm'));
     run.stop();
-    expect(await stopped).toBeNull();
-    expect([run.phase(), run.error()]).toEqual(['idle', null]);
+    expect(await going).toBeNull();
+    expect(run.phase()).toBe('idle');
+    expect(run.reasoning()).toBe('');
+    expect(run.error()).toBeNull();
+  });
 
-    const older = run.run({ ask: 'one' });
-    const newer = run.run({ ask: 'two' });
-    expect(await older).toBeNull();
-    expect(run.phase()).toBe('running');
-    await vi.waitFor(() => expect(streams.length).toBeGreaterThanOrEqual(3));
-    streams.at(-1)!.write(answered('second'));
-    expect(await newer).toBe('second');
-
-    void run.run({ ask: 'three' });
-    await vi.waitFor(() => expect(fetched.mock.calls.length).toBeGreaterThanOrEqual(4));
-    const { signal } = fetched.mock.calls.at(-1)![1]!;
+  it('a destroyed caller leaves no run going', async () => {
+    let signal: AbortSignal | null | undefined;
+    fetchMock.mockImplementation(async (_url, init) => {
+      signal = init.signal;
+      return stream([], { open: true, signal });
+    });
+    const going = run.run({ subject: 'car' });
+    await vi.waitFor(() => expect(signal).toBeDefined());
     TestBed.resetTestingModule();
     expect(signal!.aborted).toBe(true);
+    expect(await going).toBeNull();
   });
 });

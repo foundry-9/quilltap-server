@@ -1,36 +1,56 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 
 import type { AgentStreamToolCall } from '@/lib/chat/tool-call-fold';
 
-import { clearBody, mount } from '../testing/dom';
+import { clearBody, mount, settle } from '../testing/dom';
 import { AgentRunProgress } from './agent-run-progress';
-
-const call = (name: string, more: object = {}) => ({ name, arguments: {}, pending: false, ...more }) as AgentStreamToolCall;
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [AgentRunProgress],
   template: `
-    <qt-agent-run-progress label="At work…" listLabel="Enquiries" [toolCalls]="calls" [describe]="describe"><p>thoughts</p></qt-agent-run-progress>
-    <qt-agent-run-progress label="Beginning…" listLabel="None yet" [toolCalls]="[]" [describe]="describe" />
+    <qt-agent-run-progress
+      label="Brahma is drafting…"
+      listLabel="Brahma's searches"
+      [toolCalls]="calls()"
+      [reasoning]="reasoning()"
+      [describe]="describe"
+    />
   `,
 })
 class Host {
-  protected readonly calls = [call('a', { success: true }), call('b', { success: false }), call('c', { pending: true })];
-  protected readonly describe = (at: AgentStreamToolCall) => `Doing ${at.name}`;
+  readonly calls = signal<AgentStreamToolCall[]>([]);
+  readonly reasoning = signal('');
+  readonly describe = (call: AgentStreamToolCall) => `Doing ${call.name}`;
 }
 
-afterEach(() => clearBody());
+afterEach(clearBody);
 
 describe('AgentRunProgress', () => {
-  it('says who is at work and what became of each call', () => {
-    const { element } = mount(Host);
-    expect(element.textContent).toContain('At work…');
-    expect(element.textContent).toContain('thoughts');
-    const lines = [...element.querySelectorAll('ul[aria-label="Enquiries"] li')];
-    expect(lines.map((line) => line.textContent!.trim())).toEqual(['Doing a', 'Doing b', 'Doing c']);
-    expect(lines.map((line) => line.querySelector('qt-icon')?.getAttribute('data-icon'))).toEqual(['check', 'close', 'thinking']);
-    expect(lines[2].querySelector('qt-quill-animation')).toBeTruthy();
-    expect(element.querySelector('ul[aria-label="None yet"]')).toBeNull();
+  it('names who is at work, and nothing else until something happens', async () => {
+    const { fixture, element } = mount(Host);
+    await settle(fixture);
+    expect(element.textContent!.trim()).toBe('Brahma is drafting…');
+    expect(element.querySelector('ul')).toBeNull();
+    expect(element.querySelector('qt-thinking-block')).toBeNull();
+  });
+
+  it('lists each call with its state, and shows the reasoning open', async () => {
+    const { fixture, element } = mount(Host);
+    fixture.componentInstance.calls.set([
+      { name: 'one', pending: true },
+      { name: 'two', pending: false, success: false },
+      { name: 'three', pending: false, success: true },
+    ] as AgentStreamToolCall[]);
+    fixture.componentInstance.reasoning.set('Now *where* was it?');
+    await settle(fixture);
+    const items = [...element.querySelectorAll('[aria-label="Brahma\'s searches"] > li')];
+    expect(items.map((item) => item.querySelector(':scope > span')!.textContent)).toEqual(['Doing one', 'Doing two', 'Doing three']);
+    expect(items[0].querySelector('.qt-thinking-indicator')).toBeTruthy();
+    expect(items[1].querySelector('.qt-text-danger')).toBeTruthy();
+    expect(items[2].querySelector('.qt-text-success')).toBeTruthy();
+    expect(element.querySelector('details')!.open).toBe(true);
+    expect(element.querySelector('.qt-chat-thinking-label')!.textContent).toBe('Thinking…');
+    await vi.waitFor(() => expect(element.querySelector('.qt-chat-thinking-body')!.textContent).toContain('where'), 10_000);
   });
 });

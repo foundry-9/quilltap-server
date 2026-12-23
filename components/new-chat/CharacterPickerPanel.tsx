@@ -12,7 +12,7 @@ import { SubpromptPicker } from '@/components/subprompts'
 import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-prompt'
 import { seat } from './hooks/useNewChat'
 import { characterAvatarSrc } from '@/lib/characters/avatar-src'
-import { compareTitles } from '@/lib/utils/title-sort'
+import { pickerCharacters, pickerListHeightPx } from '@/lib/ui/new-chat/character-picker'
 
 interface CharacterPickerPanelProps {
   /** Layout only: focus the search box on mount (the full-page form). */
@@ -47,41 +47,9 @@ export function CharacterPickerPanel({ autoFocusSearch }: CharacterPickerPanelPr
     [selectedCharacters]
   )
 
-  const starredCount = useMemo(
-    () => characters.filter((c) => c.isFavorite).length,
-    [characters]
-  )
-  // Show at least 3 rows, at least as many as the user has starred, and never fewer
-  // than the number currently selected (so the list auto-grows as you pick characters).
-  const visibleRows = Math.max(starredCount, 3, selectedCharacters.length)
-  const ROW_HEIGHT_PX = 80
-  const listHeightPx = visibleRows * ROW_HEIGHT_PX
+  const listHeightPx = pickerListHeightPx(characters, selectedCharacters.length)
 
-  const filtered = useMemo(() => {
-    let result = characters
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase()
-      result = result.filter(
-        (c) => c.name.toLowerCase().includes(q) || (c.title?.toLowerCase().includes(q) ?? false)
-      )
-    }
-    return [...result].sort((a, b) => {
-      const aFav = a.isFavorite ? 1 : 0
-      const bFav = b.isFavorite ? 1 : 0
-      if (bFav !== aFav) return bFav - aFav
-      const aUser = a.controlledBy === 'user' ? 1 : 0
-      const bUser = b.controlledBy === 'user' ? 1 : 0
-      if (bUser !== aUser) return bUser - aUser
-      const aCount = a._count?.chats ?? 0
-      const bCount = b._count?.chats ?? 0
-      if (bCount !== aCount) return bCount - aCount
-      const nameCmp = compareTitles(a.name, b.name)
-      if (nameCmp !== 0) return nameCmp
-      const aTitle = a.title?.toLowerCase() ?? ''
-      const bTitle = b.title?.toLowerCase() ?? ''
-      return aTitle.localeCompare(bTitle)
-    })
-  }, [characters, searchQuery])
+  const filtered = useMemo(() => pickerCharacters(characters, searchQuery), [characters, searchQuery])
 
   const handleSelect = (character: Character) => {
     onCharactersChanged()

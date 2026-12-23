@@ -53,7 +53,6 @@ import {
 } from '@/lib/folder-browser/document-actions'
 import {
   isPictureView,
-  storeRefKind,
   viewAllows,
   type LibraryActionId,
   type LibraryItemAction,
@@ -69,6 +68,7 @@ import { formatBytes } from '@/lib/utils/format-bytes'
 import type { DocMountLinkLocation } from '@/lib/schemas/mount-index.types'
 import type { DestinationMode } from '@/components/item-browser/DestinationPickerDialog'
 import { buildMountFileRawUrl } from '@/lib/files/mount-file-url'
+import { storeNotice, viewWording } from '@/lib/library/wording'
 import { useLibrarySource, type LibraryEntry, type LibrarySourceState } from './useLibrarySource'
 import { useRememberedLayout } from './layout-memory'
 import { DocumentRow } from './DocumentRow'
@@ -104,58 +104,6 @@ const tierOf = () => OWN_TIER
 
 /** How long a typed search waits before the roll-up asks the server. */
 const SEARCH_DEBOUNCE_MS = 350
-
-/** What a view whose store must be looked up says while it is, and when it cannot be found. */
-const STORE_NOTICES: Record<'uploads' | 'project' | 'character', { resolving: string; unreachable: string; missing: string }> = {
-  uploads: {
-    resolving: 'Fetching Quilltap Uploads…',
-    unreachable: 'Quilltap Uploads could not be reached just now.',
-    missing: 'Quilltap Uploads has not been built yet. A restart of Quilltap ought to raise it.',
-  },
-  project: {
-    resolving: 'Finding the project\'s shelves…',
-    unreachable: 'The project’s document store could not be reached just now.',
-    missing: 'This project has no document store of its own.',
-  },
-  character: {
-    resolving: 'Finding the character’s vault…',
-    unreachable: 'The character’s vault could not be reached just now.',
-    missing: 'This character has no vault yet, so there is no album to show. Save any of their particulars once to provision one.',
-  },
-}
-
-/** The line shown in the browser's place while its store is looked up or missing; null once there is something to browse. */
-function storeNotice(view: LibraryView, source: LibrarySourceState): string | null {
-  if (view.source.kind !== 'store') return null
-  const kind = storeRefKind(view.source.store)
-  if (kind === 'id') return null
-  const notices = STORE_NOTICES[kind]
-  if (source.resolving) return notices.resolving
-  if (source.unreachable) return notices.unreachable
-  if (!source.storeId) return notices.missing
-  return null
-}
-
-/** The words a view uses where the store browser's are not right. */
-function viewWording(view: LibraryView): { root: string | null; search: string; empty: string } {
-  const rollup = view.source.kind === 'photo-albums' && !view.source.album
-  switch (view.id) {
-    case 'photos':
-      return {
-        root: rollup ? 'My Photos' : null,
-        search: rollup ? 'Search by prompt, caption, scene, or tag…' : 'Search this album…',
-        empty: rollup
-          ? 'Nothing pinned to the wall yet. Save an image from any chat with Save image and it appears here.'
-          : 'Nothing filed in this album yet.',
-      }
-    case 'character-album':
-      return { root: 'Photo Album', search: 'Search this album…', empty: 'No photos in the album yet.' }
-    case 'avatar-rolls':
-      return { root: 'Avatar Rolls', search: 'Search the avatar rolls…', empty: 'No avatar rolls yet.' }
-    default:
-      return { root: null, search: 'Search this store…', empty: '' }
-  }
-}
 
 export function LibraryBrowser({ view, ...props }: LibraryBrowserProps) {
   const [query, setQuery] = useState('')
