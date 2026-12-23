@@ -130,7 +130,8 @@ export class MessageActionBar {
    * The line is still the bubble drawn as it was sent. What changes a stored
    * line waits until the saved row takes the bubble's place, under an id of its
    * own: an editor opened before that would go with the bubble, and the words
-   * typed in it.
+   * typed in it. A picture is kept from a stored line too: the server knows
+   * nothing of the bubble's id, and would refuse it.
    */
   protected readonly unsaved = computed(() => isProvisionalMessage(this.message()));
   protected readonly images = computed(() => getImageAttachments(this.message()));
