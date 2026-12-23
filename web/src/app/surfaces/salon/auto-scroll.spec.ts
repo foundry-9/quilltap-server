@@ -9,6 +9,7 @@ const box = document.createElement('div');
 let height = 400;
 let lines = 1000;
 let following = false;
+let still: boolean[] = [];
 let resized: () => void = () => {};
 const size = (next: number) => {
   height = next;
@@ -28,6 +29,7 @@ class Scrolled {
       container: () => box,
       end: () => null,
       scrollToLastRow: () => {},
+      holdStill: (on) => still.push(on),
       messageCount: () => 3,
       loading: () => false,
       responding: () => false,
@@ -52,6 +54,7 @@ beforeEach(() => {
   height = 400;
   lines = 1000;
   following = false;
+  still = [];
   box.scrollTop = 0;
   vi.stubGlobal(
     'ResizeObserver',
@@ -101,6 +104,8 @@ describe('where the transcript is scrolled to', () => {
     vi.advanceTimersByTime(1000);
     expect(box.scrollTop).toBe(600);
     expect(scroll.atBottom()).toBe(false);
+    // Nor does a row that grows push it away, while it opens.
+    expect(still).toEqual([true, false]);
 
     scrollTo(1400);
     vi.advanceTimersByTime(200);

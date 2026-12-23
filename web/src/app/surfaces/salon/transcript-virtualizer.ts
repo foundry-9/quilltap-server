@@ -13,6 +13,13 @@ export interface RowVirtualizer {
   /** The rows to draw now. */
   readonly rows: Signal<VirtualItem[]>;
   readonly totalSize: Signal<number>;
+  /**
+   * While true, the scroller stays where it is when a row changes size. A chip
+   * that is opened becomes a row of its own under another key, so it is measured
+   * as if for the first time, and one that begins above the view would push what
+   * was pressed out of sight by all that it grew.
+   */
+  holdStill: (still: boolean) => void;
   scrollToIndex: (index: number, options?: { align?: 'start' | 'center' | 'end' | 'auto' }) => void;
 }
 
@@ -88,6 +95,7 @@ export function rowVirtualizer(source: {
   return {
     rows: rows.asReadonly(),
     totalSize: totalSize.asReadonly(),
+    holdStill: (still) => (virtualizer.shouldAdjustScrollPositionOnItemSizeChange = still ? () => false : undefined),
     scrollToIndex: (index, { align = 'auto' } = {}) => virtualizer.scrollToIndex(index, { align, behavior: 'auto' }),
   };
 }

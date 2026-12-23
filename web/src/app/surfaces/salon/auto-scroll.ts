@@ -6,7 +6,7 @@ const SCROLL_THRESHOLD = 100;
 const SETTLE_DELAY_MS = 400;
 const SCROLL_CHECK_DEBOUNCE_MS = 100;
 /** How long what a press opens has to be drawn before it is asked again where the reader is. */
-const PRESS_SETTLE_MS = 50;
+const PRESS_SETTLE_MS = 150;
 
 export interface AutoScrollSource {
   /** The scroller, once it is drawn. */
@@ -14,6 +14,8 @@ export interface AutoScrollSource {
   /** The element after the last message. */
   end: () => HTMLElement | null;
   scrollToLastRow: () => void;
+  /** While a press opens something, a row that changes size moves nothing else to make up for it. */
+  holdStill?: (still: boolean) => void;
   messageCount: () => number;
   loading: () => boolean;
   /** A reply is awaited or arriving. */
@@ -108,9 +110,11 @@ export class AutoScroll {
         giveUp();
         const press = { followAsked: false };
         this.pressed = press;
+        this.source.holdStill?.(true);
         this.after(PRESS_SETTLE_MS, () => {
           if (this.pressed !== press) return;
           this.pressed = null;
+          this.source.holdStill?.(false);
           onScroll();
           settle();
           if (press.followAsked) this.follow();

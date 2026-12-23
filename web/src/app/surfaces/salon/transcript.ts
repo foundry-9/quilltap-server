@@ -178,6 +178,7 @@ export class Transcript {
         const count = this.session.renderItems().length;
         if (count > 0) this.virtualizer.scrollToIndex(count - 1, { align: 'end' });
       },
+      holdStill: (still) => this.virtualizer.holdStill(still),
       messageCount: () => this.session.renderMessages().length,
       loading: this.session.data.loading,
       responding: this.streams.responding,
