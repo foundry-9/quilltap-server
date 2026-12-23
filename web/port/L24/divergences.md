@@ -24,7 +24,6 @@ A restore and an import write over the person's data. A React fault that loses o
 
 `web/src/app/surfaces/qtap-links/doors.ts`. Until its lane provides it, following such a link says the piece has not been ported.
 
-- `ChatImageViewer`, for L3: a `qtap://` link to a picture, followed in a chat, shows it over the window (`components/chat/ImageModal.tsx`).
 
 ## Found on both UIs, and kept
 

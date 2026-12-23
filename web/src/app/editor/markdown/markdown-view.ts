@@ -25,6 +25,34 @@ function dressAsFullRender(nodes: DocumentFragment): void {
   }
 }
 
+/** What one draw is made from. */
+interface Draw {
+  content: string;
+  html: string | null;
+  renderingPatterns: RenderingPattern[] | undefined;
+  dialogueDetection: DialogueDetection | null | undefined;
+  displayQuotes: boolean;
+}
+
+/**
+ * Whether `next` is `drawn` with more words after it, as a reply is while it
+ * arrives. A render of `drawn` is then worth showing though `next` is wanted:
+ * once a render takes longer than the gap between two updates none is ever of
+ * the newest words, and a long reply would stand still until its end. A render
+ * of other words, or in another style, would only flash up and go.
+ */
+function isGrowthOf(next: Draw | null, drawn: Draw): boolean {
+  return (
+    !!next &&
+    !next.html &&
+    drawn.content !== '' &&
+    next.content.startsWith(drawn.content) &&
+    next.renderingPatterns === drawn.renderingPatterns &&
+    next.dialogueDetection === drawn.dialogueDetection &&
+    next.displayQuotes === drawn.displayQuotes
+  );
+}
+
 /**
  * Markdown, drawn: a message, a document, a help page. The Angular side of
  * `LazyMessageContent` and `MessageContent` (`components/chat/`).
@@ -90,8 +118,11 @@ export class MarkdownView {
   readonly rendered = output<HTMLElement>();
 
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-  /** Counts the draws asked for; a render that resolves after a later one began is dropped. */
+  /** The draws asked for, counted, with what the newest one draws. */
   private latest = 0;
+  private wanted: Draw | null = null;
+  /** The draw on the page: a render that finishes after a later one was placed is dropped. */
+  private placed = 0;
   private destroyed = false;
 
   constructor() {
@@ -107,12 +138,18 @@ export class MarkdownView {
         displayQuotes: this.displayQuotes(),
       };
       const turn = ++this.latest;
+      const draw: Draw = { content, html: html || null, ...options };
+      this.wanted = draw;
       if (html) {
+        this.placed = turn;
         this.place(sanitizeMarkdownHtml(html));
         return;
       }
       void this.render(content, options).then((nodes) => {
-        if (turn === this.latest && !this.destroyed) this.place(nodes);
+        if (turn < this.placed || this.destroyed) return;
+        if (turn !== this.latest && !isGrowthOf(this.wanted, draw)) return;
+        this.placed = turn;
+        this.place(nodes);
       });
     });
   }

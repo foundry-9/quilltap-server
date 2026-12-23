@@ -25,13 +25,13 @@ const ROOTS = ['app', 'components', 'hooks', 'lib', 'web/src', 'plugins/dist', '
 const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }>> = {
   'app/prospero/[id]/hooks/useProjectDetail.ts': [{ route: '/api/v1/projects/[id]', actions: ['add-character', 'remove-character'] }],
   'web/src/app/surfaces/prospero/project-detail-data.ts': [{ route: '/api/v1/projects/[id]', actions: ['add-character', 'remove-character'] }],
-  'app/salon/[id]/hooks/chat-actions.ts': [
+  'lib/ui/salon/chat-actions.ts': [
     {
       route: '/api/v1/chats/[id]',
       actions: [
         'regenerate-avatar', 'toggle-agent-mode', 'regenerate-background', 'remove-participant', 'update-participant',
         'rebuild-system-prompt', 'impersonate', 'set-active-speaker', 'turn-nudge', 'turn-queue', 'turn-dequeue',
-        'turn-query', 'turn-skip-user', 'stop-impersonate',
+        'turn-query', 'turn-skip-user', 'stop-impersonate', 'retry-image-uncensored', 'scenario',
       ],
     },
   ],
@@ -56,6 +56,7 @@ const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }
   ],
   'components/tools/tasks-queue/hooks/useTasksQueue.ts': [{ route: '/api/v1/system/tools', actions: ['tasks-queue-start', 'tasks-queue-stop'] }],
   'hooks/useChatMentions.ts': [{ route: '/api/v1/chats/[id]', actions: ['absent-mentions', 'atlas-mentions'] }],
+  'web/src/app/surfaces/salon/chat-mentions.ts': [{ route: '/api/v1/chats/[id]', actions: ['absent-mentions', 'atlas-mentions'] }],
   'hooks/useAutonomousRoomAction.ts': [{ route: '/api/v1/chats/[id]/autonomous-room', actions: ['start', 'pause', 'stop', 'resume'] }],
   'web/src/app/surfaces/aurora/aurora-view.ts': [{ route: '/api/v1/characters/[id]', actions: ['favorite', 'toggle-controlled-by', 'toggle-carina'] }],
   'web/src/app/surfaces/aurora/groups/group-members-data.ts': [{ route: '/api/v1/groups/[id]', actions: ['addMember', 'removeMember'] }],

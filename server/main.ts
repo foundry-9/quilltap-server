@@ -35,6 +35,8 @@ import { createServer, type IncomingMessage } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Duplex } from 'node:stream';
 import { logger } from '../lib/logger';
+// The turn manager's warnings go to the server's log, whatever is loaded first.
+import '../lib/chat/turn-manager/server-logger';
 import {
   installProcessLifecycleHandlers,
   registerShutdownDrain,

@@ -1,0 +1,159 @@
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { clearBody } from '../../testing/dom';
+import { jsonResponse } from '../../testing/query-harness';
+import { SalonOwnDialogs } from './own-dialogs';
+import { SalonPictures } from './salon-pictures';
+import { SALON_PROVIDERS } from './salon-session';
+import { CHAT_ID, SalonServer, button, connectSession, message, openSalon } from './testing';
+
+@Component({
+  selector: 'qt-dialogued-salon',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [SalonOwnDialogs],
+  template: `<qt-salon-own-dialogs (messageWanted)="wanted.push($event)" />`,
+  providers: SALON_PROVIDERS,
+})
+class DialoguedSalon {
+  readonly session = connectSession();
+  readonly pictures = inject(SalonPictures);
+  readonly wanted: string[] = [];
+}
+
+const MAP = { id: 'file-1', filename: 'map.png', filepath: 'files/map.png', mimeType: 'image/png' };
+const lines = () => [message('m-1', 'USER', 'Look.', { attachments: [MAP] }), message('m-2', 'ASSISTANT', 'I see.')];
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]');
+const says = (text: string) => () => expect(dialog()?.textContent).toContain(text);
+
+afterEach(() => {
+  clearBody();
+  localStorage.clear();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('saving a picture', () => {
+  const albums = `GET /api/v1/chats/${CHAT_ID}?action=photo-albums`;
+  const save = `POST /api/v1/chats/${CHAT_ID}/messages/m-1?action=save-image`;
+  const open = async (answers: Record<string, unknown>) => {
+    const server = new SalonServer(lines(), {}, { [albums]: { albums: [{ mountPointId: 'p', name: 'Percival Quoin', kind: 'character' }, { mountPointId: 'a', name: 'Ada Thimble', kind: 'character', isUserCharacter: true, isDefault: true }] }, ...answers });
+    const salon = await openSalon(DialoguedSalon);
+    salon.host.pictures.save(salon.session.messages()[0], 'file-1');
+    await salon.until(() => expect(dialog()?.querySelector('select')?.value).toBe('a'));
+    return { ...salon, server };
+  };
+
+  it('offers the chat’s albums, the operator’s own first chosen, and files it with its caption', async () => {
+    const { server, until, toasts } = await open({ [save]: { data: { mountPoint: 'Ada Thimble', relativePath: 'photos/map.png' } } });
+    expect(dialog()!.textContent).toContain('Ada Thimble (you)');
+    const caption = dialog()!.querySelector<HTMLInputElement>('#save-image-caption')!;
+    caption.value = ' The old road ';
+    caption.dispatchEvent(new Event('input'));
+    button(dialog()!, 'Save image').click();
+    await until(() => expect(dialog()).toBeNull());
+    expect(server.asked('POST', `/api/v1/chats/${CHAT_ID}/messages`)[0].body).toEqual({ fileId: 'file-1', mountPointId: 'a', caption: 'The old road' });
+    expect(toasts.success).toHaveBeenCalledWith('Saved to Ada Thimble');
+  });
+
+  it('says that the album has it already, and stays', async () => {
+    const { until } = await open({ [save]: () => jsonResponse({ code: 'ALREADY_SAVED' }, 409) });
+    button(dialog()!, 'Save image').click();
+    await until(says('That picture is already in this album.'));
+  });
+});
+
+describe('looking at a picture', () => {
+  it('keeps it in an album, and takes it off the chat when it is deleted', async () => {
+    const server = new SalonServer(lines(), {}, { 'POST /api/v1/characters/character-seat-ada/photos': {}, 'DELETE /api/v1/chat-files/file-1': { success: true } });
+    const { host, until, toasts, confirm } = await openSalon(DialoguedSalon);
+    host.pictures.view('/files/map.png', 'map.png', 'file-1');
+    await until(() => expect(dialog()?.querySelector('img')?.getAttribute('src')).toBe('/files/map.png'));
+    button(dialog()!, "Save to Ada Thimble's photo album").click();
+    await until(() => expect(toasts.success).toHaveBeenCalledWith("Saved to Ada Thimble's photo album"));
+    expect(server.asked('POST', '/api/v1/characters/')[0].body).toEqual({ linkId: 'file-1' });
+
+    confirm.mockResolvedValueOnce(false);
+    button(dialog()!, 'Delete image').click();
+    await until(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(server.asked('DELETE', '/api/v1/chat-files')).toEqual([]);
+    await until(() => expect(button(dialog()!, 'Delete image').disabled).toBe(false));
+    button(dialog()!, 'Delete image').click();
+    await until(() => expect(dialog()).toBeNull());
+    expect(server.asked('DELETE', '/api/v1/chat-files/file-1')).toHaveLength(1);
+  });
+
+  it('offers neither for a picture that is no file of the chat', async () => {
+    new SalonServer(lines());
+    const { host, until } = await openSalon(DialoguedSalon);
+    host.pictures.view('/x.png', 'x.png');
+    await until(() => expect(dialog()).not.toBeNull());
+    expect([...dialog()!.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual(expect.arrayContaining(['Download', 'Copy to clipboard', 'Close']));
+    expect(() => button(dialog()!, 'Delete image')).toThrow();
+  });
+});
+
+describe('re-attributing a line', () => {
+  it('offers everybody but its speaker, and brings the line back into view', async () => {
+    const server = new SalonServer(lines(), {}, { 'POST /api/v1/messages/m-2?action=reattribute': { memoriesDeleted: 1 } });
+    const { host, session, until, toasts } = await openSalon(DialoguedSalon);
+    session.reattributing.set('m-2');
+    await until(says('Any memories associated with this message will be deleted.'));
+    expect(button(dialog()!, 'Re-attribute').disabled).toBe(true);
+    const seats = [...dialog()!.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')];
+    expect(seats.map((b) => b.querySelector('.font-semibold')?.textContent)).toEqual(['Ada Thimble']);
+    seats[0].click();
+    await until(() => expect(button(dialog()!, 'Re-attribute').disabled).toBe(false));
+    button(dialog()!, 'Re-attribute').click();
+    await until(() => expect(host.wanted).toEqual(['m-2']));
+    expect(server.asked('POST', '/api/v1/messages/m-2')[0].body).toEqual({ newParticipantId: 'seat-ada' });
+    expect(toasts.success).toHaveBeenCalledWith('Message re-attributed to Ada Thimble. 1 memory deleted.');
+    expect(session.reattributing()).toBeNull();
+  });
+});
+
+describe('attaching from the library', () => {
+  it('lists the places files are kept, but no character’s vault', async () => {
+    const store = (id: string, name: string, more: object = {}) => ({ id, name, mountType: 'database', storeType: 'documents', enabled: true, ...more });
+    new SalonServer(lines(), {}, {
+      'GET /api/v1/mount-points': { mountPoints: [store('u', 'Uploads', { isUploadsStore: true }), store('s', 'The Ledger'), store('v', 'A Vault', { storeType: 'character' }), store('off', 'Shut', { enabled: false })] },
+      'GET /api/v1/projects': { projects: [{ id: 'p', name: 'The Emerald Affair' }] },
+      [`GET /api/v1/chats/${CHAT_ID}?action=group-stores`]: { stores: [store('g', 'The Club')] },
+      [`GET /api/v1/chats/${CHAT_ID}?action=photo-albums`]: { albums: [{ name: 'Ada Thimble', kind: 'character', characterId: 'c', isUserCharacter: true }] },
+    });
+    const { session, until } = await openSalon(DialoguedSalon);
+    session.libraryPickerOpen.set(true);
+    const cards = () => [...(dialog()?.querySelectorAll('.qt-card .font-medium') ?? [])].map((c) => c.textContent);
+    await until(() => expect(cards()).toEqual(['Quilltap Uploads', 'Ada Thimble\u0027s Photos', 'The Club', 'The Emerald Affair', 'The Ledger']));
+    [...dialog()!.querySelectorAll<HTMLButtonElement>('.qt-card')].at(-1)!.click();
+    await until(says('Browse Files — The Ledger'));
+    button(dialog()!, 'Back').click();
+    await until(says('Choose File Source'));
+  });
+});
+
+describe('a file the server already has', () => {
+  it('is let go, aloud, until the dialog that settles it is ported', async () => {
+    new SalonServer([], {}, { [`POST /api/v1/chats/${CHAT_ID}/files`]: { duplicate: true, conflictType: 'content', existingFile: { id: 'o' }, newFile: {} } });
+    const { session, until, toasts } = await openSalon(DialoguedSalon);
+    await session.composer.attachChosen(new File(['x'], 'map.png'));
+    await until(() => expect(session.composer.conflict()).toBeNull());
+    expect(toasts.info).toHaveBeenCalledWith('Choosing what to do with a file that is already here has not been ported to the Angular app yet.');
+  });
+});
+
+describe('deleting a line with memories', () => {
+  it('asks what becomes of them', async () => {
+    const server = new SalonServer(lines(), {}, {
+      'DELETE /api/v1/messages/m-2': { requiresConfirmation: true, memoryCount: 2, isSwipeGroup: false },
+      'DELETE /api/v1/messages/m-2?memoryAction=DELETE_MEMORIES&skipConfirmation=true': { memoriesDeleted: 2 },
+    });
+    const { session, until, toasts } = await openSalon(DialoguedSalon);
+    await session.actions.deleteMessage('m-2');
+    await until(says('This message has 2 associated memories.'));
+    button(dialog()!, 'Delete message').click();
+    await until(() => expect(dialog()).toBeNull());
+    expect(toasts.success).toHaveBeenCalledWith('Deleted message and 2 memories');
+    expect(server.asked('DELETE', '/api/v1/messages')).toHaveLength(2);
+  });
+});

@@ -16,6 +16,8 @@
  */
 
 import { installChildLoggerTransport, logger } from '@/lib/logger';
+// The turn manager's warnings go to the server's log, whatever is loaded first.
+import '@/lib/chat/turn-manager/server-logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getHandler } from '../handlers';
 import { runWithJobScope, flushPendingWrites, takeJobResult, getChildRepositoriesProxy } from './child-repositories-proxy';

@@ -7,10 +7,6 @@
 import { expect, notPortedYet, recordedDifference, test } from '../support/harness';
 import { announcement, chatTab, hidePane, makeChat, openChat, openTerminal, runCommand, runLine, runningTerminals, terminalInput, terminalTab } from './support';
 
-// The components are ported; what opens them (the composer's button, the pane's
-// place in its tab, Ariel's announcements) is in the Salon.
-notPortedYet('L3', 'the Salon, which opens and holds a terminal');
-
 test('open a terminal, run a command, close it', async ({ page, instance }) => {
   const title = 'A quiet hour';
   const chatId = await makeChat(instance, title);
@@ -87,36 +83,41 @@ test('with other terminals running, the picker offers them', async ({ page, inst
   expect(await runningTerminals(instance, chatId)).toBe(1);
 });
 
-test('from the Call Board a terminal opens in a dialog, and closing the dialog leaves it running', async ({ page, instance }) => {
-  const title = 'On the board';
-  const chatId = await makeChat(instance, title);
-  await openTerminal(page, chatId, title);
-  await hidePane(page, title);
-  await announcement(page).click();
-  await expect(page.getByText('The session is running.', { exact: true })).toBeVisible();
-  await expect(terminalInput(page)).toHaveCount(0);
+test.describe('on the Call Board', () => {
+  notPortedYet('L5', 'the Call Board, and the folded announcements that open there');
 
-  await page.getByRole('button', { name: 'Open the terminal', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: /^Terminal — \/.*sh$/ });
-  await expect(terminalInput(page)).toBeFocused();
-  // Escape is the shell's.
-  await page.keyboard.press('Escape');
-  await runCommand(page, 21);
-  await expect(dialog).toBeVisible();
+  test('from the Call Board a terminal opens in a dialog, and closing the dialog leaves it running', async ({ page, instance }) => {
+    const title = 'On the board';
+    const chatId = await makeChat(instance, title);
+    await openTerminal(page, chatId, title);
+    await hidePane(page, title);
+    await announcement(page).click();
+    await expect(page.getByText('The session is running.', { exact: true })).toBeVisible();
+    await expect(terminalInput(page)).toHaveCount(0);
 
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(page.getByText('The session is running.', { exact: true })).toBeVisible();
-  expect(await runningTerminals(instance, chatId)).toBe(1);
+    await page.getByRole('button', { name: 'Open the terminal', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: /^Terminal — \/.*sh$/ });
+    await expect(terminalInput(page)).toBeFocused();
+    // Escape is the shell's.
+    await page.keyboard.press('Escape');
+    await runCommand(page, 21);
+    await expect(dialog).toBeVisible();
 
-  await page.getByRole('button', { name: 'Open the terminal', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Kill the terminal session' }).click();
-  await expect(page.getByText('The session has ended.', { exact: true })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Kill the terminal session' })).toHaveCount(0);
-  expect(await runningTerminals(instance, chatId)).toBe(0);
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText('The session is running.', { exact: true })).toBeVisible();
+    expect(await runningTerminals(instance, chatId)).toBe(1);
+
+    await page.getByRole('button', { name: 'Open the terminal', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Kill the terminal session' }).click();
+    await expect(page.getByText('The session has ended.', { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Kill the terminal session' })).toHaveCount(0);
+    expect(await runningTerminals(instance, chatId)).toBe(0);
+  });
 });
 
 test.describe('in a narrow chat', () => {
+  notPortedYet('L5', 'the folded announcement a terminal opens in');
   test.use({ viewport: { width: 800, height: 900 } });
 
   test('a terminal is drawn in its announcement, folds, and stays folded', async ({ page, instance }) => {
