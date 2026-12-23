@@ -5,8 +5,8 @@
  */
 
 import { audit, type KnownFinding } from '../support/axe';
-import { expect, test } from '../support/harness';
-import { PLAYED, THIRD, VOICED, atRest, card, drawer, latch, line, makeCharacter, makeChat, makeRoom, openChat, openDrawer, openSection, quiet, say, speak } from './support';
+import { expect, recordedDifference, test } from '../support/harness';
+import { PLAYED, THIRD, VOICED, card, drawer, latch, line, makeCharacter, makeChat, makeRoom, openChat, openDrawer, openSection, quiet, say, speak } from './support';
 
 const KNOWN: readonly KnownFinding[] = [
   {
@@ -60,8 +60,7 @@ test('the drawer passes axe, each section open', async ({ page, ui, instance, pr
   await audit(page, ui, 'the bulk replacement', KNOWN);
 });
 
-test('a raised hand and a seat taken over pass axe', async ({ page, ui, instance, provider }) => {
-  await instance.api('/api/v1/settings/chat', { method: 'PUT', body: { impersonationVoiceMode: 'ask' } });
+test('a raised hand passes axe', async ({ page, ui, instance, provider }) => {
   const chatId = await makeChat(instance, 'Point of Order', [THIRD]);
   const held = latch();
   speak(provider, OPENING, { text: 'Now where was I, before all this?', after: 3, until: held.settled });
@@ -74,18 +73,28 @@ test('a raised hand and a seat taken over pass axe', async ({ page, ui, instance
   await audit(page, ui, 'a raised hand', KNOWN);
   held.release();
   await quiet(page);
-  await atRest(page);
+});
 
-  await card(page, VOICED).getByRole('button', { name: `Speak as ${VOICED}`, exact: true }).click();
-  const speaker = page.getByRole('button', { expanded: false }).filter({ hasText: `Speaking as ${VOICED}` });
-  await speaker.click();
-  await expect(page.getByRole('option', { name: PLAYED })).toBeVisible();
-  await audit(page, ui, 'a choice of speaker', KNOWN);
-  await page.getByRole('option', { name: VOICED }).click();
-  await say(page, 'I never touched the silver.');
-  await expect(page.getByRole('dialog', { name: `In ${VOICED}'s own words` })).toBeVisible();
-  await expect(page.getByRole('dialog', { name: `In ${VOICED}'s own words` }).getByRole('button', { name: /^Heading 1/ })).toBeVisible();
-  await audit(page, ui, 'a line under review', KNOWN);
+test.describe('a seat taken over', () => {
+  recordedDifference('React gives the floor away at the next read of the chat (web/port/L4/divergences.md, "The floor")');
+
+  test('the choice of speaker and the review pass axe', async ({ page, ui, instance, provider }) => {
+    await instance.api('/api/v1/settings/chat', { method: 'PUT', body: { impersonationVoiceMode: 'ask' } });
+    const chatId = await makeChat(instance, 'Any Other Business', [THIRD]);
+    speak(provider, OPENING);
+    await openChat(page, chatId, OPENING);
+    await openDrawer(page);
+    await card(page, VOICED).getByRole('button', { name: `Speak as ${VOICED}`, exact: true }).click();
+    const speaker = page.getByRole('button', { expanded: false }).filter({ hasText: `Speaking as ${VOICED}` });
+    await speaker.click();
+    await expect(page.getByRole('option', { name: PLAYED })).toBeVisible();
+    await audit(page, ui, 'a choice of speaker', KNOWN);
+    await page.getByRole('option', { name: VOICED }).click();
+    await say(page, 'I never touched the silver.');
+    await expect(page.getByRole('dialog', { name: `In ${VOICED}'s own words` })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: `In ${VOICED}'s own words` }).getByRole('button', { name: /^Heading 1/ })).toBeVisible();
+    await audit(page, ui, 'a line under review', KNOWN);
+  });
 });
 
 test('an arrival passes axe', async ({ page, ui, instance, provider }) => {

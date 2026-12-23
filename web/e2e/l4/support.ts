@@ -2,8 +2,8 @@
 
 import { expect, type Locator, type Page } from '@playwright/test';
 
-import type { Instance } from '../support/harness';
-import { makeChat } from '../l3/support';
+import type { Instance, Ui } from '../support/harness';
+import { composer, makeChat, sendButton } from '../l3/support';
 
 export { PLAYED, VOICED, composer, line, latch, makeChat, openChat, quiet, say, speak } from '../l3/support';
 
@@ -83,18 +83,16 @@ export async function makeRoom(instance: Instance, title: string): Promise<strin
 }
 
 /**
- * Nothing about the chat has been asked for a while: the reads that follow a
- * turn have come back. React gives the floor away at any of them
- * (web/port/L4/divergences.md, "The floor").
+ * The last turn has closed, as a person can see it: Send, with something to
+ * send, is lit. Only React has to be waited for. While a turn closes, it
+ * refuses to start another, and the read that ends the turn gives a seat just
+ * taken over back to the operator's own (web/port/L4/divergences.md, "The floor").
  */
-export async function atRest(page: Page): Promise<void> {
-  let last = Date.now();
-  const asked = (request: { url(): string }) => {
-    if (/\/api\/v1\/(chats|messages)/.test(request.url())) last = Date.now();
-  };
-  page.on('request', asked);
-  page.on('requestfinished', asked);
-  await expect.poll(() => Date.now() - last, { message: 'milliseconds since the chat was last read' }).toBeGreaterThan(1500);
-  page.off('request', asked);
-  page.off('requestfinished', asked);
+export async function turnClosed(page: Page, ui: Ui): Promise<void> {
+  if (ui === 'angular') return;
+  await composer(page).click();
+  await page.keyboard.type('x');
+  await expect(sendButton(page)).toBeEnabled();
+  await page.keyboard.press('Backspace');
+  await expect(composer(page)).toHaveText('');
 }

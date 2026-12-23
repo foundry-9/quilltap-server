@@ -5,7 +5,7 @@
  */
 
 import { expect, recordedDifference, test } from '../support/harness';
-import { atRest, card, composer, drawer, kept, latch, line, makeChat, makeRoom, mode, openChat, openDrawer, openSection, PLAYED, say, speak, THIRD, VOICED } from './support';
+import { card, composer, drawer, kept, latch, line, makeChat, makeRoom, mode, openChat, openDrawer, openSection, PLAYED, say, speak, THIRD, VOICED } from './support';
 
 const OPENING = 'The kettle is on.';
 
@@ -102,14 +102,15 @@ test.describe('a slow read', () => {
     speak(provider, OPENING, 'Quite so.');
     await openChat(page, chatId, OPENING);
     await openDrawer(page);
-    await atRest(page);
-    // The server answers the next read at once, and the answer is a long time on the way. Those after it wait their turn.
+    // Once the line has gone, the server answers the next read at once, and the answer is a long time on the way. Those after it wait their turn.
     const held = latch();
     const later = latch();
     let reads = 0;
     let arrived = false;
+    let sent = false;
+    page.on('request', (request) => (sent ||= request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/messages'));
     await page.route((url) => url.pathname === `/api/v1/chats/${chatId}` && !url.search, async (route) => {
-      if (route.request().method() !== 'GET') return route.continue();
+      if (route.request().method() !== 'GET' || !sent) return route.continue();
       reads += 1;
       if (reads > 1) {
         await later.settled;
