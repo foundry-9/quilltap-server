@@ -16,10 +16,10 @@ Not census lines: places where L20 leaves room for a component another lane port
 - **The Markdown field's toolbar, its "edit source" toggle and its `:` and `\` typeaheads** (`components/markdown-editor/MarkdownLexicalEditor.tsx`, L8). A scenario's body, the builder's "Further details" and the Host's scene mount L15's `qt-atlas-markdown-field`, which is `qt-rich-editor` alone in the same frame; when L8's field lands, all of them give way to it.
 - **The help button beside the page heading** (L31): `qt-page-title` draws it once `HelpTopics` is provided.
 
-## Slots other lanes fill with these components
+## Where these components are mounted
 
 Not census lines. Everything is in `web/src/app/surfaces/scenarios/`; each component's comment has an example.
 
-- **New Chat** (L2, `new-chat/new-chat-form.ts`): the scenario select is `qt-scenario-select`, "Browse all scenarios…" opens `qt-scenario-browser-dialog`, "Ask the Host to set the scene" opens `qt-scenario-builder-dialog`, and the text of a pick from another shelf is read with `injectScenarioRefBody`. `web/e2e/l20/new-chat.spec.ts` proves the flow on React and is declared `notPortedYet` on Angular until the slots are filled.
-- **The Salon's scenario control** (`components/chat/ChatScenarioControl.tsx`): the same three, with `chatId` given to the builder.
-- **The Scenarios card of a group** (L10, `aurora/groups/group-detail.ts`) **and of a project** (L17): `qt-scenarios-manager` in a `qt-collapsible-card`, fed by `injectScenarioMutator`. The mutator is made by the card, whose title counts its `scenarios()`.
+- **New Chat** (L2, `new-chat/new-chat-form.ts`) and **the Scenarios card of a group** (L10, `aurora/groups/group-scenarios-card.ts`): filled by this lane.
+- **Left for L17, the Scenarios card of a project:** `qt-scenarios-manager` in a `qt-collapsible-card`, fed by `injectScenarioMutator`, as the group's card does it. The list key is `queryKeys.scenarios.project`.
+- **Left for the lane that ports the Salon's scenario control** (`components/chat/ChatScenarioControl.tsx`): `qt-scenario-select`, `qt-scenario-browser-dialog`, `injectScenarioRefBody`, and `qt-scenario-builder-dialog` with `chatId`.

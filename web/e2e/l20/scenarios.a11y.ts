@@ -2,7 +2,7 @@
  * axe over the Scenarios tab (5.0 port, lane L20): the shelf empty and stocked,
  * a row's menu, the editor (new, refused, and an existing scenario), the
  * delete confirmation, the Scenario Builder's inputs, its review and its Save
- * dialog, and the shelf at a phone's width.
+ * dialog, the shelf at a phone's width, and the scenario browser.
  */
 
 import { audit, type KnownFinding } from '../support/axe';
@@ -23,6 +23,13 @@ const KNOWN: readonly KnownFinding[] = [
     state: 'the delete confirmation',
     ui: 'react',
     reason: "React's confirmation wraps its message in role=\"alert-dialog-content\", which is not a role; Angular's does not.",
+  },
+  {
+    rule: 'color-contrast',
+    target: /opacity-60/,
+    state: 'the scenario browser',
+    ui: 'both',
+    reason: 'React draws an owner with nothing on their shelf in the secondary colour at 60% opacity (`ScenarioBrowserDialog.tsx`), and Angular keeps its markup until both change; reported by L20.',
   },
 ];
 
@@ -73,4 +80,18 @@ test('the Scenario Builder', async ({ page, ui, provider }) => {
   await builder(page).getByRole('button', { name: 'Save as scenario…' }).click();
   await expect(page.getByRole('dialog', { name: 'File this scene as a scenario' })).toBeVisible();
   await audit(page, ui, 'filing the scene', KNOWN);
+});
+
+test('the scenario browser', async ({ page, ui, instance }) => {
+  await instance.api('/api/v1/characters', { method: 'POST', body: { name: 'Odile Marchbanks', description: 'A pilot.', controlledBy: 'llm' } });
+  await file(instance, { filename: 'quay', name: 'The Quay', description: 'Wet', body: 'Lamps and *fog*.' });
+  await page.goto('/workspace?open=salon-list');
+  await page.getByRole('link', { name: 'New Chat', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /Odile Marchbanks/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'More options' }).click();
+  await page.getByRole('combobox', { name: 'Starting Scenario (Optional)' }).selectOption({ label: 'Browse all scenarios…' });
+  await page.getByRole('listbox', { name: 'Scenarios' }).getByRole('option', { name: /The Quay/ }).click();
+  await expect(page.getByRole('emphasis')).toHaveText('fog');
+  await expect(page.getByRole('button', { name: 'Use this scenario' })).toHaveCSS('opacity', '1');
+  await audit(page, ui, 'the scenario browser', KNOWN);
 });

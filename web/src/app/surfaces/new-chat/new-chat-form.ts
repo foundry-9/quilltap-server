@@ -7,6 +7,7 @@ import {
   inject,
   input,
   output,
+  signal,
   untracked,
   viewChild,
 } from '@angular/core';
@@ -25,7 +26,10 @@ import { injectUserCharacterNames } from '../../data/user-character-names';
 import { RichEditor } from '../../editor/rich-editor';
 import { Icon } from '../../ui/icon';
 import { booleanCodec, persistentState } from '../../ui/persistent-state';
-import { NotPortedNotice } from '../../workspace/doors';
+import { ScenarioBrowserDialog } from '../scenarios/scenario-browser-dialog';
+import { ScenarioBuilderDialog } from '../scenarios/scenario-builder-dialog';
+import { injectScenarioRefBody } from '../scenarios/scenario-ref-body';
+import { ScenarioSelect } from '../scenarios/scenario-select';
 import { AutonomousRoomCard } from './autonomous-room-card';
 import { NewChatStore } from './new-chat-store';
 
@@ -41,15 +45,14 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
  *
  * The slots of other lanes are marked in the template where React draws the
  * piece, each with what it reads and what it calls: subprompts (L11), the image
- * profile picker (L22), the off-duty hint (L5), the scenario select, its
- * browser and the Scenario Builder (L20), the outfit selector (L13), "Arrives
- * as" (L16), the date and time card (L23). The scenario text is the rich
+ * profile picker (L22), the off-duty hint (L5), the outfit selector (L13),
+ * "Arrives as" (L16), the date and time card (L23). The scenario text is the rich
  * editor alone; the Markdown field's toolbar and source view are L8's.
  */
 @Component({
   selector: 'qt-new-chat-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AutonomousRoomCard, Icon, RichEditor],
+  imports: [AutonomousRoomCard, Icon, RichEditor, ScenarioBrowserDialog, ScenarioBuilderDialog, ScenarioSelect],
   host: { class: 'block new-chat-form space-y-6' },
   template: `
     <!-- Always shown: the connection profile and, with the picker folded, who
@@ -259,16 +262,32 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
                 type="button"
                 [disabled]="store.creating() || store.profiles().length === 0"
                 class="qt-button-secondary qt-button-sm inline-flex items-center gap-1.5"
-                (click)="askTheHost()"
+                (click)="asking.set(true)"
               >
                 <img [src]="hostAvatar" alt="" class="h-4 w-4 rounded-full" />
                 Ask the Host to set the scene
               </button>
             </div>
-            <!-- Slot: ScenarioSelect (components/scenario, L20), id "new-chat-scenario-select"; reads
-                 state().scenarioSelection, the store's three tiers, characterScenarios() and the single
-                 character's default, answers with store.setScenarioSelection(selection), and opens
-                 ScenarioBrowserDialog (L20) for "Browse all scenarios…". -->
+            <qt-scenario-select
+              selectId="new-chat-scenario-select"
+              browsable
+              [selection]="state().scenarioSelection"
+              [projectScenarios]="store.projectScenarios()"
+              [generalScenarios]="store.generalScenarios()"
+              [groupScenarios]="store.groupScenarios()"
+              [characterScenarios]="characterScenarios()"
+              [characterDefaultScenarioId]="store.singleLlm()?.character?.defaultScenarioId ?? null"
+              [disabled]="store.creating()"
+              (changed)="store.setScenarioSelection($event)"
+              (browseAsked)="browsing.set(true)"
+            />
+            @if (browsing()) {
+              <qt-scenario-browser-dialog
+                [hierarchy]="hierarchy()"
+                (picked)="store.setScenarioSelection($event)"
+                (closed)="browsing.set(false)"
+              />
+            }
             <label class="mb-2 flex items-center gap-2 text-xs qt-text-muted">
               <input
                 #archived
@@ -313,9 +332,20 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
                 (changed)="notesTyped()"
               />
             </div>
-            <!-- Slot: ScenarioBuilderDialog (components/scenario-builder, L20), opened by askTheHost();
-                 it takes the cast and the project, and answers with store.useBuiltScene(scene) and
-                 store.builtSceneSaved(target). -->
+            @if (asking()) {
+              <!-- Loaded when the Host is asked. -->
+              @defer (on immediate) {
+                <qt-scenario-builder-dialog
+                  usable
+                  [cast]="builderCast()"
+                  [projectId]="projectId()"
+                  [projectName]="store.project()?.name"
+                  (used)="store.useBuiltScene($event)"
+                  (saved)="store.builtSceneSaved($event)"
+                  (closed)="asking.set(false)"
+                />
+              }
+            }
           </div>
 
           <!-- Slot, when there is a cast: OutfitSelector (components/wardrobe, L13), the LLM seats first
@@ -373,7 +403,6 @@ export class NewChatForm {
 
   protected readonly store = inject(NewChatStore);
   protected readonly state = this.store.state;
-  private readonly notPorted = inject(NotPortedNotice);
   private readonly characterName = injectUserCharacterNames();
   private readonly editor = viewChild.required(RichEditor);
 
@@ -421,16 +450,36 @@ export class NewChatForm {
   /**
    * The body behind the selection. Looked up in the whole of the character's
    * list, so one the form points at keeps its preview once archived. A pick
-   * from another store has no body in these lists; L20's browser brings the
-   * read that fetches it.
+   * from another shelf has no body in these lists; it is read by ref.
    */
-  protected readonly presetBody = computed(() =>
-    scenarioPresetBody(this.state().scenarioSelection, {
+  protected readonly presetBody = computed(() => {
+    const selection = this.state().scenarioSelection;
+    if (selection.kind === 'store') return this.storePreview.data()?.scenario.body ?? null;
+    return scenarioPresetBody(selection, {
       projectScenarios: this.store.projectScenarios(),
       generalScenarios: this.store.generalScenarios(),
       groupScenarios: this.store.groupScenarios(),
       characterScenarios: this.ownScenarios(),
-    }),
+    });
+  });
+  private readonly storePreview = injectScenarioRefBody(() => {
+    const selection = this.state().scenarioSelection;
+    return selection.kind === 'store' ? selection : null;
+  });
+
+  /** The scenario browser is open. */
+  protected readonly browsing = signal(false);
+  /** The Host's Scenario Builder is open. */
+  protected readonly asking = signal(false);
+  protected readonly projectId = computed(() => this.store.selectedProjectId() ?? this.store.project()?.id ?? null);
+  /** The shelves the dropdown already offers. */
+  protected readonly hierarchy = computed(() => ({
+    projectId: this.projectId(),
+    groupIds: [...new Set(this.store.groupScenarios().map((s) => s.groupId))],
+    characterId: this.store.singleLlm()?.character.id ?? null,
+  }));
+  protected readonly builderCast = computed(() =>
+    this.store.selectedCharacters().map(({ character }) => ({ id: character.id, name: character.name })),
   );
   /** The character's own default, when the project's is what is showing. */
   protected readonly overriddenDefault = computed(() => {
@@ -485,9 +534,5 @@ export class NewChatForm {
 
   protected notesTyped(): void {
     this.store.setScenarioNotes(this.editor().getMarkdown());
-  }
-
-  protected askTheHost(): void {
-    this.notPorted.say('The Scenario Builder');
   }
 }

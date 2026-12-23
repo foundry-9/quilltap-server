@@ -4,10 +4,8 @@
  * chat's own. The dialog is lane L2's; what is mounted in it is this lane's.
  */
 
-import { expect, notPortedYet, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { builder, file, sendTheHost } from './shelf';
-
-notPortedYet('L2', "the New Chat dialog's scenario slots");
 
 const ODILE = 'Odile Marchbanks';
 const TOBIAS = 'Tobias Fenn';
