@@ -25,8 +25,16 @@ export type WorkspaceViewLoader = () => Promise<Type<unknown>>;
 export type WorkspaceViewMap = Partial<Record<TabKind, WorkspaceViewLoader>>;
 
 export const WORKSPACE_VIEWS: WorkspaceViewMap = {
+  home: () => import('../surfaces/home/home-tab').then((m) => m.HomeTab),
+  'salon-list': () => import('../surfaces/salon-list/salon-list-view').then((m) => m.SalonListView),
+  'generate-image': () => import('../surfaces/generate-image/generate-image-view').then((m) => m.GenerateImageView),
+  terminal: () => import('../surfaces/terminal/terminal-view').then((m) => m.TerminalView),
+  atlas: () => import('../surfaces/atlas/atlas-control-dialog').then((m) => m.AtlasView),
   inventory: () => import('../surfaces/inventory/inventory-control-dialog').then((m) => m.InventoryView),
   'theme-specimens': () => import('../surfaces/theme-specimens/specimen-gallery-view').then((m) => m.SpecimenGalleryView),
+  'search-replace': () => import('../surfaces/search-replace/search-replace-view').then((m) => m.SearchReplaceView),
+  profile: () => import('../surfaces/profile/profile-view').then((m) => m.ProfileView),
+  about: () => import('../surfaces/about/about-view').then((m) => m.AboutView),
   settings: () => import('../surfaces/settings/settings-view').then((m) => m.SettingsView),
   files: () => import('../surfaces/files/files-view').then((m) => m.FilesView),
   photos: () => import('../surfaces/photos/photos-view').then((m) => m.PhotosView),

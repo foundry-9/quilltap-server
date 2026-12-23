@@ -16,6 +16,7 @@ import { useEffect, useState } from 'react'
 import { Icon } from '@/components/ui/icon'
 import { Spinner } from '@/components/ui/Spinner'
 import { IMAGE_GENERATION_STAGE_LABELS } from '@/lib/image-gen/generation-record'
+import { formatDuration, optionText } from '@/lib/ui/image-generation/attempts'
 import type { GeneratedImageFile } from '@/components/images/generate-image'
 import type { GenerationAttempt } from './use-generation-session'
 
@@ -31,14 +32,6 @@ interface GenerationAttemptLogProps {
   emptyMessage: string
 }
 
-/** "4.2 s", "1 min 12 s". */
-export function formatDuration(ms: number): string {
-  const seconds = Math.max(0, ms) / 1000
-  if (seconds < 60) return `${seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)} s`
-  const minutes = Math.floor(seconds / 60)
-  return `${minutes} min ${Math.round(seconds - minutes * 60)} s`
-}
-
 /** Ticks once a second while `active`, for running clocks. */
 function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now())
@@ -48,12 +41,6 @@ function useNow(active: boolean): number {
     return () => clearInterval(timer)
   }, [active])
   return now
-}
-
-function optionText(value: unknown): string {
-  if (value === null) return '(cleared)'
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value)
-  return JSON.stringify(value)
 }
 
 function AttemptEntry({

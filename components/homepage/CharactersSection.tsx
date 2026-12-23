@@ -13,18 +13,8 @@ import Link from 'next/link'
 import { Icon } from '@/components/ui/icon'
 import { useQuickHide } from '@/components/providers/quick-hide-provider'
 import { CharacterCard } from './CharacterCard'
+import { DEFAULT_COLUMNS, measureWallColumns, wallLayout } from '@/lib/ui/home/character-wall'
 import type { CharactersSectionProps } from './types'
-
-/** Narrowest a portrait tile gets, where the grid's own tracks cannot be read. */
-const PORTRAIT_MIN_WIDTH = 96
-/** Gap between tiles, likewise. */
-const PORTRAIT_GAP = 8
-/** Rows of portraits shown; a wall three or fewer abreast (a phone) gets a third. */
-const PORTRAIT_ROWS = 2
-const NARROW_WALL_COLUMNS = 3
-const NARROW_WALL_ROWS = 3
-/** Columns assumed until the wall has been measured. */
-const DEFAULT_COLUMNS = 6
 
 export function CharactersSection({ characters, total }: CharactersSectionProps) {
   const { shouldHideByIds } = useQuickHide()
@@ -37,20 +27,11 @@ export function CharactersSection({ characters, total }: CharactersSectionProps)
     [characters, shouldHideByIds]
   )
 
-  // How many tiles sit side by side at this width. The grid's resolved tracks
-  // are the truth (an auto-fill grid lists every column, filled or not); the
-  // arithmetic stands in where they cannot be read.
   const measure = useCallback(() => {
     const wall = wallRef.current
     if (!wall) return
-    const grid = wall.querySelector('.qt-characters-grid')
-    const tracks = grid
-      ? getComputedStyle(grid).gridTemplateColumns.split(' ').filter(track => track.endsWith('px')).length
-      : 0
-    const byWidth = Math.floor((wall.clientWidth + PORTRAIT_GAP) / (PORTRAIT_MIN_WIDTH + PORTRAIT_GAP))
-    const next = Math.max(2, tracks || byWidth)
-    if (tracks === 0 && wall.clientWidth === 0) return
-    setColumns(next)
+    const next = measureWallColumns(wall)
+    if (next !== null) setColumns(next)
   }, [])
 
   useEffect(() => {
@@ -71,16 +52,8 @@ export function CharactersSection({ characters, total }: CharactersSectionProps)
   const nothingHidden = visibleCharacters.length === characters.length
   const hiddenFromWall = total - characters.length
 
-  const rows = columns <= NARROW_WALL_COLUMNS ? NARROW_WALL_ROWS : PORTRAIT_ROWS
-  const capacity = columns * rows
-  const overflowing = visibleCharacters.length > capacity || hiddenFromWall > 0
-  // The last place is the "everyone" tile when there is anyone left to see.
-  const shown = overflowing
-    ? visibleCharacters.slice(0, Math.max(1, capacity - 1))
-    : visibleCharacters
-
-  // A card opens away from the wall: below the last row, above the others.
-  const lastRow = Math.floor((shown.length + (overflowing ? 1 : 0) - 1) / columns)
+  const { shownCount, overflowing, lastRow } = wallLayout(columns, visibleCharacters.length, hiddenFromWall)
+  const shown = visibleCharacters.slice(0, shownCount)
 
   return (
     <section className="qt-homepage-section" data-section="characters">

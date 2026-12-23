@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef } from 'react';
 import { Icon } from '@/components/ui/icon';
 import { useTerminalSession } from '@/hooks/useTerminalSession';
 import { showErrorToast } from '@/lib/toast';
+import { announceTerminalExited, focusTerminalPane, terminalEmbedTitle } from '@/lib/ui/terminal/embed';
+import { terminalKillUrl } from '@/lib/ui/terminal/mode-api';
 import { useTerminalModeContext } from '@/components/chat/hooks/useTerminalMode';
 import { useWorkspaceOptional } from '@/components/providers/workspace-provider';
 import { useWorkspaceTabId } from '@/components/workspace/workspace-tab-context';
@@ -39,18 +41,12 @@ export function useTerminalEmbedControls(sessionId: string, chatId: string, labe
   useEffect(() => {
     if (!exited || exitDispatchedRef.current) return;
     exitDispatchedRef.current = true;
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent('quilltap:terminal-exited', {
-          detail: { chatId, sessionId },
-        }),
-      );
-    }
+    announceTerminalExited(chatId, sessionId);
   }, [exited, chatId, sessionId]);
 
   const handleKill = useCallback(async () => {
     try {
-      const res = await fetch(`/api/v1/terminals/${sessionId}?action=kill`, {
+      const res = await fetch(terminalKillUrl(sessionId), {
         method: 'POST',
       });
 
@@ -78,21 +74,9 @@ export function useTerminalEmbedControls(sessionId: string, chatId: string, labe
     router.push(`/salon/${chatId}/terminal/${sessionId}`);
   }, [ws, pathname, salonTabId, router, chatId, sessionId]);
 
-  const handleFocusPane = useCallback(() => {
-    if (typeof document === 'undefined') return;
-    const pane = document.querySelector('.qt-doc-pane');
-    if (pane && 'scrollIntoView' in pane) {
-      try {
-        (pane as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      } catch {
-        // ignore
-      }
-    }
-    const xtermTextarea = pane?.querySelector('.xterm-helper-textarea') as HTMLTextAreaElement | null;
-    xtermTextarea?.focus();
-  }, []);
+  const handleFocusPane = useCallback(() => focusTerminalPane(), []);
 
-  const title = label || (session.meta ? `Terminal — ${session.meta.shell}` : 'Terminal');
+  const title = terminalEmbedTitle(session.meta, label);
 
   return { session, exited, isInTerminalPane, handleKill, handlePopOut, handleFocusPane, title };
 }
