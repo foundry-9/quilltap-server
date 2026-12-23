@@ -17,6 +17,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { confirmRoomConversion, refreshAfterRoomConversion } from './room-conversion'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
+import { focusFirstField } from '@/lib/ui/first-field'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { useConnectionProfilesQuery } from '@/lib/hooks/use-profiles'
 import { orderProfilesByChatUse, resolveDefaultConnectionProfileId } from '@/lib/llm/profile-usage'
@@ -130,10 +131,7 @@ export default function AddCharacterDialog({
   // Load characters and connection profiles when dialog opens and focus search input
   useEffect(() => {
     if (isOpen && !isLoading) {
-      // Focus search input after loading
-      setTimeout(() => {
-        searchInputRef.current?.focus()
-      }, 100)
+      focusFirstField(searchInputRef.current)
     } else if (!isOpen) {
       // Reset state when dialog closes
       // eslint-disable-next-line react-hooks/set-state-in-effect -- modal reset fires only on open; parent renders unconditionally
@@ -414,6 +412,7 @@ export default function AddCharacterDialog({
               <input
                 aria-label="Search characters"
                 ref={searchInputRef}
+                data-autofocus=""
                 type="text"
                 placeholder="Search characters..."
                 value={searchTerm}

@@ -61,6 +61,11 @@ export function postOpening(chatId: string, speakingAsParticipantId: string | un
   });
 }
 
+/** Bring a character into a chat. Asked to narrate it, the server answers with a stream of the arrival. */
+export function postArrival(chatId: string, arrival: Record<string, unknown>): Promise<Response> {
+  return fetch(`/api/v1/chats/${chatId}?action=add-participant`, json(arrival));
+}
+
 /** Run the operator's selection for an open Storyteller round. */
 export function postStorytellerRun(
   chatId: string,

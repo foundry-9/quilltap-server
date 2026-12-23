@@ -1,6 +1,6 @@
 /** Which tools are offered, and the state they keep (5.0 port, lane L6). */
 
-import { expect, notPortedYet, recordedDifference, test, type Instance } from '../support/harness';
+import { expect, recordedDifference, test, type Instance } from '../support/harness';
 import { makeChat, openChat, speak } from '../l3/support';
 import { makeProject, openCard, openProject, projectRecord } from '../l17/arrange';
 import { dialog } from './support';
@@ -69,8 +69,6 @@ test.describe('a state another hand is writing', () => {
 });
 
 test.describe('from the chat’s sidebar', () => {
-  notPortedYet('L4', 'the sidebar’s Tools… and State… buttons (SalonDialogs.open(\'tool-settings\') and open(\'state-editor\'))');
-
   test('a tool is switched off in a chat', async ({ page, instance, provider }) => {
     const chatId = await makeChat(instance, 'No Dice');
     speak(provider, OPENING);

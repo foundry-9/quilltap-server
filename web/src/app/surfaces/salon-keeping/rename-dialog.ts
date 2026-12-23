@@ -9,7 +9,7 @@ import {
   viewChild,
 } from '@angular/core';
 
-import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
+import { apiErrorMessage } from '@/lib/query/fetcher';
 
 import { injectPatchChat } from '../../data/patch-chat';
 import { Modal, ModalFooter } from '../../ui/modal';
@@ -91,7 +91,7 @@ export class ChatRenameDialog {
   protected readonly dialog = inject(SalonDialogRef);
   private readonly session = inject(SalonSession);
   private readonly toasts = inject(ToastService);
-  private readonly writer = injectPatchChat(this.session.chatId);
+  private readonly writer = injectPatchChat(this.session.chatId, { through: (write) => this.session.data.changing(write) });
   private readonly field = viewChild.required<ElementRef<HTMLInputElement>>('name');
 
   private readonly opened = {
@@ -125,9 +125,7 @@ export class ChatRenameDialog {
     if (!automatic) return;
     this.regenerating.set(true);
     try {
-      const { title } = await apiFetch<{ title: string }>(`/api/v1/chats/${this.session.chatId()}?action=regenerate-title`, {
-        method: 'POST',
-      });
+      const { title } = await this.session.change<{ title: string }>('regenerate-title');
       this.toasts.success('Title regenerated');
       this.show(title, false);
       this.dialog.close();

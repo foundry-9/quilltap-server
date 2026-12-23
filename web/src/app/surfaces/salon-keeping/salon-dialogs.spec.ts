@@ -36,6 +36,27 @@ describe('renaming the chat', () => {
     expect(toasts.success).toHaveBeenCalledWith('Chat renamed');
   });
 
+  it('is not undone by a read of the chat that was already under way', async () => {
+    const { server, session, until } = await open();
+    const before = server.chat;
+    let release = (): void => {};
+    let reads = 0;
+    server.answers[`GET ${CHAT}`] = async () => {
+      reads += 1;
+      if (reads > 1) return { chat: { ...before, title: 'Tea at Five', isManuallyRenamed: true } };
+      await new Promise<void>((resolve) => (release = resolve));
+      return { chat: before };
+    };
+    const reading = session.data.fetchChat();
+    type(name(), 'Tea at Five');
+    await until(() => expect(button(dialog()!, 'Save').disabled).toBe(false));
+    press('Save');
+    await until(() => expect(dialog()).toBeNull());
+    release();
+    await reading;
+    expect(session.chat()?.title).toBe('Tea at Five');
+  });
+
   it('sends nothing when nothing changed, and is not taken for an empty name', async () => {
     const { server, until } = await open();
     type(name(), '   ');

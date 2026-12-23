@@ -8,13 +8,6 @@ import { OPENING, action, keepRecord, line, openNewChat } from './support';
 
 const KNOWN: readonly KnownFinding[] = [
   {
-    state: /^(the drafted items|the last look|a closed scene in the transcript|the record of a close|the inspector)$/,
-    ui: 'react',
-    rule: 'label-content-name-mismatch',
-    target: /qt-chat-sidebar-collapsed-avatar|button\[title="(Percival Quoin|Ada Thimble) \(#2\)"\]/,
-    reason: 'A character in the folded sidebar shows an initial and a turn number, which its accessible name does not begin with. L4 owns the sidebar.',
-  },
-  {
     state: /^(a closed scene in the transcript|the record of a close)$/,
     ui: 'react',
     rule: 'nested-interactive',

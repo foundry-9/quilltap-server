@@ -21,6 +21,7 @@ import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { Icon } from '@/components/ui/icon'
 import { BaseModal } from '@/components/ui/BaseModal'
 import { jsonEqual } from '@/lib/hooks/use-draft'
+import { focusFirstField } from '@/lib/ui/first-field'
 import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalEditor'
 import { Spinner } from '@/components/ui/Spinner'
 import { errorSentence } from '@/lib/api/contract/errors'
@@ -98,10 +99,7 @@ export default function CreateNPCDialog({
   // Load connection profiles when dialog opens and focus name input
   useEffect(() => {
     if (isOpen && !isLoading) {
-      // Focus name input after loading
-      setTimeout(() => {
-        nameInputRef.current?.focus()
-      }, 100)
+      focusFirstField(nameInputRef.current)
     } else if (!isOpen) {
       // Reset state when dialog closes (modal-reset pattern)
       // eslint-disable-next-line react-hooks/set-state-in-effect -- modal reset fires only on open; parent renders unconditionally
@@ -313,6 +311,7 @@ export default function CreateNPCDialog({
             </label>
             <input
               ref={nameInputRef}
+              data-autofocus=""
               id="npc-name"
               type="text"
               value={name}

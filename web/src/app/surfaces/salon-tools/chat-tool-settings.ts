@@ -75,11 +75,7 @@ export class ChatToolSettings {
   }
 
   protected readonly save = async (disabledTools: string[], disabledToolGroups: string[]): Promise<void> => {
-    await apiFetch(`/api/v1/chats/${this.session.chatId()}?action=update-tool-settings`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ disabledTools, disabledToolGroups }),
-    });
+    await this.session.change('update-tool-settings', { disabledTools, disabledToolGroups });
     this.session.data.chat.update((chat) => (chat ? { ...chat, disabledTools, disabledToolGroups } : chat));
   };
 }

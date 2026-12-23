@@ -104,6 +104,28 @@ describe('CreateNPCDialog payload shape', () => {
   })
 })
 
+describe('CreateNPCDialog focus', () => {
+  beforeEach(() => { routeFetch() })
+  afterEach(() => { jest.restoreAllMocks() })
+
+  const open = async () => {
+    renderWithQuery(<CreateNPCDialog isOpen onClose={() => {}} chatId="chat-1" onNPCCreated={() => {}} />)
+    await screen.findByRole('option', { name: /GPT/ })
+  }
+
+  it('starts on the name', async () => {
+    await open()
+    await waitFor(() => expect(screen.getByLabelText(/^Name/i)).toHaveFocus())
+  })
+
+  it('never takes the focus back from another field', async () => {
+    await open()
+    screen.getByLabelText('NPC description').focus()
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)) })
+    expect(screen.getByLabelText('NPC description')).toHaveFocus()
+  })
+})
+
 describe('CreateNPCDialog avatar (#243)', () => {
   afterEach(() => {
     jest.restoreAllMocks()

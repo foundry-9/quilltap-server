@@ -39,6 +39,8 @@ export interface DocumentModeChat {
 }
 
 export interface ChatDocumentsSource {
+  /** Told of each write of the chat's row, so that a read which overlaps it does not undo it. */
+  changing?: <T>(write: Promise<T>) => Promise<T>;
   chatId: () => string;
   /** The chat as last read, or null until it is. */
   chat: () => DocumentModeChat | null;
@@ -185,14 +187,16 @@ export class ChatDocuments {
   async openDocument(params: OpenDocumentParams): Promise<ActiveDocument | null> {
     const targetMode = params.mode || 'split';
     try {
-      const data = await openDocumentForChat(this.chatId(), {
-        filePath: params.filePath,
-        title: params.title,
-        scope: params.scope || 'project',
-        mountPoint: params.mountPoint,
-        mode: targetMode,
-        targetFolder: params.targetFolder,
-      });
+      const data = await this.changing(
+        openDocumentForChat(this.chatId(), {
+          filePath: params.filePath,
+          title: params.title,
+          scope: params.scope || 'project',
+          mountPoint: params.mountPoint,
+          mode: targetMode,
+          targetFolder: params.targetFolder,
+        }),
+      );
       const doc = toActiveDocument(data.document, data.content || '', data.mtime, data.viewer);
       this.adopt(doc);
       this.focused.set(doc.id);
@@ -218,7 +222,7 @@ export class ChatDocuments {
       return;
     }
     try {
-      await closeDocumentForChat(this.chatId(), targetId);
+      await this.changing(closeDocumentForChat(this.chatId(), targetId));
     } catch (error) {
       // The server still has it open; keep the pane rather than let the next
       // reconcile bring it back unexplained (#306).
@@ -263,7 +267,7 @@ export class ChatDocuments {
     if (!this.entry(docId)) return;
     this.savers.get(docId)?.cancelAutosave();
     try {
-      const { librarianMessage } = await deleteDocumentForChat(this.chatId(), docId);
+      const { librarianMessage } = await this.changing(deleteDocumentForChat(this.chatId(), docId));
       this.remove(docId);
       if (this.entries().length === 0) this.mode.set('normal');
       this.announce(librarianMessage);
@@ -344,9 +348,14 @@ export class ChatDocuments {
     if (message) this.source?.onLibrarianMessage?.(message);
   }
 
+  /** A write that changes the chat's `documentMode`. A read which overlaps it would else take down what was just opened. */
+  private changing<T>(write: Promise<T>): Promise<T> {
+    return this.source?.changing?.(write) ?? write;
+  }
+
   private async persistMode(documentMode: DocumentMode): Promise<void> {
     try {
-      await persistChatDocumentState(this.chatId(), { documentMode });
+      await this.changing(persistChatDocumentState(this.chatId(), { documentMode }));
     } catch (error) {
       console.error('[DocumentMode] Failed to persist chat document state', { error: getErrorMessage(error) });
     }

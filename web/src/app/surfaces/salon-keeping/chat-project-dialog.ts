@@ -65,7 +65,7 @@ export class ChatProjectDialog {
   protected readonly dialog = inject(SalonDialogRef);
   protected readonly session = inject(SalonSession);
   protected readonly projects = injectProjects<{ id: string; name: string }>();
-  private readonly writer = injectPatchChat(this.session.chatId);
+  private readonly writer = injectPatchChat(this.session.chatId, { through: (write) => this.session.data.changing(write) });
 
   private readonly current = computed(() => this.session.chat()?.projectId ?? null);
   /** The project chosen; the chat's own until one is, and again when that changes. */

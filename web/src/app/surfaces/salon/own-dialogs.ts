@@ -54,6 +54,7 @@ import { SaveImageDialog, type SaveImageRequest } from './save-image-dialog';
       <qt-edit-enclave-modal
         [chatId]="session.chatId()"
         [currentTitle]="session.chat()?.title ?? ''"
+        [through]="changing"
         (saved)="session.editingEnclave.set(false); session.data.fetchChat()"
         (closed)="session.editingEnclave.set(false)"
       />
@@ -76,6 +77,7 @@ export class SalonOwnDialogs {
   readonly messageWanted = output<string>();
 
   protected readonly session = inject(SalonSession);
+  protected readonly changing = <T>(write: Promise<T>): Promise<T> => this.session.data.changing(write);
   protected readonly actions = this.session.actions;
   private readonly pictures = inject(SalonPictures);
   private readonly dialogs = inject(SalonDialogs);

@@ -72,6 +72,6 @@ Each has a spec, named here.
 - A whisper's reply that fails on the server is not reported to the person who whispered: the stream is read to its end and not looked at.
 - `web/e2e/l5/staff.a11y.ts` lists five axe findings in both that touch this lane: the toolbar's "H1" is named "Heading 1 (H1)"; the list of characters scrolls with nothing in it to focus while a proposal is weighed; a card of the Storyteller's board is a button that holds a checkbox; that checkbox is under 24 pixels; "→ failure" in a held roll is short of contrast.
 
-## Until the other lanes land
+## What other lanes open
 
 - **Whispering is opened by a participant's card (L4):** `SalonDialogs.open('whisper', { participantId })`. The Concierge's off-duty hint for the sidebar is `qt-concierge-off-duty-hint` (`salon-staff/concierge-mark.ts`).

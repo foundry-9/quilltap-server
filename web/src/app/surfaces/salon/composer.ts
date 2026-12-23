@@ -412,7 +412,7 @@ export class ChatComposer {
         ? 'Generating...'
         : this.factArmed()
           ? 'Send as established fact'
-          : 'Send message',
+          : (this.session.sendCue() ?? 'Send message'),
   );
   protected readonly handTip = computed(() =>
     !this.streams.responding()

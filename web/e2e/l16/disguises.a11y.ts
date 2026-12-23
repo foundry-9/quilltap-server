@@ -9,7 +9,7 @@
 import type { Locator } from '@playwright/test';
 
 import { audit, type KnownFinding } from '../support/axe';
-import { expect, notPortedYet, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { character, chatWith, choose, hang, openLibrary, row } from './arrange';
 
 /** The shared folder picker's listbox, as L14 records it: React's markup, ported as it is. */
@@ -127,12 +127,10 @@ test.describe('in New Chat', () => {
 });
 
 test.describe('in the Salon', () => {
-  notPortedYet('L4', 'the participant card, whose mask button opens A Change of Face');
-
   test('A Change of Face', async ({ page, ui, instance }) => {
     await hang(instance, 'Count Orlov', { outfit: ['Monocle'] });
     await page.goto(`/salon/${await chatWith(instance, 'At the Hotel Splendide', await character(instance, ADA))}`);
-    await page.getByRole('button', { name: new RegExp(`^${ADA}.*, expand sidebar$`) }).click();
+    await page.getByRole('button', { name: new RegExp(`, ${ADA}.*, expand sidebar$`) }).click();
     await page.getByRole('button', { name: `A change of face for ${ADA}` }).click();
     const dialog = page.getByRole('dialog', { name: 'A Change of Face' });
     await dialog.getByRole('button', { name: /Count Orlov/ }).click();

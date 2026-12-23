@@ -29,6 +29,8 @@ import { reportWorkspaceBackdrop } from '../../workspace/workspace-backdrop';
 import { WorkspacePortals, WorkspaceTabRef, portalKey, tabTitle } from '../../workspace/workspace-tab';
 import { WorkspaceService } from '../../workspace/workspace.service';
 import { DISGUISE_OVERLAY } from '../disguises/disguise-overlay';
+import { ChatSidebar } from '../salon-room/chat-sidebar';
+import { SALON_ROOM_PROVIDERS, connectSalonRoom } from '../salon-room/providers';
 import { ChatDocuments } from '../document/chat-documents';
 import { SalonDocuments } from '../document/salon-documents';
 import { TerminalMode } from '../terminal/terminal-mode';
@@ -67,6 +69,7 @@ const MAX_SPOKEN_CHARS = 300;
   imports: [
     ChatBreadcrumb,
     ChatComposer,
+    ChatSidebar,
     DialogPaneForTab,
     PortalPane,
     SalonDialogsOutlet,
@@ -82,6 +85,7 @@ const MAX_SPOKEN_CHARS = 300;
   ],
   providers: [
     ...SALON_PROVIDERS,
+    ...SALON_ROOM_PROVIDERS,
     ...SALON_PIECE_PROVIDERS,
     // Quick-hide's "Salon Images" holds for everything drawn in the chat, its dialogs too.
     { provide: IMAGES_HIDDEN, useFactory: () => inject(QuickHideState, { optional: true })?.hideSalonImages ?? signal(false) },
@@ -154,7 +158,8 @@ const MAX_SPOKEN_CHARS = 300;
           <qt-salon-slot piece="held-rolls" />
         </div>
         <qt-salon-slot piece="llm-inspector" />
-        <qt-salon-slot piece="sidebar" />
+        <!-- Drawn with the chat, and not in a slot: loaded after it, it would push the lines aside as it came. -->
+        <qt-chat-sidebar />
       </div>
     } @else if (session.data.loading()) {
       <div class="flex items-center justify-center min-h-screen"><p class="text-lg">Loading chat...</p></div>
@@ -188,11 +193,12 @@ export class SalonView {
       scrollOnStreamComplete: () => this.scroll.onStreamComplete(),
       scrollAfterDelete: (next) => (next ? this.toMessage(next) : this.transcript()?.scrollToEnd()),
     });
+    connectSalonRoom();
     inject(MessageReveal).connect({
       element: () => this.transcript()?.element() ?? null,
       scrollToMessage: (messageId) => this.transcript()?.scrollToMessage(messageId) ?? false,
     });
-    this.terminal.connect({ chatId: () => chatId, chat: session.chat, fetchChat: () => session.data.fetchChat() });
+    this.terminal.connect({ chatId: () => chatId, chat: session.chat, fetchChat: () => session.data.fetchChat(), changing: (write) => session.data.changing(write) });
 
     tabTitle(() => {
       const chat = session.chat();

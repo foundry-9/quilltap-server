@@ -13,6 +13,8 @@
 import { Icon } from '@/components/ui/icon'
 import { Tooltip } from '@/components/ui/Tooltip'
 import type { RaisedHandStatus } from '../hooks/useSSEStreaming'
+// The chip's words moved to `lib/ui/salon/raised-hand.ts`, which the Angular Salon shares (5.0 port).
+import { describeRaisedHand } from '@/lib/ui/salon/raised-hand'
 
 interface RaisedHandChipProps {
   status: RaisedHandStatus | null
@@ -22,28 +24,12 @@ interface RaisedHandChipProps {
   onDismiss: () => void
 }
 
-/** The chip's line, and whether its × lowers the hand or dismisses a note. */
-function describe(status: RaisedHandStatus): { label: string; lowers: boolean } {
-  switch (status.kind) {
-    case 'raised':
-      return { label: 'Hand raised — the next speaker will be asked to yield', lowers: true }
-    case 'asked':
-      return { label: `${status.characterName} is weighing your raised hand…`, lowers: false }
-    case 'yielded':
-      return { label: `${status.characterName} yields the floor — it is yours`, lowers: false }
-    case 'declined':
-      return { label: `${status.characterName} carried on regardless; your hand is lowered`, lowers: false }
-    case 'unasked':
-      return { label: 'The room fell quiet before anyone was asked — the floor is yours', lowers: false }
-  }
-}
-
 export function RaisedHandChip({ status, onLower, onDismiss }: Readonly<RaisedHandChipProps>) {
   // The live region stays mounted so each step is announced as it changes.
   return (
     <div aria-live="polite">
       {status && (() => {
-        const { label, lowers } = describe(status)
+        const { label, lowers } = describeRaisedHand(status)
         const waiting = status.kind === 'asked'
         return (
           <div className="qt-chat-attachment-list mb-2">

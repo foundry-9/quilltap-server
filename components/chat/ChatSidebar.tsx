@@ -31,6 +31,8 @@ import { useChatMentionList } from '@/hooks/useChatMentions'
 import { shouldDismissSidebarOverlay } from './sidebar-overlay-dismiss'
 import { NARROW_MAX_WIDTH } from '@/lib/layout/breakpoints'
 import { Avatar } from '@/components/ui/Avatar'
+import { useImagesHidden } from '@/components/quick-hide/images-hidden-context'
+import { seatFaceLabel } from '@/lib/ui/salon/seat-face-label'
 import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
 import { WebSearchProviderSelect } from '@/components/web-search/WebSearchProviderSelect'
 import { inheritOptionLabel, inheritedNote, onOffText } from './inherited-setting-label'
@@ -733,6 +735,7 @@ function CollapsedStrip({
   expandSidebar,
 }: CollapsedStripProps) {
   const disguises = useDisguiseOverlay()
+  const imagesHidden = useImagesHidden()
   return (
     <div ref={rootRef} className={['qt-chat-sidebar-collapsed', ...baseClasses].join(' ')}>
       <button
@@ -788,6 +791,8 @@ function CollapsedStrip({
           }
 
           const statusLabel = participantStatus !== 'active' ? ` [${participantStatus}]` : ''
+          // A disguise with no portrait shows the mask, and an avatar with no picture the initial.
+          const pictured = disguise ? !avatarUrl || !imagesHidden : !imagesHidden && !!(avatarUrl || defaultImage)
 
           return (
             <button
@@ -795,7 +800,7 @@ function CollapsedStrip({
               onClick={expandSidebar}
               className={avatarClasses.join(' ')}
               title={`${name}${statusLabel}${isCurrentTurn ? ' (current turn)' : ''}${turnEntry?.position ? ` (#${turnEntry.position})` : ''}`}
-              aria-label={`${name}${statusLabel}${turnEntry?.position ? ` ${turnEntry.position}` : ''}, expand sidebar`}
+              aria-label={seatFaceLabel({ name, standing: statusLabel, position: turnEntry?.position, pictured })}
             >
               <div className="relative">
                 {disguise && !disguise.portraitUrl ? (
@@ -823,6 +828,8 @@ function CollapsedStrip({
                   </div>
                 )}
               </div>
+              {/* Apart, so that the initial and the number are read as two words. */}
+              {' '}
               {turnEntry && turnEntry.position != null && turnEntry.position > 0 && (
                 <span className={`qt-chat-sidebar-collapsed-position-badge ${positionBadgeClass}`}>
                   {turnEntry.position}

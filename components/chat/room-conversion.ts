@@ -16,14 +16,13 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { showConfirmation } from '@/lib/alert'
 import { queryKeys } from '@/lib/query/keys'
+// The warning's words moved to `lib/ui/salon/room-conversion.ts`, which the Angular Salon shares (5.0 port).
+import { roomConversionWarning } from '@/lib/ui/salon/room-conversion'
 
 /** Ask before a seat taken in an autonomous room converts it. True on a yes. */
 export function confirmRoomConversion(characterName: string): Promise<boolean> {
   return showConfirmation({
-    body:
-      `Taking ${characterName} makes this room an ordinary chat, permanently. Its schedule and budgets ` +
-      'are cleared, and a run in progress stops (a line already being written is let finish). To have a room that runs on its own again, ' +
-      'use Continue Elsewhere and start a new autonomous room from this one.',
+    body: roomConversionWarning(characterName),
     confirmLabel: 'Make it an ordinary chat',
     tone: 'danger',
   })

@@ -24,25 +24,10 @@ import { getAvatarSrc, type AvatarImageSource } from '@/components/ui/Avatar'
 import { useImagesHidden } from '@/components/quick-hide/images-hidden-context'
 import { Icon } from '@/components/ui/icon'
 import { Tooltip } from '@/components/ui/Tooltip'
-import type { ImpersonationVoiceMode } from '@/lib/schemas/settings.types'
+// The cue and its wording moved to `lib/ui/salon/impersonation-voice.ts`, which the Angular Salon shares (5.0 port).
+import { voiceRehearsalTitle, type VoiceRehearsalCue } from '@/lib/ui/salon/impersonation-voice'
 
-/** An armed In Their Own Words mode — what a send from this seat will do. */
-export type VoiceRehearsalCue = Exclude<ImpersonationVoiceMode, 'off'>
-
-/**
- * The one wording of the cue, shared by the portrait and the Send button so
- * the two can never describe different behaviour.
- */
-export function voiceRehearsalTitle(cue: VoiceRehearsalCue, name: string, where: 'portrait' | 'send'): string {
-  if (cue === 'always') {
-    return where === 'portrait'
-      ? `Speaking as ${name} — your draft goes to ${name} to say in their own words first`
-      : `Sends your draft to ${name} to say in their own words first`
-  }
-  return where === 'portrait'
-    ? `Speaking as ${name} — your draft opens for review; send it as written or have ${name} restate it`
-    : `Opens your draft for review — send it as written or have ${name} restate it`
-}
+export { voiceRehearsalTitle, type VoiceRehearsalCue }
 
 interface SpeakingAsAvatarProps {
   /** The character the human is currently speaking as. */

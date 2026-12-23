@@ -232,20 +232,13 @@ export class MergeDialog {
     const disguiseSelections = coming(this.disguiseSelections());
     this.merging.set(true);
     try {
-      const data = await apiFetch<{ merge?: { mergedCharacterIds?: string[] } } | undefined>(
-        `/api/v1/chats/${this.session.chatId()}?action=merge-conversation`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            sourceChatId: source.id,
-            characterIds,
-            outfitSelections: coming(this.outfitSelections()),
-            // "Arrives as": only the rows the operator changed.
-            ...(disguiseSelections.length > 0 ? { disguiseSelections } : {}),
-          }),
-        },
-      );
+      const data = await this.session.change<{ merge?: { mergedCharacterIds?: string[] } } | undefined>('merge-conversation', {
+        sourceChatId: source.id,
+        characterIds,
+        outfitSelections: coming(this.outfitSelections()),
+        // "Arrives as": only the rows the operator changed.
+        ...(disguiseSelections.length > 0 ? { disguiseSelections } : {}),
+      });
       const count = data?.merge?.mergedCharacterIds?.length ?? characterIds.length;
       this.toasts.success(
         count === 1 ? `Merged 1 character from “${source.title}”` : `Merged ${count} characters from “${source.title}”`,

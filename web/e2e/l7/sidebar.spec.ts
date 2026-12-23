@@ -1,15 +1,12 @@
 /**
  * What is opened from the chat's sidebar (5.0 port, lane L7). The dialogs are
- * this lane's; the sidebar that opens them is L4's, so on Angular each waits
- * for it.
+ * this lane's; the sidebar that opens them is L4's.
  */
 
 import { readFile } from 'node:fs/promises';
 
-import { expect, notPortedYet, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { OPENING, keepRecord, line, makeChat, openDrawer, openNewChat, readChat } from './support';
-
-notPortedYet('L4', 'the chat’s sidebar, which opens these');
 
 test.beforeEach(({ provider }) => keepRecord(provider, OPENING, { title: 'Tea is made', items: [{ lead: 'Tea', text: 'Tea was made.' }] }));
 

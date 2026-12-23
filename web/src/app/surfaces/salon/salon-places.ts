@@ -82,6 +82,7 @@ export const SALON_DIALOG_NAMES = {
   'bulk-replace': 'Replacing a character', // L4
   'all-llm-pause': "The room's pause", // L4
   'select-llm-profile': 'Choosing a connection profile', // L4
+  'impersonation-voice': 'In Their Own Words', // L4
   disguise: 'A Change of Face', // here, over L16's; opened by L4 with { participantId }
   'insert-announcement': 'Insert announcement', // L5
   'compose-mail': 'Posting a letter', // L5

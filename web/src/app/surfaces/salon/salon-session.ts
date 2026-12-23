@@ -41,7 +41,9 @@ import {
   toParticipantsAsBase,
 } from '@/lib/ui/salon/participants';
 import { isMessageVisibleToOperator, isOperatorAuthoredAnnouncement } from '@/lib/ui/salon/whisper-visibility';
+import { isProvisionalMessage } from '@/lib/ui/salon/transcript-reconcile';
 import type { CharacterData, Message } from '@/lib/ui/salon/types';
+import type { ScenarioSelection } from '@/lib/ui/scenario/scenario-selection';
 import { withDisguisedFace } from '@/lib/ui/disguises/ledger-overlay';
 import { withBid, type StorytellerRoundResponse } from '@/lib/ui/salon/storyteller-board';
 import { toTurnEvents } from '@/lib/ui/salon/turn-events';
@@ -154,6 +156,8 @@ export class SalonSession {
   readonly turnState = signal<TurnState>(createInitialTurnState());
   readonly turnSelection = signal<TurnSelectionResult | null>(null);
   private turnRestored = false;
+  /** A seat taken over by hand, and the last line spoken when it was: it keeps the floor until the next. */
+  private floor: { participantId: string; since: Spoken } | null = null;
 
   // --- the transcript ------------------------------------------------------------------
 
@@ -275,6 +279,8 @@ export class SalonSession {
       undefined,
   );
 
+  /** The scene being chosen or written in the drawer (`ChatScenarioControl`): kept here, so folding the drawer or opening another section does not lose it. */
+  readonly scenarioDraft = signal<{ selection: ScenarioSelection; text: string } | null>(null);
   /** The line whose speaker is being changed, while that dialog is open. */
   readonly reattributing = signal<string | null>(null);
   /** This lane's own dialogs. */
@@ -374,6 +380,8 @@ export class SalonSession {
    * when it has; the words are then still in the composer.
    */
   interceptSend: ((submission: Submission) => boolean) | null = null;
+  /** What Send says it will do, where that is not simply to send (L4: In Their Own Words); else null. */
+  readonly sendCue = signal<string | null>(null);
 
   /**
    * Send what the composer holds. False when nothing was sent, so an armed
@@ -408,6 +416,13 @@ export class SalonSession {
     return true;
   }
 
+  /** One action that changes the chat, or a seat in it: a read that overlaps it does not undo it. */
+  change<T = unknown>(action: string, body?: unknown, method: 'POST' | 'DELETE' = 'POST'): Promise<T> {
+    return this.data.changing(postChatAction<T>(this.chatId(), action, body, method));
+  }
+
+  /** A turn has been asked for, and waits for the floor or for the server's word: another press does nothing. Set by the room (L4). */
+  readonly turnAsked = signal(false);
   /** The turn actions of the room (L4): passing the operator's turn. Null until that lane sets it. */
   skipTurn: ((participantId: string) => void) | null = null;
 
@@ -460,7 +475,7 @@ export class SalonSession {
 
   async overrideDangerFlag(messageId: string): Promise<void> {
     try {
-      await apiFetch(`/api/v1/chats/${this.chatId()}/messages/${messageId}?action=override-danger-flag`, { method: 'POST' });
+      await this.data.changing(apiFetch(`/api/v1/chats/${this.chatId()}/messages/${messageId}?action=override-danger-flag`, { method: 'POST' }));
       await this.data.fetchChat();
     } catch (err) {
       if (!(err instanceof ApiFetchError)) console.error('Failed to override danger flag', err);
@@ -485,7 +500,7 @@ export class SalonSession {
 
   private async persist(patch: ChatPatch, what: string): Promise<void> {
     try {
-      await patchChat(this.chatId(), patch);
+      await this.data.changing(patchChat(this.chatId(), patch));
     } catch (error) {
       console.error(`[Chat] Failed to persist ${what}`, error instanceof ApiFetchError ? error.status : error);
     }
@@ -544,6 +559,17 @@ export class SalonSession {
     });
   }
 
+  /** Give the floor to a seat the operator has just taken. Reading the chat again does not take it from them; the next line does. */
+  takeFloor(participantId: string): void {
+    this.floor = { participantId, since: spokenSince(this.messages()) };
+    this.turnSelection.set({ nextSpeakerId: participantId, reason: 'queue', cycleComplete: false });
+  }
+
+  /** The server has said whose turn it is, which outranks the seat taken by hand: a pass, a queue, a new round. */
+  releaseFloor(): void {
+    this.floor = null;
+  }
+
   private followTurn(): void {
     const recorded = computed(() => ({
       spoken: this.chat()?.spokenThisCycleParticipantIds,
@@ -576,6 +602,12 @@ export class SalonSession {
           selection = { ...selection, nextSpeakerId: last, reason: 'queue' };
         }
       }
+      if (this.floor) {
+        const { participantId, since } = this.floor;
+        const held = untracked(this.impersonatingParticipantIds).includes(participantId) && nobodySpoke(messages, since);
+        if (held) selection = { nextSpeakerId: participantId, reason: 'queue', cycleComplete: false };
+        else this.floor = null;
+      }
       this.turnState.set(state);
       this.turnSelection.set(selection);
     });
@@ -596,6 +628,31 @@ export class SalonSession {
       this.activeTypingParticipantId.set(seat.id);
     });
   }
+}
+
+/** Where the talk stood: the last line the server had, and how many optimistic bubbles stood after it. */
+interface Spoken {
+  saved: string | undefined;
+  unsaved: number;
+}
+
+/** What the company said; what the Staff say moves no turn. */
+function spoken(messages: readonly Message[]): Message[] {
+  return messages.filter((m) => (m.role === 'USER' || m.role === 'ASSISTANT') && !m.systemSender);
+}
+
+function spokenSince(messages: readonly Message[]): Spoken {
+  const lines = spoken(messages);
+  const saved = lines.filter((m) => !isProvisionalMessage(m)).at(-1);
+  return { saved: saved?.id, unsaved: saved ? lines.length - 1 - lines.indexOf(saved) : lines.length };
+}
+
+/** Whether nothing has been said since. A bubble the server has saved under an id of its own is no new line. */
+function nobodySpoke(messages: readonly Message[], { saved, unsaved }: Spoken): boolean {
+  const lines = spoken(messages);
+  const at = saved === undefined ? -1 : lines.findIndex((m) => m.id === saved);
+  if (saved !== undefined && at < 0) return false;
+  return lines.length - 1 - at <= unsaved;
 }
 
 /** The services one open chat is made of. The Salon's view lists them in its `providers`. */

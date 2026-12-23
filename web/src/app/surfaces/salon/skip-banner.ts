@@ -13,6 +13,7 @@ import { SalonSession } from './salon-session';
  * can type as a seat (their own, or one they have taken over) and nobody is
  * speaking. It is about the floor, not the composer (bug 146): when the two
  * name different seats it says so, and Skip passes the seat that has the floor.
+ * Pressed as the last turn closes, it waits for the floor.
  */
 @Component({
   selector: 'qt-skip-banner',
@@ -23,19 +24,19 @@ import { SalonSession } from './salon-session';
       <div class="qt-chat-user-turn-banner flex items-center justify-between px-4 py-2 border-t qt-border-default text-sm">
         <span class="qt-text-secondary">{{ words() }}</span>
         @if (!mustSpeak()) {
-          <button type="button" class="qt-button-secondary px-3 py-1 rounded text-sm" (click)="skip(seat.id)">Skip</button>
+          <button type="button" class="qt-button-secondary px-3 py-1 rounded text-sm" [disabled]="session.turnAsked()" (click)="skip(seat.id)">Skip</button>
         }
       </div>
     }
   `,
 })
 export class SkipBanner {
-  private readonly session = inject(SalonSession);
+  protected readonly session = inject(SalonSession);
   private readonly notice = inject(NotPortedNotice);
 
   protected readonly seat = computed(() => {
     const { session } = this;
-    if (session.streams.responding() || session.streams.sending() || session.streams.closing() || !session.hasActiveCharacters()) return null;
+    if (session.streams.responding() || session.streams.sending() || !session.hasActiveCharacters()) return null;
     const taken = session.impersonatingParticipantIds();
     const id = resolveFloorSeatId(
       session.turnSelection()?.nextSpeakerId,

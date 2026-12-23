@@ -90,6 +90,32 @@ describe('the documents beside a chat', () => {
     await until(() => expect(ended).toHaveBeenCalledTimes(1));
   });
 
+  it('stay open when a read of the chat that set out before one was opened comes after it', async () => {
+    const { session, docs, server } = await open({
+      documents: [],
+      answers: { [`POST ${CHAT}?action=open-document`]: { document: LEDGER, content: 'As it was.', mtime: 1 } },
+    });
+    const before = { ...server.chat, documentMode: 'normal' };
+    const opened = { ...server.chat, documentMode: 'split' };
+    let release = (): void => {};
+    let reads = 0;
+    server.answers[`GET ${CHAT}`] = async () => {
+      reads += 1;
+      if (reads > 1) return { chat: opened };
+      await new Promise<void>((resolve) => (release = resolve));
+      return { chat: before };
+    };
+    server.answers[`POST ${CHAT}?action=open-documents`] = { documents: [LEDGER] };
+    const late = session.data.fetchChat();
+    await vi.waitFor(() => expect(reads).toBe(1));
+    await docs.openDocument({ filePath: 'ledger.md', scope: 'general' });
+    release();
+    await late;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(docs.openDocs().map((entry) => entry.document.filePath)).toEqual(['ledger.md']);
+    expect(session.chat()?.documentMode).toBe('split');
+  });
+
   it('put the Librarian’s word of an open in the transcript, once', async () => {
     const librarianMessage = { id: 'said', role: 'ASSISTANT', content: 'The ledger is open.', createdAt: new Date().toISOString(), systemSender: 'librarian' };
     const { session, docs } = await open({ documents: [], answers: { [`POST ${CHAT}?action=open-document`]: { document: LEDGER, content: '', mtime: 1, librarianMessage } } });

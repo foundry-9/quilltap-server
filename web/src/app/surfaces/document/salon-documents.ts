@@ -43,6 +43,7 @@ export class SalonDocuments {
   constructor() {
     const { docs, session } = this;
     docs.connect({
+      changing: (write) => session.data.changing(write),
       chatId: session.chatId,
       chat: session.chat,
       onLibrarianMessage: (message) => session.data.setMessages((rows) => appendMessageOnce(rows, message as Message)),

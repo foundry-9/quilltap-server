@@ -19,5 +19,5 @@ Each line is one the census prints for L15 (`npx tsx scripts/port-census.ts L15`
 
 Not census lines: places where L15 leaves room for a component another lane ports.
 
-- **The chips in a chat, "Concepts Named" and the Atlas button in the Salon** (`components/chat/MentionChip.tsx`, `ChatConceptsNamed.tsx`, L3 to L5). The chips are joined (`web/e2e/l15/chip.spec.ts`); the other two wait for L4 and L5. The Salon opens the Atlas with the root service `AtlasDialog` (`atlas-dialog.ts`).
+- **The chips in a chat and "Concepts Named"** (`components/chat/MentionChip.tsx`, `ChatConceptsNamed.tsx`, L3 to L5). Both are joined (`web/e2e/l15/chip.spec.ts`; `salon-room/chat-sidebar.spec.ts`, "Concepts Named"). The Salon has no Atlas button of its own, in React either.
 - **The project page's card** (L17) mounts `qt-atlas-panel` (`AtlasPanel`). **The disguise editor** (L16) uses `qt-atlas-alias-input` (`alias-input.ts`).

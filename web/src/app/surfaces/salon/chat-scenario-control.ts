@@ -170,7 +170,7 @@ export class ChatScenarioControl {
   protected readonly browsing = signal(false);
   protected readonly building = signal(false);
   /** What a person has picked or written in this sitting; null until then. */
-  protected readonly draft = signal<Scene | null>(null);
+  protected readonly draft = this.session.scenarioDraft;
 
   // --- who is in the room ---------------------------------------------------------
 
@@ -359,7 +359,7 @@ export class ChatScenarioControl {
     const chatId = this.session.chatId();
     this.saving.set(true);
     try {
-      const answer = await postChatAction<{ message?: string }>(chatId, 'scenario', payload);
+      const answer = await this.session.change<{ message?: string }>('scenario', payload);
       this.toasts.success(answer?.message || 'Scenario updated');
       // What was saved is what the chat now says; the picker reads it from there.
       this.draft.set(null);

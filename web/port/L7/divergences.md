@@ -13,6 +13,8 @@ Requested by another file of the port, or with the action joined to the address 
 - `key: invalidate chats.gallery` — the same file does.
 - `api: /api/v1/chats/[id]?action=scene-close-draft` — `scene-close-draft.ts` joins the action to the address. `scene-close.spec.ts`, "drafts part by part, and files what the operator made of it at witnesses only", sees the request.
 - `api: /api/v1/chats/[id]?action=scene-close-standing` — the same. `scene-close.spec.ts`, "keeps an edit to them through a step back".
+- `api: /api/v1/chats/[id]?action=merge-conversation` — asked through `SalonSession.change`, so that a read of the chat which overlaps it does not undo it (L4). `salon-dialogs.spec.ts`, "merging a conversation in".
+- `api: /api/v1/chats/[id]?action=regenerate-title` — the same. `salon-dialogs.spec.ts`, "names the chat at once when told to name it by itself, and goes back when it cannot".
 - `api: /api/v1/search-replace?action=preview` — `scoped-search-replace.ts` joins the action to the address. `salon-dialogs.spec.ts`, "goes by no count but that of the words as they stand (#324)".
 - `api: /api/v1/search-replace?action=execute` — the same. `salon-dialogs.spec.ts`, "counts what it would change in this chat, and changes it only once told it is understood".
 
@@ -81,16 +83,6 @@ Each has a spec, named here.
 ## Search and Replace is two things
 
 `surfaces/search-replace/` (L32) is the Library-wide page: its own requests (`global-*`), a run with progress and a Stop. The dialog in a chat and on a character's page is another feature in React as well (`components/tools/search-replace/`): one scope, a preview and one request, with nothing to stop. The page cannot be given a chat, on the server or in the client. `qt-search-replace-modal` is the port of the dialog, and both places use it.
-
-## Waiting for another lane
-
-The sidebar that opens most of these is L4's. What it needs is ready:
-
-- `SalonDialogs.open` with `rename`, `gallery`, `merge`, `search-replace` or `chat-project`.
-- `SceneCloses.closeThroughLast()` for "Close Scene…", and `ChatUpkeep` for Export, Export Markdown, Rebuild Summary…, Re-extract Memories and Delete Memories. The Salon's view provides both.
-- `qt-copy-chat-id-button`, and `inheritOptionLabel`, `inheritedNote` and `onOffText` (`lib/ui/salon/inherited-setting-label.ts`) for the settings that inherit.
-
-`web/e2e/l7/sidebar.spec.ts` presses each of them, and is declared for L4 until then.
 
 ## The audits
 

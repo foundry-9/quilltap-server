@@ -18,6 +18,15 @@ import { SALON_LOADERS, type SalonLoaders } from './salon-places';
 /** Not exported: a bed that takes the pieces takes what they share too (`SALON_PIECE_PROVIDERS`). */
 const SALON_PIECES: SalonLoaders = {
   pieces: {
+    // L4
+    sidebar: () => import('../salon-room/chat-sidebar').then((m) => m.ChatSidebar),
+    'participants-toggle': () => import('../salon-room/participants-toggle').then((m) => m.ParticipantsToggle),
+    'green-room': () => import('../salon-room/green-room-panel').then((m) => m.GreenRoomPanel),
+    'speaker-selector': () => import('../salon-room/speaker-selector').then((m) => m.SpeakerSelector),
+    'speaking-as': () => import('../salon-room/speaking-as-avatar').then((m) => m.SpeakingAsAvatar),
+    'raised-hand': () => import('../salon-room/raised-hand-chip').then((m) => m.RaisedHandChip),
+    'autonomous-notice': () => import('../salon-room/autonomous-notice').then((m) => m.AutonomousNotice),
+    'seatless-notice': () => import('../salon-room/seatless-notice').then((m) => m.SeatlessNotice),
     'cost-summary': () => import('../salon-keeping/chat-cost-summary').then((m) => m.ChatCostSummary),
     'inspector-toggle': () => import('../salon-keeping/inspector-toggle').then((m) => m.InspectorToggle),
     'llm-inspector': () => import('../salon-keeping/llm-inspector').then((m) => m.LlmInspector),
@@ -46,6 +55,12 @@ const SALON_PIECES: SalonLoaders = {
     'search-replace': () => import('../salon-keeping/chat-search-replace').then((m) => m.ChatSearchReplace),
     'scene-close': () => import('../salon-keeping/scene-close-dialog').then((m) => m.SceneCloseDialog),
     disguise: () => import('./change-of-face').then((m) => m.SalonChangeOfFace),
+    // L4
+    'add-character': () => import('../salon-room/add-character-dialog').then((m) => m.AddCharacterDialog),
+    'bulk-replace': () => import('../salon-room/bulk-replace-dialog').then((m) => m.BulkReplaceDialog),
+    'all-llm-pause': () => import('../salon-room/all-llm-pause-dialog').then((m) => m.AllLlmPauseDialog),
+    'select-llm-profile': () => import('../salon-room/select-llm-profile-dialog').then((m) => m.SelectLlmProfileDialog),
+    'impersonation-voice': () => import('../salon-room/voice-dialog').then((m) => m.ImpersonationVoiceDialog),
     'tool-settings': () => import('../salon-tools/chat-tool-settings').then((m) => m.ChatToolSettings),
     'run-tool': () => import('../salon-tools/run-tool-dialog').then((m) => m.RunToolDialog),
     'custom-tool': () => import('../salon-tools/custom-tool-run-dialog').then((m) => m.CustomToolRunDialog),
