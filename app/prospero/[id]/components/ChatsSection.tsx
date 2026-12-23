@@ -12,7 +12,8 @@ import { useEffect, useRef, useCallback, useMemo } from 'react'
 import Link from 'next/link'
 import { useQuickHide } from '@/components/providers/quick-hide-provider'
 import { useContentWidthOptional } from '@/components/providers/content-width-provider'
-import { ChatCard, type ChatCardData } from '@/components/chat/ChatCard'
+import { ChatCard } from '@/components/chat/ChatCard'
+import { projectChatCard, projectChatTagIds } from '@/lib/projects/project-page'
 import type { ProjectChat } from '../types'
 
 interface ChatsSectionProps {
@@ -24,29 +25,6 @@ interface ChatsSectionProps {
   total: number
   onLoadMore: () => void
   onRemoveChat: (chatId: string) => void
-}
-
-/**
- * Transform ProjectChat to ChatCardData format
- */
-function transformProjectChatToCardData(chat: ProjectChat): ChatCardData {
-  return {
-    id: chat.id,
-    title: chat.title || null,
-    messageCount: chat.messageCount,
-    participants: chat.participants,
-    tags: chat.tags,
-    lastMessageAt: chat.lastMessageAt || undefined,
-    createdAt: chat.createdAt,
-    updatedAt: chat.updatedAt,
-    // Project is null since we're already in project context
-    project: null,
-    storyBackgroundUrl: chat.storyBackground?.filepath || null,
-    conciergeState: chat.conciergeState,
-    conciergeSetBy: chat.conciergeSetBy,
-    conciergeReason: chat.conciergeReason,
-    dangerCategories: chat.dangerCategories,
-  }
 }
 
 export function ChatsSection({
@@ -67,18 +45,8 @@ export function ChatsSection({
 
   // Filter chats based on quick-hide rules
   const visibleChats = useMemo(() => {
-    return chats.filter(chat => {
-      // Collect all tag IDs: chat tags + all participant character tags
-      const characterTags: string[] = (chat.tags || []).map(ct => ct.tag.id)
-
-      for (const participant of chat.participants) {
-        if (participant.tags) {
-          characterTags.push(...participant.tags)
-        }
-      }
-
-      return !shouldHideChat({ characterTags, conciergeState: chat.conciergeState })
-    })
+    return chats.filter(chat =>
+      !shouldHideChat({ characterTags: projectChatTagIds(chat), conciergeState: chat.conciergeState }))
   }, [chats, shouldHideChat])
 
 
@@ -160,7 +128,7 @@ export function ChatsSection({
             {visibleChats.map((chat) => (
               <ChatCard
                 key={chat.id}
-                chat={transformProjectChatToCardData(chat)}
+                chat={projectChatCard(chat)}
                 showAvatars={true}
                 showProject={false}
                 actionType="remove"
