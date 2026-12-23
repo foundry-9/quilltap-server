@@ -13,8 +13,20 @@
 import type { SalonLoaders } from './salon-places';
 
 export const SALON_PIECES: SalonLoaders = {
-  pieces: {},
+  pieces: {
+    'cost-summary': () => import('../salon-keeping/chat-cost-summary').then((m) => m.ChatCostSummary),
+    'inspector-toggle': () => import('../salon-keeping/inspector-toggle').then((m) => m.InspectorToggle),
+    'llm-inspector': () => import('../salon-keeping/llm-inspector').then((m) => m.LlmInspector),
+    'line-actions': () => import('../salon-keeping/line-actions').then((m) => m.LineActions),
+    'scene-dividers': () => import('../salon-keeping/scene-dividers').then((m) => m.SceneDividers),
+  },
   dialogs: {
+    'chat-project': () => import('../salon-keeping/chat-project-dialog').then((m) => m.ChatProjectDialog),
+    rename: () => import('../salon-keeping/rename-dialog').then((m) => m.ChatRenameDialog),
+    gallery: () => import('../salon-keeping/gallery-dialog').then((m) => m.ChatGalleryDialog),
+    merge: () => import('../salon-keeping/merge-dialog').then((m) => m.MergeDialog),
+    'search-replace': () => import('../salon-keeping/chat-search-replace').then((m) => m.ChatSearchReplace),
+    'scene-close': () => import('../salon-keeping/scene-close-dialog').then((m) => m.SceneCloseDialog),
     disguise: () => import('./change-of-face').then((m) => m.SalonChangeOfFace),
   },
 };

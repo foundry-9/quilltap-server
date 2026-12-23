@@ -54,6 +54,7 @@ import { rowVirtualizer } from './transcript-virtualizer';
                       } @else {
                         <p class="qt-chat-message-row qt-text-xs qt-text-secondary">{{ notPorted("A tool's result") }}</p>
                       }
+                      <qt-salon-slot piece="scene-dividers" [with]="{ message: row.item.message, place: 'after' }" />
                     } @else {
                       <qt-salon-slot piece="scene-dividers" [with]="{ message: row.item.message, place: 'before' }" />
                       <qt-message-row [message]="row.item.message" />
@@ -68,6 +69,9 @@ import { rowVirtualizer } from './transcript-virtualizer';
                       @for (member of row.item.members; track member.message.id) {
                         <qt-message-row [message]="member.message" />
                       }
+                    }
+                    @for (member of row.item.members; track member.message.id) {
+                      <qt-salon-slot piece="scene-dividers" [with]="{ message: member.message, place: 'after' }" />
                     }
                   }
                   @case ('green-room') {

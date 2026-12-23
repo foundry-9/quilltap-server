@@ -44,7 +44,7 @@ const HIGHLIGHT_MS = 2500;
  * New Chat and New Autonomous Room are plain links to `/salon/new`, which the
  * workspace's link interceptor turns into the New Chat dialog.
  *
- * Quick-hide belongs to another lane ({@link ChatVisibility}, L7).
+ * What quick-hide hides is asked of {@link ChatVisibility}.
  */
 @Component({
   selector: 'qt-salon-list-view',

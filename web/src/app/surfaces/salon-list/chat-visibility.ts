@@ -12,7 +12,7 @@ export interface HideableChat {
  * The part of quick-hide a chat list asks: which chats are hidden now, and
  * whether autonomous rooms were switched on. The two fields of React's
  * `useQuickHide` (`components/providers/quick-hide-provider.tsx`) the Salon
- * list reads. The lane that ports quick-hide (L7) provides it at the root;
+ * list reads. The app provides `QuickHide` (`ui/quick-hide.ts`) for it;
  * with no provider nothing is hidden and autonomous rooms follow the
  * visibility default alone, which is React with quick-hide untouched.
  */

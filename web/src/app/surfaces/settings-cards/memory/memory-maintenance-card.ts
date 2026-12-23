@@ -24,7 +24,7 @@ interface CountRow {
 /**
  * The Maintenance card: the one job that tends characters' memories. Its
  * automatic rounds by phase, the cap, the consolidation particulars, a run by
- * hand (lane L7's `MaintenanceDialog`) and the ledger. The port of
+ * hand (L7's `qt-maintenance-dialog`) and the ledger. The port of
  * `MemoryMaintenanceCard`.
  */
 @Component({

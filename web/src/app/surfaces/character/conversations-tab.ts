@@ -6,11 +6,11 @@ import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import { transformCharacterChatToCardData, type CharacterChatShape } from '@/lib/ui/chat-card';
 
+import { QuickHideState } from '../../data/quick-hide';
 import { RealtimeService } from '../../data/realtime.service';
 import { ChatActions } from '../../ui/chat-actions';
 import { Icon } from '../../ui/icon';
 import { ListPager } from '../../ui/list-pager';
-import { HIDES_BY_TAGS } from '../../ui/quick-hide-rule';
 import { ToastService } from '../../ui/toast.service';
 import { notifyQueueChange } from '../../workspace/queue-status-badges';
 import { injectOpenTasksQueueAction } from '../../workspace/tasks-queue/open-tasks-queue-action';
@@ -141,7 +141,7 @@ export class ConversationsTab {
   private readonly queryClient = inject(QueryClient);
   private readonly toasts = inject(ToastService);
   protected readonly chatActions = inject(ChatActions);
-  private readonly hidesByTags = inject(HIDES_BY_TAGS);
+  private readonly quickHide = inject(QuickHideState, { optional: true });
   // Both kinds of asking queue the same job.
   private readonly openTasksQueue = injectOpenTasksQueueAction('CONVERSATION_RENDER');
 
@@ -171,7 +171,13 @@ export class ConversationsTab {
   protected readonly total = computed(() => this.query.data()?.total ?? 0);
   protected readonly visible = computed(() =>
     this.chats()
-      .filter((chat) => !this.hidesByTags((chat.tags ?? []).map(({ tag }) => tag.id)))
+      .filter(
+        (chat) =>
+          !this.quickHide?.shouldHideChat({
+            characterTags: (chat.tags ?? []).map(({ tag }) => tag.id),
+            conciergeState: chat.conciergeState,
+          }),
+      )
       .map(transformCharacterChatToCardData),
   );
   protected readonly failure = computed(() => {

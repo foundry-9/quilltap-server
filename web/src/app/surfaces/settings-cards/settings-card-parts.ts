@@ -31,6 +31,8 @@ export type SettingsCardParts = Partial<Record<SettingsCardPart, () => Promise<T
 
 export const SETTINGS_CARD_PARTS: SettingsCardParts = {
   enclaveEditor: () => import('../new-chat/edit-enclave-modal').then((m) => m.EditEnclaveModal),
+  logViewer: () => import('../salon-keeping/log-viewer-modal').then((m) => m.LlmLogViewerModal),
+  maintenanceDialog: () => import('../salon-keeping/maintenance-dialog').then((m) => m.MaintenanceDialog),
   webSearchProviderSelect: () =>
     import('../settings-providers/web-search/web-search-provider-select').then((m) => m.WebSearchProviderSelect),
 };

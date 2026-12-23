@@ -7,8 +7,10 @@ import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import type { LLMLog } from '@/lib/schemas/types';
 
+import { ActivateOnKey } from '../../ui/activate-on-key';
 import { Icon } from '../../ui/icon';
 import { Spinner } from '../../ui/spinner';
+import { LlmLogViewerModal } from '../salon-keeping/log-viewer-modal';
 
 const LOGS_SHOWN = 10;
 const NO_LOGS: LLMLog[] = [];
@@ -18,13 +20,12 @@ const NO_LOGS: LLMLog[] = [];
  * once it is opened. The port of `LLMLogsSection`
  * (`components/characters/LLMLogsSection.tsx`).
  *
- * In React a log opens in `LLMLogViewerModal` (`components/chat`), which is
- * lane L7's: until it is ported a log is shown and does not open.
+ * A log opens in `qt-llm-log-viewer-modal` (L7).
  */
 @Component({
   selector: 'qt-character-llm-logs-section',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon, Spinner],
+  imports: [ActivateOnKey, Icon, LlmLogViewerModal, Spinner],
   host: { class: 'block' },
   template: `
     <div class="mt-8 border qt-border-default rounded-lg overflow-hidden">
@@ -57,7 +58,13 @@ const NO_LOGS: LLMLog[] = [];
           } @else {
             <div class="space-y-2">
               @for (log of logs(); track log.id) {
-                <div class="p-3 border qt-border-default rounded">
+                <div
+                  role="button"
+                  tabindex="0"
+                  qtActivateOnKey
+                  class="p-3 border qt-border-default rounded hover:qt-bg-muted/30 cursor-pointer transition-colors"
+                  (click)="viewed.set([log])"
+                >
                   <div class="flex items-center justify-between">
                     <div class="flex items-center gap-2">
                       <span class="px-2 py-0.5 text-xs rounded qt-bg-primary/10 qt-text-brand">{{ log.type === 'CHARACTER_WIZARD' ? 'Wizard' : log.type }}</span>
@@ -74,6 +81,7 @@ const NO_LOGS: LLMLog[] = [];
           }
         </div>
       }
+      <qt-llm-log-viewer-modal [logs]="viewed()" (closed)="viewed.set([])" />
     </div>
   `,
 })
@@ -81,6 +89,8 @@ export class CharacterLlmLogsSection {
   readonly characterId = input.required<string>();
 
   protected readonly expanded = signal(false);
+  /** The log open in the viewer; none, and it is shut. */
+  protected readonly viewed = signal<LLMLog[]>([]);
   protected readonly query = injectQuery(() => {
     const id = this.characterId();
     return {
