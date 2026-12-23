@@ -11,7 +11,8 @@ import {
   HelpNavigateToolOutput,
   validateHelpNavigateInput,
 } from '../help-navigate-tool'
-import { getErrorMessage, toError } from '@/lib/error-utils'
+import { toError } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
 
 const logger_ = logger.child({ module: 'help-navigate-handler' })
 
@@ -73,7 +74,7 @@ export async function executeHelpNavigateTool(
       url: typeof input === 'object' && input !== null && 'url' in input
         ? String((input as Record<string, unknown>).url)
         : '',
-      error: getErrorMessage(error, 'Unknown error during navigation'),
+      error: publicErrorMessage(error, 'Unknown error during navigation'),
     }
   }
 }

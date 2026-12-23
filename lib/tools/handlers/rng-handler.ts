@@ -17,7 +17,8 @@ import {
 import { secureRandomInt, rollDice, flipCoin } from '@/lib/pascal/dice';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 /**
  * Context required for RNG tool execution
@@ -225,7 +226,7 @@ export async function executeRngTool(
         : 6,
       rollCount: 0,
       results: [],
-      error: getErrorMessage(error, 'Unknown error during RNG execution'),
+      error: publicErrorMessage(error, 'Unknown error during RNG execution'),
     };
   }
 }

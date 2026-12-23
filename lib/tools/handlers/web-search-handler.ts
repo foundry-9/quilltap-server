@@ -27,6 +27,8 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { getWebSearchSettings } from '@/lib/instance-settings'
 import { chatSettingCandidates } from '@/lib/settings/chat-ladder'
 import { getErrorMessage, toError } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
+import { toolFailureText } from '@/lib/tool-failure'
 
 /** How long one provider search may take before the tool call gives up on it. */
 const WEB_SEARCH_TIMEOUT_MS = 30_000
@@ -456,7 +458,7 @@ export async function executeWebSearchTool(
         }
         failure = providerResult.error ?? 'Search provider returned an error'
       } catch (error) {
-        failure = getErrorMessage(error)
+        failure = toolFailureText(error, 'search_web')
       }
 
       logger.warn('Web search provider failed; trying the next one', {
@@ -486,7 +488,7 @@ export async function executeWebSearchTool(
     logger.error('Web search tool execution failed', { userId: context.userId }, toError(error))
     return {
       success: false,
-      error: getErrorMessage(error, 'Unknown error during web search'),
+      error: publicErrorMessage(error, 'Unknown error during web search'),
       totalFound: 0,
       query: typeof input === 'object' && input !== null && 'query' in input
         ? String((input as Record<string, unknown>).query)

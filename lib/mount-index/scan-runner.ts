@@ -10,6 +10,7 @@
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { scanMountPoint, emptyScanResult, ScanResult } from './scanner';
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
@@ -121,10 +122,10 @@ export async function scanAllMountPoints(options: ScanAllOptions = {}): Promise<
         name: mountPoint.name,
         error: errorMsg,
       });
-      results.push(emptyScanResult(mountPoint.id, [errorMsg]));
+      results.push(emptyScanResult(mountPoint.id, [publicErrorMessage(error)]));
       // The scanner settles the claim on every path it handles; a throw it
       // did not handle must not leave the store marked as scanning.
-      await repos.docMountPoints.updateScanStatus(mountPoint.id, 'error', errorMsg).catch(() => undefined);
+      await repos.docMountPoints.updateScanStatus(mountPoint.id, 'error', publicErrorMessage(error)).catch(() => undefined);
     }
   }
 

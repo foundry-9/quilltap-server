@@ -108,6 +108,17 @@ describe('shipsPackageFile', () => {
   })
 })
 
+describe('copyAppFiles', () => {
+  it('leaves source maps behind', () => {
+    const { APP_FILES } = run<{ APP_FILES: Array<{ path: string }> }>('({ APP_FILES: tree.APP_FILES })')
+    for (const { path: at } of APP_FILES) write(at.endsWith('.md') ? `from/${at}` : `from/${at}/1.0.0.md`)
+    write('from/public/lib.js')
+    write('from/public/lib.js.map')
+    run(`tree.copyAppFiles(${JSON.stringify(path.join(work, 'to'))}, ${JSON.stringify(path.join(work, 'from'))}) ?? null`)
+    expect(['lib.js', 'lib.js.map'].map((file) => fs.existsSync(path.join(work, 'to/public', file)))).toEqual([true, false])
+  })
+})
+
 describe('assert-standalone-portable', () => {
   const problems = (): string[] => run(`assertion.findProblems(${JSON.stringify(work)})`)
 
@@ -150,6 +161,8 @@ describe('assert-standalone-portable', () => {
     ['a native binary in the pages (bug 90)', () => write('.next/node_modules/better-sqlite3-abc/better_sqlite3.node', elf), 'Linux ELF (x86-64)'],
     ["a native binary under another package's name, whatever its extension", () => write('node_modules/sharp/lib/libvips.so.42', elf), 'node_modules/sharp/lib/libvips.so.42 is a native binary'],
     ['a symbolic link', () => fs.symlinkSync('/tmp', path.join(work, 'node_modules', 'linked')), 'node_modules/linked is a symbolic link'],
+    ["a source map in the server's bundle", () => write('dist/server/chunks/a.mjs.map', '{}'), 'dist/server/chunks/a.mjs.map is a source map'],
+    ["a source map in the pages", () => write('.next/static/app.js.map', '{}'), '.next/static/app.js.map is a source map'],
     ['an environment file', () => write('.env.local'), '.env.local is an environment file'],
     ["the build machine's folder in the server's bundle", () => write('dist/server/chunks/a.mjs', `const at = "${REPO_ROOT}/lib/a.ts"`), 'dist/server/chunks/a.mjs names a folder of the build machine'],
     ["another build machine's folder", () => write('node_modules/sharp/a.js', '"/home/runner/work/quilltap/x"'), 'node_modules/sharp/a.js names a folder of the build machine'],
