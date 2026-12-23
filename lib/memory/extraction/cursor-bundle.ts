@@ -22,21 +22,12 @@
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import type { ExtractionCursorMap, ExtractionCursorPass } from '@/lib/schemas/memory-extraction-cursor.types'
+import { BUNDLE_CURSOR_FIELDS, type BundleCursorField, type BundleCursorFields } from './cursor-bundle.types'
 import { getErrorMessage } from '@/lib/error-utils'
 
+export { BUNDLE_CURSOR_FIELDS, type BundleCursorField, type BundleCursorFields }
+
 const log = logger.child({ module: 'memory:extraction:cursor-bundle' })
-
-/** The bundle field each pass's cursor travels under. */
-export const BUNDLE_CURSOR_FIELDS = {
-  'other-fold': 'otherExtractionWatermarkMessageId',
-  'episode-fold': 'episodeExtractionWatermarkMessageId',
-  turn: 'turnExtractionWatermarkMessageId',
-} as const satisfies Record<ExtractionCursorPass, string>
-
-export type BundleCursorField = (typeof BUNDLE_CURSOR_FIELDS)[ExtractionCursorPass]
-
-/** The bundle fields, as they appear on an exported or backed-up chat. */
-export type BundleCursorFields = Partial<Record<BundleCursorField, string | null>>
 
 const ENTRIES = Object.entries(BUNDLE_CURSOR_FIELDS) as Array<[ExtractionCursorPass, BundleCursorField]>
 

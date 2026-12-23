@@ -23,9 +23,8 @@ for (const { open, picture } of SURFACES) {
     const layer = page.locator('.qt-workspace-backdrop-layer');
     await expect(layer).toHaveCount(1);
     await expect(layer).toHaveCSS('background-image', new RegExp(`${picture.replaceAll('.', '\\.')}"\\)$`));
-    const box = await layer.boundingBox();
-    expect(box!.width).toBeGreaterThan(300);
-    expect(box!.height).toBeGreaterThan(300);
+    await expect.poll(async () => (await layer.boundingBox())?.width ?? 0).toBeGreaterThan(300);
+    await expect.poll(async () => (await layer.boundingBox())?.height ?? 0).toBeGreaterThan(300);
     expect((await page.request.get(picture)).ok()).toBe(true);
   });
 }

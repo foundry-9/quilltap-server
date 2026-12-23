@@ -12,6 +12,5 @@ Each line is one the census prints for L1 (`npx tsx scripts/port-census.ts L1`),
 
 The census does not list these: each component's file is another lane's (spec 3 §4.4). The place of each is marked in the template named.
 
-- The Create Project dialog (`components/projects/CreateProjectDialog.tsx`, L17): `quick-actions-row.ts`. New Project says it is not ported.
 - The Concierge's mark (`components/chat/ConciergeMark.tsx`, L5): `resume-card.ts` and `recent-chat-item.ts`, after the message count.
 - Quick-hide's state (`components/providers/quick-hide-provider.tsx`, L7): the door is `web/src/app/data/quick-hide.ts`. Until it is provided Home hides nothing, and the Quick-hide panel says it is not ported.

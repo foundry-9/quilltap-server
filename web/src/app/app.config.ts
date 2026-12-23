@@ -12,6 +12,8 @@ import { DocumentInChat } from './surfaces/document/open-document-in-chat';
 import { NewChatDialogs } from './surfaces/new-chat/new-chat-dialogs';
 import { ImageGenerationDialogs } from './surfaces/generate-image/image-generation-dialogs';
 import { ImageGenerationDoor } from './surfaces/library/doors';
+import { ChatDocumentOpener } from './surfaces/qtap-links/doors';
+import { provideQtapDocumentLinks } from './surfaces/qtap-links/dress-qtap-links';
 import { ToastService } from './ui/toast.service';
 import { DocumentPickerDoor, NewChatDoor } from './workspace/doors';
 import { DocumentInChatDoor } from './workspace/search/open-document-from-search';
@@ -48,5 +50,9 @@ export const appConfig: ApplicationConfig = {
     // The rail's Open Document, and a document result opened in the chat on screen.
     { provide: DocumentPickerDoor, useExisting: DocumentPickers },
     { provide: DocumentInChatDoor, useExisting: DocumentInChat },
+    // ...and a document link followed in a chat.
+    { provide: ChatDocumentOpener, useExisting: DocumentInChat },
+    // A `qtap://` link in a Library document opens what it names (lane L24).
+    provideQtapDocumentLinks(),
   ],
 };

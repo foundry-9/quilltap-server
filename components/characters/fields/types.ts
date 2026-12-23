@@ -35,15 +35,4 @@ export interface ValueBinding<T> {
   failed?: boolean
 }
 
-export type Pronouns = { subject: string; object: string; possessive: string }
-
-/** The six prose fields of the Dossier, in the glossary's vantage-point order. */
-export const DOSSIER_FIELDS = [
-  'identity',
-  'description',
-  'manifesto',
-  'personality',
-  'firstMessage',
-  'exampleDialogues',
-] as const
-export type DossierField = (typeof DOSSIER_FIELDS)[number]
+export { DOSSIER_FIELDS, type DossierField, type Pronouns } from '@/lib/ui/character/prose-fields'

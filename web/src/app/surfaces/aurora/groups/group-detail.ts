@@ -10,16 +10,19 @@ import {
 } from '@angular/core';
 
 import type { DocumentStore, Group, GroupForm } from '@/lib/groups/group-page';
+import { PROMPT_FIELD_HINTS } from '@/lib/ui/prompt-fields/field-hints';
 
 import { injectOwnerStoreLinks } from '../../../data/owner-store-links';
 import { GlyphEditor, type GlyphEditorChange } from '../../../ui/glyph-editor';
 import { Icon } from '../../../ui/icon';
 import { MarkdownField } from '../../../ui/markdown-field';
+import { PromptFieldLabel } from '../../../ui/prompt-field-label';
 import { NotPortedNotice } from '../../../workspace/doors';
 import { injectGroupDetail } from './group-detail-data';
 import { GroupLinkedStoresCard } from './group-linked-stores-card';
 import { GroupMembersCard } from './group-members-card';
 import { injectGroupMembers } from './group-members-data';
+import { GroupScenariosCard } from './group-scenarios-card';
 
 let nextGroupDetailId = 0;
 
@@ -30,15 +33,14 @@ let nextGroupDetailId = 0;
  * tab. The parent makes a new one for each group, so no draft is carried from
  * one to the next.
  *
- * Three pieces of the page are other lanes' and are not drawn yet
- * (`web/port/L10/divergences.md`): the instructions field's label (L11), the
- * Scenarios card's shelf (L20) and the History card (L7). The Group State
+ * One piece of the page is another lane's and is not drawn yet
+ * (`web/port/L10/divergences.md`): the History card (L7). The Group State
  * button says its editor (L6) is not ported.
  */
 @Component({
   selector: 'qt-group-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [GlyphEditor, GroupLinkedStoresCard, GroupMembersCard, Icon, MarkdownField],
+  imports: [GlyphEditor, GroupLinkedStoresCard, GroupMembersCard, GroupScenariosCard, Icon, MarkdownField, PromptFieldLabel],
   host: { class: 'contents' },
   template: `
     @if (detail.loading()) {
@@ -97,6 +99,7 @@ let nextGroupDetailId = 0;
 
           <!-- The group's standing prompt. -->
           <div>
+            <qt-prompt-field-label [hint]="instructionsHint" optional />
             <qt-markdown-field
               ariaLabel="Group instructions"
               minHeight="14rem"
@@ -173,6 +176,8 @@ let nextGroupDetailId = 0;
             [unlink]="stores.unlinkStore"
             [(expanded)]="storesExpanded"
           />
+          <!-- The margin is its own: the card above has no box to carry the gap. -->
+          <qt-group-scenarios-card class="mt-6" [groupId]="groupId()" [(expanded)]="scenariosExpanded" />
         </div>
       </div>
     }
@@ -184,12 +189,14 @@ export class GroupDetail {
   readonly closed = output<void>();
 
   protected readonly id = `qt-group-detail-${++nextGroupDetailId}`;
+  protected readonly instructionsHint = PROMPT_FIELD_HINTS.groupInstructions;
   protected readonly notPorted = inject(NotPortedNotice);
   protected readonly detail = injectGroupDetail(this.groupId);
   protected readonly members = injectGroupMembers(this.groupId);
   protected readonly stores = injectOwnerStoreLinks<DocumentStore>('group', this.groupId);
   protected readonly membersExpanded = signal(false);
   protected readonly storesExpanded = signal(false);
+  protected readonly scenariosExpanded = signal(false);
 
   protected readonly failure = computed(() => this.detail.error() ?? (this.detail.group() ? null : 'Group not found'));
 

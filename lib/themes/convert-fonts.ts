@@ -23,17 +23,13 @@ import { resolveInside } from '@/lib/paths/resolve-inside';
 import { listBundleFiles } from './theme-bundle';
 import { normaliseBundlePath } from './engine/css-text';
 import { readFontInfo } from './font-info';
+import type { ThemeFontConversion } from './conversion.types';
+
+export type { ThemeFontConversion };
 
 const logger = createServiceLogger('ThemeFontConversion');
 
 const CONVERTIBLE = /\.(ttf|otf)$/i;
-
-export interface ThemeFontConversion {
-  /** Original path → new path, for each file converted. */
-  converted: Record<string, string>;
-  /** Problems that stopped the conversion; when non-empty nothing was changed. */
-  errors: string[];
-}
 
 type Encoder = (data: Uint8Array) => Promise<Uint8Array>;
 

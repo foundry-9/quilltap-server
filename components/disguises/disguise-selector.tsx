@@ -31,19 +31,22 @@ import {
   type ReachableDisguise,
 } from '@/lib/hooks/use-reachable-disguises'
 import { disguiseOriginLabel } from '@/lib/disguises/container'
-import { foldItemName } from '@/lib/mount-index/item-rules'
 import type { DisguiseSelection, DisguiseSelectionMode } from '@/lib/schemas/disguise.types'
+import {
+  arrivalClashes,
+  arrivesAsBadge,
+  choiceKey,
+  disguiseSelectionsOf,
+  untouchedChoice,
+  type DisguiseSelectorCharacter,
+  type PreviousDisguises,
+  type RowChoice,
+} from '@/lib/ui/disguises/arrives-as'
 import { DisguisePortrait, DisguisePreview, disguisePortraitUrl } from './disguise-preview'
 
-export type { DisguiseSelection }
-
-export interface DisguiseSelectorCharacter {
-  id: string
-  name: string
-}
-
-/** characterId → the disguise the source chat has them in now. */
-export type PreviousDisguises = Record<string, { name: string; portraitUrl: string | null }>
+export type { DisguiseSelection, DisguiseSelectorCharacter, PreviousDisguises }
+export { arrivalClashes, arrivesAsBadge, choiceKey }
+export type { ArrivingAs } from '@/lib/ui/disguises/arrives-as'
 
 export interface DisguiseSelectorProps {
   /** The arriving characters. */
@@ -59,69 +62,6 @@ export interface DisguiseSelectorProps {
   projectId?: string | null
   /** An existing chat (Add Character, Merge From): its project is resolved server-side. */
   chatId?: string | null
-}
-
-/** One row's choice. */
-interface RowChoice {
-  mode: DisguiseSelectionMode
-  /** `chosen`: the disguise, by its file. */
-  key: string | null
-  inOnIt: boolean
-}
-
-/** A disguise's key as a choice: its file, `mountPointId:path`. */
-export function choiceKey(d: Pick<ReachableDisguise, 'mountPointId' | 'path'>): string {
-  return `${d.mountPointId}:${d.path}`
-}
-
-/** The badge on a collapsed row. Pure. */
-export function arrivesAsBadge(
-  mode: DisguiseSelectionMode,
-  chosenName: string | null,
-  previousName: string | null,
-): string {
-  if (mode === 'chosen' && chosenName) return `As ${chosenName}`
-  if (mode === 'previous_chat' && previousName) return `As before: ${previousName}`
-  return 'As themself'
-}
-
-/** What one row would arrive as, for {@link arrivalClashes}. */
-export interface ArrivingAs {
-  character: DisguiseSelectorCharacter
-  /** The disguise chosen, or null for a row arriving as themself (or as before). */
-  chosen: Pick<ReachableDisguise, 'id' | 'name' | 'aliases'> | null
-}
-
-/**
- * The rows the room will refuse, as the server's room check would: a
- * disguise another row already chose, or a disguise answering to a name
- * another arriving seat answers to. characterId → the reason. The server is
- * the authority (it also sees the seats already in the chat); this only warns
- * before the operator sends. Pure.
- */
-export function arrivalClashes(rows: readonly ArrivingAs[]): Map<string, string> {
-  const clashes = new Map<string, string>()
-  const termsOf = (row: ArrivingAs) =>
-    row.chosen ? [row.chosen.name, ...(row.chosen.aliases ?? [])] : [row.character.name]
-  rows.forEach((row, index) => {
-    if (!row.chosen) return
-    const earlier = rows.slice(0, index).find((other) => other.chosen?.id === row.chosen!.id)
-    if (earlier) {
-      clashes.set(row.character.id, `${row.chosen.name} is already chosen for ${earlier.character.name}.`)
-      return
-    }
-    const mine = new Set(termsOf(row).map(foldItemName))
-    for (const other of rows) {
-      // The same disguise twice is the rule above, said once, on the later row.
-      if (other === row || other.chosen?.id === row.chosen.id) continue
-      const taken = termsOf(other).find((t) => mine.has(foldItemName(t)))
-      if (taken) {
-        clashes.set(row.character.id, `"${taken}" already belongs to someone arriving; ${row.character.name} would arrive as themself.`)
-        return
-      }
-    }
-  })
-  return clashes
 }
 
 interface RowProps {
@@ -265,20 +205,7 @@ export function DisguiseSelector({
   // The changed rows still in the cast, as selections. `useQueries` hands
   // back a new array every render, so what is reported is keyed by its text:
   // the parent hears of a change only when the selections themselves change.
-  const selections: DisguiseSelection[] = []
-  const live = new Set(characters.map((c) => c.id))
-  for (const [characterId, choice] of changed) {
-    if (!live.has(characterId)) continue
-    const selection: DisguiseSelection = { characterId, mode: choice.mode }
-    if (choice.mode === 'chosen') {
-      const index = characters.findIndex((c) => c.id === characterId)
-      const d = (reach[index]?.data ?? []).find((x) => choiceKey(x) === choice.key)
-      if (!d) continue
-      selection.disguise = { mountPointId: d.mountPointId, path: d.path }
-    }
-    if (choice.mode !== 'none' && choice.inOnIt) selection.inOnIt = 'everyone'
-    selections.push(selection)
-  }
+  const selections = disguiseSelectionsOf(characters, changed, (index) => reach[index]?.data ?? [])
   const selectionsKey = JSON.stringify(selections)
   useEffect(() => {
     onSelectionsChange(JSON.parse(selectionsKey) as DisguiseSelection[])
@@ -295,11 +222,8 @@ export function DisguiseSelector({
     .filter((row) => row.previous || row.disguises.length > 0)
 
   // The choices as they stand (changed or the server's), checked as the room will check them.
-  const choiceFor = (characterId: string, previous: unknown): RowChoice => {
-    const serverMode = defaultModes?.[characterId] ?? 'none'
-    const shownMode: DisguiseSelectionMode = serverMode === 'previous_chat' && !previous ? 'none' : serverMode
-    return changed.get(characterId) ?? { mode: shownMode, key: null, inOnIt: false }
-  }
+  const choiceFor = (characterId: string, previous: unknown): RowChoice =>
+    changed.get(characterId) ?? untouchedChoice(defaultModes?.[characterId], Boolean(previous))
   const clashes = arrivalClashes(
     characters.map((character, index) => {
       const choice = choiceFor(character.id, previousDisguises?.[character.id] ?? null)

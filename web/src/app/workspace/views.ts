@@ -31,7 +31,9 @@ export const WORKSPACE_VIEWS: WorkspaceViewMap = {
   terminal: () => import('../surfaces/terminal/terminal-view').then((m) => m.TerminalView),
   atlas: () => import('../surfaces/atlas/atlas-control-dialog').then((m) => m.AtlasView),
   inventory: () => import('../surfaces/inventory/inventory-control-dialog').then((m) => m.InventoryView),
+  'theme-editor': () => import('../surfaces/theme-editor/theme-editor-view').then((m) => m.ThemeEditorView),
   'theme-specimens': () => import('../surfaces/theme-specimens/specimen-gallery-view').then((m) => m.SpecimenGalleryView),
+  wardrobe: () => import('../surfaces/wardrobe/wardrobe-control-dialog').then((m) => m.WardrobeView),
   'search-replace': () => import('../surfaces/search-replace/search-replace-view').then((m) => m.SearchReplaceView),
   profile: () => import('../surfaces/profile/profile-view').then((m) => m.ProfileView),
   about: () => import('../surfaces/about/about-view').then((m) => m.AboutView),
@@ -41,5 +43,9 @@ export const WORKSPACE_VIEWS: WorkspaceViewMap = {
   document: () => import('../surfaces/document/document-view').then((m) => m.DocumentView),
   'document-standalone': () =>
     import('../surfaces/document-standalone/standalone-document-view').then((m) => m.StandaloneDocumentView),
+  prospero: () => import('../surfaces/prospero/prospero-view').then((m) => m.ProsperoView),
   aurora: () => import('../surfaces/aurora/aurora-view').then((m) => m.AuroraView),
+  scriptorium: () => import('../surfaces/scriptorium/scriptorium-view').then((m) => m.ScriptoriumView),
+  scenarios: () => import('../surfaces/scenarios/scenarios-view').then((m) => m.ScenariosView),
+  character: () => import('../surfaces/character/character-tab-view').then((m) => m.CharacterTabView),
 };

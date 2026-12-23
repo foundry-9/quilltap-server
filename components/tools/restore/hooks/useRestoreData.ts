@@ -4,30 +4,12 @@ import { useCallback } from 'react'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { getErrorMessage } from '@/lib/error-utils'
 import { useDialogState } from '@/hooks/useDialogState'
-import type {
-  RestoreMode,
-  RestoreState,
-} from '../types'
+import type { RestoreMode } from '../types'
+import { INITIAL_RESTORE_STATE } from '@/lib/ui/restore/types'
 import { errorSentence } from '@/lib/api/contract/errors'
 
-const initialState: RestoreState = {
-  step: 'source',
-  selectedFile: null,
-  preview: null,
-  loadingPreview: false,
-  restoreMode: 'import',
-  confirmReplace: false,
-  keepArchiveBundles: true,
-  restoring: false,
-  restoreSummary: null,
-  error: null,
-  uploadId: null,
-  uploadProgress: 0,
-  uploading: false,
-}
-
 export function useRestoreData(isOpen: boolean) {
-  const { state, setState, reset } = useDialogState({ isOpen, initialState })
+  const { state, setState, reset } = useDialogState({ isOpen, initialState: INITIAL_RESTORE_STATE })
 
   /**
    * Choose the backup file — from the browse dialog or a drop (#334). Only a

@@ -147,18 +147,17 @@ test('Match case and Whole words only widen the search when off', async ({ page 
 });
 
 test('the cards stand apart, and the last shelf of a group has no rule under it', async ({ page }) => {
-  const edges = async (locator: Locator) => {
-    const box = (await locator.boundingBox())!;
-    return { top: box.y, bottom: box.y + box.height };
+  const gap = async (above: Locator, below: Locator) => {
+    const [first, second] = [await above.boundingBox(), await below.boundingBox()];
+    return first && second ? Math.round(second.y - (first.y + first.height)) : null;
   };
-  const terms = await edges(card(page, 'The Terms'));
-  const shelves = await edges(card(page, 'The Shelves'));
-  const tally = await edges(page.getByText('Run a search first, and the tally of what would change will appear here.'));
-  expect(Math.round(shelves.top - terms.bottom)).toBe(24);
+  const shelves = card(page, 'The Shelves');
+  const tally = page.getByText('Run a search first, and the tally of what would change will appear here.');
+  await expect.poll(() => gap(card(page, 'The Terms'), shelves)).toBe(24);
   // The same gap, then the bar's own padding.
-  expect(tally.top - shelves.bottom).toBeGreaterThan(24 + 15);
+  await expect.poll(() => gap(shelves, tally)).toBeGreaterThan(24 + 15);
 
   const rule = (name: string) => row(page, name).evaluate((item) => getComputedStyle(item).borderBottomWidth);
-  expect(await rule('Messages')).toBe('1px');
-  expect(await rule('Running summaries')).toBe('0px');
+  await expect.poll(() => rule('Messages')).toBe('1px');
+  await expect.poll(() => rule('Running summaries')).toBe('0px');
 });

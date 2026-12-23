@@ -3,7 +3,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
-import { MAINTENANCE_PHASES, type MaintenancePhase, type MaintenanceReason, type MaintenanceSummary } from '@/lib/memory/maintenance/types'
+import { MAINTENANCE_PHASES } from '@/lib/memory/maintenance/types'
+import { REASON_TEXT, summaryLine, when, type LedgerStatus } from '@/lib/memory/maintenance/ledger-text'
 import { PHASE_LABELS } from '@/components/memory/maintenance-report'
 import { readErrorText } from './hooks/api-error-text'
 
@@ -16,38 +17,7 @@ import { readErrorText } from './hooks/api-error-text'
 
 const STATUS_URL = '/api/v1/memories?action=maintenance-status'
 
-interface LedgerStatus {
-  characterId: string
-  lastRun: Partial<Record<MaintenancePhase, { at: string; reason: MaintenanceReason }>>
-  lastSummary: MaintenanceSummary | null
-  lastDemotion: { at: string; demoted: number; excess: number; effective: boolean } | null
-}
-
-const REASON_TEXT: Record<MaintenanceReason, string> = {
-  scheduled: 'daily round',
-  watermark: 'nearing the cap',
-  manual: 'by hand',
-}
-
-function when(iso: string): string {
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString()
-}
-
-/** One line on what the last run did, from its summary. */
-export function summaryLine(summary: MaintenanceSummary): string {
-  if (summary.skippedReason) return summary.skippedReason === 'archived' ? 'skipped: the character is archived' : 'skipped: character not found'
-  const parts: string[] = []
-  if (summary.fold) parts.push(`${summary.fold.folded} folded`)
-  if (summary.consolidation) {
-    const c = summary.consolidation
-    parts.push(c.skippedReason ? `consolidation skipped (${c.skippedReason})` : `${c.digestsCreated + c.digestsUpdated} digests, ${c.membersSuperseded} superseded`)
-  }
-  if (summary.demote) parts.push(`${summary.demote.demoted} archived (${summary.demote.demotable}/${summary.demote.cap} counted)`)
-  if (summary.retire) parts.push(`${summary.retire.retired} let go`)
-  if (parts.length === 0) parts.push('nothing to do')
-  return parts.join(' · ')
-}
+export { summaryLine }
 
 export function MemoryMaintenanceLedger({ characters }: { characters: Array<{ id: string; name: string }> }) {
   const { data, isLoading, error } = useQuery({

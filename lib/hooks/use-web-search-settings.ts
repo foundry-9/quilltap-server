@@ -12,21 +12,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query/keys'
 import { apiFetch } from '@/lib/query/fetcher'
+import { WEB_SEARCH_SETTINGS_URL, type WebSearchSettingsResponse } from '@/lib/ui/web-search-settings'
 
-export const WEB_SEARCH_SETTINGS_URL = '/api/v1/settings/web-search'
-
-/** One installed search provider; only `ready` ones can be chosen. */
-export interface WebSearchProviderOption {
-  providerName: string
-  displayName: string
-  requiresApiKey: boolean
-  ready: boolean
-}
-
-export interface WebSearchSettingsResponse {
-  providerName?: string | null
-  providers?: WebSearchProviderOption[]
-}
+export { WEB_SEARCH_SETTINGS_URL }
+export type { WebSearchProviderOption, WebSearchSettingsResponse } from '@/lib/ui/web-search-settings'
 
 /** Read the global choice and the provider list. */
 export function useWebSearchSettings() {

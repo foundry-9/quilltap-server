@@ -16,7 +16,10 @@ import { useId } from 'react'
 import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalEditor'
 import { PromptFieldLabel } from '@/components/prompt-fields/PromptFieldLabel'
 import type { PromptFieldHint } from '@/components/prompt-fields/field-hints'
+import { placeholderFromHint } from '@/lib/ui/character/prose-fields'
 import type { MarkdownFieldBinding } from './types'
+
+export { placeholderFromHint } from '@/lib/ui/character/prose-fields'
 
 export interface MarkdownFieldProps {
   binding: MarkdownFieldBinding
@@ -28,10 +31,6 @@ export interface MarkdownFieldProps {
   templateHighlight?: { characterName?: string | null; userName?: string | null }
   /** Overrides the placeholder taken from the hint. */
   placeholder?: string
-}
-
-export function placeholderFromHint(hint: PromptFieldHint): string {
-  return hint.example ? `For instance: ${hint.example}` : hint.helper
 }
 
 export function MarkdownField({

@@ -14,17 +14,13 @@ import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { showConfirmation } from '@/lib/alert'
 import type { DisguiseContainer } from '@/lib/disguises/container'
 import { useDiscardHeldMail, useDisguiseHeldMail, type HeldLetter } from '@/lib/hooks/use-disguises'
+import { sentLabel } from '@/lib/ui/disguises/held-mail'
 import { describeDisguiseRefusal } from './hooks/useDisguiseActions'
 
 export interface DisguiseHeldMailProps {
   container: DisguiseContainer
   disguiseId: string
   disguiseName: string
-}
-
-function sentLabel(sentAt: string): string {
-  const date = new Date(sentAt)
-  return Number.isNaN(date.getTime()) ? sentAt : date.toLocaleString()
 }
 
 export function DisguiseHeldMail({ container, disguiseId, disguiseName }: DisguiseHeldMailProps) {

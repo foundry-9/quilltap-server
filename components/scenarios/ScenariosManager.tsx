@@ -26,9 +26,9 @@
 import { useCallback, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { showConfirmation, showPrompt } from '@/lib/alert'
-import { STAFF_AVATARS } from '@/lib/chat/staff-display-names'
 import { useImagesHidden } from '@/components/quick-hide/images-hidden-context'
-import type { SaveScenarioTargetKey } from '@/components/scenario-builder/ScenarioBuilderDialog'
+import { shelfSaveTarget, type ScenarioShelf } from '@/lib/ui/scenario/save-scene'
+import { HOST_AVATAR } from '@/lib/ui/scenario/scenario-builder'
 import { ScenarioEditorModal } from './ScenarioEditorModal'
 import { ScenarioRow } from './ScenarioRow'
 import type { Scenario, ScenarioMutator } from './types'
@@ -38,23 +38,6 @@ const ScenarioBuilderDialog = dynamic(
   () => import('@/components/scenario-builder/ScenarioBuilderDialog').then((m) => m.ScenarioBuilderDialog),
   { ssr: false },
 )
-
-/** Which scenarios shelf a manager is showing — General, one project's, or one group's. */
-export type ScenarioShelf =
-  | { kind: 'general' }
-  | { kind: 'project'; projectId: string; projectName?: string | null }
-  | { kind: 'group'; groupId: string }
-
-function shelfSaveTarget(shelf: ScenarioShelf): SaveScenarioTargetKey {
-  switch (shelf.kind) {
-    case 'general':
-      return 'general'
-    case 'project':
-      return `project:${shelf.projectId}`
-    case 'group':
-      return `group:${shelf.groupId}`
-  }
-}
 
 interface ScenariosManagerProps {
   mutator: ScenarioMutator
@@ -209,7 +192,7 @@ export function ScenariosManager({
             >
               {!imagesHidden && (
                 <img
-                  src={STAFF_AVATARS.host ?? '/images/avatars/host-avatar.webp'}
+                  src={HOST_AVATAR}
                   alt=""
                   className="h-4 w-4 rounded-full"
                 />

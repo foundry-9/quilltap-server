@@ -20,9 +20,10 @@ export interface CardProfile {
 
 /**
  * One character on the Aurora shelf: the port of the card `AuroraView` draws
- * (`app/aurora/AuroraView.tsx`). The name and Chat are links, which the
- * workspace opens as tabs; a press anywhere else on the card but its buttons
- * opens the character too.
+ * (`app/aurora/AuroraView.tsx`). The name, Chat and a press anywhere on the
+ * card but its other controls open the character in place of the shelf. The
+ * first two are links all the same, marked so the workspace's interceptor
+ * leaves them to the card.
  */
 @Component({
   selector: 'qt-character-card',
@@ -48,7 +49,7 @@ export interface CardProfile {
           }
           <div class="flex-grow">
             <h2 class="qt-heading-3 qt-text flex items-center gap-2">
-              <a [href]="'/aurora/' + one.id">{{ one.name }}</a>
+              <a [href]="'/aurora/' + one.id" data-workspace-in-place="" (click)="$event.preventDefault(); opened.emit()">{{ one.name }}</a>
               @if (one.archivedAt) {
                 <span
                   class="qt-badge inline-flex items-center rounded-full border qt-border-default qt-bg-muted px-2 py-0.5 text-xs font-medium qt-text-secondary"
@@ -116,6 +117,8 @@ export interface CardProfile {
         } @else {
           <a
             [href]="'/aurora/' + one.id + '?action=chat'"
+            data-workspace-in-place=""
+            (click)="$event.preventDefault(); chatAsked.emit()"
             class="character-card__action character-card__action--chat inline-flex flex-1 items-center justify-center gap-2 rounded-lg qt-bg-success px-4 py-2 text-sm font-semibold qt-text-on-success qt-shadow-sm transition hover:qt-bg-success/90"
             title="Start a chat with this character"
           >
@@ -149,8 +152,10 @@ export class CharacterCard {
   /** The character's default model, when its profile is known. */
   readonly profile = input<CardProfile | null>(null);
 
-  /** The card was pressed, not on one of its links or buttons. */
+  /** The name was pressed, or the card anywhere but on its controls. */
   readonly opened = output<void>();
+  /** Chat was pressed: open the character, and New Chat over it. */
+  readonly chatAsked = output<void>();
   readonly switched = output<CharacterSwitch>();
   readonly deleteAsked = output<void>();
 

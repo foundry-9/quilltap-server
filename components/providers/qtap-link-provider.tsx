@@ -10,9 +10,12 @@ import { useWorkspaceOptional } from '@/components/providers/workspace-provider'
 import { QtapLinkContext, type QtapLinkOrigin, type QtapTargetKind, type QtapTargetResolution } from '@/components/qtap/QtapLinkContext'
 import { apiFetch } from '@/lib/query/fetcher'
 import { showErrorToast, showWarningToast } from '@/lib/toast'
-import { standaloneDocKey, type DocumentStandaloneTabPayload, type WorkspaceState, type WorkspaceTab } from '@/lib/workspace/types'
-import { focusedActiveTab } from '@/lib/workspace/workspace-reducer'
+import { basename, buildQtapTargetUrl, chatIdForLink, extractChatIdFromPath, standaloneTarget } from '@/lib/ui/qtap-link'
+import { standaloneDocKey, type DocumentStandaloneTabPayload } from '@/lib/workspace/types'
 import { getErrorMessage } from '@/lib/error-utils'
+
+// Shared with the Angular app (5.0 port, lane L24).
+export { chatIdForLink }
 
 interface QtapLinkProviderProps {
   children: ReactNode
@@ -21,69 +24,6 @@ interface QtapLinkProviderProps {
 interface ImageViewerState {
   src: string
   filename: string
-}
-
-function extractChatIdFromPath(pathname: string | null): string | null {
-  if (!pathname) return null
-  const match = pathname.match(/^\/salon\/([^/?#]+)/)
-  return match ? decodeURIComponent(match[1]) : null
-}
-
-function getChatIdFromTab(tab: WorkspaceTab | undefined): string | null {
-  if (!tab || !tab.payload || typeof tab.payload !== 'object') return null
-  if (tab.kind !== 'salon' && tab.kind !== 'document' && tab.kind !== 'terminal') return null
-  const chatId = (tab.payload as { chatId?: unknown }).chatId
-  return typeof chatId === 'string' && chatId.length > 0 ? chatId : null
-}
-
-/**
- * The chat a qtap:// link belongs to — the tab it is rendered in, and nothing
- * else (#248). A link in a Salon (or its Document / Terminal pane, which render
- * inside the Salon's tab) resolves against that chat; a link anywhere else —
- * a files-browser preview, a help topic, the Almanack — belongs to no chat,
- * even when a Salon is open in the other pane. Without a tab id (a view
- * rendered outside any workspace tab) only the focused pane's active tab is
- * consulted; never "the first Salon in any pane".
- *
- * Exported for tests.
- */
-export function chatIdForLink(
-  state: WorkspaceState | undefined,
-  pathname: string | null,
-  tabId: string | null | undefined,
-): string | null {
-  const fromPath = extractChatIdFromPath(pathname)
-  if (fromPath) return fromPath
-  if (!state) return null
-  if (tabId) return getChatIdFromTab(state.tabs[tabId])
-  return getChatIdFromTab(focusedActiveTab(state) ?? undefined)
-}
-
-/** A target the chat-less route can address (no `self`, no on-disk `project`). */
-function standaloneTarget(parts: QtapUriParts): { scope: 'document_store' | 'general'; mountPoint?: string; filePath: string } | null {
-  if (parts.scope === 'project') return null
-  if (parts.scope === 'document_store' && (!parts.mountPoint || parts.mountPoint.toLowerCase() === 'self')) return null
-  return {
-    scope: parts.scope === 'general' ? 'general' : 'document_store',
-    ...(parts.mountPoint ? { mountPoint: parts.mountPoint } : {}),
-    filePath: parts.path,
-  }
-}
-
-function buildQtapTargetUrl(chatId: string, parts: QtapUriParts): string {
-  const params = new URLSearchParams({
-    filePath: parts.path,
-    scope: parts.scope,
-  })
-  if (parts.mountPoint) {
-    params.set('mountPoint', parts.mountPoint)
-  }
-  return `/api/v1/chats/${encodeURIComponent(chatId)}/qtap-target?${params.toString()}`
-}
-
-function basename(filePath: string): string {
-  const parts = filePath.split('/')
-  return parts[parts.length - 1] || filePath
 }
 
 export function QtapLinkProvider({ children }: QtapLinkProviderProps) {

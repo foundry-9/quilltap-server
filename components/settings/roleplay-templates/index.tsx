@@ -6,42 +6,12 @@ import { useRoleplayTemplates } from './hooks/useRoleplayTemplates'
 import { TemplateCard } from './TemplateCard'
 import { EMPTY_DELIMITER } from './types'
 import type { DelimiterFormEntry } from './types'
+import { FONT_OPTIONS, STYLE_OPTIONS, withDelimiterField } from '@/lib/ui/roleplay-templates/template-form'
 import type { DelimiterAddOns } from '@/lib/schemas/template.types'
 import { DEFAULT_TAG_TOKEN_PATTERN } from '@/lib/schemas/template.types'
 import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalEditor'
 import { PromptFieldLabel } from '@/components/prompt-fields/PromptFieldLabel'
 import { PROMPT_FIELD_HINTS } from '@/components/prompt-fields/field-hints'
-
-/** Known CSS style options for delimiter entries */
-const STYLE_OPTIONS = [
-  { value: 'qt-roleplay-plain', label: 'Plain (no chip — dress it with flourishes)' },
-  { value: 'qt-roleplay-emphasis', label: 'Emphasis (italics; upright inside an italic voice)' },
-  { value: 'qt-roleplay-quiet', label: 'Quiet (no chip — softer ink)' },
-  { value: 'qt-chat-narration', label: 'Narration' },
-  { value: 'qt-chat-dialogue', label: 'Dialogue' },
-  { value: 'qt-chat-ooc', label: 'Out of Character' },
-  { value: 'qt-chat-inner-monologue', label: 'Inner Monologue' },
-  { value: 'qt-roleplay-1', label: 'Style 1 (high contrast)' },
-  { value: 'qt-roleplay-2', label: 'Style 2 (high contrast)' },
-  { value: 'qt-roleplay-3', label: 'Style 3 (high contrast)' },
-  { value: 'qt-roleplay-4', label: 'Style 4 (high contrast)' },
-  { value: 'qt-roleplay-danger', label: 'Danger' },
-  { value: 'qt-roleplay-warning', label: 'Warning' },
-  { value: 'qt-roleplay-success', label: 'Success' },
-  { value: 'qt-roleplay-info', label: 'Info' },
-  { value: 'qt-roleplay-muted', label: 'Muted' },
-  { value: 'qt-roleplay-code', label: 'Code' },
-]
-
-/** Font choices offered by the per-delimiter add-on dropdown. */
-const FONT_OPTIONS: { value: DelimiterAddOns['font']; label: string }[] = [
-  { value: '', label: 'Default' },
-  { value: 'sans', label: 'Sans' },
-  { value: 'serif', label: 'Serif' },
-  { value: 'mono', label: 'Mono' },
-  { value: 'display', label: 'Display' },
-  { value: 'script', label: 'Script' },
-]
 
 /** The flourish checkboxes and selects, shared by delimiters and unmarked text. */
 function AddOnsEditor({
@@ -181,22 +151,7 @@ export default function RoleplayTemplatesTab() {
   const updateDelimiter = (index: number, field: keyof DelimiterFormEntry, value: string) => {
     setFormData(prev => ({
       ...prev,
-      delimiters: prev.delimiters.map((d, i) => {
-        if (i !== index) return d
-        const updated = { ...d, [field]: value } as DelimiterFormEntry
-        // Sync close delimiter in single mode (wrap only)
-        if (field === 'delimiterOpen' && d.delimiterMode === 'single') {
-          updated.delimiterClose = value
-        }
-        if (field === 'delimiterMode' && value === 'single') {
-          updated.delimiterClose = updated.delimiterOpen
-        }
-        // Seed the token pattern the first time a rule becomes a tag prefix.
-        if (field === 'kind' && value === 'tagPrefix' && !updated.tokenPattern.trim()) {
-          updated.tokenPattern = DEFAULT_TAG_TOKEN_PATTERN
-        }
-        return updated
-      }),
+      delimiters: prev.delimiters.map((d, i) => (i === index ? withDelimiterField(d, field, value) : d)),
     }))
   }
 

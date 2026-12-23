@@ -10,6 +10,7 @@ import type { Character, ConnectionProfile, SelectedCharacter } from '@/lib/ui/n
 import { injectAvatarDisplay } from '../../ui/avatar-display';
 import { Icon } from '../../ui/icon';
 import { ProviderModelBadge } from '../../ui/provider-model-badge';
+import { SubpromptPicker } from '../character/subprompts/subprompt-picker';
 import { ChatModeCard } from './chat-mode-card';
 import { NewChatStore } from './new-chat-store';
 
@@ -23,13 +24,11 @@ let nextId = 0;
  *
  * React can focus the search box on mount for a page that no longer exists
  * (`/salon/new` is the dialog now), so that choice is not here.
- *
- * Slot: each AI seat's subprompt picker (`components/subprompts`, L11).
  */
 @Component({
   selector: 'qt-character-picker-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ChatModeCard, Icon, NgTemplateOutlet, ProviderModelBadge],
+  imports: [ChatModeCard, Icon, NgTemplateOutlet, ProviderModelBadge, SubpromptPicker],
   host: { class: 'new-chat-character-picker grid grid-cols-1 gap-6 lg:grid-cols-2 items-stretch' },
   template: `
     <ng-template #avatar let-character>
@@ -159,9 +158,15 @@ let nextId = 0;
                         </select>
                       </div>
                     }
-                    <!-- Slot: this seat's subprompts (components/subprompts/SubpromptPicker.tsx, L11), in a
-                         div with the class "mt-2"; it reads sc.selectedSubpromptIds and answers with
-                         store.setSubprompts(sc.character.id, ids). -->
+                    <div class="mt-2">
+                      <qt-subprompt-picker
+                        [characterId]="sc.character.id"
+                        [characterName]="sc.character.name"
+                        [selectedIds]="sc.selectedSubpromptIds ?? []"
+                        [disabled]="store.creating()"
+                        (changed)="store.setSubprompts(sc.character.id, $event)"
+                      />
+                    </div>
                   }
                 </div>
                 <button

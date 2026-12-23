@@ -16,6 +16,7 @@
 'use client'
 
 import type { HuggingFaceLookupResult } from '@/lib/image-gen/huggingface-lookup'
+import { failureCopy, kindCopy } from '@/lib/ui/profiles/lora-copy'
 
 interface LoraQueryResultProps {
   result: HuggingFaceLookupResult
@@ -33,33 +34,6 @@ function CardLink({ url, label }: { url: string; label: string }) {
       {label} ↗
     </a>
   )
-}
-
-/** What went wrong, in terms the reader can act on. */
-function failureCopy(result: Extract<HuggingFaceLookupResult, { ok: false }>): string {
-  switch (result.reason) {
-    case 'not-a-repo-id':
-      return 'That source carries no HuggingFace address, so there is no registry to consult. Weights hosted elsewhere must be taken on trust.'
-    case 'missing-or-private':
-      return 'HuggingFace declines to confirm this one. Either no such repository exists, or it is private and you are not on the list — the registry answers both cases identically, and does so on purpose. Check the spelling first; if it is a private or gated repository, a HuggingFace token will settle the question.'
-    case 'not-found':
-      return 'No such repository. Your token was accepted, so this is a genuine absence rather than a door held shut.'
-    case 'rate-limited':
-      return 'HuggingFace begs a moment’s patience — too many enquiries too quickly. Try again shortly.'
-    case 'timeout':
-      return 'HuggingFace did not answer within ten seconds. The registry may be having a trying afternoon.'
-    case 'network':
-      return 'HuggingFace could not be reached at all. Check that this machine can see the outside world.'
-    default:
-      return 'HuggingFace answered, but not in any language this establishment recognises.'
-  }
-}
-
-/** How the repository describes its own nature. */
-function kindCopy(facts: Extract<HuggingFaceLookupResult, { ok: true }>['facts']): string {
-  if (facts.isLora) return 'Tagged a LoRA adapter.'
-  if (facts.isAdapter) return 'Tagged an adapter, though not specifically a LoRA.'
-  return 'Not tagged as an adapter at all — this may be a full checkpoint rather than something to layer on top of one.'
 }
 
 export function LoraQueryResult({

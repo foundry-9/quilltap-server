@@ -20,9 +20,9 @@ import type { DisguiseWithOrigin } from '@/lib/schemas/disguise.types'
 import { encodeDisguiseContainer, type DisguiseContainer } from '@/lib/disguises/container'
 import { folderCrumb } from '@/lib/disguises/folders'
 import { OWN_TIER } from '@/lib/folder-browser/view'
-import { compareTitles } from '@/lib/utils/title-sort'
+import { DISGUISE_PICKER_WORDING, filterDisguises } from '@/lib/ui/disguises/browse'
 import { useDisguiseFolders } from '@/lib/hooks/use-disguises'
-import { ItemFolderPickerDialog, type ItemFolderPickerWording } from '@/components/item-browser/ItemFolderPickerDialog'
+import { ItemFolderPickerDialog } from '@/components/item-browser/ItemFolderPickerDialog'
 import { FolderBrowserShell } from '@/components/item-browser/FolderBrowserShell'
 import { useFolderBrowserState, useItemFolderHandlers } from '@/components/item-browser/useFolderBrowserState'
 import type { DisguiseListData } from './hooks/useDisguiseListData'
@@ -40,21 +40,6 @@ export interface DisguisesBrowserProps {
   scrollList?: boolean
 }
 
-const DISGUISE_PICKER_WORDING: ItemFolderPickerWording = {
-  rootLabel: 'Disguises (top level)',
-  noun: 'disguise',
-  rootPhrase: 'the front of the shelf',
-  rests: ['hangs', 'hang'],
-  moveNote: 'Folders are for your browsing; who may wear a disguise stays exactly as it was.',
-  copyNote: 'Each copy is a new disguise of its own, under a fresh name.',
-  describeError: describeDisguiseRefusal,
-}
-
-/** Every term a disguise answers to, and who it claims to be, for the search box. */
-function haystackOf(disguise: DisguiseWithOrigin): string {
-  return [disguise.name, ...(disguise.aliases ?? []), disguise.identity ?? ''].join(' ').toLowerCase()
-}
-
 export function DisguisesBrowser({
   container,
   data,
@@ -70,12 +55,7 @@ export function DisguisesBrowser({
   const { folders: tree } = useDisguiseFolders(container)
   const tierOf = useCallback(() => OWN_TIER, [])
 
-  const filtered = useMemo(() => {
-    const term = search.trim().toLowerCase()
-    return disguises
-      .filter((disguise) => !term || haystackOf(disguise).includes(term))
-      .sort((a, b) => compareTitles(a.name, b.name))
-  }, [disguises, search])
+  const filtered = useMemo(() => filterDisguises(disguises, search), [disguises, search])
 
   const state = useFolderBrowserState({
     containerKey: container ? encodeDisguiseContainer(container) : '',

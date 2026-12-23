@@ -116,3 +116,67 @@ export function buildTooltip(room: AutonomousRoomRow, readout: BudgetReadout): s
   }
   return `${projectLine}\n${titleLine}\n${limitLine}\nstatus: ${status}`
 }
+
+// --- The Settings card and the run verbs ---------------------------------------
+
+export type AutonomousRoomActionVerb = 'start' | 'pause' | 'stop' | 'resume'
+
+/**
+ * The room's first run button: Pause while it runs, Resume when paused, Start
+ * otherwise (a stopped or spent room begins a new run). `null` in the error
+ * state, where nothing may be started until the cause is looked at.
+ */
+export function primaryRoomVerb(state: NonNullable<AutonomousRoomRow['runState']> | null | undefined): 'pause' | 'resume' | 'start' | null {
+  const s = state ?? 'idle'
+  if (s === 'running') return 'pause'
+  if (s === 'paused') return 'resume'
+  if (s === 'error') return null
+  return 'start'
+}
+
+/** The button label for {@link primaryRoomVerb}'s verb. */
+export const ROOM_VERB_LABEL: Record<AutonomousRoomActionVerb, string> = {
+  start: 'Start',
+  pause: 'Pause',
+  resume: 'Resume',
+  stop: 'Stop',
+}
+
+/** A run state's badge class. */
+export function badgeClass(state: AutonomousRoomRow['runState']): string {
+  switch (state) {
+    case 'running': return 'qt-badge-autonomous-running'
+    case 'idle': return 'qt-badge-autonomous-idle'
+    case 'paused': return 'qt-badge-autonomous-paused'
+    case 'stopped': return 'qt-badge-autonomous-stopped'
+    case 'budgetExhausted': return 'qt-badge-autonomous-budget'
+    case 'error': return 'qt-badge-autonomous-error'
+    default: return 'qt-badge-autonomous-stopped'
+  }
+}
+
+/** A run's time as the card shows it. */
+export function formatTimestamp(iso: string | null): string {
+  if (!iso) return '—'
+  try { return new Date(iso).toLocaleString() } catch { return iso }
+}
+
+/** What a room has spent of its budgets, on one line. */
+export function summarizeBudget(room: AutonomousRoomRow): string {
+  const parts: string[] = []
+  if (room.budgetMaxTurns != null) parts.push(`${room.runTurnsConsumed}/${room.budgetMaxTurns} turns`)
+  else parts.push(`${room.runTurnsConsumed} turns`)
+  if (room.budgetMaxTokens != null) parts.push(`${room.runTokensConsumed.toLocaleString()}/${room.budgetMaxTokens.toLocaleString()} tokens`)
+  else parts.push(`${room.runTokensConsumed.toLocaleString()} tokens`)
+  if (room.budgetMaxWallClockMs != null && room.runStartedAt) {
+    // Exclude accumulated paused time so the readout matches the budget check.
+    const elapsedMs = (room.runEndedAt ? Date.parse(room.runEndedAt) : Date.now()) - Date.parse(room.runStartedAt) - (room.runPausedAccumMs ?? 0)
+    parts.push(`${Math.round(Math.max(0, elapsedMs) / 60000)}/${Math.round(room.budgetMaxWallClockMs / 60000)} min`)
+  }
+  if (room.budgetEstimatedSpendCapUSD != null) {
+    const spent = (room.runSpendUSD ?? 0).toFixed(2)
+    const cap = room.budgetEstimatedSpendCapUSD.toFixed(2)
+    parts.push('$' + spent + '/$' + cap + ' est.')
+  }
+  return parts.join(' · ')
+}

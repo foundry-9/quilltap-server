@@ -30,40 +30,7 @@ import { useMarkdownBinding, useTextBinding } from '../components/autosave-bindi
 import { useCharacterPage } from '../CharacterPageContext'
 import { PHYSICAL_KEY_PREFIX, mergePhysicalDescription } from '@/components/characters/hooks/useCharacterAutosave'
 import type { CharacterResponse } from '@/lib/api/contract/responses/characters'
-
-interface PromptVariant {
-  field: 'headAndShouldersPrompt' | 'shortPrompt' | 'mediumPrompt' | 'longPrompt' | 'completePrompt' | 'fullDescription'
-  label: string
-  helper: string
-  max?: number
-  minHeight: string
-}
-
-const VARIANTS: PromptVariant[] = [
-  {
-    field: 'headAndShouldersPrompt',
-    label: 'Head & Shoulders',
-    helper: 'Used for avatar generation — describe only the head, face, hair, expression and neckline; nothing below the shoulders.',
-    max: 500,
-    minHeight: '4rem',
-  },
-  { field: 'shortPrompt', label: 'Short Prompt', helper: 'Brief description for small prompts.', max: 350, minHeight: '4rem' },
-  { field: 'mediumPrompt', label: 'Medium Prompt', helper: 'More detailed description.', max: 500, minHeight: '6rem' },
-  { field: 'longPrompt', label: 'Long Prompt', helper: 'Extended description with more detail.', max: 750, minHeight: '8rem' },
-  {
-    field: 'completePrompt',
-    label: 'Complete Prompt',
-    helper: 'Full detailed description for maximum context.',
-    max: 1000,
-    minHeight: '10rem',
-  },
-  {
-    field: 'fullDescription',
-    label: 'Full Description',
-    helper: 'Complete freeform description. Use it to write the shorter prompts above.',
-    minHeight: '10rem',
-  },
-]
+import { PHYSICAL_PROMPT_VARIANTS, type PromptVariant } from '@/lib/ui/character/prose-fields'
 
 function VariantField({ variant, humanoid }: { variant: PromptVariant; humanoid: boolean }) {
   const { character, autosave, readOnly, externalToken } = useCharacterPage()
@@ -192,7 +159,7 @@ export function PhysicalDescriptionCard() {
       <PromptFieldLabel hint={PROMPT_FIELD_HINTS.physicalDescription} note />
 
       <div className="space-y-5">
-        {VARIANTS.map((variant) => (
+        {PHYSICAL_PROMPT_VARIANTS.map((variant) => (
           <VariantField key={variant.field} variant={variant} humanoid={humanoid} />
         ))}
       </div>

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, Injector, computed, effect, inject, input, output, runInInjectionContext, signal } from '@angular/core';
 
 import { parseQtapUri } from '@/lib/doc-edit/qtap-uri';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -40,10 +40,9 @@ function element(tag: string, className: string): HTMLElement {
  * (`components/files/FilePreview/MarkdownDocumentView.tsx`); the host owns the
  * scroll container.
  *
- * The HTML goes to the page through `qt-markdown-view`'s one door. Diagrams
- * and `qtap://` links are other lanes' (`DOCUMENT_EMBEDS`): until one is
- * provided a diagram fence stays its code, a diagram link its label and a
- * `qtap://` link the inert mark React draws outside a chat.
+ * The HTML goes to the page through `qt-markdown-view`'s one door. Its
+ * `qtap://` links and diagrams are brought to life by `DOCUMENT_EMBEDS`; where
+ * none is provided (a spec) a fence stays its code and a diagram link its label.
  */
 @Component({
   selector: 'qt-markdown-document-view',
@@ -94,6 +93,7 @@ export class MarkdownDocumentView {
   protected readonly html = signal('');
 
   private readonly embeds = inject(DOCUMENT_EMBEDS);
+  private readonly injector = inject(Injector);
   private undoEmbeds: Array<() => void> = [];
   /** The links drawn as buttons, so a changed file list redraws which are broken. */
   private links: Array<{ button: HTMLButtonElement; name: string }> = [];
@@ -127,7 +127,7 @@ export class MarkdownDocumentView {
     for (const image of [...root.querySelectorAll('img')]) this.dressDiagramLink(image);
     for (const link of [...root.querySelectorAll('a')]) this.dressLink(link);
     this.markBroken();
-    this.undoEmbeds = this.embeds.map((embed) => embed(root, this.keptAt()));
+    this.undoEmbeds = this.embeds.map((embed) => runInInjectionContext(this.injector, () => embed(root, this.keptAt())));
     this.drawn.emit();
   }
 

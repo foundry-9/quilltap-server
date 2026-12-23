@@ -11,14 +11,10 @@
  */
 
 import { Icon } from '@/components/ui/icon'
-import { wardrobeImageThumbnailUrl } from '@/lib/wardrobe/item-images-client'
-import type { Pronouns } from '@/lib/schemas/character.types'
+import { disguisePortraitUrl, pronounsLabel } from '@/lib/ui/disguises/preview'
 import type { DisguiseRecord } from '@/lib/schemas/disguise.types'
 
-/** The thumbnail URL of a disguise's current portrait, or null. */
-export function disguisePortraitUrl(imageFileId: string | null | undefined): string | null {
-  return imageFileId ? wardrobeImageThumbnailUrl(imageFileId) : null
-}
+export { disguisePortraitUrl, pronounsLabel }
 
 export interface DisguisePortraitProps {
   url: string | null | undefined
@@ -59,11 +55,6 @@ export function DisguisePortrait({ url, size, height = size, name, testId = 'dis
       <Icon name="mask" />
     </span>
   )
-}
-
-/** "she/her/her". */
-export function pronounsLabel(pronouns: Pronouns | null | undefined): string | null {
-  return pronouns ? `${pronouns.subject}/${pronouns.object}/${pronouns.possessive}` : null
 }
 
 type PreviewSource = Pick<

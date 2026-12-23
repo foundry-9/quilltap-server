@@ -18,7 +18,8 @@
 
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiFetch, ApiFetchError } from '@/lib/query/fetcher'
+import { settingErrorMessage } from '@/lib/ui/settings/card-fields'
+import { apiFetch } from '@/lib/query/fetcher'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { getErrorMessage } from '@/lib/error-utils'
 
@@ -39,21 +40,6 @@ export interface UseInstanceNumberSettingOptions {
   saveFailureMessage: string
   /** Success toast after a saved change. */
   successToast: string
-}
-
-/**
- * The v1 API answers a failure with `{ error }`; older code read exactly that
- * off the body and fell back to the surface's own sentence. A non-HTTP failure
- * (network, abort) keeps its own message.
- */
-function settingErrorMessage(err: unknown, fallback: string): string {
-  if (err instanceof ApiFetchError) {
-    const info = err.info
-    const serverError =
-      info && typeof info === 'object' ? (info as Record<string, unknown>).error : undefined
-    return typeof serverError === 'string' && serverError ? serverError : fallback
-  }
-  return getErrorMessage(err, fallback)
 }
 
 /**
