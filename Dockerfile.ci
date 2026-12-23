@@ -1,8 +1,8 @@
 # CI Dockerfile — uses pre-built JS artifacts from the build-app CI job
 #
 # The build context must include prebuild/standalone/: the tree that ships, as
-# scripts/stage-standalone.mjs assembles it (server.js, the server's bundle, the
-# pages, the bundled plugins, themes and help). The build-app CI job produces it
+# scripts/stage-standalone.mjs assembles it (server.js, the server's bundle,
+# both UIs, the bundled plugins, themes and help). The build-app CI job produces it
 # and it is downloaded as an artifact; the release tarball holds the same tree.
 # This Dockerfile skips every build and only installs production node_modules
 # for Debian/glibc (compiling node-pty; the SQLite3 Multiple Ciphers driver and

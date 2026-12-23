@@ -17,8 +17,7 @@
  * system's temporary folder, the built server on a port the system picks, a
  * local provider stand-in). The tree must be built first:
  *
- *   npm run build        the server and the React pages
- *   npm run build:web    the Angular app
+ *   npm run build        the server, the React pages and the Angular app
  *
  * One worker, files in order: specs run serially (§5.9). Each file's server
  * is its own, so the order of files does not matter; the tests of a file

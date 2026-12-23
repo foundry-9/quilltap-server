@@ -5,19 +5,16 @@
  * the origin gate has passed it.
  */
 
+import { spawnSync } from 'node:child_process'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Duplex } from 'node:stream'
 
 import { WebSocket, WebSocketServer } from 'ws'
 
-import {
-  createDevProxyHandler,
-  createDevProxyUpgrade,
-  DEFAULT_NG_DEV_URL,
-  resolveNgDevUrl,
-} from '@/server/http/dev-proxy'
+import { createDevProxyHandler, createDevProxyUpgrade } from '@/server/http/dev-proxy'
 import { ANGULAR_PAGE_CONTENT_SECURITY_POLICY } from '@/server/http/security-headers'
+import { DEFAULT_NG_DEV_URL, resolveNgDevUrl } from '@/server/ui-choice'
 
 const TARGET = new URL('http://127.0.0.1:4200')
 
@@ -39,14 +36,14 @@ describe('resolveNgDevUrl', () => {
 })
 
 describe('createDevProxyHandler', () => {
-  function proxyWith(answer: Response | Error) {
+  function proxyWith(answer: Response | Error, ownPid?: number) {
     const calls: { url: string; init: RequestInit }[] = []
     const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
       calls.push({ url: String(input), init: init ?? {} })
       if (answer instanceof Error) throw answer
       return answer
     }) as typeof fetch
-    return { handle: createDevProxyHandler(TARGET, fetchImpl), calls }
+    return { handle: createDevProxyHandler(TARGET, { ownPid, fetchImpl }), calls }
   }
 
   it('asks the dev server for the same path and query, as itself', async () => {
@@ -104,6 +101,28 @@ describe('createDevProxyHandler', () => {
     const text = await res.text()
     expect(text).toContain('http://127.0.0.1:4200')
     expect(text).toContain('npm run dev:web')
+    jest.restoreAllMocks()
+  })
+
+  it('says the app is being built, and tries again, while the dev server npm run dev started is running', async () => {
+    const { handle } = proxyWith(new TypeError('fetch failed'), process.pid)
+    const res = await handle(new Request('http://localhost:3000/'))
+    expect(res.status).toBe(503)
+    expect(res.headers.get('refresh')).toBe('2')
+    expect(res.headers.get('content-security-policy')).toBe(ANGULAR_PAGE_CONTENT_SECURITY_POLICY)
+    const text = await res.text()
+    expect(text).toContain('is being built')
+    expect(text).not.toContain('dev:web')
+  })
+
+  it('says the dev server has stopped, and does not try again, once that process is gone', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { pid } = spawnSync(process.execPath, ['-e', ''])
+    const { handle } = proxyWith(new TypeError('fetch failed'), pid)
+    const res = await handle(new Request('http://localhost:3000/'))
+    expect(res.status).toBe(502)
+    expect(res.headers.get('refresh')).toBeNull()
+    expect(await res.text()).toContain('has stopped')
     jest.restoreAllMocks()
   })
 })

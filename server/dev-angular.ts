@@ -1,0 +1,130 @@
+/**
+ * The Angular dev server (`ng serve`) as a child of `npm run dev`
+ * (docs/developer/features/v5-0-cutover.md §5.2). `server/dev-supervisor.ts`
+ * owns it: started once, before the first server, left alone when the server
+ * restarts, stopped when `npm run dev` stops.
+ *
+ * Run as `node node_modules/@angular/cli/bin/ng.js serve`, not through npm, so
+ * that a signal sent to the child reaches `ng` itself.
+ *
+ * Loaded by the supervisor, so it imports nothing from `lib/`.
+ */
+
+import { spawn } from 'node:child_process';
+import { connect } from 'node:net';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+
+import { resolveNgDevUrl, resolveUi } from './ui-choice';
+
+type Env = Record<string, string | undefined>;
+
+/** What `npm run dev` does about the Angular dev server. */
+export type AngularDevPlan =
+  /** The UI is React, or the settings are ones the server itself will refuse. */
+  | { kind: 'none' }
+  /** `QUILLTAP_NG_DEV_URL` names a server this process cannot start. */
+  | { kind: 'elsewhere'; url: URL }
+  /** Start `ng serve` at `url`, unless something answers there already. */
+  | { kind: 'local'; url: URL; ngArgs: string[] };
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/** Decides from the environment as the server will see it (the `.env` files included). */
+export function planAngularDev(env: Env): AngularDevPlan {
+  if (env.NODE_ENV === 'production') return { kind: 'none' };
+  let url: URL;
+  try {
+    if (resolveUi(env.QUILLTAP_UI) !== 'angular') return { kind: 'none' };
+    url = resolveNgDevUrl(env.QUILLTAP_NG_DEV_URL);
+  } catch {
+    // The server stops at start with the reason; one message is enough.
+    return { kind: 'none' };
+  }
+  if (url.protocol !== 'http:' || !LOOPBACK_HOSTS.has(url.hostname)) return { kind: 'elsewhere', url };
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  return { kind: 'local', url, ngArgs: ['serve', '--host', host, '--port', url.port || '80'] };
+}
+
+/** Whether something accepts connections at `url`. */
+export function isAnswering(url: URL, timeoutMs = 1_000): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect({ host: url.hostname.replace(/^\[|\]$/g, ''), port: Number(url.port || 80) });
+    const done = (answer: boolean): void => {
+      socket.destroy();
+      resolve(answer);
+    };
+    socket.setTimeout(timeoutMs, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+}
+
+/** How long `ng serve` has to stop on SIGTERM before it is killed. */
+const STOP_GRACE_MS = 3_000;
+
+export interface AngularDevServer {
+  readonly pid: number | undefined;
+  /** Stops it and resolves once it is gone. Safe to call more than once. */
+  stop(): Promise<void>;
+  /** Kills it at once: the last resort of a process that is itself exiting. */
+  kill(): void;
+}
+
+export interface AngularDevServerOptions {
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  ngArgs: string[];
+  /** Receives each line it prints. */
+  onLine: (line: string) => void;
+  /** Called when it exits without having been stopped here. */
+  onUnexpectedExit: (how: string) => void;
+  /** The script Node runs; only a test gives another. */
+  script?: string;
+  stopGraceMs?: number;
+}
+
+/** Starts `ng serve`. */
+export function startAngularDevServer(options: AngularDevServerOptions): AngularDevServer {
+  const script = options.script ?? path.join(options.cwd, 'node_modules', '@angular', 'cli', 'bin', 'ng.js');
+  // `ng serve` prefers PORT to its own `--port`, and PORT is Quilltap's port.
+  const env = { ...options.env };
+  delete env.PORT;
+  // No terminal on stdin: with one, `ng` asks a question when the port is taken.
+  const child = spawn(process.execPath, [script, ...options.ngArgs], {
+    cwd: options.cwd,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stopping = false;
+  let gone = false;
+  const exited = new Promise<void>((resolve) => {
+    const finished = (how: string): void => {
+      if (gone) return;
+      gone = true;
+      resolve();
+      if (!stopping) options.onUnexpectedExit(how);
+    };
+    child.once('exit', (code, signal) => finished(signal ?? `code ${code}`));
+    child.once('error', (error) => finished(error.message));
+  });
+  for (const stream of [child.stdout, child.stderr]) createInterface({ input: stream }).on('line', options.onLine);
+
+  return {
+    pid: child.pid,
+    async stop() {
+      if (gone) return;
+      if (!stopping) {
+        stopping = true;
+        child.kill('SIGTERM');
+        const timer = setTimeout(() => child.kill('SIGKILL'), options.stopGraceMs ?? STOP_GRACE_MS);
+        void exited.then(() => clearTimeout(timer));
+      }
+      await exited;
+    },
+    kill() {
+      stopping = true;
+      if (!gone) child.kill('SIGKILL');
+    },
+  };
+}

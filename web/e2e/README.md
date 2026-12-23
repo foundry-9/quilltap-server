@@ -15,11 +15,7 @@ The harness starts the **built** server, so build first. It tells you which comm
 npm run build
 ```
 
-```bash
-npm run build:web
-```
-
-`npm run build` makes the server and the React pages (a few minutes). The Angular project needs only the server and the Angular app, so when you are working on Angular alone, `npm run build:server && npm run build:web` (seconds) is enough for it. Rebuild after changing application code; a change to a spec needs no rebuild.
+`npm run build` makes the server, the React pages and the Angular app (a few minutes). The Angular project needs only the server and the Angular app, so when you are working on Angular alone, `npm run build:server && npm run build:web` (seconds) is enough for it. Rebuild after changing application code; a change to a spec needs no rebuild.
 
 The browser is Playwright's own Chromium. Install it once per machine:
 

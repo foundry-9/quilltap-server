@@ -7,7 +7,7 @@ Guidance for Claude Code in this repository. This file is loaded on every turn, 
 Quilltap is a self-hosted AI workspace for writers, worldbuilders and roleplayers: characters with real personalities and memory, projects with persistent files, any LLM provider. One user per instance; there is no login.
 
 - **What exists:** [README](README.md), [docs/FEATURES.md](docs/FEATURES.md). **Roadmap and specs:** `enhancement` issues and `docs/developer/features/` (finished work in `complete/`).
-- **Stack:** our own Node server built and served by Vite (`vite.config.mts`) + Next.js 16 (App Router) for the pages + React + TypeScript, npm, Jest, TanStack Query; encrypted SQLite through `better-sqlite3`; local-filesystem storage; background jobs in a forked child process. Details: [platform.md](docs/developer/rules/platform.md).
+- **Stack:** our own Node server built and served by Vite (`vite.config.mts`) + the Angular app in `web/`, the default UI (`QUILLTAP_UI=react` serves the old one, React on Next.js 16, until the 5.0 cutover deletes it) + TypeScript, npm, Jest, TanStack Query; encrypted SQLite through `better-sqlite3`; local-filesystem storage; background jobs in a forked child process. Details: [platform.md](docs/developer/rules/platform.md).
 
 ## Rules for every task
 
@@ -91,12 +91,12 @@ The code is built on chokepoints: for most decisions there is one function allow
 - **Data/schema changes:** check exports, the export schema, backups and `migrations/`, and keep [DDL.md](docs/developer/DDL.md) current.
 - **Job handlers run in a forked child; the parent is the only DB writer.** In a handler, writes are buffered — never assume read-your-writes.
 - **UI:** style with `qt-*` classes rather than new Tailwind classes; a modal is `BaseModal`; keep `<img>` (don't swap in Next.js `<Image>`); server state goes through TanStack Query and the `queryKeys` factory.
-- **Next.js 16 renders the pages only:** App Router only; every request goes through `server/main.ts` → `handleRequest` (`server/app.ts`), which holds the origin gate, routes `/api/**` to `server/routes/` and sets the security headers, so there is no `middleware.ts` or `proxy.ts`; `cookies()`, `headers()`, `params` and `searchParams` are async.
+- **Next.js 16 renders the React pages only** (`QUILLTAP_UI=react`): App Router only; every request goes through `server/main.ts` → `handleRequest` (`server/app.ts`), which holds the origin gate, routes `/api/**` to `server/routes/` and sets the security headers, so there is no `middleware.ts` or `proxy.ts`; `cookies()`, `headers()`, `params` and `searchParams` are async.
 - **Principles:** encapsulation, single source of truth (prefer inheritance over duplication), SRP, DRY, KISS, YAGNI.
 
 ### Working environment
 
-- Dev runs via `npm run dev` (nearly always running, holds the instance lock) at `http://localhost:3000/`; a saved change to a route or `lib/` is served by the next request, and a change to `server/main.ts`, `server/dev.mts`, `vite.config.mts` or `server/externals.json` restarts it. Track it by tailing `logs/combined.log` (UTC timestamps).
+- Dev runs via `npm run dev` (nearly always running, holds the instance lock) at `http://localhost:3000/`; it starts the Angular dev server itself (`[ng]` lines, port 4200, not an address to open), and a save under `web/src` reaches the page; a saved change to a route or `lib/` is served by the next request, and a change to `server/main.ts`, `server/dev.mts`, `vite.config.mts` or `server/externals.json` restarts it. Track it by tailing `logs/combined.log` (UTC timestamps).
 - macOS dev: account for BSD tool variants; GNU coreutils and `gnu-sed` are installed under `g`-prefixed names (`gsed`, etc.).
 - Plan large changes with your most capable model and delegate well-specified subtasks to cheaper agents. Don't use `git stash` or worktrees with agents.
 

@@ -123,4 +123,12 @@ describe('server/dev-supervisor.ts', () => {
     expect(supervisor).toMatch(/process\.on\('SIGTERM'/)
     expect(supervisor).toMatch(/process\.on\('SIGHUP', \(\) => passOn\('SIGTERM'\)\)/)
   })
+
+  it('starts the Angular dev server once, outside the restart, and exits only through the door that stops it', () => {
+    expect([...supervisor.matchAll(/startAngularDevServer\(/g)]).toHaveLength(1)
+    const startServer = supervisor.slice(supervisor.indexOf('function startServer('), supervisor.indexOf('function restartFor('))
+    expect(startServer).not.toMatch(/startAngular/)
+    expect([...supervisor.matchAll(/process\.exit\(/g)]).toHaveLength(1)
+    expect(supervisor).toMatch(/angular\?\.stop\(\)[^;]*\.then\(\(\) => process\.exit\(code\)\)/)
+  })
 })

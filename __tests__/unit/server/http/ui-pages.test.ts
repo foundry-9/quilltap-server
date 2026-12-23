@@ -1,6 +1,6 @@
 /**
  * Choosing the UI (server/http/pages.ts and server/main.ts; 5.0 port, spec 2
- * §5.2): `QUILLTAP_UI` is `react` unless it says `angular`, Next is loaded
+ * §5.2): `QUILLTAP_UI` is `angular` unless it says `react`, Next is loaded
  * only for `react`, and `angular` serves the build in production and the dev
  * server in development. `server/main.ts` holds what the pages are served from
  * (a `PagesSource`); each copy of `server/app.ts` builds its handler over it.
@@ -63,11 +63,11 @@ afterEach(() => {
 })
 
 describe('resolveUi', () => {
-  it.each([undefined, '', '  ', 'react', 'React', ' react '])('reads %p as react', (value) => {
+  it.each(['react', 'React', ' react '])('reads %p as react', (value) => {
     expect(resolveUi(value)).toBe('react')
   })
 
-  it.each(['angular', 'Angular', ' angular '])('reads %p as angular', (value) => {
+  it.each([undefined, '', '  ', 'angular', 'Angular', ' angular '])('reads %p as angular', (value) => {
     expect(resolveUi(value)).toBe('angular')
   })
 
@@ -95,6 +95,7 @@ describe('prepareAngularPages and createPagesHandlerFor', () => {
   it('names the Angular dev server in development', async () => {
     const source = await prepareAngularPages({ dev: true, env: { QUILLTAP_NG_DEV_URL: 'http://127.0.0.1:1' } })
     expect(source).toEqual({ ui: 'angular', devTarget: new URL('http://127.0.0.1:1') })
+    expect(await prepareAngularPages({ dev: true, env: { QUILLTAP_NG_DEV_PID: '4321' } })).toMatchObject({ devServerPid: 4321 })
     expect(typeof createPagesHandlerFor(source)).toBe('function')
   })
 

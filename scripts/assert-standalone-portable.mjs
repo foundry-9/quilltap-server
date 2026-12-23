@@ -42,6 +42,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import {
+  ANGULAR_APP,
   APP_FILES,
   BUILT_FILES,
   INSTALL_DIR_PREFIX,
@@ -143,6 +144,14 @@ export function findProblems(root) {
   // --- What must be there -----------------------------------------------------
   for (const path of ['server.js', 'package.json', ...BUILT_FILES.serverBundle, ...BUILT_FILES.pages]) {
     if (!has(path)) missing(path, 'the server does not start without it');
+  }
+  const angularIndex = `${ANGULAR_APP.shipped}/index.html`;
+  if (!has(angularIndex)) missing(angularIndex, 'the default UI; the server does not start without it');
+  else {
+    const page = readFileSync(join(root, angularIndex), 'utf8');
+    for (const [, file] of page.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^":]+\.(?:js|css))"/g)) {
+      if (!has(`${ANGULAR_APP.shipped}/${file}`)) missing(`${ANGULAR_APP.shipped}/${file}`, `named by ${angularIndex}`);
+    }
   }
   for (const { path, readBy, requires = [] } of APP_FILES) {
     if (!has(path)) missing(path, `read by ${readBy}`);

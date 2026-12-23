@@ -143,6 +143,9 @@ describe('assert-standalone-portable', () => {
     for (const file of layout.locates) write(`node_modules/${file}`)
     write('server.js')
     write('package.json', '{}')
+    write('web/index.html', '<link rel="stylesheet" href="styles-AB12CD34.css"><script src="main-AB12CD34.js" type="module"></script>')
+    write('web/styles-AB12CD34.css')
+    write('web/main-AB12CD34.js')
     write('.next/BUILD_ID')
     write('.next/server/app.js')
     write('.next/static/app.js')
@@ -170,6 +173,8 @@ describe('assert-standalone-portable', () => {
     ['no job child', () => fs.rmSync(path.join(work, 'dist/server/child-entry.mjs')), 'dist/server/child-entry.mjs is missing'],
     ['a chunk that is not there', () => write('dist/server/main.mjs', 'import { a } from "./chunks/gone.mjs";\n'), 'dist/server/chunks/gone.mjs is missing: imported by dist/server/main.mjs'],
     ['a package outside server/externals.json', () => write('dist/server/main.mjs', 'import fs from "node:fs";\nimport { z } from "zod";\nimport x from "left-pad";\n'), 'dist/server/main.mjs imports left-pad'],
+    ['no Angular app', () => fs.rmSync(path.join(work, 'web'), { recursive: true }), 'web/index.html is missing: the default UI'],
+    ['an Angular page without its script', () => fs.rmSync(path.join(work, 'web/main-AB12CD34.js')), 'web/main-AB12CD34.js is missing: named by web/index.html'],
     ['no help pages', () => fs.rmSync(path.join(work, 'help'), { recursive: true }), 'help is missing'],
     ["a plugin without its main file", () => fs.rmSync(path.join(work, 'plugins/dist/qtap-plugin-x/index.js')), 'plugins/dist/qtap-plugin-x/index.js is missing'],
     ['an external that is not there', () => fs.rmSync(path.join(work, 'node_modules/fontkit'), { recursive: true }), 'node_modules/fontkit is missing'],

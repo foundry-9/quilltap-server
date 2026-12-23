@@ -75,8 +75,8 @@ jobs:
       - uses: ./.github/actions/setup
 
       # `npm run build`, the command a person and release.yml run (the plugins,
-      # the pages with webpack, the server and the job child with Vite), then the
-      # tree that ships, its portability check and the release tarball.
+      # the React pages with webpack, the server and the job child with Vite, the
+      # Angular app), then the tree that ships, its portability check and the release tarball.
       - name: Build what ships
         run: npm run build:standalone
         env:
@@ -291,8 +291,8 @@ jobs:
   # the Angular app, each followed by its axe audits. One runner per UI, one
   # Playwright worker each: a UI's specs and audits run in turn against
   # instances of their own, and the two UIs run side by side. The React leg
-  # needs the whole build (the pages); the Angular leg needs the server and
-  # the Angular app only. Nothing leaves the runner at test time: the model
+  # runs the whole build (for the pages); the Angular leg needs the server and
+  # the Angular app only. Each names its UI to the server, whatever the default. Nothing leaves the runner at test time: the model
   # provider is the harness's own stand-in. On a failure the screenshots,
   # traces, the page's console and the server's output are uploaded. Skipped
   # with the other suites on a docs-only pull request.
@@ -314,7 +314,7 @@ jobs:
 
       - uses: ./.github/actions/setup
 
-      - name: Build the server and the React pages
+      - name: Build everything (the React pages need it)
         if: matrix.ui == 'react'
         run: npm run build
         env:

@@ -25,11 +25,12 @@ const commands = (file: string): string =>
 const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts
 
 describe('the production build', () => {
-  it('builds the pages with webpack, then the server', () => {
+  it('builds the pages with webpack, then the server, then the Angular app', () => {
     expect(scripts['build:next']).toBe('npm run build:plugins && next build --webpack')
     expect(scripts['build:server']).toBe('vite build --app')
-    // Another front end's build may join; these two stay, in this order.
-    expect(scripts.build).toMatch(/npm run build:next && (?:.* && )?npm run build:server\b/)
+    expect(scripts['build:web']).toBe('ng build')
+    // The default UI is the Angular app: a build without it does not start.
+    expect(scripts.build).toBe('npm run build:next && npm run build:server && npm run build:web')
   })
 
   it.each(['Dockerfile', '.github/workflows/release.yml', 'scripts/build-standalone-tarball.mjs'])('%s runs npm run build', (file) => {

@@ -1,6 +1,6 @@
 /**
  * The Angular app's production build, served as static files
- * (`QUILLTAP_UI=angular` in production; 5.0 port, spec 2 §5.2).
+ * (the default UI, in production; 5.0 port, spec 2 §5.2).
  *
  * **The files are listed once, at start.** `scanStaticRoot` walks the build
  * directory and keeps one entry per file under its URL path. A request is

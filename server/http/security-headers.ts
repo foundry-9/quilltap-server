@@ -28,7 +28,7 @@ export const PAGE_CONTENT_SECURITY_POLICY = [
 ].join('; ');
 
 /**
- * The Angular app's page policy (`QUILLTAP_UI=angular`; 5.0 port, spec 2
+ * The Angular app's page policy (the default UI; 5.0 port, spec 2
  * §5.2). `server/http/static.ts` and `server/http/dev-proxy.ts` set it on
  * their own answers, and a response's own header wins, so it replaces
  * `PAGE_CONTENT_SECURITY_POLICY` for the Angular page and its files only; API

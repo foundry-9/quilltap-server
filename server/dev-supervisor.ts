@@ -22,9 +22,18 @@
  *   unless it failed within a few seconds of a restart (a change that does
  *   not start): then this process waits for the next change to a listed file
  *   and tries again. A change to any other file does not wake it.
+ * - **The Angular dev server** (`ng serve`, `server/dev-angular.ts`) is this
+ *   process's other child, unless `QUILLTAP_UI` is `react`. It is started once,
+ *   before the first server, and keeps running while the server restarts; it
+ *   stops when `npm run dev` ends, however that comes about. When something
+ *   already answers at its address, that is used and none is started. Its
+ *   output is printed with `[ng]` in front of each line. If it exits by itself
+ *   the server goes on, and its pages say so.
  *
- * A change to this file itself, or to `server/dev-restart.ts`, needs a manual
- * restart.
+ * This process loads nothing from `lib/`: what it imports is the copy it keeps
+ * for its whole life. A change to this file itself, to `server/dev-restart.ts`,
+ * `server/dev-angular.ts` or `server/ui-choice.ts`, or to `angular.json`, needs
+ * a manual restart.
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -32,7 +41,11 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { loadEnvConfig } from '@next/env';
+
+import { isAnswering, planAngularDev, startAngularDevServer, type AngularDevServer } from './dev-angular';
 import { DEV_RESTART_FILES, decideOnServerExit } from './dev-restart';
+import { NG_DEV_PID_VARIABLE } from './ui-choice';
 
 const ROOT = process.cwd();
 const DEV_ENTRY = path.join(ROOT, 'server', 'dev.mts');
@@ -55,16 +68,66 @@ function digest(rel: string): string | null {
 const digests = new Map<string, string | null>(DEV_RESTART_FILES.map((rel) => [rel, digest(rel)]));
 
 let server: ChildProcess | null = null;
+let angular: AngularDevServer | null = null;
 let startedAt = 0;
 let restartedAt = 0;
 let restarting = false;
 let stopping = false;
 
+/**
+ * The environment as the server will have it: this one with the `.env*` files
+ * the server loads (`server/load-env.ts`, the same loader and mode). This
+ * process's own environment is put back as it was, because the server inherits
+ * it and has to read the files itself, afresh at each restart.
+ */
+function serverEnvironment(): Record<string, string | undefined> {
+  const own = { ...process.env };
+  try {
+    loadEnvConfig(ROOT, process.env.NODE_ENV !== 'production', { info: () => undefined, error: () => undefined });
+    return { ...process.env };
+  } finally {
+    for (const name of Object.keys(process.env)) if (!(name in own)) delete process.env[name];
+    Object.assign(process.env, own);
+  }
+}
+
+/** Starts `ng serve` when the UI is Angular and nothing answers at its address yet. */
+async function startAngular(): Promise<void> {
+  const plan = planAngularDev(serverEnvironment());
+  if (plan.kind === 'none') return;
+  if (plan.kind === 'elsewhere') {
+    say(`Using the Angular dev server at ${plan.url.origin} (QUILLTAP_NG_DEV_URL); not starting one`);
+    return;
+  }
+  if (await isAnswering(plan.url)) {
+    say(`Something already answers at ${plan.url.origin}; using it as the Angular dev server. If it belongs to another checkout, set QUILLTAP_NG_DEV_URL to a free port`);
+    return;
+  }
+  if (stopping) return;
+  say(`Starting the Angular dev server at ${plan.url.origin}; its output is marked [ng]. Open Quilltap at its own address, not at that one`);
+  const colour = process.stdout.isTTY && !process.env.NO_COLOR ? { FORCE_COLOR: '1' } : {};
+  angular = startAngularDevServer({
+    cwd: ROOT,
+    env: { ...process.env, ...colour },
+    ngArgs: plan.ngArgs,
+    onLine: (line) => console.log(`[ng] ${line}`),
+    onUnexpectedExit: (how) => {
+      say(`The Angular dev server exited (${how}). The API still answers, but no page will load until you stop \`npm run dev\` and start it again`);
+    },
+  });
+}
+
+/** Ends this process with `code`, once the Angular dev server has gone. */
+function finish(code: number): void {
+  stopping = true;
+  void (angular?.stop() ?? Promise.resolve()).then(() => process.exit(code));
+}
+
 function startServer(): void {
   startedAt = Date.now();
   const child = spawn(process.execPath, [DEV_ENTRY], {
     cwd: ROOT,
-    env: process.env,
+    env: { ...process.env, [NG_DEV_PID_VARIABLE]: angular?.pid?.toString() },
     stdio: 'inherit',
   });
   server = child;
@@ -83,7 +146,7 @@ function startServer(): void {
       say(`The server exited (${signal ?? `code ${code}`}) just after a restart; waiting for the next change to ${DEV_RESTART_FILES.join(', ')}`);
       return;
     }
-    process.exit(exitCode);
+    finish(exitCode);
   });
 }
 
@@ -136,7 +199,11 @@ function watchRestartFiles(): void {
 
 function passOn(signal: NodeJS.Signals): void {
   stopping = true;
-  if (!server) process.exit(0);
+  if (!server) {
+    finish(0);
+    return;
+  }
+  void angular?.stop();
   // Ctrl-C has reached the server too; a second SIGINT inside the lifecycle's
   // repeat window counts as the same stop (lib/process-lifecycle.ts).
   server.kill(signal);
@@ -148,5 +215,14 @@ process.on('SIGTERM', () => passOn('SIGTERM'));
 // the port and the instance lock.
 process.on('SIGHUP', () => passOn('SIGTERM'));
 
-watchRestartFiles();
-startServer();
+// Whatever ends this process, an error of its own included, `ng serve` goes too.
+process.on('exit', () => angular?.kill());
+
+async function main(): Promise<void> {
+  await startAngular();
+  if (stopping) return;
+  watchRestartFiles();
+  startServer();
+}
+
+void main();

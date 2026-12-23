@@ -84,11 +84,17 @@ export const APP_FILES = [
   },
 ];
 
-/** What a build leaves in the repository that the tree is made from, besides APP_FILES. */
+/**
+ * The Angular app: where `ng build` leaves it in the repository, and where the
+ * tree holds it (`findStaticRoot`, server/http/static.ts, looks in both).
+ */
+export const ANGULAR_APP = { built: 'dist/web', shipped: 'web' };
+
+/** What a build leaves in the repository that the tree is made from at the same path, besides APP_FILES. */
 export const BUILT_FILES = {
   /** `vite build --app`: the server and the job child. */
   serverBundle: ['dist/server/main.mjs', 'dist/server/child-entry.mjs'],
-  /** `next build --webpack`: the pages, until the 5.0 cutover. */
+  /** `next build --webpack`: the React pages, for `QUILLTAP_UI=react`, until React is deleted (5.0 cutover, C3). */
   pages: ['.next/BUILD_ID', '.next/required-server-files.json', '.next/server', '.next/static'],
 };
 
