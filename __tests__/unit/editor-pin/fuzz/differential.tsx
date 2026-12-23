@@ -89,15 +89,13 @@ export async function runSequence(sequence: FuzzSequence): Promise<SequenceResul
     // through `MarkdownBridgePlugin`'s first load, Angular's through
     // `qt-rich-editor`'s own (`loadMarkdown`). An empty document is one of the
     // documents.
-    await settle(() =>
+    await settle(async () => {
       initializeMarkdownBridge(react, createMarkdownBridgeState(sequence.md), {
         transformers: COMPOSER_TRANSFORMERS,
         initialMarkdown: sequence.md,
         input: sequence.md,
-      }),
-    )
-    await settle(() => loadMarkdown(angular, sequence.md, 'document', true))
-    await settle(() => {
+      })
+      loadMarkdown(angular, sequence.md, 'document', true)
       react.update(() => {}, { discrete: true })
       angular.update(() => {}, { discrete: true })
     })
