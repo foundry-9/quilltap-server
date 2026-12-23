@@ -119,6 +119,7 @@ const WHENS: ReadonlyArray<{ value: WhenChoice; label: string }> = [
                 }
               </select>
             </label>
+            <!-- eslint-disable-next-line @angular-eslint/template/label-has-associated-control -- the control is inside a component or a branch, and names itself -->
             <label class="flex items-center gap-2">
               When
               @if (row.verbatim !== null) {

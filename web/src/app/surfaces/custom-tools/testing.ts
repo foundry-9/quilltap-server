@@ -115,7 +115,8 @@ export async function openSection<T>(component: Type<T>, definition: Record<stri
   return { ...bench, store, draft: () => store.draft(), redraw };
 }
 
-export const words = (root: Node = document.body): string => (root.textContent ?? '').replace(/\s+/g, ' ').trim();
+/** The text under `root`, or of the whole page, dialogs included, as one line. */
+export const words = (root: ParentNode = document): string => ((root instanceof Document ? root.querySelector('body') : root)?.textContent ?? '').replace(/\s+/g, ' ').trim();
 
 /** Everything named `name`, by its label, its `aria-label` or its own words. */
 export function allNamed<T extends HTMLElement = HTMLInputElement>(name: string, root: ParentNode = document): T[] {

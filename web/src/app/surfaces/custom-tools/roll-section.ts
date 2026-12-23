@@ -105,6 +105,7 @@ const RANGE_FIELDS = [
           <div class="space-y-2">
             <div class="grid grid-cols-2 gap-3">
               @for (row of rangeRows(); track row.field) {
+                <!-- eslint-disable-next-line @angular-eslint/template/label-has-associated-control -- the control is inside a component or a branch, and names itself -->
                 <label class="flex items-center justify-between gap-2 text-sm">
                   {{ row.label }}
                   <qt-number-or-param-field

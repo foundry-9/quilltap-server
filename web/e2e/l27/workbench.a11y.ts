@@ -13,6 +13,14 @@ const KNOWN: readonly KnownFinding[] = [
     reason: 'The raised hands beside "Title" and "Chip label" are under 24 pixels and stand close to the field below. The size is the shared hook’s (qt-intervene-toggle), in both UIs.',
   },
   {
+    state: /^the bench after a roll and an audit$/,
+    ui: 'both',
+    rule: 'target-size',
+    target: /qt-intervene-toggle/,
+    sometimes: true,
+    reason: 'The same hands. axe measures only what is scrolled into sight, and the page has been scrolled to the bench.',
+  },
+  {
     state: /^(the form|the bench after a roll and an audit|where to keep it|a file changed elsewhere)$/,
     ui: 'react',
     rule: 'scrollable-region-focusable',

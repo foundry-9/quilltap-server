@@ -75,6 +75,7 @@ const TYPES: readonly DraftParameter['type'][] = ['number', 'integer', 'string',
           </div>
 
           <div class="flex items-center gap-3 flex-wrap text-sm">
+            <!-- eslint-disable-next-line @angular-eslint/template/label-has-associated-control -- the control is inside a branch, and the label names it -->
             <label class="flex items-center gap-2">
               Default
               @if (row.drawn; as drawn) {
