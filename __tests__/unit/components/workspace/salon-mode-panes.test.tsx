@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useState } from 'react'
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import { act, render, screen, fireEvent, within } from '@testing-library/react'
 import { SalonModePanes, documentPaneFor, type DocumentPaneDescriptor } from '@/app/salon/[id]/components/SalonModePanes'
 import { WorkspaceProvider, useWorkspace } from '@/components/providers/workspace-provider'
 import { createInitialState, focusedActiveTab, paneOfTab, workspaceReducer } from '@/lib/workspace/workspace-reducer'
@@ -47,6 +47,7 @@ const baseProps = {
   terminalContent: null,
   terminalActive: false,
   onCloseTerminal: () => {},
+  onSettleDocuments: async () => null,
 }
 
 describe('SalonModePanes — legacy (no workspace)', () => {
@@ -85,6 +86,19 @@ describe('SalonModePanes — legacy (no workspace)', () => {
 describe('SalonModePanes — workspace branch', () => {
   beforeEach(() => window.localStorage.clear())
 
+  function CloseChatTab() {
+    const { requestCloseTab, state } = useWorkspace()
+    const front = focusedActiveTab(state)
+    return (
+      <>
+        <button onClick={() => { closing = requestCloseTab('salon-tab') as unknown as Promise<unknown> }}>close-chat</button>
+        <div data-testid="front">{front?.kind}</div>
+      </>
+    )
+  }
+  let closing: Promise<unknown>
+  let held: string | null = null
+
   function WorkspaceHarness() {
     const [docs, setDocs] = useState<DocumentPaneDescriptor[]>([])
     const openDoc = (docId: string) =>
@@ -104,11 +118,13 @@ describe('SalonModePanes — workspace branch', () => {
               documentPanes={docs}
               focusedDocId={docs[docs.length - 1]?.docId ?? null}
               onCloseDocument={closeDoc}
+              onSettleDocuments={async () => held}
             />
           </WorkspaceTabProvider>
           <DocHostProbe chatId="c1" docId="d1" />
           <DocHostProbe chatId="c1" docId="d2" />
           <DocTabCount />
+          <CloseChatTab />
           <button onClick={() => openDoc('d1')}>open-d1</button>
           <button onClick={() => openDoc('d2')}>open-d2</button>
           <button onClick={() => closeDoc('d1')}>close-d1</button>
@@ -116,6 +132,17 @@ describe('SalonModePanes — workspace branch', () => {
       </WorkspaceProvider>
     )
   }
+
+  it("a document held open holds its chat's tab, and comes forward", async () => {
+    held = 'd1'
+    render(<WorkspaceHarness />)
+    fireEvent.click(screen.getByText('open-d1'))
+    fireEvent.click(screen.getByText('close-chat'))
+    await act(async () => { await closing })
+    expect(screen.getByTestId('front').textContent).toBe('document')
+    expect(screen.getByTestId('doc-tab-count').textContent).toBe('1')
+    held = null
+  })
 
   it('opens a document child tab per open document and portals each pane into its host', () => {
     render(<WorkspaceHarness />)

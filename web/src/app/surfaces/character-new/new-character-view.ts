@@ -119,7 +119,7 @@ let nextViewId = 0;
 
         <section class="qt-card space-y-4" [attr.aria-labelledby]="id + '-dossier'">
           <h2 [id]="id + '-dossier'" class="qt-heading-4">Dossier</h2>
-          <qt-character-dossier-fields [bindings]="dossier" />
+          <qt-character-dossier-fields [bindings]="dossier" [templateHighlight]="templateNames()" />
         </section>
 
         <section class="qt-card space-y-4" [attr.aria-labelledby]="id + '-start'">
@@ -202,6 +202,7 @@ export class NewCharacterView {
   protected readonly wizardProfileId = signal('');
 
   protected readonly name = signal('');
+  protected readonly templateNames = computed(() => ({ characterName: this.name() || null }));
   private readonly nameError = signal<string | null>(null);
   private readonly title = signal('');
   private readonly aliases = signal<string[]>([]);

@@ -9,5 +9,5 @@ Not census lines, and left for other lanes (spec 3 §4.4). Each is an empty slot
 
 - In the chat card (`salon-list/chat-card.ts`): the Concierge's mark (`ConciergeMark`, L5).
 - In the chat list (`salon-list/salon-list-view.ts`): quick-hide (L7) provides `ChatVisibility` (`salon-list/chat-visibility.ts`); until then nothing is hidden and "Show Autonomous Rooms" is off.
-- In the form (`new-chat/new-chat-form.ts`): the off-duty hint (`ConciergeOffDutyHint`, L5), and the toolbar and source view of the Markdown field (`MarkdownLexicalEditor`, L8), around `qt-rich-editor`.
+- In the form (`new-chat/new-chat-form.ts`): the off-duty hint (`ConciergeOffDutyHint`, L5).
 - The help button beside the page heading ("Help: Chats") is drawn by `qt-page-title` and shows nothing until L31 provides `HelpTopics`.

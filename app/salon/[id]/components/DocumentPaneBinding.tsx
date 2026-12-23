@@ -17,6 +17,7 @@ import { useCallback } from 'react'
 import DocumentPane from '@/components/chat/DocumentPane'
 import { DocumentViewerPane } from '@/components/chat/DocumentViewerPane'
 import type { OpenDocEntry, DocumentMode, UseDocumentModeReturn } from '@/components/chat/hooks/useDocumentMode'
+import type { ConflictChoice } from '@/lib/ui/document-mode/document-conflict'
 import type { DocumentChangeOrigin } from '@/components/chat/hooks/document-saver'
 
 interface DocumentPaneBindingProps {
@@ -33,6 +34,7 @@ export function DocumentPaneBinding({ entry, mode, roleplayTemplateId, doc }: Do
     (content: string, origin?: DocumentChangeOrigin) => doc.handleContentChange(docId, content, origin),
     [doc, docId],
   )
+  const onResolveConflict = useCallback((choice: ConflictChoice) => doc.resolveConflict(docId, choice), [doc, docId])
   const onBlur = useCallback(() => doc.flushSave(docId), [doc, docId])
   const onTitleChange = useCallback((title: string) => doc.renameDocument(docId, title), [doc, docId])
   const onCloseDocument = useCallback(() => doc.closeDocument(docId), [doc, docId])
@@ -58,6 +60,8 @@ export function DocumentPaneBinding({ entry, mode, roleplayTemplateId, doc }: Do
       mode={mode}
       isDirty={entry.isDirty}
       isSaving={entry.isSaving}
+      inConflict={entry.inConflict}
+      onResolveConflict={onResolveConflict}
       contentVersion={entry.contentVersion}
       roleplayTemplateId={roleplayTemplateId}
       attentionTop={entry.attentionTop}

@@ -79,8 +79,8 @@ import { CONTROLLED } from '../shared/controlled';
                   [disabled]="saving()"
                   [qtValue]="minutes.value()"
                   (qtValueChange)="minutes.set($event)"
-                  (blur)="commitMinutes()"
-                  (keydown.enter)="$event.preventDefault(); commitMinutes()"
+                  (qtCommit)="commitMinutes()"
+                  enterCommits
                 />
               </div>
             }

@@ -79,7 +79,7 @@ const OTHER_PASSES: readonly { value: MemoryExtractionModeSettings['otherPass'];
             [disabled]="grain.saving() || grain.config().otherPass !== 'hybrid'"
             [qtValue]="floorDraft() ?? grain.config().perTurnOtherFloor"
             (qtValueChange)="floorDraft.set($event)"
-            (blur)="commitFloor()"
+            (qtCommit)="commitFloor()"
           />
           <p class="qt-text-xs qt-text-muted">
             In hybrid mode, only observations at or above this importance are noted turn by turn.
@@ -96,7 +96,7 @@ const OTHER_PASSES: readonly { value: MemoryExtractionModeSettings['otherPass'];
             [disabled]="grain.saving() || grain.config().otherPass === 'turn'"
             [qtValue]="perSubjectDraft() ?? grain.config().foldCandidatesPerSubject"
             (qtValueChange)="perSubjectDraft.set($event)"
-            (blur)="commitPerSubject()"
+            (qtCommit)="commitPerSubject()"
           />
           <p class="qt-text-xs qt-text-muted">
             At a fold, the most notes kept for any one observer and subject.

@@ -169,7 +169,7 @@ export const chats = defineResource({
           'close-document': write('Close one open document pane', { input: closeDocumentSchema }),
           'read-document': read("Read a document's content for the editor"),
           'resolve-document': read('Whether a Document Mode target exists, without its content'),
-          'write-document': write("Save a document's content from the editor; the Librarian announces it when a diff is sent"),
+          'write-document': write("Save a document's content from the editor; the Librarian announces it when a diff is sent. With createOnly, make a new file, refused when anything holds the name"),
           'rename-document': write("Rename an open document's file; the Librarian announces it", { input: renameDocumentSchema }),
           'delete-document': destructive("Delete an open document's file and close it; the Librarian announces it", { input: closeDocumentSchema }),
           announcement: write('Post an announcement or an established fact, publicly or whispered', { input: insertAnnouncementSchema }),

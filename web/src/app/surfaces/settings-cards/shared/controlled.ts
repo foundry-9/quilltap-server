@@ -1,4 +1,4 @@
-import { Directive, ElementRef, afterEveryRender, inject, input, output } from '@angular/core';
+import { Directive, ElementRef, type OnDestroy, afterEveryRender, afterRenderEffect, booleanAttribute, inject, input, output, signal } from '@angular/core';
 
 /**
  * Fields that show what is stored, not what was last pressed: React's
@@ -75,5 +75,61 @@ export class ValueInput {
   }
 }
 
-/** Both, for a card's `imports`. */
-export const CONTROLLED = [CheckedInput, ValueInput] as const;
+/**
+ * A text field saved when it is left, and on Enter too with `enterCommits`:
+ * `<input type="text" [disabled]="saving()" [qtValue]="draft()" (qtValueChange)="draft.set($event)" (qtCommit)="save()" />`.
+ *
+ * A card disables its fields while a save is under way. The browser takes the
+ * focus from a field that is disabled, and with it whatever is being typed: a
+ * person who tabs from one field to the next would lose their next entry to
+ * the save of the last. So the field with the focus stays open. If it is
+ * finished before the save is, its `qtCommit` waits for that save, and so is
+ * worked out from what the save left behind and never overlaps it.
+ */
+@Directive({
+  selector: 'input[qtCommit], textarea[qtCommit]',
+  host: {
+    '[disabled]': 'disabled() && !focused()',
+    '(focus)': 'focused.set(true); finished.set(false)',
+    '(input)': 'finished.set(false)',
+    '(blur)': 'focused.set(false); finished.set(true)',
+    '(keydown.enter)': 'entered($event)',
+  },
+})
+export class CommitInput implements OnDestroy {
+  readonly disabled = input(false, { transform: booleanAttribute });
+  /** Enter commits as well, and leaves the focus where it is. */
+  readonly enterCommits = input(false, { transform: booleanAttribute });
+  /** The entry is finished, and no save is under way. */
+  readonly qtCommit = output<void>();
+
+  protected readonly focused = signal(false);
+  /** Finished, and not yet committed. */
+  protected readonly finished = signal(false);
+
+  constructor() {
+    // After the render, when `disabled` is what the card now says it is.
+    afterRenderEffect(() => {
+      if (this.finished() && !this.disabled()) this.commit();
+    });
+  }
+
+  /** The card closed with an entry still waiting: it is not to be lost. */
+  ngOnDestroy(): void {
+    if (this.finished()) this.commit();
+  }
+
+  protected entered(event: Event): void {
+    if (!this.enterCommits()) return;
+    event.preventDefault();
+    this.finished.set(true);
+  }
+
+  private commit(): void {
+    this.finished.set(false);
+    this.qtCommit.emit();
+  }
+}
+
+/** All of them, for a card's `imports`. */
+export const CONTROLLED = [CheckedInput, ValueInput, CommitInput] as const;

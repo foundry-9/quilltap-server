@@ -307,6 +307,23 @@ describe('chats [id] document actions', () => {
     expect(body.error).toMatch(/reload/i)
   })
 
+  it.each([undefined, true])('answers 400 for a path the store refuses, with no place on disk (createOnly %s)', async (createOnly) => {
+    const write = (filePath: string) => {
+      ctx.repos.chats.findById.mockResolvedValueOnce({ id: 'chat-1', projectId: 'project-1' })
+      return handleWriteDocument({ json: async () => ({ filePath, scope: 'project', content: 'x', createOnly }) } as any, 'chat-1', ctx)
+    }
+    resolveDocEditPath.mockRejectedValueOnce(Object.assign(new Error('Path escapes project boundary'), { code: 'TRAVERSAL_ATTEMPT' }))
+    const outside = await write('../doc.md')
+    expect(outside.status).toBe(400)
+    expect(await outside.json()).toEqual({ error: 'Could not write ../doc.md: Path escapes project boundary' })
+
+    resolveDocEditPath.mockResolvedValueOnce({ absolutePath: '/srv/project/a.md/b.md', scope: 'project', relativePath: 'a.md/b.md', mountPointId: null })
+    writeFileWithMtimeCheck.mockRejectedValueOnce(Object.assign(new Error("EEXIST: file already exists, mkdir '/srv/project/a.md'"), { code: 'EEXIST' }))
+    const under = await write('a.md/b.md')
+    expect(under.status).toBe(400)
+    expect(await under.json()).toEqual({ error: 'Could not write a.md/b.md: part of that path is a file, not a folder' })
+  })
+
   // --- resolve-document (existence gate for clickable qtap:// links) ---
 
   it('records the store of an opened document by id, whatever name it was opened under', async () => {

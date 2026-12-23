@@ -13,15 +13,10 @@
  */
 
 import { useMemo } from 'react'
+import type { LinePosition } from '@/lib/editor/lexical/plugins/document-change-tracker'
 
-export interface LinePosition {
-  /** Block index (0-based) */
-  index: number
-  /** Top offset in pixels relative to the scroll container's content */
-  top: number
-  /** Height of the block element in pixels */
-  height: number
-}
+// Moved to `lib/` (5.0 port, L8); re-exported for this module's callers.
+export type { LinePosition }
 
 interface DocumentGutterProps {
   changedLines: Set<number>

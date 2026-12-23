@@ -21,13 +21,20 @@ import { Icon } from '@/components/ui/icon'
 import { CodeBlockWithCopy } from '@/components/chat/CodeBlockWithCopy'
 import { ThemeContext } from '@/components/providers/theme/ThemeProvider'
 import type { DiagramEngine, DiagramStyle } from '@/lib/markdown/diagrams'
-import { createCache } from '@/lib/utils/cache'
 import { renderMermaid } from './render-mermaid'
 import { renderGraphviz } from './render-graphviz'
 import { renderSvg } from './render-svg'
 import { openDiagramLightbox } from './diagram-lightbox-host'
 import type { RenderedDiagram } from './types'
 import { getErrorMessage } from '@/lib/error-utils'
+import {
+  clearDiagramRenderCache,
+  DIAGRAM_BLOT_NOTE,
+  DIAGRAM_ENGINE_NAMES,
+  diagramCacheKey,
+  diagramKind,
+  diagramRenderCache,
+} from '@/lib/ui/diagrams/drawing'
 
 export interface DiagramBlockProps {
   engine: DiagramEngine
@@ -57,31 +64,13 @@ const RENDERERS: Record<
   svg: (source) => renderSvg(source),
 }
 
-/**
- * Rendered SVG by (engine, style, theme, source). The Salon transcript is
- * virtualized, so rows unmount and remount as they scroll: a remount that
- * finds its drawing here shows it at once, with no placeholder and no change
- * of height under the virtualizer. Bounded, least recently used first out.
- */
-const RENDER_CACHE_LIMIT = 64
-const renderCache = createCache<string>('diagrams.renders', { maxEntries: RENDER_CACHE_LIMIT })
-
 /** Test seam: forget every cached drawing. */
-export function clearDiagramRenderCache(): void {
-  renderCache.clear()
-}
-
-function cacheKeyFor(engine: DiagramEngine, style: DiagramStyle, themeKey: string, source: string): string {
-  // Raw SVG ignores both the style and the theme.
-  return engine === 'svg' ? `svg|${source}` : `${engine}|${style}|${themeKey}|${source}`
-}
-
-const BLOT_NOTE = 'The draughtsman’s pen has blotted — the diagram below could not be drawn.'
+export { clearDiagramRenderCache }
 
 export function DiagramBlock({ engine, language, source, style, streaming = false }: DiagramBlockProps) {
   const theme = useContext(ThemeContext)
   const themeKey = `${theme?.activeThemeId ?? 'default'}|${theme?.resolvedColorMode ?? 'light'}|${theme?.themeRevision ?? 0}`
-  const cacheKey = cacheKeyFor(engine, style, themeKey, source)
+  const cacheKey = diagramCacheKey(engine, style, themeKey, source)
 
   const stageRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLDivElement>(null)
@@ -93,13 +82,13 @@ export function DiagramBlock({ engine, language, source, style, streaming = fals
   // the last finished render is shown — for an older key that means the
   // previous drawing stays up while a re-render (a theme change) is under way,
   // so the row doesn't collapse to the placeholder and back.
-  const cached = renderCache.get(cacheKey) ?? null
+  const cached = diagramRenderCache.get(cacheKey) ?? null
   const current = result && result.key === cacheKey ? result : null
   const errorMessage = !cached && current && 'error' in current ? current.error : null
   const svg = cached ?? (result && 'svg' in result ? result.svg : null)
 
   useEffect(() => {
-    if (streaming || renderCache.peek(cacheKey)) return
+    if (streaming || diagramRenderCache.peek(cacheKey)) return
 
     let cancelled = false
     // One frame's grace: on a theme switch the new tokens land in the page's
@@ -109,7 +98,7 @@ export function DiagramBlock({ engine, language, source, style, streaming = fals
       if (!host) return
       RENDERERS[engine](source, { style, host })
         .then(({ svg: drawn }) => {
-          renderCache.set(cacheKey, drawn)
+          diagramRenderCache.set(cacheKey, drawn)
           if (!cancelled) setResult({ key: cacheKey, svg: drawn })
         })
         .catch((err: unknown) => {
@@ -161,7 +150,7 @@ export function DiagramBlock({ engine, language, source, style, streaming = fals
     setTimeout(() => URL.revokeObjectURL(url), 0)
   }
 
-  const kind = engine === 'svg' ? 'Drawing' : 'Diagram'
+  const kind = diagramKind(engine)
 
   const handleOpen = () => {
     const trigger = canvasRef.current
@@ -191,10 +180,10 @@ export function DiagramBlock({ engine, language, source, style, streaming = fals
     return (
       <div className="qt-diagram-error" data-diagram-engine={engine}>
         <p className="qt-diagram-error-note" title={errorMessage}>
-          {BLOT_NOTE}
+          {DIAGRAM_BLOT_NOTE}
         </p>
         <details className="qt-diagram-error-details">
-          <summary>What the {engine === 'graphviz' ? 'Graphviz' : engine === 'mermaid' ? 'Mermaid' : 'SVG'} engine said</summary>
+          <summary>What the {DIAGRAM_ENGINE_NAMES[engine]} engine said</summary>
           <pre>{errorMessage}</pre>
         </details>
         <CodeBlockWithCopy code={source} language={language} />

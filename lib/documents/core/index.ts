@@ -18,7 +18,7 @@
 
 export { DocumentConflictError, DocumentMissingError, DocumentReadOnlyError } from './errors';
 export { readDocument, readDocumentBytes, statDocument, documentExists, pathTaken, type DocumentRead, type DocumentBytes } from './read';
-export { writeDocument, afterDocumentWrite, ensureDocument } from './write';
+export { writeDocument, afterDocumentWrite, createDocument, ensureDocument } from './write';
 export {
   renameDocument,
   computeRenameTarget,

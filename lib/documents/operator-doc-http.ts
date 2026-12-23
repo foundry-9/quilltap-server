@@ -91,12 +91,17 @@ export function openDocumentFields<S extends z.ZodType>(scope: S) {
   };
 }
 
-/** Write-document request: the target plus the content and the mtime it was read at. */
+/**
+ * Write-document request: the target plus the content and the mtime it was
+ * read at. `createOnly` asks for a new file instead: a path anything holds is
+ * refused, and `mtime` is not read.
+ */
 export function writeDocumentFields<S extends z.ZodType>(scope: S) {
   return {
     ...documentTargetFields(scope),
     content: z.string(),
     mtime: z.number().optional(),
+    createOnly: z.boolean().optional(),
   };
 }
 
@@ -315,13 +320,49 @@ function storeRefusalResponse(error: unknown, action: string, log: DocumentHttpL
 // Write
 // ============================================================================
 
+/** Codes the path resolver and the stores refuse a path with. Their messages are written for a reader and name no place on disk. */
+const PATH_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  'INVALID_PATH',
+  'TRAVERSAL_ATTEMPT',
+  'ACCESS_DENIED',
+  'NOT_FOUND',
+  'MISSING_CONTEXT',
+  'UNSUPPORTED',
+  'INVALID',
+]);
+
+/** What the disk says of a path no file can have. Its own messages name the path in full, so they are never sent. */
+const PATH_ERRNO_REASONS: Readonly<Record<string, string>> = {
+  EEXIST: 'part of that path is a file, not a folder',
+  ENOTDIR: 'part of that path is a file, not a folder',
+  EISDIR: 'that path is a folder, not a file',
+  ENAMETOOLONG: 'that path is too long',
+  ELOOP: 'that path goes round in a circle of links',
+  PATH_OUTSIDE_BASE: 'that path leads outside the store',
+};
+
+function errorCode(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' ? code : '';
+}
+
+/** Why the path itself cannot be written, for the person who sent it, or null when the path is not what is wrong. */
+function pathRefusal(error: unknown): string | null {
+  const code = errorCode(error);
+  return PATH_REFUSAL_CODES.has(code) ? getErrorMessage(error) : (PATH_ERRNO_REASONS[code] ?? null);
+}
+
 /**
  * Write a document from the editor. A stale mtime ({@link DocumentConflictError})
- * is a 409 telling the user to reload; any other failure a 500.
+ * is a 409 telling the user to reload, and so is a held path under
+ * `createOnly`, in its own words. A path the store refuses is a 400 with the
+ * reason ({@link pathRefusal}); any other failure a 500 that carries at most
+ * the system's error code, since its message can name a place on disk (the log
+ * has it whole).
  */
 export async function writeDocumentResponse(
   ctx: DocumentAccessContext,
-  params: DocumentTarget & { content: string; mtime?: number },
+  params: DocumentTarget & { content: string; mtime?: number; createOnly?: boolean },
   log: DocumentHttpLog,
 ): Promise<{ ok: true; mtime: number } | DocumentHttpFailure> {
   try {
@@ -333,6 +374,11 @@ export async function writeDocumentResponse(
     if (error instanceof DocumentReadOnlyError) {
       logger.warn(`Refused an editor write to a read-only ${log.subject}`, { ...log.fields, filePath: params.filePath });
       return { ok: false, response: badRequest(message) };
+    }
+
+    if (error instanceof DocumentConflictError && params.createOnly) {
+      logger.debug(`Create-only write of a ${log.subject} found the name taken`, { ...log.fields, filePath: params.filePath });
+      return { ok: false, response: conflict('Something is already at that name; nothing was written.') };
     }
 
     if (error instanceof DocumentConflictError) {
@@ -347,13 +393,26 @@ export async function writeDocumentResponse(
     const refused = storeRefusalResponse(error, 'write', log);
     if (refused) return { ok: false, response: refused };
 
+    const badPath = pathRefusal(error);
+    if (badPath) {
+      logger.warn(`Refused to write a ${log.subject} at that path`, {
+        ...log.fields,
+        filePath: params.filePath,
+        scope: params.scope,
+        createOnly: params.createOnly === true,
+        error: message,
+      });
+      return { ok: false, response: badRequest(`Could not write ${params.filePath}: ${badPath}`) };
+    }
+
     logger.error(`Failed to write ${log.subject}`, {
       ...log.fields,
       filePath: params.filePath,
       scope: params.scope,
       error: message,
     });
-    return { ok: false, response: serverError(`Failed to write document: ${message}`) };
+    const code = errorCode(error);
+    return { ok: false, response: serverError(`Failed to write document${/^E[A-Z0-9]+$/.test(code) ? ` (${code})` : ''}`) };
   }
 }
 

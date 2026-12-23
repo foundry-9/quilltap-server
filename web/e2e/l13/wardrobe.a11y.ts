@@ -40,8 +40,8 @@ const KNOWN: readonly KnownFinding[] = [
     rule: 'label-content-name-mismatch',
     target: /qt-formatting-button/,
     state: 'the dressing instructions',
-    ui: 'react',
-    reason: "The formatting toolbar's buttons (lane L8's) are named by more than they show; Angular draws no toolbar until L8.",
+    ui: 'both',
+    reason: "The Markdown field's toolbar: a button reading \"H1\" is named \"Heading 1 (H1)\", in both UIs (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).",
   },
   {
     rule: 'label-content-name-mismatch',

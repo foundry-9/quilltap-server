@@ -5,45 +5,35 @@ import { Icon } from '@/components/ui/icon'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { useRoleplayTemplatesQuery } from '@/lib/hooks/use-profiles'
 import type { LexicalEditor } from 'lexical'
-import { FORMAT_TEXT_COMMAND, $getSelection, $isRangeSelection, $createTextNode, $createParagraphNode, $getRoot } from 'lexical'
-import { $isCodeNode, $createCodeNode } from '@lexical/code'
-import { $setBlocksType } from '@lexical/selection'
 import type { TemplateDelimiter, NarrationDelimiters } from '@/lib/schemas/template.types'
 import {
   MARKDOWN_FORMATS,
   getDelimiterTooltip,
-  delimiterToPrefixSuffix,
   type MarkdownFormatConfig,
 } from '@/lib/chat/annotations'
-import { toggleWrap, toggleLinePrefix, insertTagPrefix } from '@/lib/chat/text-transforms'
 import {
-  INSERT_HEADING_COMMAND,
-  INSERT_UNORDERED_LIST_COMMAND,
-  INSERT_ORDERED_LIST_COMMAND,
+  codeSource,
+  delimitSource,
+  formatEditor,
+  formatSource,
+  indentSource,
+  markdownButtonName,
+  markStrandedDividers,
+  registerCodeBlockWatch,
+  sourceState,
+  toggleEditorCode,
+  toolbarDelimiters,
+  type RoleplayTemplateWithDelimiters,
+} from '@/lib/editor/formatting-toolbar'
+import {
   APPLY_DELIMITER_COMMAND,
   INDENT_LIST_ITEM_COMMAND,
   OUTDENT_LIST_ITEM_COMMAND,
 } from '@/components/chat/lexical/plugins/FormattingCommandPlugin'
-import {
-  detectListIndentUnit,
-  indentSourceLines,
-  outdentSourceLines,
-} from '@/components/chat/lexical/transformers/list-indentation'
-import { type HeadingTagType, $createQuoteNode } from '@lexical/rich-text'
 import { EMOJI_PROFILE } from '@/lib/char-insert/profiles/emoji'
 import { UNICODE_PROFILE } from '@/lib/char-insert/profiles/unicode'
 import type { CharProfile } from '@/lib/char-insert/types'
 import { CharPickerPanel } from '@/components/chat/char-insert/CharPickerPanel'
-
-interface RoleplayTemplateWithDelimiters {
-  id: string
-  name: string
-  description: string | null
-  isBuiltIn: boolean
-  delimiters?: TemplateDelimiter[]
-  /** `false` ⇒ `**` means nothing in this template, so Bold is withheld. */
-  markdownAsterisks?: boolean
-}
 
 interface FormattingToolbarProps {
   roleplayTemplateId?: string | null
@@ -131,58 +121,12 @@ function CharPickerToolbarButton({
 }
 
 /**
- * Accessible name for a Markdown button: the tooltip's plain words ("Bold"),
- * keeping the visible glyph when the words don't already contain it
- * ("Heading 4 (H4)") so a voice-control user can say what they see (2.5.3).
- */
-function markdownButtonName(format: { label: string; tooltip: string }): string {
-  const { label, tooltip } = format
-  return /^[A-Za-z0-9]+$/.test(label) && !tooltip.toLowerCase().includes(label.toLowerCase())
-    ? `${tooltip} (${label})`
-    : tooltip
-}
-
-/**
  * Formatting toolbar for document editing mode.
  *
  * Displays Markdown formatting buttons (bold, italic, headers, lists)
  * and roleplay delimiter buttons based on the active template.
  * Dispatches Lexical commands for formatting.
  */
-/**
- * Hide a toolbar divider that has no group beside it on its own row.
- *
- * The toolbar's sections are `display: contents`, so every button wraps in one
- * flow, and a divider can land at the start or end of a wrapped row, where it
- * separates nothing. A divider stays visible only when the item before it and
- * the item after it share its row. It is hidden with `visibility` (via
- * `data-wrapped`), never `display`, so hiding one cannot reflow the toolbar and
- * change the answer.
- */
-function markStrandedDividers(toolbar: HTMLElement) {
-  const items: HTMLElement[] = []
-  for (const child of Array.from(toolbar.children) as HTMLElement[]) {
-    if (child.classList.contains('qt-formatting-toolbar-section')) {
-      items.push(...(Array.from(child.children) as HTMLElement[]))
-    } else {
-      items.push(child)
-    }
-  }
-  const rowOf = (el: HTMLElement) => {
-    const r = el.getBoundingClientRect()
-    return Math.round(r.top + r.height / 2)
-  }
-  items.forEach((item, i) => {
-    if (!item.classList.contains('qt-formatting-toolbar-divider')) return
-    const prev = items[i - 1]
-    const next = items[i + 1]
-    const row = rowOf(item)
-    const stranded = !prev || !next || Math.abs(rowOf(prev) - row) > 2 || Math.abs(rowOf(next) - row) > 2
-    if (stranded) item.dataset.wrapped = 'true'
-    else delete item.dataset.wrapped
-  })
-}
-
 export default function FormattingToolbar({
   roleplayTemplateId,
   editor,
@@ -212,18 +156,7 @@ export default function FormattingToolbar({
 
   // Track whether the cursor is inside a code block
   useEffect(() => {
-    return editor.registerUpdateListener(({ editorState }) => {
-      editorState.read(() => {
-        const selection = $getSelection()
-        if (!$isRangeSelection(selection)) {
-          setInCodeBlock(false)
-          return
-        }
-        const anchorNode = selection.anchor.getNode()
-        const parent = anchorNode.getParent()
-        setInCodeBlock(parent !== null && $isCodeNode(parent))
-      })
-    })
+    return registerCodeBlockWatch(editor, setInCodeBlock)
   }, [editor])
 
   // ── Source mode textarea helpers ──────────────────────────────────
@@ -242,37 +175,6 @@ export default function FormattingToolbar({
     [setInput],
   )
 
-  /** Toggle wrap/unwrap of prefix+suffix around the current selection in the textarea */
-  const sourceToggleWrap = useCallback(
-    (textarea: HTMLTextAreaElement, prefix: string, suffix: string) => {
-      const { value, cursor } = toggleWrap(
-        { value: textarea.value, start: textarea.selectionStart, end: textarea.selectionEnd },
-        prefix,
-        suffix,
-      )
-      sourceApply(textarea, value, cursor)
-    },
-    [sourceApply],
-  )
-
-  /** Prefix each line in the selection (or the current line) with a string */
-  const sourcePrefixLines = useCallback(
-    (textarea: HTMLTextAreaElement, linePrefix: string) => {
-      const { selectionStart: start, selectionEnd: end, value } = textarea
-
-      // Expand selection to full lines
-      const lineStart = value.lastIndexOf('\n', start - 1) + 1
-      const lineEnd = value.indexOf('\n', end)
-      const actualEnd = lineEnd === -1 ? value.length : lineEnd
-
-      const lines = value.slice(lineStart, actualEnd).split('\n')
-      const prefixed = lines.map((line) => `${linePrefix}${line}`).join('\n')
-      const newValue = value.slice(0, lineStart) + prefixed + value.slice(actualEnd)
-      sourceApply(textarea, newValue, lineStart + prefixed.length)
-    },
-    [sourceApply],
-  )
-
   // ── Handler functions ───────────────────────────────────────────
 
   // Handle Markdown format button click — dispatch Lexical commands
@@ -282,79 +184,16 @@ export default function FormattingToolbar({
       // Source mode: manipulate textarea directly
       if (showSource && sourceTextareaRef?.current) {
         const textarea = sourceTextareaRef.current
-        switch (format.type) {
-          case 'bold':
-            sourceToggleWrap(textarea, '**', '**')
-            break
-          case 'italic':
-            sourceToggleWrap(textarea, '_', '_')
-            break
-          case 'h1':
-          case 'h2':
-          case 'h3':
-          case 'h4':
-          case 'h5':
-          case 'h6': {
-            const level = parseInt(format.type.slice(1))
-            const hashes = '#'.repeat(level) + ' '
-            sourcePrefixLines(textarea, hashes)
-            break
-          }
-          case 'ul':
-            sourcePrefixLines(textarea, '- ')
-            break
-          case 'ol':
-            sourcePrefixLines(textarea, '1. ')
-            break
-          case 'blockquote':
-            sourcePrefixLines(textarea, '> ')
-            break
-        }
+        const result = formatSource(sourceState(textarea), format.type)
+        if (result) sourceApply(textarea, result.value, result.cursor)
         return
       }
 
       // Rich text mode: dispatch Lexical commands
-      editor.update(() => {
-        let selection = $getSelection()
-        if (!$isRangeSelection(selection)) {
-          const root = $getRoot()
-          const firstChild = root.getFirstChild()
-          if (firstChild) {
-            firstChild.selectEnd()
-            selection = $getSelection()
-          }
-          if (!$isRangeSelection(selection)) return
-        }
-
-        switch (format.type) {
-          case 'bold':
-            editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'bold')
-            break
-          case 'italic':
-            editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'italic')
-            break
-          case 'h1':
-          case 'h2':
-          case 'h3':
-          case 'h4':
-          case 'h5':
-          case 'h6':
-            editor.dispatchCommand(INSERT_HEADING_COMMAND, format.type as HeadingTagType)
-            break
-          case 'ul':
-            editor.dispatchCommand(INSERT_UNORDERED_LIST_COMMAND, undefined)
-            break
-          case 'ol':
-            editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined)
-            break
-          case 'blockquote':
-            $setBlocksType(selection, () => $createQuoteNode())
-            break
-        }
-      })
+      formatEditor(editor, format.type)
       editor.focus()
     },
-    [editor, showSource, sourceTextareaRef, sourceToggleWrap, sourcePrefixLines]
+    [editor, showSource, sourceTextareaRef, sourceApply]
   )
 
   // Handle code block toggle
@@ -362,54 +201,15 @@ export default function FormattingToolbar({
     // Source mode: toggle inline backticks or insert fenced code block
     if (showSource && sourceTextareaRef?.current) {
       const textarea = sourceTextareaRef.current
-      const { selectionStart: start, selectionEnd: end, value } = textarea
-      const selected = value.slice(start, end)
-
-      if (selected) {
-        // Toggle inline code backticks on selection
-        sourceToggleWrap(textarea, '`', '`')
-      } else {
-        // Insert fenced code block
-        const before = value.slice(0, start)
-        const after = value.slice(end)
-        const needsNewlineBefore = before.length > 0 && !before.endsWith('\n') ? '\n' : ''
-        const needsNewlineAfter = after.length > 0 && !after.startsWith('\n') ? '\n' : ''
-        const block = `${needsNewlineBefore}\`\`\`\n\n\`\`\`${needsNewlineAfter}`
-        const newValue = before + block + after
-        // Place cursor inside the code block (after opening ```)
-        const cursorPos = before.length + needsNewlineBefore.length + 4 // after ```\n
-        sourceApply(textarea, newValue, cursorPos)
-      }
+      const result = codeSource(sourceState(textarea))
+      sourceApply(textarea, result.value, result.cursor)
       return
     }
 
     // Rich text mode
-    editor.update(() => {
-      const selection = $getSelection()
-      if (!$isRangeSelection(selection)) return
-
-      if (!selection.isCollapsed()) {
-        editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'code')
-        return
-      }
-
-      const anchorNode = selection.anchor.getNode()
-      const codeBlock = anchorNode.getParent()
-
-      if (codeBlock && $isCodeNode(codeBlock)) {
-        const text = codeBlock.getTextContent()
-        const paragraph = $createParagraphNode()
-        if (text) {
-          paragraph.append($createTextNode(text))
-        }
-        codeBlock.replace(paragraph)
-        paragraph.selectEnd()
-      } else {
-        $setBlocksType(selection, () => $createCodeNode())
-      }
-    })
+    toggleEditorCode(editor)
     editor.focus()
-  }, [editor, showSource, sourceTextareaRef, sourceToggleWrap, sourceApply])
+  }, [editor, showSource, sourceTextareaRef, sourceApply])
 
   // Handle list indent / outdent. Both surfaces confine the change to list
   // items: Markdown can't represent an indented paragraph, so indenting one
@@ -419,16 +219,7 @@ export default function FormattingToolbar({
       // Source mode: shift the selected lines in the textarea directly
       if (showSource && sourceTextareaRef?.current) {
         const textarea = sourceTextareaRef.current
-        const state = {
-          value: textarea.value,
-          start: textarea.selectionStart,
-          end: textarea.selectionEnd,
-        }
-        const unit = detectListIndentUnit(textarea.value)
-        const result =
-          direction === 'indent'
-            ? indentSourceLines(state, unit)
-            : outdentSourceLines(state, unit)
+        const result = indentSource(sourceState(textarea), direction)
         sourceApply(textarea, result.value, result.cursor)
         return
       }
@@ -457,16 +248,7 @@ export default function FormattingToolbar({
       // Source mode: apply the matching transform to the textarea by kind.
       if (showSource && sourceTextareaRef?.current) {
         const textarea = sourceTextareaRef.current
-        const state = { value: textarea.value, start: textarea.selectionStart, end: textarea.selectionEnd }
-        let result
-        if (delimiter.kind === 'linePrefix') {
-          result = toggleLinePrefix(state, delimiter.marker)
-        } else if (delimiter.kind === 'tagPrefix') {
-          result = insertTagPrefix(state, delimiter.open, delimiter.close)
-        } else {
-          const { prefix, suffix } = delimiterToPrefixSuffix(delimiter)
-          result = toggleWrap(state, prefix, suffix)
-        }
+        const result = delimitSource(sourceState(textarea), delimiter)
         sourceApply(textarea, result.value, result.cursor)
         return
       }
@@ -480,37 +262,10 @@ export default function FormattingToolbar({
 
   // Build the narration button from delimiters, and filter out any template
   // delimiter buttons whose delimiters match the narration delimiters
-  const { narrationButton, filteredDelimiters } = useMemo(() => {
-    if (!narrationDelimiters) {
-      return {
-        narrationButton: null,
-        filteredDelimiters: template?.delimiters ?? [],
-      }
-    }
-
-    const narPrefix = Array.isArray(narrationDelimiters) ? narrationDelimiters[0] : narrationDelimiters
-    const narSuffix = Array.isArray(narrationDelimiters) ? narrationDelimiters[1] : narrationDelimiters
-
-    const btn: TemplateDelimiter = {
-      kind: 'wrap',
-      name: 'Narration',
-      buttonName: 'Nar',
-      delimiters: narrationDelimiters,
-      style: 'qt-chat-narration',
-    }
-
-    // Remove any template delimiter whose delimiters match the narration delimiters
-    const filtered = (template?.delimiters ?? []).filter((d) => {
-      const { prefix, suffix } = delimiterToPrefixSuffix(d)
-      return prefix !== narPrefix || suffix !== narSuffix
-    })
-
-    return { narrationButton: btn, filteredDelimiters: filtered }
-  }, [narrationDelimiters, template])
-
-  const allDelimiters = narrationButton
-    ? [narrationButton, ...filteredDelimiters]
-    : filteredDelimiters
+  const allDelimiters = useMemo(
+    () => toolbarDelimiters(narrationDelimiters, template?.delimiters),
+    [narrationDelimiters, template],
+  )
   const hasDelimiters = !loadingTemplate && allDelimiters.length > 0
 
   const toolbarRef = useRef<HTMLDivElement>(null)
