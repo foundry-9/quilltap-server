@@ -112,6 +112,34 @@ test('the composer completes a name and an emoji, and sets an ellipsis', async (
   await expect(composer(page)).not.toContainText(':umbrella');
 });
 
+test('a pointer at rest where the command list opens picks nothing', async ({ page, instance, provider }) => {
+  const chatId = await makeChat(instance, 'Idle Hands');
+  speak(provider, OPENING);
+  await openChat(page, chatId, OPENING);
+  const commands = page.locator('.qt-typeahead-option');
+  const type = async () => {
+    await composer(page).press('ControlOrMeta+a');
+    await page.keyboard.type('/attach');
+    await expect(commands.nth(0)).toContainText('Attach file');
+    await expect(commands.nth(1)).toContainText('Attach from library');
+  };
+  // The pointer is left where the second command will be when the list opens again.
+  // It comes by way of the first: a page's first pointer event tells of no movement.
+  await type();
+  await commands.nth(0).hover();
+  await commands.nth(1).hover();
+  await expect(commands.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Escape');
+  await expect(commands).toHaveCount(0);
+  await type();
+  // The browser has seen what lies under the pointer.
+  await expect.poll(() => commands.nth(1).evaluate((row) => row.matches(':hover'))).toBe(true);
+  await expect(commands.nth(0)).toHaveAttribute('aria-selected', 'true');
+  const chooser = page.waitForEvent('filechooser');
+  await page.keyboard.press('Enter');
+  await chooser;
+});
+
 test('the header search finds a line in the chat and lights the words', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'The Emerald Affair');
   await page.clock.install();

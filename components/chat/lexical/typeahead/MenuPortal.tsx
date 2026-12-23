@@ -18,7 +18,7 @@ import type { RefObject } from 'react'
 
 import type { TypeaheadRow } from './types'
 // The option id lives in `lib/ui/typeahead.ts`, which the Angular menu shares (5.0 port).
-import { typeaheadOptionId } from '@/lib/ui/typeahead'
+import { pointerMoved, typeaheadOptionId } from '@/lib/ui/typeahead'
 
 export { typeaheadOptionId }
 
@@ -150,7 +150,10 @@ export function MenuPortal({
               event.preventDefault()
               onSelect(index)
             }}
-            onMouseEnter={() => onHighlight(index)}
+            // Not on entering: the list may have been drawn under a pointer at rest (#831).
+            onMouseMove={(event) => {
+              if (pointerMoved(event) && index !== selectedIndex) onHighlight(index)
+            }}
           >
             {row.glyph !== undefined && (
               <span className="qt-typeahead-option-glyph" aria-hidden="true">
