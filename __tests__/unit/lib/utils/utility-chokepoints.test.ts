@@ -417,7 +417,6 @@ const BLOCKS: Block[] = [
     baseline: {
       'server/routes/v1/chats/[id]/actions/retry-image-uncensored.ts': 1,
       'components/brahma-console/brahma-sql-tool-call.ts': 1,
-      'components/chat/ToolMessage.tsx': 1,
       'components/custom-tools/ProvingBench.tsx': 1,
       'lib/brahma-console/context-remap.ts': 1,
       'lib/calliope/proposals.ts': 2,

@@ -5,6 +5,8 @@ import type { InterventionHoldView, InterventionPreview, InterventionRunView } f
 
 import { byText, clearBody } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
+import { SALON_PIECES } from '../salon/salon-pieces';
+import { SALON_LOADERS } from '../salon/salon-places';
 import { SALON_PROVIDERS } from '../salon/salon-session';
 import { CHAT_ID, SalonServer, button, connectSession, openSalon, type SalonRequest } from '../salon/testing';
 import { HeldRolls } from './held-rolls';
@@ -14,7 +16,7 @@ import { HeldRolls } from './held-rolls';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [HeldRolls],
   template: `<qt-held-rolls />`,
-  providers: SALON_PROVIDERS,
+  providers: [...SALON_PROVIDERS, { provide: SALON_LOADERS, useValue: SALON_PIECES }],
 })
 class HoldingSalon {
   readonly session = connectSession();
@@ -239,6 +241,24 @@ describe('a roll Pascal holds', () => {
     button(dialog(), 'Re-ask').click();
     await until(() => expect(announced()).toContain('As re-asked.'));
     expect(bodies('intervention-reask')).toEqual([{ id: 'a', overrides: { state: 'info' } }]);
+  });
+
+  it('shows the oracle’s work while it is asked again', async () => {
+    const hold = holdOf('a');
+    hold.definition.hasLlm = true;
+    let answer = (_: unknown) => {};
+    const { until } = await open([hold], {
+      [`POST ${at('intervention-reask')}`]: () => new Promise((resolve) => (answer = resolve)),
+      [`GET /api/v1/system/agent-runs?scope=${CHAT_ID}`]: { runs: [{ id: 'r', scope: CHAT_ID, kind: 'carina', actor: 'Inez Marrow', subject: null, startedAt: 1, toolCalls: [], reasoning: '' }] },
+    });
+    const log = () => dialog().querySelector('[aria-label="Enquiries under way"]');
+    expect(log()).toBeNull();
+    button(dialog(), 'Re-ask').click();
+    await until(() => expect(log()?.textContent).toContain('Inez Marrow is looking into the matter'));
+    // In the flow of the dialog, not the band that crosses the Salon.
+    expect(log()!.className).toBe('qt-agent-run-log');
+    answer({ preview: previewOf(runOf({ message: 'As re-asked.' })), consults: [] });
+    await until(() => expect(log()).toBeNull());
   });
 
   it('shows the fresh answer with nothing changed (#244), in the place of one written by hand', async () => {

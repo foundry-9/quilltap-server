@@ -25,7 +25,8 @@ import { showErrorToast } from '@/lib/toast'
 import { apiFetch, apiErrorMessage, ApiFetchError } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { runBuiltInTool, cleanArgs } from '@/components/chat/run-tool-request'
-import { buildArguments, schemaDefaults, type ObjectSchema } from '@/components/chat/run-tool/schema-model'
+import { buildArguments, schemaDefaults } from '@/components/chat/run-tool/schema-model'
+import { CATEGORY_INFO, parameterSchema } from '@/lib/ui/salon/run-tool'
 import type { ToolFormChoices } from '@/lib/tools/operator-form/types'
 import { toolFormFields, toolFormLabels } from '@/lib/tools/operator-form/fields'
 import type { AvailableTool, ToolListResponse } from '@/lib/api/contract/responses/tools'
@@ -48,34 +49,8 @@ interface RunToolModalProps {
   initialTool?: { toolId: string; nonce: number } | null
 }
 
-/** Category display info */
-const CATEGORY_INFO: Record<string, { label: string; icon: string }> = {
-  media: { label: 'Media', icon: '🎨' },
-  memory: { label: 'Memory', icon: '🧠' },
-  search: { label: 'Search', icon: '🔍' },
-  project: { label: 'Project', icon: '📋' },
-  files: { label: 'Files', icon: '📁' },
-  help: { label: 'Help', icon: '📖' },
-  utility: { label: 'Utility', icon: '🔧' },
-  pascal: { label: "Pascal's Custom Tools", icon: '🎲' },
-  shell: { label: 'Shell', icon: '💻' },
-  plugin: { label: 'Plugin', icon: '🔌' },
-  wardrobe: { label: 'Wardrobe', icon: '👗' },
-  inventory: { label: 'Inventory', icon: '🎒' },
-  documents: { label: 'Documents', icon: '📄' },
-  photos: { label: 'Photos', icon: '🖼️' },
-  log: { label: 'Log', icon: '📓' },
-}
-
 const NO_CHOICES: ToolFormChoices = {}
 const NOTHING_PENDING: ReadonlySet<string> = new Set()
-
-/** The tool's parameters as an object schema, or null when it declares none. */
-function parameterSchema(tool: AvailableTool | null): ObjectSchema | null {
-  const params = tool?.parameters as { properties?: unknown } | undefined
-  if (!params || typeof params !== 'object' || !params.properties || typeof params.properties !== 'object') return null
-  return Object.keys(params.properties as Record<string, unknown>).length > 0 ? (params as ObjectSchema) : null
-}
 
 export default function RunToolModal({
   isOpen,

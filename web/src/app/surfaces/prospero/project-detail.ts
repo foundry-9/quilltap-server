@@ -123,6 +123,8 @@ import { injectProjectDetail } from './project-detail-data';
             (chosen)="detail.saveSetting($event)"
           />
           <qt-project-settings-card
+            [projectId]="project.id"
+            [projectName]="project.name"
             [instructions]="detail.instructions.value()"
             [dirty]="detail.instructions.dirty()"
             [expanded]="open.settings"

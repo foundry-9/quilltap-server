@@ -78,7 +78,11 @@ import { rowVirtualizer } from './transcript-virtualizer';
                     } @else {
                       <!-- Where nobody provides the chips (a spec), each announcement is drawn in full, so none is lost. -->
                       @for (member of row.item.members; track member.message.id) {
-                        <qt-message-row [message]="member.message" />
+                        @if (toolsPorted && member.message.role === 'TOOL') {
+                          <qt-salon-slot piece="tool-message" [with]="{ message: member.message, embedded: false }" />
+                        } @else {
+                          <qt-message-row [message]="member.message" />
+                        }
                       }
                     }
                   }

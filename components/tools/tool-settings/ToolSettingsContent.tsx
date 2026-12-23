@@ -17,6 +17,9 @@ import {
   buildToolHierarchy,
   collectGroupIds,
 } from './utils'
+import { describeNoRoom } from '@/lib/ui/tool-settings'
+
+export { describeNoRoom }
 
 // ============================================================================
 // Main Component
@@ -536,17 +539,6 @@ function TriStateCheckbox({ state, onChange, label, disabledReason }: Readonly<T
       )}
     </button>
   )
-}
-
-/**
- * Why a tool that is switched on was not offered on the last turn: the
- * answering model's context window had no room for it. Null when it was.
- */
-export function describeNoRoom(tool: Pick<AvailableTool, 'withheldForRoom'>): string | null {
-  const lostBy = tool.withheldForRoom
-  if (!lostBy || lostBy.length === 0) return null
-  const who = lostBy.map(({ characterName, modelName }) => `${characterName} (${modelName})`).join(', ')
-  return `Left out of the last turn for ${who}: the model's context window had no room for it.`
 }
 
 interface ToolToggleProps {
