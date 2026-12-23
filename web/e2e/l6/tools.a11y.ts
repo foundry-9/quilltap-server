@@ -10,7 +10,7 @@ import { LOCKPICK, command, dialog, diceCards, fileInGeneral, hasResult } from '
 const KNOWN: readonly KnownFinding[] = [
   {
     state: /^(a call under way|a call’s request and response|the dice|the list of tools|a tool’s form|the roster|a custom tool’s form)$/,
-    ui: 'react',
+    ui: 'both',
     rule: 'label-content-name-mismatch',
     target: /qt-chat-sidebar-collapsed-avatar|button\[title="(Percival Quoin|Ada Thimble) \(#2\)"\]/,
     reason: 'A character in the folded sidebar shows an initial and a turn number, which its accessible name does not begin with. L4 owns the sidebar.',
