@@ -84,6 +84,15 @@ export const SALON_DISGUISES = new InjectionToken<Signal<SalonDisguises>>('qt sa
 });
 
 /**
+ * Whether a person is writing somewhere already, or has a dialog open. The end
+ * of a reply gives the composer the focus; taken from a line being edited, or
+ * from a dialog, the next words would go in the wrong place, as they do in React.
+ */
+function isTypingElsewhere(): boolean {
+  return !!document.activeElement?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"]');
+}
+
+/**
  * One open chat, and everything drawn from it: the state `SalonView` holds in
  * React, without its markup. The Salon's view provides it (with the services
  * it is made of, `SALON_PROVIDERS`) and calls {@link connect} once; every piece
@@ -302,7 +311,9 @@ export class SalonSession {
     this.chatIdState.set(chatId);
     this.data.connect(chatId);
     this.composer.connect(chatId);
-    const focusComposer = () => this.composer.focus({ preventScroll: true });
+    const focusComposer = () => {
+      if (!isTypingElsewhere()) this.composer.focus({ preventScroll: true });
+    };
     this.streams.connect({
       chatId,
       isMultiChar: this.isMultiChar,

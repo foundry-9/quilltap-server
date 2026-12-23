@@ -115,6 +115,21 @@ describe('a line of the transcript', () => {
     expect(server.asked('PUT', '/api/v1/messages/m-1')[0].body).toEqual({ content: 'At ten.', regenerateMemories: false });
   });
 
+  // React gives the composer the focus when a reply ends, wherever a person is writing.
+  it('keeps the caret in the line being edited when a reply ends', async () => {
+    const { row, session, until } = await show([message('m-1', 'USER', 'At nine.')]);
+    const focus = vi.spyOn(session.composer, 'focus');
+    button(row('m-1'), 'Edit message').click();
+    await until(() => expect(row('m-1').querySelector('textarea')).not.toBeNull());
+    row('m-1').querySelector('textarea')!.focus();
+    await session.streams.continueAs('seat-percival');
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(focus).not.toHaveBeenCalled();
+    row('m-1').querySelector('textarea')!.blur();
+    await session.streams.continueAs('seat-percival');
+    await vi.waitFor(() => expect(focus).toHaveBeenCalled());
+  });
+
   it('offers Resend, with the reason, only on a last line nobody answered', async () => {
     const { row, session, until } = await show([message('m-1', 'USER', 'One.'), message('m-2', 'ASSISTANT', 'Two.'), message('m-3', 'USER', 'Three?')]);
     session.streams.turnError.set({ message: 'The line is down.' });
