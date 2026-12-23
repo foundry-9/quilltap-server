@@ -1,7 +1,7 @@
 import type { RouteAnswer } from '../../../testing/query-harness';
 import { clearBody, pressMouse } from '../../../testing/dom';
 import { button, field, hasButton, mountSettings, type } from '../../settings/spec-harness';
-import { EDITOR_ROUTES, choose, dialog, maybeField, sent, toasts, words } from '../spec-kit';
+import { EDITOR_ROUTES, PROVIDERS, choose, dialog, maybeField, sent, toasts, words } from '../spec-kit';
 import { ProfileEditorHost } from './profile-editor-host';
 import type { ProfileKind } from '@/lib/profiles/kinds';
 import type { ProfileRowOfKind } from './profile-editor';
@@ -405,6 +405,29 @@ describe('qt-profile-editor-host', () => {
       await until(() => expect(dialog()).toBeNull());
       expect(announced()).toHaveLength(0);
     });
+  });
+
+  it('draws a provider’s own options, and one of them may turn the model into free text', async () => {
+    const schema = {
+      groups: [{ title: 'House Options', fields: [
+        { key: 'useCustomModel', label: 'Name the model by hand', type: 'boolean', default: false, affects: 'modelInput' },
+        { key: 'verbosity', label: 'Verbosity', type: 'enum', default: 'low', enumValues: [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }] },
+      ] }],
+    };
+    const { until, requests } = await openNew('connection', 'OLLAMA', {
+      'GET /api/v1/providers': { providers: PROVIDERS.map((row) => (row.name === 'OLLAMA' ? { ...row, optionsSchema: schema } : row)) },
+      'POST /api/v1/models': { models: ['qwen3', 'gemma'], modelsWithInfo: [] },
+    });
+    button('Fetch Models').click();
+    await until(() => expect(document.querySelector('select[id$="-model"]')).not.toBeNull());
+    field('Name the model by hand').click();
+    await until(() => expect(field<HTMLInputElement>('Model *').tagName).toBe('INPUT'));
+    expect(document.querySelectorAll('datalist option')).toHaveLength(2);
+    choose('Verbosity', 'high');
+    type(field<HTMLInputElement>('Model *'), 'a/model-of-my-own');
+    await until(() => expect(button('Create Profile').disabled).toBe(false));
+    button('Create Profile').click();
+    await until(() => expect(sent(requests, SAVE)[0]).toMatchObject({ modelName: 'a/model-of-my-own', parameters: { useCustomModel: true, verbosity: 'high' } }));
   });
 
   // The sentences React writes with JSX entities, which the census cannot match (web/port/L22/divergences.md).
