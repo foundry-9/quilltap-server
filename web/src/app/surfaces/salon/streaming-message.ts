@@ -10,7 +10,8 @@ import { notPortedSentence } from '../../workspace/doors';
 import { MessageAvatar } from './message-avatar';
 import { MessageBody } from './message-body';
 import { SalonSession } from './salon-session';
-import { SalonSlot, isPiecePorted } from './salon-slot';
+import { injectPiecePorted } from './salon-places';
+import { SalonSlot } from './salon-slot';
 
 /**
  * A reply being awaited or arriving: the port of `StreamingMessage`. The tool
@@ -73,7 +74,7 @@ export class StreamingMessage {
 
   protected readonly session = inject(SalonSession);
   protected readonly notPorted = notPortedSentence;
-  protected readonly toolsPorted = isPiecePorted('pending-tool-calls');
+  protected readonly toolsPorted = injectPiecePorted('pending-tool-calls');
   protected readonly patterns = computed(() => this.session.template()?.renderingPatterns);
   protected readonly detection = computed(() => this.session.template()?.dialogueDetection);
   protected readonly parts = computed(() => buildStreamingParts(this.content(), this.batches()));

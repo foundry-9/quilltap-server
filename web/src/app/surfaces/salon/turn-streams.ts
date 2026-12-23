@@ -27,7 +27,7 @@ import { postOpening, postStorytellerRun, postTurn, requestRaiseHand, requestSto
 import { ToastService } from '../../ui/toast.service';
 import { SalonChatData } from './chat-data';
 import { LiveTools } from './live-tools';
-import { isPiecePorted } from './salon-slot';
+import { injectPiecePorted } from './salon-places';
 import { frameBuffer } from './streaming-buffers';
 
 /** The four kinds of turn stream the Salon opens, each a request over the one {@link TurnStreams.run}. */
@@ -122,6 +122,8 @@ export class TurnStreams {
   private readonly data = inject(SalonChatData);
   private readonly tools = inject(LiveTools);
   private readonly toasts = inject(ToastService);
+  /** Resume, Next Round and the seats are in the drawer (L4): until it is there, nobody is sent to it. */
+  private readonly drawer = injectPiecePorted('sidebar');
   private host!: TurnStreamHost;
 
   readonly streaming = signal(false);
@@ -692,8 +694,7 @@ export class TurnStreams {
 
   /** Say why the room has gone quiet, where it would otherwise look broken (bugs 123 and 137, #672). */
   private announceQuietRoom(event: { reason: string; paused: boolean; heldUserTurn?: boolean }): void {
-    // Resume, Next Round and the seats are in the drawer (L4): until it is there, nobody is sent to it.
-    const drawer = isPiecePorted('sidebar');
+    const { drawer } = this;
     if (event.reason === 'turn_complete') {
       if (this.roundCloseAnnounced) return;
       this.roundCloseAnnounced = true;

@@ -2,7 +2,7 @@ import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, Injectable, Injector, inject, signal, type Type } from '@angular/core';
 
 import { NotPortedNotice } from '../../workspace/doors';
-import { SALON_DIALOGS, SALON_DIALOG_NAMES, type SalonDialogId } from './salon-pieces';
+import { SALON_DIALOG_NAMES, SALON_LOADERS, type SalonDialogId } from './salon-places';
 
 /** The dialog a component is, as it sees itself: what it was opened with, and how it closes. */
 export class SalonDialogRef<Payload = unknown> {
@@ -27,14 +27,15 @@ interface OpenDialog {
 export class SalonDialogs {
   private readonly injector = inject(Injector);
   private readonly notice = inject(NotPortedNotice);
+  private readonly loaders = inject(SALON_LOADERS).dialogs;
   readonly open$ = signal<readonly OpenDialog[]>([]);
 
   isPorted(id: SalonDialogId): boolean {
-    return id in SALON_DIALOGS;
+    return id in this.loaders;
   }
 
   async open(id: SalonDialogId, payload?: unknown): Promise<void> {
-    const load = SALON_DIALOGS[id];
+    const load = this.loaders[id];
     if (!load) {
       this.notice.say(SALON_DIALOG_NAMES[id]);
       return;

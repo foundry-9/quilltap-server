@@ -15,7 +15,8 @@ import { notPortedSentence } from '../../workspace/doors';
 import { AutoScroll } from './auto-scroll';
 import { MessageRow } from './message-row';
 import { SalonSession } from './salon-session';
-import { SalonSlot, isPiecePorted } from './salon-slot';
+import { injectPiecePorted } from './salon-places';
+import { SalonSlot } from './salon-slot';
 import { StreamingMessage } from './streaming-message';
 import { rowVirtualizer } from './transcript-virtualizer';
 
@@ -116,8 +117,8 @@ export class Transcript {
   protected readonly streams = this.session.streams;
   protected readonly scroll = inject(AutoScroll);
   protected readonly notPorted = notPortedSentence;
-  protected readonly toolsPorted = isPiecePorted('tool-message');
-  protected readonly announcementsPorted = isPiecePorted('announcement-group');
+  protected readonly toolsPorted = injectPiecePorted('tool-message');
+  protected readonly announcementsPorted = injectPiecePorted('announcement-group');
 
   private readonly scroller = viewChild.required<ElementRef<HTMLElement>>('scroller');
   private readonly end = viewChild.required<ElementRef<HTMLElement>>('end');

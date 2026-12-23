@@ -23,7 +23,8 @@ import { MessageBody } from './message-body';
 import { MessageEditor } from './message-editor';
 import { SalonPictures } from './salon-pictures';
 import { SalonSession } from './salon-session';
-import { SalonSlot, isPiecePorted } from './salon-slot';
+import { injectPiecePorted } from './salon-places';
+import { SalonSlot } from './salon-slot';
 
 const NO_MENTIONS: readonly MentionChipData[] = [];
 
@@ -231,8 +232,8 @@ export class MessageRow {
   protected readonly pictures = inject(SalonPictures);
   protected readonly imagesHidden = inject(IMAGES_HIDDEN);
   protected readonly notPorted = notPortedSentence;
-  protected readonly toolsPorted = isPiecePorted('tool-message');
-  protected readonly courierPorted = isPiecePorted('courier');
+  protected readonly toolsPorted = injectPiecePorted('tool-message');
+  protected readonly courierPorted = injectPiecePorted('courier');
   protected readonly noMentions = NO_MENTIONS;
 
   protected readonly role = computed(() => messageRowRole(this.message()));

@@ -118,7 +118,7 @@ Each has a spec, named here.
 
 ## Until the other lanes land
 
-The registries in `salon-pieces.ts` name every slot and dialog, its lane and its inputs. What a person sees meanwhile:
+`salon-places.ts` names every slot and dialog, its lane and its inputs; a lane adds its component to `salon-pieces.ts`. What a person sees meanwhile:
 
 - **Staff announcements are drawn in full, in the column** (L5: the folded chips, the bar at the head of an open one, and the Call Board beside the lines). None is hidden. The two flows of `web/e2e/l9/` that start from a folded announcement are declared `notPortedYet` on L5.
 - **A tool's result, and what a tool is doing, is a sentence that says it is not ported** (L6). So is a turn carried by the Courier (L5).

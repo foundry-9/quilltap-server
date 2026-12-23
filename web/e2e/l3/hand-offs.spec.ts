@@ -1,6 +1,6 @@
 /**
  * What other lanes draw in the Salon's slots (5.0 port, lane L3; the slots are
- * in `web/src/app/surfaces/salon/salon-pieces.ts`). Each runs on React and is
+ * in `web/src/app/surfaces/salon/salon-places.ts`). Each runs on React and is
  * declared for the lane that fills its slot on Angular.
  */
 
