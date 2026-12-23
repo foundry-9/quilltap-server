@@ -1,0 +1,111 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { clearBody } from '../../testing/dom';
+import { jsonResponse } from '../../testing/query-harness';
+import { SalonServer, message, seat } from '../salon/testing';
+import { RoomSeats } from './room-seats';
+import { act, openRoom } from './testing';
+
+// Mirrors `__tests__/unit/app/salon/hooks/useImpersonation.test.ts`.
+
+const TAKE = act('impersonate');
+const STOP = act('stop-impersonate', 'DELETE');
+const TAKEN = { impersonatingParticipantIds: ['seat-percival'], activeTypingParticipantId: 'seat-percival' };
+const PERCIVAL = seat('seat-percival', 'Percival Quoin', 'llm', { connectionProfile: { id: 'profile-1', name: 'Slow', provider: 'X', modelName: 'tortoise' } });
+const ADA = seat('seat-ada', 'Ada Thimble', 'user');
+
+async function open(answers: Record<string, unknown> = {}, chat: object = {}) {
+  const server = new SalonServer([message('m-1', 'ASSISTANT', 'Good evening.')], { participants: [ADA, PERCIVAL], ...chat } as object, answers);
+  const room = await openRoom();
+  return { ...room, server, seats: room.get(RoomSeats) };
+}
+
+afterEach(() => {
+  clearBody();
+  localStorage.clear();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('taking a seat', () => {
+  it('is an overlay: the seat stays its model’s, and the operator has the floor as them', async () => {
+    const { seats, session, toasts } = await open({ [TAKE]: TAKEN });
+    await seats.take('seat-percival');
+    expect(session.impersonatingParticipantIds()).toEqual(['seat-percival']);
+    expect(session.activeTypingParticipantId()).toBe('seat-percival');
+    expect(session.turnSelection()?.nextSpeakerId).toBe('seat-percival');
+    expect(session.participantsAsBase().find((p) => p.id === 'seat-percival')?.controlledBy).toBe('llm');
+    expect(toasts.success).toHaveBeenCalledWith('Now speaking as Percival Quoin');
+  });
+
+  it('keeps the floor through another read of the chat, until the next line', async () => {
+    const { seats, session, server, until } = await open({ [TAKE]: TAKEN });
+    await seats.take('seat-percival');
+    server.chat = { ...server.chat, ...TAKEN, messages: [...server.chat.messages, message('m-2', 'ASSISTANT', 'Enter, quietly.', { systemSender: 'host' })] } as never;
+    await session.data.fetchChat();
+    await until(() => expect(session.messages()).toHaveLength(2));
+    expect(session.turnSelection()?.nextSpeakerId).toBe('seat-percival');
+    expect(session.activeTypingParticipantId()).toBe('seat-percival');
+
+    server.chat = { ...server.chat, messages: [...server.chat.messages, message('m-3', 'USER', 'I never touched it.', { participantId: 'seat-percival' })] } as never;
+    await session.data.fetchChat();
+    await until(() => expect(session.turnSelection()?.nextSpeakerId).not.toBe('seat-percival'));
+  });
+
+  it('is not undone by a read of the chat that was already under way', async () => {
+    const { seats, session, server } = await open({ [TAKE]: TAKEN });
+    const before = server.chat;
+    let release = (): void => {};
+    let reads = 0;
+    server.answers['GET /api/v1/chats/chat-1'] = async () => {
+      reads += 1;
+      if (reads > 1) return { chat: { ...before, ...TAKEN } };
+      await new Promise<void>((resolve) => (release = resolve));
+      return { chat: { ...before, impersonatingParticipantIds: [] } };
+    };
+    const reading = session.data.fetchChat();
+    await seats.take('seat-percival');
+    release();
+    await reading;
+    expect(reads).toBe(2);
+    expect(session.chat()?.impersonatingParticipantIds).toEqual(['seat-percival']);
+  });
+
+  it('leaves the turn where it is when the server refuses', async () => {
+    const { seats, session, toasts } = await open({ [TAKE]: () => jsonResponse({ error: 'Participant is not active or silent' }, 400) });
+    const turn = session.turnSelection();
+    await seats.take('seat-percival');
+    expect(session.turnSelection()).toBe(turn);
+    expect(session.impersonatingParticipantIds()).toEqual([]);
+    expect(toasts.error).toHaveBeenCalledWith('Participant is not active or silent');
+  });
+
+  it('asks first in an autonomous room, and nothing happens on a no', async () => {
+    const { seats, server, confirm, session } = await open({ [TAKE]: TAKEN }, { chatType: 'autonomous' });
+    confirm.mockResolvedValueOnce(false);
+    const turn = session.turnSelection();
+    await seats.take('seat-percival');
+    expect(server.asked('POST', '/api/v1/chats/chat-1?action=impersonate')).toHaveLength(0);
+    expect(session.turnSelection()).toBe(turn);
+    await seats.take('seat-percival');
+    expect(server.asked('POST', '/api/v1/chats/chat-1?action=impersonate')[0].body).toEqual({ participantId: 'seat-percival', convertToSalon: true });
+  });
+});
+
+describe('giving a seat back', () => {
+  it('goes to its model', async () => {
+    const { seats, session, server, toasts } = await open({ [TAKE]: TAKEN, [STOP]: { impersonatingParticipantIds: [], activeTypingParticipantId: null } });
+    await seats.take('seat-percival');
+    await seats.release('seat-percival');
+    expect(session.impersonatingParticipantIds()).toEqual([]);
+    expect(server.asked('DELETE', '/api/v1/chats/')[0].body).toEqual({ participantId: 'seat-percival' });
+    expect(toasts.success).toHaveBeenCalledWith('Stopped speaking as Percival Quoin');
+  });
+
+  it('asks which model when it has none', async () => {
+    const { seats, server, opened } = await open({}, { participants: [ADA, seat('seat-percival', 'Percival Quoin')] });
+    await seats.release('seat-percival');
+    expect(opened).toHaveBeenCalledWith('select-llm-profile', { participantId: 'seat-percival' });
+    expect(server.asked('DELETE', '/api/v1/chats/')).toHaveLength(0);
+  });
+});

@@ -5,15 +5,17 @@
  */
 
 import { expect, test } from '../support/harness';
-import { PLAYED, THIRD, VOICED, card, line, makeCharacter, makeChat, openChat, openDrawer, openSection, quiet, seatOf, speak } from './support';
+import { PLAYED, VOICED, card, line, makeCharacter, makeChat, openChat, openDrawer, openSection, quiet, seatOf, speak } from './support';
 
+/** Nobody else's name: the characters of the other specs stay in the instance. */
+const NEWCOMER = 'Eudora Finch';
 const OPENING = 'The kettle is on.';
 
 test('a character is added, packs in the Green Room, and is removed', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'A Third Cup');
-  const mabel = await makeCharacter(instance, THIRD);
-  const { json } = await instance.api<{ item: { id: string } }>(`/api/v1/characters/${mabel}/inventory`, { method: 'POST', body: { name: 'opera glasses' } });
-  await instance.api(`/api/v1/characters/${mabel}/inventory`, { method: 'POST', body: { name: 'stuffed owl' } });
+  const newcomer = await makeCharacter(instance, NEWCOMER);
+  const { json } = await instance.api<{ item: { id: string } }>(`/api/v1/characters/${newcomer}/inventory`, { method: 'POST', body: { name: 'opera glasses' } });
+  await instance.api(`/api/v1/characters/${newcomer}/inventory`, { method: 'POST', body: { name: 'stuffed owl' } });
   speak(provider, OPENING);
   const ordinary = provider.reply;
   provider.reply = (body) =>
@@ -25,32 +27,32 @@ test('a character is added, packs in the Green Room, and is removed', async ({ p
   const dialog = page.getByRole('dialog', { name: 'Add Character to Chat' });
   await expect(dialog.getByRole('button', { name: new RegExp(VOICED) })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Add Character', exact: true })).toBeDisabled();
-  await dialog.getByRole('textbox', { name: 'Search characters' }).fill('thrush');
-  await dialog.getByRole('button', { name: new RegExp(THIRD) }).click();
+  await dialog.getByRole('textbox', { name: 'Search characters' }).fill('eudora');
+  await dialog.getByRole('button', { name: new RegExp(NEWCOMER) }).click();
   await expect(dialog.getByRole('combobox', { name: 'Controlled By' })).not.toHaveValue('');
   await dialog.getByRole('radio', { name: /^Let character choose/ }).check();
   await dialog.getByRole('button', { name: 'Add Character', exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText(`${THIRD} has joined the chat`).first()).toBeVisible();
+  await expect(page.getByText(`${NEWCOMER} has joined the chat`).first()).toBeVisible();
 
-  const greenRoom = page.getByRole('region', { name: `${THIRD} arrives` });
+  const greenRoom = page.getByRole('region', { name: `${NEWCOMER} arrives` });
   await expect(greenRoom).toContainText('— the curtain is up.');
   await greenRoom.getByRole('button', { name: /the curtain is up/ }).click();
-  await expect(greenRoom).toContainText(`${THIRD} carries opera glasses`);
+  await expect(greenRoom).toContainText(`${NEWCOMER} carries opera glasses`);
   await expect(greenRoom).not.toContainText('stuffed owl');
   // Closed, it is a card at the head of its part of the conversation, record and all.
   await greenRoom.getByRole('button', { name: /^Close the Green Room/ }).click();
   await expect(greenRoom.getByRole('button', { name: /^Close the Green Room/ })).toHaveCount(0);
   await greenRoom.getByRole('button', { name: /the curtain is up/ }).click();
-  await expect(greenRoom).toContainText(`${THIRD} carries opera glasses`);
+  await expect(greenRoom).toContainText(`${NEWCOMER} carries opera glasses`);
 
-  await expect(card(page, THIRD)).toBeVisible();
-  await card(page, THIRD).getByRole('button', { name: `Remove ${THIRD} from chat` }).click();
+  await expect(card(page, NEWCOMER)).toBeVisible();
+  await card(page, NEWCOMER).getByRole('button', { name: `Remove ${NEWCOMER} from chat` }).click();
   const ask = page.getByRole('alertdialog');
-  await expect(ask).toContainText(`Remove ${THIRD} from this chat?`);
+  await expect(ask).toContainText(`Remove ${NEWCOMER} from this chat?`);
   await ask.getByRole('button', { name: 'Remove from chat' }).click();
-  await expect(page.getByText(`${THIRD} has been removed from the chat`)).toBeVisible();
-  await expect.poll(async () => (await seatOf(instance, chatId, THIRD))?.status ?? 'removed').toBe('removed');
+  await expect(page.getByText(`${NEWCOMER} has been removed from the chat`)).toBeVisible();
+  await expect.poll(async () => (await seatOf(instance, chatId, NEWCOMER))?.status ?? 'removed').toBe('removed');
   // With one character left to answer, there is nobody to spare.
   await expect(card(page, VOICED).getByRole('button', { name: `Remove ${VOICED} from chat` })).toHaveCount(0);
 });

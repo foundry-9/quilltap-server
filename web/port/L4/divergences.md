@@ -1,0 +1,90 @@
+# L4 — The Salon: participants and the room: what the census still lists, and where Angular differs from React
+
+The specs are in `web/src/app/surfaces/salon-room/` and `web/e2e/l4/`.
+
+## Census lines
+
+Each line is one the census prints for L4 (`npx tsx scripts/port-census.ts L4`), with its reason (spec 2 §5.9).
+
+Requested by another file of the port, outside the lane's directory, or built in a template:
+
+- `api: /api/v1/chats` — the census reads it from the export's address, whose chat id and action are filled in when it is asked (`organize-section.ts`). `chat-sidebar.spec.ts`, "asks the server for the chat’s two exports", sees both.
+- `api: /api/v1/chats/[id]?action=export` — as above.
+- `api: /api/v1/chats/[id]?action=export-markdown` — as above, and `web/e2e/l4/places.spec.ts` saves the file.
+- `api: /api/v1/chats/[id]?action=add-participant` — `data/salon-turn.ts` asks it, since the answer is a stream. `dialogs.spec.ts`, "brings them in, tells the Green Room, and closes".
+- `api: /api/v1/chats/[id]?action=bulk-reattribute` — asked through `lib/ui/salon/chat-actions.ts`'s helper. `dialogs.spec.ts`, "counts the lines, and gives them to another".
+- `api: /api/v1/chats/[id]?action=impersonation-voice-preview` — asked through the same helper. `voice-rehearsal.spec.ts`, "restates at once under always, and sends what was said".
+- `api: /api/v1/chats/[id]?action=toggle-avatar-generation` — asked by `RoomControls` (`surfaces/salon/room-controls.ts`, L3).
+- `api: /api/v1/files/[id]?action=thumbnail` — the picture of an Atlas entry in Concepts Named, whose address `concepts-named.ts` builds in its template.
+- `key: invalidate chats.detail` — nothing in the Angular Salon reads the chat under that key; it is read again with `SalonChatData.fetchChat`. The autonomous rooms' list is invalidated as in React.
+
+Given to a component as an input, which the census does not read:
+
+- `string: All Whispers` — `visibility-section.ts`.
+- `string: Hide private whispers` — `visibility-section.ts`.
+- `string: Show all whispers` — `visibility-section.ts`.
+- `string: Shared Vaults` — `visibility-section.ts`. `web/e2e/l4/places.spec.ts` turns the switch.
+- `string: Characters may read each other’s vaults (read-only) and the results are public to the chat. Click to lock.` — `visibility-section.ts`.
+- `string: Each character’s vault is private; results from doc_* reads are whispered to the caller. Click to let them peek at each other’s dossiers.` — `visibility-section.ts`.
+- `string: Turn Skipping` — `visibility-section.ts`.
+- `string: Characters may pass their turn. Click to require everyone to speak.` — `visibility-section.ts`.
+- `string: Every selected character must speak. Click to allow passing.` — `visibility-section.ts`.
+- `string: When on, characters may pass a turn with a Host note when they have nothing to add, and the Skip button posts a Host note too. NULL/on is the default.` — `visibility-section.ts`.
+
+An entity in React's source, or broken in another place; the same on screen:
+
+- `string: &apos;s name exactly as typed (Cmd/Ctrl+Enter). Ask for a restatement only if you want` — `voice-dialog.ts`.
+- `string: Aurora&apos;s Core Whisper` — `visibility-section.ts`.
+- `string: Describe the NPC&rsquo;s personality and characteristics. Used as both description and personality.` — `create-npc-dialog.ts`.
+- `string: Describe the NPC&rsquo;s physical appearance.` — `create-npc-dialog.ts`.
+- `string: Please create one in Settings &rarr; Connection Profiles.` — `select-llm-profile-dialog.ts`.
+- `string: The Host tells the newcomer how they came to join &mdash; but only one who arrives without the chat&rsquo;s history. Grant history access above and this note is set aside.` — `add-character-dialog.ts`.
+- `string: The Story&rsquo;s Clock` — `chat-section.ts`. `web/e2e/l4/places.spec.ts` sets it.
+
+Never seen in React either, but for the first:
+
+- `string: Failed (HTTP` — the words for a refusal with no sentence in it; Angular has the shared helper's, "Failed to restate the line in character".
+- `string: No messages match the selected criteria` — the button that would say it is disabled when there are none.
+- `string: Please enter a description for the NPC` — the same: Create NPC is disabled without one.
+- `string: Please enter a name for the NPC` — the same.
+- `string: Please select a character and connection profile` — the same: Add Character is disabled without both.
+- `string: Please select a connection profile` — the same, in Create NPC and in the hand-off.
+- `string: Please select both source and target participants` — the same, in Bulk Replace.
+- `string: Pause` — the plain Pause button of the drawer, drawn only where the turn-mode control is not. The Salon, its one caller, always gives the control.
+- `string: Resume` — the same button.
+
+Lane L5's, in a marked place of `voice-dialog.ts` (`ui/voice-rewrite-review-panel.ts`):
+
+- `string: Generating in character…` — the panel's.
+- `string: What` — the start of its heading and of its field's name.
+- `string: will say` — the end of them.
+
+## What React says or keeps wrongly, and Angular does not
+
+- **The floor.** A person presses *Speak as Percival* and types; a read of the chat lands meanwhile (a turn that has just closed, a background job's line). React works the turn out again from the transcript, gives it to the operator's other seat, and the composer follows it: the line goes out under the other character's name, and *In Their Own Words* is passed by, since the seat now speaking is not one taken over. Angular keeps the floor with the seat taken until somebody says the next line (`SalonSession.takeFloor`). `room-seats.spec.ts`, "keeps the floor through another read of the chat, until the next line". `web/e2e/l4/room.spec.ts` and `voice.spec.ts` wait for the network to be quiet, so that React passes them.
+- **A read already under way does not undo a seat taken or given back.** React applies whichever answer lands last, so a character given back can show *Speaking as* again until the next read. Angular makes such a read again (`SalonChatData.outdateReads`). `room-seats.spec.ts`, "is not undone by a read of the chat that was already under way".
+- **A character who has left the chat is shown as Removed.** Their card stays in the drawer in both. React's select has no such choice, so the browser shows *Active*. `participants-section.spec.ts`, "says that a character has left, where React’s select says Active".
+- **A seat that was not taken is not given the turn.** When the server refuses, or the operator says no to turning an autonomous room into a chat, React still shows the turn as that character's. `room-seats.spec.ts`, "leaves the turn where it is when the server refuses" and "asks first in an autonomous room, and nothing happens on a no".
+- **A refused Queue or Dequeue puts back the queue alone.** React puts back the whole turn as it was before the request, over whatever happened meanwhile; and a summons refused because somebody is speaking leaves the character first in the queue on screen. `room-turns.spec.ts` has a test for each.
+- **In Their Own Words loses nothing.** `voice-rehearsal.spec.ts` has a test for each.
+  - While somebody speaks, Send says so and the dialog stays. React closes it, and what was written in it is gone.
+  - Words and files put in the composer during the review come back once the line has gone. React clears them.
+  - The line goes out under the seat it was reviewed for, though the composer has been pointed at another, and not at all when that seat is no longer the operator's.
+  - A second Send does not throw away a review that has been worked on. The sentence is new: "Your last line is still under review. Send it, or put it away, and this one may follow."
+- **A scene typed in the drawer is there when its section is opened again.** React drops it when another section is opened or the drawer is folded. `chat-sidebar.spec.ts`, "keeps a scene that was typed when its section is folded".
+- **Add Character asks before it throws away a join scenario.** A stray press on React's backdrop loses it. `dialogs.spec.ts`, "asks before a join scenario that was typed is thrown away".
+- **"Take over a character" takes somebody who is there.** When the one picked has left, React's button still asks for them. `notices.spec.ts`, "takes the first when the one picked has gone".
+
+## Until the other lanes land
+
+- **The restated line is not drawn** (L5). In the review of *In Their Own Words* the place for `qt-voice-rewrite-review-panel` holds a comment, `SEAM`, and until the panel is put there a restatement can be sent without having been seen or edited.
+- **Rebuild summary and Delete Memories say they are not ported** (L7). `room-housekeeping.ts` is what L7 provides beside the Salon's services.
+- **Whisper** (L5) opens with `{ participantId, name }`; the gallery (L6) and search and replace open by name.
+- **The formatting toolbar** in the Markdown fields of the dialogs is L8's.
+
+## Found on both UIs, and kept
+
+- **Create New NPC and Summon from Lore are hidden when every character is already in the chat,** which is when they are most wanted.
+- **A second character of the operator's own has a model's buttons on its card** (Speak as, Remove), where the first has Skip.
+- **Concepts Named shows its small pictures** when pictures are hidden.
+- **The link to a character in the toolbar and the folded strip's faces** have names that do not begin with the initial they show; **the speaker selector's listbox has no name** (`web/e2e/l4/room.a11y.ts`).

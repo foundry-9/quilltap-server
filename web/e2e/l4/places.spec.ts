@@ -4,8 +4,8 @@
  * drawer's sections and width, and the drawer in a narrow window.
  */
 
-import { expect, test, type Instance } from '../support/harness';
-import { PLAYED, THIRD, VOICED, card, composer, drawer, kept, line, makeChat, openChat, openDrawer, openSection, speak } from './support';
+import { expect, test } from '../support/harness';
+import { PLAYED, THIRD, VOICED, card, composer, drawer, kept, line, makeChat, makeRoom, openChat, openDrawer, openSection, speak } from './support';
 
 const OPENING = 'The kettle is on.';
 
@@ -31,22 +31,6 @@ test('a chat with no seat for the operator offers them one', async ({ page, inst
   await expect(composer(page)).toHaveText('Half a thought');
   await expect(page.getByRole('img', { name: `Speaking as ${VOICED}` })).toBeVisible();
 });
-
-async function makeRoom(instance: Instance, title: string): Promise<string> {
-  const chatId = await makeChat(instance, `${title}, before`, [THIRD]);
-  const { participants } = await kept(instance, chatId);
-  const { json } = await instance.api<{ chat: { id: string } }>('/api/v1/chats', {
-    method: 'POST',
-    body: {
-      title,
-      chatType: 'autonomous',
-      participants: participants
-        .filter((seat) => seat.controlledBy === 'llm')
-        .map((seat) => ({ type: 'CHARACTER', characterId: seat.character!.id, connectionProfileId: seat.connectionProfile!.id })),
-    },
-  });
-  return json!.chat.id;
-}
 
 test('an autonomous room has its controls where the composer would be, until the operator steps in', async ({ page, instance, provider }) => {
   speak(provider, 'And another thing.');

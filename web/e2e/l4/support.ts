@@ -3,6 +3,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
 import type { Instance } from '../support/harness';
+import { makeChat } from '../l3/support';
 
 export { PLAYED, VOICED, composer, line, latch, makeChat, openChat, quiet, say, speak } from '../l3/support';
 
@@ -62,4 +63,21 @@ export async function seatOf(instance: Instance, chatId: string, name: string): 
 export async function makeCharacter(instance: Instance, name: string): Promise<string> {
   const { json } = await instance.api<{ character: { id: string } }>('/api/v1/characters', { method: 'POST', body: { name } });
   return json!.character.id;
+}
+
+/** An autonomous room of two characters. It sets off by itself. */
+export async function makeRoom(instance: Instance, title: string): Promise<string> {
+  const chatId = await makeChat(instance, `${title}, before`, [THIRD]);
+  const { participants } = await kept(instance, chatId);
+  const { json } = await instance.api<{ chat: { id: string } }>('/api/v1/chats', {
+    method: 'POST',
+    body: {
+      title,
+      chatType: 'autonomous',
+      participants: participants
+        .filter((seat) => seat.controlledBy === 'llm')
+        .map((seat) => ({ type: 'CHARACTER', characterId: seat.character!.id, connectionProfileId: seat.connectionProfile!.id })),
+    },
+  });
+  return json!.chat.id;
 }
