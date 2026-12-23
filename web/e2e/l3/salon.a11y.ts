@@ -2,7 +2,7 @@
 
 import { audit, type KnownFinding } from '../support/axe';
 import { expect, test } from '../support/harness';
-import { action, latch, line, makeChat, openChat, quiet, say, speak } from './support';
+import { action, latch, line, makeChat, openChat, quiet, saved, say, speak } from './support';
 
 /** In the Salon's sidebar (lane L4); React's markup, which is frozen (decision D16). */
 const KNOWN: readonly KnownFinding[] = [
@@ -28,6 +28,7 @@ test('the chat passes axe, at rest and while somebody answers', async ({ page, u
   await audit(page, ui, 'a reply arriving', KNOWN);
   pause.release();
   await quiet(page);
+  await saved(line(page, 'Sugar, if you please.'));
   await action(line(page, 'Sugar, if you please.'), 'Edit message').click();
   await expect(page.getByRole('textbox', { name: 'Edit message' })).toBeVisible();
   await expect(page.getByText(/already been put before a model/)).toBeVisible();
