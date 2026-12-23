@@ -27,7 +27,6 @@ import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { queryKeys } from '@/lib/query/keys'
 import {
   ATLAS_GRAPHIC_PROMPT_SOFT_LIMIT,
-  normalizeAtlasAliases,
   type AtlasEntryWithOrigin,
   type AtlasOverlap,
 } from '@/lib/schemas/atlas.types'
@@ -38,7 +37,6 @@ import {
   useAtlasFolders,
   useAtlasImages,
   useAtlasOverlaps,
-  type AtlasEntryBody,
 } from '@/lib/hooks/use-atlas'
 import { ItemFolderField } from '@/components/item-browser/ItemFolderField'
 import { ItemPicturesSection, type ItemPicturesSpec } from '@/components/item-browser/ItemPicturesSection'
@@ -46,7 +44,7 @@ import type { AtlasEntryActions } from './hooks/useAtlasEntryActions'
 import { describeAtlasRefusal } from './hooks/useAtlasEntryActions'
 import { AtlasAliasInput } from './atlas-alias-input'
 import type { AtlasLoreDraft } from '@/lib/atlas/lore-draft/request-schema'
-import { foldName as fold } from '@/lib/utils/fold-name'
+import { atlasDraftOf, atlasEntryBody, overlapsOnPage, type AtlasEntryDraft } from '@/lib/atlas/entry-draft'
 
 interface AtlasEntryEditorProps {
   /** The tier a new entry is created in; an edited one's own tier. */
@@ -61,33 +59,6 @@ interface AtlasEntryEditorProps {
   onClose: () => void
   onSaved: () => void
 }
-
-interface Draft {
-  name: string
-  aliases: string[]
-  graphicPrompt: string
-  knowledge: string
-  alwaysOn: boolean
-  folder: string
-  emoji: string
-  svg: string
-}
-
-function draftOf(entry: AtlasEntryWithOrigin | null, folder: string, prefill?: AtlasLoreDraft): Draft {
-  const source = entry ?? prefill
-  return {
-    name: source?.name ?? '',
-    aliases: source?.aliases ?? [],
-    graphicPrompt: source?.graphicPrompt ?? '',
-    knowledge: source?.knowledge ?? '',
-    alwaysOn: entry?.alwaysOn ?? false,
-    folder: entry?.folder ?? folder,
-    emoji: entry?.emoji ?? '',
-    svg: entry?.svg ?? '',
-  }
-}
-
-const orNull = (value: string): string | null => (value.trim() ? value : null)
 
 /** The graphic prompt's count line and, past the soft limit, its warning. Never blocks. */
 export function GraphicPromptCount({ length, id }: { length: number; id?: string }) {
@@ -143,24 +114,24 @@ export function AtlasEntryEditor({
   onSaved,
 }: AtlasEntryEditorProps) {
   const fieldId = useId()
-  const [draft, setDraft] = useState<Draft>(() => draftOf(entry, initialFolder, entry ? undefined : initialDraft))
+  const [draft, setDraft] = useState<AtlasEntryDraft>(() => atlasDraftOf(entry, initialFolder, entry ? undefined : initialDraft))
   const [saving, setSaving] = useState(false)
   const [nameRefusal, setNameRefusal] = useState<string | null>(null)
   const [svgError, setSvgError] = useState<string | null>(null)
   const { folders } = useAtlasFolders(container)
   const { overlaps } = useAtlasOverlaps(entry ? container : null)
 
-  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
+  const set = <K extends keyof AtlasEntryDraft>(key: K, value: AtlasEntryDraft[K]) => {
     setDraft((d) => ({ ...d, [key]: value }))
     if (key === 'name') setNameRefusal(null)
   }
 
   // The notices for this entry, kept to the terms still on the page.
-  const notices = useMemo(() => {
-    if (!entry) return []
-    const terms = new Set([draft.name, ...draft.aliases].map(fold))
-    return overlaps.filter((o) => o.entryId === entry.id && terms.has(fold(o.term)))
-  }, [overlaps, entry, draft.name, draft.aliases])
+  const { name: draftName, aliases: draftAliases } = draft
+  const notices = useMemo(
+    () => (entry ? overlapsOnPage(overlaps, entry.id, { name: draftName, aliases: draftAliases }) : []),
+    [overlaps, entry, draftName, draftAliases],
+  )
 
   const save = async () => {
     const name = draft.name.trim()
@@ -168,17 +139,7 @@ export function AtlasEntryEditor({
       setNameRefusal('Every entry needs a name to be found by.')
       return
     }
-    const body: AtlasEntryBody = {
-      name,
-      // An alias that has since become the name is dropped (the server would too).
-      aliases: normalizeAtlasAliases(name, draft.aliases),
-      graphicPrompt: orNull(draft.graphicPrompt),
-      knowledge: orNull(draft.knowledge),
-      alwaysOn: draft.alwaysOn,
-      folder: draft.folder,
-      emoji: draft.emoji.trim() || null,
-      svg: draft.svg.trim() || null,
-    }
+    const body = atlasEntryBody(draft, name)
     setSaving(true)
     try {
       if (!entry) {
