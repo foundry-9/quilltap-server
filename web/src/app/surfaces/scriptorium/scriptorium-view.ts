@@ -8,11 +8,10 @@ import {
 } from '@/lib/library/document-stores';
 import type { ScriptoriumTabPayload } from '@/lib/workspace/types';
 
-import { SUBSYSTEM_BACKDROP_REPORTER, injectSubsystemBackgroundStyle } from '../../theme/subsystem-info';
+import { injectSubsystemBackgroundStyle } from '../../theme/subsystem-info';
 import { DialogService } from '../../ui/dialog.service';
 import { EmptyStatePanel } from '../../ui/empty-state';
 import { PageTitle } from '../../ui/page-title';
-import { reportWorkspaceBackdrop } from '../../workspace/workspace-backdrop';
 import { WorkspaceTabRef, inTabDrilldown, onTabActivated } from '../../workspace/workspace-tab';
 import { ConvertStoreDialog } from './convert-store-dialog';
 import { CreateStoreDialog } from './create-store-dialog';
@@ -34,10 +33,6 @@ import { StoreDetail } from './store-detail';
   selector: 'qt-scriptorium-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ConvertStoreDialog, CreateStoreDialog, DeconvertStoreDialog, EditStoreDialog, EmptyStatePanel, PageTitle, StoreCard, StoreDetail],
-  providers: [
-    // The Scriptorium's picture joins the workspace's one arbitrated backdrop.
-    { provide: SUBSYSTEM_BACKDROP_REPORTER, useValue: (url: () => string | null) => reportWorkspaceBackdrop(url, () => false) },
-  ],
   host: { class: 'contents' },
   template: `
     @if (data.loading()) {

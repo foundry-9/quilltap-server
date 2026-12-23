@@ -14,6 +14,7 @@ import { fakeSession } from '../../testing/workspace';
 import { ThemeService } from '../../theme/theme.service';
 import { windowContainer } from '../../ui/dialog-layer';
 import { ToastService } from '../../ui/toast.service';
+import { provideSubsystemBackdropReporter } from '../../workspace/workspace-backdrop';
 import { WorkspaceTabRef } from '../../workspace/workspace-tab';
 
 export { button, buttons, dialog, field, text, type } from '../aurora/spec-harness';
@@ -74,6 +75,7 @@ export async function mountScriptorium<T>(
   configureQueryTestBed(createTestQueryClient(), [
     provideRouter([]),
     fakeSession().provider,
+    provideSubsystemBackdropReporter(),
     { provide: ThemeService, useValue: { subsystems: signal(null) } },
     {
       provide: WorkspaceTabRef,

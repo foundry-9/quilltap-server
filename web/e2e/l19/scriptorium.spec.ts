@@ -9,6 +9,8 @@ import { join } from 'node:path';
 
 import type { Locator } from '@playwright/test';
 
+import { DEFAULT_SUBSYSTEM_DEFINITIONS } from '../../../lib/foundry/subsystem-defaults';
+
 import { expect, test } from '../support/harness';
 import { uploadHere } from '../l18/library';
 import { cardOf, makeStore, markdownFile, openScriptorium, openStore, pdfFile, stores, wordFile } from './scriptorium';
@@ -206,4 +208,19 @@ test('the pieces of the list, a dialog and a page keep their distance', async ({
 
   await openStore(page, 'Ferry Times');
   await expect.poll(() => gap(page.getByRole('button', { name: 'Back to The Scriptorium' }), page.getByRole('heading', { level: 1, name: 'Ferry Times' }))).toBeGreaterThanOrEqual(16);
+});
+
+test("the Scriptorium's picture is behind the list and behind a store's page", async ({ page, instance }) => {
+  await makeStore(instance, 'Attic Shelf');
+  const picture = DEFAULT_SUBSYSTEM_DEFINITIONS.scriptorium.backgroundImage;
+  const layer = page.locator('.qt-workspace-backdrop-layer');
+  const painted = async () => {
+    await expect(layer).toHaveCSS('background-image', new RegExp(`${picture.replaceAll('.', '\\.')}"\\)$`));
+    await expect.poll(async () => (await layer.boundingBox())?.height ?? 0).toBeGreaterThan(300);
+  };
+  await openScriptorium(page);
+  await painted();
+  await openStore(page, 'Attic Shelf');
+  await painted();
+  expect((await page.request.get(picture)).ok()).toBe(true);
 });
