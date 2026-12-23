@@ -52,7 +52,6 @@ Spec 3 §4.4: this lane owns the slot, the lane named owns what goes in it, and 
 Missing pieces the census does not count, since their words are in the other lane's files. Each slot is a comment in the file named, and a button or a sentence there says what is not ported:
 
 - L7: the memories and Search & Replace (`sections/history-section.ts`), the model log viewer (`llm-logs-section.ts`), the Hidden placeholder (`character-page.ts`).
-- L8: the prose editors' toolbar, source toggle and typeaheads, and the tint on `{{char}}` and `{{user}}` (`fields/prose-editor.ts`).
 
 ## Behaviour that differs
 

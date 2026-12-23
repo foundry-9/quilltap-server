@@ -16,7 +16,8 @@ import { logger } from '@/lib/logger';
 import { successResponse, badRequest, notFound, serverError } from '@/lib/api/responses';
 import type { CharacterPhotoRemovedResponse } from '@/lib/api/contract/responses/characters';
 import { removeFromCharacterGallery } from '@/lib/photos/character-gallery-service';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { fileInUseResponse, storeRefusalResponse } from '@/lib/api/stored-file-delete';
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
@@ -39,12 +40,12 @@ export const DELETE = createContextParamsHandler<{ id: string; linkId: string }>
     } catch (error) {
       const refused = storeRefusalResponse(error, 'delete photo', { characterId: id, linkId });
       if (refused) return refused;
-      const message = getErrorMessage(error, 'Failed to delete photo');
+      const message = publicErrorMessage(error, 'Failed to delete photo');
       if (message.startsWith('Character not found')) {
         return notFound('Character');
       }
       logger.error('[Characters/Photos v1] Error deleting photo', { characterId: id, linkId }, toError(error));
-      return serverError(message);
+      return serverError(publicErrorMessage(error, 'Failed to delete photo'));
     }
   }
 );

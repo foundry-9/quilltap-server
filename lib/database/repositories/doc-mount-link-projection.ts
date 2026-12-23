@@ -31,6 +31,7 @@
  */
 
 import { logger } from '@/lib/logger';
+import { withoutDiskPaths } from '@/lib/public-error-text';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { locationFileType } from '@/lib/mount-index/path-utils';
 import { sqlInList } from '../backends/sqlite/in-list';
@@ -86,6 +87,11 @@ export function coerceAllow(value: unknown): boolean {
   return value !== 0;
 }
 
+/** A stored failure without a path on the server's disk: a row an earlier version wrote holds the raw error. */
+export function toldError(text: string | null | undefined): string | null {
+  return text ? withoutDiskPaths(text) : null;
+}
+
 /** Map one row selected with {@link LINK_FILE_COLUMNS} (or the text-less list). */
 export function mapLinkFileRow(row: Record<string, unknown>): DocMountFileLinkWithContent {
   const r = row as unknown as DocMountFileLinkWithContent;
@@ -101,12 +107,12 @@ export function mapLinkFileRow(row: Record<string, unknown>): DocMountFileLinkWi
     description: r.description ?? '',
     descriptionUpdatedAt: r.descriptionUpdatedAt ?? null,
     conversionStatus: r.conversionStatus,
-    conversionError: r.conversionError ?? null,
+    conversionError: toldError(r.conversionError),
     plainTextLength: r.plainTextLength ?? null,
     extractedText: r.extractedText ?? null,
     extractedTextSha256: r.extractedTextSha256 ?? null,
     extractionStatus: r.extractionStatus,
-    extractionError: r.extractionError ?? null,
+    extractionError: toldError(r.extractionError),
     chunkCount: r.chunkCount ?? 0,
     // SQLite stores these as 0/1; absent (pre-migration drift before the
     // align guard runs) → permissive.

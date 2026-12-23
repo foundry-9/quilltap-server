@@ -14,7 +14,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { formatAutosaveNotification } from '@/lib/doc-edit/unified-diff'
-import { showErrorToast } from '@/lib/toast'
+import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { apiErrorMessage } from '@/lib/query/fetcher'
 import type { Chat, Message } from '../types'
 import { absorbsFirstChange, DocumentSaver, documentWriteOutcome, refusalMessage, type DocumentChangeOrigin, type DocumentSaverOptions } from './document-saver'
@@ -30,75 +30,33 @@ import {
   requestDocumentWrite,
   toActiveDocument,
 } from './documentModeApi'
-import type { DocumentViewTarget } from '@/lib/folder-browser/document-actions'
 import { getErrorMessage } from '@/lib/error-utils'
 import type { FocusRequest } from '@/lib/editor/lexical/plugins/document-focus'
+import { CONFLICT_HELD_MESSAGE, CONFLICT_UNSETTLED_MESSAGE, conflictCopiedMessage, type ConflictChoice } from '@/lib/ui/document-mode/document-conflict'
+import {
+  friendlyOpenDocumentError,
+  getDocumentModeState,
+  resolveFocusTarget,
+  UNSAVED_EDITS_MESSAGE,
+  type ActiveDocument,
+  type DocFocusTarget,
+  type DocumentMode,
+  type DocumentWriteResponse,
+  type OpenDocEntry,
+  type OpenDocumentParams,
+} from '@/lib/ui/document-mode/document-mode'
 
-export interface ActiveDocument {
-  id: string
-  filePath: string
-  scope: 'project' | 'document_store' | 'general'
-  /** The store, by id: what is sent back to read and write the document. */
-  mountPoint?: string | null
-  /** The name the store carries now, for the address shown in the pane. */
-  mountPointName?: string | null
-  displayTitle: string
-  content: string
-  mtime?: number
-  /** Set for a file shown read-only (an image, PDF, .docx…); `content` is then empty. */
-  viewer?: DocumentViewTarget
-}
-
-export type DocumentMode = 'normal' | 'split' | 'focus'
-
-// Moved to `lib/editor/lexical/plugins/document-focus.ts`, where the Angular
-// editor reads it too (5.0 port, A7); re-exported for this module's callers.
-export type { FocusRequest }
-
-/**
- * A doc_focus instruction surfaced from the LLM tool result, carrying the
- * identity of the document it targets so the matching pane (and only that one)
- * reacts when several documents are open.
- */
-export interface DocFocusTarget extends FocusRequest {
-  chatDocumentId?: string
-  filePath?: string
-  scope?: string
-  mountPoint?: string | null
-}
-
-/**
- * One open document plus its per-pane editor state. `document.id` is the
- * chat_documents row id and the stable key everything is addressed by.
- */
-export interface OpenDocEntry {
-  document: ActiveDocument
-  isDirty: boolean
-  isSaving: boolean
-  contentVersion: number
-  attentionTop: number | null
-  focusRequest: FocusRequest | null
-}
+// Moved to `lib/` (the document's shape and words to `document-mode.ts`), where
+// the Angular app reads them too (5.0 port, A7 and L8); re-exported for this
+// module's callers.
+export type { ActiveDocument, DocFocusTarget, DocumentMode, FocusRequest, OpenDocEntry }
+export { UNSAVED_EDITS_MESSAGE }
 
 interface UseDocumentModeParams {
   chatId: string
   chat: Chat | null
   /** Called when the server posts a Librarian announcement (document open or save) so the UI can append it to the chat */
   onLibrarianMessage?: (message: Message) => void
-}
-
-interface OpenDocumentParams {
-  filePath?: string
-  title?: string
-  scope?: 'project' | 'document_store' | 'general'
-  mountPoint?: string
-  mode?: 'split' | 'focus'
-  /**
-   * For new blank documents (no filePath), the folder relative to the scope
-   * root where the document should be created. Server picks an unused
-   * "Untitled Document.md" name inside this folder.
-   */
-  targetFolder?: string
 }
 
 export interface UseDocumentModeReturn {
@@ -120,6 +78,10 @@ export interface UseDocumentModeReturn {
   flushSave: (docId: string) => void
   /** Resolves false when the store refused the write and edits remain unsaved. */
   saveDocument: (docId: string) => Promise<boolean>
+  /** Settle a document changed elsewhere over unsaved text, as the user chose. */
+  resolveConflict: (docId: string, choice: ConflictChoice) => Promise<void>
+  /** Save every open document before the chat's tab closes; the first one held open, or null. */
+  settleDocuments: () => Promise<string | null>
   setDocAttentionTop: (docId: string, top: number | null) => void
   clearDocFocusRequest: (docId: string) => void
 
@@ -146,47 +108,7 @@ export interface UseDocumentModeReturn {
   toggleFocusMode: () => void
 }
 
-/** Toast shown when a close or rename is held because the store refused a save. */
-export const UNSAVED_EDITS_MESSAGE =
-  "The Librarian could not file your latest changes, so the document stays open with them intact. Do try again in a moment."
-
-/** What a chat's `write-document` answers with. */
-interface DocumentWriteResponse {
-  mtime?: number
-  librarianMessage?: Message | null
-}
-
 type ChatDocumentSaver = DocumentSaver<ActiveDocument, DocumentWriteResponse>
-
-function getDocumentModeState(
-  source: Partial<{ documentMode: DocumentMode; dividerPosition: number }> | null | undefined,
-): { mode: DocumentMode; dividerPosition: number } {
-  return {
-    mode: (source?.documentMode as DocumentMode) || 'normal',
-    dividerPosition: source?.dividerPosition ?? 45,
-  }
-}
-
-/**
- * Map an open-document error from the API into a single-line user-facing
- * message: the server's `{ error }` sentence, made friendlier for a missing
- * file.
- */
-function friendlyOpenDocumentError(
-  error: unknown,
-  filePath: string | undefined,
-  title: string | undefined,
-): string {
-  const serverMessage = apiErrorMessage(error, 'Failed to open document')
-
-  if (/^File not found/i.test(serverMessage)) {
-    const target = filePath || title
-    return target
-      ? `Couldn't open "${target}" — file not found. It may have been deleted or renamed.`
-      : "Couldn't open document — file not found."
-  }
-  return serverMessage || "Couldn't open document."
-}
 
 export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumentModeParams): UseDocumentModeReturn {
   const [openDocs, setOpenDocs] = useState<OpenDocEntry[]>([])
@@ -272,6 +194,7 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
         document: doc,
         isDirty: false,
         isSaving: existing?.isSaving ?? false,
+        inConflict: false,
         contentVersion: incrementVersion ? (existing?.contentVersion ?? 0) + 1 : (existing?.contentVersion ?? 0),
         attentionTop: existing?.attentionTop ?? null,
         focusRequest: existing?.focusRequest ?? null,
@@ -312,12 +235,13 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
   const saverOptionsRef = useRef((docId: string): DocumentSaverOptions<ActiveDocument, DocumentWriteResponse> => ({
     logPrefix: '[DocumentMode]',
     current: () => openDocsRef.current.find(e => e.document.id === docId)?.document ?? null,
-    write: async (doc, { content, saved, mtime, keepalive }) => {
+    write: async (doc, { content, saved, mtime, keepalive, copyPath }) => {
       // Generate the diff client-side so the server can post a single Librarian
       // save announcement with the human-readable diff in the same round-trip.
-      const diffContent = formatAutosaveNotification(saved, content, doc.displayTitle || doc.filePath) || undefined
+      const diffContent = formatAutosaveNotification(saved, content, copyPath ?? (doc.displayTitle || doc.filePath)) || undefined
       const res = await requestDocumentWrite(chatIdRef.current, {
-        filePath: doc.filePath,
+        filePath: copyPath ?? doc.filePath,
+        createOnly: copyPath !== undefined || undefined,
         scope: doc.scope,
         mountPoint: doc.mountPoint,
         content,
@@ -350,6 +274,11 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
         updateEntry(docId, e => ({ ...e, document: { ...e.document, mtime: latest.mtime } }))
       }
     },
+    setConflict: (inConflict) => updateEntry(docId, e => ({ ...e, inConflict })),
+    onCopied: (copyPath, data) => {
+      showSuccessToast(conflictCopiedMessage(copyPath))
+      if (data.librarianMessage) onLibrarianMessageRef.current?.(data.librarianMessage as Message)
+    },
     onRefused: (doc, { body }) => {
       showErrorToast(refusalMessage(body, `"${doc.displayTitle || doc.filePath}" could not be saved. Your edits are still in the pane.`))
     },
@@ -363,6 +292,27 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
   const saveDocument = useCallback((docId: string): Promise<boolean> => {
     return savers.current.get(docId)?.save() ?? Promise.resolve(true)
   }, [])
+
+  /** Why a document is held open: its edits were refused, or the user has yet to choose a version. */
+  const heldMessage = useCallback((docIds: string[]) => {
+    return docIds.some(id => savers.current.get(id)?.inConflict) ? CONFLICT_HELD_MESSAGE : UNSAVED_EDITS_MESSAGE
+  }, [])
+
+  const resolveConflict = useCallback(async (docId: string, choice: ConflictChoice) => {
+    const settled = await savers.current.get(docId)?.resolveConflict(choice)
+    if (!settled && choice !== 'mine') showErrorToast(CONFLICT_UNSETTLED_MESSAGE)
+  }, [])
+
+  const settleDocuments = useCallback(async (): Promise<string | null> => {
+    const held: string[] = []
+    for (const [docId, saver] of savers.current) {
+      if (saver.hasUnsavedEdits() && !(await saver.save())) held.push(docId)
+    }
+    if (held.length === 0) return null
+    setFocusedDocId(held[0])
+    showErrorToast(heldMessage(held))
+    return held[0]
+  }, [heldMessage])
 
   /**
    * Take down panes the server has closed (a document closed from another
@@ -386,10 +336,10 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
     }
     if (held.length > 0) {
       console.warn('[DocumentMode] Kept server-closed documents open over refused saves', { held })
-      showErrorToast(UNSAVED_EDITS_MESSAGE)
+      showErrorToast(heldMessage(held))
     }
     return held
-  }, [clearTimerFor, hasUnsavedEdits, saveDocument, removeEntry])
+  }, [clearTimerFor, hasUnsavedEdits, saveDocument, removeEntry, heldMessage])
 
   const handleContentChange = useCallback((docId: string, content: string, origin?: DocumentChangeOrigin) => {
     updateEntry(docId, e => ({ ...e, document: { ...e.document, content } }))
@@ -453,7 +403,7 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
     // with its text, and the operator is told why.
     clearTimerFor(targetId)
     if (hasUnsavedEdits(targetId) && !(await saveDocument(targetId))) {
-      showErrorToast(UNSAVED_EDITS_MESSAGE)
+      showErrorToast(heldMessage([targetId]))
       return
     }
 
@@ -477,7 +427,7 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
       setDocumentMode('normal')
       await persistMode('normal')
     }
-  }, [chatId, saveDocument, removeEntry, persistMode, clearTimerFor, hasUnsavedEdits])
+  }, [chatId, saveDocument, removeEntry, persistMode, clearTimerFor, hasUnsavedEdits, heldMessage])
   useEffect(() => {
     closeDocumentRef.current = closeDocument
   }, [closeDocument])
@@ -490,7 +440,7 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
 
     clearTimerFor(docId)
     if (hasUnsavedEdits(docId) && !(await saveDocument(docId))) {
-      showErrorToast(UNSAVED_EDITS_MESSAGE)
+      showErrorToast(heldMessage([docId]))
       return
     }
 
@@ -512,7 +462,7 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
     } catch (error) {
       console.error('[DocumentMode] Failed to rename document', error)
     }
-  }, [chatId, saveDocument, updateEntry, clearTimerFor, hasUnsavedEdits])
+  }, [chatId, saveDocument, updateEntry, clearTimerFor, hasUnsavedEdits, heldMessage])
 
   const deleteDocument = useCallback(async (docId: string) => {
     const entry = openDocsRef.current.find(e => e.document.id === docId)
@@ -624,19 +574,7 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
 
   /** Resolve which open document a doc_focus targets, by id then path. */
   const resolveTargetDocId = useCallback((target: DocFocusTarget): string | null => {
-    const docs = openDocsRef.current
-    if (target.chatDocumentId && docs.some(e => e.document.id === target.chatDocumentId)) {
-      return target.chatDocumentId
-    }
-    if (target.filePath) {
-      const match = docs.find(e =>
-        e.document.filePath === target.filePath &&
-        (target.scope === undefined || e.document.scope === target.scope) &&
-        (target.mountPoint === undefined || (e.document.mountPoint ?? null) === (target.mountPoint ?? null)),
-      )
-      if (match) return match.document.id
-    }
-    return focusedDocIdRef.current ?? (docs.length ? docs[docs.length - 1].document.id : null)
+    return resolveFocusTarget(openDocsRef.current, target, focusedDocIdRef.current)
   }, [])
 
   const handleDocFocus = useCallback((target: DocFocusTarget): void => {
@@ -768,6 +706,8 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
     handleContentChange,
     flushSave,
     saveDocument,
+    resolveConflict,
+    settleDocuments,
     setDocAttentionTop,
     clearDocFocusRequest,
     handleLLMEditEnd,
@@ -793,6 +733,8 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
     handleContentChange,
     flushSave,
     saveDocument,
+    resolveConflict,
+    settleDocuments,
     setDocAttentionTop,
     clearDocFocusRequest,
     handleLLMEditEnd,

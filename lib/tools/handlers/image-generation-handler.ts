@@ -41,6 +41,8 @@ import {
 import { logger } from '@/lib/logger';
 import { getInheritedTags } from '@/lib/files/tag-inheritance';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
+import { toolFailureText } from '@/lib/tool-failure';
 import {
   resolveConciergeSettings,
   type ResolvedConciergePolicy,
@@ -310,7 +312,7 @@ async function saveGeneratedImage(
     throw new ImageGenerationError(
       'STORAGE_ERROR',
       'Failed to save generated image',
-      getErrorMessage(error)
+      toolFailureText(error, 'generate_image')
     );
   }
 }
@@ -419,7 +421,7 @@ async function loadAndValidateProfile(
     throw new ImageGenerationError(
       'DATABASE_ERROR',
       'Failed to load image profile',
-      getErrorMessage(error)
+      toolFailureText(error, 'generate_image')
     );
   }
 }
@@ -521,10 +523,10 @@ async function generateImagesWithProvider(options: ProviderGenerationOptions): P
       { userId, chatId, purpose: 'tool', conciergePolicy, chat, primaryVia, excludeProfileIds: excludeImageProfileIds },
     );
   } catch (error) {
-    const errorMessage = getErrorMessage(error);
+    const errorMessage = publicErrorMessage(error);
     const trail = getConciergeTrail(error);
     logger.error('Image generation failed:', {
-      errorMessage,
+      errorMessage: getErrorMessage(error),
       conciergeTrail: trail?.map(a => ({ profileName: a.profileName, outcome: a.outcome })),
     }, error as Error);
     throw new ImageGenerationError(
@@ -587,7 +589,7 @@ async function generateImagesWithProvider(options: ProviderGenerationOptions): P
     throw new ImageGenerationError(
       'STORAGE_ERROR',
       'Failed to save generated images',
-      getErrorMessage(error)
+      publicErrorMessage(error)
     );
   }
 }
@@ -1764,7 +1766,7 @@ async function runImageGenerationTool(
     }
 
     // Unexpected error
-    const errorMessage = getErrorMessage(error);
+    const errorMessage = publicErrorMessage(error);
     errorResponse.message = `An unexpected error occurred: ${errorMessage}`;
     return errorResponse;
   }

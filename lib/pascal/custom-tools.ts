@@ -39,6 +39,7 @@ import {
 import { orderMounts } from '@/lib/mount-index/reach';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { RunSpan } from './run-span.types';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { parsePath, getAtPath } from '@/lib/state/state-paths';
 import {
   QtapCustomToolSchema,
@@ -377,7 +378,7 @@ export async function loadToolsFromMount(
       mountName,
       error: getErrorMessage(error),
     });
-    unread.push({ mountPointId, mountName, definitionPath: `${TOOLS_FOLDER}/`, reason: `listing failed: ${getErrorMessage(error)}` });
+    unread.push({ mountPointId, mountName, definitionPath: `${TOOLS_FOLDER}/`, reason: `listing failed: ${publicErrorMessage(error)}` });
     return { found, errors, unread };
   }
 
@@ -401,7 +402,8 @@ export async function loadToolsFromMount(
         unread.push({ mountPointId, mountName, definitionPath: relativePath, reason: 'listed but not found on open' });
         continue;
       }
-      errors.push({ definitionPath: relativePath, mountPointId, mountName, tier, reason: `could not be read: ${getErrorMessage(error)}`, stage: 'read' });
+      logger.warn('A custom tool could not be read', { context: CONTEXT, mountPointId, definitionPath: relativePath, error: getErrorMessage(error) });
+      errors.push({ definitionPath: relativePath, mountPointId, mountName, tier, reason: `could not be read: ${publicErrorMessage(error)}`, stage: 'read' });
       continue;
     }
 

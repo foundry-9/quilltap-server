@@ -11,30 +11,10 @@ import { useState } from 'react'
 import { BaseModal } from '@/components/ui/BaseModal'
 import { formatBytes } from '@/lib/utils/format-bytes'
 import { formatDateTime } from '@/lib/format-time'
+import { getConflictDescription, type ConflictResolution, type FileConflictInfo } from '@/lib/ui/file-conflict'
 
-/**
- * Information about a file conflict
- */
-export interface FileConflictInfo {
-  conflictType: 'filename' | 'content' | 'both'
-  existingFile: {
-    id: string
-    filename: string
-    size: number
-    createdAt: string
-    sha256: string
-  }
-  newFile: {
-    filename: string
-    size: number
-    sha256: string
-  }
-}
-
-/**
- * Resolution options for duplicate conflicts
- */
-export type ConflictResolution = 'replace' | 'keepBoth' | 'skip'
+// Moved to `lib/` (5.0 port, L8); re-exported for this module's callers.
+export type { ConflictResolution, FileConflictInfo }
 
 interface FileConflictDialogProps {
   isOpen: boolean
@@ -42,20 +22,6 @@ interface FileConflictDialogProps {
   conflict: FileConflictInfo | null
   onResolve: (resolution: ConflictResolution) => void
   resolving?: boolean
-}
-
-/**
- * Get user-friendly conflict description
- */
-function getConflictDescription(conflictType: 'filename' | 'content' | 'both'): string {
-  switch (conflictType) {
-    case 'filename':
-      return 'A file with this name already exists in the project.'
-    case 'content':
-      return 'This exact file already exists in the project (with a different name).'
-    case 'both':
-      return 'This exact file already exists with the same name.'
-  }
 }
 
 export default function FileConflictDialog({

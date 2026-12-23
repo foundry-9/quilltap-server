@@ -30,8 +30,16 @@ npm install openai@latest
 ### Required Permissions
 
 This plugin requires the following:
-- Network access to `api.openai.com`
+- Network access to `api.openai.com`, or to the address in `OPENAI_BASE_URL`
 - A valid OpenAI API account with billing enabled
+
+### Sending requests somewhere else
+
+Set the `OPENAI_BASE_URL` environment variable to send every request this plugin makes to another
+server that speaks OpenAI's API, such as a company gateway: chat, images, embeddings, moderation,
+key checks and model lists. Give the API root with its `/v1`, for example
+`https://gateway.example.com/v1`, and restart Quilltap. Your OpenAI API key is sent to that server.
+An embedding profile that has a base URL of its own uses that instead.
 
 ## Supported Models
 

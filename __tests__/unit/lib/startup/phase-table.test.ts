@@ -198,7 +198,10 @@ describe('the phase tables', () => {
     expect(imports('lib/startup/phases/server.ts')).toEqual(['@/lib/error-utils'])
     expect(imports('lib/startup/phases/child.ts')).toEqual([])
     expect(imports('lib/startup/phases/types.ts')).toEqual([])
-    expect(imports('lib/startup/phases/runner.ts')).toEqual(['@/lib/error-utils', '@/lib/logging/level'])
+    expect(imports('lib/startup/phases/runner.ts')).toEqual(['@/lib/error-utils', '@/lib/startup/failure-text', '@/lib/logging/level'])
+    expect(imports('lib/startup/failure-text.ts')).toEqual(['@/lib/public-error-text'])
+    expect(imports('lib/public-error-text.ts')).toEqual(['@/lib/error-utils', '@/lib/utils/process-singleton'])
+    expect(imports('lib/utils/process-singleton.ts')).toEqual([])
     expect(imports('lib/error-utils.ts')).toEqual([])
     expect(imports('lib/logging/level.ts')).toEqual([])
   })
@@ -353,13 +356,15 @@ describe('runStartupPhases', () => {
     expect(later).not.toHaveBeenCalled()
     expect(logger.error).toHaveBeenCalledWith('Fatal error initializing services', {
       context: 'instrumentation.register',
+      phase: 'dirs',
       error: 'boom',
       stack: expect.stringContaining('boom'),
     })
-    expect(startupProgress.publish).toHaveBeenCalledWith({ rawLabel: 'subsystem:errored', level: 'error', detail: 'boom' })
+    const told = 'boom. Start-up stopped at the step "dirs". The server\'s log has the full account.'
+    expect(startupProgress.publish).toHaveBeenCalledWith({ rawLabel: 'subsystem:errored', level: 'error', detail: told })
     expect(calls).toEqual([
       'log.error Fatal error initializing services',
-      'setError boom',
+      `setError ${told}`,
       'setPhase failed',
       'publish subsystem:errored',
     ])

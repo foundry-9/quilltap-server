@@ -39,11 +39,11 @@ export async function handleListDirectory(req: Request) {
     try {
       stat = await fs.stat(resolvedPath);
     } catch {
-      return badRequest(`Path does not exist: ${resolvedPath}`);
+      return errorResponse(`Path does not exist: ${resolvedPath}`, 400, { typed: [resolvedPath] });
     }
 
     if (!stat.isDirectory()) {
-      return badRequest(`Path is not a directory: ${resolvedPath}`);
+      return errorResponse(`Path is not a directory: ${resolvedPath}`, 400, { typed: [resolvedPath] });
     }
 
     // Read directory entries

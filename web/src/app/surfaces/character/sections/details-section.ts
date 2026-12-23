@@ -38,7 +38,7 @@ import { SECTION_CARD } from '../section-card';
       anchor="dossier"
       description="Who they are from every side: what the world knows, what others see, what holds them together, what they know of themselves — and how they open a conversation."
     >
-      <qt-character-dossier-fields [bindings]="dossier" [disabled]="page.readOnly()">
+      <qt-character-dossier-fields [bindings]="dossier" [disabled]="page.readOnly()" [templateHighlight]="templateNames()">
         <qt-template-tools />
       </qt-character-dossier-fields>
     </qt-section-card>
@@ -65,6 +65,7 @@ export class DetailsSection {
     value: computed(() => this.page.character().aliases ?? []),
     change: (aliases) => void this.autosave.saveNow({ aliases }, 'The aliases could not be saved.'),
   };
+  protected readonly templateNames = computed(() => ({ characterName: this.page.name(), userName: this.page.defaultPartnerName() }));
   protected readonly kind = computed(() => resolveCharacterKind(this.page.character()));
   protected readonly dossier: Record<DossierField, MarkdownFieldBinding> = {
     identity: this.prose('identity'),

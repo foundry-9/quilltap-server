@@ -17,6 +17,7 @@
 
 import { listExtractionTurns } from '@/lib/services/chat-message/turn-transcript'
 import { logger } from '@/lib/logger'
+import { publicErrorMessage } from '@/lib/public-error-text'
 import { mapLimited } from '@/lib/utils/map-limited'
 import { toAdmissionRow } from '../candidate'
 import { createDryRunBook } from '../admission/dry-run-book'
@@ -128,9 +129,8 @@ export async function runExtractionDryRun(
       candidates += result.admitted.length
       hooks.onTurn?.(i, turns.length, result)
     } catch (error) {
-      const message = getErrorMessage(error)
-      logger.warn('[Memory] Dry-run turn failed', { chatId: ctx.chat.id, index: i, error: message })
-      hooks.onTurnError?.(i, turns.length, turn.turnOpenerMessageId ?? turn.extractionAnchorMessageId ?? null, message)
+      logger.warn('[Memory] Dry-run turn failed', { chatId: ctx.chat.id, index: i, error: getErrorMessage(error) })
+      hooks.onTurnError?.(i, turns.length, turn.turnOpenerMessageId ?? turn.extractionAnchorMessageId ?? null, publicErrorMessage(error))
     }
   })
 

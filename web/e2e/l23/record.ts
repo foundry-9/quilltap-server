@@ -22,8 +22,6 @@ const RECORDING = process.env.L23_RECORD === '1';
 const LEFT_OUT: readonly RegExp[] = [
   // Lane L31's help buttons.
   /^\s*- '?button "Help: /,
-  // Lanes L3 and L8's formatting toolbar, inside the Markdown field's group.
-  /^\s*- button "(Bold|Italic|Heading \d \(H\d\)|Unordered List|Ordered List|Blockquote|Outdent list item|Indent list item|Code block|Insert emoji|Insert a symbol|Edit markdown source)"/,
 ];
 const STAND_INS: readonly (readonly [RegExp, string])[] = [
   [/[A-Z][a-z]{2} \d{1,2}(, \d{4})?,? \d{1,2}:\d{2}(:\d{2})?\s[AP]M/g, '<date>'],

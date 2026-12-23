@@ -88,6 +88,7 @@ import { validateListImagesInput } from '../list-images-tool';
 import { validateShowImageInput } from '../show-image-tool';
 import { validateDescribeImageInput } from '../describe-image-tool';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 export type { DocEditToolContext } from './doc-edit/shared';
 
@@ -212,8 +213,8 @@ export async function executeDocEditTool(
       };
     }
 
-    const errorMsg = getErrorMessage(error);
-    logger.error('Unexpected error in doc-edit tool', { toolName, error: errorMsg });
+    const errorMsg = publicErrorMessage(error);
+    logger.error('Unexpected error in doc-edit tool', { toolName, error: getErrorMessage(error) });
     return {
       success: false,
       error: errorMsg,

@@ -37,7 +37,7 @@ const HOUR_MS = 60 * 60 * 1000;
                 [disabled]="saving()"
                 [qtValue]="budget()"
                 (qtValueChange)="budget.set($event)"
-                (blur)="commitBudget()"
+                (qtCommit)="commitBudget()"
                 (keydown.enter)="budgetField.blur()"
               />
               <span class="qt-text-small">tokens / day</span>
@@ -60,7 +60,7 @@ const HOUR_MS = 60 * 60 * 1000;
                 [disabled]="saving()"
                 [qtValue]="hours()"
                 (qtValueChange)="hours.set($event)"
-                (blur)="commitHours()"
+                (qtCommit)="commitHours()"
                 (keydown.enter)="hoursField.blur()"
               />
               <span class="qt-text-small">hours</span>

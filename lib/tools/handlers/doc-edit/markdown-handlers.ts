@@ -39,7 +39,7 @@ import {
   managedFieldNoteFor,
   publishedMountPoint,
 } from './shared';
-import { getErrorMessage } from '@/lib/error-utils';
+import { toolFailureText } from '@/lib/tool-failure';
 import { glyphHiddenUnifiedDiff, hideGlyphSvg, restoreHiddenGlyphSvg } from '@/lib/doc-edit/glyph-redaction';
 
 /**
@@ -223,7 +223,7 @@ export async function handleReadHeading(
   } catch (error) {
     return {
       success: false,
-      error: getErrorMessage(error),
+      error: toolFailureText(error, 'handleReadHeading'),
     };
   }
 }
@@ -296,7 +296,7 @@ export async function handleUpdateHeading(
   } catch (error) {
     return {
       success: false,
-      error: getErrorMessage(error),
+      error: toolFailureText(error, 'handleUpdateHeading'),
     };
   }
 }

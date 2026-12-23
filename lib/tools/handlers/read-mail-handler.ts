@@ -18,7 +18,8 @@ import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
 import { letterFileName, markAlerted, readLetter, resolveMailPath } from '@/lib/post-office/mailbox';
 import { formatLetterActions, formatLetterDate } from '@/lib/post-office/instructions';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 export type { ReadMailToolOutput };
 
@@ -89,7 +90,7 @@ export async function executeReadMailTool(
 
     return { success: true, text, path };
   } catch (error) {
-    const msg = getErrorMessage(error, 'Unexpected error in read_mail handler');
+    const msg = publicErrorMessage(error, 'Unexpected error in read_mail handler');
     moduleLogger.error(
       'read_mail handler threw unexpectedly',
       { chatId: context.chatId },

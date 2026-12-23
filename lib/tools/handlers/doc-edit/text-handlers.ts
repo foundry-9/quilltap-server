@@ -71,7 +71,7 @@ import {
   publishedMountPoint,
 } from './shared';
 import { truncateText } from '@/lib/utils/truncate-text';
-import { getErrorMessage } from '@/lib/error-utils';
+import { toolFailureText } from '@/lib/tool-failure';
 import { glyphHiddenUnifiedDiff, hideGlyphSvg, restoreHiddenGlyphSvg } from '@/lib/doc-edit/glyph-redaction';
 
 /**
@@ -697,7 +697,7 @@ export async function handleGrep(
       searchPattern = new RegExp(escaped, input.case_sensitive ? 'g' : 'gi');
     }
   } catch (err) {
-    return { success: false, error: `Invalid regex pattern: ${getErrorMessage(err)}` };
+    return { success: false, error: `Invalid regex pattern: ${toolFailureText(err, 'doc_grep')}` };
   }
 
   // Helper to search a single file

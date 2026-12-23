@@ -1,10 +1,10 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, input, output, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, input, output, signal } from '@angular/core';
 
 import type { Scenario, ScenarioEditorInput, ScenarioWriteResult } from '@/lib/ui/scenario/scenario-file';
 
 import { FormActions } from '../../ui/form-actions';
+import { MarkdownField } from '../../ui/markdown-field';
 import { Modal, ModalFooter } from '../../ui/modal';
-import { AtlasMarkdownField } from '../atlas/atlas-markdown-field';
 
 /**
  * Writes or edits one scenario file: the port of `ScenarioEditorModal`
@@ -17,7 +17,7 @@ import { AtlasMarkdownField } from '../atlas/atlas-markdown-field';
 @Component({
   selector: 'qt-scenario-editor-modal',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AtlasMarkdownField, FormActions, Modal, ModalFooter],
+  imports: [FormActions, MarkdownField, Modal, ModalFooter],
   host: { class: 'contents' },
   template: `
     <qt-modal
@@ -97,7 +97,7 @@ import { AtlasMarkdownField } from '../atlas/atlas-markdown-field';
           <p class="qt-text-xs qt-text-secondary mb-2">
             The text that's woven into the system prompt. <code>{{ charToken }}</code> and <code>{{ userToken }}</code> are substituted at chat time.
           </p>
-          <qt-atlas-markdown-field ariaLabel="Scenario body" minHeight="12rem" [value]="body()" (changed)="body.set($event)" />
+          <qt-markdown-field ariaLabel="Scenario body" minHeight="12rem" [value]="body()" (changed)="body.set($event)" />
         </div>
 
         @if (error(); as message) {
@@ -135,7 +135,6 @@ export class ScenarioEditorModal implements OnInit {
   protected readonly body = signal('');
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
-  private readonly bodyField = viewChild(AtlasMarkdownField);
 
   ngOnInit(): void {
     const scenario = this.scenario();
@@ -150,7 +149,6 @@ export class ScenarioEditorModal implements OnInit {
   protected async submit(): Promise<void> {
     if (this.saving()) return;
     this.error.set(null);
-    this.bodyField()?.flush();
 
     const body = this.body().trim();
     if (!body) return this.error.set('Scenario body cannot be empty.');

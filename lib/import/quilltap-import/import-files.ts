@@ -47,6 +47,7 @@ import type { ImportOptions, IdMappingState } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { findStoredFilesBySha256, type StoredFileRecord } from '@/lib/files/stored-file-records';
 import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge';
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
@@ -566,7 +567,7 @@ export async function importFiles(
     } catch (error) {
       warnings.push(
         `Failed to import file "${file.fileName}": ${
-          getErrorMessage(error)
+          publicErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import file', {
