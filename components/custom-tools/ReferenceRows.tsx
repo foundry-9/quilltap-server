@@ -16,12 +16,9 @@
 
 import type { ReactNode } from 'react'
 import { Icon } from '@/components/ui/icon'
+import { withRefAt } from '@/lib/ui/custom-tools/effects'
 
-/** `refs` with row `index` set to `value` — an empty list is one blank row. */
-export function withRefAt(refs: readonly string[], index: number, value: string): string[] {
-  const rows = refs.length > 0 ? refs : ['']
-  return rows.map((ref, i) => (i === index ? value : ref))
-}
+export { withRefAt }
 
 interface ReferenceRowsProps<T> {
   /** The references as the draft holds them (an empty list shows one blank row). */

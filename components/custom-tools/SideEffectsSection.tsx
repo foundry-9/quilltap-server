@@ -46,14 +46,13 @@ import {
 } from '@/components/wardrobe/wardrobe-reference-picker'
 import { useWardrobeVantageItems } from '@/lib/hooks/use-wardrobe-vantage-items'
 import type { TierItem } from '@/lib/hooks/use-wardrobe-tier'
-import type { CustomToolDestinations } from '@/lib/pascal/workbench'
+import type { CustomToolDestinations } from '@/lib/pascal/workbench.types'
 import {
   MAX_EFFECTS,
   MAX_EFFECT_TARGET_LENGTH,
   MAX_MESSAGE_LENGTH,
   MAX_WARDROBE_EFFECT_ITEMS,
   MAX_WARDROBE_ITEM_REF_LENGTH,
-  type OutcomeState,
   type WardrobeEffectAction,
   type WardrobeEffectMode,
 } from '@/lib/pascal/custom-tool.types'
@@ -85,6 +84,15 @@ import {
 } from '@/components/inventory/inventory-reference-picker'
 import { useInventoryVantageItems } from '@/lib/hooks/use-inventory-vantage-items'
 import { inventoryLabel } from '@/lib/inventory/resolve'
+import {
+  EFFECT_TARGET_PREFIXES,
+  OUTCOME_STATES,
+  WARDROBE_ACTIONS,
+  WARDROBE_MODES,
+  slotIsCoupled,
+  whenChoiceOf,
+  type WhenChoice,
+} from '@/lib/ui/custom-tools/effects'
 import { InterventionToggle } from './InterventionToggle'
 import { IssueLines } from './IssueLines'
 import { RawRefBadge } from './chip-parts'
@@ -112,17 +120,6 @@ interface PickTarget {
   effectId: string
   index: number
   highlightId: string | null
-}
-
-const OUTCOME_STATES: readonly OutcomeState[] = ['success', 'partial', 'failure', 'info'] as const
-
-/** The When select's flat values; 'verbatim' never appears as an option. */
-type WhenChoice = 'always' | OutcomeState
-
-function whenChoiceOf(effect: DraftEffect): WhenChoice | 'verbatim' {
-  if (effect.when.kind === 'always') return 'always'
-  if (effect.when.kind === 'outcome-state') return effect.when.state
-  return 'verbatim'
 }
 
 export function SideEffectsSection({
@@ -350,20 +347,14 @@ export function SideEffectsSection({
               </label>
               {effect.target.trim() === '' && (
                 <span className="flex gap-1">
-                  {(['state.', 'metadata.', 'progress.'] as const).map((prefix) => (
+                  {EFFECT_TARGET_PREFIXES.map(({ prefix, title }) => (
                     <button
                       key={prefix}
                       type="button"
                       className="qt-button qt-button-ghost qt-button-sm font-mono"
                       onClick={() => updateEffect(effect.id, { target: prefix })}
                       disabled={disabled}
-                      title={
-                        prefix === 'state.'
-                          ? 'Write into tiered persistent state, at the tier where the key already lives'
-                          : prefix === 'metadata.'
-                            ? "Write onto the rolling character's own fact sheet (metadata.json)"
-                            : 'Adjust one of the rolling character\u2019s timed progressions — progress.<id>.<field>. An id nobody authored is created; write true to progress.<id>.remove to delete one.'
-                      }
+                      title={title}
                     >
                       {prefix}
                     </button>
@@ -501,26 +492,6 @@ export function SideEffectsSection({
       />
     </section>
   )
-}
-
-const WARDROBE_ACTIONS: ReadonlyArray<{ value: WardrobeEffectAction; label: string }> = [
-  { value: 'wear', label: 'wear' },
-  { value: 'take_off', label: 'take off' },
-  { value: 'clear_slot', label: 'clear a slot' },
-]
-
-const WARDROBE_MODES: ReadonlyArray<{ value: WardrobeEffectMode; label: string; title: string }> = [
-  { value: 'wear', label: 'as the item says', title: "Honour each item's own replace flag" },
-  { value: 'replace', label: 'replace', title: 'Swap out whatever is in the slots the item covers' },
-  { value: 'add_to_slot', label: 'layer into one slot', title: 'Add the item to one named slot' },
-]
-
-/**
- * True when the gesture's slot and its items must agree: `add_to_slot` layers
- * into the one slot, and a `take_off` may be restricted to one.
- */
-function slotIsCoupled(gesture: DraftWardrobeGesture): boolean {
-  return (gesture.action === 'wear' && gesture.mode === 'add_to_slot') || gesture.action === 'take_off'
 }
 
 interface WardrobeFieldsProps {
