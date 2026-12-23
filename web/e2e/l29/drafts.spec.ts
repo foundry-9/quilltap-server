@@ -124,6 +124,15 @@ test('a stylesheet is begun, written and removed', async ({ page, instance }) =>
   expect((await storedDraft(instance, 'salt-glass')).styles).toBeNull();
 });
 
+test('the Files section opens the store its files live in', async ({ page }) => {
+  await openAtelier(page);
+  await beginDraft(page, 'Pewter Jug');
+  await openSection(page, 'Files');
+  await page.getByRole('link', { name: 'Open Quilltap General in the Scriptorium' }).click();
+  await expect(page.getByRole('tab', { name: /Scriptorium/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { level: 1, name: 'Quilltap General' })).toBeVisible();
+});
+
 test('a picture, an icon and the details are added to a draft', async ({ page, instance }) => {
   await openAtelier(page);
   await beginDraft(page, 'Copper Kettle');
