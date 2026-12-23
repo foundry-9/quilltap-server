@@ -74,7 +74,9 @@ export type EditorEnterMode = 'document' | 'chat' | 'composition'
  *
  * - `document` (Document Mode, the Markdown field): `TablePlugin` is mounted,
  *   and a new `value` starts the undo history afresh, as React's remount of
- *   the editor for a new document does.
+ *   the editor for a new document does. One thing differs from that remount: a
+ *   new document loaded while the editor has the focus keeps the focus, where
+ *   React's new editor starts without it.
  * - `chat` and `composition` (the Salon composer): no `TablePlugin`;
  *   `KeyboardPlugin` reads Enter, and `ImagePastePlugin` hands a pasted image
  *   to the host.
@@ -242,6 +244,12 @@ export class RichEditor {
    * was at that moment: a child is destroyed before its host, and a host that
    * flushes a draft from its own `onDestroy` must get what was written, not
    * the `value` it first passed in.
+   *
+   * Where the host stays and only the editor goes (`@if (seat()) {
+   * <qt-rich-editor …> }`), the host's `viewChild(RichEditor)` is undefined
+   * by then and its destroy hook does not run: a pending timer that reads
+   * `this.editor()?.getMarkdown()` gets nothing. Keep the component reference
+   * when `changed` fires and read from that.
    */
   getMarkdown(): string {
     if (this.mount) return getEditorMarkdown(this.mount.editor, EDITOR_TRANSFORMERS)
