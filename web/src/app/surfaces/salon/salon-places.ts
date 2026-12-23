@@ -47,9 +47,9 @@ export interface SalonPieceInputs {
   /** L6: what an answerer or a researcher is doing while the chat waits (`AgentRunLog`). */
   'agent-run-log': Record<string, never>;
   /** L6: the dice in the composer's gutter (`RngDropdown`). */
-  dice: { disabled: boolean };
+  dice: { disabled: boolean; chosen: () => void };
   /** L6: the wand that opens Pascal's custom tools, where the chat has any (`CustomToolsButton`). */
-  'custom-tools-button': { disabled: boolean };
+  'custom-tools-button': { disabled: boolean; chosen: () => void };
   /** L7: the LLM inspector (`LLMInspectorPanel`). */
   'llm-inspector': Record<string, never>;
   /** L7: the buttons a line has for its request logs, and for closing or dismissing the scene there (`MessageActionBar`, `scene-close/`). */

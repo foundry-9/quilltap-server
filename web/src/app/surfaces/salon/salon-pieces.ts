@@ -13,8 +13,18 @@
 import type { SalonLoaders } from './salon-places';
 
 export const SALON_PIECES: SalonLoaders = {
-  pieces: {},
+  pieces: {
+    'tool-message': () => import('../salon-tools/salon-tool-message').then((m) => m.SalonToolMessage),
+    'pending-tool-calls': () => import('../salon-tools/pending-tool-calls').then((m) => m.PendingToolCalls),
+    'agent-run-log': () => import('../salon-tools/salon-agent-run-log').then((m) => m.SalonAgentRunLog),
+    dice: () => import('../salon-tools/dice').then((m) => m.SalonDice),
+    'custom-tools-button': () => import('../salon-tools/custom-tools-button').then((m) => m.CustomToolsButton),
+  },
   dialogs: {
     disguise: () => import('./change-of-face').then((m) => m.SalonChangeOfFace),
+    'tool-settings': () => import('../salon-tools/chat-tool-settings').then((m) => m.ChatToolSettings),
+    'run-tool': () => import('../salon-tools/run-tool-dialog').then((m) => m.RunToolDialog),
+    'custom-tool': () => import('../salon-tools/custom-tool-run-dialog').then((m) => m.CustomToolRunDialog),
+    'state-editor': () => import('../salon-tools/salon-state-editor').then((m) => m.SalonStateEditor),
   },
 };

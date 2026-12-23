@@ -1,9 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, output, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output, signal, untracked, viewChild } from '@angular/core';
 
 import { RichEditor } from '../../../editor/rich-editor';
 import { CollapsibleCard, CollapsibleCardBody, CollapsibleCardIcon } from '../../../ui/collapsible-card';
 import { Icon } from '../../../ui/icon';
-import { NotPortedNotice } from '../../../workspace/doors';
+import { StateEditor } from '../../salon-tools/state-editor';
 
 /**
  * The project's standing instructions, saved with a button, and the way to
@@ -11,13 +11,12 @@ import { NotPortedNotice } from '../../../workspace/doors';
  * (`app/prospero/[id]/components/SettingsCard.tsx`). It spans the grid, so the
  * editor has room.
  *
- * Two pieces are other lanes' (`web/port/L17/divergences.md`): the editor's
- * toolbar (L8) and the state editor (L6).
+ * The editor's toolbar is lane L8's (`web/port/L17/divergences.md`).
  */
 @Component({
   selector: 'qt-project-settings-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CollapsibleCard, CollapsibleCardBody, CollapsibleCardIcon, Icon, RichEditor],
+  imports: [CollapsibleCard, CollapsibleCardBody, CollapsibleCardIcon, Icon, RichEditor, StateEditor],
   host: { class: 'contents' },
   template: `
     <qt-collapsible-card
@@ -67,7 +66,7 @@ import { NotPortedNotice } from '../../../workspace/doors';
             <button
               type="button"
               class="qt-button qt-button-secondary qt-button-sm"
-              (click)="notPorted.say('The state editor')"
+              (click)="editingState.set(true)"
             >
               View/Edit
             </button>
@@ -75,9 +74,14 @@ import { NotPortedNotice } from '../../../workspace/doors';
         </div>
       </ng-template>
     </qt-collapsible-card>
+    @if (editingState()) {
+      <qt-state-editor entityType="project" [entityId]="projectId()" [entityName]="projectName()" (closed)="editingState.set(false)" />
+    }
   `,
 })
 export class ProjectSettingsCard {
+  readonly projectId = input.required<string>();
+  readonly projectName = input.required<string>();
   /** The instructions' draft. */
   readonly instructions = input.required<string>();
   /** The draft differs from what is saved. */
@@ -89,7 +93,7 @@ export class ProjectSettingsCard {
   /** Save the instructions, and nothing else. */
   readonly saved = output<void>();
 
-  protected readonly notPorted = inject(NotPortedNotice);
+  protected readonly editingState = signal(false);
   private readonly editor = viewChild(RichEditor);
 
   /**
