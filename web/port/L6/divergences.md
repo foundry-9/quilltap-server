@@ -56,6 +56,8 @@ The same on screen, where one source spells a character as an entity and the cen
 
 - **The composer's command list goes away when a command opens a dialog.** In React it comes back over the dialog and stays there until something is pressed.
 
+- **The Call Board draws an operator's run of a tool as its card.** React hands every notice to `MessageRow`, which prints the JSON the run is kept in; its chat column draws the card. `call-board.spec.ts`, "draws an operator’s run of a tool as its card, not as the JSON it is kept in"; `web/e2e/l6/tools.spec.ts`, "on the Call Board".
+
 ## React's faults, ported as they are
 
 - Letting go of a lost picture on a tool card sends two deletes, one to `/api/v1/images/<id>` and one to `/api/v1/chat-files/<id>`; the second may fail and say so.
@@ -68,5 +70,4 @@ The same on screen, where one source spells a character as an entity and the cen
 ## Waiting for another lane
 
 - **L4:** Tools…, Run Tool and State… in the chat's sidebar open `SalonDialogs.open('tool-settings')`, `open('run-tool')` and `open('state-editor')`. `web/e2e/l6/settings.spec.ts`, "from the chat’s sidebar", is marked for it.
-- **L5:** the chip that a run of the operator's is folded into (`web/e2e/l6/tools.spec.ts`, "a tool is run from the dialog, and its result stands in the chat"); `SalonSession.retryPicture`, which "Try uncensored" on a tool's picture asks for (`salon-tool-message.ts` names the two bindings); and the dialog for a held roll. React's Call Board draws such a run as its stored JSON, because it hands every notice to `MessageRow`; the chat column draws it with `ToolMessage`. The board is L5's.
 - **L27:** Pascal's Workbench. The buttons open the `custom-tools` tab, which says it is not ported.

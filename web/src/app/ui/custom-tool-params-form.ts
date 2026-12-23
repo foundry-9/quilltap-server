@@ -18,6 +18,10 @@ const TEXTAREA_MAX_HEIGHT = 224;
  * (`lib/ui/custom-tools/params-form.ts`) makes them the declared types. A field
  * left goes back to showing the value it was given, for a caller that keeps
  * the coerced one.
+ *
+ * Its fields are its caller's to space, as React's fragment's are, but with
+ * `gap` in a flex column: the host is `contents`, so `space-y-*` on the
+ * container never reaches them.
  */
 @Component({
   selector: 'qt-custom-tool-params-form',

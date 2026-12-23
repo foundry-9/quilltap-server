@@ -11,10 +11,6 @@ import { ToolMessage, type ToolMessageAuthor, type ToolMessageData } from './too
  * A tool call in the transcript (the Salon's `tool-message` slot). One that
  * stands alone wears its author's face: the operator's for a run of theirs,
  * else the character's who spoke before it (bug 29).
- *
- * "Try uncensored" waits for `SalonSession.retryPicture` (lane L5): bind
- * `[retryable]="session.canTryUncensored()"` and
- * `(tryUncensored)="session.retryPicture($event)"` here.
  */
 @Component({
   selector: 'qt-salon-tool-message',
@@ -26,7 +22,9 @@ import { ToolMessage, type ToolMessageAuthor, type ToolMessageData } from './too
       [message]="card()"
       [embedded]="embedded()"
       [author]="author()"
+      [retryable]="session.canTryUncensored()"
       (pictureOpened)="pictures.view($event.src, $event.filename, $event.fileId)"
+      (tryUncensored)="session.retryPicture($event)"
     />
   `,
 })

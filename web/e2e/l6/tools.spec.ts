@@ -1,6 +1,6 @@
 /** The Salon's tools (5.0 port, lane L6): run by the operator, called by a character, and seen at work. */
 
-import { expect, notPortedYetStep, recordedDifference, test } from '../support/harness';
+import { expect, recordedDifference, test } from '../support/harness';
 import type { StandInChatBody } from '../support/provider-stand-in';
 import { action, composer, isTurn, latch, line, makeChat, openChat, quiet, say, speak, sendButton } from '../l3/support';
 import { LOCKPICK, command, dialog, diceCards, fileInGeneral, hasResult } from './support';
@@ -11,7 +11,7 @@ test.describe('in a column with no room for the Call Board', () => {
   // On the Call Board React prints a run's stored JSON where the column draws its card, so the card is looked for in the column.
   test.use({ viewport: { width: 900, height: 800 } });
 
-  test('a tool is run from the dialog, and its result stands in the chat', async ({ page, instance, provider, ui }) => {
+  test('a tool is run from the dialog, and its result stands in the chat', async ({ page, instance, provider }) => {
     const chatId = await makeChat(instance, 'A Quiet Wager');
     speak(provider, OPENING);
     await openChat(page, chatId, OPENING);
@@ -28,14 +28,34 @@ test.describe('in a column with no room for the Call Board', () => {
     await form.getByRole('button', { name: 'Run Tool', exact: true }).click();
     await expect(form).toBeHidden();
 
-    await notPortedYetStep(ui, 'L5', 'the chip a run of the operator’s is folded into', () =>
-      page.getByRole('button', { name: /^Prospero tool run/ }).click(),
-    );
+    await page.getByRole('button', { name: /^Prospero tool run/ }).click();
     const card = diceCards(page);
     await expect(card).toContainText('Success');
     await expect(card).toContainText('whisper');
     await card.getByRole('button', { name: /Tool Response/ }).click();
     await expect(card).toContainText(/d20/);
+  });
+});
+
+test.describe('on the Call Board', () => {
+  recordedDifference('web/port/L6/divergences.md, "Other differences": React prints the run’s stored JSON there');
+  test.use({ viewport: { width: 1600, height: 900 } });
+
+  test('a run of the operator’s is drawn as its card', async ({ page, instance, provider }) => {
+    const chatId = await makeChat(instance, 'The Long Odds');
+    speak(provider, OPENING);
+    await openChat(page, chatId, OPENING);
+    await command(page, 'roll');
+    const form = dialog(page, /^Run Tool: /);
+    await form.getByRole('spinbutton').first().fill('20');
+    await form.getByRole('checkbox', { name: /Private \(whisper\)/ }).check();
+    await form.getByRole('button', { name: 'Run Tool', exact: true }).click();
+    await page.getByRole('button', { name: /^Prospero tool run/ }).click();
+    const words = page.getByRole('region', { name: /^Prospero tool run/ });
+    await expect(words).toContainText('Success');
+    await expect(words).not.toContainText('"tool"');
+    await words.getByRole('button', { name: /Tool Response/ }).click();
+    await expect(words).toContainText(/d20/);
   });
 });
 
@@ -140,6 +160,12 @@ test('a custom tool is set and run from the wand, and its settings are kept', as
   await wand.click();
   await dialog(page, "Pascal's Table").getByRole('button', { name: /^Force the Lock Attempt|^Force the Lock.*Attempt/ }).first().click();
   const form = dialog(page, 'Run Force the Lock');
+  // The fields stand apart: 24 pixels, and the four a box is set down in its line.
+  const gap = async () => {
+    const [above, below] = await Promise.all([form.getByRole('spinbutton', { name: /bonus/ }).boundingBox(), form.getByRole('checkbox', { name: /quiet/ }).boundingBox()]);
+    return Math.round(below!.y - above!.y - above!.height);
+  };
+  await expect.poll(gap).toBe(28);
   await form.getByRole('spinbutton', { name: /bonus/ }).fill('5');
   await form.getByRole('button', { name: 'Run Force the Lock' }).click();
   await expect(form).toBeHidden();

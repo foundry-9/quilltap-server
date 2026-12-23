@@ -1,19 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CALL_BOARD_MIN_WIDTH } from '@/lib/layout/breakpoints'
+import { callBoardRoomFor } from '@/lib/ui/salon/call-board'
 
-/**
- * The answer to "is there room for the Call Board?" for a measured width.
- *
- * A width of 0 (or less) is ignored and the previous answer kept: a
- * kept-alive workspace tab that is hidden measures 0, and must not fall back
- * to inline mode and lose its place.
- */
-export function callBoardRoomFor(width: number, previous: boolean, minWidth = CALL_BOARD_MIN_WIDTH): boolean {
-  if (!(width > 0)) return previous
-  return width >= minWidth
-}
+export { callBoardRoomFor }
 
 /**
  * Whether the Salon's messages viewport is wide enough for the Call Board

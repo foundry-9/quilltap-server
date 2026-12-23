@@ -41,19 +41,21 @@ import { apiFetch, apiErrorMessage } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useRealtimeRefetchInterval } from '@/hooks/useRealtime'
 import { showErrorToast } from '@/lib/toast'
+import { TIER_LABELS, type StorytellerBid, type StorytellerOrder } from '@/lib/schemas/storyteller.types'
 import {
-  TIER_LABELS,
-  type StorytellerBid,
-  type StorytellerOrder,
-  type StorytellerRound,
-} from '@/lib/schemas/storyteller.types'
+  TIER_BADGE,
+  arrangeBids,
+  cardClass,
+  ordinal,
+  statusLine,
+  withBid,
+  type StorytellerRoundResponse,
+} from '@/lib/ui/salon/storyteller-board'
+
+export { arrangeBids, withBid, type StorytellerRoundResponse }
 
 /** Cadence of the offline fallback poll, in ms. */
 const FALLBACK_POLL_MS = 60_000
-
-export interface StorytellerRoundResponse {
-  round: StorytellerRound | null
-}
 
 interface StorytellerBoardProps {
   chatId: string
@@ -66,54 +68,6 @@ interface StorytellerBoardProps {
    * says the operator arranged the cards by hand, so `participantIds` is the order.
    */
   onRun: (roundId: string, participantIds: string[], order: StorytellerOrder, keepOrder: boolean) => Promise<boolean>
-}
-
-const TIER_BADGE: Record<string, string> = {
-  simple: 'qt-badge-secondary',
-  lookup: 'qt-badge-info',
-  act: 'qt-badge-warning',
-  destroy: 'qt-badge-destructive',
-}
-
-function cardClass(bid: StorytellerBid, selected: boolean, draggable: boolean, dragging: boolean): string {
-  const classes = ['qt-storyteller-card']
-  if (selected) classes.push('qt-storyteller-card-selected')
-  if (draggable) classes.push('qt-storyteller-card-draggable')
-  if (dragging) classes.push('qt-storyteller-card-dragging')
-  if (bid.status === 'bid' && bid.tier === 'act') classes.push('qt-storyteller-card-act')
-  if (bid.status === 'bid' && bid.tier === 'destroy') classes.push('qt-storyteller-card-destroy')
-  if (bid.status !== 'bid' && bid.status !== 'pending') classes.push('qt-storyteller-card-quiet')
-  return classes.join(' ')
-}
-
-function statusLine(bid: StorytellerBid): string | null {
-  switch (bid.status) {
-    case 'pending':
-      return 'Considering…'
-    case 'pass':
-      return bid.plan ? `Passes: ${bid.plan}` : `Passes${bid.reason ? ` — ${bid.reason}` : ''}`
-    case 'error':
-      return `No bid — ${bid.reason ?? 'the call failed'}`
-    case 'kept-quiet':
-      return 'Kept quiet this round'
-    default:
-      return null
-  }
-}
-
-/**
- * The board's card order: the operator's arrangement where there is one, with
- * any card it does not name (a late bid) following in the round's own order.
- */
-export function arrangeBids(bids: StorytellerBid[], arrangement: string[] | null): StorytellerBid[] {
-  if (!arrangement) return bids
-  const byId = new Map(bids.map((b) => [b.participantId, b]))
-  const placed = arrangement.flatMap((id) => {
-    const bid = byId.get(id)
-    return bid ? [bid] : []
-  })
-  const named = new Set(arrangement)
-  return [...placed, ...bids.filter((b) => !named.has(b.participantId))]
 }
 
 interface SortableCardProps {
@@ -147,19 +101,6 @@ function SortableCard({ bid, selected, draggable, children }: Readonly<SortableC
       {children}
     </div>
   )
-}
-
-function ordinal(n: number): string {
-  const words = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth']
-  return words[n - 1] ?? `#${n}`
-}
-
-/** Patch one card into a cached round (the stream's `storytellerBid` frames). */
-export function withBid(round: StorytellerRound, bid: StorytellerBid): StorytellerRound {
-  const bids = round.bids.some((b) => b.participantId === bid.participantId)
-    ? round.bids.map((b) => (b.participantId === bid.participantId ? bid : b))
-    : [...round.bids, bid]
-  return { ...round, bids }
 }
 
 export function StorytellerBoard({ chatId, busy, avatarFor, onRun }: Readonly<StorytellerBoardProps>) {

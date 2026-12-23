@@ -69,7 +69,7 @@ const WOULD_NOT_RUN = 'The tool could not be run.';
           <section class="rounded-lg qt-border p-5">
             <h4 class="text-sm font-medium qt-text mb-4">{{ hasParameters() ? 'What you are setting' : 'Nothing to set' }}</h4>
             @if (hasParameters()) {
-              <div class="space-y-6">
+              <div class="flex flex-col gap-6">
                 <qt-custom-tool-params-form
                   layout="stacked"
                   [parameters]="chosen.parameters"

@@ -2,6 +2,7 @@ import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 
 import type { RouteAttempt } from '@/lib/schemas/chat.types';
+import { initialParamValues, type CustomToolParameterSpec, type ParameterFormValues } from '@/lib/ui/custom-tools/params-form';
 import { segmentedButtonClass } from '@/lib/ui/segmented';
 
 import { EditorGallery } from '../../editor/gallery/editor-gallery';
@@ -13,6 +14,7 @@ import { BrandName } from '../brand-name';
 import { CollapsibleCard, CollapsibleCardBadge, CollapsibleCardBody, CollapsibleCardIcon } from '../collapsible-card';
 import { CommittedRangeInput, committedRange } from '../committed-range';
 import { copyToClipboard } from '../copy-to-clipboard';
+import { CustomToolParamsForm } from '../custom-tool-params-form';
 import { DeleteConfirmPopover } from '../delete-confirm-popover';
 import { DestructiveActions } from '../destructive-actions';
 import { DialogLayerService, DialogPane, PaneDialogHost, WindowDialogScope } from '../dialog-layer';
@@ -42,15 +44,18 @@ import { ProgressBar, type ProgressSegment } from '../progress-bar';
 import { ProviderBadge, ProviderIcon } from '../provider-icon';
 import { ProviderModelBadge } from '../provider-model-badge';
 import { RouteTrailBadge } from '../route-trail-badge';
+import { SeatThumb } from '../seat-thumb';
 import { SectionHeader, SectionHeaderIcon } from '../section-header';
 import { SectionJump, type SectionJumpOption } from '../section-jump';
 import { SegmentedRadioGroup, type SegmentedOption } from '../segmented-radio-group';
 import { SettingsCard, SettingsCardHeaderExtra, type SettingsCardAction, type SettingsCardBadge, type SettingsCardMetadata } from '../settings-card';
 import { ShareService } from '../share';
+import { ShownValue } from '../shown-value';
 import { SlideOverPanel } from '../slide-over-panel';
 import { Spinner } from '../spinner';
 import { ToastService } from '../toast.service';
 import { Tooltip, TooltipContent } from '../tooltip';
+import { VoiceRewriteReviewPanel } from '../voice-rewrite-review-panel';
 import { WizardModal } from '../wizard-modal';
 import { WizardStepIndicator, type WizardIndicatorStep } from '../wizard-step-indicator';
 
@@ -143,6 +148,7 @@ const NAME_AT_OPENING = 'Ottoline Vance';
     CollapsibleCardBody,
     CollapsibleCardIcon,
     CommittedRangeInput,
+    CustomToolParamsForm,
     DeleteConfirmPopover,
     DestructiveActions,
     DialogPane,
@@ -175,16 +181,19 @@ const NAME_AT_OPENING = 'Ottoline Vance';
     ProviderIcon,
     ProviderModelBadge,
     RouteTrailBadge,
+    SeatThumb,
     SectionHeader,
     SectionHeaderIcon,
     SectionJump,
     SegmentedRadioGroup,
     SettingsCard,
     SettingsCardHeaderExtra,
+    ShownValue,
     SlideOverPanel,
     Spinner,
     Tooltip,
     TooltipContent,
+    VoiceRewriteReviewPanel,
     WindowDialogScope,
     WizardModal,
     WizardStepIndicator,
@@ -302,6 +311,25 @@ const NAME_AT_OPENING = 'Ottoline Vance';
             <label class="qt-label" for="gallery-range">Committed range: {{ volume.value() }} shown, {{ savedVolume() }} saved</label>
             <input id="gallery-range" type="range" min="0" max="100" [qtCommittedRange]="volume" />
           </div>
+          <div class="flex flex-col gap-6" role="group" aria-label="A custom tool's parameters">
+            <qt-custom-tool-params-form
+              idPrefix="gallery-params"
+              layout="stacked"
+              [parameters]="toolParameters"
+              [values]="toolValues()"
+              (changed)="setToolValue($event)"
+            />
+          </div>
+          <div class="space-y-1">
+            <label class="qt-label" for="gallery-shown-value">A field that shows a reckoned value once it is left: {{ reckoned() }}</label>
+            <input #figure id="gallery-shown-value" class="qt-input" inputmode="decimal" [qtShownValue]="reckoned()" (input)="reckon(figure.value)" />
+          </div>
+          <div class="flex items-center gap-2">
+            <qt-seat-thumb sizeClass="w-6 h-6" />
+            <span>A seat's thumbnail, with no portrait to show</span>
+          </div>
+          <!-- Waiting for the proposal. With one to show it holds a Markdown field, which its dialog's audit covers. -->
+          <qt-voice-rewrite-review-panel characterName="Ottoline Vance" ariaLabel="What Ottoline Vance will say" value="" [generating]="true" />
         </section>
 
         <section id="gallery-navigation" class="space-y-3">
@@ -616,6 +644,15 @@ export class PrimitivesGallery {
     { id: 'profile-2', name: 'Spare', provider: 'ANTHROPIC', modelName: 'example-model-02', apiKey: null },
   ];
 
+  protected readonly toolParameters: Record<string, CustomToolParameterSpec> = {
+    stake: { type: 'integer', default: 2, min: 0, max: 5, description: 'How much is put on the table.' },
+    aloud: { type: 'boolean', default: true, description: 'Whether the wager is announced.' },
+    wager: { type: 'string', default: 'Rain before noon' },
+  };
+  protected readonly toolValues = signal<ParameterFormValues>(initialParamValues(this.toolParameters));
+  /** A whole number, whatever is typed: what a field bound to it shows once it is left. */
+  protected readonly reckoned = signal('3');
+
   protected readonly savedVolume = signal(40);
   protected readonly volume = committedRange({
     persisted: () => this.savedVolume(),
@@ -707,6 +744,14 @@ export class PrimitivesGallery {
   /** Whether an overlay is open. */
   isShowing(name: GalleryOverlay): boolean {
     return this.showing().has(name);
+  }
+
+  protected setToolValue({ name, value }: { name: string; value: string | boolean }): void {
+    this.toolValues.update((values) => ({ ...values, [name]: value }));
+  }
+
+  protected reckon(typed: string): void {
+    this.reckoned.set(String(Math.round(Number(typed)) || 0));
   }
 
   /** Open an overlay. */

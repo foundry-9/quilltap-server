@@ -42,7 +42,7 @@ export const LOCKPICK = {
   name: 'unlock',
   title: 'Force the Lock',
   description: 'Attempt to pick the lock.',
-  parameters: { bonus: { type: 'number', default: 0, description: 'Skill bonus added to the roll.', min: 0, max: 10 } },
+  parameters: { bonus: { type: 'number', default: 0, description: 'Skill bonus added to the roll.', min: 0, max: 10 }, quiet: { type: 'boolean', default: false } },
   roll: { min: 1, max: 1, offset: { $param: 'bonus' } },
   outcomes: [
     { when: { gte: 4 }, message: 'The lock clicks open.', state: 'success' },

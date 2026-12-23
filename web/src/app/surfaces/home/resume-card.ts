@@ -7,20 +7,17 @@ import { activeCast, castNames, messageCountLabel } from '@/lib/ui/home/chat-cas
 
 import { AvatarStack } from '../../ui/avatar-stack';
 import { Icon } from '../../ui/icon';
+import { ConciergeMark } from '../salon-staff/concierge-mark';
 
 /**
  * The conversation last touched, given room: its story background at size, its
  * title in full, who is in it, a line on where things stand, and one button to
  * step back in. The port of `ResumeCard` (`components/homepage/ResumeCard.tsx`).
- *
- * The Concierge's mark (`components/chat/ConciergeMark.tsx`, lane L5) belongs
- * after the message count of a chat that is not Moderated; its place is marked
- * in the template.
  */
 @Component({
   selector: 'qt-home-resume-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AvatarStack, Icon],
+  imports: [AvatarStack, ConciergeMark, Icon],
   host: { class: 'contents' },
   template: `
     <section class="qt-homepage-section" data-section="resume">
@@ -51,8 +48,7 @@ import { Icon } from '../../ui/icon';
               <qt-icon name="play" class="w-4 h-4" />
               Resume
             </a>
-            <!-- L5's slot: the Concierge's mark follows the count. -->
-            <span class="qt-meta">{{ count() }}</span>
+            <span class="qt-meta">{{ count() }}<qt-concierge-mark [conciergeState]="chat().conciergeState" [conciergeSetBy]="chat().conciergeSetBy" [conciergeReason]="chat().conciergeReason" [dangerCategories]="chat().dangerCategories" /></span>
           </div>
         </div>
       </div>

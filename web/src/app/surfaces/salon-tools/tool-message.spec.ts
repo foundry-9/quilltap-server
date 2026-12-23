@@ -10,7 +10,7 @@ import { MessageRow } from '../salon/message-row';
 import { SALON_PIECES } from '../salon/salon-pieces';
 import { SALON_LOADERS } from '../salon/salon-places';
 import { SALON_PROVIDERS } from '../salon/salon-session';
-import { SalonServer, button, connectSession, message, openSalon } from '../salon/testing';
+import { CHAT_ID, SalonServer, button, connectSession, message, openSalon } from '../salon/testing';
 import { SalonToolMessage } from './salon-tool-message';
 import { press, words } from './testing';
 import { ToolMessage, type ToolMessageAuthor, type ToolMessageData } from './tool-message';
@@ -193,5 +193,20 @@ describe('in the transcript', () => {
     const alone = element.querySelector('.qt-chat-message-row-tool')!;
     expect(words(alone)).toContain('Ada Thimble ran rng');
     expect(() => button(alone, 'Copy response')).not.toThrow();
+  });
+
+  it('a refused picture is put to the uncensored desk', async () => {
+    const RETRY = `POST /api/v1/chats/${CHAT_ID}?action=retry-image-uncensored`;
+    const server = new SalonServer([message('t-1', 'TOOL', JSON.stringify({ tool: 'generate_image', success: false, result: 'Refused.' }), { participantId: null })], {}, { [RETRY]: {} });
+    const { element, until } = await openSalon(TooledSalon);
+    await until(() => press('Try uncensored', element));
+    await until(() => expect(server.asked('POST', RETRY.slice(5)).map((asked) => asked.body)).toEqual([{ toolMessageId: 't-1' }]));
+  });
+
+  it('is not offered that desk in a chat that is Locked', async () => {
+    new SalonServer([message('t-1', 'TOOL', JSON.stringify({ tool: 'generate_image', success: false, result: 'Refused.' }), { participantId: null })], { conciergeMode: 'locked' } as object);
+    const { element, until } = await openSalon(TooledSalon);
+    await until(() => expect(words(element)).toContain('Refused.'));
+    expect(words(element)).not.toContain('Try uncensored');
   });
 });
