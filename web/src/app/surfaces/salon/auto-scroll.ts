@@ -72,7 +72,7 @@ export class AutoScroll {
         check = setTimeout(settle, SCROLL_CHECK_DEBOUNCE_MS);
       };
       let height = container.clientHeight;
-      const shown = new ResizeObserver(() => {
+      const onResize = () => {
         const was = height;
         height = container.clientHeight;
         const hidden = height === 0;
@@ -90,8 +90,10 @@ export class AutoScroll {
         } else {
           container.scrollTop = top;
         }
-      });
-      shown.observe(container);
+      };
+      // jsdom has no ResizeObserver.
+      const shown = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onResize);
+      shown?.observe(container);
       const giveUp = () => [...this.goingToEnd].forEach((stop) => stop());
       const onWheel = (event: WheelEvent) => {
         if (event.deltaY < 0) giveUp();
@@ -104,7 +106,7 @@ export class AutoScroll {
       container.addEventListener('keydown', onKey);
       container.addEventListener('scroll', onScroll, { passive: true });
       onCleanup(() => {
-        shown.disconnect();
+        shown?.disconnect();
         container.removeEventListener('wheel', onWheel);
         container.removeEventListener('touchmove', giveUp);
         container.removeEventListener('keydown', onKey);

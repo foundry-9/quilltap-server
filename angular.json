@@ -83,6 +83,7 @@
           "options": {
             "tsConfig": "web/tsconfig.spec.json",
             "runnerConfig": "web/vitest.config.ts",
+            "setupFiles": ["web/src/test-setup.ts"],
             "isolate": true
           }
         }

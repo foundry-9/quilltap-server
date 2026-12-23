@@ -11,6 +11,7 @@ import { provideDiagrams } from './surfaces/document/diagrams/provide-diagrams';
 import { DocumentPickers } from './surfaces/document/document-pickers';
 import { DocumentInChat } from './surfaces/document/open-document-in-chat';
 import { NewChatDialogs } from './surfaces/new-chat/new-chat-dialogs';
+import { HelpChat } from './surfaces/help/help-chat';
 import { ImageGenerationDialogs } from './surfaces/generate-image/image-generation-dialogs';
 import { ImageGenerationDoor } from './surfaces/library/doors';
 import { ChatDocumentOpener } from './surfaces/qtap-links/doors';
@@ -18,9 +19,10 @@ import { provideQtapDocumentLinks } from './surfaces/qtap-links/dress-qtap-links
 import { ChatImageViewer } from './surfaces/qtap-links/doors';
 import { LinkedPictures } from './surfaces/salon/linked-pictures';
 import { ChatVisibility } from './surfaces/salon-list/chat-visibility';
+import { HelpTopics } from './ui/help-topic-button';
 import { QuickHide } from './ui/quick-hide';
 import { ToastService } from './ui/toast.service';
-import { DocumentPickerDoor, NewChatDoor, QuickHideDoor } from './workspace/doors';
+import { DocumentPickerDoor, HelpChatDoor, NewChatDoor, QuickHideDoor } from './workspace/doors';
 import { DocumentInChatDoor } from './workspace/search/open-document-from-search';
 import { provideThemeSettingsOpener } from './workspace/startup-routes';
 import { provideSubsystemBackdropReporter } from './workspace/workspace-backdrop';
@@ -48,6 +50,9 @@ export const appConfig: ApplicationConfig = {
     provideSubsystemBackdropReporter(),
     // The New Chat dialog, wherever the shell or a link asks for it (lane L2).
     { provide: NewChatDoor, useExisting: NewChatDialogs },
+    // Help: the rail's item, and every help button's page (lane L31).
+    { provide: HelpChatDoor, useExisting: HelpChat },
+    { provide: HelpTopics, useExisting: HelpChat },
     // The image upload dialog's "Generate with AI" opens the quick Generate Image dialog.
     { provide: ImageGenerationDoor, useExisting: ImageGenerationDialogs },
     // Diagram files, and the diagram fences and links of a document, are drawn (lane L8).

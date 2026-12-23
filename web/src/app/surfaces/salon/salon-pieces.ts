@@ -19,6 +19,7 @@ export const SALON_PIECES: SalonLoaders = {
     'llm-inspector': () => import('../salon-keeping/llm-inspector').then((m) => m.LlmInspector),
     'line-actions': () => import('../salon-keeping/line-actions').then((m) => m.LineActions),
     'scene-dividers': () => import('../salon-keeping/scene-dividers').then((m) => m.SceneDividers),
+    'formatting-toolbar': () => import('../document/salon-pieces').then((m) => m.SalonFormattingToolbar),
   },
   dialogs: {
     'chat-project': () => import('../salon-keeping/chat-project-dialog').then((m) => m.ChatProjectDialog),
@@ -28,5 +29,7 @@ export const SALON_PIECES: SalonLoaders = {
     'search-replace': () => import('../salon-keeping/chat-search-replace').then((m) => m.ChatSearchReplace),
     'scene-close': () => import('../salon-keeping/scene-close-dialog').then((m) => m.SceneCloseDialog),
     disguise: () => import('./change-of-face').then((m) => m.SalonChangeOfFace),
+    'document-picker': () => import('../document/salon-pieces').then((m) => m.SalonDocumentPicker),
+    'file-conflict': () => import('../document/salon-pieces').then((m) => m.SalonFileConflict),
   },
 };

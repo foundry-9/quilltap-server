@@ -15,7 +15,7 @@ import { SalonServer, connectSession, openSalon } from './testing';
   selector: 'qt-body-host',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [MessageBody],
-  template: `<qt-message-body [content]="content()" [renderedHtml]="html()" [mentions]="mentions()" [streaming]="streaming()" />`,
+  template: `<qt-message-body [content]="content()" [renderedHtml]="html()" [mentions]="mentions()" [streaming]="streaming()" diagramStyle="handDrawn" />`,
   providers: SALON_PROVIDERS,
 })
 class BodyHost {
@@ -127,5 +127,23 @@ describe('a message’s words', () => {
     await until(() => expect(embed).toHaveBeenCalled());
     fixture.destroy();
     expect(undo).toHaveBeenCalled();
+  });
+
+  it('leave a diagram to the embed, in its author’s hand: no frame about it, and its label for a linked one', async () => {
+    const embed = vi.fn(() => () => {});
+    const { body, host, until } = await draw(
+      { content: '```dot\ndigraph { A }\n```\n\n![the plan](qtap://Shed/plan.mmd)\n\n![a map](/map.png)' , streaming: true },
+      { embed },
+    );
+    // Half written, it is code like any other.
+    await until(() => expect(body().querySelectorAll('.qt-code-block-container pre')).toHaveLength(1));
+    host.content.update((content) => `${content}\n\nThere.`);
+    host.streaming.set(false);
+    await until(() => expect(embed).toHaveBeenCalledWith(expect.any(HTMLElement), null, 'handDrawn'));
+    expect(body().querySelector('.qt-code-block-container')).toBeNull();
+    expect(body().querySelector('pre')?.textContent).toContain('digraph');
+    const mark = body().querySelector<HTMLElement>('.qt-diagram-link-block > .qt-diagram-link--unread');
+    expect([mark?.dataset['href'], mark?.textContent]).toEqual(['qtap://Shed/plan.mmd', 'the plan']);
+    expect([...body().querySelectorAll('img')].map((image) => image.alt)).toEqual(['a map']);
   });
 });
