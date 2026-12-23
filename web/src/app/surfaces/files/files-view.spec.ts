@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearBody } from '../../testing/dom';
 import { createTestQueryClient, routedFetch } from '../../testing/query-harness';
 import { fakeSession } from '../../testing/workspace';
-import { WorkspaceBackdropRegistry } from '../../workspace/workspace-backdrop';
+import { WorkspaceBackdropRegistry, provideSubsystemBackdropReporter } from '../../workspace/workspace-backdrop';
 import { WorkspaceTabRef } from '../../workspace/workspace-tab';
 import { FilesView } from './files-view';
 
@@ -26,7 +26,7 @@ describe('FilesView', () => {
         'GET /api/v1/mount-points/mp-u/files': { files: [], folders: [] },
       }).fetchImpl,
     );
-    TestBed.configureTestingModule({ providers: [provideTanStackQuery(() => createTestQueryClient()), fakeSession().provider, { provide: WorkspaceTabRef, useValue: { id: 'tab-files' } }] });
+    TestBed.configureTestingModule({ providers: [provideTanStackQuery(() => createTestQueryClient()), fakeSession().provider, provideSubsystemBackdropReporter(), { provide: WorkspaceTabRef, useValue: { id: 'tab-files' } }] });
     const fixture = TestBed.createComponent(FilesView);
     const element = fixture.nativeElement as HTMLElement;
     fixture.detectChanges();

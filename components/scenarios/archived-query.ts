@@ -1,14 +1,3 @@
-/**
- * The one place the `includeArchived` query parameter is spelled on the client.
- *
- * Both scenario hooks (`useProjectScenarios`, `useGeneralScenarios`) route every
- * list-returning request through this so the param can't drift from the server's
- * reader in `lib/api/query-params.ts`.
- *
- * @module components/scenarios/archived-query
- */
+/** The client's one spelling of `includeArchived`; it lives in `lib/ui/scenario/archived-query.ts`, shared with the Angular UI. */
 
-export function withArchivedParam(url: string, showArchived: boolean): string {
-  if (!showArchived) return url
-  return `${url}${url.includes('?') ? '&' : '?'}includeArchived=true`
-}
+export { withArchivedParam } from '@/lib/ui/scenario/archived-query'

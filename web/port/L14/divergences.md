@@ -8,6 +8,6 @@ Each line is one the census prints for L14 (`npx tsx scripts/port-census.ts L14`
 
 Not census lines: places where L14 leaves room for a component another lane ports. Until it is provided, the viewer says so on screen.
 
-- The full-screen image frame (`components/images/FullScreenImageViewer.tsx`, L18): provide `FULL_SCREEN_IMAGE_FRAME` from `web/src/app/surfaces/item-browser/item-image-viewer.ts`.
+- The full-screen image frame (`components/images/FullScreenImageViewer.tsx`, L18): joined. L15 added `ITEM_PICTURE_FRAME` (`web/src/app/surfaces/item-browser/item-picture-frame.ts`), and the Inventory and the Atlas both provide it.
 - The save dialog (`components/chat/SaveImageDialog.tsx`, L3): provide `SAVE_IMAGE_DIALOG` from the same file.
 - Opening the Inventory from the Salon and from a character's page is for those lanes: they call the root service `InventoryDialog` (`web/src/app/surfaces/inventory/inventory-dialog.ts`). It mounts itself on the window, so the shell needs no line for it.
