@@ -293,6 +293,8 @@ export class SalonSession {
   /** This lane's own dialogs. */
   readonly libraryPickerOpen = signal(false);
   readonly generateImageOpen = signal(false);
+  /** An autonomous room's settings, opened from its notice and its drawer (L4). */
+  readonly editingEnclave = signal(false);
   /** The chat's name chips, by the message each belongs to. */
   readonly mentions = injectChatMentions(this.chatId);
 

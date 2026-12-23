@@ -18,6 +18,7 @@ import type { SalonTabPayload } from '@/lib/workspace/types';
 import { entityTabTitle } from '@/lib/workspace/tab-meta';
 import { tabIdentity } from '@/lib/workspace/workspace-reducer';
 
+import { QuickHideState } from '../../data/quick-hide';
 import { IMAGES_HIDDEN } from '../../ui/avatar';
 import { DialogPaneForTab } from '../../ui/dialog-layer';
 import { ToastService } from '../../ui/toast.service';
@@ -74,7 +75,15 @@ const MAX_SPOKEN_CHARS = 300;
     TerminalSessionPicker,
     Transcript,
   ],
-  providers: [...SALON_PROVIDERS, AutoScroll, MessageReveal, RoomControls, TerminalMode],
+  providers: [
+    ...SALON_PROVIDERS,
+    // Quick-hide's "Salon Images" holds for everything drawn in the chat, its dialogs too.
+    { provide: IMAGES_HIDDEN, useFactory: () => inject(QuickHideState, { optional: true })?.hideSalonImages ?? signal(false) },
+    AutoScroll,
+    MessageReveal,
+    RoomControls,
+    TerminalMode,
+  ],
   host: { class: 'contents' },
   template: `
     @if (session.chat(); as chat) {

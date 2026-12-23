@@ -8,6 +8,7 @@ import { keepGeneratedImages, type KeptPictureGroup } from '@/lib/ui/image-gener
 import { MemoryCascadeDialog } from '../../ui/memory-cascade-dialog';
 import { ToastService } from '../../ui/toast.service';
 import { GenerateImageDialog } from '../generate-image/generate-image-dialog';
+import { EditEnclaveModal } from '../new-chat/edit-enclave-modal';
 import { ImageModal, type AlbumOwner, type ImageModalView } from './image-modal';
 import { LibraryFilePicker } from './library-file-picker';
 import { ReattributeDialog } from './reattribute-dialog';
@@ -24,7 +25,7 @@ import { SaveImageDialog, type SaveImageRequest } from './save-image-dialog';
 @Component({
   selector: 'qt-salon-own-dialogs',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [GenerateImageDialog, ImageModal, LibraryFilePicker, MemoryCascadeDialog, ReattributeDialog, SaveImageDialog],
+  imports: [EditEnclaveModal, GenerateImageDialog, ImageModal, LibraryFilePicker, MemoryCascadeDialog, ReattributeDialog, SaveImageDialog],
   host: { class: 'contents' },
   template: `
     @if (picture(); as view) {
@@ -47,6 +48,14 @@ import { SaveImageDialog, type SaveImageRequest } from './save-image-dialog';
         [impersonatingParticipantIds]="session.chat()?.impersonatingParticipantIds"
         (imagesKept)="keepImages($event)"
         (closed)="session.generateImageOpen.set(false)"
+      />
+    }
+    @if (session.editingEnclave()) {
+      <qt-edit-enclave-modal
+        [chatId]="session.chatId()"
+        [currentTitle]="session.chat()?.title ?? ''"
+        (saved)="session.editingEnclave.set(false); session.data.fetchChat()"
+        (closed)="session.editingEnclave.set(false)"
       />
     }
     @if (session.reattributing()) {

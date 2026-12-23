@@ -1,10 +1,11 @@
-import { signal } from '@angular/core';
+import { signal, type Provider } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { standInForTheBrowser } from '../../editor/pin/lexical-driver';
 import { clearBody, settle } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
+import { QuickHideState } from '../../data/quick-hide';
 import { fakeSession } from '../../testing/workspace';
 import { WorkspaceTabRef } from '../../workspace/workspace-tab';
 import { WorkspaceService } from '../../workspace/workspace.service';
@@ -14,10 +15,11 @@ import { SalonView } from './view';
 
 const TAB = { id: 'tab-1', kind: 'salon', payload: { chatId: CHAT_ID }, title: 'Chat', icon: 'chat' };
 
-async function open(server: SalonServer) {
+async function open(server: SalonServer, providers: Provider[] = []) {
   const view = await openSalon(SalonView as unknown as new () => { session: SalonSession }, [
     fakeSession().provider,
     { provide: WorkspaceTabRef, useValue: { id: 'tab-1', tab: signal(TAB), visible: signal(true) } },
+    ...providers,
   ]);
   return { ...view, server };
 }
@@ -53,6 +55,21 @@ describe('the Salon', () => {
     await until(() => expect(toasts.error).toHaveBeenCalledWith('The chat could not be refreshed: Failed to fetch chat'));
     expect(element.querySelector('.qt-chat-layout')).not.toBeNull();
     expect(session.messages()).toHaveLength(1);
+  });
+
+  it('hides the backdrop, and every picture, while quick-hide says so', async () => {
+    const hideSalonImages = signal(false);
+    const background = `GET /api/v1/chats/${CHAT_ID}?action=get-background`;
+    const { element, session, until } = await open(new SalonServer([], {}, { [background]: { backgroundUrl: '/dusk.webp' } }), [
+      { provide: QuickHideState, useValue: { hideSalonImages } },
+    ]);
+    const layout = () => element.querySelector<HTMLElement>('.qt-chat-layout')!.style.getPropertyValue('--story-background-url');
+    await until(() => expect(layout()).toBe("url('/dusk.webp')"));
+    hideSalonImages.set(true);
+    await until(() => expect(layout()).toBe(''));
+    expect(session.backdrop()).toBeNull();
+    hideSalonImages.set(false);
+    await until(() => expect(layout()).toBe("url('/dusk.webp')"));
   });
 
   it('has no composer where the operator plays nobody', async () => {
