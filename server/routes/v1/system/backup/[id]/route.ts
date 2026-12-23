@@ -7,10 +7,9 @@
  */
 
 import fs from 'fs';
-import path from 'path';
 import { Readable } from 'stream';
 import { createContextParamsHandler } from '@/lib/api/middleware';
-import { retrieveTemporaryBackup } from '@/lib/backup/temporary-storage';
+import { deleteBackupArchive, retrieveTemporaryBackup } from '@/lib/backup/temporary-storage';
 import { logger } from '@/lib/logger';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
 import { notFound, serverError } from '@/lib/api/responses';
@@ -62,20 +61,8 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
       // Schedule cleanup of the temp zip file after the stream is consumed
       nodeStream.on('close', () => {
-        run?.end();
-        fs.unlink(zipPath, (err) => {
-          if (err) {
-            logger.warn('[System Backup v1] Failed to clean up backup zip after download', {
-              zipPath,
-              error: err.message,
-            });
-          }
-          // Also try to remove the parent temp directory
-          const tempDir = path.dirname(zipPath);
-          fs.rm(tempDir, { recursive: true, force: true }, () => {
-            // Best-effort cleanup, ignore errors
-          });
-        });
+        // A lock waits for the run, so the file is gone before it finishes.
+        void deleteBackupArchive(zipPath).finally(() => run?.end());
       });
 
       // The archive is not encrypted by the database key: a lock breaks the

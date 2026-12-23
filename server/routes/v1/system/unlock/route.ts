@@ -639,6 +639,17 @@ async function performLock(): Promise<ApiResponse | LockHeldOff> {
 
   await runsStopped;
 
+  // Nothing is using them now: a backup waiting to be downloaded, or uploaded
+  // to be restored, is a readable copy of the data this lock is closing.
+  try {
+    const { discardTemporaryArchives } = await import('@/lib/backup/temporary-storage');
+    await discardTemporaryArchives();
+  } catch (discardErr) {
+    unlockLogger.warn('Error deleting the temporary archives during lock', {
+      error: getErrorMessage(discardErr),
+    });
+  }
+
   // Then the job child, while the databases are still open. It has its
   // own handles on all three and its own copy of the key, so a lock that left
   // it running would lock only this process. `suspendProcessor` lets its jobs

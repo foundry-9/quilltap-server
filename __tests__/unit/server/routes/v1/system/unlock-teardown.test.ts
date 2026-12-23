@@ -34,6 +34,7 @@ import {
   suspendProcessor,
 } from '@/lib/background-jobs';
 import { startupState } from '@/lib/startup/startup-state';
+import { discardTemporaryArchives } from '@/lib/backup/temporary-storage';
 import { ptyManager } from '@/lib/terminal/pty-manager';
 import { allowRunsAfterUnlock, runStoppable } from '@/lib/process/stoppable-runs';
 import { runServerStartup } from '@/lib/startup/run-phases';
@@ -56,6 +57,7 @@ jest.mock('@/lib/background-jobs', () => ({
   suspendIntervalSchedulers: jest.fn(async () => undefined),
   resumeIntervalSchedulers: jest.fn(),
 }));
+jest.mock('@/lib/backup/temporary-storage', () => ({ discardTemporaryArchives: jest.fn(async () => undefined) }));
 jest.mock('@/lib/terminal/pty-manager', () => ({
   ptyManager: { suspend: jest.fn(async () => undefined), resume: jest.fn() },
 }));
@@ -273,9 +275,12 @@ describe('bug 64 — unlock route teardown wiring', () => {
       expect(suspendProcessor).not.toHaveBeenCalled();
       expect(suspendDatabase).not.toHaveBeenCalled();
 
+      expect(discardTemporaryArchives).not.toHaveBeenCalled();
       saved();
       await run;
       expect((await locking).status).toBe(200);
+      // Once nothing uses them: the backups and uploads waiting on disk.
+      expect(discardTemporaryArchives).toHaveBeenCalledTimes(1);
       expect(suspendDatabase).toHaveBeenCalled();
       await expect(runStoppable('late', async () => 'ran')).rejects.toThrow('locked');
 

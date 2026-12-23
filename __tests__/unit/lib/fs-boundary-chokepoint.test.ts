@@ -84,7 +84,6 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/backup/restore/restore.ts',
   'lib/backup/temporary-storage.ts',
   'server/routes/v1/system/backup/[id]/route.ts',
-  'server/routes/v1/system/restore/route.ts',
 
   // ── Background-job host (child process, staging dirs) ────────────────────
   'lib/background-jobs/host/job-dispatcher.ts',
