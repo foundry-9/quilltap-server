@@ -6,7 +6,7 @@
  * @module lib/ui/wardrobe/prompt-optimizer
  */
 
-import type { PromptRecommendation, PromptRecommendationKind } from '@/lib/wardrobe/prompt-optimizer'
+import type { PromptRecommendation, PromptRecommendationKind } from '@/lib/wardrobe/prompt-optimizer.types'
 import { GENERAL_WARDROBE_NAME, type WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
 
 export interface OptimizeResponse {

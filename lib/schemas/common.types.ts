@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { GlyphEmojiSchema, GlyphSvgSchema } from './glyph.types';
 
 // Re-export theme types for convenience
-export { ThemePreferenceSchema, type ThemePreference } from '@/lib/themes/types';
+export { ThemePreferenceSchema, type ThemePreference } from '@/lib/themes/preference.types';
 
 // ============================================================================
 // VERSION CONSTANTS
