@@ -89,8 +89,8 @@ test.describe('in a wide chat', () => {
     // Where it stands as it is clicked: a slow page may still be moving until then.
     await page.evaluate(() => {
       const listen = (event: MouseEvent) => {
-        const top = (event.target as Element).closest('button')!.getBoundingClientRect().top;
-        document.documentElement.dataset['clickedAt'] = String(top);
+        const pressed = event.composedPath().find((one) => one instanceof HTMLButtonElement)!;
+        document.documentElement.dataset['clickedAt'] = String(pressed.getBoundingClientRect().top);
       };
       document.addEventListener('click', listen, { capture: true, once: true });
     });
