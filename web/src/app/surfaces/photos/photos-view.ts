@@ -6,8 +6,9 @@ import type { PhotoAlbumKind, PhotoAlbumOption } from '@/lib/photos/photo-album-
 import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 
-import { injectSubsystemBackgroundStyle } from '../../theme/subsystem-info';
+import { SUBSYSTEM_BACKDROP_REPORTER, injectSubsystemBackgroundStyle } from '../../theme/subsystem-info';
 import { PageTitle } from '../../ui/page-title';
+import { reportWorkspaceBackdrop } from '../../workspace/workspace-backdrop';
 import { LibraryBrowser } from '../library/library-browser';
 
 const ALBUM_GROUP_LABELS: Record<PhotoAlbumKind, string> = {
@@ -28,6 +29,8 @@ const NO_ALBUMS: PhotoAlbumOption[] = [];
   selector: 'qt-photos-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [LibraryBrowser, PageTitle],
+  // The page's picture joins the workspace's one arbitrated backdrop.
+  providers: [{ provide: SUBSYSTEM_BACKDROP_REPORTER, useValue: (url: () => string | null) => reportWorkspaceBackdrop(url, () => false) }],
   host: { class: 'contents' },
   template: `
     <div class="qt-page-container qt-text" [style]="background()">

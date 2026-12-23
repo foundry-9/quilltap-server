@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearBody } from '../../testing/dom';
 import { createTestQueryClient, routedFetch } from '../../testing/query-harness';
 import { fakeSession } from '../../testing/workspace';
+import { WorkspaceBackdropRegistry } from '../../workspace/workspace-backdrop';
+import { WorkspaceTabRef } from '../../workspace/workspace-tab';
 import { FilesView } from './files-view';
 
 afterEach(() => {
@@ -24,7 +26,7 @@ describe('FilesView', () => {
         'GET /api/v1/mount-points/mp-u/files': { files: [], folders: [] },
       }).fetchImpl,
     );
-    TestBed.configureTestingModule({ providers: [provideTanStackQuery(() => createTestQueryClient()), fakeSession().provider] });
+    TestBed.configureTestingModule({ providers: [provideTanStackQuery(() => createTestQueryClient()), fakeSession().provider, { provide: WorkspaceTabRef, useValue: { id: 'tab-files' } }] });
     const fixture = TestBed.createComponent(FilesView);
     const element = fixture.nativeElement as HTMLElement;
     fixture.detectChanges();
@@ -33,5 +35,6 @@ describe('FilesView', () => {
     await vi.waitFor(() => expect(text()).toContain('Nothing filed here yet.'));
     expect(text()).toContain("Files inside a project are browsed from the project's own page");
     expect(text()).toContain("choose the project's store");
+    expect(TestBed.inject(WorkspaceBackdropRegistry).entries()).toEqual({ 'tab-files': { url: '/images/commonplace_book.webp', isSalon: false } });
   });
 });

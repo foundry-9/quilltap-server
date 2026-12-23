@@ -59,6 +59,7 @@ describe('EmbeddedPhotoGallery', () => {
     heading('Wardrobe Pictures')!.click();
     await fixture.whenStable();
     expect(text(document.body)).toContain('Green gown (archived)');
+    expect(text(document.body)).toContain('within Bertram’s reach — from Bertram’s own wardrobe, the wardrobes of any company Bertram keeps');
     const picture = document.querySelector<HTMLImageElement>('img[alt="gown.webp"]')!;
     expect(picture.getAttribute('src')).toBe('/thumb/g1');
     picture.closest('button')!.click();
