@@ -109,7 +109,7 @@ const NO_CHATS: CharacterChat[] = [];
         } @else {
           <div class="space-y-4 transition-opacity" [class]="query.isPlaceholderData() ? 'opacity-60' : ''" [attr.aria-busy]="query.isPlaceholderData()">
             @for (chat of visible(); track chat.id) {
-              <!-- Slot: qt-chat-card (L2), with showAvatars false, showPreview and useRelativeDates true. -->
+              <!-- Slot: the chat card (components/chat/ChatCard.tsx, L2), with showAvatars false, showPreview and useRelativeDates true. -->
               <qt-conversation-row [chat]="chat" [characterName]="characterName()" (deleted)="deleteChat($event)" (renderPressed)="renderChat($event)" />
             }
             <qt-list-pager [(page)]="page" [total]="total()" [pageSize]="pageSize" [disabled]="query.isPlaceholderData()" noun="conversations" />

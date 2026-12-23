@@ -47,7 +47,7 @@ import { ToggleRow, TriStateSelect } from '../switches';
         onLabel="Always offered"
         offLabel="Never offered"
         [disabled]="page.readOnly()"
-        (changed)="save({ coreWhisperEnabled: $event }, 'Aurora\\'s Core whisper setting could not be saved.')"
+        (changed)="save({ coreWhisperEnabled: $event }, coreWhisperFailure)"
       >
         Whether Aurora periodically re-offers {{ name }} their own <code>Core/</code> vault folder before they next take the floor. A chat may still switch it off for itself.
       </qt-tri-state-select>
@@ -131,6 +131,7 @@ export class AbilitiesSection {
   protected readonly page = inject(CharacterPageContext);
   /** The built-in default for the wardrobe and inventory permissions. */
   protected readonly houseDefault = 'the house default';
+  protected readonly coreWhisperFailure = "Aurora's Core whisper setting could not be saved.";
 
   private readonly coreWhisperRead = injectChatSettings((settings) => settings.coreWhisper?.enabled ?? true);
   protected readonly coreWhisper = computed(() => this.coreWhisperRead.data() ?? null);

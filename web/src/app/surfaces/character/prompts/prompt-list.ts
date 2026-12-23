@@ -41,10 +41,10 @@ import { Icon } from '../../../ui/icon';
                 <p class="qt-text-small line-clamp-2">{{ excerpt(prompt) }}...</p>
               </div>
               <div class="flex items-center gap-1 ml-4">
-                <button type="button" class="qt-button-icon qt-button-ghost" title="Preview" (click)="previewAsked.emit(prompt)">
+                <button type="button" class="qt-button-icon qt-button-ghost" title="Preview" aria-label="Preview" (click)="previewAsked.emit(prompt)">
                   <qt-icon name="eye" class="w-4 h-4" />
                 </button>
-                <button type="button" class="qt-button-icon qt-button-ghost" title="Edit" (click)="editAsked.emit(prompt)">
+                <button type="button" class="qt-button-icon qt-button-ghost" title="Edit" aria-label="Edit" (click)="editAsked.emit(prompt)">
                   <qt-icon name="pencil" class="w-4 h-4" />
                 </button>
                 @if (!prompt.isDefault) {
@@ -52,6 +52,7 @@ import { Icon } from '../../../ui/icon';
                     type="button"
                     class="qt-button-icon qt-button-ghost hover:qt-text-brand"
                     title="Set as default"
+                    aria-label="Set as default"
                     [disabled]="saving()"
                     (click)="defaultAsked.emit(prompt.id)"
                   >

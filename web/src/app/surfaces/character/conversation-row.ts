@@ -18,7 +18,7 @@ export interface CharacterChat {
  * One of a character's conversations, in a plain form: its name, how many
  * messages, where things stand, its place in the search index, and Delete.
  * React draws `ChatCard` here (`components/chat/ChatCard.tsx`), which is lane
- * L2's: when `qt-chat-card` lands it takes this row's place, and the outputs
+ * L2's: when the Angular one lands it takes this row's place, and the outputs
  * have its names.
  */
 @Component({

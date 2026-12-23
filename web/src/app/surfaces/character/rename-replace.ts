@@ -119,7 +119,7 @@ const ROWS_SHOWN = 100;
                   />
                   Aa
                 </label>
-                <button type="button" class="p-1 qt-text-destructive hover:qt-text-destructive/80" title="Remove" (click)="removePair(pair.id)">
+                <button type="button" class="p-1 qt-text-destructive hover:qt-text-destructive/80" title="Remove" aria-label="Remove" (click)="removePair(pair.id)">
                   <qt-icon name="close" class="w-4 h-4" />
                 </button>
               </div>
