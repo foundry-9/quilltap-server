@@ -2,13 +2,13 @@
 
 import { audit, type KnownFinding } from '../support/axe';
 import { expect, test } from '../support/harness';
-import { addressOf, button, diagram, editor, makeStore, openFile, openPicker, source, writeFile, type Store } from './documents';
+import { addressOf, button, diagram, editor, makeChat, makeStore, openFile, openPicker, source, writeFile, type Store } from './documents';
 
 const KNOWN: readonly KnownFinding[] = [
   {
     rule: 'label-content-name-mismatch',
     target: /qt-formatting-button-(h[1-6]|ol)/,
-    state: /^(a document (in the rich editor|as source|in the reading view|being renamed)|the diagram lightbox)$/,
+    state: /^(a document (in the rich editor|as source|in the reading view|being renamed)|the diagram lightbox|a chat with a document beside it)$/,
     ui: 'both',
     reason: 'The toolbar: a button reading "H1" is named "Heading 1 (H1)", in both UIs (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).',
   },
@@ -32,6 +32,13 @@ const KNOWN: readonly KnownFinding[] = [
     state: 'a diagram file',
     ui: 'both',
     reason: 'Mermaid gives its drawing role="img" and no name, inside a button that has one, in both UIs.',
+  },
+  {
+    rule: 'label-content-name-mismatch',
+    target: /qt-chat-sidebar-collapsed-avatar|button\[title="(Percival Dunmore|Hester Quill) \(#2\)"\]/,
+    state: 'a chat with a document beside it',
+    ui: 'react',
+    reason: 'A character in the folded sidebar shows an initial and a turn number, which its accessible name does not begin with. L4 owns the sidebar.',
   },
 ];
 
@@ -113,4 +120,17 @@ test('a document that cannot be opened, and the picker', async ({ page, ui }) =>
   await picker.getByRole('button', { name: store.name, exact: true }).click();
   await expect(page.getByRole('button', { name: 'New document here' })).toBeVisible();
   await audit(page, ui, 'the picker in a store', KNOWN);
+});
+
+test('a document beside a chat, with the toolbar over the composer', async ({ page, ui, instance }) => {
+  await writeFile(instance, store, 'ledger.md', 'As it was.');
+  const id = await makeChat(instance);
+  const beside = { filePath: 'ledger.md', scope: 'document_store', mountPoint: store.id, mode: 'split' };
+  await instance.api(`/api/v1/chats/${id}?action=open-document`, { method: 'POST', body: beside });
+  await instance.api(`/api/v1/chats/${id}`, { method: 'PUT', body: { chat: { documentEditingMode: true } } });
+  await page.goto(`/salon/${id}`);
+  await expect(page.getByText(/^Hester Quill's turn/)).toBeVisible();
+  await expect(editor(page)).toHaveText('As it was.');
+  await expect(button(page, 'Edit markdown source')).toHaveCount(2);
+  await audit(page, ui, 'a chat with a document beside it', KNOWN);
 });
