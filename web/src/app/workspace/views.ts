@@ -24,4 +24,6 @@ export type WorkspaceViewLoader = () => Promise<Type<unknown>>;
 /** One loader per ported tab kind. */
 export type WorkspaceViewMap = Partial<Record<TabKind, WorkspaceViewLoader>>;
 
-export const WORKSPACE_VIEWS: WorkspaceViewMap = {};
+export const WORKSPACE_VIEWS: WorkspaceViewMap = {
+  settings: () => import('../surfaces/settings/settings-view').then((m) => m.SettingsView),
+};
