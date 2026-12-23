@@ -246,11 +246,10 @@ describe('qt-aurora-view', () => {
     expect(open).toHaveBeenCalledWith();
   });
 
-  it('says that the lore wizard is not ported', async () => {
+  it('opens the lore wizard, and closes it when nothing is typed', async () => {
     const bed = await show();
     button('Summon From Lore').click();
-    await settle(bed.fixture);
-    expect(text(dialog())).toContain('The Summon From Lore wizard has not been ported to the Angular app yet.');
+    await bed.until(() => expect(text(dialog())).toContain('Upload Source Files'));
     button('Close').click();
     await settle(bed.fixture);
     expect(buttons('Close')).toHaveLength(0);

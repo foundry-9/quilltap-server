@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { QueryClient, injectQuery } from '@tanstack/angular-query';
 
+import type { CharacterListRow } from '@/lib/api/contract/responses/characters';
 import type { ChatListResponse } from '@/lib/api/contract/responses/chats';
 import type { AutonomousRoomListResponse } from '@/lib/api/contract/responses/system';
 import { notifyQueueChange } from '@/lib/background-jobs/queue-status';
@@ -27,8 +28,9 @@ import { ChatActions } from '../../ui/chat-actions';
 import { EmptyStatePanel } from '../../ui/empty-state';
 import { PageTitle } from '../../ui/page-title';
 import { ToastService } from '../../ui/toast.service';
-import { NotPortedNotice } from '../../workspace/doors';
 import { injectOpenTasksQueueAction } from '../../workspace/tasks-queue/open-tasks-queue-action';
+import { ChatImportWizard } from '../character-new/chat-import/import-wizard';
+import type { MappableProfile } from '../character-new/chat-import/speaker-mapper';
 import { ChatCard } from './chat-card';
 import { ChatVisibility } from './chat-visibility';
 
@@ -42,13 +44,12 @@ const HIGHLIGHT_MS = 2500;
  * New Chat and New Autonomous Room are plain links to `/salon/new`, which the
  * workspace's link interceptor turns into the New Chat dialog.
  *
- * Two pieces belong to other lanes: quick-hide ({@link ChatVisibility}, L7)
- * and the SillyTavern import wizard (L12), whose button says so until then.
+ * Quick-hide belongs to another lane ({@link ChatVisibility}, L7).
  */
 @Component({
   selector: 'qt-salon-list-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ChatCard, EmptyStatePanel, PageTitle],
+  imports: [ChatCard, ChatImportWizard, EmptyStatePanel, PageTitle],
   host: { class: 'contents' },
   template: `
     @if (loading()) {
@@ -67,7 +68,7 @@ const HIGHLIGHT_MS = 2500;
             <button
               type="button"
               class="qt-button chat-toolbar__button inline-flex items-center rounded-lg border qt-border-default qt-bg-muted/70 px-4 py-2 text-sm qt-text-primary qt-shadow-sm transition hover:qt-bg-muted focus-visible:outline-none focus-visible:ring-2 qt-focus-ring"
-              (click)="openImport()"
+              (click)="importing.set(true)"
             >
               Import SillyTavern Chat
             </button>
@@ -110,9 +111,16 @@ const HIGHLIGHT_MS = 2500;
           </div>
         }
 
-        <!-- Slot: the import wizard (components/import/import-wizard.tsx, L12), opened by
-             openImport(); it takes the characters and the connection profiles read here, and
-             calls importCompleted(chatId). -->
+        @if (importing()) {
+          @defer (on immediate) {
+            <qt-chat-import-wizard
+              [characters]="characters()"
+              [profiles]="profiles()"
+              (imported)="importCompleted($event)"
+              (closed)="importing.set(false)"
+            />
+          }
+        }
       </div>
     }
   `,
@@ -121,7 +129,6 @@ export class SalonListView {
   private readonly queryClient = inject(QueryClient);
   private readonly toasts = inject(ToastService);
   private readonly chatActions = inject(ChatActions);
-  private readonly notPorted = inject(NotPortedNotice);
   private readonly visibility = inject(ChatVisibility, { optional: true });
   private readonly openTasksQueue = injectOpenTasksQueueAction('CONVERSATION_RENDER');
   protected readonly backgroundStyle = injectSubsystemBackgroundStyle('salon');
@@ -146,8 +153,11 @@ export class SalonListView {
     };
   });
   // The import wizard's two lists, which the page waits for as React's does.
-  private readonly charactersQuery = injectCharactersList();
-  private readonly profilesQuery = injectConnectionProfiles();
+  private readonly charactersQuery = injectCharactersList<CharacterListRow>();
+  private readonly profilesQuery = injectConnectionProfiles<MappableProfile>();
+  protected readonly characters = computed(() => this.charactersQuery.data() ?? []);
+  protected readonly profiles = computed(() => this.profilesQuery.data() ?? []);
+  protected readonly importing = signal(false);
 
   // Whether there are any autonomous rooms to speak of, for the hint that they
   // are hidden. Asked only while they are.
@@ -198,10 +208,6 @@ export class SalonListView {
       const timer = setTimeout(() => this.highlightedChatId.set(null), HIGHLIGHT_MS);
       onCleanup(() => clearTimeout(timer));
     });
-  }
-
-  protected openImport(): void {
-    this.notPorted.say('The SillyTavern import');
   }
 
   /** The import wizard made a chat: re-read every chat list, then point at it. */

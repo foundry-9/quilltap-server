@@ -9,7 +9,8 @@ import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { getErrorMessage } from '@/lib/error-utils'
 import { formatBytes } from '@/lib/utils/format-bytes'
 import { SpeakerMapper } from './speaker-mapper'
-import { MemoryCreationDialog, type MemoryCreationChat } from './memory-creation-dialog'
+import { MemoryCreationDialog } from './memory-creation-dialog'
+import { importedChatSummary, type ImportedChat } from '@/lib/ui/import-export/imported-chat'
 import {
   WizardLoadingStep,
   WizardCompleteStep,
@@ -35,13 +36,6 @@ interface EntityOption {
   id: string
   name: string
   title?: string | null
-}
-
-/** What `POST /api/v1/chats?action=import` answers with: the chat plus the import's tallies. */
-interface ImportedChat extends MemoryCreationChat {
-  _count?: { messages: number }
-  createdEntities?: { characters: Array<{ id: string; name: string }> }
-  memoryJobCount?: number
 }
 
 interface ProfileOption {
@@ -239,22 +233,6 @@ export function ImportWizard({
   }
 
   /**
-   * Build the completion description
-   */
-  const getCompletionDescription = (): string => {
-    const parts: string[] = []
-    parts.push(`Imported ${importedChat?._count?.messages || 0} messages`)
-    const createdCharacters = importedChat?.createdEntities?.characters?.length ?? 0
-    if (createdCharacters > 0) {
-      parts.push(`created ${createdCharacters} new character(s)`)
-    }
-    if ((importedChat?.memoryJobCount ?? 0) > 0) {
-      parts.push(`queued ${importedChat?.memoryJobCount} messages for memory analysis`)
-    }
-    return parts.join(', ')
-  }
-
-  /**
    * Render step content
    */
   const renderStepContent = () => {
@@ -366,7 +344,7 @@ export function ImportWizard({
         return (
           <WizardCompleteStep
             title="Import Complete!"
-            description={getCompletionDescription()}
+            description={importedChatSummary(importedChat)}
           />
         )
     }

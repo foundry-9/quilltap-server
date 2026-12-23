@@ -194,7 +194,7 @@ const WITH_ARCHIVED: CharactersListFilters = { archived: 'include' };
             />
           }
           @case ('summon') {
-            <qt-summon-from-lore-dialog (closed)="openDialog.set(null)" />
+            <qt-summon-from-lore-dialog (summoned)="refresh()" (closed)="openDialog.set(null)" />
           }
           @case ('group') {
             <qt-create-group-dialog
@@ -256,7 +256,7 @@ export class AuroraView {
   }
 
   /** Every reading of the list: both archive filters, and the characters' own reads. */
-  private refresh(): Promise<void> {
+  protected refresh(): Promise<void> {
     return this.queryClient.invalidateQueries({ queryKey: queryKeys.characters.all });
   }
 
