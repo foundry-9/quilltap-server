@@ -32,7 +32,8 @@ let nextGroupDetailId = 0;
  *
  * Three pieces of the page are other lanes' and are not drawn yet
  * (`web/port/L10/divergences.md`): the instructions field's label (L11), the
- * Scenarios card's shelf (L20) and the History card (L7). The Group State button says its editor (L6) is not ported.
+ * Scenarios card's shelf (L20) and the History card (L7). The Group State
+ * button says its editor (L6) is not ported.
  */
 @Component({
   selector: 'qt-group-detail',

@@ -147,7 +147,8 @@ interface Shelf {
             }
           </div>
 
-          <div class="flex-1 min-w-0 space-y-2">
+          <!-- A gap, not space-y: a card draws no box of its own. -->
+          <div class="flex-1 min-w-0 flex flex-col gap-2">
             @if (chatId() !== null) {
               <label class="flex items-start gap-3 px-1 pb-1 cursor-pointer">
                 <input type="checkbox" class="qt-checkbox mt-0.5" [checked]="lookEverywhere()" (change)="lookEverywhere.set($any($event.target).checked)" />

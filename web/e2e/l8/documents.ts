@@ -38,7 +38,9 @@ export function addressOf(store: Store, filePath: string): string {
 
 export const editor = (page: Page): Locator => page.getByRole('textbox', { name: 'Document editor' });
 export const source = (page: Page): Locator => page.getByRole('textbox', { name: 'Document source' });
-export const statusBar = (page: Page): Locator => page.locator('.qt-doc-status-bar');
+/** One of the words along the foot of the pane: "5 words", "Unsaved". ("Saved" is there twice, once for a screen reader.) */
+export const status = (page: Page, says: string): Locator => page.getByText(says, { exact: true }).first();
+export const diagram = (within: Page | Locator): Locator => within.getByRole('button', { name: 'Diagram — open to zoom and copy' });
 export const button = (page: Page, name: string): Locator => page.getByRole('button', { name, exact: true });
 
 /** Open a file by its address, and wait for its text. */

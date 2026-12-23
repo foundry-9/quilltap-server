@@ -2,27 +2,27 @@
 
 import { audit, type KnownFinding } from '../support/axe';
 import { expect, test } from '../support/harness';
-import { addressOf, button, editor, makeStore, openFile, openPicker, source, writeFile, type Store } from './documents';
+import { addressOf, button, diagram, editor, makeStore, openFile, openPicker, source, writeFile, type Store } from './documents';
 
 const KNOWN: readonly KnownFinding[] = [
   {
     rule: 'label-content-name-mismatch',
     target: /qt-formatting-button-(h[1-6]|ol)/,
-    state: /^a document (in the rich editor|as source|in the reading view|being renamed)$/,
+    state: /^(a document (in the rich editor|as source|in the reading view|being renamed)|the diagram lightbox)$/,
     ui: 'both',
     reason: 'The toolbar: a button reading "H1" is named "Heading 1 (H1)", in both UIs (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).',
   },
   {
     rule: 'scrollable-region-focusable',
     target: /qt-doc-editor-with-gutter/,
-    state: 'a document in the rich editor',
+    state: /^a document (in the rich editor|being renamed)$/,
     ui: 'both',
     reason: 'The pane that scrolls holds the editor, which takes the keyboard; axe does not count an editable region as focusable content.',
   },
   {
     rule: 'label-content-name-mismatch',
     target: /qt-diagram-canvas/,
-    state: /^(a diagram file|a document in the reading view)$/,
+    state: /^(a diagram file|a document in the reading view|the diagram lightbox)$/,
     ui: 'both',
     reason: 'A drawing is named "Diagram — open to zoom and copy", and the words drawn inside it are not in the name, in both UIs.',
   },
@@ -51,10 +51,10 @@ test('a Markdown document: written, as source, read, and being renamed', async (
   await audit(page, ui, 'a document as source', KNOWN);
 
   await button(page, 'Read').click();
-  await expect(page.locator('.qt-diagram-canvas')).toContainText('Branch');
+  await expect(diagram(page)).toContainText('Branch');
   await audit(page, ui, 'a document in the reading view', KNOWN);
 
-  await page.locator('.qt-diagram-canvas').click();
+  await diagram(page).click();
   const lightbox = page.getByRole('dialog', { name: 'Diagram, enlarged' });
   await expect(lightbox).toBeVisible();
   await audit(page, ui, 'the diagram lightbox', KNOWN);
@@ -62,7 +62,7 @@ test('a Markdown document: written, as source, read, and being renamed', async (
 
   await button(page, 'Read').click();
   await expect(editor(page)).toBeVisible();
-  await page.locator('.qt-doc-title').click();
+  await button(page, 'notes.md').click();
   await expect(page.getByRole('textbox', { name: 'Document title' })).toBeFocused();
   await audit(page, ui, 'a document being renamed', KNOWN);
 });
@@ -70,7 +70,7 @@ test('a Markdown document: written, as source, read, and being renamed', async (
 test('the other editors', async ({ page, ui, instance }) => {
   await writeFile(instance, store, 'flow.mmd', 'graph TD\n  Seed --> Pear\n');
   await page.goto(addressOf(store, 'flow.mmd'));
-  await expect(page.locator('.qt-diagram-canvas')).toContainText('Pear');
+  await expect(diagram(page)).toContainText('Pear');
   await audit(page, ui, 'a diagram file', KNOWN);
 
   await writeFile(instance, store, 'bad.dot', 'digraph { -> }');

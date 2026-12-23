@@ -4,7 +4,7 @@
  */
 
 import { expect, recordedDifference, test } from '../support/harness';
-import { addressOf, button, editor, leaveEditor, makeStore, openFile, openPicker, pickFile, readFile, source, statusBar, takeABreath, typeAtEnd, watchWrites, writeFile, type Store } from './documents';
+import { addressOf, button, diagram, editor, leaveEditor, makeStore, openFile, openPicker, pickFile, readFile, source, status, takeABreath, typeAtEnd, watchWrites, writeFile, type Store } from './documents';
 
 /** Markdown the rich editor would write another way, with policy flags in its frontmatter. */
 const FRONTMATTER = '---\ntitle:   "The Brass Orchard"\ncharacter_read: false\nembed:    false\ntags: [pears, plums]\n---\n';
@@ -47,13 +47,13 @@ test('a document is found from the rail, edited, saved on leaving it, and there 
 
   await expect(editor(page)).toHaveText('It rained on the quay.');
   await expect(page.getByRole('tab', { name: /quay/ })).toBeVisible();
-  await expect(statusBar(page)).toContainText('5 words');
-  await expect(statusBar(page)).toContainText('Saved');
+  await expect(status(page, '5 words')).toBeVisible();
+  await expect(status(page, 'Saved')).toBeVisible();
 
   await typeAtEnd(page, ' All night.');
-  await expect(statusBar(page)).toContainText('Unsaved');
+  await expect(status(page, 'Unsaved')).toBeVisible();
   await leaveEditor(page);
-  await expect(statusBar(page)).not.toContainText('Unsaved');
+  await expect(status(page, 'Unsaved')).toHaveCount(0);
   await expect.poll(() => readFile(instance, store, 'letters/quay.md')).toBe('It rained on the quay. All night.');
 
   await page.reload();
@@ -83,7 +83,7 @@ test('an edit of the source changes only what was typed', async ({ page, instanc
   const text = await source(page).inputValue();
   expect(text.startsWith(FRONTMATTER)).toBe(true);
   await source(page).fill(AWKWARD.replace('tart', 'sweet'));
-  await expect(statusBar(page)).toContainText('Unsaved');
+  await expect(status(page, 'Unsaved')).toBeVisible();
   await button(page, 'Switch to rich text editor').click();
   await expect(editor(page)).toContainText('damsons, sweet');
   await expect.poll(() => readFile(instance, store, 'source.md')).toBe(AWKWARD.replace('tart', 'sweet'));
@@ -142,7 +142,7 @@ test('text written elsewhere meanwhile is not overwritten unseen, nor is what wa
   await leaveEditor(page);
   await refused;
   await expect(editor(page)).toHaveText('As it was. And I this.');
-  await expect(statusBar(page)).toContainText('Unsaved');
+  await expect(status(page, 'Unsaved')).toBeVisible();
   expect(await readFile(instance, store, 'shared.md')).toBe('A character wrote this.');
 
   // The pane says Unsaved and no more; leaving it again files what it shows.
@@ -157,7 +157,7 @@ test('a document left open saves itself half a minute after the last key, once',
   await openFile(page, store, 'slow.md', 'Slowly.');
   const writes = watchWrites(page);
   await typeAtEnd(page, ' Surely.');
-  await expect(statusBar(page)).toContainText('Unsaved');
+  await expect(status(page, 'Unsaved')).toBeVisible();
   await takeABreath(page);
   await page.clock.fastForward(20_000);
   await page.keyboard.type(' So.');
@@ -189,7 +189,7 @@ test('a document is renamed with its unsaved words, and deleted after a yes', as
   await writeFile(instance, store, 'draft.md', 'A start.');
   await openFile(page, store, 'draft.md', 'A start.');
   await typeAtEnd(page, ' And on.');
-  await page.locator('.qt-doc-title').click();
+  await button(page, 'draft.md').click();
   await page.getByRole('textbox', { name: 'Document title' }).fill('chapter');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('tab', { name: /chapter/ })).toBeVisible();
@@ -217,7 +217,7 @@ test('a JSON file keeps its bytes round an edit', async ({ page, instance }) => 
   await page.goto(addressOf(store, 'orchard.json'));
   const code = page.getByRole('textbox', { name: 'Document content' });
   await expect(code).toContainText('trees');
-  await expect(statusBar(page)).toContainText('JSON');
+  await expect(status(page, 'JSON')).toBeVisible();
   await code.getByText('3', { exact: true }).click();
   await page.keyboard.press('End');
   await page.keyboard.press('ArrowLeft');
@@ -245,9 +245,9 @@ test('a diagram file draws, and draws again when its source changes', async ({ p
   await writeFile(instance, store, 'flow.mmd', 'graph TD\n  Seed --> Pear\n');
   await page.goto(addressOf(store, 'flow.mmd'));
   const drawing = page.getByRole('region', { name: 'Diagram drawing' });
-  await expect(drawing.locator('.qt-diagram-canvas')).toContainText('Pear');
+  await expect(diagram(drawing)).toContainText('Pear');
   await page.getByRole('textbox', { name: 'Diagram source' }).fill('graph TD\n  Seed --> Quince\n');
-  await expect(drawing.locator('.qt-diagram-canvas')).toContainText('Quince');
+  await expect(diagram(drawing)).toContainText('Quince');
   await leaveEditor(page);
   await expect.poll(() => readFile(instance, store, 'flow.mmd')).toBe('graph TD\n  Seed --> Quince\n');
 
@@ -258,7 +258,7 @@ test('a diagram file draws, and draws again when its source changes', async ({ p
   await expect(lightbox.getByLabel('Zoom 100%')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(lightbox).toHaveCount(0);
-  await expect(drawing.locator('.qt-diagram-canvas')).toBeFocused();
+  await expect(diagram(drawing)).toBeFocused();
 });
 
 test('the reading view draws a fence and a diagram beside the document', async ({ page, instance }) => {
@@ -267,7 +267,7 @@ test('the reading view draws a fence and a diagram beside the document', async (
   await openFile(page, store, 'notes/plan.md', 'The plan.');
   await button(page, 'Read').click();
   const reading = page.getByRole('region', { name: 'Document reading view' });
-  await expect(reading.locator('.qt-diagram-canvas').first()).toContainText('Branch');
+  await expect(diagram(reading).first()).toContainText('Branch');
   await expect(reading.getByRole('figure', { name: 'A leaf' })).toContainText('leaf');
 });
 
@@ -276,11 +276,11 @@ test('a new blank document is made once, and is the same one after a reload', as
   await openPicker(page);
   await page.getByRole('dialog', { name: 'Open Document' }).getByRole('button', { name: /^New blank document/ }).click();
   await expect(editor(page)).toHaveText('');
-  await expect(statusBar(page)).toContainText('0 words');
+  await expect(status(page, '0 words')).toBeVisible();
   await typeAtEnd(page, 'A beginning.');
   await leaveEditor(page);
-  await expect(statusBar(page)).not.toContainText('Unsaved');
-  await expect(statusBar(page)).toContainText('Saved');
+  await expect(status(page, 'Unsaved')).toHaveCount(0);
+  await expect(status(page, 'Saved')).toBeVisible();
   await page.reload();
   await expect(editor(page)).toHaveText('A beginning.');
   const { json } = await instance.api<{ content: string }>('/api/v1/documents?action=read-document', {
@@ -315,4 +315,20 @@ test.describe('an edit that is the first thing done to a document', () => {
     await leaveEditor(page);
     await expect.poll(() => readFile(instance, store, 'flags.md')).toBe(`${fence}\nPrivate.`);
   });
+});
+
+test("the picker's shelves stand apart, not edge to edge", async ({ page }) => {
+  await page.goto('/workspace');
+  await openPicker(page);
+  const picker = page.getByRole('dialog', { name: 'Open Document' });
+  const shelf = (name: string) => picker.getByRole('button', { name: new RegExp(`^${name}`) });
+  await expect(picker.getByRole('button', { name: store.name, exact: true })).toBeVisible();
+  // From the foot of the last store on one shelf to the head of the next shelf: the card's own padding, and the gap.
+  await expect
+    .poll(async () => {
+      const last = await picker.getByRole('button', { name: store.name, exact: true }).boundingBox();
+      const next = await shelf('Filesystem-backed').boundingBox();
+      return Math.round(next!.y - (last!.y + last!.height));
+    })
+    .toBe(30);
 });
