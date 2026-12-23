@@ -72,7 +72,8 @@ let nextId = 0;
     >
       <div class="max-w-6xl mx-auto p-4 space-y-4 @container">
         <header class="space-y-1">
-          <qt-page-title kind="theme-specimens" headingClass="qt-heading-2" />
+          <!-- The title's host has no box, so space-y-1 cannot reach the heading: the same margin, put on it. -->
+          <qt-page-title class="*:mb-1" kind="theme-specimens" headingClass="qt-heading-2" />
           <p class="qt-text-small qt-text-secondary">Every hook a theme may dress, drawn in each of its variants and states and wearing @if (previewing()) {the draft <strong>{{ themeName() }}</strong>, as the Atelier previews it} @else {<strong>{{ themeName() }}</strong>, the theme you wear}. Hover and focus are not forced: point at a specimen, or Tab to it, to see them.</p>
         </header>
 

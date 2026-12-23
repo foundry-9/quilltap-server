@@ -43,6 +43,8 @@ export const OVERLAY_ALLOWLIST = new Map<string, string>([
     'web/src/app/surfaces/theme-specimens/specimens/page-specimens.ts',
     'the specimen gallery: draws the dialog hooks inside a contained stage, never opens one (React allowlists its twin for the same reason)',
   ],
+  ['web/src/app/surfaces/library/full-screen-image-viewer.ts', 'the picture viewer: window-wide by decision, a different shell (React allowlists its twin)'],
+  ['web/src/app/surfaces/library/image-detail-modal.ts', 'the picture detail viewer: window-wide by decision, a different shell (React allowlists its twin)'],
 ])
 
 /** Files allowed to name `document.body`, each with the reason it belongs to the whole window. */

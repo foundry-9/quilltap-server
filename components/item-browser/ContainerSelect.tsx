@@ -10,12 +10,7 @@
  * @module components/item-browser/ContainerSelect
  */
 
-import {
-  GENERAL_CONTAINER,
-  encodeWardrobeContainer,
-  type WardrobeContainer,
-} from '@/lib/wardrobe/wardrobe-container'
-import type { ContainerCatalogue } from '@/lib/hooks/use-container-catalogue'
+import { containerOptionGroups, type ContainerCatalogue } from '@/lib/folder-browser/container-catalogue'
 
 export interface ContainerSelectProps {
   id: string
@@ -44,19 +39,7 @@ export function ContainerSelect({
   className = 'qt-select w-full',
   disabled,
 }: ContainerSelectProps) {
-  const options = (scope: WardrobeContainer['scope'], entries: ReadonlyArray<{ id: string; name: string }>) =>
-    entries
-      .map((e) => ({ key: encodeWardrobeContainer({ scope, id: e.id }), name: e.name }))
-      .filter((o) => !exclude.includes(o.key))
-  const groups: Array<{ label: string; options: Array<{ key: string; name: string }> }> = [
-    { label: 'Characters', options: options('character', catalogue.characters) },
-    {
-      label: 'General',
-      options: [{ key: encodeWardrobeContainer(GENERAL_CONTAINER), name: generalName }].filter((o) => !exclude.includes(o.key)),
-    },
-    { label: 'Projects', options: options('project', catalogue.projects) },
-    { label: 'Groups', options: options('group', catalogue.groups) },
-  ].filter((g) => g.options.length > 0)
+  const groups = containerOptionGroups(catalogue, generalName, exclude)
 
   return (
     <select id={id} className={className} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
