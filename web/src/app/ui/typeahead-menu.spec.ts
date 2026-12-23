@@ -141,8 +141,19 @@ describe('qt-typeahead-menu', () => {
     expect(host.picked()).toBe(1);
     expect(document.activeElement).toBe(editor);
 
-    options()[2]!.dispatchEvent(new MouseEvent('mouseenter'));
+    options()[2]!.dispatchEvent(new MouseEvent('mousemove', { movementX: 1 }));
     expect(host.hovered()).toBe(2);
+  });
+
+  it('leaves the highlight alone when a row comes to lie under a pointer at rest', async () => {
+    const { host, options } = await start();
+    const row = options()[2]!;
+    for (const type of ['mouseover', 'mouseenter', 'mousemove']) {
+      const at = new MouseEvent(type, { bubbles: true });
+      Object.defineProperties(at, { movementX: { value: 0 }, movementY: { value: 0 } });
+      row.dispatchEvent(at);
+    }
+    expect(host.hovered()).toBeNull();
   });
 
   it('opens below and to the left when there is room, above and to the right when there is not', async () => {
