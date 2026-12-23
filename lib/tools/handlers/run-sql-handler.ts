@@ -36,6 +36,7 @@ import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-c
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { runSqlToolInputSchema, type RunSqlOutput } from '../run-sql-tool';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 // Deliberately no "Oracle" in the logger context — see the spec naming note.
 const sqlLogger = logger.child({ context: 'BrahmaSql' });
@@ -546,12 +547,12 @@ export async function executeRunSqlTool(
   try {
     stmt = db.prepare(sql);
   } catch (error) {
-    const message = getErrorMessage(error);
+    const message = publicErrorMessage(error);
     sqlLogger.debug('run_sql prepare failed', {
       userId: context.userId,
       database,
       sqlPreview: sql.slice(0, SQL_LOG_PREVIEW_CHARS),
-      error: message,
+      error: getErrorMessage(error),
     });
     return { success: false, error: `SQL error: ${message}.${explainSqlError(message, sql, db, database)}` };
   }
@@ -583,12 +584,12 @@ export async function executeRunSqlTool(
   try {
     rawRows = stmt.reader ? (stmt.all() as Array<Record<string, unknown>>) : [];
   } catch (error) {
-    const message = getErrorMessage(error);
+    const message = publicErrorMessage(error);
     sqlLogger.debug('run_sql execution failed', {
       userId: context.userId,
       database,
       sqlPreview: sql.slice(0, SQL_LOG_PREVIEW_CHARS),
-      error: message,
+      error: getErrorMessage(error),
     });
     return { success: false, error: `SQL error: ${message}.${explainSqlError(message, sql, db, database)}` };
   }

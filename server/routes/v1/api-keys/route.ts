@@ -34,7 +34,8 @@ import {
   type ApiKeyExportFile,
 } from '@/lib/api-keys/api-key-input';
 import { API } from '@/lib/api/contract';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 /** What an export file seals: the plaintext keys. */
 interface ExportPayload {
@@ -336,7 +337,7 @@ async function handleImport(req: Request) {
           label: key.label,
         }, toError(error));
         result.errors.push(
-          `Failed to import key "${key.label}": ${getErrorMessage(error)}`
+          `Failed to import key "${key.label}": ${publicErrorMessage(error)}`
         );
       }
     }

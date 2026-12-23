@@ -13,6 +13,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { persistPluginEnablement } from '@/lib/plugins/enablement';
 import { pluginRegistry } from '@/lib/plugins/registry';
@@ -77,7 +78,7 @@ export async function importPromptTemplates(
     } catch (error) {
       warnings.push(
         `Failed to import prompt template "${template.name}": ${
-          getErrorMessage(error)
+          publicErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import prompt template', {
@@ -118,7 +119,7 @@ export async function importProviderModels(
     } catch (error) {
       warnings.push(
         `Failed to import provider model "${model.modelId}": ${
-          getErrorMessage(error)
+          publicErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import provider model', {
@@ -191,7 +192,7 @@ export async function importPluginConfigs(
   moduleLogger.debug('Importing plugin configs', { count: configs.length });
 
   const failMessage = (pluginName: string, error: unknown) => {
-    warnings.push(`Failed to import plugin config for "${pluginName}": ${getErrorMessage(error)}`);
+    warnings.push(`Failed to import plugin config for "${pluginName}": ${publicErrorMessage(error)}`);
     moduleLogger.warn('Failed to import plugin config', { pluginName, error: getErrorMessage(error) });
     skipped++;
   };
@@ -235,7 +236,7 @@ export async function importPluginConfigs(
       toWrite.push(plan);
     } catch (error) {
       warnings.push(
-        `Plugin "${pluginName}" could not be switched off, so its settings were not imported: ${getErrorMessage(error)}`
+        `Plugin "${pluginName}" could not be switched off, so its settings were not imported: ${publicErrorMessage(error)}`
       );
       moduleLogger.warn('Could not switch an imported plugin off; its settings are not imported', {
         pluginName,
@@ -328,7 +329,7 @@ export async function importInstanceSettings(
     } catch (error) {
       warnings.push(
         `Failed to import instance setting "${setting.key}": ${
-          getErrorMessage(error)
+          publicErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import instance setting', {

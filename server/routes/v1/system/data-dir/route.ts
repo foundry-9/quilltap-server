@@ -10,7 +10,7 @@ import { childProcessEnv } from '@/lib/process/child-env';
 import { promisify } from 'util';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { withCollectionActionDispatch } from '@/lib/api/middleware/actions';
-import { successResponse, errorResponse } from '@/lib/api/responses';
+import { successResponse, errorResponse, serverFailure } from '@/lib/api/responses';
 import {
   getBaseDataDirWithSource,
   getElectronShellVersion,
@@ -127,10 +127,7 @@ async function handleOpen(
     const errorMessage = getErrorMessage(error);
     logger.error('Failed to open data directory', { error: errorMessage, platform, path: dirPath });
 
-    return errorResponse(
-      `Failed to open file browser: ${errorMessage}`,
-      500
-    );
+    return serverFailure('Failed to open file browser', error);
   }
 }
 

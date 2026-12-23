@@ -26,6 +26,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 export async function handleRecallReplay(
   req: Request,
@@ -122,6 +123,6 @@ export async function handleRecallReplay(
   } catch (error) {
     const message = getErrorMessage(error, 'Recall replay failed');
     logger.warn('[Chats v1] Recall replay failed', { chatId, error: message });
-    return errorResponse(message, 400);
+    return errorResponse(publicErrorMessage(error, 'Recall replay failed'), 400);
   }
 }

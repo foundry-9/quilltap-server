@@ -29,6 +29,7 @@ import { lookupChatState } from '@/lib/research/chat-state'
 import { lookupPicturesToolInputSchema } from '../lookup-pictures-tool'
 import { lookupPictures } from '@/lib/research/pictures'
 import { getErrorMessage } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
 
 const logger = createServiceLogger('ResearchKitHandler')
 
@@ -78,8 +79,8 @@ async function run(
     })
     return outcome.ok ? { success: true, text: outcome.text } : { success: false, error: outcome.error }
   } catch (error) {
-    const message = getErrorMessage(error)
-    logger.warn('Research kit call failed', { tool, error: message })
+    const message = publicErrorMessage(error)
+    logger.warn('Research kit call failed', { tool, error: getErrorMessage(error) })
     return { success: false, error: `${tool} failed: ${message}` }
   }
 }

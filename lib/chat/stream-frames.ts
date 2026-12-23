@@ -41,6 +41,7 @@
 
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
+import { withoutDiskPaths } from '@/lib/public-error-text'
 import { StreamFrameSchema, parseFrameWith, tagFrame, type StreamFrame } from '@/lib/chat/stream-frame-schema'
 
 export * from '@/lib/chat/stream-frame-schema'
@@ -85,6 +86,11 @@ export function seatedFrameEncoder(participantId: string): TextEncoder {
 
 const validateFrames = process.env.NODE_ENV !== 'production'
 
+/** An error frame is an answer: it says what went wrong and never where a file lies on the server's disk. */
+function withoutDiskPathsInError(frame: Extract<StreamFrame, { kind: 'error' }>): StreamFrame {
+  return { ...frame, message: withoutDiskPaths(frame.message), details: withoutDiskPaths(frame.details) }
+}
+
 /**
  * The only producer of `data: …\n\n` bytes on the Salon turn path and on the
  * agent surfaces that share its helpers. Validates against the schema in
@@ -93,7 +99,8 @@ const validateFrames = process.env.NODE_ENV !== 'production'
  */
 export function encodeFrame(encoder: TextEncoder, frame: StreamFrame): Uint8Array {
   const profile = ENCODER_PROFILES.get(encoder)
-  const tagged = profile?.seat ? tagFrame(frame, profile.seat) : frame
+  const told = frame.kind === 'error' ? withoutDiskPathsInError(frame) : frame
+  const tagged = profile?.seat ? tagFrame(told, profile.seat) : told
   if (validateFrames) {
     const checked = StreamFrameSchema.safeParse(tagged)
     if (!checked.success) {

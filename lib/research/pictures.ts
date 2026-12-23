@@ -55,6 +55,7 @@ import type { ResearchOutcome } from './documents'
 import { windowOf } from './records'
 import { clipLine, dateOf, foldName, joinUnderCeiling } from './text'
 import { getErrorMessage } from '@/lib/error-utils'
+import { toolFailureText } from '@/lib/tool-failure'
 
 const logger = createServiceLogger('ResearchPictures')
 
@@ -453,7 +454,7 @@ export async function lookupPictures(
     try {
       candidates.push(...(await body()))
     } catch (error) {
-      failures.push(`${label} could not be read (${getErrorMessage(error)})`)
+      failures.push(`${label} could not be read (${toolFailureText(error, 'lookup_pictures')})`)
     }
   }
   if (chat) {
