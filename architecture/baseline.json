@@ -187,7 +187,6 @@
     {"from":"lib/schemas/character.types.ts","to":"lib/characters/kind.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/schemas/character.types.ts","to":"lib/characters/physical-description-limits.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/schemas/character.types.ts","to":"lib/markdown/diagrams.ts","fromLayer":"data","toLayer":"domain"},
-    {"from":"lib/schemas/common.types.ts","to":"lib/themes/types.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/schemas/disguise.types.ts","to":"lib/characters/physical-description-limits.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/schemas/disguise.types.ts","to":"lib/disguises/folders.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/schemas/help-doc-chunk.types.ts","to":"lib/embedding/float32-conversion.ts","fromLayer":"data","toLayer":"domain"},

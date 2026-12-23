@@ -12,6 +12,12 @@
 import { z } from 'zod';
 import { ThemeManifestSchema, type ThemeManifest } from './engine/document';
 import { logger } from '@/lib/logger';
+import {
+  ColorModeSchema,
+  ThemePreferenceSchema,
+  type ColorMode,
+  type ThemePreference,
+} from '@/lib/schemas/theme-preference.types';
 
 export { isBundleRelativePath } from './bundle-paths';
 
@@ -179,33 +185,9 @@ export interface ThemeUpdate {
 // USER THEME PREFERENCE
 // ============================================================================
 
-/**
- * Color mode options
- */
-export const ColorModeSchema = z.enum(['light', 'dark', 'system']);
-export type ColorMode = z.infer<typeof ColorModeSchema>;
-
-/**
- * User theme preference schema
- *
- * Stored in chat_settings to persist user's theme choices.
- */
-export const ThemePreferenceSchema = z.object({
-  /** Active theme plugin ID (null = default theme) */
-  activeThemeId: z.string().nullable().default(null),
-
-  /** Color mode preference */
-  colorMode: ColorModeSchema.default('system'),
-
-  /** Custom token overrides (user tweaks on top of selected theme) */
-  customOverrides: z.record(z.string(), z.string()).optional(),
-
-  // `showNavThemeSelector` was retired in 4.14 (the theme picker is always in
-  // the rail's Studio menu). A stored or backed-up preference carrying it
-  // still parses: the key is stripped.
-});
-
-export type ThemePreference = z.infer<typeof ThemePreferenceSchema>;
+// Defined in the data layer, in a module with no server import, so the settings
+// schemas (and through them the browser) can read it without this file's logger.
+export { ColorModeSchema, ThemePreferenceSchema, type ColorMode, type ThemePreference };
 
 // ============================================================================
 // VALIDATION HELPERS

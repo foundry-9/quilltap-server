@@ -25,85 +25,25 @@ import { Tooltip } from '@/components/ui/Tooltip'
 import { GroupMembershipBadge } from '@/components/characters/GroupMembershipBadge'
 import { useConnectionProfiles } from '@/hooks/useConnectionProfiles'
 import { characterPageHref } from '@/lib/characters/page-sections'
-import { compareTitles } from '@/lib/utils/title-sort'
 import {
-  deriveProgression,
   progressionPlaceholders,
   renderProgressionCardLine,
   renderProgressionSummaryLine,
-  type DerivedProgression,
 } from '@/lib/progressions/engine'
-import type { Progression } from '@/lib/progressions/schema'
+import {
+  HOVER_OPEN_DELAY_MS,
+  MAX_GROUP_BADGES,
+  MAX_PROGRESSION_ROWS,
+  NO_FIT,
+  activeProgressions,
+  fitCard,
+  isKeyboardFocus,
+  profileLabel,
+  visibleBounds,
+  type ActiveProgression,
+  type CardFit,
+} from '@/lib/ui/home/character-card'
 import type { HomepageCharacter } from '@/lib/services/home-data.types'
-
-/** How long the pointer rests before the card opens, so a pass across the wall opens nothing. */
-const HOVER_OPEN_DELAY_MS = 180
-/** Group badges shown before the rest fold into one "+N" badge. */
-const MAX_GROUP_BADGES = 6
-/** Progressions listed before the rest fold into "and N more under way". */
-const MAX_PROGRESSION_ROWS = 3
-/** Room, in px, the card keeps from every edge it can be seen within (0.5 rem). */
-const VIEWPORT_MARGIN_PX = 8
-
-/** Where this opening of the card sits, after it has measured itself once. */
-interface CardFit {
-  /** Horizontal shift in px (positive = right) that brings the card back on screen. */
-  nudge: number
-  /** Vertical shift in px (positive = down), when neither side of the portrait has room. */
-  nudgeY: number
-  /** The vertical side, when the wall's choice would cross the visible edge. */
-  placement: 'above' | 'below' | null
-}
-
-const NO_FIT: CardFit = { nudge: 0, nudgeY: 0, placement: null }
-
-interface Bounds {
-  top: number
-  right: number
-  bottom: number
-  left: number
-}
-
-/**
- * The part of the window `element` can actually be seen in: the viewport,
- * narrowed by every ancestor that clips its overflow (the workspace pane's
- * scroller, a split pane). A card past those edges is cut off as surely as
- * one past the window's.
- */
-function visibleBounds(element: Element): Bounds {
-  const bounds: Bounds = { top: 0, left: 0, right: window.innerWidth, bottom: window.innerHeight }
-  for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
-    const style = window.getComputedStyle(node)
-    if (style.overflowX === 'visible' && style.overflowY === 'visible') continue
-    const rect = node.getBoundingClientRect()
-    if (rect.width === 0 && rect.height === 0) continue
-    bounds.top = Math.max(bounds.top, rect.top)
-    bounds.left = Math.max(bounds.left, rect.left)
-    bounds.right = Math.min(bounds.right, rect.right)
-    bounds.bottom = Math.min(bounds.bottom, rect.bottom)
-  }
-  return bounds
-}
-
-interface ActiveProgression {
-  id: string
-  progression: Progression
-  derived: DerivedProgression
-}
-
-/** The progressions under way at `nowMs`, soonest end first; open-ended ones (endMs Infinity) last, by name. */
-function activeProgressions(progressions: HomepageCharacter['progressions'], nowMs: number): ActiveProgression[] {
-  return Object.entries(progressions ?? {})
-    .map(([id, progression]) => ({ id, progression, derived: deriveProgression(id, progression, nowMs) }))
-    .filter((entry) => entry.derived.state === 'active')
-    .sort((a, b) =>
-      a.derived.endMs === b.derived.endMs
-        ? compareTitles(a.progression.name, b.progression.name)
-        : a.derived.endMs < b.derived.endMs
-          ? -1
-          : 1,
-    )
-}
 
 /**
  * One progression under way: name, slim meter, progress line; the summary in
@@ -161,15 +101,6 @@ interface CharacterCardProps {
   placement?: 'above' | 'below'
 }
 
-/** Whether focus arrived by keyboard; engines without `:focus-visible` count every focus. */
-function isKeyboardFocus(element: Element): boolean {
-  try {
-    return element.matches(':focus-visible')
-  } catch {
-    return true
-  }
-}
-
 export function CharacterCard({ character, align = 'start', placement = 'below' }: CharacterCardProps) {
   const newChat = useNewChatModalOptional()
   const router = useRouter()
@@ -213,16 +144,7 @@ export function CharacterCard({ character, align = 'start', placement = 'below' 
     : null
 
   // Strip a leading provider prefix (e.g., "GROK/grok-4.20..." → "grok-4.20...")
-  const profileDisplayName = (() => {
-    const name = profileInfo?.name || profileInfo?.modelName || ''
-    if (!name) return ''
-    const provider = profileInfo?.provider || ''
-    const prefixes = [`${provider}/`, `${provider.toLowerCase()}/`]
-    for (const prefix of prefixes) {
-      if (name.startsWith(prefix)) return name.slice(prefix.length)
-    }
-    return name
-  })()
+  const profileDisplayName = profileInfo ? profileLabel(profileInfo) : ''
 
   // The latest chat is offered only when quick-hide would show that chat.
   const latestChat = character.latestChat && !shouldHideChat({
@@ -254,28 +176,8 @@ export function CharacterCard({ character, align = 'start', placement = 'below' 
     const anchor = wrapper.getBoundingClientRect()
     // Nothing laid out (a hidden tab, a test's DOM): nothing to measure.
     if (card.width === 0 && card.height === 0) return
-    const visible = visibleBounds(wrapper)
-    const margin = VIEWPORT_MARGIN_PX
-
-    let nudge = 0
-    if (card.right > visible.right - margin) nudge = visible.right - margin - card.right
-    if (card.left + nudge < visible.left + margin) nudge = visible.left + margin - card.left
-
-    // Room on each side of the portrait; negative is how far the card would overrun.
-    const roomAbove = anchor.top - card.height - (visible.top + margin)
-    const roomBelow = visible.bottom - margin - (anchor.bottom + card.height)
-    let side: 'above' | 'below' = placement
-    if (side === 'above' && roomAbove < 0 && (roomBelow >= 0 || roomBelow > roomAbove)) side = 'below'
-    else if (side === 'below' && roomBelow < 0 && (roomAbove >= 0 || roomAbove > roomBelow)) side = 'above'
-    // Neither side has room: slide the card over the portrait until its far edge shows.
-    let nudgeY = 0
-    if (side === 'above' && roomAbove < 0) nudgeY = -roomAbove
-    if (side === 'below' && roomBelow < 0) nudgeY = roomBelow
-
-    const flipped = side === placement ? null : side
-    if (nudge !== 0 || nudgeY !== 0 || flipped) {
-      setFit({ nudge: Math.round(nudge), nudgeY: Math.round(nudgeY), placement: flipped })
-    }
+    const next = fitCard(card, anchor, visibleBounds(wrapper), placement)
+    if (next) setFit(next)
   }, [open, placement])
 
   const handleMouseEnter = () => {

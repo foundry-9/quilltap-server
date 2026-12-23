@@ -5,6 +5,7 @@ import { routes } from './app.routes';
 import { DataFeedback } from './data/feedback';
 import { provideQueryClient } from './data/query-client';
 import { provideRealtime } from './data/realtime.service';
+import { provideNavPanels } from './surfaces/home/nav-panels';
 import { ToastService } from './ui/toast.service';
 import { provideThemeSettingsOpener } from './workspace/startup-routes';
 
@@ -25,5 +26,7 @@ export const appConfig: ApplicationConfig = {
     { provide: DataFeedback, useExisting: ToastService },
     // The theme's "Open settings" action opens the Settings tab in place (start-up's door).
     provideThemeSettingsOpener(),
+    // What the rail's Theme and Quick-hide panels show (the shell's door).
+    provideNavPanels(),
   ],
 };
