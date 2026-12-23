@@ -51,7 +51,7 @@ export interface BrowserFolderFiling<T> {
  * (`host: { class: 'block' }`), never `contents`.
  *
  * @example
- * <ng-template [qtBrowserItem]="state" let-item><qt-inventory-item-row [item]="item" /></ng-template>
+ * <ng-template [qtBrowserItem]="state" let-item><!-- the row --></ng-template>
  */
 @Directive({ selector: 'ng-template[qtBrowserItem]' })
 export class BrowserItemTemplate<T extends BrowserItem> {
@@ -115,7 +115,7 @@ export const BROWSER_SLOTS = [
  * <qt-folder-browser-shell [state]="state" [hasContainer]="true" [loading]="loading()" testIdPrefix="documents"
  *   rootLabel="Store" countNoun="file" [text]="text" [folderHandlers]="handlers" [layout]="layout()">
  *   <ng-container qtBrowserFilters><!-- a search box --></ng-container>
- *   <ng-template [qtBrowserItem]="state" let-entry><qt-document-row [entry]="entry" /></ng-template>
+ *   <ng-template [qtBrowserItem]="state" let-entry><!-- the row, or a tile --></ng-template>
  *   <ng-container qtBrowserFooter><!-- create buttons --></ng-container>
  * </qt-folder-browser-shell>
  */
