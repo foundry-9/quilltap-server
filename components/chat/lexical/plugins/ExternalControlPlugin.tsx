@@ -10,10 +10,10 @@
 import { useEffect, useImperativeHandle, useCallback } from 'react';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import {
-  $getRoot,
-  $createParagraphNode,
-  $createTextNode,
-} from 'lexical';
+  focusEditor,
+  prependEditorText,
+  scrollEditorIntoView,
+} from '@/lib/editor/lexical/plugins/external-control';
 
 /**
  * Handle for imperative control of the Lexical editor
@@ -57,15 +57,15 @@ export function ExternalControlPlugin({
 }: ExternalControlPluginProps): null {
   const [editor] = useLexicalComposerContext();
 
+  // The three operations live in `lib/editor/lexical/plugins/external-control.ts`,
+  // where the Angular editor calls them too (5.0 port, A7).
+
   /**
    * Focus the editor root element
    */
   const focus = useCallback(
     (options?: FocusOptions) => {
-      const rootElement = editor.getRootElement();
-      if (rootElement) {
-        rootElement.focus(options);
-      }
+      focusEditor(editor, options);
     },
     [editor]
   );
@@ -75,10 +75,7 @@ export function ExternalControlPlugin({
    */
   const scrollIntoView = useCallback(
     (options?: ScrollIntoViewOptions) => {
-      const rootElement = editor.getRootElement();
-      if (rootElement) {
-        rootElement.scrollIntoView(options);
-      }
+      scrollEditorIntoView(editor, options);
     },
     [editor]
   );
@@ -88,33 +85,9 @@ export function ExternalControlPlugin({
    */
   const prependText = useCallback(
     (text: string) => {
-      editor.update(() => {
-        const root = $getRoot();
-        const firstChild = root.getFirstChild();
-
-        // Create paragraph node with the text
-        const textParagraph = $createParagraphNode().append(
-          $createTextNode(text)
-        );
-
-        // Create empty paragraph for spacing
-        const emptyParagraph = $createParagraphNode();
-
-        if (firstChild) {
-          // Insert before existing first child: textParagraph, emptyParagraph, firstChild, ...
-          firstChild.insertBefore(emptyParagraph);
-          emptyParagraph.insertBefore(textParagraph);
-        } else {
-          // No existing content, append both
-          root.append(textParagraph);
-          root.append(emptyParagraph);
-        }
-
-        // Focus the editor after insertion
-        focus();
-      });
+      prependEditorText(editor, text);
     },
-    [editor, focus]
+    [editor]
   );
 
   /**

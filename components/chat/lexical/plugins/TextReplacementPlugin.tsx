@@ -25,29 +25,8 @@
 import { useEffect, useRef } from 'react'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import {
-  $getSelection,
-  $isRangeSelection,
-  $isTextNode,
-  $getNodeByKey,
-  KEY_DOWN_COMMAND,
-  COMMAND_PRIORITY_LOW,
-  type TextNode,
-} from 'lexical'
-
-import {
-  useTextReplacementRules,
-  findReplacement,
-} from '@/lib/text-replacement/useTextReplacementRules'
-import { $isInCodeContext } from '../utils/code-context'
-import { TEXT_REPLACEMENT_TRIGGER_CHARS, isTextReplacementBoundary } from '@/lib/text-replacement/boundary'
-
-interface CandidateWord {
-  nodeKey: string
-  startOffset: number
-  endOffset: number
-  word: string
-}
+import { useTextReplacementRules } from '@/lib/text-replacement/useTextReplacementRules'
+import { registerTextReplacement } from '@/lib/editor/lexical/plugins/text-replacement'
 
 export function TextReplacementPlugin(): null {
   const [editor] = useLexicalComposerContext()
@@ -67,89 +46,16 @@ export function TextReplacementPlugin(): null {
     compiledRef.current = compiled
   }, [compiled])
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent | null) => {
-      if (event === null) return false
-      if (!enabledRef.current) return false
-      const rules = compiledRef.current
-      if (rules.empty) return false
-      if (editor.isComposing()) return false
-      if (!TEXT_REPLACEMENT_TRIGGER_CHARS.has(event.key)) return false
-
-      const candidate = editor.getEditorState().read<CandidateWord | null>(() => {
-        const selection = $getSelection()
-        if (!$isRangeSelection(selection) || !selection.isCollapsed()) return null
-
-        // Never rewrite code as it is typed — bug 63. Shared with
-        // CharTypeaheadPlugin so the two bail lists cannot drift.
-        if ($isInCodeContext(selection)) return null
-
-        const anchor = selection.anchor
-        const anchorNode = anchor.getNode()
-        if (!$isTextNode(anchorNode)) return null
-
-        const text = anchorNode.getTextContent()
-        const offset = anchor.offset
-
-        // Only trigger when the cursor is at the very end of the text node —
-        // matches user-is-typing-at-end semantics and avoids mid-word
-        // surprises.
-        if (offset !== text.length) return null
-
-        // Walk back across non-boundary chars to find the start of the word.
-        let start = offset
-        while (start > 0 && !isTextReplacementBoundary(text[start - 1])) start--
-
-        if (start === offset) return null // empty word (cursor sits on a boundary)
-
-        return {
-          nodeKey: anchorNode.getKey(),
-          startOffset: start,
-          endOffset: offset,
-          word: text.slice(start, offset),
-        }
-      })
-
-      if (!candidate) return false
-
-      const replacement = findReplacement(candidate.word, rules)
-      if (replacement === undefined) return false
-
-      event.preventDefault()
-      editor.update(
-        () => {
-          const node = $getNodeByKey(candidate.nodeKey)
-          if (!node || !$isTextNode(node)) return
-          const textNode = node as TextNode
-          const text = textNode.getTextContent()
-
-          // Bail if the world has shifted under us (concurrent edit).
-          if (
-            candidate.endOffset > text.length ||
-            text.slice(candidate.startOffset, candidate.endOffset) !== candidate.word
-          ) {
-            return
-          }
-
-          const triggerChar = event.key
-          const newText =
-            text.slice(0, candidate.startOffset) +
-            replacement +
-            triggerChar +
-            text.slice(candidate.endOffset)
-          textNode.setTextContent(newText)
-
-          const cursor = candidate.startOffset + replacement.length + triggerChar.length
-          textNode.select(cursor, cursor)
-        },
-        { tag: 'text-replacement' },
-      )
-
-      return true
-    }
-
-    return editor.registerCommand(KEY_DOWN_COMMAND, handleKeyDown, COMMAND_PRIORITY_LOW)
-  }, [editor])
+  // The handler lives in `lib/editor/lexical/plugins/text-replacement.ts`,
+  // where the Angular editor registers it too (5.0 port, A7).
+  useEffect(
+    () =>
+      registerTextReplacement(editor, {
+        isEnabled: () => enabledRef.current,
+        getRules: () => compiledRef.current,
+      }),
+    [editor],
+  )
 
   return null
 }

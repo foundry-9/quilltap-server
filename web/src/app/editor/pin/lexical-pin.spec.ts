@@ -1,47 +1,57 @@
-import type { Node as PMNode } from 'prosemirror-model';
-import { EditorState } from 'prosemirror-state';
-import { describe, expect, it } from 'vitest';
+import { $getRoot, $isElementNode, $isTabNode, $isTextNode, type LexicalNode, type TextNode } from 'lexical'
+import { afterEach, describe, expect, it } from 'vitest'
 
-import { MarkdownCodec } from '@/lib/editor/markdown-codec';
+import { getEditorMarkdown, setEditorMarkdown } from '@/lib/editor/lexical/plugins/markdown-bridge'
 
-import { editorSchema } from '../schema';
-import { docFromTree, treeFromDoc } from '../tree';
-import record from './lexical-pin.json';
+import { EDITOR_TRANSFORMERS, mountLexical, type LexicalMount } from '../lexical-mount'
+import record from './lexical-pin.json'
 
 /**
  * The pin (5.0 spec 2 §5.7). `lexical-pin.json` is what today's Lexical
  * editor saves for each document of the corpus, recorded by
  * `__tests__/unit/editor-pin/lexical-pin.test.ts`. This editor must write the
  * same bytes: for a document opened and saved with nothing typed, and for the
- * same document after one small edit.
+ * same document after one small edit. Here the document is loaded into the
+ * editor `qt-rich-editor` mounts and saved from it, by the two functions the
+ * component calls.
  *
  * It is also the round-trip corpus. A round trip through the editor must not
  * change a character the user did not type, so beyond agreeing with React:
  *
  *  - every document React saves unchanged is saved unchanged here, byte for
  *    byte, and the documents React itself changes are the ones listed in
- *    `REACT_CHANGES_ON_SAVE`, no more and no fewer;
- *  - a second save changes nothing;
+ *    `REACT_CHANGES_ON_SAVE`, no more and no fewer
+ *  - a second save changes nothing
  *  - the one-letter edit shows in the saved document as that one letter,
  *    except in the cases listed in `EDIT_WRITES_MORE_THAN_THE_LETTER`.
  */
 
 interface PinRecord {
-  name: string;
-  md: string;
-  saved: string;
-  resaved?: string;
-  edited: string;
+  name: string
+  md: string
+  saved: string
+  resaved?: string
+  edited: string
 }
 
-const PIN = record as PinRecord[];
+const PIN = record as PinRecord[]
+
+const mounts: LexicalMount[] = []
+
+afterEach(() => {
+  for (const mount of mounts.splice(0)) {
+    const element = mount.editor.getRootElement()
+    mount.dispose()
+    element?.remove()
+  }
+})
 
 /** The letter the recorded edit adds (`PIN_EDIT_TEXT` in the recorder). */
-const EDIT = 'Z';
+const EDIT = 'Z'
 
 /**
  * Documents today's React editor rewrites when they are opened and saved
- * untouched, each with what it does. The Angular editor matches every one;
+ * untouched, each with what it does. The Angular editor, being the same editor, does the same
  * none is "improved". A document in the corpus that is not named here must
  * come back byte for byte.
  */
@@ -93,7 +103,7 @@ const REACT_CHANGES_ON_SAVE: Record<string, string> = {
   'a spaced rule': '`- - -` is read as a list item and takes the bullet of the next',
   'front matter with a list': 'an indented list in front matter loses its indentation (Document Mode keeps front matter out of the editor)',
   'a chapter draft': 'its table is padded to its widest cells',
-};
+}
 
 /**
  * Documents where today's React editor, given the one-letter edit, writes
@@ -114,113 +124,122 @@ const EDIT_WRITES_MORE_THAN_THE_LETTER: Record<string, string> = {
   'a header-only table': 'the cell keeps its width: the letter takes the place of one padding space',
   'a table with a link in a cell': 'the cell keeps its width: the letter takes the place of one padding space',
   'a wide table': 'the cell keeps its width: the letter takes the place of one padding space',
-};
-
-function open(markdown: string): { codec: MarkdownCodec; doc: PMNode } {
-  const codec = new MarkdownCodec();
-  const doc = docFromTree(codec.load(markdown));
-  doc.check();
-  return { codec, doc };
 }
 
-function save(codec: MarkdownCodec, doc: PMNode): string {
-  return codec.save(treeFromDoc(doc));
+/** A mounted editor holding `markdown`, as `qt-rich-editor` loads it. */
+function open(markdown: string): LexicalMount {
+  const element = document.createElement('div')
+  element.contentEditable = 'true'
+  document.body.appendChild(element)
+  const mount = mountLexical(element, {
+    namespace: 'editor-pin',
+    editable: true,
+    tables: true,
+    onError: (error) => {
+      throw error
+    },
+  })
+  setEditorMarkdown(mount.editor, markdown, EDITOR_TRANSFORMERS)
+  // The load is a batched update; commit it before anything reads.
+  mount.editor.update(() => {}, { discrete: true })
+  mounts.push(mount)
+  return mount
+}
+
+/** What `qt-rich-editor`'s `getMarkdown()` returns. */
+function save(mount: LexicalMount): string {
+  return getEditorMarkdown(mount.editor, EDITOR_TRANSFORMERS)
+}
+
+/** The first run of text in document order (a tab is not one), or null in a document with none. */
+function $firstText(node: LexicalNode): TextNode | null {
+  if ($isTextNode(node)) return $isTabNode(node) || node.getTextContent() === '' ? null : node
+  if ($isElementNode(node)) {
+    for (const child of node.getChildren()) {
+      const found = $firstText(child)
+      if (found) return found
+    }
+  }
+  return null
 }
 
 /**
- * The recorded edit, made in ProseMirror: the letter joins the end of the
- * first run of text, with that run's marks. A run ends at a change of marks,
- * a tab or a line break, as a text node does in Lexical. A document with no
- * text gets the letter in its first block.
+ * The recorded edit, as the recorder makes it: the letter joins the end of
+ * the first run of text, in that run's own format. A document with no text
+ * gets it in its first block.
  */
-function typeLetter(doc: PMNode): PMNode {
-  const state = EditorState.create({ doc });
-  let at: { pos: number; node: PMNode } | null = null;
-  doc.descendants((node, pos) => {
-    if (at) return false;
-    if (!node.isText) return true;
-    const text = node.text ?? '';
-    const run = /[^\t\n]+/.exec(text);
-    if (run) at = { pos: pos + run.index + run[0].length, node };
-    return false;
-  });
-  const found = at as { pos: number; node: PMNode } | null;
-  if (found) return state.tr.insert(found.pos, editorSchema.text(EDIT, found.node.marks)).doc;
-  return state.tr.insertText(EDIT, 1).doc;
+function typeLetter(mount: LexicalMount): LexicalMount {
+  mount.editor.update(
+    () => {
+      const first = $firstText($getRoot())
+      if (first) {
+        first.setTextContent(first.getTextContent() + EDIT)
+        return
+      }
+      $getRoot().selectStart().insertText(EDIT)
+    },
+    { discrete: true },
+  )
+  return mount
 }
 
 /** Whether `longer` is `shorter` with exactly one `EDIT` letter added. */
 function isOneLetterMore(shorter: string, longer: string): boolean {
-  if (longer.length !== shorter.length + EDIT.length) return false;
+  if (longer.length !== shorter.length + EDIT.length) return false
   for (let i = longer.indexOf(EDIT); i !== -1; i = longer.indexOf(EDIT, i + 1)) {
-    if (longer.slice(0, i) + longer.slice(i + EDIT.length) === shorter) return true;
+    if (longer.slice(0, i) + longer.slice(i + EDIT.length) === shorter) return true
   }
-  return false;
+  return false
 }
 
 describe('the pin: this editor saves what the Lexical editor saves', () => {
   it('has a record to hold to', () => {
-    expect(PIN.length).toBeGreaterThanOrEqual(225);
-  });
+    expect(PIN.length).toBeGreaterThanOrEqual(225)
+  })
 
   for (const entry of PIN) {
     it(`untouched: ${entry.name}`, () => {
-      const { codec, doc } = open(entry.md);
-      expect(save(codec, doc)).toBe(entry.saved);
-    });
+      expect(save(open(entry.md))).toBe(entry.saved)
+    })
 
     it(`one letter typed: ${entry.name}`, () => {
-      const { codec, doc } = open(entry.md);
-      expect(save(codec, typeLetter(doc))).toBe(entry.edited);
-    });
+      expect(save(typeLetter(open(entry.md)))).toBe(entry.edited)
+    })
   }
-});
+})
 
 describe('the round trip: nothing changes that the user did not type', () => {
   it('names exactly the documents React rewrites on an untouched save', () => {
-    const changed = PIN.filter((entry) => entry.saved !== entry.md).map((entry) => entry.name);
-    expect(changed.sort()).toEqual(Object.keys(REACT_CHANGES_ON_SAVE).sort());
-  });
+    const changed = PIN.filter((entry) => entry.saved !== entry.md).map((entry) => entry.name)
+    expect(changed.sort()).toEqual(Object.keys(REACT_CHANGES_ON_SAVE).sort())
+  })
 
   it('names exactly the documents where the edit writes more than its letter', () => {
-    const more = PIN.filter((entry) => !isOneLetterMore(entry.saved, entry.edited)).map((entry) => entry.name);
-    expect(more.sort()).toEqual(Object.keys(EDIT_WRITES_MORE_THAN_THE_LETTER).sort());
-  });
+    const more = PIN.filter((entry) => !isOneLetterMore(entry.saved, entry.edited)).map((entry) => entry.name)
+    expect(more.sort()).toEqual(Object.keys(EDIT_WRITES_MORE_THAN_THE_LETTER).sort())
+  })
 
   for (const entry of PIN) {
-    const reactChanges = entry.name in REACT_CHANGES_ON_SAVE;
+    const reactChanges = entry.name in REACT_CHANGES_ON_SAVE
 
     it(`${reactChanges ? 'changed as React changes it' : 'byte for byte'}: ${entry.name}`, () => {
-      const { codec, doc } = open(entry.md);
-      const saved = save(codec, doc);
-      if (reactChanges) expect(saved).not.toBe(entry.md);
-      else expect(saved).toBe(entry.md);
-    });
+      const saved = save(open(entry.md))
+      if (reactChanges) expect(saved).not.toBe(entry.md)
+      else expect(saved).toBe(entry.md)
+    })
 
     it(`a second save changes nothing: ${entry.name}`, () => {
-      const first = open(entry.md);
-      const saved = save(first.codec, first.doc);
-      const second = open(saved);
-      expect(save(second.codec, second.doc)).toBe(saved);
-    });
-
-    it(`the tree comes back as it was loaded: ${entry.name}`, () => {
-      // The map alone, without the export: Lexical's tree to a document and
-      // back is the tree Lexical made, less what the export never reads.
-      const codec = new MarkdownCodec();
-      const tree = codec.load(entry.md);
-      const again = treeFromDoc(docFromTree(tree));
-      expect(codec.save(again)).toBe(codec.save(tree));
-      expect(docFromTree(again).eq(docFromTree(tree))).toBe(true);
-    });
+      const saved = save(open(entry.md))
+      expect(save(open(saved))).toBe(saved)
+    })
 
     if (!(entry.name in EDIT_WRITES_MORE_THAN_THE_LETTER)) {
       it(`the edit is the only difference: ${entry.name}`, () => {
-        const { codec, doc } = open(entry.md);
-        const before = save(codec, doc);
-        const after = save(codec, typeLetter(doc));
-        expect(isOneLetterMore(before, after)).toBe(true);
-      });
+        const mount = open(entry.md)
+        const before = save(mount)
+        const after = save(typeLetter(mount))
+        expect(isOneLetterMore(before, after)).toBe(true)
+      })
     }
   }
-});
+})

@@ -2,8 +2,8 @@
  * Where the `@` typeahead gets its characters.
  *
  * React's `MentionTypeaheadPlugin` reads the character list itself
- * (`useCharactersList(undefined, { enabled: query !== null })`). A ProseMirror
- * plugin is not in an injection context, so the editor's owner makes a source
+ * (`useCharactersList(undefined, { enabled: query !== null })`). An editor
+ * plugin here is a plain function, not in an injection context, so the editor's owner makes a source
  * there and hands it over; `injectMentionCharacterSource` is the one over the
  * app's own character list (`data/characters-list.ts`), the same cache entry
  * every other reader of the bare list uses.

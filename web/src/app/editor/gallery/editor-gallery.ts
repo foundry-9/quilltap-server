@@ -1,22 +1,22 @@
-import { ChangeDetectionStrategy, Component, EnvironmentInjector, inject, signal, viewChild } from '@angular/core'
+import { ChangeDetectionStrategy, Component, EnvironmentInjector, computed, inject, signal, viewChild } from '@angular/core'
+import { FORMAT_TEXT_COMMAND } from 'lexical'
 
 import { EMOJI_PROFILE } from '@/lib/char-insert/profiles/emoji'
 import { UNICODE_PROFILE } from '@/lib/char-insert/profiles/unicode'
 import type { CharProfile } from '@/lib/char-insert/types'
 import type { DocReferenceCandidate } from '@/lib/doc-references/search'
+import {
+  INDENT_LIST_ITEM_COMMAND,
+  INSERT_BLOCKQUOTE_COMMAND,
+  INSERT_HEADING_COMMAND,
+  INSERT_ORDERED_LIST_COMMAND,
+  INSERT_UNORDERED_LIST_COMMAND,
+  OUTDENT_LIST_ITEM_COMMAND,
+  TOGGLE_CODE_BLOCK_COMMAND,
+} from '@/lib/editor/lexical/plugins/formatting-commands'
 
 import { CharPickerPanel } from '../char-insert/char-picker-panel'
 import { CodeEditor } from '../code/code-editor'
-import {
-  indentListItem,
-  insertBulletList,
-  insertNumberedList,
-  outdentListItem,
-  setBlockquote,
-  setHeading,
-  toggleCodeBlock,
-  toggleFormat,
-} from '../commands'
 import type { DocReferenceSource } from '../doc-ref/doc-ref-typeahead-plugin'
 import { MarkdownView } from '../markdown/markdown-view'
 import { hostPlugins } from '../plugin-sets'
@@ -107,32 +107,50 @@ const CSS_SAMPLE = `.orchard {\n  color: var(--color-foreground);\n  padding: 1r
             Ω
           </button>
           @if (picker(); as profile) {
-            <qt-char-picker-panel [profile]="profile" [view]="editor().view()" [toggle]="omega" (closed)="picker.set(null)" />
+            <qt-char-picker-panel [profile]="profile" [editor]="editor().editor()" [toggle]="omega" (closed)="picker.set(null)" />
           }
         </span>
         <label class="qt-text-small flex items-center gap-1">
           Enter
-          <select class="qt-select" [value]="enterMode()" (change)="enterMode.set($any($event.target).value)">
+          <select class="qt-select" [value]="enterMode()" (change)="setMode($any($event.target).value)">
             <option value="document">is the editor's (a document)</option>
             <option value="chat">sends (chat)</option>
             <option value="composition">starts a paragraph (composition)</option>
           </select>
         </label>
       </div>
+      <!-- What a host does to the editor from outside: a new document, and a spell of not being editable. -->
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="The host's hand">
+        <button type="button" class="qt-button qt-button-secondary qt-button-sm" (click)="load('')">Empty the document</button>
+        <button type="button" class="qt-button qt-button-secondary qt-button-sm" (click)="load(sample)">Load the sample</button>
+        <button
+          type="button"
+          class="qt-button qt-button-secondary qt-button-sm"
+          [attr.aria-pressed]="disabled()"
+          (mousedown)="$event.preventDefault()"
+          (click)="disabled.set(!disabled())"
+        >
+          Disabled
+        </button>
+      </div>
       <div class="relative">
-        <qt-rich-editor
-          #rich
-          ariaLabel="Gallery editor"
-          lineHeight="1.6"
-          minHeight="12rem"
-          placeholder="Write something"
-          [value]="sample"
-          [enterMode]="enterMode()"
-          [touchReturn]="touchReturn.touchReturn()"
-          [plugins]="plugins"
-          (changed)="refresh()"
-          (submitted)="sent($event)"
-        />
+        <!-- What a host mounts is settled when its editor is made, so a move between a document and the composer makes a new one. -->
+        @for (kind of [host()]; track kind) {
+          <qt-rich-editor
+            #rich
+            ariaLabel="Gallery editor"
+            lineHeight="1.6"
+            minHeight="12rem"
+            placeholder="Write something"
+            [value]="start()"
+            [disabled]="disabled()"
+            [enterMode]="enterMode()"
+            [touchReturn]="touchReturn.touchReturn()"
+            [plugins]="plugins"
+            (changed)="refresh()"
+            (submitted)="sent($event)"
+          />
+        }
       </div>
       <p class="qt-text-small qt-text-secondary" role="status" data-testid="editor-gallery-last">{{ last() }}</p>
       <h3 class="qt-heading-3">The Markdown it saves</h3>
@@ -147,11 +165,15 @@ const CSS_SAMPLE = `.orchard {\n  color: var(--color-foreground);\n  padding: 1r
 export class EditorGallery {
   protected readonly editor = viewChild.required<RichEditor>('rich')
   protected readonly touchReturn = inject(TouchReturnSetting)
-  protected readonly sample = SAMPLE
   protected readonly css = CSS_SAMPLE
   protected readonly unicode: CharProfile = UNICODE_PROFILE
   protected readonly emoji: CharProfile = EMOJI_PROFILE
   protected readonly enterMode = signal<EditorEnterMode>('document')
+  protected readonly host = computed(() => (this.enterMode() === 'document' ? 'document' : 'composer'))
+  /** What the editor opens with: the sample, then what was written when the host last changed. */
+  protected readonly start = signal(SAMPLE)
+  protected readonly sample = SAMPLE
+  protected readonly disabled = signal(false)
   protected readonly picker = signal<CharProfile | null>(null)
   protected readonly markdown = signal(SAMPLE)
   protected readonly last = signal('Nothing yet.')
@@ -185,6 +207,17 @@ export class EditorGallery {
     this.timer = setTimeout(() => this.markdown.set(this.editor().getMarkdown()), 300)
   }
 
+  /** Give the editor another document, as a host does when a different one is opened in it. */
+  protected load(markdown: string): void {
+    this.editor().setMarkdown(markdown)
+    this.markdown.set(markdown)
+  }
+
+  protected setMode(mode: EditorEnterMode): void {
+    this.start.set(this.editor().getMarkdown())
+    this.enterMode.set(mode)
+  }
+
   protected sent(submit: EditorSubmit): void {
     this.last.set(submit.establishedFact ? 'sent as established fact' : 'sent')
   }
@@ -193,31 +226,31 @@ export class EditorGallery {
     const editor = this.editor()
     switch (action) {
       case 'bold':
-        editor.runCommand(toggleFormat('bold'))
+        editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'bold')
         break
       case 'italic':
-        editor.runCommand(toggleFormat('italic'))
+        editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'italic')
         break
       case 'h2':
-        editor.runCommand(setHeading('h2'))
+        editor.dispatchCommand(INSERT_HEADING_COMMAND, 'h2')
         break
       case 'ul':
-        editor.runCommand(insertBulletList)
+        editor.dispatchCommand(INSERT_UNORDERED_LIST_COMMAND, undefined)
         break
       case 'ol':
-        editor.runCommand(insertNumberedList)
+        editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined)
         break
       case 'quote':
-        editor.runCommand(setBlockquote)
+        editor.dispatchCommand(INSERT_BLOCKQUOTE_COMMAND, undefined)
         break
       case 'code':
-        editor.runCommand(toggleCodeBlock)
+        editor.dispatchCommand(TOGGLE_CODE_BLOCK_COMMAND, undefined)
         break
       case 'outdent':
-        editor.runCommand(outdentListItem)
+        editor.dispatchCommand(OUTDENT_LIST_ITEM_COMMAND, undefined)
         break
       case 'indent':
-        editor.runCommand(indentListItem)
+        editor.dispatchCommand(INDENT_LIST_ITEM_COMMAND, undefined)
         break
     }
   }

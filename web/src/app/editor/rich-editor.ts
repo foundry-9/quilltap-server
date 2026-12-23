@@ -13,20 +13,25 @@ import {
   untracked,
   viewChild,
 } from '@angular/core'
-import type { Node as PMNode } from 'prosemirror-model'
-import { EditorState, Plugin, type Command } from 'prosemirror-state'
-import { EditorView } from 'prosemirror-view'
+import { $isCodeNode } from '@lexical/code'
+import { $canShowPlaceholderCurry } from '@lexical/text'
+import {
+  $getRoot,
+  $getSelection,
+  $isRangeSelection,
+  type LexicalCommand,
+  type LexicalEditor,
+} from 'lexical'
 
-import { MarkdownCodec } from '@/lib/editor/markdown-codec'
-import { matchShortcut } from '@/lib/keyboard/shortcuts'
-import { DEFAULT_TOUCH_RETURN, touchReturnAddsNewline, type TouchReturn } from '@/lib/keyboard/touch-return'
+import { focusEditor, prependEditorText, scrollEditorIntoView } from '@/lib/editor/lexical/plugins/external-control'
+import { $selectionIsInListItem, registerFormattingCommands } from '@/lib/editor/lexical/plugins/formatting-commands'
+import { registerImagePaste } from '@/lib/editor/lexical/plugins/image-paste'
+import { registerComposerKeyboard } from '@/lib/editor/lexical/plugins/keyboard'
+import { getEditorMarkdown } from '@/lib/editor/lexical/plugins/markdown-bridge'
+import { DEFAULT_TOUCH_RETURN, type TouchReturn } from '@/lib/keyboard/touch-return'
 
-import { clipboardProps } from './clipboard'
-import { prependParagraph, selectionInCodeBlock, selectionInListItem } from './commands'
-import { editorPlugins } from './editor-plugins'
-import { escapeCodeBlock } from './keymap'
-import { editorSchema } from './schema'
-import { docFromTree, treeFromDoc } from './tree'
+import { registerDocReferenceChips } from './doc-ref/doc-ref-chip'
+import { EDITOR_TRANSFORMERS, loadMarkdown, mountLexical, type EditorPlugin, type LexicalMount } from './lexical-mount'
 
 /** What a send carries. `establishedFact`: send this one line as established fact. */
 export interface EditorSubmit {
@@ -46,18 +51,18 @@ export interface EditorSubmit {
 export type EditorEnterMode = 'document' | 'chat' | 'composition'
 
 /**
- * `qt-rich-editor`: the Quilltap rich-text editor, a ProseMirror view over
- * Markdown. The port of React's Lexical editors: the Salon composer
- * (`LexicalComposerWrapper`), Document Mode (`DocumentPane`) and the Markdown
- * field (`MarkdownLexicalEditor`) are this one component with different
- * inputs.
+ * `qt-rich-editor`: the Quilltap rich-text editor, Lexical over Markdown. It
+ * is React's editor, not a port of it: the same Lexical packages, mounted
+ * without React (`lexical-mount.ts`), with the repo's own plugins called from
+ * the one copy both UIs share (`lib/editor/lexical/plugins/`). The Salon
+ * composer (`LexicalComposerWrapper`), Document Mode (`DocumentPane`) and the
+ * Markdown field (`MarkdownLexicalEditor`) are this one component with
+ * different inputs.
  *
  * **Markdown in, Markdown out, by React's own conversion.** The document is
- * read and written through `MarkdownCodec` (`lib/editor/markdown-codec.ts`),
- * which runs the conversion React's editor runs; `tree.ts` maps its tree to
- * this editor's document and back. Nothing here writes Markdown itself, so a
- * document opened and saved untouched comes back as React saves it
- * (`pin/lexical-pin.spec.ts`).
+ * read and written by the functions React's editors call
+ * (`setEditorMarkdown`, `getEditorMarkdown`), so a document opened and saved
+ * untouched comes back as React saves it (`pin/lexical-pin.spec.ts`).
  *
  * The editor owns the live text. `value` replaces it only when it changes
  * from outside (a draft restored, a document loaded, a send clearing it);
@@ -65,15 +70,26 @@ export type EditorEnterMode = 'document' | 'chat' | 'composition'
  * carry the Markdown: converting on each keystroke is the cost React's
  * composer avoids by debouncing, and the host debounces here the same way.
  *
- * Typeaheads, smart typography and the like are ProseMirror plugins a host
- * passes in `plugins`, in the order `plugin-sets.ts` gives them; they see
- * each key before the editor's own keymap, so Enter picks a menu row before
- * it sends.
+ * What React mounts differs by host, and so does this, by `enterMode`:
  *
- * The editable element carries the classes React's carries
- * (`qt-lexical-contenteditable` and the host's surface class), and each node
- * draws with the `qt-lexical-*` class Lexical's theme gives it, so the shared
- * sheets and every theme style this editor as they style React's.
+ * - `document` (Document Mode, the Markdown field): `TablePlugin` is mounted,
+ *   and a new `value` starts the undo history afresh, as React's remount of
+ *   the editor for a new document does. One thing differs from that remount: a
+ *   new document loaded while the editor has the focus keeps the focus, where
+ *   React's new editor starts without it.
+ * - `chat` and `composition` (the Salon composer): no `TablePlugin`;
+ *   `KeyboardPlugin` reads Enter, and `ImagePastePlugin` hands a pasted image
+ *   to the host.
+ *
+ * After those come `FormattingCommandPlugin` and then the host's `plugins`
+ * (typeaheads, smart typography and the like, in the order `plugin-sets.ts`
+ * gives them), each a function that registers on the Lexical editor.
+ *
+ * The editable element carries the attributes `LexicalContentEditable`
+ * writes and the classes React's hosts give it, and each node draws with the
+ * `qt-lexical-*` class of the shared theme (`lib/editor/lexical/theme.ts`),
+ * so the shared sheets and every theme style this editor as they style
+ * React's.
  *
  * @example
  * <qt-rich-editor
@@ -93,7 +109,21 @@ export type EditorEnterMode = 'document' | 'chat' | 'composition'
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'contents' },
   template: `
-    <div #editable></div>
+    <div
+      #root
+      [class]="surfaceClass() + ' qt-lexical-contenteditable'"
+      [attr.contenteditable]="editable()"
+      [attr.role]="'textbox'"
+      [attr.aria-label]="ariaLabel()"
+      [attr.aria-multiline]="'true'"
+      [attr.aria-placeholder]="placeholder() || null"
+      [attr.aria-autocomplete]="editable() ? null : 'none'"
+      [attr.aria-readonly]="editable() ? null : 'true'"
+      [attr.tabindex]="editable() ? null : -1"
+      [attr.spellcheck]="spellcheck()"
+      [style.line-height]="lineHeight()"
+      [style.min-height]="minHeight()"
+    ></div>
     @if (placeholderShown()) {
       <div [class]="placeholderClass()" aria-hidden="true">{{ placeholder() }}</div>
     }
@@ -116,17 +146,18 @@ export class RichEditor {
   readonly lineHeight = input('1.5')
   /** The editable area's least height, where the host gives one. */
   readonly minHeight = input<string | null>(null)
+  /** Read when the editor is made, for what is mounted; after that, for what Enter does. */
   readonly enterMode = input<EditorEnterMode>('document')
   /** What a plain Enter does in chat mode on a touch keyboard: this browser's setting. */
   readonly touchReturn = input<TouchReturn>(DEFAULT_TOUCH_RETURN)
-  /** The host's plugins, ahead of the editor's own keys. */
-  readonly plugins = input<readonly Plugin[]>([])
+  /** The host's plugins, after the editor's own. */
+  readonly plugins = input<readonly EditorPlugin[]>([])
 
   /** Fired on every edit, with whether the editor now holds any text that is not white space. */
   readonly changed = output<boolean>()
   /** Fired when a key sends. */
   readonly submitted = output<EditorSubmit>()
-  /** Fired with an image pasted into the editor. */
+  /** Fired with an image pasted into the composer. */
   readonly imagePaste = output<File>()
 
   /** Whether the caret is in a code block: the toolbar's code button reads it. */
@@ -134,253 +165,233 @@ export class RichEditor {
   /** Whether the selection touches a list item: the toolbar's indent buttons read it. */
   readonly inListItem = signal(false)
 
-  private readonly editable = viewChild.required<ElementRef<HTMLDivElement>>('editable')
-  private readonly empty = signal(true)
-  protected readonly placeholderShown = computed(() => this.empty() && this.placeholder() !== '')
+  private readonly element = viewChild.required<ElementRef<HTMLDivElement>>('root')
+  /** `isEditable` of `LexicalContentEditable`: the editor's own word on it. */
+  protected readonly editable = signal(true)
+  private readonly canShowPlaceholder = signal(true)
+  protected readonly placeholderShown = computed(() => this.canShowPlaceholder() && this.placeholder() !== '')
 
-  private readonly codec = new MarkdownCodec()
-  private editorView: EditorView | null = null
+  private mount: LexicalMount | null = null
+  /** The editor, once it is made: read by the reactions that follow an input. */
+  private readonly mounted = signal<LexicalEditor | null>(null)
   /** The `value` last taken in, so the same value given again does not reset the document. */
   private lastValue: string | null = null
+  /** The Markdown the editor held when it was destroyed. */
+  private lastMarkdown: string | null = null
+  private removeKeyboard: (() => void) | null = null
+  /** What the keyboard handler was last registered with. */
+  private keyboardFor: string | null = null
+  private removeHostPlugins: (() => void) | null = null
+  private hostPlugins: readonly EditorPlugin[] | null = null
 
   constructor() {
-    afterNextRender(() => this.createView())
+    afterNextRender(() => this.createEditor())
 
     effect(() => {
       const incoming = this.value()
-      if (!this.editorView || incoming === this.lastValue) return
+      if (!this.mounted() || incoming === this.lastValue) return
       untracked(() => this.replaceDocument(incoming))
     })
 
-    // The view reads these when it is updated, so a change must nudge it.
+    // `EditableSync`.
     effect(() => {
-      this.disabled()
-      this.spellcheck()
-      this.ariaLabel()
-      this.surfaceClass()
-      this.lineHeight()
-      this.minHeight()
-      this.placeholder()
-      this.editorView?.setProps({})
+      const disabled = this.disabled()
+      this.mounted()?.setEditable(!disabled)
+    })
+
+    // `KeyboardPlugin` registers again when one of its props changes, and is
+    // not mounted at all in a document.
+    effect(() => {
+      const mode = this.enterMode()
+      const touchReturn = this.touchReturn()
+      const editor = this.mounted()
+      if (!editor) return
+      untracked(() => this.mountKeyboard(editor, mode, touchReturn))
     })
 
     effect(() => {
-      const plugins = this.buildPlugins(this.plugins())
-      const view = this.editorView
-      if (view) view.updateState(view.state.reconfigure({ plugins }))
+      const plugins = this.plugins()
+      const mount = this.mount
+      if (!this.mounted() || !mount || plugins === this.hostPlugins) return
+      untracked(() => {
+        this.removeHostPlugins?.()
+        this.hostPlugins = plugins
+        this.removeHostPlugins = mount.register(plugins)
+      })
     })
 
     inject(DestroyRef).onDestroy(() => {
-      this.editorView?.destroy()
-      this.editorView = null
+      // A host that saves its draft as it goes away asks after this has run.
+      if (this.mount) this.lastMarkdown = getEditorMarkdown(this.mount.editor, EDITOR_TRANSFORMERS)
+      this.removeKeyboard?.()
+      this.mount?.dispose()
+      this.mount = null
     })
   }
 
   // --- the handle (React's `ComposerEditorHandle`) ---------------------------
 
   focus(options?: FocusOptions): void {
-    const view = this.editorView
-    if (!view) return
-    if (options) (view.dom as HTMLElement).focus(options)
-    else view.focus()
+    if (this.mount) focusEditor(this.mount.editor, options)
   }
 
   scrollIntoView(options?: ScrollIntoViewOptions): void {
-    this.editorView?.dom.scrollIntoView(options)
+    if (this.mount) scrollEditorIntoView(this.mount.editor, options)
   }
 
-  /** The document as Markdown. */
+  /**
+   * The document as Markdown. Once the editor is destroyed, the document as it
+   * was at that moment: a child is destroyed before its host, and a host that
+   * flushes a draft from its own `onDestroy` must get what was written, not
+   * the `value` it first passed in.
+   *
+   * Where the host stays and only the editor goes (`@if (seat()) {
+   * <qt-rich-editor …> }`), the host's `viewChild(RichEditor)` is undefined
+   * by then and its destroy hook does not run: a pending timer that reads
+   * `this.editor()?.getMarkdown()` gets nothing. Keep the component reference
+   * when `changed` fires and read from that.
+   */
   getMarkdown(): string {
-    const view = this.editorView
-    return view ? this.codec.save(treeFromDoc(view.state.doc)) : this.value()
+    if (this.mount) return getEditorMarkdown(this.mount.editor, EDITOR_TRANSFORMERS)
+    return this.lastMarkdown ?? this.value()
   }
 
-  /** Replace the document with `markdown`. */
+  /** Replace the document with `markdown`. It is there to read when this returns. */
   setMarkdown(markdown: string): void {
     this.replaceDocument(markdown)
+    this.commit()
   }
 
-  /** Put `text` in a paragraph of its own at the top, an empty one after it, and focus. */
+  /**
+   * Put `text` in a paragraph of its own at the top, an empty one after it,
+   * and focus. It is there to read, and `changed` has been sent, when this
+   * returns.
+   */
   prependText(text: string): void {
-    this.runCommand(prependParagraph(text))
+    if (!this.mount) return
+    prependEditorText(this.mount.editor, text)
+    this.commit()
   }
 
-  /** Run a command on the editor and return focus to it. Returns whether it applied. */
-  runCommand(command: Command): boolean {
-    const view = this.editorView
-    if (!view) return false
-    const applied = command(view.state, view.dispatch, view)
-    view.focus()
-    return applied
+  /**
+   * Commit what the editor has pending. Lexical batches an update to the end
+   * of the task, which is soon enough for a key; a host that calls a method
+   * and reads the Markdown in the same breath is not kept waiting.
+   */
+  private commit(): void {
+    this.mount?.editor.update(() => {}, { discrete: true })
   }
 
-  /** The ProseMirror view, for a caller that inserts at the caret (the Ω picker). Null before the first render. */
-  view(): EditorView | null {
-    return this.editorView
+  /**
+   * Dispatch a Lexical command on the editor (a toolbar button's
+   * `FORMAT_TEXT_COMMAND`, or one of `lib/editor/lexical/plugins/formatting-commands.ts`)
+   * and return focus to it. Returns whether a handler took it.
+   */
+  dispatchCommand<P>(command: LexicalCommand<P>, payload: P): boolean {
+    const editor = this.mount?.editor
+    if (!editor) return false
+    const handled = editor.dispatchCommand(command, payload)
+    focusEditor(editor)
+    return handled
   }
 
-  // --- the view ---------------------------------------------------------------
-
-  private parse(markdown: string): PMNode {
-    return docFromTree(this.codec.load(markdown))
+  /** The Lexical editor, for a caller that inserts at the caret (the Ω picker). Null before the first render. */
+  editor(): LexicalEditor | null {
+    return this.mounted()
   }
 
-  private createView(): void {
-    const markdown = this.value()
+  // --- the editor ---------------------------------------------------------------
+
+  private createEditor(): void {
+    const mode = untracked(this.enterMode)
+    const composer = mode !== 'document'
+    const mount = mountLexical(this.element().nativeElement, {
+      namespace: composer ? 'ChatComposer' : 'MarkdownLexicalEditor',
+      editable: !untracked(this.disabled),
+      tables: !composer,
+      onError: (error) => console.error('[qt-rich-editor] Editor error:', error),
+    })
+    const { editor } = mount
+    this.mount = mount
+
+    // `ContentEditable` and its placeholder follow the editor.
+    this.editable.set(editor.isEditable())
+    const readPlaceholder = () =>
+      this.canShowPlaceholder.set(editor.read('latest', $canShowPlaceholderCurry(editor.isComposing())))
+    mount.register([
+      (e) =>
+        e.registerEditableListener((isEditable) => {
+          this.editable.set(isEditable)
+          readPlaceholder()
+        }),
+      (e) => e.registerUpdateListener(readPlaceholder),
+    ])
+
+    // The document, as `ComposerSyncPlugin` and `MarkdownBridgePlugin` first load it.
+    const markdown = untracked(this.value)
     this.lastValue = markdown
-    const state = EditorState.create({ doc: this.parse(markdown), plugins: this.buildPlugins(this.plugins()) })
-    this.editorView = new EditorView(
-      { mount: this.editable().nativeElement },
-      {
-        state,
-        editable: () => !this.disabled(),
-        attributes: () => this.editableAttributes(),
-        ...clipboardProps((event) => this.pasteImage(event)),
-        handleClick: (view, _pos, event) => this.toggleCheckItem(view, event),
-        dispatchTransaction: (tr) => {
-          const view = this.editorView
-          if (!view) return
-          view.updateState(view.state.apply(tr))
-          this.readSelection(view.state)
-          if (tr.docChanged) {
-            this.empty.set(isEmptyDocument(view.state.doc))
-            this.changed.emit(view.state.doc.textContent.trim().length > 0)
-          }
-        },
-      },
-    )
-    this.empty.set(isEmptyDocument(state.doc))
-    this.readSelection(state)
+    loadMarkdown(editor, markdown, composer ? 'composer' : 'document', true)
+
+    // Editor to host: every edit, never the load.
+    mount.register([
+      (e) =>
+        e.registerUpdateListener(({ editorState, tags, dirtyElements, dirtyLeaves }) => {
+          editorState.read(() => {
+            this.inCodeBlock.set($caretInCodeBlock())
+            this.inListItem.set($selectionIsInListItem())
+          })
+          if (tags.has('external-sync')) return
+          if (dirtyElements.size === 0 && dirtyLeaves.size === 0) return
+          this.changed.emit(editorState.read(() => $getRoot().getTextContent().trim().length > 0))
+        }),
+    ])
+
+    if (composer) {
+      this.mountKeyboard(editor, mode, untracked(this.touchReturn))
+      mount.register([
+        (e) =>
+          registerImagePaste(e, {
+            onImagePaste: async (file) => this.imagePaste.emit(file),
+          }),
+      ])
+    }
+    mount.register([registerFormattingCommands, registerDocReferenceChips])
+
+    this.hostPlugins = untracked(this.plugins)
+    this.removeHostPlugins = mount.register(this.hostPlugins)
+
+    readPlaceholder()
+    this.mounted.set(editor)
+  }
+
+  private mountKeyboard(editor: LexicalEditor, mode: EditorEnterMode, touchReturn: TouchReturn): void {
+    const key = `${mode} ${touchReturn}`
+    if (key === this.keyboardFor) return
+    this.keyboardFor = key
+    this.removeKeyboard?.()
+    this.removeKeyboard =
+      mode === 'document'
+        ? null
+        : registerComposerKeyboard(editor, {
+            documentEditingMode: mode === 'composition',
+            onSubmit: (options) => this.submitted.emit(options ?? {}),
+            touchReturn,
+          })
   }
 
   private replaceDocument(markdown: string): void {
     this.lastValue = markdown
-    const view = this.editorView
-    if (!view) return
-    const doc = this.parse(markdown)
-    view.updateState(EditorState.create({ doc, plugins: this.buildPlugins(untracked(this.plugins)) }))
-    this.empty.set(isEmptyDocument(doc))
-    this.readSelection(view.state)
-  }
-
-  private readSelection(state: EditorState): void {
-    this.inCodeBlock.set(selectionInCodeBlock(state))
-    this.inListItem.set(selectionInListItem(state))
-  }
-
-  private editableAttributes(): Record<string, string> {
-    const minHeight = this.minHeight()
-    const placeholder = this.placeholder()
-    return {
-      class: `${this.surfaceClass()} qt-lexical-contenteditable`,
-      role: 'textbox',
-      'aria-label': this.ariaLabel(),
-      'aria-multiline': 'true',
-      ...(placeholder ? { 'aria-placeholder': placeholder } : {}),
-      // A contenteditable inherits spell checking, so off must be said.
-      spellcheck: String(this.spellcheck()),
-      // What Lexical sets on its root, and the host's line height.
-      style:
-        `white-space: pre-wrap; word-break: break-word; user-select: text; line-height: ${this.lineHeight()};` +
-        (minHeight ? ` min-height: ${minHeight};` : ''),
-    }
-  }
-
-  // --- keys -------------------------------------------------------------------
-
-  /**
-   * `KeyboardPlugin`: what Enter does in the composer. After the host's
-   * plugins, so an open menu takes Enter first; before the editor's own Enter.
-   */
-  private sendKeys(): Plugin {
-    return new Plugin({
-      props: {
-        handleKeyDown: (view, event) => {
-          if (event.key !== 'Enter' || event.isComposing) return false
-          const mode = this.enterMode()
-          if (mode === 'document') return false
-
-          if (escapeCodeBlock(view.state, view.dispatch, view)) {
-            event.preventDefault()
-            return true
-          }
-          if (matchShortcut(event, 'composer.send-fact')) {
-            event.preventDefault()
-            this.submitted.emit({ establishedFact: true })
-            return true
-          }
-          // Asked now, not at mount: a tablet can gain or lose a keyboard mid-chat.
-          const enterAddsNewline = mode === 'composition' || touchReturnAddsNewline(this.touchReturn())
-          if (enterAddsNewline) {
-            if (matchShortcut(event, 'composer.send-composition')) {
-              event.preventDefault()
-              this.submitted.emit({})
-              return true
-            }
-            return false
-          }
-          if (matchShortcut(event, 'composer.send')) {
-            event.preventDefault()
-            this.submitted.emit({})
-            return true
-          }
-          return false
-        },
-      },
-    })
-  }
-
-  private buildPlugins(hostPlugins: readonly Plugin[]): Plugin[] {
-    return editorPlugins([...hostPlugins, this.sendKeys()])
-  }
-
-  // --- paste and clicks ---------------------------------------------------------
-
-  /** `ImagePastePlugin`: a pasted image goes to the host as a file named for the moment. */
-  private pasteImage(event: ClipboardEvent): boolean {
-    const items = event.clipboardData?.items
-    if (!items) return false
-    for (let index = 0; index < items.length; index++) {
-      const item = items[index]
-      if (!item.type.startsWith('image/')) continue
-      event.preventDefault()
-      const file = item.getAsFile()
-      if (file) {
-        const extension = file.type.split('/')[1] || 'png'
-        this.imagePaste.emit(new File([file], `pasted-image-${Date.now()}.${extension}`, { type: file.type }))
-      }
-      return true
-    }
-    return false
-  }
-
-  /**
-   * A click on a check-list item's box ticks or clears it (Lexical's
-   * `CheckListPlugin`). The box is the item's `::before`, at the start of the
-   * line, so the click is measured against that.
-   */
-  private toggleCheckItem(view: EditorView, event: MouseEvent): boolean {
-    const target = event.target
-    if (!(target instanceof HTMLElement) || target.getAttribute('role') !== 'checkbox') return false
-    if (!view.editable) return false
-    const rect = target.getBoundingClientRect()
-    const box = parseFloat(getComputedStyle(target, '::before').width) || 0
-    const rtl = target.dir === 'rtl' || getComputedStyle(target).direction === 'rtl'
-    const onBox = rtl
-      ? event.clientX < rect.right && event.clientX > rect.right - box
-      : event.clientX > rect.left && event.clientX < rect.left + box
-    if (!onBox) return false
-    const pos = view.posAtDOM(target, 0)
-    const $pos = view.state.doc.resolve(pos)
-    const item = $pos.parent
-    if (item.type !== editorSchema.nodes['list_item'] || item.attrs['checked'] === null) return false
-    view.dispatch(view.state.tr.setNodeMarkup($pos.before(), null, { checked: !item.attrs['checked'] }))
-    return true
+    const editor = this.mount?.editor
+    if (!editor) return
+    // React makes a new editor for a new document; the composer keeps its own.
+    loadMarkdown(editor, markdown, untracked(this.enterMode) === 'document' ? 'document' : 'composer', false)
   }
 }
 
-/** An editor with nothing in it: one empty paragraph. */
-function isEmptyDocument(doc: PMNode): boolean {
-  const first = doc.firstChild
-  return doc.childCount === 1 && !!first && first.type === editorSchema.nodes['paragraph'] && first.content.size === 0
+/** Whether the caret, or the start of the selection, is in a code block. Read context only. */
+function $caretInCodeBlock(): boolean {
+  const selection = $getSelection()
+  if (!$isRangeSelection(selection)) return false
+  const node = selection.anchor.getNode()
+  return $isCodeNode(node) || $isCodeNode(node.getParent())
 }

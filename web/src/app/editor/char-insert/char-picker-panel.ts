@@ -12,7 +12,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import type { EditorView } from 'prosemirror-view';
+import type { LexicalEditor } from 'lexical';
 
 import { findByCodePoint, searchChars } from '@/lib/char-insert/search';
 import type { CharEntry, CharIndex, CharProfile } from '@/lib/char-insert/types';
@@ -60,7 +60,7 @@ function rowsOf(entries: CharEntry[], start: number): CharCell[][] {
  * press outside closes it, as does Escape; a press on `toggle` (the button)
  * is left to the button, so pressing it again closes rather than reopens.
  *
- * A pick is inserted at the caret of `view` when one is given, and announced
+ * A pick is inserted at the caret of `editor` when one is given, and announced
  * through `picked` either way; `closed` follows.
  *
  * The formatting toolbar is drawn only while composing or editing a document,
@@ -69,7 +69,7 @@ function rowsOf(entries: CharEntry[], start: number): CharCell[][] {
  *
  * @example
  * @if (open()) {
- *   <qt-char-picker-panel [profile]="profile" [view]="view()" [toggle]="button" (closed)="open.set(false)" />
+ *   <qt-char-picker-panel [profile]="profile" [editor]="editor()" [toggle]="button" (closed)="open.set(false)" />
  * }
  */
 @Component({
@@ -134,7 +134,7 @@ export class CharPickerPanel {
   /** Which dataset to browse. */
   readonly profile = input.required<CharProfile>();
   /** The editor a pick is inserted into. Without one, the owner inserts on `picked`. */
-  readonly view = input<EditorView | null>(null);
+  readonly editor = input<LexicalEditor | null>(null);
   /** The button that opens and closes the panel, so pressing it again closes rather than reopens. */
   readonly toggle = input<HTMLElement | null>(null);
 
@@ -256,8 +256,8 @@ export class CharPickerPanel {
   }
 
   protected commit(entry: CharEntry): void {
-    const view = this.view();
-    if (view) insertCharAtSelection(view, this.profile(), entry.char, this.charRecents);
+    const editor = this.editor();
+    if (editor) insertCharAtSelection(editor, this.profile(), entry.char, this.charRecents);
     this.picked.emit(entry.char);
     this.closed.emit();
   }

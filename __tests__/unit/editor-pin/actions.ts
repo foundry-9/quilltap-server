@@ -6,29 +6,12 @@
  * caret is (two of them for a selection), and the actions taken on it. The
  * recorder (`lexical-actions.test.tsx`) performs them on React's Lexical
  * editor with its real plugins; the Angular spec performs the same ones on the
- * ProseMirror editor and must save the same bytes.
+ * editor `qt-rich-editor` mounts and must save the same bytes.
  */
 
-export const PIN_CARET = '‸'
+import { PIN_CARET, type PinAction, type PinCommand, type PinKey } from '../../../web/src/app/editor/pin/lexical-driver'
 
-export type PinKey = 'Enter' | 'Shift-Enter' | 'Backspace' | 'Delete' | 'Tab' | 'Shift-Tab'
-
-export type PinCommand =
-  | 'bold'
-  | 'italic'
-  | 'code'
-  | 'strikethrough'
-  | 'bullet'
-  | 'number'
-  | 'quote'
-  | 'h1'
-  | 'h2'
-  | 'h3'
-  | 'codeBlock'
-  | 'indent'
-  | 'outdent'
-
-export type PinAction = { type: string } | { key: PinKey } | { command: PinCommand } | { paste: string } | { undo: true }
+export { PIN_CARET, type PinAction, type PinCommand, type PinKey }
 
 export interface PinScenario {
   name: string
