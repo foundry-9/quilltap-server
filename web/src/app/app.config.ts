@@ -7,6 +7,8 @@ import { provideQueryClient } from './data/query-client';
 import { provideRealtime } from './data/realtime.service';
 import { provideNavPanels } from './surfaces/home/nav-panels';
 import { NewChatDialogs } from './surfaces/new-chat/new-chat-dialogs';
+import { ImageGenerationDialogs } from './surfaces/generate-image/image-generation-dialogs';
+import { ImageGenerationDoor } from './surfaces/library/doors';
 import { ToastService } from './ui/toast.service';
 import { NewChatDoor } from './workspace/doors';
 import { provideThemeSettingsOpener } from './workspace/startup-routes';
@@ -35,5 +37,7 @@ export const appConfig: ApplicationConfig = {
     provideSubsystemBackdropReporter(),
     // The New Chat dialog, wherever the shell or a link asks for it (lane L2).
     { provide: NewChatDoor, useExisting: NewChatDialogs },
+    // The image upload dialog's "Generate with AI" opens the quick Generate Image dialog.
+    { provide: ImageGenerationDoor, useExisting: ImageGenerationDialogs },
   ],
 };

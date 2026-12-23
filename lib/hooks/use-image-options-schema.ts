@@ -12,23 +12,18 @@
  * per-picture choices to offer from it, so no browser code asks a provider's
  * name what it supports.
  *
- * Client code: from `lib/plugins/` it imports types and the pure
- * `fieldAppliesToModel` only.
+ * The request and the field lookup are `lib/ui/image-generation/options-schema.ts`,
+ * where the Angular UI can read them too.
  *
  * @module hooks/use-image-options-schema
  */
 
 import { useQuery } from '@tanstack/react-query'
-import type { ImageLoraSupport, ProviderOptionField, ProviderOptionsSchema } from '@quilltap/plugin-sdk'
-import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
-import { fieldAppliesToModel } from '@/lib/plugins/model-matchers'
+import { fetchImageOptionsSchema } from '@/lib/ui/image-generation/options-schema'
 
-/** What the options-schema action answers. */
-export interface ImageOptionsSchemaAnswer {
-  optionsSchema?: ProviderOptionsSchema | null
-  loraSupport?: ImageLoraSupport | null
-}
+export { findOptionField } from '@/lib/ui/image-generation/options-schema'
+export type { ImageOptionsSchemaAnswer } from '@/lib/ui/image-generation/options-schema'
 
 /**
  * The options schema and LoRA support for a provider (a legacy name is
@@ -42,36 +37,10 @@ export function useImageOptionsSchema(provider: string | null | undefined, model
   const model = modelName ?? ''
   return useQuery({
     queryKey: queryKeys.imageProfiles.optionsSchema(providerName, model),
-    queryFn: ({ signal }) => {
-      const url = new URL('/api/v1/image-profiles', window.location.origin)
-      url.searchParams.set('action', 'options-schema')
-      url.searchParams.set('provider', providerName)
-      if (model) {
-        url.searchParams.set('model', model)
-      }
-      return apiFetch<ImageOptionsSchemaAnswer>(url.toString(), { signal })
-    },
+    queryFn: ({ signal }) => fetchImageOptionsSchema(providerName, model, signal),
     enabled: providerName !== '',
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[2] === providerName ? previousData : undefined,
     retry: false,
   })
-}
-
-/**
- * The schema's field stored under `key`, in any group, when it applies to
- * the model (`appliesToModels`), or undefined.
- */
-export function findOptionField(
-  schema: ProviderOptionsSchema | null | undefined,
-  key: string,
-  modelName?: string
-): ProviderOptionField | undefined {
-  for (const group of schema?.groups ?? []) {
-    const field = group.fields.find(
-      (candidate) => candidate.key === key && fieldAppliesToModel(candidate.appliesToModels, modelName)
-    )
-    if (field) return field
-  }
-  return undefined
 }

@@ -152,6 +152,9 @@ export class Instance {
         QUILLTAP_HOST: '127.0.0.1',
         QUILLTAP_DATA_DIR: dataDir,
         QUILLTAP_UI: ui,
+        // The "OpenAI" provider, which has no address of its own to set, paints
+        // its pictures at the stand-in: its SDK reads this. Its key is made up.
+        OPENAI_BASE_URL: provider.baseUrl,
       },
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
