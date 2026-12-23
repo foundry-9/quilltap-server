@@ -6,6 +6,7 @@
 
 #### Features
 
+- The end-to-end harness refuses and records every request a test server or its job child makes off the machine, and fails the test that caused it (5.0 port). Before, only the browser was blocked.
 - The New Character form, the AI Wizard, the optimizer, Summon From Lore and the SillyTavern chat import in the Angular app (5.0 port, lane L12).
 - The setup wizard in the Angular app, in Settings and as the third step of first run (5.0 port, lane L25).
 - Ten more surfaces in the Angular app (5.0 port, lanes L11, L13, L16, L17, L19, L20, L22, L23, L24 and L29): the character page, the Wardrobe, Disguises, Projects, the Scriptorium, Scenarios and the Scenario Builder, every Settings card, backup, restore, import and export, and the theme editor. New Chat offers outfits, scenarios, a disguise, an image profile, date and time, and subprompts.

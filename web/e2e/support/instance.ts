@@ -5,7 +5,8 @@
  * port the system picks, bound to the loopback address, with its own provider
  * stand-in. Never a real instance: the server is told its data directory and
  * its home, and both are inside the temporary folder, which is removed when
- * the instance stops.
+ * the instance stops. Nothing the server sends leaves the machine
+ * (`egress.ts`): `outside` is what it tried.
  *
  * The UI is fixed when the server starts (`QUILLTAP_UI`), so an instance is
  * for one UI.
@@ -28,6 +29,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { OutsideWatch } from './egress';
 import { ProviderStandIn } from './provider-stand-in';
 
 export type Ui = 'react' | 'angular';
@@ -115,6 +117,8 @@ export class Instance {
     readonly passphrase: string,
     /** The provider stand-in this instance's connection profile points at. */
     readonly provider: ProviderStandIn,
+    /** What the server tried to reach outside this machine; all of it was refused. */
+    readonly outside: OutsideWatch,
     private readonly child: ChildProcess,
   ) {
     for (const stream of [child.stdout, child.stderr]) {
@@ -136,6 +140,7 @@ export class Instance {
     for (const dir of ['home', 'tmp', 'data']) mkdirSync(join(work, dir));
 
     const provider = await ProviderStandIn.start();
+    const outside = await OutsideWatch.start(work);
     const port = await freePort();
     // Nothing of this shell's settings reaches the server: an encryption key in
     // the environment (CI sets one for the unit suites) would change what a new
@@ -154,15 +159,18 @@ export class Instance {
         QUILLTAP_UI: ui,
         // The "OpenAI" provider, which has no address of its own to set, paints
         // its pictures at the stand-in: its SDK reads this. Its key is made up.
+        // Its embeddings and moderation do not, and are refused by the next line.
         OPENAI_BASE_URL: provider.baseUrl,
+        ...outside.env,
       },
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const passphrase = state === 'ready' ? randomBytes(18).toString('base64url') : '';
-    const instance = new Instance(ui, state, `http://127.0.0.1:${port}`, work, dataDir, passphrase, provider, child);
+    const instance = new Instance(ui, state, `http://127.0.0.1:${port}`, work, dataDir, passphrase, provider, outside, child);
     try {
       await instance.until('/api/health to answer', async () => (await instance.api('/api/health', { expect: 0 })).status !== 0, START_TIMEOUT_MS);
+      if (!outside.guarded.includes('main.mjs')) throw new Error('The server is running without the block on outside connections (web/e2e/support/egress.ts).');
       if (state === 'ready') await instance.completeFirstRun();
       else await instance.startupFinished();
     } catch (error) {
@@ -250,6 +258,7 @@ export class Instance {
       }
     }
     await this.provider.stop();
+    await this.outside.stop();
     rmSync(this.work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 
