@@ -187,15 +187,14 @@ test('the rows and the editor keep their spacing', async ({ page, instance }) =>
     const [first, second] = await Promise.all([above.boundingBox(), below.boundingBox()]);
     return Math.round((second?.y ?? 0) - (first?.y ?? 0) - (first?.height ?? 0));
   };
-  expect(await gap(row(library, 'Twin One'), row(library, 'Twin Two'))).toBe(4);
+  await expect.poll(() => gap(row(library, 'Twin One'), row(library, 'Twin Two'))).toBe(4);
 
   await library.getByRole('button', { name: '+ New Disguise' }).click();
   const editor = page.getByRole('dialog', { name: 'New disguise' });
   // Groups stand 16 pixels apart: from one field's box to the next one's label.
   const identity = editor.getByRole('textbox', { name: /^Identity/ });
   const description = editor.getByText('Description (Optional)', { exact: true });
-  expect(await gap(identity, description)).toBeGreaterThanOrEqual(16);
-  expect(await gap(identity, description)).toBeLessThanOrEqual(26);
+  await expect.poll(async () => { const space = await gap(identity, description); return space >= 16 && space <= 26; }).toBe(true);
 });
 
 test.describe('pronouns', () => {

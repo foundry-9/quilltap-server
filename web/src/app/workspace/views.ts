@@ -32,6 +32,7 @@ export const WORKSPACE_VIEWS: WorkspaceViewMap = {
   atlas: () => import('../surfaces/atlas/atlas-control-dialog').then((m) => m.AtlasView),
   inventory: () => import('../surfaces/inventory/inventory-control-dialog').then((m) => m.InventoryView),
   'theme-specimens': () => import('../surfaces/theme-specimens/specimen-gallery-view').then((m) => m.SpecimenGalleryView),
+  wardrobe: () => import('../surfaces/wardrobe/wardrobe-control-dialog').then((m) => m.WardrobeView),
   'search-replace': () => import('../surfaces/search-replace/search-replace-view').then((m) => m.SearchReplaceView),
   profile: () => import('../surfaces/profile/profile-view').then((m) => m.ProfileView),
   about: () => import('../surfaces/about/about-view').then((m) => m.AboutView),

@@ -27,6 +27,7 @@ import { Icon } from '../../ui/icon';
 import { booleanCodec, persistentState } from '../../ui/persistent-state';
 import { NotPortedNotice } from '../../workspace/doors';
 import { DisguiseSelector } from '../disguises/disguise-selector';
+import { OutfitSelector, type OutfitSelectorCharacter } from '../wardrobe/outfit-selector';
 import { AutonomousRoomCard } from './autonomous-room-card';
 import { NewChatStore } from './new-chat-store';
 
@@ -43,14 +44,14 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
  * The slots of other lanes are marked in the template where React draws the
  * piece, each with what it reads and what it calls: subprompts (L11), the image
  * profile picker (L22), the off-duty hint (L5), the scenario select, its
- * browser and the Scenario Builder (L20), the outfit selector (L13), the
- * date and time card (L23). The scenario text is the rich
- * editor alone; the Markdown field's toolbar and source view are L8's.
+ * browser and the Scenario Builder (L20), the date and time card (L23). The
+ * scenario text is the rich editor alone; the Markdown field's toolbar and
+ * source view are L8's.
  */
 @Component({
   selector: 'qt-new-chat-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AutonomousRoomCard, DisguiseSelector, Icon, RichEditor],
+  imports: [AutonomousRoomCard, DisguiseSelector, Icon, OutfitSelector, RichEditor],
   host: { class: 'block new-chat-form space-y-6' },
   template: `
     <!-- Always shown: the connection profile and, with the picker folded, who
@@ -319,12 +320,20 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
                  store.builtSceneSaved(target). -->
           </div>
 
-          <!-- Slot, when there is a cast: OutfitSelector (components/wardrobe, L13), the LLM seats first
-               and then the played ones; reads store.defaults()?.outfitModes and previousOutfits,
-               answers with store.setOutfitSelections(selections). -->
-          @if (arriving().length > 0) {
+          @if (outfitCharacters().length > 0) {
+            <qt-outfit-selector
+              [characters]="outfitCharacters()"
+              [disabled]="store.creating()"
+              [sourceChatId]="store.continuationFromChatId()"
+              [previousOutfitSummary]="store.defaults()?.previousOutfits"
+              [defaultModes]="store.defaults()?.outfitModes"
+              [projectId]="store.selectedProjectId()"
+              (selectionsChanged)="store.setOutfitSelections($event)"
+            />
+          }
+          @if (outfitCharacters().length > 0) {
             <qt-disguise-selector
-              [characters]="arriving()"
+              [characters]="outfitCharacters()"
               [defaultModes]="store.defaults()?.disguiseModes"
               [previousDisguises]="store.defaults()?.previousDisguises"
               [disabled]="store.creating()"
@@ -382,13 +391,6 @@ export class NewChatForm {
   protected readonly store = inject(NewChatStore);
   protected readonly state = this.store.state;
   private readonly notPorted = inject(NotPortedNotice);
-  /** The seats arriving: those the models play, then the operator's. */
-  protected readonly arriving = computed(() => {
-    const cast = this.store.selectedCharacters();
-    return [...cast.filter((seat) => seat.controlledBy !== 'user'), ...cast.filter((seat) => seat.controlledBy === 'user')].map(
-      ({ character }) => ({ id: character.id, name: character.name }),
-    );
-  });
   private readonly characterName = injectUserCharacterNames();
   private readonly editor = viewChild.required(RichEditor);
 
@@ -409,6 +411,16 @@ export class NewChatForm {
   });
   protected readonly playedNames = computed(() =>
     this.store.playedSeats().map((sc) => this.characterName(sc.character)).join(', '),
+  );
+  /** The seats to dress: those the AI voices first, then the played ones. */
+  protected readonly outfitCharacters = computed<OutfitSelectorCharacter[]>(() =>
+    [...this.store.selectedCharacters().filter((sc) => sc.controlledBy === 'llm'), ...this.store.playedSeats()].map(
+      ({ character, controlledBy }) => ({
+        id: character.id,
+        name: character.name,
+        isUserControlled: controlledBy === 'user',
+      }),
+    ),
   );
   protected readonly showChattingAs = computed(
     () => this.pickerFolded() && !this.isAutonomous() && this.store.playedSeats().length > 0,

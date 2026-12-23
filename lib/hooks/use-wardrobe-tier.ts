@@ -27,12 +27,10 @@ import {
   encodeWardrobeContainer,
   wardrobeCollectionUrl,
   type WardrobeContainer,
-  type WardrobeItemWithOrigin,
 } from '@/lib/wardrobe/wardrobe-container'
-import type { WearAnnotated } from '@/lib/wardrobe/wear-display'
+import type { TierItem } from '@/lib/ui/wardrobe/tier-item.types'
 
-/** An item as a wardrobe collection read returns it. */
-export type TierItem = WardrobeItemWithOrigin & WearAnnotated
+export type { TierItem }
 
 export interface UseWardrobeTierOptions {
   /** Ask the server for archived items too (flagged, not hidden). */

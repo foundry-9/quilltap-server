@@ -34,8 +34,6 @@ import type {
   PronounGuidanceComponentMode,
   WardrobeItem,
 } from '@/lib/schemas/wardrobe.types'
-import { pluralize } from '@/lib/folder-browser/view'
-import { standardPronounLabel } from '@/lib/characters/pronoun-presets'
 import { applyPronounGuidanceChange, pronounGuidancePieces } from '@/lib/wardrobe/pronoun-guidance'
 import { generateWardrobeItemImage } from '@/lib/wardrobe/item-images-client'
 import {
@@ -47,6 +45,7 @@ import {
   type WardrobeContainer,
 } from '@/lib/wardrobe/wardrobe-container'
 import type { ConfirmFn } from '@/lib/alert'
+import { pronounGuidanceToast } from '@/lib/ui/wardrobe/pronoun-guidance-wording'
 import { getErrorMessage } from '@/lib/error-utils'
 
 export type EditorRequest =
@@ -87,26 +86,6 @@ export interface PronounGuidancePrompt {
   hidesItem: boolean
   /** …or at least one of the pieces that would change. */
   hidesPieces: boolean
-}
-
-/** The toast for a guidance change, in the house voice. */
-function pronounGuidanceToast(
-  title: string,
-  change: PronounGuidanceChange,
-  componentsChanged: number,
-  hidden: boolean,
-): string {
-  const what =
-    change.op === 'add'
-      ? `"${title}" is henceforth cut for ${standardPronounLabel(change.subject)}`
-      : change.op === 'remove'
-        ? `"${title}" is no longer cut for ${standardPronounLabel(change.subject)}`
-        : `"${title}" is now offered to one and all`
-  const pieces = componentsChanged > 0 ? `, and ${pluralize(componentsChanged, 'piece')} with it` : ''
-  const retired = hidden
-    ? `. ${componentsChanged > 0 ? 'Some of these retire' : 'It retires'} from the present list, which is keeping to this character's pronouns`
-    : ''
-  return `${what}${pieces}${retired}`
 }
 
 interface ItemResponse {
