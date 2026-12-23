@@ -4,8 +4,13 @@
  * character of the company.
  */
 
+import type { Page } from '@playwright/test';
+
 import { expect, test } from '../support/harness';
 import { PLAYED, THIRD, VOICED, card, composer, drawer, kept, latch, line, makeChat, mode, openChat, openDrawer, quiet, say, seatOf, speak } from './support';
+
+/** The banner's Skip. The operator's own card in the drawer, which comes after it, has another. */
+const skipOverComposer = (page: Page) => page.getByRole('button', { name: 'Skip', exact: true }).first();
 
 const OPENING = 'The kettle is on.';
 
@@ -31,7 +36,7 @@ test('Turns mode gives everybody one turn, and Next Round gives them another', a
   // The round opens on whoever it opens on: where that is the operator, they pass, and somebody else speaks.
   const mine = page.getByText('The floor is yours — post a line, or skip your turn.');
   await expect(line(page, 'Two.').or(mine)).toBeVisible();
-  if (await mine.isVisible()) await page.locator('.qt-chat-user-turn-banner').getByRole('button', { name: 'Skip', exact: true }).click();
+  if (await mine.isVisible()) await skipOverComposer(page).click();
   await expect(line(page, 'Two.')).toBeVisible();
   await quiet(page);
 });
@@ -164,7 +169,7 @@ test('a seat taken over passes its turn, and the composer stays with whoever has
   await card(page, VOICED).getByRole('button', { name: `Speak as ${VOICED}`, exact: true }).click();
   await expect(page.getByRole('img', { name: `Speaking as ${VOICED}` })).toBeVisible();
   await expect(page.getByText(`${VOICED}'s turn — type as them, or skip to let someone else respond.`)).toBeVisible();
-  await page.locator('.qt-chat-user-turn-banner').getByRole('button', { name: 'Skip', exact: true }).click();
+  await skipOverComposer(page).click();
   await expect(page.getByRole('img', { name: `Speaking as ${PLAYED}` })).toBeVisible();
   await page.waitForLoadState('networkidle');
   await say(page, 'Then I shall.');
