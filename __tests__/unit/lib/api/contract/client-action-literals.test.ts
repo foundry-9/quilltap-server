@@ -31,7 +31,7 @@ const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }
       actions: [
         'regenerate-avatar', 'toggle-agent-mode', 'regenerate-background', 'remove-participant', 'update-participant',
         'rebuild-system-prompt', 'impersonate', 'set-active-speaker', 'turn-nudge', 'turn-queue', 'turn-dequeue',
-        'turn-query', 'turn-skip-user', 'stop-impersonate', 'retry-image-uncensored',
+        'turn-query', 'turn-skip-user', 'stop-impersonate', 'retry-image-uncensored', 'scenario',
       ],
     },
   ],

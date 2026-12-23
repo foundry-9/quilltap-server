@@ -10,6 +10,7 @@ Requested by another file of the port, outside the lane's directory (`web/src/ap
 
 - `api: /api/v1/chats/[id]/messages` — `data/salon-turn.ts` asks it.
 - `api: /api/v1/chats/[id]?action=raise-hand` — `data/salon-turn.ts` asks it.
+- `api: /api/v1/chats/[id]?action=scenario` — asked through `lib/ui/salon/chat-actions.ts`'s helper. `chat-scenario-control.spec.ts` sees the request.
 - `api: /api/v1/chats/[id]?action=stop-turn` — `data/salon-turn.ts` asks it.
 - `api: /api/v1/chats/[id]?action=storyteller-run` — `data/salon-turn.ts` asks it.
 - `api: /api/v1/chats/[id]?action=visit` — `data/salon-turn.ts` asks it.
@@ -35,6 +36,10 @@ Drawn by a shared piece already ported:
 - `string: Missing document` — `editor/doc-ref/doc-ref-chip.ts`.
 - `string: Share` — `surfaces/library/full-screen-image-viewer.ts`, which frames the picture.
 - `string: Share…` — `surfaces/library/full-screen-image-viewer.ts`, which frames the picture.
+
+Assembled differently, the same on screen:
+
+- `string: Changing the scene rewrites every character&rsquo;s standing instructions, and the Host announces the revision to the company.` — the apostrophe is an entity in React's source. `chat-scenario-control.spec.ts`, "is Custom, with its words ready to edit, when no shelf has it", reads it.
 
 Lane L8's, which builds the formatting toolbar as `ui/formatting-toolbar.ts` (`components/chat/FormattingToolbar.tsx` and the two pickers it opens, `components/chat/char-insert/`), and Document Mode:
 
@@ -121,5 +126,5 @@ The registries in `salon-pieces.ts` name every slot and dialog, its lane and its
 - **The sidebar, the Green Room, the portrait beside the composer, the speaker selector and the raised hand's chip** are empty (L4). Skip says it is not ported. A chat where the operator plays nobody has no composer, and L4's notice will stand in its place.
 - **A paused chat cannot be resumed in Angular (L4).** Stop pauses any chat with more than one character in it, and one played and one voiced counts as two. After that a line is recorded and nobody answers, and the only Resume, in React as here, is in the sidebar, which is L4's. Until L4 fills the `sidebar` slot, the notices about a quiet room say that what resumes it is not ported, and name no control that is not there; with the slot filled they are React's words again (`turn-streams.spec.ts`, "sends nobody to a control that is not there yet"). `RoomControls.togglePause` is ready for the button. In the meantime, the React app opened on the same instance resumes the chat.
 - **A file the server already has** is let go, and a notice says so, until `FileConflictDialog` (L8).
-- **`qtap://` links and diagrams** in a message are drawn by whoever provides `DOCUMENT_EMBEDS` (L24, L8): inert links and code blocks until then.
-- **Disguises** (`SALON_DISGUISES`): every seat goes by its own name and face until L16's ledger is bound to it.
+- **A diagram** in a message is a code block until L8 provides a drawer among `DOCUMENT_EMBEDS`. A `qtap://` link to a document says it is not ported until L8's `ChatDocumentOpener`; one to a picture opens it.
+- **Built, and mounted by L4's sidebar and participant cards.** React opens these nowhere else, so none can be reached in Angular yet. The scenario control is `qt-chat-scenario-control` with `[enabled]` (`chat-scenario-control.ts`). A Change of Face opens with `SalonDialogs.open('disguise', { participantId })`. The Wardrobe and the Inventory of a seat open with `RoomControls.openWardrobe` and `openInventory`. A seat's subprompts (`qt-subprompt-picker`, L11) are saved with `RoomControls.setSubprompts`. The names and faces in force are `SalonSession.disguises`, also provided as `DISGUISE_OVERLAY`.

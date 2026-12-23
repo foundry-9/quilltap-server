@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { MentionChipData } from '@/lib/ui/salon/mention-chips';
@@ -6,6 +6,7 @@ import type { MentionChipData } from '@/lib/ui/salon/mention-chips';
 import { clearBody } from '../../testing/dom';
 import { IMAGES_HIDDEN } from '../../ui/avatar';
 import { DOCUMENT_EMBEDS } from '../library/doors';
+import { WorkspaceTabRef } from '../../workspace/workspace-tab';
 import { MessageBody } from './message-body';
 import { SALON_PROVIDERS } from './salon-session';
 import { SalonServer, connectSession, openSalon } from './testing';
@@ -32,6 +33,7 @@ async function draw(given: typeof start, { hidden = false, embed = vi.fn(() => (
   new SalonServer();
   const salon = await openSalon(BodyHost, [
     { provide: IMAGES_HIDDEN, useValue: () => hidden },
+    { provide: WorkspaceTabRef, useValue: { id: 'tab-1' } },
     { provide: DOCUMENT_EMBEDS, useValue: embed, multi: true },
   ]);
   const body = () => salon.element.querySelector<HTMLElement>('.qt-chat-message-content')!;
@@ -90,6 +92,17 @@ describe('a message’s words', () => {
     host.html.set(null);
     await until(() => expect(body().querySelector('[role="button"]')).toBeNull());
     expect(body().textContent?.trim()).toBe('By the boat.');
+  });
+
+  it('hand an embed the tab they are drawn in, which says whose chat a link belongs to', async () => {
+    const asked: Array<string | null> = [];
+    await draw({ content: 'See [it](qtap://project/a.md).' }, {
+      embed: vi.fn(() => {
+        asked.push(inject(WorkspaceTabRef, { optional: true })?.id ?? null);
+        return () => {};
+      }),
+    });
+    expect(asked).toEqual(['tab-1']);
   });
 
   it('leave links and diagrams to their lanes, once the words have all come', async () => {

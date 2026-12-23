@@ -28,6 +28,7 @@ import { injectWorkspaceNavigate } from '../../workspace/workspace-navigate';
 import { reportWorkspaceBackdrop } from '../../workspace/workspace-backdrop';
 import { WorkspacePortals, WorkspaceTabRef, portalKey, tabTitle } from '../../workspace/workspace-tab';
 import { WorkspaceService } from '../../workspace/workspace.service';
+import { DISGUISE_OVERLAY } from '../disguises/disguise-overlay';
 import { TerminalMode } from '../terminal/terminal-mode';
 import { TerminalPane } from '../terminal/terminal-pane';
 import { TerminalSessionPicker } from '../terminal/terminal-session-picker';
@@ -79,6 +80,8 @@ const MAX_SPOKEN_CHARS = 300;
     ...SALON_PROVIDERS,
     // Quick-hide's "Salon Images" holds for everything drawn in the chat, its dialogs too.
     { provide: IMAGES_HIDDEN, useFactory: () => inject(QuickHideState, { optional: true })?.hideSalonImages ?? signal(false) },
+    // The room's disguises, for the drawer's cards and Compose Mail (L16's token).
+    { provide: DISGUISE_OVERLAY, useFactory: () => inject(SalonSession).disguises },
     AutoScroll,
     MessageReveal,
     RoomControls,

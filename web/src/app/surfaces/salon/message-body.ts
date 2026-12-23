@@ -13,6 +13,8 @@ import {
   untracked,
   type ComponentRef,
   type Type,
+  Injector,
+  runInInjectionContext,
 } from '@angular/core';
 
 import { rehypeMentionMarkers, splitMentionMarkers } from '@/lib/chat/mention-markers';
@@ -84,7 +86,7 @@ function markedTree(root: Element): { tree: MarkedNode; texts: MarkedNode[] } {
  * one door; what React draws as components is attached to its nodes here:
  * the copy button of a code block, links that open outside the app, name
  * chips, and the tile that stands for a hidden image. `qtap://` links and
- * diagrams are drawn by whoever provides `DOCUMENT_EMBEDS` (L24, L8).
+ * diagrams are drawn by whoever provides `DOCUMENT_EMBEDS` (L24; L8's are to come).
  *
  * HTML the server made is shown as it is where React does the same: no chip,
  * no `qtap://` address, no diagram, and no image while images are hidden.
@@ -121,6 +123,8 @@ export class MessageBody {
 
   private readonly imagesHidden = inject(IMAGES_HIDDEN);
   private readonly embeds = inject(DOCUMENT_EMBEDS);
+  /** An embed asks which tab, and so which chat, it is drawn in. */
+  private readonly injector = inject(Injector);
   private readonly app = inject(ApplicationRef);
   private readonly environment = inject(EnvironmentInjector);
   private readonly displayQuotes = injectChatSettings((settings) => settings.smartTypographySettings?.displayQuotes);
@@ -164,7 +168,7 @@ export class MessageBody {
       }
       if (this.imagesHidden()) this.hideImages(root);
       this.placeChips(root, this.mentions());
-      if (!this.streaming()) for (const embed of this.embeds) this.undo.push(embed(root, null));
+      if (!this.streaming()) for (const embed of this.embeds) this.undo.push(runInInjectionContext(this.injector, () => embed(root, null)));
     });
     inject(DestroyRef).onDestroy(() => {
       for (const undo of this.undo) undo();

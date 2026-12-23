@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearBody } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
 import { fakeSession } from '../../testing/workspace';
+import { InventoryDialog } from '../inventory/inventory-dialog';
 import { NewChatDialogs } from '../new-chat/new-chat-dialogs';
+import { WardrobeDialog } from '../wardrobe/wardrobe-dialog';
 import { RoomControls } from './room-controls';
 import { SALON_PROVIDERS } from './salon-session';
 import { CHAT_ID, SalonServer, connectSession, openSalon, seat } from './testing';
@@ -62,6 +64,18 @@ describe('RoomControls', () => {
       initialUserCharacterIds: ['character-seat-ada'],
       autonomous: false,
     });
+  });
+
+  it('opens a seat’s wardrobe and inventory in this chat', async () => {
+    const { host } = await open(new SalonServer());
+    const wardrobe = vi.spyOn(TestBed.inject(WardrobeDialog), 'open').mockImplementation(() => {});
+    const inventory = vi.spyOn(TestBed.inject(InventoryDialog), 'open').mockImplementation(() => {});
+    host.controls.openWardrobe('seat-percival');
+    host.controls.openInventory('seat-percival');
+    host.controls.openInventory('seat-gone');
+    const there = { characterId: 'character-seat-percival', chatId: CHAT_ID };
+    expect(wardrobe.mock.calls).toEqual([[there]]);
+    expect(inventory.mock.calls).toEqual([[there]]);
   });
 
   it('asks before a character is removed', async () => {

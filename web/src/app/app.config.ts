@@ -10,6 +10,8 @@ import { NewChatDialogs } from './surfaces/new-chat/new-chat-dialogs';
 import { ImageGenerationDialogs } from './surfaces/generate-image/image-generation-dialogs';
 import { ImageGenerationDoor } from './surfaces/library/doors';
 import { provideQtapDocumentLinks } from './surfaces/qtap-links/dress-qtap-links';
+import { ChatImageViewer } from './surfaces/qtap-links/doors';
+import { LinkedPictures } from './surfaces/salon/linked-pictures';
 import { ToastService } from './ui/toast.service';
 import { NewChatDoor } from './workspace/doors';
 import { provideThemeSettingsOpener } from './workspace/startup-routes';
@@ -42,5 +44,7 @@ export const appConfig: ApplicationConfig = {
     { provide: ImageGenerationDoor, useExisting: ImageGenerationDialogs },
     // A `qtap://` link in a Library document opens what it names (lane L24).
     provideQtapDocumentLinks(),
+    // A picture such a link names in a chat, over the whole window (lane L3).
+    { provide: ChatImageViewer, useExisting: LinkedPictures },
   ],
 };

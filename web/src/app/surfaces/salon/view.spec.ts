@@ -9,6 +9,8 @@ import { QuickHideState } from '../../data/quick-hide';
 import { fakeSession } from '../../testing/workspace';
 import { WorkspaceTabRef } from '../../workspace/workspace-tab';
 import { WorkspaceService } from '../../workspace/workspace.service';
+import { DISGUISE_OVERLAY } from '../disguises/disguise-overlay';
+import { SalonDialogs } from './salon-dialogs';
 import type { SalonSession } from './salon-session';
 import { CHAT_ID, SalonServer, message, openSalon, seat } from './testing';
 import { SalonView } from './view';
@@ -70,6 +72,23 @@ describe('the Salon', () => {
     expect(session.backdrop()).toBeNull();
     hideSalonImages.set(false);
     await until(() => expect(layout()).toBe("url('/dusk.webp')"));
+  });
+
+  it('opens A Change of Face on a seat, shut while an autonomous room runs', async () => {
+    const { session, fixture, until } = await open(new SalonServer([], { chatType: 'autonomous', runState: 'running' } as object));
+    expect(session.isAutonomousRoom()).toBe(true);
+    const dialogs = fixture.debugElement.injector.get(SalonDialogs);
+    void dialogs.open('disguise', { participantId: 'seat-percival' });
+    const dialog = () => document.querySelector('[data-testid="disguise-dialog"], [role="dialog"]');
+    await until(() => expect(dialog()?.textContent).toContain('A Change of Face'));
+    expect(dialog()?.textContent).toContain('The autonomous room is running.');
+    dialogs.close('disguise');
+    await until(() => expect(dialog()).toBeNull());
+  });
+
+  it('gives what is drawn in it the room’s disguises', async () => {
+    const { session, fixture } = await open(new SalonServer());
+    expect(fixture.debugElement.injector.get(DISGUISE_OVERLAY)).toBe(session.disguises);
   });
 
   it('has no composer where the operator plays nobody', async () => {

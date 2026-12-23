@@ -5,6 +5,7 @@ import type { Message } from '@/lib/ui/salon/types';
 
 import { clearBody } from '../../testing/dom';
 import { IMAGES_HIDDEN } from '../../ui/avatar';
+import { ledgerRow } from '../disguises/disguise-fixtures';
 import { MessageRow } from './message-row';
 import { SALON_PROVIDERS } from './salon-session';
 import { CHAT_ID, SalonServer, button, connectSession, message, openSalon, seat } from './testing';
@@ -53,6 +54,21 @@ describe('a line of the transcript', () => {
     session.showAllWhispers.set(true);
     await until(() => expect(row('m-1')).not.toBeNull());
     expect(row('m-1').querySelector('.qt-chat-whisper-label')?.textContent).toBe('whispered to Inez Marrow (overheard)');
+  });
+
+  it('goes by the face in force when it was spoken, and tells the operator whose it is', async () => {
+    const lines = [message('m-1', 'ASSISTANT', 'As myself.'), message('m-2', 'ASSISTANT', 'As the Count.')];
+    const rows = [ledgerRow(1, 'seat-percival', { id: 'orlov', name: 'Count Orlov' }, { effectiveAt: lines[1].createdAt })];
+    const { row, session, until } = await show(lines, {
+      answers: { [`GET /api/v1/chats/${CHAT_ID}?action=disguise-ledger`]: { data: { rows, portraitUrls: {} } } },
+    });
+    await until(() => expect(row('m-2').textContent).toContain('Count Orlov'));
+    expect(row('m-2').querySelector('[aria-label="Percival Quoin, as Count Orlov"]')).not.toBeNull();
+    expect(row('m-1').textContent).toContain('Percival Quoin');
+    expect(row('m-1').textContent).not.toContain('Count Orlov');
+    expect(session.participantNames()['seat-percival']).toBe('Count Orlov');
+    // A reply still arriving, too, and never the wearer's own face.
+    expect(session.shownCharacter('seat-percival')).toMatchObject({ name: 'Count Orlov', disguisePlaceholder: true });
   });
 
   it('marks a silent line, and a fact', async () => {

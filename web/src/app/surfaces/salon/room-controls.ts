@@ -20,6 +20,8 @@ import { DialogService } from '../../ui/dialog.service';
 import { ToastService } from '../../ui/toast.service';
 import { injectWorkspaceNavigate } from '../../workspace/workspace-navigate';
 import { injectNewChatDialog } from '../new-chat/new-chat-dialogs';
+import { InventoryDialog } from '../inventory/inventory-dialog';
+import { WardrobeDialog } from '../wardrobe/wardrobe-dialog';
 import { SalonSession } from './salon-session';
 
 const TALKATIVENESS_DEBOUNCE_MS = 400;
@@ -61,6 +63,8 @@ export class RoomControls {
   private readonly realtime = inject(RealtimeService);
   private readonly navigate = injectWorkspaceNavigate();
   private readonly newChat = injectNewChatDialog();
+  private readonly wardrobe = inject(WardrobeDialog);
+  private readonly inventory = inject(InventoryDialog);
   private readonly talk = new Map<string, ReturnType<typeof setTimeout>>();
   /** The character whose repainted portrait is awaited; given up after two minutes. */
   private readonly avatarWatch = signal<{ characterId: string; before: string | null; until: number } | null>(null);
@@ -205,6 +209,21 @@ export class RoomControls {
       initialAvatarGenerationEnabled: chat.avatarGenerationEnabled ?? false,
       initialConciergeState: getConciergeState(chat),
     });
+  }
+
+  /** A seat's wardrobe, with this chat's live outfit. */
+  openWardrobe(participantId: string): void {
+    this.openBelongings(this.wardrobe, participantId);
+  }
+
+  /** What a seat carries, in this chat. */
+  openInventory(participantId: string): void {
+    this.openBelongings(this.inventory, participantId);
+  }
+
+  private openBelongings(dialog: WardrobeDialog | InventoryDialog, participantId: string): void {
+    const character = this.seat(participantId)?.character;
+    if (character) dialog.open({ characterId: character.id, chatId: this.chatId });
   }
 
   private openTasksQueue(queued: BackgroundJobType) {

@@ -11,6 +11,7 @@ import { RouteTrailBadge } from '../../ui/route-trail-badge';
 import { Tooltip, TooltipContent } from '../../ui/tooltip';
 import { injectChatCarriedItems } from '../inventory/inventory-data';
 import { InventoryGlyph } from '../inventory/inventory-glyph';
+import { DisguisePlaceholderAvatar } from '../disguises/disguise-preview';
 import { SalonPictures } from './salon-pictures';
 import { SalonSession } from './salon-session';
 
@@ -29,16 +30,13 @@ export interface AvatarBadge {
 @Component({
   selector: 'qt-message-avatar',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Avatar, Icon, InventoryGlyph, ProviderModelBadge, RouteTrailBadge, Tooltip, TooltipContent],
+  imports: [Avatar, DisguisePlaceholderAvatar, Icon, InventoryGlyph, ProviderModelBadge, RouteTrailBadge, Tooltip, TooltipContent],
   host: { class: 'contents' },
   template: `
     <div class="flex-shrink-0 qt-chat-desktop-avatar" [class.qt-chat-avatar-dangerous]="dangerous()">
       @if (avatar().placeholder) {
         <!-- A disguise with no portrait yet: the mask, never the wearer's face. -->
-        <div class="flex flex-col items-center w-32 gap-1">
-          <qt-icon name="mask" class="w-16 h-16 qt-text-secondary" />
-          <span class="qt-label text-center break-words">{{ avatar().name }}</span>
-        </div>
+        <qt-disguise-placeholder-avatar [name]="avatar().name" testId="salon-avatar-disguise-placeholder" />
       } @else {
         <qt-avatar
           [name]="avatar().name"

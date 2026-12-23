@@ -1,4 +1,4 @@
-import { Injectable, InjectionToken, computed, effect, inject, signal, untracked, type Signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { QueryClient, injectQuery } from '@tanstack/angular-query';
 
 import { notifyQueueChange } from '@/lib/background-jobs/queue-status';
@@ -42,6 +42,7 @@ import {
 } from '@/lib/ui/salon/participants';
 import { isMessageVisibleToOperator, isOperatorAuthoredAnnouncement } from '@/lib/ui/salon/whisper-visibility';
 import type { CharacterData, Message } from '@/lib/ui/salon/types';
+import { withDisguisedFace } from '@/lib/ui/disguises/ledger-overlay';
 import { toTurnEvents } from '@/lib/ui/salon/turn-events';
 import { isOffSceneMentionIntroduction } from '@/lib/services/host-notifications/off-scene-kinds';
 
@@ -49,6 +50,7 @@ import { injectChatSettings } from '../../data/chat-settings';
 import { injectRoleplayTemplates } from '../../data/profiles';
 import { RealtimeService } from '../../data/realtime.service';
 import { ToastService } from '../../ui/toast.service';
+import { injectDisguiseLedger } from '../disguises/wearing-data';
 import { SalonChatData } from './chat-data';
 import { injectChatMentions } from './chat-mentions';
 import { ComposerState } from './composer-state';
@@ -58,30 +60,6 @@ import { Regeneration } from './regeneration';
 import { SalonDialogs } from './salon-dialogs';
 import { SalonPictures } from './salon-pictures';
 import { TurnStreams, type Submission, type TurnStreamHost } from './turn-streams';
-
-/**
- * The names and faces a disguised seat goes by, as the Salon reads them.
- * Nobody is disguised until the ledger's lane is joined (L16's
- * `DISGUISE_OVERLAY`): the default gives every seat its own.
- */
-export interface SalonDisguises {
-  /** The name a seat goes by now. */
-  shownName: (participantId: string, realName: string) => string;
-  /** The disguise's name in force at a time, or null. */
-  nameAt: (participantId: string | null | undefined, at: string) => string | null | undefined;
-  /** A seat's character with the face the room sees now. */
-  withFace: <C extends CharacterData>(character: C, participantId: string) => C;
-}
-
-export const SALON_DISGUISES = new InjectionToken<Signal<SalonDisguises>>('qt salon disguises', {
-  providedIn: 'root',
-  factory: () =>
-    signal<SalonDisguises>({
-      shownName: (_id, name) => name,
-      nameAt: () => null,
-      withFace: (character) => character,
-    }).asReadonly(),
-});
 
 /**
  * Whether a person is writing somewhere already, or has a dialog open. The end
@@ -110,7 +88,6 @@ export class SalonSession {
   readonly composer = inject(ComposerState);
   readonly regeneration = inject(Regeneration);
   readonly actions = inject(MessageActions);
-  readonly disguises = inject(SALON_DISGUISES);
   private readonly toasts = inject(ToastService);
   private readonly queryClient = inject(QueryClient);
   private readonly realtime = inject(RealtimeService);
@@ -118,6 +95,8 @@ export class SalonSession {
 
   private readonly chatIdState = signal('');
   readonly chatId = this.chatIdState.asReadonly();
+  /** The names and faces the seats go by, now and when each line was written (L16). The view gives it to everything drawn in the chat. */
+  readonly disguises = injectDisguiseLedger(this.chatId).overlay;
   readonly chat = this.data.chat;
   readonly messages = this.data.messages;
   readonly settings = computed(() => this.settingsQuery.data());
@@ -278,7 +257,7 @@ export class SalonSession {
   /** A seat's character as the room sees them now, for a reply still arriving. */
   shownCharacter(participantId: string | null | undefined): CharacterData | undefined {
     const character = this.participants()?.find((p) => p.id === participantId)?.character;
-    return character ? this.disguises().withFace(character, participantId!) : undefined;
+    return character ? (withDisguisedFace(character, this.disguises().disguiseAt(participantId)) as CharacterData) : undefined;
   }
 
   readonly respondingCharacter = computed(
