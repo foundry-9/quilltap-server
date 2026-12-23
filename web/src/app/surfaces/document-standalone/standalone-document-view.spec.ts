@@ -18,6 +18,7 @@ import { StandaloneDocumentView } from './standalone-document-view';
 
 const payload = { docKey: 'doc-1', scope: 'document_store', mountPoint: 'Orchard', filePath: 'notes.txt', displayTitle: 'Notes' };
 const error = vi.fn();
+const success = vi.fn();
 const openTab = vi.fn();
 const closeTab = vi.fn();
 let guard: (() => boolean | Promise<boolean>) | null = null;
@@ -50,7 +51,7 @@ const sent = (name: string) => server.requests.filter((request) => request.url.e
 
 async function open() {
   configureQueryTestBed(createTestQueryClient(), [
-    { provide: ToastService, useValue: { error } },
+    { provide: ToastService, useValue: { error, success } },
     { provide: WorkspaceTabRef, useValue: { id: 'tab-1', tab: signal({ id: 'tab-1', kind: 'document-standalone', title: '', payload }), visible: signal(true) } },
     {
       provide: WorkspaceService,
@@ -140,6 +141,29 @@ describe('saving', () => {
     byText('Keep mine, replace theirs', element).click();
     await vi.waitFor(async () => expect(await guard!()).toBe(true));
     expect(sent('write-document').slice(1)).toMatchObject([{ filePath: 'notes.txt', content: 'unsaved words', mtime: 5 }]);
+  });
+
+  it('files a copy as a new file, moving to the next name when one is held', async () => {
+    const held = jsonResponse({ error: 'nope' }, 409);
+    routes[action('write-document')] = ({ body }: { body: unknown }) => {
+      const { filePath } = body as { filePath: string };
+      return filePath === 'notes (my copy 2).txt' ? { mtime: 1 } : held;
+    };
+    routes[action('read-document')] = { content: 'theirs', mtime: 5 };
+    const { fixture, element, type } = await open();
+    type('mine');
+    expect(await guard!()).toBe(false);
+    await fixture.whenStable();
+    byText('Keep both', element).click();
+    await vi.waitFor(async () => {
+      await fixture.whenStable();
+      expect(element.querySelector('textarea')!.value).toBe('theirs');
+    });
+    const copies = sent('write-document').slice(1) as { filePath: string; createOnly?: boolean; mtime?: number }[];
+    expect(copies.map(({ filePath, createOnly, mtime }) => [filePath, createOnly, mtime])).toEqual([
+      ['notes (my copy).txt', true, undefined],
+      ['notes (my copy 2).txt', true, undefined],
+    ]);
   });
 
   it('closes after a successful save, from its own button and from the strip', async () => {

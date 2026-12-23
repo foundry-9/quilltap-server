@@ -51,8 +51,8 @@ class Shelf {
     return answer;
   };
 
-  private stale(body: { filePath: string; mtime?: number }): boolean {
-    return body.mtime !== undefined && body.mtime !== (this.files.get(body.filePath)?.mtime ?? body.mtime);
+  private stale(body: { filePath: string; mtime?: number; createOnly?: boolean }): boolean {
+    return body.mtime !== undefined && body.createOnly ? this.files.has(body.filePath) : body.mtime !== undefined && body.mtime !== (this.files.get(body.filePath)?.mtime ?? body.mtime);
   }
 
   private answer(action: string, body: any): unknown {
@@ -338,6 +338,18 @@ describe('a document written elsewhere', () => {
     expect(shelf.files.get('a (my copy).md')!.content).toBe('mine, both');
     expect(success).toHaveBeenCalledExactlyOnceWith(conflictCopiedMessage('a (my copy).md'));
     expect(heard.at(-1)).toEqual({ id: 'saved' });
+  });
+
+  it('gives way to mine even where mine is the text it opened with, and the Librarian says what was replaced', async () => {
+    const { docs, id } = await opened();
+    type(docs, 'a.md', 'one of mine');
+    shelf.put('a.md', 'written by the other');
+    expect(await docs.saveDocument(id)).toBe(false);
+    type(docs, 'a.md', 'one');
+    await docs.resolveConflict(id, 'mine');
+    expect(shelf.files.get('a.md')!.content).toBe('one');
+    expect(shelf.of('write-document').at(-1)).toMatchObject({ content: 'one', mtime: 2, diffContent: expect.stringContaining('written by the other') });
+    expect(entryOf(docs, 'a.md')).toMatchObject({ isDirty: false, inConflict: false, document: { mtime: 3 } });
   });
 
   it('is followed when a character moves it, even with text unsaved', async () => {

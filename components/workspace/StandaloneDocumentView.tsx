@@ -95,6 +95,7 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
       current: () => docRef.current,
       write: async (current, { content, mtime, keepalive, copyPath }) => documentWriteOutcome(await postDocumentsAction('write-document', {
         filePath: copyPath ?? current.filePath,
+        createOnly: copyPath !== undefined || undefined,
         scope: current.scope,
         mountPoint: current.mountPoint ?? undefined,
         content,

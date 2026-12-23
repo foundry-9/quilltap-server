@@ -7,8 +7,9 @@
  * above a textarea of its source (#768). JSON and CSS go to the code
  * editor (`components/code-editor/`), which highlights them and hands back
  * exactly the bytes it was given. Everything else — and a JSON or CSS file
- * too large to highlight comfortably — stays in the plain `<textarea>`, whose
- * bytes go straight to and from disk.
+ * too large to highlight comfortably — stays in the plain `<textarea>`, which
+ * holds the file as it is until the first edit; a `<textarea>` keeps only LF, so
+ * an edit writes a CRLF file back with LF.
  *
  * @module lib/ui/document-mode/editor-kind
  */

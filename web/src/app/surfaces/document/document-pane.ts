@@ -202,8 +202,8 @@ function withFrontmatter(rawBlock: string | null, body: string): string {
               [totalHeight]="totalHeight()"
             />
             <div class="flex-1">
-              @if (frontmatter().rawBlock !== null) {
-                <qt-frontmatter-table [data]="frontmatter().data" />
+              @if (inEditor().rawBlock !== null) {
+                <qt-frontmatter-table [data]="inEditor().data" />
               }
               @for (version of [contentVersion()]; track version) {
                 <qt-rich-editor
@@ -244,7 +244,7 @@ function withFrontmatter(rawBlock: string | null, body: string): string {
         </div>
       }
       @default {
-        <!-- Every other file: its bytes go straight to and from the store. -->
+        <!-- Every other file, as it is. A text area keeps only LF: the first edit of a CRLF file writes it back with LF. -->
         <div #scroller class="flex-1 overflow-y-auto" (focusout)="blurred.emit()" (scroll)="onScroll()">
           <textarea
             #textarea
@@ -339,13 +339,23 @@ export class DocumentPane {
 
   protected readonly frontmatter = computed(() => extractFrontmatter(this.document().content));
   private readonly baselineBody = computed(() => extractFrontmatter(this.baselineContent()).body);
-  /** The body the rich editor opens on: the text as it stood when that editor was made. */
-  protected readonly bodyAtOpen = computed(() => {
+  /** The document as it stood when the rich editor on screen was made: the block kept out of it, and the body it opened on. */
+  private readonly atOpen = computed(() => {
     this.contentVersion();
     this.showSource();
     this.showRead();
-    return untracked(this.frontmatter).body;
+    return untracked(this.frontmatter);
   });
+  protected readonly bodyAtOpen = computed(() => this.atOpen().body);
+  /**
+   * The document as that editor holds it. A block typed or pasted into it is
+   * its body text until the next editor is made, however much it reads as
+   * frontmatter: it is not taken out from under the caret, nor put in front
+   * of the text that already has it.
+   */
+  protected readonly inEditor = computed(() =>
+    this.atOpen().rawBlock === null ? { rawBlock: null, body: this.document().content, data: {} } : this.frontmatter(),
+  );
 
   protected readonly uri = computed(() => documentPaneUri(this.document()));
   protected readonly shareName = computed(() => documentShareName(this.document()));
@@ -426,7 +436,7 @@ export class DocumentPane {
   protected onRichEdit(): void {
     const rich = this.rich();
     if (!rich || rich !== this.openedIn) return;
-    this.edit(withFrontmatter(this.frontmatter().rawBlock, this.opened.read(rich)));
+    this.edit(withFrontmatter(this.atOpen().rawBlock, this.opened.read(rich)));
   }
 
   protected edit(content: string): void {
@@ -478,7 +488,7 @@ export class DocumentPane {
           if (line) code.revealLine(line, { focus: false });
           this.focusProcessed.emit();
         } else if (surface === 'markdown' && editor) {
-          const { rawBlock, body } = this.frontmatter();
+          const { rawBlock, body } = this.inEditor();
           runDocumentFocus(editor, {
             focusRequest,
             markdown: body,

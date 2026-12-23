@@ -418,7 +418,15 @@ export class ChatDocuments {
         // The diff is made here so that the server can post one announcement
         // of the save, with what changed, in the same round trip.
         const diffContent = formatAutosaveNotification(saved, content, copyPath ?? (displayTitle || filePath)) || undefined;
-        const response = await requestDocumentWrite(this.chatId(), { filePath: copyPath ?? filePath, scope, mountPoint, content, mtime, diffContent }, keepalive);
+        const response = await requestDocumentWrite(this.chatId(), {
+          filePath: copyPath ?? filePath,
+          scope,
+          mountPoint,
+          content,
+          mtime,
+          diffContent,
+          createOnly: copyPath !== undefined || undefined,
+        }, keepalive);
         return documentWriteOutcome<DocumentWriteResponse>(response);
       },
       read: (doc) => this.read(doc),

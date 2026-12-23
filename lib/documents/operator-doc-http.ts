@@ -91,12 +91,17 @@ export function openDocumentFields<S extends z.ZodType>(scope: S) {
   };
 }
 
-/** Write-document request: the target plus the content and the mtime it was read at. */
+/**
+ * Write-document request: the target plus the content and the mtime it was
+ * read at. `createOnly` asks for a new file instead: a path anything holds is
+ * refused, and `mtime` is not read.
+ */
 export function writeDocumentFields<S extends z.ZodType>(scope: S) {
   return {
     ...documentTargetFields(scope),
     content: z.string(),
     mtime: z.number().optional(),
+    createOnly: z.boolean().optional(),
   };
 }
 
@@ -317,11 +322,12 @@ function storeRefusalResponse(error: unknown, action: string, log: DocumentHttpL
 
 /**
  * Write a document from the editor. A stale mtime ({@link DocumentConflictError})
- * is a 409 telling the user to reload; any other failure a 500.
+ * is a 409 telling the user to reload, and so is a held path under
+ * `createOnly`, in its own words; any other failure a 500.
  */
 export async function writeDocumentResponse(
   ctx: DocumentAccessContext,
-  params: DocumentTarget & { content: string; mtime?: number },
+  params: DocumentTarget & { content: string; mtime?: number; createOnly?: boolean },
   log: DocumentHttpLog,
 ): Promise<{ ok: true; mtime: number } | DocumentHttpFailure> {
   try {
@@ -333,6 +339,11 @@ export async function writeDocumentResponse(
     if (error instanceof DocumentReadOnlyError) {
       logger.warn(`Refused an editor write to a read-only ${log.subject}`, { ...log.fields, filePath: params.filePath });
       return { ok: false, response: badRequest(message) };
+    }
+
+    if (error instanceof DocumentConflictError && params.createOnly) {
+      logger.debug(`Create-only write of a ${log.subject} found the name taken`, { ...log.fields, filePath: params.filePath });
+      return { ok: false, response: conflict('Something is already at that name; nothing was written.') };
     }
 
     if (error instanceof DocumentConflictError) {

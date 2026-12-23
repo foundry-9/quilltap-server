@@ -103,7 +103,7 @@ export class StandaloneDocumentView {
         await this.renaming;
         const file = fileOf(this.doc() ?? doc);
         return documentWriteOutcome(
-          await postDocumentsAction('write-document', { ...file, filePath: copyPath ?? file.filePath, content, mtime }, keepalive),
+          await postDocumentsAction('write-document', { ...file, filePath: copyPath ?? file.filePath, createOnly: copyPath !== undefined || undefined, content, mtime }, keepalive),
         );
       },
       read: async (doc) => {

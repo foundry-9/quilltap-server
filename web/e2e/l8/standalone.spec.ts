@@ -3,6 +3,10 @@
  * each test reads it back through the API.
  */
 
+import { mkdtemp, rm, utimes, writeFile as writeOnDisk } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import type { Page } from '@playwright/test';
 
 import { expect, recordedDifference, test, type Instance } from '../support/harness';
@@ -180,6 +184,36 @@ test.describe('a document changed elsewhere while it holds unsaved words', () =>
     expect(await readFile(instance, store, 'shared (my copy 2).md')).toBe('As it was. And I this.');
   });
 
+  test('mine is written even when it is the text I opened', async ({ page, instance }) => {
+    await clash(page, instance);
+    await editor(page).click();
+    await page.keyboard.press('ControlOrMeta+End');
+    for (let key = 0; key < ' And I this.'.length; key++) await page.keyboard.press('Backspace');
+    await expect(editor(page)).toHaveText('As it was.');
+    await takeABreath(page);
+    await button(page, 'Keep mine, replace theirs').click();
+    await settled(page);
+    await expect.poll(() => readFile(instance, store, 'shared.md')).toBe('As it was.');
+  });
+
+  test('a copy never replaces a file in a folder on disk, not even one dated 1970', async ({ page, instance }) => {
+    const folder = await mkdtemp(join(tmpdir(), 'quilltap-l8-'));
+    try {
+      const held = join(folder, 'shared (my copy).md');
+      await writeOnDisk(held, 'An older copy.');
+      await utimes(held, new Date(0), new Date(0));
+      store = await makeStore(instance, `The Attic ${(shed += 1)}`, folder);
+      await clash(page, instance);
+      await button(page, 'Keep both').click();
+      await settled(page);
+      await expect(editor(page)).toHaveText('A character wrote this.');
+      expect(await readFile(instance, store, 'shared (my copy).md')).toBe('An older copy.');
+      expect(await readFile(instance, store, 'shared (my copy 2).md')).toBe('As it was. And I this.');
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
   test('nothing is written until I choose: not by the clock, by leaving, nor by closing', async ({ page, instance }) => {
     await page.clock.install();
     await clash(page, instance);
@@ -353,6 +387,21 @@ test.describe('an edit that is the first thing done to a document', () => {
     await button(page, 'Exit document mode').click();
     await expect(page.getByRole('tab', { name: /heading/ })).toHaveCount(0);
     expect(await readFile(instance, store, 'heading.md')).toBe('# A line.');
+  });
+
+  test('frontmatter pasted into a blank document is written once', async ({ page, context, instance }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await writeFile(instance, store, 'blank.md', '');
+    await page.goto(addressOf(store, 'blank.md'));
+    await editor(page).click();
+    await page.evaluate(() => navigator.clipboard.writeText('---\nembed: false\n---\n\nHello'));
+    await page.keyboard.press('ControlOrMeta+v');
+    await expect(editor(page)).toContainText('Hello');
+    await takeABreath(page);
+    await page.keyboard.type(' you');
+    await leaveEditor(page);
+    await expect.poll(() => readFile(instance, store, 'blank.md')).toContain('Hello you');
+    expect((await readFile(instance, store, 'blank.md')).match(/embed: false/g)).toHaveLength(1);
   });
 
   test('text under a frontmatter fence that ends the file goes on a line of its own', async ({ page, instance }) => {

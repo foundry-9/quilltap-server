@@ -11,9 +11,9 @@ export interface Store {
 
 const POST = (body: unknown) => ({ method: 'POST', body }) as const;
 
-/** A document store kept inside Quilltap. */
-export async function makeStore(instance: Instance, name: string): Promise<Store> {
-  const { json } = await instance.api<{ mountPoint: { id: string } }>('/api/v1/mount-points', POST({ name, mountType: 'database', storeType: 'documents' }));
+/** A document store: kept inside Quilltap, or in `folder` on disk. */
+export async function makeStore(instance: Instance, name: string, folder = ''): Promise<Store> {
+  const { json } = await instance.api<{ mountPoint: { id: string } }>('/api/v1/mount-points', POST({ name, basePath: folder, mountType: folder ? 'filesystem' : 'database', storeType: 'documents' }));
   return { id: json!.mountPoint.id, name };
 }
 

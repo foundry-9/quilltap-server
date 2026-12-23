@@ -241,6 +241,7 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
       const diffContent = formatAutosaveNotification(saved, content, copyPath ?? (doc.displayTitle || doc.filePath)) || undefined
       const res = await requestDocumentWrite(chatIdRef.current, {
         filePath: copyPath ?? doc.filePath,
+        createOnly: copyPath !== undefined || undefined,
         scope: doc.scope,
         mountPoint: doc.mountPoint,
         content,

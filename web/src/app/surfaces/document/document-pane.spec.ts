@@ -167,6 +167,28 @@ describe('a Markdown document', () => {
     expect(pane.host.edits.at(-1)!.content).toBe('---\ncharacter_read: false\n---\n\nPrivate.');
   });
 
+  it('writes a frontmatter block pasted into the editor once, and shows it as text until the editor is made anew', async () => {
+    const pane = await draw('a.md', '');
+    const lines = ['---', 'embed: false', '---', '', 'Hello'];
+    const put = async (last: string) => {
+      pane.editor().update(
+        () => void $getRoot().clear().append(...[...lines.slice(0, -1), last].map((line) => $createParagraphNode().append($createTextNode(line)))),
+        { discrete: true },
+      );
+      await pane.fixture.whenStable();
+      return pane.host.edits.at(-1)!.content;
+    };
+    const first = await put('Hello');
+    expect(first.match(/embed: false/g)).toHaveLength(1);
+    const second = await put('Hello you');
+    expect(second).toBe(first.replace('Hello', 'Hello you'));
+    expect(pane.element.querySelector('.qt-frontmatter-table')).toBeNull();
+    for (const name of ['Edit markdown source', 'Switch to rich text editor']) await pane.press(name);
+    expect(pane.element.querySelector('.qt-frontmatter-table')).not.toBeNull();
+    expect(pane.element.querySelector('[contenteditable]')!.textContent).not.toContain('embed');
+    expect(pane.host.edits.at(-1)!.content).toBe(second);
+  });
+
   it('gives the file its own bytes back when an edit is undone by hand', async () => {
     const pane = await draw('a.md', AWKWARD);
     append(pane.editor(), 'x');

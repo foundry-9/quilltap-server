@@ -7,7 +7,8 @@ export const DIAGRAM_REDRAW_DELAY_MS = 600;
 
 /**
  * Document Mode's editor for a diagram file: the drawing above, the source
- * below in a plain text area whose bytes go straight to and from the store.
+ * below in a plain text area, which keeps only LF: the first edit of a CRLF file
+ * writes it back with LF.
  * The port of `DocumentDiagramEditor` (`components/chat/DocumentDiagramEditor.tsx`).
  *
  * The drawing follows the source a moment after typing stops, so a half-typed

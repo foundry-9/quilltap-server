@@ -173,6 +173,8 @@ export async function requestDocumentWrite(
     mtime?: number
     /** Optional pre-formatted diff — when provided, the server posts a Librarian save announcement */
     diffContent?: string
+    /** Make a new file: a name anything holds is a 409, and nothing is written. */
+    createOnly?: boolean
   },
   /** The page is being hidden or closed: send with `keepalive` when the body fits (#709). */
   keepalive = false,

@@ -493,6 +493,19 @@ describe('POST ?action=write-document', () => {
     });
   });
 
+  it('makes a new file with createOnly, and 409s in its own words when the name is held', async () => {
+    writeDoc.mockResolvedValueOnce({ mtime: 7 } as never);
+    const { ctx } = makeCtx();
+    const body = { filePath: 'Notes/a (my copy).md', content: 'mine', createOnly: true };
+    expect((await POST(req('write-document', body), ctx)).status).toBe(200);
+    expect(writeDoc).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ createOnly: true }));
+
+    writeDoc.mockRejectedValueOnce(new DocumentConflictError('held'));
+    const held = await POST(req('write-document', body), ctx);
+    expect(held.status).toBe(409);
+    await expect(held.json()).resolves.toEqual({ error: 'Something is already at that name; nothing was written.' });
+  });
+
   it('500s on any other write failure', async () => {
     writeDoc.mockRejectedValue(new Error('disk full'));
     const { ctx } = makeCtx();

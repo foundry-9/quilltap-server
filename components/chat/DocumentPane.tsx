@@ -267,7 +267,8 @@ function DocumentToolbarWrapper({
 
 /**
  * The raw-text surface: Markdown's source view and every file that is neither
- * Markdown nor highlighted code. Its bytes go straight to and from the store.
+ * Markdown nor highlighted code. Nothing re-serializes the text, but a
+ * `<textarea>` keeps only LF: the first edit of a CRLF file writes it back with LF.
  */
 function DocumentTextarea({
   ariaLabel,
@@ -796,8 +797,7 @@ export default function DocumentPane({
           )}
         </LexicalComposer>
       ) : editorKind === 'diagram' ? (
-        /* A diagram file: its drawing above, its source below (#768). The
-         * source's bytes go straight to and from the store. */
+        /* A diagram file: its drawing above, its source below (#768). */
         <DocumentDiagramEditor
           filePath={document.filePath}
           content={document.content}
