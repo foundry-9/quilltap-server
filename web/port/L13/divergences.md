@@ -1,7 +1,9 @@
 # L13 — The Wardrobe: what the census still lists, and why
 
-Each line is one the census prints for L13 (`npx tsx scripts/port-census.ts L13`), with its reason (spec 2 §5.9). In all but one the sentence is the same on screen: React writes an apostrophe or a quotation mark as a JSX entity (`&apos;`, `&quot;`) and the census compares the source text. The specs named are under `web/src/app/surfaces/wardrobe/`, and read the sentence as it is drawn.
+Each line is one the census prints for L13 (`npx tsx scripts/port-census.ts L13`), with its reason (spec 2 §5.9). In all but one of the strings the sentence is the same on screen: React writes an apostrophe or a quotation mark as a JSX entity (`&apos;`, `&quot;`) and the census compares the source text. The specs named are under `web/src/app/surfaces/wardrobe/`, and read the sentence as it is drawn.
 
+- `api: /api/v1/characters/[id]` — the same request, made by `injectCharacter`; see the next line.
+- `key: read characters.detail` — the same read, made from outside the lane's directory: the pronoun-aware filter asks `injectCharacter` (`web/src/app/data/character.ts`), the one read of a character's record, where React's `use-pronoun-guidance-filter.ts` writes the query out. `web/src/app/surfaces/wardrobe/wardrobe-control-dialog.spec.ts`, "keeps to the pronouns the character's record gives", sees the request and its effect.
 - `string: &quot;` — the same mark on screen: the quotation marks round what is transferred and in the hints' placeholder. `import-from-image-modal.spec.ts`, "takes a picture and only a picture, not too large", reads them.
 - `string: Be advised that some of these will retire from the present list, which is keeping to this character&apos;s pronouns.` — the same sentence on screen. `pronoun-guidance-scope-dialog.spec.ts` reads it.
 - `string: Edit any field below before importing. Deselect items you don&apos;t want.` — the same sentence on screen. `import-from-image-modal.spec.ts`, "has the usual model read it, or another", reads it.
@@ -16,8 +18,7 @@ Each line is one the census prints for L13 (`npx tsx scripts/port-census.ts L13`
 
 Not census lines: places where L13 leaves room for a component another lane ports, and what it leaves for others to open.
 
-- The full-screen image frame (`components/images/FullScreenImageViewer.tsx`, L18) and the save dialog (`components/chat/SaveImageDialog.tsx`, L3): `FULL_SCREEN_IMAGE_FRAME` and `SAVE_IMAGE_DIALOG` in `web/src/app/surfaces/item-browser/item-image-viewer.ts`, as L14 left them. A Wardrobe item's pictures are a list with ends, so the frame reads `hasPrevious` and `hasNext` from its view rather than `walkable` alone.
+- The save dialog (`components/chat/SaveImageDialog.tsx`, L3): `SAVE_IMAGE_DIALOG` in `web/src/app/surfaces/item-browser/item-image-viewer.ts`, as L14 left it.
 - The formatting toolbar and *Edit markdown source* above a Markdown field (L8): they go in `web/src/app/ui/markdown-field.ts`, which the item's description and the dressing instructions use.
-- The streamed reasoning under Aurora's enquiries (`components/chat/ThinkingBlock.tsx`, L3): the content of `web/src/app/ui/agent-run-progress.ts`, handed `runner.reasoning()` by `import-from-instructions-modal.ts`.
 - Opening the Wardrobe from a participant's card in the Salon (L4) and from a character's page (L11) is for those lanes: they call the root service `WardrobeDialog` (`web/src/app/surfaces/wardrobe/wardrobe-dialog.ts`). It mounts itself on the window, so the shell needs no line for it. `web/e2e/l13/in-a-chat.spec.ts` is the flow L4 makes pass.
-- Ready to be embedded: `qt-outfit-selector` for the new-chat dialog (L2), `qt-outfit-slots-preview` for the Green Room (L4), `qt-can-choose-outfit-toggle` for the character page (L11) and `qt-wardrobe-reference-picker` for Pascal's Workbench (L27).
+- Ready to be embedded: `qt-outfit-slots-preview` for the Green Room (L4), `qt-can-choose-outfit-toggle` for the character page (L11) and `qt-wardrobe-reference-picker` for Pascal's Workbench (L27).

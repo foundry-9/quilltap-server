@@ -49,8 +49,13 @@ export async function castOf(instance: Instance, chatId: string): Promise<string
   return (json?.chat.participants ?? []).map((p) => `${p.character?.name}: ${p.controlledBy}`).sort();
 }
 
-/** The New Chat dialog, whatever its title is now. */
-export const dialog = (page: Page): Locator => page.getByRole('dialog');
+/**
+ * The New Chat dialog, by any title it takes. Never just "a dialog": React's
+ * Salon, which the new chat opens in, keeps a shut inspector panel that has
+ * the role too.
+ */
+export const dialog = (page: Page): Locator =>
+  page.getByRole('dialog', { name: /^(Start Chat|New Autonomous Room)/ });
 
 /** A character in the dialog's roster. */
 export const inRoster = (page: Page, name: string): Locator =>

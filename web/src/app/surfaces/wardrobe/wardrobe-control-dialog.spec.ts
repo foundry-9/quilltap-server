@@ -120,6 +120,17 @@ describe('the Wardrobe dialog', () => {
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
   });
 
+  it("keeps to the pronouns the character's record gives", async () => {
+    const tie = garment('tie', 'Necktie', { pronounGuidance: ['he'] });
+    await open(undefined, {
+      'GET /api/v1/characters/c1/wardrobe': { wardrobeItems: [...ITEMS, tie] },
+      'GET /api/v1/characters/c1': { character: { id: 'c1', name: 'Cosima', pronouns: { subject: 'she', object: 'her', possessive: 'her' } } },
+    });
+    await vi.waitFor(() => expect(document.body.textContent).toContain('(1 hidden)'));
+    expect(server.requests.filter(({ url }) => url === '/api/v1/characters/c1')).toHaveLength(1);
+    expect(row('Necktie')).toBeUndefined();
+  });
+
   it('browses a shared wardrobe without the builder', async () => {
     await open(undefined, { 'GET /api/v1/projects/p1/wardrobe': { wardrobeItems: [garment('cape', 'Cape', { characterId: null })] } });
     const select = document.querySelector('select')!;

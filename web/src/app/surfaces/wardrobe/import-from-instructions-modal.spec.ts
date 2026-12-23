@@ -147,6 +147,8 @@ describe('Import from Instructions', () => {
     expect(document.body.textContent).toContain('Aurora is designing…');
     write({ kind: 'toolsDetected', names: ['curl'], arguments: [{ url: 'https://museum.example/hats/1912?ref=a' }] });
     await vi.waitFor(() => expect(document.querySelector("[aria-label=\"Aurora's enquiries\"]")?.textContent).toContain('Reading museum.example'));
+    write({ kind: 'reasoning', text: 'Brims were wide that year.' });
+    await vi.waitFor(() => expect(document.querySelector('qt-thinking-block')?.textContent).toContain('Brims were wide that year.'));
     await click(button('Stop'));
     expect(brief().value).toBe('a hat');
   });

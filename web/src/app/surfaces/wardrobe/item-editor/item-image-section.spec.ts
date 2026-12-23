@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, signal, type Provider } from '@angular/core';
 import type { ComponentFixture } from '@angular/core/testing';
 
 import type { TierItem } from '@/lib/ui/wardrobe/tier-item.types';
@@ -9,6 +9,7 @@ import { configureQueryTestBed, createTestQueryClient, jsonResponse } from '../.
 import { DialogService } from '../../../ui/dialog.service';
 import { ToastService } from '../../../ui/toast.service';
 import { FULL_SCREEN_IMAGE_FRAME, type FullScreenImageView } from '../../item-browser/item-image-viewer';
+import { ITEM_PICTURE_FRAME } from '../../item-browser/item-picture-frame';
 import { GENERAL, SHIRT, button, buttons, person, shared, wardrobeFetch } from '../wardrobe-fixtures';
 import { WardrobeItemImageSection } from './item-image-section';
 
@@ -55,7 +56,11 @@ let fixture: ComponentFixture<Host>;
 let element: HTMLElement;
 const { click, choose } = person(() => fixture);
 
-async function show(answers: Record<string, unknown> = {}, change: (host: Host) => void = () => {}) {
+async function show(
+  answers: Record<string, unknown> = {},
+  change: (host: Host) => void = () => {},
+  frame: Provider = { provide: FULL_SCREEN_IMAGE_FRAME, useValue: Frame },
+) {
   server = wardrobeFetch({
     [`GET ${AT}`]: IMAGES,
     'GET /api/v1/image-profiles': { profiles: PROFILES },
@@ -66,7 +71,7 @@ async function show(answers: Record<string, unknown> = {}, change: (host: Host) 
   configureQueryTestBed(createTestQueryClient(), [
     { provide: ToastService, useValue: toasts },
     { provide: DialogService, useValue: dialogs },
-    { provide: FULL_SCREEN_IMAGE_FRAME, useValue: Frame },
+    frame,
   ]);
   ({ fixture, element } = mount(Host));
   change(fixture.componentInstance);
@@ -120,6 +125,17 @@ describe('the item editor’s Picture section', () => {
     view.close();
     await settle(fixture);
     expect(document.querySelector('[data-testid="frame"]')).toBeNull();
+  });
+
+  it('offers no way past either end in the full-screen viewer itself', async () => {
+    await show({}, undefined, ITEM_PICTURE_FRAME);
+    await click(button('View the picture of Linen Shirt full size', element));
+    const step = (way: string) => document.querySelector<HTMLButtonElement>(`button[title^="${way} image"]`);
+    expect(step('Previous')).toBeNull();
+    await click(step('Next')!);
+    expect(document.body.textContent).toContain('Earlier picture · 2 of 2');
+    expect(step('Next')).toBeNull();
+    expect(step('Previous')).toBeTruthy();
   });
 
   it('draws one with the designated profile, or another just this once', async () => {

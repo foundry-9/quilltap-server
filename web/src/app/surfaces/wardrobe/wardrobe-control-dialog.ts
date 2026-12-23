@@ -11,6 +11,7 @@ import { WorkspaceTabRef, onTabActivated } from '../../workspace/workspace-tab';
 import { ItemActionMenu, type MenuEntryLike } from '../item-browser/item-action-menu';
 import { ITEM_CONTROL_SLOTS, ItemControlShell, itemControlState } from '../item-browser/item-control-shell';
 import { injectItemDialog } from '../item-browser/item-dialog';
+import { ITEM_PICTURE_FRAME } from '../item-browser/item-picture-frame';
 import { AvatarGenerationPane } from './avatar-generation-pane';
 import { composerHandlers } from './composer-handlers';
 import { fittingRoom } from './fitting-room';
@@ -59,6 +60,7 @@ type RightTab = 'live' | 'builder' | 'history';
     WardrobeItemOverlays,
     ...ITEM_CONTROL_SLOTS,
   ],
+  providers: [ITEM_PICTURE_FRAME],
   host: { class: 'contents' },
   template: `
     <qt-item-control-shell

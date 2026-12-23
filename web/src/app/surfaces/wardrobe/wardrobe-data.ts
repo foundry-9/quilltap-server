@@ -16,7 +16,6 @@
 import { computed, effect, inject, signal, type Signal } from '@angular/core';
 import { injectQuery, QueryClient } from '@tanstack/angular-query';
 
-import type { CharacterResponse } from '@/lib/api/contract/responses/characters';
 import { standardPronounSubjectOf } from '@/lib/characters/pronoun-presets';
 import type { WardrobeVantage } from '@/lib/pascal/wardrobe-vantage.types';
 import { apiFetch } from '@/lib/query/fetcher';
@@ -39,6 +38,7 @@ import {
   type WardrobeContainer,
 } from '@/lib/wardrobe/wardrobe-container';
 
+import { injectCharacter } from '../../data/character';
 import { readReactive, type Reactive } from '../../data/reactive';
 import {
   injectItemFolderMutations,
@@ -453,16 +453,11 @@ export interface PronounGuidanceFilter {
  * lists and pickers apply (`fitsPronounGuidance`, the rule the server uses).
  */
 export function injectPronounGuidanceFilter(characterId: () => string | null): PronounGuidanceFilter {
-  const query = injectQuery(() => {
-    const id = characterId();
-    return {
-      queryKey: queryKeys.characters.detail(id ?? 'none'),
-      queryFn: ({ signal }: { signal: AbortSignal }) =>
-        apiFetch<CharacterResponse>(`/api/v1/characters/${id}`, { signal }),
-      enabled: Boolean(id),
-    };
-  });
-  const pronouns = computed(() => (characterId() ? (query.data()?.character?.pronouns ?? null) : null));
+  const character = injectCharacter(
+    () => characterId() ?? 'none',
+    () => ({ enabled: Boolean(characterId()) }),
+  );
+  const pronouns = computed(() => (characterId() ? (character.data()?.pronouns ?? null) : null));
   const aware = signal(true);
   const shows = (item: GuidedItem) => !aware() || fitsPronounGuidance(item, pronouns());
   return {

@@ -8,7 +8,10 @@
  * on goes to the Outfit Builder. Wearing in a chat is `in-a-chat.spec.ts`.
  */
 
+import type { Locator } from '@playwright/test';
+
 import { expect, test } from '../support/harness';
+import { plainPicture } from '../support/provider-stand-in';
 import { GENERAL, WEARER, choose, hang, kept, openWardrobe, row, slot, wearerId } from './support';
 
 // Tall enough for the longest row menu to open clear of the footer, which is drawn over it.
@@ -233,17 +236,60 @@ test('the portrait cues are reviewed, and one is written', async ({ page, instan
   expect(json?.wardrobeItem.imagePrompt).toBe('a plain test cue');
 });
 
+test('a piece keeps every picture it has had, and the walk through them has two ends', async ({ page, instance }) => {
+  await hang(instance, { title: 'Carriage Cloak', types: ['top'] }, await wearerId(instance));
+  await openWardrobe(page, WEARER);
+  await choose(page, 'Carriage Cloak', 'Edit');
+  const editor = page.getByRole('dialog', { name: 'Edit Wardrobe Item' });
+  const history = editor.getByRole('list', { name: 'Picture history' });
+  for (const [count, colour] of [[1, [200, 40, 40]], [2, [40, 40, 200]]] as const) {
+    const chooser = page.waitForEvent('filechooser');
+    await editor.getByRole('button', { name: 'Upload', exact: true }).click();
+    await (await chooser).setFiles({ name: `cloak-${count}.png`, mimeType: 'image/png', buffer: plainPicture(colour) });
+    await expect(history.getByRole('listitem')).toHaveCount(count);
+  }
+
+  await editor.getByRole('button', { name: 'View the picture of Carriage Cloak full size' }).click();
+  const viewer = page.getByRole('dialog', { name: 'Picture of Carriage Cloak' });
+  await expect(viewer).toContainText('Current picture · 1 of 2');
+  await expect(viewer.getByTitle(/^Previous image/)).toBeHidden();
+  await viewer.getByTitle(/^Next image/).click();
+  await expect(viewer).toContainText('Earlier picture · 2 of 2');
+  await expect(viewer.getByTitle(/^Next image/)).toBeHidden();
+  await page.keyboard.press('ArrowRight');
+  await expect(viewer).toContainText('Earlier picture · 2 of 2');
+  await page.keyboard.press('ArrowLeft');
+  await expect(viewer).toContainText('Current picture · 1 of 2');
+  await page.keyboard.press('Escape');
+  await expect(viewer).toBeHidden();
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+
+  await row(page, 'Carriage Cloak').getByRole('button', { name: 'View the picture of Carriage Cloak' }).click();
+  await expect(viewer).toBeVisible();
+});
+
 test('the two columns stand side by side, and the rows and slots do not touch', async ({ page, instance }) => {
   const wearer = await wearerId(instance);
   await hang(instance, { title: 'Linen Apron', types: ['top'] }, wearer);
   await hang(instance, { title: 'Linen Cap', types: ['accessories'] }, wearer);
   await openWardrobe(page, WEARER);
   await expect(row(page, 'Linen Apron')).toBeVisible();
-  const box = async (locator: ReturnType<typeof row>) => (await locator.boundingBox())!;
-  const rows = [await box(row(page, 'Linen Apron')), await box(row(page, 'Linen Cap'))].sort((a, b) => a.y - b.y);
-  const slots = [await box(slot(page, 'top')), await box(slot(page, 'bottom')), await box(slot(page, 'footwear'))];
-  expect(slots[0].x).toBeGreaterThan(rows[0].x + rows[0].width);
-  expect(rows[1].y - (rows[0].y + rows[0].height)).toBeGreaterThanOrEqual(3);
-  expect(Math.round(slots[1].y - (slots[0].y + slots[0].height))).toBe(8);
-  expect(Math.round(slots[2].y - (slots[1].y + slots[1].height))).toBe(8);
+  // Each distance is polled: a page still hydrating or loading a font reports pieces out of place for a moment.
+  await expect.poll(async () => (await box(slot(page, 'top'))).x - right(await box(row(page, 'Linen Apron')))).toBeGreaterThan(0);
+  await expect.poll(() => gap(row(page, 'Linen Apron'), row(page, 'Linen Cap'))).toBe(4);
+  await expect.poll(() => gap(slot(page, 'top'), slot(page, 'bottom'))).toBe(8);
+  await expect.poll(() => gap(slot(page, 'bottom'), slot(page, 'footwear'))).toBe(8);
 });
+
+type Box = { x: number; y: number; width: number; height: number };
+async function box(piece: Locator): Promise<Box> {
+  const found = await piece.boundingBox();
+  if (!found) throw new Error('a piece to measure is not on screen');
+  return found;
+}
+const right = (piece: Box) => piece.x + piece.width;
+/** The pixels from the foot of one piece to the head of the next. */
+async function gap(above: Locator, below: Locator): Promise<number> {
+  const [first, second] = [await box(above), await box(below)];
+  return Math.round(second.y - (first.y + first.height));
+}

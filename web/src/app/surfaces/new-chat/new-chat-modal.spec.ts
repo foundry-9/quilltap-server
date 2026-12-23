@@ -267,6 +267,29 @@ describe('the form', () => {
     expect(region().textContent).not.toContain('Using the project default');
   });
 
+  it('dresses each seat, the voiced ones first, and sends only the ones changed', async () => {
+    localStorage.setItem(MORE_OPTIONS_KEY, 'true');
+    const { created, close, refresh } = await openDialog(
+      { initialCharacterId: ODILE.id },
+      { defaults: (ids) => ({ ...defaultsFor(ids), outfitModes: { [ODILE.id]: 'llm_choose', [WREN.id]: 'none' } }) },
+    );
+    const seats = () => [...region().querySelectorAll<HTMLElement>('qt-character-outfit-section')];
+    await vi.waitFor(async () => {
+      await refresh();
+      expect(seats().map((seat) => seat.querySelector('button')?.textContent?.trim())).toEqual([
+        expect.stringMatching(/^Odile Marchbanks.*Dress Themselves$/),
+        expect.stringMatching(/^Wren Ashdown.*Undressed$/),
+      ]);
+    });
+    seats()[0]!.querySelector('button')!.click();
+    await refresh();
+    seats()[0]!.querySelector<HTMLInputElement>('input[value="none"]')!.click();
+    await refresh();
+    button('Start Chat').click();
+    await vi.waitFor(() => expect(close).toHaveBeenCalled());
+    expect(created()['outfitSelections']).toEqual([{ characterId: ODILE.id, mode: 'none' }]);
+  });
+
   it('disables the Concierge while he is off duty', async () => {
     localStorage.setItem(MORE_OPTIONS_KEY, 'true');
     const { refresh } = await openDialog({}, { settings: { conciergeSettings: { enabled: false } } });
