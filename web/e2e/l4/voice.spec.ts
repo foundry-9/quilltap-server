@@ -37,3 +37,24 @@ test('a line is reviewed before it is sent, and goes as written', async ({ page,
   await expect(line(page, 'I say. What?')).toContainText(VOICED);
   await expect(composer(page)).toHaveText('');
 });
+
+test('a line is said again by the character’s own model, seen, and sent', async ({ page, instance, provider }) => {
+  await instance.api('/api/v1/settings/chat', { method: 'PUT', body: { impersonationVoiceMode: 'ask' } });
+  const chatId = await makeChat(instance, 'Better Said');
+  speak(provider, OPENING, 'Hear, hear.');
+  await openChat(page, chatId, OPENING);
+  await openDrawer(page);
+  await page.waitForLoadState('networkidle');
+  await card(page, VOICED).getByRole('button', { name: `Speak as ${VOICED}`, exact: true }).click();
+  await expect(page.getByRole('img', { name: `Speaking as ${VOICED}` })).toBeVisible();
+  await say(page, 'I never touched the silver.');
+  const review = page.getByRole('dialog', { name: `In ${VOICED}'s own words` });
+  provider.reply = () => 'Silver? One has never so much as polished it.';
+  await review.getByRole('button', { name: 'Restate in their voice' }).click();
+  await expect(review.getByText(`What ${VOICED} will say`)).toBeVisible();
+  await expect(review.getByText('One has never so much as polished it.')).toBeVisible();
+  await expect(line(page, 'One has never so much as polished it.')).toHaveCount(0);
+  await review.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(review).toBeHidden();
+  await expect(line(page, 'One has never so much as polished it.').first()).toContainText(VOICED);
+});

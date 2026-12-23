@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearBody } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
 import { CHAT_ID, SalonServer, message, seat } from '../salon/testing';
+import { RoomControls } from '../salon/room-controls';
 import { RoomSeats } from './room-seats';
 import { openRoom } from './testing';
 
@@ -52,6 +53,17 @@ describe('taking a seat', () => {
     server.chat = { ...server.chat, messages: [...server.chat.messages, message('m-3', 'USER', 'I never touched it.', { participantId: 'seat-percival' })] } as never;
     await session.data.fetchChat();
     await until(() => expect(session.turnSelection()?.nextSpeakerId).not.toBe('seat-percival'));
+  });
+
+  it('keeps the floor when the bubble of the last line is saved under an id of its own', async () => {
+    const { seats, session, server, until } = await open({ [TAKE]: TAKEN });
+    session.data.setMessages((rows) => [...rows, message('temp-user-1', 'USER', 'A word.')]);
+    await seats.take('seat-percival');
+    server.chat = { ...server.chat, ...TAKEN, messages: [...server.chat.messages, message('m-2', 'USER', 'A word.')] } as never;
+    await session.data.fetchChat();
+    await until(() => expect(session.messages().at(-1)?.id).toBe('m-2'));
+    expect(session.turnSelection()?.nextSpeakerId).toBe('seat-percival');
+    expect(session.activeTypingParticipantId()).toBe('seat-percival');
   });
 
   it('is not undone by a read of the chat that was already under way', async () => {
@@ -111,6 +123,44 @@ it('a pause is not undone by a read that overlaps it', async () => {
   await reading;
   expect(reads).toBe(2);
   expect(session.isPaused()).toBe(true);
+});
+
+it('a write that never answers holds up no read: the transcript comes, and the fields when it is over', async () => {
+  let refuse = (): void => {};
+  const { session, server, until } = await open({
+    'PUT /api/v1/chats/chat-1': () => new Promise((_resolve, reject) => (refuse = () => reject(new Error('The line is down.')))),
+  });
+  const pausing = session.setPauseState(true);
+  server.chat = { ...server.chat, isPaused: false, title: 'Supper', messages: [...server.chat.messages, message('m-2', 'USER', 'Well?')] } as never;
+  await session.data.fetchChat();
+  expect(session.messages()).toHaveLength(2);
+  expect(session.isPaused()).toBe(true);
+  expect(session.chat()?.title).toBe('Tea at Four');
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  refuse();
+  await pausing;
+  await until(() => expect(session.chat()?.title).toBe('Supper'));
+  expect(session.isPaused()).toBe(false);
+});
+
+it('a seat’s own edit is not undone by a read that overlaps it', async () => {
+  const removed = { ...PERCIVAL, status: 'silent' };
+  const { session, server, host } = await open({ [act('update-participant')]: {} });
+  const before = server.chat;
+  let release = (): void => {};
+  let reads = 0;
+  server.answers['GET /api/v1/chats/chat-1'] = async () => {
+    reads += 1;
+    if (reads > 1) return { chat: { ...before, participants: [ADA, removed] } };
+    await new Promise<void>((resolve) => (release = resolve));
+    return { chat: before };
+  };
+  const reading = session.data.fetchChat();
+  await vi.waitFor(() => expect(reads).toBe(1));
+  await host.injector.get(RoomControls).setSeatStatus('seat-percival', { status: 'silent', isActive: true });
+  release();
+  await reading;
+  expect(session.chat()?.participants[1].status).toBe('silent');
 });
 
 describe('giving a seat back', () => {

@@ -78,7 +78,7 @@ export class VoiceRehearsal {
     });
     if (!armed || !seat?.character) return false;
     // The page behind the dialog stays usable, Send with it. Work done in the dialog is not thrown away for it.
-    if (this.line && (this.stage() !== 'draft' || this.seed() !== this.line.text)) {
+    if (this.line && (this.waiting() || this.stage() !== 'draft' || this.seed() !== this.line.text)) {
       this.toasts.info('Your last line is still under review. Send it, or put it away, and this one may follow.');
       return true;
     }
@@ -155,23 +155,28 @@ export class VoiceRehearsal {
     this.stage.set('draft');
   }
 
+  /** The line is on its way, as soon as the last turn has closed: nothing in the dialog may be changed. */
+  readonly waiting = signal(false);
+
   /**
-   * Post `text` as the seat under review. False, with the dialog left open,
-   * when it cannot go: somebody is speaking, or the seat is no longer the
-   * operator's to speak for.
+   * Post `text` as the seat under review, waiting for a turn that is closing as
+   * a line from the composer does. The dialog is left open when it cannot go:
+   * somebody is speaking, or the seat is no longer the operator's to speak for.
    */
-  send(text: string): boolean {
+  async send(text: string): Promise<void> {
     const { line, session } = this;
     const target = this.target();
-    if (!line || !target) return false;
-    if (session.streams.inFlight()) {
-      this.toasts.info('One moment — the room is still speaking.');
-      return false;
-    }
+    if (!line || !target || this.waiting()) return;
+    this.waiting.set(true);
+    const free = await session.streams.floorFree();
+    // Put away while it waited, and perhaps another taken up.
+    if (this.line !== line) return;
+    this.waiting.set(false);
+    if (!free) return;
     const seat = session.participantsAsBase().find((p) => p.id === target.participantId);
     if (!seat || !isUserDrivenSeat(seat, session.impersonatingParticipantIds())) {
       this.toasts.error('Only a character you are speaking as can say this.');
-      return false;
+      return;
     }
     // The composer may have been pointed at another seat meanwhile; the line is this one's.
     session.activeTypingParticipantId.set(target.participantId);
@@ -187,7 +192,6 @@ export class VoiceRehearsal {
       pendingToolResults: results,
     });
     this.close();
-    return true;
   }
 
   /** Put the review away: nothing is sent, and the composer has the line as it was typed. */
@@ -198,6 +202,7 @@ export class VoiceRehearsal {
 
   private close(): void {
     this.asked += 1;
+    this.waiting.set(false);
     this.line = null;
     this.target.set(null);
     this.stage.set('idle');

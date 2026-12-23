@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearBody } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
 import { CHAT_ID, HeldTurn, SalonServer, message } from '../salon/testing';
+import { RoomSeats } from './room-seats';
 import { RoomTurns } from './room-turns';
 import { openRoom } from './testing';
 
@@ -136,5 +137,47 @@ describe('RoomTurns', () => {
     session.skipTurn?.('seat-ada');
     await vi.waitFor(() => expect(summoned).toHaveBeenCalledWith('seat-percival'));
     expect(server.asked('POST', '/api/v1/chats/chat-1?action=turn-')[0].body).toEqual({ participantId: 'seat-ada' });
+  });
+
+  it('asks once, however often it is pressed as a turn closes', async () => {
+    const { turns, server, spoken, close, next, until, session, toasts } = await speaking({ [SKIP]: answer({ nextSpeakerId: 'seat-percival' }) });
+    const settle = await close();
+    const presses = [turns.skip('seat-ada'), turns.skip('seat-ada'), turns.next(), turns.nudge('seat-percival')];
+    expect(session.turnAsked()).toBe(true);
+    settle();
+    await Promise.all(presses);
+    await until(() => expect(spoken()).toHaveLength(2));
+    expect(server.asked('POST', '/api/v1/chats/chat-1?action=turn-').map((r) => r.path)).toEqual(['/api/v1/chats/chat-1?action=turn-skip-user']);
+    expect(toasts.info).not.toHaveBeenCalled();
+    expect(session.turnAsked()).toBe(false);
+    next.end();
+    await until(() => expect(session.streams.inFlight()).toBe(false));
+  });
+
+  describe('a seat taken over gives the floor up to the server’s word', () => {
+    const TAKEN = { impersonatingParticipantIds: ['seat-percival'], activeTypingParticipantId: 'seat-percival' };
+    const toAda = answer({ nextSpeakerId: 'seat-ada', nextSpeakerControlledBy: 'user' });
+
+    it.each([
+      ['a Skip', SKIP, (turns: RoomTurns) => turns.skip('seat-percival')],
+      ['a Queue', QUEUE, (turns: RoomTurns) => turns.queue('seat-ada')],
+      ['Next Round', QUERY, (turns: RoomTurns) => turns.next()],
+    ])('after %s, and a hint does not give it back', async (_name, asked, press) => {
+      const server = new SalonServer([message('m-1', 'ASSISTANT', 'Good evening.')], {}, { [act('impersonate')]: TAKEN, [asked]: toAda });
+      const { get, session, until, realtime } = await openRoom();
+      await get(RoomSeats).take('seat-percival');
+      await until(() => expect(session.activeTypingParticipantId()).toBe('seat-percival'));
+      await press(get(RoomTurns));
+      await until(() => expect(session.activeTypingParticipantId()).toBe('seat-ada'));
+
+      // The Host notes the pass, and says so to every open chat.
+      server.chat = { ...server.chat, ...TAKEN, messages: [...server.chat.messages, message('m-2', 'ASSISTANT', 'Percival passes.', { systemSender: 'host', participantId: null })] } as never;
+      realtime.hint('chats');
+      await until(() => expect(session.messages()).toHaveLength(2));
+      expect(session.turnSelection()?.nextSpeakerId).toBe('seat-ada');
+      await session.data.fetchChat();
+      await until(() => expect(session.activeTypingParticipantId()).toBe('seat-ada'));
+      expect(session.turnSelection()?.nextSpeakerId).toBe('seat-ada');
+    });
   });
 });

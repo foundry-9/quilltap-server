@@ -40,6 +40,8 @@ export class SalonChatData {
   /** The changes being written, and how many have begun or ended: see {@link changing}. */
   private readonly writes = new Set<Promise<unknown>>();
   private changes = 0;
+  /** A read has come back while a change was being written, and only its transcript was shown. */
+  private fieldsOwed = false;
 
   /** Ties the data to its chat and its realtime topics. Called once, in an injection context. */
   connect(chatId: string): void {
@@ -54,7 +56,10 @@ export class SalonChatData {
 
   /**
    * Write a change of the chat. A read of the chat that overlaps it may hold
-   * the chat as it was before, so it waits for the write and is made again.
+   * the chat as it was before, so its fields are not shown: one that ends after
+   * the write is made again at once, and one that ends before it brings the
+   * transcript alone, the fields following when the write is over. No read, and
+   * so no turn, waits for a write.
    */
   async changing<T>(write: Promise<T>): Promise<T> {
     this.changes += 1;
@@ -64,23 +69,24 @@ export class SalonChatData {
     } finally {
       this.writes.delete(write);
       this.changes += 1;
+      if (this.fieldsOwed && this.writes.size === 0) void this.fetchChat();
     }
   }
 
   async fetchChat(): Promise<void> {
     try {
-      let chat: Chat | null;
+      let chat: Chat;
       let changes: number;
       do {
         changes = this.changes;
         chat = await readSalonChat(this.chatId);
-        await Promise.allSettled([...this.writes]);
-      } while (changes !== this.changes);
-      this.chat.set(chat);
+      } while (changes !== this.changes && this.writes.size === 0);
+      this.fieldsOwed = this.writes.size > 0 && this.chat() !== null;
+      if (!this.fieldsOwed) this.chat.set(chat);
       this.lastReadOk = true;
       this.error.set(null);
-      // The chat's own fields are always the newer answer; its transcript may
-      // not be, when a hinted read applied a higher version meanwhile.
+      // The transcript may be older than the one on screen, when a hinted read
+      // applied a higher version meanwhile.
       if (!this.isStale(chat?.transcriptVersion)) {
         this.version = typeof chat?.transcriptVersion === 'number' ? chat.transcriptVersion : null;
         this.apply(chat?.messages ?? []);

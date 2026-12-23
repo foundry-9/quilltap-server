@@ -41,7 +41,7 @@ import { TurnOrder } from './turn-order';
         type="button"
         class="qt-button qt-button-secondary qt-button-sm mt-2 w-full"
         title="Everyone takes their turn once more, then the room waits again"
-        [disabled]="session.streams.responding()"
+        [disabled]="session.streams.responding() || session.turnAsked()"
         (click)="turns.next()"
       >
         Next Round

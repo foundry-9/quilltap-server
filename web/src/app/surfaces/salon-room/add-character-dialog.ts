@@ -369,18 +369,20 @@ export class AddCharacterDialog {
       const joinScenario = this.joinScenario().trim();
       const outfitSelection = this.outfit();
       const disguiseSelection = this.disguise();
-      const response = await postArrival(this.session.chatId(), {
-        type: 'CHARACTER',
-        characterId,
-        controlledBy: byOperator ? 'user' : 'llm',
-        hasHistoryAccess: this.hasHistoryAccess(),
-        ...(convertToSalon ? { convertToSalon } : {}),
-        ...(byOperator ? {} : { connectionProfileId: controlledBy }),
-        ...(joinScenario ? { joinScenario } : {}),
-        ...(outfitSelection ? { outfitSelection } : {}),
-        ...(disguiseSelection ? { disguiseSelection } : {}),
-        narrate: true,
-      });
+      const response = await this.session.data.changing(
+        postArrival(this.session.chatId(), {
+          type: 'CHARACTER',
+          characterId,
+          controlledBy: byOperator ? 'user' : 'llm',
+          hasHistoryAccess: this.hasHistoryAccess(),
+          ...(convertToSalon ? { convertToSalon } : {}),
+          ...(byOperator ? {} : { connectionProfileId: controlledBy }),
+          ...(joinScenario ? { joinScenario } : {}),
+          ...(outfitSelection ? { outfitSelection } : {}),
+          ...(disguiseSelection ? { disguiseSelection } : {}),
+          narrate: true,
+        }),
+      );
       if (!response.ok) throw new Error(errorSentence(await response.json().catch(() => null)) ?? 'Failed to add character');
 
       this.toasts.success(`${name || 'Character'} has joined the chat`);

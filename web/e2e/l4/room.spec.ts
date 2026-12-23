@@ -28,9 +28,27 @@ test('Turns mode gives everybody one turn, and Next Round gives them another', a
   await expect(line(page, 'Two.')).toHaveCount(0);
 
   await drawer(page).getByRole('button', { name: 'Next Round' }).click();
-  // The round opens on whoever it opens on: a character speaks, or the floor is the operator's.
-  await expect(line(page, 'Two.').or(page.getByText('The floor is yours — post a line, or skip your turn.'))).toBeVisible();
+  // The round opens on whoever it opens on: where that is the operator, they pass, and somebody else speaks.
+  const mine = page.getByText('The floor is yours — post a line, or skip your turn.');
+  await expect(line(page, 'Two.').or(mine)).toBeVisible();
+  if (await mine.isVisible()) await page.locator('.qt-chat-user-turn-banner').getByRole('button', { name: 'Skip', exact: true }).click();
+  await expect(line(page, 'Two.')).toBeVisible();
   await quiet(page);
+});
+
+test('Next Round has a character speak, where the operator plays nobody', async ({ page, instance, provider }) => {
+  const chatId = await makeChat(instance, 'Without a Chair', [THIRD]);
+  speak(provider, OPENING, 'One.', 'Two.', 'Three.');
+  await openChat(page, chatId, OPENING);
+  await openDrawer(page);
+  await mode(page, 'Turns').click();
+  await expect.poll(async () => (await kept(instance, chatId)).turnMode).toBe('turns');
+  await card(page, PLAYED).getByRole('combobox', { name: `Connection profile for ${PLAYED}` }).selectOption({ index: 2 });
+  await expect(page.getByRole('note').filter({ hasText: 'You have not taken a seat at this table' })).toBeVisible();
+  await expect(line(page, 'One.')).toHaveCount(0);
+  await page.waitForLoadState('networkidle');
+  await drawer(page).getByRole('button', { name: 'Next Round' }).click();
+  await expect(line(page, 'One.')).toBeVisible();
 });
 
 test('a room is paused, and set going again', async ({ page, instance, provider }) => {
@@ -134,6 +152,23 @@ test('a character is spoken as, and given back', async ({ page, instance, provid
   await expect(card(page, VOICED)).not.toContainText('Speaking as');
   expect((await kept(instance, chatId)).impersonatingParticipantIds).toEqual([]);
   await expect(composer(page)).toBeEditable();
+});
+
+test('a seat taken over passes its turn, and the composer stays with whoever has it then', async ({ page, instance, provider }) => {
+  const chatId = await makeChat(instance, 'After You, Sir');
+  speak(provider, OPENING);
+  await openChat(page, chatId, OPENING);
+  await openDrawer(page);
+  // In React a read of the chat still under way gives the floor back (web/port/L4/divergences.md, "The floor").
+  await page.waitForLoadState('networkidle');
+  await card(page, VOICED).getByRole('button', { name: `Speak as ${VOICED}`, exact: true }).click();
+  await expect(page.getByRole('img', { name: `Speaking as ${VOICED}` })).toBeVisible();
+  await expect(page.getByText(`${VOICED}'s turn — type as them, or skip to let someone else respond.`)).toBeVisible();
+  await page.locator('.qt-chat-user-turn-banner').getByRole('button', { name: 'Skip', exact: true }).click();
+  await expect(page.getByRole('img', { name: `Speaking as ${PLAYED}` })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await say(page, 'Then I shall.');
+  await expect(line(page, 'Then I shall.')).toContainText(PLAYED);
 });
 
 test('a seat’s settings are kept: who plays it, how it stands, how much it talks', async ({ page, instance, provider }) => {

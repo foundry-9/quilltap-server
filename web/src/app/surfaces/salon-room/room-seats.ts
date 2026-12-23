@@ -1,7 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 
 import { apiErrorMessage } from '@/lib/query/fetcher';
-import { postChatAction } from '@/lib/ui/salon/chat-actions';
 import { roomConversionWarning } from '@/lib/ui/salon/room-conversion';
 
 import { DialogService } from '../../ui/dialog.service';
@@ -48,7 +47,7 @@ export class RoomSeats {
     const convertToSalon = this.session.isAutonomousRoom();
     if (convertToSalon && !(await this.confirmConversion(name))) return;
     try {
-      const answer = await this.change('impersonate', {
+      const answer = await this.session.change<SeatsAnswer>('impersonate', {
         participantId,
         ...(convertToSalon ? { convertToSalon } : {}),
       });
@@ -81,7 +80,7 @@ export class RoomSeats {
 
   private async stop(body: { participantId: string; newConnectionProfileId?: string }, done: string): Promise<boolean> {
     try {
-      const answer = await this.change('stop-impersonate', body, 'DELETE');
+      const answer = await this.session.change<SeatsAnswer>('stop-impersonate', body, 'DELETE');
       this.session.impersonatingParticipantIds.set(answer.impersonatingParticipantIds ?? []);
       this.session.activeTypingParticipantId.set(answer.activeTypingParticipantId || null);
       this.toasts.success(done);
@@ -92,14 +91,10 @@ export class RoomSeats {
     }
   }
 
-  private change(action: string, body: object, method: 'POST' | 'DELETE' = 'POST'): Promise<SeatsAnswer> {
-    return this.session.data.changing(postChatAction<SeatsAnswer>(this.session.chatId(), action, body, method));
-  }
-
   /** Whose voice the composer takes, of the seats the operator plays. */
   async speakAs(participantId: string): Promise<void> {
     try {
-      const answer = await this.change('set-active-speaker', { participantId });
+      const answer = await this.session.change<SeatsAnswer>('set-active-speaker', { participantId });
       this.session.activeTypingParticipantId.set(participantId);
       if (answer.impersonatingParticipantIds) this.session.impersonatingParticipantIds.set(answer.impersonatingParticipantIds);
     } catch (err) {

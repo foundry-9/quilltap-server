@@ -31,12 +31,30 @@ export class RoomTurns {
   }
 
   private apply(response: TurnActionResponse): void {
+    this.session.releaseFloor();
     applyServerResponse(
       response,
       (state) => this.session.turnState.set(state),
       (selection) => this.session.turnSelection.set(selection),
       this.session.turnState(),
     );
+  }
+
+  /**
+   * Ask for one turn, when the floor is free: a turn asked for as the last one
+   * closes waits for it. One at a time; the buttons are shut meanwhile, and a
+   * press that gets through does nothing. While somebody speaks it is refused
+   * before the server hears of it, so no pass is recorded for a turn that
+   * cannot be had.
+   */
+  private async ask(turn: () => Promise<void> | void): Promise<void> {
+    if (this.session.turnAsked()) return;
+    this.session.turnAsked.set(true);
+    try {
+      if (await this.session.streams.floorFree()) await turn();
+    } finally {
+      this.session.turnAsked.set(false);
+    }
   }
 
   /**
@@ -49,9 +67,10 @@ export class RoomTurns {
       this.toasts.error('A character you play cannot be nudged for an AI response. Use Queue instead.');
       return;
     }
-    if (!(await this.session.streams.floorFree())) return;
-    this.session.turnState.update((state) => nudgeParticipant(state, participantId));
-    void this.session.streams.continueAs(participantId, true);
+    await this.ask(() => {
+      this.session.turnState.update((state) => nudgeParticipant(state, participantId));
+      void this.session.streams.continueAs(participantId, true);
+    });
   }
 
   queue(participantId: string): Promise<void> {
@@ -86,7 +105,10 @@ export class RoomTurns {
       this.toasts.error('No characters available. Add a character to continue.');
       return;
     }
-    if (!(await this.session.streams.floorFree())) return;
+    await this.ask(() => this.nextTurn());
+  }
+
+  private async nextTurn(): Promise<void> {
     const response = await callTurnAction(this.session.chatId(), 'query');
     if (!response) {
       this.refused('Failed to determine next speaker. Please try again.', () => this.next());
@@ -115,8 +137,10 @@ export class RoomTurns {
       this.toasts.error('Only a character you are speaking as can be skipped.');
       return;
     }
-    // The server records a pass at once, so it is asked only when the turn that follows can be had.
-    if (!(await this.session.streams.floorFree())) return;
+    await this.ask(() => this.pass(participantId));
+  }
+
+  private async pass(participantId: string): Promise<void> {
     const response = await callTurnAction(this.session.chatId(), 'skipUserTurn', participantId);
     if (!response) {
       this.refused('Failed to skip turn. Please try again.', () => this.skip(participantId));

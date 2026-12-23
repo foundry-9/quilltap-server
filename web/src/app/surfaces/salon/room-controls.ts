@@ -170,11 +170,9 @@ export class RoomControls {
 
   async toggleAgentMode(): Promise<void> {
     try {
-      const data = await postChatAction<{ resolvedAgentModeEnabled?: boolean | null; agentModeEnabled?: boolean | null }>(
-        this.chatId,
-        'toggle-agent-mode',
-        { enabled: !this.agentMode() },
-      );
+      const data = await this.session.change<{ resolvedAgentModeEnabled?: boolean | null; agentModeEnabled?: boolean | null }>('toggle-agent-mode', {
+        enabled: !this.agentMode(),
+      });
       if (data.agentModeEnabled !== undefined) this.show({ agentModeEnabled: data.agentModeEnabled });
       const now = data.resolvedAgentModeEnabled;
       this.toasts.success(`Agent mode ${now === true ? 'enabled' : now === false ? 'disabled' : 'set to inherit'}`);
@@ -296,7 +294,7 @@ export class RoomControls {
     });
     if (!confirmed) return;
     try {
-      await postChatAction(this.chatId, 'remove-participant', { participantId });
+      await this.session.change('remove-participant', { participantId });
       this.toasts.success(`${name} has been removed from the chat`);
       await this.session.data.fetchChat();
       if (!this.session.participantsAsBase().some((p) => p.type === 'CHARACTER' && p.isActive && p.id !== participantId)) {
@@ -310,7 +308,7 @@ export class RoomControls {
   /** One edit of a seat; the chat is read again after it. */
   async updateSeat(participantId: string, changes: Record<string, unknown>, failure: string, success?: string): Promise<void> {
     try {
-      await postChatAction(this.chatId, 'update-participant', { updateParticipant: { participantId, ...changes } });
+      await this.session.change('update-participant', { updateParticipant: { participantId, ...changes } });
       if (success) this.toasts.success(success);
       await this.session.data.fetchChat();
     } catch (err) {

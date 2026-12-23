@@ -45,14 +45,20 @@ interface Variables {
   request: ChatUpdateRequest;
 }
 
-/** Call it in an injection context. `chatId` may be a function that reads a signal. */
-export function injectPatchChat(chatId: Reactive<string>, options?: { onSaved?: () => void }): PatchChatWriter {
+/**
+ * Call it in an injection context. `chatId` may be a function that reads a signal.
+ * `through` is told of each write as it goes: the Salon's own copy of the chat keeps older reads off it.
+ */
+export function injectPatchChat(chatId: Reactive<string>, options?: { onSaved?: () => void; through?: (write: Promise<unknown>) => Promise<unknown> }): PatchChatWriter {
   const queryClient = inject(QueryClient);
   const feedback = inject(DataFeedback);
   const onSaved = options?.onSaved;
 
   const mutation = injectMutation(() => ({
-    mutationFn: ({ chatId: id, request }: Variables) => putChatUpdate(id, request),
+    mutationFn: ({ chatId: id, request }: Variables) => {
+      const write = putChatUpdate(id, request);
+      return options?.through ? options.through(write) : write;
+    },
     onSettled: (_data: unknown, _error: Error | null, { chatId: id }: Variables) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.chats.detail(id) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.chats.lists });

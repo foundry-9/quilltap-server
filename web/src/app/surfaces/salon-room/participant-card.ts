@@ -230,7 +230,7 @@ let nextId = 0;
               type="button"
               class="flex-1 disabled:opacity-50 disabled:cursor-not-allowed"
               [class]="turnButtonClass()"
-              [disabled]="speaking()"
+              [disabled]="speaking() || (session.turnAsked() && turnLabel() === 'Nudge')"
               (click)="askTurn()"
             >
               {{ turnLabel() }}
@@ -239,7 +239,7 @@ let nextId = 0;
               <button
                 type="button"
                 class="flex-1 qt-button qt-button-sm qt-chat-continue-button"
-                [disabled]="speaking() || !canSkip()"
+                [disabled]="speaking() || !canSkip() || session.turnAsked()"
                 [title]="skipTip()"
                 (click)="turns.next()"
               >

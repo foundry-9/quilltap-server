@@ -58,7 +58,7 @@ describe('VoiceRehearsal', () => {
     expect(server.asked('POST', '/api/v1/chats/chat-1?action=impersonation-voice-preview')).toHaveLength(0);
     session.activeTypingParticipantId.set('seat-ada');
     button(dialog()!, 'Send as written').click();
-    expect(sent).toHaveBeenCalledWith(expect.objectContaining({ text: 'I say.' }));
+    await until(() => expect(sent).toHaveBeenCalledWith(expect.objectContaining({ text: 'I say.' })));
     expect(session.activeTypingParticipantId()).toBe('seat-percival');
     await until(() => expect(dialog()).toBeNull());
     expect(voice.stage()).toBe('idle');
@@ -71,15 +71,16 @@ describe('VoiceRehearsal', () => {
     await until(() => expect(session.sendCue()).toBeNull());
   });
 
-  it('restates at once under always, and sends what was said', async () => {
-    const { take, voice, sent, server, until } = await open('always', {
+  it('restates at once under always, shows what would be said, and sends that', async () => {
+    const { take, voice, sent, server, until, dialog } = await open('always', {
       [PREVIEW]: { proposedMarkdown: ' One does say so. ', profileName: 'Quicksilver', modelName: 'hare' },
     });
     take('I say.');
     await until(() => expect(voice.stage()).toBe('review'));
     expect(server.asked('POST', '/api/v1/chats/chat-1?action=impersonation-voice-preview')[0].body).toMatchObject({ participantId: 'seat-percival', seedMarkdown: 'I say.' });
     expect(voice.proposal()).toBe('One does say so.');
-    voice.send(voice.proposal());
+    await until(() => expect(dialog()!.textContent).toContain('What Percival Quoin will sayOne does say so.'));
+    await voice.send(voice.proposal());
     expect(sent).toHaveBeenCalledWith(expect.objectContaining({ text: 'One does say so.' }));
   });
 
@@ -88,34 +89,58 @@ describe('VoiceRehearsal', () => {
     take('I say.');
     await until(() => expect(dialog()?.textContent).toContain('Nothing came back.'));
     expect(toasts.error).toHaveBeenCalledWith('The line is down.');
-    voice.send(voice.seed());
+    await voice.send(voice.seed());
     expect(sent).toHaveBeenCalled();
   });
 
   it('stays open, aloud, while the room speaks, and for a seat no longer the operator’s', async () => {
     const { take, voice, sent, toasts, session } = await open('ask');
     take('I say.');
+    vi.spyOn(session.streams, 'closing').mockReturnValue(false);
     const speaking = vi.spyOn(session.streams, 'inFlight').mockReturnValue(true);
-    expect(voice.send('I say.')).toBe(false);
+    await voice.send('I say.');
     speaking.mockReturnValue(false);
     session.impersonatingParticipantIds.set([]);
-    expect(voice.send('I say.')).toBe(false);
+    await voice.send('I say.');
     expect(sent).not.toHaveBeenCalled();
     expect(voice.target()).not.toBeNull();
     expect(toasts.info).toHaveBeenCalledWith('One moment — the room is still speaking.');
     expect(toasts.error).toHaveBeenCalledWith('Only a character you are speaking as can say this.');
   });
 
+  it('waits for a turn that is closing, as an ordinary line does, unless it is put away first', async () => {
+    const { take, voice, sent, session, until, dialog } = await open('ask');
+    let settle = (free: boolean): void => void free;
+    vi.spyOn(session.streams, 'floorFree').mockImplementation(() => new Promise<boolean>((resolve) => (settle = resolve)));
+    take('I say.');
+    await until(() => button(dialog()!, 'Send as written'));
+    button(dialog()!, 'Send as written').click();
+    await until(() => expect(button(dialog()!, 'Send as written').disabled).toBe(true));
+    expect(sent).not.toHaveBeenCalled();
+    // The words under review are not another line's to take.
+    take('Another.');
+    expect(voice.seed()).toBe('I say.');
+    settle(true);
+    await until(() => expect(sent).toHaveBeenCalledTimes(1));
+
+    take('And another.');
+    void voice.send('And another.');
+    voice.cancel();
+    settle(true);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(sent).toHaveBeenCalledTimes(1);
+  });
+
   it('gives back what was put in the composer meanwhile', async () => {
     const { take, voice, session } = await open('ask');
     session.composer.restore({ text: 'And another thing.', attachedFiles: [], pendingToolResults: [] });
     take('I say.');
-    voice.send('I say.');
+    await voice.send('I say.');
     expect(session.composer.text()).toBe('And another thing.');
     session.composer.clear();
     session.composer.restore({ text: 'What?', attachedFiles: [], pendingToolResults: [] });
     take('What?');
-    voice.send('What? Eh?');
+    await voice.send('What? Eh?');
     expect(session.composer.text()).toBe('');
   });
 

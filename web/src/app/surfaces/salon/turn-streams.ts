@@ -203,7 +203,8 @@ export class TurnStreams {
   /**
    * Whether a turn may be asked for now. One asked for as the last turn is
    * {@link closing} waits for the floor; one asked for while somebody speaks is
-   * told so, and nothing should be recorded for it.
+   * told so, and nothing should be recorded for it. A caller lets a person ask
+   * once at a time: everybody who waits is told together.
    */
   async floorFree(): Promise<boolean> {
     if (this.closing()) await new Promise<void>((settle) => this.asking.push(settle));

@@ -66,13 +66,13 @@ interface ProfileCard {
             <!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -->
             <div class="mb-4" (keydown)="sendChord($event, 'draft')">
               <span class="qt-label mb-2">Your draft</span>
-              <qt-markdown-field ariaLabel="Your draft" [value]="voice.seed()" [disabled]="generating()" (changed)="voice.seed.set($event)" />
+              <qt-markdown-field ariaLabel="Your draft" [value]="voice.seed()" [disabled]="held()" (changed)="voice.seed.set($event)" />
             </div>
 
             <div class="mb-4 space-y-3">
               <div>
                 <label for="impersonation-voice-profile" class="qt-label mb-2">How should they say it?</label>
-                <select #profile id="impersonation-voice-profile" class="qt-input w-full" [disabled]="generating()" (change)="voice.changeProfile(profile.value || null)">
+                <select #profile id="impersonation-voice-profile" class="qt-input w-full" [disabled]="held()" (change)="voice.changeProfile(profile.value || null)">
                   <option value="" [selected]="!voice.profileOverride()">Their own voice{{ ownVoice() ? ' (' + ownVoice() + ')' : '' }}</option>
                   @for (row of profiles(); track row.id) {
                     <option [value]="row.id" [selected]="row.id === voice.profileOverride()">{{ row.name }} — {{ row.modelName }}{{ row.isDefault ? ' (default)' : '' }}</option>
@@ -82,7 +82,7 @@ interface ProfileCard {
               @if ((target.systemPrompts ?? []).length > 1) {
                 <div>
                   <label for="impersonation-voice-prompt" class="qt-label mb-2">System prompt</label>
-                  <select #prompt id="impersonation-voice-prompt" class="qt-input w-full" [disabled]="generating()" (change)="voice.changeSystemPrompt(prompt.value || null)">
+                  <select #prompt id="impersonation-voice-prompt" class="qt-input w-full" [disabled]="held()" (change)="voice.changeSystemPrompt(prompt.value || null)">
                     @for (row of target.systemPrompts; track row.id) {
                       <option [value]="row.id" [selected]="row.id === (voice.systemPromptOverride() ?? target.selectedSystemPromptId)">{{ row.name }}{{ row.isDefault ? ' (default)' : '' }}</option>
                     }
@@ -99,7 +99,13 @@ interface ProfileCard {
             } @else {
               <!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -->
               <div #answer (keydown)="sendChord($event, 'proposal')">
-                <!-- SEAM: ui/voice-rewrite-review-panel.ts (L5). -->
+                <!-- SEAM: ui/voice-rewrite-review-panel.ts (L5) takes the place of this block, and lets the words be changed. -->
+                <span class="qt-label mb-2">What {{ target.characterName }} will say</span>
+                @if (generating()) {
+                  <p class="qt-text-small">Generating in character…</p>
+                } @else if (voice.proposal().trim()) {
+                  <div class="qt-border-primary border rounded p-3 whitespace-pre-wrap break-words">{{ voice.proposal() }}</div>
+                }
                 @if (!generating() && !voice.proposal().trim()) {
                   <div class="qt-text-xs mt-2">Nothing came back. Send your own words as written, or go back and rewrite them.</div>
                 }
@@ -111,11 +117,11 @@ interface ProfileCard {
             <button type="button" class="qt-button qt-button-secondary" [disabled]="generating()" (click)="voice.cancel()">Cancel</button>
             <button type="button" class="qt-button qt-button-secondary" [disabled]="generating()" (click)="voice.cancel()">Edit original</button>
             @if (draft()) {
-              <button type="button" class="qt-button qt-button-secondary" [disabled]="!hasDraft()" (click)="voice.restate()">Restate in their voice</button>
-              <button type="button" class="qt-button qt-button-primary" [disabled]="!hasDraft()" (click)="voice.send(voice.seed())">Send as written</button>
+              <button type="button" class="qt-button qt-button-secondary" [disabled]="held() || !hasDraft()" (click)="voice.restate()">Restate in their voice</button>
+              <button type="button" class="qt-button qt-button-primary" [disabled]="held() || !hasDraft()" (click)="voice.send(voice.seed())">Send as written</button>
             } @else {
-              <button type="button" class="qt-button qt-button-secondary" [disabled]="generating() || !hasDraft()" (click)="voice.send(voice.seed())">Send as written</button>
-              <button type="button" class="qt-button qt-button-secondary" [disabled]="generating() || !hasDraft()" (click)="voice.restate()">Regenerate</button>
+              <button type="button" class="qt-button qt-button-secondary" [disabled]="held() || !hasDraft()" (click)="voice.send(voice.seed())">Send as written</button>
+              <button type="button" class="qt-button qt-button-secondary" [disabled]="held() || !hasDraft()" (click)="voice.restate()">Regenerate</button>
               <button type="button" class="qt-button qt-button-primary" [disabled]="!canSend()" (click)="voice.send(voice.proposal())">{{ generating() ? 'Rehearsing…' : 'Send' }}</button>
             }
           </div>
@@ -133,9 +139,11 @@ export class ImpersonationVoiceDialog {
 
   protected readonly profiles = computed(() => this.profileList.data() ?? []);
   protected readonly generating = computed(() => this.voice.stage() === 'generating');
+  /** A restatement is under way, or the line is waiting to go. */
+  protected readonly held = computed(() => this.generating() || this.voice.waiting());
   protected readonly draft = computed(() => this.voice.stage() === 'draft' || this.voice.stage() === 'idle');
   protected readonly hasDraft = computed(() => this.voice.seed().trim().length > 0);
-  protected readonly canSend = computed(() => !this.generating() && this.voice.proposal().trim().length > 0);
+  protected readonly canSend = computed(() => !this.held() && this.voice.proposal().trim().length > 0);
   protected readonly avatar = computed(() => (this.imagesHidden() ? null : getAvatarSrc(this.voice.target()?.avatarSrc ?? null)));
   /** The seat's own voice, or the one the last restatement came through. */
   protected readonly ownVoice = computed(() => this.voice.resolvedVoice()?.profileName ?? this.voice.target()?.profileName);
@@ -163,8 +171,8 @@ export class ImpersonationVoiceDialog {
 
   protected sendChord(event: KeyboardEvent, from: 'draft' | 'proposal'): void {
     if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
-    if (from === 'draft' ? this.generating() || !this.hasDraft() : !this.canSend()) return;
+    if (from === 'draft' ? this.held() || !this.hasDraft() : !this.canSend()) return;
     event.preventDefault();
-    this.voice.send(from === 'draft' ? this.voice.seed() : this.voice.proposal());
+    void this.voice.send(from === 'draft' ? this.voice.seed() : this.voice.proposal());
   }
 }

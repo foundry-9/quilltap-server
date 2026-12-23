@@ -8,7 +8,6 @@ import {
   describeConciergeState,
 } from '@/lib/services/dangerous-content/concierge-state-presentation';
 import { settingsCardHref } from '@/lib/settings/hrefs';
-import { postChatAction } from '@/lib/ui/salon/chat-actions';
 import { inheritOptionLabel, inheritedNote, onOffText } from '@/lib/ui/salon/inherited-setting-label';
 import { isProvisionalMessage } from '@/lib/ui/salon/transcript-reconcile';
 
@@ -178,7 +177,10 @@ export class ChatSection {
   protected readonly dialogs = inject(SalonDialogs);
   private readonly toasts = inject(ToastService);
   protected readonly chat = this.session.chat;
-  protected readonly chatRow = injectPatchChat(() => this.session.chatId(), { onSaved: () => void this.session.data.fetchChat() });
+  protected readonly chatRow = injectPatchChat(() => this.session.chatId(), {
+    onSaved: () => void this.session.data.fetchChat(),
+    through: (write) => this.session.data.changing(write),
+  });
 
   protected readonly takenChoice = takenChoice;
   protected readonly conciergeStates = CONCIERGE_STATES;
@@ -277,7 +279,7 @@ export class ChatSection {
     box.checked = this.portraitsOn();
     this.portraitsSaving.set(true);
     try {
-      const { avatarGenerationEnabled } = await postChatAction<{ avatarGenerationEnabled: boolean }>(this.session.chatId(), 'toggle-avatar-generation');
+      const { avatarGenerationEnabled } = await this.session.change<{ avatarGenerationEnabled: boolean }>('toggle-avatar-generation');
       this.portraitsOn.set(avatarGenerationEnabled);
       this.toasts.success(avatarGenerationEnabled ? 'Avatar generation enabled' : 'Avatar generation disabled');
       void this.session.data.fetchChat();
