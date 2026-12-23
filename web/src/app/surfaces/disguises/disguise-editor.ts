@@ -62,7 +62,7 @@ let nextEditorId = 0;
  * A refusal for a name already on the shelf (`NAME_TAKEN`) is shown under the
  * name, where the remedy is.
  *
- * The pronouns picker is lane L11's (`qt-pronouns-field`): until it is here,
+ * The pronouns picker is lane L11's (`PronounsField`): until it is here,
  * its place says so, and an existing disguise keeps the pronouns it has.
  */
 @Component({

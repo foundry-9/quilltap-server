@@ -16,8 +16,10 @@ import { PromptFieldLabel } from '../../ui/prompt-field-label';
   host: { class: 'block' },
   template: `
     <qt-prompt-field-label [hint]="hint()" [fieldId]="fieldId()" optional />
+    <!-- Named as its label is, which the accessible-names gate cannot see inside the header. -->
     <textarea
       [id]="fieldId()"
+      [attr.aria-label]="hint().label + ' (Optional)'"
       [rows]="rows()"
       class="qt-textarea w-full"
       [value]="value()"

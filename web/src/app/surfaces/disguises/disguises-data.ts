@@ -84,7 +84,7 @@ export function injectDisguiseHeldMail(
   const query = injectQuery(() => {
     const at = readReactive(container);
     const id = readReactive(disguiseId);
-    // eslint-disable-next-line @tanstack/query/exhaustive-deps -- container is left out: a disguise id names one disguise on one shelf, so the id alone keys its letters
+    // The container is left out of the key: a disguise id names one disguise on one shelf.
     return {
       queryKey: queryKeys.disguises.heldMail(id ?? 'none'),
       queryFn: ({ signal }: { signal: AbortSignal }) => fetchHeldMail(at as DisguiseContainer, id as string, signal),
