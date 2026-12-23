@@ -86,6 +86,7 @@ import {
   documentExists,
   pathTaken,
   writeDocument,
+  createDocument,
   ensureDocument,
   afterDocumentWrite,
   renameDocument,
@@ -330,6 +331,20 @@ describe('writeDocument / afterDocumentWrite', () => {
     jest.mocked(writeFileWithMtimeCheck).mockRejectedValue(new Error('disk full'))
     await expect(writeDocument(disk('a.md'), 'x')).rejects.toThrow('disk full')
   })
+})
+
+describe('createDocument', () => {
+  it.each([['database', db('new.md')], ['filesystem', disk('new.md')]])(
+    'writes the content create-only in a %s store, or says the path is held',
+    async (_kind, resolved) => {
+      jest.mocked(writeFileWithMtimeCheck).mockResolvedValueOnce({ mtime: 9 })
+      await expect(createDocument(resolved, 'Mine.')).resolves.toEqual({ created: true, mtime: 9 })
+      expect(writeFileWithMtimeCheck).toHaveBeenCalledWith(resolved, 'Mine.', undefined, { createOnly: true })
+
+      jest.mocked(writeFileWithMtimeCheck).mockRejectedValueOnce(Object.assign(new Error('held'), { code: 'PATH_TAKEN' }))
+      await expect(createDocument(resolved, 'Mine.')).resolves.toEqual({ created: false })
+    },
+  )
 })
 
 describe('ensureDocument', () => {

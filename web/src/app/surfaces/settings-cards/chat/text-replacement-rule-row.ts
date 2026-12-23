@@ -24,8 +24,8 @@ import { CONTROLLED } from '../shared/controlled';
       [disabled]="disabled()"
       [qtValue]="from()"
       (qtValueChange)="from.set($event)"
-      (blur)="commitFrom()"
-      (keydown.enter)="$event.preventDefault(); commitFrom()"
+      (qtCommit)="commitFrom()"
+      enterCommits
     />
     <input
       type="text"
@@ -35,8 +35,8 @@ import { CONTROLLED } from '../shared/controlled';
       [disabled]="disabled()"
       [qtValue]="to()"
       (qtValueChange)="to.set($event)"
-      (blur)="commitTo()"
-      (keydown.enter)="$event.preventDefault(); commitTo()"
+      (qtCommit)="commitTo()"
+      enterCommits
     />
     <label class="flex items-center gap-1 qt-text-small whitespace-nowrap">
       <input

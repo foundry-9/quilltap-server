@@ -35,7 +35,6 @@ Each line is one the census prints for L12 (`npx tsx scripts/port-census.ts L12`
 
 ## Waiting for another lane
 
-- L8: the toolbar and source view of the prose fields in the New Character form (`qt-character-markdown-field`, L11's, which gives way to the shared Markdown field).
 - L4 mounts `qt-summon-from-lore-modal` (`summon/summon-from-lore-modal.ts`) from the Salon's Add Character dialog. Nothing in Angular opens it until then; its unit specs cover it.
 
 ## Behaviour that differs, on purpose

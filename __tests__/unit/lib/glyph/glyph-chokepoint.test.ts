@@ -16,7 +16,7 @@ const DOOR = 'lib/glyph/svg.ts'
 /** Builders of an SVG data URI that are not glyphs. */
 const DATA_URI_ALLOWLIST = new Set([
   // A diagram exported to PNG: its own markup, rendered off-screen.
-  'components/chat/diagrams/export-png.ts',
+  'lib/ui/diagrams/export-png.ts',
   // The theme registry's select-arrow default, a constant.
   'lib/themes/registry/groups/input.ts',
 ])
@@ -24,7 +24,7 @@ const DATA_URI_ALLOWLIST = new Set([
 /** SVG sanitisers that are not for stored glyphs. */
 const SANITISER_ALLOWLIST = new Set([
   // Diagrams rendered inside a message, cleaned with the DOM in the browser.
-  'components/chat/diagrams/sanitize-svg.ts',
+  'lib/ui/diagrams/sanitize-svg.ts',
   // The write-side door's logging wrappers over the sanitiser.
   'lib/glyph/write.ts',
 ])

@@ -167,19 +167,19 @@ export function findRestoreUpload(uploadId: string): string | null {
 }
 
 /**
- * Run `use` on a waiting upload and delete it afterwards, whatever happens. It
+ * Run `work` on a waiting upload and delete it afterwards, whatever happens. It
  * leaves the list first, so the sweep never removes a file being restored.
  * Null when there is no such upload.
  */
 export async function consumeRestoreUpload<T>(
   uploadId: string,
-  use: (zipPath: string) => Promise<T>,
+  work: (zipPath: string) => Promise<T>,
 ): Promise<{ result: T } | null> {
   const upload = state.uploads.get(uploadId);
   if (!upload) return null;
   state.uploads.delete(uploadId);
   try {
-    return { result: await use(upload.path) };
+    return { result: await work(upload.path) };
   } finally {
     await deleteFile(upload.path);
   }

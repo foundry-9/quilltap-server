@@ -7,10 +7,10 @@ import { card, makeCharacter, openPage, section } from './arrange';
 const KNOWN: readonly KnownFinding[] = [
   {
     state: /./,
-    ui: 'react',
+    ui: 'both',
     rule: 'label-content-name-mismatch',
     target: /\.qt-formatting-/,
-    reason: "React's formatting toolbar has buttons (H1 to H6, the ordered list) whose visible text axe does not find in their names. The Angular editor's toolbar is L8's to build.",
+    reason: "The Markdown field's toolbar: a button reading \"H1\" is named \"Heading 1 (H1)\", in both UIs (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).",
     // axe reads only what is within the window, so it depends on which editor the page has scrolled to.
     sometimes: true,
   },

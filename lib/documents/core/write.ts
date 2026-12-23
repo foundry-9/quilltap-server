@@ -127,7 +127,8 @@ export async function writeDocument(
 
 /**
  * The write itself, after the guard: the store's writer, the conflict
- * mapping and the refresh. `createOnly` is {@link ensureDocument}'s alone.
+ * mapping and the refresh. `createOnly` is {@link createDocument}'s and
+ * {@link ensureDocument}'s alone.
  */
 async function writeThroughStore(
   resolved: ResolvedPath,
@@ -161,48 +162,57 @@ async function writeThroughStore(
 }
 
 /**
- * Make sure a document exists at the path, creating it blank when nothing is
- * there. Creates through the same store writer as {@link writeDocument} —
- * never raw `fs` — so a database store gets a document row and every store
- * its refresh.
- * `created: false` means something was already there — a document, a folder
- * or an uploaded blob ({@link pathTaken}) — and was left untouched. The blank
- * is written create-only: a file that takes the path after the
- * {@link pathTaken} check is kept, never written over with the blank, and
- * the answer is `created: false`. In the job child a database store's write
- * is only buffered, so the answer there can be `created: true` for a path
- * taken meanwhile; the parent still leaves that file alone. Refused
- * outright when the store is being converted or is disabled
- * ({@link guardDocumentWrite}): a caller asks for a document to be made.
+ * Create a document with `content` where nothing is, through the same store
+ * writer as {@link writeDocument} (never raw `fs`), so a database store gets a
+ * document row and every store its refresh.
+ * `created: false` means something was already there (a document, a folder or
+ * an uploaded blob, {@link pathTaken}) and was left untouched. The write is
+ * create-only: a file that takes the path after the {@link pathTaken} check
+ * is kept, never written over, and the answer is `created: false`. In the job
+ * child a database store's write is only buffered, so the answer there can be
+ * `created: true` for a path taken meanwhile; the parent still leaves that
+ * file alone. Refused outright when the store is being converted or is
+ * disabled ({@link guardDocumentWrite}).
  */
+export async function createDocument(
+  resolved: ResolvedPath,
+  content: string,
+  opts: DocumentWriteOptions = {},
+): Promise<{ created: true; mtime: number } | { created: false }> {
+  await guardDocumentWrite(resolved, 'write', 'createDocument', opts);
+  return createThroughStore(resolved, content, 'createDocument');
+}
+
+/** Make sure a document exists at the path: {@link createDocument}, blank. */
 export async function ensureDocument(
   resolved: ResolvedPath,
   opts: DocumentWriteOptions = {},
 ): Promise<{ created: true; mtime: number } | { created: false }> {
   await guardDocumentWrite(resolved, 'write', 'ensureDocument', opts);
+  return createThroughStore(resolved, '', 'ensureDocument');
+}
+
+/** The creation itself, after the guard. */
+async function createThroughStore(
+  resolved: ResolvedPath,
+  content: string,
+  door: 'createDocument' | 'ensureDocument',
+): Promise<{ created: true; mtime: number } | { created: false }> {
+  const where = { relativePath: resolved.relativePath, mountPointId: resolved.mountPointId };
   if (await pathTaken(resolved)) {
-    logger.debug('ensureDocument: the path is taken; nothing created', {
-      relativePath: resolved.relativePath,
-      mountPointId: resolved.mountPointId,
-    });
+    logger.debug(`${door}: the path is taken; nothing created`, where);
     return { created: false };
   }
   let mtime: number;
   try {
-    ({ mtime } = await writeThroughStore(resolved, '', undefined, true));
+    ({ mtime } = await writeThroughStore(resolved, content, undefined, true));
   } catch (error) {
     if (isPathTakenError(error)) {
-      logger.debug('ensureDocument: the path was taken while the blank was being made; nothing created', {
-        relativePath: resolved.relativePath,
-        mountPointId: resolved.mountPointId,
-      });
+      logger.debug(`${door}: the path was taken while the document was being made; nothing created`, where);
       return { created: false };
     }
     throw error;
   }
-  logger.debug('ensureDocument: created a blank document', {
-    relativePath: resolved.relativePath,
-    mountPointId: resolved.mountPointId,
-  });
+  logger.debug(`${door}: created a document`, { ...where, bytes: content.length });
   return { created: true, mtime };
 }

@@ -267,7 +267,7 @@ const BLOCKS: Block[] = [
     homes: ['lib/utils/keyed-lock.ts', 'lib/utils/single-flight.ts'],
     allowed: {
       'lib/embedding/vector-store.ts': 'getStore checks a load against unloads and keeps its own map (§4, §5.2, §7)',
-      'components/chat/diagrams/export-png.ts':
+      'lib/ui/diagrams/export-png.ts':
         'fontDataUrls: a client memo, one per page, that keeps a font and forgets a failure (§7)',
       'lib/logging/transports/file.ts':
         'per-stem write queues on the transport instance, seeded with its init and never cleared (§9, Phase 3)',
@@ -300,7 +300,6 @@ const BLOCKS: Block[] = [
     // own TTL until the file is next changed for another reason (settled 7);
     // the four llm single-flight modules' entry maps among them (§9, Phase 4).
     baseline: {
-      'server/routes/v1/system/restore/route.ts': 1,
       'lib/embedding/search-degradation-log.ts': 1,
       'lib/llm/cheap-model-resolver.ts': 1,
       'lib/llm/local-reachability.ts': 2,

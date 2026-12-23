@@ -27,6 +27,16 @@ import { MAX_RECENT_DOCUMENTS } from '@/lib/chat-documents/constants'
 import { showErrorToast } from '@/lib/toast'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
+import {
+  bucketStores,
+  recentActionLabel,
+  recentScopeLabel,
+  type AccessibleStore,
+  type AccessibleStoresResponse,
+  type LibraryTarget,
+  type MountPoint,
+  type RecentDocument,
+} from '@/lib/ui/document-mode/picker'
 
 interface DocumentPickerModalProps {
   isOpen: boolean
@@ -48,58 +58,6 @@ interface DocumentPickerModalProps {
     /** For new blank docs (no filePath), the folder to create inside. */
     targetFolder?: string
   }) => void
-}
-
-interface MountPoint {
-  id: string
-  name: string
-  type: string
-}
-
-/**
- * A document store reachable from this chat, as returned by
- * `?action=accessible-stores`. `name` is the canonical mount name (used to
- * open documents — `document_store` paths resolve by name); `label` is the
- * display text (a character's name for vaults).
- */
-interface AccessibleStore {
-  mountPointId: string
-  name: string
-  label: string
-  kind: 'character' | 'document-store'
-  mountType: 'filesystem' | 'obsidian' | 'database'
-  storeType: 'documents' | 'character'
-  characterId?: string
-  /** True when reached via a group membership — bucketed into "Group Files". */
-  isGroupStore?: boolean
-}
-
-/** A store behind a left-column button: the project's own, or Quilltap General (see server). */
-interface LibraryTarget {
-  mountPointId: string
-  name: string
-  mountType: 'filesystem' | 'obsidian' | 'database'
-}
-
-interface AccessibleStoresResponse {
-  stores?: AccessibleStore[]
-  projectLibrary?: LibraryTarget | null
-  generalLibrary?: LibraryTarget | null
-}
-
-interface RecentDocument {
-  id: string
-  filePath: string
-  scope: 'project' | 'document_store' | 'general'
-  /** The store, by id: what reopening sends back. */
-  mountPoint?: string | null
-  /** The name the store carries now, for the row's label. */
-  mountPointName?: string | null
-  displayTitle?: string | null
-  isActive?: boolean
-  /** True when this recent doc was last opened in the current chat. */
-  fromCurrentChat?: boolean
-  updatedAt: string
 }
 
 export default function DocumentPickerModal({
@@ -238,12 +196,7 @@ export default function DocumentPickerModal({
   // Bucket the chat-accessible stores for the right-column accordions. Group
   // stores get their own bucket and are held out of the generic Database-/
   // Filesystem-backed buckets so each store appears exactly once.
-  const storeBuckets = useMemo(() => ({
-    characterVaults: accessibleStores.filter(s => s.storeType === 'character'),
-    groupStores: accessibleStores.filter(s => s.isGroupStore),
-    databaseStores: accessibleStores.filter(s => s.storeType === 'documents' && s.mountType === 'database' && !s.isGroupStore),
-    filesystemStores: accessibleStores.filter(s => s.storeType === 'documents' && s.mountType !== 'database' && !s.isGroupStore),
-  }), [accessibleStores])
+  const storeBuckets = useMemo(() => bucketStores(accessibleStores), [accessibleStores])
 
   // Clicking a store row drills into its file browser (Step 2). We pass the
   // canonical mount name so document opens resolve correctly.
@@ -335,12 +288,8 @@ export default function DocumentPickerModal({
                   <div className="px-3 py-2 text-sm qt-text-muted">No recent documents yet.</div>
                 )}
                 {recentDocuments.slice(0, MAX_RECENT_DOCUMENTS).map((doc) => {
-                  const scopeLabel = doc.scope === 'document_store' && doc.mountPoint
-                    ? doc.mountPointName ?? 'Document store'
-                    : doc.scope === 'project'
-                    ? 'Project'
-                    : 'General'
-                  const actionLabel = doc.isActive ? 'Continue editing' : 'Reopen'
+                  const scopeLabel = recentScopeLabel(doc)
+                  const actionLabel = recentActionLabel(doc)
                   return (
                     <button
                       key={doc.id}
