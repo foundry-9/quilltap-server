@@ -698,6 +698,9 @@ export const queryKeys = {
   brahmaConsole: {
     all: ['brahma-console'] as const,
     pastChats: ['brahma-console', 'past-chats'] as const,
+    /** One conversation's engine, mode and sources. */
+    chat: (chatId: string) => ['brahma-console', 'chat', chatId] as const,
+    messages: (chatId: string) => ['brahma-console', 'messages', chatId] as const,
   },
   /** Calliope's conversations about a theme draft (`/api/v1/calliope`). */
   calliope: {

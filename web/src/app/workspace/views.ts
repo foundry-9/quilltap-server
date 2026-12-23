@@ -29,6 +29,7 @@ export const WORKSPACE_VIEWS: WorkspaceViewMap = {
   salon: () => import('../surfaces/salon/view').then((m) => m.SalonView),
   'salon-list': () => import('../surfaces/salon-list/salon-list-view').then((m) => m.SalonListView),
   'generate-image': () => import('../surfaces/generate-image/generate-image-view').then((m) => m.GenerateImageView),
+  brahma: () => import('../surfaces/brahma/brahma-console-view').then((m) => m.BrahmaConsoleView),
   terminal: () => import('../surfaces/terminal/terminal-view').then((m) => m.TerminalView),
   atlas: () => import('../surfaces/atlas/atlas-control-dialog').then((m) => m.AtlasView),
   inventory: () => import('../surfaces/inventory/inventory-control-dialog').then((m) => m.InventoryView),

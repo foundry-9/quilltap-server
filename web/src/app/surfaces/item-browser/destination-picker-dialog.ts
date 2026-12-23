@@ -170,6 +170,8 @@ export class DestinationPickerDialog {
   readonly closed = output<void>();
   /** The chosen folder; `''` is the top level. */
   readonly submitted = output<string>();
+  /** Another folder was highlighted. */
+  readonly highlightChanged = output<void>();
 
   private readonly toasts = inject(ToastService);
   private readonly highlight = signal<{ key: string; path: string } | null>(null);
@@ -206,6 +208,7 @@ export class DestinationPickerDialog {
 
   protected setHighlighted(path: string): void {
     this.highlight.set({ key: this.containerKey(), path });
+    this.highlightChanged.emit();
   }
 
   protected submit(): void {
