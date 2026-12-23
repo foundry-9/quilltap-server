@@ -10,8 +10,6 @@ import { composer } from '../l3/support';
 export async function command(page: Page, name: string): Promise<void> {
   await expect(composer(page)).toBeEditable();
   await composer(page).click();
-  // A pointer at rest where the list opens would light the command under it, in both UIs.
-  await page.mouse.move(0, 0);
   await page.keyboard.type(`/${name}`);
   await expect(page.locator('.qt-typeahead-option-active')).toContainText(`/${name}`);
   await page.keyboard.press('Enter');

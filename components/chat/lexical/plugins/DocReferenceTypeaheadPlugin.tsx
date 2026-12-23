@@ -28,12 +28,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { JSX } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import type { MenuRenderFn, MenuTextMatch } from '@lexical/react/LexicalTypeaheadMenuPlugin'
+import type { MenuTextMatch } from '@lexical/react/LexicalTypeaheadMenuPlugin'
 import {
   $createTextNode,
   COMMAND_PRIORITY_CRITICAL,
-  KEY_ENTER_COMMAND,
-  KEY_TAB_COMMAND,
   type LexicalEditor,
   type TextNode,
 } from 'lexical'
@@ -83,27 +81,6 @@ function useDebouncedQuery(value: string | null, delayMs: number): string | null
     return () => clearTimeout(timer)
   }, [value, delayMs])
   return value === null ? null : debounced
-}
-
-/**
- * Holds Enter and Tab while the first list is still on its way, so `#scen` +
- * Enter typed before the catalogue answers does not send the draft with the
- * fragment in it. Escape closes the menu and releases both keys.
- */
-function HoldCommitKeys({ editor }: { editor: LexicalEditor }): null {
-  useEffect(() => {
-    const hold = (event: KeyboardEvent | null) => {
-      event?.preventDefault()
-      return true
-    }
-    const releaseEnter = editor.registerCommand(KEY_ENTER_COMMAND, hold, COMMAND_PRIORITY_CRITICAL)
-    const releaseTab = editor.registerCommand(KEY_TAB_COMMAND, hold, COMMAND_PRIORITY_CRITICAL)
-    return () => {
-      releaseEnter()
-      releaseTab()
-    }
-  }, [editor])
-  return null
 }
 
 export function DocReferenceTypeaheadPlugin(): JSX.Element | null {
@@ -203,7 +180,7 @@ function DocReferenceMenu(): JSX.Element {
   // caught up with the typing, or the first answer is still on its way.
   const waiting = query !== null && (query !== settledQuery || (searchTerm.length > 0 && (isPending || isFetching)))
   const loading = waiting && options.length === 0
-  const shellRenderFn = useTypeaheadShell<DocReferenceCandidate>({
+  const menuRenderFn = useTypeaheadShell<DocReferenceCandidate>({
     listboxId: LISTBOX_ID,
     emptyLabel: loading ? LOADING_LABEL : isError ? ERROR_LABEL : EMPTY_LABEL,
     // Paths are long and store names longer: this menu is wider than the rest,
@@ -212,16 +189,6 @@ function DocReferenceMenu(): JSX.Element {
     activeDescendantTarget: rootElement,
   })
 
-  const menuRenderFn = useCallback<MenuRenderFn<TypeaheadOption<DocReferenceCandidate>>>(
-    (anchorElementRef, itemProps, matchingString) => (
-      <>
-        {loading && <HoldCommitKeys editor={editor} />}
-        {shellRenderFn(anchorElementRef, itemProps, matchingString)}
-      </>
-    ),
-    [editor, shellRenderFn, loading],
-  )
-
   return (
     <GuardedTypeaheadMenuPlugin<TypeaheadOption<DocReferenceCandidate>>
       options={options}
@@ -229,6 +196,7 @@ function DocReferenceMenu(): JSX.Element {
       onSelectOption={onSelectOption}
       triggerFn={triggerFn}
       menuRenderFn={menuRenderFn}
+      holdCommitKeys={loading}
       commandPriority={COMMAND_PRIORITY_CRITICAL}
     />
   )

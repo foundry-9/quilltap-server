@@ -124,6 +124,7 @@
 
 #### Fixes
 
+- Typing a `/` command and pressing Enter at once now runs it (React UI). The composer's list could be a few letters behind the typing, so `/tool` and a quick Enter left part of the word in the message box and the list open over the dialog, or sent the line. The same fix covers Tab, and the `@`, `#`, `:` and `\` lists.
 - The end of a reply no longer takes the caret away from you (React UI). When a chat opened, a turn ended or a line came back to be sent again, the caret jumped to the message box even while you were typing in a dialog, a document, another field or a line being edited, so the rest of the sentence landed in the message box. It now moves only when nothing else has the focus. Help's Ask tab follows the same rule, and its box gets the caret back after a reply even when the conversation is slow to load.
 - In Pascal's Workbench, a numeric parameter whose default is drawn from `$state` or `$inventory` is no longer called "not a number", which blocked Save and the proving bench. Both UIs.
 - The provider setup wizard in Settings no longer unticks a provider you chose quickly (both UIs). The wizard could be used before it had read the existing setup, which replaced any choice made by then. The first step now shows its loading message until the setup has been read or has failed to load.

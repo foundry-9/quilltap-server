@@ -32,14 +32,22 @@
  *   `dismissal.isDismissed` and stands down. Moving off the trigger — deleting
  *   the opener, a space, a caret elsewhere — clears it.
  *
+ * The same deferral leaves the plugin's own pick behind a quick typist: its
+ * Enter and Tab work from the last trigger that finished rendering, or are not
+ * there yet at all, so `/tool` + Enter could take `/to` out of the text and
+ * leave the rest, or send the line. Enter, Tab and every other pick are
+ * therefore answered here, from the text in the editor at that moment.
+ *
  * @module components/chat/lexical/typeahead/GuardedTypeaheadMenuPlugin
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LexicalTypeaheadMenuPlugin } from '@lexical/react/LexicalTypeaheadMenuPlugin'
 import type {
   MenuOption,
+  MenuRenderFn,
   MenuResolution,
   MenuTextMatch,
   TypeaheadMenuPluginProps,
@@ -48,13 +56,18 @@ import {
   $getSelection,
   $isRangeSelection,
   $isTextNode,
+  COMMAND_PRIORITY_BEFORE_CRITICAL,
   COMMAND_PRIORITY_CRITICAL,
   KEY_ARROW_DOWN_COMMAND,
   KEY_ARROW_UP_COMMAND,
   KEY_DOWN_COMMAND,
+  KEY_ENTER_COMMAND,
   KEY_TAB_COMMAND,
+  mergeRegister,
   type LexicalEditor,
 } from 'lexical'
+
+import { $splitNodeContainingQuery } from '@/lib/editor/lexical/typeahead-shell'
 
 type TriggerFn = TypeaheadMenuPluginProps<MenuOption>['triggerFn']
 
@@ -117,8 +130,34 @@ function isBare(event: KeyboardEvent): boolean {
   return !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
 }
 
+/** The highlight as the menu on screen has it, and the query it was drawn for. */
+interface DrawnMenu {
+  matchingString: string
+  selectedIndex: number | null
+}
+
+/** Tells the wrapper what the menu shows; rendered beside the menu, so it goes when the menu does. */
+function DrawnMenuReport({
+  matchingString,
+  selectedIndex,
+  onDrawn,
+}: DrawnMenu & { onDrawn: (drawn: DrawnMenu | null) => void }): null {
+  useLayoutEffect(() => {
+    onDrawn({ matchingString, selectedIndex })
+    return () => onDrawn(null)
+  }, [matchingString, selectedIndex, onDrawn])
+  return null
+}
+
 export interface GuardedTypeaheadMenuPluginProps<TOption extends MenuOption>
-  extends TypeaheadMenuPluginProps<TOption> {
+  extends Omit<TypeaheadMenuPluginProps<TOption>, 'menuRenderFn'> {
+  menuRenderFn: MenuRenderFn<TOption>
+  /**
+   * The list is still loading: with nothing to pick, Enter and Tab are held
+   * rather than falling through, so a trigger typed before its list arrives
+   * does not send the draft. Escape closes the menu and releases both keys.
+   */
+  holdCommitKeys?: boolean
   /**
    * The consumer's dismissal record, when it has a commit path of its own that
    * must stand down after Escape (see `CharTypeaheadPlugin`). Omitted, the
@@ -129,10 +168,11 @@ export interface GuardedTypeaheadMenuPluginProps<TOption extends MenuOption>
 
 export function GuardedTypeaheadMenuPlugin<TOption extends MenuOption>({
   dismissal: dismissalProp,
+  holdCommitKeys = false,
   ...props
 }: GuardedTypeaheadMenuPluginProps<TOption>) {
   const [editor] = useLexicalComposerContext()
-  const { triggerFn, onOpen, onClose, onQueryChange } = props
+  const { triggerFn, onOpen, onClose, onQueryChange, onSelectOption, menuRenderFn, options } = props
   // Bumped by every open; set inside the plugin's transition, so it commits with the menu.
   const [openCount, setOpenCount] = useState(0)
   // The plugin's key: bumping it remounts the plugin and discards a stale resolution.
@@ -199,6 +239,100 @@ export function GuardedTypeaheadMenuPlugin<TOption extends MenuOption>({
   }, [openCount, editor, guardedTriggerFn, handleClose])
 
   /**
+   * Take the trigger that is in the text now, hand it to the consumer, and
+   * close. The menu may not have rendered yet, or may be about to, so it is
+   * closed by remounting the plugin: that drops an open still under way too.
+   * At once, so that the next key is the new plugin's.
+   */
+  const pick = useCallback(
+    (option: TOption) => {
+      const closeMenu = () => {
+        void handleClose()
+        flushSync(() => {
+          handleQueryChange(null)
+          setGeneration((g) => g + 1)
+        })
+      }
+      editor.update(() => {
+        const caret = $caretText()
+        const match = caret && triggerFn(caret.text, editor)
+        onSelectOption(
+          option,
+          match ? $splitNodeContainingQuery(match) : null,
+          closeMenu,
+          match ? match.matchingString : '',
+        )
+      })
+    },
+    [editor, triggerFn, onSelectOption, handleClose, handleQueryChange],
+  )
+
+  const drawnRef = useRef<DrawnMenu | null>(null)
+  const handleDrawn = useCallback((drawn: DrawnMenu | null) => {
+    drawnRef.current = drawn
+  }, [])
+
+  // What the pick keys read, as of the last render: they are registered once,
+  // and render whatever is pending before they look.
+  const latestRef = useRef({ options, holdCommitKeys, pick, guardedTriggerFn, handleQueryChange })
+  useLayoutEffect(() => {
+    latestRef.current = { options, holdCommitKeys, pick, guardedTriggerFn, handleQueryChange }
+  })
+
+  /** Enter and Tab, ahead of the plugin's own handlers for them. */
+  useEffect(() => {
+    const onPickKey = (event: KeyboardEvent | null): boolean => {
+      // Set as soon as the plugin asks for the menu, before it renders.
+      if (!openRef.current || editor.isComposing()) return false
+      const match = editor.read('latest', () => {
+        const caret = $caretText()
+        return caret && latestRef.current.guardedTriggerFn(caret.text, editor)
+      })
+      if (!match) return false
+
+      const navigated = navigatedRef.current
+      flushSync(() => latestRef.current.handleQueryChange(match.matchingString))
+      navigatedRef.current = navigated
+
+      const { options: listed, holdCommitKeys: hold, pick: pickNow } = latestRef.current
+      const drawn = drawnRef.current
+      // A menu drawn for an earlier query is about to put its highlight back on the first row.
+      const index = drawn?.matchingString === match.matchingString ? (drawn.selectedIndex ?? 0) : 0
+      const option = listed[index]
+      if (!option && !hold) return false
+
+      event?.preventDefault()
+      event?.stopImmediatePropagation()
+      if (option) pickNow(option)
+      return true
+    }
+    return mergeRegister(
+      // Shift+Enter is a line break, menu or no menu.
+      editor.registerCommand(
+        KEY_ENTER_COMMAND,
+        (event) => !event?.shiftKey && onPickKey(event),
+        COMMAND_PRIORITY_BEFORE_CRITICAL,
+      ),
+      editor.registerCommand(KEY_TAB_COMMAND, onPickKey, COMMAND_PRIORITY_BEFORE_CRITICAL),
+    )
+  }, [editor])
+
+  /** The consumer's menu, with a pick by any other means (a click, a Space) going through `pick` too. */
+  const renderMenu = useCallback<MenuRenderFn<TOption>>(
+    (anchorElementRef, itemProps, matchingString) => (
+      <>
+        <DrawnMenuReport
+          matchingString={matchingString}
+          selectedIndex={itemProps.selectedIndex}
+          onDrawn={handleDrawn}
+        />
+        {menuRenderFn(anchorElementRef, { ...itemProps, selectOptionAndCleanUp: pick }, matchingString)}
+      </>
+    ),
+    [menuRenderFn, pick, handleDrawn],
+  )
+
+  /**
    * The shared keyboard additions. KEY_DOWN_COMMAND is dispatched before Lexical
    * turns a keydown into its arrow / Escape / Tab commands, so this sees the key
    * first and either observes it (returns false) or translates it into the
@@ -263,6 +397,7 @@ export function GuardedTypeaheadMenuPlugin<TOption extends MenuOption>({
       onQueryChange={handleQueryChange}
       onOpen={handleOpen}
       onClose={handleClose}
+      menuRenderFn={renderMenu}
     />
   )
 }
