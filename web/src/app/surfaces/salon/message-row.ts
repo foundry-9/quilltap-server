@@ -15,6 +15,7 @@ import { Icon } from '../../ui/icon';
 import { QuillAnimation } from '../../ui/quill-animation';
 import { ThinkingBlock } from '../../ui/thinking-block';
 import { notPortedSentence } from '../../workspace/doors';
+import { TerminalDialogLauncher } from '../terminal/terminal-dialog-launcher';
 import { TerminalEmbed } from '../terminal/terminal-embed';
 import { DangerCover } from './danger-cover';
 import { MessageActionBar } from './message-action-bar';
@@ -51,19 +52,20 @@ const NO_MENTIONS: readonly MentionChipData[] = [];
     MessageEditor,
     QuillAnimation,
     SalonSlot,
+    TerminalDialogLauncher,
     TerminalEmbed,
     ThinkingBlock,
   ],
   host: { class: 'contents' },
   template: `
     <div
-      [id]="'message-' + message().id"
-      [attr.data-message-id]="message().id"
+      [attr.id]="onBoard() ? null : 'message-' + message().id"
+      [attr.data-message-id]="onBoard() ? null : message().id"
       [class]="rowClass()"
       [attr.data-role]="role()"
       [attr.data-staff]="message().systemSender || null"
     >
-      @if (message().role === 'ASSISTANT' && avatar() && !factBand()) {
+      @if (message().role === 'ASSISTANT' && avatar() && !factBand() && !onBoard()) {
         <qt-message-avatar [avatar]="avatar()!" [dangerous]="session.isDangerousChat()" [badge]="badge()" />
       }
       <div class="qt-chat-message-body group">
@@ -76,7 +78,7 @@ const NO_MENTIONS: readonly MentionChipData[] = [];
             }
           </div>
         } @else {
-          @if (message().systemSender && !editing()) {
+          @if (message().systemSender && !editing() && !onBoard()) {
             <qt-salon-slot piece="announcement-bar" [with]="{ message: message() }" />
           }
           <div [class]="bubbleClass()" [attr.aria-busy]="regenerating() ? true : null">
@@ -172,7 +174,13 @@ const NO_MENTIONS: readonly MentionChipData[] = [];
               }
 
               @if (terminalSessionId(); as sessionId) {
-                <div class="mt-2"><qt-terminal-embed [sessionId]="sessionId" [chatId]="session.chatId()" /></div>
+                <div class="mt-2">
+                  @if (onBoard()) {
+                    <qt-terminal-dialog-launcher [sessionId]="sessionId" [chatId]="session.chatId()" />
+                  } @else {
+                    <qt-terminal-embed [sessionId]="sessionId" [chatId]="session.chatId()" />
+                  }
+                </div>
               }
               @if (refusedBackdrop()) {
                 <div class="mt-2">
@@ -229,6 +237,12 @@ const NO_MENTIONS: readonly MentionChipData[] = [];
 })
 export class MessageRow {
   readonly message = input.required<Message>();
+  /**
+   * `board`: the words of a Call Board entry (L5), whose own header carries the
+   * bar and the message's id. No face, and a terminal opens in a dialog.
+   */
+  readonly presentation = input<'chat' | 'board'>('chat');
+  protected readonly onBoard = computed(() => this.presentation() === 'board');
 
   protected readonly session = inject(SalonSession);
   protected readonly pictures = inject(SalonPictures);

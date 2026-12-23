@@ -40,7 +40,7 @@ import { SalonPictures } from './salon-pictures';
         </qt-tooltip>
         @if (images().length > 0) {
           <qt-tooltip [content]="images().length > 1 ? 'Save an image to a photo album' : 'Save image to a photo album'">
-            <button type="button" class="qt-chat-message-action-icon" aria-label="Save image to a photo album" (click)="pictures.save(message(), images()[0].id)">
+            <button type="button" class="qt-chat-message-action-icon disabled:opacity-30 disabled:cursor-not-allowed" aria-label="Save image to a photo album" [disabled]="unsaved()" (click)="pictures.save(message(), images()[0].id)">
               <qt-icon name="bookmark" />
             </button>
           </qt-tooltip>
@@ -130,7 +130,8 @@ export class MessageActionBar {
    * The line is still the bubble drawn as it was sent. What changes a stored
    * line waits until the saved row takes the bubble's place, under an id of its
    * own: an editor opened before that would go with the bubble, and the words
-   * typed in it.
+   * typed in it. A picture is kept from a stored line too: the server knows
+   * nothing of the bubble's id, and would refuse it.
    */
   protected readonly unsaved = computed(() => isProvisionalMessage(this.message()));
   protected readonly images = computed(() => getImageAttachments(this.message()));
