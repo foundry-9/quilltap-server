@@ -2,7 +2,7 @@
 
 import { audit, type KnownFinding } from '../support/axe';
 import { expect, test } from '../support/harness';
-import { cardHead, cardOf, makeCharacter, makeProject, makeStore, openList, openCard, openProject, pageCard } from './arrange';
+import { cardHead, cardOf, makeCharacter, makeProject, makeProjectChat, makeStore, openList, openCard, openProject, pageCard } from './arrange';
 
 const KNOWN: readonly KnownFinding[] = [
   {
@@ -38,9 +38,11 @@ test("a project's page", async ({ page, instance, ui }) => {
   await makeStore(instance, 'Tide tables');
   const id = await makeProject(instance, 'The Night Post', { allowAnyCharacter: false });
   await instance.api(`/api/v1/projects/${id}?action=add-character`, { method: 'POST', body: { characterId: wren } });
+  await makeProjectChat(instance, id, 'Tea at the lighthouse', wren);
   await openProject(page, id, 'The Night Post');
+  await expect(page.getByRole('heading', { name: 'Tea at the lighthouse' })).toBeVisible();
   await expect(cardHead(page, 'Characters')).toContainText('1 character in roster');
-  for (const title of ['Files', 'The Scriptorium', /^Inventory/, 'Characters', 'Model Behavior', 'Project Settings', 'Image Generation']) {
+  for (const title of ['Files', 'The Scriptorium', /^Inventory/, /^The Atlas/, 'Characters', 'Model Behavior', 'Project Settings', 'Image Generation']) {
     await openCard(page, title);
   }
   await pageCard(page, 'Characters').getByRole('button', { name: 'Add character' }).click();

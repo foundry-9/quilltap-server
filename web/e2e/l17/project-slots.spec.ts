@@ -5,30 +5,11 @@
  */
 
 import { expect, notPortedYet, test } from '../support/harness';
-import { makeCharacter, makeProject, makeProjectChat, openCard, openProject } from './arrange';
-
-test.describe('its chats', () => {
-  notPortedYet('L2', 'the chat card on a project’s page');
-
-  test('a chat is listed, opened, and taken out of the project', async ({ page, instance }) => {
-    const id = await makeProject(instance, 'The Harbour Almanac');
-    const wren = await makeCharacter(instance, 'Philippa Wren');
-    await makeProjectChat(instance, id, 'Tea at the lighthouse', wren);
-    await openProject(page, id, 'The Harbour Almanac');
-    const card = page.locator('.qt-entity-card').filter({ has: page.getByRole('heading', { name: 'Tea at the lighthouse' }) });
-    await card.getByRole('heading', { name: 'Tea at the lighthouse' }).click();
-    await expect(page.getByRole('tab', { name: /Tea at the lighthouse/ })).toBeVisible();
-    await page.getByRole('tab', { name: /^Projects/ }).click();
-    await card.getByRole('button', { name: 'Remove from project' }).click();
-    await expect(page.getByText('Chat removed from project')).toBeVisible();
-    await expect(page.getByText('No chats in this project yet.')).toBeVisible();
-  });
-});
+import { makeProject, openCard, openProject } from './arrange';
 
 const CARDS: [lane: string, title: string][] = [
   ['L20', 'Scenarios (0)'],
   ['L13', 'Wardrobe (0)'],
-  ['L15', 'The Atlas (0)'],
   ['L16', 'Disguises (0)'],
   ['L7', 'History'],
 ];

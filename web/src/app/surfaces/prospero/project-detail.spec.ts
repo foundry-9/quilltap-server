@@ -1,3 +1,4 @@
+import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 
 import type { DocumentStore } from '@/lib/groups/group-page';
@@ -6,9 +7,10 @@ import { queryKeys } from '@/lib/query/keys';
 
 import '../../editor/spec-harness';
 import { RichEditor } from '../../editor/rich-editor';
+import { QuickHideState, type QuickHideChat } from '../../data/quick-hide';
 import { clearBody, settle } from '../../testing/dom';
 import { jsonResponse, type RouteAnswer } from '../../testing/query-harness';
-import { HIDES_BY_TAGS } from '../../ui/quick-hide-rule';
+import { ContentWidth } from '../../workspace/content-width';
 import { ProjectDetail } from './project-detail';
 import {
   button,
@@ -182,9 +184,13 @@ describe('qt-project-detail', () => {
     expect(setting(bed, 'Agent Mode').value).toBe('disabled');
   });
 
-  it('says how many tools a new chat starts without', async () => {
-    const bed = await show(projectServer({ defaultDisabledTools: ['a', 'b'], defaultDisabledToolGroups: ['g'] }).routes);
+  it('says how many tools a new chat starts without, and follows a change made elsewhere', async () => {
+    const server = projectServer({ defaultDisabledTools: ['a', 'b'], defaultDisabledToolGroups: ['g'] });
+    const bed = await show(server.routes);
     expect(text(card(bed, 'Model Behavior'))).toContain('Default Tool Settings 2 tools disabled, 1 group disabled Configure');
+    server.change({ defaultDisabledTools: [], defaultDisabledToolGroups: [] });
+    await bed.client.invalidateQueries({ queryKey: queryKeys.projects.detail('p1') });
+    await bed.until(() => expect(text(card(bed, 'Model Behavior'))).toContain('All tools enabled'));
   });
 
   it('keeps the roster by hand: a character is added from the picker and removed on the card', async () => {
@@ -239,9 +245,18 @@ describe('qt-project-detail', () => {
 
   it('leaves out who and what quick-hide hides', async () => {
     const server = projectServer({ characterRoster: [{ id: 'c1', name: 'Ada', chatCount: 1, tags: ['secret'] }] });
-    server.setChats([chat('1'), chat('2', { participants: [{ id: 'c1', name: 'Ada', tags: ['secret'] }] })]);
+    server.setChats([chat('1'), chat('2', { participants: [{ id: 'c1', name: 'Ada', tags: ['secret'] }] }), chat('3', { conciergeState: 'unmoderated' })]);
     const bed = await show(server.routes, {
-      providers: [{ provide: HIDES_BY_TAGS, useValue: (tags?: readonly string[]) => !!tags?.includes('secret') }],
+      providers: [
+        {
+          provide: QuickHideState,
+          useValue: {
+            shouldHideByIds: (tags?: string[]) => !!tags?.includes('secret'),
+            shouldHideChat: ({ characterTags, conciergeState }: QuickHideChat) =>
+              !!characterTags?.includes('secret') || conciergeState === 'unmoderated',
+          },
+        },
+      ],
     });
     expect(text(card(bed, 'Characters'))).toContain('No visible characters (some may be hidden).');
     await bed.until(() => expect(text(bed.element)).toContain('Chats (1)'));
@@ -285,6 +300,47 @@ describe('qt-project-detail', () => {
     await bed.until(() => expect(text(header(bed, 'Files'))).toBe('Files No document store of its own'));
   });
 
+  it('counts the entries of the project’s Atlas', async () => {
+    const bed = await show({
+      ...projectServer().routes,
+      'GET /api/v1/projects/p1/atlas': { entries: [{ id: 'a1', name: 'The Lightship', aliases: [], origin: { tier: 'project' } }] },
+    });
+    await bed.until(() => expect(text(header(bed, 'The Atlas'))).toContain('The Atlas (1)'));
+  });
+
+  it('sets the chats in two columns while the wide layout is on', async () => {
+    const server = projectServer();
+    server.setChats([chat('1')]);
+    const bed = await show(server.routes);
+    await bed.until(() => expect(bed.element.querySelectorAll('.chat-card')).toHaveLength(1));
+    const grid = () => bed.element.querySelector('.chat-card')!.parentElement!;
+    expect(grid().classList.contains('xl:grid-cols-2')).toBe(false);
+    TestBed.inject(ContentWidth).setWidth(true);
+    await settle(bed.fixture);
+    expect(grid().classList.contains('xl:grid-cols-2')).toBe(true);
+  });
+
+  it('puts the collage before the project’s own picture', async () => {
+    vi.stubGlobal(
+      'Image',
+      class {
+        onload: (() => void) | null = null;
+        set src(_url: string) {
+          queueMicrotask(() => this.onload?.());
+        }
+      },
+    );
+    const collage = { enabled: true, available: true, count: 9, refreshMinutes: 5, url: '/collage.webp' };
+    const bed = await show({
+      ...projectServer({ backgroundDisplayMode: 'latest_chat' }).routes,
+      'GET /api/v1/settings/chat': { dynamicBackgrounds: { enabled: true } },
+      'GET /api/v1/projects/p1?action=get-background': { backgroundUrl: '/files/tide.webp' },
+      'GET /api/v1/system/dynamic-backgrounds?scope=project&orientation=landscape&id=p1': collage,
+    });
+    const page = bed.element.querySelector<HTMLElement>('.qt-page-container')!;
+    await bed.until(() => expect(page.style.getPropertyValue('--story-background-url')).toBe("url('/collage.webp')"));
+  });
+
   it('puts the project’s picture behind the page', async () => {
     const bed = await show({
       ...projectServer({ backgroundDisplayMode: 'latest_chat' }).routes,
@@ -304,10 +360,10 @@ describe('qt-project-detail', () => {
     await bed.until(() => expect(text(bed.element)).toContain('Chats (23)'));
     expect(text(bed.element)).toContain('All chats loaded');
 
-    const { chats } = bed.fixture.componentInstance as unknown as { chats: { removeChat: (id: string) => Promise<void> } };
-    await chats.removeChat('3');
+    buttons('Remove from project')[3].click();
     await bed.until(() => expect(text(bed.element)).toContain('Chats (22)'));
     expect(bed.toasts()).toEqual(['Chat removed from project']);
+    expect(bed.requests.find((r) => r.method === 'DELETE')!.body).toEqual({ chatId: '3' });
   });
 
   it('invites a first chat', async () => {

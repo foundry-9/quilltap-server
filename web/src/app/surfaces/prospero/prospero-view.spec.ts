@@ -6,7 +6,7 @@ import type { ProjectSummaryRow } from '@/lib/projects/project-page';
 import '../../editor/spec-harness';
 import { clearBody, settle } from '../../testing/dom';
 import { jsonResponse, type RouteAnswer } from '../../testing/query-harness';
-import { WorkspaceBackdropRegistry } from '../../workspace/workspace-backdrop';
+import { WorkspaceBackdropRegistry, provideSubsystemBackdropReporter } from '../../workspace/workspace-backdrop';
 import { ProsperoView } from './prospero-view';
 import { button, buttons, dialog, field, mountProspero, projectServer, stubIntersectionObserver, text, type } from './spec-harness';
 
@@ -116,6 +116,7 @@ describe('qt-prospero-view', () => {
     const server = projectServer({ backgroundDisplayMode: 'latest_chat' });
     const bed = await mountProspero(ProsperoView, {
       routes: { ...server.routes, 'GET /api/v1/projects/p1?action=get-background': { backgroundUrl: '/files/tide.webp' } },
+      providers: [provideSubsystemBackdropReporter()],
     });
     const reported = () => TestBed.inject(WorkspaceBackdropRegistry).entries()['tab-prospero']?.url;
     await bed.until(() => expect(reported()).toBe(PICTURE));

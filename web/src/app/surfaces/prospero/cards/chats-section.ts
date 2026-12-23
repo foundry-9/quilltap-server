@@ -9,10 +9,11 @@ import {
   viewChild,
 } from '@angular/core';
 
-import { projectChatTagIds } from '@/lib/projects/project-page';
+import { projectChatCard, projectChatTagIds } from '@/lib/projects/project-page';
 
-import { HIDES_BY_TAGS } from '../../../ui/quick-hide-rule';
-import { notPortedSentence } from '../../../workspace/doors';
+import { QuickHideState } from '../../../data/quick-hide';
+import { ContentWidth } from '../../../workspace/content-width';
+import { ChatCard } from '../../salon-list/chat-card';
 import type { ProjectChats } from '../project-chats-data';
 
 /**
@@ -20,12 +21,13 @@ import type { ProjectChats } from '../project-chats-data';
  * view: the port of `ChatsSection`
  * (`app/prospero/[id]/components/ChatsSection.tsx`).
  *
- * The cards are L2's and are not drawn yet; quick-hide's rule for a chat's
- * Concierge state is L7's (`web/port/L17/divergences.md`).
+ * The cards stand in two columns on a wide screen while the wide layout is on.
+ * Nothing is hidden until lane L7 provides `QuickHideState`.
  */
 @Component({
   selector: 'qt-project-chats-section',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ChatCard],
   host: { class: 'contents' },
   template: `
     @if (list().loading()) {
@@ -55,9 +57,11 @@ import type { ProjectChats } from '../project-chats-data';
             <a [href]="newChatHref()" class="font-medium qt-text-primary hover:opacity-80">Start a new chat</a>
           </div>
         } @else {
-          <!-- Slot (L2): a grid of ChatCard, one for each of visible() through projectChatCard, action "remove",
-               (removed) to list().removeChat; two columns from xl up while ContentWidth.isWide. -->
-          <p class="qt-text-small qt-text-secondary">{{ cardsPending }}</p>
+          <div class="grid gap-4" [class]="width.isWide() ? 'grid-cols-1 xl:grid-cols-2' : 'grid-cols-1'">
+            @for (card of cards(); track card.id) {
+              <qt-chat-card [chat]="card" [showProject]="false" action="remove" (removed)="list().removeChat($event)" />
+            }
+          </div>
 
           <div #foot class="qt-loading-state">
             @if (list().loadingMore()) {
@@ -77,16 +81,20 @@ export class ProjectChatsSection {
   readonly projectId = input.required<string>();
   readonly list = input.required<ProjectChats>();
 
-  private readonly hidesByTags = inject(HIDES_BY_TAGS);
+  protected readonly width = inject(ContentWidth);
+  private readonly quickHide = inject(QuickHideState, { optional: true });
   private readonly foot = viewChild<ElementRef<HTMLElement>>('foot');
 
-  protected readonly cardsPending = notPortedSentence('The chat card');
   protected readonly newChatHref = computed(() => `/salon/new?projectId=${this.projectId()}`);
   protected readonly visible = computed(() =>
     this.list()
       .chats()
-      .filter((chat) => !this.hidesByTags(projectChatTagIds(chat))),
+      .filter(
+        (chat) =>
+          !this.quickHide?.shouldHideChat({ characterTags: projectChatTagIds(chat), conciergeState: chat.conciergeState }),
+      ),
   );
+  protected readonly cards = computed(() => this.visible().map(projectChatCard));
 
   constructor() {
     // Watched afresh after each page, so a foot still in view asks for the next.

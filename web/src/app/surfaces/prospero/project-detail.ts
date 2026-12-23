@@ -7,6 +7,8 @@ import { injectOwnerStoreLinks } from '../../data/owner-store-links';
 import { injectSubsystemInfo } from '../../theme/subsystem-info';
 import { reportWorkspaceBackdrop } from '../../workspace/workspace-backdrop';
 import { GroupLinkedStoresCard } from '../aurora/groups/group-linked-stores-card';
+import { injectDynamicBackground } from '../home/dynamic-background';
+import { ProjectAtlasCard } from './cards/atlas-card';
 import { ProjectCharactersCard } from './cards/characters-card';
 import { ProjectChatsSection } from './cards/chats-section';
 import { ProjectFilesCard } from './cards/files-card';
@@ -35,6 +37,7 @@ import { injectProjectDetail } from './project-detail-data';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     GroupLinkedStoresCard,
+    ProjectAtlasCard,
     ProjectCharactersCard,
     ProjectChatsSection,
     ProjectFilesCard,
@@ -82,7 +85,7 @@ import { injectProjectDetail } from './project-detail-data';
             [expanded]="open.inventory"
             (toggled)="cards.toggle('inventory')"
           />
-          <!-- Slot (L15): the Atlas card, open.atlas. -->
+          <qt-project-atlas-card [projectId]="project.id" [expanded]="open.atlas" (toggled)="cards.toggle('atlas')" />
           <!-- Slot (L16): the Disguises card, open.disguises. -->
           <!-- Slot (L7): the History card, open.history. -->
           <qt-project-characters-card
@@ -138,11 +141,13 @@ export class ProjectDetail implements OnInit {
   protected readonly stores = injectOwnerStoreLinks<DocumentStore>('project', this.projectId);
   protected readonly cards = injectProjectCards();
 
-  // Slot (L1): injectDynamicBackground('project', this.projectId) comes first here; null leaves this one.
-  private readonly background = injectProjectBackground(
+  private readonly collage = injectDynamicBackground('project', this.projectId);
+  private readonly ownBackground = injectProjectBackground(
     this.projectId,
     () => this.detail.project()?.backgroundDisplayMode !== 'theme',
   );
+  /** The collage, while there is one, wins over the project's own display mode. */
+  private readonly background = computed(() => this.collage() || this.ownBackground());
   protected readonly backgroundStyle = computed(() => {
     const url = this.background();
     return url ? `url('${url}')` : null;

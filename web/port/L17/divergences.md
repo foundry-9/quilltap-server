@@ -51,25 +51,22 @@ Spec 3 §4.4: this lane owns the slot, the lane named owns what goes in it, and 
 - `key: read scenarios.project` — open on L20: the same card's list.
 - `string: Scenarios (` — open on L20: the same card's title.
 - `string: Wardrobe (` — open on L13: the Wardrobe card is not drawn (`WardrobeBrowser`, `WardrobeInstructionsSection`, `WardrobeItemOverlays`). The slot follows the Scenarios card's.
-- `string: The Atlas (` — open on L15: the Atlas card is not drawn (`qt-atlas-panel` with `{ scope: 'project', id }`; its title counts the entries). The slot follows the Inventory card.
-- `string: Disguises (` — open on L16: the Disguises card is not drawn (`DisguisesPanel`). The slot follows the Atlas card's.
+- `string: Disguises (` — open on L16: the Disguises card is not drawn (`DisguisesPanel`). The slot follows the Atlas card.
 - `api: /api/v1/projects/[id]?action=aesthetic` — open on L23: the two aesthetic editors of the Image Generation card (`AestheticEditorField`). The card says they are not ported. The slot is in `cards/image-generation-card.ts`.
 
 Missing pieces the census does not count, since their words are in the other lane's files:
 
-- The chat card (`ChatCard`, L2): `cards/chats-section.ts`. The section counts the project's chats, pages through them and says the card is not ported. `injectProjectChats().removeChat` is ready for the card's button.
 - The History card (`HistoryCard`, L7): `project-detail.ts`, after the Disguises card's slot.
 - The inline Brahma engine's select (`InlineBrahmaProfileSelect`, L23) and the web search provider's (`WebSearchProviderSelect`, L22): `cards/model-behavior-card.ts`. Each says it is not ported.
 - The tool settings dialog behind Configure (`ProjectToolSettingsModal`, L6) and the state editor behind View/Edit (`StateEditorModal`, L6): `cards/model-behavior-card.ts` and `cards/settings-card.ts`. The buttons say they are not ported.
-- The dynamic background (`useDynamicBackground('project', id)`, L1): `project-detail.ts`, first in `background`.
-- Quick-hide: the roster and the chats ask `HIDES_BY_TAGS` (`web/src/app/ui/quick-hide-rule.ts`), which hides nothing until L7 provides it; a chat hidden for its Concierge state ("Dangerous Chats") needs `shouldHideChat` there too.
+- Quick-hide: the roster asks `HIDES_BY_TAGS` and the chats ask `QuickHideState.shouldHideChat` (`web/src/app/data/quick-hide.ts`). Nothing is hidden until L7 provides that state.
 - The instructions editor's formatting toolbar, its "edit source" toggle and its `:` and `\` typeaheads: `MarkdownLexicalEditor` (`components/markdown-editor`, L8). `cards/settings-card.ts` mounts `qt-rich-editor` alone in the same frame.
 
-## For Home (L1)
+## Where Angular differs from React
 
-New Project is `inject(NewProjectDialog).open()` (`web/src/app/surfaces/prospero/new-project-dialog.ts`). The dialog draws itself over the pane it was opened from, makes the project and says how it went.
+- **A first visit opens every card, every time.** That is what React means to do: `useProjectCardState` says "On first visit to a project, all cards are expanded" and `ProjectDetailView` "all open on first visit, all closed on subsequent visits", and `help/projects.md` tells people so. React does it only sometimes: in one run of `web/e2e/l17`, ten of fourteen first visits came up shut. The likely cause, read from the code and not traced: the hook writes "visited" while it reads it, inside a state initialiser React may run twice before the page is drawn, and the second run finds the project visited. Angular reads and writes once. Held by `project-detail.spec.ts`, "opens every card on a first visit and none after, and remembers it as React does"; the browser specs open a card whichever way it stands, since React's may be either.
+- **The disabled-tools line follows the server.** React's Model Behavior card copies the project's disabled tools when the page opens and changes the copy only from its own dialog, so a change made elsewhere is not counted until the page is opened again. Angular counts what the project now holds. Held by `project-detail.spec.ts`, "says how many tools a new chat starts without, and follows a change made elsewhere".
 
-## Found in React
+## The audits
 
-- On a first visit to a project every card is meant to be open. React opens them only sometimes: in one run of `web/e2e/l17`, ten of fourteen first visits came up shut. The likely cause, read from the code and not traced: `useProjectCardState` writes "visited" while it reads it, inside a state initialiser React may run twice before the page is drawn, and the second run finds the project visited. Angular reads and writes once, so its cards are always open the first time (`project-detail.spec.ts`, "opens every card on a first visit and none after, and remembers it as React does"). The browser specs open a card whichever way it stands.
-- The audit's known finding is the `KNOWN` table of `web/e2e/l17/prospero.a11y.ts`.
+The known findings are the `KNOWN` table of `web/e2e/l17/prospero.a11y.ts`.

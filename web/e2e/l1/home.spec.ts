@@ -78,6 +78,18 @@ test('a project stands on the shelf and opens in its own tab', async ({ page }) 
   await expect(page.getByRole('tab')).toHaveCount(2);
 });
 
+test('New Project makes a project without leaving Home', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New Project' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Create Project' });
+  await dialog.getByLabel('Name').fill('The Tide Office');
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.getByText('Project created successfully!')).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(band('projects')).getByRole('link', { name: /^The Tide Office/ })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true');
+});
+
 test('the Theme panel changes the colour mode and the theme', async ({ page }) => {
   await page.goto('/');
   const rail = page.getByRole('complementary', { name: 'Main navigation' });

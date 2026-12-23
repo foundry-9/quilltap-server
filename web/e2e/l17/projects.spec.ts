@@ -5,7 +5,7 @@
  */
 
 import { expect, test } from '../support/harness';
-import { cardHead, cardOf, makeCharacter, makeProject, makeStore, openCard, openList, openProject, projectRecord } from './arrange';
+import { cardHead, cardOf, makeCharacter, makeProject, makeProjectChat, makeStore, openCard, openList, openProject, projectRecord } from './arrange';
 
 test('a project is made, and given a character and a store', async ({ page, instance }) => {
   await makeCharacter(instance, 'Philippa Wren');
@@ -99,7 +99,7 @@ test('the cards are shut on a second visit, and open one by one', async ({ page,
   const id = await makeProject(instance, 'The Umbrella Stand');
   await openProject(page, id, 'The Umbrella Stand');
   await page.reload();
-  for (const title of ['Files', 'The Scriptorium', 'Inventory', 'Characters', 'Model Behavior', 'Project Settings', 'Image Generation']) {
+  for (const title of ['Files', 'The Scriptorium', 'Inventory', 'The Atlas', 'Characters', 'Model Behavior', 'Project Settings', 'Image Generation']) {
     await expect(cardHead(page, title)).toHaveAttribute('aria-expanded', 'false');
   }
   await openCard(page, 'Files');
@@ -111,6 +111,22 @@ test('the cards are shut on a second visit, and open one by one', async ({ page,
   await expect(files).toBeHidden();
   const inventory = await openCard(page, /^Inventory/);
   await expect(inventory.getByRole('searchbox').first()).toBeVisible();
+  const atlas = await openCard(page, /^The Atlas/);
+  await expect(atlas.getByRole('searchbox').first()).toBeVisible();
+});
+
+test('a chat is listed, opened, and taken out of the project', async ({ page, instance }) => {
+  const id = await makeProject(instance, 'The Lamp Room');
+  const wren = await makeCharacter(instance, 'Philippa Wren');
+  await makeProjectChat(instance, id, 'Tea at the lighthouse', wren);
+  await openProject(page, id, 'The Lamp Room');
+  const card = page.locator('.qt-entity-card').filter({ has: page.getByRole('heading', { name: 'Tea at the lighthouse' }) });
+  await card.getByRole('heading', { name: 'Tea at the lighthouse' }).click();
+  await expect(page.getByRole('tab', { name: /Tea at the lighthouse/ })).toBeVisible();
+  await page.getByRole('tab', { name: /^Projects/ }).click();
+  await card.getByRole('button', { name: 'Remove from project' }).click();
+  await expect(page.getByText('Chat removed from project')).toBeVisible();
+  await expect(page.getByText('No chats in this project yet.')).toBeVisible();
 });
 
 test('a project with no chats invites one, and the way back leads to the list', async ({ page, instance }) => {

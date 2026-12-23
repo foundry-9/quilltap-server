@@ -65,6 +65,8 @@ export function projectServer(first: Partial<Project> = {}) {
     'GET /api/v1/projects/p1/mount-points': { mountPoints: [], officialMountPointId: null },
     'GET /api/v1/projects/p1/inventory': { items: [] },
     'GET /api/v1/projects/p1/inventory?action=folders': { folders: [] },
+    'GET /api/v1/projects/p1/atlas': { entries: [] },
+    'GET /api/v1/projects/p1/atlas?action=folders': { folders: [] },
     'GET /api/v1/image-profiles': { profiles: [{ id: 'i1', name: 'Etchings', provider: 'OPENAI', modelName: 'inkwell' }] },
     'GET /api/v1/roleplay-templates': [{ id: 't1', name: 'Drawing Room' }],
   };

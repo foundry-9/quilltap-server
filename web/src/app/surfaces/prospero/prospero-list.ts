@@ -2,10 +2,9 @@ import { ChangeDetectionStrategy, Component, inject, input, output } from '@angu
 
 import type { ProjectSummary } from '@/lib/projects/project-page';
 
-import { SUBSYSTEM_BACKDROP_REPORTER, injectSubsystemBackgroundStyle } from '../../theme/subsystem-info';
+import { injectSubsystemBackgroundStyle } from '../../theme/subsystem-info';
 import { EmptyStatePanel } from '../../ui/empty-state';
 import { PageTitle } from '../../ui/page-title';
-import { reportWorkspaceBackdrop } from '../../workspace/workspace-backdrop';
 import { NewProjectDialog } from './new-project-dialog';
 import { ProjectCard } from './project-card';
 
@@ -22,9 +21,6 @@ import { ProjectCard } from './project-card';
   selector: 'qt-prospero-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [EmptyStatePanel, PageTitle, ProjectCard],
-  providers: [
-    { provide: SUBSYSTEM_BACKDROP_REPORTER, useValue: (url: () => string | null) => reportWorkspaceBackdrop(url, () => false) },
-  ],
   host: { class: 'contents' },
   template: `
     <div class="qt-page-container qt-text" [style]="backgroundStyle()">
