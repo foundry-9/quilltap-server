@@ -109,25 +109,25 @@ Every lane needs A1 to A8. The Needs column lists lanes only. Every row is flagg
 | L8 | Document Mode | L | L18 | `!` | |
 | L9 | Terminals | S | — (flows need L3) | | 2026-12-22, pull request 802 (4399ffa3f) |
 | L10 | Aurora: the list and groups | M | — | | 2026-12-22, pull request 795 (699367273) |
-| L11 | The character page | L | L18 | | |
+| L11 | The character page | L | L18 | | 2026-12-23, pull request 805 (44f8777bd) |
 | L12 | New character and the generators | M | L18 | | |
-| L13 | The Wardrobe | L | L14 | | |
+| L13 | The Wardrobe | L | L14 | | 2026-12-23, pull request 805 (44f8777bd) |
 | L14 | The item browser and the Inventory | M | — | | 2026-12-22, pull request 794 (c8dc353c5) |
 | L15 | The Atlas | M | L14 | | 2026-12-22, pull request 802 (4399ffa3f) |
-| L16 | Disguises | M | L14 | | |
-| L17 | Prospero | M | L18 | | |
+| L16 | Disguises | M | L14 | | 2026-12-23, pull request 805 (44f8777bd) |
+| L17 | Prospero | M | L18 | | 2026-12-23, pull request 805 (44f8777bd) |
 | L18 | The Library browser, Files and Photos | L | — | | 2026-12-22, pull request 795 (699367273) |
-| L19 | The Scriptorium | M | L18 | | |
-| L20 | Scenarios and the Scenario Builder | M | L14 | | |
+| L19 | The Scriptorium | M | L18 | | 2026-12-23, pull request 805 (44f8777bd) |
+| L20 | Scenarios and the Scenario Builder | M | L14 | | 2026-12-23, pull request 805 (44f8777bd) |
 | L21 | Settings: the page, the registry and appearance | M | — | | 2026-12-22, pull request 795 (699367273) |
-| L22 | Settings: providers, profiles and plugins | L | L21 | | |
-| L23 | Settings: chat, memory, the Concierge and the system | XL | L21 | | |
-| L24 | Backup, restore, import and export | M | L21 | `!` | |
+| L22 | Settings: providers, profiles and plugins | L | L21 | | 2026-12-23, pull request 805 (44f8777bd) |
+| L23 | Settings: chat, memory, the Concierge and the system | XL | L21 | | 2026-12-23, pull request 805 (44f8777bd) |
+| L24 | Backup, restore, import and export | M | L21 | `!` | 2026-12-23, pull request 805 (44f8777bd) |
 | L25 | The setup wizard in Settings | M | L22 | | |
 | L26 | The Brahma Console | M | L6 | | |
 | L27 | Pascal's Workbench | L | L6 | | |
 | L28 | Calliope: specimens and the inspector | M | — | | 2026-12-22, pull request 793 (5975b7681) |
-| L29 | Calliope's Atelier | L | L28 | | |
+| L29 | Calliope's Atelier | L | L28 | | 2026-12-23, pull request 805 (44f8777bd) |
 | L30 | The Generate Image studio | S | — | | 2026-12-22, pull request 802 (4399ffa3f) |
 | L31 | Help | M | L3 | | |
 | L32 | Search & Replace, Profile and About | S | — | | 2026-12-22, pull request 802 (4399ffa3f) |
@@ -387,3 +387,6 @@ Opened by R0.2. One line for every change to `components/`, `hooks/`, `lib/hooks
 - 2026-12-22: the owner's disk filled with 24 lane worktrees at about 3 GB each. Thirteen finished worktrees were removed and idle ones stripped of `node_modules` and builds. At the owner's suggestion new worktrees are made with `.claude/plans/new-lane-worktree.sh`, which clones `node_modules` copy-on-write from the main checkout (about 200 MB); lanes use `npm install`, never `npm ci`, and delete `.next/cache` after a build.
 - 2026-12-22: the A7 follow-up (pull request 797, the editor as Lexical mounted without React) had two independent review passes. The first found one blocking defect (an empty document had no paragraph, so the first Enter and the block buttons were lost) and four lesser ones, all in the component around the mount, which the differential test did not exercise; the second confirmed all five fixed and nothing new blocking. It merges once it has `main` with 802 in it. A security finding from L9 (private, under `.claude/plans/`) waits for the owner.
 - 2026-12-22: the A7 follow-up merged by the coordinator (pull request 797, f15be357e) after two independent review passes and green CI on `main` with 802 in it. `qt-rich-editor` is Lexical mounted without React; the ProseMirror rich editor is deleted (ProseMirror stays for the code editor); eleven Lexical plugins are `registerX` functions in `lib/editor/lexical/plugins/` that both UIs call. What L3 and L8 must know, from the review: a host that hides only the editor (`@if`) must keep the component reference from `changed` and read `getMarkdown()` from that, since its `viewChild` is by then undefined; loading a new document into a focused editor keeps the focus; L8 calls `runDocumentFocus` with the component's `editor()`. L3 and L8 can start. Noted as flaky by the editor session: `web/e2e/l18/library.a11y.ts:36` (the Move dialog's "Top of the store" option not appearing within 10 seconds, once on each UI).
+- 2026-12-23: **Decided without the owner:** Document Mode's save conflict is fixed in both UIs (lane L8, in the shared `DocumentSaver`): after a 409 no automatic save runs until the person has chosen, where today the next blur or autosave silently overwrites text written elsewhere. Seven further React faults in the document pane that lose or alter text are not copied into Angular (issue 806). L8's toolbar (`qt-formatting-toolbar`) is the only one; L3 and L4 embed it.
+- 2026-12-23: L11, L13, L16, L17, L19, L20, L22, L23, L24 and L29 merged by the coordinator as one pull request (805, 44f8777bd), integrated on `port/wave-03` by a dedicated agent that resolved the New Chat form and Settings registry by hand and connected the hand-offs between the ten. L24 had an independent review (nothing blocking; four findings fixed in Angular; React's faults filed as issue 804). CI: the first run failed on a timer in L22's sortable list that fired after its page was gone (fixed); the second was cancelled at the end-to-end job's thirty-minute limit. **Decided without the owner:** the end-to-end job runs in three shards a UI (`.github/workflows/ci.yml`). 21 of 32 lanes are on `main`.
+- 2026-12-23: L3 (the Salon) is built and independently reviewed (sound; no server regression; four findings fixed on its branch, one of them a React fault that loses a typed line when Stop is pressed before the send arrives, added to issue 807 with the seven the lane found). It merges after it has `main` with 805 and the coordinator's conversation on V4test. Until L4 lands, Stop in an Angular chat pauses the room with no control to resume it.
