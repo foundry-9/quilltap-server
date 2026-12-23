@@ -6,6 +6,8 @@
 
 #### Features
 
+- The Salon in the Angular app (5.0 port, lane L3): a chat loads, streams and takes lines, with stop, regenerate, edit, delete, resend and re-attribute. The participant sidebar, Staff announcements, tool results and chat settings follow in lanes L4 to L7.
+
 - The end-to-end harness refuses and records every request a test server or its job child makes off the machine, and fails the test that caused it (5.0 port). Before, only the browser was blocked.
 - The New Character form, the AI Wizard, the optimizer, Summon From Lore and the SillyTavern chat import in the Angular app (5.0 port, lane L12).
 - The setup wizard in the Angular app, in Settings and as the third step of first run (5.0 port, lane L25).
