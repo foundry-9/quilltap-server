@@ -24,9 +24,17 @@ import type {
   CustomToolLibraryEntry,
   CustomToolLibraryError,
   CustomToolLibraryResponse,
-  MountAttachment,
-} from '@/lib/pascal/workbench'
-import { compareTitles } from '@/lib/utils/title-sort'
+} from '@/lib/pascal/workbench.types'
+import {
+  TIER_ADVISORY,
+  attachmentBadgeClass,
+  attachmentLabel,
+  collidingToolNames,
+  groupToolsByStore,
+  searchLibraryErrors,
+  searchLibraryTools,
+  storesOverRoster,
+} from '@/lib/ui/custom-tools/library'
 import { PageTitle } from '@/components/layout/PageTitle'
 
 interface WorkbenchLibraryProps {
@@ -34,41 +42,6 @@ interface WorkbenchLibraryProps {
   onCreate: (mountPointId?: string) => void
   /** Open the builder in create mode pre-filled from a serialized definition. */
   onDuplicate: (templateJson: string) => void
-}
-
-const TIER_ADVISORY =
-  'Nearest tier wins: character → participant → group → project → global. ' +
-  'A disabled definition at a nearer tier suppresses the name outward. ' +
-  'Which one a given chat deals depends on who is rolling.'
-
-function attachmentBadgeClass(kind: MountAttachment['kind']): string {
-  switch (kind) {
-    case 'general':
-      return 'qt-badge qt-badge-primary'
-    case 'character':
-      return 'qt-badge qt-badge-info'
-    case 'group':
-      return 'qt-badge qt-badge-secondary'
-    case 'project':
-      return 'qt-badge qt-badge-success'
-    case 'unattached':
-      return 'qt-badge qt-badge-outline'
-  }
-}
-
-function attachmentLabel(attachment: MountAttachment): string {
-  switch (attachment.kind) {
-    case 'general':
-      return 'The General Store'
-    case 'character':
-      return `${attachment.label}'s vault`
-    case 'group':
-      return `Group: ${attachment.label}`
-    case 'project':
-      return `Project: ${attachment.label}`
-    case 'unattached':
-      return 'Unattached'
-  }
 }
 
 export function WorkbenchLibrary({ onOpen, onCreate, onDuplicate }: Readonly<WorkbenchLibraryProps>) {
@@ -97,53 +70,15 @@ export function WorkbenchLibrary({ onOpen, onCreate, onDuplicate }: Readonly<Wor
   const errors = useMemo(() => libraryQuery.data?.errors ?? [], [libraryQuery.data])
 
   /** Tool names that exist in more than one store — the shadowing advisory. */
-  const collidingNames = useMemo(() => {
-    const byName = new Map<string, number>()
-    for (const tool of tools) byName.set(tool.name, (byName.get(tool.name) ?? 0) + 1)
-    return new Map([...byName].filter(([, count]) => count > 1))
-  }, [tools])
+  const collidingNames = useMemo(() => collidingToolNames(tools), [tools])
 
   /** Stores holding more tools than one chat's roster can seat. */
-  const overCapStores = useMemo(() => {
-    const byMount = new Map<string, { mountName: string; count: number }>()
-    for (const tool of tools) {
-      const entry = byMount.get(tool.mountPointId) ?? { mountName: tool.mountName, count: 0 }
-      entry.count += 1
-      byMount.set(tool.mountPointId, entry)
-    }
-    return [...byMount.values()].filter((s) => s.count > MAX_ROSTER_SIZE)
-  }, [tools])
+  const overCapStores = useMemo(() => storesOverRoster(tools), [tools])
 
-  const filteredTools = useMemo(() => {
-    const needle = search.trim().toLowerCase()
-    const matched = needle
-      ? tools.filter(
-          (t) =>
-            t.name.toLowerCase().includes(needle) ||
-            t.title.toLowerCase().includes(needle) ||
-            t.description.toLowerCase().includes(needle)
-        )
-      : tools
-    return [...matched].sort(
-      (a, b) => compareTitles(a.title, b.title) || compareTitles(a.mountName, b.mountName)
-    )
-  }, [tools, search])
+  const filteredTools = useMemo(() => searchLibraryTools(tools, search), [tools, search])
+  const filteredErrors = useMemo(() => searchLibraryErrors(errors, search), [errors, search])
 
-  const filteredErrors = useMemo(() => {
-    const needle = search.trim().toLowerCase()
-    return needle ? errors.filter((e) => e.definitionPath.toLowerCase().includes(needle)) : errors
-  }, [errors, search])
-
-  const groups = useMemo(() => {
-    if (!groupByStore) return null
-    const byStore = new Map<string, { mountName: string; tools: CustomToolLibraryEntry[] }>()
-    for (const tool of filteredTools) {
-      const entry = byStore.get(tool.mountPointId) ?? { mountName: tool.mountName, tools: [] }
-      entry.tools.push(tool)
-      byStore.set(tool.mountPointId, entry)
-    }
-    return [...byStore.entries()].sort((a, b) => compareTitles(a[1].mountName, b[1].mountName))
-  }, [filteredTools, groupByStore])
+  const groups = useMemo(() => (groupByStore ? groupToolsByStore(filteredTools) : null), [filteredTools, groupByStore])
 
   const handleDuplicate = async (tool: CustomToolLibraryEntry) => {
     try {

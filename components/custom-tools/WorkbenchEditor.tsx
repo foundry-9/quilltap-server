@@ -33,7 +33,6 @@ import { entityTabTitle } from '@/lib/workspace/tab-meta'
 import {
   TOOLS_FOLDER,
   TOOL_FILE_SUFFIX,
-  collectUnknownKeys,
   displayTitle,
   formatDefinitionIssues,
 } from '@/lib/pascal/custom-tool.types'
@@ -48,6 +47,7 @@ import {
   type ToolDraft,
   type WardrobeVantage,
 } from '@/lib/pascal/tool-draft'
+import { assessJsonText } from '@/lib/ui/custom-tools/definition-text'
 import { BuilderForm } from './BuilderForm'
 import { OutcomesSection } from './OutcomesSection'
 import { SideEffectsSection } from './SideEffectsSection'
@@ -79,25 +79,6 @@ function useDebounced<T>(value: T, delayMs: number): T {
     return () => clearTimeout(timer)
   }, [value, delayMs])
   return debounced
-}
-
-/** What the JSON editor's text amounts to: valid, or the issues against it. */
-function assessJsonText(text: string) {
-  const parsed = parseDefinitionText(text)
-  if (!parsed.ok && parsed.stage === 'json') {
-    return { valid: false as const, issues: [`Not valid JSON: ${parsed.reason}`], unknownKeys: [] as string[] }
-  }
-  if (!parsed.ok) {
-    return {
-      valid: false as const,
-      issues: parsed.error.issues.map(
-        (issue) => `${issue.path.length ? `${issue.path.join('.')}: ` : ''}${issue.message}`
-      ),
-      summary: formatDefinitionIssues(parsed.error),
-      unknownKeys: collectUnknownKeys(parsed.raw),
-    }
-  }
-  return { valid: true as const, issues: [] as string[], unknownKeys: collectUnknownKeys(parsed.raw) }
 }
 
 /** {@link apiErrorMessage} with the bench's own fallback. */

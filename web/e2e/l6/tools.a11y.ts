@@ -21,6 +21,8 @@ const KNOWN: readonly KnownFinding[] = [
     rule: 'label-content-name-mismatch',
     target: /qt-formatting-/,
     reason: 'The formatting toolbar on the page behind the dialog: a button reading "H1" is named "Heading 1 (H1)", in both UIs. L8 owns the toolbar.',
+    // axe reads only what is within the window, so it depends on where the page behind has scrolled to.
+    sometimes: true,
   },
   {
     state: 'the dice',
