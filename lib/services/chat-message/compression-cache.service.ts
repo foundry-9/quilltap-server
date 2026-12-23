@@ -22,7 +22,7 @@ import {
   applyContextCompression,
   CompressibleMessage,
 } from '@/lib/chat/context/compression'
-import { getErrorMessage, toError } from '@/lib/error-utils'
+import { toError } from '@/lib/error-utils'
 import { publicErrorMessage } from '@/lib/public-error-text'
 import { runStoppable } from '@/lib/process/stoppable-runs'
 
@@ -387,7 +387,7 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
       // This ensures the promise resolves, avoiding unhandled rejections
       const failureResult: ContextCompressionResult = {
         compressionApplied: false,
-        warnings: [`Compression failed: ${getErrorMessage(error)}`],
+        warnings: [`Compression failed: ${publicErrorMessage(error)}`],
       }
 
       // Update cache with failure result instead of deleting
