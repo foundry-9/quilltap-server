@@ -3,8 +3,8 @@
  * seat puts a face on from its card, changes it, takes it off, and the dialog
  * tells what it wore before; and a character arrives in one in New Chat.
  *
- * "A Change of Face" is opened from a participant card, and "Arrives as" is a
- * slot of New Chat's form, so on Angular these wait for those surfaces.
+ * "A Change of Face" is opened from a participant card, so on Angular its flow
+ * waits for the Salon.
  */
 
 import type { Page } from '@playwright/test';
@@ -77,8 +77,6 @@ test.describe('in the Salon', () => {
 });
 
 test.describe('in New Chat', () => {
-  notPortedYet('L2', 'New Chat, whose form holds a place for "Arrives as"');
-
   test('a character arrives in a disguise', async ({ page, instance }) => {
     await character(instance, ADA);
     await hang(instance, 'Count Orlov');

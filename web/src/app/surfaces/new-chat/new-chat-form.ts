@@ -26,6 +26,7 @@ import { RichEditor } from '../../editor/rich-editor';
 import { Icon } from '../../ui/icon';
 import { booleanCodec, persistentState } from '../../ui/persistent-state';
 import { NotPortedNotice } from '../../workspace/doors';
+import { DisguiseSelector } from '../disguises/disguise-selector';
 import { AutonomousRoomCard } from './autonomous-room-card';
 import { NewChatStore } from './new-chat-store';
 
@@ -42,14 +43,14 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
  * The slots of other lanes are marked in the template where React draws the
  * piece, each with what it reads and what it calls: subprompts (L11), the image
  * profile picker (L22), the off-duty hint (L5), the scenario select, its
- * browser and the Scenario Builder (L20), the outfit selector (L13), "Arrives
- * as" (L16), the date and time card (L23). The scenario text is the rich
+ * browser and the Scenario Builder (L20), the outfit selector (L13), the
+ * date and time card (L23). The scenario text is the rich
  * editor alone; the Markdown field's toolbar and source view are L8's.
  */
 @Component({
   selector: 'qt-new-chat-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AutonomousRoomCard, Icon, RichEditor],
+  imports: [AutonomousRoomCard, DisguiseSelector, Icon, RichEditor],
   host: { class: 'block new-chat-form space-y-6' },
   template: `
     <!-- Always shown: the connection profile and, with the picker folded, who
@@ -321,9 +322,16 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
           <!-- Slot, when there is a cast: OutfitSelector (components/wardrobe, L13), the LLM seats first
                and then the played ones; reads store.defaults()?.outfitModes and previousOutfits,
                answers with store.setOutfitSelections(selections). -->
-          <!-- Slot, when there is a cast: DisguiseSelector (components/disguises, L16), the same seats; reads
-               store.defaults()?.disguiseModes and previousDisguises, answers with
-               store.setDisguiseSelections(selections). -->
+          @if (arriving().length > 0) {
+            <qt-disguise-selector
+              [characters]="arriving()"
+              [defaultModes]="store.defaults()?.disguiseModes"
+              [previousDisguises]="store.defaults()?.previousDisguises"
+              [disabled]="store.creating()"
+              [projectId]="store.selectedProjectId()"
+              (selectionsChanged)="store.setDisguiseSelections($event)"
+            />
+          }
 
           @if (!isAutonomous()) {
             <div>
@@ -374,6 +382,13 @@ export class NewChatForm {
   protected readonly store = inject(NewChatStore);
   protected readonly state = this.store.state;
   private readonly notPorted = inject(NotPortedNotice);
+  /** The seats arriving: those the models play, then the operator's. */
+  protected readonly arriving = computed(() => {
+    const cast = this.store.selectedCharacters();
+    return [...cast.filter((seat) => seat.controlledBy !== 'user'), ...cast.filter((seat) => seat.controlledBy === 'user')].map(
+      ({ character }) => ({ id: character.id, name: character.name }),
+    );
+  });
   private readonly characterName = injectUserCharacterNames();
   private readonly editor = viewChild.required(RichEditor);
 

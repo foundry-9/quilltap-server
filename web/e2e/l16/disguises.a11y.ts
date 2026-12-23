@@ -2,8 +2,8 @@
  * axe over the Disguises (5.0 port, lane L16): the library at rest, in select
  * mode and finding nothing, a row's menu, the editor (new, refused, and an
  * existing disguise), the copy dialog, the folder picker, the transfer dialog,
- * a confirmation, the library at a phone's width; and, once their surfaces are
- * ported, A Change of Face and "Arrives as".
+ * a confirmation, the library at a phone's width; "Arrives as" in New Chat;
+ * and, once the Salon is ported, A Change of Face.
  */
 
 import type { Locator } from '@playwright/test';
@@ -111,8 +111,6 @@ test.describe('the library', () => {
 
 // Before the Salon's: the chat list behind the form must hold no chat, whose card has findings of its own.
 test.describe('in New Chat', () => {
-  notPortedYet('L2', 'New Chat, whose form holds a place for "Arrives as"');
-
   test('"Arrives as"', async ({ page, ui, instance }) => {
     await hang(instance, 'Count Orlov');
     await character(instance, ADA);
