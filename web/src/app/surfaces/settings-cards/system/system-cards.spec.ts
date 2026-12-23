@@ -340,6 +340,20 @@ describe('the pieces other lanes fill', () => {
     await until(() => expect(sent(requests, 'PUT', url)).toEqual([{ providerName: 'wire' }]));
   });
 
+  it('are named by the card from the moment they are on the page', async () => {
+    const named: string[] = [];
+    // Heard before the next tick, so this is the select as it was put there.
+    const watch = new MutationObserver(() => {
+      const select = document.querySelector('select');
+      if (select && named.length === 0) named.push([...select.labels].map((label) => label.textContent?.trim()).join());
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    const { until } = await mounted(WebSearchCard, quiet);
+    await until(() => expect(document.querySelector('select')).not.toBeNull());
+    watch.disconnect();
+    expect(named).toEqual(['Web search provider']);
+  });
+
   it('the state editor opens on the general tier, and is forgotten when it closes', async () => {
     const state = await mounted(GeneralStateCard, { 'GET /api/v1/settings/general-state': { state: { season: 'autumn' } } });
     state.element.querySelector('button')!.click();

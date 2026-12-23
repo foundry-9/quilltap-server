@@ -57,7 +57,8 @@ const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 /**
  * Wait until nothing on the page is still moving: a dialog half faded in
  * reads as low contrast. Animations that never end (a spinner) are not
- * waited for.
+ * waited for. A smooth scroll is: axe passes over what still lies under the
+ * edge of a pane, such as a settings card on its way into view.
  */
 async function settled(page: Page): Promise<void> {
   await page.evaluate(async () => {
@@ -66,6 +67,15 @@ async function settled(page: Page): Promise<void> {
       .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
       .map((animation) => animation.finished.catch(() => undefined));
     await Promise.all(ending);
+
+    let still = 0;
+    const moved = () => (still = 0);
+    document.addEventListener('scroll', moved, true);
+    while (still < 5) {
+      await new Promise(requestAnimationFrame);
+      still += 1;
+    }
+    document.removeEventListener('scroll', moved, true);
   });
 }
 

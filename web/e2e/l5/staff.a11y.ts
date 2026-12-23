@@ -150,7 +150,10 @@ test('the Storyteller’s board passes axe', async ({ page, ui, instance, provid
   provider.reply = (body) =>
     isTurn(body) && (body.messages ?? []).some((message) => messageText(message).includes('BID:')) ? 'BID: speak\nTIER: act\nPLAN: To move the chairs.' : '{}';
   await say(page, 'Who will begin?');
-  await expect(page.getByRole('region', { name: "The storyteller's board" }).getByText('To move the chairs.')).toHaveCount(2);
+  const board = page.getByRole('region', { name: "The storyteller's board" });
+  await expect(board.getByText('To move the chairs.')).toHaveCount(2);
   await quiet(page);
+  // Stop dims when the words are whole; the cards open when the stream has closed.
+  await expect(board.getByRole('checkbox', { name: /go ahead$/, disabled: false })).toHaveCount(2);
   await audit(page, ui, 'the board', KNOWN);
 });
