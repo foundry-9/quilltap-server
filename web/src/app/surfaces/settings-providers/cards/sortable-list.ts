@@ -176,7 +176,9 @@ export class SortableList {
       });
       return () => {
         cancelAnimationFrame(frame);
-        setTimeout(() => document.removeEventListener('click', swallowClick, true), 50);
+        // The document is held, not looked up again: this runs after the click that ends the drag, which may be after the page is gone.
+        const page = document;
+        setTimeout(() => page.removeEventListener('click', swallowClick, true), 50);
       };
     });
   }
