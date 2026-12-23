@@ -267,6 +267,7 @@ export class SalonView {
   });
 
   protected toMessage(messageId: string): void {
+    this.scroll.leaveFor();
     this.transcript()
       ?.element()
       .querySelector(`[data-message-id="${CSS.escape(messageId)}"]`)

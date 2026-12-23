@@ -121,6 +121,7 @@ export class MessageReveal {
       // The rows above are still being measured, so the row moves as it is scrolled to.
       if (Math.abs(offset) > 2 && container.scrollTop !== lastTop) {
         lastTop = container.scrollTop;
+        this.scroll.leaveFor();
         container.scrollTop += offset;
         return;
       }

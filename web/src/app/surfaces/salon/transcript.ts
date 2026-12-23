@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  afterRenderEffect,
   computed,
   inject,
   viewChild,
@@ -18,7 +19,7 @@ import { SalonSession } from './salon-session';
 import { injectPiecePorted } from './salon-places';
 import { SalonSlot } from './salon-slot';
 import { StreamingMessage } from './streaming-message';
-import { rowVirtualizer } from './transcript-virtualizer';
+import { rowTransform, rowVirtualizer } from './transcript-virtualizer';
 
 /**
  * The transcript: the port of `VirtualizedMessageList`. Only the rows near the
@@ -36,15 +37,16 @@ import { rowVirtualizer } from './transcript-virtualizer';
   host: { class: 'contents' },
   template: `
     <div class="qt-chat-messages-viewport">
-      <div #scroller class="qt-chat-messages">
+      <!-- One keeper of the place (AutoScroll): the browser's own anchoring is off. -->
+      <div #scroller class="qt-chat-messages" style="overflow-anchor: none">
         <div class="qt-chat-messages-list">
-          <div class="relative w-full" [style.height.px]="virtualizer.totalSize()">
+          <div #sizer class="relative w-full" [style.height.px]="virtualizer.totalSize()">
             @for (row of rows(); track row.item.id) {
               <div
                 #rowElement
                 class="absolute top-0 left-0 w-full"
                 [attr.data-index]="row.index"
-                [style.transform]="'translateY(' + row.start + 'px)'"
+                [style.transform]="transformOf(row.start)"
               >
                 @switch (row.item.kind) {
                   @case ('message') {
@@ -78,23 +80,25 @@ import { rowVirtualizer } from './transcript-virtualizer';
             }
           </div>
 
-          @if (streams.responding()) {
-            <qt-streaming-message
-              [character]="session.respondingCharacter()"
-              [content]="streams.streamingContent()"
-              [arriving]="streams.streaming()"
-              [reasoning]="session.showThinking() ? streams.streamingReasoning() : ''"
-              [batches]="session.tools.batches()"
-            />
-          }
-          @for (stream of streams.concurrentStreams(); track stream.participantId) {
-            <qt-streaming-message
-              [character]="session.shownCharacter(stream.participantId)"
-              [content]="stream.content"
-              [arriving]="stream.content.length > 0"
-            />
-          }
-          <div #end></div>
+          <div #tail class="space-y-4">
+            @if (streams.responding()) {
+              <qt-streaming-message
+                [character]="session.respondingCharacter()"
+                [content]="streams.streamingContent()"
+                [arriving]="streams.streaming()"
+                [reasoning]="session.showThinking() ? streams.streamingReasoning() : ''"
+                [batches]="session.tools.batches()"
+              />
+            }
+            @for (stream of streams.concurrentStreams(); track stream.participantId) {
+              <qt-streaming-message
+                [character]="session.shownCharacter(stream.participantId)"
+                [content]="stream.content"
+                [arriving]="stream.content.length > 0"
+              />
+            }
+            <div></div>
+          </div>
         </div>
       </div>
 
@@ -121,14 +125,18 @@ export class Transcript {
   protected readonly announcementsPorted = injectPiecePorted('announcement-group');
 
   private readonly scroller = viewChild.required<ElementRef<HTMLElement>>('scroller');
-  private readonly end = viewChild.required<ElementRef<HTMLElement>>('end');
+  private readonly sizer = viewChild.required<ElementRef<HTMLElement>>('sizer');
+  private readonly tail = viewChild.required<ElementRef<HTMLElement>>('tail');
   private readonly rowElements = viewChildren<ElementRef<HTMLElement>>('rowElement');
 
   protected readonly virtualizer = rowVirtualizer({
     scroller: () => this.scroller().nativeElement,
     keys: computed(() => this.session.renderItems().map((item) => item.id)),
     rowElements: () => this.rowElements().map((row) => row.nativeElement),
+    sizer: () => this.sizer().nativeElement,
+    placed: () => this.scroll.keep(),
   });
+  protected readonly transformOf = rowTransform;
 
   protected readonly rows = computed(() => {
     const items = this.session.renderItems();
@@ -144,15 +152,29 @@ export class Transcript {
   constructor() {
     this.scroll.connect({
       container: () => this.scroller().nativeElement,
-      end: () => this.end().nativeElement,
-      scrollToLastRow: () => {
-        const count = this.session.renderItems().length;
-        if (count > 0) this.virtualizer.scrollToIndex(count - 1, { align: 'end' });
+      tail: () => this.tail().nativeElement,
+      rowsBetween: (from, to) => this.virtualizer.rowsBetween(from, to).map(({ key, start, size }) => ({ key: String(key), start, size })),
+      rowOf: (key) => {
+        const row = this.virtualizer.rowOf(key);
+        return row && { key, start: row.start, size: row.size };
       },
       messageCount: () => this.session.renderMessages().length,
+      newestOwn: () => this.session.renderMessages().filter((message) => message.role === 'USER' && !message.systemSender).at(-1)?.id,
+      newestIsNote: () => !!this.session.renderMessages().at(-1)?.systemSender,
       loading: this.session.data.loading,
       responding: this.streams.responding,
       followReplies: () => this.session.settings()?.autoScrollOnResponseComplete ?? false,
+    });
+    // After each drawing that moves something, and not only the last of several:
+    // a reply goes from under the rows before its own row is there, and the
+    // browser brings the view up in between, which no reader asked for.
+    afterRenderEffect(() => {
+      this.virtualizer.rows();
+      this.virtualizer.totalSize();
+      this.streams.responding();
+      this.streams.streamingContent();
+      this.streams.concurrentStreams();
+      this.scroll.keep();
     });
   }
 
@@ -165,11 +187,12 @@ export class Transcript {
   scrollToMessage(messageId: string): boolean {
     const index = this.session.renderItems().findIndex((item) => renderItemMessageIds(item).includes(messageId));
     if (index < 0) return false;
+    this.scroll.leaveFor();
     this.virtualizer.scrollToIndex(index, { align: 'center' });
     return true;
   }
 
   scrollToEnd(): void {
-    this.end().nativeElement.scrollIntoView({ behavior: 'smooth' });
+    this.scroll.toBottom();
   }
 }
