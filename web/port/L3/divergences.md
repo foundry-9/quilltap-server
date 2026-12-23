@@ -1,0 +1,123 @@
+# L3 — The Salon: what the census still lists, where Angular differs from React, and what waits for other lanes
+
+The specs are in `web/src/app/surfaces/salon/` and `web/e2e/l3/`.
+
+## Census lines
+
+Each line is one the census prints for L3 (`npx tsx scripts/port-census.ts L3`), with its reason (spec 2 §5.9).
+
+Requested by another file of the port, outside the lane's directory (`web/src/app/data/salon-turn.ts` for the chat's and the turn's own requests):
+
+- `api: /api/v1/chats/[id]/messages` — `data/salon-turn.ts` asks it.
+- `api: /api/v1/chats/[id]?action=raise-hand` — `data/salon-turn.ts` asks it.
+- `api: /api/v1/chats/[id]?action=stop-turn` — `data/salon-turn.ts` asks it.
+- `api: /api/v1/chats/[id]?action=storyteller-run` — `data/salon-turn.ts` asks it.
+- `api: /api/v1/chats/[id]?action=visit` — `data/salon-turn.ts` asks it.
+- `api: /api/v1/messages` — `data/salon-turn.ts` asks it.
+- `api: /api/v1/messages/[id]` — `data/salon-turn.ts` asks it.
+- `api: /api/v1/messages/[id]?action=edit-impact` — `data/salon-turn.ts` asks it.
+- `api: /api/v1/messages/[id]?action=swipe` — `data/salon-turn.ts` asks it.
+- `api: /api/v1/files/[id]?action=thumbnail` — the picture on an Atlas chip's card, whose address `mention-chip.ts` builds in its template. `web/e2e/l15/chip.spec.ts` sees the picture.
+- `key: read chats.storytellerRound` — written and invalidated by `salon-session.ts` as the round's frames arrive; the board that reads it is L5's.
+
+Drawn by a shared piece already ported:
+
+- `hook: qt-chat-thinking` — `ui/thinking-block.ts` (L15).
+- `string: Thinking` — `ui/thinking-block.ts` (L15).
+- `string: Thinking…` — `ui/thinking-block.ts` (L15).
+- `hook: qt-thinking-indicator` — `ui/quill-animation.ts`.
+- `hook: qt-code-inline` — `editor/markdown/markdown-view.ts`.
+- `hook: qt-link` — `editor/markdown/markdown-view.ts`.
+- `hook: qt-popover` — the editor's typeaheads. `web/e2e/l3/around.spec.ts`, "the composer completes a name and an emoji", uses them.
+- `hook: qt-typeahead-menu` — the editor's typeaheads. `web/e2e/l3/around.spec.ts`, "the composer completes a name and an emoji", uses them.
+- `hook: qt-typeahead-option` — the editor's typeaheads. `web/e2e/l3/around.spec.ts`, "the composer completes a name and an emoji", uses them.
+- `hook: qt-typeahead-option-active` — the editor's typeaheads. `web/e2e/l3/around.spec.ts`, "the composer completes a name and an emoji", uses them.
+- `string: Missing document` — `editor/doc-ref/doc-ref-chip.ts`.
+- `string: Share` — `surfaces/library/full-screen-image-viewer.ts`, which frames the picture.
+- `string: Share…` — `surfaces/library/full-screen-image-viewer.ts`, which frames the picture.
+
+Lane L8's, which builds the formatting toolbar as `ui/formatting-toolbar.ts` (`components/chat/FormattingToolbar.tsx` and the two pickers it opens, `components/chat/char-insert/`), and Document Mode:
+
+- `hook: qt-chat-narration` — L8 (`ui/formatting-toolbar.ts`).
+- `hook: qt-formatting-button` — L8 (`ui/formatting-toolbar.ts`).
+- `hook: qt-formatting-button-active` — L8 (`ui/formatting-toolbar.ts`).
+- `string: /CODE` — L8 (`ui/formatting-toolbar.ts`).
+- `string: CODE` — L8 (`ui/formatting-toolbar.ts`).
+- `string: Code block` — L8 (`ui/formatting-toolbar.ts`).
+- `string: Indent list item` — L8 (`ui/formatting-toolbar.ts`).
+- `string: Outdent list item` — L8 (`ui/formatting-toolbar.ts`).
+- `string: Edit markdown source` — L8 (`ui/formatting-toolbar.ts`).
+- `string: Switch to rich text editor` — L8 (`ui/formatting-toolbar.ts`).
+- `string: Insert a symbol` — L8 (`ui/formatting-toolbar.ts`).
+- `string: Insert emoji` — L8 (`ui/formatting-toolbar.ts`).
+- `string: Insert a symbol (or type `\` and a name)` — L8 (`ui/formatting-toolbar.ts`).
+- `string: Insert emoji (or type `:` and a name)` — L8 (`ui/formatting-toolbar.ts`).
+- `string: Open another document` — the composer's document button while a document is open.
+- `shortcut: salon.toggle-focus` — a document's focus; the terminal's own is here.
+
+Lane L7's, in the slots `line-actions`, `scene-dividers`, `inspector-toggle`, `llm-inspector` and `cost-summary`:
+
+- `string: Close the scene through here` — L7, in this lane's slot.
+- `string: Dismiss everything before here` — L7, in this lane's slot.
+- `string: Dismiss everything before this message? Nothing in it will be filed to any history or closed scene, and the daily sweeps will pass over it.` — L7, in this lane's slot.
+- `string: Dismiss earlier messages` — L7, in this lane's slot.
+- `string: Everything before that message is dismissed.` — L7, in this lane's slot.
+- `string: The messages could not be dismissed` — L7, in this lane's slot.
+- `string: There is nothing in this chat to close yet.` — L7, in this lane's slot.
+- `string: LLM Inspector (` — L7, in this lane's slot.
+- `string: Toggle LLM Inspector` — L7, in this lane's slot.
+- `string: View LLM request/response logs` — L7, in this lane's slot.
+- `shortcut: salon.toggle-inspector` — L7, in this lane's slot.
+
+Lane L4's (`participants-toggle`) and L5's (`announcement-bar`, `concierge-badge`, the Call Board):
+
+- `string: Participants` — L4 or L5, in this lane's slot.
+- `hook: qt-call-board-header` — L4 or L5, in this lane's slot.
+- `hook: qt-chat-system-bar` — L4 or L5, in this lane's slot.
+- `hook: qt-chat-system-bar-expanded` — L4 or L5, in this lane's slot.
+- `string: Concierge:` — L4 or L5, in this lane's slot.
+
+Nothing to port:
+
+- `string: Estimated cost` — `TokenBadge` draws it only when given a cost, and no caller gives one.
+- `api: /api/v1/projects/[id]?action=get-background` — the project half of `useStoryBackground`, which only the project page (L17) uses; the error text is returned and never shown.
+- `key: read projects.background` — the project half of `useStoryBackground`, which only the project page (L17) uses; the error text is returned and never shown.
+- `string: Failed to load background` — the project half of `useStoryBackground`, which only the project page (L17) uses; the error text is returned and never shown.
+- `string: Project:` — `chat-breadcrumb.ts` writes it, joined to the name in a template expression.
+- `string: Persona` — a participant is always a character, so the first is never drawn; the second is a word of a comment.
+- `string: Read` — a participant is always a character, so the first is never drawn; the second is a word of a comment.
+- `string: Please select a participant` — the button that would say it is disabled until one is chosen.
+- `string: The New Chat dialog is not available here.` — the dialog is a root service here and always is.
+
+## What a person has written is not lost where React loses it
+
+Each has a spec, named here.
+
+1. **Opening another line's editor asks before it discards words not saved.** React swaps the editor, and the words are gone. `message-actions.spec.ts`, "asks before another editor takes the place of words not saved".
+2. **Words typed while an edit is being saved stay in the open editor.** React closes it when the save lands. `message-actions.spec.ts`, "stays open on words typed while the save was on its way".
+3. **Resend keeps what is already in the composer,** below the line that comes back. React writes over it. `message-actions.spec.ts`, "keeps the words already in the composer, below it".
+4. **Resend deletes a line that memories hang on, and keeps the memories.** The server answers such a delete with a question and deletes nothing; React takes the answer for a delete, so the line is sent again beside the first. `message-actions.spec.ts`, "really deletes a line that memories hang on, and keeps the memories".
+5. **A send that fails puts its words above those typed since.** React gives them back only to an empty composer. `turn-streams.spec.ts`, "puts the words above those typed since, losing neither".
+6. **The Markdown source view keeps its draft.** React saves none, and a reload loses it. `composer-state.spec.ts`, "are saved from the source view too, and carried between the two".
+7. **The end of a reply does not take the caret** from a line being edited, another field or an open dialog. React moves it to the composer 150 ms after a reply ends, so the rest of the sentence lands there, and Escape no longer closes the dialog. `message-row.spec.ts`, "keeps the caret in the line being edited when a reply ends".
+
+**The composer taken away in the middle of a sentence** (#671) keeps the sentence, saves it at once and has it again when it comes back: `composer.spec.ts`, "keeps the sentence when it is taken away in the middle of one, and has it when it comes back", and `composer-state.spec.ts`, "are saved by the waiting timer though the editor has been taken away".
+
+## Other differences
+
+- **A picture is drawn in the frame every full-screen picture shares** (`qt-full-screen-image-viewer`), so one whose file is gone shows the "missing" card, and a download that fails says so. A character who is both the first in the chat and the operator's is offered one album button, not two of the same.
+- **A code block is coloured by the renderer's highlighter,** not Prism's theme, as in every other view of the port.
+- **The Storyteller's round is read again when a bid or the round's opening arrives.** React folds each bid into the cached round with a function of the board's lane; L5 may do the same.
+- **The room's settings have one copy, the chat's own** (`room-controls.ts`). React keeps a second for each, which is how the two came apart in bug 123 and #262.
+
+## Until the other lanes land
+
+The registries in `salon-pieces.ts` name every slot and dialog, its lane and its inputs. What a person sees meanwhile:
+
+- **Staff announcements are drawn in full, in the column** (L5: the folded chips, the bar at the head of an open one, and the Call Board beside the lines). None is hidden. The two flows of `web/e2e/l9/` that start from a folded announcement are declared `notPortedYet` on L5.
+- **A tool's result, and what a tool is doing, is a sentence that says it is not ported** (L6). So is a turn carried by the Courier (L5).
+- **The formatting toolbar** (`components/chat/FormattingToolbar.tsx`) is L8's; composition mode has an empty slot (`formatting-toolbar`) over the composer.
+- **The sidebar, the Green Room, the portrait beside the composer, the speaker selector and the raised hand's chip** are empty (L4). Skip says it is not ported. A chat where the operator plays nobody has no composer, and L4's notice will stand in its place.
+- **A file the server already has** is let go, and a notice says so, until `FileConflictDialog` (L8).
+- **`qtap://` links and diagrams** in a message are drawn by whoever provides `DOCUMENT_EMBEDS` (L24, L8): inert links and code blocks until then.
+- **Disguises** (`SALON_DISGUISES`): every seat goes by its own name and face until L16's ledger is bound to it.

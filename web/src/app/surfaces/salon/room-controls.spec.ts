@@ -1,9 +1,11 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { clearBody } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
 import { fakeSession } from '../../testing/workspace';
+import { NewChatDialogs } from '../new-chat/new-chat-dialogs';
 import { RoomControls } from './room-controls';
 import { SALON_PROVIDERS } from './salon-session';
 import { CHAT_ID, SalonServer, connectSession, openSalon, seat } from './testing';
@@ -46,6 +48,20 @@ describe('RoomControls', () => {
       { chat: { isPaused: true } },
       { chat: { isPaused: false }, turnMode: 'turns' },
     ]);
+  });
+
+  it('continues elsewhere with the same company, the operator’s own character ticked as theirs', async () => {
+    const { host } = await open(new SalonServer([], { projectId: 'p-1' } as object));
+    const openFrom = vi.spyOn(TestBed.inject(NewChatDialogs), 'openFrom').mockImplementation(() => {});
+    host.controls.continueElsewhere();
+    expect(openFrom.mock.calls[0][0]).toMatchObject({
+      continuationFromChatId: CHAT_ID,
+      projectId: 'p-1',
+      characterName: 'Percival Quoin',
+      initialSelectedCharacterIds: ['character-seat-percival'],
+      initialUserCharacterIds: ['character-seat-ada'],
+      autonomous: false,
+    });
   });
 
   it('asks before a character is removed', async () => {

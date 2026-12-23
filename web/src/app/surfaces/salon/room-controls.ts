@@ -3,6 +3,7 @@ import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core'
 import { JOB_TYPE_ACTIVITY } from '@/lib/background-jobs/activity-kinds';
 import { notifyQueueChange } from '@/lib/background-jobs/queue-status';
 import { patchChat, putChatUpdate, type ChatPatch } from '@/lib/chat/patch-chat';
+import { getConciergeState } from '@/lib/concierge/chat-override';
 import { orderProfilesByChatUse } from '@/lib/llm/profile-usage';
 import { ApiFetchError, apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import type { BackgroundJobType } from '@/lib/schemas/job.types';
@@ -18,6 +19,7 @@ import { readSalonChat } from '../../data/salon-turn';
 import { DialogService } from '../../ui/dialog.service';
 import { ToastService } from '../../ui/toast.service';
 import { injectWorkspaceNavigate } from '../../workspace/workspace-navigate';
+import { injectNewChatDialog } from '../new-chat/new-chat-dialogs';
 import { SalonSession } from './salon-session';
 
 const TALKATIVENESS_DEBOUNCE_MS = 400;
@@ -58,6 +60,7 @@ export class RoomControls {
   private readonly dialogs = inject(DialogService);
   private readonly realtime = inject(RealtimeService);
   private readonly navigate = injectWorkspaceNavigate();
+  private readonly newChat = injectNewChatDialog();
   private readonly talk = new Map<string, ReturnType<typeof setTimeout>>();
   /** The character whose repainted portrait is awaited; given up after two minutes. */
   private readonly avatarWatch = signal<{ characterId: string; before: string | null; until: number } | null>(null);
@@ -174,6 +177,34 @@ export class RoomControls {
     } catch (err) {
       this.toasts.error(apiErrorMessage(err, 'Failed to toggle agent mode'));
     }
+  }
+
+  /**
+   * Continue Elsewhere: the New Chat dialog, filled from this chat. Every
+   * present seat the operator plays goes along ticked, or, where there is none,
+   * the seats they have taken over. A room is continued as a room.
+   */
+  continueElsewhere(): void {
+    const chat = this.session.chat();
+    if (!chat) return;
+    const autonomous = this.session.isAutonomousRoom();
+    const present = chat.participants.filter((p) => p.type === 'CHARACTER' && !p.removedAt && p.character?.id);
+    const owned = present.filter((p) => p.controlledBy === 'user');
+    const takenOver = present.filter((p) => this.session.impersonatingParticipantIds().includes(p.id));
+    const played = autonomous ? [] : owned.length > 0 ? owned : takenOver;
+    const others = present.filter((p) => !played.includes(p));
+    this.newChat({
+      characterId: others[0]?.character?.id,
+      characterName: others[0]?.character?.name,
+      projectId: chat.projectId ?? undefined,
+      continuationFromChatId: chat.id,
+      initialSelectedCharacterIds: others.map((p) => p.character!.id),
+      initialUserCharacterIds: played.map((p) => p.character!.id),
+      autonomous,
+      initialImageProfileId: chat.imageProfileId ?? null,
+      initialAvatarGenerationEnabled: chat.avatarGenerationEnabled ?? false,
+      initialConciergeState: getConciergeState(chat),
+    });
   }
 
   private openTasksQueue(queued: BackgroundJobType) {
