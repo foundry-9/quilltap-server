@@ -11,12 +11,8 @@
  */
 
 import { type ReactNode } from 'react'
+import { clampRowDivider, ROW_DIVIDER_BOUNDS } from '@/lib/ui/document-mode/pane-dividers'
 import { useResizableDivider } from './useResizableDivider'
-
-const MIN_PANE_PX = 200
-const ABSOLUTE_MIN_PCT = 20
-const ABSOLUTE_MAX_PCT = 80
-const VERTICAL_BOUNDS = { min: ABSOLUTE_MIN_PCT, max: ABSOLUTE_MAX_PCT }
 
 interface RightPaneVerticalSplitProps {
   /** Top pane height as a percentage of the right-pane height (20-80). */
@@ -25,18 +21,6 @@ interface RightPaneVerticalSplitProps {
   onPositionChange: (position: number) => void
   topContent: ReactNode
   bottomContent: ReactNode
-}
-
-function clampPercentage(rawPercentage: number, containerHeight: number): number {
-  if (containerHeight <= 0) {
-    return Math.max(ABSOLUTE_MIN_PCT, Math.min(ABSOLUTE_MAX_PCT, Math.round(rawPercentage)))
-  }
-  const minTopPct = (MIN_PANE_PX / containerHeight) * 100
-  const maxTopPct = 100 - (MIN_PANE_PX / containerHeight) * 100
-  const lower = Math.max(ABSOLUTE_MIN_PCT, minTopPct)
-  const upper = Math.min(ABSOLUTE_MAX_PCT, maxTopPct)
-  const clamped = Math.max(lower, Math.min(upper, rawPercentage))
-  return Math.round(clamped)
 }
 
 export default function RightPaneVerticalSplit({
@@ -49,8 +33,8 @@ export default function RightPaneVerticalSplit({
     axis: 'y',
     position,
     onPositionChange,
-    clamp: clampPercentage,
-    bounds: VERTICAL_BOUNDS,
+    clamp: clampRowDivider,
+    bounds: ROW_DIVIDER_BOUNDS,
   })
 
   return (
@@ -66,8 +50,8 @@ export default function RightPaneVerticalSplit({
         aria-label="Resize document and terminal panes"
         aria-orientation="horizontal"
         aria-valuenow={splitPos}
-        aria-valuemin={ABSOLUTE_MIN_PCT}
-        aria-valuemax={ABSOLUTE_MAX_PCT}
+        aria-valuemin={ROW_DIVIDER_BOUNDS.min}
+        aria-valuemax={ROW_DIVIDER_BOUNDS.max}
         tabIndex={0}
         onKeyDown={handleKeyDown}
       >

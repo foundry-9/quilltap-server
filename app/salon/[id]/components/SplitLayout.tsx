@@ -17,6 +17,7 @@
 
 import { type CSSProperties, type ReactNode } from 'react'
 import RightPaneVerticalSplit from './RightPaneVerticalSplit'
+import { clampColumnDivider, COLUMN_DIVIDER_BOUNDS } from '@/lib/ui/document-mode/pane-dividers'
 import { useResizableDivider } from './useResizableDivider'
 
 interface SplitLayoutProps {
@@ -37,20 +38,6 @@ interface SplitLayoutProps {
   terminalContent: ReactNode | null
 }
 
-const DIVIDER_BOUNDS = { min: 20, max: 80 }
-
-function clampDividerPosition(rawPercentage: number, containerWidth: number): number {
-  if (containerWidth <= 0) {
-    return Math.max(20, Math.min(80, Math.round(rawPercentage)))
-  }
-
-  const minChatPercent = (320 / containerWidth) * 100
-  const maxChatPercent = 100 - (360 / containerWidth) * 100
-  const clamped = Math.max(minChatPercent, Math.min(maxChatPercent, rawPercentage))
-
-  return Math.max(20, Math.min(80, Math.round(clamped)))
-}
-
 export default function SplitLayout({
   mode,
   dividerPosition,
@@ -65,8 +52,8 @@ export default function SplitLayout({
     axis: 'x',
     position: dividerPosition,
     onPositionChange: onDividerPositionChange,
-    clamp: clampDividerPosition,
-    bounds: DIVIDER_BOUNDS,
+    clamp: clampColumnDivider,
+    bounds: COLUMN_DIVIDER_BOUNDS,
     keyboardEnabled: mode === 'split',
   })
 

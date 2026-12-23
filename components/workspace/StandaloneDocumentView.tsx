@@ -26,7 +26,6 @@ import {
   absorbsFirstChange,
   DocumentSaver,
   documentWriteOutcome,
-  keepaliveFits,
   refusalMessage,
   type DocumentChangeOrigin,
 } from '@/components/chat/hooks/document-saver'
@@ -37,32 +36,8 @@ import { useTabCloseGuard } from '@/components/workspace/useTabCloseGuard'
 import { useTabTitle } from '@/components/workspace/useTabTitle'
 import { entityTabTitle } from '@/lib/workspace/tab-meta'
 import { showErrorToast } from '@/lib/toast'
-import { errorSentence } from '@/lib/api/contract/errors'
 import { getErrorMessage } from '@/lib/error-utils'
-
-const JSON_HEADERS = { 'Content-Type': 'application/json' }
-
-async function postDocumentsAction(action: string, body: unknown, keepalive = false): Promise<Response> {
-  const json = JSON.stringify(body)
-  return fetch(`/api/v1/documents?action=${action}`, {
-    method: 'POST',
-    headers: JSON_HEADERS,
-    body: json,
-    keepalive: keepalive && keepaliveFits(json),
-  })
-}
-
-/** The failed response's sentence (`errorSentence`), if it carries one. */
-async function responseError(res: Response, fallback: string): Promise<string> {
-  try {
-    const data = await res.json()
-    const sentence = errorSentence(data)
-    if (sentence) return sentence
-  } catch {
-    // Non-JSON body — use the fallback.
-  }
-  return fallback
-}
+import { postDocumentsAction, responseError } from '@/lib/ui/document-mode/standalone-document-api'
 
 export function StandaloneDocumentView({ payload }: { payload: DocumentStandaloneTabPayload }) {
   const { openTab } = useWorkspace()

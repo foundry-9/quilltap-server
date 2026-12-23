@@ -16,7 +16,6 @@ import { Icon } from '@/components/ui/icon'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard'
 import { useShare } from '@/hooks/useShare'
-import { mimeTypeForName } from '@/lib/folder-browser/preview-kind'
 import DocumentGutter, { type LinePosition } from './DocumentGutter'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
@@ -28,7 +27,6 @@ import { CheckListPlugin } from '@lexical/react/LexicalCheckListPlugin'
 import { TablePlugin } from '@lexical/react/LexicalTablePlugin'
 import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import YAML from 'yaml'
 import { composerTheme } from '@/components/chat/lexical/theme'
 import { MarkdownBridgePlugin, COMPOSER_TRANSFORMERS } from '@/components/chat/lexical/plugins/MarkdownBridgePlugin'
 import { FormattingCommandPlugin } from '@/components/chat/lexical/plugins/FormattingCommandPlugin'
@@ -42,7 +40,6 @@ import FormattingToolbar from '@/components/chat/FormattingToolbar'
 import DocumentChangeTracker from './DocumentChangeTracker'
 import DocumentFocusPlugin from './DocumentFocusPlugin'
 import { showConfirmation } from '@/lib/alert'
-import { formatQtapUri } from '@/lib/doc-edit/qtap-uri'
 import { showSuccessToast } from '@/lib/toast'
 import { useWorkspaceTabId } from '@/components/workspace/workspace-tab-context'
 import { activateOnKey } from '@/components/ui/activate-on-key'
@@ -51,6 +48,15 @@ import type { ActiveDocument, DocumentMode, FocusRequest } from './hooks/useDocu
 import type { DocumentChangeOrigin } from './hooks/document-saver'
 import { documentEditorKind, documentTypeLabel, focusLineInText } from './document-editor-kind'
 import { DOCUMENT_EDITOR_NODES, frontmatterLineCount } from './markdown-source-lines'
+import {
+  CODE_EDITOR_EMIT_MS,
+  countWords,
+  documentPaneUri,
+  documentShareName,
+  extractFrontmatter,
+  frontmatterValueToText,
+  toChipValues,
+} from '@/lib/ui/document-mode/pane'
 import DocumentDiagramEditor from './DocumentDiagramEditor'
 import dynamic from 'next/dynamic'
 
@@ -88,104 +94,6 @@ interface DocumentPaneProps {
   focusRequest?: FocusRequest | null
   onFocusResolved?: (pixelTop: number) => void
   onFocusProcessed?: () => void
-}
-
-/**
- * Word count utility
- */
-function countWords(text: string): number {
-  const trimmed = text.trim()
-  if (!trimmed) return 0
-  return trimmed.split(/\s+/).length
-}
-
-/** How long the code editor waits after typing before handing the text up; the document's own autosave waits after that. */
-const CODE_EDITOR_EMIT_MS = 150
-
-interface ExtractedFrontmatter {
-  rawBlock: string | null
-  body: string
-  data: Record<string, unknown>
-}
-
-function parseLooseFrontmatterData(yamlContent: string): Record<string, unknown> {
-  const data: Record<string, unknown> = {}
-  for (const line of yamlContent.split('\n')) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith('#')) continue
-    const colonIndex = trimmed.indexOf(':')
-    if (colonIndex === -1) continue
-
-    const key = trimmed.slice(0, colonIndex).trim()
-    const value = trimmed.slice(colonIndex + 1).trim()
-    if (!key) continue
-    data[key] = value || '\u2014'
-  }
-  return data
-}
-
-function extractFrontmatter(content: string): ExtractedFrontmatter {
-  const match = content.match(/^---\n([\s\S]*?)\n---(?:\n|$)/)
-  if (!match) {
-    return {
-      rawBlock: null,
-      body: content,
-      data: {},
-    }
-  }
-
-  const rawBlock = match[0]
-  const yamlContent = match[1]
-  const body = content.slice(rawBlock.length)
-
-  try {
-    const parsed = YAML.parse(yamlContent)
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return {
-        rawBlock,
-        body,
-        data: parsed as Record<string, unknown>,
-      }
-    }
-  } catch {
-    // If YAML parsing fails, fall back to a line-based view so metadata still appears.
-  }
-
-  return {
-    rawBlock,
-    body,
-    data: parseLooseFrontmatterData(yamlContent),
-  }
-}
-
-function frontmatterValueToText(value: unknown): string {
-  if (value === null || value === undefined) return '\u2014'
-  if (typeof value === 'string') return value
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
-  try {
-    return JSON.stringify(value)
-  } catch {
-    return String(value)
-  }
-}
-
-function toChipValues(value: unknown): string[] | null {
-  if (Array.isArray(value)) {
-    return value
-      .map((item) => frontmatterValueToText(item).trim())
-      .filter(Boolean)
-  }
-
-  if (typeof value !== 'string') return null
-  const trimmed = value.trim()
-  if (!trimmed.startsWith('[') || !trimmed.endsWith(']')) return null
-
-  const inlineItems = trimmed.slice(1, -1)
-    .split(',')
-    .map((item) => item.trim().replace(/^['"]|['"]$/g, ''))
-    .filter(Boolean)
-
-  return inlineItems.length > 0 ? inlineItems : null
 }
 
 function FrontmatterTable({ data }: { data: Record<string, unknown> }) {
@@ -426,10 +334,7 @@ export default function DocumentPane({
   // Share hands over the text on screen, saved or not, under the file's own
   // name. Everything this pane edits is text, whatever its extension says.
   const share = useShare()
-  const shareFilename = document.filePath.split('/').pop() || document.displayTitle
-  const shareMimeType = mimeTypeForName(shareFilename) === 'application/octet-stream'
-    ? 'text/plain'
-    : mimeTypeForName(shareFilename)
+  const { filename: shareFilename, mimeType: shareMimeType } = documentShareName(document)
   // Gutter state — populated by DocumentChangeTracker plugin
   const [changedLines, setChangedLines] = useState<Set<number>>(new Set())
   const [linePositions, setLinePositions] = useState<LinePosition[]>([])
@@ -480,22 +385,15 @@ export default function DocumentPane({
     () => countWords(isMarkdown ? currentBodyContent : document.content),
     [isMarkdown, currentBodyContent, document.content],
   )
-  const documentUri = useMemo(() => {
-    if (document.scope === 'project' || document.scope === 'general') {
-      return formatQtapUri({
-        scope: document.scope,
-        path: document.filePath,
-      })
-    }
-
-    // The address a person reads names the store; the id the row records is
-    // the fallback when the name is not known.
-    return formatQtapUri({
-      scope: 'document_store',
-      mountPoint: (document.mountPointName ?? document.mountPoint)?.trim() || 'self',
-      path: document.filePath,
-    })
-  }, [document.scope, document.mountPoint, document.mountPointName, document.filePath])
+  const documentUri = useMemo(
+    () => documentPaneUri({
+      scope: document.scope,
+      mountPoint: document.mountPoint,
+      mountPointName: document.mountPointName,
+      filePath: document.filePath,
+    }),
+    [document.scope, document.mountPoint, document.mountPointName, document.filePath],
+  )
 
   // Stable callbacks for DocumentChangeTracker — avoid re-registering the update listener
   const handleChangedLines = useCallback((lines: Set<number>) => {

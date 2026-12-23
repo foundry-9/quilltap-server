@@ -22,9 +22,11 @@
 
 import { useEffect, useRef } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { $getRoot, type EditorState } from 'lexical'
-import { changedBlockIndices } from '@/lib/doc-edit/line-diff'
-import type { LinePosition } from './DocumentGutter'
+import {
+  readBlockTexts,
+  registerDocumentChangeTracker,
+  type LinePosition,
+} from '@/lib/editor/lexical/plugins/document-change-tracker'
 
 interface DocumentChangeTrackerProps {
   /** Content at document open / last save, used as diff baseline */
@@ -35,25 +37,12 @@ interface DocumentChangeTrackerProps {
   onLinePositions: (positions: LinePosition[], totalHeight: number) => void
 }
 
-/**
- * Read the block text contents of a Lexical editor state.
- */
-function readBlockTexts(editorState: EditorState): string[] {
-  let blockTexts: string[] = []
-  editorState.read(() => {
-    const root = $getRoot()
-    blockTexts = root.getChildren().map((node) => node.getTextContent())
-  })
-  return blockTexts
-}
-
 export default function DocumentChangeTracker({
   baselineContent,
   onChangedLines,
   onLinePositions,
 }: DocumentChangeTrackerProps) {
   const [editor] = useLexicalComposerContext()
-  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Baseline stored as block-level text array (same format as current block texts)
   const baselineBlockTextsRef = useRef<string[]>([])
 
@@ -69,58 +58,11 @@ export default function DocumentChangeTracker({
   }, [baselineContent, editor, onChangedLines])
 
   useEffect(() => {
-    const unregister = editor.registerUpdateListener(({ editorState }) => {
-      // Clear any pending debounce
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current)
-      }
-
-      debounceTimerRef.current = setTimeout(() => {
-        const blockTexts = readBlockTexts(editorState)
-
-        const baselineTexts = baselineBlockTextsRef.current
-
-        // Diff the current blocks against the baseline with a real line diff, so
-        // only blocks that are genuinely new or modified are marked — a block
-        // inserted or removed above no longer shifts everything below into the
-        // changed set.
-        const changedSet = changedBlockIndices(baselineTexts, blockTexts)
-
-        onChangedLines(changedSet)
-
-        // Measure DOM positions after the read, using rAF to ensure DOM is up to date.
-        // Positions are computed relative to the root element's top so they align
-        // with the gutter (a sibling in the same scroll container).
-        requestAnimationFrame(() => {
-          const rootElement = editor.getRootElement()
-          if (!rootElement) {
-            return
-          }
-
-          const rootRect = rootElement.getBoundingClientRect()
-          const children = Array.from(rootElement.children) as HTMLElement[]
-          const positions: LinePosition[] = children.map((child, index) => {
-            const childRect = child.getBoundingClientRect()
-            return {
-              index,
-              top: childRect.top - rootRect.top + rootElement.scrollTop,
-              height: childRect.height,
-            }
-          })
-
-          const totalHeight = rootElement.scrollHeight
-
-          onLinePositions(positions, totalHeight)
-        })
-      }, 300)
+    return registerDocumentChangeTracker(editor, {
+      getBaselineTexts: () => baselineBlockTextsRef.current,
+      onChangedLines,
+      onLinePositions,
     })
-
-    return () => {
-      unregister()
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current)
-      }
-    }
   }, [editor, onChangedLines, onLinePositions])
 
   return null
