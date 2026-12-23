@@ -159,6 +159,19 @@ describe('qt-project-detail', () => {
     expect(text(bed.element)).toContain('Shows the most recent background from any chat in this project.');
   });
 
+  it('says what each setting does, in React’s words', async () => {
+    const bed = await show(projectServer().routes);
+    const words = text(bed.element).replace(/ (?=[?:.,])/g, '');
+    for (const sentence of [
+      "Vet looked-up answers in this project's chats against what the character actually knew this turn. On enables it for every chat here; individual chats may still overrule.",
+      "in this project's chats. Leave on inherit to use the engine named under Settings → Games & Tools → Brahma Console.",
+      "tool sends its queries through in this project's chats. A chat may name its own; leave on inherit to use the one named under Settings → Games & Tools → Web Search Provider. Should it lack a key or fail, the next in line is tried. A profile's native web search ignores this.",
+      "Image generation profile for new chats in this project. Overrides both the global default and character defaults, and paints the story backgrounds of any chat here that has no profile of its own, ahead of the Story Backgrounds card's choice.",
+    ]) {
+      expect(words).toContain(sentence);
+    }
+  });
+
   it('puts a select back when its save is refused', async () => {
     const bed = await show({
       ...projectServer({ defaultAgentModeEnabled: false }).routes,
