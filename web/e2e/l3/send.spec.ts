@@ -14,7 +14,7 @@ const OPENING = 'The kettle is on.';
 /** Plain words, a name still being completed, an emoji's, and a slash. */
 const LINES = ['One.', 'A second line, rather longer.', 'Three, for @Perc', 'Four :smi', 'Five, and/or six'];
 
-async function pressAfter(wait: number, { page, instance, provider }: { page: Page; instance: Instance; provider: ProviderStandIn }) {
+async function press(when: 'lit' | 'at once', { page, instance, provider }: { page: Page; instance: Instance; provider: ProviderStandIn }) {
   const chatId = await makeChat(instance, 'One Press');
   speak(provider, OPENING, 'Quite so.');
   await openChat(page, chatId, OPENING);
@@ -23,7 +23,7 @@ async function pressAfter(wait: number, { page, instance, provider }: { page: Pa
     await composer(page).click();
     const at = (await sendButton(page).boundingBox())!;
     await page.keyboard.type(words);
-    if (wait > 0) await page.waitForTimeout(wait);
+    if (when === 'lit') await expect(sendButton(page)).toBeEnabled();
     await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
     await expect(line(page, words)).toHaveCount(1);
     await expect(composer(page)).toHaveText('');
@@ -31,15 +31,15 @@ async function pressAfter(wait: number, { page, instance, provider }: { page: Pa
   }
 }
 
-test('a click on Send sends the line, at a person’s pace', async ({ page, instance, provider }) => {
-  await pressAfter(250, { page, instance, provider });
+test('a click on Send sends the line, once it is lit', async ({ page, instance, provider }) => {
+  await press('lit', { page, instance, provider });
 });
 
 test.describe('straight after the last letter', () => {
   recordedDifference('React lights Send 100 ms after the last letter, and a click before that is lost (web/port/L3/divergences.md, "Send is lit")');
 
   test('a click on Send sends the line', async ({ page, instance, provider }) => {
-    await pressAfter(0, { page, instance, provider });
+    await press('at once', { page, instance, provider });
   });
 });
 
