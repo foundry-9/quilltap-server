@@ -26,7 +26,7 @@ import type { RoleplayTemplate } from '@/lib/schemas/template.types';
 import { resolveChatSetting } from '@/lib/settings/chat-ladder';
 import { greenRoomReducer, NO_GREEN_ROOMS } from '@/lib/ui/salon/green-room';
 import { groupToolMessagesIntoAssistants } from '@/lib/ui/salon/group-tool-messages';
-import { buildRenderItems, insertGreenRoomItems } from '@/lib/ui/salon/announcement-render-items';
+import { buildBoardRenderItems, buildRenderItems, insertGreenRoomItems, isNotice } from '@/lib/ui/salon/announcement-render-items';
 import { postChatAction } from '@/lib/ui/salon/chat-actions';
 import { describeRetryRefusal, retryUncensoredTurnUrl } from '@/lib/ui/salon/concierge-retry';
 import { resolveMessageAvatar } from '@/lib/ui/salon/message-avatar';
@@ -43,10 +43,12 @@ import {
 import { isMessageVisibleToOperator, isOperatorAuthoredAnnouncement } from '@/lib/ui/salon/whisper-visibility';
 import type { CharacterData, Message } from '@/lib/ui/salon/types';
 import { withDisguisedFace } from '@/lib/ui/disguises/ledger-overlay';
+import { withBid, type StorytellerRoundResponse } from '@/lib/ui/salon/storyteller-board';
 import { toTurnEvents } from '@/lib/ui/salon/turn-events';
 import { isOffSceneMentionIntroduction } from '@/lib/services/host-notifications/off-scene-kinds';
 
 import { injectChatSettings } from '../../data/chat-settings';
+import { retryPictureUncensored } from '../../data/salon-staff';
 import { injectRoleplayTemplates } from '../../data/profiles';
 import { RealtimeService } from '../../data/realtime.service';
 import { ToastService } from '../../ui/toast.service';
@@ -60,6 +62,7 @@ import { Regeneration } from './regeneration';
 import { SalonDialogs } from './salon-dialogs';
 import { SalonPictures } from './salon-pictures';
 import { TurnStreams, type Submission, type TurnStreamHost } from './turn-streams';
+import { CallBoard } from '../salon-staff/call-board-state';
 
 /**
  * Whether a person is writing somewhere already, or has a dialog open. The end
@@ -88,6 +91,8 @@ export class SalonSession {
   readonly composer = inject(ComposerState);
   readonly regeneration = inject(Regeneration);
   readonly actions = inject(MessageActions);
+  /** Staff announcements beside the lines, where the chat is wide enough (L5). */
+  readonly callBoard = inject(CallBoard);
   private readonly toasts = inject(ToastService);
   private readonly queryClient = inject(QueryClient);
   private readonly realtime = inject(RealtimeService);
@@ -180,7 +185,9 @@ export class SalonSession {
   });
   readonly renderItems = computed(() =>
     insertGreenRoomItems(
-      buildRenderItems(this.renderMessages(), this.expandedAnnouncements() as Set<string>),
+      this.callBoard.on()
+        ? buildBoardRenderItems(this.renderMessages())
+        : buildRenderItems(this.renderMessages(), this.expandedAnnouncements() as Set<string>),
       this.greenRooms().rooms.filter((room) => room.docked),
     ),
   );
@@ -328,7 +335,13 @@ export class SalonSession {
     void this.data.fetchChatMemoryCount();
   }
 
+  /** Open or fold away an announcement: on the Call Board its entry there, else its chip in the column. */
   toggleAnnouncement(messageId: string): void {
+    const message = this.callBoard.on() ? this.messages().find((m) => m.id === messageId) : undefined;
+    if (message && isNotice(message)) {
+      this.callBoard.toggleNotice(messageId, document.getElementById(`message-${messageId}`));
+      return;
+    }
     this.expandedAnnouncements.update((open) => {
       const next = new Set(open);
       if (!next.delete(messageId)) next.add(messageId);
@@ -410,9 +423,33 @@ export class SalonSession {
       notifyQueueChange();
       this.watchBackground();
     } catch (err) {
-      const code = err instanceof ApiFetchError && err.status === 409 ? (err.info as { error?: unknown } | null)?.error : null;
-      this.toasts.error(describeRetryRefusal(code) ?? apiErrorMessage(err, 'Failed to queue the backdrop'));
+      this.toasts.error(this.retryRefusal(err, 'Failed to queue the backdrop'));
     }
+  }
+
+  /** Pictures being painted again: a second press on one is let go. */
+  private readonly repainting = new Set<string>();
+
+  /** Have a refused picture painted at the uncensored desk: "Try uncensored" on a tool's row (L6). */
+  async retryPicture(toolMessageId: string): Promise<void> {
+    if (this.repainting.has(toolMessageId)) return;
+    this.repainting.add(toolMessageId);
+    this.toasts.info('The Concierge has taken the commission across the street…');
+    try {
+      await retryPictureUncensored(this.chatId(), toolMessageId);
+      await this.data.fetchChat();
+      this.toasts.success('The uncensored desk has delivered the picture');
+    } catch (err) {
+      this.toasts.error(this.retryRefusal(err, 'The uncensored desk could not produce the picture'));
+    } finally {
+      this.repainting.delete(toolMessageId);
+    }
+  }
+
+  /** Why the Concierge would not take a picture elsewhere, in his words where he gave a reason. */
+  private retryRefusal(err: unknown, fallback: string): string {
+    const code = err instanceof ApiFetchError && err.status === 409 ? (err.info as { error?: unknown } | null)?.error : null;
+    return describeRetryRefusal(code) ?? apiErrorMessage(err, fallback);
   }
 
   async resend(message: Message): Promise<void> {
@@ -463,11 +500,15 @@ export class SalonSession {
   }
 
   private storyteller(event: Parameters<TurnStreamHost['onStorytellerEvent']>[0]): void {
-    // The board (L5) reads the round from this key; its own lane folds bids in as they come.
+    const key = queryKeys.chats.storytellerRound(this.chatId());
     if (event.kind === 'round') {
-      this.queryClient.setQueryData(queryKeys.chats.storytellerRound(this.chatId()), { round: event.round });
+      this.queryClient.setQueryData<StorytellerRoundResponse>(key, { round: event.round });
+    } else if (event.kind === 'bid') {
+      this.queryClient.setQueryData<StorytellerRoundResponse>(key, (previous) =>
+        previous?.round && previous.round.id === event.roundId ? { round: withBid(previous.round, event.bid) } : previous,
+      );
     } else {
-      void this.queryClient.invalidateQueries({ queryKey: queryKeys.chats.storytellerRound(this.chatId()) });
+      void this.queryClient.invalidateQueries({ queryKey: key });
     }
   }
 
@@ -566,5 +607,6 @@ export const SALON_PROVIDERS = [
   ComposerState,
   SalonDialogs,
   SalonPictures,
+  CallBoard,
   SalonSession,
 ];
