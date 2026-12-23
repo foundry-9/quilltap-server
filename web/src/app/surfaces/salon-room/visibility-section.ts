@@ -90,7 +90,7 @@ let nextId = 0;
           title="When does Aurora offer this chat's characters their own Core/ packet? Inherit defers to per-character and global settings."
           (change)="controls.choose('coreWhisperEnabled', toBoolean(takenChoice(offering, ofBoolean(chat()?.coreWhisperEnabled))))"
         >
-          <option value="inherit" [selected]="chat()?.coreWhisperEnabled == null">{{ inherits().offering }}</option>
+          <option value="inherit" [selected]="(chat()?.coreWhisperEnabled ?? null) === null">{{ inherits().offering }}</option>
           <option value="on" [selected]="chat()?.coreWhisperEnabled === true">Always</option>
           <option value="off" [selected]="chat()?.coreWhisperEnabled === false">Never</option>
         </select>
@@ -104,7 +104,7 @@ let nextId = 0;
           title="Assistant turns between periodic Core whispers in this chat. Inherit defers to the global default."
           (change)="setCadence(takenChoice(cadence, chat()?.coreWhisperInterval?.toString() ?? ''))"
         >
-          <option value="" [selected]="chat()?.coreWhisperInterval == null">{{ inherits().cadence }}</option>
+          <option value="" [selected]="(chat()?.coreWhisperInterval ?? null) === null">{{ inherits().cadence }}</option>
           @for (turns of cadences; track turns) {
             <option [value]="turns" [selected]="turns === chat()?.coreWhisperInterval">{{ turns }} turns</option>
           }
@@ -122,7 +122,7 @@ let nextId = 0;
           title="Show reasoning models' chain-of-thought in this chat. Inherit defers to the global default. Display-only — never sent to any model."
           (change)="controls.choose('showThinking', toBoolean(takenChoice(thinking, ofBoolean(chat()?.showThinking))))"
         >
-          <option value="inherit" [selected]="chat()?.showThinking == null">{{ inherits().thinking }}</option>
+          <option value="inherit" [selected]="(chat()?.showThinking ?? null) === null">{{ inherits().thinking }}</option>
           <option value="on" [selected]="chat()?.showThinking === true">Show</option>
           <option value="off" [selected]="chat()?.showThinking === false">Hide</option>
         </select>
@@ -139,7 +139,7 @@ let nextId = 0;
           title="Vet this chat's looked-up answers against what the character actually knew. Inherit defers to the project, then the global default."
           (change)="setConfirmation(takenChoice(confirmation, chat()?.answerConfirmationOverride ?? 'inherit'))"
         >
-          <option value="inherit" [selected]="chat()?.answerConfirmationOverride == null">{{ inherits().confirmation }}</option>
+          <option value="inherit" [selected]="(chat()?.answerConfirmationOverride ?? null) === null">{{ inherits().confirmation }}</option>
           <option value="ON" [selected]="chat()?.answerConfirmationOverride === 'ON'">On</option>
           <option value="OFF" [selected]="chat()?.answerConfirmationOverride === 'OFF'">Off</option>
         </select>

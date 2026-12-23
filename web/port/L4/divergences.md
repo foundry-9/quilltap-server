@@ -8,9 +8,7 @@ Each line is one the census prints for L4 (`npx tsx scripts/port-census.ts L4`),
 
 Requested by another file of the port, outside the lane's directory, or built in a template:
 
-- `api: /api/v1/chats` — the census reads it from the export's address, whose chat id and action are filled in when it is asked (`organize-section.ts`). `chat-sidebar.spec.ts`, "asks the server for the chat’s two exports", sees both.
-- `api: /api/v1/chats/[id]?action=export` — as above.
-- `api: /api/v1/chats/[id]?action=export-markdown` — as above, and `web/e2e/l4/places.spec.ts` saves the file.
+- `api: /api/v1/chats` — where an arrival's choices start (`?action=casting-defaults`), whose address `lib/ui/new-chat/new-chat-form.ts` builds for New Chat and for Add Character. `web/e2e/l4/company.spec.ts`, "a character is added, packs in the Green Room, and is removed", goes through it.
 - `api: /api/v1/chats/[id]?action=add-participant` — `data/salon-turn.ts` asks it, since the answer is a stream. `dialogs.spec.ts`, "brings them in, tells the Green Room, and closes".
 - `api: /api/v1/chats/[id]?action=bulk-reattribute` — asked through `lib/ui/salon/chat-actions.ts`'s helper. `dialogs.spec.ts`, "counts the lines, and gives them to another".
 - `api: /api/v1/chats/[id]?action=impersonation-voice-preview` — asked through the same helper. `voice-rehearsal.spec.ts`, "restates at once under always, and sends what was said".

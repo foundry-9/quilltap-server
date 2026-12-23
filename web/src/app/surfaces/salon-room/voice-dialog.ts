@@ -34,7 +34,7 @@ interface ProfileCard {
     @if (voice.target(); as target) {
       <qt-floating-dialog
         [open]="true"
-        [title]="'In ' + target.characterName + '\\'s own words'"
+        title="In {{ target.characterName }}'s own words"
         storageKey="quilltap:impersonation-voice-geometry"
         [initialGeometry]="{ width: 640, height: 720 }"
         [minWidth]="420"
@@ -63,7 +63,7 @@ interface ProfileCard {
             </div>
 
             <!-- The keys are the editor's; the chord that sends is heard on its way out of it. -->
-            <!-- eslint-disable-next-line @angular-eslint/template/no-static-element-interactions -->
+            <!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -->
             <div class="mb-4" (keydown)="sendChord($event, 'draft')">
               <span class="qt-label mb-2">Your draft</span>
               <qt-markdown-field ariaLabel="Your draft" [value]="voice.seed()" [disabled]="generating()" (changed)="voice.seed.set($event)" />
@@ -97,7 +97,7 @@ interface ProfileCard {
                 restatement only if you want {{ target.characterName }} to put it in their own voice first.
               </div>
             } @else {
-              <!-- eslint-disable-next-line @angular-eslint/template/no-static-element-interactions -->
+              <!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -->
               <div #answer (keydown)="sendChord($event, 'proposal')">
                 <!-- SEAM: ui/voice-rewrite-review-panel.ts (L5). -->
                 @if (!generating() && !voice.proposal().trim()) {

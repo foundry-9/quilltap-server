@@ -106,7 +106,7 @@ let nextId = 0;
               <div class="qt-participant-card-status italic truncate">{{ character.title }}</div>
             }
 
-            <div class="qt-participant-card-tools" role="group" [attr.aria-label]="character.name + '\\'s effects'">
+            <div class="qt-participant-card-tools" role="group" attr.aria-label="{{ character.name }}'s effects">
               <button
                 type="button"
                 class="qt-participant-card-tool-button"
@@ -119,8 +119,8 @@ let nextId = 0;
               <button
                 type="button"
                 class="qt-participant-card-tool-button"
-                [title]="'Open ' + character.name + '\\'s wardrobe'"
-                [attr.aria-label]="'Open ' + character.name + '\\'s wardrobe'"
+                title="Open {{ character.name }}'s wardrobe"
+                attr.aria-label="Open {{ character.name }}'s wardrobe"
                 (click)="controls.openWardrobe(participant().id)"
               >
                 <qt-icon name="wardrobe" class="w-4 h-4" />
@@ -128,8 +128,8 @@ let nextId = 0;
               <button
                 type="button"
                 class="qt-participant-card-tool-button"
-                [title]="'Open ' + character.name + '\\'s inventory'"
-                [attr.aria-label]="'Open ' + character.name + '\\'s inventory'"
+                title="Open {{ character.name }}'s inventory"
+                attr.aria-label="Open {{ character.name }}'s inventory"
                 (click)="controls.openInventory(participant().id)"
               >
                 <qt-icon name="inventory" class="w-4 h-4" />
@@ -240,7 +240,7 @@ let nextId = 0;
                 type="button"
                 class="flex-1 qt-button qt-button-sm qt-chat-continue-button"
                 [disabled]="speaking() || !canSkip()"
-                [title]="canSkip() ? 'Skip your turn and let a character respond' : 'It\\'s not your turn to skip'"
+                [title]="skipTip()"
                 (click)="turns.next()"
               >
                 Skip
@@ -354,6 +354,7 @@ export class ParticipantCard {
   /** This seat's own reply is on its way. */
   protected readonly speaking = computed(() => this.current() && this.session.streams.responding());
   protected readonly canSkip = computed(() => this.session.turnSelection()?.nextSpeakerId === null && !this.session.streams.responding());
+  protected readonly skipTip = computed(() => (this.canSkip() ? 'Skip your turn and let a character respond' : "It's not your turn to skip"));
   /** While anybody speaks a summons would be refused, so the button queues instead (#254). */
   private readonly mayNudge = computed(() => !this.session.streams.responding() && !this.played());
   protected readonly turnLabel = computed(() => {

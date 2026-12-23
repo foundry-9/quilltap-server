@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearBody } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
-import { SalonServer, button, message } from '../salon/testing';
+import { CHAT_ID, SalonServer, button, message } from '../salon/testing';
 import type { Submission } from '../salon/turn-streams';
-import { PROFILES, act, openRoom } from './testing';
+import { PROFILES, openRoom } from './testing';
 import { ImpersonationVoiceDialog } from './voice-dialog';
 import { VoiceRehearsal } from './voice-rehearsal';
+
+const act = (action: string, method = 'POST') => `${method} /api/v1/chats/${CHAT_ID}?action=${action}`;
 
 // Mirrors `__tests__/unit/app/salon/hooks/useImpersonationVoice.test.ts` and `ImpersonationVoiceDialog.test.tsx`.
 

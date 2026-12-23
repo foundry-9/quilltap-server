@@ -25,7 +25,7 @@ import { RoomHousekeeping } from './room-housekeeping';
         <span>Edit Enclave</span>
       </button>
     }
-    <button type="button" class="qt-tool-palette-button" [title]="'Copy this conversation\\'s ID (' + session.chatId() + ') to the clipboard'" (click)="clipboard.copy(session.chatId())">
+    <button type="button" class="qt-tool-palette-button" title="Copy this conversation's ID ({{ session.chatId() }}) to the clipboard" (click)="clipboard.copy(session.chatId())">
       <qt-icon [name]="clipboard.copied() ? 'check' : 'copy'" class="w-4 h-4" />
       <span>{{ clipboard.copied() ? 'ID Copied' : 'Copy ID' }}</span>
     </button>
@@ -56,7 +56,7 @@ import { RoomHousekeeping } from './room-housekeeping';
       <qt-icon name="refresh" class="w-4 h-4" />
       <span>Rebuild Summary…</span>
     </button>
-    <button type="button" class="qt-tool-palette-button" title="Export chat" (click)="download('export', 'chat_export.jsonl')">
+    <button type="button" class="qt-tool-palette-button" title="Export chat" (click)="exportChat()">
       <qt-icon name="download" class="w-4 h-4" />
       <span>Export</span>
     </button>
@@ -64,7 +64,7 @@ import { RoomHousekeeping } from './room-housekeeping';
       type="button"
       class="qt-tool-palette-button"
       title="Export the conversation as a readable Markdown transcript"
-      (click)="download('export-markdown', 'chat_transcript.md')"
+      (click)="exportMarkdown()"
     >
       <qt-icon name="file" class="w-4 h-4" />
       <span>Export Markdown</span>
@@ -90,9 +90,14 @@ export class OrganizeSection {
     else this.notice.say("Rebuilding the chat's summary");
   }
 
-  /** The server names the file for the chat's title; the name here is for a shell or a browser that is not told it. */
-  protected download(action: 'export' | 'export-markdown', filename: string): void {
-    void triggerUrlDownload(`/api/v1/chats/${this.session.chatId()}?action=${action}`, filename);
+  // The server names each file for the chat's title; the names here are for a shell or a browser that is not told it.
+
+  protected exportChat(): void {
+    void triggerUrlDownload(`/api/v1/chats/${this.session.chatId()}?action=export`, 'chat_export.jsonl');
+  }
+
+  protected exportMarkdown(): void {
+    void triggerUrlDownload(`/api/v1/chats/${this.session.chatId()}?action=export-markdown`, 'chat_transcript.md');
   }
 }
 

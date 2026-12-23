@@ -14,10 +14,9 @@ import { fakeSession } from '../../testing/workspace';
 import { RoomControls } from '../salon/room-controls';
 import { SalonDialogRef, SalonDialogs } from '../salon/salon-dialogs';
 import { SALON_PROVIDERS } from '../salon/salon-session';
-import { CHAT_ID, connectSession, openSalon } from '../salon/testing';
+import { connectSession, openSalon } from '../salon/testing';
 import { SALON_ROOM_PROVIDERS, connectSalonRoom } from './providers';
 
-export const act = (action: string, method = 'POST') => `${method} /api/v1/chats/${CHAT_ID}?action=${action}`;
 export const PROFILES = [
   { id: 'profile-1', name: 'Slow and Steady', provider: 'OPENAI_COMPATIBLE', modelName: 'tortoise' },
   { id: 'profile-2', name: 'Quicksilver', provider: 'OPENAI_COMPATIBLE', modelName: 'hare', isDefault: true },

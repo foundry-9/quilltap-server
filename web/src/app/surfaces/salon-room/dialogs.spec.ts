@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { clearBody, pressKey } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
-import { SalonServer, button, message, seat } from '../salon/testing';
+import { CHAT_ID, SalonServer, button, message, seat } from '../salon/testing';
 import { AddCharacterDialog } from './add-character-dialog';
 import { AllLlmPauseDialog } from './all-llm-pause-dialog';
 import { BulkReplaceDialog } from './bulk-replace-dialog';
@@ -11,7 +11,9 @@ import { CreateNpcDialog } from './create-npc-dialog';
 import { RoomSeats } from './room-seats';
 import { RoomTurns } from './room-turns';
 import { SelectLlmProfileDialog } from './select-llm-profile-dialog';
-import { PROFILES, act, choose, openRoom, write, writeRich } from './testing';
+import { PROFILES, choose, openRoom, write, writeRich } from './testing';
+
+const act = (action: string, method = 'POST') => `${method} /api/v1/chats/${CHAT_ID}?action=${action}`;
 
 // Mirrors the React dialogs' own tests: `AddCharacterDialog*.test.tsx`, `CreateNPCDialog.test.tsx`,
 // `BulkCharacterReplaceModal.test.tsx`, `SelectLLMProfileDialog.test.tsx` and `all-llm-pause-modal.test.tsx`.

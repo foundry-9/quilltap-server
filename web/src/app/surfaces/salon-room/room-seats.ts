@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 
 import { apiErrorMessage } from '@/lib/query/fetcher';
 import { postChatAction } from '@/lib/ui/salon/chat-actions';
-import { roomConversionQuestion } from '@/lib/ui/salon/room-conversion';
+import { roomConversionWarning } from '@/lib/ui/salon/room-conversion';
 
 import { DialogService } from '../../ui/dialog.service';
 import { ToastService } from '../../ui/toast.service';
@@ -35,7 +35,8 @@ export class RoomSeats {
   }
 
   /** Ask before a seat taken in an autonomous room makes it an ordinary chat for good (#671). */
-  readonly confirmConversion = (characterName: string): Promise<boolean> => this.dialogs.confirm(roomConversionQuestion(characterName));
+  readonly confirmConversion = (characterName: string): Promise<boolean> =>
+    this.dialogs.confirm({ body: roomConversionWarning(characterName), confirmLabel: 'Make it an ordinary chat', tone: 'danger' });
 
   /**
    * Speak as this character from now on, and take the floor as them, unless a

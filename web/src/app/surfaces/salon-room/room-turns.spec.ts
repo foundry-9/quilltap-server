@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { clearBody } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
-import { SalonServer, message } from '../salon/testing';
+import { CHAT_ID, SalonServer, message } from '../salon/testing';
 import { RoomTurns } from './room-turns';
-import { act, openRoom } from './testing';
+import { openRoom } from './testing';
+
+const act = (action: string, method = 'POST') => `${method} /api/v1/chats/${CHAT_ID}?action=${action}`;
 
 // Mirrors `__tests__/unit/app/salon/hooks/useTurnManagement.test.ts`.
 

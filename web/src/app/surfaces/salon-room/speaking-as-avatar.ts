@@ -17,7 +17,7 @@ import { VoiceRehearsal } from './voice-rehearsal';
  * Ex Machina), which stays legible in the dark. The port of `SpeakingAsAvatar`.
  */
 @Component({
-  selector: 'qt-speaking-as-avatar',
+  selector: 'qt-speaking-portrait',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [Icon, Tooltip],
   host: { class: 'contents' },

@@ -143,7 +143,7 @@ test('a seat’s settings are kept: who plays it, how it stands, how much it tal
   await openDrawer(page);
   await card(page, THIRD).getByRole('combobox', { name: `Participation status for ${THIRD}` }).selectOption('Silent');
   await expect.poll(async () => (await seatOf(instance, chatId, THIRD))?.status).toBe('silent');
-  await expect(card(page, THIRD).locator('.qt-badge-silent')).toBeVisible();
+  await expect(card(page, THIRD).getByTitle('Silent', { exact: true })).toBeVisible();
 
   const talk = card(page, VOICED).getByRole('slider', { name: 'Talkativeness' });
   await talk.focus();
