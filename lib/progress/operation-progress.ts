@@ -28,6 +28,7 @@
  */
 
 import { EventEmitter } from 'events';
+import { withoutDiskPaths } from '@/lib/public-error-text';
 
 /** Every event on the bus carries a discriminant and a timestamp. */
 export interface BaseProgressEvent {
@@ -156,12 +157,12 @@ export function finishOperationProgress(id: string): void {
   scheduleCleanup(id);
 }
 
-/** Publish the terminal `error` event and schedule the channel for cleanup. */
+/** Publish the terminal `error` event, its message without any place on disk, and schedule the channel for cleanup. */
 export function failOperationProgress(id: string, message: string): void {
   if (!id) return;
   const ch = getOrCreateChannel(id);
   if (ch.finished) return;
-  const event: CoreProgressEvent = { kind: 'error', message, ts: Date.now() };
+  const event: CoreProgressEvent = { kind: 'error', message: withoutDiskPaths(message), ts: Date.now() };
   ch.finished = true;
   ch.buffer.push(event);
   ch.emitter.emit('event', event);

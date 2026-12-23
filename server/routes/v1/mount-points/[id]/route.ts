@@ -26,7 +26,7 @@ import { withActionDispatch, type ActionHandler } from '@/lib/api/middleware/act
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { badRequest, conflict, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { badRequest, conflict, errorResponse, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { readJsonBody } from '@/lib/api/request-body';
 import { reindexLinks, enqueueEmbeddingJobsScoped } from '@/lib/mount-index/reindex';
 import { copyFile, moveFile, writeFile, deleteFile, linkFile } from '@/lib/mount-index/file-ops';
@@ -59,6 +59,7 @@ import {
   updateMountPointSchema,
 } from '@/lib/api/contract/schemas/mount-points';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 type IdParams = { id: string };
 
@@ -127,7 +128,7 @@ export const PATCH = createContextParamsHandler<IdParams>(
     try {
       return successResponse({ mountPoint: await updateStore(id, patch) });
     } catch (error) {
-      return storeAdminFailure(error, 'update mount point', { mountPointId: id });
+      return storeAdminFailure(error, 'update mount point', { mountPointId: id }, patch.basePath ? [patch.basePath] : []);
     }
   }
 );
@@ -174,7 +175,7 @@ const handleDeconvert: ActionHandler<IdParams> = async (req, _ctx, { id }) => {
   try {
     return successResponse(await deconvertStoreToFilesystem(id, body.data.targetPath));
   } catch (error) {
-    return storeAdminFailure(error, 'deconvert mount point', { mountPointId: id });
+    return storeAdminFailure(error, 'deconvert mount point', { mountPointId: id }, [body.data.targetPath]);
   }
 };
 
@@ -185,6 +186,8 @@ const handleSync: ActionHandler<IdParams> = async (req, { repos }, { id }) => {
     (error) => `Invalid sync request: ${error.issues.map(i => `${i.path.join('.')} ${i.message}`).join('; ')}`,
   );
   if (!body.ok) return body.response;
+  // The folder just typed may be said back.
+  const typed = [body.data.targetPath];
 
   try {
     const mountPoint = await repos.docMountPoints.findById(id);
@@ -218,17 +221,19 @@ const handleSync: ActionHandler<IdParams> = async (req, { repos }, { id }) => {
       // operator can act on, none of which is a server fault.
       return error.code === 'SYNC_IN_PROGRESS' || error.code === 'CONVERSION_IN_PROGRESS' ||
              error.code === 'SCAN_IN_PROGRESS'
-        ? conflict(error.message)
-        : badRequest(error.message);
+        ? errorResponse(error.message, 409, { typed })
+        : errorResponse(error.message, 400, { typed });
     }
     if (error instanceof ManifestMismatchError) {
       return conflict(error.message);
     }
-    const message = getErrorMessage(error);
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return badRequest(
-        `${message}. The path is resolved on the server: under Docker it must sit inside a bind mount ` +
-        `(see 'quilltap stores docker-mounts').`
+      logger.debug('[Mount Points v1] Sync folder is not there', { mountPointId: id, error: getErrorMessage(error) });
+      return errorResponse(
+        `${body.data.targetPath} does not exist. The path is resolved on the server: under Docker it must sit inside a bind mount ` +
+        `(see 'quilltap stores docker-mounts').`,
+        400,
+        { typed },
       );
     }
     logger.error(
@@ -236,7 +241,7 @@ const handleSync: ActionHandler<IdParams> = async (req, { repos }, { id }) => {
       { mountPointId: id },
       toError(error)
     );
-    return serverError(`Failed to sync mount point: ${message}`);
+    return errorResponse(`Failed to sync mount point: ${publicErrorMessage(error, undefined, typed)}`, 500, { typed });
   }
 };
 
@@ -415,7 +420,7 @@ function scopedWorkAction(
         { mountPointId: id },
         toError(error),
       );
-      return serverError(`${verb} failed: ${getErrorMessage(error)}`);
+      return serverError(`${verb} failed: ${publicErrorMessage(error)}`);
     }
   };
 }

@@ -18,6 +18,7 @@
 import { turnContainersOf, type WardrobeTurnContainers } from '@/lib/wardrobe/turn-containers';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { toolFailureText } from '@/lib/tool-failure';
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveCustomToolRoster, type DiscoveredCustomTool } from '@/lib/pascal/custom-tools';
 import { runCustomTool, type RunCustomToolOutcome } from '@/lib/pascal/run-service';
@@ -158,7 +159,7 @@ export async function executeRunCustomTool(
       return reportFailure(
         context,
         toolName,
-        `the rolling character's vault could not be read: ${getErrorMessage(error)}`,
+        `the rolling character's vault could not be read: ${toolFailureText(error, 'run_custom')}`,
         // No definition in hand yet, so its `defaultVisibility` is unknowable:
         // only an explicit `private: true` can whisper this one.
         isPrivate === true
@@ -221,7 +222,7 @@ export async function executeRunCustomTool(
     });
   } catch (error) {
     const whisper = isPrivate ?? entry.definition.defaultVisibility === 'whisper';
-    return reportFailure(context, toolName, getErrorMessage(error), whisper);
+    return reportFailure(context, toolName, toolFailureText(error, 'run_custom'), whisper);
   }
 
   if (outcome.ok === 'vetoed') {

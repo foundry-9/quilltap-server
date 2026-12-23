@@ -20,7 +20,8 @@ import {
   ProjectDocumentStoreInfo,
   validateProjectInfoInput,
 } from '../project-info-tool'
-import { getErrorMessage, toError } from '@/lib/error-utils'
+import { toError } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
 
 /**
  * Context required for project info execution
@@ -252,7 +253,7 @@ export async function executeProjectInfoTool(
     return {
       success: false,
       action,
-      error: getErrorMessage(error, 'Unknown error during project info lookup'),
+      error: publicErrorMessage(error, 'Unknown error during project info lookup'),
     }
   }
 }

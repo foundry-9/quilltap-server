@@ -21,6 +21,9 @@
  *   - what the server reads from its working directory: the repository
  *     (APP_FILES in scripts/lib/standalone-tree.mjs).
  *
+ * Source maps stay behind, wherever they come from: `npm run build` writes
+ * about 50 MB of them to dist/server/ for whoever works on the code.
+ *
  * It builds nothing: run `npm run build` first, as
  * scripts/build-standalone-tarball.mjs, the Dockerfile and release.yml do.
  *
@@ -46,6 +49,7 @@ import {
   copyAppFiles,
   copyPackages,
   installedClosure,
+  isSourceMap,
   launcherSupplied,
   platformPackageNames,
   readExternals,
@@ -125,13 +129,13 @@ for (const entry of ['.next', 'node_modules', 'package.json']) {
   cpSync(join(NEXT_STANDALONE, entry), join(STANDALONE_DIR, entry), {
     recursive: true,
     dereference: true,
-    filter: (from) => !/\.(?:map|d\.ts|d\.mts)$/.test(from) || !relative(NEXT_STANDALONE, from).startsWith('node_modules'),
+    filter: (from) => !isSourceMap(from) && !(/\.d\.m?ts$/.test(from) && relative(NEXT_STANDALONE, from).startsWith('node_modules')),
   });
 }
-cpSync(join(PROJECT_ROOT, '.next', 'static'), join(STANDALONE_DIR, '.next', 'static'), { recursive: true });
+cpSync(join(PROJECT_ROOT, '.next', 'static'), join(STANDALONE_DIR, '.next', 'static'), { recursive: true, filter: (from) => !isSourceMap(from) });
 console.log("==> Copied the pages: Next's standalone output and .next/static");
 
-cpSync(join(PROJECT_ROOT, 'dist', 'server'), join(STANDALONE_DIR, 'dist', 'server'), { recursive: true });
+cpSync(join(PROJECT_ROOT, 'dist', 'server'), join(STANDALONE_DIR, 'dist', 'server'), { recursive: true, filter: (from) => !isSourceMap(from) });
 copyFileSync(join(PROJECT_ROOT, 'scripts', 'standalone-server-bootstrap.js'), join(STANDALONE_DIR, 'server.js'));
 console.log('==> Copied dist/server/ and server.js');
 

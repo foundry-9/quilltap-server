@@ -34,6 +34,7 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/paths.ts',
   'lib/characters/archive-bundles.ts', // archive bundles and their bundle.json sidecars under files/ (refactor 4.17 Phase 11); migrations need it synchronously
   'lib/paths/resolve-inside.ts',
+  'lib/paths/disk-roots.ts', // realpath of the folders no answer may name
 
   // ── Generic file provider (local backend) and its watchers ───────────────
   'lib/file-storage/backends/local/index.ts',

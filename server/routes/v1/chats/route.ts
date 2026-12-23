@@ -21,6 +21,7 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { readPagination } from '@/lib/api/query-params';
 import { logger } from '@/lib/logger';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { notFound, badRequest, serverError, successResponse, created, errorResponse } from '@/lib/api/responses';
 import {
   enrichParticipantSummary,
@@ -197,7 +198,7 @@ async function handleImport(req: Request, context: RequestContext) {
         const errorMessage = getErrorMessage(error);
 
         if (errorMessage.includes('not found') || errorMessage.includes('At least one character')) {
-          return badRequest(errorMessage);
+          return badRequest(publicErrorMessage(error));
         }
 
         throw error;
@@ -238,7 +239,7 @@ async function handleImport(req: Request, context: RequestContext) {
   } catch (error) {
     const errorMessage = getErrorMessage(error, 'Failed to import chat');
     logger.error('[Chats v1] Error importing chat', { errorMessage }, toError(error));
-    return serverError(errorMessage);
+    return serverError(publicErrorMessage(error, 'Failed to import chat'));
   }
 }
 

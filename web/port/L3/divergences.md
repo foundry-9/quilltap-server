@@ -41,23 +41,22 @@ Assembled differently, the same on screen:
 
 - `string: Changing the scene rewrites every character&rsquo;s standing instructions, and the Host announces the revision to the company.` — the apostrophe is an entity in React's source. `chat-scenario-control.spec.ts`, "is Custom, with its words ready to edit, when no shelf has it", reads it.
 
-Lane L8's, which builds the formatting toolbar as `ui/formatting-toolbar.ts` (`components/chat/FormattingToolbar.tsx` and the two pickers it opens, `components/chat/char-insert/`), and Document Mode:
+Drawn by lane L8's formatting toolbar, `ui/formatting-toolbar.ts`, in the slot `formatting-toolbar` (`web/e2e/l3/hand-offs.spec.ts`, "composition mode has a toolbar", and `web/e2e/l8/chat.spec.ts`, "the composer’s toolbar writes in the source view"):
 
-- `hook: qt-formatting-button` — L8 (`ui/formatting-toolbar.ts`).
-- `hook: qt-formatting-button-active` — L8 (`ui/formatting-toolbar.ts`).
-- `string: /CODE` — L8 (`ui/formatting-toolbar.ts`).
-- `string: CODE` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Code block` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Indent list item` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Outdent list item` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Edit markdown source` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Switch to rich text editor` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Insert a symbol` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Insert emoji` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Insert a symbol (or type `\` and a name)` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Insert emoji (or type `:` and a name)` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Open another document` — the composer's document button while a document is open.
-- `shortcut: salon.toggle-focus` — a document's focus; the terminal's own is here.
+- `hook: qt-formatting-button` — `ui/formatting-toolbar.ts`.
+- `hook: qt-formatting-button-active` — `ui/formatting-toolbar.ts`.
+- `string: /CODE` — `ui/formatting-toolbar.ts`.
+- `string: CODE` — `ui/formatting-toolbar.ts`.
+- `string: Code block` — `ui/formatting-toolbar.ts`.
+- `string: Indent list item` — `ui/formatting-toolbar.ts`.
+- `string: Outdent list item` — `ui/formatting-toolbar.ts`.
+- `string: Edit markdown source` — `ui/formatting-toolbar.ts`.
+- `string: Switch to rich text editor` — `ui/formatting-toolbar.ts`.
+- `string: Insert a symbol` — `ui/formatting-toolbar.ts`.
+- `string: Insert emoji` — `ui/formatting-toolbar.ts`.
+- `string: Insert a symbol (or type `\` and a name)` — `ui/formatting-toolbar.ts`.
+- `string: Insert emoji (or type `:` and a name)` — `ui/formatting-toolbar.ts`.
+- `shortcut: salon.toggle-focus` — `surfaces/document/salon-documents.ts`. `salon-documents.spec.ts`, "go between split and focus by their keys", presses it.
 
 Lane L7's, in the slots `line-actions`, `scene-dividers`, `inspector-toggle`, `llm-inspector` and `cost-summary`:
 
@@ -103,16 +102,15 @@ Each has a spec, named here.
 4. **Resend deletes a line that memories hang on, and keeps the memories.** The server answers such a delete with a question and deletes nothing; React takes the answer for a delete, so the line is sent again beside the first. `message-actions.spec.ts`, "really deletes a line that memories hang on, and keeps the memories".
 5. **A send that fails puts its words above those typed since.** React gives them back only to an empty composer. `turn-streams.spec.ts`, "puts the words above those typed since, losing neither".
 6. **The Markdown source view keeps its draft.** React saves none, and a reload loses it. `composer-state.spec.ts`, "are saved from the source view too, and carried between the two".
-7. **The end of a reply does not take the caret** from a line being edited, another field or an open dialog. React moves it to the composer 150 ms after a reply ends, so the rest of the sentence lands there, and Escape no longer closes the dialog. It does so up to three times, 100 to 150 ms after the chat has been read again, and nothing on the page says which is the last; so a shared spec that types anywhere but in the composer after a reply calls `caretAtRest` (`web/e2e/l3/support.ts`) first. `message-row.spec.ts`, "keeps the caret in the line being edited when a reply ends".
+7. **The end of a reply does not take the caret** from a line being edited, another field or an open dialog. React moves it to the composer 150 ms after a reply ends, so the rest of the sentence lands there, and Escape no longer closes the dialog. `message-row.spec.ts`, "keeps the caret in the line being edited when a reply ends".
 8. **A line stopped before the server has it comes back to the composer,** with its files and tool results, and to the draft. React aborts the request, sweeps the bubble and keeps the words nowhere. Different on purpose. `turn-streams.spec.ts`, "gives back a line stopped before it reached the server, with its files", and `web/e2e/l3/salon.spec.ts`, "a line stopped before the server has it is back in the composer".
-9. **A line is edited, deleted, re-attributed or resent, and its picture kept, only once it is saved.** Until the read after a send brings the saved row, the line on screen is a bubble with an id the server does not know. React lets its editor be opened; the saved row then takes the bubble's place, and the editor goes with the words typed in it. So too with "Save image to a photo album": React's dialog is opened for the bubble's id, finds no line of that id once the saved row has come, and is left with no picture and a Save that never lights. In Angular the five buttons are dimmed until then. `web/e2e/l3/salon.spec.ts`, "is changed only once it is saved, and the editor stays", `web/e2e/l3/around.spec.ts`, "is kept only once its line is saved", and `message-row.spec.ts`, "is not to be changed until the server has it".
+9. **A line is edited, deleted, re-attributed or resent only once it is saved.** Until the read after a send brings the saved row, the line on screen is a bubble with an id the server does not know. React lets its editor be opened; the saved row then takes the bubble's place, and the editor goes with the words typed in it. In Angular the four buttons are dimmed until then. `web/e2e/l3/salon.spec.ts`, "is changed only once it is saved, and the editor stays", and `message-row.spec.ts`, "is not to be changed until the server has it".
 
 **The composer taken away in the middle of a sentence** (#671) keeps the sentence, saves it at once and has it again when it comes back: `composer.spec.ts`, "keeps the sentence when it is taken away in the middle of one, and has it when it comes back", and `composer-state.spec.ts`, "are saved by the waiting timer though the editor has been taken away".
 
 ## Other differences
 
 - **Send is lit with the first letter,** in the same breath as the keystroke. Different on purpose. React lights it 100 ms after the last keystroke, and each keystroke starts the wait afresh, so a click on Send straight after typing falls on a dimmed button and nothing is sent. `web/e2e/l3/send.spec.ts`, "straight after the last letter", and `composer.spec.ts`, "lights Send in the same breath as the first letter".
-- **React loses a Skip pressed as the last turn closes.** The server records the pass, and the turn that should follow is refused with "One moment — the room is still speaking.", so nobody answers. L4 ports what is behind Skip; the turn should wait for the floor, as a line does (below). `web/e2e/l3/hand-offs.spec.ts` waits for Send to be lit first.
 - **A line sent as the last turn closes waits, and goes.** Different on purpose. When a reply is whole, Stop is dimmed, but the chat is read again before the floor is free. In that time React dims Send, refuses Enter, and after a send shuts the composer, so a click is lost and keys go nowhere. Angular leaves the composer open and takes the line; it goes when the floor is free, or stays in the composer with React's own words if somebody else speaks first. `turn-streams.spec.ts`, "a line sent while the last turn is closing", and `web/e2e/l3/send.spec.ts`, "while the last turn is closing".
 - **A reader who scrolls back while the view is on its way to the newest line is let go,** and what takes room from the view (the turn's banner, a composer that grows) does not cover the end for a reader who is there. React pulls the first back, and covers the end. `auto-scroll.spec.ts`.
 - **A visit to another tab leaves the reader where they were.** Different on purpose. In React the drawn rows shrink to nothing while the chat is hidden, and the transcript comes back elsewhere: in a chat of 240 lines of mixed length, 2,130 pixels above the end with nothing said, 2,885 with a reply that arrived meanwhile, and seven lines off for a reader who was reading back. In Angular a reader who was at the end is at the end, on the reply that came, and one who was reading back has not moved. `web/e2e/l3/long.spec.ts`, "behind another tab".
@@ -127,11 +125,8 @@ Each has a spec, named here.
 
 - **Staff announcements are drawn in full, in the column** (L5: the folded chips, the bar at the head of an open one, and the Call Board beside the lines). None is hidden. The two flows of `web/e2e/l9/` that start from a folded announcement are declared `notPortedYet` on L5.
 - **A tool's result, and what a tool is doing, is a sentence that says it is not ported** (L6). So is a turn carried by the Courier (L5).
-- **The formatting toolbar** (`components/chat/FormattingToolbar.tsx`) is L8's; composition mode has an empty slot (`formatting-toolbar`) over the composer.
 - **The sidebar, the Green Room, the portrait beside the composer, the speaker selector and the raised hand's chip** are empty (L4). Skip says it is not ported. A chat where the operator plays nobody has no composer, and L4's notice will stand in its place.
 - **A paused chat cannot be resumed in Angular (L4).** Stop pauses any chat with more than one character in it, and one played and one voiced counts as two. After that a line is recorded and nobody answers, and the only Resume, in React as here, is in the sidebar, which is L4's. Until L4 fills the `sidebar` slot, the notices about a quiet room say that what resumes it is not ported, and name no control that is not there; with the slot filled they are React's words again (`turn-streams.spec.ts`, "sends nobody to a control that is not there yet"). `RoomControls.togglePause` is ready for the button. In the meantime, the React app opened on the same instance resumes the chat.
-- **A file the server already has** is let go, and a notice says so, until `FileConflictDialog` (L8).
-- **A diagram** in a message is a code block until L8 provides a drawer among `DOCUMENT_EMBEDS`. A `qtap://` link to a document says it is not ported until L8's `ChatDocumentOpener`; one to a picture opens it.
 - **Built, and mounted by L4's sidebar and participant cards.** React opens these nowhere else, so none can be reached in Angular yet. The scenario control is `qt-chat-scenario-control` with `[enabled]` (`chat-scenario-control.ts`). A Change of Face opens with `SalonDialogs.open('disguise', { participantId })`. The Wardrobe and the Inventory of a seat open with `RoomControls.openWardrobe` and `openInventory`. A seat's subprompts (`qt-subprompt-picker`, L11) are saved with `RoomControls.setSubprompts`. The names and faces in force are `SalonSession.disguises`, also provided as `DISGUISE_OVERLAY`.
 
 ## Found on both UIs, and kept

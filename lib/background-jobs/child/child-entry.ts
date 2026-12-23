@@ -36,6 +36,7 @@ import { activityKindForJobType } from '../activity-kinds';
 import type { BackgroundJob } from '@/lib/schemas/types';
 import { hasParentChannel, isJobChild } from '@/lib/process/runtime';
 import { raiseConnectAttemptTimeout } from '@/lib/net/connect-attempt-timeout';
+import { registerInstanceDiskRoots } from '@/lib/paths/disk-roots';
 import { hasPendingWindowSkips } from '@/lib/llm/window-skips';
 import { provideChildRepositories } from '@/lib/repositories/factory';
 
@@ -63,6 +64,9 @@ if (!hasParentChannel()) {
 
 // Jobs call providers from here, and the setting is per process.
 raiseConnectAttemptTimeout();
+
+// A job's failure text is stored and shown; this process has its own copy of the rule's folders.
+registerInstanceDiskRoots();
 
 // The child's repository container is the proxy (writes buffered for the
 // parent, reads through the read-only connection). Registered here, not

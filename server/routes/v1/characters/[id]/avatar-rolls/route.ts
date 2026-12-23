@@ -13,7 +13,7 @@
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { avatarRollsListQuerySchema } from '@/lib/api/contract/schemas/characters';
 import { logger } from '@/lib/logger';
-import { successResponse, badRequest, notFound, serverError } from '@/lib/api/responses';
+import { successResponse, badRequest, notFound, serverFailure } from '@/lib/api/responses';
 import { listAvatarRolls } from '@/lib/photos/avatar-rolls-service';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 
@@ -59,7 +59,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
         { characterId: id },
         toError(error)
       );
-      return serverError(message);
+      return serverFailure('Failed to list avatar rolls', error);
     }
   }
 );

@@ -20,18 +20,9 @@ import { HelpChatMessageList } from './HelpChatMessageList'
 import { HelpEntityPicker, hasParamSegments } from './HelpEntityPicker'
 import { useHelpChatStreaming } from './hooks/useHelpChatStreaming'
 import { HelpGuideTab } from './HelpGuideTab'
+import { getInitialTab, rememberTab, type HelpTab } from '@/lib/help-guide/help-tab'
 import { errorSentence } from '@/lib/api/contract/errors'
 import { DeleteConfirmPopover } from '@/components/ui/DeleteConfirmPopover'
-
-type HelpTab = 'guide' | 'ask'
-
-function getInitialTab(): HelpTab {
-  try {
-    const stored = sessionStorage.getItem('quilltap:help-tab')
-    if (stored === 'guide' || stored === 'ask') return stored
-  } catch { /* SSR or storage unavailable */ }
-  return 'guide'
-}
 
 interface PastChat {
   id: string
@@ -103,7 +94,7 @@ export function HelpChatDialog() {
 
   // Persist tab selection to sessionStorage
   useEffect(() => {
-    try { sessionStorage.setItem('quilltap:help-tab', activeTab) } catch { /* ignore */ }
+    rememberTab(activeTab)
   }, [activeTab])
 
   const handleTabChange = useCallback((tab: HelpTab) => {

@@ -12,12 +12,10 @@
 
 import type { EmbeddingProvider } from '@quilltap/plugin-sdk';
 import { createOpenAIStyleEmbeddingProvider } from '@quilltap/plugin-sdk/runtime';
-
-/** OpenAI's API root. */
-export const OPENAI_API_BASE = 'https://api.openai.com/v1';
+import { openAIBaseUrl } from './base-url';
 
 /**
- * The OpenAI embedding provider for a base URL (OpenAI's own by default).
+ * The OpenAI embedding provider for a base URL (`openAIBaseUrl` by default).
  * The model list is `GET /models` filtered to IDs that name an embedding
  * model; a failed or empty listing answers no models.
  */
@@ -25,7 +23,7 @@ export function createOpenAIEmbeddingProvider(baseUrl?: string): EmbeddingProvid
   return createOpenAIStyleEmbeddingProvider({
     providerName: 'OpenAI',
     pluginName: 'qtap-plugin-openai',
-    baseUrl: baseUrl || OPENAI_API_BASE,
+    baseUrl: openAIBaseUrl(baseUrl),
     listModels: {
       path: '/models',
       filter: (id) => id.includes('embedding'),

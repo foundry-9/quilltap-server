@@ -16,6 +16,7 @@ import { type LegacyOutfitPreset, legacyPresetToComposite } from './legacy-prese
 import { type ImportOptions, type IdMappingState, type ImportCounts, countsFrom, noteWritten } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
@@ -179,7 +180,7 @@ export async function importCharacters(
     } catch (error) {
       warnings.push(
         `Failed to import the wardrobe or plugin data of character "${character.name}": ${
-          getErrorMessage(error)
+          publicErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import character sidecars', {
@@ -322,7 +323,7 @@ async function importCharacterWardrobeItems(
     } catch (error) {
       warnings.push(
         `Failed to import wardrobe item "${item.title}": ${
-          getErrorMessage(error)
+          publicErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import wardrobe item', {
@@ -361,7 +362,7 @@ async function importCharacterPluginData(
     } catch (error) {
       warnings.push(
         `Failed to import plugin data for "${pluginName}": ${
-          getErrorMessage(error)
+          publicErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import plugin data', {

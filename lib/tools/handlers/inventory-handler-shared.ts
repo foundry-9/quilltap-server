@@ -11,7 +11,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getErrorMessage } from '@/lib/error-utils';
+import { toolFailureText } from '@/lib/tool-failure';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { InventoryRecord, ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
 import { InventoryOffRosterError, InventoryRefusal } from '@/lib/inventory/errors';
@@ -155,7 +155,7 @@ export function sharedInventoryItemReadOnlyMessage(item: Pick<ResolvedInventoryI
 /** A refusal's own words; anything else through the error door, with `fallback` when it carries no text. */
 export function errorMessageOf(error: unknown, fallback: string): string {
   if (error instanceof InventoryRefusal) return error.message;
-  return getErrorMessage(error, fallback);
+  return toolFailureText(error, 'inventory', fallback);
 }
 
 /** The one debug line every handler writes (refusals log at info). */
