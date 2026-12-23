@@ -5,26 +5,29 @@ import { useAsyncOperation } from '@/hooks/useAsyncOperation'
 import { fetchJson } from '@/lib/fetch-helpers'
 import { apiErrorMessage } from '@/lib/query/fetcher'
 import { useFetchProviderModels, useProviderProbe, type ProviderProbeInput } from '@/lib/hooks/use-provider-models'
-import { DEFAULT_MULTI_CHARACTER_PREFILL } from '@/lib/llm/multi-character-prefill'
-import { providerAcceptsApiKey, providerRequiresApiKey } from '@/lib/llm/api-key-support'
 import { useProfileDraft } from '@/components/profiles/use-profile-draft'
 import { useSaveProfile } from '@/components/profiles/use-save-profile'
 import {
   outboundApiKeyId as sharedOutboundApiKeyId,
   outboundBaseUrl as sharedOutboundBaseUrl,
-  providerRow,
 } from '@/components/profiles/provider-facts'
-import type { ApiKey, ProfileFormData, ConnectionProfile, ProviderConfig } from '../types'
-import { initialFormState } from '../types'
 import {
-  parseMaxImagesPerRequest,
-  parseToolResultVerbatimTurns,
-  resolveMaxImagesPerRequest,
-  resolveToolResultVerbatimTurns,
-} from '@/lib/llm/profile-limits'
-import { DEFAULT_MAX_IMAGES_PER_REQUEST, DEFAULT_TOOL_RESULT_VERBATIM_TURNS } from '@/lib/schemas/profile.types'
+  connectionProfileBody,
+  initialFormState,
+  outboundSamplingParameters,
+  providerRequirements,
+  type ApiKey,
+  type ProfileFormData,
+  type ProviderConfig,
+  type ProviderRequirements,
+} from '@/lib/ui/profiles/connection-form'
 import type { AutoConfigureResult } from '@/lib/services/auto-configure.service'
 import type { ModelInfo } from '../../model-selector'
+
+// The draft, the requirements and the save's body are `lib/ui/profiles/connection-form.ts`,
+// which the Angular app shares (5.0 port).
+export { profileToFormData } from '@/lib/ui/profiles/connection-form'
+export type { ProviderRequirements }
 
 /** A probe (`POST /api/v1/models?action=probe`) that passed answers with a line to show. */
 export interface ProfileCheckResult {
@@ -61,78 +64,6 @@ async function runProbe(
   return { message: result.message }
 }
 
-/** A sampling field as a number, or null when it is unset or unparseable. */
-function finiteOrNull(value: number | null | undefined, parse: (raw: string) => number): number | null {
-  if (value === null || value === undefined) return null
-  const parsed = parse(String(value))
-  return Number.isFinite(parsed) ? parsed : null
-}
-
-/**
- * A stored connection profile as the editor's draft: what the dialog opens
- * with when it edits one.
- */
-export function profileToFormData(profile: ConnectionProfile): ProfileFormData {
-  // Build the provider-options `parameters` map for the schema renderer.
-  // Strip top-level form-managed keys (temperature/max_tokens/top_p)
-  // and translate the legacy OpenRouter nested `providerPreferences`
-  // shape into the flat keys the new schema exposes.
-  const rawParams: Record<string, unknown> = { ...(profile.parameters ?? {}) }
-  const TOP_LEVEL_KEYS = ['temperature', 'max_tokens', 'top_p'] as const
-  for (const key of TOP_LEVEL_KEYS) delete rawParams[key]
-  const legacyPrefs = rawParams.providerPreferences as
-    | { dataCollection?: 'allow' | 'deny'; order?: string[] }
-    | undefined
-  if (legacyPrefs?.dataCollection === 'deny' && rawParams.enableZDR === undefined) {
-    rawParams.enableZDR = true
-  }
-  delete rawParams.providerPreferences
-
-  return {
-    name: profile.name,
-    transport: profile.transport ?? 'api',
-    courierDeltaMode: profile.courierDeltaMode ?? true,
-    provider: profile.provider,
-    apiKeyId: profile.apiKeyId || '',
-    baseUrl: profile.baseUrl || '',
-    modelName: profile.modelName,
-    // Absent stays absent: the provider's own default applies (#256).
-    temperature: profile.parameters?.temperature ?? null,
-    maxTokens: profile.parameters?.max_tokens ?? null,
-    topP: profile.parameters?.top_p ?? null,
-    isDefault: profile.isDefault,
-    isCheap: profile.isCheap ?? false,
-    isDangerousCompatible: profile.isDangerousCompatible ?? false,
-    allowToolUse: profile.allowToolUse ?? true,
-    pseudoToolMode: profile.pseudoToolMode ?? 'auto',
-    // Null means the profile predates the field (or arrived by import);
-    // it resolves to the default, as the server does.
-    multiCharacterPrefill: profile.multiCharacterPrefill ?? DEFAULT_MULTI_CHARACTER_PREFILL,
-    supportsImageUpload: profile.supportsImageUpload ?? false,
-    maxImagesPerRequest: String(resolveMaxImagesPerRequest(profile)),
-    toolResultVerbatimTurns: String(resolveToolResultVerbatimTurns(profile)),
-    allowWebSearch: profile.allowWebSearch ?? false,
-    useNativeWebSearch: profile.useNativeWebSearch ?? false,
-    modelClass: profile.modelClass ?? '',
-    modelClassSource: profile.modelClassSource ?? '',
-    capability: profile.capability ?? '',
-    fallbackProfileId: profile.fallbackProfileId ?? '',
-    allowTierFallback: profile.allowTierFallback ?? false,
-    maxContext: profile.maxContext ? String(profile.maxContext) : '',
-    parameters: rawParams,
-  }
-}
-
-/** What the form needs to know about a provider (defaults when it is unknown). */
-export interface ProviderRequirements {
-  requiresApiKey: boolean
-  acceptsApiKey: boolean
-  requiresBaseUrl: boolean
-  supportsWebSearch: boolean
-  supportsToolUse: boolean
-  supportsSamplingParameters: boolean
-}
-
 /**
  * Hook for managing profile form state and operations
  * Handles form submission, connection testing, model fetching, and testing
@@ -159,17 +90,7 @@ export function useProfileForm(
 
   // Get provider config requirements - returns defaults if provider not found
   const getProviderRequirements = useCallback(
-    (providerName: string): ProviderRequirements => {
-      const provider = providerRow(providers, providerName)
-      return {
-        requiresApiKey: providerRequiresApiKey(provider?.configRequirements),
-        acceptsApiKey: providerAcceptsApiKey(provider?.configRequirements),
-        requiresBaseUrl: provider?.configRequirements?.requiresBaseUrl ?? false,
-        supportsWebSearch: provider?.capabilities?.webSearch ?? false,
-        supportsToolUse: provider?.capabilities?.toolUse ?? false,
-        supportsSamplingParameters: provider?.capabilities?.samplingParameters ?? true,
-      }
-    },
+    (providerName: string): ProviderRequirements => providerRequirements(providers, providerName),
     [providers]
   )
 
@@ -181,18 +102,11 @@ export function useProfileForm(
    * provider keeps its own default — a profile made with `parameters: {}` must
    * not come back from an unrelated edit capped at an invented ceiling (#256).
    */
-  const outboundSamplingParameters = useCallback((): Record<string, number> => {
-    const out: Record<string, number> = {}
-    const maxTokens = finiteOrNull(form.formData.maxTokens, parseInt)
-    if (maxTokens !== null) out.max_tokens = maxTokens
-    if (getProviderRequirements(form.formData.provider).supportsSamplingParameters) {
-      const temperature = finiteOrNull(form.formData.temperature, parseFloat)
-      const topP = finiteOrNull(form.formData.topP, parseFloat)
-      if (temperature !== null) out.temperature = temperature
-      if (topP !== null) out.top_p = topP
-    }
-    return out
-  }, [getProviderRequirements, form.formData.provider, form.formData.maxTokens, form.formData.temperature, form.formData.topP])
+  const samplingParameters = useCallback(
+    (): Record<string, number> =>
+      outboundSamplingParameters(form.formData, getProviderRequirements(form.formData.provider)),
+    [getProviderRequirements, form.formData],
+  )
 
   /**
    * The base URL as it is allowed to leave the form.
@@ -243,97 +157,10 @@ export function useProfileForm(
     [providers, apiKeys, form.formData.provider, form.formData.apiKeyId],
   )
 
-  const buildRequestBody = useCallback(() => {
-    // The Courier transport: minimal request body. provider/apiKey/baseUrl
-    // are not used by the server in this mode; modelName is free-form
-    // informational text the user enters to identify which external LLM they
-    // intend to copy the prompt to.
-    if (form.formData.transport === 'courier') {
-      return {
-        name: form.formData.name,
-        transport: 'courier',
-        courierDeltaMode: form.formData.courierDeltaMode !== false,
-        // Free-text label preserved as the provider field for display in
-        // lists/badges; the server treats it as informational only.
-        provider: form.formData.provider || 'COURIER',
-        modelName: form.formData.modelName || 'Manual (clipboard)',
-        apiKeyId: null,
-        isDefault: form.formData.isDefault,
-        isCheap: form.formData.isCheap,
-        isDangerousCompatible: false,
-        allowToolUse: false,
-        // Not a tool flag — the Courier renders the same assembled context for
-        // the user to carry by hand, so the turn anchor still applies.
-        multiCharacterPrefill: form.formData.multiCharacterPrefill,
-        supportsImageUpload: false,
-        allowWebSearch: false,
-        useNativeWebSearch: false,
-        modelClass: null,
-        modelClassSource: null,
-        capability: null,
-        // A Courier request is carried by hand. Nothing about that route can
-        // fail over automatically, so it neither names an understudy nor
-        // accepts a drafted one.
-        fallbackProfileId: null,
-        allowTierFallback: false,
-        maxContext: null,
-        parameters: {},
-      }
-    }
-
-    // Base parameters carry sampling controls; provider-specific options
-    // come from the schema-driven `parameters` form field, which already
-    // matches the wire-side key names each plugin reads.
-    const parameters: Record<string, unknown> = {
-      ...outboundSamplingParameters(),
-      ...form.formData.parameters,
-    }
-
-    const requestBody: Record<string, unknown> = {
-      name: form.formData.name,
-      transport: 'api',
-      provider: form.formData.provider,
-      modelName: form.formData.modelName,
-      isDefault: form.formData.isDefault,
-      isCheap: form.formData.isCheap,
-      isDangerousCompatible: form.formData.isDangerousCompatible,
-      allowToolUse: form.formData.allowToolUse,
-      pseudoToolMode: form.formData.pseudoToolMode,
-      multiCharacterPrefill: form.formData.multiCharacterPrefill,
-      supportsImageUpload: form.formData.supportsImageUpload,
-      maxImagesPerRequest:
-        parseMaxImagesPerRequest(form.formData.maxImagesPerRequest) ?? DEFAULT_MAX_IMAGES_PER_REQUEST,
-      toolResultVerbatimTurns:
-        parseToolResultVerbatimTurns(form.formData.toolResultVerbatimTurns) ?? DEFAULT_TOOL_RESULT_VERBATIM_TURNS,
-      allowWebSearch: form.formData.allowWebSearch,
-      useNativeWebSearch: form.formData.useNativeWebSearch,
-      modelClass: form.formData.modelClass || null,
-      // Empty is "unknown": the server keeps the stored source for a class
-      // that has not changed, and records a changed one as chosen.
-      modelClassSource: (form.formData.modelClass && form.formData.modelClassSource) || null,
-      capability: form.formData.capability || null,
-      fallbackProfileId: form.formData.fallbackProfileId || null,
-      allowTierFallback: form.formData.allowTierFallback,
-      maxContext: form.formData.maxContext ? parseInt(form.formData.maxContext, 10) : null,
-      parameters,
-    }
-
-    // Always sent, never conditionally: `null` is how the row is *cleared* of a
-    // key the current provider cannot use, so a profile that carried one across
-    // a provider change — or arrived that way by import — heals on its next
-    // save rather than being refused forever (Bug 76). Both handlers map a
-    // null/absent value to a cleared column.
-    requestBody.apiKeyId = outboundApiKeyId() || null
-
-    // Always sent, never conditionally: an empty string is how the row is
-    // *cleared* of a base URL the current provider does not take, so a profile
-    // that picked one up from an earlier provider heals on its next save
-    // rather than staying broken and invisible (Bug 73). Both the create and
-    // the update handler map a falsy value to NULL.
-    requestBody.baseUrl = outboundBaseUrl()
-
-    return requestBody
-  }, [form.formData, outboundBaseUrl, outboundApiKeyId, outboundSamplingParameters])
+  const buildRequestBody = useCallback(
+    () => connectionProfileBody(form.formData, providers, apiKeys),
+    [form.formData, providers, apiKeys],
+  )
 
   const handleConnect = useCallback(
     async (onSuccess?: (data: ProfileCheckResult) => void) => {
@@ -416,7 +243,7 @@ export function useProfileForm(
           apiKeyId: outboundApiKeyId() || undefined,
           baseUrl: outboundBaseUrl() || undefined,
           modelName: form.formData.modelName,
-          parameters: outboundSamplingParameters(),
+          parameters: samplingParameters(),
         }, 'Test message failed')
       })
 
@@ -426,7 +253,7 @@ export function useProfileForm(
 
       return result
     },
-    [form.formData, testMessageOp, testMessageProbe.mutateAsync, outboundBaseUrl, outboundApiKeyId, outboundSamplingParameters]
+    [form.formData, testMessageOp, testMessageProbe.mutateAsync, outboundBaseUrl, outboundApiKeyId, samplingParameters]
   )
 
   const handleAutoConfigure = useCallback(

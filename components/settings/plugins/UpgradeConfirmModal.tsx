@@ -2,28 +2,9 @@
 
 import { BaseModal } from '@/components/ui/BaseModal'
 import { Icon } from '@/components/ui/icon'
+import type { PluginUpgrade } from '@/lib/ui/plugins'
 
-/**
- * Plugin upgrade information for the confirmation modal
- */
-export interface PluginUpgrade {
-  packageName: string
-  currentVersion: string
-  latestVersion: string
-  isNonBreaking: boolean
-  pluginTitle: string
-  pluginDescription?: string
-  homepage?: string
-  repository?: string
-  npmUrl: string
-  changelogUrl?: string
-  /** Set when this version needs a newer Quilltap: the plugin contract or SDK version it was built for */
-  needsQuilltapVersion?: string
-  /** Set when this version was built for an older plugin contract: why it will not load */
-  builtForOlderContract?: string
-  /** A newer version than this one that needs a newer Quilltap */
-  newerNeedsQuilltap?: { version: string; needsQuilltapVersion: string }
-}
+export type { PluginUpgrade }
 
 /**
  * Props for the UpgradeConfirmModal component

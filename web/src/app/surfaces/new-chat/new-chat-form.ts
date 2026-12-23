@@ -25,6 +25,7 @@ import { foldedFieldsInUse, offeredCharacterScenarios, scenarioPresetBody } from
 import { injectUserCharacterNames } from '../../data/user-character-names';
 import { RichEditor } from '../../editor/rich-editor';
 import { Icon } from '../../ui/icon';
+import { ImageProfilePicker } from '../../ui/image-profile-picker';
 import { booleanCodec, persistentState } from '../../ui/persistent-state';
 import { ScenarioBrowserDialog } from '../scenarios/scenario-browser-dialog';
 import { ScenarioBuilderDialog } from '../scenarios/scenario-builder-dialog';
@@ -44,15 +45,15 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
  * each control writes an override, never a default.
  *
  * The slots of other lanes are marked in the template where React draws the
- * piece, each with what it reads and what it calls: subprompts (L11), the image
- * profile picker (L22), the off-duty hint (L5), the outfit selector (L13),
- * "Arrives as" (L16), the date and time card (L23). The scenario text is the rich
+ * piece, each with what it reads and what it calls: subprompts (L11), the
+ * off-duty hint (L5), the outfit selector (L13), "Arrives as" (L16), the date
+ * and time card (L23). The scenario text is the rich
  * editor alone; the Markdown field's toolbar and source view are L8's.
  */
 @Component({
   selector: 'qt-new-chat-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AutonomousRoomCard, Icon, RichEditor, ScenarioBrowserDialog, ScenarioBuilderDialog, ScenarioSelect],
+  imports: [AutonomousRoomCard, Icon, ImageProfilePicker, RichEditor, ScenarioBrowserDialog, ScenarioBuilderDialog, ScenarioSelect],
   host: { class: 'block new-chat-form space-y-6' },
   template: `
     <!-- Always shown: the connection profile and, with the picker folded, who
@@ -220,12 +221,16 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
 
           <div>
             <span class="mb-2 qt-label">Image Generation Profile (Optional)</span>
-            @if (store.imageProfiles().length === 0) {
+            @if (store.imageProfiles().length > 0) {
+              <qt-image-profile-picker
+                [value]="state().imageProfileId || null"
+                [characterId]="imageCharacterId()"
+                [userCharacterId]="store.playedSeats()[0]?.character?.id"
+                (chosen)="store.setImageProfile($event)"
+              />
+            } @else {
               <p class="qt-text-xs qt-text-muted">No image profiles configured.</p>
             }
-            <!-- Slot, when there are profiles: ImageProfilePicker (components/image-profiles, L22); reads
-                 state().imageProfileId, the first LLM character (else the first of the cast) and the
-                 first played seat, answers with store.setImageProfile(id). -->
           </div>
 
           <!-- The Concierge: settle the chat's state before the first word is
@@ -417,6 +422,10 @@ export class NewChatForm {
   protected readonly isAutonomous = computed(() => this.state().autonomous.enabled);
   /** The single LLM character, when the form draws that character's controls. */
   protected readonly single = computed(() => (this.pickerFolded() ? this.store.singleLlm() : null));
+  /** Whose tagged image profiles come first: the one LLM character, else the first of the cast. */
+  protected readonly imageCharacterId = computed(
+    () => this.store.singleLlm()?.character.id || this.store.selectedCharacters()[0]?.character.id || undefined,
+  );
   protected readonly defaultPromptId = computed(() => {
     const single = this.single();
     return single ? resolveDefaultSystemPromptId(single.character) : null;

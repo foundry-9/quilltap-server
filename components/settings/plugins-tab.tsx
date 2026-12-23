@@ -2,101 +2,31 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiFetchError, apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
+import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { pluginLoadErrors, pluginProblemCount, usePluginsQuery } from '@/lib/hooks/use-plugins'
 import { showErrorToast, showInfoToast, showSuccessToast } from '@/lib/toast'
 import { showConfirmation } from '@/lib/alert'
 import { BrandName } from '@/components/ui/brand-name'
 import { PluginConfigModal } from './plugins/PluginConfigModal'
-import { UpgradeConfirmModal, type PluginUpgrade } from './plugins/UpgradeConfirmModal'
+import { UpgradeConfirmModal } from './plugins/UpgradeConfirmModal'
+import {
+  downgradeRefusalMessage,
+  isInstallableUpgrade,
+  type NpmPlugin,
+  type PackageActionResponse,
+  type Plugin,
+  type PluginLoadFailure,
+  type PluginSource,
+  type PluginUpdateCheckFailure,
+  type PluginUpgrade,
+  type UpdateCheckResponse,
+} from '@/lib/ui/plugins'
 import { SettingsCard, SettingsCardBadge } from '@/components/ui/SettingsCard'
 import { Icon } from '@/components/ui/icon'
 import { compareTitles } from '@/lib/utils/title-sort'
 
-type PluginSource = 'included' | 'npm' | 'linked' | 'bundled' | 'site'
 type ActiveTab = 'installed' | 'upgrades' | 'browse'
-
-interface Plugin {
-  name: string
-  title: string
-  version: string
-  enabled: boolean
-  capabilities: string[]
-  path: string
-  source: PluginSource
-  packageName?: string
-  hasConfigSchema?: boolean
-  /** What a capability registry refused of this plugin (a tool named after a built-in one) */
-  registryErrors?: string[]
-  /** Why this switched-on plugin's module did not load (it provides nothing) */
-  loadErrors?: string[]
-}
-
-/** A plugin found on disk that did not load: the scan refused it (an unstamped or incompatible build). */
-interface PluginLoadFailure {
-  name: string
-  error: string
-  source?: PluginSource
-  packageName?: string
-}
-
-/** A plugin the update check could not ask npm about (#587). */
-interface PluginUpdateCheckFailure {
-  packageName: string
-  pluginTitle: string
-  currentVersion: string
-  error: string
-}
-
-/** What `GET /api/v1/plugins?action=check-upgrades` answers. */
-interface UpdateCheckResponse {
-  upgrades?: PluginUpgrade[]
-  failed?: PluginUpdateCheckFailure[]
-  lastChecked?: string
-}
-
-/**
- * Whether this Quilltap can install an offered version: not one that needs a
- * newer Quilltap, nor one built for (or missing) a contract stamp it refuses.
- * The tab's count, the stats and the Upgrade button all ask this (#577).
- */
-function isInstallableUpgrade(upgrade: PluginUpgrade): boolean {
-  return !upgrade.needsQuilltapVersion && !upgrade.builtForOlderContract
-}
-
-/** What `POST /api/v1/plugins?action=install` (and `uninstall`) answers on success. */
-interface PackageActionResponse {
-  message?: string
-  /** An install with no version found the installed version already the newest (#576). */
-  unchanged?: boolean
-  plugin?: { version?: string }
-}
-
-/**
- * The House's word on a plain install the server declined because the newest
- * version it could install is older than the one already installed (409,
- * `WOULD_DOWNGRADE`, #576); null for any other failure.
- */
-function downgradeRefusalMessage(err: unknown, packageName: string): string | null {
-  if (!(err instanceof ApiFetchError) || err.status !== 409) return null
-  const details = (err.info as { details?: { code?: unknown; installedVersion?: unknown; newestVersion?: unknown } } | undefined)?.details
-  if (!details || details.code !== 'WOULD_DOWNGRADE') return null
-  return (
-    `${packageName} ${String(details.installedVersion)} already graces the shelf, a newer edition than ${String(details.newestVersion)}, ` +
-    'the finest this establishment can run. The House declines to step backwards unbidden, and not a cog was disturbed.'
-  )
-}
-
-interface NpmPlugin {
-  name: string
-  version: string
-  description: string
-  author?: string
-  keywords?: string[]
-  updated: string
-  score: number
-}
 
 const getSourceBadge = (source: PluginSource): SettingsCardBadge => {
   switch (source) {
