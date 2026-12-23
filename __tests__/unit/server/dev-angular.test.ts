@@ -74,7 +74,7 @@ describe('startAngularDevServer', () => {
     const onUnexpectedExit = jest.fn((how: string) => ended(how))
     const server = startAngularDevServer({
       cwd: dir,
-      env: { ...process.env, PORT: '3000' },
+      env: { ...process.env, PORT: '3000', ENCRYPTION_MASTER_PEPPER: 'made-up', QUILLTAP_DB_PASSPHRASE: 'made-up' },
       ngArgs: ['serve', '--port', '1'],
       script,
       stopGraceMs,
@@ -96,10 +96,10 @@ describe('startAngularDevServer', () => {
     }
   }
 
-  it('passes the arguments but not PORT, hands on each line, and stops it without calling that unexpected', async () => {
-    const { server, lines, firstLine, onUnexpectedExit } = start("console.log(process.argv.slice(2).join(' '), process.env.PORT); setInterval(() => {}, 1000)")
+  it('passes the arguments but not PORT or a secret, hands on each line, and stops it without calling that unexpected', async () => {
+    const { server, lines, firstLine, onUnexpectedExit } = start("console.log(process.argv.slice(2).join(' '), process.env.PORT, process.env.ENCRYPTION_MASTER_PEPPER, process.env.QUILLTAP_DB_PASSPHRASE); setInterval(() => {}, 1000)")
     await firstLine
-    expect(lines).toEqual(['serve --port 1 undefined'])
+    expect(lines).toEqual(['serve --port 1 undefined undefined undefined'])
     expect(alive(server.pid)).toBe(true)
     await Promise.all([server.stop(), server.stop()])
     expect(alive(server.pid)).toBe(false)

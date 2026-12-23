@@ -30,8 +30,8 @@
  *   output is printed with `[ng]` in front of each line. If it exits by itself
  *   the server goes on, and its pages say so.
  *
- * This process loads nothing from `lib/`: what it imports is the copy it keeps
- * for its whole life. A change to this file itself, to `server/dev-restart.ts`,
+ * This process loads nothing from `lib/` but the pure `process/withheld-env.ts`:
+ * what it imports is the copy it keeps for its whole life. A change to this file itself, to `server/dev-restart.ts`,
  * `server/dev-angular.ts` or `server/ui-choice.ts`, or to `angular.json`, needs
  * a manual restart.
  */

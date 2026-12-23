@@ -7,13 +7,17 @@
  * Run as `node node_modules/@angular/cli/bin/ng.js serve`, not through npm, so
  * that a signal sent to the child reaches `ng` itself.
  *
- * Loaded by the supervisor, so it imports nothing from `lib/`.
+ * Loaded by the supervisor, so of `lib/` it imports only the list of variables
+ * withheld from child processes (`lib/process/withheld-env.ts`, which imports
+ * nothing): `childProcessEnv` itself would load the logger.
  */
 
 import { spawn } from 'node:child_process';
 import { connect } from 'node:net';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+
+import { withoutWithheldEnv } from '../lib/process/withheld-env';
 
 import { resolveNgDevUrl, resolveUi } from './ui-choice';
 
@@ -88,7 +92,7 @@ export interface AngularDevServerOptions {
 export function startAngularDevServer(options: AngularDevServerOptions): AngularDevServer {
   const script = options.script ?? path.join(options.cwd, 'node_modules', '@angular', 'cli', 'bin', 'ng.js');
   // `ng serve` prefers PORT to its own `--port`, and PORT is Quilltap's port.
-  const env = { ...options.env };
+  const env = withoutWithheldEnv(options.env);
   delete env.PORT;
   // No terminal on stdin: with one, `ng` asks a question when the port is taken.
   const child = spawn(process.execPath, [script, ...options.ngArgs], {

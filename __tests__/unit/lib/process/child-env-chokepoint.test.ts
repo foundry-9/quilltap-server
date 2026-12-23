@@ -13,6 +13,9 @@
  * - A module the npm CLI also runs (through the generated core bundle) cannot
  *   import this door, so it takes the environment as an argument. Each such
  *   module names its server caller, which must call `childProcessEnv(`.
+ * - The Angular dev server's starter (`server/dev-angular.ts`) runs in that
+ *   supervisor, which may not load the logger, so it calls the pure function
+ *   under the door, `withoutWithheldEnv(`, instead.
  * - The door itself drops the withheld variables, including when a caller
  *   tries to hand one on.
  */
@@ -39,6 +42,9 @@ const EXEMPT = new Set(['lib/background-jobs/host/processor-host.ts', 'server/de
 const ENV_INJECTED = new Map([
   ['lib/database/backends/sqlite/instance-lock-core.ts', 'lib/database/backends/sqlite/instance-lock.ts'],
 ])
+
+/** Cannot load the logger, so it takes the withheld variables out with `withoutWithheldEnv(` itself. */
+const PURE_DOOR = new Set(['server/dev-angular.ts'])
 
 const PROCESS_IMPORT =
   /from\s+['"](node:)?child_process['"]|require\(\s*['"](node:)?child_process['"]\s*\)|import\(\s*['"](node:)?child_process['"]\s*\)|from\s+['"]node-pty['"]|import\(\s*['"]node-pty['"]\s*\)|require\(\s*['"]node-pty['"]\s*\)/
@@ -71,7 +77,8 @@ describe('child process environment chokepoint', () => {
       if (EXEMPT.has(rel) || ENV_INJECTED.has(rel)) continue
       // A method named `spawn` (the PTY manager's own) is a declaration, not a call.
       const calls = (text.match(PROCESS_CALL) ?? []).length - (text.match(/\basync\s+spawn\s*\(/g) ?? []).length
-      const doors = (text.match(/\bchildProcessEnv\s*\(/g) ?? []).length
+      const door = PURE_DOOR.has(rel) ? /\bwithoutWithheldEnv\s*\(/g : /\bchildProcessEnv\s*\(/g
+      const doors = (text.match(door) ?? []).length
       if (calls > 0 && doors < calls) offenders.push(`${rel}: ${calls} process start(s), ${doors} childProcessEnv() call(s)`)
       if (ENV_SPREAD.test(text)) offenders.push(`${rel}: spreads process.env`)
     }
