@@ -49,6 +49,12 @@ export const SETTINGS_CARD_VIEWS: SettingsCardViewMap = {
   'data-retention': () => import('../settings-cards/system/data-retention-card').then((m) => m.DataRetentionCard),
   'running-history': () => import('../settings-cards/system/running-history-card').then((m) => m.RunningHistoryCard),
   'character-log': () => import('../settings-cards/system/character-log-card').then((m) => m.CharacterLogCard),
+  'memory-extraction-grain': () => import('../settings-cards/memory/memory-extraction-grain-card').then((m) => m.MemoryExtractionGrainCard),
+  'memory-recall': () => import('../settings-cards/memory/memory-recall-card').then((m) => m.MemoryRecallCard),
+  'memory-maintenance': () => import('../settings-cards/memory/memory-maintenance-card').then((m) => m.MemoryMaintenanceCard),
+  'memory-backfill': () => import('../settings-cards/memory/memory-backfill-card').then((m) => m.MemoryBackfillCard),
+  'memory-regenerate': () => import('../settings-cards/memory/memory-regenerate-card').then((m) => m.MemoryRegenerateCard),
+  'conversation-summaries-regenerate': () => import('../settings-cards/memory/conversation-summary-regenerate-card').then((m) => m.ConversationSummaryRegenerateCard),
 
   // Characters & Prompts
   'core-whisper': () => import('../settings-cards/chat/core-whisper-card').then((m) => m.CoreWhisperCard),
