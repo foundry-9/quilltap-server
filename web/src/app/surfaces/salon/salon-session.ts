@@ -149,6 +149,8 @@ export class SalonSession {
   readonly turnState = signal<TurnState>(createInitialTurnState());
   readonly turnSelection = signal<TurnSelectionResult | null>(null);
   private turnRestored = false;
+  /** A seat taken over by hand, and the last line spoken when it was: it keeps the floor until the next. */
+  private floor: { participantId: string; after: string | undefined } | null = null;
 
   // --- the transcript ------------------------------------------------------------------
 
@@ -507,6 +509,12 @@ export class SalonSession {
     });
   }
 
+  /** Give the floor to a seat the operator has just taken. Reading the chat again does not take it from them; the next line does. */
+  takeFloor(participantId: string): void {
+    this.floor = { participantId, after: lastSpoken(this.messages()) };
+    this.turnSelection.set({ nextSpeakerId: participantId, reason: 'queue', cycleComplete: false });
+  }
+
   private followTurn(): void {
     const recorded = computed(() => ({
       spoken: this.chat()?.spokenThisCycleParticipantIds,
@@ -539,6 +547,12 @@ export class SalonSession {
           selection = { ...selection, nextSpeakerId: last, reason: 'queue' };
         }
       }
+      if (this.floor) {
+        const { participantId, after } = this.floor;
+        const held = untracked(this.impersonatingParticipantIds).includes(participantId) && after === lastSpoken(messages);
+        if (held) selection = { nextSpeakerId: participantId, reason: 'queue', cycleComplete: false };
+        else this.floor = null;
+      }
       this.turnState.set(state);
       this.turnSelection.set(selection);
     });
@@ -559,6 +573,11 @@ export class SalonSession {
       this.activeTypingParticipantId.set(seat.id);
     });
   }
+}
+
+/** The last line anybody in the company said; what the Staff say moves no turn. */
+function lastSpoken(messages: readonly Message[]): string | undefined {
+  return messages.filter((m) => (m.role === 'USER' || m.role === 'ASSISTANT') && !m.systemSender).at(-1)?.id;
 }
 
 /** The services one open chat is made of. The Salon's view lists them in its `providers`. */

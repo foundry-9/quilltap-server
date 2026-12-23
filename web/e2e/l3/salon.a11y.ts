@@ -8,7 +8,7 @@ import { action, latch, line, makeChat, openChat, quiet, say, speak } from './su
 const KNOWN: readonly KnownFinding[] = [
   {
     state: /^(the chat at rest|a reply arriving|a line open for editing|a reply that never came|the re-attribute dialog|the library file picker)$/,
-    ui: 'react',
+    ui: 'both',
     rule: 'label-content-name-mismatch',
     target: /qt-chat-sidebar-collapsed-avatar|button\[title="(Percival Quoin|Ada Thimble) \(#2\)"\]/,
     reason: 'A character in the folded sidebar shows an initial and a turn number, which its accessible name does not begin with. L4 owns the sidebar.',

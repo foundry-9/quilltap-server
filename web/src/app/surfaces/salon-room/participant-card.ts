@@ -255,6 +255,9 @@ let nextId = 0;
             [attr.aria-label]="'Participation status for ' + name()"
             (change)="setStatus(takenChoice(standing, status()))"
           >
+            @if (status() === 'removed') {
+              <option value="removed" selected>Removed</option>
+            }
             <option value="active" [selected]="status() === 'active'">Active</option>
             <option value="silent" [selected]="status() === 'silent'">Silent</option>
             <option value="absent" [selected]="status() === 'absent'">Absent</option>

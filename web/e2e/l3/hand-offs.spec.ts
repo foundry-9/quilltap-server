@@ -26,8 +26,6 @@ test.describe('the formatting toolbar', () => {
 });
 
 test.describe('passing a turn', () => {
-  notPortedYet('L4', 'the turn actions behind Skip');
-
   test('Skip gives the turn to somebody else', async ({ page, instance, provider }) => {
     const chatId = await makeChat(instance, 'After You');
     speak(provider, OPENING, 'If nobody else will.');

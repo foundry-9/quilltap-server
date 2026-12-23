@@ -51,6 +51,7 @@ export class RoomSeats {
         participantId,
         ...(convertToSalon ? { convertToSalon } : {}),
       });
+      this.session.data.outdateReads();
       this.session.impersonatingParticipantIds.set(answer.impersonatingParticipantIds ?? []);
       this.session.activeTypingParticipantId.set(answer.activeTypingParticipantId || participantId);
       this.toasts.success(`Now speaking as ${name}`);
@@ -59,9 +60,7 @@ export class RoomSeats {
       this.toasts.error(apiErrorMessage(err, 'Failed to start impersonation'));
       return;
     }
-    if (!this.session.streams.responding()) {
-      this.session.turnSelection.set({ nextSpeakerId: participantId, reason: 'queue', cycleComplete: false });
-    }
+    if (!this.session.streams.responding()) this.session.takeFloor(participantId);
   }
 
   /** Give a seat back to its model; one that has none is asked for one first. */
@@ -83,6 +82,7 @@ export class RoomSeats {
   private async stop(body: { participantId: string; newConnectionProfileId?: string }, done: string): Promise<boolean> {
     try {
       const answer = await postChatAction<SeatsAnswer>(this.session.chatId(), 'stop-impersonate', body, 'DELETE');
+      this.session.data.outdateReads();
       this.session.impersonatingParticipantIds.set(answer.impersonatingParticipantIds ?? []);
       this.session.activeTypingParticipantId.set(answer.activeTypingParticipantId || null);
       this.toasts.success(done);
@@ -98,6 +98,7 @@ export class RoomSeats {
     try {
       const answer = await postChatAction<SeatsAnswer>(this.session.chatId(), 'set-active-speaker', { participantId });
       this.session.activeTypingParticipantId.set(participantId);
+      this.session.data.outdateReads();
       if (answer.impersonatingParticipantIds) this.session.impersonatingParticipantIds.set(answer.impersonatingParticipantIds);
     } catch (err) {
       this.toasts.error(apiErrorMessage(err, 'Failed to set active speaker'));

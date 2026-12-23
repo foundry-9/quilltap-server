@@ -3,17 +3,11 @@
  * opens it for one of the cast. A piece and a set go on at Done and not
  * before, each change of clothes is in the History, and an earlier one is
  * worn again.
- *
- * The dialog's Angular form is this lane's and is done; the participant card
- * that opens it is the Salon's (L4), so on Angular there is no way in yet. The
- * same behaviour is held there by `wardrobe-control-dialog.spec.ts`.
  */
 
-import { expect, notPortedYet, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import type { Instance } from '../support/harness';
 import { WEARER, hang, row, slot, wearerId } from './support';
-
-notPortedYet('L4', "the participant card's Wardrobe button");
 
 /** What the wearer has on in the chat, as the server keeps it. */
 async function worn(instance: Instance, chatId: string, characterId: string): Promise<Record<string, string[]>> {

@@ -1,0 +1,157 @@
+/**
+ * What stands in the composer's place, and the drawer itself (5.0 port, lane
+ * L4): a chat where the operator plays nobody, an autonomous room, the
+ * drawer's sections and width, and the drawer in a narrow window.
+ */
+
+import { expect, test, type Instance } from '../support/harness';
+import { PLAYED, THIRD, VOICED, card, composer, drawer, kept, line, makeChat, openChat, openDrawer, openSection, speak } from './support';
+
+const OPENING = 'The kettle is on.';
+
+test('a chat with no seat for the operator offers them one', async ({ page, instance, provider }) => {
+  const chatId = await makeChat(instance, 'The Empty Chair');
+  speak(provider, OPENING);
+  await openChat(page, chatId, OPENING);
+  await composer(page).click();
+  await page.keyboard.type('Half a thought');
+  await openDrawer(page);
+  await card(page, PLAYED).getByRole('combobox', { name: `Connection profile for ${PLAYED}` }).selectOption({ index: 2 });
+  const notice = page.getByRole('note').filter({ hasText: 'You have not taken a seat at this table' });
+  await expect(notice).toBeVisible();
+  await expect(composer(page)).toHaveCount(0);
+
+  await notice.getByRole('button', { name: 'Add a character you play' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add Character to Chat' });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  await notice.getByRole('combobox', { name: 'Character to take over' }).selectOption(VOICED);
+  await notice.getByRole('button', { name: 'Take over a character' }).click();
+  await expect(notice).toBeHidden();
+  await expect(composer(page)).toHaveText('Half a thought');
+  await expect(page.getByRole('img', { name: `Speaking as ${VOICED}` })).toBeVisible();
+});
+
+async function makeRoom(instance: Instance, title: string): Promise<string> {
+  const chatId = await makeChat(instance, `${title}, before`, [THIRD]);
+  const { participants } = await kept(instance, chatId);
+  const { json } = await instance.api<{ chat: { id: string } }>('/api/v1/chats', {
+    method: 'POST',
+    body: {
+      title,
+      chatType: 'autonomous',
+      participants: participants
+        .filter((seat) => seat.controlledBy === 'llm')
+        .map((seat) => ({ type: 'CHARACTER', characterId: seat.character!.id, connectionProfileId: seat.connectionProfile!.id })),
+    },
+  });
+  return json!.chat.id;
+}
+
+test('an autonomous room has its controls where the composer would be, until the operator steps in', async ({ page, instance, provider }) => {
+  speak(provider, 'And another thing.');
+  const chatId = await makeRoom(instance, 'The Night Shift');
+  await page.goto(`/workspace?open=salon&chatId=${chatId}`);
+  const notice = page.getByRole('note').filter({ hasText: 'An autonomous room — the company converses without you' });
+  // A room made this way sets off by itself.
+  await expect(notice.getByText('Running', { exact: true })).toBeVisible();
+  await expect(composer(page)).toHaveCount(0);
+  await expect(line(page, 'And another thing.').first()).toBeVisible();
+  await notice.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(notice.getByText('Stopped', { exact: true })).toBeVisible();
+  await expect(notice).toContainText('Stopped by your hand.');
+
+  await notice.getByRole('button', { name: 'Edit Enclave' }).click();
+  const enclave = page.getByRole('dialog', { name: 'Edit Enclave' });
+  await expect(enclave).toBeVisible();
+  await enclave.getByRole('button', { name: 'Cancel' }).click();
+  await notice.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(notice.getByText('Running', { exact: true })).toBeVisible();
+  await notice.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(notice.getByText('Stopped', { exact: true })).toBeVisible();
+
+  await notice.getByRole('combobox', { name: 'Character to take over' }).selectOption(THIRD);
+  await notice.getByRole('button', { name: 'Take over a character' }).click();
+  const ask = page.getByRole('alertdialog');
+  await expect(ask).toContainText(`Taking ${THIRD} makes this room an ordinary chat, permanently.`);
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(notice).toBeVisible();
+  expect((await kept(instance, chatId)).chatType).toBe('autonomous');
+
+  await notice.getByRole('button', { name: 'Take over a character' }).click();
+  await ask.getByRole('button', { name: 'Make it an ordinary chat' }).click();
+  await expect(composer(page)).toBeVisible();
+  await expect.poll(async () => (await kept(instance, chatId)).chatType).toBe('salon');
+});
+
+test('the drawer keeps the chat’s settings, and says where an inherited one comes from', async ({ page, instance, provider }) => {
+  const chatId = await makeChat(instance, 'House Rules');
+  speak(provider, OPENING);
+  await openChat(page, chatId, OPENING);
+  await openDrawer(page);
+  await openSection(page, 'Visibility');
+  const thinking = drawer(page).getByRole('combobox', { name: 'Thinking' });
+  await expect(thinking.getByRole('option').first()).toHaveText(/^Inherit \((show|hide), /);
+  await thinking.selectOption('Show');
+  await expect.poll(async () => (await kept(instance, chatId)).showThinking).toBe(true);
+  await drawer(page).getByRole('switch', { name: 'Shared Vaults' }).click();
+  await expect(drawer(page).getByRole('switch', { name: 'Shared Vaults' })).toBeChecked();
+  await expect.poll(async () => (await kept(instance, chatId)).allowCrossCharacterVaultReads).toBe(true);
+
+  await openSection(page, 'Chat');
+  await drawer(page).getByRole('combobox', { name: /The Concierge/ }).selectOption('Unmoderated');
+  await expect(page.getByText('The uncensored door stands open', { exact: true })).toBeVisible();
+  await expect.poll(async () => (await kept(instance, chatId)).conciergeState).toBe('unmoderated');
+  await drawer(page).getByRole('combobox', { name: /The Story’s Clock/ }).selectOption('Story time');
+  await expect(drawer(page).getByText(/The tale keeps its own hours/)).toBeVisible();
+
+  await openSection(page, 'Organize');
+  const [file] = await Promise.all([page.waitForEvent('download'), drawer(page).getByRole('button', { name: 'Export Markdown' }).click()]);
+  expect(file.suggestedFilename()).toMatch(/House.Rules.*\.md$/i);
+});
+
+test('the drawer is made wider, and stays so', async ({ page, instance, provider }) => {
+  const chatId = await makeChat(instance, 'Elbow Room');
+  speak(provider, OPENING);
+  await openChat(page, chatId, OPENING);
+  await openDrawer(page);
+  const width = async () => Math.round((await drawer(page).boundingBox())?.width ?? 0);
+  await expect.poll(width).toBe(288);
+  const edge = page.getByRole('separator', { name: 'Resize chat sidebar' });
+  const box = (await edge.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 - 100, box.y + 300, { steps: 4 });
+  await page.mouse.up();
+  // The pointer rests on whole pixels, the edge's middle need not.
+  await expect.poll(async () => Math.abs((await width()) - 388)).toBeLessThanOrEqual(1);
+  const dragged = await width();
+  await edge.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(width).toBe(dragged - 16);
+  await page.reload();
+  await expect(drawer(page)).toBeVisible();
+  await expect.poll(width).toBe(dragged - 16);
+});
+
+test.describe('in a narrow window', () => {
+  test.use({ viewport: { width: 390, height: 800 } });
+
+  test('the drawer opens from the toolbar, over the chat, and a press outside puts it away', async ({ page, instance, provider }) => {
+    const chatId = await makeChat(instance, 'By Telephone');
+    speak(provider, OPENING);
+    await openChat(page, chatId, OPENING);
+    await expect(page.getByRole('button', { name: 'Expand chat sidebar' })).toHaveCount(0);
+    const button = page.getByRole('button', { name: 'Participants', exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    await expect(card(page, VOICED)).toBeVisible();
+    await expect.poll(async () => Math.round((await drawer(page).boundingBox())?.width ?? 0)).toBe(390);
+    await button.click();
+    await expect(drawer(page)).toHaveCount(0);
+    await button.click();
+    await expect(drawer(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(drawer(page)).toHaveCount(0);
+  });
+});

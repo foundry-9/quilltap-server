@@ -2,14 +2,11 @@
  * Wearing a disguise in a chat, and the chat's ledger (5.0 port, lane L16): a
  * seat puts a face on from its card, changes it, takes it off, and the dialog
  * tells what it wore before; and a character arrives in one in New Chat.
- *
- * "A Change of Face" is opened from a participant card, so on Angular its flow
- * waits for the Salon.
  */
 
 import type { Page } from '@playwright/test';
 
-import { expect, notPortedYet, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { character, chatWith, hang } from './arrange';
 
 const ADA = 'Ada Finch';
@@ -28,8 +25,6 @@ const openFace = async (page: Page) => {
 };
 
 test.describe('in the Salon', () => {
-  notPortedYet('L4', 'the participant card, whose mask button opens A Change of Face');
-
   test('a seat puts a disguise on, changes it, takes it off, and the ledger remembers', async ({ page, instance }) => {
     await hang(instance, 'Count Orlov', { aliases: ['the Count'], age: 54, identity: 'A Russian count in exile.' });
     await hang(instance, 'Mrs Brown');
