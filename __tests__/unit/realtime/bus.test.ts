@@ -9,8 +9,10 @@
 import {
   __resetRealtimeBusForTests,
   attachRealtimeSocket,
+  holdRealtime,
   publishRealtime,
   realtimeListenerCount,
+  releaseRealtime,
 } from '@/lib/realtime/bus';
 
 jest.mock('@/lib/logger', () => ({
@@ -53,6 +55,24 @@ describe('realtime bus', () => {
   afterEach(() => {
     __resetRealtimeBusForTests();
     jest.useRealTimers();
+  });
+
+  it('holds events for a lock, and delivers each once after the unlock', () => {
+    const socket = fakeSocket();
+    attachRealtimeSocket(socket as never);
+    publishRealtime('chats', 'chat-1');
+    holdRealtime();
+    jest.advanceTimersByTime(60_000);
+    publishRealtime('chats', 'chat-1');
+    jest.advanceTimersByTime(60_000);
+    expect(socket.sent).toEqual([]);
+
+    releaseRealtime();
+    expect(frames(socket)).toEqual([expect.objectContaining({ topic: 'chats', id: 'chat-1' })]);
+
+    publishRealtime('jobs');
+    jest.advanceTimersByTime(1_000);
+    expect(frames(socket).map((frame) => frame.topic)).toEqual(['chats', 'jobs']);
   });
 
   it('delivers a published event to attached sockets on the trailing edge', () => {

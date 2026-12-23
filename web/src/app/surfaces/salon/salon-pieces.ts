@@ -14,6 +14,11 @@ import type { SalonLoaders } from './salon-places';
 
 export const SALON_PIECES: SalonLoaders = {
   pieces: {
+    'tool-message': () => import('../salon-tools/salon-tool-message').then((m) => m.SalonToolMessage),
+    'pending-tool-calls': () => import('../salon-tools/pending-tool-calls').then((m) => m.PendingToolCalls),
+    'agent-run-log': () => import('../salon-tools/salon-agent-run-log').then((m) => m.SalonAgentRunLog),
+    dice: () => import('../salon-tools/dice').then((m) => m.SalonDice),
+    'custom-tools-button': () => import('../salon-tools/custom-tools-button').then((m) => m.CustomToolsButton),
     'announcement-group': () => import('../salon-staff/announcement-group').then((m) => m.AnnouncementGroup),
     'announcement-bar': () => import('../salon-staff/announcement-bar').then((m) => m.AnnouncementBar),
     courier: () => import('../salon-staff/courier-bubble').then((m) => m.CourierBubble),
@@ -26,6 +31,10 @@ export const SALON_PIECES: SalonLoaders = {
   },
   dialogs: {
     disguise: () => import('./change-of-face').then((m) => m.SalonChangeOfFace),
+    'tool-settings': () => import('../salon-tools/chat-tool-settings').then((m) => m.ChatToolSettings),
+    'run-tool': () => import('../salon-tools/run-tool-dialog').then((m) => m.RunToolDialog),
+    'custom-tool': () => import('../salon-tools/custom-tool-run-dialog').then((m) => m.CustomToolRunDialog),
+    'state-editor': () => import('../salon-tools/salon-state-editor').then((m) => m.SalonStateEditor),
     'insert-announcement': () => import('../salon-staff/insert-announcement-dialog').then((m) => m.InsertAnnouncementDialog),
     'compose-mail': () => import('../salon-staff/compose-mail-dialog').then((m) => m.ComposeMailDialog),
     inform: () => import('../salon-staff/inform-dialog').then((m) => m.InformDialog),

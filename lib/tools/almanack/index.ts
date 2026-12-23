@@ -93,6 +93,7 @@ import { collectPersonae, emptyPersonae } from './phase5-personae';
 import { collectWireRecords, emptyWireRecords } from './phase6-wire-records';
 import { renderAlmanackMarkdown } from './render';
 import type { AlmanackReportData } from './types';
+import { throwIfRunStopped } from '@/lib/process/stoppable-runs';
 
 export { renderAlmanackMarkdown } from './render';
 export { ALMANACK_PHASES, ALMANACK_NAME, ALMANACK_TITLE } from './phases';
@@ -102,6 +103,8 @@ const moduleLogger = logger.child({ module: 'almanack' });
 
 /** Announce entry into a phase on the progress channel (1-based index). */
 function announce(progress: OperationProgressEmitter, key: AlmanackPhaseKey): void {
+  // Between phases, so a lock never leaves a report bound from empty sections.
+  throwIfRunStopped();
   const index = ALMANACK_PHASES.findIndex(p => p.key === key);
   if (index < 0) return;
   progress.phase(key, index + 1, ALMANACK_PHASE_COUNT, ALMANACK_PHASES[index].label);

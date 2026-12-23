@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useCallback } from 'react'
+import { useEffect, useCallback, useState } from 'react'
 import { WizardLayout, WizardNav } from './WizardLayout'
 import { useProviderWizardState } from './useProviderWizardState'
 import { loadExistingConfig } from './wizard-api'
@@ -37,6 +37,10 @@ export function ProviderWizard({ mode, onComplete, onCancel, firstRunStep }: Pro
     isLastStep,
   } = useProviderWizardState()
 
+  // The existing setup replaces the wizard's choices when it lands, so in
+  // settings mode nothing is offered to choose until it has, or has failed.
+  const [preloading, setPreloading] = useState(mode === 'settings')
+
   // In settings mode, load existing config on mount
   useEffect(() => {
     if (mode !== 'settings') return
@@ -51,6 +55,8 @@ export function ProviderWizard({ mode, onComplete, onCancel, firstRunStep }: Pro
         dispatch({ type: 'LOAD_EXISTING_CONFIG', state: preloadedWizardState(config) })
       } catch (err) {
         console.error('[ProviderWizard] Failed to load existing config', err)
+      } finally {
+        if (!cancelled) setPreloading(false)
       }
     }
 
@@ -82,7 +88,7 @@ export function ProviderWizard({ mode, onComplete, onCancel, firstRunStep }: Pro
   const renderStep = () => {
     switch (state.currentStep) {
       case 'providers':
-        return <ProviderSelectionStep state={state} dispatch={dispatch} />
+        return <ProviderSelectionStep state={state} dispatch={dispatch} preloading={preloading} />
       case 'api-keys':
         return <ApiKeyEntryStep state={state} dispatch={dispatch} />
       case 'models':

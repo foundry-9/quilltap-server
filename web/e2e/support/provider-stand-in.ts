@@ -20,7 +20,8 @@
  *
  * What it says is `reply`: a string, or a function of the request's body whose
  * answer may also be an error (`{ status, message }`), or a text whose stream
- * stops part way until a promise settles (`{ text, after, until }`). The
+ * stops part way until a promise settles (`{ text, after, until }`), or one
+ * that calls tools (`{ toolCalls }`). The
  * default repeats the last user message, so a reply can be told from the
  * message that asked for it without a spec setting anything. What it paints is
  * `painting`: by default one plain square for each picture asked for.
@@ -134,7 +135,13 @@ export interface StandInHeldReply {
   until: Promise<void>;
 }
 
-export type StandInAnswer = string | StandInRefusal | StandInHeldReply;
+/** A reply that calls tools, after any words. The server runs them and asks again with their results. */
+export interface StandInToolCalls {
+  toolCalls: Array<{ name: string; arguments: Record<string, unknown> }>;
+  text?: string;
+}
+
+export type StandInAnswer = string | StandInRefusal | StandInHeldReply | StandInToolCalls;
 
 export type StandInReply = string | ((body: StandInChatBody) => StandInAnswer);
 
@@ -180,6 +187,8 @@ export class ProviderStandIn {
 
   /** Every request received since the start or the last `reset()`, oldest first. */
   readonly requests: StandInRequest[] = [];
+
+  private callCount = 0;
 
   private constructor(
     private readonly server: Server,
@@ -264,9 +273,11 @@ export class ProviderStandIn {
         sendJson(response, status, { error: { message, type: 'invalid_request_error', code: code ?? null } });
         return;
       }
-      const text = typeof answer === 'string' ? answer : answer.text;
-      if (body.stream) await this.sendStream(response, body, text, typeof answer === 'string' ? null : answer);
-      else this.sendWhole(response, body, text);
+      const text = typeof answer === 'string' ? answer : (answer.text ?? '');
+      const calls = typeof answer === 'object' && 'toolCalls' in answer ? this.callsOf(answer) : [];
+      const held = typeof answer === 'object' && 'until' in answer ? answer : null;
+      if (body.stream) await this.sendStream(response, body, text, held, calls);
+      else this.sendWhole(response, body, text, calls);
       return;
     }
     if (method === 'POST' && path === '/v1/images/generations') {
@@ -303,18 +314,39 @@ export class ProviderStandIn {
     return { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion };
   }
 
-  private sendWhole(response: ServerResponse, body: StandInChatBody, text: string): void {
+  private callsOf({ toolCalls }: StandInToolCalls) {
+    return toolCalls.map((call, index) => ({
+      index,
+      id: `call-${++this.callCount}`,
+      type: 'function',
+      function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+    }));
+  }
+
+  private sendWhole(response: ServerResponse, body: StandInChatBody, text: string, calls: ReturnType<ProviderStandIn['callsOf']>): void {
     sendJson(response, 200, {
       id: 'chatcmpl-stand-in',
       object: 'chat.completion',
       created: 0,
       model: body.model ?? this.models[0],
-      choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }],
+      choices: [
+        {
+          index: 0,
+          message: { role: 'assistant', content: text, ...(calls.length > 0 && { tool_calls: calls }) },
+          finish_reason: calls.length > 0 ? 'tool_calls' : 'stop',
+        },
+      ],
       usage: this.usageFor(body, text),
     });
   }
 
-  private async sendStream(response: ServerResponse, body: StandInChatBody, text: string, held: StandInHeldReply | null): Promise<void> {
+  private async sendStream(
+    response: ServerResponse,
+    body: StandInChatBody,
+    text: string,
+    held: StandInHeldReply | null,
+    calls: ReturnType<ProviderStandIn['callsOf']>,
+  ): Promise<void> {
     const chunk = (delta: Record<string, unknown>, finishReason: string | null) => ({
       id: 'chatcmpl-stand-in',
       object: 'chat.completion.chunk',
@@ -335,7 +367,8 @@ export class ProviderStandIn {
       }
       send(chunk({ content: piece }, null));
     }
-    send(chunk({}, 'stop'));
+    if (calls.length > 0) send(chunk({ tool_calls: calls }, null));
+    send(chunk({}, calls.length > 0 ? 'tool_calls' : 'stop'));
     if (body.stream_options?.include_usage) {
       send({ ...chunk({}, null), choices: [], usage: this.usageFor(body, text) });
     }

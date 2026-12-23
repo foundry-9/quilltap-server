@@ -46,6 +46,7 @@ import { createInstanceSettingNameIndex, instanceSettingRefs } from './instance-
 import { isWardrobeItemDocumentPath, wardrobeItemIdForDocument } from '@/lib/wardrobe/vault-parsers';
 import { isDisguiseDocumentPath, parseDisguiseFile } from '@/lib/disguises/vault-readers';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { openStoppable, RunStoppedError, type OpenRun } from '@/lib/process/stoppable-runs';
 
 const logger = baseLogger.child({ module: 'export:ndjson-writer' });
 const APP_VERSION = packageJson.version;
@@ -1283,34 +1284,74 @@ export async function* streamExportRecords(
   });
 }
 
+/** How long an export's reader may go without reading before a lock need not wait for it. */
+const EXPORT_STALL_MS = 60_000;
+
 /**
  * Wrap {@link streamExportRecords} in a Web `ReadableStream<Uint8Array>`
  * suitable for a `Response` body. One newline-terminated JSON record per
  * enqueue — we never build a string larger than a single record.
+ *
+ * A lock waits for it (`mustFinish`) for as long as somebody is reading. A
+ * reader that stops asking for {@link EXPORT_STALL_MS} would hold the instance
+ * open for good, so from then on a lock may end the export: as an error, never
+ * a clean close, because a file cut short must not look like a whole one.
  */
 export function createNdjsonStream(
   options: ExportOptions
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   let iterator: AsyncGenerator<QtapRecord> | null = null;
+  let run: OpenRun | null = null;
+  let stall: ReturnType<typeof setTimeout> | undefined;
+  const watchForStall = (): void => {
+    clearTimeout(stall);
+    stall = setTimeout(() => {
+      logger.info('NDJSON export reader has stopped reading; a lock may now end the export', { type: options.type });
+      run?.letGo();
+    }, EXPORT_STALL_MS);
+    stall.unref?.();
+  };
+  const finish = (): void => {
+    clearTimeout(stall);
+    run?.end();
+  };
 
   return new ReadableStream<Uint8Array>({
-    async start() {
-      iterator = streamExportRecords(options);
+    async start(controller) {
+      const records = streamExportRecords(options);
+      run = openStoppable('ndjson-export', {
+        mustFinish: 'an export is being written',
+        onStop: () => {
+          logger.info('NDJSON export stream stopped by a lock', { type: options.type });
+          controller.error(new RunStoppedError());
+          // Queued behind a record being read now, so the run ends once the
+          // export is done with the databases.
+          records.return(undefined).catch(() => undefined).finally(finish);
+        },
+      });
+      iterator = records;
+      watchForStall();
     },
     async pull(controller) {
       if (!iterator) {
         controller.close();
         return;
       }
+      clearTimeout(stall);
       try {
         const { value, done } = await iterator.next();
+        if (run?.signal.aborted) return;
         if (done) {
+          finish();
           controller.close();
           return;
         }
         controller.enqueue(encoder.encode(JSON.stringify(value) + '\n'));
+        watchForStall();
       } catch (err) {
+        if (run?.signal.aborted) return;
+        finish();
         logger.error(
           'NDJSON export stream failed',
           { type: options.type },
@@ -1331,6 +1372,7 @@ export function createNdjsonStream(
           // best-effort cleanup
         }
       }
+      finish();
     },
   });
 }

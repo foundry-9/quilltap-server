@@ -12,6 +12,23 @@ import { errorSentence } from '@/lib/api/contract/errors'
 /** What to roll: a die with this many sides, a coin, or the bottle. */
 export type RngRollType = number | 'flip_coin' | 'spin_the_bottle'
 
+/** The dice menu's one-press choices. */
+export interface RngOption {
+  label: string
+  type: 'flip_coin' | 'spin_the_bottle'
+}
+
+export const OTHER_OPTIONS: RngOption[] = [
+  { label: 'Flip Coin', type: 'flip_coin' },
+  { label: 'Spin the Bottle', type: 'spin_the_bottle' },
+]
+
+/** Dice types with adjustable roll counts */
+export const DICE_TYPES = [
+  { sides: 6, label: 'd6' },
+  { sides: 20, label: 'd20' },
+] as const
+
 export interface RngRequestArgs {
   type: RngRollType
   rolls: number

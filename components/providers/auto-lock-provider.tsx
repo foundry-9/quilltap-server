@@ -89,7 +89,7 @@ export function AutoLockProvider() {
       await fetch('/api/v1/system/unlock?action=lock', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ auto: true }),
       });
     } catch {
       console.error('[AutoLock] Failed to call lock endpoint');

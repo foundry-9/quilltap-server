@@ -300,7 +300,6 @@ const BLOCKS: Block[] = [
     // own TTL until the file is next changed for another reason (settled 7);
     // the four llm single-flight modules' entry maps among them (§9, Phase 4).
     baseline: {
-      'server/routes/v1/system/restore/route.ts': 1,
       'lib/embedding/search-degradation-log.ts': 1,
       'lib/llm/cheap-model-resolver.ts': 1,
       'lib/llm/local-reachability.ts': 2,
@@ -418,7 +417,6 @@ const BLOCKS: Block[] = [
     baseline: {
       'server/routes/v1/chats/[id]/actions/retry-image-uncensored.ts': 1,
       'components/brahma-console/brahma-sql-tool-call.ts': 1,
-      'components/chat/ToolMessage.tsx': 1,
       'components/custom-tools/ProvingBench.tsx': 1,
       'lib/brahma-console/context-remap.ts': 1,
       'lib/calliope/proposals.ts': 2,

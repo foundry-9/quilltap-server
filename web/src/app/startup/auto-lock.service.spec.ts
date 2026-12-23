@@ -109,7 +109,8 @@ describe('AutoLockService', () => {
     await advance(IDLE_CHECK_MS);
     expect(locks()).toHaveLength(1);
     expect(locks()[0]?.url).toBe('/api/v1/system/unlock?action=lock');
-    expect(locks()[0]?.body).toEqual({});
+    // Said to be the idle timer's, so the server waits for what must finish.
+    expect(locks()[0]?.body).toEqual({ auto: true });
     expect(sessionStorage.getItem(RETURN_KEY)).toBe(location.pathname + location.search);
     expect(go.mock.calls).toEqual([['/unlock']]);
 
