@@ -15,9 +15,14 @@ test.beforeEach(async ({ instance }) => {
   store = await makeStore(instance, `The Reading Room ${(made += 1)}`);
 });
 
-/** A chat of two, with `files` open beside it. */
+/**
+ * A chat of two, with `files` open beside it, whose opening turn is over: the
+ * page runs none when it opens. At a turn's end the open documents are read
+ * again, so a file written meanwhile would be shown, and be no change at all.
+ */
 async function chatWith(instance: Instance, files: Record<string, string>): Promise<{ id: string; documents: string[] }> {
   const id = await makeChat(instance);
+  await instance.api(`/api/v1/chats/${id}/messages`, { method: 'POST', body: { continueMode: true, opening: true } });
   const documents: string[] = [];
   for (const [filePath, content] of Object.entries(files)) {
     await writeFile(instance, store, filePath, content);
@@ -33,10 +38,10 @@ async function chatWith(instance: Instance, files: Record<string, string>): Prom
 const composer = (page: Page) => page.getByRole('textbox', { name: /message/i }).first();
 const shown = (page: Page) => editor(page).and(page.locator(':visible'));
 
-/** Open the chat, and wait for its opening turn to be over and for the document. */
+/** Open the chat, and wait for the document. */
 async function openChat(page: Page, id: string): Promise<void> {
   await page.goto(`/salon/${id}`);
-  await expect(page.getByText(/^Hester Quill's turn/)).toBeVisible();
+  await expect(button(page, 'Skip')).toBeVisible();
   await expect(shown(page)).toHaveText('As it was.');
 }
 
