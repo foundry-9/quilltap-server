@@ -6,7 +6,7 @@
 
 import { audit, type KnownFinding } from '../support/axe';
 import { expect, notPortedYet, test } from '../support/harness';
-import { announcement, hidePane, makeChat, openTerminal, runCommand, terminalInput } from './support';
+import { announcement, hidePane, makeChat, openChat, openTerminal, runCommand, terminalInput } from './support';
 
 /** In the Salon's sidebar (lane L4), not in a terminal; React's markup, which is frozen (decision D16). */
 const KNOWN: readonly KnownFinding[] = [
@@ -34,7 +34,7 @@ test('the terminal pane passes axe', async ({ page, ui, instance }) => {
 test('the session picker passes axe', async ({ page, ui, instance }) => {
   const chatId = await makeChat(instance, 'Two at once');
   await instance.api('/api/v1/terminals', { method: 'POST', body: { chatId, label: 'The back room' } });
-  await page.goto(`/workspace?open=salon&chatId=${chatId}`);
+  await openChat(page, chatId);
   await page.getByRole('button', { name: 'Open terminal', exact: true }).click();
   await expect(page.getByRole('button', { name: 'New terminal' })).toBeVisible();
   await audit(page, ui, 'the session picker', KNOWN);

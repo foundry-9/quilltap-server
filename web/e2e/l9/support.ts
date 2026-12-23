@@ -46,12 +46,34 @@ export const chatTab = (page: Page, title: string) => page.getByRole('tab', { na
 /** Where what is typed goes: the one terminal on screen. */
 export const terminalInput = (page: Page) => page.getByRole('textbox', { name: 'Terminal input' });
 
-/** Opens the chat and starts a terminal from its composer. */
-export async function openTerminal(page: Page, chatId: string, title: string): Promise<void> {
+/**
+ * Opens the chat and waits for its first turn, which begins by itself, to end:
+ * a reply that lands later moves the transcript and the caret.
+ */
+export async function openChat(page: Page, chatId: string): Promise<void> {
   await page.goto(`/workspace?open=salon&chatId=${chatId}`);
+  await expect(page.getByText(/^The stand-in heard:/).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeDisabled();
+}
+
+/**
+ * Opens the chat and starts a terminal from its composer. Ends when the Salon
+ * has read the chat again and looked the session up, which it does once the
+ * terminal is started: a pane hidden before then is opened again by the answer.
+ */
+export async function openTerminal(page: Page, chatId: string, title: string): Promise<void> {
+  await openChat(page, chatId);
+  let started = false;
+  const lookedUp = page.waitForResponse((response) => {
+    const { pathname } = new URL(response.url());
+    const method = response.request().method();
+    if (method === 'POST' && pathname === '/api/v1/terminals') started = true;
+    return started && method === 'GET' && /^\/api\/v1\/terminals\/[0-9a-f-]+$/.test(pathname);
+  });
   await page.getByRole('button', { name: 'Open terminal', exact: true }).click();
   await expect(terminalTab(page, title)).toHaveAttribute('aria-selected', 'true');
   await expect(terminalInput(page)).toBeFocused();
+  await (await lookedUp).finished();
 }
 
 /**
@@ -62,6 +84,7 @@ export async function openTerminal(page: Page, chatId: string, title: string): P
  */
 export async function runLine(page: Page, command: string, answer: string): Promise<void> {
   await expect(async () => {
+    await terminalInput(page).focus();
     await page.keyboard.press('Control+c');
     await page.keyboard.type(`clear; ${command}`);
     await page.keyboard.press('Enter');
