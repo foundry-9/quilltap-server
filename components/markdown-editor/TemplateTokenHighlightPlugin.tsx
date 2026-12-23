@@ -16,7 +16,8 @@
  *
  * The matcher, the scan of a root's text nodes and the pool know nothing of
  * Lexical: they live in `lib/editor/template-token-highlight.ts`, which the
- * Angular editor's plugin paints through as well.
+ * Angular editor's plugin paints through as well. The registration on the
+ * editor lives in `lib/editor/lexical/plugins/template-token-highlight.ts`.
  *
  * @module components/markdown-editor/TemplateTokenHighlightPlugin
  */
@@ -24,13 +25,7 @@
 import { useEffect, useId } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 
-import {
-  buildMatcher,
-  findTemplateTokenRanges,
-  pool,
-  registry,
-  repaint,
-} from '@/lib/editor/template-token-highlight'
+import { registerTemplateTokenHighlight } from '@/lib/editor/lexical/plugins/template-token-highlight'
 
 export interface TemplateTokenHighlightPluginProps {
   /** The character's own name — a candidate for `{{char}}`. */
@@ -43,31 +38,10 @@ export function TemplateTokenHighlightPlugin({ characterName, userName }: Templa
   const [editor] = useLexicalComposerContext()
   const instanceId = useId()
 
-  useEffect(() => {
-    if (!registry()) return
-    const matcher = buildMatcher(characterName, userName)
-    let frame: number | null = null
-
-    const scan = () => {
-      frame = null
-      pool.set(instanceId, findTemplateTokenRanges(editor.getRootElement(), matcher))
-      repaint()
-    }
-
-    const schedule = () => {
-      if (frame !== null) return
-      frame = window.requestAnimationFrame(scan)
-    }
-
-    schedule()
-    const unregister = editor.registerUpdateListener(schedule)
-    return () => {
-      unregister()
-      if (frame !== null) window.cancelAnimationFrame(frame)
-      pool.delete(instanceId)
-      repaint()
-    }
-  }, [editor, instanceId, characterName, userName])
+  useEffect(
+    () => registerTemplateTokenHighlight(editor, { instanceId, characterName, userName }),
+    [editor, instanceId, characterName, userName],
+  )
 
   return null
 }

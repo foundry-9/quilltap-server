@@ -1,24 +1,32 @@
 /**
- * One sequence of the random differential test, run on both editors in this
- * process: React's Lexical editor and the ProseMirror editor, step by step,
- * the Markdown each saves compared after every action.
+ * One sequence of the random differential test, run on both mounts of the
+ * editor in this process: React's (`../react-driver.tsx`, the plugins
+ * Document Mode mounts through `@lexical/react`) and the one `qt-rich-editor`
+ * makes without React (`web/src/app/editor/lexical-mount.ts`, with the
+ * formatting commands, as the component registers them). The same driver
+ * performs each action on both, and the Markdown each saves is compared
+ * after every action. Any difference is a difference in how the two are
+ * wired.
  */
 
-import { markdownOf, viewOf } from '../../../../web/src/app/editor/spec-harness'
-import { describeAction, type DepartureRule, type FuzzSequence } from '../../../../web/src/app/editor/pin/fuzz-model'
-import { departureOnView, invariantBroken, performOnView, placedSelection } from '../../../../web/src/app/editor/pin/view-driver'
-import { mount, savedMarkdown, step } from '../react-driver'
-import { $importComposerMarkdown } from '@/components/chat/lexical/plugins/MarkdownBridgePlugin'
+import { registerFormattingCommands } from '@/lib/editor/lexical/plugins/formatting-commands'
+import { $importMarkdownWith } from '@/lib/editor/lexical/markdown-bridge'
+import { COMPOSER_TRANSFORMERS } from '@/components/chat/lexical/plugins/MarkdownBridgePlugin'
+import type { LexicalEditor } from 'lexical'
 
-import { keepRememberedFormatsInStep, performOnReact, shapesAndSelection } from './react-fuzz'
+import { describeAction, type FuzzSequence, type PlacedSelection } from '../../../../web/src/app/editor/pin/fuzz-model'
+import { savedMarkdown, step } from '../../../../web/src/app/editor/pin/lexical-driver'
+import { performFuzz, shapesAndSelection } from '../../../../web/src/app/editor/pin/lexical-fuzz'
+import { EDITOR_TRANSFORMERS, mountLexical } from '../../../../web/src/app/editor/lexical-mount'
+import { mount, settle } from '../react-driver'
 
 export interface StepResult {
   /** The action, described; 'open' for the untouched document. */
   action: string
-  /** Why the action was left out of both sides, if it was. */
+  /** Why the action could not be performed on either side, if it could not. */
   leftOut: string | null
   react: string
-  view: string
+  angular: string
   /** The carets after the step, for a report. */
   carets: string
   /** Both trees after the step, when asked for (`FUZZ_TREES`). */
@@ -29,18 +37,16 @@ export interface SequenceResult {
   seed: number
   md: string
   steps: StepResult[]
-  /** The first step whose saves differ, or -1. */
+  /** The first step at which the two differ, or -1. */
   differsAt: number
-  /** React's editor threw at this step (the sequence ends there and is not a difference), or -1. */
-  reactThrewAt: number
-  /** What the ProseMirror editor threw or broke, if it did; always a failure. */
-  viewError: string | null
-  /** The declared rule the sequence met (and from which it was no longer compared), or null. */
-  departed: DepartureRule | null
+  /** Both editors threw at this step (the sequence ends there and is not a difference), or -1. */
+  bothThrewAt: number
+  /** One editor threw and the other did not: what was thrown, and by which. Always a difference. */
+  oneThrew: string | null
 }
 
-/** React's tree, written the way ProseMirror writes its own. */
-function reactTree(editor: Parameters<typeof savedMarkdown>[0]): string {
+/** An editor's tree, written on one line. */
+function tree(editor: LexicalEditor): string {
   interface Json { type: string; text?: string; format?: number | string; children?: Json[]; url?: string }
   const write = (node: Json): string => {
     if (node.type === 'text') return `${node.format ? `f${node.format}(` : ''}${JSON.stringify(node.text)}${node.format ? ')' : ''}`
@@ -50,83 +56,88 @@ function reactTree(editor: Parameters<typeof savedMarkdown>[0]): string {
   return write((editor.getEditorState().toJSON() as unknown as { root: Json }).root)
 }
 
-const show = (selection: ReturnType<typeof placedSelection> | null): string =>
+const show = (selection: PlacedSelection | null): string =>
   selection ? `${selection.anchor.block}:${selection.anchor.offset}-${selection.focus.block}:${selection.focus.offset}` : 'none'
 
-export async function runSequence(sequence: FuzzSequence): Promise<SequenceResult> {
-  const result: SequenceResult = { seed: sequence.seed, md: sequence.md, steps: [], differsAt: -1, reactThrewAt: -1, viewError: null, departed: null }
-  const { editor, unmount } = mount()
-  const view = viewOf(sequence.md)
+/** What `work` threw, or null. */
+async function thrownBy(work: () => Promise<unknown>): Promise<{ value: unknown; error: string | null }> {
   try {
-    await step(editor, () => $importComposerMarkdown(editor, sequence.md))
-    keepRememberedFormatsInStep(editor)
+    return { value: await work(), error: null }
+  } catch (error) {
+    return { value: undefined, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+export async function runSequence(sequence: FuzzSequence): Promise<SequenceResult> {
+  const result: SequenceResult = { seed: sequence.seed, md: sequence.md, steps: [], differsAt: -1, bothThrewAt: -1, oneThrew: null }
+  const { editor: react, unmount } = mount()
+  const element = document.createElement('div')
+  element.contentEditable = 'true'
+  document.body.appendChild(element)
+  const angularMount = mountLexical(element, {
+    namespace: 'differential',
+    editable: true,
+    tables: true,
+    onError: (error) => {
+      throw error
+    },
+    plugins: [registerFormattingCommands],
+  })
+  const angular = angularMount.editor
+  try {
+    await step(react, () => $importMarkdownWith(react, sequence.md, COMPOSER_TRANSFORMERS), settle)
+    await step(angular, () => $importMarkdownWith(angular, sequence.md, EDITOR_TRANSFORMERS), settle)
     const note = (action: string, leftOut: string | null): boolean => {
-      const react = savedMarkdown(editor)
-      const saved = markdownOf(view.state.doc)
-      const broken = invariantBroken(view.state.doc)
-      if (broken) throw new Error(broken)
+      const reactSaved = savedMarkdown(react, COMPOSER_TRANSFORMERS)
+      const angularSaved = savedMarkdown(angular, EDITOR_TRANSFORMERS)
+      const reactCaret = show(shapesAndSelection(react).selection)
+      const angularCaret = show(shapesAndSelection(angular).selection)
+      const reactTree = tree(react)
+      const angularTree = tree(angular)
       result.steps.push({
         action,
         leftOut,
-        react,
-        view: saved,
-        carets: `react ${show(shapesAndSelection(editor).selection)} view ${show(placedSelection(view))}`,
-        trees: process.env.FUZZ_TREES ? `    R ${reactTree(editor)}\n    A ${view.state.doc.toString()}` : undefined,
+        react: reactSaved,
+        angular: angularSaved,
+        carets: `react ${reactCaret} angular ${angularCaret}`,
+        trees: process.env.FUZZ_TREES ? `    R ${reactTree}\n    A ${angularTree}` : undefined,
       })
-      if (react !== saved && result.differsAt === -1) result.differsAt = result.steps.length - 1
-      return react === saved
+      // The saved Markdown is the proof; the tree and the caret are held too,
+      // since a difference there is a difference a later key would show.
+      const same = reactSaved === angularSaved && reactTree === angularTree && reactCaret === angularCaret
+      if (!same && result.differsAt === -1) result.differsAt = result.steps.length - 1
+      return same
     }
     if (!note('open', null)) return result
     for (const action of sequence.actions) {
-      const rule = result.departed ?? departureOnView(view, action)
-      if (rule) {
-        // Declared: this editor goes on alone, held to its own invariants.
-        result.departed = rule
-        try {
-          performOnView(view, action)
-          const broken = invariantBroken(view.state.doc)
-          if (broken) throw new Error(broken)
-          markdownOf(view.state.doc)
-        } catch (error) {
-          result.viewError = `${describeAction(action)} (after "${rule}"): ${error instanceof Error ? error.message : String(error)}`
-          result.steps.push({
-            action: describeAction(action),
-            leftOut: null,
-            react: '',
-            view: '',
-            carets: '',
-          })
-          result.differsAt = result.steps.length - 1
+      const onReact = await thrownBy(() => performFuzz(react, action, settle))
+      const onAngular = await thrownBy(() => performFuzz(angular, action, settle))
+      if (onReact.error !== null || onAngular.error !== null) {
+        if (onReact.error !== null && onAngular.error !== null) {
+          result.bothThrewAt = result.steps.length
           return result
         }
-        continue
-      }
-      let leftOut: string | null
-      try {
-        leftOut = await performOnReact(editor, action)
-        keepRememberedFormatsInStep(editor)
-      } catch {
-        result.reactThrewAt = result.steps.length
-        return result
-      }
-      try {
-        const viewLeftOut = performOnView(view, action)
-        if (viewLeftOut !== leftOut) {
-          // The two sides saw different documents or selections: a difference in itself.
-          result.steps.push({ action: describeAction(action), leftOut, react: savedMarkdown(editor), view: markdownOf(view.state.doc), carets: `left out: react ${leftOut} view ${viewLeftOut}` })
-          result.differsAt = result.steps.length - 1
-          return result
-        }
-        if (!note(describeAction(action), leftOut)) return result
-      } catch (error) {
-        result.viewError = `${describeAction(action)}: ${error instanceof Error ? error.message : String(error)}`
+        result.oneThrew = `${describeAction(action)}: ${onReact.error !== null ? `React threw: ${onReact.error}` : `Angular threw: ${onAngular.error}`}`
         result.differsAt = result.steps.length
         return result
       }
+      if (onReact.value !== onAngular.value) {
+        result.steps.push({
+          action: describeAction(action),
+          leftOut: String(onReact.value),
+          react: savedMarkdown(react, COMPOSER_TRANSFORMERS),
+          angular: savedMarkdown(angular, EDITOR_TRANSFORMERS),
+          carets: `left out: react ${onReact.value} angular ${onAngular.value}`,
+        })
+        result.differsAt = result.steps.length - 1
+        return result
+      }
+      if (!note(describeAction(action), onReact.value as string | null)) return result
     }
     return result
   } finally {
-    view.destroy()
+    angularMount.dispose()
+    element.remove()
     unmount()
   }
 }
@@ -139,11 +150,11 @@ export function report(result: SequenceResult): string {
     lines.push(`${mark} ${entry.action}${entry.leftOut ? ` (left out: ${entry.leftOut})` : ''}   [${entry.carets}]`)
     if (entry.trees) lines.push(entry.trees)
     if (index === result.differsAt) {
-      lines.push(`    React   ${JSON.stringify(entry.react)}`, `    Angular ${JSON.stringify(entry.view)}`)
+      lines.push(`    React   ${JSON.stringify(entry.react)}`, `    Angular ${JSON.stringify(entry.angular)}`)
     } else if (index >= result.differsAt - 1 && result.differsAt !== -1) {
       lines.push(`    both    ${JSON.stringify(entry.react)}`)
     }
   })
-  if (result.viewError) lines.push(`  the ProseMirror editor threw: ${result.viewError}`)
+  if (result.oneThrew) lines.push(`  ${result.oneThrew}`)
   return lines.join('\n')
 }

@@ -116,7 +116,9 @@ export async function resolveMountPointRef(
   return mountPointRef;
 }
 
-export type DocEditScope = 'document_store' | 'project' | 'general';
+// The type lives in `./scope`, which the `qtap://` codec and the Angular editor import without this file's Node-only imports (5.0 port).
+import type { DocEditScope } from './scope';
+export type { DocEditScope };
 
 export interface PathResolutionContext {
   /** Current project ID (from chat context) */

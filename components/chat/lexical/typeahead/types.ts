@@ -21,13 +21,5 @@ import type { TypeaheadRow as SharedTypeaheadRow } from '@/lib/ui/typeahead'
  */
 export type TypeaheadRow = SharedTypeaheadRow<ReactNode>
 
-export interface TypeaheadInsertOptions {
-  /**
-   * Whether to append a single space after the inserted text.
-   *
-   * Layer 2's chips DO (a chip is a word). Emoji does NOT — an emoji is
-   * punctuation-adjacent and writers frequently want `word😄` or `😄😄`. This
-   * divergence is deliberate; please do not "fix" it into consistency.
-   */
-  trailingSpace: boolean
-}
+// Moved to `lib/editor/lexical/typeahead-shell.ts`, which the Angular editor shares (5.0 port, A7).
+export type { TypeaheadInsertOptions } from '@/lib/editor/lexical/typeahead-shell'

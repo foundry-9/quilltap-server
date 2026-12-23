@@ -1,269 +1,318 @@
 /**
- * The `@` mention typeahead: the port of `MentionTypeaheadPlugin`
- * (`components/chat/lexical/plugins/MentionTypeaheadPlugin.tsx`).
+ * The `@` mention typeahead: `MentionTypeaheadPlugin`
+ * (`components/chat/lexical/plugins/MentionTypeaheadPlugin.tsx`) on the Lexical
+ * editor Angular mounts. The trigger, the pick, the extra keys and the watch
+ * on a line-start `@` are React's, line for line; the menu is drawn by
+ * `../typeahead/typeahead.ts`.
  *
  * Type `@` at the start of a word and a list of characters opens beneath the
- * caret, narrowing as you type. Enter, Tab or a press takes the highlighted
- * name (the first, unless you have arrowed elsewhere); Space does the same
- * once at least one letter follows the `@`, and keeps its space. A bare `@`
- * followed by a space is left alone: `meet me @ 5` is not a summons.
+ * cursor, narrowing as you type. Enter, Tab or a click takes the highlighted
+ * name (the first, unless you have arrowed elsewhere); Space does the same once
+ * at least one letter follows the `@`, and keeps its space. A bare `@` followed
+ * by a space is left alone — `meet me @ 5` is not a summons.
  *
  * What lands is the character's plain name. The `@` goes, with one exception:
- * at the start of a line, where `@Name: question` and `@Name? question` are
- * Carina queries. There the `@` stays for the moment and the next keystrokes
- * decide: a `:` or `?` followed by a space keeps it, anything else drops it.
- * The rule is `classifyLineStartMention` (`lib/mentions/`); this file asks and
- * applies.
+ * at the start of a line, where `@Name: question` / `@Name? question` is a
+ * Carina query. There the `@` stays provisionally and the next keystrokes
+ * decide — a `:` or `?` followed by a space keeps it, anything else drops it.
+ * The rule lives in `classifyLineStartMention` (`lib/mentions/`); this file is
+ * the adapter.
  *
- * The watch on a kept `@` is the plugin's state, so it follows the line as
- * the document changes around it, and the removal is appended to the
- * keystroke that decided it: one undo takes back both.
+ * Menu surface and keyboard handling are the shared typeahead engine's; Enter
+ * runs at COMMAND_PRIORITY_CRITICAL for the same reason as the character
+ * typeahead (the keyboard plugin's HIGH-priority Enter would otherwise send
+ * the draft).
+ *
+ * Where React reads `useCharactersList`, this reads the source the editor's
+ * owner hands over (`mention-source.ts`): `data`, `isPending` and `isError`
+ * are its three readers, and `enabled: query !== null` is `setActive`.
  */
 
-import type { EnvironmentInjector } from '@angular/core';
-import { isHistoryTransaction } from 'prosemirror-history';
-import type { Node as PMNode } from 'prosemirror-model';
-import { Plugin, PluginKey, type Transaction } from 'prosemirror-state';
-import type { EditorView } from 'prosemirror-view';
+import type { EnvironmentInjector } from '@angular/core'
+import {
+  $getNodeByKey,
+  $isParagraphNode,
+  $isTextNode,
+  COMMAND_PRIORITY_CRITICAL,
+  HISTORIC_TAG,
+  HISTORY_MERGE_TAG,
+  KEY_DOWN_COMMAND,
+  KEY_ENTER_COMMAND,
+  KEY_TAB_COMMAND,
+  mergeRegister,
+  type LexicalEditor,
+  type TextNode,
+} from 'lexical'
 
-import type { TriggerMatch } from '@/lib/char-insert/types';
+import {
+  $dropLeadingCharacter,
+  $firstNodeOfLine,
+  $lineStartOf,
+  type PendingLineStart,
+} from '@/lib/editor/lexical/mention-line-start'
+import { $isGluedToPreviousRun, $textBeforeCursor } from '@/lib/editor/lexical/trigger-context'
+import { $insertTypeaheadText, toMenuTextMatch } from '@/lib/editor/lexical/typeahead-shell'
 import {
   canKeepLineStartAt,
   classifyLineStartMention,
   findMentionTrigger,
   mentionCandidatesFor,
   rankMentionCandidates,
-  type LineStartMentionVerdict,
   type MentionCandidate,
-} from '@/lib/mentions/mention-typeahead';
+} from '@/lib/mentions/mention-typeahead'
 
-import { blockLinesText, gluedToPreviousRun, type CaretContext } from '../typeahead/caret-context';
-import { createTypeahead, dispatchAsOwnHistoryEntry } from '../typeahead/typeahead';
-import type { MentionCharacterSource } from './mention-source';
+import type { EditorPlugin } from '../lexical-mount'
+import { registerTypeahead, type MenuTextMatch } from '../typeahead/typeahead'
+import type { MentionCharacterSource } from './mention-source'
 
 /** Rows visible at once; the menu scrolls with the keyboard beyond this. */
-const MENU_LIMIT = 10;
+const MENU_LIMIT = 10
 
-const LISTBOX_ID = 'qt-mention-typeahead-listbox';
-const EMPTY_LABEL = 'No such personage in the register';
-const LOADING_LABEL = 'Consulting the register\u2026';
-const ERROR_LABEL = 'The register could not be reached';
+const LISTBOX_ID = 'qt-mention-typeahead-listbox'
+const EMPTY_LABEL = 'No such personage in the register'
+const LOADING_LABEL = 'Consulting the register\u2026'
+const ERROR_LABEL = 'The register could not be reached'
 
 export interface MentionTypeaheadOptions {
   /**
    * Where the characters come from, read live. Null while the editor has no
-   * `@` typeahead (anywhere but the Salon composer): the plugin is inert.
+   * `@` typeahead (anywhere but the Salon composer): the plugin is inert, as
+   * React's is unmounted.
    */
-  source: () => MentionCharacterSource | null;
-  /** Characters to list first, read live: normally the current chat's cast. */
-  priorityCharacterIds: () => readonly string[];
+  source: () => MentionCharacterSource | null
+  /** Characters to list first, read live — normally the current chat's cast. */
+  priorityCharacterIds: () => readonly string[]
   /** The injector the menu is drawn in. */
-  injector: EnvironmentInjector;
+  injector: EnvironmentInjector
 }
 
-/** A line that began as a completed `@Name`. */
-interface WatchedLine {
-  /** The position before the line's paragraph; -1 once the paragraph is gone. */
-  paragraphPos: number;
-  /** Which line of the paragraph (line breaks part them). */
-  lineIndex: number;
-  name: string;
-}
+export function mentionTypeaheadPlugin(options: MentionTypeaheadOptions): EditorPlugin {
+  return (editor: LexicalEditor) => {
+    /** The query at the caret, as the engine last reported it (React's `query` state). */
+    let query: string | null = null
+    /** Whether the open trigger's `@` starts a line — Brahma is offered only there. */
+    let atLineStart = false
+    /** The cast, as of the menu's last listing. */
+    let prioritySet: ReadonlySet<string> = new Set()
 
-interface WatchState {
-  /** The line-start `@Name` whose `@` is still awaiting its verdict. */
-  pending: WatchedLine | null;
-  /**
-   * The last line to be judged. An undo can put it back exactly as it stood
-   * while undecided; this is what arms the watch again.
-   */
-  lastJudged: WatchedLine | null;
-  /** A line judged `strip`, whose `@` the appended transaction removes. */
-  stripDue: WatchedLine | null;
-}
+    /** Set by the Space binding; read and cleared by the select it triggers. */
+    let committingWithSpace = false
+    /** The line-start `@Name` awaiting a keep-or-strip verdict, if any. */
+    let pending: PendingLineStart | null = null
+    /**
+     * The last line-start `@Name` to receive a verdict. An undo can put that line
+     * back exactly as it stood while undecided; this is what re-arms the watch.
+     */
+    let lastJudged: PendingLineStart | null = null
 
-type WatchMeta = { completed: WatchedLine } | { stripped: true };
+    // Same list as the spellcheck dictionary feed, so the list is shared.
+    // The endpoint already leaves archived characters out.
+    const data = (): readonly MentionCandidate[] | undefined => options.source()?.characters()
+    // Only a list with nothing in it yet is "loading" — a cached list shows at once.
+    const loading = (): boolean => (options.source()?.isPending() ?? false) && !data()
 
-const watchKey = new PluginKey<WatchState>('mention-typeahead-watch');
+    const triggerFn = (text: string, activeEditor: LexicalEditor): MenuTextMatch | null => {
+      if (activeEditor.isComposing()) return null
 
-/** The trigger, and the line it opens when it opens one a Carina query can live on. */
-interface MentionMatch extends TriggerMatch {
-  lineStart: { paragraphPos: number; lineIndex: number } | null;
-}
+      const match = findMentionTrigger(text)
+      if (!match) return null
 
-function follow(line: WatchedLine | null, tr: Transaction): WatchedLine | null {
-  if (!line || !tr.docChanged || line.paragraphPos < 0) return line;
-  const mapped = tr.mapping.mapResult(line.paragraphPos, 1);
-  return { ...line, paragraphPos: mapped.deleted ? -1 : mapped.pos };
-}
+      const current = $textBeforeCursor()
+      if (!current) return null
+      if ($isGluedToPreviousRun(current.node, match.start)) return null
 
-function paragraphAt(doc: PMNode, pos: number): PMNode | null {
-  if (pos < 0 || pos >= doc.content.size) return null;
-  const node = doc.nodeAt(pos);
-  return node?.type.name === 'paragraph' ? node : null;
-}
+      // A just-completed line-start `@Name` is still a valid trigger; reopening
+      // the menu on it would make the next Enter re-pick instead of send.
+      if (pending && match.start === 0 && match.query === pending.name) return null
 
-function readVerdict(doc: PMNode, watched: WatchedLine): LineStartMentionVerdict {
-  const paragraph = paragraphAt(doc, watched.paragraphPos);
-  if (!paragraph) return 'abandon';
-  const line = blockLinesText(paragraph).split('\n')[watched.lineIndex] ?? '';
-  return classifyLineStartMention(line, watched.name);
-}
-
-/** The position of the `@` that opens the watched line, or null when the line no longer opens with one. */
-function leadingAt(doc: PMNode, watched: WatchedLine): number | null {
-  const paragraph = paragraphAt(doc, watched.paragraphPos);
-  if (!paragraph) return null;
-  let line = 0;
-  let found: number | null = null;
-  let done = false;
-  paragraph.forEach((child, offset) => {
-    if (done) return;
-    if (line === watched.lineIndex) {
-      // The first node of the line: its text, or nothing if the line is empty.
-      if (child.isText && child.text?.startsWith('@')) found = watched.paragraphPos + 1 + offset;
-      done = true;
-    } else if (child.type.name === 'line_break') {
-      line += 1;
+      atLineStart = match.start === 0 && $lineStartOf(current.node) !== null
+      return toMenuTextMatch(text, match)
     }
-  });
-  return found;
-}
 
-export function mentionTypeaheadPlugin(options: MentionTypeaheadOptions): Plugin {
-  const prioritySet = () => new Set(options.priorityCharacterIds());
+    const onSelectOption = (
+      option: MentionCandidate,
+      nodeToReplace: TextNode | null,
+      closeMenu: () => void,
+    ): void => {
+      const name = option.name
+      const withSpace = committingWithSpace
+      committingWithSpace = false
 
-  /**
-   * The line a run starts, when it starts a line of a top-level paragraph:
-   * the only place a Carina query can live. Lists, quotes, headings and table
-   * cells all put Markdown before the `@`, so they never qualify.
-   */
-  function lineStartOf(view: EditorView, context: CaretContext): MentionMatch['lineStart'] {
-    const $start = view.state.doc.resolve(context.start);
-    if ($start.depth !== 1 || $start.parent.type.name !== 'paragraph' || !context.startsLine) return null;
-    let lineIndex = 0;
-    for (let index = 0; index < $start.index(); index += 1) {
-      if ($start.parent.child(index).type.name === 'line_break') lineIndex += 1;
-    }
-    return { paragraphPos: $start.before(), lineIndex };
-  }
+      editor.update(() => {
+        if (!nodeToReplace) return
+        const lineStart = $lineStartOf(nodeToReplace)
 
-  function commit(view: EditorView, character: MentionCandidate, range: { from: number; to: number }, match: MentionMatch, withSpace: boolean): void {
-    const name = character.name;
-    const tr = view.state.tr;
-
-    // `@Name ` can never become a Carina query, so a Space commit drops the
-    // `@` even at the start of a line, as does a name the Carina parser
-    // cannot address (`Jean-Luc`, `Zoë`).
-    if (match.lineStart && !withSpace && canKeepLineStartAt(name)) {
-      tr.insertText(`@${name}`, range.from, range.to);
-      tr.setMeta(watchKey, { completed: { ...match.lineStart, name } } satisfies WatchMeta);
-    } else {
-      tr.insertText(withSpace ? `${name} ` : name, range.from, range.to);
-    }
-    dispatchAsOwnHistoryEntry(view, tr);
-  }
-
-  const typeahead = createTypeahead<MentionCandidate, MentionMatch>({
-    injector: options.injector,
-    listboxId: LISTBOX_ID,
-    enabled: () => options.source() !== null,
-    trigger(context, view) {
-      const match = findMentionTrigger(context.text);
-      if (!match) return null;
-      if (gluedToPreviousRun(context, match.start)) return null;
-
-      // A just-completed line-start `@Name` is still a valid trigger; opening
-      // the menu on it again would make the next Enter pick again instead of
-      // send.
-      const pending = watchKey.getState(view.state)?.pending;
-      if (pending && match.start === 0 && match.query === pending.name) return null;
-
-      return { ...match, lineStart: match.start === 0 ? lineStartOf(view, context) : null };
-    },
-    options(open) {
-      // Brahma is offered only where the `@` starts a line.
-      const candidates = mentionCandidatesFor(options.source()?.characters() ?? [], open.match.lineStart !== null);
-      return rankMentionCandidates(candidates, open.query, prioritySet(), MENU_LIMIT);
-    },
-    row: (character) => ({
-      key: character.id,
-      glyph: '@',
-      label: character.name,
-      detail: prioritySet().has(character.id) ? 'in this chat' : character.title || undefined,
-    }),
-    emptyLabel() {
-      const source = options.source();
-      const listed = source?.characters() !== undefined;
-      // Only a list with nothing in it yet is "loading": a cached list shows at once.
-      if (source?.isPending() && !listed) return LOADING_LABEL;
-      return source?.isError() && !listed ? ERROR_LABEL : EMPTY_LABEL;
-    },
-    // The list is still loading and has nothing to offer: Enter and Tab are
-    // held rather than falling through, so `@ari` plus Enter typed before the
-    // register arrives does not send `@ari` as the message. Escape closes the
-    // menu and gives both keys back.
-    holdCommitKeys() {
-      const source = options.source();
-      return source !== null && source.isPending() && source.characters() === undefined;
-    },
-    // A bare `@` then Space is punctuation, not a request.
-    pickOnSpace: (open, option) => open.query.length > 0 && option !== undefined,
-    select(view, character, open, by) {
-      commit(view, character, open, open.match, by === 'space');
-    },
-    openChanged(open) {
-      options.source()?.setActive(open);
-    },
-  });
-
-  return new Plugin<WatchState>({
-    key: watchKey,
-    state: {
-      init: () => ({ pending: null, lastJudged: null, stripDue: null }),
-      /**
-       * Judge the pending line-start `@` after every change. An undo or redo
-       * that puts a judged line back into its undecided form (`@Name`,
-       * `@Name:`) arms the watch again, so the restored `@` is judged by the
-       * next keystroke rather than left standing whatever follows.
-       */
-      apply(tr, value, _oldState, newState) {
-        let pending = follow(value.pending, tr);
-        const lastJudged = follow(value.lastJudged, tr);
-        let stripDue = follow(value.stripDue, tr);
-
-        const meta = tr.getMeta(watchKey) as WatchMeta | undefined;
-        if (meta && 'completed' in meta) return { pending: meta.completed, lastJudged: null, stripDue: null };
-        if (meta && 'stripped' in meta) return { pending, lastJudged, stripDue: null };
-
-        // Nothing is judged in the middle of a composition.
-        if (tr.getMeta('composition') !== undefined) return { pending, lastJudged, stripDue };
-
-        if (!pending && lastJudged && isHistoryTransaction(tr)) {
-          if (readVerdict(newState.doc, lastJudged) === 'pending') pending = lastJudged;
-          return { pending, lastJudged, stripDue };
+        // `@Name ` can never become a Carina query, so a Space commit drops the
+        // `@` even at the start of a line — as does a name the Carina parser
+        // cannot address (`Jean-Luc`, `Zoë`).
+        if (lineStart && !withSpace && canKeepLineStartAt(name)) {
+          $insertTypeaheadText(nodeToReplace, `@${name}`, { trailingSpace: false })
+          pending = {
+            paragraphKey: lineStart.paragraph.getKey(),
+            lineIndex: lineStart.lineIndex,
+            name,
+          }
+          lastJudged = null
+        } else {
+          $insertTypeaheadText(nodeToReplace, name, { trailingSpace: withSpace })
         }
+      })
+      closeMenu()
+    }
 
-        if (!pending) return { pending, lastJudged, stripDue };
+    /**
+     * The menu's extra keys, registered for as long as the menu is on screen
+     * (`MenuKeyBindings`, which React renders inside the menu). That ties the
+     * handlers' lifetime to the menu's, and hands them the menu's own
+     * highlighted index rather than a guess at it.
+     */
+    let releaseSpace: (() => void) | null = null
+    let releaseCommitKeys: (() => void) | null = null
 
-        const verdict = readVerdict(newState.doc, pending);
-        if (verdict === 'pending') return { pending, lastJudged, stripDue };
-        if (verdict === 'strip') stripDue = pending;
-        return { pending: null, lastJudged: pending, stripDue };
+    const onSpace = (): boolean => {
+      const menu = typeahead.menu()
+      if (!menu) return false
+      // A bare `@` then Space is punctuation, not a request.
+      if (menu.matchingString.length === 0) return false
+      const option = menu.options[menu.selectedIndex ?? 0]
+      if (!option) return false
+
+      // Consumed by onSelectOption. Not reset here: we are inside a command
+      // listener, so Lexical defers the select's update until this returns.
+      committingWithSpace = true
+      menu.selectOptionAndCleanUp(option)
+      return true
+    }
+
+    const registerSpace = (): (() => void) =>
+      editor.registerCommand(
+        KEY_DOWN_COMMAND,
+        (event: KeyboardEvent) => {
+          if (event.key !== ' ') return false
+          if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false
+          if (editor.isComposing()) return false
+          if (!onSpace()) return false
+          event.preventDefault()
+          return true
+        },
+        COMMAND_PRIORITY_CRITICAL,
+      )
+
+    /**
+     * The list is still loading and has nothing to offer: Enter and Tab are held
+     * rather than falling through, so `@ari` + Enter typed before the register
+     * arrives does not send `@ari` as the message. Escape closes the menu and
+     * restores both keys.
+     */
+    const setHoldCommitKeys = (holdCommitKeys: boolean): void => {
+      if (holdCommitKeys === (releaseCommitKeys !== null)) return
+      if (!holdCommitKeys) {
+        releaseCommitKeys?.()
+        releaseCommitKeys = null
+        return
+      }
+      const hold = (event: KeyboardEvent | null) => {
+        event?.preventDefault()
+        return true
+      }
+      releaseCommitKeys = mergeRegister(
+        editor.registerCommand(KEY_ENTER_COMMAND, hold, COMMAND_PRIORITY_CRITICAL),
+        editor.registerCommand(KEY_TAB_COMMAND, hold, COMMAND_PRIORITY_CRITICAL),
+      )
+    }
+
+    const typeahead = registerTypeahead<MentionCandidate>(editor, {
+      injector: options.injector,
+      listboxId: LISTBOX_ID,
+      enabled: () => options.source() !== null,
+      triggerFn,
+      // The engine lists again whenever a signal read here changes, as React
+      // renders again when the query hook does.
+      options(matchingString) {
+        prioritySet = new Set(options.priorityCharacterIds())
+        const candidates = mentionCandidatesFor(data() ?? [], atLineStart)
+        const listed = rankMentionCandidates(candidates, matchingString, prioritySet, MENU_LIMIT)
+        // This is the menu's render, where React works `holdCommitKeys` out.
+        setHoldCommitKeys(loading() && listed.length === 0)
+        return listed
       },
-    },
-    appendTransaction(_transactions, _oldState, newState) {
-      const due = watchKey.getState(newState)?.stripDue;
-      if (!due) return null;
-      const tr = newState.tr.setMeta(watchKey, { stripped: true } satisfies WatchMeta);
-      const at = leadingAt(newState.doc, due);
-      if (at !== null) tr.delete(at, at + 1);
-      return tr;
-    },
-    view: (view) => typeahead.attach(view),
-    props: {
-      handleKeyDown: (view, event) => typeahead.handleKeyDown(view, event),
-      handleDOMEvents: typeahead.domEvents,
-    },
-  });
+      row: (character) => ({
+        key: character.id,
+        glyph: '@',
+        label: character.name,
+        detail: prioritySet.has(character.id) ? 'in this chat' : character.title || undefined,
+      }),
+      emptyLabel: () => (loading() ? LOADING_LABEL : options.source()?.isError() && !data() ? ERROR_LABEL : EMPTY_LABEL),
+      onSelectOption,
+      // `useCharactersList(undefined, { enabled: query !== null })`.
+      onQueryChange(next) {
+        const wasEnabled = query !== null
+        query = next
+        if ((next !== null) !== wasEnabled) options.source()?.setActive(next !== null)
+      },
+      onOpen() {
+        releaseSpace ??= registerSpace()
+      },
+      onClose() {
+        releaseSpace?.()
+        releaseSpace = null
+        setHoldCommitKeys(false)
+      },
+      commandPriority: COMMAND_PRIORITY_CRITICAL,
+    })
+
+    /**
+     * Judge the pending line-start `@` after every change. `strip` removes it in
+     * an update merged into the keystroke's own history entry, so one undo takes
+     * back the keystroke and the removal together.
+     *
+     * An undo or redo that puts a judged line back into its undecided form
+     * (`@Name`, `@Name:`) re-arms the watch, so the restored `@` is judged again
+     * by the next keystroke rather than left standing unconditionally.
+     */
+    const unregisterWatch = editor.registerUpdateListener(({ editorState, tags }) => {
+      if (tags.has(HISTORY_MERGE_TAG) || editor.isComposing()) return
+
+      const readVerdict = (watched: PendingLineStart) =>
+        editorState.read(() => {
+          const paragraph = $getNodeByKey(watched.paragraphKey)
+          if (!$isParagraphNode(paragraph)) return 'abandon' as const
+          const line = paragraph.getTextContent().split('\n')[watched.lineIndex] ?? ''
+          return classifyLineStartMention(line, watched.name)
+        })
+
+      if (!pending && lastJudged && tags.has(HISTORIC_TAG)) {
+        if (readVerdict(lastJudged) === 'pending') pending = lastJudged
+        return
+      }
+
+      const watched = pending
+      if (!watched) return
+
+      const verdict = readVerdict(watched)
+      if (verdict === 'pending') return
+      pending = null
+      lastJudged = watched
+      if (verdict !== 'strip') return
+
+      editor.update(
+        () => {
+          const paragraph = $getNodeByKey(watched.paragraphKey)
+          if (!$isParagraphNode(paragraph)) return
+          const first = $firstNodeOfLine(paragraph, watched.lineIndex)
+          if ($isTextNode(first) && first.getTextContent().startsWith('@')) {
+            $dropLeadingCharacter(first)
+          }
+        },
+        { tag: HISTORY_MERGE_TAG },
+      )
+    })
+
+    return mergeRegister(unregisterWatch, () => {
+      typeahead.destroy()
+      // The unmounted hook stops asking for the list.
+      if (query !== null) options.source()?.setActive(false)
+      query = null
+    })
+  }
 }

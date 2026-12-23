@@ -2,12 +2,15 @@
  * The random differential test of the editor: what both of its sides share.
  *
  * A sequence is a made-up starting document and a list of actions, both made
- * from one seed (`generate`). React's Lexical editor and the ProseMirror
- * editor each perform it, and after every action must save the same Markdown.
- * This file is the part neither side may differ in: the generator, how an
- * abstract selection becomes a place in the document, which actions jsdom
- * cannot perform faithfully in Lexical (and are therefore left out of both
- * sides), and the hash a recorded sequence is held by.
+ * from one seed (`generate`). React's mount of the Lexical editor and the
+ * mount `qt-rich-editor` makes each perform it, and after every action must
+ * save the same Markdown. This file is the part neither side may differ in:
+ * the generator, how an abstract selection becomes a place in the document,
+ * and the hash a recorded sequence is held by.
+ *
+ * Both sides are Lexical under jsdom, so what jsdom cannot do faithfully (a
+ * deletion at a caret, which Lexical asks the browser to make) is the same on
+ * both and cancels: nothing is left out, and no difference is declared.
  *
  * It imports nothing, so the Jest side (`__tests__/unit/editor-pin/fuzz/`)
  * and the Angular specs read the same code.
@@ -223,80 +226,6 @@ export function selectedText(blocks: readonly BlockShape[], selection: PlacedSel
   if (selection.anchor.block !== selection.focus.block) return null
   const [from, to] = ordered(selection.anchor, selection.focus)
   return blocks[from.block]?.text.slice(from.offset, to.offset) ?? null
-}
-
-// ---------------------------------------------------------------------------
-// What jsdom cannot do in Lexical
-// ---------------------------------------------------------------------------
-
-/**
- * Why `action` is left out of a sequence at this point, on both sides, or
- * null when it is performed.
- *
- * These are not differences between the editors. They are things the Lexical
- * side cannot do faithfully under jsdom, so a comparison would compare the
- * ProseMirror editor with an artifact:
- *
- * - **A deletion at a caret inside a line.** Lexical extends the selection by
- *   one character with the browser's `Selection.modify`, which jsdom does not
- *   have; it falls back to a path that reaches Lexical's history with no
- *   changed node, so the deletion is also joined to whatever came before it
- *   in the undo stack. Backspace at the very start of a block is a different
- *   path (it restructures, and does not ask the browser) and is performed.
- *   Delete with a caret always asks the browser.
- * - **The echo of a selection that is not one plain character.**
- */
-export function leftOut(
-  action: FuzzAction,
-  blocks: readonly BlockShape[],
-  selection: PlacedSelection,
-): 'a deletion at a caret, which Lexical asks the browser to make' | 'nothing to echo' | null {
-  const collapsed = selection.anchor.block === selection.focus.block && selection.anchor.offset === selection.focus.offset
-  if ('key' in action && collapsed) {
-    if (action.key === 'Delete') return 'a deletion at a caret, which Lexical asks the browser to make'
-    if (action.key === 'Backspace' && selection.anchor.offset !== 0) {
-      return 'a deletion at a caret, which Lexical asks the browser to make'
-    }
-  }
-  if ('echo' in action) {
-    const text = selectedText(blocks, selection)
-    if (text === null || text.length !== 1 || text === LEAF || text === '\n' || text === '\t') return 'nothing to echo'
-  }
-  return null
-}
-
-// ---------------------------------------------------------------------------
-// Where the editors are meant to differ
-// ---------------------------------------------------------------------------
-
-/**
- * The rules by which this editor departs from React's on purpose. Each is a
- * rule about the document and the selection an action meets, never a list of
- * seeds. From the action a rule covers, the sequence is no longer compared
- * with React; this editor goes on alone and is held to its own invariants
- * (`invariantBroken` in `view-driver.ts`).
- */
-export const DEPARTURE_RULES = {
-  'a selection across table cells':
-    "A selection with one end in a table cell and the other end in another block. In a browser Lexical turns it into a selection of whole cells, or of the whole table when one end is outside it, and what a key then does to those cells is its table plugin's (Backspace empties whole cells, typing is dropped or goes to one cell, a selection that leaves the table deletes the table whole). Here the selection stays a selection of text: deleting it empties the selected part of each cell it touches and joins nothing, every cell stays, and a table goes only when the selection covers all of it from outside.",
-  'a block not changed since it was made':
-    "Undo, or the format of the next text, where Lexical's copy of a block's first text format is out of date. Lexical keeps that copy on every block and brings it up to date when it draws a change to the block, so a block made by a load, an Enter or a paste can carry a stale one. In React the first character typed into such a block is an undo step of its own, apart from the typing after it, and text typed after all of the block's text is deleted takes the stale format. Here a run of typing is one step wherever it is typed and there is no copy to go stale. The test brings React's copies up to date after every action (`keepRememberedFormatsInStep`), so no sequence stops at this rule.",
-} as const
-
-export type DepartureRule = keyof typeof DEPARTURE_RULES
-
-/** The rule that covers performing `action` on this selection, or null. */
-export function departure(
-  action: FuzzAction,
-  blocks: readonly BlockShape[],
-  selection: PlacedSelection,
-): DepartureRule | null {
-  if ('select' in action) return null
-  const { anchor, focus } = selection
-  if (anchor.block !== focus.block && (blocks[anchor.block]?.table >= 0 || blocks[focus.block]?.table >= 0)) {
-    return 'a selection across table cells'
-  }
-  return null
 }
 
 // ---------------------------------------------------------------------------

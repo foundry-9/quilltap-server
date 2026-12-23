@@ -17,21 +17,31 @@
 
 import { useEffect, useRef, useCallback } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { $getRoot, type LexicalEditor } from 'lexical'
+import type { LexicalEditor } from 'lexical'
 import {
   $exportMarkdownWith,
   $importMarkdownWith,
-  DEFAULT_PRESERVED_MARKDOWN_CHARS,
   composerTransformers,
   stripMarkdownEscapes,
 } from '@/lib/editor/lexical/markdown-bridge'
 import type { Transformer } from '@lexical/markdown'
 import { DOC_REFERENCE_TRANSFORMER } from '@/components/chat/lexical/transformers/doc-reference-transformer'
+import {
+  createMarkdownBridgeState,
+  disposeMarkdownBridge,
+  getEditorMarkdown,
+  initializeMarkdownBridge,
+  registerMarkdownBridge,
+  setEditorMarkdown,
+  syncMarkdownBridgeInput,
+} from '@/lib/editor/lexical/plugins/markdown-bridge'
 
 // The transformer set, the escape stripping and the two conversions live in
 // `lib/editor/lexical/markdown-bridge.ts`, where the Angular editor's Markdown
 // codec reads them too (5.0 port, A7). Here they are bound to this editor's
-// document-reference chip.
+// document-reference chip. The plugin's own wiring (the mount import, the
+// debounced export, the parent-clear check) and the handle's getMarkdown /
+// setMarkdown live in `lib/editor/lexical/plugins/markdown-bridge.ts`.
 export { stripMarkdownEscapes }
 
 /**
@@ -103,53 +113,29 @@ export function MarkdownBridgePlugin({
   preserveTildes = true,
 }: MarkdownBridgePluginProps) {
   const [editor] = useLexicalComposerContext()
-  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // Track the last markdown value we sent to setInput, so we can distinguish
-  // parent-initiated clears from our own debounced updates
-  const lastSentMarkdownRef = useRef('')
-  const lastExternalInputRef = useRef(input)
-  const hasInitializedRef = useRef(false)
+  // The debounce timer, the last markdown value sent to setInput (to tell a
+  // parent-initiated clear from our own debounced updates), the last input
+  // seen, and whether the mount import has run.
+  const stateRef = useRef(createMarkdownBridgeState(input))
 
   // Initialize editor with markdown content on mount
   useEffect(() => {
-    if (hasInitializedRef.current) return
-    hasInitializedRef.current = true
-
-    const markdown = initialMarkdown ?? input
-    if (!markdown) return
-
-    editor.update(
-      () => {
-        $importComposerMarkdown(editor, markdown)
-      },
-      { tag: 'external-sync' },
-    )
+    initializeMarkdownBridge(editor, stateRef.current, {
+      transformers: COMPOSER_TRANSFORMERS,
+      initialMarkdown,
+      input,
+    })
   }, [editor, initialMarkdown, input])
 
   // Listen for editor changes and sync to parent as markdown
   useEffect(() => {
-    return editor.registerUpdateListener(({ editorState, tags }) => {
-      // Skip updates triggered by our own external-to-editor sync
-      if (tags.has('external-sync')) return
-
-      editorState.read(() => {
-        const preserveChars = [
-          ...(preserveAsterisks ? ['*'] : []),
-          ...(preserveUnderscores ? ['_'] : []),
-          ...(preserveBackticks ? ['`'] : []),
-          ...(preserveTildes ? ['~'] : []),
-        ]
-        const markdown = $exportComposerMarkdown(editor, preserveChars)
-
-        // Debounce parent state updates (16ms, ~1 frame)
-        if (debounceTimerRef.current) {
-          clearTimeout(debounceTimerRef.current)
-        }
-        debounceTimerRef.current = setTimeout(() => {
-          lastSentMarkdownRef.current = markdown
-          setInput(markdown)
-        }, 16)
-      })
+    return registerMarkdownBridge(editor, stateRef.current, {
+      transformers: COMPOSER_TRANSFORMERS,
+      setInput,
+      preserveAsterisks,
+      preserveUnderscores,
+      preserveBackticks,
+      preserveTildes,
     })
   }, [editor, setInput, preserveAsterisks, preserveUnderscores, preserveBackticks, preserveTildes])
 
@@ -157,29 +143,14 @@ export function MarkdownBridgePlugin({
   // We know it's an external clear when input becomes '' but we didn't send ''
   // ourselves via the debounced setInput.
   useEffect(() => {
-    if (input === '' && lastExternalInputRef.current !== '' && lastSentMarkdownRef.current !== '') {
-      // Parent cleared the input — clear the editor
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current)
-        debounceTimerRef.current = null
-      }
-      lastSentMarkdownRef.current = ''
-      editor.update(
-        () => {
-          $getRoot().clear()
-        },
-        { tag: 'external-sync' },
-      )
-    }
-    lastExternalInputRef.current = input
+    syncMarkdownBridgeInput(editor, stateRef.current, input)
   }, [input, editor])
 
   // Cleanup debounce timer on unmount
   useEffect(() => {
+    const state = stateRef.current
     return () => {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current)
-      }
+      disposeMarkdownBridge(state)
     }
   }, [])
 
@@ -193,25 +164,14 @@ export function MarkdownBridgePlugin({
 export function useMarkdownBridge() {
   const [editor] = useLexicalComposerContext()
 
-  const getMarkdown = useCallback((): string => {
-    let markdown = ''
-    editor.getEditorState().read(() => {
-      markdown = $exportComposerMarkdown(editor, [...DEFAULT_PRESERVED_MARKDOWN_CHARS])
-    })
-    return markdown
-  }, [editor])
+  const getMarkdown = useCallback(
+    (): string => getEditorMarkdown(editor, COMPOSER_TRANSFORMERS),
+    [editor],
+  )
 
   const setMarkdown = useCallback(
     (text: string) => {
-      editor.update(
-        () => {
-          $getRoot().clear()
-          if (text) {
-            $importComposerMarkdown(editor, text)
-          }
-        },
-        { tag: 'external-sync' },
-      )
+      setEditorMarkdown(editor, text, COMPOSER_TRANSFORMERS)
     },
     [editor],
   )

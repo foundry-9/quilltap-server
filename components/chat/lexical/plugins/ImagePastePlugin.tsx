@@ -7,7 +7,7 @@
 
 'use client';
 
-import { COMMAND_PRIORITY_HIGH, PASTE_COMMAND } from 'lexical';
+import { registerImagePaste } from '@/lib/editor/lexical/plugins/image-paste';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import { useEffect } from 'react';
 
@@ -31,49 +31,9 @@ interface ImagePastePluginProps {
 export function ImagePastePlugin({ onImagePaste }: ImagePastePluginProps) {
   const [editor] = useLexicalComposerContext();
 
-  useEffect(() => {
-    const unregister = editor.registerCommand(
-      PASTE_COMMAND,
-      (event) => {
-        const items = 'clipboardData' in event ? event.clipboardData?.items : undefined;
-        if (!items) {
-          return false;
-        }
-
-        // Find first image item in clipboard
-        for (let i = 0; i < items.length; i++) {
-          const item = items[i];
-          if (item.type.startsWith('image/')) {
-            // Prevent default paste behavior
-            event.preventDefault();
-
-            // Extract file and rename it
-            const file = item.getAsFile();
-            if (file) {
-              const extension = file.type.split('/')[1] || 'png';
-              const renamedFile = new File(
-                [file],
-                `pasted-image-${Date.now()}.${extension}`,
-                { type: file.type }
-              );
-
-              // Fire and forget - don't await in command handler
-              onImagePaste(renamedFile);
-            }
-
-            // Stop propagation - image was handled
-            return true;
-          }
-        }
-
-        // No image found - let Lexical handle normal paste
-        return false;
-      },
-      COMMAND_PRIORITY_HIGH
-    );
-
-    return unregister;
-  }, [editor, onImagePaste]);
+  // The handler lives in `lib/editor/lexical/plugins/image-paste.ts`, where the
+  // Angular editor registers it too (5.0 port, A7).
+  useEffect(() => registerImagePaste(editor, { onImagePaste }), [editor, onImagePaste]);
 
   // Headless plugin
   return null;

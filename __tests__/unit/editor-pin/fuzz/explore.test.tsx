@@ -34,21 +34,18 @@ describe('the random differential test, at large', () => {
     `runs ${count} sequence(s) from seed ${from}`,
     async () => {
       const differences: string[] = []
-      let reactThrew = 0
-      let departed = 0
+      let bothThrew = 0
       let steps = 0
       for (let seed = from; seed < from + count; seed++) {
         const written = process.env.FUZZ_CASE
         const result = await runSequence(written ? { seed, ...JSON.parse(written) } : generate(seed))
         steps += result.steps.length
-        if (result.reactThrewAt !== -1) reactThrew += 1
-        if (result.departed) departed += 1
+        if (result.bothThrewAt !== -1) bothThrew += 1
         if (result.differsAt !== -1) differences.push(report(result))
         else if (one) differences.push(report(result))
       }
-      const summary = `${count} sequences, ${steps} steps compared, ${differences.length} differ, ${departed} met a declared rule, React threw in ${reactThrew}`
+      const summary = `${count} sequences, ${steps} steps compared, ${differences.length} differ, both editors threw in ${bothThrew}`
       writeFileSync(out, `${summary}\n\n${differences.join('\n\n')}\n`)
-      // eslint-disable-next-line no-console
       console.log(`${summary}\n(written to ${out})`)
       if (!one) expect(differences.length).toBe(0)
     },

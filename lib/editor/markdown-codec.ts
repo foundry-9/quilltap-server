@@ -1,15 +1,16 @@
 /**
- * The Markdown codec: the one place Markdown becomes an editor's tree and a
- * tree becomes Markdown again, for an editor that is not Lexical.
+ * The Markdown codec: Markdown to an editor's tree and a tree to Markdown
+ * again, with no view.
  *
- * The Angular editor draws with ProseMirror, but what it writes to a user's
- * files must be, byte for byte, what React's Lexical editor writes. So the
- * conversion is not re-implemented: it is React's own
- * (`lib/editor/lexical/markdown-bridge.ts`, on `@lexical/markdown`), run in a
- * Lexical editor that has no view. `load` imports Markdown and hands back
- * Lexical's tree as plain JSON; `save` takes a tree of the same shape and
- * exports it. The editor's only part is to map that tree to its own document
- * and back (`web/src/app/editor/tree.ts`).
+ * Both editors are Lexical (React's, and the one the Angular app mounts
+ * without React), and both convert through
+ * `lib/editor/lexical/markdown-bridge.ts` on their own mounted editor. This is
+ * the same conversion for code that has a document and no editor on screen:
+ * it runs in a Lexical editor that has no root element. `load` imports
+ * Markdown and hands back Lexical's tree as plain JSON; `save` takes a tree of
+ * the same shape and exports it. It writes, byte for byte, what the editors
+ * write (`__tests__/unit/lib/editor/markdown-codec.test.ts` holds it to the
+ * editor pin).
  *
  * A codec belongs to one open document. It remembers the list indentation the
  * document was loaded with, as React's editor does, so a save re-indents
@@ -18,15 +19,7 @@
  * @module lib/editor/markdown-codec
  */
 
-import {
-  $createParagraphNode,
-  $createTextNode,
-  $getRoot,
-  createEditor,
-  type LexicalEditor,
-  type SerializedEditorState,
-} from 'lexical'
-import { LINK } from '@lexical/markdown'
+import { createEditor, type LexicalEditor, type SerializedEditorState } from 'lexical'
 
 import { DOC_REFERENCE_DATA_TRANSFORMER } from './lexical/doc-reference'
 import {
@@ -95,38 +88,6 @@ export class MarkdownCodec {
     )
     const tree = this.editor.getEditorState().toJSON() as unknown as CodecTree
     return tree.root.children.length > 0 ? tree : emptyTree()
-  }
-
-  /**
-   * What Lexical's link shortcut makes of `text` when its last character, a
-   * `)`, has just been typed: `text` is one run of text up to the caret. The
-   * shortcut itself is run (`LINK.replace` of `@lexical/markdown`, as
-   * `registerMarkdownShortcuts` calls it), so the rules for a nested bracket,
-   * an escape or a title are Lexical's and not a second copy of them.
-   *
-   * Returns null when the text does not end in a link; otherwise the inline
-   * nodes the run becomes. They hold no link when the shortcut matched and
-   * then declined (an escaped bracket): the text is left as typed, and no
-   * other shortcut is tried for that character.
-   */
-  typedLink(text: string): CodecNode[] | null {
-    const { regExp, replace } = LINK
-    const match = regExp ? text.match(regExp) : null
-    if (!match || !replace) return null
-    this.editor.update(
-      () => {
-        const node = $createTextNode(text)
-        $getRoot().clear().append($createParagraphNode().append(node))
-        const start = match.index || 0
-        const end = start + match[0].length
-        const matched = start === 0 ? node.splitText(end)[0] : node.splitText(start, end)[1]
-        replace(matched, match)
-      },
-      { discrete: true },
-    )
-    const tree = this.editor.getEditorState().toJSON() as unknown as CodecTree
-    const paragraph = tree.root.children[0] as CodecElement | undefined
-    return paragraph && Array.isArray(paragraph.children) ? paragraph.children : []
   }
 
   /** Tree to Markdown, with the four characters every React host preserves. */
