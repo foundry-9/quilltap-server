@@ -50,6 +50,8 @@ export const SETTINGS_CARD_VIEWS: SettingsCardViewMap = {
   'character-log': () => import('../settings-cards/system/character-log-card').then((m) => m.CharacterLogCard),
 
   // Characters & Prompts
+  'core-whisper': () => import('../settings-cards/chat/core-whisper-card').then((m) => m.CoreWhisperCard),
+  taboo: () => import('../settings-cards/system/taboo-card').then((m) => m.TabooCard),
   'character-generation': () => import('../settings-cards/system/character-generation-card').then((m) => m.CharacterGenerationCard),
 
   // Images
@@ -60,11 +62,20 @@ export const SETTINGS_CARD_VIEWS: SettingsCardViewMap = {
   // Games & Tools
   automation: () => import('../settings-cards/chat/automation-card').then((m) => m.AutomationCard),
   'custom-tools': () => import('../settings-cards/chat/custom-tools-card').then((m) => m.CustomToolsCard),
+  'general-state': () => import('../settings-cards/system/general-state-card').then((m) => m.GeneralStateCard),
   'agent-mode': () => import('../settings-cards/chat/agent-mode-card').then((m) => m.AgentModeCard),
   'answer-confirmation': () => import('../settings-cards/chat/answer-confirmation-card').then((m) => m.AnswerConfirmationCard),
   'brahma-console': () => import('../settings-cards/system/brahma-console-card').then((m) => m.BrahmaConsoleCard),
+  'web-search': () => import('../settings-cards/system/web-search-card').then((m) => m.WebSearchCard),
+  'autonomous-rooms': () => import('../settings-cards/chat/autonomous-rooms-card').then((m) => m.AutonomousRoomsCard),
+  'autonomous-room-schedules': () => import('../settings-cards/system/autonomous-room-schedules-card').then((m) => m.AutonomousRoomSchedulesCard),
 
   // Moderation
+  'on-duty': () => import('../settings-cards/concierge/on-duty-card').then((m) => m.OnDutyCard),
+  'uncensored-desk': () => import('../settings-cards/concierge/uncensored-desk-card').then((m) => m.UncensoredDeskCard),
+  refusals: () => import('../settings-cards/concierge/refusals-card').then((m) => m.RefusalsCard),
+  display: () => import('../settings-cards/concierge/display-card').then((m) => m.DisplayCard),
+  'pre-screening': () => import('../settings-cards/concierge/pre-screening-card').then((m) => m.PreScreeningCard),
 
   // Appearance
   appearance: () => import('./appearance/appearance-card').then((m) => m.AppearanceCard),
@@ -74,9 +85,12 @@ export const SETTINGS_CARD_VIEWS: SettingsCardViewMap = {
   tags: () => import('./tags/tags-card').then((m) => m.TagsCard),
 
   // Security
+  'encryption-passphrase': () => import('../settings-cards/system/encryption-passphrase-card').then((m) => m.EncryptionPassphraseCard),
+  'auto-lock': () => import('../settings-cards/system/auto-lock-card').then((m) => m.AutoLockCard),
 
   // Data & Maintenance
   'llm-logging': () => import('../settings-cards/chat/llm-logging-card').then((m) => m.LlmLoggingCard),
+  'llm-logs': () => import('../settings-cards/system/llm-logs-card').then((m) => m.LlmLogsCard),
   'tasks-queue': () => import('./cards/tasks-queue-card').then((m) => m.SettingsTasksQueueCard),
 };
 
