@@ -24,6 +24,7 @@ import { useInventoryDialog } from '@/components/providers/inventory-dialog-prov
 import { useOnTabActivated } from '@/components/workspace/workspace-tab-context'
 import { useQueryClient } from '@tanstack/react-query'
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types'
+import { inventoryContainerForContext } from '@/lib/folder-browser/item-dialog-contexts'
 import { containerOfOrigin, type InventoryContainer } from '@/lib/inventory/container'
 import { inventoryDisplayName } from '@/lib/inventory/resolve'
 import { InventoryRequestError, useChatInventory } from '@/lib/hooks/use-inventory'
@@ -45,15 +46,7 @@ export function InventoryControlDialog() {
   return (
     <InventoryControlDialogInner
       key={`${ctx?.characterId ?? ''}|${ctx?.chatId ?? ''}|${ctx?.projectId ?? ''}|${ctx?.groupId ?? ''}`}
-      initialContainer={
-        ctx?.characterId
-          ? { scope: 'character', id: ctx.characterId }
-          : ctx?.groupId
-            ? { scope: 'group', id: ctx.groupId }
-            : ctx?.projectId && !ctx.chatId
-              ? { scope: 'project', id: ctx.projectId }
-              : null
-      }
+      initialContainer={inventoryContainerForContext(ctx)}
       chatId={ctx?.chatId ?? null}
       projectId={ctx?.projectId ?? null}
       onClose={dialog.close}

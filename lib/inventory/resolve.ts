@@ -113,17 +113,7 @@ export function resolveItem(
   } as ResolvedInventoryItem;
 }
 
-/** The display name: `Excalibur (sword)` when both differ, else the one there is. */
-export function inventoryDisplayName(item: Pick<InventoryItem, 'name' | 'title'>): string {
-  const title = item.title?.trim();
-  if (title && foldItemName(title) !== foldItemName(item.name)) return `${title} (${item.name})`;
-  return title || item.name;
-}
-
-/** The short label: title, else name. */
-export function inventoryLabel(item: Pick<InventoryItem, 'name' | 'title'>): string {
-  return item.title?.trim() || item.name;
-}
+export { inventoryDisplayName, inventoryLabel } from '@/lib/inventory/display';
 
 /** Kin share a resolved name, case-insensitively. */
 export function isKin(a: Pick<InventoryItem, 'name'>, b: Pick<InventoryItem, 'name'>): boolean {

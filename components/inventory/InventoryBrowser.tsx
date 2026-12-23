@@ -18,14 +18,17 @@
  */
 
 import { useCallback, useMemo, useState } from 'react'
-import { compareTitles } from '@/lib/utils/title-sort'
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types'
 import { encodeInventoryContainer, type InventoryContainer } from '@/lib/inventory/container'
 import { folderCrumb } from '@/lib/inventory/folders'
-import { OWN_TIER } from '@/lib/folder-browser/view'
-import { encodeWardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
+import {
+  INVENTORY_PICKER_WORDING,
+  filterInventory,
+  tierOfInventoryItem,
+  type InventoryKindFilter,
+} from '@/lib/inventory/browse'
 import { useInventoryFolders } from '@/lib/hooks/use-inventory'
-import { ItemFolderPickerDialog, type ItemFolderPickerWording } from '@/components/item-browser/ItemFolderPickerDialog'
+import { ItemFolderPickerDialog } from '@/components/item-browser/ItemFolderPickerDialog'
 import { FolderBrowserShell } from '@/components/item-browser/FolderBrowserShell'
 import { useFolderBrowserState, useItemFolderHandlers } from '@/components/item-browser/useFolderBrowserState'
 import type { InventoryListData } from './hooks/useInventoryListData'
@@ -33,8 +36,6 @@ import type { InventoryItemActions } from './hooks/useInventoryItemActions'
 import { describeInventoryRefusal } from './hooks/useInventoryItemActions'
 import { InventoryItemRow, type InventoryRowEquip, type InventoryRowGive } from './inventory-item-row'
 import type { CarriedEntry } from '@/lib/hooks/use-inventory'
-
-type KindFilter = 'items' | 'kits' | 'archetypes'
 
 /** Equip controls on each row — only when a character in a chat is chosen. */
 export interface InventoryBrowserEquip {
@@ -56,22 +57,6 @@ export interface InventoryBrowserProps {
   scrollList?: boolean
 }
 
-const INVENTORY_PICKER_WORDING: ItemFolderPickerWording = {
-  rootLabel: 'Inventory (top level)',
-  noun: 'object',
-  rootPhrase: 'the top of the inventory',
-  rests: ['sits', 'sit'],
-  moveNote: 'Folders are for your browsing; what anyone carries stays exactly as it was.',
-  copyNote: 'Each copy is a new object of its own; nobody carries it until it is equipped.',
-  describeError: describeInventoryRefusal,
-}
-
-/** The tier an object sits in from the character's view: own, or the tier it is borrowed from. */
-function tierOfItem(item: ResolvedInventoryItem, manageable: boolean): string {
-  if (manageable || !item.origin) return OWN_TIER
-  return encodeWardrobeContainer({ scope: item.origin.scope, id: item.origin.scope === 'general' ? null : item.origin.id })
-}
-
 export function InventoryBrowser({
   container,
   data,
@@ -86,30 +71,25 @@ export function InventoryBrowser({
   const { items, loading, canManage } = data
   const [showShared, setShowShared] = useState(true)
   const [equippedOnly, setEquippedOnly] = useState(false)
-  const [kindFilter, setKindFilter] = useState<KindFilter>('items')
+  const [kindFilter, setKindFilter] = useState<InventoryKindFilter>('items')
   const [search, setSearch] = useState('')
   const searching = search.trim().length > 0
 
   const { folders: tree } = useInventoryFolders(container)
-  const tierOf = useCallback((item: ResolvedInventoryItem) => tierOfItem(item, canManage(item)), [canManage])
+  const tierOf = useCallback((item: ResolvedInventoryItem) => tierOfInventoryItem(item, canManage(item)), [canManage])
   const carriedIds = useMemo(() => new Set((equip?.carried.equipped ?? []).map((i) => i.id)), [equip])
 
-  const filtered = useMemo(() => {
-    const term = search.trim().toLowerCase()
-    return items
-      .filter((item) => {
-        if (isCharacterScope && !showShared && !canManage(item)) return false
-        if (kindFilter === 'kits' && item.kind !== 'kit') return false
-        if (kindFilter === 'archetypes' && !item.isArchetype) return false
-        if (kindFilter === 'items' && (item.kind === 'kit' || item.isArchetype)) return false
-        if (equippedOnly && equip && !carriedIds.has(item.id) && !(item.kind === 'kit' && equip.carried.kits[item.id] !== 'none')) {
-          return false
-        }
-        if (term && !`${item.title ?? ''} ${item.name}`.toLowerCase().includes(term)) return false
-        return true
-      })
-      .sort((a, b) => compareTitles(a.title || a.name, b.title || b.name))
-  }, [items, search, isCharacterScope, showShared, canManage, kindFilter, equippedOnly, equip, carriedIds])
+  const filtered = useMemo(
+    () =>
+      filterInventory(items, {
+        search,
+        kind: kindFilter,
+        ownOnly: isCharacterScope && !showShared,
+        canManage,
+        carriedOnly: equippedOnly && equip ? equip.carried : null,
+      }),
+    [items, search, isCharacterScope, showShared, canManage, kindFilter, equippedOnly, equip],
+  )
 
   const state = useFolderBrowserState({
     containerKey: container ? encodeInventoryContainer(container) : '',
@@ -193,7 +173,7 @@ export function InventoryBrowser({
             aria-label="Search the inventory by name"
           />
           <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Object kind">
-            {(['items', 'kits', 'archetypes'] as KindFilter[]).map((k) => (
+            {(['items', 'kits', 'archetypes'] as InventoryKindFilter[]).map((k) => (
               <button
                 key={k}
                 type="button"

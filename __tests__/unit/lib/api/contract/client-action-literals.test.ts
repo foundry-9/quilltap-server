@@ -63,6 +63,10 @@ const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }
     { route: '/api/v1/inventory', actions: ['move-to-tier', 'copy-to-tier'] },
     { route: '/api/v1/chats/[id]', actions: ['inventory-equip', 'inventory-unequip', 'inventory-reset-defaults', 'inventory-give'] },
   ],
+  'web/src/app/surfaces/inventory/inventory-data.ts': [
+    { route: '/api/v1/inventory', actions: ['move-to-tier', 'copy-to-tier'] },
+    { route: '/api/v1/chats/[id]', actions: ['inventory-equip', 'inventory-unequip', 'inventory-reset-defaults', 'inventory-give'] },
+  ],
   'lib/hooks/use-disguises.ts': [
     { route: '/api/v1/disguises', actions: ['move-to-tier', 'copy-to-tier'] },
     { route: '/api/v1/disguises/[disguiseId]', actions: ['held-mail', 'discard-held-mail'] },
