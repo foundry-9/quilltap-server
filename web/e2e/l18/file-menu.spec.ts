@@ -31,7 +31,7 @@ test.beforeEach(async ({ page, instance }) => {
 test('the menu is beside its button from the first frame it is drawn in', async ({ page }) => {
   await dots(page).hover();
   // The pointer has lifted the card, all the way.
-  await expect.poll(() => dots(page).evaluate((button) => getComputedStyle(button.closest('[data-path]')!).translate)).toBe('0px -2px');
+  await expect.poll(() => dots(page).evaluate((button) => getComputedStyle(button.closest('.qt-card-interactive')!).translate)).toBe('0px -2px');
 
   const gaps = await dots(page).evaluate(async (button: HTMLElement) => {
     button.click();
@@ -50,29 +50,30 @@ test('the menu is beside its button from the first frame it is drawn in', async 
 
 test('giving an entry focus as the menu opens does not shut it', async ({ page }) => {
   await dots(page).hover();
-  await expect.poll(() => dots(page).evaluate((button) => getComputedStyle(button.closest('[data-path]')!).translate)).toBe('0px -2px');
+  await expect.poll(() => dots(page).evaluate((button) => getComputedStyle(button.closest('.qt-card-interactive')!).translate)).toBe('0px -2px');
 
   // As a screen reader or a script gives focus: the browser may scroll to the
   // entry, and hears of the scroll a frame later.
-  const open = await dots(page).evaluate(async (button: HTMLElement) => {
+  const focused = await dots(page).evaluate(async (button: HTMLElement) => {
     const frame = () => new Promise(requestAnimationFrame);
     button.click();
-    while (!document.querySelector('[data-action="move"]')) await frame();
-    document.querySelector<HTMLElement>('[data-action="move"]')!.focus();
+    const move = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((entry) => entry.textContent === 'Move to…');
+    while (!move()) await frame();
+    move()!.focus();
     for (let i = 0; i < 5; i++) await frame();
-    return document.activeElement?.getAttribute('data-action');
+    return document.activeElement?.textContent;
   });
-  expect(open).toBe('move');
+  expect(focused).toBe('Move to…');
 });
 
 test('every entry can be pressed, over the card under a short list', async ({ page }) => {
   await dots(page).click();
   await expect(page.getByRole('menuitem')).toHaveText(ENTRIES);
   // The menu reaches the card, or there is nothing here to prove.
-  const card = await page.getByRole('heading', { name: 'About Quilltap Uploads' }).locator('..').boundingBox();
+  const heading = await page.getByRole('heading', { name: 'About Quilltap Uploads' }).boundingBox();
   await expect.poll(async () => {
     const menu = await page.getByRole('menu').boundingBox();
-    return menu!.y + menu!.height > card!.y;
+    return menu!.y + menu!.height > heading!.y;
   }).toBe(true);
   for (const name of ENTRIES) {
     await page.getByRole('menuitem', { name, exact: true }).click({ trial: true, timeout: 2000 });
