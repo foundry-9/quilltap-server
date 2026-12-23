@@ -164,7 +164,7 @@ test('the wardrobe opens from its figure in the header, and how they dress is se
   await section(page, 'Appearance');
   await expect(card(page, 'Wardrobe').getByRole('button', { name: /^Dressing Instructions/ })).toBeVisible();
   await section(page, 'Abilities');
-  await page.getByRole('checkbox', { name: /^Let this character choose their opening outfit/ }).check();
+  await page.getByRole('checkbox', { name: /^Let this character choose their opening outfit/ }).click();
   await expect.poll(async () => (await read(instance, made.id)).canChooseOutfit).toBe(true);
 });
 
@@ -188,9 +188,9 @@ test('the depiction guidelines and the timestamps save themselves', async ({ pag
     .poll(async () => (await instance.api<{ content: string }>(`/api/v1/characters/${made.id}?action=depiction-guidelines`)).json?.content.trim())
     .toBe('Never without the hat.');
   await section(page, 'Chat Defaults');
-  await card(page, 'Timestamps').getByRole('radio', { name: /^Every Message/ }).check();
+  await card(page, 'Timestamps').getByRole('radio', { name: /^Every Message/ }).click();
   await expect.poll(async () => (await read(instance, made.id)).defaultTimestampConfig).toMatchObject({ mode: 'EVERY_MESSAGE' });
-  await card(page, 'Timestamps').getByRole('radio', { name: /^Disabled/ }).check();
+  await card(page, 'Timestamps').getByRole('radio', { name: /^Disabled/ }).click();
   await expect.poll(async () => (await read(instance, made.id)).defaultTimestampConfig ?? null).toBeNull();
 });
 
