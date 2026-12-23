@@ -42,6 +42,7 @@ import {
 } from '@/lib/ui/salon/participants';
 import { isMessageVisibleToOperator, isOperatorAuthoredAnnouncement } from '@/lib/ui/salon/whisper-visibility';
 import type { CharacterData, Message } from '@/lib/ui/salon/types';
+import type { ScenarioSelection } from '@/lib/ui/scenario/scenario-selection';
 import { withDisguisedFace } from '@/lib/ui/disguises/ledger-overlay';
 import { toTurnEvents } from '@/lib/ui/salon/turn-events';
 import { isOffSceneMentionIntroduction } from '@/lib/services/host-notifications/off-scene-kinds';
@@ -267,6 +268,8 @@ export class SalonSession {
       undefined,
   );
 
+  /** The scene being chosen or written in the drawer (`ChatScenarioControl`): kept here, so folding the drawer or opening another section does not lose it. */
+  readonly scenarioDraft = signal<{ selection: ScenarioSelection; text: string } | null>(null);
   /** The line whose speaker is being changed, while that dialog is open. */
   readonly reattributing = signal<string | null>(null);
   /** This lane's own dialogs. */
@@ -360,6 +363,8 @@ export class SalonSession {
    * when it has; the words are then still in the composer.
    */
   interceptSend: ((submission: Submission) => boolean) | null = null;
+  /** What Send says it will do, where that is not simply to send (L4: In Their Own Words); else null. */
+  readonly sendCue = signal<string | null>(null);
 
   /**
    * Send what the composer holds. False when nothing was sent, so an armed

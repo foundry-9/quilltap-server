@@ -29,6 +29,7 @@ import { reportWorkspaceBackdrop } from '../../workspace/workspace-backdrop';
 import { WorkspacePortals, WorkspaceTabRef, portalKey, tabTitle } from '../../workspace/workspace-tab';
 import { WorkspaceService } from '../../workspace/workspace.service';
 import { DISGUISE_OVERLAY } from '../disguises/disguise-overlay';
+import { SALON_ROOM_PROVIDERS, connectSalonRoom } from '../salon-room/providers';
 import { TerminalMode } from '../terminal/terminal-mode';
 import { TerminalPane } from '../terminal/terminal-pane';
 import { TerminalSessionPicker } from '../terminal/terminal-session-picker';
@@ -80,6 +81,7 @@ const MAX_SPOKEN_CHARS = 300;
   ],
   providers: [
     ...SALON_PROVIDERS,
+    ...SALON_ROOM_PROVIDERS,
     { provide: SALON_LOADERS, useValue: SALON_PIECES },
     // Quick-hide's "Salon Images" holds for everything drawn in the chat, its dialogs too.
     { provide: IMAGES_HIDDEN, useFactory: () => inject(QuickHideState, { optional: true })?.hideSalonImages ?? signal(false) },
@@ -96,9 +98,9 @@ const MAX_SPOKEN_CHARS = 300;
       <ng-template qtTabToolbarLeft><qt-chat-breadcrumb /></ng-template>
       <ng-template qtTabToolbarRight>
         <div class="flex items-center gap-2">
-          <qt-salon-slot piece="cost-summary" />
-          <qt-salon-slot piece="inspector-toggle" />
           <qt-salon-slot piece="participants-toggle" />
+          <qt-salon-slot piece="inspector-toggle" />
+          <qt-salon-slot piece="cost-summary" />
         </div>
       </ng-template>
       <div class="qt-chat-layout" [style.--story-background-url]="backdropImage()">
@@ -185,6 +187,7 @@ export class SalonView {
       scrollOnStreamComplete: () => this.scroll.onStreamComplete(),
       scrollAfterDelete: (next) => (next ? this.toMessage(next) : this.transcript()?.scrollToEnd()),
     });
+    connectSalonRoom();
     inject(MessageReveal).connect({
       element: () => this.transcript()?.element() ?? null,
       scrollToMessage: (messageId) => this.transcript()?.scrollToMessage(messageId) ?? false,

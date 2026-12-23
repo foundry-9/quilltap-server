@@ -170,7 +170,7 @@ export class ChatScenarioControl {
   protected readonly browsing = signal(false);
   protected readonly building = signal(false);
   /** What a person has picked or written in this sitting; null until then. */
-  protected readonly draft = signal<Scene | null>(null);
+  protected readonly draft = this.session.scenarioDraft;
 
   // --- who is in the room ---------------------------------------------------------
 

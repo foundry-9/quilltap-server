@@ -6,8 +6,11 @@
  * @module lib/chat/turn-manager/client
  */
 
-export type { TurnSelectionResult, TurnState } from './types';
+export type { ParticipantData, TurnSelectionResult, TurnState } from './types';
 export { calculateTurnStateFromHistory, createInitialTurnState } from './state';
 export { selectNextSpeaker } from './selection';
-export { computeSkipEligibility } from './skip-signal';
+export { computeSkipEligibility, qualifiesForTurnSkipping } from './skip-signal';
+export { addToQueue, nudgeParticipant, removeFromQueue } from './queue';
+export { computePredictedTurnOrder, type TurnOrderEntry, type TurnOrderStatus } from './turn-order';
+export { getNextPauseThreshold } from './all-llm-pause';
 export * from './utils';

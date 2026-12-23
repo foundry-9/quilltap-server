@@ -13,8 +13,24 @@
 import type { SalonLoaders } from './salon-places';
 
 export const SALON_PIECES: SalonLoaders = {
-  pieces: {},
+  pieces: {
+    // L4
+    sidebar: () => import('../salon-room/chat-sidebar').then((m) => m.ChatSidebar),
+    'participants-toggle': () => import('../salon-room/participants-toggle').then((m) => m.ParticipantsToggle),
+    'green-room': () => import('../salon-room/green-room-panel').then((m) => m.GreenRoomPanel),
+    'speaker-selector': () => import('../salon-room/speaker-selector').then((m) => m.SpeakerSelector),
+    'speaking-as': () => import('../salon-room/speaking-as-avatar').then((m) => m.SpeakingAsAvatar),
+    'raised-hand': () => import('../salon-room/raised-hand-chip').then((m) => m.RaisedHandChip),
+    'autonomous-notice': () => import('../salon-room/autonomous-notice').then((m) => m.AutonomousNotice),
+    'seatless-notice': () => import('../salon-room/seatless-notice').then((m) => m.SeatlessNotice),
+  },
   dialogs: {
     disguise: () => import('./change-of-face').then((m) => m.SalonChangeOfFace),
+    // L4
+    'add-character': () => import('../salon-room/add-character-dialog').then((m) => m.AddCharacterDialog),
+    'bulk-replace': () => import('../salon-room/bulk-replace-dialog').then((m) => m.BulkReplaceDialog),
+    'all-llm-pause': () => import('../salon-room/all-llm-pause-dialog').then((m) => m.AllLlmPauseDialog),
+    'select-llm-profile': () => import('../salon-room/select-llm-profile-dialog').then((m) => m.SelectLlmProfileDialog),
+    'impersonation-voice': () => import('../salon-room/voice-dialog').then((m) => m.ImpersonationVoiceDialog),
   },
 };
