@@ -19,7 +19,8 @@ import { resolveSceneStretch } from '@/lib/scene-close/resolve';
 import { renderChatConversation } from '@/lib/scriptorium/render-chat';
 import { filterWhisperMessages } from '@/lib/chat/context/message-attribution';
 import type { MessageEvent } from '@/lib/schemas/types';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 const logger = createServiceLogger('ReadConversationHandler');
 
@@ -226,7 +227,7 @@ export async function executeReadConversationTool(
 
     return {
       success: false,
-      error: getErrorMessage(error, 'Unknown error reading conversation.'),
+      error: publicErrorMessage(error, 'Unknown error reading conversation.'),
     };
   }
 }

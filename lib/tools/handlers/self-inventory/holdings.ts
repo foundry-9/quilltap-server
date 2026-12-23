@@ -27,7 +27,7 @@ import type {
   SelfInventorySection,
   SelfInventoryTierCounts,
 } from '../../self-inventory-tool';
-import { getErrorMessage } from '@/lib/error-utils';
+import { toolFailureText } from '@/lib/tool-failure';
 import type { SelfInventoryToolContext } from './helpers';
 import { getInstanceSettings } from '@/lib/instance-settings';
 
@@ -142,7 +142,7 @@ export async function buildHoldingsSection(
   context: SelfInventoryToolContext,
   parts: SelfInventoryHoldingsIncludedParts
 ): Promise<SelfInventoryHoldingsSection> {
-  const unavailable = (err: unknown) => ({ available: false as const, message: getErrorMessage(err) });
+  const unavailable = (err: unknown) => ({ available: false as const, message: toolFailureText(err, 'self_inventory') });
   const [wardrobe, inventory, customTools] = await Promise.all([
     parts.wardrobe ? buildHoldingsWardrobe(character.id, context).catch(unavailable) : undefined,
     parts.inventory ? buildHoldingsInventory(character.id, context).catch(unavailable) : undefined,

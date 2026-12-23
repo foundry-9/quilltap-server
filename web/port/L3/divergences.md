@@ -41,23 +41,22 @@ Assembled differently, the same on screen:
 
 - `string: Changing the scene rewrites every character&rsquo;s standing instructions, and the Host announces the revision to the company.` — the apostrophe is an entity in React's source. `chat-scenario-control.spec.ts`, "is Custom, with its words ready to edit, when no shelf has it", reads it.
 
-Lane L8's, which builds the formatting toolbar as `ui/formatting-toolbar.ts` (`components/chat/FormattingToolbar.tsx` and the two pickers it opens, `components/chat/char-insert/`), and Document Mode:
+Drawn by lane L8's formatting toolbar, `ui/formatting-toolbar.ts`, in the slot `formatting-toolbar` (`web/e2e/l3/hand-offs.spec.ts`, "composition mode has a toolbar", and `web/e2e/l8/chat.spec.ts`, "the composer’s toolbar writes in the source view"):
 
-- `hook: qt-formatting-button` — L8 (`ui/formatting-toolbar.ts`).
-- `hook: qt-formatting-button-active` — L8 (`ui/formatting-toolbar.ts`).
-- `string: /CODE` — L8 (`ui/formatting-toolbar.ts`).
-- `string: CODE` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Code block` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Indent list item` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Outdent list item` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Edit markdown source` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Switch to rich text editor` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Insert a symbol` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Insert emoji` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Insert a symbol (or type `\` and a name)` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Insert emoji (or type `:` and a name)` — L8 (`ui/formatting-toolbar.ts`).
-- `string: Open another document` — the composer's document button while a document is open.
-- `shortcut: salon.toggle-focus` — a document's focus; the terminal's own is here.
+- `hook: qt-formatting-button` — `ui/formatting-toolbar.ts`.
+- `hook: qt-formatting-button-active` — `ui/formatting-toolbar.ts`.
+- `string: /CODE` — `ui/formatting-toolbar.ts`.
+- `string: CODE` — `ui/formatting-toolbar.ts`.
+- `string: Code block` — `ui/formatting-toolbar.ts`.
+- `string: Indent list item` — `ui/formatting-toolbar.ts`.
+- `string: Outdent list item` — `ui/formatting-toolbar.ts`.
+- `string: Edit markdown source` — `ui/formatting-toolbar.ts`.
+- `string: Switch to rich text editor` — `ui/formatting-toolbar.ts`.
+- `string: Insert a symbol` — `ui/formatting-toolbar.ts`.
+- `string: Insert emoji` — `ui/formatting-toolbar.ts`.
+- `string: Insert a symbol (or type `\` and a name)` — `ui/formatting-toolbar.ts`.
+- `string: Insert emoji (or type `:` and a name)` — `ui/formatting-toolbar.ts`.
+- `shortcut: salon.toggle-focus` — `surfaces/document/salon-documents.ts`. `salon-documents.spec.ts`, "go between split and focus by their keys", presses it.
 
 Lane L7's, in the slots `line-actions`, `scene-dividers`, `inspector-toggle`, `llm-inspector` and `cost-summary`:
 
@@ -127,11 +126,8 @@ Each has a spec, named here.
 
 - **Staff announcements are drawn in full, in the column** (L5: the folded chips, the bar at the head of an open one, and the Call Board beside the lines). None is hidden. The two flows of `web/e2e/l9/` that start from a folded announcement are declared `notPortedYet` on L5.
 - **A tool's result, and what a tool is doing, is a sentence that says it is not ported** (L6). So is a turn carried by the Courier (L5).
-- **The formatting toolbar** (`components/chat/FormattingToolbar.tsx`) is L8's; composition mode has an empty slot (`formatting-toolbar`) over the composer.
 - **The sidebar, the Green Room, the portrait beside the composer, the speaker selector and the raised hand's chip** are empty (L4). Skip says it is not ported. A chat where the operator plays nobody has no composer, and L4's notice will stand in its place.
 - **A paused chat cannot be resumed in Angular (L4).** Stop pauses any chat with more than one character in it, and one played and one voiced counts as two. After that a line is recorded and nobody answers, and the only Resume, in React as here, is in the sidebar, which is L4's. Until L4 fills the `sidebar` slot, the notices about a quiet room say that what resumes it is not ported, and name no control that is not there; with the slot filled they are React's words again (`turn-streams.spec.ts`, "sends nobody to a control that is not there yet"). `RoomControls.togglePause` is ready for the button. In the meantime, the React app opened on the same instance resumes the chat.
-- **A file the server already has** is let go, and a notice says so, until `FileConflictDialog` (L8).
-- **A diagram** in a message is a code block until L8 provides a drawer among `DOCUMENT_EMBEDS`. A `qtap://` link to a document says it is not ported until L8's `ChatDocumentOpener`; one to a picture opens it.
 - **Built, and mounted by L4's sidebar and participant cards.** React opens these nowhere else, so none can be reached in Angular yet. The scenario control is `qt-chat-scenario-control` with `[enabled]` (`chat-scenario-control.ts`). A Change of Face opens with `SalonDialogs.open('disguise', { participantId })`. The Wardrobe and the Inventory of a seat open with `RoomControls.openWardrobe` and `openInventory`. A seat's subprompts (`qt-subprompt-picker`, L11) are saved with `RoomControls.setSubprompts`. The names and faces in force are `SalonSession.disguises`, also provided as `DISGUISE_OVERLAY`.
 
 ## Found on both UIs, and kept

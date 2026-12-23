@@ -297,17 +297,17 @@ jobs:
   # traces, the page's console and the server's output are uploaded. Skipped
   # with the other suites on a docs-only pull request.
   e2e:
-    name: End to end (${{ matrix.ui }} ${{ matrix.shard }}/3)
+    name: End to end (${{ matrix.ui }} ${{ matrix.shard }}/5)
     runs-on: ubuntu-latest
     needs: scope
     if: needs.scope.outputs.docs_only != 'true'
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      # Three shards a UI: one worker ran the whole suite in 27 to 30 minutes by lane L29, at the job's limit.
+      # Five shards a UI: one worker ran the whole suite in 27 to 30 minutes by lane L29, and with three shards the slowest ran 23 to 30 minutes by lane L8, at the job's limit.
       matrix:
         ui: [react, angular]
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -331,7 +331,7 @@ jobs:
 
       # One run, so a failing spec's output is still there after the audits.
       - name: Run the specs and the axe audits
-        run: npx playwright test --project=${{ matrix.ui }} --project=a11y-${{ matrix.ui }} --shard=${{ matrix.shard }}/3
+        run: npx playwright test --project=${{ matrix.ui }} --project=a11y-${{ matrix.ui }} --shard=${{ matrix.shard }}/5
 
       - name: Upload what the failures left
         if: failure()

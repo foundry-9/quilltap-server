@@ -411,14 +411,13 @@ describe('POST ?action=read-document', () => {
   });
 
   it('400s when the path cannot be resolved', async () => {
-    resolvePath.mockRejectedValue(new Error('unknown store "Nowhere"'));
+    resolvePath.mockRejectedValue(Object.assign(new Error('unknown store "Nowhere"'), { code: 'NOT_FOUND' }));
     const { ctx } = makeCtx();
 
     const res = await POST(req('read-document', { filePath: 'Notes/a.md' }), ctx);
 
     expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(body.error).toContain('Could not resolve Notes/a.md');
+    await expect(res.json()).resolves.toEqual({ error: 'Could not read Notes/a.md: unknown store "Nowhere"' });
     expect(readWithMtime).not.toHaveBeenCalled();
   });
 
@@ -660,12 +659,13 @@ describe('POST ?action=rename-document', () => {
   });
 
   it('500s on any other rename failure', async () => {
-    renameDoc.mockRejectedValue(new DatabaseStoreError('gone', 'NOT_FOUND'));
+    renameDoc.mockRejectedValue(new Error('the store fell over'));
     const { ctx } = makeCtx();
 
     const res = await POST(req('rename-document', { filePath: 'Notes/a.md', newTitle: 'B' }), ctx);
 
     expect(res.status).toBe(500);
+    await expect(res.json()).resolves.toEqual({ error: 'Failed to rename document' });
   });
 });
 

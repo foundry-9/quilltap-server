@@ -19,7 +19,7 @@ import {
 
 import { rehypeMentionMarkers, splitMentionMarkers } from '@/lib/chat/mention-markers';
 import { DEFAULT_DIALOGUE_DETECTION, DEFAULT_RENDERING_PATTERNS } from '@/lib/chat/roleplay-rendering';
-import { hasDiagramFence, hasDiagramImageLink } from '@/lib/markdown/diagrams';
+import { diagramEngineFor, hasDiagramFence, hasDiagramImageLink, type DiagramStyle } from '@/lib/markdown/diagrams';
 import { shouldCurlQuotes } from '@/lib/markdown/typography';
 import type { DialogueDetection, RenderingPattern } from '@/lib/schemas/template.types';
 import type { MentionChipData } from '@/lib/ui/salon/mention-chips';
@@ -28,6 +28,7 @@ import { injectChatSettings } from '../../data/chat-settings';
 import { MarkdownView } from '../../editor/markdown/markdown-view';
 import { IMAGES_HIDDEN } from '../../ui/avatar';
 import { Icon } from '../../ui/icon';
+import { markDiagramLink } from '../document/diagrams/mark-diagram-link';
 import { DOCUMENT_EMBEDS } from '../library/doors';
 import { markQtapLink } from '../qtap-links/inert-mark';
 import { MentionChip } from './mention-chip';
@@ -88,7 +89,7 @@ function markedTree(root: Element): { tree: MarkedNode; texts: MarkedNode[] } {
  * the copy button of a code block, links that open outside the app, name
  * chips, the tile that stands for a hidden image, and the inert mark a
  * `qtap://` link is until its target is found. Those links are brought to life,
- * and diagrams drawn, by whoever provides `DOCUMENT_EMBEDS` (L24; L8's are to come).
+ * and diagrams drawn, by whoever provides `DOCUMENT_EMBEDS` (L24, L8).
  *
  * HTML the server made is shown as it is where React does the same: no chip,
  * no `qtap://` address, no diagram, and no image while images are hidden.
@@ -122,6 +123,8 @@ export class MessageBody {
   readonly mentions = input<readonly MentionChipData[]>([]);
   /** The words are still arriving: a diagram stays code until they have. */
   readonly streaming = input(false);
+  /** The hand diagrams are drawn in: the author's. */
+  readonly diagramStyle = input<DiagramStyle>('clean');
 
   private readonly imagesHidden = inject(IMAGES_HIDDEN);
   private readonly embeds = inject(DOCUMENT_EMBEDS);
@@ -173,9 +176,12 @@ export class MessageBody {
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
       }
+      for (const image of root.querySelectorAll('img')) markDiagramLink(image);
       if (this.imagesHidden()) this.hideImages(root);
       this.placeChips(root, this.chips());
-      if (!this.streaming()) for (const embed of this.embeds) this.undo.push(runInInjectionContext(this.injector, () => embed(root, null)));
+      if (this.streaming()) return;
+      const style = this.diagramStyle();
+      for (const embed of this.embeds) this.undo.push(runInInjectionContext(this.injector, () => embed(root, null, style)));
     });
     inject(DestroyRef).onDestroy(() => {
       for (const undo of this.undo) undo();
@@ -189,10 +195,11 @@ export class MessageBody {
     this.drawn()?.root.normalize();
   }
 
-  /** A code block in its frame, with the button that copies it. */
+  /** A code block in its frame, with the button that copies it. A diagram has its own, and is left for the embed that draws it. */
   private dressCode(root: HTMLElement): void {
     for (const pre of root.querySelectorAll('pre')) {
       if (pre.closest('.qt-code-block-container')) continue;
+      if (!this.streaming() && diagramEngineFor(/language-(\w+)/.exec(pre.firstElementChild?.className ?? '')?.[1])) continue;
       const doc = pre.ownerDocument;
       const frame = doc.createElement('div');
       frame.className = 'qt-code-block-container relative w-full max-w-full overflow-hidden rounded my-2';
@@ -220,7 +227,11 @@ export class MessageBody {
           })
           .catch((err: unknown) => console.warn('[Salon] Clipboard write refused', err));
       });
-      this.undo.push(() => clearTimeout(timer));
+      this.undo.push(() => {
+        clearTimeout(timer);
+        pre.removeAttribute('style');
+        frame.replaceWith(pre);
+      });
       pre.style.margin = '0';
       pre.style.paddingTop = '2.5rem';
       pre.style.whiteSpace = 'pre-wrap';

@@ -57,9 +57,9 @@ describe('OpenAI moderation', () => {
     })
   })
 
-  it('uses a profile Base URL', async () => {
+  it('uses a Base URL it is given, an API root like the embedding provider\'s', async () => {
     answer({ results: [] })
-    await expect(moderationPlugin.moderate('text', 'key', 'https://proxy.example/')).resolves.toEqual({
+    await expect(moderationPlugin.moderate('text', 'key', 'https://proxy.example/v1/')).resolves.toEqual({
       flagged: false,
       categories: [],
     })

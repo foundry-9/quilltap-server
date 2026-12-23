@@ -15,6 +15,7 @@ import type {
   ModerationCategoryResult,
 } from '@quilltap/plugin-sdk';
 import { callBudgetMs, callSignal, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-sdk/runtime';
+import { openAIBaseUrl } from './base-url';
 
 const logger = createPluginLogger('qtap-plugin-openai:moderation');
 
@@ -24,9 +25,7 @@ const logger = createPluginLogger('qtap-plugin-openai:moderation');
  * so; any other failure is thrown as it came.
  */
 async function postModeration(input: string, apiKey: string, baseUrl?: string): Promise<Response> {
-  const url = baseUrl
-    ? `${baseUrl.replace(/\/$/, '')}/v1/moderations`
-    : 'https://api.openai.com/v1/moderations';
+  const url = `${openAIBaseUrl(baseUrl)}/moderations`;
   logger.debug('OpenAI moderation request', { context: 'postModeration', url, chars: input.length });
   // The host runs moderation inline before an image is made and sets no
   // deadline of its own, so the call (and the key check that makes one) takes

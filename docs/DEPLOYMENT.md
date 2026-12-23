@@ -157,6 +157,12 @@ Use an IANA name, not an abbreviation — `America/Chicago`, not `CDT`. ICU can'
 | `LOG_OUTPUT` | Where logs go (`console`, `file`, `both`) | `console` |
 | `NODE_ENV` | Environment | `production` |
 
+### AI providers
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `OPENAI_BASE_URL` | Sends every request of the **OpenAI** provider (chat, images, embeddings, moderation, key checks, model lists), and the OpenAI API key with it, to another server that speaks OpenAI's API, such as a company gateway. Give the API root with its `/v1`. An embedding profile with a base URL of its own uses that instead. Other providers ignore it | `https://api.openai.com/v1` |
+
 ### Themes
 
 | Variable | Description | Default |

@@ -8,6 +8,7 @@
 import { z } from 'zod';
 import type { ErrorResponse } from '@/lib/api/contract/errors';
 import { GlyphSvgError } from '@/lib/glyph/svg';
+import { mapStrings, systemErrorCode, withoutDiskPaths, withoutKnownPaths } from '@/lib/public-error-text';
 
 export type { ErrorResponse } from '@/lib/api/contract/errors';
 
@@ -29,17 +30,39 @@ export interface ErrorResponseOptions {
    * `availableActions`, …). They never replace the standard keys.
    */
   extra?: Record<string, unknown> & { error?: never; message?: never; code?: never; details?: never };
+  /**
+   * Paths on disk the operator typed in this very request (a folder to browse
+   * or to sync to), which the sentence may say back. Not sent as such.
+   */
+  typed?: readonly string[];
   /** Response headers (the 405's `Allow`). */
   headers?: HeadersInit;
 }
 
-/** The one place an error body is assembled: `error`, then `message`, `code`, `details`, then the route's own keys. */
-function errorBody(error: string, message: string | undefined, opts: ErrorResponseOptions): ErrorResponse {
-  const body: ErrorResponse = { error: error.trim() !== '' ? error : 'Request failed' };
-  if (message !== undefined) body.message = message;
+/**
+ * The one place an error body is assembled: `error`, then `message`, `code`,
+ * `details`, then the route's own keys. No text in it names a file by its
+ * place on disk. Under a 5xx (the server's own failure) every path is taken
+ * out, in `details` and the route's own keys too; under a 4xx the sentence
+ * loses a system error's path and any path under a folder this process works
+ * in, and keeps other paths, which may be a document's. `typed` paths stay.
+ */
+function errorBody(
+  error: string,
+  message: string | undefined,
+  status: number,
+  opts: ErrorResponseOptions
+): ErrorResponse {
+  const failed = status >= 500;
+  const told = (text: string) => (failed ? withoutDiskPaths : withoutKnownPaths)(text, opts.typed);
+  const body: ErrorResponse = { error: error.trim() !== '' ? told(error) : 'Request failed' };
+  if (message !== undefined) body.message = told(message);
   if (opts.code !== undefined) body.code = opts.code;
-  if (opts.details !== undefined) body.details = opts.details;
-  return opts.extra ? { ...body, ...opts.extra } : body;
+  if (opts.details !== undefined) {
+    body.details = failed || typeof opts.details === 'string' ? mapStrings(opts.details, told) : opts.details;
+  }
+  if (!opts.extra) return body;
+  return { ...body, ...(failed ? (mapStrings(opts.extra, told) as typeof opts.extra) : opts.extra) };
 }
 
 function errorJson(body: ErrorResponse, status: number, headers: HeadersInit | undefined): ApiResponse<ErrorResponse> {
@@ -68,7 +91,7 @@ export function errorResponse(
   status: number = 500,
   opts: ErrorResponseOptions = {}
 ): ApiResponse<ErrorResponse> {
-  return errorJson(errorBody(message, undefined, opts), status, opts.headers);
+  return errorJson(errorBody(message, undefined, status, opts), status, opts.headers);
 }
 
 /**
@@ -84,7 +107,7 @@ export function categoryErrorResponse(
   status: number,
   opts: ErrorResponseOptions = {}
 ): ApiResponse<ErrorResponse> {
-  return errorJson(errorBody(category, message, opts), status, opts.headers);
+  return errorJson(errorBody(category, message, status, opts), status, opts.headers);
 }
 
 /**
@@ -248,6 +271,21 @@ export function serverError(
   message: string = 'Internal server error'
 ): ApiResponse<ErrorResponse> {
   return errorResponse(message, 500);
+}
+
+/**
+ * The 500 for an unexpected failure: the sentence, and the system's code for
+ * it when there is one (`Failed to read document (EACCES)`). The error's own
+ * message is for the log, which the caller writes. Where the reason is worth
+ * telling, answer `serverError(publicErrorMessage(error, sentence))` instead
+ * (`lib/public-error-text.ts`).
+ *
+ * @param sentence - What failed, in plain words
+ * @param error - The caught error
+ */
+export function serverFailure(sentence: string, error: unknown): ApiResponse<ErrorResponse> {
+  const code = systemErrorCode(error);
+  return serverError(code ? `${sentence} (${code})` : sentence);
 }
 
 /**

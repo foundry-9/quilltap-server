@@ -29,6 +29,7 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import { wardrobeItemImagePath } from '@/lib/file-storage/wardrobe-image-bridge';
@@ -111,8 +112,9 @@ export async function importWardrobeItemImages(
           moduleLogger.debug('Wardrobe picture carried onto its vault link', { itemId: item.id, linkId: link.id });
           created++;
         } catch (error) {
+          moduleLogger.warn('Failed to import a picture of wardrobe item', { error: getErrorMessage(error) });
           warnings.push(
-            `Failed to import a picture of wardrobe item "${item.title}": ${getErrorMessage(error)}`,
+            `Failed to import a picture of wardrobe item "${item.title}": ${publicErrorMessage(error)}`,
           );
         }
       }
@@ -129,8 +131,9 @@ export async function importWardrobeItemImages(
         try {
           await repos.wardrobe.update(item.id, { imageFileId: current }, newCharacterId);
         } catch (error) {
+          moduleLogger.warn('Failed to repoint the picture of wardrobe item', { error: getErrorMessage(error) });
           warnings.push(
-            `Failed to repoint the picture of wardrobe item "${item.title}": ${getErrorMessage(error)}`,
+            `Failed to repoint the picture of wardrobe item "${item.title}": ${publicErrorMessage(error)}`,
           );
         }
       }

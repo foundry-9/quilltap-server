@@ -22,6 +22,7 @@ import {
   type WardrobeToolContext,
 } from './wardrobe-handler-shared';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 /** Every wardrobe tool runs in the same context (see `WardrobeToolContext`). */
 export type WardrobeRollbackToolContext = WardrobeToolContext;
@@ -74,12 +75,12 @@ export async function executeWardrobeRollbackTool(
       skipped: outcome.skipped.map((item) => ({ item_id: item.itemId, title: item.title, reason: item.reason })),
     };
   } catch (error) {
-    const message = getErrorMessage(error);
+    const message = publicErrorMessage(error);
     logger.warn('Wardrobe rollback failed', {
       context: CONTEXT,
       chatId: context.chatId,
       characterId: context.characterId,
-      error: message,
+      error: getErrorMessage(error),
     });
     return { success: false, error: `Could not return to that outfit: ${message}` };
   }

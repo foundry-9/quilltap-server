@@ -34,7 +34,8 @@ import { resolveWearers } from '@/lib/wardrobe/wear-history';
 import { formatWornRelative } from '@/lib/wardrobe/wear-display';
 import { formatWardrobeImageHandle } from '@/lib/wardrobe/tool-image-generation';
 import { formatPronounGuidance } from '@/lib/wardrobe/pronoun-guidance';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 /** Every wardrobe tool runs in the same context (see `WardrobeToolContext`). */
 export type WardrobeReadToolContext = WardrobeToolContext;
@@ -269,7 +270,7 @@ export async function executeWardrobeReadTool(
       characterId: context.characterId,
     }, toError(error));
     return buildWardrobeReadFailure(
-      getErrorMessage(error, 'Unknown error during wardrobe read'),
+      publicErrorMessage(error, 'Unknown error during wardrobe read'),
     );
   }
 }

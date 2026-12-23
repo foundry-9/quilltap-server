@@ -23,6 +23,10 @@
  * `rawResponse` and the send response's `raw`. The `nameless-tool-call` case
  * is compared with the recorded output less those calls, and nothing else:
  * the finish reasons stay as recorded. The last block says exactly that.
+ *
+ * Since then the OpenAI plugin names its address to the client itself
+ * (`base-url.ts`), where it used to leave it to the SDK's default, the same
+ * one: `fixture` writes that address into what was recorded without any.
  */
 
 import fs from 'node:fs'
@@ -65,7 +69,11 @@ interface Fixture extends RecordedCase {
 }
 
 function fixture(provider: ResponsesStreamProvider, name: string): Fixture {
-  return JSON.parse(fs.readFileSync(path.join(FIXTURES, `${provider}-${name}.json`), 'utf-8')) as Fixture
+  const recorded = JSON.parse(fs.readFileSync(path.join(FIXTURES, `${provider}-${name}.json`), 'utf-8')) as Fixture
+  if (provider === 'openai') {
+    for (const { client } of [recorded.stream, recorded.send]) if (client) client.baseURL ??= 'https://api.openai.com/v1'
+  }
+  return recorded
 }
 
 /** Make the fake client answer its next calls with `responders`; returns what it saw. */

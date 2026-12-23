@@ -67,11 +67,11 @@ describe('GET avatar-rolls', () => {
     expect(res.status).toBe(500)
   })
 
-  it('500 on a non-Error rejection, with the thrown string', async () => {
+  it('500 on a non-Error rejection, saying what failed and not the thrown string', async () => {
     list.mockRejectedValue('weird')
     const res = await call()
     expect(res.status).toBe(500)
-    expect((await res.json()).error).toBe('weird')
+    expect((await res.json()).error).toBe('Failed to list avatar rolls')
   })
 
   it('500 with the fallback when the rejection carries no message', async () => {

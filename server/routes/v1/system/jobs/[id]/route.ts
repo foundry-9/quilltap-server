@@ -13,7 +13,8 @@ import { ensureProcessorRunning } from '@/lib/background-jobs';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
-import { notFound, forbidden, badRequest, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { publicJob } from '@/lib/background-jobs/public-job';
+import { notFound, forbidden, badRequest, serverError, serverFailure, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { BackgroundJobResponse } from '@/lib/api/contract/responses/system';
 import { API } from '@/lib/api/contract';
 
@@ -30,11 +31,11 @@ export const GET = createContextParamsHandler<{ id: string }>(
         return notFound('Job');
       }
 
-      return successResponse<BackgroundJobResponse>({ job });
+      return successResponse<BackgroundJobResponse>({ job: publicJob(job) });
     } catch (error) {
       const errorMessage = getErrorMessage(error);
       logger.error('[System Jobs v1] Error in GET', { error: errorMessage });
-      return serverError(errorMessage);
+      return serverFailure('Failed to read the job', error);
     }
   }
 );
@@ -72,7 +73,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
     } catch (error) {
       const errorMessage = getErrorMessage(error);
       logger.error('[System Jobs v1] Error in DELETE', { error: errorMessage });
-      return serverError(errorMessage);
+      return serverFailure('Failed to delete the job', error);
     }
   }
 );
@@ -133,10 +134,10 @@ async function handleJobStatusChange(
         newStatus: updatedJob.status,
       });
 
-      return Response.json({ job: updatedJob });
+      return Response.json({ job: publicJob(updatedJob) });
     } catch (error) {
       const errorMessage = getErrorMessage(error);
       logger.error('[System Jobs v1] Error in action', { error: errorMessage, action });
-      return serverError(errorMessage);
+      return serverFailure(`Failed to ${action} the job`, error);
     }
 }
