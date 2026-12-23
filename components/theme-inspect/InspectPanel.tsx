@@ -27,6 +27,7 @@ import { parseColor } from '@/lib/themes/engine/client'
 import type { EditorBridge } from './InspectProvider'
 import type { CategoryGroup, TokenTrace } from './model'
 import type { InspectReport } from './report'
+import { sideAwayFromEditor, sourceText, type Side } from '@/lib/ui/theme-inspect/panel'
 import { inspectHandOffText } from '@/components/theme-editor/calliope/hand-off'
 
 interface InspectPanelProps {
@@ -35,26 +36,6 @@ interface InspectPanelProps {
   canShowInGallery: boolean
   onShowInGallery: (className: string) => void
   onClose: () => void
-}
-
-type Side = 'left' | 'right'
-
-/** The side away from the editor's panel where one is in view, so "Row" lands where it can be seen; null when none is. */
-function sideAwayFromEditor(): Side | null {
-  if (typeof document === 'undefined') return null
-  for (const editor of Array.from(document.querySelectorAll('[data-inspect-editor]'))) {
-    const box = editor.getBoundingClientRect()
-    if (box.width === 0 || box.height === 0) continue
-    return box.left + box.width / 2 > window.innerWidth / 2 ? 'left' : 'right'
-  }
-  return null
-}
-
-function sourceText(trace: TokenTrace): string {
-  if (trace.setByTheme) return 'Set by this theme'
-  if (trace.source?.kind === 'choice') return `Set by the ${trace.source.choiceLabel.toLowerCase()} choice`
-  if (trace.source?.kind === 'unset') return 'Left unset'
-  return 'The house default'
 }
 
 function TraceRow({ trace, value, readsDraft, editor, onGoToToken }: { trace: TokenTrace; value: string; readsDraft: boolean; editor: EditorBridge | null; onGoToToken: (name: string) => void }) {

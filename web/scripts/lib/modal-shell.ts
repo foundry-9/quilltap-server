@@ -39,6 +39,10 @@ export const OVERLAY_ALLOWLIST = new Map<string, string>([
     'web/src/app/startup/version-guard-gate.ts',
     'a blocked state of the whole window, not a dialog: this Quilltap is older than the database, there is nothing to dismiss and nothing behind it to return to (React allowlists its twin for the same reason)',
   ],
+  [
+    'web/src/app/surfaces/theme-specimens/specimens/page-specimens.ts',
+    'the specimen gallery: draws the dialog hooks inside a contained stage, never opens one (React allowlists its twin for the same reason)',
+  ],
 ])
 
 /** Files allowed to name `document.body`, each with the reason it belongs to the whole window. */
