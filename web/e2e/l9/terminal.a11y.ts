@@ -5,7 +5,7 @@
  */
 
 import { audit, type KnownFinding } from '../support/axe';
-import { expect, notPortedYet, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { announcement, hidePane, makeChat, openChat, openTerminal, runCommand, terminalInput } from './support';
 
 /** In the Salon's sidebar (lane L4), not in a terminal; React's markup, which is frozen (decision D16). */
@@ -38,8 +38,6 @@ test('the session picker passes axe', async ({ page, ui, instance }) => {
 });
 
 test.describe('on the Call Board', () => {
-  notPortedYet('L5', 'the Call Board, and the folded announcements that open there');
-
   test("the Call Board's terminal dialog passes axe", async ({ page, ui, instance }) => {
     const title = 'On the board';
     await openTerminal(page, await makeChat(instance, title), title);
@@ -52,7 +50,6 @@ test.describe('on the Call Board', () => {
 });
 
 test.describe('in a narrow chat', () => {
-  notPortedYet('L5', 'the folded announcement a terminal opens in');
   test.use({ viewport: { width: 800, height: 900 } });
 
   test('a terminal in its announcement passes axe', async ({ page, ui, instance }) => {

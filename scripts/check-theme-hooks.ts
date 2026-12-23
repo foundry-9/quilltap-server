@@ -4,7 +4,8 @@
  * Fails on:
  *  1. a malformed catalogue (`lib/themes/hooks/`);
  *  2. a catalogued hook, state class or variant attribute no longer in the
- *     markup (`.ts` / `.tsx` under `app/` and `components/`);
+ *     markup (`.ts` / `.tsx` under `app/`, `components/` and `lib/ui/`, where
+ *     the class names both UIs choose between are kept);
  *  3. a literal variant value in TSX that the catalogue does not list;
  *  4. a stale `docs/developer/THEME_HOOKS.md`;
  *  5. a bundled theme's `styles.css` targeting anything that is not a hook;
@@ -34,7 +35,7 @@ const verbose = process.argv.includes('--verbose')
 const requireWebHooks = process.argv.includes('--require-web-hooks')
 
 function markupFiles(): SourceFile[] {
-  const listed = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'app', 'components'], {
+  const listed = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'app', 'components', 'lib/ui'], {
     cwd: root,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,

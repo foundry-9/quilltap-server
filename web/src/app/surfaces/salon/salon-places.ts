@@ -38,6 +38,8 @@ export interface SalonPieceInputs {
   'pending-informs': Record<string, never>;
   /** L5: the Storyteller's round (`StorytellerBoard`). */
   'storyteller-board': Record<string, never>;
+  /** L5: the rolls Pascal holds for the operator's word, in a dialog (`CustomToolInterventionDialog`). */
+  'held-rolls': Record<string, never>;
   /** L5: the Concierge's state in the header (`ConciergeMark`'s tooltip and badge). */
   'concierge-badge': Record<string, never>;
   /** L6: a tool call's result, alone or folded into a line (`ToolMessage`). */

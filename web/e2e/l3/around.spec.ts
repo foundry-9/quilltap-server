@@ -8,14 +8,22 @@
 
 import type { Page } from '@playwright/test';
 
-import { expect, test } from '../support/harness';
+import { expect, recordedDifference, test } from '../support/harness';
 import { plainPicture } from '../support/provider-stand-in';
-import { PLAYED, VOICED, action, composer, latch, line, makeChat, openChat, quiet, say, speak, stopButton } from './support';
+import { PLAYED, VOICED, action, caretAtRest, composer, latch, line, makeChat, openChat, quiet, saved, say, speak, stopButton } from './support';
 
 /** One of the choices under the caret. */
 const suggestion = (page: Page, text: string) => page.locator('.qt-typeahead-option').filter({ hasText: text }).first();
 
 const OPENING = 'The kettle is on.';
+
+/** Puts a small picture, `square.png`, with the line being written. */
+async function attachSquare(page: Page): Promise<void> {
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Attach file', exact: true }).click();
+  await (await chooser).setFiles({ name: 'square.png', mimeType: 'image/png', buffer: plainPicture([42, 157, 143]) });
+  await expect(page.getByRole('button', { name: /^Remove attachment square/ })).toBeVisible();
+}
 
 test('a reply goes on arriving while another tab is in front', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'Behind the Curtain');
@@ -106,11 +114,12 @@ test('the composer completes a name and an emoji, and sets an ellipsis', async (
 
 test('the header search finds a line in the chat and lights the words', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'The Emerald Affair');
+  await page.clock.install();
   speak(provider, OPENING, 'The emerald was paste all along.');
   await openChat(page, chatId, OPENING);
   await say(page, 'And the emerald?');
   await expect(line(page, 'paste all along')).toBeVisible();
-  await quiet(page);
+  await caretAtRest(page);
   await page.getByRole('combobox', { name: /Search/ }).or(page.getByPlaceholder(/Search this chat/)).first().click();
   await page.keyboard.type('paste');
   await page.getByRole('option', { name: /paste all along/ }).or(page.getByRole('button', { name: /paste all along/ })).first().click();
@@ -119,17 +128,16 @@ test('the header search finds a line in the chat and lights the words', async ({
 
 test('a picture sent with a line is looked at, kept, and deleted', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'The Photograph');
+  await page.clock.install();
   speak(provider, OPENING, 'A handsome square.');
   await openChat(page, chatId, OPENING);
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Attach file', exact: true }).click();
-  await (await chooser).setFiles({ name: 'square.png', mimeType: 'image/png', buffer: plainPicture([42, 157, 143]) });
-  await expect(page.getByRole('button', { name: /^Remove attachment square/ })).toBeVisible();
+  await attachSquare(page);
   await say(page, 'What do you make of this?');
   const mine = line(page, 'What do you make of this?');
   await expect(mine.getByRole('img', { name: /^square/ })).toBeVisible();
   await expect(line(page, 'A handsome square.')).toBeVisible();
-  await quiet(page);
+  await caretAtRest(page);
+  await saved(mine);
 
   await action(mine, 'Save image to a photo album').click();
   const album = page.getByRole('dialog', { name: 'Save image to album' });
@@ -146,6 +154,36 @@ test('a picture sent with a line is looked at, kept, and deleted', async ({ page
   await page.getByRole('button', { name: 'Delete photo', exact: true }).click();
   await expect(page.getByText('Image deleted')).toBeVisible();
   await expect(mine.getByRole('img', { name: /^square/ })).toHaveCount(0);
+});
+
+test.describe('a picture whose line the server has not given back yet', () => {
+  recordedDifference('React opens a dialog on the bubble that can never save (web/port/L3/divergences.md, "What a person has written")');
+
+  test('is kept only once its line is saved', async ({ page, instance, provider }) => {
+    const chatId = await makeChat(instance, 'The Hasty Photograph');
+    speak(provider, OPENING, 'A handsome square.');
+    await openChat(page, chatId, OPENING);
+    await attachSquare(page);
+    // The reads that bring the saved line, held back.
+    const held = latch();
+    await page.route(
+      (url) => url.searchParams.get('action') === 'transcript' || url.pathname === `/api/v1/chats/${chatId}`,
+      async (route) => {
+        await held.settled;
+        await route.fallback();
+      },
+    );
+    await say(page, 'What do you make of this?');
+    const keep = action(line(page, 'What do you make of this?'), 'Save image to a photo album');
+    await expect(keep).toBeDisabled();
+    held.release();
+    await keep.click();
+    const album = page.getByRole('dialog', { name: 'Save image to album' });
+    await expect(album.getByLabel('Album')).toContainText(PLAYED);
+    await album.getByRole('button', { name: 'Save image', exact: true }).click();
+    await expect(page.getByText(/^Saved to /)).toBeVisible();
+    await expect(album).toHaveCount(0);
+  });
 });
 
 test('a line is given to another speaker', async ({ page, instance, provider }) => {

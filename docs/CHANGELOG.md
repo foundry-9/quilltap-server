@@ -10,6 +10,7 @@
 - Document Mode in the Angular app (5.0 port, lane L8): the document pane and tab, the picker, diagrams, and one formatting toolbar and Markdown field shared by every surface that edits Markdown.
 - Document Mode is joined to the Angular Salon (5.0 port, lanes L3 and L8): documents open beside a chat and follow a character's edits, the composer has its formatting toolbar and source view, an attached file the project already has is asked about, and a character's diagrams are drawn in its own style.
 - Help in the Angular app (5.0 port, lane L31): the help dialog with its Guide and Ask tabs, the topic reader and help chats. Every help button on a page title, settings card or refused theme now opens its topic.
+- The Salon's announcements and the Staff in the Angular app (5.0 port, lane L5): the Call Board, announcement chips, the Courier, the Concierge's mark and retries, Inform, whispers, Insert Announcement, Compose Mail, the Storyteller board and held rolls.
 
 - The end-to-end harness refuses and records every request a test server or its job child makes off the machine, and fails the test that caused it (5.0 port). Before, only the browser was blocked.
 - The New Character form, the AI Wizard, the optimizer, Summon From Lore and the SillyTavern chat import in the Angular app (5.0 port, lane L12).
