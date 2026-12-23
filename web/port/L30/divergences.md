@@ -21,7 +21,7 @@ Each line is one the census prints for L30 (`npx tsx scripts/port-census.ts L30`
 ## Components other lanes open
 
 - **The Salon's Generate Image dialog** (L3): `qt-generate-image-dialog` (`generate-image-dialog.ts`). It hands over the ticked pictures; filing them for the chat is the caller's, with `keepGeneratedImages` (`lib/ui/image-generation/requests.ts`), as `ChatModals.tsx` does.
-- **"Generate with AI"** in the image upload dialog (L18): joined. The root service `ImageGenerationDialogs` is that lane's `ImageGenerationDoor`, provided in `web/src/app/app.config.ts`. People reach the upload dialog from an avatar picker, on the Profile page (L32) and the character page (L11), so `web/e2e/l30/generate-with-ai.spec.ts` goes by the Profile page and is `notPortedYet` until L32 merges.
+- **"Generate with AI"** in the image upload dialog (L18): joined. The root service `ImageGenerationDialogs` is that lane's `ImageGenerationDoor`, provided in `web/src/app/app.config.ts`. People reach the upload dialog from an avatar picker, on the Profile page (L32) and the character page (L11), so `web/e2e/l30/generate-with-ai.spec.ts` goes by the Profile page.
 - **The image profile picker and the provider options panel** are L22's React files, ported here because the studio cannot generate without them, and New Chat (L2) and the character page (L11) need the first: `web/src/app/ui/image-profile-picker.ts` and `web/src/app/ui/provider-options-panel.ts`. L22 has only to use them; the options read is `injectImageOptionsSchema` (`image-options-schema.ts`).
 
 ## Found in React, and kept

@@ -1,8 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 
-import { SUBSYSTEM_BACKDROP_REPORTER, injectSubsystemBackgroundStyle } from '../../theme/subsystem-info';
+import { injectSubsystemBackgroundStyle } from '../../theme/subsystem-info';
 import { PageTitle } from '../../ui/page-title';
-import { reportWorkspaceBackdrop } from '../../workspace/workspace-backdrop';
 import { ActionBar } from './action-bar';
 import { ClassesCard } from './classes-card';
 import { GlobalSearchReplace } from './global-search-replace';
@@ -22,7 +21,6 @@ import { TermsCard } from './terms-card';
   imports: [ActionBar, ClassesCard, PageTitle, ProgressPanel, ResultsPanel, TermsCard],
   providers: [
     GlobalSearchReplace,
-    { provide: SUBSYSTEM_BACKDROP_REPORTER, useValue: (url: () => string | null) => reportWorkspaceBackdrop(url, () => false) },
   ],
   host: { class: 'contents' },
   template: `

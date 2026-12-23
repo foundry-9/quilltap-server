@@ -5,12 +5,10 @@
  * an avatar picker: here the Profile page's.
  */
 
-import { expect, notPortedYet, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { furnish } from './studio';
 
 test.describe('from the Profile page', () => {
-  notPortedYet('L32', 'the Profile page, whose avatar picker opens the image upload dialog');
-
   test('a portrait is generated from the image upload dialog, and filed', async ({ page, instance, provider }) => {
     await furnish(instance);
     await page.goto('/workspace?open=profile');
