@@ -37,6 +37,7 @@
       "process",
       "process-lifecycle.ts",
       "promise-timeout.ts",
+      "public-error-text.ts",
       "punctuation-lint",
       "slash-commands",
       "smart-typography",

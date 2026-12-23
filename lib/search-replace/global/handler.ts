@@ -20,6 +20,7 @@ import type { TextMatcher } from '../text-matcher';
 import type { ReplaceTargetId } from '../targets';
 import type { ReplaceSample, TargetOutcome, TargetPreview } from '../types';
 import { getErrorMessage } from '@/lib/error-utils';
+import { withoutDiskPaths } from '@/lib/public-error-text';
 
 /** Occurrences shown per class in a preview. */
 export const SAMPLES_PER_TARGET = 8;
@@ -123,7 +124,7 @@ export class OutcomeTally {
   /** One record that could not be rewritten. */
   fail(message: string): void {
     this.errorCount++;
-    if (this.errors.length < ERRORS_PER_TARGET) this.errors.push(message);
+    if (this.errors.length < ERRORS_PER_TARGET) this.errors.push(withoutDiskPaths(message));
   }
 
   note(text: string): void {

@@ -28,6 +28,7 @@ import { resolveOperatorDocPath, STANDALONE_ACCESS_CONTEXT } from '@/lib/documen
 import { ensureDocument, writeDocument } from '@/lib/documents/core';
 import { docStoreUriFor } from '@/lib/doc-edit/uri-producers';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { BRAHMA_CONSOLE_PERSONA } from '@/lib/services/brahma-console/orchestrator.service';
 import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engine';
 import { verifyBrahmaChat, validateConsoleContextRefs } from '../_shared';
@@ -233,7 +234,7 @@ async function handleSaveOutput(
       relativePath,
       error: getErrorMessage(error),
     });
-    return badRequest(getErrorMessage(error, 'That destination is not available'));
+    return badRequest(publicErrorMessage(error, 'That destination is not available'));
   }
 
   const address = await docStoreUriFor({

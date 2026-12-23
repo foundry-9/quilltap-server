@@ -3,14 +3,15 @@
  *
  * A `StoreAdminError` is a refusal the operator can act on: it is returned as
  * `{ error, code }` under the status its code maps to. Anything else is a
- * fault: logged, and answered with a 500 that carries the message (these are
- * operator-only calls on the operator's own instance).
+ * fault: logged whole, and answered with a 500 that carries the reason without
+ * any place on disk.
  */
 
 import { logger } from '@/lib/logger';
 import { errorResponse, serverError, type ApiResponse } from '@/lib/api/responses';
 import { StoreAdminError, type StoreAdminErrorCode } from '@/lib/mount-index/store-admin';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 const STATUS: Record<StoreAdminErrorCode, number> = {
   NOT_FOUND: 404,
@@ -37,5 +38,5 @@ export function storeAdminFailure(
     return errorResponse(err.message, STATUS[err.code], { code: err.code });
   }
   logger.error(`[Mount Points v1] Error trying to ${label}`, ctx, toError(err));
-  return serverError(`Failed to ${label}: ${getErrorMessage(err)}`);
+  return serverError(`Failed to ${label}: ${publicErrorMessage(err)}`);
 }

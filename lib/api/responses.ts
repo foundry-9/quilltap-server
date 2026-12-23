@@ -8,6 +8,7 @@
 import { z } from 'zod';
 import type { ErrorResponse } from '@/lib/api/contract/errors';
 import { GlyphSvgError } from '@/lib/glyph/svg';
+import { systemErrorCode, withoutDiskPaths, withoutSystemCallPaths } from '@/lib/public-error-text';
 
 export type { ErrorResponse } from '@/lib/api/contract/errors';
 
@@ -33,12 +34,24 @@ export interface ErrorResponseOptions {
   headers?: HeadersInit;
 }
 
-/** The one place an error body is assembled: `error`, then `message`, `code`, `details`, then the route's own keys. */
-function errorBody(error: string, message: string | undefined, opts: ErrorResponseOptions): ErrorResponse {
-  const body: ErrorResponse = { error: error.trim() !== '' ? error : 'Request failed' };
-  if (message !== undefined) body.message = message;
+/**
+ * The one place an error body is assembled: `error`, then `message`, `code`,
+ * `details`, then the route's own keys. No text in it names a file by its
+ * place on disk: under a 5xx (the server's own failure) every absolute path is
+ * taken out, and under a 4xx the path in a system error's wording, since a
+ * refusal may repeat a path the operator typed (a store's folder).
+ */
+function errorBody(
+  error: string,
+  message: string | undefined,
+  status: number,
+  opts: ErrorResponseOptions
+): ErrorResponse {
+  const told = status >= 500 ? withoutDiskPaths : withoutSystemCallPaths;
+  const body: ErrorResponse = { error: error.trim() !== '' ? told(error) : 'Request failed' };
+  if (message !== undefined) body.message = told(message);
   if (opts.code !== undefined) body.code = opts.code;
-  if (opts.details !== undefined) body.details = opts.details;
+  if (opts.details !== undefined) body.details = typeof opts.details === 'string' ? told(opts.details) : opts.details;
   return opts.extra ? { ...body, ...opts.extra } : body;
 }
 
@@ -68,7 +81,7 @@ export function errorResponse(
   status: number = 500,
   opts: ErrorResponseOptions = {}
 ): ApiResponse<ErrorResponse> {
-  return errorJson(errorBody(message, undefined, opts), status, opts.headers);
+  return errorJson(errorBody(message, undefined, status, opts), status, opts.headers);
 }
 
 /**
@@ -84,7 +97,7 @@ export function categoryErrorResponse(
   status: number,
   opts: ErrorResponseOptions = {}
 ): ApiResponse<ErrorResponse> {
-  return errorJson(errorBody(category, message, opts), status, opts.headers);
+  return errorJson(errorBody(category, message, status, opts), status, opts.headers);
 }
 
 /**
@@ -248,6 +261,21 @@ export function serverError(
   message: string = 'Internal server error'
 ): ApiResponse<ErrorResponse> {
   return errorResponse(message, 500);
+}
+
+/**
+ * The 500 for an unexpected failure: the sentence, and the system's code for
+ * it when there is one (`Failed to read document (EACCES)`). The error's own
+ * message is for the log, which the caller writes. Where the reason is worth
+ * telling, answer `serverError(publicErrorMessage(error, sentence))` instead
+ * (`lib/public-error-text.ts`).
+ *
+ * @param sentence - What failed, in plain words
+ * @param error - The caught error
+ */
+export function serverFailure(sentence: string, error: unknown): ApiResponse<ErrorResponse> {
+  const code = systemErrorCode(error);
+  return serverError(code ? `${sentence} (${code})` : sentence);
 }
 
 /**

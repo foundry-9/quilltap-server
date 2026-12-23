@@ -28,6 +28,7 @@ import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
 import { createContextFreeHandler } from '@/lib/api/middleware';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 const unlockLogger = logger.child({ module: 'api-unlock' });
 
@@ -108,7 +109,7 @@ async function runUnlockAction(
       action,
       error: getErrorMessage(error),
     });
-    return serverError(getErrorMessage(error, 'Internal server error'));
+    return serverError(publicErrorMessage(error, 'Internal server error'));
   }
 }
 
@@ -532,7 +533,7 @@ async function handleChangePassphrase(body: Record<string, unknown>): Promise<Ap
         {
           fileId: '',
           filename: '(all archives)',
-          reason: getErrorMessage(error),
+          reason: publicErrorMessage(error),
         },
       ],
     };

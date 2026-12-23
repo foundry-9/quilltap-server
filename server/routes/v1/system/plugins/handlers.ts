@@ -10,6 +10,12 @@ import { initializePlugins } from '@/lib/startup/plugin-initialization';
 import { startupState } from '@/lib/startup/startup-state';
 import { logger } from '@/lib/logger';
 import { serverError, successResponse } from '@/lib/api/responses';
+import { withoutDiskPaths } from '@/lib/public-error-text';
+
+/** A plugin's failure as an answer tells it: the reason, not where the plugin lies on disk. The log has the whole error. */
+function told<E extends { error: string }>(errors: readonly E[]): E[] {
+  return errors.map((e) => ({ ...e, error: withoutDiskPaths(e.error) }));
+}
 
 /**
  * POST /api/v1/system/plugins?action=initialize
@@ -37,7 +43,7 @@ export async function handleInitializePlugins() {
 
     return successResponse({
       success: true,
-      result,
+      result: { ...result, errors: told(result.errors) },
     });
   } catch (error) {
     logger.error('[System Plugins v1] Error in plugin initialization endpoint', { error });
@@ -57,7 +63,7 @@ export async function handlePluginSystemState() {
 
     return successResponse({
       success: true,
-      state,
+      state: { ...state, registry: { ...state.registry, errors: told(state.registry.errors) } },
     });
   } catch (error) {
     logger.error('[System Plugins v1] Error getting plugin system state', { error });

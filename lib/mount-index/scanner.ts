@@ -30,6 +30,7 @@ import { isEvictedCloudPlaceholder } from '@/lib/files/cloud-placeholder';
 import { walkTree } from '@/lib/files/walk';
 import { PathOutsideBaseError, resolveInside } from '@/lib/paths/resolve-inside';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 const logger = createServiceLogger('MountIndex:Scanner');
 
@@ -638,8 +639,8 @@ export async function scanMountPoint(
         mountPointId: mountPoint.id,
         error: errorMsg,
       });
-      await repos.docMountPoints.updateScanStatus(mountPoint.id, 'error', errorMsg);
-      result.errors.push(`Rescan failed: ${errorMsg}`);
+      await repos.docMountPoints.updateScanStatus(mountPoint.id, 'error', publicErrorMessage(error));
+      result.errors.push(`Rescan failed: ${publicErrorMessage(error)}`);
     }
     return result;
   }
@@ -727,14 +728,14 @@ export async function scanMountPoint(
           relativePath,
           error: errorMsg,
         });
-        result.errors.push(`${relativePath}: ${errorMsg}`);
+        result.errors.push(`${relativePath}: ${publicErrorMessage(fileError)}`);
 
         // Try to mark the link as failed if it exists in DB.
         const existing = existingByPath.get(foldStorePath(relativePath));
         if (existing) {
           await repos.docMountFileLinks.update(existing.id, {
             conversionStatus: 'failed',
-            conversionError: errorMsg,
+            conversionError: publicErrorMessage(fileError),
           }).catch(() => {});
         }
       }
@@ -813,8 +814,8 @@ export async function scanMountPoint(
       mountPointId: mountPoint.id,
       error: errorMsg,
     });
-    await repos.docMountPoints.updateScanStatus(mountPoint.id, 'error', errorMsg);
-    result.errors.push(`Scan failed: ${errorMsg}`);
+    await repos.docMountPoints.updateScanStatus(mountPoint.id, 'error', publicErrorMessage(error));
+    result.errors.push(`Scan failed: ${publicErrorMessage(error)}`);
   }
 
   return result;

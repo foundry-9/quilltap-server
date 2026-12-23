@@ -59,6 +59,7 @@ import {
   updateMountPointSchema,
 } from '@/lib/api/contract/schemas/mount-points';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 type IdParams = { id: string };
 
@@ -224,10 +225,10 @@ const handleSync: ActionHandler<IdParams> = async (req, { repos }, { id }) => {
     if (error instanceof ManifestMismatchError) {
       return conflict(error.message);
     }
-    const message = getErrorMessage(error);
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      logger.debug('[Mount Points v1] Sync folder is not there', { mountPointId: id, error: getErrorMessage(error) });
       return badRequest(
-        `${message}. The path is resolved on the server: under Docker it must sit inside a bind mount ` +
+        `That folder does not exist. The path is resolved on the server: under Docker it must sit inside a bind mount ` +
         `(see 'quilltap stores docker-mounts').`
       );
     }
@@ -236,7 +237,7 @@ const handleSync: ActionHandler<IdParams> = async (req, { repos }, { id }) => {
       { mountPointId: id },
       toError(error)
     );
-    return serverError(`Failed to sync mount point: ${message}`);
+    return serverError(`Failed to sync mount point: ${publicErrorMessage(error)}`);
   }
 };
 
@@ -415,7 +416,7 @@ function scopedWorkAction(
         { mountPointId: id },
         toError(error),
       );
-      return serverError(`${verb} failed: ${getErrorMessage(error)}`);
+      return serverError(`${verb} failed: ${publicErrorMessage(error)}`);
     }
   };
 }
