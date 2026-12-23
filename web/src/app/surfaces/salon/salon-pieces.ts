@@ -13,8 +13,21 @@
 import type { SalonLoaders } from './salon-places';
 
 export const SALON_PIECES: SalonLoaders = {
-  pieces: {},
+  pieces: {
+    'announcement-group': () => import('../salon-staff/announcement-group').then((m) => m.AnnouncementGroup),
+    'announcement-bar': () => import('../salon-staff/announcement-bar').then((m) => m.AnnouncementBar),
+    courier: () => import('../salon-staff/courier-bubble').then((m) => m.CourierBubble),
+    'danger-flags': () => import('../salon-staff/danger-flag-badges').then((m) => m.DangerFlagBadges),
+    'pending-informs': () => import('../salon-staff/pending-inform-chips').then((m) => m.PendingInformChips),
+    'storyteller-board': () => import('../salon-staff/storyteller-board').then((m) => m.StorytellerBoard),
+    'concierge-badge': () => import('../salon-staff/concierge-badge').then((m) => m.ConciergeBadge),
+    'held-rolls': () => import('../salon-staff/held-rolls').then((m) => m.HeldRolls),
+  },
   dialogs: {
     disguise: () => import('./change-of-face').then((m) => m.SalonChangeOfFace),
+    'insert-announcement': () => import('../salon-staff/insert-announcement-dialog').then((m) => m.InsertAnnouncementDialog),
+    'compose-mail': () => import('../salon-staff/compose-mail-dialog').then((m) => m.ComposeMailDialog),
+    inform: () => import('../salon-staff/inform-dialog').then((m) => m.InformDialog),
+    whisper: () => import('../salon-staff/whisper-dialog').then((m) => m.WhisperDialog),
   },
 };

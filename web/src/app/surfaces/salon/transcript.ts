@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  afterNextRender,
   computed,
   inject,
   viewChild,
@@ -11,6 +12,8 @@ import {
 import { renderItemMessageIds } from '@/lib/ui/salon/announcement-render-items';
 
 import { Icon } from '../../ui/icon';
+import { CallBoardCell, CallBoardHeader } from '../salon-staff/call-board';
+import { CallBoard } from '../salon-staff/call-board-state';
 import { notPortedSentence } from '../../workspace/doors';
 import { AutoScroll } from './auto-scroll';
 import { MessageRow } from './message-row';
@@ -26,26 +29,35 @@ import { rowVirtualizer } from './transcript-virtualizer';
  * the virtual list, so its growth never re-measures a row.
  *
  * The Call Board (L5) lays announcements beside the lines they precede when
- * the chat is 960 pixels wide or more; until that lane joins it here, a chat
- * of any width keeps them in the column, as React does in a narrower one.
+ * the chat is 960 pixels wide or more: each row then has the board's cell
+ * before its own. The row's own part keeps its element whichever way it is
+ * laid out, so a line being edited is not taken away by a change of width.
  */
 @Component({
   selector: 'qt-transcript',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon, MessageRow, SalonSlot, StreamingMessage],
+  imports: [CallBoardCell, CallBoardHeader, Icon, MessageRow, SalonSlot, StreamingMessage],
   host: { class: 'contents' },
   template: `
-    <div class="qt-chat-messages-viewport">
-      <div #scroller class="qt-chat-messages">
+    <div #viewport class="qt-chat-messages-viewport">
+      <div #scroller class="qt-chat-messages" [class]="board.scrollerClass()">
+        @if (board.on()) {
+          <qt-call-board-header />
+        }
         <div class="qt-chat-messages-list">
           <div class="relative w-full" [style.height.px]="virtualizer.totalSize()">
             @for (row of rows(); track row.item.id) {
               <div
                 #rowElement
                 class="absolute top-0 left-0 w-full"
+                [class.qt-call-board-row]="board.on()"
                 [attr.data-index]="row.index"
                 [style.transform]="'translateY(' + row.start + 'px)'"
               >
+                @if (board.on()) {
+                  <qt-call-board-cell [item]="row.item" />
+                }
+                <div [class]="board.on() ? 'qt-call-board-row-main' : 'contents'">
                 @switch (row.item.kind) {
                   @case ('message') {
                     @if (row.item.message.role === 'TOOL') {
@@ -64,7 +76,7 @@ import { rowVirtualizer } from './transcript-virtualizer';
                     @if (announcementsPorted) {
                       <qt-salon-slot piece="announcement-group" [with]="{ messages: messagesOf(row.item) }" />
                     } @else {
-                      <!-- Folded chips are L5's. Until then each announcement is drawn in full, so none is lost. -->
+                      <!-- Where nobody provides the chips (a spec), each announcement is drawn in full, so none is lost. -->
                       @for (member of row.item.members; track member.message.id) {
                         <qt-message-row [message]="member.message" />
                       }
@@ -74,10 +86,17 @@ import { rowVirtualizer } from './transcript-virtualizer';
                     <qt-salon-slot piece="green-room" [with]="{ room: row.item.room }" />
                   }
                 }
+                </div>
               </div>
             }
           </div>
 
+          <!-- Outside the rows, a reply still arriving keeps the messages' own width. -->
+          <div [class]="board.on() ? 'qt-call-board-row' : 'contents'">
+          @if (board.on()) {
+            <div class="qt-call-board-cell"></div>
+          }
+          <div [class]="board.on() ? 'qt-call-board-row-main' : 'contents'">
           @if (streams.responding()) {
             <qt-streaming-message
               [character]="session.respondingCharacter()"
@@ -94,6 +113,8 @@ import { rowVirtualizer } from './transcript-virtualizer';
               [arriving]="stream.content.length > 0"
             />
           }
+          </div>
+          </div>
           <div #end></div>
         </div>
       </div>
@@ -116,10 +137,12 @@ export class Transcript {
   protected readonly session = inject(SalonSession);
   protected readonly streams = this.session.streams;
   protected readonly scroll = inject(AutoScroll);
+  protected readonly board = inject(CallBoard);
   protected readonly notPorted = notPortedSentence;
   protected readonly toolsPorted = injectPiecePorted('tool-message');
   protected readonly announcementsPorted = injectPiecePorted('announcement-group');
 
+  private readonly viewport = viewChild.required<ElementRef<HTMLElement>>('viewport');
   private readonly scroller = viewChild.required<ElementRef<HTMLElement>>('scroller');
   private readonly end = viewChild.required<ElementRef<HTMLElement>>('end');
   private readonly rowElements = viewChildren<ElementRef<HTMLElement>>('rowElement');
@@ -142,6 +165,7 @@ export class Transcript {
     item.members.map((member) => member.message);
 
   constructor() {
+    afterNextRender(() => this.board.watch(this.viewport().nativeElement, this.scroller().nativeElement));
     this.scroll.connect({
       container: () => this.scroller().nativeElement,
       end: () => this.end().nativeElement,

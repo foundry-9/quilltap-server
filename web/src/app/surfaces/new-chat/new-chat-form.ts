@@ -29,6 +29,7 @@ import { ImageProfilePicker } from '../../ui/image-profile-picker';
 import { booleanCodec, persistentState } from '../../ui/persistent-state';
 import { SubpromptPicker } from '../character/subprompts/subprompt-picker';
 import { DisguiseSelector } from '../disguises/disguise-selector';
+import { ConciergeOffDutyHint } from '../salon-staff/concierge-mark';
 import { ScenarioBrowserDialog } from '../scenarios/scenario-browser-dialog';
 import { ScenarioBuilderDialog } from '../scenarios/scenario-builder-dialog';
 import { injectScenarioRefBody } from '../scenarios/scenario-ref-body';
@@ -48,8 +49,6 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
  * server's casting defaults with the operator's overrides laid over them, and
  * each control writes an override, never a default.
  *
- * The slots of other lanes are marked in the template where React draws the
- * piece, each with what it reads and what it calls: the off-duty hint (L5).
  * The scenario text is the rich editor alone; the Markdown field's toolbar and
  * source view are L8's.
  */
@@ -58,6 +57,7 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     AutonomousRoomCard,
+    ConciergeOffDutyHint,
     DisguiseSelector,
     Icon,
     ImageProfilePicker,
@@ -275,9 +275,9 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
             </select>
             @if (store.conciergeOnDuty()) {
               <p class="qt-text-xs qt-text-muted mt-1">{{ concierge().detail }}</p>
+            } @else {
+              <qt-concierge-off-duty-hint class="block qt-text-xs qt-text-muted mt-1" />
             }
-            <!-- Slot, when he is off duty: ConciergeOffDutyHint (components/chat, L5), with the
-                 classes "block qt-text-xs qt-text-muted mt-1". -->
           </div>
 
           <div>

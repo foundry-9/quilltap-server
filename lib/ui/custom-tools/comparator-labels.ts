@@ -5,7 +5,7 @@
  * vocabulary. The keys are the format's; these are the glyphs a person reads.
  */
 
-import type { ComparatorKey } from '@/lib/pascal/tool-draft'
+import type { ComparatorKey } from '@/lib/pascal/custom-tool.types'
 
 export const COMPARATOR_LABELS: Record<ComparatorKey, string> = {
   gt: '>',

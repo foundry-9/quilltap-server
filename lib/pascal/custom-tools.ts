@@ -38,6 +38,7 @@ import {
 } from '@/lib/mount-index/tiered-mount-pool';
 import { orderMounts } from '@/lib/mount-index/reach';
 import { getErrorMessage } from '@/lib/error-utils';
+import type { RunSpan } from './run-span.types';
 import { parsePath, getAtPath } from '@/lib/state/state-paths';
 import {
   QtapCustomToolSchema,
@@ -766,18 +767,7 @@ export type ResolvedParams = Record<string, number | string | boolean>;
  */
 export type RecordedDraw = { form: 'range'; unit: number } | { form: 'dice'; faces: number[] };
 
-/**
- * What a draw could have produced, given the run's resolved parameters: the
- * low and high ends, each inclusive unless flagged. The range form's raw draw
- * is half-open (`[min, max)`); after rounding both ends are reachable values.
- * The hold dialog shows these so the operator knows what they are bending.
- */
-export interface RunSpan {
-  min: number;
-  max: number;
-  minExclusive?: boolean;
-  maxExclusive?: boolean;
-}
+export type { RunSpan } from './run-span.types';
 
 /** One effect's operator setting for a held run. Edited fields are literals, never expressions. */
 export interface EffectPin {
