@@ -29,12 +29,16 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { atlasTierKey } from '@/lib/hooks/use-atlas'
 import { GENERAL_ATLAS_CONTAINER, atlasActionUrl, type AtlasContainer } from '@/lib/atlas/container'
-import type { AgentStreamToolCall } from '@/components/agent-stream/parse-agent-stream'
-import type { AgentResultFrame } from '@/lib/chat/stream-frames'
 import { AgentRunProgress } from '@/components/agent-stream/AgentRunProgress'
 import { pickToolProfileId } from '@/components/agent-stream/pick-tool-profile'
 import { useAgentStreamRun } from '@/components/agent-stream/useAgentStreamRun'
-import { describeAgentRunActivity } from '@/lib/agent-runs/describe'
+import {
+  ATLAS_LORE_MESSAGES,
+  BRAHMA_AVATAR,
+  describeBrahmaActivity,
+  readAtlasLoreResult,
+  type AtlasLoreResult,
+} from '@/lib/ui/atlas/lore-wizard'
 import {
   ATLAS_LORE_DETAILS_MAX,
   ATLAS_LORE_REVISION_MAX,
@@ -43,7 +47,7 @@ import {
   type AtlasLoreDraftRequestInput,
 } from '@/lib/atlas/lore-draft/request-schema'
 
-const BRAHMA_AVATAR = '/images/avatars/brahma-avatar.webp'
+export { describeBrahmaActivity }
 
 export interface AtlasLoreWizardProps {
   /** The tier the entry will be filed in. */
@@ -54,57 +58,23 @@ export interface AtlasLoreWizardProps {
   onDraft: (draft: AtlasLoreDraft) => void
 }
 
-interface DoneResult {
-  draft: AtlasLoreDraft
-  structured: boolean
-}
-
-const readDone = ({ result }: AgentResultFrame): DoneResult | null => {
-  const draft = result.draft as AtlasLoreDraft | undefined
-  if (!draft || typeof draft !== 'object' || typeof draft.name !== 'string') return null
-  return {
-    draft: {
-      name: draft.name,
-      aliases: Array.isArray(draft.aliases) ? draft.aliases.filter((a): a is string => typeof a === 'string') : [],
-      graphicPrompt: typeof draft.graphicPrompt === 'string' ? draft.graphicPrompt : null,
-      knowledge: typeof draft.knowledge === 'string' ? draft.knowledge : null,
-    },
-    structured: result.structured !== false,
-  }
-}
-
-const MESSAGES = {
-  cannotBegin: (status: number) => `Brahma could not begin (HTTP ${status}).`,
-  noBody: 'Brahma could not begin: no response arrived.',
-  wentQuiet: 'Brahma went quiet before the draft was finished. Do try again.',
-  failed: 'Brahma could not finish the draft.',
-}
-
-/**
- * One line of Brahma's activity, by tool: the shared research table
- * (`lib/agent-runs/describe.ts`), closed in the wizard's own words.
- */
-export function describeBrahmaActivity(call: Pick<AgentStreamToolCall, 'name' | 'arguments'>): string {
-  return describeAgentRunActivity(call, { finalLine: 'Inking the entry' })
-}
-
 export function AtlasLoreWizard({ container, containerLabel, onClose, onDraft }: AtlasLoreWizardProps) {
   const fieldId = useId()
   // Brahma never runs on a profile with tool use off; the route refuses one.
   const { profiles, loading: profilesLoading } = useConnectionProfiles({ toolsOnly: true })
   // Counted only to say why some profiles are missing from the list.
   const { profiles: allProfiles } = useConnectionProfiles()
-  const runner = useAgentStreamRun<AtlasLoreDraftRequestInput, DoneResult>({
+  const runner = useAgentStreamRun<AtlasLoreDraftRequestInput, AtlasLoreResult>({
     url: atlasActionUrl(GENERAL_ATLAS_CONTAINER, 'draft-from-lore'),
-    readDone,
-    messages: MESSAGES,
+    readDone: readAtlasLoreResult,
+    messages: ATLAS_LORE_MESSAGES,
   })
 
   const [subject, setSubject] = useState('')
   const [details, setDetails] = useState('')
   const [searchStores, setSearchStores] = useState(true)
   const [chosenProfileId, setProfileId] = useState<string | null>(null)
-  const [result, setResult] = useState<DoneResult | null>(null)
+  const [result, setResult] = useState<AtlasLoreResult | null>(null)
   const [revision, setRevision] = useState('')
 
   const tierKey = atlasTierKey(container)

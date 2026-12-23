@@ -26,18 +26,14 @@ import { showSuccessToast } from '@/lib/toast'
 import { compareTitles } from '@/lib/utils/title-sort'
 import { errorSentence } from '@/lib/api/contract/errors'
 import { getErrorMessage } from '@/lib/error-utils'
+import type { SavedScenarioTarget } from '@/lib/ui/scenario/saved-target'
 
 export interface ScenarioBuilderCastMember {
   id: string
   name: string
 }
 
-/** Where a scene was filed — enough for a surface to select it in its picker. */
-export type SavedScenarioTarget =
-  | { kind: 'general'; path: string }
-  | { kind: 'project'; projectId: string; path: string }
-  | { kind: 'group'; groupId: string; path: string }
-  | { kind: 'character'; characterId: string; scenarioId: string; title: string; content: string }
+export type { SavedScenarioTarget }
 
 /**
  * A save target as the Location select spells it: `general`,

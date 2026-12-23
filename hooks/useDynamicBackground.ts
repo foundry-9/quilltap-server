@@ -22,25 +22,18 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { useWorkspaceTabVisible } from '@/components/workspace/workspace-tab-context'
-import { DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS, type DynamicBackgroundsSettings } from '@/lib/schemas/settings.types'
+import { DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS } from '@/lib/schemas/settings.types'
+import {
+  RESIZE_DEBOUNCE_MS,
+  currentOrientation,
+  dynamicBackgroundUrl,
+  selectDynamicBackgrounds,
+  type CollageStatus,
+  type DynamicBackgroundScope,
+  type Orientation,
+} from '@/lib/ui/dynamic-background'
 
-export type DynamicBackgroundScope = 'home' | 'project' | 'character'
-type Orientation = 'landscape' | 'portrait'
-
-interface CollageStatus {
-  enabled: boolean
-  available: boolean
-  count: number
-  refreshMinutes: number
-  url: string | null
-}
-
-const RESIZE_DEBOUNCE_MS = 250
-
-function currentOrientation(): Orientation {
-  if (typeof window === 'undefined') return 'landscape'
-  return window.innerWidth >= window.innerHeight ? 'landscape' : 'portrait'
-}
+export type { DynamicBackgroundScope } from '@/lib/ui/dynamic-background'
 
 /** Landscape or portrait, re-read on a debounced resize that crosses the boundary. */
 function useOrientation(): Orientation {
@@ -58,10 +51,6 @@ function useOrientation(): Orientation {
     }
   }, [])
   return orientation
-}
-
-function selectDynamicBackgrounds(settings: { dynamicBackgrounds?: Partial<DynamicBackgroundsSettings> }): DynamicBackgroundsSettings {
-  return { ...DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS, ...settings.dynamicBackgrounds }
 }
 
 /** Hold a URL back until it has loaded; keep the last good one meanwhile and on failure. */
@@ -98,15 +87,12 @@ export function useDynamicBackground(scope: DynamicBackgroundScope, id?: string)
   const refreshMinutes = settings?.refreshMinutes ?? DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS.refreshMinutes
   const intervalMs = refreshMinutes * 60_000
 
-  const params = new URLSearchParams({ scope, orientation })
-  if (scope !== 'home' && id) params.set('id', id)
-
   const { data } = useQuery<CollageStatus>({
     queryKey: queryKeys.dynamicBackgrounds.status(scope, scope === 'home' ? null : id ?? null, orientation, {
       allowUncensored: settings?.allowUncensored ?? false,
       refreshMinutes,
     }),
-    queryFn: ({ signal }) => apiFetch<CollageStatus>(`/api/v1/system/dynamic-backgrounds?${params.toString()}`, { signal }),
+    queryFn: ({ signal }) => apiFetch<CollageStatus>(dynamicBackgroundUrl(scope, id, orientation), { signal }),
     enabled,
     // A rotation timer, not a poll for server changes: each fetch mints a new
     // seed, so each tick is a new collage. No realtime topic stands in for it.

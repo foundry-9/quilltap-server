@@ -29,6 +29,7 @@ import { EMPTY_EQUIPPED_SLOTS, WARDROBE_SLOT_TYPES, WARDROBE_SLOT_META } from '@
 import { useCharacterWardrobeItems } from '@/lib/hooks/use-character-wardrobe-items'
 import { buildDefaultOutfit, buildDefaultOutfitWithCredit } from '@/lib/wardrobe/default-outfit'
 import { appendWornBundleIds, type StagedGesture } from '@/lib/wardrobe/staged-live-outfits'
+import type { OutfitSelection, PreviousOutfitSummary } from '@/lib/ui/wardrobe/outfit-selection'
 import { OutfitComposer } from './outfit-composer'
 import { PronounAwareToggle } from './PronounAwareToggle'
 import { usePronounGuidanceFilter } from '@/lib/hooks/use-pronoun-guidance-filter'
@@ -38,17 +39,7 @@ import { useComposerHandlers } from './hooks/useComposerHandlers'
 // TYPES
 // ============================================================================
 
-export interface OutfitSelection {
-  characterId: string
-  mode: OutfitSelectionMode
-  slots?: EquippedSlots
-  /**
-   * `manual` only: outfits (bundles) the composer put on — dissolved into
-   * `slots` client-side — so the wear ledger can credit them as worn. Ids
-   * only; the server validates and expands them.
-   */
-  wornBundleIds?: string[]
-}
+export type { OutfitSelection, PreviousOutfitSummary }
 
 export interface OutfitSelectorCharacter {
   id: string
@@ -85,16 +76,6 @@ function shownModeWithoutServer(sourceChatId?: string | null): OutfitSelectionMo
   return sourceChatId ? 'previous_chat' : 'default'
 }
 
-/**
- * Per-character per-slot summary of what was equipped at the end of a source
- * chat. Each slot is an array of resolved items (composites already expanded
- * server-side). Surfaced in the UI when the new chat is a "change of venue"
- * continuation.
- */
-export type PreviousOutfitSummary = Record<
-  string,
-  Partial<Record<WardrobeItemType, Array<{ itemId: string; title: string }>>>
->
 
 export interface OutfitSelectorProps {
   /** LLM-controlled characters in this chat */

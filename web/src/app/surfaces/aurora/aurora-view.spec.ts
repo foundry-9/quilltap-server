@@ -7,7 +7,7 @@ import '../../editor/spec-harness';
 import { clearBody, settle } from '../../testing/dom';
 import { jsonResponse, type RouteAnswer } from '../../testing/query-harness';
 import { HIDES_BY_TAGS } from '../../ui/quick-hide-rule';
-import { WorkspaceBackdropRegistry } from '../../workspace/workspace-backdrop';
+import { WorkspaceBackdropRegistry, provideSubsystemBackdropReporter } from '../../workspace/workspace-backdrop';
 import { WorkspaceService } from '../../workspace/workspace.service';
 import { DisguisesDialog } from '../disguises/disguises-dialog';
 import { AuroraView } from './aurora-view';
@@ -63,7 +63,7 @@ describe('qt-aurora-view', () => {
   });
 
   it('hands Aurora’s picture to the workspace’s one backdrop', async () => {
-    await show();
+    await show({ providers: [provideSubsystemBackdropReporter()] });
     const picture = DEFAULT_SUBSYSTEM_DEFINITIONS.aurora.backgroundImage;
     expect(picture).toBeTruthy();
     expect(TestBed.inject(WorkspaceBackdropRegistry).entries()['tab-aurora']).toEqual({ url: picture, isSalon: false });

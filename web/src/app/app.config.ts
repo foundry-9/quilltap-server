@@ -5,8 +5,14 @@ import { routes } from './app.routes';
 import { DataFeedback } from './data/feedback';
 import { provideQueryClient } from './data/query-client';
 import { provideRealtime } from './data/realtime.service';
+import { provideNavPanels } from './surfaces/home/nav-panels';
+import { NewChatDialogs } from './surfaces/new-chat/new-chat-dialogs';
+import { ImageGenerationDialogs } from './surfaces/generate-image/image-generation-dialogs';
+import { ImageGenerationDoor } from './surfaces/library/doors';
 import { ToastService } from './ui/toast.service';
+import { NewChatDoor } from './workspace/doors';
 import { provideThemeSettingsOpener } from './workspace/startup-routes';
+import { provideSubsystemBackdropReporter } from './workspace/workspace-backdrop';
 
 /** Zoneless, standalone, signals: `zone.js` is not installed. */
 export const appConfig: ApplicationConfig = {
@@ -25,5 +31,13 @@ export const appConfig: ApplicationConfig = {
     { provide: DataFeedback, useExisting: ToastService },
     // The theme's "Open settings" action opens the Settings tab in place (start-up's door).
     provideThemeSettingsOpener(),
+    // What the rail's Theme and Quick-hide panels show (the shell's door).
+    provideNavPanels(),
+    // A view's subsystem picture is painted by the workspace's one backdrop.
+    provideSubsystemBackdropReporter(),
+    // The New Chat dialog, wherever the shell or a link asks for it (lane L2).
+    { provide: NewChatDoor, useExisting: NewChatDialogs },
+    // The image upload dialog's "Generate with AI" opens the quick Generate Image dialog.
+    { provide: ImageGenerationDoor, useExisting: ImageGenerationDialogs },
   ],
 };
