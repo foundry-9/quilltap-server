@@ -1,15 +1,19 @@
 /**
  * The provider stand-in: a local HTTP server that speaks enough of the OpenAI
  * chat API for Quilltap's "OpenAI-Compatible" provider to list its models and
- * take a chat turn from it, streaming or not, and enough of its Images API for
- * the "OpenAI" provider to paint a picture (the harness points that provider at
- * it with `OPENAI_BASE_URL`). The end-to-end harness starts one per instance,
- * so no spec reaches a real provider or the network.
+ * take a chat turn from it, streaming or not, and enough of the Images,
+ * Embeddings and Moderations APIs for the "OpenAI" provider to paint a picture,
+ * embed a text and pass one as harmless (the harness points that provider at it
+ * with `OPENAI_BASE_URL`). The end-to-end harness starts one per instance, so
+ * no spec reaches a real provider or the network.
  *
  *   GET  <baseUrl>/models             the models in `models`
  *   POST <baseUrl>/chat/completions   one reply: a JSON body, or server-sent
  *                                     events when the request says `stream: true`
  *   POST <baseUrl>/images/generations  `n` pictures as base64, or a refusal
+ *   POST <baseUrl>/embeddings         a vector for each text, alike for texts
+ *                                     that share words
+ *   POST <baseUrl>/moderations        nothing flagged
  *
  * Any other request answers 404 and is recorded like the rest, so a spec can
  * see what the server asked for.
@@ -102,6 +106,20 @@ const PICTURE_COLOURS = [[38, 70, 83], [42, 157, 143], [233, 196, 106], [231, 11
 export function plainPictures(body: StandInImageBody): Buffer[] {
   return Array.from({ length: body.n ?? 1 }, (_, index) => plainPicture(PICTURE_COLOURS[index % PICTURE_COLOURS.length]));
 }
+
+/** The length of a vector when the request asks for none in particular: `text-embedding-3-small`'s. */
+const EMBEDDING_LENGTH = 1536;
+
+/** A unit vector made of the text's words, so the same text always gets the same one. */
+export function wordVector(text: string, length = EMBEDDING_LENGTH): number[] {
+  const vector = new Array<number>(length).fill(0);
+  for (const word of text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? ['']) vector[crc32(word) % length] += 1;
+  const size = Math.hypot(...vector);
+  return vector.map((value) => value / size);
+}
+
+/** What the moderation answer names; none is ever flagged. */
+const MODERATION_CATEGORIES = ['harassment', 'hate', 'self-harm', 'sexual', 'violence'] as const;
 
 /** A refusal of a chat request, in the API's error shape. */
 export interface StandInRefusal {
@@ -270,6 +288,21 @@ export class ProviderStandIn {
         const { status, message, code } = painted;
         sendJson(response, status, { error: { message, type: 'invalid_request_error', code: code ?? null } });
       }
+      return;
+    }
+    if (method === 'POST' && path === '/v1/embeddings') {
+      const { input, dimensions, model } = (body ?? {}) as { input?: string | string[]; dimensions?: number; model?: string };
+      const data = [input ?? ''].flat().map((text, index) => ({ object: 'embedding', index, embedding: wordVector(text, dimensions) }));
+      sendJson(response, 200, { object: 'list', model, data, usage: { prompt_tokens: data.length, total_tokens: data.length } });
+      return;
+    }
+    if (method === 'POST' && path === '/v1/moderations') {
+      const each = (value: unknown) => Object.fromEntries(MODERATION_CATEGORIES.map((category) => [category, value]));
+      sendJson(response, 200, {
+        id: 'modr-stand-in',
+        model: 'stand-in-moderation',
+        results: [{ flagged: false, categories: each(false), category_scores: each(0) }],
+      });
       return;
     }
     sendJson(response, 404, { error: { message: `The stand-in has no ${method} ${path}.`, type: 'invalid_request_error' } });

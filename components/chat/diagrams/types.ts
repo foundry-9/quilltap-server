@@ -1,4 +1,3 @@
-/** What every diagram renderer hands back: one `<svg>` element's markup. */
-export interface RenderedDiagram {
-  svg: string
-}
+// Moved to `lib/ui/diagrams/types.ts`, where the Angular app reads it too (5.0 port, L8);
+// re-exported for this module's callers.
+export * from '@/lib/ui/diagrams/types'

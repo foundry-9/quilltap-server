@@ -25,7 +25,8 @@ import { windowLayerProps } from '@/components/ui/dialog-routing'
 import { showErrorToast, showInfoToast } from '@/lib/toast'
 import { copyPngBlobToClipboard } from '@/lib/clipboard-utils'
 import { useShare } from '@/hooks/useShare'
-import { PNG_EXPORT_SCALE, diagramToPngBlob, safeExportScale, DiagramExportError } from './export-png'
+import { PNG_EXPORT_SCALE, diagramToPngBlob, safeExportScale } from './export-png'
+import { CLICK_SLOP, diagramFilename, pngFailureMessage } from '@/lib/ui/diagrams/drawing'
 import {
   ZOOM_STEP,
   centeredView,
@@ -46,9 +47,6 @@ export interface DiagramLightboxProps {
   onClose: () => void
 }
 
-/** Pixels a press may wander and still count as a click on the backdrop. */
-const CLICK_SLOP = 4
-
 // The Transparent choice lasts for the page's life, so a run of copies keeps it.
 let rememberedTransparent = false
 
@@ -58,21 +56,6 @@ interface GestureLikeEvent extends Event {
   scale: number
   clientX: number
   clientY: number
-}
-
-function failureMessage(err: unknown): string {
-  if (err instanceof DiagramExportError) {
-    if (err.reason === 'tainted') return 'The browser would not let this drawing be copied as a picture.'
-    if (err.reason === 'too-large') return 'This drawing is too large to copy as a picture.'
-    return 'The drawing could not be turned into a picture.'
-  }
-  return 'The picture could not be put on the clipboard.'
-}
-
-/** A file name for the shared PNG, from the dialog's label. */
-function diagramFilename(label: string): string {
-  const stem = label.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
-  return `${stem || 'diagram'}.png`
 }
 
 export function DiagramLightbox({ svg, label, onClose }: DiagramLightboxProps) {
@@ -337,7 +320,7 @@ export function DiagramLightbox({ svg, label, onClose }: DiagramLightboxProps) {
       })
       .catch((err: unknown) => {
         console.error('Failed to copy diagram as PNG', { error: getErrorMessage(err) })
-        showErrorToast(failureMessage(err))
+        showErrorToast(pngFailureMessage(err))
         setCopyState('idle')
       })
   }

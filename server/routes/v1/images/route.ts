@@ -30,6 +30,7 @@ import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import { classifyContent as classifyDangerousContent } from '@/lib/services/dangerous-content/gatekeeper.service';
 import { getCheapLLMProvider, DEFAULT_CHEAP_LLM_CONFIG, type CheapLLMConfig } from '@/lib/llm/cheap-llm';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { convertToWebP } from '@/lib/files/webp-conversion';
 import { makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { findUncensoredImages } from '@/lib/photos/uncensored-images';
@@ -450,7 +451,7 @@ async function handleGenerateImage(request: Request, user: { id: string }, repos
     // its own sentence, not a bare 500 (#630).
     const reason = getErrorMessage(error);
     logger.warn('[Images v1] Image generation failed', { profileId: profile.id, provider: profile.provider, error: reason });
-    return errorResponse(`Image generation failed: ${reason}`, 502);
+    return errorResponse(`Image generation failed: ${publicErrorMessage(error)}`, 502);
   }
   const imageGenResponse = failover.result;
   if (failover.rerouted) {

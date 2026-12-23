@@ -18,7 +18,8 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { isSameProvider } from '@/lib/plugins/provider-catalogue';
 import { PROFILE_KINDS } from '@/lib/profiles/kinds';
@@ -85,7 +86,7 @@ async function associateAcrossKinds(
 
 /** Name a failure that stopped the whole run. */
 function noteRunFailure(result: AutoAssociateResult, error: unknown, logContext: string): AutoAssociateResult {
-  const message = `Failed to auto-associate API keys: ${getErrorMessage(error)}`;
+  const message = `Failed to auto-associate API keys: ${publicErrorMessage(error)}`;
   result.errors.push(message);
   logger.error(message, { context: logContext }, toError(error));
   return result;

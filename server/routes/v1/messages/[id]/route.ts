@@ -33,6 +33,7 @@ import { readJsonBody } from '@/lib/api/request-body';
 import { API } from '@/lib/api/contract';
 import { editMessageSchema, reattributeActionSchema, swipeActionSchema } from '@/lib/api/contract/schemas/messages';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 // =============================================================================
 // Helper: Find message across user's chats
@@ -436,7 +437,7 @@ async function handleGenerateSwipe(
       toError(error)
     );
     return serverError(
-      getErrorMessage(error, 'Failed to generate alternative response')
+      publicErrorMessage(error, 'Failed to generate alternative response')
     );
   }
 }

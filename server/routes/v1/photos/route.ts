@@ -23,7 +23,8 @@ import {
 } from '@/lib/photos/user-gallery-service';
 import { API } from '@/lib/api/contract';
 import { saveSchema } from '@/lib/api/contract/schemas/photos';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 const listQuerySchema = z.object({
   album: z.string().min(1).optional(),
@@ -102,7 +103,7 @@ export const POST = createContextHandler(async (req: Request, { user, repos }) =
 
     return created(result);
   } catch (error) {
-    const message = getErrorMessage(error, 'Failed to save image');
+    const message = publicErrorMessage(error, 'Failed to save image');
     // Save guard collisions, "not owned", "not an image" etc. surface as
     // user-correctable 400s so the UI can show a friendly inline error.
     if (
@@ -115,6 +116,6 @@ export const POST = createContextHandler(async (req: Request, { user, repos }) =
       return badRequest(message);
     }
     logger.error('[Photos v1] Error saving to gallery', { userId: user.id }, toError(error));
-    return serverError(message);
+    return serverError(publicErrorMessage(error, 'Failed to save image'));
   }
 });

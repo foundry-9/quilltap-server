@@ -44,6 +44,7 @@ import { API } from '@/lib/api/contract';
 import { resolveExternalTurnSchema } from '@/lib/api/contract/schemas/chats';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 /**
  * Handle overriding danger flags on a message
@@ -448,7 +449,7 @@ async function handleRetryUncensored(
       messageId,
       error: getErrorMessage(error),
     }, toError(error));
-    return serverError(getErrorMessage(error, 'Failed to retry uncensored'));
+    return serverError(publicErrorMessage(error, 'Failed to retry uncensored'));
   }
 }
 

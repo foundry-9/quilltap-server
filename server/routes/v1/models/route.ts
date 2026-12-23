@@ -45,6 +45,7 @@ import {
   providerTargetSchema,
 } from '@/lib/api/contract/schemas/models';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 // ============================================================================
 // GET Handler
@@ -193,7 +194,7 @@ async function handleServerState(req: Request, ctx: RequestContext) {
   } catch (error) {
     const message = getErrorMessage(error);
     logger.warn('[Models v1] Could not read model server state', { provider: target.provider, error: message });
-    return badRequest(message);
+    return badRequest(publicErrorMessage(error));
   }
 }
 
@@ -213,6 +214,6 @@ async function handleModelAction(action: ModelManagementAction, req: Request, ct
   } catch (error) {
     const message = getErrorMessage(error);
     logger.warn('[Models v1] Model action failed', { provider: target.provider, action, model: input.model, error: message });
-    return badRequest(message);
+    return badRequest(publicErrorMessage(error));
   }
 }

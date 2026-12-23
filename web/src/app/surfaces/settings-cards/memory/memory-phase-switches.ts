@@ -66,7 +66,7 @@ import { type MemorySettingsDocument } from './memory-settings-document';
             [disabled]="busy()"
             [qtValue]="retention() ?? digests().coldRetentionDays ?? ''"
             (qtValueChange)="retention.set($event)"
-            (blur)="commitRetention()"
+            (qtCommit)="commitRetention()"
           />
           <span class="qt-text-small qt-text-muted">days (blank keeps them forever)</span>
         </div>

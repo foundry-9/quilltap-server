@@ -99,6 +99,15 @@ describe('a create-only write', () => {
     expect(await fs.readFile(path.join(dir, 'chapter.md'), 'utf-8')).toBe('Chapter one.');
   });
 
+  it('refuses a file dated 1970 too: no time stands for "nothing there"', async () => {
+    const held = path.join(dir, 'chapter (my copy).md');
+    await fs.writeFile(held, 'An older copy.');
+    await fs.utimes(held, new Date(0), new Date(0));
+    await expect(writeFileWithMtimeCheck(resolvedAt('chapter (my copy).md'), 'Mine.', undefined, { createOnly: true }))
+      .rejects.toMatchObject({ code: 'PATH_TAKEN' });
+    expect(await fs.readFile(held, 'utf-8')).toBe('An older copy.');
+  });
+
   it('still replaces a file when it is not asked for', async () => {
     await fs.writeFile(path.join(dir, 'chapter.md'), 'Chapter one.');
     await writeFileWithMtimeCheck(resolvedAt('chapter.md'), 'Chapter two.');

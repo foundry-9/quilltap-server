@@ -46,6 +46,7 @@ import {
   type SyncSummary,
 } from './types';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 export class SyncRefusedError extends Error {
   constructor(message: string, public readonly code: string) {
@@ -258,8 +259,8 @@ async function applyPlan(
     } catch (err) {
       const message = getErrorMessage(err);
       action.outcome = 'failed';
-      action.error = message;
-      warnings.push(`${action.kind} ${action.side} ${action.relativePath}: ${message}`);
+      action.error = publicErrorMessage(err);
+      warnings.push(`${action.kind} ${action.side} ${action.relativePath}: ${publicErrorMessage(err)}`);
       logger.warn('[Sync] Action failed', {
         mountPointId: mountPoint.id,
         kind: action.kind,

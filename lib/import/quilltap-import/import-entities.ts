@@ -30,6 +30,7 @@ import { importResolver } from './reconcile';
 import { remapEntity, type IdTarget } from '@/lib/backup/id-fields';
 import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { withImportedGlyph, withImportedTagGlyph } from './import-glyphs';
 
 const CHARACTER_TARGETS = { side: 'import' as const, targets: new Set<IdTarget>(['character']) };
@@ -286,7 +287,7 @@ async function addImportedMessages(
     } catch (msgError) {
       warnings.push(
         `Failed to import message in chat "${chat.title}": ${
-          getErrorMessage(msgError)
+          publicErrorMessage(msgError)
         }`
       );
       moduleLogger.warn('Failed to import chat message', {
@@ -514,7 +515,7 @@ export async function importMemories(
     } catch (error) {
       warnings.push(
         `Failed to import memory: ${
-          getErrorMessage(error)
+          publicErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import memory', {

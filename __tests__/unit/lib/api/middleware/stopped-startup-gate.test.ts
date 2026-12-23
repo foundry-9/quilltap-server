@@ -86,7 +86,7 @@ describe('a start-up that has stopped for good', () => {
       error: 'Start-up stopped',
       reason: 'lock-conflict',
       errorMessage: 'Database locked by another instance (PID 4242, desktop)',
-      instanceLockConflict: LOCK_CONFLICT,
+      instanceLockConflict: { ...LOCK_CONFLICT, lockPath: 'a path on the server' },
     });
     expect(handler).not.toHaveBeenCalled();
     expect(waitSpy).not.toHaveBeenCalled();

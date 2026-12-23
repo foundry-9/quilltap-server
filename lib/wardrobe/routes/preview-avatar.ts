@@ -28,6 +28,7 @@ import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { badRequest, errorResponse, serverError } from '@/lib/api/responses';
 import { buildCharacterAvatarPrompt } from '@/lib/image-gen/avatar-prompt';
 import { outwardOf, OPERATOR_VIEWER } from '@/lib/characters/outward';
@@ -164,7 +165,7 @@ const handlePreviewAvatar = async (req: Request, { user, repos }: RequestContext
     return errorResponse(
       refused
         ? 'The image provider declined to draw this portrait'
-        : `Image generation failed: ${getErrorMessage(error)}`,
+        : `Image generation failed: ${publicErrorMessage(error)}`,
       // 422 is a content refusal; anything else is the provider failing.
       refused ? 422 : 502,
       { details: { trail, refused } },

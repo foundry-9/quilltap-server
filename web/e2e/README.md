@@ -107,7 +107,7 @@ No request leaves the machine during a run, here or in CI.
 
 ```
 The server tried to leave the machine, and was refused:
-  - api.openai.com:443 (connect, from main.mjs)
+  - api.x.ai:443 (connect, from main.mjs)
 ```
 
 `main.mjs` is the server and `child-entry.mjs` the job child. The server works in the background, so an attempt can come from something an earlier test of the file set up. One made after a file's last test fails the next file's first test, or the run, and the message names the file it belongs to. In a test that is expected to fail (`notPortedYet`), the attempt is reported by the next check instead.
@@ -118,11 +118,12 @@ To set up a provider that stays here:
 |---|---|
 | Chat | the `ready` instance's own profile, or "OpenAI-Compatible" with `provider.baseUrl` as its base URL |
 | Pictures | an "OpenAI" image profile with a made-up key (`OPENAI_BASE_URL` sends it to the stand-in) |
-| Embeddings | the built-in provider (`BUILTIN`), which sends nothing; for one that is asked over HTTP, "Ollama" with a base URL of the spec's own |
+| Embeddings | the built-in provider (`BUILTIN`), which sends nothing; or an "OpenAI" embedding profile with a made-up key, which the stand-in answers |
+| Moderation | an "OpenAI" connection profile with a made-up key, which is where the Concierge finds its key: the stand-in answers that nothing is flagged |
 
-**Not "OpenAI" for embeddings or moderation:** those two do not read `OPENAI_BASE_URL`, and go to OpenAI's own address. The other hosted providers (Anthropic, Google, xAI and the rest) have addresses of their own too. Storing a key or a profile for one is fine; testing it, listing its models, making an embedding profile the default, or turning on the Concierge's pre-screen while an OpenAI key is stored (it asks OpenAI's moderation) is not.
+The other hosted providers (Anthropic, Google, xAI and the rest) have addresses of their own. Storing a key or a profile for one is fine; testing it, listing its models or making an embedding profile of it the default is not.
 
-A test of the block itself says which host it expects, by its exact name, before the server tries: `instance.outside.expectAttempt('api.openai.com')`. The attempt is still refused, the test fails if there is none, and the host stays expected until the instance stops. Nothing else may use it. `foundation/outside.spec.ts` is that test.
+A test of the block itself says which host it expects, by its exact name, before the server tries: `instance.outside.expectAttempt('api.x.ai')`. The attempt is still refused, the test fails if there is none, and the host stays expected until the instance stops. Nothing else may use it. `foundation/outside.spec.ts` is that test.
 
 ## The provider stand-in
 
@@ -146,6 +147,7 @@ test('a turn shows the reply', async ({ page, provider }) => {
 - `provider.requests` is every request it got; `provider.chatRequests` is the bodies of the chat ones, so a spec can check what the server sent (the model, the messages, the tools).
 - It is reset before each test (requests forgotten, default reply back).
 - It paints pictures too, at `POST <provider.baseUrl>/images/generations`: the server is started with `OPENAI_BASE_URL` set to the stand-in, so an image profile of the "OpenAI" provider (with any made-up key) gets its pictures there. By default each picture is a plain 64-pixel square. `provider.painting` is a function of the request that answers the PNGs (`plainPicture([r, g, b])`) or `{ status, message, code }` for a refusal; one that waits keeps the attempt running. `provider.imageRequests` is what was asked for. `web/e2e/l30/studio.ts` shows the key and the profile being made.
+- It answers `POST <provider.baseUrl>/embeddings` (a vector made of each text's words, 1536 long unless the request says otherwise) and `POST <provider.baseUrl>/moderations` (nothing flagged), for the "OpenAI" provider. Both are in `provider.requests`.
 - A `ready` instance already has a connection profile for it (`OpenAI-Compatible - stand-in-chat`, the default). To add one through a screen, the provider is "OpenAI-Compatible" (`STAND_IN_PROVIDER_NAME`), the base URL is `provider.baseUrl`, and it needs no key.
 
 The server makes other model calls of its own (titles, memory, and so on). They go to the same stand-in and get the same kind of reply; filter `provider.chatRequests` if a spec counts turns.

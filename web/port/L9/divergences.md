@@ -13,4 +13,3 @@ Not census lines:
 Left for other lanes (spec 3 §4.4):
 
 - **The Call Board's dialog** (`CallBoardDialog.tsx`, L5) is a wrapper of six settings on the modal; `terminal-dialog-launcher.ts` sets them on `qt-modal` itself.
-- **The document tab (L8)** is the same portal host as the terminal's: `qt-tab-portal-host` with `kind="document"`.

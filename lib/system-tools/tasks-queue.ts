@@ -18,6 +18,7 @@ import { laneForPriority } from '@/lib/background-jobs/job-lanes';
 import { startProcessor, stopProcessor, getProcessorStatus, wakeProcessor } from '@/lib/background-jobs/processor';
 import { getMaxConcurrentJobs, setMaxConcurrentJobs } from '@/lib/instance-settings';
 import { toError } from '@/lib/error-utils';
+import { publicJob } from '@/lib/background-jobs/public-job';
 
 // ============================================================================
 // Schemas
@@ -212,7 +213,7 @@ export async function handleTasksQueue(_req: Request, context: RequestContext) {
         maxAttempts: job.maxAttempts,
         scheduledAt: job.scheduledAt,
         startedAt: job.startedAt,
-        lastError: job.lastError,
+        lastError: publicJob(job).lastError,
         estimatedTokens,
         chatId: payload.chatId as string | undefined,
         characterName,
