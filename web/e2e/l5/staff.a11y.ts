@@ -30,10 +30,10 @@ const KNOWN: readonly KnownFinding[] = [
   },
   {
     state: 'the board',
-    ui: 'both',
+    ui: 'react',
     rule: 'label-content-name-mismatch',
     target: /aria-label="(Inez Marrow|Percival Quoin)"\]/,
-    reason: "In the header, a name shortened for room is named in full. L3's header, as in React.",
+    reason: "In the header, a name shortened for room to its initials is named in full. Angular cuts the name on screen, not in the text.",
   },
   {
     state: 'the board',

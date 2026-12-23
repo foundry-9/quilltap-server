@@ -25,6 +25,25 @@ async function typeOn(page: Page, body: Locator): Promise<void> {
   await expect(body).toHaveText('The ferry is late');
 }
 
+test('a paste with an Escape on its heels is asked about, not lost', async ({ page, instance }) => {
+  const made = await makeCharacter(instance, 'Edwin Sorrel');
+  await openPage(page, made, 'Edwin Sorrel');
+  await section(page, 'History');
+  await page.getByRole('button', { name: /^Memories/ }).click();
+  await card(page, 'Memories').getByRole('button', { name: 'Add Memory' }).click();
+  const body = page.getByRole('dialog', { name: 'Add Memory' }).getByRole('textbox', { name: 'Memory content' });
+  await body.click();
+  // Both in one task, which no two of Playwright's own keys are.
+  await body.evaluate((element) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', 'The bell was stolen.');
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  });
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
+  await expect(body).toHaveText('The bell was stolen.');
+});
+
 test('in a letter', async ({ page, instance, provider }) => {
   keepRecord(provider, OPENING, {});
   await openNewChat(page, instance, 'Interrupted');

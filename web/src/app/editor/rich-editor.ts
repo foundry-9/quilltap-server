@@ -138,6 +138,7 @@ const keepFocusInDialog: EditorPlugin = (editor) =>
       [attr.spellcheck]="spellcheck()"
       [style.line-height]="lineHeight()"
       [style.min-height]="minHeight()"
+      (keydown.escape)="commitBeforeEscape($event)"
     ></div>
     @if (placeholderShown()) {
       <div [class]="placeholderClass()" aria-hidden="true">{{ placeholder() }}</div>
@@ -295,6 +296,16 @@ export class RichEditor {
    */
   private commit(): void {
     this.mount?.editor.update(() => {}, { discrete: true })
+  }
+
+  /**
+   * What a paste or an input method has just put in is pending until the end
+   * of the task. The dialog an Escape is for asks at once whether there is
+   * anything to lose, so the host is told first: this hears the key before
+   * Lexical does, and long before the document.
+   */
+  protected commitBeforeEscape(event: Event): void {
+    if (!(event as KeyboardEvent).isComposing) this.commit()
   }
 
   /**

@@ -13,7 +13,7 @@ import {
 } from '@angular/core';
 
 import { characterAvatarSrc } from '@/lib/characters/avatar-src';
-import { abbreviateName, chooseDensity, DENSITIES, TITLE_MEASURE_MAX_PX, type BreadcrumbDensity } from '@/lib/ui/salon/breadcrumb';
+import { chooseDensity, DENSITIES, TITLE_MEASURE_MAX_PX, type BreadcrumbDensity } from '@/lib/ui/salon/breadcrumb';
 
 import { IMAGES_HIDDEN } from '../../ui/avatar';
 import { copyToClipboard } from '../../ui/copy-to-clipboard';
@@ -22,6 +22,9 @@ import { Tooltip, TooltipContent } from '../../ui/tooltip';
 import { SalonPictures } from './salon-pictures';
 import { SalonSession } from './salon-session';
 import { SalonSlot } from './salon-slot';
+
+/** The most room a shortened name takes; past it the name is cut off on screen, not in the text. */
+const SHORT_NAME_REM = 3;
 
 /**
  * The chat's header in the page toolbar: its project, its company, its
@@ -114,21 +117,20 @@ import { SalonSlot } from './salon-slot';
         <a
           [href]="href"
           class="inline-flex items-center gap-1.5 qt-text-secondary hover:qt-text transition-colors flex-shrink-0"
-          [attr.aria-label]="density === 'full' ? null : label"
+          [attr.aria-label]="density === 'avatar' ? label : null"
         >
           @if (!face) {
             <qt-icon name="folder" class="w-4 h-4" />
           } @else if (face.avatarUrl) {
             <img [src]="face.avatarUrl" alt="" class="w-5 h-5 rounded-full object-cover flex-shrink-0" />
           } @else {
-            <span class="w-5 h-5 rounded-full qt-bg-muted flex items-center justify-center flex-shrink-0">
+            <span class="w-5 h-5 rounded-full qt-bg-muted flex items-center justify-center flex-shrink-0" aria-hidden="true">
               <span class="text-xs font-medium qt-text-secondary">{{ name.charAt(0).toUpperCase() }}</span>
             </span>
           }
-          @if (density === 'full') {
-            <span>{{ name }}</span>
-          } @else if (density === 'abbrev') {
-            <span aria-hidden="true">{{ abbreviate(name) }}</span>
+          @if (density !== 'avatar') {
+            <!-- Whole in the text at every width, so what is read out is what is shown. -->
+            <span class="truncate" [style.max-width.rem]="density === 'abbrev' ? shortNameRem : null">{{ name }}</span>
           }
         </a>
         @if (density !== 'full' && !measuring) {
@@ -150,7 +152,7 @@ export class ChatBreadcrumb {
   protected readonly id = copyToClipboard();
   protected readonly densities = DENSITIES;
   protected readonly titleMax = TITLE_MEASURE_MAX_PX;
-  protected readonly abbreviate = abbreviateName;
+  protected readonly shortNameRem = SHORT_NAME_REM;
 
   protected readonly density = signal<BreadcrumbDensity>('full');
   protected readonly title = computed(() => this.session.chat()?.title ?? '');
