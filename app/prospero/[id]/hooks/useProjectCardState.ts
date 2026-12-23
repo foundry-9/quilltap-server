@@ -11,73 +11,40 @@
  */
 
 import { useState, useCallback } from 'react'
-
-interface CardState {
-  files: boolean
-  characters: boolean
-  settings: boolean
-  modelBehavior: boolean
-  imageGeneration: boolean
-  documentStores: boolean
-  scenarios: boolean
-  wardrobe: boolean
-  inventory: boolean
-  atlas: boolean
-  disguises: boolean
-  history: boolean
-}
+import { allProjectCards, projectVisitedKey, type ProjectCardState } from '@/lib/projects/project-page'
 
 interface UseProjectCardStateReturn {
-  cardState: CardState
-  toggleCard: (card: keyof CardState) => void
-}
-
-const STORAGE_KEY_PREFIX = 'quilltap_project_visited_'
-
-function allCards(expanded: boolean): CardState {
-  return {
-    files: expanded,
-    characters: expanded,
-    settings: expanded,
-    modelBehavior: expanded,
-    imageGeneration: expanded,
-    documentStores: expanded,
-    scenarios: expanded,
-    wardrobe: expanded,
-    inventory: expanded,
-    atlas: expanded,
-    disguises: expanded,
-    history: expanded,
-  }
+  cardState: ProjectCardState
+  toggleCard: (card: keyof ProjectCardState) => void
 }
 
 /**
  * Get initial card state based on whether user has visited this project before
  */
-function getInitialState(projectId: string): CardState {
+function getInitialState(projectId: string): ProjectCardState {
   // Only check localStorage on client
   if (typeof window === 'undefined') {
-    return allCards(true)
+    return allProjectCards(true)
   }
 
-  const storageKey = `${STORAGE_KEY_PREFIX}${projectId}`
+  const storageKey = projectVisitedKey(projectId)
   const hasVisited = localStorage.getItem(storageKey)
 
   if (hasVisited) {
     // Not first visit - collapse all cards
-    return allCards(false)
+    return allProjectCards(false)
   }
 
   // First visit - keep cards expanded and mark as visited
   localStorage.setItem(storageKey, 'true')
-  return allCards(true)
+  return allProjectCards(true)
 }
 
 export function useProjectCardState(projectId: string): UseProjectCardStateReturn {
   // Use lazy initializer to get state from localStorage on first render
-  const [cardState, setCardState] = useState<CardState>(() => getInitialState(projectId))
+  const [cardState, setCardState] = useState<ProjectCardState>(() => getInitialState(projectId))
 
-  const toggleCard = useCallback((card: keyof CardState) => {
+  const toggleCard = useCallback((card: keyof ProjectCardState) => {
     setCardState(prev => ({ ...prev, [card]: !prev[card] }))
   }, [])
 

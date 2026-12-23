@@ -24,6 +24,7 @@ const ROOTS = ['app', 'components', 'hooks', 'lib', 'web/src', 'plugins/dist', '
 /** Files that build `?action=${…}`, the route each calls, and every name their callers pass. */
 const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }>> = {
   'app/prospero/[id]/hooks/useProjectDetail.ts': [{ route: '/api/v1/projects/[id]', actions: ['add-character', 'remove-character'] }],
+  'web/src/app/surfaces/prospero/project-detail-data.ts': [{ route: '/api/v1/projects/[id]', actions: ['add-character', 'remove-character'] }],
   'app/salon/[id]/hooks/chat-actions.ts': [
     {
       route: '/api/v1/chats/[id]',

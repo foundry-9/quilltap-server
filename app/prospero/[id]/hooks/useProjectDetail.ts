@@ -19,9 +19,13 @@ import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useDraft, type SetDraft } from '@/lib/hooks/use-draft'
 import { glyphSvgRefusal } from '@/components/ui/glyph-editor'
+import {
+  PROJECT_SETTING_SAVES,
+  projectHeaderPatch,
+  type ProjectPatch,
+  type ProjectSettingSave,
+} from '@/lib/projects/project-page'
 import type { Project, HeaderDraft, BackgroundDisplayMode } from '../types'
-
-type ProjectPatch = Partial<Omit<Project, 'id' | 'characterRoster' | 'createdAt' | 'updatedAt'>>
 
 interface UseProjectDetailReturn {
   project: Project | null
@@ -55,12 +59,6 @@ interface UseProjectDetailReturn {
   handleSaveAlertCharactersOfLanternImages: (enabled: boolean | null) => Promise<void>
   handleAddCharacter: (characterId: string) => Promise<void>
   handleRemoveCharacter: (characterId: string) => Promise<void>
-}
-
-/** Pick one of three toast lines for a tri-state (inherit / on / off) setting. */
-function triState<T>(value: T | null, inherit: string, on: string, off: string, isOn: (v: T) => boolean): string {
-  if (value === null) return inherit
-  return isOn(value) ? on : off
 }
 
 export function useProjectDetail(projectId: string): UseProjectDetailReturn {
@@ -131,12 +129,7 @@ export function useProjectDetail(projectId: string): UseProjectDetailReturn {
 
   const handleSaveHeader = useCallback(async () => {
     const ok = await save(
-      {
-        name: headerDraft.name,
-        description: headerDraft.description || null,
-        icon: headerDraft.icon.trim() || null,
-        iconSvg: headerDraft.iconSvg.trim() || null,
-      },
+      projectHeaderPatch(headerDraft),
       'Project updated!',
       'Failed to update project',
     )
@@ -147,94 +140,59 @@ export function useProjectDetail(projectId: string): UseProjectDetailReturn {
     await save({ instructions: instructionsDraft || null }, 'Project instructions saved', 'Failed to save the instructions')
   }, [save, instructionsDraft])
 
+  const saveSetting = useCallback(async ({ patch, success, failure }: ProjectSettingSave) => {
+    await save(patch, success, failure)
+  }, [save])
+
   const handleToggleAllowAnyCharacter = useCallback(async () => {
     if (!project) return
-    await save(
-      { allowAnyCharacter: !project.allowAnyCharacter },
-      (p) => p.allowAnyCharacter
-        ? 'Every character may now use the project files and wardrobe'
-        : 'Only roster characters may use the project files and wardrobe',
-      'Failed to update setting',
-    )
-  }, [project, save])
+    await saveSetting(PROJECT_SETTING_SAVES.allowAnyCharacter(!project.allowAnyCharacter))
+  }, [project, saveSetting])
 
-  const handleSaveAgentMode = useCallback(async (enabled: boolean | null) => {
-    await save(
-      { defaultAgentModeEnabled: enabled },
-      triState(enabled, 'Agent mode set to inherit from global/character',
-        'Agent mode enabled by default for project', 'Agent mode disabled by default for project', Boolean),
-      'Failed to update agent mode',
-    )
-  }, [save])
+  const handleSaveAgentMode = useCallback(
+    (enabled: boolean | null) => saveSetting(PROJECT_SETTING_SAVES.agentMode(enabled)),
+    [saveSetting],
+  )
 
-  const handleSaveAnswerConfirmationOverride = useCallback(async (value: 'ON' | 'OFF' | null) => {
-    await save(
-      { answerConfirmationOverride: value },
-      triState(value, 'Answer confirmation set to inherit from global',
-        'Answer confirmation enabled by default for project', 'Answer confirmation disabled by default for project',
-        (v) => v === 'ON'),
-      'Failed to update answer confirmation',
-    )
-  }, [save])
+  const handleSaveAnswerConfirmationOverride = useCallback(
+    (value: 'ON' | 'OFF' | null) => saveSetting(PROJECT_SETTING_SAVES.answerConfirmation(value)),
+    [saveSetting],
+  )
 
-  const handleSaveBrahmaConnectionProfile = useCallback(async (profileId: string | null) => {
-    await save(
-      { brahmaConnectionProfileId: profileId },
-      profileId ? 'Inline Brahma engine set for project' : 'Inline Brahma engine set to inherit from global',
-      'Failed to update the inline Brahma engine',
-    )
-  }, [save])
+  const handleSaveBrahmaConnectionProfile = useCallback(
+    (profileId: string | null) => saveSetting(PROJECT_SETTING_SAVES.brahmaConnectionProfile(profileId)),
+    [saveSetting],
+  )
 
-  const handleSaveWebSearchProvider = useCallback(async (providerName: string | null) => {
-    await save(
-      { webSearchProviderName: providerName },
-      providerName ? 'Web search provider set for project' : 'Web search provider set to inherit from global',
-      'Failed to update the web search provider',
-    )
-  }, [save])
+  const handleSaveWebSearchProvider = useCallback(
+    (providerName: string | null) => saveSetting(PROJECT_SETTING_SAVES.webSearchProvider(providerName)),
+    [saveSetting],
+  )
 
-  const handleSaveAvatarGeneration = useCallback(async (enabled: boolean | null) => {
-    await save(
-      { defaultAvatarGenerationEnabled: enabled },
-      triState(enabled, 'Avatar generation set to inherit from global',
-        'Avatar generation enabled by default for project', 'Avatar generation disabled by default for project', Boolean),
-      'Failed to update avatar generation',
-    )
-  }, [save])
+  const handleSaveAvatarGeneration = useCallback(
+    (enabled: boolean | null) => saveSetting(PROJECT_SETTING_SAVES.avatarGeneration(enabled)),
+    [saveSetting],
+  )
 
-  const handleSaveDefaultImageProfile = useCallback(async (profileId: string | null) => {
-    await save(
-      { defaultImageProfileId: profileId },
-      profileId ? 'Default image profile set for project' : 'Image profile set to inherit from global',
-      'Failed to update image profile',
-    )
-  }, [save])
+  const handleSaveDefaultImageProfile = useCallback(
+    (profileId: string | null) => saveSetting(PROJECT_SETTING_SAVES.defaultImageProfile(profileId)),
+    [saveSetting],
+  )
 
-  const handleSaveDefaultRoleplayTemplate = useCallback(async (templateId: string | null) => {
-    await save(
-      { defaultRoleplayTemplateId: templateId },
-      templateId ? 'Default roleplay template set for project' : 'Roleplay template set to inherit from global',
-      'Failed to update roleplay template',
-    )
-  }, [save])
+  const handleSaveDefaultRoleplayTemplate = useCallback(
+    (templateId: string | null) => saveSetting(PROJECT_SETTING_SAVES.defaultRoleplayTemplate(templateId)),
+    [saveSetting],
+  )
 
-  const handleSaveAlertCharactersOfLanternImages = useCallback(async (enabled: boolean | null) => {
-    await save(
-      { defaultAlertCharactersOfLanternImages: enabled },
-      triState(enabled, 'Lantern image announcements set to inherit from global',
-        'Lantern image announcements enabled by default for project',
-        'Lantern image announcements disabled by default for project', Boolean),
-      'Failed to update Lantern image announcement setting',
-    )
-  }, [save])
+  const handleSaveAlertCharactersOfLanternImages = useCallback(
+    (enabled: boolean | null) => saveSetting(PROJECT_SETTING_SAVES.alertCharactersOfLanternImages(enabled)),
+    [saveSetting],
+  )
 
-  const handleSaveBackgroundDisplayMode = useCallback(async (mode: BackgroundDisplayMode) => {
-    const modeLabels: Record<BackgroundDisplayMode, string> = {
-      theme: 'theme background',
-      latest_chat: 'latest chat background',
-    }
-    await save({ backgroundDisplayMode: mode }, `Background set to ${modeLabels[mode]}`, 'Failed to update background mode')
-  }, [save])
+  const handleSaveBackgroundDisplayMode = useCallback(
+    (mode: BackgroundDisplayMode) => saveSetting(PROJECT_SETTING_SAVES.backgroundDisplayMode(mode)),
+    [saveSetting],
+  )
 
   const rosterAction = useCallback(
     async (action: 'add-character' | 'remove-character', characterId: string, success: string, failure: string) => {
