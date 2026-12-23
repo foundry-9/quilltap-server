@@ -11,9 +11,7 @@ Each line is one the census prints for L10 (`npx tsx scripts/port-census.ts L10`
 
 ## Waiting for another lane
 
-Spec 3 §4.4: this lane owns the slot, the lane named owns what goes in it, and whichever merges second wires the two. These are open, not one of the three accepted reasons; each stays here until then.
-
-- `string: Loading wizard...` — open on L12: shown while the Summon From Lore wizard (`components/settings/ai-import/AIImportWizard.tsx`) loads. `summon-from-lore-dialog.ts` draws the dialog, its title and its Close button, and says the wizard is not ported.
+Spec 3 §4.4: this lane owns the slot, the lane named owns what goes in it, and whichever merges second wires the two.
 
 Missing pieces the census does not count, since their words are in the other lane's files:
 

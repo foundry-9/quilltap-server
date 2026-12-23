@@ -21,6 +21,7 @@ import { DEFAULT_CHARACTER_PAGE_SECTION, isCharacterPageSection, type CharacterP
 import { triggerUrlDownload } from '@/lib/download-utils';
 import { ApiFetchError, apiErrorMessage } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
+import { buildWizardCurrentData } from '@/lib/ui/character/generated-fields';
 import type { Character } from '@/lib/ui/character/types';
 import { entityTabTitle } from '@/lib/workspace/tab-meta';
 
@@ -29,17 +30,19 @@ import { revealAnchor } from '../../ui/anchor-reveal';
 import { Icon } from '../../ui/icon';
 import { HIDES_BY_TAGS } from '../../ui/quick-hide-rule';
 import { ToastService } from '../../ui/toast.service';
-import { NotPortedNotice } from '../../workspace/doors';
 import { EntityTabs, type EntityTab } from '../../workspace/entity-tabs';
 import { reportWorkspaceBackdrop } from '../../workspace/workspace-backdrop';
 import { onTabActivated, tabTitle } from '../../workspace/workspace-tab';
 import { CharacterDeleteDialog } from '../aurora/character-delete-dialog';
+import { CharacterOptimizerModal } from '../character-new/optimizer/character-optimizer-modal';
+import { AiWizardModal } from '../character-new/wizard/ai-wizard-modal';
 import { injectDynamicBackground } from '../home/dynamic-background';
 import { InventoryDialog } from '../inventory/inventory-dialog';
 import { WardrobeDialog } from '../wardrobe/wardrobe-dialog';
 import { AvatarPicker, fileForAvatarPicker } from '../library/avatar-picker';
 import { ImageUploadDialog } from '../library/image-upload-dialog';
 import { injectNewChatDialog } from '../new-chat/new-chat-dialogs';
+import { injectApplyWizard } from './apply-wizard';
 import { ArchiveCharacterDialog } from './archive-character-dialog';
 import { CharacterHeader, type HeaderAction } from './character-header';
 import { characterRequest } from './character-request';
@@ -66,7 +69,7 @@ export const CHARACTER_PAGE_TABS: readonly EntityTab[] = [
 ];
 
 /** The dialogs the page opens, one at a time. */
-type PageDialog = 'avatar' | 'upload' | 'external-prompt' | 'archive' | 'delete';
+type PageDialog = 'avatar' | 'upload' | 'wizard' | 'optimize' | 'external-prompt' | 'archive' | 'delete';
 
 /** The page of a character that could be read. {@link CharacterPage} makes one for each character. */
 @Component({
@@ -74,11 +77,13 @@ type PageDialog = 'avatar' | 'upload' | 'external-prompt' | 'archive' | 'delete'
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     AbilitiesSection,
+    AiWizardModal,
     AppearanceSection,
     ArchiveCharacterDialog,
     AvatarPicker,
     CharacterDeleteDialog,
     CharacterHeader,
+    CharacterOptimizerModal,
     ChatDefaultsSection,
     DetailsSection,
     EntityTabs,
@@ -165,6 +170,27 @@ type PageDialog = 'avatar' | 'upload' | 'external-prompt' | 'archive' | 'delete'
     />
 
     @switch (dialog()) {
+      @case ('wizard') {
+        <qt-ai-wizard-modal
+          [characterId]="characterId()"
+          [characterName]="name"
+          [currentData]="wizardData()"
+          [(profileId)]="wizardProfileId"
+          (applied)="applyWizard($event)"
+          (closed)="dialog.set(null)"
+        />
+      }
+      @case ('optimize') {
+        <qt-character-optimizer-modal
+          [characterId]="characterId()"
+          [characterName]="name"
+          [profiles]="page.profiles()"
+          [defaultConnectionProfileId]="character().defaultConnectionProfileId ?? undefined"
+          [vaultAvailable]="!!character().characterDocumentMountPointId"
+          (applied)="onRefined()"
+          (closed)="dialog.set(null)"
+        />
+      }
       @case ('external-prompt') {
         <qt-external-prompt-dialog
           [characterId]="characterId()"
@@ -208,7 +234,6 @@ export class LoadedCharacterPage {
   private readonly queryClient = inject(QueryClient);
   private readonly injector = inject(Injector);
   private readonly inventory = inject(InventoryDialog);
-  private readonly notPorted = inject(NotPortedNotice);
   private readonly wardrobe = inject(WardrobeDialog);
   private readonly openNewChat = injectNewChatDialog();
 
@@ -227,6 +252,29 @@ export class LoadedCharacterPage {
 
   protected readonly dialog = signal<PageDialog | null>(null);
   protected readonly externalPrompt = signal<string | null>(null);
+  /** The model picked in the AI Wizard, kept from one opening to the next. */
+  protected readonly wizardProfileId = signal('');
+  protected readonly wizardData = computed(() => {
+    const character = this.character();
+    return {
+      ...buildWizardCurrentData({
+        title: character.title ?? '',
+        identity: character.identity ?? '',
+        description: character.description ?? '',
+        manifesto: character.manifesto ?? '',
+        personality: character.personality ?? '',
+        firstMessage: character.firstMessage ?? '',
+        exampleDialogues: character.exampleDialogues ?? '',
+        // The default named prompt, so the wizard offers a System Prompt only
+        // to a character that has none.
+        systemPrompt: character.systemPrompts?.find((prompt) => prompt.isDefault)?.content ?? '',
+        pronouns: character.pronouns ?? null,
+        aliases: character.aliases ?? [],
+      }),
+      scenarios: character.scenarios,
+    };
+  });
+  protected readonly applyWizard = injectApplyWizard(() => this.invalidateLists());
   protected readonly rehydrating = signal(false);
   protected readonly leftoverBundleId = signal<string | null>(null);
 
@@ -296,9 +344,7 @@ export class LoadedCharacterPage {
       case 'inventory':
         return this.inventory.open({ characterId });
       case 'wizard':
-        return this.notPorted.say('The AI Wizard');
       case 'optimize':
-        return this.notPorted.say('The character optimizer');
       case 'external-prompt':
       case 'archive':
       case 'delete':
@@ -382,6 +428,13 @@ export class LoadedCharacterPage {
     void this.queryClient.invalidateQueries({ queryKey: queryKeys.mountPoints.all });
     void this.page.reload();
     this.dialog.set('avatar');
+  }
+
+  /** The optimizer may have written to the character: read it again. */
+  protected async onRefined(): Promise<void> {
+    this.dialog.set(null);
+    await this.page.autosave.flush();
+    await this.page.reload();
   }
 
   protected showExternalPrompt(prompt: string): void {

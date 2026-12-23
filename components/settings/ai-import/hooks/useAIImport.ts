@@ -10,13 +10,12 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { useConnectionProfilesQuery } from '@/lib/hooks/use-profiles';
 import type { ConnectionProfile } from '@/lib/schemas/types';
-import type { QuilltapExport } from '@/lib/export/types';
 import { triggerDownload } from '@/lib/download-utils';
 import { showErrorToast } from '@/lib/toast';
+import { INITIAL_STEPS, qtapFilenameStem, totalImportedCount } from '../types';
 import type {
   WizardUIStep,
   AIImportStepName,
-  StepProgress,
   UploadedSourceFile,
   AIImportGenerationState,
 } from '../types';
@@ -25,33 +24,7 @@ import { errorSentence } from '@/lib/api/contract/errors';
 import type { FileUploadedResponse } from '@/lib/api/contract/responses/files';
 import { getErrorMessage } from '@/lib/error-utils';
 
-const INITIAL_STEPS: Record<AIImportStepName, StepProgress> = {
-  analyzing: { status: 'pending' },
-  character_basics: { status: 'pending' },
-  first_message: { status: 'pending' },
-  system_prompts: { status: 'pending' },
-  physical_descriptions: { status: 'pending' },
-  wardrobe_items: { status: 'pending' },
-  pronouns: { status: 'pending' },
-  memories: { status: 'pending' },
-  chats: { status: 'pending' },
-  assembly: { status: 'pending' },
-  validation: { status: 'pending' },
-  repair: { status: 'pending' },
-};
-
-/**
- * How many rows an import brought in. The server sends `imported` as a counts
- * object (`QuilltapExportCounts`), never a number (#284).
- */
-export function totalImportedCount(imported: unknown): number {
-  if (typeof imported === 'number') return imported;
-  if (!imported || typeof imported !== 'object') return 0;
-  return Object.values(imported as Record<string, unknown>).reduce<number>(
-    (n, v) => n + (typeof v === 'number' && Number.isFinite(v) ? v : 0),
-    0,
-  );
-}
+export { totalImportedCount, qtapFilenameStem };
 
 export function useAIImport() {
   // Wizard navigation
@@ -464,18 +437,4 @@ export function useAIImport() {
     reset,
     addMoreMaterial,
   };
-}
-
-/**
- * A filename stem from the summoned character's name: path separators and
- * characters Windows or macOS refuse are dropped, runs of whitespace collapse,
- * and an empty result falls back to `character`.
- */
-export function qtapFilenameStem(name: string | null | undefined): string {
-  const stem = (name ?? '')
-    .replace(/\s+/g, ' ')
-    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '')
-    .trim()
-    .replace(/^\.+/, '');
-  return stem || 'character';
 }

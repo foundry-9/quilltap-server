@@ -1,39 +1,10 @@
 /**
- * Optimizer field metadata — the display label and badge class for each
- * character field a suggestion may touch, shared by the review surfaces
- * (`SuggestionCard`, `ApplyConfirmation`) so the two never drift apart.
+ * Optimizer field metadata: the display label and badge class of each field a
+ * suggestion may touch. They live in `lib/ui/character/optimizer.ts`, shared
+ * with the Angular app; this file re-exports them for React.
  */
 
-export const FIELD_LABELS: Record<string, string> = {
-  identity: 'Identity',
-  description: 'Description',
-  manifesto: 'Manifesto',
-  personality: 'Personality',
-  scenarios: 'Scenario',
-  exampleDialogues: 'Example Dialogues',
-  firstMessage: 'First Message',
-  systemPrompt: 'System Prompt',
-  systemPrompts: 'System Prompt',
-  physicalDescription: 'Physical Description',
-  talkativeness: 'Talkativeness',
-  wardrobeItems: 'Wardrobe',
-  aliases: 'Alias',
-  title: 'Title',
-};
-
-export const FIELD_BADGE_CLASS: Record<string, string> = {
-  identity: 'qt-badge-primary',
-  description: 'qt-badge-secondary',
-  manifesto: 'qt-badge-primary',
-  personality: 'qt-badge-character',
-  scenarios: 'qt-badge-project',
-  exampleDialogues: 'qt-badge-chat',
-  firstMessage: 'qt-badge-message',
-  systemPrompt: 'qt-badge-memory',
-  systemPrompts: 'qt-badge-memory',
-  physicalDescription: 'qt-badge-user-character',
-  talkativeness: 'qt-badge-chat',
-  wardrobeItems: 'qt-badge-user-character',
-  aliases: 'qt-badge-primary',
-  title: 'qt-badge-primary',
-};
+export {
+  OPTIMIZER_FIELD_LABELS as FIELD_LABELS,
+  OPTIMIZER_FIELD_BADGE_CLASS as FIELD_BADGE_CLASS,
+} from '@/lib/ui/character/optimizer';
