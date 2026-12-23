@@ -26,6 +26,7 @@ export type WorkspaceViewMap = Partial<Record<TabKind, WorkspaceViewLoader>>;
 
 export const WORKSPACE_VIEWS: WorkspaceViewMap = {
   inventory: () => import('../surfaces/inventory/inventory-control-dialog').then((m) => m.InventoryView),
+  'theme-editor': () => import('../surfaces/theme-editor/theme-editor-view').then((m) => m.ThemeEditorView),
   'theme-specimens': () => import('../surfaces/theme-specimens/specimen-gallery-view').then((m) => m.SpecimenGalleryView),
   settings: () => import('../surfaces/settings/settings-view').then((m) => m.SettingsView),
   files: () => import('../surfaces/files/files-view').then((m) => m.FilesView),
