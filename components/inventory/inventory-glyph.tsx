@@ -15,20 +15,12 @@
 
 import { Icon } from '@/components/ui/icon'
 import { Glyph, glyphDrawMode } from '@/components/ui/glyph'
+import { inventoryAbbreviation } from '@/lib/inventory/display'
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types'
 
 type GlyphItem = Pick<ResolvedInventoryItem, 'svg' | 'emoji' | 'kind' | 'name' | 'title'>
 
-/** `Pocket Watch` → `PW`, `lantern` → `LA`: up to two letters for an object with no SVG or emoji. */
-export function inventoryAbbreviation(label: string): string {
-  const words = label.trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w))
-  if (words.length === 0) return '?'
-  const initial = (w: string) => w.match(/[\p{L}\p{N}]/u)?.[0] ?? ''
-  const letters = words.length === 1
-    ? (words[0].match(/[\p{L}\p{N}]/gu) ?? []).slice(0, 2).join('')
-    : initial(words[0]) + initial(words[1])
-  return letters.toUpperCase()
-}
+export { inventoryAbbreviation }
 
 const TEST_ID = {
   mask: 'inventory-glyph-svg',

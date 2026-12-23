@@ -11,6 +11,7 @@
  * @module doc-edit/path-resolver
  */
 
+import type { DocEditScope } from './doc-edit-scope.types';
 import path from 'path';
 import fs from 'fs/promises';
 import { createServiceLogger } from '@/lib/logging/create-logger';
@@ -116,8 +117,6 @@ export async function resolveMountPointRef(
   return mountPointRef;
 }
 
-// The type lives in `./scope`, which the `qtap://` codec and the Angular editor import without this file's Node-only imports (5.0 port).
-import type { DocEditScope } from './scope';
 export type { DocEditScope };
 
 export interface PathResolutionContext {

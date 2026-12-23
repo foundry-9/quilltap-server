@@ -10,6 +10,7 @@
 import { useState } from 'react'
 import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
 import { Icon } from '@/components/ui/icon'
+import { groupMembersDescription } from '@/lib/groups/group-page'
 import type { GroupMember } from '../../types'
 
 interface GroupMembersCardProps {
@@ -36,10 +37,7 @@ export function GroupMembersCard({
 
   const memberIds = new Set(members.map((m) => m.id))
   const availableCharacters = allCharacters.filter((c) => !memberIds.has(c.id))
-  const archivedCount = members.filter((m) => m.archivedAt).length
-  const membersDescription =
-    `${members.length} member${members.length !== 1 ? 's' : ''}` +
-    (archivedCount > 0 ? ` / ${members.length - archivedCount} can speak (${archivedCount} archived)` : '')
+  const membersDescription = groupMembersDescription(members)
 
   const handleAdd = async () => {
     if (!selectedCharacterId) return

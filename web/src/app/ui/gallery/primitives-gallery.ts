@@ -25,6 +25,7 @@ import { FormActions } from '../form-actions';
 import { Glyph, GlyphFallback } from '../glyph';
 import { GlyphEditor, type GlyphEditorChange, type GlyphEditorValue } from '../glyph-editor';
 import { HelpTopicButton, HelpTopics } from '../help-topic-button';
+import { HiddenImageTile } from '../hidden-image-tile';
 import { Icon } from '../icon';
 import { ListPager } from '../list-pager';
 import { LoadingState } from '../loading-state';
@@ -156,6 +157,7 @@ const NAME_AT_OPENING = 'Ottoline Vance';
     GlyphEditor,
     GlyphFallback,
     HelpTopicButton,
+    HiddenImageTile,
     Icon,
     ListPager,
     LoadingState,
@@ -250,6 +252,7 @@ const NAME_AT_OPENING = 'Ottoline Vance';
           <qt-empty-state title="Muted" variant="muted" />
           <qt-empty-state-panel>An empty-state panel holds a plain sentence.</qt-empty-state-panel>
           <qt-empty-state-panel [spacious]="true">A spacious one.</qt-empty-state-panel>
+          <div class="w-24 h-24"><qt-hidden-image-tile label="lamp.webp" tileClass="rounded" /></div>
           <qt-error-alert message="The specimen could not be fetched." retryable (retried)="note('retry')" />
           <qt-error-alert message="An error with no retry." />
           <qt-loading-state message="Loading specimens..." />
