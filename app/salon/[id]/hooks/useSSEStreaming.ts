@@ -450,7 +450,7 @@ export function useSSEStreaming({
   // Focus input after response completes
   const focusInput = useCallback(() => {
     setTimeout(() => {
-      inputRef.current?.focus({ preventScroll: true })
+      inputRef.current?.offerCaret({ preventScroll: true })
     }, 150)
   }, [inputRef])
 

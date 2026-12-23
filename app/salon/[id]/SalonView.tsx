@@ -702,7 +702,8 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
     }
   }, [speakingSeat])
   const focusComposer = useCallback(() => {
-    inputRef.current?.focus()
+    // Once the dialog that asked has gone, and given the focus back.
+    setTimeout(() => inputRef.current?.offerCaret(), 0)
   }, [])
   const impersonationVoice = useImpersonationVoice({
     chatId: id,
@@ -1049,7 +1050,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   // --- Editor focus effect ---
   useEffect(() => {
     const timer = setTimeout(() => {
-      inputRef.current?.focus()
+      inputRef.current?.offerCaret()
       inputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     }, 100)
     return () => clearTimeout(timer)
@@ -1062,7 +1063,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   useEffect(() => {
     if (wasGeneratingRef.current && !isGenerating) {
       setTimeout(() => {
-        inputRef.current?.focus({ preventScroll: true })
+        inputRef.current?.offerCaret({ preventScroll: true })
       }, 100)
       llmLogs.refreshLogs()
       if (documentModeHook.documentActive) documentModeHook.handleLLMEditEnd()

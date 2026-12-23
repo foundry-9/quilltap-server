@@ -6,7 +6,7 @@
  */
 
 import { expect, recordedDifference, test } from '../support/harness';
-import { action, caretAtRest, composer, isTurn, latch, line, makeChat, openChat, quiet, say, saved, sendButton, speak, stopButton } from './support';
+import { action, composer, isTurn, latch, line, makeChat, openChat, quiet, say, saved, sendButton, speak, stopButton } from './support';
 
 const OPENING = 'The kettle is on.';
 
@@ -92,12 +92,11 @@ test('a reply is asked for again, and each answer can be had back', async ({ pag
 
 test('a line is changed, and one is deleted', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'Corrections');
-  await page.clock.install();
   speak(provider, OPENING, 'Noted.');
   await openChat(page, chatId, OPENING);
   await say(page, 'The train leaves at nine.');
   await expect(line(page, 'Noted.')).toBeVisible();
-  await caretAtRest(page);
+  await quiet(page);
   await saved(line(page, 'The train leaves at nine.'));
 
   await action(line(page, 'The train leaves at nine.'), 'Edit message').click();

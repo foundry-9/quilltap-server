@@ -12,6 +12,7 @@ import { Icon } from '@/components/ui/icon'
 import { useWorkspaceNavigate } from '@/components/workspace/useWorkspaceNavigate'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
+import { offerCaret } from '@/lib/ui/composer-caret'
 import { queryKeys } from '@/lib/query/keys'
 import { FloatingDialog } from '@/components/ui/FloatingDialog'
 import { useHelpChat } from '@/components/providers/help-chat-provider'
@@ -193,16 +194,19 @@ export function HelpChatDialog() {
     }
   }, [currentChatId, loadMessages])
 
-  // Auto-focus the composer when streaming completes
-  const wasStreamingRef = useRef(false)
+  // The caret goes back to the composer after a reply, once the messages have
+  // been read again: until then the box is disabled, and would not take it.
+  const composerDisabled = isStreaming || loadingMessages
+  const caretOwedRef = useRef(false)
   useEffect(() => {
-    if (wasStreamingRef.current && !isStreaming) {
-      setTimeout(() => {
-        composerInputRef.current?.focus({ preventScroll: true })
-      }, 100)
-    }
-    wasStreamingRef.current = isStreaming
-  }, [isStreaming])
+    if (isStreaming) caretOwedRef.current = true
+    if (composerDisabled || !caretOwedRef.current) return
+    const timer = setTimeout(() => {
+      caretOwedRef.current = false
+      offerCaret(composerInputRef.current, '.qt-help-composer', { preventScroll: true })
+    }, 100)
+    return () => clearTimeout(timer)
+  }, [isStreaming, composerDisabled])
 
   const handleCreateChat = useCallback(async (question: string) => {
     const eligible = eligibleCharacters.filter(c => c.hasToolCapableProfile)
@@ -526,7 +530,7 @@ export function HelpChatDialog() {
 
             <HelpChatComposer
               onSend={handleSend}
-              disabled={isStreaming || loadingMessages}
+              disabled={composerDisabled}
               inputRef={composerInputRef}
               initialText={getAskDraft()}
               onTextChange={setAskDraft}

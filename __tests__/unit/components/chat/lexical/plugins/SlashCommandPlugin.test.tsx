@@ -18,6 +18,7 @@ import {
   KEY_DOWN_COMMAND,
   KEY_ENTER_COMMAND,
   KEY_ESCAPE_COMMAND,
+  KEY_TAB_COMMAND,
   UNDO_COMMAND,
   type LexicalEditor,
 } from 'lexical'
@@ -296,6 +297,97 @@ describe('SlashCommandPlugin', () => {
       })
       flush(editor)
       expect(readText(editor)).toBe('/atta')
+    })
+
+    describe('by a quick typist', () => {
+      /**
+       * A keystroke as the browser delivers it: outside React's `act`, so the
+       * menu's own render is still under way when the next one comes.
+       */
+      function strike(editor: LexicalEditor, text: string) {
+        editor.update(
+          () => {
+            const selection = $getSelection()
+            if ($isRangeSelection(selection)) selection.insertText(text)
+          },
+          { discrete: true },
+        )
+      }
+
+      function strikeKey(editor: LexicalEditor, command: typeof KEY_ENTER_COMMAND | typeof KEY_TAB_COMMAND) {
+        const event = new KeyboardEvent('keydown', { cancelable: true })
+        editor.dispatchCommand(command, event)
+        return event.defaultPrevented
+      }
+
+      /** Runs `keys` with React rendering in its own time, as it does in a browser. */
+      async function unhurried(keys: () => void) {
+        const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+        const before = env.IS_REACT_ACT_ENVIRONMENT
+        env.IS_REACT_ACT_ENVIRONMENT = false
+        try {
+          keys()
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        } finally {
+          env.IS_REACT_ACT_ENVIRONMENT = before
+        }
+        await settle()
+      }
+
+      it.each([
+        ['Enter', KEY_ENTER_COMMAND],
+        ['Tab', KEY_TAB_COMMAND],
+      ])('%s before the menu has drawn runs the command typed', async (_name, command) => {
+        const editor = mount()
+        await openMenu(editor, '')
+        let taken = false
+        await unhurried(() => {
+          for (const letter of '/attach') strike(editor, letter)
+          taken = strikeKey(editor, command)
+        })
+        expect(taken).toBe(true)
+        expect(readText(editor)).toBe('')
+        expect(context.actions.attach).toHaveBeenCalledTimes(1)
+        expect(document.getElementById('slash-command-listbox')).toBeNull()
+      })
+
+      it('Enter while the menu still shows an earlier query takes the whole word', async () => {
+        const editor = mount()
+        await openMenu(editor, 'then /i')
+        await key(editor, 'ArrowDown')
+        await unhurried(() => {
+          for (const letter of 'nform') strike(editor, letter)
+          strikeKey(editor, KEY_ENTER_COMMAND)
+        })
+        expect(readText(editor)).toBe('then ')
+        expect(context.actions.inform).toHaveBeenCalledTimes(1)
+        expect(document.getElementById('slash-command-listbox')).toBeNull()
+      })
+
+      it('Enter before the tools have been listed is held, not sent', async () => {
+        const editor = mount()
+        await openMenu(editor, '')
+        let taken = false
+        await unhurried(() => {
+          for (const letter of '/self_inv') strike(editor, letter)
+          taken = strikeKey(editor, KEY_ENTER_COMMAND)
+        })
+        expect(taken).toBe(true)
+        expect(readText(editor)).toBe('/self_inv')
+        expect(optionLabels()).toEqual([expect.stringContaining('/self_inventory')])
+      })
+
+      it('the menu opens again for the next command', async () => {
+        const editor = mount()
+        await openMenu(editor, '')
+        await unhurried(() => {
+          for (const letter of '/attach') strike(editor, letter)
+          strikeKey(editor, KEY_ENTER_COMMAND)
+          for (const letter of '/infor') strike(editor, letter)
+        })
+        expect(readText(editor)).toBe('/infor')
+        expect(optionLabels()).toEqual([expect.stringContaining('/inform')])
+      })
     })
 
     it('Escape closes the menu and leaves the text', async () => {
