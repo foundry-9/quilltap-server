@@ -1,13 +1,13 @@
-import { Injectable, type Signal } from "@angular/core";
+import { Injectable, type Signal } from '@angular/core'
 
 import {
   DEFAULT_TOUCH_RETURN,
   TOUCH_RETURN_STORAGE_KEY,
   touchReturnCodec,
   type TouchReturn,
-} from "@/lib/keyboard/touch-return";
+} from '@/lib/keyboard/touch-return'
 
-import { persistentState } from "../ui/persistent-state";
+import { persistentState } from '../ui/persistent-state'
 
 /**
  * This browser's "Return on a touch keyboard" setting
@@ -23,18 +23,14 @@ import { persistentState } from "../ui/persistent-state";
  * Whether a Return adds a line is asked when the key is pressed, with
  * `touchReturnAddsNewline(touchReturn())`, never decided ahead of time.
  */
-@Injectable({ providedIn: "root" })
+@Injectable({ providedIn: 'root' })
 export class TouchReturnSetting {
-  private readonly value = persistentState<TouchReturn>(
-    TOUCH_RETURN_STORAGE_KEY,
-    DEFAULT_TOUCH_RETURN,
-    touchReturnCodec,
-  );
+  private readonly value = persistentState<TouchReturn>(TOUCH_RETURN_STORAGE_KEY, DEFAULT_TOUCH_RETURN, touchReturnCodec)
 
   /** What a plain Return does in chat mode on a touch keyboard. */
-  readonly touchReturn: Signal<TouchReturn> = this.value.asReadonly();
+  readonly touchReturn: Signal<TouchReturn> = this.value.asReadonly()
 
   setTouchReturn(value: TouchReturn): void {
-    this.value.set(value);
+    this.value.set(value)
   }
 }

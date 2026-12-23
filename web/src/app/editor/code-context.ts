@@ -17,23 +17,23 @@
  * not consulted.
  */
 
-import type { Mark, ResolvedPos } from "prosemirror-model";
-import type { EditorState } from "prosemirror-state";
+import type { Mark, ResolvedPos } from 'prosemirror-model'
+import type { EditorState } from 'prosemirror-state'
 
 export function isInCodeContext(state: EditorState): boolean {
-  const { $from } = state.selection;
-  if ($from.parent.type.spec.code) return true;
-  return $from.marks().some((mark) => mark.type.name === "code");
+  const { $from } = state.selection
+  if ($from.parent.type.spec.code) return true
+  return $from.marks().some((mark) => mark.type.name === 'code')
 }
 
 /** The caret's own run of text, as far as the caret. */
 export interface CaretRun {
   /** The run's text up to the caret. */
-  text: string;
+  text: string
   /** The run's formatting. */
-  marks: readonly Mark[];
+  marks: readonly Mark[]
   /** Whether the caret is at the run's end. */
-  atEnd: boolean;
+  atEnd: boolean
 }
 
 /**
@@ -45,15 +45,9 @@ export interface CaretRun {
  */
 export function runBeforeCaret($caret: ResolvedPos): CaretRun | null {
   if ($caret.textOffset > 0) {
-    const node = $caret.parent.child($caret.index());
-    return {
-      text: (node.text ?? "").slice(0, $caret.textOffset),
-      marks: node.marks,
-      atEnd: false,
-    };
+    const node = $caret.parent.child($caret.index())
+    return { text: (node.text ?? '').slice(0, $caret.textOffset), marks: node.marks, atEnd: false }
   }
-  const before = $caret.nodeBefore;
-  return before?.isText
-    ? { text: before.text ?? "", marks: before.marks, atEnd: true }
-    : null;
+  const before = $caret.nodeBefore
+  return before?.isText ? { text: before.text ?? '', marks: before.marks, atEnd: true } : null
 }

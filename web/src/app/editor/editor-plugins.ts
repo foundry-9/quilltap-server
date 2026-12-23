@@ -8,13 +8,13 @@
  * (`spec-harness.ts`), so what the pins test is the keymap that ships.
  */
 
-import { baseKeymap } from "prosemirror-commands";
-import { history, redo, undo } from "prosemirror-history";
-import { keymap } from "prosemirror-keymap";
-import type { Command, Plugin } from "prosemirror-state";
+import { baseKeymap } from 'prosemirror-commands'
+import { history, redo, undo } from 'prosemirror-history'
+import { keymap } from 'prosemirror-keymap'
+import type { Command, Plugin } from 'prosemirror-state'
 
-import { historyGroups } from "./history-groups";
-import { markdownInputRules } from "./input-rules";
+import { historyGroups } from './history-groups'
+import { markdownInputRules } from './input-rules'
 import {
   backspace,
   deleteForward,
@@ -23,15 +23,15 @@ import {
   insertLineBreak,
   shiftTab,
   tab,
-} from "./keymap";
-import { listMergePlugin } from "./list-merge";
+} from './keymap'
+import { listMergePlugin } from './list-merge'
 
 /**
  * Undo. After a Markdown shortcut the first one takes back the shortcut and
  * leaves what was typed; the shortcut is a history step of its own
  * (`input-rules.ts`).
  */
-export const undoKey: Command = undo;
+export const undoKey: Command = undo
 
 export function editorPlugins(host: readonly Plugin[] = []): Plugin[] {
   return [
@@ -41,19 +41,19 @@ export function editorPlugins(host: readonly Plugin[] = []): Plugin[] {
     historyGroups(),
     history(),
     keymap({
-      "Mod-z": undoKey,
-      "Mod-y": redo,
-      "Shift-Mod-z": redo,
+      'Mod-z': undoKey,
+      'Mod-y': redo,
+      'Shift-Mod-z': redo,
       Backspace: backspace,
-      "Mod-Backspace": backspace,
+      'Mod-Backspace': backspace,
       Delete: deleteForward,
-      "Mod-Delete": deleteForward,
+      'Mod-Delete': deleteForward,
       Enter: enter,
-      "Shift-Enter": insertLineBreak,
+      'Shift-Enter': insertLineBreak,
       Tab: tab,
-      "Shift-Tab": shiftTab,
+      'Shift-Tab': shiftTab,
       ...formatKeys,
     }),
     keymap(baseKeymap),
-  ];
+  ]
 }

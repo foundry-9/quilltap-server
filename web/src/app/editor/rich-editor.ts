@@ -12,33 +12,25 @@ import {
   signal,
   untracked,
   viewChild,
-} from "@angular/core";
-import type { Node as PMNode } from "prosemirror-model";
-import { EditorState, Plugin, type Command } from "prosemirror-state";
-import { EditorView } from "prosemirror-view";
+} from '@angular/core'
+import type { Node as PMNode } from 'prosemirror-model'
+import { EditorState, Plugin, type Command } from 'prosemirror-state'
+import { EditorView } from 'prosemirror-view'
 
-import { MarkdownCodec } from "@/lib/editor/markdown-codec";
-import { matchShortcut } from "@/lib/keyboard/shortcuts";
-import {
-  DEFAULT_TOUCH_RETURN,
-  touchReturnAddsNewline,
-  type TouchReturn,
-} from "@/lib/keyboard/touch-return";
+import { MarkdownCodec } from '@/lib/editor/markdown-codec'
+import { matchShortcut } from '@/lib/keyboard/shortcuts'
+import { DEFAULT_TOUCH_RETURN, touchReturnAddsNewline, type TouchReturn } from '@/lib/keyboard/touch-return'
 
-import { clipboardProps } from "./clipboard";
-import {
-  prependParagraph,
-  selectionInCodeBlock,
-  selectionInListItem,
-} from "./commands";
-import { editorPlugins } from "./editor-plugins";
-import { escapeCodeBlock } from "./keymap";
-import { editorSchema } from "./schema";
-import { docFromTree, treeFromDoc } from "./tree";
+import { clipboardProps } from './clipboard'
+import { prependParagraph, selectionInCodeBlock, selectionInListItem } from './commands'
+import { editorPlugins } from './editor-plugins'
+import { escapeCodeBlock } from './keymap'
+import { editorSchema } from './schema'
+import { docFromTree, treeFromDoc } from './tree'
 
 /** What a send carries. `establishedFact`: send this one line as established fact. */
 export interface EditorSubmit {
-  establishedFact?: boolean;
+  establishedFact?: boolean
 }
 
 /**
@@ -51,7 +43,7 @@ export interface EditorSubmit {
  * In both composer modes Cmd/Ctrl+Shift+Enter sends as established fact, and
  * Enter on a blank last line of a code block leaves the block first.
  */
-export type EditorEnterMode = "document" | "chat" | "composition";
+export type EditorEnterMode = 'document' | 'chat' | 'composition'
 
 /**
  * `qt-rich-editor`: the Quilltap rich-text editor, a ProseMirror view over
@@ -97,154 +89,146 @@ export type EditorEnterMode = "document" | "chat" | "composition";
  * />
  */
 @Component({
-  selector: "qt-rich-editor",
+  selector: 'qt-rich-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: "contents" },
+  host: { class: 'contents' },
   template: `
     <div #editable></div>
     @if (placeholderShown()) {
-      <div [class]="placeholderClass()" aria-hidden="true">
-        {{ placeholder() }}
-      </div>
+      <div [class]="placeholderClass()" aria-hidden="true">{{ placeholder() }}</div>
     }
   `,
 })
 export class RichEditor {
   /** The Markdown held from outside. A change replaces the document. */
-  readonly value = input("");
-  readonly placeholder = input("");
-  readonly disabled = input(false);
+  readonly value = input('')
+  readonly placeholder = input('')
+  readonly disabled = input(false)
   /** The editable area's accessible name. React's default, for the Markdown field. */
-  readonly ariaLabel = input("Markdown editor");
+  readonly ariaLabel = input('Markdown editor')
   /** The browser's spell check on the editable area. */
-  readonly spellcheck = input(true);
+  readonly spellcheck = input(true)
   /** The host's class on the editable area, beside `qt-lexical-contenteditable`. */
-  readonly surfaceClass = input("qt-doc-editor-area");
+  readonly surfaceClass = input('qt-doc-editor-area')
   /** The class of the placeholder drawn over an empty editor. */
-  readonly placeholderClass = input("qt-lexical-placeholder");
+  readonly placeholderClass = input('qt-lexical-placeholder')
   /** The editable area's line height, as React sets it inline: 1.5 in the composer, 1.6 in a document. */
-  readonly lineHeight = input("1.5");
+  readonly lineHeight = input('1.5')
   /** The editable area's least height, where the host gives one. */
-  readonly minHeight = input<string | null>(null);
-  readonly enterMode = input<EditorEnterMode>("document");
+  readonly minHeight = input<string | null>(null)
+  readonly enterMode = input<EditorEnterMode>('document')
   /** What a plain Enter does in chat mode on a touch keyboard: this browser's setting. */
-  readonly touchReturn = input<TouchReturn>(DEFAULT_TOUCH_RETURN);
+  readonly touchReturn = input<TouchReturn>(DEFAULT_TOUCH_RETURN)
   /** The host's plugins, ahead of the editor's own keys. */
-  readonly plugins = input<readonly Plugin[]>([]);
+  readonly plugins = input<readonly Plugin[]>([])
 
   /** Fired on every edit, with whether the editor now holds any text that is not white space. */
-  readonly changed = output<boolean>();
+  readonly changed = output<boolean>()
   /** Fired when a key sends. */
-  readonly submitted = output<EditorSubmit>();
+  readonly submitted = output<EditorSubmit>()
   /** Fired with an image pasted into the editor. */
-  readonly imagePaste = output<File>();
+  readonly imagePaste = output<File>()
 
   /** Whether the caret is in a code block: the toolbar's code button reads it. */
-  readonly inCodeBlock = signal(false);
+  readonly inCodeBlock = signal(false)
   /** Whether the selection touches a list item: the toolbar's indent buttons read it. */
-  readonly inListItem = signal(false);
+  readonly inListItem = signal(false)
 
-  private readonly editable =
-    viewChild.required<ElementRef<HTMLDivElement>>("editable");
-  private readonly empty = signal(true);
-  protected readonly placeholderShown = computed(
-    () => this.empty() && this.placeholder() !== "",
-  );
+  private readonly editable = viewChild.required<ElementRef<HTMLDivElement>>('editable')
+  private readonly empty = signal(true)
+  protected readonly placeholderShown = computed(() => this.empty() && this.placeholder() !== '')
 
-  private readonly codec = new MarkdownCodec();
-  private editorView: EditorView | null = null;
+  private readonly codec = new MarkdownCodec()
+  private editorView: EditorView | null = null
   /** The `value` last taken in, so the same value given again does not reset the document. */
-  private lastValue: string | null = null;
+  private lastValue: string | null = null
 
   constructor() {
-    afterNextRender(() => this.createView());
+    afterNextRender(() => this.createView())
 
     effect(() => {
-      const incoming = this.value();
-      if (!this.editorView || incoming === this.lastValue) return;
-      untracked(() => this.replaceDocument(incoming));
-    });
+      const incoming = this.value()
+      if (!this.editorView || incoming === this.lastValue) return
+      untracked(() => this.replaceDocument(incoming))
+    })
 
     // The view reads these when it is updated, so a change must nudge it.
     effect(() => {
-      this.disabled();
-      this.spellcheck();
-      this.ariaLabel();
-      this.surfaceClass();
-      this.lineHeight();
-      this.minHeight();
-      this.placeholder();
-      this.editorView?.setProps({});
-    });
+      this.disabled()
+      this.spellcheck()
+      this.ariaLabel()
+      this.surfaceClass()
+      this.lineHeight()
+      this.minHeight()
+      this.placeholder()
+      this.editorView?.setProps({})
+    })
 
     effect(() => {
-      const plugins = this.buildPlugins(this.plugins());
-      const view = this.editorView;
-      if (view) view.updateState(view.state.reconfigure({ plugins }));
-    });
+      const plugins = this.buildPlugins(this.plugins())
+      const view = this.editorView
+      if (view) view.updateState(view.state.reconfigure({ plugins }))
+    })
 
     inject(DestroyRef).onDestroy(() => {
-      this.editorView?.destroy();
-      this.editorView = null;
-    });
+      this.editorView?.destroy()
+      this.editorView = null
+    })
   }
 
   // --- the handle (React's `ComposerEditorHandle`) ---------------------------
 
   focus(options?: FocusOptions): void {
-    const view = this.editorView;
-    if (!view) return;
-    if (options) (view.dom as HTMLElement).focus(options);
-    else view.focus();
+    const view = this.editorView
+    if (!view) return
+    if (options) (view.dom as HTMLElement).focus(options)
+    else view.focus()
   }
 
   scrollIntoView(options?: ScrollIntoViewOptions): void {
-    this.editorView?.dom.scrollIntoView(options);
+    this.editorView?.dom.scrollIntoView(options)
   }
 
   /** The document as Markdown. */
   getMarkdown(): string {
-    const view = this.editorView;
-    return view ? this.codec.save(treeFromDoc(view.state.doc)) : this.value();
+    const view = this.editorView
+    return view ? this.codec.save(treeFromDoc(view.state.doc)) : this.value()
   }
 
   /** Replace the document with `markdown`. */
   setMarkdown(markdown: string): void {
-    this.replaceDocument(markdown);
+    this.replaceDocument(markdown)
   }
 
   /** Put `text` in a paragraph of its own at the top, an empty one after it, and focus. */
   prependText(text: string): void {
-    this.runCommand(prependParagraph(text));
+    this.runCommand(prependParagraph(text))
   }
 
   /** Run a command on the editor and return focus to it. Returns whether it applied. */
   runCommand(command: Command): boolean {
-    const view = this.editorView;
-    if (!view) return false;
-    const applied = command(view.state, view.dispatch, view);
-    view.focus();
-    return applied;
+    const view = this.editorView
+    if (!view) return false
+    const applied = command(view.state, view.dispatch, view)
+    view.focus()
+    return applied
   }
 
   /** The ProseMirror view, for a caller that inserts at the caret (the Ω picker). Null before the first render. */
   view(): EditorView | null {
-    return this.editorView;
+    return this.editorView
   }
 
   // --- the view ---------------------------------------------------------------
 
   private parse(markdown: string): PMNode {
-    return docFromTree(this.codec.load(markdown));
+    return docFromTree(this.codec.load(markdown))
   }
 
   private createView(): void {
-    const markdown = this.value();
-    this.lastValue = markdown;
-    const state = EditorState.create({
-      doc: this.parse(markdown),
-      plugins: this.buildPlugins(this.plugins()),
-    });
+    const markdown = this.value()
+    this.lastValue = markdown
+    const state = EditorState.create({ doc: this.parse(markdown), plugins: this.buildPlugins(this.plugins()) })
     this.editorView = new EditorView(
       { mount: this.editable().nativeElement },
       {
@@ -254,57 +238,52 @@ export class RichEditor {
         ...clipboardProps((event) => this.pasteImage(event)),
         handleClick: (view, _pos, event) => this.toggleCheckItem(view, event),
         dispatchTransaction: (tr) => {
-          const view = this.editorView;
-          if (!view) return;
-          view.updateState(view.state.apply(tr));
-          this.readSelection(view.state);
+          const view = this.editorView
+          if (!view) return
+          view.updateState(view.state.apply(tr))
+          this.readSelection(view.state)
           if (tr.docChanged) {
-            this.empty.set(isEmptyDocument(view.state.doc));
-            this.changed.emit(view.state.doc.textContent.trim().length > 0);
+            this.empty.set(isEmptyDocument(view.state.doc))
+            this.changed.emit(view.state.doc.textContent.trim().length > 0)
           }
         },
       },
-    );
-    this.empty.set(isEmptyDocument(state.doc));
-    this.readSelection(state);
+    )
+    this.empty.set(isEmptyDocument(state.doc))
+    this.readSelection(state)
   }
 
   private replaceDocument(markdown: string): void {
-    this.lastValue = markdown;
-    const view = this.editorView;
-    if (!view) return;
-    const doc = this.parse(markdown);
-    view.updateState(
-      EditorState.create({
-        doc,
-        plugins: this.buildPlugins(untracked(this.plugins)),
-      }),
-    );
-    this.empty.set(isEmptyDocument(doc));
-    this.readSelection(view.state);
+    this.lastValue = markdown
+    const view = this.editorView
+    if (!view) return
+    const doc = this.parse(markdown)
+    view.updateState(EditorState.create({ doc, plugins: this.buildPlugins(untracked(this.plugins)) }))
+    this.empty.set(isEmptyDocument(doc))
+    this.readSelection(view.state)
   }
 
   private readSelection(state: EditorState): void {
-    this.inCodeBlock.set(selectionInCodeBlock(state));
-    this.inListItem.set(selectionInListItem(state));
+    this.inCodeBlock.set(selectionInCodeBlock(state))
+    this.inListItem.set(selectionInListItem(state))
   }
 
   private editableAttributes(): Record<string, string> {
-    const minHeight = this.minHeight();
-    const placeholder = this.placeholder();
+    const minHeight = this.minHeight()
+    const placeholder = this.placeholder()
     return {
       class: `${this.surfaceClass()} qt-lexical-contenteditable`,
-      role: "textbox",
-      "aria-label": this.ariaLabel(),
-      "aria-multiline": "true",
-      ...(placeholder ? { "aria-placeholder": placeholder } : {}),
+      role: 'textbox',
+      'aria-label': this.ariaLabel(),
+      'aria-multiline': 'true',
+      ...(placeholder ? { 'aria-placeholder': placeholder } : {}),
       // A contenteditable inherits spell checking, so off must be said.
       spellcheck: String(this.spellcheck()),
       // What Lexical sets on its root, and the host's line height.
       style:
         `white-space: pre-wrap; word-break: break-word; user-select: text; line-height: ${this.lineHeight()};` +
-        (minHeight ? ` min-height: ${minHeight};` : ""),
-    };
+        (minHeight ? ` min-height: ${minHeight};` : ''),
+    }
   }
 
   // --- keys -------------------------------------------------------------------
@@ -317,68 +296,62 @@ export class RichEditor {
     return new Plugin({
       props: {
         handleKeyDown: (view, event) => {
-          if (event.key !== "Enter" || event.isComposing) return false;
-          const mode = this.enterMode();
-          if (mode === "document") return false;
+          if (event.key !== 'Enter' || event.isComposing) return false
+          const mode = this.enterMode()
+          if (mode === 'document') return false
 
           if (escapeCodeBlock(view.state, view.dispatch, view)) {
-            event.preventDefault();
-            return true;
+            event.preventDefault()
+            return true
           }
-          if (matchShortcut(event, "composer.send-fact")) {
-            event.preventDefault();
-            this.submitted.emit({ establishedFact: true });
-            return true;
+          if (matchShortcut(event, 'composer.send-fact')) {
+            event.preventDefault()
+            this.submitted.emit({ establishedFact: true })
+            return true
           }
           // Asked now, not at mount: a tablet can gain or lose a keyboard mid-chat.
-          const enterAddsNewline =
-            mode === "composition" ||
-            touchReturnAddsNewline(this.touchReturn());
+          const enterAddsNewline = mode === 'composition' || touchReturnAddsNewline(this.touchReturn())
           if (enterAddsNewline) {
-            if (matchShortcut(event, "composer.send-composition")) {
-              event.preventDefault();
-              this.submitted.emit({});
-              return true;
+            if (matchShortcut(event, 'composer.send-composition')) {
+              event.preventDefault()
+              this.submitted.emit({})
+              return true
             }
-            return false;
+            return false
           }
-          if (matchShortcut(event, "composer.send")) {
-            event.preventDefault();
-            this.submitted.emit({});
-            return true;
+          if (matchShortcut(event, 'composer.send')) {
+            event.preventDefault()
+            this.submitted.emit({})
+            return true
           }
-          return false;
+          return false
         },
       },
-    });
+    })
   }
 
   private buildPlugins(hostPlugins: readonly Plugin[]): Plugin[] {
-    return editorPlugins([...hostPlugins, this.sendKeys()]);
+    return editorPlugins([...hostPlugins, this.sendKeys()])
   }
 
   // --- paste and clicks ---------------------------------------------------------
 
   /** `ImagePastePlugin`: a pasted image goes to the host as a file named for the moment. */
   private pasteImage(event: ClipboardEvent): boolean {
-    const items = event.clipboardData?.items;
-    if (!items) return false;
+    const items = event.clipboardData?.items
+    if (!items) return false
     for (let index = 0; index < items.length; index++) {
-      const item = items[index];
-      if (!item.type.startsWith("image/")) continue;
-      event.preventDefault();
-      const file = item.getAsFile();
+      const item = items[index]
+      if (!item.type.startsWith('image/')) continue
+      event.preventDefault()
+      const file = item.getAsFile()
       if (file) {
-        const extension = file.type.split("/")[1] || "png";
-        this.imagePaste.emit(
-          new File([file], `pasted-image-${Date.now()}.${extension}`, {
-            type: file.type,
-          }),
-        );
+        const extension = file.type.split('/')[1] || 'png'
+        this.imagePaste.emit(new File([file], `pasted-image-${Date.now()}.${extension}`, { type: file.type }))
       }
-      return true;
+      return true
     }
-    return false;
+    return false
   }
 
   /**
@@ -387,45 +360,27 @@ export class RichEditor {
    * line, so the click is measured against that.
    */
   private toggleCheckItem(view: EditorView, event: MouseEvent): boolean {
-    const target = event.target;
-    if (
-      !(target instanceof HTMLElement) ||
-      target.getAttribute("role") !== "checkbox"
-    )
-      return false;
-    if (!view.editable) return false;
-    const rect = target.getBoundingClientRect();
-    const box = parseFloat(getComputedStyle(target, "::before").width) || 0;
-    const rtl =
-      target.dir === "rtl" || getComputedStyle(target).direction === "rtl";
+    const target = event.target
+    if (!(target instanceof HTMLElement) || target.getAttribute('role') !== 'checkbox') return false
+    if (!view.editable) return false
+    const rect = target.getBoundingClientRect()
+    const box = parseFloat(getComputedStyle(target, '::before').width) || 0
+    const rtl = target.dir === 'rtl' || getComputedStyle(target).direction === 'rtl'
     const onBox = rtl
       ? event.clientX < rect.right && event.clientX > rect.right - box
-      : event.clientX > rect.left && event.clientX < rect.left + box;
-    if (!onBox) return false;
-    const pos = view.posAtDOM(target, 0);
-    const $pos = view.state.doc.resolve(pos);
-    const item = $pos.parent;
-    if (
-      item.type !== editorSchema.nodes["list_item"] ||
-      item.attrs["checked"] === null
-    )
-      return false;
-    view.dispatch(
-      view.state.tr.setNodeMarkup($pos.before(), null, {
-        checked: !item.attrs["checked"],
-      }),
-    );
-    return true;
+      : event.clientX > rect.left && event.clientX < rect.left + box
+    if (!onBox) return false
+    const pos = view.posAtDOM(target, 0)
+    const $pos = view.state.doc.resolve(pos)
+    const item = $pos.parent
+    if (item.type !== editorSchema.nodes['list_item'] || item.attrs['checked'] === null) return false
+    view.dispatch(view.state.tr.setNodeMarkup($pos.before(), null, { checked: !item.attrs['checked'] }))
+    return true
   }
 }
 
 /** An editor with nothing in it: one empty paragraph. */
 function isEmptyDocument(doc: PMNode): boolean {
-  const first = doc.firstChild;
-  return (
-    doc.childCount === 1 &&
-    !!first &&
-    first.type === editorSchema.nodes["paragraph"] &&
-    first.content.size === 0
-  );
+  const first = doc.firstChild
+  return doc.childCount === 1 && !!first && first.type === editorSchema.nodes['paragraph'] && first.content.size === 0
 }
