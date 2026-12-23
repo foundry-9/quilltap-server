@@ -7,6 +7,8 @@ import { ChangeDetectionStrategy, Component, input, model } from '@angular/core'
 @Component({
   selector: 'qt-passphrase-fields',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // A box: the setup card spaces its children with space-y-4.
+  host: { class: 'block' },
   template: `
     <div class="space-y-3">
       <div>

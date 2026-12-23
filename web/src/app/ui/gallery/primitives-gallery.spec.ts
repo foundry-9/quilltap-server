@@ -70,6 +70,7 @@ const AT_REST = [
   'qt-avatar-stack',
   'qt-empty-state',
   'qt-empty-state-panel',
+  'qt-hidden-image-tile [role="img"]',
   'qt-error-alert',
   'qt-loading-state',
   'qt-form-actions button',

@@ -67,6 +67,12 @@ describe('browser-safe imports', () => {
     expect(found.map(describeChain)).toEqual([])
   })
 
+  it('the settings schemas can be loaded in a browser', () => {
+    // The settings cards parse and type their values with them.
+    const found = browserUnsafeChains(['lib/schemas/settings.types.ts'], known, read)
+    expect(found.map(describeChain)).toEqual([])
+  })
+
   it('follows what the app imports from lib/', () => {
     // The workspace's footer reads the version through the shared fetcher: if that
     // edge were not followed, the gate would be looking at web/ alone.

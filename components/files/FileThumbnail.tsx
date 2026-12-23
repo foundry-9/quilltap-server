@@ -9,6 +9,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { buildMountBlobUrl } from '@/lib/files/mount-file-url'
+import { getFileIcon, supportsThumbnail } from '@/lib/library/preview-file'
 
 interface FileThumbnailProps {
   /** File ID for thumbnail generation (legacy files-table id) */
@@ -28,35 +29,6 @@ interface FileThumbnailProps {
    */
   mountPointId?: string
   relativePath?: string
-}
-
-/**
- * Get file type icon based on MIME type
- */
-function getFileIcon(mimeType: string): string {
-  if (mimeType.startsWith('image/')) return '\u{1F5BC}\uFE0F' // framed picture
-  if (mimeType.startsWith('video/')) return '\u{1F3AC}' // clapper board
-  if (mimeType.startsWith('audio/')) return '\u{1F3B5}' // musical note
-  if (mimeType === 'application/pdf') return '\u{1F4C4}' // page facing up
-  if (mimeType.includes('spreadsheet') || mimeType.includes('excel')) return '\u{1F4CA}' // bar chart
-  if (mimeType.includes('document') || mimeType.includes('word')) return '\u{1F4DD}' // memo
-  if (mimeType.includes('json') || mimeType.includes('javascript') || mimeType.includes('typescript')) return '\u{1F4DC}' // scroll
-  if (mimeType.startsWith('text/')) return '\u{1F4C3}' // page with curl
-  return '\u{1F4C1}' // file folder
-}
-
-/**
- * Check if MIME type supports thumbnail generation
- */
-function supportsThumbnail(mimeType: string): boolean {
-  const supportedTypes = [
-    'image/jpeg',
-    'image/jpg',
-    'image/png',
-    'image/webp',
-    'image/gif',
-  ]
-  return supportedTypes.includes(mimeType.toLowerCase())
 }
 
 const MAX_RETRIES = 2
