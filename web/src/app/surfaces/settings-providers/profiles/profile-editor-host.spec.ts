@@ -407,6 +407,29 @@ describe('qt-profile-editor-host', () => {
     });
   });
 
+  // The sentences React writes with JSX entities, which the census cannot match (web/port/L22/divergences.md).
+  it('says each note of the forms in full', async () => {
+    const bed = await openNew('connection', 'OPENAI');
+    for (const said of [
+      ", so it can only continue that character's line. Unticked, the same instruction is given in prose and the model is left to begin the turn itself — the default, and quite enough for any modern model. Tick it only for a weaker model that insists on speaking for the whole company; never for one that refuses an opened turn, swallows its reasoning behind one, or answers it with gibberish.",
+      "A class is the measure of a model's hat — how much it can hold at once — and says nothing of the head beneath it.",
+    ]) {
+      expect(words()).toContain(said);
+    }
+    expect([...field<HTMLSelectElement>('Tool format').options].map((one) => one.textContent?.trim())).toContain('Simple JSON (<tool_call>…)');
+    choose('Transport *', 'courier');
+    await bed.until(() =>
+      expect(words()).toContain(
+        "After the character's first paste-back in a chat, render only what's new since the last reply — the desktop LLM remembers the rest. The bubble still keeps a full-context fallback you can swap to if your destination LLM has lost the conversation.",
+      ),
+    );
+    expect(words()).toContain(
+      "The Courier does not expose tools, web search, or image uploads. Memories, character manifestos, scene state, and wardrobe context are all still bundled into the prompt as normal — the external LLM just doesn't have any way to call back into Quilltap.",
+    );
+    bed.instance.openNew('embedding', { provider: 'VECTORY' });
+    await bed.until(() => expect(words()).toContain("Leave empty to use the model's default dimensions"));
+  });
+
   it('shows the load error with Retry in place of the provider picker, and Retry brings the catalogue', async () => {
     let answers = 0;
     const { until } = await openNew('image', undefined, {

@@ -43,6 +43,7 @@ describe('qt-lora-list-editor', () => {
   it('writes a row’s source, strength and trigger phrase, and takes a row away', async () => {
     const { changes } = await open([{ source: 'a/b', scale: 1 }, { source: 'c/d', scale: 0.5, triggerPhrase: 'hush' }]);
     expect(words()).toContain('Strength — 0.50');
+    expect(words()).toContain("0 to 2; this model's own default is 1.");
     type(document.querySelector<HTMLInputElement>('#lora-source-1')!, 'c/e');
     type(document.querySelector<HTMLInputElement>('#lora-scale-0')!, '1.5');
     type(document.querySelector<HTMLInputElement>('#lora-trigger-1')!, '');

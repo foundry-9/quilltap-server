@@ -143,6 +143,9 @@ describe('qt-plugins-card', () => {
     it('says which plugin could not be checked, and not that all are up to date (#587)', async () => {
       const { until } = await view({ failed: [{ packageName: NAME, pluginTitle: 'Demo Plugin', currentVersion: '1.0.0', error: 'npm is at lunch' }] });
       await until(() => expect(words()).toContain('Demo Plugin (v1.0.0): npm is at lunch'));
+      expect(words()).toContain(
+        "npm would not answer for these, so whether a newer version waits for them is anyone's guess. Try Check for Updates again presently.",
+      );
       expect(words()).not.toContain('All Plugins Up to Date');
     });
 
@@ -212,6 +215,7 @@ describe('qt-plugins-card', () => {
       const bed = await open({ routes: { [SEARCH]: { results: [GEARBOX, { ...GEARBOX, name: NAME }] }, [INSTALL]: answer } });
       button('Browse npm').click();
       await bed.until(() => expect(words()).toContain('Search for Plugins'));
+      expect(words()).toContain('plugins start with "qtap-plugin-".');
       type(document.querySelector<HTMLInputElement>('[aria-label="Search npm plugins"]')!, ' gears ');
       button('Search').click();
       await bed.until(() => expect(words()).toContain('by A. Cog'));
