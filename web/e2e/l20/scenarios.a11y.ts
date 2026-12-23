@@ -31,6 +31,15 @@ const KNOWN: readonly KnownFinding[] = [
     ui: 'both',
     reason: 'React draws an owner with nothing on their shelf in the secondary colour at 60% opacity (`ScenarioBrowserDialog.tsx`), and Angular keeps its markup until both change; reported by L20.',
   },
+  {
+    rule: 'scrollable-region-focusable',
+    target: /max-h-/,
+    state: 'the scenario browser',
+    ui: 'both',
+    sometimes: true,
+    reason:
+      "React's list of scenes scrolls and holds nothing that takes focus (the arrows are the search box's), and Angular keeps its markup until both change; reported by L20. Whether these few scenes overflow it depends on how tall the platform's fonts make a row.",
+  },
 ];
 
 test('the shelf and its editor', async ({ page, ui, instance }) => {
