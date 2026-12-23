@@ -39,6 +39,7 @@ interface BackgroundRoute {
       [fallback]="fallback"
       [min]="min"
       [max]="max"
+      [warning]="queue"
     >
       <ng-container intro>
         In the course of a conversation the house runs a number of small errands that have no need to wait upon one another: the several things a character looks up in a single breath, the notes taken for each person&rsquo;s memory once a turn has closed, and the tidying that follows a fresh summary. This dial sets how many such errands may be abroad at once. The characters themselves still speak strictly in turn; nothing here hurries one of them past another.
@@ -46,18 +47,18 @@ interface BackgroundRoute {
       <ng-container footnote>
         <strong>A word of caution:</strong> a model running on your own machine (Ollama, LM Studio and their kin) generally attends to one request at a time, so extra calls merely wait in its queue, or slow one another down; for such a model, set this to 1. A hosted provider with strict rate limits may also refuse a crowd; if memories begin to go missing to rate-limit errors, turn this down. This is a separate dial from Character Generation, which paces the long batches Aurora sends when building a character.
       </ng-container>
-      <div warning class="contents">
-        @if (localModel(dial.data()); as route) {
-          @if (dial.entered() > 1) {
-            <div class="qt-alert-warning" role="status">
-              <p class="qt-text-small">
-                <strong>Mind the queue:</strong> your background model, {{ nameOf(route) }}, runs on your own machine. If its server answers one request at a time, {{ dial.entered() }} calls sent together will wait in its queue and may run out of time. Set this to 1 unless you have given that server several slots.
-              </p>
-            </div>
-          }
-        }
-      </div>
     </qt-instance-number-setting>
+    <ng-template #queue>
+      @if (localModel(dial.data()); as route) {
+        @if (dial.entered() > 1) {
+          <div class="qt-alert-warning" role="status">
+            <p class="qt-text-small">
+              <strong>Mind the queue:</strong> your background model, {{ nameOf(route) }}, runs on your own machine. If its server answers one request at a time, {{ dial.entered() }} calls sent together will wait in its queue and may run out of time. Set this to 1 unless you have given that server several slots.
+            </p>
+          </div>
+        }
+      }
+    </ng-template>
   `,
 })
 export class ChatParallelCallsCard {

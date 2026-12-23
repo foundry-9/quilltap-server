@@ -62,7 +62,7 @@ import { EMPTY_PROMPT, type PromptForm } from './prompt-template';
         </div>
 
         <div>
-          <p class="qt-label mb-1">Content <span class="qt-text-destructive">*</span></p>
+          <div class="qt-label mb-1">Content <span class="qt-text-destructive">*</span></div>
           <p class="qt-text-xs mb-2">
             Markdown is supported. Toggle the source view from the toolbar if you want to see or edit the raw markdown.
           </p>

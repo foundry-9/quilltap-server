@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal, type TemplateRef } from '@angular/core';
 import { QueryClient, injectMutation, injectQuery } from '@tanstack/angular-query';
 
 import { getErrorMessage } from '@/lib/error-utils';
@@ -23,8 +24,8 @@ type Document = Record<string, unknown>;
  * back.
  *
  * Projected: `[intro]`, the paragraph above; `[footnote]`, the small print
- * beneath; `[warning]`, a warning for the value in the field, which reads
- * `entered()` and `data()` through a template reference.
+ * beneath. A warning for the value in the field is a template passed as
+ * `warning`, which reads `entered()` and `data()` through a template reference.
  *
  * @example
  * <qt-instance-number-setting
@@ -39,7 +40,7 @@ type Document = Record<string, unknown>;
 @Component({
   selector: 'qt-instance-number-setting',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CONTROLLED],
+  imports: [CONTROLLED, NgTemplateOutlet],
   host: { class: 'block' },
   template: `
     @if (query.isLoading()) {
@@ -69,7 +70,9 @@ type Document = Record<string, unknown>;
           <p class="qt-text-xs qt-text-secondary mt-1"><ng-content select="[footnote]" /></p>
         </div>
 
-        <ng-content select="[warning]" />
+        @if (warning(); as shown) {
+          <ng-container [ngTemplateOutlet]="shown" />
+        }
 
         @if (error(); as message) {
           <p class="qt-text-small qt-text-destructive">{{ message }}</p>
@@ -99,6 +102,8 @@ export class InstanceNumberSetting {
   readonly label = input.required<string>();
   /** The word after the field: "days", "turns". */
   readonly unit = input.required<string>();
+  /** What to warn of, given the value in the field. */
+  readonly warning = input<TemplateRef<unknown>>();
 
   private readonly queryClient = inject(QueryClient);
   private readonly toasts = inject(ToastService);

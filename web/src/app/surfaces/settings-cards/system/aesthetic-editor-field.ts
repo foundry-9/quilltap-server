@@ -39,7 +39,7 @@ export interface AestheticAutosave {
   template: `
     <div class="space-y-2">
       <div>
-        <p class="qt-label">{{ label() }}</p>
+        <div class="qt-label">{{ label() }}</div>
         @if (description()) {
           <p class="qt-text-small qt-text-muted">{{ description() }}</p>
         }

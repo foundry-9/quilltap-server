@@ -68,8 +68,7 @@ function clamp(value: number, { min, max }: Bounds): number {
 
             <div [class]="dial">
               <label class="qt-text-label block mb-2" [attr.for]="id + '-window'">
-                Sliding Window Size
-                <span class="qt-text-xs qt-text-secondary ml-2">({{ windowSize.value() }} messages)</span>
+                Sliding Window Size<span class="qt-text-xs qt-text-secondary ml-2">({{ windowSize.value() }} messages)</span>
               </label>
               <input
                 type="range"
@@ -91,8 +90,7 @@ function clamp(value: number, { min, max }: Bounds): number {
 
             <div [class]="dial">
               <label class="qt-text-label block mb-2" [attr.for]="id + '-compression'">
-                History Compression Target
-                <span class="qt-text-xs qt-text-secondary ml-2">(~{{ target.value() }} tokens)</span>
+                History Compression Target<span class="qt-text-xs qt-text-secondary ml-2">(~{{ target.value() }} tokens)</span>
               </label>
               <input
                 type="range"
@@ -115,8 +113,7 @@ function clamp(value: number, { min, max }: Bounds): number {
 
             <div [class]="dial">
               <label class="qt-text-label block mb-2" [attr.for]="id + '-project-context'">
-                Project Context Re-injection
-                <span class="qt-text-xs qt-text-secondary ml-2">(every {{ interval.value() === 0 ? 'never' : interval.value() + ' messages' }})</span>
+                Project Context Re-injection<span class="qt-text-xs qt-text-secondary ml-2">(every {{ interval.value() === 0 ? 'never' : interval.value() + ' messages' }})</span>
               </label>
               <input
                 type="range"
