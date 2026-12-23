@@ -214,7 +214,7 @@ test('the toolbar over the words sets them, in each dialog', async ({ page, inst
     await body.click();
     await dialog.getByRole('button', { name: 'Bold', exact: true }).click();
     await page.keyboard.type('Hark');
-    await expect(body.locator('strong')).toHaveText('Hark');
+    await expect(body.getByRole('strong')).toHaveText('Hark');
     // The source is the same words, and what is written there is written in the editor.
     await dialog.getByRole('button', { name: 'Edit markdown source', exact: true }).click();
     const source = dialog.getByRole('textbox', { name: `${words} (markdown source)`, exact: true });
