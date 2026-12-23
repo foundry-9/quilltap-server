@@ -26,7 +26,7 @@ const KNOWN: readonly KnownFinding[] = [
     ui: 'react',
     rule: 'label-content-name-mismatch',
     target: /qt-formatting-/,
-    reason: "React's formatting toolbar has buttons (H1 to H6, the ordered list) whose visible text axe does not find in their names. The Angular editor's toolbar is L8's to build.",
+    reason: "React's formatting toolbar has buttons (H1 to H6, the ordered list) whose visible text axe does not find in their names. Angular's names begin with it.",
   },
   {
     state: 'the inspector',

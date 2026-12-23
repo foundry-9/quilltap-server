@@ -35,7 +35,7 @@ const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }
       ],
     },
   ],
-  'components/chat/hooks/documentModeApi.ts': [
+  'lib/ui/document-mode/chat-document-api.ts': [
     {
       route: '/api/v1/chats/[id]',
       actions: ['open-documents', 'read-document', 'resolve-document', 'open-document', 'close-document', 'rename-document', 'delete-document'],
@@ -48,7 +48,7 @@ const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }
   'components/settings/connection-profiles/ModelManagerModal.tsx': [{ route: '/api/v1/models', actions: ['load', 'unload', 'download', 'remove'] }],
   'components/settings/embedding-profiles/ProfileList.tsx': [{ route: '/api/v1/embedding-profiles/[id]', actions: ['refit', 'reindex'] }],
   'components/wardrobe/WardrobeTransferDialog.tsx': [{ route: '/api/v1/wardrobe', actions: ['move-to-tier', 'copy-to-tier'] }],
-  'components/workspace/StandaloneDocumentView.tsx': [
+  'lib/ui/document-mode/standalone-document-api.ts': [
     { route: '/api/v1/documents', actions: ['write-document', 'read-document', 'open-document', 'rename-document', 'delete-document'] },
   ],
   'lib/library/source.ts': [

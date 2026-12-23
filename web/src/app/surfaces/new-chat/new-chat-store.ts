@@ -242,14 +242,6 @@ export class NewChatStore {
   /** Every seat the operator plays, in cast order. */
   readonly playedSeats = computed(() => this.cast().filter((sc) => sc.controlledBy === 'user'));
 
-  /**
-   * How many times the scenario text was replaced from outside its editor (a
-   * scene from the Host, a preset picked in its place). The editor owns its
-   * text while it is typed in, so the form asks for the new text on a change
-   * of this.
-   */
-  readonly scenarioRevision = signal(0);
-
   private readonly creation = injectMutation(() => ({
     mutationFn: (body: Record<string, unknown>) =>
       apiFetch<{ chat: { id: string } }>('/api/v1/chats', {
@@ -476,7 +468,6 @@ export class NewChatStore {
   /** Pick a preset and clear the notes it replaces. */
   replaceScenario(selection: ScenarioSelection, notes = ''): void {
     this.changes.update((prev) => ({ ...prev, scenario: { selection, notes } }));
-    this.scenarioRevision.update((n) => n + 1);
   }
 
   /** "Use this scene" in the Scenario Builder: the text becomes the custom scenario. */

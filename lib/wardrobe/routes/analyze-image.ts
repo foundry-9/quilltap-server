@@ -20,6 +20,7 @@ import { successResponse, badRequest, serverError } from '@/lib/api/responses'
 import { analyzeImageForWardrobeItems } from '@/lib/wardrobe/image-analysis'
 import { listVisionProfiles, resolveVisionProfile } from '@/lib/llm/vision-request'
 import { getErrorMessage } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
 
 const analyzeImageSchema = z.object({
   image: z.string().min(1, 'Image data is required'),
@@ -99,12 +100,12 @@ export async function handleAnalyzeImage(req: Request, { repos, user }: RequestC
       logger.warn('[Wardrobe Image Analysis API] Analysis failed with user-facing error', {
         error: message,
       })
-      return badRequest(message)
+      return badRequest(publicErrorMessage(error))
     }
 
     logger.error('[Wardrobe Image Analysis API] Analysis failed', {},
       error instanceof Error ? error : new Error(String(error))
     )
-    return serverError(message)
+    return serverError(publicErrorMessage(error, 'Image analysis failed'))
   }
 }

@@ -38,6 +38,7 @@
 import { checkExportShape, type ProviderPlugin } from '@quilltap/plugin-sdk';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { withTimeout } from '@/lib/promise-timeout';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -518,7 +519,7 @@ export async function syncRegistries(): Promise<PluginLoadFailure[]> {
     } catch (error) {
       const message = getErrorMessage(error);
       logger.error('Failed to load plugin module', { context: CONTEXT, plugin: name, error: message });
-      failures.push({ plugin: name, error: `Failed to load plugin module: ${message}` });
+      failures.push({ plugin: name, error: `Failed to load plugin module: ${publicErrorMessage(error)}` });
     }
     modules.set(name, pluginModule);
     return pluginModule;
@@ -701,7 +702,7 @@ async function performThemeOnlyLoad(): Promise<PluginInitializationResult> {
     logger.info('Themes loaded; plugins load once the saved on/off choices can be read', { context: CONTEXT });
   } catch (error) {
     logger.error('Failed to load themes in a theme-only load', { context: CONTEXT, error: getErrorMessage(error) });
-    result.errors.push({ plugin: 'system', error: getErrorMessage(error) });
+    result.errors.push({ plugin: 'system', error: publicErrorMessage(error) });
   }
   return result;
 }
@@ -767,7 +768,7 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
       themesOnly.success = false;
       themesOnly.errors.push({
         plugin: 'system',
-        error: `The saved plugin on/off choices could not be read, so no plugin was loaded: ${getErrorMessage(error)}`,
+        error: `The saved plugin on/off choices could not be read, so no plugin was loaded: ${publicErrorMessage(error)}`,
       });
       return themesOnly;
     }
@@ -809,7 +810,7 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
     } catch (error) {
       const errorMsg = getErrorMessage(error);
       logger.error('Failed to initialize file storage manager', { context: CONTEXT, error: errorMsg });
-      result.warnings.push({ plugin: 'file-storage', warnings: [`File storage initialization failed: ${errorMsg}`] });
+      result.warnings.push({ plugin: 'file-storage', warnings: [`File storage initialization failed: ${publicErrorMessage(error)}`] });
     }
 
     // Initialized only once every registry is filled, so a second caller never
@@ -830,7 +831,7 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
   } catch (error) {
     logger.error('Failed to initialize plugin system', { context: CONTEXT, error: getErrorMessage(error) });
     result.success = false;
-    result.errors.push({ plugin: 'system', error: getErrorMessage(error) });
+    result.errors.push({ plugin: 'system', error: publicErrorMessage(error) });
     return result;
   }
 }

@@ -5,8 +5,8 @@ import { DIAGRAM_FILE_DRAWER } from './doors';
 /**
  * A diagram file (`.svg`, `.mmd`, `.dot`) read-only: the port of
  * `DiagramFileView` (`components/files/FilePreview/DiagramFileView.tsx`). The
- * drawing is lane L8's (`DIAGRAM_FILE_DRAWER`), in the Clean style: a file has
- * no authoring character to take a style from.
+ * drawing is `DIAGRAM_FILE_DRAWER`'s (`surfaces/document/diagrams/`), in the
+ * Clean style: a file has no authoring character to take a style from.
  */
 @Component({
   selector: 'qt-diagram-file-view',

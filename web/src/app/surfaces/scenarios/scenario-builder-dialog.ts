@@ -7,7 +7,6 @@ import {
   input,
   output,
   signal,
-  viewChild,
 } from '@angular/core';
 import { injectQuery } from '@tanstack/angular-query';
 
@@ -30,8 +29,8 @@ import { injectAgentStreamRun } from '../../data/agent-stream-run';
 import { injectConnectionProfiles } from '../../data/profiles';
 import { AgentRunProgress } from '../../ui/agent-run-progress';
 import { Icon } from '../../ui/icon';
+import { MarkdownField } from '../../ui/markdown-field';
 import { Modal, ModalFooter } from '../../ui/modal';
-import { AtlasMarkdownField } from '../atlas/atlas-markdown-field';
 import { SaveScenarioDialog } from './save-scenario-dialog';
 
 /** What the dialog reads of a connection profile's row. */
@@ -70,7 +69,7 @@ interface ProfileRow {
 @Component({
   selector: 'qt-scenario-builder-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AgentRunProgress, AtlasMarkdownField, Icon, Modal, ModalFooter, SaveScenarioDialog],
+  imports: [AgentRunProgress, Icon, MarkdownField, Modal, ModalFooter, SaveScenarioDialog],
   host: { class: 'contents' },
   template: `
     <qt-modal
@@ -163,7 +162,7 @@ interface ProfileRow {
 
           <div>
             <span class="qt-label mb-1 block">Further details (optional)</span>
-            <qt-atlas-markdown-field
+            <qt-markdown-field
               ariaLabel="Further details"
               minHeight="4rem"
               [value]="details()"
@@ -222,15 +221,12 @@ interface ProfileRow {
 
       @if (view() === 'review') {
         <div class="space-y-4">
-          <!-- The field owns its text once it is drawn, so each new scene gets a new one. -->
-          @for (scene of [sceneNumber()]; track scene) {
-            <qt-atlas-markdown-field
-              ariaLabel="The scene"
-              minHeight="12rem"
-              [value]="draft() ?? ''"
-              (changed)="draft.set($event)"
-            />
-          }
+          <qt-markdown-field
+            ariaLabel="The scene"
+            minHeight="12rem"
+            [value]="draft() ?? ''"
+            (changed)="draft.set($event)"
+          />
           <div>
             <label for="scenario-builder-revision" class="qt-label mb-1 block">Revise</label>
             <div class="flex gap-2">
@@ -360,11 +356,9 @@ export class ScenarioBuilderDialog implements OnInit {
   /** Null until the operator picks: the default profile, else the first with tools, stands in. */
   protected readonly chosenProfileId = signal<string | null>(null);
   protected readonly draft = signal<string | null>(null);
-  protected readonly sceneNumber = signal(0);
   protected readonly revision = signal('');
   /** The Save dialog is open. */
   protected readonly saving = signal(false);
-  private readonly field = viewChild(AtlasMarkdownField);
 
   protected readonly profileId = computed(() => this.chosenProfileId() ?? pickToolProfileId(this.profiles()));
   protected readonly profile = computed(() => this.profiles().find((p) => p.id === this.profileId()) ?? null);
@@ -394,7 +388,6 @@ export class ScenarioBuilderDialog implements OnInit {
   }
 
   protected async start(revise?: { priorDraft: string; revision: string }): Promise<void> {
-    this.field()?.flush();
     const connectionProfileId = this.profileId();
     if (!connectionProfileId) return;
     const scene = await this.runner.run({
@@ -411,12 +404,10 @@ export class ScenarioBuilderDialog implements OnInit {
     });
     if (scene === null) return;
     this.draft.set(scene);
-    this.sceneNumber.update((n) => n + 1);
     this.revision.set('');
   }
 
   protected revise(): void {
-    this.field()?.flush();
     void this.start({ priorDraft: this.draft() ?? '', revision: this.revision().trim() });
   }
 
@@ -427,12 +418,10 @@ export class ScenarioBuilderDialog implements OnInit {
   }
 
   protected openSave(): void {
-    this.field()?.flush();
     this.saving.set(true);
   }
 
   protected use(): void {
-    this.field()?.flush();
     const scene = this.draft();
     if (scene === null) return;
     this.used.emit(scene);

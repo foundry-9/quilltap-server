@@ -14,9 +14,12 @@
  * @module components/chat/markdown-source-lines
  */
 
-import { createEditor, $getRoot, type Klass, type LexicalNode } from 'lexical'
+import type { Klass, LexicalNode } from 'lexical'
 import { COMPOSER_NODES } from '@/components/chat/lexical/nodes'
 import { $importComposerMarkdown } from '@/components/chat/lexical/plugins/MarkdownBridgePlugin'
+import { blockIndexForLine } from '@/lib/editor/markdown-source-lines'
+
+export { frontmatterLineCount } from '@/lib/editor/markdown-source-lines'
 
 /**
  * The nodes Document Mode's Markdown editor registers: the shared rich-text
@@ -24,38 +27,11 @@ import { $importComposerMarkdown } from '@/components/chat/lexical/plugins/Markd
  */
 export const DOCUMENT_EDITOR_NODES: ReadonlyArray<Klass<LexicalNode>> = COMPOSER_NODES
 
-/** How many lines a frontmatter block (`---` … `---\n`) occupies; 0 for none. */
-export function frontmatterLineCount(rawBlock: string | null): number {
-  if (!rawBlock) return 0
-  let lines = 0
-  for (let i = rawBlock.indexOf('\n'); i !== -1; i = rawBlock.indexOf('\n', i + 1)) lines++
-  // A block that ends the file without a trailing newline still fills its last line.
-  return rawBlock.endsWith('\n') ? lines : lines + 1
-}
-
 /**
  * The 0-based index of the top-level block that 1-based `bodyLine` of
- * `markdown` imports into. A line before the first (frontmatter, or 0) is
- * block 0; a line past the end is the last block.
+ * `markdown` imports into (`blockIndexForLine`), by the pane's own nodes and
+ * importer.
  */
 export function markdownBlockIndexForLine(markdown: string, bodyLine: number): number {
-  if (!Number.isFinite(bodyLine) || bodyLine <= 1) return 0
-  const prefix = markdown.split('\n').slice(0, Math.floor(bodyLine)).join('\n')
-
-  const editor = createEditor({
-    namespace: 'DocumentSourceLines',
-    nodes: [...DOCUMENT_EDITOR_NODES],
-    onError: (error: Error) => {
-      console.warn('[markdown-source-lines] Import failed', { message: error.message })
-    },
-  })
-  let count = 0
-  editor.update(() => {
-    $getRoot().clear()
-    $importComposerMarkdown(editor, prefix)
-  }, { discrete: true })
-  editor.getEditorState().read(() => {
-    count = $getRoot().getChildrenSize()
-  })
-  return Math.max(0, count - 1)
+  return blockIndexForLine(markdown, bodyLine, DOCUMENT_EDITOR_NODES, $importComposerMarkdown)
 }

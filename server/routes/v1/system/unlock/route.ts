@@ -16,6 +16,7 @@
 
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { logger } from '@/lib/logger';
+import { startupFailureText } from '@/lib/startup/failure-text';
 import { badRequest, errorResponse, serverError, successResponse, unauthorized, type ApiResponse } from '@/lib/api/responses';
 import {
   unlockRetryAfterSeconds,
@@ -28,6 +29,7 @@ import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
 import { createContextFreeHandler } from '@/lib/api/middleware';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 const unlockLogger = logger.child({ module: 'api-unlock' });
 
@@ -108,7 +110,7 @@ async function runUnlockAction(
       action,
       error: getErrorMessage(error),
     });
-    return serverError(getErrorMessage(error, 'Internal server error'));
+    return serverError(publicErrorMessage(error, 'Internal server error'));
   }
 }
 
@@ -444,11 +446,12 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
           error: getErrorMessage(err),
         });
         startupState.setPhase('failed');
-        startupState.setError(getErrorMessage(err));
+        const told = startupFailureText(err, 'after the unlock');
+        startupState.setError(told);
         startupProgress.publish({
           rawLabel: 'subsystem:errored',
           level: 'error',
-          detail: getErrorMessage(err),
+          detail: told,
         });
       }
     });
@@ -532,7 +535,7 @@ async function handleChangePassphrase(body: Record<string, unknown>): Promise<Ap
         {
           fileId: '',
           filename: '(all archives)',
-          reason: getErrorMessage(error),
+          reason: publicErrorMessage(error),
         },
       ],
     };

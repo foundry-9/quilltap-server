@@ -4,6 +4,7 @@ import type { ComponentFixture } from '@angular/core/testing';
 import type { Scenario, ScenarioEditorInput, ScenarioWriteResult } from '@/lib/ui/scenario/scenario-file';
 
 import { clearBody, mount, settle } from '../../testing/dom';
+import { configureQueryTestBed, createTestQueryClient, routedFetch } from '../../testing/query-harness';
 import { ScenarioEditorModal } from './scenario-editor-modal';
 import { button, labelled, pageText, scenario, sees, type } from './testing';
 
@@ -29,10 +30,20 @@ const body = () => document.querySelector<HTMLElement>('[role="textbox"][aria-la
 const alert = () => document.querySelector('[role="alert"]')?.textContent?.trim();
 
 beforeEach(() => {
+  withServer();
   ({ fixture } = mount(Host));
   host = fixture.componentInstance;
 });
-afterEach(clearBody);
+afterEach(() => {
+  clearBody();
+  vi.unstubAllGlobals();
+});
+
+/** The field's toolbar reads the chat settings. */
+function withServer(): void {
+  vi.stubGlobal('fetch', routedFetch({ 'GET /api/v1/settings/chat': {} }).fetchImpl);
+  configureQueryTestBed(createTestQueryClient());
+}
 
 async function open(which: Scenario | null) {
   host.open.set({ scenario: which });
@@ -76,7 +87,8 @@ describe('ScenarioEditorModal', () => {
     expect(alert()).toBe('Scenario body cannot be empty.');
     clearBody();
 
-    ({ fixture } = mount(Host));
+    withServer();
+  ({ fixture } = mount(Host));
     host = fixture.componentInstance;
     await open(scenario({ name: ' ' }));
     button('Save changes').click();

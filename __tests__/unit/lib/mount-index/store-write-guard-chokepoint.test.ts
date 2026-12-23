@@ -54,7 +54,7 @@ const GUARDED: Record<string, string[]> = {
     'deleteDatabaseFolder',
     'moveDatabaseFolder',
   ],
-  'lib/documents/core/write.ts': ['writeDocument', 'ensureDocument'],
+  'lib/documents/core/write.ts': ['writeDocument', 'createDocument', 'ensureDocument'],
   'lib/documents/core/move.ts': ['renameDocument'],
   'lib/documents/core/delete.ts': ['deleteDocument'],
   'lib/mount-index/link-groups.ts': ['unlinkFileFromGroup'],

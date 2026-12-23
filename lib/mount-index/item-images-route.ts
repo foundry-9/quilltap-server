@@ -57,7 +57,7 @@ import {
   itemImagesContainerQuerySchema,
   itemImagesGenerateBodySchema,
 } from '@/lib/api/contract/schemas/item-families';
-import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 type Params = { itemId: string };
 
@@ -271,7 +271,7 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
     try {
       validateImageFile(file);
     } catch (error) {
-      return badRequest(getErrorMessage(error, 'Invalid image'));
+      return badRequest(publicErrorMessage(error, 'Invalid image'));
     }
     const uploadKind = uploadKindSchema.safeParse(form.get('kind') ?? undefined);
     if (!uploadKind.success) return badRequest('kind must be "uploaded" or "imported"');

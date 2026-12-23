@@ -23,10 +23,10 @@ const BOTH = "React's markup, which Angular draws the same; it is a React fix fi
 const KNOWN: readonly KnownFinding[] = [
   {
     state: 'the form with no name',
-    ui: 'react',
+    ui: 'both',
     rule: 'label-content-name-mismatch',
     target: /qt-formatting-button/,
-    reason: "The formatting toolbar's own buttons (H1, 1.), in every Markdown field React draws; Angular has no toolbar until L8.",
+    reason: "The Markdown field's toolbar: a button reading \"H1\" is named \"Heading 1 (H1)\", in both UIs (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).",
   },
   {
     state: 'the optimizer, a proposal',

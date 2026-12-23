@@ -26,7 +26,15 @@ export const STANDALONE_DIR = join(PROJECT_ROOT, 'dist', 'standalone');
 /** The temporary production install's folder name begins with this, so a path to it can be found in the tree. */
 export const INSTALL_DIR_PREFIX = 'quilltap-production-install-';
 
-const isJunk = (name) => name === '.DS_Store' || name === 'node_modules' || name === '.cache';
+/**
+ * A source map, by its file's name. A build writes them for whoever works on
+ * the code (`vite.config.mts`); nothing opens one at run time, and the tree
+ * holds none. A built file may still end by naming its map: Node reads that
+ * line only under `--enable-source-maps`, and does without the file.
+ */
+export const isSourceMap = (path) => path.endsWith('.map');
+
+const isJunk = (name) => name === '.DS_Store' || name === 'node_modules' || name === '.cache' || isSourceMap(name);
 
 /**
  * The application's own files the running server reads relative to its working
@@ -197,7 +205,7 @@ function matchesFilesPattern(path, pattern) {
  * no prebuilt binary).
  */
 export function shipsPackageFile(path, files) {
-  if (/\.(?:map|d\.ts|d\.mts)$/.test(path)) return false;
+  if (isSourceMap(path) || /\.d\.m?ts$/.test(path)) return false;
   if (path.startsWith('build/') && /(?:^|\/)(?:obj\.target|\.deps|node_modules|Makefile|config\.gypi)(?:\/|$)|\.mk$|\.Makefile$/.test(path)) return false;
   return files === undefined || files.some((pattern) => matchesFilesPattern(path, pattern));
 }

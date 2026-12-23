@@ -23,6 +23,7 @@ import { badRequest, errorResponse, serverError, successResponse, created, type 
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { API } from '@/lib/api/contract';
 import { toError } from '@/lib/error-utils';
+import { publicErrorMessage, withoutDiskPaths } from '@/lib/public-error-text';
 
 
 // ============================================================================
@@ -153,7 +154,7 @@ async function handleInstall(req: Request, context: any) {
       packageName: validatedData.packageName,
       error: result.error,
     });
-    return badRequest(result.error || 'Failed to install plugin');
+    return badRequest(publicErrorMessage(result.error || 'Failed to install plugin'));
   }
 
   if (result.unchanged) {
@@ -208,7 +209,7 @@ async function handleUninstall(req: Request, context: any) {
       packageName: validatedData.packageName,
       error: result.error,
     });
-    return badRequest(result.error || 'Failed to uninstall plugin');
+    return badRequest(publicErrorMessage(result.error || 'Failed to uninstall plugin'));
   }
 
   logger.info('[Plugins v1] Plugin uninstalled successfully', {
@@ -246,7 +247,7 @@ async function handleReload(context: RequestContext) {
   return successResponse({
     success: result.success,
     stats: result.stats,
-    errors: result.errors,
+    errors: result.errors.map((e) => ({ ...e, error: withoutDiskPaths(e.error) })),
     plugins: state.plugins.map((plugin) => ({
       name: plugin.name,
       version: plugin.version,
@@ -333,7 +334,7 @@ async function handleListPlugins(req: Request, context: RequestContext): Promise
     const plugins = state.plugins.map((plugin) => ({
       ...plugin,
       registryErrors: capabilityErrors.get(plugin.name) ?? [],
-      loadErrors: loadFailures.get(plugin.name) ?? [],
+      loadErrors: (loadFailures.get(plugin.name) ?? []).map((text) => withoutDiskPaths(text)),
     }));
     logger.debug('[Plugins v1] Listing plugins', {
       plugins: plugins.length,
@@ -351,7 +352,7 @@ async function handleListPlugins(req: Request, context: RequestContext): Promise
     return successResponse({
       plugins: filteredPlugins,
       stats: state.stats,
-      errors: state.errors,
+      errors: state.errors.map((e) => ({ ...e, error: withoutDiskPaths(e.error) })),
       count: filteredPlugins.length,
     });
   } catch (error) {

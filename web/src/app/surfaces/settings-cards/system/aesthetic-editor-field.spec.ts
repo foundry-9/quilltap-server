@@ -58,7 +58,7 @@ describe('the aesthetic field', () => {
     edit(instance, 'Charcoal.');
     await until(() => expect(sent(requests, 'PUT', URL)).toEqual([{ content: 'Charcoal.' }]));
     expect(run).toHaveBeenCalledTimes(1);
-    expect(element.querySelector('button')).toBeNull();
+    expect([...element.querySelectorAll('button')].filter((one) => one.textContent!.trim() === 'Save')).toEqual([]);
   });
 
   it('stands twice on the Default Aesthetics card, for the scene and the figures', async () => {

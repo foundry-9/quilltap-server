@@ -16,6 +16,7 @@ import {
   type DocumentSaverOptions,
   type DocumentWriteOutcome,
 } from '@/components/chat/hooks/document-saver'
+import { conflictCopyPath } from '@/lib/ui/document-mode/document-conflict'
 
 type Doc = { filePath: string; mtime?: number }
 type Saved = { mtime?: number }
@@ -36,6 +37,8 @@ function makeSaver(overrides: Partial<DocumentSaverOptions<Doc, Saved>> = {}) {
     setSaving: jest.fn(),
     onSaved: jest.fn(),
     onConflict: jest.fn(),
+    setConflict: jest.fn(),
+    onCopied: jest.fn(),
     ...overrides,
   }
   const saver = new DocumentSaver<Doc, Saved>(() => options)
@@ -200,11 +203,200 @@ describe('DocumentSaver.save', () => {
       setSaving: () => {},
       onSaved: () => {},
       onConflict: () => {},
+      setConflict: () => {},
+      onCopied: () => {},
     })
     saver.reset('a', false)
     saver.change('b')
     await expect(saver.save()).resolves.toBe(true)
     expect(write).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a conflict (the file changed elsewhere over unsaved text)', () => {
+  /** A store holding `files`, checked by mtime as the real one is, and a saver on `notes.txt` opened at `v0`. */
+  function onStore() {
+    const files = new Map<string, { content: string; mtime: number }>([['notes.txt', { content: 'v0', mtime: 1 }]])
+    let doc: Doc = { filePath: 'notes.txt', mtime: 1 }
+    const holder: { saver?: DocumentSaver<Doc, Saved> } = {}
+    const made = makeSaver({
+      current: () => doc,
+      write: jest.fn(async (current, { content, mtime, copyPath }): Promise<DocumentWriteOutcome<Saved>> => {
+        const path = copyPath ?? current.filePath
+        const held = files.get(path)
+        // A copy is a new file: a name in use is refused whatever time it carries.
+        if (held && copyPath) return { kind: 'conflict' }
+        if (held && mtime !== undefined && held.mtime !== mtime) return { kind: 'conflict' }
+        files.set(path, { content, mtime: (held?.mtime ?? 0) + 1 })
+        return { kind: 'saved', data: { mtime: files.get(path)!.mtime } }
+      }),
+      read: jest.fn(async (current) => ({ ...files.get(current.filePath)! })),
+      onSaved: jest.fn((_content, { mtime }) => { doc = { ...doc, mtime } }),
+      onConflict: jest.fn((_doc, latest, hadLocalEdits) => {
+        doc = { ...doc, mtime: latest.mtime }
+        if (!hadLocalEdits) holder.saver!.reset(latest.content ?? '', false)
+      }),
+    })
+    holder.saver = made.saver
+    const write = (content: string) => files.set('notes.txt', { content, mtime: files.get('notes.txt')!.mtime + 1 })
+    return { ...made, files, elsewhere: write, text: () => files.get('notes.txt')!.content }
+  }
+
+  async function inConflict() {
+    const store = onStore()
+    store.saver.change('mine')
+    store.elsewhere('theirs')
+    await expect(store.saver.save()).resolves.toBe(false)
+    expect(store.saver.inConflict).toBe(true)
+    expect(store.options.setConflict).toHaveBeenLastCalledWith(true)
+    return store
+  }
+
+  it('writes nothing more by itself: not on a blur, a tick, a close, or further typing', async () => {
+    jest.useFakeTimers()
+    const { saver, options, text } = await inConflict()
+    const tries = (options.write as jest.Mock).mock.calls.length
+    saver.flush()
+    saver.change('mine, and more')
+    await jest.advanceTimersByTimeAsync(AUTOSAVE_DEBOUNCE_MS * 3)
+    await expect(saver.save()).resolves.toBe(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('pagehide'))
+    window.dispatchEvent(new Event('pageshow'))
+    await jest.advanceTimersByTimeAsync(0)
+    expect(options.write).toHaveBeenCalledTimes(tries)
+    expect(text()).toBe('theirs')
+    expect(saver.hasUnsavedEdits()).toBe(true)
+  })
+
+  it('mine: writes the pane over theirs, and saving goes on', async () => {
+    const { saver, options, text } = await inConflict()
+    await expect(saver.resolveConflict('mine')).resolves.toBe(true)
+    expect(text()).toBe('mine')
+    expect(options.setConflict).toHaveBeenLastCalledWith(false)
+    saver.change('mine again')
+    await expect(saver.save()).resolves.toBe(true)
+    expect(text()).toBe('mine again')
+  })
+
+  it('mine: asks again when the file has changed once more since', async () => {
+    const { saver, elsewhere, text } = await inConflict()
+    elsewhere('theirs, revised')
+    await expect(saver.resolveConflict('mine')).resolves.toBe(false)
+    expect(saver.inConflict).toBe(true)
+    expect(text()).toBe('theirs, revised')
+  })
+
+  it('mine: writes even where the pane is back at the text it opened with', async () => {
+    const { saver, options, text } = await inConflict()
+    saver.change('v0')
+    await expect(saver.resolveConflict('mine')).resolves.toBe(true)
+    expect(text()).toBe('v0')
+    expect(options.onSaved).toHaveBeenLastCalledWith('v0', { mtime: 3 }, false)
+    expect(saver.inConflict).toBe(false)
+    expect(saver.savedContent).toBe('v0')
+  })
+
+  it('mine: is measured against the version it replaced, for the announcement', async () => {
+    const { saver, options } = await inConflict()
+    await saver.resolveConflict('mine')
+    expect(options.write).toHaveBeenLastCalledWith(expect.anything(), { content: 'mine', saved: 'theirs', mtime: 2, keepalive: false })
+  })
+
+  it('mine: writes nothing where the pane says what they wrote, and is done', async () => {
+    const { saver, options } = await inConflict()
+    saver.change('theirs')
+    const tries = (options.write as jest.Mock).mock.calls.length
+    await expect(saver.resolveConflict('mine')).resolves.toBe(true)
+    expect(options.write).toHaveBeenCalledTimes(tries)
+    expect(options.onSaved).toHaveBeenLastCalledWith('theirs', { mtime: 2 }, false)
+  })
+
+  it('mine: keeps the question when the write is refused, even over the text it opened with', async () => {
+    const { saver, options, text } = await inConflict()
+    saver.change('v0')
+    ;(options.write as jest.Mock).mockResolvedValueOnce({ kind: 'refused', status: 423, body: '' })
+    await expect(saver.resolveConflict('mine')).resolves.toBe(false)
+    expect(saver.inConflict).toBe(true)
+    expect(options.setConflict).toHaveBeenLastCalledWith(true)
+    expect(text()).toBe('theirs')
+    await expect(saver.resolveConflict('mine')).resolves.toBe(true)
+    expect(text()).toBe('v0')
+  })
+
+  it('theirs: takes the text as it stands now, and writes nothing', async () => {
+    const { saver, options, elsewhere, text } = await inConflict()
+    elsewhere('theirs, revised')
+    const tries = (options.write as jest.Mock).mock.calls.length
+    await expect(saver.resolveConflict('theirs')).resolves.toBe(true)
+    expect(saver.savedContent).toBe('theirs, revised')
+    expect(saver.hasUnsavedEdits()).toBe(false)
+    expect(saver.inConflict).toBe(false)
+    expect(options.write).toHaveBeenCalledTimes(tries)
+    expect(text()).toBe('theirs, revised')
+  })
+
+  it('both: files mine under a name nothing has, and takes theirs', async () => {
+    const { saver, options, files, text } = await inConflict()
+    // A file unpacked from an archive can carry any time, this one included.
+    files.set('notes (my copy).txt', { content: 'an older copy', mtime: 0 })
+    await expect(saver.resolveConflict('both')).resolves.toBe(true)
+    expect(files.get('notes (my copy).txt')!.content).toBe('an older copy')
+    expect(files.get('notes (my copy 2).txt')!.content).toBe('mine')
+    expect(options.onCopied).toHaveBeenCalledWith('notes (my copy 2).txt', { mtime: 1 })
+    expect((options.write as jest.Mock).mock.calls.at(-1)![1]).toMatchObject({ copyPath: 'notes (my copy 2).txt', mtime: undefined })
+    expect(text()).toBe('theirs')
+    expect(saver.savedContent).toBe('theirs')
+  })
+
+  it('keeps the question and the edits when the choice does not come off', async () => {
+    const { saver, options } = await inConflict()
+    ;(options.read as jest.Mock).mockResolvedValueOnce(null)
+    await expect(saver.resolveConflict('theirs')).resolves.toBe(false)
+    ;(options.write as jest.Mock).mockResolvedValueOnce({ kind: 'refused', status: 403, body: '' })
+    await expect(saver.resolveConflict('both')).resolves.toBe(false)
+    expect(options.onCopied).not.toHaveBeenCalled()
+    expect(saver.inConflict).toBe(true)
+    expect(saver.hasUnsavedEdits()).toBe(true)
+  })
+
+  it('asks when the stored copy could not be read', async () => {
+    const { saver, options, elsewhere } = onStore()
+    saver.change('mine')
+    elsewhere('theirs')
+    ;(options.read as jest.Mock).mockRejectedValueOnce(new Error('offline'))
+    await expect(saver.save()).resolves.toBe(false)
+    expect(saver.inConflict).toBe(true)
+    // Then the version is read when it is needed.
+    ;(options.read as jest.Mock).mockRejectedValueOnce(new Error('still offline'))
+    await expect(saver.resolveConflict('mine')).resolves.toBe(false)
+    expect(saver.inConflict).toBe(true)
+    await expect(saver.resolveConflict('mine')).resolves.toBe(true)
+    expect(options.write).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ content: 'mine', saved: 'theirs' }))
+  })
+
+  it('asks nothing when only the time of the file moved, or the text is already there', async () => {
+    const { saver, options, elsewhere, text } = onStore()
+    saver.change('mine')
+    elsewhere('v0')
+    await expect(saver.save()).resolves.toBe(true)
+    expect(text()).toBe('mine')
+    saver.change('mine, twice')
+    elsewhere('mine, twice')
+    await expect(saver.save()).resolves.toBe(true)
+    expect(saver.hasUnsavedEdits()).toBe(false)
+    expect(options.setConflict).not.toHaveBeenCalled()
+  })
+})
+
+describe('conflictCopyPath', () => {
+  it.each([
+    ['notes.md', 1, 'notes (my copy).md'],
+    ['a.b/deep/notes.final.md', 2, 'a.b/deep/notes.final (my copy 2).md'],
+    ['a.b/README', 1, 'a.b/README (my copy)'],
+    ['a/.env', 1, 'a/.env (my copy)'],
+  ])('%s, attempt %i', (path, attempt, copy) => {
+    expect(conflictCopyPath(path, attempt)).toBe(copy)
   })
 })
 

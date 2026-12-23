@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, output, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
 
 import { jsonEqual } from '@/lib/query/draft';
 import { placeholderFromHint } from '@/lib/ui/character/prose-fields';
@@ -8,11 +8,11 @@ import { truncateText } from '@/lib/utils/truncate-text';
 
 import { DeleteConfirmPopover } from '../../../ui/delete-confirm-popover';
 import { Icon } from '../../../ui/icon';
+import { MarkdownField } from '../../../ui/markdown-field';
 import { Modal, ModalFooter } from '../../../ui/modal';
 import { ToastService } from '../../../ui/toast.service';
 import { characterRequest, type JsonRequest } from '../character-request';
 import { elementId } from '../element-id';
-import { ProseEditor } from '../fields/prose-editor';
 import { CharacterPageContext } from '../page-context';
 import { SECTION_CARD } from '../section-card';
 
@@ -23,7 +23,7 @@ export type ScenarioSave = (title: string, content: string) => Promise<boolean>;
 @Component({
   selector: 'qt-scenario-editor-modal',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Modal, ModalFooter, ProseEditor],
+  imports: [MarkdownField, Modal, ModalFooter],
   host: { class: 'contents' },
   template: `
     <!-- A stray click must not throw away what was typed (#516). -->
@@ -45,7 +45,7 @@ export type ScenarioSave = (title: string, content: string) => Promise<boolean>;
         <div>
           <span class="block qt-text-label mb-1">{{ hint.label }}</span>
           <p class="text-xs qt-text-secondary mb-2">{{ hint.helper }}</p>
-          <qt-prose-editor
+          <qt-markdown-field
             ariaLabel="Scenario content"
             minHeight="10rem"
             [placeholder]="placeholder"
@@ -81,7 +81,6 @@ export class ScenarioEditorModal implements OnInit {
   protected readonly saving = signal(false);
   protected readonly dirty = computed(() => !jsonEqual({ title: this.title(), content: this.content() }, this.opening()));
   protected readonly canSave = computed(() => !!this.title().trim() && !!this.content().trim() && !this.saving());
-  private readonly editor = viewChild.required(ProseEditor);
 
   ngOnInit(): void {
     const { title, content } = this.editing() ?? { title: '', content: '' };
@@ -91,7 +90,6 @@ export class ScenarioEditorModal implements OnInit {
   }
 
   protected async submit(): Promise<void> {
-    this.editor().flush();
     this.saving.set(true);
     const saved = await this.save()(this.title().trim(), this.content());
     this.saving.set(false);

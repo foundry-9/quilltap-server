@@ -3,8 +3,8 @@
 /**
  * DocumentDiagramEditor — Document Mode's editor for a diagram file (`.svg`,
  * `.mmd`, `.dot`, …; #768): the drawing above, the source below in a plain
- * textarea whose bytes go straight to and from the store, as the plain
- * editor's do.
+ * textarea, which keeps only LF: the first edit of a CRLF file writes it back
+ * with LF, as the plain editor's does.
  *
  * The drawing follows the source a moment after typing stops, so a half-typed
  * line does not flash the "could not be drawn" note at every key. It is drawn

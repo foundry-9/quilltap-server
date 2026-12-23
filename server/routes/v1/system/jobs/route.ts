@@ -11,7 +11,8 @@ import { getQueueStats, getActiveCountsByType, getActivitySnapshot, enqueueOpera
 import { OPERATOR_JOB_PAYLOAD_SCHEMAS, OPERATOR_JOB_TYPES, isOperatorJobType } from '@/lib/schemas/job.types';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
-import { badRequest, created, serverError } from '@/lib/api/responses';
+import { publicJob } from '@/lib/background-jobs/public-job';
+import { badRequest, created, serverFailure } from '@/lib/api/responses';
 import { z } from 'zod';
 
 /**
@@ -69,20 +70,20 @@ export const GET = createContextHandler(async (req: Request, { repos }: RequestC
     // Optionally include recent jobs
     if (includeJobs) {
       // The 50 most recent.
-      response.jobs = await repos.backgroundJobs.findWindow(undefined, { limit: 50 });
+      response.jobs = (await repos.backgroundJobs.findWindow(undefined, { limit: 50 })).map(publicJob);
     }
 
     // If chatId specified, get pending jobs for that chat
     if (chatId) {
       const pendingJobs = await repos.backgroundJobs.findPendingForChat(chatId);
-      response.pendingForChat = pendingJobs;
+      response.pendingForChat = pendingJobs.map(publicJob);
     }
 
     return Response.json(response);
   } catch (error) {
     const errorMessage = getErrorMessage(error);
     logger.error('[System Jobs v1] Error in GET', { error: errorMessage });
-    return serverError(errorMessage);
+    return serverFailure('Failed to read the background jobs', error);
   }
 });
 

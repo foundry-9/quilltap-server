@@ -308,6 +308,7 @@ async function handleWriteDocument(
       mountPoint: data.mountPoint,
       content: data.content,
       mtime: data.mtime,
+      createOnly: data.createOnly,
     },
     STANDALONE_LOG,
   );

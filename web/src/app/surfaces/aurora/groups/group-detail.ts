@@ -1,23 +1,21 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  DestroyRef,
   computed,
   inject,
   input,
   linkedSignal,
   output,
   signal,
-  viewChild,
 } from '@angular/core';
 
 import type { DocumentStore, Group, GroupForm } from '@/lib/groups/group-page';
 import { PROMPT_FIELD_HINTS } from '@/lib/ui/prompt-fields/field-hints';
 
 import { injectOwnerStoreLinks } from '../../../data/owner-store-links';
-import { RichEditor } from '../../../editor/rich-editor';
 import { GlyphEditor, type GlyphEditorChange } from '../../../ui/glyph-editor';
 import { Icon } from '../../../ui/icon';
+import { MarkdownField } from '../../../ui/markdown-field';
 import { PromptFieldLabel } from '../../../ui/prompt-field-label';
 import { NotPortedNotice } from '../../../workspace/doors';
 import { HistoryCard } from '../../salon-keeping/history-card';
@@ -28,8 +26,6 @@ import { injectGroupMembers } from './group-members-data';
 import { GroupScenariosCard } from './group-scenarios-card';
 
 let nextGroupDetailId = 0;
-/** How long the editor rests before the draft takes its Markdown: React's bridge waits the same. */
-const EDITOR_REST_MS = 16;
 
 /**
  * A group's page: its form, saved with a button, and the cards for what
@@ -38,13 +34,13 @@ const EDITOR_REST_MS = 16;
  * tab. The parent makes a new one for each group, so no draft is carried from
  * one to the next.
  *
- * One piece of the page is another lane's and is not drawn yet
- * (`web/port/L10/divergences.md`): the instructions field's toolbar (L8). The Group State button says its editor (L6) is not ported.
+ * One piece of the page is another lane's (`web/port/L10/divergences.md`): the
+ * Group State button says its editor (L6) is not ported.
  */
 @Component({
   selector: 'qt-group-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [GlyphEditor, GroupLinkedStoresCard, GroupMembersCard, GroupScenariosCard, HistoryCard, Icon, PromptFieldLabel, RichEditor],
+  imports: [GlyphEditor, GroupLinkedStoresCard, GroupMembersCard, GroupScenariosCard, HistoryCard, Icon, MarkdownField, PromptFieldLabel],
   host: { class: 'contents' },
   template: `
     @if (detail.loading()) {
@@ -104,25 +100,12 @@ const EDITOR_REST_MS = 16;
           <!-- The group's standing prompt. -->
           <div>
             <qt-prompt-field-label [hint]="instructionsHint" optional />
-            <div
-              class="rounded-lg border qt-border-default qt-bg-card qt-shadow-sm overflow-clip focus-within:outline-none focus-within:ring-2 focus-within:ring-ring"
-              role="group"
-              aria-label="Group instructions"
-            >
-              <div class="qt-doc-editor-with-gutter">
-                <div class="flex-1">
-                  <div class="relative">
-                    <qt-rich-editor
-                      ariaLabel="Group instructions"
-                      minHeight="14rem"
-                      lineHeight="1.6"
-                      [value]="instructionsAtLoad() ?? ''"
-                      (changed)="onInstructionsEdited()"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
+            <qt-markdown-field
+              ariaLabel="Group instructions"
+              minHeight="14rem"
+              [value]="instructionsAtLoad() ?? ''"
+              (changed)="edit({ instructions: $event })"
+            />
           </div>
 
           <div>
@@ -236,13 +219,6 @@ export class GroupDetail {
     computation: (group, previous) => previous?.value ?? (group ? (group.instructions ?? '') : null),
   });
 
-  private readonly editor = viewChild(RichEditor);
-  private editorTimer: ReturnType<typeof setTimeout> | null = null;
-
-  constructor() {
-    inject(DestroyRef).onDestroy(() => this.stopEditorTimer());
-  }
-
   protected edit(patch: Partial<GroupForm>): void {
     this.detail.form.update((form) => ({ ...form, ...patch }));
   }
@@ -254,26 +230,8 @@ export class GroupDetail {
     });
   }
 
-  protected onInstructionsEdited(): void {
-    this.stopEditorTimer();
-    this.editorTimer = setTimeout(() => this.takeInstructions(), EDITOR_REST_MS);
-  }
-
   protected async save(event: Event): Promise<void> {
     event.preventDefault();
-    // An edit still resting goes with this save.
-    if (this.editorTimer !== null) this.takeInstructions();
     await this.detail.save();
-  }
-
-  private takeInstructions(): void {
-    this.stopEditorTimer();
-    const editor = this.editor();
-    if (editor) this.edit({ instructions: editor.getMarkdown() });
-  }
-
-  private stopEditorTimer(): void {
-    if (this.editorTimer !== null) clearTimeout(this.editorTimer);
-    this.editorTimer = null;
   }
 }

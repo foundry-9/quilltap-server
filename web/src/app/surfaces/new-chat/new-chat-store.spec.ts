@@ -196,10 +196,8 @@ describe('the scenario is one unit', () => {
     store.setScenarioNotes('A lamp is out.');
     store.setScenarioSelection({ kind: 'general', path: ATRIUM.path });
     expect(store.overrides().scenario).toEqual({ selection: { kind: 'general', path: ATRIUM.path }, notes: 'A lamp is out.' });
-    const revision = store.scenarioRevision();
     store.replaceScenario({ kind: 'general', path: MOOR.path });
     expect(store.overrides().scenario?.notes).toBe('');
-    expect(store.scenarioRevision()).toBe(revision + 1);
   });
 
   it('drops a character’s own scenario when the cast changes, keeping the notes', async () => {
