@@ -5,7 +5,7 @@
  * came.
  */
 
-import { expect, test } from '../support/harness';
+import { expect, recordedDifference, test } from '../support/harness';
 import { action, composer, isTurn, latch, line, makeChat, openChat, quiet, say, sendButton, speak, stopButton } from './support';
 
 const OPENING = 'The kettle is on.';
@@ -145,4 +145,35 @@ test('a reply that never came says why, beside Resend', async ({ page, instance,
   await sendButton(page).click();
   await expect(line(page, 'All quiet on the coast.')).toBeVisible();
   await expect(line(page, 'Any news from the coast?')).toHaveCount(1);
+});
+
+test.describe('stopped before it is sent', () => {
+  recordedDifference('React loses a line stopped before the server has it (web/port/L3/divergences.md, "What a person has written")');
+
+  test('a line stopped before the server has it is back in the composer', async ({ page, instance, provider }) => {
+    const chatId = await makeChat(instance, 'The Slow Post');
+    speak(provider, OPENING, 'It arrived.');
+    await openChat(page, chatId, OPENING);
+    const held = latch();
+    const isTurnPost = (url: URL) => url.pathname === '/api/v1/messages' && url.searchParams.get('chatId') === chatId;
+    await page.route(isTurnPost, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await held.settled;
+      return route.abort().catch(() => undefined);
+    });
+    await say(page, 'A precious paragraph.');
+    await expect(line(page, 'A precious paragraph.')).toBeVisible();
+    await stopButton(page).click();
+    await expect(composer(page)).toHaveText('A precious paragraph.');
+    await expect(line(page, 'A precious paragraph.')).toHaveCount(0);
+    held.release();
+    await page.unroute(isTurnPost);
+
+    // Kept over a reload too, and sent like any other.
+    await page.reload();
+    await expect(composer(page)).toHaveText('A precious paragraph.');
+    await sendButton(page).click();
+    await expect(line(page, 'A precious paragraph.')).toHaveCount(1);
+    await expect(composer(page)).toHaveText('');
+  });
 });

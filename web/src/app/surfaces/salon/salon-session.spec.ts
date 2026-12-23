@@ -110,6 +110,22 @@ describe('who sees what', () => {
   });
 });
 
+describe('a seat taken over here', () => {
+  // Issue 313: the server ends an impersonation on its own when another window does.
+  it('is let go when another window lets it go, though the server’s list is what it last sent', async () => {
+    const server = new SalonServer([], { impersonatingParticipantIds: [], activeTypingParticipantId: null } as object);
+    const { session, until } = await openSalon(BareSalon);
+    // What the drawer does when the server accepts the seat: the chat is not read again.
+    session.impersonatingParticipantIds.set(['seat-percival']);
+    session.activeTypingParticipantId.set('seat-percival');
+    await until(() => expect(session.controlledCharacters()).toHaveLength(2));
+    server.chat = { ...server.chat };
+    await session.data.fetchChat();
+    await until(() => expect(session.impersonatingParticipantIds()).toEqual([]));
+    expect(session.activeTypingParticipantId()).not.toBe('seat-percival');
+  });
+});
+
 describe('sending', () => {
   it('will not establish a fact with no words in it', async () => {
     const server = new SalonServer();

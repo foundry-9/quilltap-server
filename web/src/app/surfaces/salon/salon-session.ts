@@ -491,9 +491,9 @@ export class SalonSession {
       if (!paused) this.streams.pauseLifted();
     });
 
-    const ids = computed(() => this.chat()?.impersonatingParticipantIds, {
-      equal: (a, b) => a === b || (!!a && !!b && a.length === b.length && a.every((id, i) => id === b[i])),
-    });
+    // Each read brings a new list, and each is applied, even one with the same
+    // seats as the last: a seat taken over here since is only in the local list (#313).
+    const ids = computed(() => this.chat()?.impersonatingParticipantIds);
     const speaking = computed(() => this.chat()?.activeTypingParticipantId);
     effect(() => {
       const taken = ids();

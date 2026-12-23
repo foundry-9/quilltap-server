@@ -27,6 +27,7 @@ import { postOpening, postStorytellerRun, postTurn, requestRaiseHand, requestSto
 import { ToastService } from '../../ui/toast.service';
 import { SalonChatData } from './chat-data';
 import { LiveTools } from './live-tools';
+import { isPiecePorted } from './salon-slot';
 import { frameBuffer } from './streaming-buffers';
 
 /** The four kinds of turn stream the Salon opens, each a request over the one {@link TurnStreams.run}. */
@@ -78,11 +79,16 @@ interface RunOptions {
   request: (signal: AbortSignal) => Promise<Response>;
   handlers: (turn: TurnCursor) => Partial<TurnStreamCallbacks> & Pick<TurnStreamCallbacks, 'onDone'>;
   onError?: (err: unknown) => Promise<void>;
+  /** The stream was let go on this side alone, by Stop. */
+  onAbandoned?: () => Promise<unknown>;
   after?: () => void | Promise<void>;
 }
 
 const STILL_SPEAKING = 'One moment — the room is still speaking.';
 const STILL_SPEAKING_KEEP_TEXT = 'One moment — the room is still speaking. Your remark waits in the composer.';
+
+/** The end of a sentence that says the room is paused, while the drawer that resumes it (L4) is not ported. */
+const NO_RESUME = ', and what resumes it has not been ported to the Angular app yet.';
 
 /** How long a stopped stream has to drain its closing frames before it is let go. */
 const STOP_DRAIN_MS = 3000;
@@ -199,6 +205,26 @@ export class TurnStreams {
     const bubbleId = `temp-user-${now}`;
     const speakingAs = this.host.activeTypingParticipantId();
 
+    /**
+     * Read the chat, and put back in the composer whatever of this send the
+     * server did not save. A saved line replaces its bubble in that read; a
+     * bubble that still stands was not saved.
+     */
+    const takeBack = async (told: SalonSendError | null) => {
+      await this.data.fetchChat();
+      const standing = new Set(this.data.messages().map((m) => m.id));
+      const lineSaved = told?.userMessagePersisted ?? !standing.has(bubbleId);
+      const toolsSaved =
+        toolRows.length === 0 || (told?.pendingToolResultsPersisted ?? !toolRows.some((m) => standing.has(m.id)));
+      const restored =
+        !(lineSaved && toolsSaved) &&
+        this.host.restoreToComposer({
+          ...(lineSaved ? {} : { text: submission.text, attachedFiles }),
+          ...(toolsSaved ? {} : { pendingToolResults }),
+        });
+      return { restored, lineSaved };
+    };
+
     await this.run({
       kind: 'send',
       refusal: STILL_SPEAKING_KEEP_TEXT,
@@ -276,23 +302,12 @@ export class TurnStreams {
         this.resetLiveTurn();
         this.respondingParticipantId.set(null);
         this.responseStatus.set(null);
-        // A saved line replaces its bubble in this read; what still stands was not saved.
-        await this.data.fetchChat();
-
-        const standing = new Set(this.data.messages().map((m) => m.id));
-        const frame = err instanceof SalonSendError ? err : null;
-        const lineSaved = frame?.userMessagePersisted ?? !standing.has(bubbleId);
-        const toolsSaved =
-          toolRows.length === 0 || (frame?.pendingToolResultsPersisted ?? !toolRows.some((m) => standing.has(m.id)));
-        const restored =
-          !(lineSaved && toolsSaved) &&
-          this.host.restoreToComposer({
-            ...(lineSaved ? {} : { text: submission.text, attachedFiles }),
-            ...(toolsSaved ? {} : { pendingToolResults }),
-          });
+        const { restored, lineSaved } = await takeBack(err instanceof SalonSendError ? err : null);
         this.toasts.error(sendFailureToastText(reason, restored));
         if (!restored && lineSaved) this.turnError.set({ message: reason });
       },
+      // Stopped, perhaps before the line had even reached the server.
+      onAbandoned: () => takeBack(null),
       after: () => this.data.clearProvisionalMessages(),
     });
   }
@@ -460,7 +475,7 @@ export class TurnStreams {
   // --- the one stream ---------------------------------------------------------------
 
   private async run(options: RunOptions): Promise<boolean> {
-    const { kind, refusal, before, request, handlers, onError, after } = options;
+    const { kind, refusal, before, request, handlers, onError, onAbandoned, after } = options;
     if (this.floor) {
       if (refusal) this.toasts.info(refusal);
       return false;
@@ -554,11 +569,10 @@ export class TurnStreams {
       );
       return true;
     } catch (err) {
-      const aborted = err instanceof Error && err.name === 'AbortError';
-      if (!aborted) {
-        if (onError) await onError(err);
-        else this.toasts.error(errorText(err));
-      }
+      // Only Stop aborts it.
+      if (controller.signal.aborted) await onAbandoned?.();
+      else if (onError) await onError(err);
+      else this.toasts.error(errorText(err));
       return false;
     } finally {
       if (this.abort === controller) this.abort = null;
@@ -678,17 +692,21 @@ export class TurnStreams {
 
   /** Say why the room has gone quiet, where it would otherwise look broken (bugs 123 and 137, #672). */
   private announceQuietRoom(event: { reason: string; paused: boolean; heldUserTurn?: boolean }): void {
+    // Resume, Next Round and the seats are in the drawer (L4): until it is there, nobody is sent to it.
+    const drawer = isPiecePorted('sidebar');
     if (event.reason === 'turn_complete') {
       if (this.roundCloseAnnounced) return;
       this.roundCloseAnnounced = true;
-      this.toasts.info('The round is complete — everyone has had their say. Post a line, or press Next Round in the sidebar.');
+      this.toasts.info(
+        `The round is complete — everyone has had their say. ${drawer ? 'Post a line, or press Next Round in the sidebar.' : 'Post a line to begin another.'}`,
+      );
       return;
     }
     if (event.heldUserTurn && !event.paused) {
       if (this.operatorFloorAnnounced) return;
       this.operatorFloorAnnounced = true;
       this.toasts.info(
-        'Your line is in the record. Every character present is yours to play, so nobody answers — stop speaking as one of them, or bring in another, should you want company.',
+        `Your line is in the record. Every character present is yours to play, so nobody answers${drawer ? ' — stop speaking as one of them, or bring in another, should you want company' : ''}.`,
       );
       return;
     }
@@ -696,14 +714,20 @@ export class TurnStreams {
     if (event.heldUserTurn) {
       if (this.heldTurnAnnounced) return;
       this.heldTurnAnnounced = true;
-      this.toasts.info('Your remark is in the record. The room stays paused — nudge a character for a single turn, or press Resume.');
+      this.toasts.info(
+        `Your remark is in the record. The room stays paused${drawer ? ' — nudge a character for a single turn, or press Resume.' : NO_RESUME}`,
+      );
       return;
     }
     if (this.host.isPaused() || isAllLLMChat(this.host.participantsAsBase())) return;
     if (event.reason === 'error') {
-      this.toasts.warning('A character\'s turn failed, so auto-responses are paused. Press Resume in the sidebar to carry on.');
+      this.toasts.warning(
+        `A character's turn failed, so auto-responses are paused${drawer ? '. Press Resume in the sidebar to carry on.' : NO_RESUME}`,
+      );
     } else {
-      this.toasts.info('Auto-responses are paused. Press Resume in the sidebar to let the others answer.');
+      this.toasts.info(
+        `Auto-responses are paused${drawer ? '. Press Resume in the sidebar to let the others answer.' : NO_RESUME}`,
+      );
     }
   }
 }
