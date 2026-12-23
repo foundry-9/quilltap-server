@@ -311,7 +311,7 @@ const NAME_AT_OPENING = 'Ottoline Vance';
             <label class="qt-label" for="gallery-range">Committed range: {{ volume.value() }} shown, {{ savedVolume() }} saved</label>
             <input id="gallery-range" type="range" min="0" max="100" [qtCommittedRange]="volume" />
           </div>
-          <div class="space-y-3" role="group" aria-label="A custom tool's parameters">
+          <div class="flex flex-col gap-6" role="group" aria-label="A custom tool's parameters">
             <qt-custom-tool-params-form
               idPrefix="gallery-params"
               layout="stacked"
