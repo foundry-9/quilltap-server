@@ -25,5 +25,6 @@ export type WorkspaceViewLoader = () => Promise<Type<unknown>>;
 export type WorkspaceViewMap = Partial<Record<TabKind, WorkspaceViewLoader>>;
 
 export const WORKSPACE_VIEWS: WorkspaceViewMap = {
+  inventory: () => import('../surfaces/inventory/inventory-control-dialog').then((m) => m.InventoryView),
   'theme-specimens': () => import('../surfaces/theme-specimens/specimen-gallery-view').then((m) => m.SpecimenGalleryView),
 };

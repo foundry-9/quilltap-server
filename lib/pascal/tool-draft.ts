@@ -88,8 +88,9 @@ import { parseProgressKey } from '@/lib/progressions/schema';
 import { parseExpression } from './expressions';
 import { escapeRegex } from '@/lib/utils/regex';
 import { slugify } from '@/lib/utils/slug';
-import { GENERAL_CONTAINER, type WardrobeContainer } from '@/lib/wardrobe/wardrobe-container';
+import { GENERAL_CONTAINER } from '@/lib/wardrobe/wardrobe-container';
 import type { CustomToolDestinations } from './workbench';
+import type { WardrobeVantage } from './wardrobe-vantage.types';
 import { getErrorMessage } from '@/lib/error-utils';
 
 export type { ComparatorKey };
@@ -369,17 +370,7 @@ export function newDraftEffect(kind: DraftEffect['kind'] = 'write'): DraftEffect
   };
 }
 
-/**
- * Whose reach the Workbench shows when it displays or picks a wardrobe
- * reference: a character, or one shared wardrobe. Editor state, like the
- * roll form — never saved, never on {@link ToolDraft}, so `serializeDraft`
- * cannot see it. A tool has no character until it is run; the vantage is a
- * lens for the author, not a binding.
- */
-export type WardrobeVantage =
-  | { kind: 'character'; characterId: string }
-  | { kind: 'container'; container: WardrobeContainer }
-  | { kind: 'none' };
+export type { WardrobeVantage } from './wardrobe-vantage.types';
 
 /**
  * The opening vantage for a definition stored in `mountPointId`: the one

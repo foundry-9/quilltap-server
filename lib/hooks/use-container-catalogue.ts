@@ -14,43 +14,25 @@ import { useMemo } from 'react'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { useProjectsQuery } from '@/lib/hooks/use-projects'
 import { useGroupsQuery } from '@/lib/hooks/use-groups'
-import { compareTitles } from '@/lib/utils/title-sort'
+import {
+  catalogueCharacters,
+  catalogueGroups,
+  catalogueProjects,
+  type CatalogueCharacter,
+  type CatalogueEntry,
+  type ContainerCatalogue,
+} from '@/lib/folder-browser/container-catalogue'
 
-export interface CatalogueEntry {
-  id: string
-  name: string
-}
-
-export interface CatalogueCharacter extends CatalogueEntry {
-  avatarUrl?: string | null
-}
-
-export interface ContainerCatalogue {
-  characters: CatalogueCharacter[]
-  projects: CatalogueEntry[]
-  groups: CatalogueEntry[]
-  /** The characters read has settled (successfully or not) — auto-selection waits for it. */
-  charactersSettled: boolean
-  /** Any of the three reads is still loading. */
-  loading: boolean
-}
-
-const byName = (a: { name: string }, b: { name: string }): number => compareTitles(a.name, b.name)
+export type { CatalogueCharacter, CatalogueEntry, ContainerCatalogue } from '@/lib/folder-browser/container-catalogue'
 
 export function useContainerCatalogue(): ContainerCatalogue {
   const characters = useCharactersList<CatalogueCharacter>()
   const projects = useProjectsQuery<CatalogueEntry>()
   const groups = useGroupsQuery<CatalogueEntry>()
   return {
-    characters: useMemo(() => [...(characters.data ?? [])].sort(byName), [characters.data]),
-    projects: useMemo(
-      () => (projects.data ?? []).map((p) => ({ id: p.id, name: p.name || 'Untitled project' })).sort(byName),
-      [projects.data],
-    ),
-    groups: useMemo(
-      () => (groups.data ?? []).map((g) => ({ id: g.id, name: g.name || 'Untitled group' })).sort(byName),
-      [groups.data],
-    ),
+    characters: useMemo(() => catalogueCharacters(characters.data), [characters.data]),
+    projects: useMemo(() => catalogueProjects(projects.data), [projects.data]),
+    groups: useMemo(() => catalogueGroups(groups.data), [groups.data]),
     charactersSettled: characters.isFetched,
     loading: characters.isLoading || projects.isLoading || groups.isLoading,
   }

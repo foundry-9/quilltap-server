@@ -26,64 +26,17 @@
  */
 
 import { useState } from 'react'
-import { useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { FullScreenImageViewer } from '@/components/images/FullScreenImageViewer'
 import { SaveImageDialog } from '@/components/chat/SaveImageDialog'
 import { downloadImageUrl } from '@/lib/download-utils'
 import { copyImageToClipboard } from '@/lib/clipboard-utils'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
-import { queryKeys } from '@/lib/query/keys'
-import { deleteWardrobeItemImage, wardrobeImageUrl } from '@/lib/wardrobe/item-images-client'
-import { inventoryImagesUrl } from '@/lib/inventory/container'
-import { inventoryRequest } from '@/lib/inventory/request'
-import { atlasImagesUrl } from '@/lib/atlas/container'
-import { atlasRequest } from '@/lib/atlas/request'
-import { disguiseImagesUrl } from '@/lib/disguises/container'
-import { disguiseRequest } from '@/lib/disguises/request'
+import { wardrobeImageUrl } from '@/lib/wardrobe/item-images-client'
+import { ITEM_PICTURE_KINDS, pictureFilename } from '@/lib/folder-browser/item-picture'
 import type { ItemKind } from '@/lib/folder-browser/item-kind'
 import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
 import { getErrorMessage } from '@/lib/error-utils'
-
-interface KindSpec {
-  /** The filename stem when a title has nothing usable in it. */
-  fallbackStem: string
-  /** What the console calls the picture. */
-  label: string
-  /** Remove a picture whose bytes are gone, through the kind's own route. */
-  deleteMissing(itemId: string, container: WardrobeContainer, fileId: string): Promise<unknown>
-  /** What to refresh once it is gone. */
-  refreshKey: QueryKey
-}
-
-const KIND_SPECS: Record<ItemKind, KindSpec> = {
-  wardrobe: {
-    fallbackStem: 'wardrobe_item',
-    label: 'wardrobe picture',
-    deleteMissing: deleteWardrobeItemImage,
-    refreshKey: queryKeys.wardrobe.all,
-  },
-  inventory: {
-    fallbackStem: 'inventory_object',
-    label: 'inventory picture',
-    deleteMissing: (itemId, container, fileId) =>
-      inventoryRequest(inventoryImagesUrl(container, itemId, 'delete-image'), 'POST', { linkId: fileId }),
-    refreshKey: queryKeys.inventory.all,
-  },
-  atlas: {
-    fallbackStem: 'atlas_entry',
-    label: 'atlas picture',
-    deleteMissing: (entryId, container, fileId) =>
-      atlasRequest(atlasImagesUrl(container, entryId, 'delete-image'), 'POST', { linkId: fileId }),
-    refreshKey: queryKeys.atlas.all,
-  },
-  disguises: {
-    fallbackStem: 'disguise',
-    label: 'disguise portrait',
-    deleteMissing: (disguiseId, container, fileId) =>
-      disguiseRequest(disguiseImagesUrl(container, disguiseId, 'delete-image'), 'POST', { linkId: fileId }),
-    refreshKey: queryKeys.disguises.all,
-  },
-}
 
 export interface ItemImageViewerProps {
   kind: ItemKind
@@ -100,11 +53,7 @@ export interface ItemImageViewerProps {
   onNext?: () => void
 }
 
-/** `Blue Velvet Gown` → `Blue_Velvet_Gown.webp` — the stored pictures are WebP. */
-export function pictureFilename(title: string, fallbackStem: string): string {
-  const stem = title.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '')
-  return `${stem || fallbackStem}.webp`
-}
+export { pictureFilename }
 
 export function ItemImageViewer({
   kind,
@@ -117,7 +66,7 @@ export function ItemImageViewer({
   onPrev,
   onNext,
 }: Readonly<ItemImageViewerProps>) {
-  const spec = KIND_SPECS[kind]
+  const spec = ITEM_PICTURE_KINDS[kind]
   const [saving, setSaving] = useState(false)
   const src = wardrobeImageUrl(fileId)
   const filename = pictureFilename(itemTitle, spec.fallbackStem)

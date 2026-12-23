@@ -32,6 +32,7 @@ import {
   type WardrobeContainer,
 } from '@/lib/wardrobe/wardrobe-container'
 import { useContainerCatalogue, type ContainerCatalogue } from '@/lib/hooks/use-container-catalogue'
+import { ITEM_CONTROL_COPY, itemContainerLabel } from '@/lib/folder-browser/item-control'
 import type { ItemKind } from '@/lib/folder-browser/item-kind'
 import { ContainerSelect } from './ContainerSelect'
 
@@ -41,88 +42,13 @@ export type ItemControlKind = ItemKind
 /** A tier an item can live in; the Wardrobe and the Inventory share the shape. */
 export type ItemContainer = WardrobeContainer
 
-interface KindCopy {
-  title: string
-  selectLabel: string
-  placeholder: string
-  tabClass: string
-  /** The browsed container's label when it is a character's. */
-  characterLabel: (name: string | null) => string
-  project: string
-  group: string
-  /** The note under the select for a shared (non-character) container. */
-  sharedNote: (reach: string) => string
-}
+export { itemContainerLabel }
 
-const KIND_COPY: Record<ItemControlKind, KindCopy> = {
-  wardrobe: {
-    title: 'Wardrobe',
-    selectLabel: 'Wardrobe:',
-    placeholder: 'Select a wardrobe',
-    tabClass: 'qt-wardrobe-tab',
-    characterLabel: (name) => name ?? '',
-    project: 'This project',
-    group: 'This group',
-    sharedNote: (reach) =>
-      `Browsing a shared wardrobe — items here can be worn by every character who can reach this ${reach}. ` +
-      'Edit, duplicate, or delete them freely; pick a character above to dress someone.',
-  },
-  inventory: {
-    title: 'Inventory',
-    selectLabel: 'Inventory:',
-    placeholder: 'Select an inventory',
-    tabClass: 'qt-inventory-tab',
-    characterLabel: (name) => `${name ?? 'this character'}'s inventory`,
-    project: 'this project',
-    group: 'this group',
-    sharedNote: (reach) =>
-      `A shared inventory — every character who can reach this ${reach} can carry what is here, ` +
-      'and its archetypes can be instantiated by any of them.',
-  },
-  atlas: {
-    title: 'The Atlas',
-    selectLabel: 'Atlas:',
-    placeholder: 'Select an atlas',
-    tabClass: 'qt-atlas-tab',
-    characterLabel: (name) => `${name ?? 'this character'}'s private atlas`,
-    project: 'this project',
-    group: 'this group',
-    sharedNote: (reach) =>
-      `A shared atlas — every character who can reach this ${reach} is told what is written here ` +
-      'whenever one of its entries is spoken of, and the painters consult it before they draw.',
-  },
-  disguises: {
-    title: 'Disguises',
-    selectLabel: 'Disguises:',
-    placeholder: 'Select a shelf of disguises',
-    tabClass: 'qt-disguises-tab',
-    characterLabel: (name) => `${name ?? 'this character'}'s own disguises`,
-    project: 'this project',
-    group: 'this group',
-    sharedNote: (reach) =>
-      `A shared shelf — the operator may put these disguises on any character who can reach this ${reach}. ` +
-      'No character can read them.',
-  },
-}
-
-/** The display name of a container, as an editor's "kept in" note spells it. */
-export function itemContainerLabel(
-  kind: ItemControlKind,
-  container: ItemContainer | null,
-  catalogue: Pick<ContainerCatalogue, 'characters' | 'projects' | 'groups'>,
-): string {
-  if (!container) return ''
-  const copy = KIND_COPY[kind]
-  switch (container.scope) {
-    case 'character':
-      return copy.characterLabel(catalogue.characters.find((c) => c.id === container.id)?.name ?? null)
-    case 'general':
-      return GENERAL_WARDROBE_NAME
-    case 'project':
-      return catalogue.projects.find((p) => p.id === container.id)?.name ?? copy.project
-    case 'group':
-      return catalogue.groups.find((g) => g.id === container.id)?.name ?? copy.group
-  }
+const TAB_CLASS: Record<ItemControlKind, string> = {
+  wardrobe: 'qt-wardrobe-tab',
+  inventory: 'qt-inventory-tab',
+  atlas: 'qt-atlas-tab',
+  disguises: 'qt-disguises-tab',
 }
 
 export interface ItemControlState {
@@ -212,7 +138,7 @@ export function ItemControlDialogShell({
   overlays,
   children,
 }: ItemControlDialogShellProps) {
-  const copy = KIND_COPY[kind]
+  const copy = ITEM_CONTROL_COPY[kind]
   const { container, catalogue } = state
   const selectId = `${kind}-container-select`
 
@@ -253,7 +179,7 @@ export function ItemControlDialogShell({
           className={
             fixedContainer
               ? 'flex flex-col min-h-0'
-              : `${copy.tabClass} flex flex-col h-full min-h-0 overflow-y-auto p-4`
+              : `${TAB_CLASS[kind]} flex flex-col h-full min-h-0 overflow-y-auto p-4`
           }
         >
           {body}

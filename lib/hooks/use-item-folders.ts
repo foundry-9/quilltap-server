@@ -17,7 +17,8 @@
  * While the socket is down a write refreshes them itself
  * ({@link refreshUnlessRealtime}).
  *
- * The kinds differ in a few small ways, kept in {@link KIND_SPECS}: the URL
+ * The kinds differ in a few small ways, kept in `ITEM_FOLDER_KINDS`
+ * (`lib/folder-browser/item-folder-requests.ts`): the URL
  * builder, the error a refusal throws (the Inventory's and the Atlas's carry
  * the server's `code`), the keys its topic refreshes, and the Atlas's
  * `entryIds` / `entries` where the others say `itemIds` / `items`. The Wardrobe's `move-items` /
@@ -27,126 +28,25 @@
  */
 
 import { useCallback, useEffect } from 'react'
-import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
-import { queryKeys } from '@/lib/query/keys'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
-import { fetchJson } from '@/lib/fetch-helpers'
 import { refreshUnlessRealtime } from '@/lib/query/refresh-unless-realtime'
-import { inventoryRequest } from '@/lib/inventory/request'
-import { inventoryActionUrl } from '@/lib/inventory/container'
-import { atlasRequest } from '@/lib/atlas/request'
-import { atlasActionUrl } from '@/lib/atlas/container'
-import { disguiseRequest } from '@/lib/disguises/request'
-import { disguiseActionUrl } from '@/lib/disguises/container'
 import {
-  encodeWardrobeContainer,
-  wardrobeCollectionActionUrl,
-  type WardrobeContainer,
-} from '@/lib/wardrobe/wardrobe-container'
+  ITEM_FOLDER_KINDS,
+  itemFolderTierKey,
+  type FileItemsExtra,
+  type ItemContainer,
+  type ItemFolderAction,
+  type ItemKindItem,
+  type WardrobeFolderComponentMode,
+} from '@/lib/folder-browser/item-folder-requests'
 import type { ItemKind } from '@/lib/folder-browser/item-kind'
 import type { ItemFolder } from '@/lib/mount-index/item-folders'
-import type { WardrobeItem } from '@/lib/schemas/wardrobe.types'
-import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types'
-import type { AtlasEntryWithOrigin } from '@/lib/schemas/atlas.types'
-import type { DisguiseWithOrigin } from '@/lib/schemas/disguise.types'
 
 export type { ItemKind } from '@/lib/folder-browser/item-kind'
 
-/** A tier of either kind (the Inventory's container is the Wardrobe's shape). */
-export type ItemContainer = WardrobeContainer
-
-/** What travels with a Wardrobe outfit filed into a folder (mirrors the server's `components`). */
-export type WardrobeFolderComponentMode = 'move' | 'copy' | 'none'
-
-/** The item each kind's `move-items` / `copy-items` answers with. */
-export interface ItemKindItem {
-  wardrobe: WardrobeItem
-  inventory: ResolvedInventoryItem
-  atlas: AtlasEntryWithOrigin
-  disguises: DisguiseWithOrigin
-}
-
-/** The kind-specific trailing arguments of `fileItems`: the Wardrobe's `components` mode. */
-export type FileItemsExtra<K extends ItemKind> = K extends 'wardrobe'
-  ? [components?: WardrobeFolderComponentMode]
-  : []
-
-type FolderAction = 'folders' | 'create-folder' | 'rename-folder' | 'delete-folder' | 'move-items' | 'copy-items'
-
-interface KindSpec {
-  actionUrl(container: ItemContainer, action: FolderAction): string
-  /** POST a JSON body, throwing the kind's refusal on failure. */
-  post(url: string, body: unknown): Promise<Record<string, unknown>>
-  /** What the kind's realtime topic refreshes — refreshed by hand only while the socket is down. */
-  refreshKeys: readonly QueryKey[]
-  folderKey(tierKey: string): QueryKey
-  label: string
-  /** The body key `move-items` / `copy-items` names the ids under, and the answer's list key. */
-  idsKey: 'itemIds' | 'entryIds' | 'disguiseIds'
-  itemsKey: 'items' | 'entries' | 'disguises'
-}
-
-const KIND_SPECS: Record<ItemKind, KindSpec> = {
-  wardrobe: {
-    actionUrl: wardrobeCollectionActionUrl,
-    async post(url, body) {
-      const result = await fetchJson<Record<string, unknown>>(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      if (!result.ok) throw new Error(result.error || 'The wardrobe would not oblige')
-      return result.data ?? {}
-    },
-    refreshKeys: [queryKeys.wardrobe.folderLists, queryKeys.wardrobe.lists],
-    folderKey: queryKeys.wardrobe.folders,
-    label: 'wardrobe',
-    idsKey: 'itemIds',
-    itemsKey: 'items',
-  },
-  inventory: {
-    actionUrl: (container, action) => inventoryActionUrl(container, action),
-    post: async (url, body) => (await inventoryRequest<Record<string, unknown>>(url, 'POST', body)) ?? {},
-    refreshKeys: [
-      queryKeys.inventory.lists,
-      queryKeys.inventory.folderLists,
-      queryKeys.inventory.archetypeLists,
-      queryKeys.inventory.equippedLists,
-    ],
-    folderKey: queryKeys.inventory.folders,
-    label: 'inventory',
-    idsKey: 'itemIds',
-    itemsKey: 'items',
-  },
-  atlas: {
-    actionUrl: (container, action) => atlasActionUrl(container, action),
-    post: async (url, body) => (await atlasRequest<Record<string, unknown>>(url, 'POST', body)) ?? {},
-    refreshKeys: [queryKeys.atlas.lists, queryKeys.atlas.folderLists, queryKeys.atlas.overlapLists],
-    folderKey: queryKeys.atlas.folders,
-    label: 'atlas',
-    idsKey: 'entryIds',
-    itemsKey: 'entries',
-  },
-  disguises: {
-    actionUrl: (container, action) => disguiseActionUrl(container, action),
-    post: async (url, body) => (await disguiseRequest<Record<string, unknown>>(url, 'POST', body)) ?? {},
-    refreshKeys: [queryKeys.disguises.lists, queryKeys.disguises.folderLists, queryKeys.disguises.reachLists],
-    folderKey: queryKeys.disguises.folders,
-    label: 'disguises',
-    idsKey: 'disguiseIds',
-    itemsKey: 'disguises',
-  },
-}
-
-/** The keys a kind's folder write refreshes (while the socket is down). */
-export function itemFolderRefreshKeys(kind: ItemKind): readonly QueryKey[] {
-  return KIND_SPECS[kind].refreshKeys
-}
-
-/** The cache identity of a container's folder tree: its encoded `scope:id`. */
-function itemFolderTierKey(container: ItemContainer | null): string {
-  return container ? encodeWardrobeContainer(container) : 'none'
-}
+export { itemFolderRefreshKeys } from '@/lib/folder-browser/item-folder-requests'
+export type { FileItemsExtra, ItemContainer, ItemKindItem, WardrobeFolderComponentMode } from '@/lib/folder-browser/item-folder-requests'
 
 const EMPTY: ItemFolder[] = []
 
@@ -158,7 +58,7 @@ export interface UseItemFoldersResult {
 
 /** The folder tree of one container of `kind`. Pass null to skip the read. */
 export function useItemFolders(kind: ItemKind, container: ItemContainer | null): UseItemFoldersResult {
-  const spec = KIND_SPECS[kind]
+  const spec = ITEM_FOLDER_KINDS[kind]
   const tierKey = itemFolderTierKey(container)
   // The URL is a pure function of the kind and container, which the key encodes.
   // eslint-disable-next-line @tanstack/query/exhaustive-deps -- container and spec are left out: tierKey encodes the container and spec.folderKey is the kind's own namespace
@@ -184,7 +84,7 @@ export function useItemFolders(kind: ItemKind, container: ItemContainer | null):
 
 interface FolderRequest {
   container: ItemContainer
-  action: Exclude<FolderAction, 'folders'>
+  action: Exclude<ItemFolderAction, 'folders'>
   body: unknown
 }
 
@@ -211,7 +111,7 @@ export interface ItemFolderMutations<K extends ItemKind> {
  */
 export function useItemFolderMutations<K extends ItemKind>(kind: K): ItemFolderMutations<K> {
   const queryClient = useQueryClient()
-  const spec = KIND_SPECS[kind]
+  const spec = ITEM_FOLDER_KINDS[kind]
 
   const mutation = useMutation({
     mutationFn: ({ container, action, body }: FolderRequest) => spec.post(spec.actionUrl(container, action), body),
