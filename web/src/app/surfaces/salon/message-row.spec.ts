@@ -71,6 +71,16 @@ describe('a line of the transcript', () => {
     expect(session.shownCharacter('seat-percival')).toMatchObject({ name: 'Count Orlov', disguisePlaceholder: true });
   });
 
+  it('is not to be changed until the server has it', async () => {
+    const { row, until } = await show([message('m-1', 'USER', 'Saved.'), message('temp-user-1', 'USER', 'On its way.')]);
+    await until(() => expect(row('temp-user-1')).not.toBeNull());
+    for (const name of ['Edit message', 'Delete message', 'Re-attribute to a different participant', 'Resend this message']) {
+      expect(button(row('temp-user-1'), name).disabled).toBe(true);
+    }
+    expect(button(row('temp-user-1'), 'Copy message').disabled).toBe(false);
+    expect(button(row('m-1'), 'Edit message').disabled).toBe(false);
+  });
+
   it('marks a silent line, and a fact', async () => {
     const { row } = await show([message('m-1', 'ASSISTANT', 'Hmm.', { isSilentMessage: true }), message('m-2', 'USER', 'It rained.', { isEstablishedFact: true })]);
     expect(row('m-1').textContent).toContain('silent — inner thoughts and actions only');

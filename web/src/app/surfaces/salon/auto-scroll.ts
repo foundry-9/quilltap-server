@@ -29,6 +29,9 @@ export interface AutoScrollSource {
  * That holds over a visit to another tab, where React's wanders: a reader who
  * was at the end when the chat was hidden is at the end when it is shown, on
  * whatever was said meanwhile, and one who was reading back is where they were.
+ * A reader who scrolls back while the view is on its way to the end is let go,
+ * and what takes room from the view (the turn's banner, a composer that grows)
+ * does not cover the end for a reader who is there.
  */
 @Injectable()
 export class AutoScroll {
@@ -40,8 +43,8 @@ export class AutoScroll {
   /** The first scroll is over. Whatever scrolls elsewhere on arrival waits for this. */
   readonly initialScrollDone = signal(false);
   private source!: AutoScrollSource;
-  /** Scrolls to the end that are under way. */
-  private goingToEnd = 0;
+  /** Scrolls to the end that are under way: each gives itself up when called. */
+  private readonly goingToEnd = new Set<() => void>();
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
 
   /** Called once, in an injection context. */
@@ -68,15 +71,19 @@ export class AutoScroll {
         clearTimeout(check);
         check = setTimeout(settle, SCROLL_CHECK_DEBOUNCE_MS);
       };
-      let hidden = container.clientHeight === 0;
+      let height = container.clientHeight;
       const shown = new ResizeObserver(() => {
-        const wasHidden = hidden;
-        hidden = container.clientHeight === 0;
-        if (hidden === wasHidden) return;
+        const was = height;
+        height = container.clientHeight;
+        const hidden = height === 0;
+        if (hidden === (was === 0)) {
+          if (height < was && untracked(this.atBottom)) container.scrollTop += was - height;
+          return;
+        }
         if (hidden) {
           // On the way to the end counts as there.
-          if (this.goingToEnd > 0) nearEnd = true;
-          if (check !== undefined || this.goingToEnd > 0) settle();
+          if (this.goingToEnd.size > 0) nearEnd = true;
+          if (check !== undefined || this.goingToEnd.size > 0) settle();
         } else if (untracked(this.atBottom)) {
           container.scrollTop = container.scrollHeight;
           this.toEnd('auto');
@@ -85,9 +92,22 @@ export class AutoScroll {
         }
       });
       shown.observe(container);
+      const giveUp = () => [...this.goingToEnd].forEach((stop) => stop());
+      const onWheel = (event: WheelEvent) => {
+        if (event.deltaY < 0) giveUp();
+      };
+      const onKey = (event: KeyboardEvent) => {
+        if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) giveUp();
+      };
+      container.addEventListener('wheel', onWheel, { passive: true });
+      container.addEventListener('touchmove', giveUp, { passive: true });
+      container.addEventListener('keydown', onKey);
       container.addEventListener('scroll', onScroll, { passive: true });
       onCleanup(() => {
         shown.disconnect();
+        container.removeEventListener('wheel', onWheel);
+        container.removeEventListener('touchmove', giveUp);
+        container.removeEventListener('keydown', onKey);
         clearTimeout(check);
         container.removeEventListener('scroll', onScroll);
       });
@@ -155,23 +175,35 @@ export class AutoScroll {
       const top = container.scrollHeight - container.clientHeight;
       if (container.scrollTop < top - slack) container.scrollTo({ top, behavior: how });
     };
-    this.goingToEnd += 1;
     // Hidden, there is nowhere to go: the end is found when the tab is shown.
     if (this.source.container()?.clientHeight) this.source.scrollToLastRow();
-    this.after(50, () => scroll(behavior, 0));
-    this.after(150, () => this.source.end()?.scrollIntoView({ behavior }));
-    this.after(300, () => {
-      this.goingToEnd -= 1;
-      scroll('auto', 10);
+    const over = () => {
+      this.goingToEnd.delete(over);
+      steps.forEach((step) => this.forget(step));
       done?.();
-    });
+    };
+    this.goingToEnd.add(over);
+    const steps = [
+      this.after(50, () => scroll(behavior, 0)),
+      this.after(150, () => this.source.end()?.scrollIntoView({ behavior })),
+      this.after(300, () => {
+        scroll('auto', 10);
+        over();
+      }),
+    ];
   }
 
-  private after(ms: number, run: () => void): void {
+  private forget(timer: ReturnType<typeof setTimeout>): void {
+    clearTimeout(timer);
+    this.timers.delete(timer);
+  }
+
+  private after(ms: number, run: () => void): ReturnType<typeof setTimeout> {
     const timer = setTimeout(() => {
       this.timers.delete(timer);
       run();
     }, ms);
     this.timers.add(timer);
+    return timer;
   }
 }

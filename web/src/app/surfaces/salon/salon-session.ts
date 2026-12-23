@@ -377,7 +377,17 @@ export class SalonSession {
         this.toasts.info('A fact must be written down — attachments alone cannot be established.');
         return false;
       }
-    } else if (this.interceptSend?.(submission)) {
+    } else if (!submission.text.trim() && submission.attachedFiles.length === 0 && submission.pendingToolResults.length === 0) {
+      return this.interceptSend?.(submission) ?? false;
+    }
+    if (this.streams.closing()) {
+      // The words stay in the composer, shut, until the floor is free, and are read again then.
+      void this.streams.whenFree().then((free) => {
+        if (free) this.sendComposer(establishedFact);
+      });
+      return true;
+    }
+    if (!establishedFact && this.interceptSend?.(submission)) {
       return true;
     }
     void this.streams.send(submission);

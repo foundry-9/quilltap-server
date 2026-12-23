@@ -1,6 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
+  ChangeDetectorRef,
   Component,
   DestroyRef,
   ElementRef,
@@ -203,7 +204,7 @@ const ACCEPTED_FILES =
               style="line-height: 1.5"
               [value]="state.sourceText()"
               [disabled]="shut()"
-              (input)="state.sourceEdited(source.value)"
+              (input)="sourceEdited(source.value)"
             ></textarea>
           }
           <!-- The editor stays, hidden, in source view: its undo history with it. -->
@@ -223,7 +224,7 @@ const ACCEPTED_FILES =
               [disabled]="shut()"
               [spellcheck]="session.settings()?.composerSpellcheck ?? true"
               [plugins]="plugins"
-              (changed)="state.edited(editor, $event)"
+              (changed)="edited(editor, $event)"
               (submitted)="submitted($event)"
               (imagePaste)="state.attachPasted($event)"
             />
@@ -367,6 +368,7 @@ export class ChatComposer {
   protected readonly dialogs = inject(SalonDialogs);
   protected readonly terminal = inject(TerminalMode);
   private readonly toasts = inject(ToastService);
+  private readonly changes = inject(ChangeDetectorRef);
 
   protected readonly acceptedFiles = ACCEPTED_FILES;
   protected readonly keys = shortcutKeys;
@@ -383,7 +385,7 @@ export class ChatComposer {
   private readonly locked = computed(() => this.streams.sending() || this.session.regeneration.running());
   protected readonly shut = computed(() => this.locked() || !this.session.hasActiveCharacters());
   /** Enter and the button ask the same question (#172). */
-  private readonly sendBlocked = computed(() => this.streams.responding() || this.streams.inFlight());
+  private readonly sendBlocked = computed(() => this.streams.responding() || (this.streams.inFlight() && !this.streams.closing()));
   private readonly hasSomething = computed(
     () => this.state.hasContent() || this.state.attachedFiles().length > 0 || this.state.pendingToolResults().length > 0,
   );
@@ -499,6 +501,25 @@ export class ChatComposer {
     });
     // Taken away while the chat stays (the last seat released): the words are kept, and the draft saved.
     inject(DestroyRef).onDestroy(() => this.state.composerGone());
+  }
+
+  protected edited(editor: RichEditor, hasContent: boolean): void {
+    this.lightSend(() => this.state.edited(editor, hasContent));
+  }
+
+  protected sourceEdited(text: string): void {
+    this.lightSend(() => this.state.sourceEdited(text));
+  }
+
+  /**
+   * Draws Send lit or dimmed in the same breath as the keystroke that made it
+   * so. Left to the next frame, a click that follows the letter at once would
+   * fall on a button still disabled, and be lost. Other keystrokes draw nothing.
+   */
+  private lightSend(edit: () => void): void {
+    const before = this.state.hasContent();
+    edit();
+    if (this.state.hasContent() !== before) this.changes.detectChanges();
   }
 
   /** The editor's own send key. It is refused aloud while the room is speaking; the button is only dimmed. */

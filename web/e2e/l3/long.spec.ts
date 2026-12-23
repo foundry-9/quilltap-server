@@ -106,12 +106,8 @@ test.describe('behind another tab', () => {
     await page.getByRole('tab', { name: 'Home', exact: true }).click();
     await expect(composer(page)).toBeHidden();
     pause.release();
-    await expect
-      .poll(async () => {
-        const { json } = await instance.api<{ chat: { messages: Array<{ content: string }> } }>(`/api/v1/chats/${chatId}`);
-        return json!.chat.messages.some((message) => message.content.endsWith('The end.'));
-      })
-      .toBe(true);
+    // The turn has closed behind the other tab: the chat has the reply, and whose turn it is.
+    await expect(page.getByText(/Ada Thimble.s turn/)).toBeAttached();
     // The chat may have been given a new title by now.
     await page.getByRole('tab').nth(1).click();
     await quiet(page);

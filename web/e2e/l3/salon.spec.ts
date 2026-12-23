@@ -41,6 +41,8 @@ test('Enter sends, and Shift+Enter breaks the line', async ({ page, instance, pr
   await page.keyboard.type('Dear sir,');
   await page.keyboard.press('Shift+Enter');
   await page.keyboard.type('the roof is off.');
+  // The last turn has closed: until it has, React refuses Enter aloud.
+  await expect(sendButton(page)).toBeEnabled();
   await page.keyboard.press('Enter');
   await expect(line(page, 'Two lines, I see.')).toBeVisible();
   await expect(line(page, 'Dear sir,')).toContainText('the roof is off.');
@@ -76,6 +78,8 @@ test('a reply is asked for again, and each answer can be had back', async ({ pag
   const second = line(page, 'Only on a Sunday.');
   await expect(second).toBeVisible();
   await expect(second).toContainText('2/2');
+  // Re-rolled, and read again: until then React turns back to the new answer.
+  await expect(composer(page)).toBeEditable();
   await expect(line(page, 'Never on a Sunday.')).toHaveCount(0);
 
   await action(second, 'Previous response').click();
@@ -93,6 +97,8 @@ test('a line is changed, and one is deleted', async ({ page, instance, provider 
   await say(page, 'The train leaves at nine.');
   await expect(line(page, 'Noted.')).toBeVisible();
   await quiet(page);
+  // The saved line, and not the bubble it was sent as.
+  await expect(line(page, 'The train leaves at nine.')).not.toHaveAttribute('data-message-id', /^temp-/);
 
   await action(line(page, 'The train leaves at nine.'), 'Edit message').click();
   const editor = page.getByRole('textbox', { name: 'Edit message', exact: true });
@@ -110,6 +116,39 @@ test('a line is changed, and one is deleted', async ({ page, instance, provider 
   await page.reload();
   await expect(line(page, 'The train leaves at ten.')).toHaveCount(1);
   await expect(line(page, 'Noted.')).toHaveCount(0);
+});
+
+test.describe('a line the server has not given back yet', () => {
+  recordedDifference('React opens an editor that goes, with its words, when the saved line comes (web/port/L3/divergences.md, "What a person has written")');
+
+  test('is changed only once it is saved, and the editor stays', async ({ page, instance, provider }) => {
+    const chatId = await makeChat(instance, 'Too Soon');
+    speak(provider, OPENING, 'Noted.');
+    await openChat(page, chatId, OPENING);
+    // The reads that bring the saved line, held back.
+    const held = latch();
+    await page.route(
+      (url) => url.searchParams.get('action') === 'transcript' || url.pathname === `/api/v1/chats/${chatId}`,
+      async (route) => {
+        await held.settled;
+        await route.fallback();
+      },
+    );
+    await say(page, 'The train leaves at nine.');
+    const mine = line(page, 'The train leaves at nine.');
+    await expect(action(mine, 'Edit message')).toBeDisabled();
+    await expect(action(mine, 'Delete message')).toBeDisabled();
+    held.release();
+
+    await action(mine, 'Edit message').click();
+    const editor = page.getByRole('textbox', { name: 'Edit message', exact: true });
+    await editor.press('End');
+    await page.keyboard.type(' Or so I am told.');
+    await quiet(page);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(line(page, 'The train leaves at nine. Or so I am told.')).toHaveCount(1);
+    await expect(editor).toHaveCount(0);
+  });
 });
 
 test('a file goes with a line', async ({ page, instance, provider }) => {

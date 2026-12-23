@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input } from '@an
 
 import { formatMessageTime } from '@/lib/format-time';
 import { getImageAttachments } from '@/lib/ui/salon/message-row';
+import { isProvisionalMessage } from '@/lib/ui/salon/transcript-reconcile';
 import type { Message } from '@/lib/ui/salon/types';
 import { formatTokenCount } from '@/lib/utils/format-tokens';
 
@@ -50,12 +51,12 @@ import { SalonPictures } from './salon-pictures';
           </button>
         </qt-tooltip>
         <qt-tooltip content="Edit message">
-          <button type="button" class="qt-chat-message-action-icon" aria-label="Edit message" (click)="session.actions.startEdit(message())">
+          <button type="button" class="qt-chat-message-action-icon disabled:opacity-30 disabled:cursor-not-allowed" aria-label="Edit message" [disabled]="unsaved()" (click)="session.actions.startEdit(message())">
             <qt-icon name="pencil" />
           </button>
         </qt-tooltip>
         <qt-tooltip content="Delete message">
-          <button type="button" class="qt-chat-message-action-icon qt-chat-message-action-icon-danger" aria-label="Delete message" (click)="session.actions.deleteMessage(message().id)">
+          <button type="button" class="qt-chat-message-action-icon qt-chat-message-action-icon-danger disabled:opacity-30 disabled:cursor-not-allowed" aria-label="Delete message" [disabled]="unsaved()" (click)="session.actions.deleteMessage(message().id)">
             <qt-icon name="trash" />
           </button>
         </qt-tooltip>
@@ -75,7 +76,7 @@ import { SalonPictures } from './salon-pictures';
         }
         @if (hasOthers()) {
           <qt-tooltip content="Re-attribute to a different participant">
-            <button type="button" class="qt-chat-message-action-icon" aria-label="Re-attribute to a different participant" (click)="session.reattributing.set(message().id)">
+            <button type="button" class="qt-chat-message-action-icon disabled:opacity-30 disabled:cursor-not-allowed" aria-label="Re-attribute to a different participant" [disabled]="unsaved()" (click)="session.reattributing.set(message().id)">
               <qt-icon name="swap" />
             </button>
           </qt-tooltip>
@@ -84,7 +85,7 @@ import { SalonPictures } from './salon-pictures';
         <qt-confirmation-badge [message]="message()" />
         @if (canResend()) {
           <qt-tooltip content="Resend this message">
-            <button type="button" class="qt-chat-message-action-icon" aria-label="Resend this message" (click)="session.resend(message())">
+            <button type="button" class="qt-chat-message-action-icon disabled:opacity-30 disabled:cursor-not-allowed" aria-label="Resend this message" [disabled]="unsaved()" (click)="session.resend(message())">
               <qt-icon name="send" />
             </button>
           </qt-tooltip>
@@ -125,6 +126,13 @@ export class MessageActionBar {
 
   protected readonly session = inject(SalonSession);
   protected readonly pictures = inject(SalonPictures);
+  /**
+   * The line is still the bubble drawn as it was sent. What changes a stored
+   * line waits until the saved row takes the bubble's place, under an id of its
+   * own: an editor opened before that would go with the bubble, and the words
+   * typed in it.
+   */
+  protected readonly unsaved = computed(() => isProvisionalMessage(this.message()));
   protected readonly images = computed(() => getImageAttachments(this.message()));
   protected readonly source = computed(() => this.session.actions.sourceViews().has(this.message().id));
   protected readonly canResend = computed(

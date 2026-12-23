@@ -270,6 +270,63 @@ describe('a paused room', () => {
   });
 });
 
+describe('a line sent while the last turn is closing', () => {
+  /** A finished reply, whose reading back the server is slow about. */
+  async function closing() {
+    const server = new SalonServer();
+    const salon = await openSalon(BareSalon);
+    const { session, until } = salon;
+    const turn = await speaking(server);
+    void session.streams.send(line('First.'));
+    turn.frame(start('seat-percival'), { kind: 'content', text: 'Quite so.' });
+    await until(() => expect(session.streams.streamingContent()).toBe('Quite so.'));
+    server.chat = { ...server.chat, messages: [message('m-1', 'USER', 'First.'), message('reply-1', 'ASSISTANT', 'Quite so.')] };
+    let answer = () => {};
+    const slow = new Promise<void>((resolve) => (answer = resolve));
+    server.answers[`GET /api/v1/chats/${CHAT_ID}`] = async () => {
+      await slow;
+      return { chat: server.chat };
+    };
+    turn.frame(done());
+    await until(() => expect(session.streams.closing()).toBe(true));
+    expect(session.streams.responding()).toBe(false);
+    return { ...salon, server, turn, answer, posts: () => server.asked('POST', '/api/v1/messages') };
+  }
+
+  it('waits for the floor, and goes', async () => {
+    const { session, server, turn, answer, posts, until } = await closing();
+    expect(session.streams.sending()).toBe(false);
+    session.composer.setText('Second.');
+    expect(session.sendComposer(false)).toBe(true);
+    // Kept in sight, and out of reach, until it has gone.
+    expect(session.composer.text()).toBe('Second.');
+    expect(session.streams.sending()).toBe(true);
+    expect(posts()).toHaveLength(1);
+    const next = await speaking(server);
+    turn.end();
+    answer();
+    await until(() => expect(posts()).toHaveLength(2));
+    expect(posts()[1].body).toMatchObject({ content: 'Second.' });
+    expect(session.composer.text()).toBe('');
+    expect(words(session)).toContain('Second.');
+    next.end();
+    await until(() => expect(session.streams.inFlight()).toBe(false));
+  });
+
+  it('stays in the composer, and says so, when somebody speaks first', async () => {
+    const { session, turn, answer, posts, toasts, until } = await closing();
+    session.composer.setText('Second.');
+    session.sendComposer(false);
+    turn.frame(start('seat-percival'));
+    answer();
+    await until(() => expect(toasts.info).toHaveBeenCalledWith('One moment — the room is still speaking. Your remark waits in the composer.'));
+    turn.end();
+    await until(() => expect(session.streams.inFlight()).toBe(false));
+    expect(session.composer.text()).toBe('Second.');
+    expect(posts()).toHaveLength(1);
+  });
+});
+
 describe('a room of characters', () => {
   it('names each speaker in turn, and keeps each reply', async () => {
     const server = new SalonServer([], { participants: [seat('seat-ada', 'Ada Thimble', 'user'), seat('seat-percival', 'Percival Quoin'), seat('seat-inez', 'Inez Marrow')] });

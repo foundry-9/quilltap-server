@@ -35,7 +35,7 @@ export class SkipBanner {
 
   protected readonly seat = computed(() => {
     const { session } = this;
-    if (session.streams.responding() || session.streams.sending() || !session.hasActiveCharacters()) return null;
+    if (session.streams.responding() || session.streams.sending() || session.streams.closing() || !session.hasActiveCharacters()) return null;
     const taken = session.impersonatingParticipantIds();
     const id = resolveFloorSeatId(
       session.turnSelection()?.nextSpeakerId,

@@ -146,10 +146,20 @@ export class TurnStreams {
   private readonly kind = signal<StreamKind | null>(null);
   /** A turn stream of any kind is open. */
   readonly inFlight = computed(() => this.kind() !== null);
-  /** A person's send holds the composer shut; the other kinds leave it open for typing ahead. */
-  readonly sending = computed(() => this.kind() === 'send');
   /** A reply is on the wire: awaited, or arriving. */
   readonly responding = computed(() => this.streaming() || this.waitingForResponse());
+  /** The run has failed, and what the server did not save is on its way back to the composer. */
+  private readonly failed = signal(false);
+  /**
+   * Nobody is speaking, though the stream is still open: the reply is whole and
+   * the chat is being read again. Stop is dimmed, so the floor looks free, and a
+   * line sent now is taken ({@link whenFree}) and goes as soon as it is.
+   */
+  readonly closing = computed(() => this.inFlight() && !this.responding() && !this.failed());
+  /** Settles the line that waits for the floor: whether it may go. */
+  private readonly line = signal<((free: boolean) => void) | null>(null);
+  /** A person's send, or one waiting to go, holds the composer shut; the other kinds leave it open for typing ahead, and so does a send that is over. */
+  readonly sending = computed(() => this.line() !== null || (this.kind() === 'send' && !this.closing()));
 
   /** The owner of the floor, so a stream abandoned by Stop cannot release the one after it. */
   private floor: symbol | null = null;
@@ -177,6 +187,20 @@ export class TurnStreams {
   /** The pause has lifted: the next one explains itself again. */
   pauseLifted(): void {
     this.heldTurnAnnounced = false;
+  }
+
+  /**
+   * Waits out a stream that is {@link closing}. False when the room speaks again
+   * or the run fails first: the line then stays in the composer.
+   */
+  whenFree(): Promise<boolean> {
+    return new Promise((settle) => this.line.set(settle));
+  }
+
+  private settleLine(free: boolean): void {
+    const settle = this.line();
+    this.line.set(null);
+    settle?.(free);
   }
 
   // --- the four runs -----------------------------------------------------------
@@ -484,6 +508,7 @@ export class TurnStreams {
     }
     const token = Symbol(kind);
     this.floor = token;
+    this.failed.set(false);
     this.kind.set(kind);
     if (before?.() === false) {
       this.release(token);
@@ -538,6 +563,10 @@ export class TurnStreams {
               ),
             ),
           onTurnStart: (event) => {
+            if (this.line()) {
+              this.settleLine(false);
+              this.toasts.info(STILL_SPEAKING_KEEP_TEXT);
+            }
             turn.participantId = event.participantId;
             this.respondingParticipantId.set(event.participantId);
             this.resetProse();
@@ -571,6 +600,8 @@ export class TurnStreams {
       );
       return true;
     } catch (err) {
+      this.failed.set(true);
+      this.settleLine(false);
       // Only Stop aborts it.
       if (controller.signal.aborted) await onAbandoned?.();
       else if (onError) await onError(err);
@@ -598,6 +629,7 @@ export class TurnStreams {
     if (this.floor !== token) return;
     this.floor = null;
     this.kind.set(null);
+    this.settleLine(true);
   }
 
   /** Let go of the stream on this side alone. */
@@ -611,6 +643,7 @@ export class TurnStreams {
     this.stopping.set(false);
     this.floor = null;
     this.kind.set(null);
+    this.settleLine(false);
   }
 
   // --- how a turn ends ------------------------------------------------------------------
