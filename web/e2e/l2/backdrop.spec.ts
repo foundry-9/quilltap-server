@@ -10,7 +10,8 @@ import { expect, test } from '../support/harness';
 
 const SURFACES = [
   { open: 'salon-list', picture: DEFAULT_SUBSYSTEM_DEFINITIONS.salon.backgroundImage },
-  { open: 'settings', picture: DEFAULT_SUBSYSTEM_DEFINITIONS.foundry.backgroundImage },
+  // With no group named, Settings opens on whatever wants attention first.
+  { open: 'settings&group=moderation', picture: DEFAULT_SUBSYSTEM_DEFINITIONS.concierge.backgroundImage },
   { open: 'files', picture: DEFAULT_SUBSYSTEM_DEFINITIONS['commonplace-book'].backgroundImage },
   { open: 'photos', picture: DEFAULT_SUBSYSTEM_DEFINITIONS.lantern.backgroundImage },
   { open: 'aurora', picture: DEFAULT_SUBSYSTEM_DEFINITIONS.aurora.backgroundImage },
