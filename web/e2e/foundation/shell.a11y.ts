@@ -32,7 +32,7 @@ test('the shell at rest and with tabs open', async ({ page, ui }) => {
   await expect(page.getByRole('tab', { name: 'Settings · The Foundry' })).toHaveAttribute('aria-selected', 'true');
   await audit(page, ui, 'a second tab open', KNOWN);
 
-  await page.keyboard.press('Control+Alt+Backslash');
+  await page.keyboard.press('ControlOrMeta+Alt+Backslash');
   await expect(page.getByRole('tablist')).toHaveCount(2);
   await audit(page, ui, 'the workspace split', KNOWN);
 });
@@ -62,7 +62,7 @@ test('the shortcut dialog and search results', async ({ page, ui }) => {
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toBeHidden();
 
-  await page.keyboard.press('Control+k');
+  await page.keyboard.press('ControlOrMeta+k');
   const search = page.getByRole('combobox', { name: 'Search' });
   await expect(search).toBeFocused();
   await search.fill('zzzz');
