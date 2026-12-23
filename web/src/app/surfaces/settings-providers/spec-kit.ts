@@ -85,7 +85,7 @@ export function maybeField<E extends HTMLElement>(label: string): E | null {
 export const dialog = (): HTMLElement | null => document.querySelector<HTMLElement>('[role="dialog"]');
 
 /** The page's words, spaces folded. */
-export const words = (root: Element | null = document.body): string => (root?.textContent ?? '').replace(/\s+/g, ' ');
+export const words = (root: Element | null = document.querySelector('body')): string => (root?.textContent ?? '').replace(/\s+/g, ' ');
 
 /** The toasts said so far. */
 export const toasts = (): { type: string; message: string }[] =>
