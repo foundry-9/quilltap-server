@@ -48,7 +48,8 @@ async function address(page: Page, provider: string, label: string, baseUrl: str
 
 /** Point Ollama, for its embedding models, at the stand-in, which answers as an Ollama with no models and embeds nothing. */
 export async function addressOllama(page: Page, baseUrl: string): Promise<void> {
-  await address(page, 'Ollama', 'Ollama Base URL', baseUrl);
+  // The stand-in's address ends in `/v1`, as an OpenAI-compatible server's does; Ollama's own routes are at its root.
+  await address(page, 'Ollama', 'Ollama Base URL', baseUrl.replace(/\/v1\/?$/, ''));
   await expect(credentials(page, 'Ollama').getByText('Connection validated successfully.')).toBeVisible();
 }
 

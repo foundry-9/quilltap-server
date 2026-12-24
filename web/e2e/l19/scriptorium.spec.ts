@@ -163,7 +163,9 @@ test('a store is deleted only once it is confirmed, and a taken name is refused'
   await dialog.getByRole('button', exact('Add Store')).click();
   await expect(page.getByText(/A document store named .*already exists/i)).toBeVisible();
   await expect(dialog).toBeVisible();
+  // A name was typed, so Escape asks before it is thrown away.
   await page.keyboard.press('Escape');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).click();
   await expect(dialog).toBeHidden();
 
   const ask = page.getByRole('alertdialog');

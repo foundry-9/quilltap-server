@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 
 import { isUserDrivenSeat, resolveFloorSeatId } from '@/lib/chat/turn-manager/client';
 
+import { ToastsClear } from '../../ui/toast-clearance';
 import { RoomTurns } from '../salon-room/room-turns';
 import { SalonSession } from './salon-session';
 
@@ -10,15 +11,17 @@ import { SalonSession } from './salon-session';
  * can type as a seat (their own, or one they have taken over) and nobody is
  * speaking. It is about the floor, not the composer (bug 146): when the two
  * name different seats it says so, and Skip passes the seat that has the floor.
- * Pressed as the last turn closes, it waits for the floor.
+ * Pressed as the last turn closes, it waits for the floor. Toasts stand clear
+ * of it, as they do of the composer under it (#849).
  */
 @Component({
   selector: 'qt-skip-banner',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'contents' },
+  imports: [ToastsClear],
   template: `
     @if (seat(); as seat) {
-      <div class="qt-chat-user-turn-banner flex items-center justify-between px-4 py-2 border-t qt-border-default text-sm">
+      <div class="qt-chat-user-turn-banner flex items-center justify-between px-4 py-2 border-t qt-border-default text-sm" qtToastsClear>
         <span class="qt-text-secondary">{{ words() }}</span>
         @if (!mustSpeak()) {
           <button type="button" class="qt-button-secondary px-3 py-1 rounded text-sm" [disabled]="session.turnAsked()" (click)="turns.skip(seat.id)">Skip</button>

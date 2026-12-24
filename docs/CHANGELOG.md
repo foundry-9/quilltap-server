@@ -151,6 +151,7 @@
 
 #### Fixes
 
+- Toasts also stand clear of the "skip your turn" banner over the composer (#849). End-to-end expectations follow the fixes above: the formatting toolbar's new button names, Escape asking in the Add Document Store dialog, and the setup wizard's Ollama address.
 - Toasts no longer cover the composer: the stack rises above the composer and the "Jump to latest message" button, and at most three show at once, also while the pointer rests on one (#849).
 - The Salon: with replies not chased, the view no longer jumps to the end when a finished reply's words are drawn after its row was measured (#860).
 - The edit warning on your own chat bubble is readable (#807).
