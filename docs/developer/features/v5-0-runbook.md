@@ -140,7 +140,7 @@ L8 and L24 are flagged `!` because they write the user's files and restore the u
 |---|---|---|---|---|
 | C1 | The audit | every L row, V8 | `H` | 2026-12-23, on `main` (795fd12da; the owner's items the same day) |
 | C2 | The switch of default | C1 | `B` `H` | 2026-12-23, pull request 851 (38d54a1cd) |
-| C3 | The deletion of React and Next | C2 and the owner's word | `B` `!` | |
+| C3 | The deletion of React and Next | C2 and the owner's word | `B` `!` | 2026-12-24, pull request 856 (0bbf3f75a) |
 | C4 | The final package | C3 | `H` `!` | |
 | C5 | Documents | C3 | `n` | |
 | C6 | The release | C4, C5 | `H` `R` | |
@@ -310,3 +310,4 @@ The list was closed at C3 (2026-12-23) with every row carried.
 - 2026-12-23: **C3 is made**, on branch `port/c3`: React, Next.js, `QUILLTAP_UI`, the port's scaffolding and the drift list are gone, and the package holds one UI. What was decided on the way, and what C4 still has to do, is in the cutover spec's §9. **For anyone with an older checkout:** delete `.next/` and `next-env.d.ts` after pulling; a leftover `next-env.d.ts` breaks `npx tsc`.
 - 2026-12-23: **C3 is up as pull request 856** (`port/c3`, head 561cf3338; CI green). It waits for the owner's look at the diff (`!`). The independent review found nothing that breaks the product and seven things to put right, all fixed on the branch: the tests of three live editor plugins and of the shared turn-stream reader had gone with their React wrappers (restored against the `lib/` functions; a wider pass then gave 197 shared modules a direct test, about 1,970 cases); the address and title doors had stopped reading `lib/`; `.donor/` and `.next/` were no longer ignored; the keydown gate missed one spelling; the portability check no longer required the PDF worker; and 640 of 648 built scripts were served `no-cache` (older than C3; the hashed-name test now matches what `ng build` emits). Checked by the coordinator: with smart typography made a no-op the restored suite fails (14 cases). Possible faults the new tests turned up are issue 857. After the merge an older checkout deletes `.next/` and `next-env.d.ts` (and may delete `.donor/`). `CLAUDE.md` and `.claude/commands/` still describe two UIs; that is C5's.
 - 2026-12-24: the owner looked at pull request 856 and said to merge it.
+- 2026-12-24: **C3 is merged** (pull request 856, 0bbf3f75a). CI went red once on the head that merged `main`: one Angular unit test (`writing-output-card.spec.ts`) picked a folder before the folder list had loaded; the test now waits for the list, and CI was green on 4b7d905e9. In the owner's checkout the `.next/` folder, `next-env.d.ts` and the empty `app/` were deleted and `npm install` removed 267 packages; `.donor/` is left for the owner. C4 and C5 are next.
