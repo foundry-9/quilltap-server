@@ -58,16 +58,14 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     roles: SERVER,
     onError: 'propagate',
     async run() {
-      if (process.env.SKIP_ENV_VALIDATION !== 'true') {
-        try {
-          const { materializeDataDirFiles } = await import('@/lib/startup/materialize-cloud-files');
-          await materializeDataDirFiles();
-        } catch (err) {
-          console.warn(
-            '[startup] cloud-file pre-materialization failed (continuing):',
-            getErrorMessage(err),
-          );
-        }
+      try {
+        const { materializeDataDirFiles } = await import('@/lib/startup/materialize-cloud-files');
+        await materializeDataDirFiles();
+      } catch (err) {
+        console.warn(
+          '[startup] cloud-file pre-materialization failed (continuing):',
+          getErrorMessage(err),
+        );
       }
     },
   },
@@ -81,44 +79,41 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     needs: ['materialize-cloud-files'],
     onError: 'propagate',
     async run() {
-      let dbKeyState: string = 'needs-setup';
-      if (process.env.SKIP_ENV_VALIDATION !== 'true') {
-        const { provisionDbKey } = await import('@/lib/startup/dbkey');
-        dbKeyState = await provisionDbKey();
+      const { provisionDbKey } = await import('@/lib/startup/dbkey');
+      let dbKeyState: string = await provisionDbKey();
 
-        // If dbkey returned needs-setup, check if there's an old pepper_vault
-        // table in the plaintext DB that we can extract from
-        if (dbKeyState === 'needs-setup') {
-          try {
-            const { getSQLiteDatabasePath } = await import('@/lib/paths');
-            const fs = await import('fs');
-            const dbPath = getSQLiteDatabasePath();
+      // If dbkey returned needs-setup, check if there's an old pepper_vault
+      // table in the plaintext DB that we can extract from
+      if (dbKeyState === 'needs-setup') {
+        try {
+          const { getSQLiteDatabasePath } = await import('@/lib/paths');
+          const fs = await import('fs');
+          const dbPath = getSQLiteDatabasePath();
 
-            if (fs.default.existsSync(dbPath)) {
-              // Try to extract pepper from old pepper_vault using legacy system
-              const { provisionPepper } = await import('@/lib/startup/pepper-vault');
-              const legacyState = await provisionPepper();
+          if (fs.default.existsSync(dbPath)) {
+            // Try to extract pepper from old pepper_vault using legacy system
+            const { provisionPepper } = await import('@/lib/startup/pepper-vault');
+            const legacyState = await provisionPepper();
 
-              if (legacyState === 'resolved' || legacyState === 'needs-vault-storage') {
-                // Successfully extracted pepper from old vault — write .dbkey file
-                const { storeEnvPepperInDbKey, overrideDbKeyState } = await import('@/lib/startup/dbkey');
-                // Override the state to allow storage
-                overrideDbKeyState('needs-vault-storage');
-                storeEnvPepperInDbKey('');
-                dbKeyState = 'resolved';
-              } else if (legacyState === 'needs-unlock') {
-                // Old vault has a passphrase — user needs to unlock via old system first
-                dbKeyState = 'needs-passphrase';
-              }
+            if (legacyState === 'resolved' || legacyState === 'needs-vault-storage') {
+              // Successfully extracted pepper from old vault — write .dbkey file
+              const { storeEnvPepperInDbKey, overrideDbKeyState } = await import('@/lib/startup/dbkey');
+              // Override the state to allow storage
+              overrideDbKeyState('needs-vault-storage');
+              storeEnvPepperInDbKey('');
+              dbKeyState = 'resolved';
+            } else if (legacyState === 'needs-unlock') {
+              // Old vault has a passphrase — user needs to unlock via old system first
+              dbKeyState = 'needs-passphrase';
             }
-          } catch {
-            // Legacy extraction failed — fall through to normal setup flow
           }
+        } catch {
+          // Legacy extraction failed — fall through to normal setup flow
         }
-
-        // Store state temporarily on global for transfer to startupState after import
-        (global as any).__quilltapPepperState = dbKeyState;
       }
+
+      // Store state temporarily on global for transfer to startupState after import
+      (global as any).__quilltapPepperState = dbKeyState;
     },
   },
 

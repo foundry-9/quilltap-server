@@ -51,29 +51,10 @@ const envSchema = z
 export type Env = z.infer<typeof envSchema>;
 
 /**
- * Whether validation is switched off, for a step that runs without the
- * runtime's variables.
- */
-const isBuildPhase = process.env.SKIP_ENV_VALIDATION === 'true';
-
-/**
  * Validate and parse environment variables
  * Throws an error if validation fails
- * Skips validation during build phase for CI compatibility
  */
 export function validateEnv(): Env {
-  // Skip validation during build phase - env vars may not be available in CI
-  if (isBuildPhase) {
-    // Return minimal defaults for build-time type checking
-    return {
-      NODE_ENV: process.env.NODE_ENV || 'production',
-      BASE_URL: process.env.BASE_URL || 'http://localhost:3000',
-      LOG_LEVEL: 'info',
-      LOG_OUTPUT: 'console',
-      LOG_FILE_PATH: './logs',
-    } as Env;
-  }
-
   try {
     const env = envSchema.parse(process.env);
     return env;
