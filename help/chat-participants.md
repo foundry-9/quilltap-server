@@ -125,14 +125,14 @@ The slider runs from 10% to 100% in steps of 10%. A higher value makes the chara
 
 - **Nudge** makes a character speak now. Nudge works even if they already spoke this round.
 - **Queue** adds the character to a speaking list. While someone else is speaking, the button reads **Queue** instead of **Nudge**, because Quilltap does not interrupt a reply in progress. Queued characters show their position, and the button becomes **Dequeue**.
-- On your own seat, the buttons are **Queue** and **Skip**. **Skip** passes your turn to the next character. It is greyed out when it is not your turn.
+- On every seat you play, the buttons are **Queue** and **Skip**. That covers each of your own characters, if you have several in the chat, and any character you are impersonating. **Skip** passes that character's turn to the next one. It is greyed out when it is not their turn, and when everyone else has already passed (see [Turn Skipping](turn-skipping.md)).
 
 These take the first line. The second line holds, left to right:
 
 - The **status dropdown** sets **Active**, **Silent** or **Absent** (see below).
 - The **speech bubble icon** (**Whisper to** the character) opens a private message dialog. It appears only when three or more participants are active.
-- The **person icon** has the tooltip "Speak as" the character. It starts impersonating them. While you are impersonating, the tooltip reads "Stop speaking as" the character.
-- The **X** button removes the character (see below).
+- The **person icon** has the tooltip "Speak as" the character. It starts impersonating them. While you are impersonating, the tooltip reads "Stop speaking as" the character. Your own characters do not have it.
+- The **X** button removes the character (see below). Your own characters do not have it.
 
 ## Participation Status: Active, Silent, Absent, Removed
 

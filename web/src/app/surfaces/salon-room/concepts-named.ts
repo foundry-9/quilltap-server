@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, output } f
 import { requestMessageReveal } from '@/lib/chat/message-navigation';
 import { foldName } from '@/lib/utils/fold-name';
 
+import { IMAGES_HIDDEN } from '../../ui/avatar';
 import { Glyph } from '../../ui/glyph';
 import { Icon } from '../../ui/icon';
 import { Tooltip, TooltipContent } from '../../ui/tooltip';
@@ -46,7 +47,7 @@ export class ConceptGroup {
         <li>
           <qt-tooltip class="qt-chat-concepts-anchor" [delay]="250">
             <button type="button" class="qt-chat-concepts-item" [attr.aria-label]="one.mention.card.name + ': go to where it is first named'" (click)="go(one.mention.messageId)">
-              @if (one.mention.avatarUrl; as portrait) {
+              @if (imagesHidden() ? null : one.mention.avatarUrl; as portrait) {
                 <img class="qt-chat-concepts-thumb" [src]="portrait" alt="" />
               } @else {
                 <span class="qt-chat-concepts-thumb qt-chat-concepts-thumb-empty" aria-hidden="true"><qt-icon name="user" class="w-4 h-4" /></span>
@@ -75,7 +76,7 @@ export class ConceptGroup {
               <!-- A small place: an entry's glyph leads where it has one. -->
               @if (card.emoji || card.svg) {
                 <span class="qt-chat-concepts-thumb qt-chat-concepts-thumb-empty" aria-hidden="true"><qt-glyph [svg]="card.svg" [emoji]="card.emoji" size="inherit" /></span>
-              } @else if (card.imageFileId) {
+              } @else if (card.imageFileId && !imagesHidden()) {
                 <img class="qt-chat-concepts-thumb" [src]="'/api/v1/files/' + card.imageFileId + '?action=thumbnail'" alt="" />
               } @else {
                 <span class="qt-chat-concepts-thumb qt-chat-concepts-thumb-empty" aria-hidden="true"><qt-icon name="atlas" class="w-4 h-4" /></span>
@@ -99,6 +100,7 @@ export class ConceptsNamed {
   readonly revealed = output<void>();
 
   private readonly session = inject(SalonSession);
+  protected readonly imagesHidden = inject(IMAGES_HIDDEN);
   protected readonly hint = REVEAL_HINT;
   protected readonly people = computed(() =>
     this.session.mentions.absent().map((mention) => ({ mention, term: this.termOf(mention.text, mention.card.name) })),

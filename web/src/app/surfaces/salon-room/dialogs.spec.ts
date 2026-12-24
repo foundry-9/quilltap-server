@@ -68,6 +68,17 @@ describe('Add Character', () => {
     expect(row('Mabel Thrush')).toBeTruthy();
   });
 
+  it('offers to make somebody new when everybody is here, or nobody is found', async () => {
+    new SalonServer(lines(), {}, { 'GET /api/v1/characters': { characters: CHARACTERS.slice(0, 1) }, 'GET /api/v1/connection-profiles': { profiles: PROFILES } });
+    const { until } = await openRoom(AddCharacterDialog);
+    await until(() => expect(dialog()?.textContent).toContain('All your characters are already in this chat'));
+    expect(row('Create New NPC')).toBeTruthy();
+    expect(row('Summon from Lore')).toBeTruthy();
+    write(dialog()!.querySelector<HTMLInputElement>('input')!, 'nobody');
+    await until(() => expect(dialog()!.textContent).toContain('No matching characters found'));
+    expect(row('Create New NPC')).toBeTruthy();
+  });
+
   it('starts on the search', async () => {
     const { until } = await open();
     await until(() => expect(document.activeElement).toBe(dialog()!.querySelector('input')));

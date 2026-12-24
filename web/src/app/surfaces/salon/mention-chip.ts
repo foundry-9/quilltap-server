@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 
 import { atlasTierLabel, type AbsentMentionChip, type AtlasMentionChip, type MentionChipData } from '@/lib/ui/salon/mention-chips';
 
 import { MarkdownView } from '../../editor/markdown/markdown-view';
 import { ActivateOnKey } from '../../ui/activate-on-key';
+import { IMAGES_HIDDEN } from '../../ui/avatar';
 import { Glyph } from '../../ui/glyph';
 import { Tooltip, TooltipContent } from '../../ui/tooltip';
 
@@ -19,7 +20,7 @@ import { Tooltip, TooltipContent } from '../../ui/tooltip';
         <qt-glyph [svg]="card().svg" [emoji]="card().emoji" size="inherit" />
         {{ card().name }}
       </div>
-      @if (card().imageFileId; as fileId) {
+      @if (imagesHidden() ? null : card().imageFileId; as fileId) {
         <img class="qt-tooltip-image" [src]="'/api/v1/files/' + fileId + '?action=thumbnail'" [alt]="'A picture of ' + card().name" />
       }
       @if (card().aliases.length > 0) {
@@ -47,6 +48,7 @@ import { Tooltip, TooltipContent } from '../../ui/tooltip';
 export class AtlasCardView {
   readonly card = input.required<AtlasMentionChip['card']>();
   readonly hint = input('click to pin');
+  protected readonly imagesHidden = inject(IMAGES_HIDDEN);
   protected readonly tier = computed(() => atlasTierLabel(this.card().origin));
 }
 

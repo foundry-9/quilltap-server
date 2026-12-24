@@ -58,6 +58,39 @@ describe('a seat’s card', () => {
     expect(release).toHaveBeenCalledWith('seat-percival');
   });
 
+  it('has the operator’s buttons on every character of their own, and none of a model’s', async () => {
+    const BASIL = seat('seat-basil', 'Basil Inkwell', 'user');
+    const { card, get, session, until } = await open({ participants: [ADA, BASIL, PERCIVAL, MABEL] });
+    const names = (name: string) => [...card(name).querySelectorAll('button')].map((one) => one.getAttribute('aria-label') ?? one.textContent!.trim().replace(/\s+/g, ' '));
+    for (const name of ['Ada Thimble', 'Basil Inkwell']) {
+      expect(names(name)).toEqual(expect.arrayContaining(['Queue', 'Skip']));
+      expect(names(name).filter((one) => /^(Speak as|Stop speaking|Remove|Whisper)/.test(one))).toEqual([]);
+      expect(card(name).querySelector('input[type="range"]')).toBeNull();
+    }
+    expect(names('Percival Quoin')).not.toContain('Skip');
+
+    const skip = vi.spyOn(get(RoomTurns), 'skip').mockResolvedValue();
+    const next = vi.spyOn(get(RoomTurns), 'next').mockResolvedValue();
+    const turnOf = (nextSpeakerId: string | null) => session.turnSelection.set({ nextSpeakerId, reason: 'user_turn', cycleComplete: false });
+    turnOf('seat-basil');
+    await until(() => expect(button(card('Basil Inkwell'), 'Skip').disabled).toBe(false));
+    expect(button(card('Ada Thimble'), 'Skip').disabled).toBe(true);
+    button(card('Basil Inkwell'), 'Skip').click();
+    expect(skip).toHaveBeenCalledWith('seat-basil');
+    expect(next).not.toHaveBeenCalled();
+    turnOf(null);
+    await until(() => expect(button(card('Ada Thimble'), 'Skip').disabled).toBe(false));
+    button(card('Ada Thimble'), 'Skip').click();
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('may skip a seat taken over, and gives it back too', async () => {
+    const { card, session, until } = await open();
+    session.impersonatingParticipantIds.set(['seat-percival']);
+    await until(() => button(card('Percival Quoin'), 'Skip'));
+    expect(button(card('Percival Quoin'), 'Stop speaking as Percival Quoin')).toBeTruthy();
+  });
+
   it('says that a character has left, where React’s select says Active', async () => {
     const { field } = await open({ participants: [ADA, PERCIVAL, { ...MABEL, status: 'removed', isActive: false }] });
     const standing = field<HTMLSelectElement>('Participation status for Mabel Thrush');

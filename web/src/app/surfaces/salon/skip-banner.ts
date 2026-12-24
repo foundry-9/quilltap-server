@@ -1,9 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 
-import { computeSkipEligibility, isUserDrivenSeat, resolveFloorSeatId } from '@/lib/chat/turn-manager/client';
-import type { Character } from '@/lib/schemas/types';
-import { resolveChatSetting } from '@/lib/settings/chat-ladder';
-import { toTurnEvents } from '@/lib/ui/salon/turn-events';
+import { isUserDrivenSeat, resolveFloorSeatId } from '@/lib/chat/turn-manager/client';
 
 import { RoomTurns } from '../salon-room/room-turns';
 import { SalonSession } from './salon-session';
@@ -48,24 +45,9 @@ export class SkipBanner {
     return seat && isUserDrivenSeat({ id: seat.id, controlledBy: seat.controlledBy ?? 'llm' }, taken) ? seat : null;
   });
 
-  /** Everyone else has passed, so this seat may not: the server refuses it too. Unsure, Skip is offered. */
   protected readonly mustSpeak = computed(() => {
     const seat = this.seat();
-    if (!seat?.character) return false;
-    try {
-      return (
-        computeSkipEligibility({
-          events: toTurnEvents(this.session.messages()),
-          participants: this.session.participantsAsBase(),
-          respondingParticipantId: seat.id,
-          respondingCharacter: seat.character as unknown as Character,
-          summoned: false,
-          turnSkippingEnabled: resolveChatSetting('turnSkipping', { chat: this.session.chat() }).value,
-        }).mustSpeakReason === 'all-others-skipped'
-      );
-    } catch {
-      return false;
-    }
+    return !!seat && this.turns.mustSpeak(seat.id);
   });
 
   protected readonly words = computed(() => {

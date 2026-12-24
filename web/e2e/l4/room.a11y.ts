@@ -8,28 +8,7 @@ import { audit, type KnownFinding } from '../support/axe';
 import { expect, test } from '../support/harness';
 import { PLAYED, THIRD, VOICED, card, drawer, latch, line, makeCharacter, makeChat, makeRoom, openChat, openDrawer, openSection, quiet, say, speak } from './support';
 
-const KNOWN: readonly KnownFinding[] = [
-  {
-    state: 'a choice of speaker',
-    rule: 'aria-input-field-name',
-    target: /bottom-full/,
-    reason: "The speaker selector's listbox has no name.",
-  },
-  {
-    state: /^(a line under review|Create NPC)$/,
-    rule: 'label-content-name-mismatch',
-    target: /qt-formatting-button/,
-    reason: "The formatting toolbar's own buttons (H1, 1.), in every Markdown field;",
-  },
-  {
-    state: 'Add Character',
-    rule: 'label-content-name-mismatch',
-    target: /qt-formatting-button/,
-    // It stands at the fold of the dialog, and axe leaves alone what is scrolled out of sight.
-    sometimes: true,
-    reason: "The formatting toolbar's own buttons (H1, 1.), in every Markdown field;",
-  },
-];
+const KNOWN: readonly KnownFinding[] = [];
 
 /** Nobody else's name: the characters of the other specs stay in the instance. */
 const NEWCOMER = 'Beatrix Lamb';
