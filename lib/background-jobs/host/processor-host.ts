@@ -186,7 +186,7 @@ export interface JobChildEntry {
  * No existence check: a missing file fails the fork, which the exit handler
  * reports and counts as a crash.
  */
-export function jobChildEntry(env: { NODE_ENV?: string } = process.env, cwd: string = process.cwd()): JobChildEntry {
+export function jobChildEntry(env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): JobChildEntry {
   if (env.NODE_ENV === 'production') {
     return { entry: path.join(cwd, 'dist', 'server', 'child-entry.mjs'), execArgv: [] };
   }

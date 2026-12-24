@@ -33,8 +33,7 @@
  *
  * The schema, the types and the pure helpers live in
  * `lib/chat/stream-frame-schema.ts` and are re-exported here; this module adds
- * the encoder and the logger. It runs in the React client bundle, where Next
- * stubs the logger's Node imports; the Angular app imports the schema module.
+ * the encoder and the logger. The Angular app imports the schema module.
  *
  * Design of record: docs/developer/features/complete/refactor-4-12-salon-stream-frames.md
  */

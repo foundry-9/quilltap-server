@@ -1,8 +1,8 @@
 /**
  * The order the server starts in, as one function over its steps, so a test
- * can hold it without a real Next or a real listener.
+ * can hold it without a real build or a real listener.
  *
- * 1. **Next prepares the pages** (`app.prepare()`).
+ * 1. **The pages are prepared** (`preparePages`, `server/http/pages.ts`).
  * 2. **Start-up runs** (`runServerStartup()`, `lib/startup/run-phases.ts`).
  *    It resolves when the phase table finished, halted (a locked instance at
  *    the passphrase prompt, the version guard) or failed with the server left
@@ -14,9 +14,7 @@
  * 3. **The WebSocket upgrade paths are claimed.**
  * 4. **The listener opens.**
  *
- * So no request arrives while start-up runs, as before the 5.0 port's V4,
- * when Next called start-up from `register()` inside `app.prepare()` and
- * `server/main.ts` listened after that resolved (v5-0-server.md §5.6, §9 V4).
+ * So no request arrives while start-up runs (v5-0-server.md §5.6, §9 V4).
  * The unlock route runs start-up again after a locked start, with the
  * listener already open.
  *
@@ -30,8 +28,8 @@ const log = logger.child({ module: 'server-start' });
 
 /** What `startServer` calls, in its order. */
 export interface ServerStartSteps {
-  /** Make Next's page renderer ready. */
-  prepareNext: () => Promise<void>;
+  /** Make the Angular app ready to serve. */
+  preparePages: () => Promise<void>;
   /** Run the server's start-up phase table; its resolved value is logged. */
   runStartup: () => Promise<unknown>;
   /** Claim the WebSocket upgrade paths on the listener. */
@@ -41,13 +39,13 @@ export interface ServerStartSteps {
 }
 
 /**
- * Prepare Next, run start-up, claim the upgrades, listen: in that order, each
+ * Prepare the pages, run start-up, claim the upgrades, listen: in that order, each
  * after the one before has finished. A step that rejects stops the sequence,
  * and the listener never opens.
  */
 export async function startServer(steps: ServerStartSteps): Promise<void> {
-  log.debug('Preparing Next for the pages');
-  await steps.prepareNext();
+  log.debug('Preparing the pages');
+  await steps.preparePages();
 
   log.debug('Running start-up before the listener opens');
   const outcome = await steps.runStartup();

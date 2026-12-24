@@ -24,7 +24,6 @@ const envSchema = z
     // NOTE: ENCRYPTION_MASTER_PEPPER is NOT in the schema.
     // It is managed by the pepper vault (lib/startup/pepper-vault.ts) and
     // read directly from process.env at runtime by lib/encryption.ts.
-    // See app/setup/page.tsx for the setup wizard.
 
     // Logging (optional)
     LOG_LEVEL: z.enum(['error', 'warn', 'info', 'debug']).optional().default('info'),
@@ -52,13 +51,10 @@ const envSchema = z
 export type Env = z.infer<typeof envSchema>;
 
 /**
- * Check if we're in a build-only phase (no runtime needed)
- * During Next.js build, we skip env validation since runtime vars aren't available in CI
+ * Whether validation is switched off, for a step that runs without the
+ * runtime's variables.
  */
-const isBuildPhase =
-  process.env.SKIP_ENV_VALIDATION === 'true' ||
-  process.env.NEXT_PHASE === 'phase-production-build' ||
-  (process.env.NEXT_RUNTIME === undefined && process.argv.some(arg => arg.includes('next') && process.argv.includes('build')));
+const isBuildPhase = process.env.SKIP_ENV_VALIDATION === 'true';
 
 /**
  * Validate and parse environment variables

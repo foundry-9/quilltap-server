@@ -21,13 +21,13 @@ import semver from 'semver';
 
 import { withoutWithheldEnv } from '../lib/process/withheld-env';
 
-import { resolveNgDevUrl, resolveUi } from './ui-choice';
+import { resolveNgDevUrl } from './ng-dev-url';
 
 type Env = Record<string, string | undefined>;
 
 /** What `npm run dev` does about the Angular dev server. */
 export type AngularDevPlan =
-  /** The UI is React, or the settings are ones the server itself will refuse. */
+  /** Not development, or the settings are ones the server itself will refuse. */
   | { kind: 'none' }
   /** `QUILLTAP_NG_DEV_URL` names a server this process cannot start. */
   | { kind: 'elsewhere'; url: URL }
@@ -41,7 +41,6 @@ export function planAngularDev(env: Env): AngularDevPlan {
   if (env.NODE_ENV === 'production') return { kind: 'none' };
   let url: URL;
   try {
-    if (resolveUi(env.QUILLTAP_UI) !== 'angular') return { kind: 'none' };
     url = resolveNgDevUrl(env);
   } catch {
     // The server stops at start with the reason; one message is enough.

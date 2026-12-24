@@ -74,11 +74,6 @@
         "**/*.js",
         "**/package.json"
       ]
-    },
-    {
-      "name": "next",
-      "ship": "next-standalone",
-      "reason": "Renders the pages until the cutover (spec 4 C3); Next's own standalone output ships it."
     }
   ],
   "closure": [

@@ -1,6 +1,6 @@
 /**
  * The Angular app's production build, served as static files
- * (the default UI, in production; 5.0 port, spec 2 §5.2).
+ * (5.0 port, spec 2 §5.2).
  *
  * **The files are listed once, at start.** `scanStaticRoot` walks the build
  * directory and keeps one entry per file under its URL path. A request is
@@ -22,10 +22,8 @@
  *   missing script or picture fails as itself;
  * - any other method: 405.
  *
- * Every answer carries the Angular page's content security policy
- * (`ANGULAR_PAGE_CONTENT_SECURITY_POLICY`), which `handleRequest`
- * (`server/app.ts`) leaves alone because a response's own header wins. The
- * origin gate has already run, and compression comes after.
+ * The origin gate has already run; the security headers and compression come
+ * after (`server/app.ts`).
  *
  * **Where the build is.** In the release package the build is `<cwd>/web/`;
  * in a checkout, `ng build` writes `<cwd>/dist/web/` (and `web/` holds the
@@ -42,8 +40,6 @@ import { requestUrl } from '@/lib/api/request-url';
 import { ifNoneMatchHits } from '@/lib/api/serve-stored-bytes';
 import { walkTree } from '@/lib/files/walk';
 import { logger } from '@/lib/logger';
-
-import { ANGULAR_PAGE_CONTENT_SECURITY_POLICY } from './security-headers';
 
 const log = logger.child({ module: 'server-http-static' });
 
@@ -171,23 +167,19 @@ function namesAFile(urlPath: string): boolean {
   return path.posix.extname(urlPath.slice(urlPath.lastIndexOf('/') + 1)) !== '';
 }
 
-function staticHeaders(extra: Record<string, string> = {}): Headers {
-  return new Headers({ 'Content-Security-Policy': ANGULAR_PAGE_CONTENT_SECURITY_POLICY, ...extra });
-}
-
 function plain(status: number, text: string, extra: Record<string, string> = {}): Response {
   return new Response(text, {
     status,
-    headers: staticHeaders({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...extra }),
+    headers: new Headers({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...extra }),
   });
 }
 
 function serveFile(request: Request, file: StaticFile, head: boolean): Response {
   const validators = { ETag: file.etag, 'Cache-Control': file.cacheControl };
   if (ifNoneMatchHits(request, file.etag)) {
-    return new Response(null, { status: 304, headers: staticHeaders(validators) });
+    return new Response(null, { status: 304, headers: new Headers(validators) });
   }
-  const headers = staticHeaders({
+  const headers = new Headers({
     ...validators,
     'Content-Type': file.contentType,
     'Content-Length': String(file.size),

@@ -24,12 +24,6 @@
  *    the connection.
  * 8. `204` and `304` carry no body, and neither does `HEAD`.
  *
- * The handler also receives the Node request and response (`NodeBindings`).
- * Only `server/http/pages.ts` uses them: it lets Next write its page straight
- * to the Node response and answers with `alreadySent()`, a bodiless response
- * carrying the package's `x-hono-already-sent` header, which tells the bridge
- * the answer has been written and to write nothing.
- *
  * No body size limit is added (v5-0-server.md §5.4).
  *
  * Design: docs/developer/features/v5-0-server.md §5.4.
@@ -37,7 +31,7 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { getRequestListener, type HttpBindings } from '@hono/node-server';
+import { getRequestListener } from '@hono/node-server';
 
 import { serverError } from '@/lib/api/responses';
 import { toError } from '@/lib/error-utils';
@@ -45,32 +39,17 @@ import { logger } from '@/lib/logger';
 
 const log = logger.child({ module: 'server-http-node-bridge' });
 
-/** The Node request and response behind a `Request`. */
-export interface NodeBindings {
-  incoming: IncomingMessage;
-  outgoing: ServerResponse;
-}
-
 /** What answers one request. */
-export type FetchHandler = (request: Request, node: NodeBindings) => Promise<Response>;
-
-/** The header the package reads as "the response has been written already". */
-export const ALREADY_SENT_HEADER = 'x-hono-already-sent';
-
-/** The answer for a request whose response was written to the Node response directly. */
-export function alreadySent(): Response {
-  return new Response(null, { headers: { [ALREADY_SENT_HEADER]: '1' } });
-}
+export type FetchHandler = (request: Request) => Promise<Response>;
 
 /** An `http.Server` request listener over `handle`. */
 export function createNodeRequestListener(
   handle: FetchHandler,
 ): (incoming: IncomingMessage, outgoing: ServerResponse) => Promise<void> {
   return getRequestListener(
-    async (request: Request, env): Promise<Response> => {
+    async (request: Request): Promise<Response> => {
       try {
-        const { incoming, outgoing } = env as HttpBindings;
-        return await handle(request, { incoming, outgoing });
+        return await handle(request);
       } catch (error) {
         log.error('Request handler threw before answering', { method: request.method, url: request.url }, toError(error));
         return serverError();

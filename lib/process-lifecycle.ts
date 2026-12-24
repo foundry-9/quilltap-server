@@ -37,8 +37,8 @@
  * to stop, over IPC.
  *
  * Light on purpose — it imports only the logger — because `server/main.ts` imports
- * it, and the standalone build bundles `server/main.ts` into a file of its own. That
- * copy and the one inside Next's server bundles are two module instances in one
+ * it and holds that copy for the life of the process, while the development
+ * server re-runs a changed module for everyone else: two instances in one
  * process, so every piece of state lives on `globalThis`.
  *
  * @module process-lifecycle
@@ -354,7 +354,7 @@ export function isRecoverableUnhandledRejection(reason: unknown): boolean {
 
 /**
  * Install the stop-signal and fatal-error handlers, once per process. Called by
- * `server/main.ts` before Next starts, and by the SQLite backend when it connects
+ * `server/main.ts` before anything starts, and by the SQLite backend when it connects
  * (so a process started some other way still closes its databases). Does
  * nothing in the forked job child.
  */

@@ -49,7 +49,6 @@ async function searchNpm(searchText: string): Promise<any[]> {
 
   const response = await fetch(searchUrl.toString(), {
     headers: { 'Accept': 'application/json' },
-    next: { revalidate: 300 }, // Cache for 5 minutes
   });
 
   if (!response.ok) {

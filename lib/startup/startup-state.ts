@@ -18,9 +18,8 @@
  * 8. 'failed' - Initialization failed (server still runs but may have issues)
  *
  * NOTE: State is stored in `global` so every copy of this module in the
- * process shares it: start-up and the API routes run in the server's copy
- * (`server/main.ts`), and Next's page bundles load a copy of their own, where
- * module-local state would not be shared.
+ * process shares it: start-up runs in the copy `server/main.ts` holds, and the
+ * development server re-runs a changed module for the API routes.
  */
 
 import { logger } from '@/lib/logger';
