@@ -56,6 +56,9 @@ const config: Config = {
   ],
   testPathIgnorePatterns: [
     '/node_modules/',
+    // Leftovers of the 5.0 port that a checkout may still hold: the donor repository and a Next.js build.
+    '/\\.donor/',
+    '/\\.next/',
     // The server's build output (vite build --app).
     '<rootDir>/dist/',
     // Claude Code agent worktrees are full repo checkouts; their copies of the
@@ -64,8 +67,12 @@ const config: Config = {
     // The Angular app: its specs run under Vitest through `ng test` (npm run test:web).
     '<rootDir>/web/',
   ],
+  watchPathIgnorePatterns: ['/\\.donor/', '/\\.next/'],
   modulePathIgnorePatterns: [
     '<rootDir>/dist/',
+    // As above.
+    '/\\.donor/',
+    '/\\.next/',
     // Keeps worktree copies of packages/* and plugins/* out of the Haste map.
     ...(isAgentWorktree ? [] : ['/\\.claude/']),
   ],

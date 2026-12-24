@@ -5,6 +5,7 @@ plugins/dist/*/node_modules
 npm-debug.log
 README.md
 .next
+.donor
 dist
 .angular
 quilltap-standalone-*.tar.gz

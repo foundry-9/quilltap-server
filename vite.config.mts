@@ -70,6 +70,9 @@ const EXTERNAL_PACKAGES: readonly string[] = externals.external.map((entry) => e
 const WATCH_IGNORED_DIRS: readonly string[] = [
   '.git',
   'node_modules',
+  // Leftovers of the 5.0 port that a checkout may still hold: the donor repository and a Next.js build.
+  '.donor',
+  '.next',
   '.claude',
   '.cache',
   '.swc',

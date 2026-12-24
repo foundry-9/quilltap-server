@@ -75,8 +75,10 @@ web_modules/
 .cache
 .parcel-cache
 
-# Left by a 4.x build (Next.js); nothing reads it, delete it
+# Leftovers of the 5.0 port that a checkout may still hold: a Next.js build and
+# the donor repository. Nothing reads them; delete them.
 .next
+.donor/
 out
 
 # Nuxt.js build / generate output

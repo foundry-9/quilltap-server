@@ -110,7 +110,7 @@ describe('vite.config.mts — development (server/dev.mts)', () => {
     })
 
     it.each([
-      'node_modules', 'logs', 'dist', '.git', '.claude', 'docs', '__tests__',
+      'node_modules', '.donor', '.next', 'logs', 'dist', '.git', '.claude', 'docs', '__tests__',
       'plugins', 'packages', 'public', 'coverage', 'website',
       'web', '.angular',
     ])('ignores the top-level %s/ and what is in it', (dir) => {

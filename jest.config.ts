@@ -71,6 +71,9 @@ const jestConfig: Config = {
   ],
   testPathIgnorePatterns: [
     '/node_modules/',
+    // Leftovers of the 5.0 port that a checkout may still hold: the donor repository and a Next.js build.
+    '/\\.donor/',
+    '/\\.next/',
     // The server's build output (vite build --app) and the Angular app's (ng build).
     '<rootDir>/dist/',
     String.raw`\.integration\.test\.[jt]s$`,
@@ -83,8 +86,12 @@ const jestConfig: Config = {
     // The Angular app: its specs run under Vitest through `ng test` (npm run test:web).
     '<rootDir>/web/',
   ],
+  watchPathIgnorePatterns: ['/\\.donor/', '/\\.next/'],
   modulePathIgnorePatterns: [
     '<rootDir>/dist/',
+    // As above.
+    '/\\.donor/',
+    '/\\.next/',
     // Exclude Claude Code agent worktrees so their copies of packages/* and
     // plugins/* don't register as duplicate Haste modules ("looked up in the
     // Haste module map ... several different files") and break unrelated suites.

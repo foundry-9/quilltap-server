@@ -187,6 +187,9 @@ const eslintConfig = defineConfig([
   ...pluginQuery.configs['flat/recommended'],
   {
     ignores: [
+      // Leftovers of the 5.0 port that a checkout may still hold: the donor repository and a Next.js build.
+      '.donor/**',
+      '.next/**',
       'out/**',
       'build/**',
       'node_modules/**',
