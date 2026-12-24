@@ -1,15 +1,13 @@
 /**
- * The second pin: after an action, this editor saves what React's saves.
+ * The second pin: what this editor saves after an action.
  *
- * `lexical-actions.json` is recorded from the Lexical editor with React's
- * plugins (`__tests__/unit/editor-pin/lexical-actions.test.tsx`): a starting
- * document with a caret, the keys, typing, toolbar commands or paste made on
- * it, and the Markdown saved after. Each is replayed here on the editor
- * `qt-rich-editor` mounts (`lexical-mount.ts`, as a document's editor, with
- * the formatting commands), by the driver the recorder itself uses
- * (`lexical-driver.ts`), and must save the same bytes.
- *
- * No scenario is excepted: the two are one editor, mounted twice.
+ * Each row of `lexical-actions.json` is a starting document with a caret, the
+ * keys, typing, toolbar commands or paste made on it, and the Markdown this
+ * editor saves after. Each is replayed on the editor `qt-rich-editor` mounts
+ * (`lexical-mount.ts`, as a document's editor, with the formatting commands)
+ * by `lexical-driver.ts`, and must save the same bytes: the output is written
+ * to the user's files. When a change to the editor is meant to change what it
+ * saves, correct the rows that fail and read the difference.
  */
 
 import { registerFormattingCommands } from '@/lib/editor/lexical/plugins/formatting-commands'
@@ -51,7 +49,7 @@ async function replay(scenario: Scenario): Promise<string> {
   }
 }
 
-describe('the action pin: after an action this editor saves what the Lexical editor saves', () => {
+describe('the action pin: what the editor saves after an action', () => {
   beforeAll(standInForTheBrowser)
 
   it('has a record to hold to', () => {

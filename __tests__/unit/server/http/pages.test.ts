@@ -1,104 +1,137 @@
 /**
- * The pages handler (server/http/pages.ts): the security headers go on the
- * Node response before Next runs, a header Next sets itself wins, and the
- * answer tells the bridge the response is already written
- * (docs/developer/features/v5-0-server.md §5.5, last paragraph).
+ * The pages (server/http/pages.ts and server/main.ts; 5.0 port, spec 2 §5.2):
+ * the Angular build in production, its dev server in development.
+ * `server/main.ts` holds what the pages are served from (a `PagesSource`);
+ * each copy of `server/app.ts` builds its handler over it.
  */
 
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import fs from 'node:fs'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
 
-import { ALREADY_SENT_HEADER } from '@/server/http/node-bridge'
-import { createPagesHandler, setSecurityHeaders, type NextRequestHandler } from '@/server/http/pages'
-import { SECURITY_HEADERS } from '@/server/http/security-headers'
+import { createServerRequestListener } from '@/server/app'
+import {
+  createPagesHandler,
+  handlePageUpgrade,
+  preparePages,
+  type PagesSource,
+} from '@/server/http/pages'
+import { PAGE_CONTENT_SECURITY_POLICY } from '@/server/http/security-headers'
 
-/** The part of a `ServerResponse` the handler touches, recording what is set. */
-function fakeOutgoing(opts: { headersSent?: boolean } = {}) {
-  const headers = new Map<string, string>()
-  const out = {
-    headers,
-    headersSent: opts.headersSent ?? false,
-    writableEnded: false,
-    ended: 0,
-    hasHeader: (name: string) => headers.has(name.toLowerCase()),
-    setHeader: (name: string, value: string) => {
-      headers.set(name.toLowerCase(), value)
-    },
-    end: () => {
-      out.ended++
-      out.writableEnded = true
-    },
-  }
-  return out
+const MAIN = fs.readFileSync(path.join(process.cwd(), 'server', 'main.ts'), 'utf8')
+
+/** One GET over node:http (Jest replaces the global fetch). */
+function get(port: number, urlPath: string): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
+  return new Promise((resolve, reject) => {
+    http
+      .get({ host: '127.0.0.1', port, path: urlPath, headers: { host: `127.0.0.1:${port}` } }, (res) => {
+        let body = ''
+        res.setEncoding('utf8')
+        res.on('data', (chunk: string) => (body += chunk))
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }))
+      })
+      .on('error', reject)
+  })
 }
 
-const incoming = { url: '/workspace', method: 'GET' } as unknown as IncomingMessage
-const pageRequest = new Request('http://localhost:3000/workspace')
+let tmp: string
+
+beforeAll(() => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-ui-pages-'))
+  fs.mkdirSync(path.join(tmp, 'built', 'dist', 'web'), { recursive: true })
+  fs.writeFileSync(path.join(tmp, 'built', 'dist', 'web', 'index.html'), '<qt-root></qt-root>')
+  fs.mkdirSync(path.join(tmp, 'unbuilt'), { recursive: true })
+})
+
+afterAll(() => {
+  fs.rmSync(tmp, { recursive: true, force: true })
+})
 
 beforeEach(() => {
-  jest.spyOn(console, 'error').mockImplementation(() => undefined)
+  jest.spyOn(console, 'info').mockImplementation(() => undefined)
+  jest.spyOn(console, 'log').mockImplementation(() => undefined)
 })
 
 afterEach(() => {
   jest.restoreAllMocks()
 })
 
-describe('setSecurityHeaders', () => {
-  it('sets every default header the Node response lacks', () => {
-    const out = fakeOutgoing()
-    setSecurityHeaders(out as unknown as ServerResponse)
-    for (const [name, value] of SECURITY_HEADERS) expect(out.headers.get(name.toLowerCase())).toBe(value)
+describe('preparePages and createPagesHandler', () => {
+  it('serves the Angular build in production', async () => {
+    const source = await preparePages({ dev: false, env: {}, cwd: path.join(tmp, 'built') })
+    const res = await createPagesHandler(source)(new Request('http://localhost:3000/workspace'))
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('<qt-root></qt-root>')
   })
 
-  it('keeps a header already on the response', () => {
-    const out = fakeOutgoing()
-    out.setHeader('X-Frame-Options', 'DENY')
-    setSecurityHeaders(out as unknown as ServerResponse)
-    expect(out.headers.get('x-frame-options')).toBe('DENY')
-    expect(out.headers.get('x-content-type-options')).toBe('nosniff')
+  it('will not start in production without an Angular build', async () => {
+    await expect(preparePages({ dev: false, env: {}, cwd: path.join(tmp, 'unbuilt') })).rejects.toThrow(
+      'npm run build:web',
+    )
+  })
+
+  it('names the Angular dev server in development', async () => {
+    const source = await preparePages({ dev: true, env: { QUILLTAP_NG_DEV_URL: 'http://127.0.0.1:1' } })
+    expect(source).toEqual({ devTarget: new URL('http://127.0.0.1:1') })
+    expect(await preparePages({ dev: true, env: { QUILLTAP_NG_DEV_PID: '4321' } })).toMatchObject({ devServerPid: 4321 })
+    expect(await preparePages({ dev: true, env: { PORT: '3005', QUILLTAP_NG_DEV_PROBLEM: 'too old' } })).toMatchObject({
+      devTarget: new URL('http://127.0.0.1:4205'),
+      devServerProblem: 'too old',
+    })
+    expect(typeof createPagesHandler(source)).toBe('function')
+  })
+
+  it('stops in development on a dev server address that is not a URL', async () => {
+    await expect(preparePages({ dev: true, env: { QUILLTAP_NG_DEV_URL: 'nonsense' } })).rejects.toThrow(
+      'QUILLTAP_NG_DEV_URL is not a URL',
+    )
   })
 })
 
-describe('createPagesHandler', () => {
-  it('sets the headers, then hands the Node request and response to Next, and answers "already sent"', async () => {
-    const out = fakeOutgoing()
-    const seen: string[] = []
-    const next = jest.fn<ReturnType<NextRequestHandler>, Parameters<NextRequestHandler>>(async (req, res) => {
-      const written = res as unknown as ReturnType<typeof fakeOutgoing>
-      seen.push(...SECURITY_HEADERS.map(([name]) => name).filter((name) => written.headers.has(name.toLowerCase())))
-      expect(req).toBe(incoming)
-      // Next sets its own value for one of ours: it wins.
-      res.setHeader('X-Frame-Options', 'DENY')
-    })
-
-    const answer = await createPagesHandler(next)(pageRequest, {
-      incoming,
-      outgoing: out as unknown as ServerResponse,
-    })
-
-    expect(next).toHaveBeenCalledTimes(1)
-    expect(seen).toEqual(SECURITY_HEADERS.map(([n]) => n))
-    expect(out.headers.get('x-frame-options')).toBe('DENY')
-    expect(answer.headers.get(ALREADY_SENT_HEADER)).toBe('1')
-    expect(answer.body).toBeNull()
+describe('handlePageUpgrade', () => {
+  it('ends an upgrade no API path claimed, in production', async () => {
+    const source = await preparePages({ dev: false, env: {}, cwd: path.join(tmp, 'built') })
+    const socket = { destroy: jest.fn() }
+    handlePageUpgrade(source, { url: '/whatever' } as never, socket as never, Buffer.alloc(0))
+    expect(socket.destroy).toHaveBeenCalledTimes(1)
   })
 
-  it('lets a failure before Next wrote anything reach the caller, which answers 500', async () => {
-    const out = fakeOutgoing()
-    const handler = createPagesHandler(async () => {
-      throw new Error('render failed')
-    })
-    await expect(handler(pageRequest, { incoming, outgoing: out as unknown as ServerResponse })).rejects.toThrow('render failed')
-    expect(out.ended).toBe(0)
+  it('ends an upgrade that arrives before the pages are prepared', () => {
+    const socket = { destroy: jest.fn() }
+    handlePageUpgrade(null, { url: '/whatever' } as never, socket as never, Buffer.alloc(0))
+    expect(socket.destroy).toHaveBeenCalledTimes(1)
   })
+})
 
-  it('ends the response on a failure after Next began it, and answers "already sent"', async () => {
-    const out = fakeOutgoing()
-    const handler = createPagesHandler(async () => {
-      out.headersSent = true
-      throw new Error('stream broke')
-    })
-    const answer = await handler(pageRequest, { incoming, outgoing: out as unknown as ServerResponse })
-    expect(out.ended).toBe(1)
-    expect(answer.headers.get(ALREADY_SENT_HEADER)).toBe('1')
+describe('createServerRequestListener', () => {
+  it('answers 500 until there is a source, then serves the pages from it', async () => {
+    let current: PagesSource | null = null
+    const server = http.createServer(createServerRequestListener(() => current))
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as AddressInfo
+    try {
+      jest.spyOn(console, 'error').mockImplementation(() => undefined)
+      const early = await get(port, '/workspace')
+      expect(early.status).toBe(500)
+
+      current = await preparePages({ dev: false, env: {}, cwd: path.join(tmp, 'built') })
+      const page = await get(port, '/workspace')
+      expect(page.status).toBe(200)
+      expect(page.headers['content-security-policy']).toBe(PAGE_CONTENT_SECURITY_POLICY)
+      expect(page.body).toBe('<qt-root></qt-root>')
+    } finally {
+      server.closeAllConnections()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+})
+
+describe('server/main.ts', () => {
+  it('reaches server/http/pages.ts only dynamically or for types, so it holds no copy of it', () => {
+    const statics = MAIN.split('\n').filter((line) => /^import /.test(line) && line.includes("'./http/pages'"))
+    expect(statics).toHaveLength(1)
+    expect(statics[0].startsWith('import type ')).toBe(true)
   })
 })

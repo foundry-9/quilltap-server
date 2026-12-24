@@ -2,28 +2,25 @@
  * The listener `server/main.ts` serves with (`createAppRequestListener` in
  * server/app.ts), on a real `http.Server` on 127.0.0.1 at an ephemeral port:
  * the Node bridge, the origin gate, the real router over the generated route
- * table and a real route module, and the pages handler (server/http/pages.ts)
- * over a stand-in for Next's request handler
+ * table and a real route module, and a stand-in for the pages handler
  * (docs/developer/features/v5-0-server.md §5.5, §6 V3).
- *
- * Next itself is not started: `pages.ts` is given a function with the shape of
- * Next's handler that writes to the Node response, as Next does.
  */
 
 import http from 'node:http'
 import type net from 'node:net'
 
 import { createAppRequestListener } from '@/server/app'
-import { createPagesHandler, type NextRequestHandler, type NodePagesHandler } from '@/server/http/pages'
+import type { PagesHandler } from '@/server/http/pages'
 import { SECURITY_HEADERS } from '@/server/http/security-headers'
 
-const nextHandle = jest.fn<ReturnType<NextRequestHandler>, Parameters<NextRequestHandler>>(async (incoming, outgoing) => {
-  outgoing.setHeader('X-Frame-Options', 'DENY')
-  outgoing.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-  outgoing.end(`<html><body>page ${incoming.url}</body></html>`)
+const servePage = jest.fn<ReturnType<PagesHandler>, Parameters<PagesHandler>>(async (request) => {
+  const { pathname, search } = new URL(request.url)
+  return new Response(`<html><body>page ${pathname}${search}</body></html>`, {
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'X-Frame-Options': 'DENY' },
+  })
 })
 
-let pages: NodePagesHandler | null = null
+let pages: PagesHandler | null = null
 let server: http.Server
 let port: number
 
@@ -39,8 +36,8 @@ afterAll(async () => {
 })
 
 beforeEach(() => {
-  pages = createPagesHandler(nextHandle)
-  nextHandle.mockClear()
+  pages = servePage
+  servePage.mockClear()
   jest.spyOn(console, 'error').mockImplementation(() => undefined)
   jest.spyOn(console, 'warn').mockImplementation(() => undefined)
 })
@@ -82,39 +79,37 @@ describe('the server listener', () => {
     expect(typeof body.status).toBe('string')
     expect(typeof body.uptime).toBe('number')
     for (const [name, value] of SECURITY_HEADERS) expect(res.headers[name.toLowerCase()]).toBe(value)
-    expect(nextHandle).not.toHaveBeenCalled()
+    expect(servePage).not.toHaveBeenCalled()
   })
 
   it('refuses a cross-site API request with the 403 before any route runs', async () => {
     const res = await get('/api/health', { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' })
     expect(res.status).toBe(403)
     expect(JSON.parse(res.body)).toEqual({ error: 'Forbidden', message: 'cross-site request (Sec-Fetch-Site: cross-site)' })
-    expect(nextHandle).not.toHaveBeenCalled()
+    expect(servePage).not.toHaveBeenCalled()
   })
 
   it('answers an unknown /api path with the router’s 404, not a page', async () => {
     const res = await get('/api/nope')
     expect(res.status).toBe(404)
     expect(JSON.parse(res.body)).toEqual({ error: 'Not found' })
-    expect(nextHandle).not.toHaveBeenCalled()
+    expect(servePage).not.toHaveBeenCalled()
   })
 
-  it('hands a path outside /api/ to Next on the Node response, with the security headers set first', async () => {
+  it('hands a path outside /api/ to the pages, and adds the security headers they lack', async () => {
     const res = await get('/workspace?open=home')
-    expect(nextHandle).toHaveBeenCalledTimes(1)
-    expect(nextHandle.mock.calls[0][0].url).toBe('/workspace?open=home')
+    expect(servePage).toHaveBeenCalledTimes(1)
+    expect(new URL(servePage.mock.calls[0][0].url).search).toBe('?open=home')
     expect(res.status).toBe(200)
     expect(res.body).toBe('<html><body>page /workspace?open=home</body></html>')
-    // Next's own header wins; the rest are ours.
+    // The page's own header wins; the rest are ours.
     expect(res.headers['x-frame-options']).toBe('DENY')
     for (const [name, value] of SECURITY_HEADERS) {
       if (name !== 'X-Frame-Options') expect(res.headers[name.toLowerCase()]).toBe(value)
     }
-    // The bridge wrote nothing of its own over Next's answer.
-    expect(res.headers['x-hono-already-sent']).toBeUndefined()
   })
 
-  it('answers a page request that arrives before Next is prepared with a 500', async () => {
+  it('answers a page request that arrives before the pages are prepared with a 500', async () => {
     pages = null
     const res = await get('/workspace')
     expect(res.status).toBe(500)

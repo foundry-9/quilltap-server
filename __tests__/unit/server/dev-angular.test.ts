@@ -10,11 +10,11 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { isAnswering, ngLineForTerminal, nodeProblem, planAngularDev, startAngularDevServer } from '@/server/dev-angular'
-import { quilltapDevUrl } from '@/server/ui-choice'
+import { quilltapDevUrl } from '@/server/ng-dev-url'
 
 describe('planAngularDev', () => {
-  it.each([undefined, '', 'angular'])('starts ng serve on the default address when QUILLTAP_UI is %p', (ui) => {
-    expect(planAngularDev({ QUILLTAP_UI: ui })).toEqual({
+  it('starts ng serve on the default address', () => {
+    expect(planAngularDev({})).toEqual({
       kind: 'local',
       url: new URL('http://127.0.0.1:4200'),
       ngArgs: ['serve', '--host', '127.0.0.1', '--port', '4200'],
@@ -37,10 +37,7 @@ describe('planAngularDev', () => {
   })
 
   it.each([
-    [{ QUILLTAP_UI: 'react' }],
-    [{ QUILLTAP_UI: 'react', QUILLTAP_NG_DEV_URL: 'nonsense' }],
     // The server stops at start with the reason.
-    [{ QUILLTAP_UI: 'vue' }],
     [{ QUILLTAP_NG_DEV_URL: 'nonsense' }],
     [{ NODE_ENV: 'production' }],
   ])('starts none for %p', (env) => {

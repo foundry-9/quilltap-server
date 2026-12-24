@@ -1,18 +1,8 @@
 /**
- * @jest-environment node
- *
- * Unit + cross-renderer equivalence tests for the shared roleplay-rendering core.
- *
- * The whole point of `lib/chat/roleplay-rendering.ts` is that the client renderer
- * (React nodes) and the server renderer (HTML string) derive from ONE tokenizer,
- * so they can't drift. These tests:
- *   1. lock `tokenizeInline` / `lineMatchFor` / `compileRenderingPatterns` behavior, and
- *   2. assert the React adapter and the HTML emit-helper serialize the SAME
- *      Segment[] to identical markup.
+ * Unit tests for the roleplay-rendering core: `tokenizeInline`, `lineMatchFor`,
+ * `compileRenderingPatterns`, and the HTML the segments are written as.
  */
 
-import React from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import type { RenderingPattern } from '@/lib/schemas/template.types'
 import {
   type Segment,
@@ -31,13 +21,6 @@ const INLINE_PATTERNS: RenderingPattern[] = [
   { pattern: '(?<!\\{)\\{[^{}]+\\}(?!\\})', className: 'qt-chat-inner-monologue' },
   { pattern: '["\\u201c][^"\\u201d]+["\\u201d]', className: 'qt-chat-dialogue' },
 ]
-
-/** The React adapter, replicated from MessageContent.segmentsToReactNodes. */
-function segmentsToReactNodes(segments: Segment[]): React.ReactNode[] {
-  return segments.map((seg, i) =>
-    seg.className ? <span key={i} className={seg.className}>{seg.text}</span> : seg.text,
-  )
-}
 
 describe('roleplay-rendering core', () => {
   describe('compileRenderingPatterns', () => {
@@ -210,20 +193,19 @@ describe('roleplay-rendering core', () => {
     })
   })
 
-  describe('cross-renderer equivalence (React adapter === HTML emit)', () => {
+  describe('segmentsToHtml', () => {
     const rules = compileRenderingPatterns(INLINE_PATTERNS)
-    const cases = [
-      'plain text only',
-      'hello *world* end',
-      'a [b] c *d*',
-      'mix {thoughts} and *action* together',
-    ]
 
-    it.each(cases)('serializes identically for: %s', (input) => {
-      const segments = tokenizeInline(input, rules)
-      const html = segmentsToHtml(segments)
-      const react = renderToStaticMarkup(<>{segmentsToReactNodes(segments)}</>)
-      expect(react).toBe(html)
+    it.each([
+      ['plain text only', 'plain text only'],
+      ['hello *world* end', 'hello <span class="qt-chat-narration">*world*</span> end'],
+      ['a [b] c *d*', 'a <span class="qt-chat-narration">[b]</span> c <span class="qt-chat-narration">*d*</span>'],
+      [
+        'mix {thoughts} and *action* together',
+        'mix <span class="qt-chat-inner-monologue">{thoughts}</span> and <span class="qt-chat-narration">*action*</span> together',
+      ],
+    ])('writes %s', (input, html) => {
+      expect(segmentsToHtml(tokenizeInline(input, rules))).toBe(html)
     })
   })
 

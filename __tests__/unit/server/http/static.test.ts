@@ -9,7 +9,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { ANGULAR_PAGE_CONTENT_SECURITY_POLICY } from '@/server/http/security-headers'
 import {
   contentTypeOf,
   createStaticHandler,
@@ -110,7 +109,6 @@ describe('the static handler', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
     expect(res.headers.get('cache-control')).toBe(REVALIDATE_STATIC_CACHE_CONTROL)
-    expect(res.headers.get('content-security-policy')).toBe(ANGULAR_PAGE_CONTENT_SECURITY_POLICY)
     expect(res.headers.get('etag')).toMatch(/^W\/"[0-9a-f]+-[0-9a-f]+"$/)
     expect(res.headers.get('content-length')).toBe(String(INDEX.length))
     expect(await res.text()).toBe(INDEX)
@@ -121,7 +119,6 @@ describe('the static handler', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toBe('text/javascript; charset=utf-8')
     expect(res.headers.get('cache-control')).toBe(IMMUTABLE_CACHE_CONTROL)
-    expect(res.headers.get('content-security-policy')).toBe(ANGULAR_PAGE_CONTENT_SECURITY_POLICY)
     expect(await res.text()).toBe(BUNDLE)
   })
 
@@ -165,7 +162,6 @@ describe('the static handler', () => {
       const res = await get(asset)
       expect(res.status).toBe(404)
       expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8')
-      expect(res.headers.get('content-security-policy')).toBe(ANGULAR_PAGE_CONTENT_SECURITY_POLICY)
       expect(await res.text()).toBe('Not Found')
     },
   )

@@ -1,13 +1,5 @@
 import fetchMock from 'jest-fetch-mock'
 
-// Testing Library and the jest-dom matchers are loaded only where there is a
-// DOM: the `dom` project (every `.tsx` test) and any `.ts` test that asks for
-// jsdom in its docblock. Most test files run in node and never render, and
-// loading the two libraries cost each of them about 20 ms.
-if (typeof document !== 'undefined') {
-  require('./jest.setup.dom')
-}
-
 fetchMock.enableMocks()
 
 // The memory calendar reads QUILLTAP_TIMEZONE before the system zone. A shell
@@ -60,21 +52,6 @@ jest.mock('@/lib/startup/startup-state', () => ({
     setStructuralProblems: jest.fn(),
     getStructuralProblems: jest.fn().mockReturnValue([]),
   },
-}))
-
-// Mock session provider for tests
-jest.mock('@/components/providers/session-provider', () => ({
-  useSession: jest.fn(() => ({
-    data: null,
-    status: 'unauthenticated',
-    update: jest.fn(),
-  })),
-  useSessionOptional: jest.fn(() => ({
-    data: null,
-    status: 'unauthenticated',
-    update: jest.fn(),
-  })),
-  Providers: ({ children }: any) => children,
 }))
 
 // Mock environment variables for tests

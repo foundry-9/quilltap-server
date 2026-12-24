@@ -22,12 +22,9 @@ const config: Config = {
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts', '<rootDir>/jest.integration.setup.ts'],
   // The same compiler as the unit config's (@swc/jest with .swcrc).
   transform: {
-    '^.+\\.(js|jsx|ts|tsx|mjs)$': '@swc/jest',
+    '^.+\\.(js|ts|mjs)$': '@swc/jest',
   },
   moduleNameMapper: {
-    // Style sheets and images → stubs, as in jest.config.ts.
-    '^.+\\.(css|sass|scss)$': '<rootDir>/__mocks__/style-stub.js',
-    '^.+\\.(png|jpg|jpeg|gif|webp|avif|ico|bmp|svg)$': '<rootDir>/__mocks__/file-stub.js',
     // The repository locator → a shim that re-exports it from the factory, so
     // a test's factory mock drives the document-store and vault modules too
     // (docs/developer/TESTING_GUIDE.md). Before the catch-all `@/` rule: Jest
@@ -54,30 +51,23 @@ const config: Config = {
   // lib/ included; the unit config ignores the same pattern, so each suite has
   // exactly one owner.
   testMatch: [
-    '**/__tests__/integration/**/*.test.{js,jsx,ts,tsx}',
-    '**/*.integration.test.{js,jsx,ts,tsx}',
+    '**/__tests__/integration/**/*.test.{js,ts}',
+    '**/*.integration.test.{js,ts}',
   ],
   testPathIgnorePatterns: [
     '/node_modules/',
-    '/.next/',
     // The server's build output (vite build --app).
     '<rootDir>/dist/',
     // Claude Code agent worktrees are full repo checkouts; their copies of the
     // suites must not run here. Skipped when jest itself runs inside a worktree.
     ...(isAgentWorktree ? [] : ['/\\.claude/']),
-    // The 5.0 port's donor checkout (scripts/fetch-donor.sh); deleted at cutover (C3).
-    '/\\.donor/',
-    // The Angular app (5.0 port): its specs run under Vitest through `ng test` (npm run test:web).
+    // The Angular app: its specs run under Vitest through `ng test` (npm run test:web).
     '<rootDir>/web/',
   ],
-  watchPathIgnorePatterns: ['/.next/'],
   modulePathIgnorePatterns: [
-    '/.next/',
     '<rootDir>/dist/',
     // Keeps worktree copies of packages/* and plugins/* out of the Haste map.
     ...(isAgentWorktree ? [] : ['/\\.claude/']),
-    // The 5.0 port's donor checkout (scripts/fetch-donor.sh); deleted at cutover (C3).
-    '/\\.donor/',
   ],
   // Integration tests may take longer
   testTimeout: 30000,

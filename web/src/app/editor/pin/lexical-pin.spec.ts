@@ -7,20 +7,19 @@ import { EDITOR_TRANSFORMERS, mountLexical, type LexicalMount } from '../lexical
 import record from './lexical-pin.json'
 
 /**
- * The pin (5.0 spec 2 §5.7). `lexical-pin.json` is what today's Lexical
- * editor saves for each document of the corpus, recorded by
- * `__tests__/unit/editor-pin/lexical-pin.test.ts`. This editor must write the
- * same bytes: for a document opened and saved with nothing typed, and for the
- * same document after one small edit. Here the document is loaded into the
- * editor `qt-rich-editor` mounts and saved from it, by the two functions the
- * component calls.
+ * The pin (5.0 spec 2 §5.7). `lexical-pin.json` is what this editor saves for
+ * each document of the corpus: opened and saved with nothing typed, and after
+ * one small edit. The bytes are the user's files, so they are held. Here the
+ * document is loaded into the editor `qt-rich-editor` mounts and saved from
+ * it, by the two functions the component calls. When a change to the editor is
+ * meant to change what it saves, correct the rows that fail and read the
+ * difference.
  *
  * It is also the round-trip corpus. A round trip through the editor must not
- * change a character the user did not type, so beyond agreeing with React:
+ * change a character the user did not type:
  *
- *  - every document React saves unchanged is saved unchanged here, byte for
- *    byte, and the documents React itself changes are the ones listed in
- *    `REACT_CHANGES_ON_SAVE`, no more and no fewer
+ *  - every document is saved unchanged, byte for byte, but the ones listed in
+ *    `CHANGED_ON_SAVE`, no more and no fewer
  *  - a second save changes nothing
  *  - the one-letter edit shows in the saved document as that one letter,
  *    except in the cases listed in `EDIT_WRITES_MORE_THAN_THE_LETTER`.
@@ -46,16 +45,15 @@ afterEach(() => {
   }
 })
 
-/** The letter the recorded edit adds (`PIN_EDIT_TEXT` in the recorder). */
+/** The letter the recorded edit adds. */
 const EDIT = 'Z'
 
 /**
- * Documents today's React editor rewrites when they are opened and saved
- * untouched, each with what it does. The Angular editor, being the same editor, does the same
- * none is "improved". A document in the corpus that is not named here must
- * come back byte for byte.
+ * Documents the editor rewrites when they are opened and saved untouched, each
+ * with what it does. A document in the corpus that is not named here must come
+ * back byte for byte.
  */
-const REACT_CHANGES_ON_SAVE: Record<string, string> = {
+const CHANGED_ON_SAVE: Record<string, string> = {
   'bold with underscores': '`__bold__` is written `**bold**`',
   'bold italic, underscore then stars': '`_**x**_` is written `**_x_**`',
   'inline code with double backticks': 'a double-backtick span gains a space inside each fence',
@@ -106,8 +104,8 @@ const REACT_CHANGES_ON_SAVE: Record<string, string> = {
 }
 
 /**
- * Documents where today's React editor, given the one-letter edit, writes
- * more than that letter. The Angular editor writes the same.
+ * Documents where the editor, given the one-letter edit, writes more than that
+ * letter.
  */
 const EDIT_WRITES_MORE_THAN_THE_LETTER: Record<string, string> = {
   'italic with underscores': 'a letter that ends a word hard against `_italic_` is written as an entity (`&#90;`), so the underscore still opens',
@@ -164,7 +162,7 @@ function $firstText(node: LexicalNode): TextNode | null {
 }
 
 /**
- * The recorded edit, as the recorder makes it: the letter joins the end of
+ * The recorded edit: the letter joins the end of
  * the first run of text, in that run's own format. A document with no text
  * gets it in its first block.
  */
@@ -192,7 +190,7 @@ function isOneLetterMore(shorter: string, longer: string): boolean {
   return false
 }
 
-describe('the pin: this editor saves what the Lexical editor saves', () => {
+describe('the pin: what the editor saves', () => {
   it('has a record to hold to', () => {
     expect(PIN.length).toBeGreaterThanOrEqual(225)
   })
@@ -209,9 +207,9 @@ describe('the pin: this editor saves what the Lexical editor saves', () => {
 })
 
 describe('the round trip: nothing changes that the user did not type', () => {
-  it('names exactly the documents React rewrites on an untouched save', () => {
+  it('names exactly the documents rewritten on an untouched save', () => {
     const changed = PIN.filter((entry) => entry.saved !== entry.md).map((entry) => entry.name)
-    expect(changed.sort()).toEqual(Object.keys(REACT_CHANGES_ON_SAVE).sort())
+    expect(changed.sort()).toEqual(Object.keys(CHANGED_ON_SAVE).sort())
   })
 
   it('names exactly the documents where the edit writes more than its letter', () => {
@@ -220,11 +218,11 @@ describe('the round trip: nothing changes that the user did not type', () => {
   })
 
   for (const entry of PIN) {
-    const reactChanges = entry.name in REACT_CHANGES_ON_SAVE
+    const changes = entry.name in CHANGED_ON_SAVE
 
-    it(`${reactChanges ? 'changed as React changes it' : 'byte for byte'}: ${entry.name}`, () => {
+    it(`${changes ? 'changed as recorded' : 'byte for byte'}: ${entry.name}`, () => {
       const saved = save(open(entry.md))
-      if (reactChanges) expect(saved).not.toBe(entry.md)
+      if (changes) expect(saved).not.toBe(entry.md)
       else expect(saved).toBe(entry.md)
     })
 
