@@ -151,6 +151,7 @@
 
 #### Fixes
 
+- Leftovers of the 5.0 port are gone: the test fixture `REACT_SAVED_LAYOUT` is `SAVED_LAYOUT`, the unused `windowLayerProps` and `absorbsFirstChange` are removed, seven test titles no longer say "as React does", and three names in the developer rules that existed nowhere (`includeCharacterTier`, `exitServerUnreachable`, `resolveSpeakerNames`) are replaced by the real ones (#864).
 - Test expectations follow the character-list hint of #786: opening a character's tab and a row hint over the realtime socket now also refresh the character lists.
 - `npm run build:standalone` no longer fails with `EALLOWSCRIPTS` on a machine whose npm configuration restricts install scripts: the staged production install is run without the `npm_config_allow_scripts` variable an outer `npm run` hands down, which npm refuses there. A staging run that fails removes the unfinished `dist/standalone/`, so a later `--skip-build` cannot pick it up (#862).
 - `docker stop` on a container of the `Dockerfile`'s development target shuts the server down cleanly and exits 0. The target ran `npm run dev`, and npm as the container's first process ended on the signal without passing it on, so the container exited 1 and the server was killed without closing its databases. It now starts the dev supervisor directly (#863).

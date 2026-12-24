@@ -26,23 +26,11 @@
  * @module lib/ui/document-mode/document-saver
  */
 
-import { documentEditorKind } from './editor-kind'
 import { errorSentence } from '@/lib/api/contract/errors'
 import { conflictCopyPath, type ConflictChoice } from './document-conflict'
 
 /** How long a pane waits after the last keystroke before writing. */
 export const AUTOSAVE_DEBOUNCE_MS = 30000
-
-/**
- * Whether the first change after loading `content` is Lexical's normalised
- * re-serialization (adopted as the baseline) rather than an edit. Only the
- * Markdown editor re-serializes, and empty content has nothing to
- * re-serialize — a flag left waiting would swallow the first real edit as the
- * "saved" baseline, showing Saved without ever writing.
- */
-export function absorbsFirstChange(filePath: string, content: string): boolean {
-  return documentEditorKind(filePath, 0) === 'markdown' && content !== ''
-}
 
 /**
  * The browser's cap on the bodies of `keepalive` requests in flight (64 KiB),

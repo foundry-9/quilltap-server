@@ -70,7 +70,7 @@ describe('qt-project-detail', () => {
     expect(closes).toHaveBeenCalledTimes(1);
   });
 
-  it('opens every card on a first visit and none after, and remembers it as React does', async () => {
+  it('opens every card on a first visit and none after, and remembers it', async () => {
     const first = await show(projectServer().routes);
     expect(headers(first).every((one) => one.getAttribute('aria-expanded') === 'true')).toBe(true);
     await settle(first.fixture);

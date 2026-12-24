@@ -5,7 +5,7 @@
  * document tab).
  */
 
-import { absorbsFirstChange, AUTOSAVE_DEBOUNCE_MS, DocumentSaver, documentWriteOutcome, KEEPALIVE_BODY_LIMIT, keepaliveFits, refusalMessage } from '@/lib/ui/document-mode/document-saver'
+import { AUTOSAVE_DEBOUNCE_MS, DocumentSaver, documentWriteOutcome, KEEPALIVE_BODY_LIMIT, keepaliveFits, refusalMessage } from '@/lib/ui/document-mode/document-saver'
 import type { DocumentSaverOptions, DocumentWriteOutcome } from '@/lib/ui/document-mode/document-saver'
 import { conflictCopyPath } from '@/lib/ui/document-mode/document-conflict'
 
@@ -47,16 +47,6 @@ afterEach(() => {
   for (const saver of savers.splice(0)) saver.dispose()
   jest.useRealTimers()
   jest.restoreAllMocks()
-})
-
-describe('absorbsFirstChange', () => {
-  it('absorbs only a non-empty Markdown load', () => {
-    expect(absorbsFirstChange('a/notes.md', 'x')).toBe(true)
-    expect(absorbsFirstChange('a/NOTES.MARKDOWN', 'x')).toBe(true)
-    expect(absorbsFirstChange('a/notes.md', '')).toBe(false)
-    expect(absorbsFirstChange('a/notes.txt', 'x')).toBe(false)
-    expect(absorbsFirstChange('a/theme.json', 'x')).toBe(false)
-  })
 })
 
 describe('DocumentSaver.change', () => {

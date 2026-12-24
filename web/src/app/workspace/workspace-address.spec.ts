@@ -6,7 +6,7 @@ import { Router, provideRouter, withRouterConfig } from '@angular/router';
 import { takePendingMessageReveal } from '@/lib/chat/message-navigation';
 
 import { clearBody } from '../testing/dom';
-import { fakeSession, layoutKey, REACT_SAVED_LAYOUT, type FakeSession } from '../testing/workspace';
+import { fakeSession, layoutKey, SAVED_LAYOUT, type FakeSession } from '../testing/workspace';
 import { NewChatDoor } from './doors';
 import { WorkspaceAddress } from './workspace-address';
 import { WorkspaceService } from './workspace.service';
@@ -79,7 +79,7 @@ describe('WorkspaceAddress', () => {
   });
 
   it('waits for the saved layout, then applies the address on top of it', async () => {
-    localStorage.setItem(layoutKey(), REACT_SAVED_LAYOUT);
+    localStorage.setItem(layoutKey(), SAVED_LAYOUT);
     await start('/workspace?open=profile', 'loading');
     expect(frontKind()).toBe('home');
     expect(here()).toBe('/workspace?open=profile');

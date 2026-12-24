@@ -18,7 +18,6 @@ import {
   paneOfFocus,
   sharesDialogLayer,
   windowLayerOpen,
-  windowLayerProps,
 } from '@/lib/ui/dialog-routing'
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement
@@ -99,7 +98,6 @@ describe('eventReachesDialog', () => {
 describe('the window layer and focus', () => {
   it('knows when a window-wide surface is open', () => {
     expect(windowLayerOpen()).toBe(false)
-    expect(Object.keys(windowLayerProps)).toEqual([WINDOW_LAYER_ATTR])
     $('windowDialog').setAttribute(WINDOW_LAYER_ATTR, '')
     expect(windowLayerOpen()).toBe(true)
   })

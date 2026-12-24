@@ -190,7 +190,7 @@ In each phase's entry. The gate after C3 is `npm run lint`, `npx tsc`, `npm run 
 - **Help pages: none changed.** None named an address dropped by D17, and none named React.
 - **`local-information.md` is not a tracked file**, so there was nothing to bring up to date.
 - **Comments.** "The port of `X`", "moved from `components/…`" and "shared by both UIs" are gone where they were the whole point of the sentence; where a comment records why the app does what it does, it now says so without the comparison, or says "the old React UI" in the past tense. Row and lane names (A5, L13) stay: they lead to this file and the runbook. Test titles that say "as React does" were left, since a title is code.
-- **Two things the sweep found that are not comments:** `absorbsFirstChange` (`lib/ui/document-mode/document-saver.ts`) has no caller but its own test, and a few identifiers still carry the old framework's name (`SAVED_LAYOUT` in `web/src/app/testing/workspace.ts`).
+- **Two things the sweep found that are not comments:** `absorbsFirstChange` (`lib/ui/document-mode/document-saver.ts`) has no caller but its own test, and a few identifiers still carry the old framework's name (`REACT_SAVED_LAYOUT` in `web/src/app/testing/workspace.ts`). Both were dealt with afterwards (#864).
 
 ### The combined divergence list
 

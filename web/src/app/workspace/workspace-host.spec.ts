@@ -6,7 +6,7 @@ import { TAB_KINDS } from '@/lib/workspace/types';
 
 import { clearBody, pressMouse, settle } from '../testing/dom';
 import { configureQueryTestBed, createTestQueryClient } from '../testing/query-harness';
-import { fakeSession, layoutKey, REACT_SAVED_LAYOUT } from '../testing/workspace';
+import { fakeSession, layoutKey, SAVED_LAYOUT } from '../testing/workspace';
 import { DialogLayerService } from '../ui/dialog-layer';
 import { WORKSPACE_VIEW_MAP } from './tab-view';
 import { WorkspaceHost } from './workspace-host';
@@ -93,7 +93,7 @@ describe('WorkspaceHost', () => {
   });
 
   it('draws a layout React saved: its tabs in its order, the active one in front', async () => {
-    await render(REACT_SAVED_LAYOUT);
+    await render(SAVED_LAYOUT);
     expect(strip('left')).toEqual(['Home', 'Characters · Aurora', 'Settings · The Foundry', 'About*']);
     expect(element.classList.contains('qt-workspace')).toBe(true);
     expect(element.style.gridTemplateColumns).toBe('1fr');
@@ -104,7 +104,7 @@ describe('WorkspaceHost', () => {
   });
 
   it('keeps every visited view alive through tab switches, a split and a join', async () => {
-    await render(REACT_SAVED_LAYOUT);
+    await render(SAVED_LAYOUT);
     workspace.setActive('left', 'tab-aurora');
     await flush();
     expect([...alive].sort()).toEqual(['tab-about', 'tab-aurora']);
@@ -130,7 +130,7 @@ describe('WorkspaceHost', () => {
   });
 
   it('destroys a view only when its tab closes', async () => {
-    await render(REACT_SAVED_LAYOUT);
+    await render(SAVED_LAYOUT);
     workspace.closeTab('tab-about');
     await flush();
     expect(alive.has('tab-about')).toBe(false);
@@ -151,7 +151,7 @@ describe('WorkspaceHost', () => {
   });
 
   it('selects and closes from the strip, and focuses a pane a person presses in', async () => {
-    await render(REACT_SAVED_LAYOUT);
+    await render(SAVED_LAYOUT);
     element.querySelectorAll<HTMLElement>('.qt-workspace-pane-chrome[data-pane="left"] [role="tab"]')[1]!.click();
     await flush();
     expect(strip('left')[1]).toBe('Characters · Aurora*');
@@ -164,7 +164,7 @@ describe('WorkspaceHost', () => {
   });
 
   it('tells the dialog layer where each pane is, and gives each drawn pane a dialog host', async () => {
-    await render(REACT_SAVED_LAYOUT);
+    await render(SAVED_LAYOUT);
     const setLayout = vi.spyOn(TestBed.inject(DialogLayerService), 'setLayout');
     expect(element.querySelectorAll('qt-pane-dialog-host')).toHaveLength(1);
     workspace.splitTo('tab-about', 'right');
@@ -176,7 +176,7 @@ describe('WorkspaceHost', () => {
   });
 
   it('shows one pane of a split on a narrow viewport, with a switch to the other', async () => {
-    await render(REACT_SAVED_LAYOUT);
+    await render(SAVED_LAYOUT);
     workspace.splitTo('tab-about', 'right');
     await flush();
     await setNarrow(true);
@@ -205,7 +205,7 @@ describe('WorkspaceHost', () => {
   });
 
   it('writes the browser\'s title from the tab in front', async () => {
-    await render(REACT_SAVED_LAYOUT);
+    await render(SAVED_LAYOUT);
     expect(document.title).toBe('About — Quilltap');
     workspace.setActive('left', 'home');
     await flush();

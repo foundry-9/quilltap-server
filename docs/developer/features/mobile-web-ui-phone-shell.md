@@ -110,7 +110,7 @@ One list, two drawings. The wide toolbar draws each action as an icon button in 
 
 ### S2. The tab switcher
 
-`TabSwitcher` (`components/workspace/TabSwitcher.tsx`) lists every open tab. When narrow it is a screen over the whole window (a window-level surface, `windowLayerProps`), opened by the bar's Open tabs button. At medium width the same list opens as a menu from the strip's All tabs button (spec 4, T1).
+`TabSwitcher` (`components/workspace/TabSwitcher.tsx`) lists every open tab. When narrow it is a screen over the whole window (a window-level surface, marked with `WINDOW_LAYER_ATTR` from `lib/ui/dialog-routing.ts`), opened by the bar's Open tabs button. At medium width the same list opens as a menu from the strip's All tabs button (spec 4, T1).
 
 - **Rows**, one per open tab, in strip order: the left pane's tabs, then the right pane's (choice C6). A tab with a `parentTabId` (a chat's document or terminal) is listed directly under its chat, indented, wherever it sits in the panes. A row shows the kind's icon, the title on up to two lines (the full title, which the strip's `title=` attribute held), a second line naming the kind ("Chat", "Document", "Character"), and a Close button. The tab in front has `aria-current="true"` and is scrolled into view when the switcher opens.
 - **Choosing a row** dispatches `SET_FOCUSED_PANE` for the tab's pane and `SET_ACTIVE` for the tab, then closes the switcher. The saved layout's shape is not changed; a phone never unsplits or merges panes. The operator sees one list.
