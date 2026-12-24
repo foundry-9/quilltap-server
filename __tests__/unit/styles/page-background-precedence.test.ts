@@ -25,7 +25,7 @@ const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 
 /** The `body…` selector of the page-background image rule in `_base.css`. */
 function pageBackgroundBodySelector(): string {
-  const css = read('app/styles/qt-components/_base.css')
+  const css = read('web/src/styles/qt-components/_base.css')
   const match = css.match(/:root\[data-qt-page-background\]\s+(body[^{]*?)\s*\{\s*background-image:\s*var\(--qt-page-background-image\)/)
   if (!match) throw new Error('page-background rule not found in _base.css')
   return match[1]
@@ -33,7 +33,7 @@ function pageBackgroundBodySelector(): string {
 
 /** Every page-background rule's `body…` prefix (image, transparent surfaces, texture). */
 function allPageBackgroundBodySelectors(): string[] {
-  const css = read('app/styles/qt-components/_base.css')
+  const css = read('web/src/styles/qt-components/_base.css')
   const found = [...css.matchAll(/:root\[data-qt-page-background\]\s+(body:not\(:has\(.*?\)\)\))/g)].map((m) => m[1])
   return found
 }

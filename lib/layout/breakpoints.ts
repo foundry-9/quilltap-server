@@ -5,7 +5,7 @@
  * narrow: the rail is a drawer, a split workspace shows one pane at a time and
  * the rail's flyouts are bottom sheets. Code asks through `useNarrowLayout()`
  * (`hooks/useNarrowLayout.ts`); CSS writes the same number in
- * `app/styles/qt-components/_narrow.css`, and
+ * `web/src/styles/qt-components/_narrow.css`, and
  * `__tests__/unit/styles/narrow-breakpoint.test.ts` fails if the two differ.
  *
  * @module lib/layout/breakpoints

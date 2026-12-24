@@ -246,7 +246,7 @@ if (undefinedBare.length > 0) {
   console.error(
     `\ncheck-qt-classes: ${undefinedBare.length} bare qt-* class(es) in app markup, used in ${total} place(s),\n` +
       `are defined by no CSS, catalogued as no theme hook, and listed as no marker.\n` +
-      `Use a class that exists, define it in app/styles/qt-components/, or — if it is an\n` +
+      `Use a class that exists, define it in web/src/styles/qt-components/, or — if it is an\n` +
       `anchor with no look of its own — add it to MARKERS in scripts/check-qt-classes.mjs\n` +
       `with its reason.\n`
   )
@@ -277,7 +277,7 @@ const total = missing.reduce((n, [, sites]) => n + sites.length, 0)
 console.error(
   `\ncheck-qt-classes: ${missing.length} qt-* class name(s) used in ${total} place(s) resolve to no CSS rule.\n` +
     `These render as nothing at all — no error, no warning, just an element that keeps\n` +
-    `whatever it inherited. Define them in app/styles/qt-components/_utilities.css,\n` +
+    `whatever it inherited. Define them in web/src/styles/qt-components/_utilities.css,\n` +
     `or change the markup to a class that exists.\n` +
     `A variant form (hover:, focus:, disabled:, …) needs its own hand-written escaped\n` +
     `selector — Tailwind generates none for classes declared in @layer utilities.\n`

@@ -8,7 +8,7 @@ import { conversationQueryPattern } from '@/lib/chat/conversation-search'
 
 /**
  * The CSS highlight name painted by in-conversation search. Styled in
- * `app/globals.css` with `::highlight(quilltap-conversation-search)`.
+ * `web/src/styles/_app-rules.css` with `::highlight(quilltap-conversation-search)`.
  */
 export const CONVERSATION_SEARCH_HIGHLIGHT = 'quilltap-conversation-search'
 

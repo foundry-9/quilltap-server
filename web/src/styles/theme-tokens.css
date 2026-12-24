@@ -1,13 +1,12 @@
 /**
  * Tailwind token map — shared by the app and the qt-* layer compiler.
  *
- * Imported by app/globals.css, and by scripts/lib/qt-components-css.mjs when
- * it compiles app/styles/qt-components/ in memory for Calliope's styled-by
+ * Imported by web/src/styles.css, and by scripts/lib/qt-components-css.mjs when
+ * it compiles web/src/styles/qt-components/ in memory for Calliope's styled-by
  * table. Keeping the map in one file is what makes `@apply bg-accent` expand
  * to the same declaration in both.
  *
- * Holds only Tailwind configuration at-rules (`@variant`, `@theme inline`);
- * it emits no CSS of its own.
+ * Holds only Tailwind configuration at-rules (`@variant`, `@theme`).
  */
 
 /* Configure dark mode to use class-based switching instead of prefers-color-scheme */
@@ -16,8 +15,11 @@
 /*
  * @theme inline: Makes Tailwind reference the CSS variables at runtime
  * This enables dynamic theme switching without rebuilding CSS
+ *
+ * static: every name is declared on :root whether or not a template uses it.
+ * Themes read them (`var(--font-serif)`), and Tailwind sees only templates.
  */
-@theme inline {
+@theme inline static {
   --color-background: var(--theme-background);
   --color-foreground: var(--theme-foreground);
   --color-card: var(--theme-card);

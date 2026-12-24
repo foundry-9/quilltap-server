@@ -2,8 +2,7 @@
  * The faces the default theme is set in: Inter and EB Garamond, served from
  * /fonts.
  *
- * Shared by both UIs until cutover (5.0 port, spec 2 §5.3): app/globals.css
- * (React) and web/src/styles.css (Angular) import this file first.
+ * web/src/styles.css imports this file first.
  */
 
 @font-face {

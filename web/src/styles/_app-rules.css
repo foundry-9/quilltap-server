@@ -2,9 +2,7 @@
  * The app's own rules that are not qt-* classes: the toast's entry animation,
  * the named highlights and the narrow-viewport overflow guard.
  *
- * Shared by both UIs until cutover (5.0 port, spec 2 §5.3): app/globals.css
- * (React) and web/src/styles.css (Angular) import this file after the qt-*
- * layer.
+ * web/src/styles.css imports this file after the qt-* layer.
  */
 
 /*

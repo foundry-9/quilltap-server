@@ -320,7 +320,7 @@ describe('the comparison', () => {
   })
 
   it('reads nothing from a file that is not code', () => {
-    const census = takeCensus([{ path: 'app/styles/qt-components/button.css', text: '.qt-button { color: red }' }])
+    const census = takeCensus([{ path: 'web/src/styles/qt-components/button.css', text: '.qt-button { color: red }' }])
     for (const list of CENSUS_LISTS) expect(census[list].size).toBe(0)
   })
 })

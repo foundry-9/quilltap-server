@@ -1,7 +1,7 @@
 /**
  * generate-icon-css.ts
  *
- * Regenerates `app/styles/qt-components/_icons.css` from the canonical icon
+ * Regenerates `web/src/styles/qt-components/_icons.css` from the canonical icon
  * registry (`lib/icons/registry.ts`) — the single source of
  * truth for the default icon set.
  *
@@ -22,7 +22,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ICON_REGISTRY } from '../lib/icons/registry';
 
-const OUT_PATH = join(process.cwd(), 'app', 'styles', 'qt-components', '_icons.css');
+const OUT_PATH = join(process.cwd(), 'web', 'src', 'styles', 'qt-components', '_icons.css');
 
 const HEADER = `/**
  * Quilltap Icon System — DEFAULT icon styles.
@@ -117,11 +117,11 @@ if (process.argv.includes('--check')) {
   const committed = existsSync(OUT_PATH) ? readFileSync(OUT_PATH, 'utf8') : null;
   if (committed !== content) {
     console.error(
-      `check-icon-css: app/styles/qt-components/_icons.css is ${committed === null ? 'missing' : 'stale'}: run \`npm run generate:icon-css\`.`,
+      `check-icon-css: web/src/styles/qt-components/_icons.css is ${committed === null ? 'missing' : 'stale'}: run \`npm run generate:icon-css\`.`,
     );
     process.exit(1);
   }
-  console.log('check-icon-css: app/styles/qt-components/_icons.css is current.');
+  console.log('check-icon-css: web/src/styles/qt-components/_icons.css is current.');
 } else {
   writeFileSync(OUT_PATH, content, 'utf8');
   console.log(`Wrote ${Object.keys(ICON_REGISTRY).length} icon rules to ${OUT_PATH}`);

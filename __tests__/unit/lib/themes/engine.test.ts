@@ -141,7 +141,7 @@ describe('tokens.json rejections (3.1)', () => {
 
   it('takes the Tailwind names from the registry, matching theme-tokens.css', () => {
     const cssNames = new Set<string>();
-    const themeTokens = readFileSync(path.join(REPO_ROOT, 'app/styles/theme-tokens.css'), 'utf8');
+    const themeTokens = readFileSync(path.join(REPO_ROOT, 'web/src/styles/theme-tokens.css'), 'utf8');
     for (const block of themeTokens.matchAll(/@theme[^{]*\{([\s\S]*?)\}/g)) for (const m of block[1].matchAll(/(--[\w-]+)\s*:/g)) cssNames.add(m[1]);
     expect([...tailwindTokenNames(THEME_REGISTRY_VIEW)].sort()).toEqual([...cssNames].sort());
   });

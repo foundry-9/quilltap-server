@@ -42,7 +42,7 @@ describe('Markdown editor toolbar stays in view', () => {
   })
 
   it('defines qt-doc-toolbar-sticky as a sticky, opaque bar', () => {
-    const body = ruleBody(read('app/styles/qt-components/_chat.css'), '.qt-doc-toolbar-sticky')
+    const body = ruleBody(read('web/src/styles/qt-components/_chat.css'), '.qt-doc-toolbar-sticky')
     expect(body).toMatch(/position:\s*sticky/)
     expect(body).toMatch(/top:\s*0/)
     expect(body).toMatch(/background:\s*var\(--qt-content-bg\)/)
@@ -51,7 +51,7 @@ describe('Markdown editor toolbar stays in view', () => {
 
 describe('Atelier panels size to the scroll pane, not the window', () => {
   it('defines qt-scroll-container as a size container', () => {
-    const body = ruleBody(read('app/styles/qt-components/_utilities.css'), '.qt-scroll-container')
+    const body = ruleBody(read('web/src/styles/qt-components/_utilities.css'), '.qt-scroll-container')
     expect(body).toMatch(/container-type:\s*size/)
   })
 

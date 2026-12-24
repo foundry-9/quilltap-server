@@ -24,7 +24,7 @@
      The semantic colour pairs every component derives from: surfaces, text,
      actions, status, borders. Each X has an X-foreground meant to read on
      it. Tailwind maps each to a --color-* utility
-     (app/styles/theme-tokens.css).
+     (web/src/styles/theme-tokens.css).
      ========================================================================== */
   /* Page background - cool off-white */
   --theme-background: hsl(225 14% 97%);

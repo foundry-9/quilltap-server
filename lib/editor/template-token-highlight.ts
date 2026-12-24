@@ -9,7 +9,7 @@
  * Lexical plugin (`components/markdown-editor/TemplateTokenHighlightPlugin.tsx`)
  * and the Angular editor's (`web/src/app/editor/template-token-plugin.ts`).
  * The two highlights (`qt-template-char`, `qt-template-user`) are styled in
- * `app/globals.css`.
+ * `web/src/styles/_app-rules.css`.
  *
  * @module lib/editor/template-token-highlight
  */

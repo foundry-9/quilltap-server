@@ -102,7 +102,7 @@ function definedProperties() {
     const src = readFileSync(path.join(REPO_ROOT, file), 'utf8')
     for (const m of src.matchAll(/['"`](--[A-Za-z0-9_-]+)['"`]/g)) defined.add(m[1])
     // Template-built names (`--theme-${key}`) are covered by the CSS side:
-    // every such family is also declared with defaults in globals.css.
+    // every such family is also declared with defaults in web/src/styles/.
   }
 
   return defined

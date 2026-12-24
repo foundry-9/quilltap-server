@@ -16,7 +16,7 @@ import { NARROW_MAX_WIDTH } from '@/lib/layout/breakpoints'
 const ROOT = path.resolve(__dirname, '../../..')
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 
-const NARROW_CSS = 'app/styles/qt-components/_narrow.css'
+const NARROW_CSS = 'web/src/styles/qt-components/_narrow.css'
 
 /** Every `(max-width: Npx)` / `(min-width: Npx)` inside an @media or @container prelude. */
 function queryWidths(css: string): Array<{ at: string; bound: 'max' | 'min'; px: number }> {
@@ -67,7 +67,7 @@ describe('the narrow breakpoint', () => {
   })
 
   it('is imported last', () => {
-    const imports = [...read('app/styles/qt-components/_index.css').matchAll(/@import\s+"([^"]+)"/g)].map((m) => m[1])
+    const imports = [...read('web/src/styles/qt-components/_index.css').matchAll(/@import\s+"([^"]+)"/g)].map((m) => m[1])
     expect(imports[imports.length - 1]).toBe('./_narrow.css')
   })
 

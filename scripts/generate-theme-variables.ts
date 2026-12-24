@@ -1,8 +1,8 @@
 /**
  * generate-theme-variables.ts
  *
- * Regenerates `app/styles/_theme-defaults.css` and
- * `app/styles/qt-components/_variables.css` from the theme token registry (`lib/themes/registry/`) — the single source of truth for every
+ * Regenerates `web/src/styles/_theme-defaults.css` and
+ * `web/src/styles/qt-components/_variables.css` from the theme token registry (`lib/themes/registry/`) — the single source of truth for every
  * --qt-* and --theme-* default. Run after adding, removing or changing a token:
  *
  *   npm run generate:theme-variables

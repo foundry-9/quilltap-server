@@ -61,7 +61,7 @@ describe('web/port/lanes.json', () => {
     expect(ownerOf('components/ui/BaseModal.tsx')).toBe('A4')
     expect(ownerOf('lib/hooks/use-profiles.ts')).toBe('A3')
     expect(ownerOf('app/characters/page.tsx')).toBe(NOT_PORTED)
-    expect(ownerOf('app/styles/qt-components/_index.css')).toBe(NOT_PORTED)
+    expect(ownerOf('web/src/styles/qt-components/_index.css')).toBe(NOT_PORTED)
   })
 })
 
