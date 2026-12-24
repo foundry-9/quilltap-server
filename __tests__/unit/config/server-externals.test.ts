@@ -21,7 +21,7 @@ const REPO_ROOT = path.join(__dirname, '..', '..', '..')
 
 interface ExternalEntry {
   name: string
-  ship: 'closure' | 'next-standalone'
+  ship: 'closure'
   reason: string
   files?: string[]
   supplied?: 'launcher'
@@ -32,7 +32,6 @@ const externals = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'server', 'ext
   external: ExternalEntry[]
   closure: string[]
 }
-const nextConfig = require(path.join(REPO_ROOT, 'next.config.js'))
 const rootPackage = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
   dependencies: Record<string, string>
 }
@@ -57,7 +56,7 @@ describe('server/externals.json', () => {
   it('gives every external a reason and a way to ship', () => {
     for (const entry of externals.external) {
       expect({ name: entry.name, reason: entry.reason.trim().length > 20 }).toEqual({ name: entry.name, reason: true })
-      expect(['closure', 'next-standalone']).toContain(entry.ship)
+      expect(entry.ship).toBe('closure')
     }
     const names = externals.external.map((e) => e.name)
     expect(names.filter((n, i) => names.indexOf(n) !== i)).toEqual([])
@@ -75,7 +74,6 @@ describe('server/externals.json', () => {
         'wawoff2',
         'zod',
         'openai',
-        'next',
       ]),
     )
   })
@@ -108,17 +106,5 @@ describe('server/externals.json', () => {
 
   it('ships only the CommonJS and package.json files of openai', () => {
     expect(externals.external.find((e) => e.name === 'openai')?.files).toEqual(['**/*.js', '**/package.json'])
-  })
-})
-
-describe('next.config.js', () => {
-  it('keeps pdfjs-dist, the canvas backend, fontkit and wawoff2 out of the page bundles (bug 178, theme fonts)', () => {
-    expect(nextConfig.serverExternalPackages).toEqual(
-      expect.arrayContaining(['pdfjs-dist', '@napi-rs/canvas', 'fontkit', 'wawoff2']),
-    )
-  })
-
-  it("adds nothing of the server's to what Next traces for the pages", () => {
-    expect(nextConfig.outputFileTracingIncludes).toBeUndefined()
   })
 })

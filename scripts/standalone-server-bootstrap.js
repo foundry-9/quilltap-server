@@ -3,14 +3,10 @@
 // directory). A small CommonJS bootstrap, so the entry's name and format stay
 // what the shell expects (docs/developer/features/v5-0-server.md §5.8):
 //
-//   1. force NODE_ENV=production, so the server and Next stay out of dev mode;
+//   1. force NODE_ENV=production, so the server stays out of dev mode;
 //   2. repair node-pty's spawn-helper (below);
 //   3. import the server, the ES-module bundle `vite build --app` wrote to
 //      dist/server/main.mjs.
-//
-// It no longer hands Next its build's configuration
-// (__NEXT_PRIVATE_STANDALONE_CONFIG): the server does that itself before it
-// creates Next (server/http/next-standalone.ts).
 //
 // scripts/stage-standalone.mjs copies this file into the tree.
 'use strict';

@@ -2,7 +2,7 @@
  * The server reads some of its files relative to the working directory, which
  * in a packaged Quilltap is the root of the shipped tree. A file it reads that
  * the tree does not hold is missing only there: `help/` and `docs/` dropped
- * out of the tarball that way when Next stopped tracing the API routes, and a
+ * out of the tarball that way once, and a
  * production start logged "Help directory not found" while development worked.
  *
  * A reader can spell its path in many ways (`join`, `resolve`, a template, a
@@ -20,10 +20,10 @@ import { pathToFileURL } from 'url'
 
 import { REPO_ROOT, readSourceFiles, stripComments } from '../../helpers/source-tree'
 
-const ROOTS = ['lib', 'server', 'first-startup', 'migrations', 'app', 'components', 'hooks']
+const ROOTS = ['lib', 'server', 'first-startup', 'migrations']
 
 /** In the tree without being in APP_FILES: the builds put them there. */
-const FROM_THE_BUILDS = ['package.json', '.next', 'dist/server', 'web', 'node_modules']
+const FROM_THE_BUILDS = ['package.json', 'dist/server', 'web', 'node_modules']
 
 interface Reader {
   /** How many times the file's code names the working directory. */
@@ -74,7 +74,6 @@ const READERS: Record<string, Reader> = {
     notShipped: 'dist/web: where `ng build` leaves the Angular app in a checkout; the tree holds it as web/',
   },
   'server/load-env.ts': { uses: 1, notShipped: "the operator's own .env files, if any; the tree must hold none" },
-  'server/main.ts': { uses: 1, reads: ['.next/required-server-files.json'] },
 }
 
 /** Development only: never in a packaged start. */

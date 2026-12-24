@@ -84,9 +84,8 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# Build the plugins, the React pages (Next.js with webpack; Turbopack exceeds
-# Docker memory limits too), the server with the job child (Vite ->
-# dist/server/) and the Angular app (ng build -> dist/web/).
+# Build the plugins, the server with the job child (Vite -> dist/server/) and
+# the Angular app (ng build -> dist/web/).
 # SKIP_ENV_VALIDATION=true skips runtime env var validation during build
 # NODE_OPTIONS caps V8 heap to prevent OOM-kills in memory-constrained containers
 RUN SKIP_ENV_VALIDATION=true NODE_OPTIONS="--max-old-space-size=3072" npm run build

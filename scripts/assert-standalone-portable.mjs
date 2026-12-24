@@ -10,19 +10,16 @@
  * launcher's or the desktop shell's own on a user's machine).
  *
  * That invariant is not self-enforcing, and breaking it fails LATE and far from
- * the cause. Bug 90: switching the bundler to Turbopack made `next build` copy
- * externalized packages into `.next/node_modules/<pkg>-<contenthash>/`, a
- * directory nobody strips or replaces, so the build host's x86-64
- * `better_sqlite3.node` rode into the arm64 Docker image and into every macOS
- * tarball, shadowing the correct binary. CI went green; the app could not start.
+ * the cause. Bug 90: a bundler that copied external packages into its own output
+ * put the build host's x86-64 `better_sqlite3.node` into the arm64 Docker image
+ * and into every macOS tarball, shadowing the correct binary. CI went green; the
+ * app could not start.
  *
  * The whole tree is walked. Each of these fails:
  *   - a native binary anywhere but in node-pty, which ships its own prebuilds
  *     for macOS and Windows (and, built on Linux, that machine's build);
  *   - a symbolic link, a source map, or a `.env` file;
- *   - a file that names the build machine's folders where Node would follow it
- *     (Next's own output records them as identifiers; there only a `file://`
- *     URL in a server file fails);
+ *   - a file that names the build machine's folders;
  *   - a missing part: the entry files, the server's chunks, what the server
  *     reads from its working directory (APP_FILES), a bundled plugin's main
  *     file, an external of server/externals.json, anything one needs, or a
@@ -44,9 +41,9 @@ import { pathToFileURL } from 'node:url';
 import {
   ANGULAR_APP,
   APP_FILES,
-  BUILT_FILES,
   INSTALL_DIR_PREFIX,
   PROJECT_ROOT,
+  SERVER_BUNDLE,
   STANDALONE_DIR,
   assertRecordedClosure,
   closureExternals,
@@ -109,14 +106,12 @@ export function findProblems(root) {
   const entries = walk(root);
 
   // --- What must not be there -------------------------------------------------
-  // The folders a build path could name: this checkout, the one the pages were
-  // built in when that was another machine's, and the production install.
+  // The folders a build path could name: this checkout and the production install.
   const buildRoots = new Set([PROJECT_ROOT, realpathSync(PROJECT_ROOT)]);
-  const recordedConfig = '.next/required-server-files.json';
-  if (has(recordedConfig)) buildRoots.add(JSON.parse(readFileSync(join(root, recordedConfig), 'utf8')).appDir);
   // A root such as Docker's `/app` is also an ordinary URL path; only longer ones can be told apart in text.
   const plainNeedles = [...buildRoots].filter((dir) => dir.split(/[\\/]/).filter(Boolean).length > 1);
   const urlNeedles = [...buildRoots].map((dir) => `${pathToFileURL(dir).href}/`);
+  const needles = [...plainNeedles, ...urlNeedles, INSTALL_DIR_PREFIX];
 
   for (const { path, link } of entries) {
     if (link) {
@@ -133,20 +128,16 @@ export function findProblems(root) {
       }
       continue;
     }
-    const inNextOutput = path.startsWith('.next/');
-    const needles = inNextOutput
-      ? path.startsWith('.next/server/') ? urlNeedles : []
-      : [...plainNeedles, ...urlNeedles, INSTALL_DIR_PREFIX];
     const named = needles.find((needle) => bytes.includes(needle));
     if (named !== undefined) problems.push(`${path} names a folder of the build machine (${named})`);
   }
 
   // --- What must be there -----------------------------------------------------
-  for (const path of ['server.js', 'package.json', ...BUILT_FILES.serverBundle, ...BUILT_FILES.pages]) {
+  for (const path of ['server.js', 'package.json', ...SERVER_BUNDLE]) {
     if (!has(path)) missing(path, 'the server does not start without it');
   }
   const angularIndex = `${ANGULAR_APP.shipped}/index.html`;
-  if (!has(angularIndex)) missing(angularIndex, 'the default UI; the server does not start without it');
+  if (!has(angularIndex)) missing(angularIndex, 'the Angular app; the server does not start without it');
   else {
     const page = readFileSync(join(root, angularIndex), 'utf8');
     for (const [, file] of page.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^":]+\.(?:js|css))"/g)) {
@@ -217,9 +208,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
     console.error('   This build ran on ONE platform, but its tree is shipped to every platform:');
     console.error('   Dockerfile.ci copies it into both the amd64 and arm64 images, and the');
     console.error('   standalone tarball goes to macOS, Windows and Linux.');
-    console.error('');
-    console.error('   A native binary under .next/ most likely means the Next build used Turbopack');
-    console.error('   instead of --webpack (bug 90). See https://github.com/foundry-9/quilltap-server/blob/dd200c695d4472ad4a268602b5a57e16dd09ca0d/docs/developer/bugs/fixed/bug-90-turbopack-smuggles-build-host-natives.md');
     console.error('');
     process.exit(1);
   }

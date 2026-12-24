@@ -70,8 +70,8 @@ export const APP_FILES = [
   },
   {
     path: 'public',
-    readBy: "Next's static files, and the export schema (lib/validation/qtap-schema-validator.ts)",
-    requires: ['schemas/qtap-export.schema.json', 'pdf.worker.mjs'],
+    readBy: 'the export schema (lib/validation/qtap-schema-validator.ts)',
+    requires: ['schemas/qtap-export.schema.json'],
   },
   {
     path: 'docs/CHANGELOG.md',
@@ -90,13 +90,8 @@ export const APP_FILES = [
  */
 export const ANGULAR_APP = { built: 'dist/web', shipped: 'web' };
 
-/** What a build leaves in the repository that the tree is made from at the same path, besides APP_FILES. */
-export const BUILT_FILES = {
-  /** `vite build --app`: the server and the job child. */
-  serverBundle: ['dist/server/main.mjs', 'dist/server/child-entry.mjs'],
-  /** `next build --webpack`: the React pages, for `QUILLTAP_UI=react`, until React is deleted (5.0 cutover, C3). */
-  pages: ['.next/BUILD_ID', '.next/required-server-files.json', '.next/server', '.next/static'],
-};
+/** The server and the job child, as `vite build --app` leaves them; at the same paths in the tree. */
+export const SERVER_BUNDLE = ['dist/server/main.mjs', 'dist/server/child-entry.mjs'];
 
 /** `server/externals.json`, the one list of what the server's bundle leaves to `node_modules`. */
 export function readExternals(projectRoot = PROJECT_ROOT) {
@@ -168,17 +163,6 @@ export function closureExternals(externals) {
 /** The externals the shipped tree leaves out because whoever runs it supplies them. */
 export function launcherSupplied(externals) {
   return externals.external.filter((entry) => entry.supplied === 'launcher').map((entry) => entry.name);
-}
-
-/**
- * Every platform package something in `packages` may install (@img/sharp-*,
- * @napi-rs/canvas-*): their `optionalDependencies`, but for the packages that
- * are in the list themselves (pdfjs-dist names @napi-rs/canvas).
- */
-export function platformPackageNames(root, packages) {
-  const listed = new Set(packages.map((entry) => entry.name));
-  const optional = packages.flatMap(({ path }) => Object.keys(readManifest(join(root, path)).optionalDependencies ?? {}));
-  return new Set(optional.filter((name) => !listed.has(name)));
 }
 
 /** Fail when the installed closure is not the one `server/externals.json` records. */

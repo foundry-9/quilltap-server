@@ -85,36 +85,14 @@ jobs:
       - name: Check plugin bundles
         run: npx tsx scripts/build-plugins.ts --check
 
-      # The plugins, the React pages (Next.js), the server with the job child
-      # (Vite, dist/server/) and the Angular app (dist/web/), by the one build
-      # command.
-      #
-      # The pages build is `next build --webpack` (`build:next` in package.json),
-      # and reverting it will break every macOS and Windows install. See bug 90.
-      #
-      # Turbopack's standalone output copies externalized native packages into
-      # `.next/node_modules/<pkg>-<contenthash>/` and rewrites requires to point
-      # there. scripts/stage-standalone.mjs leaves natives out by name from
-      # `node_modules/<pkg>` and knows nothing about those hashed
-      # copies, so a Linux SQLite3 Multiple Ciphers driver binary / pty.node rides along
-      # inside a tarball that is supposed to be platform-agnostic — and wins
-      # resolution over the correct binary the launcher symlinks in.
-      #
-      # 4.9.0-dev.52 shipped exactly that and died on startup with
-      # "slice is not valid mach-o file". webpack's NFT output puts everything
-      # at `node_modules/<pkg>`, which the staging does catch.
-      #
-      # The loadWebpackHook failure that motivated the Turbopack move in
-      # 7cba1eb4 is handled by setting __NEXT_PRIVATE_STANDALONE_CONFIG so the
-      # hook is never reached (8183d6ec, four days later; since the 5.0 port's
-      # V5 the server does it, server/http/next-standalone.ts). That is why webpack has shipped fine since.
-      - name: Build the plugins, both UIs and the server
+      # The plugins, the server with the job child (Vite, dist/server/) and the
+      # Angular app (dist/web/), by the one build command.
+      - name: Build the plugins, the server and the Angular app
         run: SKIP_ENV_VALIDATION=true npm run build
 
       # Assemble the one tree every target ships, dist/standalone/: our
-      # server.js and dist/server/, Next's output for the React pages, the
-      # Angular app as web/, the packages
-      # of server/externals.json from a production install, the bundled
+      # server.js and dist/server/, the Angular app as web/, the packages of
+      # server/externals.json from a production install, the bundled
       # plugins, themes and help. The local Dockerfile and
       # scripts/build-standalone-tarball.mjs run the same script.
       - name: Assemble the standalone tree
