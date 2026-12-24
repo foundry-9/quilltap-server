@@ -93,6 +93,11 @@
 
 #### Changes
 
+- What 5.0 changes, by reader:
+  - **Using Quilltap:** the screens, wording and themes are meant to be the same. A few addresses that only forwarded to a newer one (`/characters`, `/chats`, `/projects`, `/dashboard` and the like) now open Home; every other address still goes where it did.
+  - **Running it:** the start commands are the same (`npx quilltap`, the Docker image, the desktop app), and an existing instance needs nothing done to it. The release package is laid out differently inside, with `server.js` still at its root.
+  - **Writing a plugin:** an API route handler is called with a web-standard `Request`, not Next.js's `NextRequest`, and returns a `Response`. Read the address with `new URL(request.url)`; `request.nextUrl`, `request.cookies` and `request.geo` do not exist. An answer that sets no `Content-Security-Policy` of its own is given the page's, which allows no inline script. See `docs/developer/PLUGIN_MANIFEST.md`.
+  - **Working on Quilltap:** the server is a Node server built by Vite (`server/`) and the UI is an Angular app (`web/`). Start with `docs/developer/DEVELOPMENT.md` and `docs/developer/rules/frontend.md`.
 - React and Next.js are gone (5.0 cutover, C3). The Angular app is the only UI, and the `QUILLTAP_UI` setting no longer exists: a value left in the environment or a `.env` file is ignored. 21 packages leave `package.json`. If you update an existing checkout, delete `.next/` and `next-env.d.ts`; a leftover `next-env.d.ts` breaks `npx tsc`.
 - `npm run build` builds the plugins, the server and the Angular app. `build:next`, `dev:next` and `generate:old-routes` are removed. The release tarball and the Docker images carry one UI.
 - Pages are served under a stricter content security policy: no `'unsafe-eval'` and no inline scripts.

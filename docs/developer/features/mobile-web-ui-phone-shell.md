@@ -1,6 +1,6 @@
 # Mobile web interface 2 — The phone's shell
 
-**Status:** Designed 2026-12-16. Not built. Tracked by #710. Part of the [mobile web interface set](mobile-web-ui.md); read its vocabulary and rules first. Needs [foundations](mobile-web-ui-foundations.md) F1, F2 and F5.
+**Status:** Designed 2026-12-16. Not built. **To be re-read against the Angular app before it is started:** the file and component names below are the React app's, deleted in 5.0; [the doors in the Angular app](mobile-web-ui.md#the-doors-in-the-angular-app) gives the new ones. Tracked by #710. Part of the [mobile web interface set](mobile-web-ui.md); read its vocabulary and rules first. Needs [foundations](mobile-web-ui-foundations.md) F1, F2 and F5.
 
 The shell is everything around a tab's content: how the operator moves between places, sees which tab is in front, reaches a screen's actions, and is told what the instance is doing. On a desktop that is the rail, the page toolbar, the tab strip and the footer. On a narrow viewport this spec replaces all four with one row, the **bar**, and three things it opens: the **drawer**, the **tab switcher** and the **More sheet**.
 

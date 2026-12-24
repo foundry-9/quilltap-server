@@ -815,7 +815,7 @@ Weaving differs by pipeline:
 - **Prompt craft** (both crafters): `IMAGE_PROMPT_CRAFT_RULES` in the same file is the one shared block on how the finished prompt is written: most important content first, positive statements only (no "no X"), one sentence and one frame position per subject, no empty quality words ("photorealistic", "hyperdetailed", "8k"), light with a source, direction and hardness, named material finishes, and rendering language matched to the medium (brushwork for painted media, lens and depth of field for photographic, neither when no medium is given). Each crafter adds its own ordering rule: `craftImagePrompt` leads with the people and the action, `craftStoryBackgroundPrompt` with the place and its light. A style trigger phrase still goes first. Change the rules in that constant, never in one crafter alone. The template-built prompts (avatars, wardrobe, Inventory and Atlas pictures) do not use it.
 - **Avatars** (no LLM step): `buildCharacterAvatarPrompt` (`lib/image-gen/avatar-prompt.ts`) prepends the aurora aesthetic as a capped (600-char) preamble. No depiction guidelines.
 
-**Editors** (all via the shared `components/settings/AestheticEditorField.tsx`, empty save deletes the file):
+**Editors** (all via the shared `web/src/app/surfaces/settings-cards/system/aesthetic-editor-field.ts`, empty save deletes the file):
 
 - Images settings tab → `GET/PUT /api/v1/system/image-aesthetics?kind=lantern|aurora` (Quilltap General).
 - Project Image Generation card → `/api/v1/projects/[id]?action=aesthetic&kind=…` (project official store).

@@ -1,6 +1,6 @@
 # Mobile web interface 1 — Foundations: what every touch device needs
 
-**Status:** Designed 2026-12-16. Not built. Tracked by #710. Part of the [mobile web interface set](mobile-web-ui.md); read its vocabulary and rules first.
+**Status:** Designed 2026-12-16. Not built. **To be re-read against the Angular app before it is started:** the file and component names below are the React app's, deleted in 5.0; [the doors in the Angular app](mobile-web-ui.md#the-doors-in-the-angular-app) gives the new ones. Tracked by #710. Part of the [mobile web interface set](mobile-web-ui.md); read its vocabulary and rules first.
 
 This spec holds the changes that are not about any one screen. They make the shared pieces (the breakpoints, the viewport, buttons, fields, tooltips, dialogs, menus, floating windows, toasts) right for a finger and for a small screen, so that the phone shell (spec 2), the phone's screens (spec 3) and the tablet pass (spec 4) are each about layout and not about re-fixing the same primitives.
 

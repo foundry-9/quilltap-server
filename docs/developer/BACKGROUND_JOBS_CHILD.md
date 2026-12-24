@@ -4,7 +4,7 @@ The background-job processor runs in a forked child process (`child_process.fork
 
 ## Why a child process
 
-Twenty-four background-job handlers run through `lib/background-jobs/processor.ts` (registered in `lib/background-jobs/handlers/index.ts`). Before this refactor, that processor was a `setInterval` polling loop on the same Node thread that serves Next.js HTTP. Heavy handlers — most notably `MEMORY_HOUSEKEEPING` on a character with tens of thousands of memories — pinned the event loop and blocked HTTP responses for minutes. The `Promise.race` timeout in `executeJob` could not fire because its `setTimeout` was starved on the same loop.
+Twenty-four background-job handlers run through `lib/background-jobs/processor.ts` (registered in `lib/background-jobs/handlers/index.ts`). Before this refactor, that processor was a `setInterval` polling loop on the same Node thread that serves HTTP. Heavy handlers — most notably `MEMORY_HOUSEKEEPING` on a character with tens of thousands of memories — pinned the event loop and blocked HTTP responses for minutes. The `Promise.race` timeout in `executeJob` could not fire because its `setTimeout` was starved on the same loop.
 
 Moving the processor into a child process means the HTTP event loop is free regardless of what handlers are doing. Native modules (`better-sqlite3-multiple-ciphers`, `sharp`) load cleanly in a forked Node process, crash isolation is total (a SIGSEGV in `sharp` only kills the child), and `child_process.fork` has less surface area against the packaged Electron shell than `worker_threads` would.
 
@@ -34,7 +34,7 @@ Code asks through `lib/process/runtime.ts`, never by reading the variable itself
 | Both — I am the child and can mirror state to the parent (the activity and agent-run mirrors) | `isJobChildWithParent()` |
 | Which process is this? | `runtimeRole()`: `'server'`, `'job-child'` or `'browser'` |
 
-Every answer is read at the call, so a test can set or clear the variable per case; a module that wants the answer fixed at load (the realtime bus) stores the result of a call. `runtime.ts` imports nothing, so the logger, the browser bundle and the core layer can load it. `__tests__/unit/lib/process/runtime-chokepoint.test.ts` fails on `process.env.QUILLTAP_JOB_CHILD` (dotted or bracketed), a `QUILLTAP_JOB_CHILD:` key or `typeof process.send` anywhere in `lib/`, `app/`, `components/`, `hooks/` or the root entry files outside `runtime.ts`; comments may name the variable.
+Every answer is read at the call, so a test can set or clear the variable per case; a module that wants the answer fixed at load (the realtime bus) stores the result of a call. `runtime.ts` imports nothing, so the logger, the browser bundle and the core layer can load it. `__tests__/unit/lib/process/runtime-chokepoint.test.ts` fails on `process.env.QUILLTAP_JOB_CHILD` (dotted or bracketed), a `QUILLTAP_JOB_CHILD:` key or `typeof process.send` anywhere in `lib/`, `server/`, `web/src/` or the root entry files outside `runtime.ts`; comments may name the variable.
 
 ### Start-up
 

@@ -46,8 +46,8 @@ lib/database/backends/sqlite/
 server/routes/v1/system/unlock/
 └── route.ts                  # Unlock/setup/change-passphrase API endpoints
 
-components/settings/
-└── ChangePassphraseCard.tsx   # Settings UI for changing the passphrase
+web/src/app/surfaces/settings-cards/system/
+└── encryption-passphrase-card.ts   # Settings UI for changing the passphrase
 
 migrations/scripts/
 ├── drop-api-key-encryption-columns.ts  # Removes legacy per-field encryption columns
@@ -240,7 +240,7 @@ A locked instance keeps its instance lock (`data/quilltap.lock`) and the lock's 
 
 ## Settings UI
 
-The **Change Passphrase** card is located on the **Data & System** tab in Settings (`/settings?tab=system`). Implemented in `components/settings/ChangePassphraseCard.tsx`.
+The **Encryption Passphrase** card is in the **Security** group of Settings (`/settings?section=encryption-passphrase`). Implemented in `web/src/app/surfaces/settings-cards/system/encryption-passphrase-card.ts`.
 
 - Three password fields: Current Passphrase, New Passphrase, Confirm New Passphrase
 - Client-side validation: new and confirm must match

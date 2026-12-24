@@ -506,7 +506,7 @@ The core stays pure. `lib/cli-core/inputs.json` lists every file the bundle may 
 fails, in both modes, when esbuild's inputs differ from it, and
 `__tests__/unit/cli/cli-core-purity.test.ts` walks the imports from the entry and fails on anything
 but a Node built-in, a type or another listed file, and on the logger, the repositories, instance
-settings, Next.js, React or zod. There is no logger stub: a module the core reaches that logs takes
+settings or zod. There is no logger stub: a module the core reaches that logs takes
 a `log` argument. To add a module, check that it meets that rule (split the pure part out if it does
 not), add an `export … from` line and its files to `inputs.json`, and rebuild.
 `__tests__/unit/cli/cli-no-hand-twins.test.ts` scans the CLI's own JavaScript and fails when a

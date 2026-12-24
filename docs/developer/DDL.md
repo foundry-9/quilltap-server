@@ -1258,7 +1258,7 @@ Some instances born on 2.x have the table from the generated DDL: `"id" TEXT PRI
 | cols | INTEGER (nullable) | Terminal width at spawn, updated to its final value on exit; `terminal_read` replays an exited session's transcript at this size. `null` for sessions before 4.11 (read back at 80) |
 | rows | INTEGER (nullable) | Terminal height, as `cols` (`null` reads back at 24) |
 
-Not in logical backups or `.qtap` exports, by design: a session is a live shell. A physical backup of the main database contains the rows. The transcripts under `logs/terminals/` are in neither. `chats.activeTerminalSessionId` is listed in `ID_FIELDS` with `onMissing: 'null'`, so import and a new-account restore clear it. A replace-mode restore keeps the id; when it names a session that is missing or no longer live, `useTerminalMode` (`components/chat/hooks/useTerminalMode.ts`) puts a chat that was in terminal mode back in normal mode and clears the id the first time the Salon opens it.
+Not in logical backups or `.qtap` exports, by design: a session is a live shell. A physical backup of the main database contains the rows. The transcripts under `logs/terminals/` are in neither. `chats.activeTerminalSessionId` is listed in `ID_FIELDS` with `onMissing: 'null'`, so import and a new-account restore clear it. A replace-mode restore keeps the id; when it names a session that is missing or no longer live, the Salon's terminal mode (`web/src/app/surfaces/terminal/terminal-mode.ts`) puts a chat that was in terminal mode back in normal mode and clears the id the first time the Salon opens it.
 
 ### conversation_annotations
 

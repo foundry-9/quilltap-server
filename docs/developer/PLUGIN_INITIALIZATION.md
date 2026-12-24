@@ -108,7 +108,7 @@ A plugin is its own bundle (its API route handler files included). Quilltap lend
 - every other request resolves as Node would resolve it for the plugin, so whatever the plugin bundled or ships in its own `node_modules` is used;
 - when the plugin's `main` names `index.js` and a sibling `index.ts` exists (bundled plugins keep their sources beside the bundle), the named JavaScript file is what runs, even under `tsx` in development.
 
-The original resolver is restored when the require returns or throws. **React is not lent**: contract 1 has no React surface. `openai` is not lent either; `@quilltap/plugin-sdk/openai-compatible` resolves it from the app, and a plugin that imports it directly must bundle it. The module lives under `lib/cli-core/` because the CLI's plugin kit bundles the same code, so `quilltap plugins validate` loads a plugin exactly as the host does.
+The original resolver is restored when the require returns or throws. `openai` is not lent; `@quilltap/plugin-sdk/openai-compatible` resolves it from the app, and a plugin that imports it directly must bundle it. The module lives under `lib/cli-core/` because the CLI's plugin kit bundles the same code, so `quilltap plugins validate` loads a plugin exactly as the host does.
 
 ## Installing, upgrading, removing
 
@@ -132,7 +132,7 @@ Startup checks for newer versions and notifies, and never installs by itself. `l
 ## Startup order
 
 1. Start-up (the phase table in `lib/startup/phases/server.ts`, run by `server/main.ts` through `runServerStartup()`) runs migrations first. The `plugin-updates` phase starts the background update check for npm-installed plugins (it waits for the plugin load and does not hold startup). `initialize-plugins` calls `initializePlugins()` from `lib/startup/plugin-initialization.ts`, a thin door onto `loader.ts` that also registers the job-child listener. `file-storage` and the rest follow.
-2. The root layout mounts `PluginInitializer` (`components/startup/plugin-initializer.tsx`), which calls `POST /api/v1/system/plugins?action=initialize` once per session. It is idempotent and exists so the first page load never races an unfinished start-up (until the instance is unlocked and migrated, it gets the theme-only load, like the theme requests).
+2. The page's `StartupNotices` (`web/src/app/startup/startup-notices.service.ts`, over `lib/ui/startup/plugin-initializer.ts`) calls `POST /api/v1/system/plugins?action=initialize` once per session. It is idempotent and exists so the first page load never races an unfinished start-up (until the instance is unlocked and migrated, it gets the theme-only load, like the theme requests).
 3. `GET /api/v1/system/plugins?action=state` reports the state without triggering a load. `POST /api/v1/plugins?action=reload` rescans and reloads everything; `quilltap plugins link` calls it.
 4. `lib/llm/plugin-factory.ts` and a few services call `initializePlugins()` lazily before using a provider.
 5. The background-job child calls `initializePlugins()` at its start and `reloadPlugins()` on `plugins-changed`.
