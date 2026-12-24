@@ -3,13 +3,8 @@
  * room, which the Tools dialog marks.
  */
 
-import {
-  MAX_TOOL_ROOM_CHATS,
-  clearToolRoomRecords,
-  recordToolRoom,
-  toolRoomRecordsFor,
-} from '@/lib/tools/tool-room-record'
-import { describeNoRoom } from '@/components/tools/tool-settings/ToolSettingsContent'
+import { MAX_TOOL_ROOM_CHATS, clearToolRoomRecords, recordToolRoom, toolRoomRecordsFor } from '@/lib/tools/tool-room-record'
+import { describeNoRoom } from '@/lib/ui/tool-settings'
 
 const wren = { characterId: 'c-wren', characterName: 'Wren', modelName: 'qwen-mini', withheld: ['whisper', 'rng'] }
 

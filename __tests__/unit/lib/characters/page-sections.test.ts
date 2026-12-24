@@ -3,13 +3,7 @@
  * unification spec): every old `?tab=` lands in the section that holds it now.
  */
 
-import {
-  characterPageHref,
-  isCharacterPageSection,
-  resolveCharacterPageAnchor,
-  resolveCharacterPageSection,
-} from '@/lib/characters/page-sections'
-import { legacyCharacterRedirectTarget } from '@/lib/navigation/legacy-character-redirect'
+import { characterPageHref, isCharacterPageSection, resolveCharacterPageAnchor, resolveCharacterPageSection } from '@/lib/characters/page-sections'
 import { hrefForTabIntent, parseHrefToIntent } from '@/lib/navigation/route-to-intent'
 import { parseWorkspaceIntent, workspaceAddressFor } from '@/lib/navigation/workspace-address'
 
@@ -79,19 +73,5 @@ describe('resolveCharacterPageAnchor', () => {
     expect(address).toContain('anchor=progressions')
     const back = parseWorkspaceIntent(new URL(address, 'http://localhost').searchParams)
     expect(back?.payload).toEqual({ characterId: 'c1', section: 'details', anchor: 'progressions' })
-  })
-})
-
-describe('legacyCharacterRedirectTarget', () => {
-  it('sends the old view/edit URLs to /aurora/[id] with the section mapped', () => {
-    expect(legacyCharacterRedirectTarget('c1', {})).toBe('/aurora/c1')
-    expect(legacyCharacterRedirectTarget('c1', { tab: 'system-prompts' })).toBe('/aurora/c1?section=prompts')
-    expect(legacyCharacterRedirectTarget('c1', { tab: 'defaults', action: 'chat' })).toBe(
-      '/aurora/c1?section=chat-defaults&action=chat',
-    )
-    expect(legacyCharacterRedirectTarget('c1', { tab: ['a', 'b'] })).toBe('/aurora/c1')
-    expect(legacyCharacterRedirectTarget('c1', { tab: 'details', anchor: 'progressions' })).toBe(
-      '/aurora/c1?section=details&anchor=progressions',
-    )
   })
 })

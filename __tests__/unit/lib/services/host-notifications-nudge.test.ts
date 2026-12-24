@@ -1,9 +1,6 @@
 import { describe, it, expect } from '@jest/globals'
-import {
-  buildNudgeContent,
-  buildNudgeOpaqueContent,
-} from '@/lib/services/host-notifications/writer'
-import { getSystemKindDisplayLabel, getAnnouncementImportance } from '@/app/salon/[id]/components/system-message-labels'
+import { buildNudgeContent, buildNudgeOpaqueContent } from '@/lib/services/host-notifications/writer'
+import { getSystemKindDisplayLabel, getAnnouncementImportance } from '@/lib/ui/salon/system-message-labels'
 
 describe('Host nudge content builders', () => {
   const name = 'Aurelia'

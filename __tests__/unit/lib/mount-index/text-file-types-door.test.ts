@@ -14,31 +14,14 @@
  * upload, a syntax-highlighting language).
  */
 
-import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
-import {
-  DIAGRAM_EXTENSIONS,
-  DIAGRAM_FILE_EXTENSIONS,
-  DIAGRAM_LANGUAGES,
-  diagramEngineForPath,
-  isDiagramFilePath,
-} from '@/lib/markdown/diagrams'
-import {
-  SVG_TEXT_DOCUMENT_MAX_BYTES,
-  TEXT_FILE_EXTENSIONS,
-  isTextFilePath,
-  textFileTypeFor,
-} from '@/lib/mount-index/text-file-types'
-import {
-  EXTRACTABLE_BLOB_EXTENSIONS,
-  detectNativeText,
-  svgFitsAsTextDocument,
-  textDocumentTypeOf,
-  textNameRequiresText,
-} from '@/lib/mount-index/path-utils'
+import { readSourceFiles, stripComments } from '@/__tests__/helpers/source-tree'
+import { DIAGRAM_EXTENSIONS, DIAGRAM_FILE_EXTENSIONS, DIAGRAM_LANGUAGES, diagramEngineForPath, isDiagramFilePath } from '@/lib/markdown/diagrams'
+import { SVG_TEXT_DOCUMENT_MAX_BYTES, TEXT_FILE_EXTENSIONS, isTextFilePath, textFileTypeFor } from '@/lib/mount-index/text-file-types'
+import { EXTRACTABLE_BLOB_EXTENSIONS, detectNativeText, svgFitsAsTextDocument, textDocumentTypeOf, textNameRequiresText } from '@/lib/mount-index/path-utils'
 import { previewKindOf } from '@/lib/folder-browser/preview-kind'
 import { policyFor } from '@/lib/doc-edit/document-policy'
 import { chunkStoreFile } from '@/lib/mount-index/chunker'
-import { documentEditorKind, documentTypeLabel } from '@/components/chat/document-editor-kind'
+import { documentEditorKind, documentTypeLabel } from '@/lib/ui/document-mode/editor-kind'
 
 const SVG = '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="5" height="5"/></svg>\n'
 
