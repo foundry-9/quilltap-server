@@ -45,13 +45,21 @@ RUN node scripts/copy-externals.mjs /app /ship
 FROM cgr.dev/chainguard/wolfi-base:latest AS production
 WORKDIR /app
 
-# Runtime packages, upgraded on every build: nodejs-24 (npm is a separate
-# package and is NOT installed), libstdc++ (node-pty), bash (Ariel's terminal
-# hard-codes /bin/bash), zip + unzip (backup/restore shell out to them).
-# git/curl/wget/jq stay out for CVE surface — see Dockerfile.
-RUN apk upgrade --no-cache \
-    && apk add --no-cache nodejs-24 libstdc++ bash zip unzip \
+# Runtime packages, upgraded on every build: libstdc++ (Node and node-pty),
+# bash (Ariel's terminal hard-codes /bin/bash), zip + unzip (backup/restore
+# shell out to them). The sed takes the exact versions off /etc/apk/world;
+# with them there `apk upgrade` changes nothing. git/curl/wget/jq stay out for
+# CVE surface — see Dockerfile.
+RUN sed -i 's/=.*//' /etc/apk/world \
+    && apk upgrade --no-cache \
+    && apk add --no-cache libstdc++ bash zip unzip \
     && mkdir -p /usr/local/bin
+
+# Node itself: the official binary from the deps stage, not Wolfi's `nodejs-24`
+# package, which Wolfi's public repository stopped rebuilding in November 2026.
+# Only the binary is copied: no npm, npx, corepack or yarn. See Dockerfile.
+COPY --from=deps-prod /usr/local/bin/node /usr/local/bin/node
+COPY --from=deps-prod /usr/local/LICENSE /usr/share/licenses/node/LICENSE
 
 ENV NODE_ENV=production
 ENV DOCKER_CONTAINER=true

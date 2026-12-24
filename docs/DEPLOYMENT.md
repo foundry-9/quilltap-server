@@ -429,6 +429,13 @@ left in the Debian image (util-linux, zlib, ncurses, systemd libraries, gzip, ac
 had no fix available, and Debian 13 scanned no better. Its package manager is
 `apk`, not `apt-get`.
 
+Node.js is the one thing `apk` does not manage. It is the official Node 24 build
+(the binary from the `node:24-bookworm-slim` image the build stages use), copied
+to `/usr/local/bin/node`. Wolfi's own `nodejs-24` package was used until 5.0, but
+Wolfi stopped updating it in November 2026 and it fell behind Node's security
+releases. A newer Node arrives with a newer Quilltap image; `apk upgrade` inside
+a running container does not change it.
+
 The image is deliberately minimal. Beyond Node.js and the application itself, it
 ships only what a code path actually invokes:
 
@@ -444,8 +451,8 @@ ships only what a code path actually invokes:
 
 Each was removed to shrink the image's CVE surface, and none is on a code path:
 
-- **npm / npx / corepack / yarn** are not installed (on Wolfi, npm is a separate
-  package). Plugin installation does not use them — Quilltap downloads and
+- **npm / npx / corepack / yarn** are not installed (only the `node` binary is
+  copied into the image). Plugin installation does not use them — Quilltap downloads and
   extracts registry tarballs over HTTP directly, so Settings → Plugins and the
   install API work exactly as before.
 - **perl** is not installed. Nothing in Quilltap invokes it; it used to arrive
