@@ -6,7 +6,7 @@
  *
  *  1. {@link lintCatalogue} — the catalogue is well-formed.
  *  2. {@link lintMarkup} — every catalogued hook is in the markup, and every
- *     literal variant value written in TSX is one the catalogue lists.
+ *     literal variant value written in it is one the catalogue lists.
  *  3. {@link lintThemeSelectors} — what a stylesheet targets that is not a
  *     hook. Report-only for the bundled themes until Spec C.
  *

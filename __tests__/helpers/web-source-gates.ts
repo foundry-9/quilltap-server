@@ -36,7 +36,7 @@ const FORBIDDEN_FILES: { pattern: RegExp; why: string }[] = [
   { pattern: /^lib\/repositories\//, why: 'a repository' },
   { pattern: /^lib\/plugins\/[^/]*registry[^/]*\.ts$/, why: 'a plugin registry' },
   { pattern: /^lib\/plugins\/provider-(catalogue|door|target)\.ts$/, why: 'a plugin registry' },
-  { pattern: /\.tsx$/, why: 'React (a .tsx module)' },
+  { pattern: /^lib\/profiles\/routes\//, why: 'the profile routes, which read the plugin registries' },
 ]
 
 /** Why a project file may not be in the browser bundle, or null when it may. */

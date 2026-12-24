@@ -11,7 +11,7 @@
 
 import { listSourceFiles, readSourceFiles, stripComments } from '../../helpers/source-tree'
 
-const ROOTS = ['lib', 'server', 'app', 'components', 'hooks', 'migrations', 'scripts', 'packages/quilltap']
+const ROOTS = ['lib', 'server', 'web/src', 'migrations', 'scripts', 'packages/quilltap']
 const EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs', '.cjs']
 const USES_STARTUP = /\brunServerStartup\b/
 

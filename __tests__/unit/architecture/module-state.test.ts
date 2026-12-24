@@ -238,13 +238,13 @@ describe('the detector', () => {
     expect(effects(['const onlyThree = take(3)', 'const registry = createRegistry()', 'export default makeConfig()'].join('\n'))).toEqual([])
   })
 
-  it('covers lib/ outside the ui layer and without client files, and server/', () => {
+  it('covers lib/ outside the ui layer, and server/', () => {
     const rels = new Set(serverSourceFiles().map((f) => f.rel))
     expect(rels).toContain('lib/logger.ts')
     expect(rels).toContain('server/app.ts')
     expect(rels).toContain('server/routes/v1/system/unlock/route.ts')
-    expect(rels).not.toContain('lib/realtime/client.ts') // 'use client'
-    expect(rels).not.toContain('lib/hooks/use-atlas.ts') // ui layer
+    expect(rels).not.toContain('lib/realtime/client.ts') // ui layer, by a path rule
+    expect(rels).not.toContain('lib/mentions/mention-typeahead.ts') // ui layer
     expect([...rels].some((r) => /(^|\/)(__tests__|__mocks__)\//.test(r) || /\.test\.tsx?$/.test(r))).toBe(false)
   })
 })

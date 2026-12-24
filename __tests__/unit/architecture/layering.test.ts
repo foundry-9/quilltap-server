@@ -2,14 +2,13 @@
  * The layer ratchet (docs/developer/features/complete/refactor-4-17-layering.md §5.1–5.2;
  * "Layers" in docs/developer/rules/platform.md).
  *
- * `architecture/layers.json` puts every file of `lib/`, `app/`, `components/`,
- * `hooks/` and `web/` in one of six layers: core → data → domain → orchestration →
+ * `architecture/layers.json` puts every file of `lib/`, `server/` and `web/`
+ * in one of six layers: core → data → domain → orchestration →
  * api → ui. Two rules hold for every import, whether static, `export … from`,
  * type-only, lazy `import()` or `require`:
  *
  *  1. it may not point to a higher layer;
- *  2. nothing outside `app/` imports from `app/`;
- *  3. nothing outside `web/` (the Angular app; 5.0 port, spec 2 §5.8), a root
+ *  2. nothing outside `web/` (the Angular app), a root
  *     in the ui layer, imports from `web/`. There is no baseline for this one.
  *
  * `architecture/baseline.json` lists the debts measured when the ratchet
@@ -54,7 +53,7 @@ function site(e: FileEdge): string {
 describe('the import graph', () => {
   it('covers the tree', () => {
     expect(graph.files.length).toBeGreaterThan(2500)
-    expect(graph.files).toEqual(expect.arrayContaining(['lib/logger.ts', 'app/layout.tsx', 'components/ui/BaseModal.tsx']))
+    expect(graph.files).toEqual(expect.arrayContaining(['lib/logger.ts', 'server/app.ts', 'web/src/app/ui/modal.ts']))
     expect(graph.edges.length).toBeGreaterThan(10000)
   })
 
@@ -68,7 +67,7 @@ describe('the import graph', () => {
       "const f = require('@/lib/f')",
       "type G = typeof import('@/lib/g')",
       "async function h() { await import('@/lib/h'); return require('@/lib/i') }",
-      "import 'react'",
+      "import 'zod'",
     ].join('\n')
     expect(parseImports('lib/x/y.ts', text).map((s) => `${s.kind} ${s.spec}`)).toEqual([
       'static @/lib/a',
@@ -80,7 +79,7 @@ describe('the import graph', () => {
       'type @/lib/g',
       'lazy @/lib/h',
       'lazy @/lib/i',
-      'static react',
+      'static zod',
     ])
   })
 })
@@ -137,24 +136,6 @@ describe('the layer rule', () => {
   })
 })
 
-describe('app/ is a leaf', () => {
-  it('adds no import of app/ from outside app/', () => {
-    const allowed = new Set(baseline.appLeaf.map(edgeKey))
-    const added = measured.appLeaf
-      .filter((e) => !allowed.has(edgeKey(e)))
-      .map((e) => `${site(e)} imports ${e.to}; only app/ may import app/`)
-    expect(added).toEqual([])
-  })
-
-  it('has no baseline entry that no longer occurs', () => {
-    const present = new Set(measured.appLeaf.map(edgeKey))
-    const stale = baseline.appLeaf
-      .filter((e) => !present.has(edgeKey(e)))
-      .map((e) => `delete this line from "appLeaf" in architecture/baseline.json: ${JSON.stringify(e)}`)
-    expect(stale).toEqual([])
-  })
-})
-
 describe('web/ is a leaf', () => {
   it('the Angular app is in the graph, in the ui layer', () => {
     expect(graph.files).toContain('web/src/app/app.ts')
@@ -169,7 +150,7 @@ describe('web/ is a leaf', () => {
   it('catches a planted import of web/, by either spelling, and lets web/ import itself and lib/', () => {
     const files = {
       'lib/utils/planted-reader.ts': "import { x } from '@/web/src/app/planted/thing'\nexport const y = x\n",
-      'components/planted/Card.tsx': "import { x } from '@web/planted/thing'\nexport const z = x\n",
+      'server/planted/card.ts': "import { x } from '@web/planted/thing'\nexport const z = x\n",
       'web/src/app/planted/thing.ts': "import { keys } from '@/lib/utils/planted-keys'\nexport const x = keys\n",
       'web/src/app/planted/view.ts': "import { x } from './thing'\nimport { x as again } from '@web/planted/thing'\nexport const v = [x, again]\n",
       'lib/utils/planted-keys.ts': 'export const keys = 1\n',
@@ -184,8 +165,8 @@ describe('web/ is a leaf', () => {
     }
     const result = measure(map, planted)
     expect(result.webLeaf).toEqual([
-      { from: 'components/planted/Card.tsx', to: 'web/src/app/planted/thing.ts' },
       { from: 'lib/utils/planted-reader.ts', to: 'web/src/app/planted/thing.ts' },
+      { from: 'server/planted/card.ts', to: 'web/src/app/planted/thing.ts' },
     ])
     // lib/ may not import the ui layer either, so the layer rule fails the first of them as well.
     expect(result.layer.map(edgeKey)).toEqual(['lib/utils/planted-reader.ts -> web/src/app/planted/thing.ts'])

@@ -23,27 +23,25 @@
  *
  *  3. A bare component class nobody defined (`qt-button-danger` for
  *     `qt-button-destructive`, `qt-input-sm` before it existed). In
- *     `app/` and `components/` markup, every `qt-*` class must be defined by
+ *     `web/src/` markup, every `qt-*` class must be defined by
  *     the app's CSS (a `::highlight(qt-…)` name counts), be a catalogued theme
  *     hook or state class (`lib/themes/hooks/` — those may exist purely for
  *     themes to target), or be one of the MARKERS below, each with its reason.
  *     A marker that is no longer written, or has since been defined or
  *     catalogued, fails too, so the list cannot rot.
  *
- * THE ANGULAR APP (5.0 port, spec 2 §5.8). All three rules hold for `web/src/`
- * as they do for the React markup, against the same shared CSS: a class is a
- * class whether a template writes `class="qt-x"`, `[class.qt-x]` or an
- * `[ngClass]` key. A marker counts as written when either UI writes it.
+ * A class is a class whether a template writes `class="qt-x"`, `[class.qt-x]`
+ * or an `[ngClass]` key.
  * A component's or directive's selector is prefixed `qt-` too (`qt-modal`,
  * `[qtShortcut]`), and is an element or attribute name, not a class: rule 3
  * leaves alone every name some Angular selector declares.
- * `--also <file>` (repeatable) reads one more file as if it were Angular
+ * `--also <file>` (repeatable) reads one more file as if it were
  * markup; the gate's self-test plants a violation with it.
  *
  * SCOPE. Rules 1 and 2 cover the four *utility* families — `qt-bg-`,
  * `qt-text-`, `qt-border-`, `qt-shadow-` — plus any `qt-*` token carrying a
  * variant prefix, whatever its family, across the repo's source. Rule 3 covers
- * bare classes in `app/` and `components/` (tests and stories aside). A name
+ * bare classes in `web/src/` and the shared helpers it draws from (specs aside). A name
  * built from a template literal (`qt-foo-${kind}`) is not a whole class name
  * and is not checked.
  *
@@ -68,7 +66,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const GUARDED_FAMILIES = /^qt-(bg|text|border|shadow)-/
 
 /** Source trees whose className strings the app is responsible for. */
-const SOURCE_GLOBS = ['*.tsx', '*.ts', '*.jsx']
+const SOURCE_GLOBS = ['*.ts']
 const SKIPPED_PREFIXES = ['packages/', 'plugins/', 'scripts/', 'node_modules/']
 
 /**
@@ -113,8 +111,6 @@ const MARKERS = {
   'qt-courier-bubble-paste': 'wrapper; its label and textarea carry the look',
   'qt-speaking-as-avatar': 'anchor on the composer avatar, laid out by utilities',
   'qt-doc-pane-inner': 'inner wrapper of a styled pane, laid out by utilities',
-  'qt-doc-vertical-pane-top': 'position marker on a styled qt-doc-vertical-pane',
-  'qt-doc-vertical-pane-bottom': 'position marker on a styled qt-doc-vertical-pane',
   'qt-code-editor-tooltip-line': 'one message line inside the styled tooltip',
   'qt-mention-typeahead-listbox': 'anchor on the mention menu (styled as qt-typeahead-menu)',
   'qt-doc-reference-typeahead-listbox': 'anchor on the document-reference menu (styled as qt-typeahead-menu)',
@@ -123,7 +119,6 @@ const MARKERS = {
   'qt-lexical-token': 'base of the Lexical code-highlight token map; each kind carries the colour',
   'qt-mermaid': 'class mermaid gives the SVG it renders',
   'qt-roleplay-plain': 'the "no style" value stored in roleplay templates',
-  'qt-style-options-unmarked': 'roleplay template editor: the "unmarked" option anchor',
 }
 
 /** A whole class name in markup: not a custom property, not a template-literal prefix. */
@@ -133,11 +128,10 @@ const BARE = /(?<![\w:/-])(qt-[a-z0-9]+(?:--?[a-z0-9]+)*)(-?\$\{|-\*|-(?![a-z0-9
 const HIGHLIGHT = /::highlight\((qt-[a-z0-9-]+)\)/g
 
 /**
- * Roots whose markup rule 3 reads: the React UI and, until cutover, the Angular
- * app beside it, and the Lexical theme both mount (the class each node type
- * gets) and the diagram renderers, which moved out of `components/` for the port.
+ * Roots whose markup rule 3 reads: the Angular app, the Lexical theme (the class
+ * each node type gets) and the diagram renderers.
  */
-const MARKUP_ROOTS = ['app', 'components', 'web/src', 'lib/editor/lexical/theme.ts', 'lib/ui/diagrams']
+const MARKUP_ROOTS = ['web/src', 'lib/editor/lexical/theme.ts', 'lib/ui/diagrams']
 
 /** `--also <file>`: extra files read as markup, by absolute or working-directory path. */
 function alsoFiles() {
@@ -166,7 +160,7 @@ function tracked(globs) {
 /** Every `qt-*` class the app's own stylesheets define. */
 function definedClasses() {
   const defined = new Set()
-  for (const file of tracked(['*.css']).filter((f) => f.startsWith('app/'))) {
+  for (const file of tracked(['*.css']).filter((f) => f.startsWith('web/src/'))) {
     const css = readFileSync(path.join(REPO_ROOT, file), 'utf8')
     for (const match of css.matchAll(SELECTOR)) {
       defined.add(match[1].replaceAll('\\', ''))
@@ -200,8 +194,8 @@ function bareClasses() {
   const used = new Map()
   const markup = withAlso(
     tracked(MARKUP_ROOTS)
-      .filter((file) => /\.(tsx?|jsx)$/.test(file))
-      .filter((file) => !/(^|\/)__tests__\//.test(file) && !/\.(test|spec|stories)\.[jt]sx?$/.test(file)),
+      .filter((file) => file.endsWith('.ts'))
+      .filter((file) => !/(^|\/)__tests__\//.test(file) && !/\.(test|spec)\.ts$/.test(file)),
   )
   // Angular names that are not classes: a selector (an element or attribute
   // name), and an element's id, which `for` and `aria-labelledby` then repeat.

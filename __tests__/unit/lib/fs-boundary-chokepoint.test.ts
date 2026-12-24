@@ -15,14 +15,14 @@
  *  - an entry that no longer imports `fs` fails the second test. Delete it,
  *    so the allowance cannot be reused by accident.
  *
- * Scope matches the checklist: `lib/`, `app/` and `packages/`, except the CLI
+ * Scope matches the checklist: `lib/`, `server/` and `packages/`, except the CLI
  * (`packages/quilltap/`), tests, and build output.
  */
 
 import { readSourceFiles } from '../../helpers/source-tree'
 
 const SCAN = {
-  roots: ['lib', 'app', 'server', 'packages'],
+  roots: ['lib', 'server', 'packages'],
   exclude: ['packages/quilltap/', /\.d\.ts$/, /(^|\/)(dist|build)\//],
 }
 
@@ -92,7 +92,6 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   // ── Startup, versioning, logging, bundled content ────────────────────────
   'lib/startup/materialize-cloud-files.ts',
   'lib/startup/version-guard.ts',
-  'server/http/next-standalone.ts', // reads the configuration `next build` recorded, for Next in the standalone tree
   'server/dev-supervisor.ts', // npm run dev: watches the files whose change restarts the development server
   'lib/startup/phases/server.ts', // the provision-db-key and encrypt-databases phases (moved from instrumentation.ts in S10.P11)
   'lib/logging/transports/file.ts',

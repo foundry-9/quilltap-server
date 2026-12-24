@@ -21,16 +21,12 @@
 import path from 'node:path'
 
 import { buildImportGraph, type ImportGraph, reachableFrom } from '../../helpers/import-graph'
-import { readSourceFiles } from '../../helpers/source-tree'
 
 const LOCATOR = 'lib/repositories/locator.ts'
 const FACTORY = 'lib/repositories/factory.ts'
 
 const ROOTS = [
   'lib',
-  'app',
-  'components',
-  'hooks',
   'server',
   'migrations',
   'scripts',
@@ -75,7 +71,7 @@ const COVERED_WITHOUT_FACTORY: Record<string, string> = {
     "Loaded only by the start-up phase table (lib/startup/phases/server.ts, which server/main.ts and the unlock route reach through lib/startup/run-phases.ts), after the run-migrations phase's '@/migrations' import has loaded the factory in the same module registry.",
 }
 
-/** Fixed entry points; app entries, route files, `'use server'` files, scripts and migrations are found below. */
+/** Fixed entry points; route files, scripts and migrations are found below. */
 const FIXED_ENTRIES = [
   'server/main.ts',
   'lib/background-jobs/child/child-entry.ts',
@@ -83,10 +79,8 @@ const FIXED_ENTRIES = [
   'lib/realtime/ws.ts',
 ]
 
-const APP_ENTRY = /^app\/(?:.*\/)?(?:page|layout|route|template|default|loading|error|not-found|global-error)\.tsx?$/
 /** A route file: the router loads each on first use (server/http/router.ts), so each is a unit of its own. */
 const ROUTE_ENTRY = /^server\/routes\/(?:.*\/)?route\.ts$/
-const USE_SERVER = /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*['"]use server['"]/
 
 let graph: ImportGraph
 let staticAdjacency: Map<string, string[]>
@@ -114,16 +108,12 @@ beforeAll(() => {
     if (!out.includes(e.to)) out.push(e.to)
     adjacency.set(e.from, out)
   }
-  const useServer = readSourceFiles({ roots: ['app', 'lib', 'components'] })
-    .filter((f) => USE_SERVER.test(f.text))
-    .map((f) => f.rel)
   entries = [
     ...new Set([
       ...FIXED_ENTRIES.filter((f) => graph.files.includes(f)),
       ...graph.files.filter(
-        (f) => APP_ENTRY.test(f) || ROUTE_ENTRY.test(f) || f.startsWith('scripts/') || f.startsWith('migrations/'),
+        (f) => ROUTE_ENTRY.test(f) || f.startsWith('scripts/') || f.startsWith('migrations/'),
       ),
-      ...useServer,
     ]),
   ].sort()
 })
@@ -189,7 +179,7 @@ function uncovered(covered: ReadonlySet<string>): string[] {
 
 describe('the repository locator', () => {
   it('finds the entry points', () => {
-    expect(entries).toEqual(expect.arrayContaining([...FIXED_ENTRIES, 'app/layout.tsx']))
+    expect(entries).toEqual(expect.arrayContaining(FIXED_ENTRIES))
     expect(entries.some((f) => f.startsWith('server/routes/') && f.endsWith('/route.ts'))).toBe(true)
     expect(entries.length).toBeGreaterThan(300)
   })

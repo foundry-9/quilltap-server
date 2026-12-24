@@ -1,5 +1,5 @@
 /**
- * Tests for the item browsers' shared small rules (`components/item-browser/item-tier.ts`)
+ * Tests for the item browsers' shared small rules (`lib/folder-browser/item-tier.ts`)
  * and the opener → tier rule (`itemContainerForContext`).
  */
 

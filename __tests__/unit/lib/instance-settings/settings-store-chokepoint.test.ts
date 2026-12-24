@@ -13,7 +13,7 @@
 
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
-const ROOTS = ['lib', 'app', 'server', 'components', 'hooks']
+const ROOTS = ['lib', 'server', 'web/src']
 const MODULE = 'lib/instance-settings/'
 
 /** A call to the row's repository: `repos.chatSettings.findByUserId(…)` and the like. */
@@ -39,7 +39,7 @@ const INSTANCE_SETTINGS_SQL =
 /** Files besides the module (and `migrations/`, outside these roots) that may, and why. */
 const SQL_ALLOWED: Record<string, string> = {
   'lib/startup/version-guard.ts': 'runs before the backend exists, on its own connection',
-  'components/startup/version-guard-gate.tsx': 'a command shown to the operator, not a query the server runs',
+  'web/src/app/startup/version-guard-gate.ts': 'a command shown to the operator, not a query the server runs',
 }
 
 function offendersOf(pattern: RegExp, allowed: Record<string, string>, { moduleExempt = true } = {}): string[] {

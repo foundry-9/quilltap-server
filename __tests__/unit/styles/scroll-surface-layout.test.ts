@@ -28,14 +28,14 @@ function ruleBody(css: string, selector: string): string {
 }
 
 describe('Markdown editor toolbar stays in view', () => {
-  const source = read('components/markdown-editor/MarkdownLexicalEditor.tsx')
+  const source = read('web/src/app/ui/markdown-field.ts')
 
   it('wears qt-doc-toolbar-sticky', () => {
-    expect(source).toMatch(/className="qt-doc-toolbar qt-doc-toolbar-sticky"/)
+    expect(source).toMatch(/class="qt-doc-toolbar qt-doc-toolbar-sticky"/)
   })
 
   it('clips its frame without becoming a scroll container', () => {
-    const frame = source.match(/const frameClassName = \[([\s\S]*?)\]/)
+    const frame = source.match(/\bhost: \{\s*class:\s*'([^']*)'/)
     expect(frame).not.toBeNull()
     expect(frame![1]).toContain('overflow-clip')
     expect(frame![1]).not.toMatch(/overflow-(hidden|auto|scroll)/)
@@ -56,20 +56,20 @@ describe('Atelier panels size to the scroll pane, not the window', () => {
   })
 
   it.each([
-    ['app/calliope/ThemeEditorView.tsx', 'theme-editor-panel'],
-    ['app/calliope/specimens/SpecimenGalleryView.tsx', 'theme-specimens-panel'],
+    ['web/src/app/surfaces/theme-editor/theme-editor-view.ts', 'theme-editor-panel'],
+    ['web/src/app/surfaces/theme-specimens/specimen-gallery-view.ts', 'theme-specimens-panel'],
   ])('%s scroller is a qt-scroll-container', (file, testId) => {
     const source = read(file)
-    const line = source.split('\n').find((l) => l.includes(`data-testid="${testId}"`))
-    expect(line).toBeDefined()
-    expect(line).toContain('overflow-y-auto')
-    expect(line).toContain('qt-scroll-container')
+    const tag = source.match(new RegExp(`<div\\b[^>]*data-testid="${testId}"`))?.[0]
+    expect(tag).toBeDefined()
+    expect(tag).toContain('overflow-y-auto')
+    expect(tag).toContain('qt-scroll-container')
   })
 
   it.each([
-    'components/theme-editor/calliope/CalliopePanel.tsx',
-    'components/theme-editor/DraftEditor.tsx',
-    'app/calliope/specimens/SpecimenGalleryView.tsx',
+    'web/src/app/surfaces/theme-editor/calliope/calliope-panel.ts',
+    'web/src/app/surfaces/theme-editor/draft-editor.ts',
+    'web/src/app/surfaces/theme-specimens/specimen-gallery-view.ts',
   ])('%s sizes with cqh, never 100vh', (file) => {
     const source = read(file)
     expect(source).not.toMatch(/100vh/)

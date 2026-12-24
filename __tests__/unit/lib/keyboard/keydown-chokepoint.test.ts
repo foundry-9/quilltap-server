@@ -2,8 +2,8 @@
  * The chord door (docs/developer/features/complete/refactor-4-17-workspace-navigation.md
  * §5.4; "The chord door" in docs/developer/rules/frontend.md).
  *
- * A shortcut is answered through `useShortcut` / `matchShortcut`
- * (`lib/keyboard/`). A file outside `lib/keyboard/` that adds its own
+ * A shortcut is answered through `shortcut()` (`web/src/app/workspace/shortcut.ts`)
+ * or `matchShortcut` (`lib/keyboard/`). A file outside `lib/keyboard/` that adds its own
  * `keydown` listener must be on this allowlist of widget-local keys (arrows
  * in an open menu, picker or lightbox; Escape on a popover), which may only
  * shrink: a listed file with no listener fails as stale.
@@ -14,25 +14,26 @@
 
 import { readSourceFiles, stripComments, type SourceFile } from '../../../helpers/source-tree'
 
-const ROOTS = ['lib', 'app', 'server', 'components', 'hooks']
+const ROOTS = ['lib', 'server', 'web/src']
 
-const KEYDOWN_LISTENER = /\baddEventListener\(\s*['"]keydown['"]/
+/** `addEventListener('keydown', …)`, or a template's or host's `(document:keydown…)`. */
+const KEYDOWN_LISTENER = /\baddEventListener\(\s*['"]keydown['"]|\((?:document|window|body):keydown\b/
 const IS_MAC_CALL = /\bisMacPlatform\(/
 
 /** Widget-local keys: each file's own open widget, not a shortcut. Only shrinks. */
 const WIDGET_LOCAL: readonly string[] = [
-  'components/brahma-console/ModelPicker.tsx',
-  'components/chat/ChatSidebar.tsx',
-  'components/chat/ImageModal.tsx',
-  'components/chat/diagrams/DiagramLightbox.tsx',
-  'components/layout/left-sidebar/nav-flyout.tsx',
-  'components/theme-inspect/InspectProvider.tsx',
-  'components/ui/DeleteConfirmPopover.tsx',
-  'components/ui/FloatingDialog.tsx',
-  'components/ui/SlideOverPanel.tsx',
-  'components/ui/Tooltip.tsx',
-  'hooks/useClickOutside.ts',
-  'hooks/useImageNavigation.ts',
+  'web/src/app/surfaces/document/diagrams/diagram-lightbox.ts',
+  'web/src/app/surfaces/library/image-navigation.ts',
+  'web/src/app/surfaces/salon-room/chat-sidebar.ts',
+  'web/src/app/surfaces/salon/auto-scroll.ts',
+  'web/src/app/surfaces/theme-specimens/inspect/inspect.service.ts',
+  'web/src/app/ui/click-outside.ts',
+  'web/src/app/ui/console-model-picker.ts',
+  'web/src/app/ui/delete-confirm-popover.ts',
+  'web/src/app/ui/floating-dialog.ts',
+  'web/src/app/ui/slide-over-panel.ts',
+  'web/src/app/ui/tooltip.ts',
+  'web/src/app/workspace/nav-flyout.ts',
 ]
 
 function inKeyboardDoor(rel: string): boolean {
@@ -48,12 +49,14 @@ beforeAll(() => {
 describe('the chord door', () => {
   it('scans the tree', () => {
     expect(files.length).toBeGreaterThan(2000)
-    expect(files.map((f) => f.rel)).toContain('lib/keyboard/use-shortcut.ts')
+    expect(files.map((f) => f.rel)).toContain('lib/keyboard/shortcut-listener.ts')
   })
 
   it('catches what it should', () => {
     expect(KEYDOWN_LISTENER.test("document.addEventListener('keydown', onKey)")).toBe(true)
     expect(KEYDOWN_LISTENER.test('window.addEventListener(\n  "keydown", h)')).toBe(true)
+    expect(KEYDOWN_LISTENER.test("host: { '(document:keydown.escape)': 'close()' }")).toBe(true)
+    expect(KEYDOWN_LISTENER.test('<input (keydown)="onKey($event)" />')).toBe(false)
     expect(KEYDOWN_LISTENER.test("el.addEventListener('keyup', onKey)")).toBe(false)
     expect(IS_MAC_CALL.test('const mac = isMacPlatform()')).toBe(true)
   })

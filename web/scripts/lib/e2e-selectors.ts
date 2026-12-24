@@ -1,11 +1,8 @@
 /**
- * How an end-to-end spec may find an element (5.0 port, spec 2 §5.9): by role,
- * by accessible name, or by a hook the theme catalogue names
- * (`lib/themes/hooks/`), never by markup one framework writes and the other
- * does not. The same spec runs against the React app and the Angular app, so
- * a selector that names an Angular element (`qt-modal`), a generated
- * attribute, a utility class or an id passes on one and proves nothing about
- * the other.
+ * How an end-to-end spec may find an element : by role, by accessible name, or by a hook
+ * the theme catalogue names (`lib/themes/hooks/`). Those are what a person or a
+ * theme can rely on; an Angular element (`qt-modal`), a generated attribute, a
+ * utility class or an id is only how the page happens to be built today.
  *
  * What is read: every string given to a call that takes a CSS selector
  * (`locator`, `waitForSelector`, `querySelector`, …), and every use of
@@ -100,7 +97,7 @@ export function e2eSelectorFindings(files: readonly GateFile[], catalogue: HookC
       }
     }
     for (const match of file.content.matchAll(/\.getByTestId\(/g)) {
-      findings.push({ file: file.path, line: lineOf(file.content, match.index), message: 'getByTestId: a test id is not a catalogued hook, and React takes no new markup (decision D16).' })
+      findings.push({ file: file.path, line: lineOf(file.content, match.index), message: 'getByTestId: a test id is not a catalogued hook.' })
     }
   }
   return findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)

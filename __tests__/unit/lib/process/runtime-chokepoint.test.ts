@@ -2,7 +2,7 @@
  * "Am I the job child?" and "do I have a channel to the parent?" have one
  * door: `lib/process/runtime.ts`.
  *
- * - Nothing in `lib/`, `app/`, `components/`, `hooks/` or the root entry files
+ * - Nothing in `lib/`, `server/`, `web/src/` or the root entry files
  *   outside `runtime.ts` reads `process.env.QUILLTAP_JOB_CHILD` (dotted or
  *   bracketed), writes a `QUILLTAP_JOB_CHILD:` key, or tests
  *   `typeof process.send`. Comments may name the variable.
@@ -26,10 +26,10 @@ import {
 import { listSourceFiles, readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
 const RUNTIME_MODULE = 'lib/process/runtime.ts'
-const SCAN_ROOTS = ['lib', 'app', 'server', 'components', 'hooks']
-const EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs', '.cjs']
+const SCAN_ROOTS = ['lib', 'server', 'web/src']
+const EXTENSIONS = ['.ts', '.mts', '.js', '.mjs', '.cjs']
 
-/** The source files at the repository root (`next.config.js`, `eslint.config.mjs`, …), less Jest's own. */
+/** The source files at the repository root (`vite.config.mts`, `eslint.config.mjs`, …), less Jest's own. */
 function rootEntryFiles(): string[] {
   return listSourceFiles({ roots: ['.'], extensions: EXTENSIONS }).filter(
     (rel) => !rel.includes('/') && !rel.startsWith('jest.'),
@@ -60,8 +60,8 @@ describe('runtime-role chokepoint', () => {
         RUNTIME_MODULE,
         'lib/background-jobs/host/processor-host.ts',
         'lib/logger.ts',
-        'next.config.js',
         'server/main.ts',
+        'vite.config.mts',
       ]),
     )
   })

@@ -14,7 +14,7 @@ import path from 'path'
 import { readSourceFiles } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
-const SCAN_DIRS = ['lib', 'app', 'server', 'migrations', 'components']
+const SCAN_DIRS = ['lib', 'server', 'migrations', 'web/src']
 
 const sourceFiles = () =>
   readSourceFiles({ roots: SCAN_DIRS, includeTests: true, exclude: [/(^|\/)__tests__\//] })

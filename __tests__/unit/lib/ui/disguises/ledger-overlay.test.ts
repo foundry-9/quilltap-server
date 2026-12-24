@@ -1,5 +1,5 @@
 /**
- * Tests for the pure helpers in `lib/hooks/use-disguise-ledger.ts`:
+ * Tests for the pure helpers in `lib/ui/disguises/ledger-overlay.ts`:
  *
  *  - `disguisedFace` / `withDisguisedFace` — the one way a disguised seat is
  *    drawn (name, no title, the portrait or the mask placeholder).

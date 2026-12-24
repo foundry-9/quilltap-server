@@ -10,7 +10,7 @@
 
 import { readSourceFiles } from '../../../helpers/source-tree'
 
-const SCAN_DIRS = ['lib', 'app', 'server', 'components', 'hooks']
+const SCAN_DIRS = ['lib', 'server', 'web/src']
 const CHOKEPOINT = 'lib/characters/kind.ts'
 
 /** `kind === 'assistant'`, `'roleplay' !== x.kind`, and so on. */

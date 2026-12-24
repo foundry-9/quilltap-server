@@ -67,7 +67,7 @@ export function nodeProblem(range: string | undefined, version: string = process
   );
 }
 
-// eslint-disable-next-line no-control-regex -- the colour codes `ng` prints are control sequences
+/** The colour codes `ng` prints. */
 const ANSI = /\u001B\[[0-9;]*m/g;
 
 /**

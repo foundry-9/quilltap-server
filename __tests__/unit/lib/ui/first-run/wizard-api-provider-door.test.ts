@@ -1,6 +1,6 @@
 /**
  * The setup wizard lists models and probes providers through the provider
- * door's requests (`lib/hooks/use-provider-models.ts`), and its helpers keep
+ * door, and its helpers keep
  * the answers they have always given the steps: `{ valid, error }`,
  * `{ success, message, error }`, a list, or a thrown sentence.
  *

@@ -2,7 +2,7 @@
  * One door for glyph SVGs.
  *
  * A stored glyph SVG (a tag's, a group's, a project's, an Atlas entry's, an
- * Inventory object's) is cleaned by `sanitizeGlyphSvg` and drawn by `<Glyph>`
+ * Inventory object's) is cleaned by `sanitizeGlyphSvg` and drawn by `<qt-glyph>`
  * through a data URI it builds with `glyphSvgDataUri` — never inlined, so a
  * file edited by hand is safe to render. A second data-URI builder, a second
  * sanitiser, or an inlined glyph would each open a way around that.
@@ -10,7 +10,7 @@
 
 import { readSourceFiles } from '../../../helpers/source-tree'
 
-const SCAN_DIRS = ['app', 'server', 'components', 'hooks', 'lib']
+const SCAN_DIRS = ['server', 'web/src', 'lib']
 const DOOR = 'lib/glyph/svg.ts'
 
 /** Builders of an SVG data URI that are not glyphs. */
@@ -31,10 +31,10 @@ const SANITISER_ALLOWLIST = new Set([
 
 /** The components that draw or edit a glyph: none may inline markup. */
 const GLYPH_COMPONENTS = [
-  'components/ui/glyph.tsx',
-  'components/ui/glyph-editor.tsx',
-  'components/ui/emoji-field.tsx',
-  'components/inventory/inventory-glyph.tsx',
+  'web/src/app/ui/glyph.ts',
+  'web/src/app/ui/glyph-editor.ts',
+  'web/src/app/ui/emoji-field.ts',
+  'web/src/app/surfaces/inventory/inventory-glyph.ts',
 ]
 
 describe('glyph chokepoint', () => {
@@ -65,7 +65,7 @@ describe('glyph chokepoint', () => {
     const files = readSourceFiles({ roots: GLYPH_COMPONENTS })
     expect(files.map((f) => f.rel).sort()).toEqual([...GLYPH_COMPONENTS].sort())
     for (const { rel, text } of files) {
-      expect({ rel, inlines: /dangerouslySetInnerHTML|innerHTML\s*=/.test(text) }).toEqual({ rel, inlines: false })
+      expect({ rel, inlines: /innerHTML|outerHTML|bypassSecurityTrust/.test(text) }).toEqual({ rel, inlines: false })
     }
   })
 

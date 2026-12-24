@@ -223,10 +223,7 @@
     {"from":"lib/wardrobe/wear-history.ts","to":"lib/api/middleware/enrichment.ts","fromLayer":"domain","toLayer":"api"},
     {"from":"lib/wardrobe/wearable-ref.ts","to":"lib/pascal/placeholders.ts","fromLayer":"domain","toLayer":"orchestration"}
   ],
-  "appLeaf": [],
   "staticCycles": [
-    ["components/alert-dialog.tsx","components/prompt-dialog.tsx","components/ui/BaseModal.tsx","lib/alert.tsx"],
-    ["components/providers/quick-hide-provider.tsx","components/providers/session-provider.tsx","components/providers/tag-style-provider.tsx","components/providers/theme-provider.tsx","components/providers/theme/ThemeProvider.tsx","components/providers/theme/useSubsystemBackgroundStyle.ts","components/providers/theme/useSubsystemInfo.ts","components/providers/theme/useTheme.ts","components/theme-inspect/InspectProvider.tsx"],
     ["lib/background-jobs/host/job-dispatcher.ts","lib/background-jobs/host/processor-host.ts"],
     ["lib/llm/model-catalog.ts","lib/llm/pricing-fetcher.ts"],
     ["lib/llm/output-ceiling.ts","lib/plugins/provider-registry.ts","lib/tokens/token-counter.ts"],

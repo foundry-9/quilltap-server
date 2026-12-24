@@ -22,11 +22,9 @@ describe('dynamic backgrounds read isDangerousChat only in eligibility.ts', () =
     expect(offenders).toEqual([])
   })
 
-  it('no feature file under app/, server/ or components/ reads it', () => {
-    const feature = [
-      ...walk('app', 'server', 'components'),
-      'hooks/useDynamicBackground.ts',
-    ].filter((f) => /dynamic-?backgrounds?|DynamicBackground/i.test(code(f)) || /dynamic-backgrounds|DynamicBackground/.test(f))
+  it('no feature file under web/src/ or server/ reads it', () => {
+    const feature = walk('web/src', 'server').filter((f) => /dynamic-?backgrounds?|DynamicBackground/i.test(code(f)) || /dynamic-backgrounds|DynamicBackground/.test(f))
+    expect(feature).toContain('web/src/app/surfaces/home/dynamic-background.ts')
     const offenders = feature.filter((f) => /isDangerousChat/.test(code(f)))
     expect(offenders).toEqual([])
   })

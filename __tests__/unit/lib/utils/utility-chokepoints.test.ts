@@ -24,7 +24,7 @@ import { compareWithBaseline, readSourceFiles, stripComments } from '../../../he
 const RULES = 'docs/developer/rules/platform.md, "Shared helpers (`lib/utils/`)"'
 
 const SCAN = {
-  roots: ['lib', 'app', 'server', 'components', 'hooks', 'first-startup'],
+  roots: ['lib', 'server', 'web/src', 'first-startup'],
   exclude: ['lib/char-insert/', 'lib/slash-commands/', 'lib/smart-typography/', 'lib/punctuation-lint/'],
 }
 
@@ -222,7 +222,7 @@ const BLOCKS: Block[] = [
       // path — file and folder names sort as on disk.
       'server/routes/v1/system/directories/handler.ts': 'path (§5.1)',
       'lib/folder-browser/view.ts': 'path (§5.1)',
-      'components/library/LibraryBrowser.tsx':
+      'web/src/app/surfaces/library/library-listing.ts':
         'path: a store\'s file names, as the folder browser sorts them (§5.1; seen once the pattern widened, §9 Phase 11)',
       // vocabulary — names the code ships.
       'lib/ui/api-keys.ts': 'vocabulary: provider display names (§9, Phase 2)',
@@ -271,6 +271,9 @@ const BLOCKS: Block[] = [
         'fontDataUrls: a client memo, one per page, that keeps a font and forgets a failure (§7)',
       'lib/logging/transports/file.ts':
         'per-stem write queues on the transport instance, seeded with its init and never cleared (§9, Phase 3)',
+      'web/src/app/surfaces/document/chat-documents.ts': 'the renames under way for one open chat, waited for by its saves',
+      'web/src/app/surfaces/qtap-links/qtap-links.ts': 'a page-long memo: each link target is asked about once',
+      'web/src/app/workspace/workspace.service.ts': 'a close being decided, joined by a second click; the map is the app\'s one workspace\'s',
     },
     catches: [
       'const inFlight = new Map<string, Promise<Result>>()',
@@ -416,7 +419,9 @@ const BLOCKS: Block[] = [
     // The private try-parse blocks, moved when their file is touched (settled 7; §9, Phase 8).
     baseline: {
       'server/routes/v1/chats/[id]/actions/retry-image-uncensored.ts': 1,
-      'components/custom-tools/ProvingBench.tsx': 1,
+      'web/src/app/surfaces/help/help-state.ts': 1,
+      'web/src/app/surfaces/help/help-stream.ts': 1,
+      'web/src/app/ui/floating-dialog.ts': 1,
       'lib/brahma-console/context-remap.ts': 1,
       'lib/calliope/proposals.ts': 2,
       'lib/chat/character-keyed-fields.ts': 1,
@@ -603,7 +608,7 @@ describe('shared-helper gates', () => {
   it('scans the tree', () => {
     expect(FILES.length).toBeGreaterThan(2000)
     const rels = new Set(FILES.map((f) => f.rel))
-    for (const rel of ['lib/error-utils.ts', 'server/main.ts', 'components/chat/ToolMessage.tsx']) {
+    for (const rel of ['lib/error-utils.ts', 'server/main.ts', 'web/src/app/app.ts']) {
       expect(rels.has(rel)).toBe(true)
     }
   })

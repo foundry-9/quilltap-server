@@ -73,7 +73,7 @@ function streamsIn(rel: string, text: string): Array<{ at: string; key: string; 
   return found
 }
 
-const streams = readSourceFiles({ roots: ['lib', 'server', 'app'], exclude: ['lib/ui/'] })
+const streams = readSourceFiles({ roots: ['lib', 'server'], exclude: ['lib/ui/'] })
   .flatMap(({ rel, text }) => streamsIn(rel, text))
 
 it('tells a registered stream from a bare one beside it', () => {

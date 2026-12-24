@@ -6,8 +6,7 @@
  * `__tests__/unit/architecture/module-state.test.ts`.
  *
  * Server code is every `lib/` file outside the ui layer of
- * `architecture/layers.json` and without a `'use client'` directive, and
- * every file under `server/`. In it, an item is a top-level declarator that
+ * `architecture/layers.json`, and every file under `server/`. In it, an item is a top-level declarator that
  * holds state of its own:
  *
  *  - every `let` or `var`;
@@ -59,14 +58,10 @@ const MUTATORS = new Set([
   'removeListener', 'removeAllListeners', 'setMaxListeners',
 ])
 
-const USE_CLIENT = /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*['"]use client['"]/
-
 /** The `lib/` and `server/` files the rule covers. */
 export function serverSourceFiles(): SourceFile[] {
   const layers = layerResolver(readLayerMap())
-  const lib = readSourceFiles({ roots: ['lib'] }).filter(
-    (f) => layers.layerOf(f.rel) !== 'ui' && !USE_CLIENT.test(f.text),
-  )
+  const lib = readSourceFiles({ roots: ['lib'] }).filter((f) => layers.layerOf(f.rel) !== 'ui')
   return [...lib, ...readSourceFiles({ roots: ['server'] })]
 }
 

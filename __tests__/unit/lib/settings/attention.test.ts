@@ -1,7 +1,5 @@
 /**
- * The attention strip's rules (`lib/settings/attention.ts`), shared by both
- * UIs. The chips themselves are pinned through React in
- * `__tests__/unit/components/settings/AttentionStrip.test.tsx`.
+ * The attention strip's rules (`lib/settings/attention.ts`).
  */
 
 import { DEFAULT_CONCIERGE_SETTINGS } from '@/lib/schemas/settings.types'

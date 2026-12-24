@@ -1,6 +1,6 @@
 /**
  * The questions every profile editor asks of the provider catalogue
- * (`components/profiles/provider-facts.ts`): which providers a kind lists,
+ * (`lib/ui/profiles/provider-facts.ts`): which providers a kind lists,
  * the key field, the keys it offers and the one it chooses, the address, and
  * what may leave the form (Bugs 73 and 76, one rule for every kind).
  */

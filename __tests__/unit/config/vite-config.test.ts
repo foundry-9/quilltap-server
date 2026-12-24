@@ -110,8 +110,8 @@ describe('vite.config.mts — development (server/dev.mts)', () => {
     })
 
     it.each([
-      'node_modules', '.next', '.donor', 'logs', 'dist', '.git', '.claude', 'docs', '__tests__',
-      'app', 'components', 'hooks', 'plugins', 'packages', 'public', 'coverage', 'website',
+      'node_modules', 'logs', 'dist', '.git', '.claude', 'docs', '__tests__',
+      'plugins', 'packages', 'public', 'coverage', 'website',
       'web', '.angular',
     ])('ignores the top-level %s/ and what is in it', (dir) => {
       expect(isIgnored(path.join(REPO_ROOT, dir))).toBe(true)

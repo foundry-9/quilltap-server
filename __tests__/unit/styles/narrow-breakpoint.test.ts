@@ -2,7 +2,7 @@
  * The narrow layout's one breakpoint (workspace-navigation spec §5.5).
  *
  * `NARROW_MAX_WIDTH` (lib/layout/breakpoints.ts) is what code asks through
- * `useNarrowLayout()`; `_narrow.css` is where all the narrow CSS lives. They
+ * `injectNarrowLayout()`; `_narrow.css` is where all the narrow CSS lives. They
  * must agree, or the drawer would be drawn while the code thinks the window is
  * wide (or the other way round). Every width a media or container query in
  * `_narrow.css` names must be the constant (a `max-width`) or one more than it
@@ -61,7 +61,7 @@ describe('the narrow breakpoint', () => {
   })
 
   it('is the width the chat sidebar turns into an overlay at (no private constant)', () => {
-    const sidebar = read('components/chat/ChatSidebar.tsx')
+    const sidebar = read('web/src/app/surfaces/salon-room/chat-sidebar.ts')
     expect(sidebar).toContain('NARROW_MAX_WIDTH')
     expect(sidebar).not.toMatch(/=\s*6[34]\d\b/)
   })
@@ -72,8 +72,8 @@ describe('the narrow breakpoint', () => {
   })
 
   it('is the width the rail\'s flyout turns into a sheet at (no private constant)', () => {
-    const flyout = read('components/layout/left-sidebar/nav-flyout.tsx')
-    expect(flyout).toContain('useNarrowLayout')
+    const flyout = read('web/src/app/workspace/nav-flyout.ts')
+    expect(flyout).toContain('injectNarrowLayout')
     expect(flyout).not.toMatch(/max-width:\s*\$\{|SHEET_MAX_WIDTH|\b639\b/)
   })
 })

@@ -1,5 +1,5 @@
 /**
- * Accessible names in Angular templates (5.0 port, spec 2 §5.8): no unnamed
+ * Accessible names in Angular templates: no unnamed
  * form control, button or dialog. The check is of the markup as written, so it
  * runs with no browser; axe (A8) looks at the rendered page.
  *

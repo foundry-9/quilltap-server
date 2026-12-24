@@ -2,7 +2,7 @@
  * The lane chokepoint (jobs 4.15): `lib/background-jobs/job-lanes.ts` decides
  * every job's rank and `newJobRow` in `queue-service.ts` is the only code that
  * writes a `priority` into a job row. This fails when another file under
- * `lib/` or `app/` writes a numeric priority into a job row or an enqueue
+ * `lib/` or `server/` writes a numeric priority into a job row or an enqueue
  * option, builds a job row by hand, or when `EnqueueJobOptions` regains a
  * `priority` field. To rank a job differently, change the table or pass `lane`.
  */
@@ -18,7 +18,7 @@ const NUMERIC_PRIORITY = /\bpriority\s*:\s*(-?\d|options\??\.priority)/
 /** A job row inserted directly rather than through an enqueue helper. */
 const DIRECT_INSERT = /backgroundJobs\.(create|createBatch)\(/
 
-const files = readSourceFiles({ roots: ['lib', 'app', 'server'] }).filter(({ rel }) => !DOORS.has(rel))
+const files = readSourceFiles({ roots: ['lib', 'server'] }).filter(({ rel }) => !DOORS.has(rel))
 
 describe('job priorities are written only through the lane table', () => {
   it('finds source files to check', () => {

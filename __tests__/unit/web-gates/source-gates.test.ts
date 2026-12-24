@@ -94,8 +94,8 @@ describe('browser-safe imports', () => {
       'web/src/app/panel.ts': "import { useState } from 'react'\nexport const panel = useState\n",
       'web/src/app/repo.ts': "import { rows } from '@/lib/repositories/planted'\nexport const r = rows\n",
       'lib/repositories/planted.ts': 'export const rows = []\n',
-      'web/src/app/widget.ts': "import { Thing } from '@/lib/planted/thing'\nexport const w = Thing\n",
-      'lib/planted/thing.tsx': 'export const Thing = () => null\n',
+      'web/src/app/widget.ts': "import { Thing } from '@/lib/profiles/routes/planted'\nexport const w = Thing\n",
+      'lib/profiles/routes/planted.ts': 'export const Thing = () => null\n',
       'web/src/app/clean.ts': "import { pure } from '@/lib/planted/pure'\nexport const c = pure\n",
       'lib/planted/pure.ts': 'export const pure = 1\n',
     }
@@ -116,9 +116,9 @@ describe('browser-safe imports', () => {
       expect(chains('web/src/app/lazy.ts')).toEqual([{ chain: ['web/src/app/lazy.ts', 'web/src/app/panel.ts'], reach: "'react' (React)" }])
     })
 
-    it('fails on a repository and on a .tsx module', () => {
+    it('fails on a repository and on the profile routes', () => {
       expect(chains('web/src/app/repo.ts').map((found) => found.reach)).toEqual(['lib/repositories/planted.ts (a repository)'])
-      expect(chains('web/src/app/widget.ts').map((found) => found.reach)).toEqual(['lib/planted/thing.tsx (React (a .tsx module))'])
+      expect(chains('web/src/app/widget.ts').map((found) => found.reach)).toEqual(['lib/profiles/routes/planted.ts (the profile routes, which read the plugin registries)'])
     })
 
     it('passes a pure module', () => {

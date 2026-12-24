@@ -1,6 +1,6 @@
 /**
  * Whose hand a Salon message's diagrams are drawn in
- * (resolveMessageDiagramStyle, app/salon/[id]/components/message-row/helpers.ts).
+ * (resolveMessageDiagramStyle).
  */
 
 import { resolveMessageDiagramStyle } from '@/lib/ui/salon/message-row'
