@@ -142,7 +142,7 @@ L8 and L24 are flagged `!` because they write the user's files and restore the u
 | C2 | The switch of default | C1 | `B` `H` | 2026-12-23, pull request 851 (38d54a1cd) |
 | C3 | The deletion of React and Next | C2 and the owner's word | `B` `!` | 2026-12-24, pull request 856 (0bbf3f75a) |
 | C4 | The final package | C3 | `H` `!` | 2026-12-24, pull request 858 (193195622); the owner's shell run still to come |
-| C5 | Documents | C3 | `n` | |
+| C5 | Documents | C3 | `n` | 2026-12-24, pull request 859 (8e04e134e) |
 | C6 | The release | C4, C5 | `H` `R` | |
 
 ## 5. The lanes in groups
@@ -313,3 +313,4 @@ The list was closed at C3 (2026-12-23) with every row carried.
 - 2026-12-24: **C3 is merged** (pull request 856, 0bbf3f75a). CI went red once on the head that merged `main`: one Angular unit test (`writing-output-card.spec.ts`) picked a folder before the folder list had loaded; the test now waits for the list, and CI was green on 4b7d905e9. In the owner's checkout the `.next/` folder, `next-env.d.ts` and the empty `app/` were deleted and `npm install` removed 267 packages; `.donor/` is left for the owner. C4 and C5 are next.
 - 2026-12-24: with React gone, issues 820, 822, 825, 826, 827, 832, 841, 843 and 804 are closed (nothing left to fix); 806, 807 and 811 stay open for the items both UIs had, each with a comment saying which. C4 and C5 are started, each in its own worktree (`port/c4`, `port/c5`). Decided without the owner: closing the issues.
 - 2026-12-24: **C4 is merged** (pull request 858, 193195622): `public/` ships once inside `web/`, the images' user is `quilltap`, the development image answers on its published port. An independent review found no defect in code, build or package. CI failed once on an unrelated end-to-end test (`l3/place.spec.ts:229`, the view jumped when a reply arrived); it passed on rerun and is filed as issue 860. Decided without the owner: merging a `!` row after my own reading and the second review, since the owner's part of C4, the run in the desktop shell, comes after the merge anyway and is still to do. C5 is up as pull request 859; a fact-check of its rules against the tree found thirteen false or over-broad statements, all corrected on the branch.
+- 2026-12-24: **C5 is merged** (pull request 859, 8e04e134e; CI green). The 5.0 spec set has not moved to `complete/`: that waits for the end of C6. Left for later, as code and not comments: the names `REACT_SAVED_LAYOUT` and `windowLayerProps`, about twenty test titles that still say "as React does", and `absorbsFirstChange`, which has no caller but its test. What remains of the port: the owner's run of the final tarball in the desktop shell (C4), and C6, the release, which is the owner's.
