@@ -16,7 +16,7 @@ import {
   retrieveTemporaryBackup,
   storeTemporaryBackup,
 } from '@/lib/backup/temporary-storage'
-import { allowRunsAfterUnlock, runStoppable, stopRunsForLock } from '@/lib/process/stoppable-runs'
+import { allowRunsAfterUnlock, runStoppable, stopRunsForLock, untilRunStopped } from '@/lib/process/stoppable-runs'
 
 const body = (...chunks: string[]) => new ReadableStream<Uint8Array>({
   start(controller) {
@@ -82,12 +82,40 @@ it('leaves nothing of an upload that a lock fell in', async () => {
   expect(uploadsOnDisk()).toEqual(before)
 })
 
-it('deletes an upload once it is used, even when the restore fails', async () => {
+it('keeps an upload whose restore failed for another try, and deletes it once one succeeds (#854)', async () => {
+  const { uploadId } = await receiveRestoreUpload(body('data'))
+  const file = findRestoreUpload(uploadId)!
+  await expect(consumeRestoreUpload(uploadId, async () => {
+    // Off the list while it is in use: neither the sweep nor a second restore may have it.
+    expect(findRestoreUpload(uploadId)).toBeNull()
+    throw new Error('bad zip')
+  })).rejects.toThrow('bad zip')
+  expect(findRestoreUpload(uploadId)).toBe(file)
+  await expect(consumeRestoreUpload(uploadId, async (zip) => fs.readFileSync(zip, 'utf8'))).resolves.toEqual({ result: 'data' })
+  expect(fs.existsSync(file)).toBe(false)
+  await expect(consumeRestoreUpload(uploadId, async () => 'again')).resolves.toBeNull()
+})
+
+it('sweeps an upload kept after a failed restore, an hour later', async () => {
+  jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
   const { uploadId } = await receiveRestoreUpload(body('data'))
   const file = findRestoreUpload(uploadId)!
   await expect(consumeRestoreUpload(uploadId, async () => { throw new Error('bad zip') })).rejects.toThrow('bad zip')
+  jest.advanceTimersByTime(62 * 60_000)
+  while (fs.existsSync(file)) await new Promise((resolve) => setImmediate(resolve))
+  expect(findRestoreUpload(uploadId)).toBeNull()
+}, 5_000)
+
+it('deletes an upload whose restore a lock stopped', async () => {
+  const { uploadId } = await receiveRestoreUpload(body('data'))
+  const file = findRestoreUpload(uploadId)!
+  const restoring = expect(
+    runStoppable('restore', () => consumeRestoreUpload(uploadId, () => untilRunStopped(() => new Promise(() => undefined)))),
+  ).rejects.toThrow('locked')
+  await stopRunsForLock()
+  await restoring
   expect(fs.existsSync(file)).toBe(false)
-  await expect(consumeRestoreUpload(uploadId, async () => 'again')).resolves.toBeNull()
+  expect(findRestoreUpload(uploadId)).toBeNull()
 })
 
 it('sweeps an expired upload with nobody asking', async () => {

@@ -34,11 +34,12 @@ export function layoutKey(instanceId: string | null = TEST_INSTANCE_ID): string 
 }
 
 /**
- * A layout exactly as the old React app's `WorkspaceProvider` saved it (copied
- * from a layout it wrote on a scratch instance, with its ids renamed): four
- * tabs in the left pane, the last in front, no split.
+ * A saved layout as the workspace keeps it in the browser (copied from one
+ * written on a scratch instance before 5.0, with its ids renamed, so it also
+ * holds that a layout saved by a 4.x release still opens): four tabs in the
+ * left pane, the last in front, no split.
  */
-export const REACT_SAVED_LAYOUT = JSON.stringify({
+export const SAVED_LAYOUT = JSON.stringify({
   tabs: {
     home: { id: 'home', kind: 'home', title: 'Home', icon: 'sparkles' },
     'tab-aurora': { id: 'tab-aurora', kind: 'aurora', title: 'Characters · Aurora', icon: 'characters' },

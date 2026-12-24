@@ -24,6 +24,7 @@ import { TouchReturnSetting } from '../../editor/touch-return';
 import { Icon } from '../../ui/icon';
 import { Modal } from '../../ui/modal';
 import { QuillAnimation } from '../../ui/quill-animation';
+import { ToastsClear } from '../../ui/toast-clearance';
 import { ToastService } from '../../ui/toast.service';
 import { Tooltip, TooltipContent } from '../../ui/tooltip';
 import { shortcutKeys } from '../../workspace/shortcut';
@@ -46,10 +47,10 @@ const ACCEPTED_FILES =
 @Component({
   selector: 'qt-chat-composer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon, Modal, NgTemplateOutlet, QuillAnimation, RichEditor, SalonSlot, Tooltip, TooltipContent],
+  imports: [Icon, Modal, NgTemplateOutlet, QuillAnimation, RichEditor, SalonSlot, ToastsClear, Tooltip, TooltipContent],
   host: { class: 'contents' },
   template: `
-    <div class="qt-chat-composer">
+    <div class="qt-chat-composer" qtToastsClear>
       @if (!session.hasActiveCharacters()) {
         <div class="qt-alert qt-alert-warning flex items-center gap-3">
           <qt-icon name="alert-triangle" class="w-5 h-5 flex-shrink-0" />

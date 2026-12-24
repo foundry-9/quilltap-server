@@ -314,38 +314,38 @@
   {
     "name": "escaped stars",
     "md": "Not \\*narration\\* here.",
-    "saved": "Not *narration* here.",
-    "edited": "Not *narration* here.Z"
+    "saved": "Not \\*narration\\* here.",
+    "edited": "Not Z\\*narration\\* here."
   },
   {
     "name": "escaped underscores",
     "md": "A \\_literal\\_ pair.",
-    "saved": "A _literal_ pair.",
-    "edited": "A _literal_ pair.Z"
+    "saved": "A \\_literal\\_ pair.",
+    "edited": "A Z\\_literal\\_ pair."
   },
   {
     "name": "escaped backtick and tilde",
     "md": "A \\` and a \\~ kept.",
-    "saved": "A ` and a ~ kept.",
-    "edited": "A ` and a ~ kept.Z"
+    "saved": "A \\` and a \\~ kept.",
+    "edited": "A Z\\` and a \\~ kept."
   },
   {
     "name": "escaped hash at line start",
     "md": "\\# Not a heading",
-    "saved": "# Not a heading",
-    "edited": "# Not a headingZ"
+    "saved": "\\# Not a heading",
+    "edited": "\\#Z Not a heading"
   },
   {
     "name": "escaped list marker",
     "md": "\\- not a list\n1\\. not numbered",
-    "saved": "- not a list\n1. not numbered",
-    "edited": "- not a listZ\n1. not numbered"
+    "saved": "\\- not a list\n1\\. not numbered",
+    "edited": "\\-Z not a list\n1\\. not numbered"
   },
   {
     "name": "escaped brackets",
     "md": "A \\[bracket\\] and a \\(paren\\).",
-    "saved": "A [bracket] and a (paren).",
-    "edited": "A [bracket] and a (paren).Z"
+    "saved": "A \\[bracket\\] and a \\(paren\\).",
+    "edited": "A Z\\[bracket\\] and a \\(paren\\)."
   },
   {
     "name": "a lone backslash",
@@ -356,8 +356,8 @@
   {
     "name": "two backslashes",
     "md": "a \\\\ b",
-    "saved": "a \\ b",
-    "edited": "a \\ bZ"
+    "saved": "a \\\\ b",
+    "edited": "a Z\\\\ b"
   },
   {
     "name": "a windows path",
@@ -386,8 +386,8 @@
   {
     "name": "display maths",
     "md": "$$\n\\int_0^1 x^2 \\, dx = \\frac{1}{3}\n$$",
-    "saved": "$$\n\\int_0^1 x^2 , dx = \\frac{1}{3}\n$$",
-    "edited": "$$Z\n\\int_0^1 x^2 , dx = \\frac{1}{3}\n$$"
+    "saved": "$$\n\\int_0^1 x^2 \\, dx = \\frac{1}{3}\n$$",
+    "edited": "$$Z\n\\int_0^1 x^2 \\, dx = \\frac{1}{3}\n$$"
   },
   {
     "name": "html entities",
@@ -812,8 +812,8 @@
   {
     "name": "a fenced block holding markdown",
     "md": "```md\n# not a heading\n- not a list\n**not bold** and \\* kept\n```",
-    "saved": "```md\n# not a heading\n- not a list\n**not bold** and * kept\n```",
-    "edited": "```md\n# not a headingZ\n- not a list\n**not bold** and * kept\n```"
+    "saved": "```md\n# not a heading\n- not a list\n**not bold** and \\* kept\n```",
+    "edited": "```md\n# not a headingZ\n- not a list\n**not bold** and \\* kept\n```"
   },
   {
     "name": "a fenced block with indentation",
@@ -998,8 +998,8 @@
   {
     "name": "a document reference with brackets in its name",
     "md": "See #[notes \\[old\\].md](qtap://Shelf/notes%20%5Bold%5D.md) too.",
-    "saved": "See #[notes [old].md](qtap://Shelf/notes%20%5Bold%5D.md) too.",
-    "edited": "See #Z[notes [old].md](qtap://Shelf/notes%20%5Bold%5D.md) too."
+    "saved": "See #[notes \\[old\\].md](qtap://Shelf/notes%20%5Bold%5D.md) too.",
+    "edited": "See #Z[notes \\[old\\].md](qtap://Shelf/notes%20%5Bold%5D.md) too."
   },
   {
     "name": "two document references",
@@ -1268,8 +1268,8 @@
   {
     "name": "an escaped backslash at the end of a quote line",
     "md": "> ends with a backslash \\\\\n> next",
-    "saved": "> ends with a backslash \\\n> next",
-    "edited": "> ends with a backslash Z\\\n> next"
+    "saved": "> ends with a backslash \\\\\n> next",
+    "edited": "> ends with a backslash Z\\\\\n> next"
   },
   {
     "name": "numbers under bullets under numbers",

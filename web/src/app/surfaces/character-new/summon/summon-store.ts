@@ -122,24 +122,23 @@ export class SummonStore {
   async upload(files: readonly File[]): Promise<void> {
     this.uploading.set(true);
     this.uploadError.set(null);
-    try {
-      const added: UploadedSourceFile[] = [];
-      for (const file of files) {
-        const form = new FormData();
-        form.append('file', file);
-        const { data } = await apiFetch<FileUploadedResponse>('/api/v1/files?action=upload', { method: 'POST', body: form }).catch(
-          (error: unknown) => {
-            throw new Error(apiErrorMessage(error, `Failed to upload ${file.name}`), { cause: error });
-          },
-        );
-        added.push({ id: data.id, name: file.name, size: file.size });
+    // One that will not go up does not keep the others from it (#811).
+    const refused: string[] = [];
+    for (const file of files) {
+      const form = new FormData();
+      form.append('file', file);
+      try {
+        const { data } = await apiFetch<FileUploadedResponse>('/api/v1/files?action=upload', { method: 'POST', body: form });
+        this.files.update((now) => now.concat({ id: data.id, name: file.name, size: file.size }));
+      } catch (error) {
+        const nameless = `Failed to upload ${file.name}`;
+        const reason = apiErrorMessage(error, nameless);
+        refused.push(reason === nameless ? nameless : `${nameless}: ${reason}`);
+        console.error('Summon From Lore: a source file did not upload', { error: reason });
       }
-      this.files.update((now) => now.concat(added));
-    } catch (error) {
-      this.uploadError.set(getErrorMessage(error, 'Upload failed'));
-    } finally {
-      this.uploading.set(false);
     }
+    if (refused.length > 0) this.uploadError.set(refused.join('\n'));
+    this.uploading.set(false);
   }
 
   removeFile(id: string): void {

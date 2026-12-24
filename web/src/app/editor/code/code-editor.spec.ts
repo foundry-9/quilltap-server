@@ -810,7 +810,7 @@ describe('markup', () => {
     m.unmount();
   });
 
-  it('draws a marker, its band and its list entry as React does', () => {
+  it('draws a marker, its band and its list entry', () => {
     const m = mount('a {\n  colr: red;\n}\n', 'css', (host) =>
       host.markers.set([
         { line: 2, severity: 'warning', message: 'Odd value' },

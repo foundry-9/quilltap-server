@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, ElementRef, inject, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, untracked, viewChild } from '@angular/core';
 
 import type { ToastEntry, ToastType } from '@/lib/ui/toast-store';
 
 import { Icon } from './icon';
+import { ToastClearance } from './toast-clearance';
 import { ToastService } from './toast.service';
 
 // Theme status colours: every bundle pairs each fill with a foreground at
@@ -16,7 +17,8 @@ const TOAST_STYLES: Record<ToastType, string> = {
 
 /**
  * The toast region: the bottom-right stack the toast service's list is drawn
- * in. Mounted once, by the app shell; nothing else draws a toast.
+ * in. Mounted once, by the app shell; nothing else draws a toast. It rises to
+ * stand clear of what is marked `qtToastsClear` (the composer).
  *
  * It is a polite live region, so a screen reader announces each toast as it
  * lands; an error is an alert and interrupts. While the pointer is over the
@@ -34,6 +36,7 @@ const TOAST_STYLES: Record<ToastType, string> = {
   // No class on the host: the region inside is fixed to the window, so the
   // host holds nothing in the flow.
   host: {
+    '(window:resize)': 'clearance.measure()',
     '(document:mouseover)': 'onMouseOver($event)',
     '(document:focusin)': 'onFocusIn($event)',
     '(document:focusout)': 'onFocusOut($event)',
@@ -45,7 +48,8 @@ const TOAST_STYLES: Record<ToastType, string> = {
       aria-live="polite"
       data-toast-container=""
       data-qt-floating-layer=""
-      style="position: fixed; bottom: 20px; right: 20px; z-index: 1000; pointer-events: none; display: flex; flex-direction: column; gap: 10px; max-width: 400px;"
+      [style.bottom.px]="clearance.bottom()"
+      style="position: fixed; right: 20px; z-index: 1000; pointer-events: none; display: flex; flex-direction: column; gap: 10px; max-width: 400px;"
     >
       <div style="display: flex; flex-direction: column; gap: 10px;">
         @for (toast of toasts(); track toast.id) {
@@ -71,8 +75,17 @@ const TOAST_STYLES: Record<ToastType, string> = {
 })
 export class ToastRegion {
   protected readonly service = inject(ToastService);
+  protected readonly clearance = inject(ToastClearance);
   protected readonly toasts = this.service.toasts;
   private readonly region = viewChild.required<ElementRef<HTMLElement>>('region');
+
+  constructor() {
+    // What the stack is kept off may have been moved with no change of size since the last toast.
+    effect(() => {
+      this.toasts();
+      untracked(() => this.clearance.measure());
+    });
+  }
 
   protected styles(toast: ToastEntry): string {
     return TOAST_STYLES[toast.type];

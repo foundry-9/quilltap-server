@@ -173,6 +173,11 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
             queryKeys.characters.subprompts(id),
             queryKeys.characters.photos(id),
             queryKeys.characters.stats(id),
+            // The lists show a row's name, title, picture, tags and favourite
+            // mark, so a change to one character is a change to every list
+            // that holds it (#786). The other characters' own queries are left
+            // alone.
+            queryKeys.characters.lists,
           ]
         : [queryKeys.characters.all]
 

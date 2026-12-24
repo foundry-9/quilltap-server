@@ -91,6 +91,8 @@ describe('ExportDialog', () => {
     await bed.until(() => expect(words()).toContain('Failed to create export'));
     expect(words()).toContain('Export Failed');
     expect(words()).toContain('Step 3 of 4');
+    // Nothing to go on to (#854).
+    expect(button('Next')).toBeUndefined();
     answer = () => jsonResponse({ error: 'The binder is out' }, 500);
     button('Back').click();
     await bed.until(() => expect(words()).toContain('Step 2 of 4'));
@@ -112,6 +114,20 @@ describe('ExportDialog', () => {
     box('Select Specific').click();
     await bed.until(() => expect(words()).toContain('The Bellringers'));
     expect(words()).not.toContain('riverside');
+  });
+
+  it('says why a list did not load, and forgets it once one does (#854)', async () => {
+    answers({ [`${LIST}tags`]: () => jsonResponse({ error: 'The index is out' }, 500), [`${LIST}groups`]: () => ({ entities: [{ id: 'g', name: 'The Bellringers' }] }) });
+    const bed = openDialog(ExportDialog);
+    await choose(bed, 'Tags');
+    await bed.until(() => expect(words()).toContain('The index is out'));
+    box('Select Specific').click();
+    await bed.until(() => expect(words()).toContain('0 of 0 selected'));
+    expect(words()).not.toContain('No entities found');
+    button('Back').click();
+    await bed.until(() => expect(words()).toContain('Step 1 of 4'));
+    await choose(bed, 'Groups');
+    expect(words()).not.toContain('The index is out');
   });
 
   it('starts afresh when it is opened again', async () => {

@@ -48,6 +48,17 @@ describe('a value written', () => {
     expect(effect().when).toEqual({ kind: 'outcome-state', state: 'failure' });
   });
 
+  it('carries what was typed to the kind that can hold it', async () => {
+    const { effect, redraw } = await open([{ target: 'state.x', value: '7' }]);
+    choose(named('Value kind'), 'literal-number');
+    await redraw();
+    expect(effect()).toMatchObject({ valueKind: 'literal-number', value: '7' });
+    expect(named('Effect value').value).toBe('7');
+    choose(named('Value kind'), 'expression');
+    await redraw();
+    expect(named('Effect value').value).toBe('7');
+  });
+
   it('shows a condition it does not write, and leaves it', async () => {
     await open([{ when: { gte: 3 }, target: 'state.x', value: 1 }]);
     expect(words()).toContain('{"gte":3}');

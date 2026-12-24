@@ -45,6 +45,15 @@ import {
   normalizeListIndentForLexical,
   setListIndentUnit,
 } from './list-indentation'
+import {
+  $readWithEscapes,
+  $restoreMarkdownEscapes,
+  $restoreVerbatimEscapes,
+  $treeSignature,
+  decodeMarkdownEscapes,
+  encodeMarkdownEscapes,
+  referenceMarkdown,
+} from './markdown-escapes'
 
 /**
  * Case-insensitive CHECK_LIST transformer.
@@ -101,7 +110,9 @@ export function composerTransformers(docReference: TextMatchTransformer): Transf
 export const DEFAULT_PRESERVED_MARKDOWN_CHARS = ['*', '_', '`', '~'] as const
 
 /**
- * Strip Lexical's automatic markdown escapes for the selected characters.
+ * Strip Lexical's automatic markdown escapes for the selected characters. The
+ * escapes the document itself was written with are placeholders when this runs
+ * (see [[markdown-escapes]]), so it does not take those.
  *
  * This runs on export only, so editor behavior is unchanged while typing. The
  * goal is byte-fidelity for plain punctuation in Document Mode writes.
@@ -122,23 +133,40 @@ function normalizeExportMarkdown(markdown: string, chars: string[]): string {
 }
 
 /**
+ * Read `markdown` into the root, with its backslash escapes remembered (see
+ * [[markdown-escapes]]). A document is never read differently for that: if the
+ * tree is not the one the plain Markdown gives, the plain one is loaded, and
+ * its escapes are lost on the next save as Lexical loses them.
+ */
+function $convertFromMarkdown(markdown: string, transformers: Transformer[]): void {
+  const encoded = encodeMarkdownEscapes(markdown)
+  if (encoded === markdown) {
+    $convertFromMarkdownString(markdown, transformers, undefined, true)
+    return
+  }
+
+  $convertFromMarkdownString(referenceMarkdown(markdown, encoded), transformers, undefined, true)
+  const plain = $treeSignature()
+  $convertFromMarkdownString(encoded, transformers, undefined, true)
+  $restoreVerbatimEscapes()
+  if ($treeSignature() === plain) $restoreMarkdownEscapes()
+  else $convertFromMarkdownString(markdown, transformers, undefined, true)
+}
+
+/**
  * Load markdown into the editor.
  *
  * List indentation is put onto the four-space grid Lexical's importer counts
  * in (see [[list-indentation]]) — without this, the two-space nesting that most
  * documents use collapses to a flat list — and the document's own indentation
- * unit is remembered so {@link $exportMarkdownWith} hands it back unchanged.
+ * unit is remembered so {@link $exportMarkdownWith} hands it back unchanged, as
+ * are its backslash escapes.
  *
  * Must be called inside `editor.update()`.
  */
 export function $importMarkdownWith(editor: LexicalEditor, markdown: string, transformers: Transformer[]): void {
   setListIndentUnit(editor, detectListIndentUnit(markdown))
-  $convertFromMarkdownString(
-    normalizeListIndentForLexical(markdown),
-    transformers,
-    undefined,
-    true,
-  )
+  $convertFromMarkdown(normalizeListIndentForLexical(markdown), transformers)
 }
 
 /**
@@ -152,9 +180,9 @@ export function $exportMarkdownWith(
   preserveChars: string[],
   transformers: Transformer[],
 ): string {
-  const raw = $convertToMarkdownString(transformers, undefined, true)
+  const raw = $readWithEscapes(editor, () => $convertToMarkdownString(transformers, undefined, true))
   return applyListIndentUnit(
-    normalizeExportMarkdown(raw, preserveChars),
+    decodeMarkdownEscapes(normalizeExportMarkdown(raw, preserveChars)),
     getListIndentUnit(editor),
   )
 }

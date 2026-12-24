@@ -37,7 +37,7 @@ async function show(fields: ProviderOptionField[], change: (host: Host) => void 
   return { fixture, element, host };
 }
 
-const control = <T extends HTMLElement>(element: HTMLElement, key: string) => element.querySelector<T>(`#pof-${key}`)!;
+const control = <T extends HTMLElement>(element: HTMLElement, key: string) => element.querySelector<T>(`[id$="-pof-${key}"]`)!;
 
 async function type(box: HTMLInputElement, text: string) {
   box.value = text;
@@ -47,6 +47,19 @@ async function type(box: HTMLInputElement, text: string) {
 afterEach(clearBody);
 
 const NUMBER: ProviderOptionField = { key: 'steps', label: 'Steps', type: 'number', default: 30 };
+
+/** A dialog's panel over a tab's, with the same options. */
+@Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ProviderOptionsPanel],
+  template: `
+    <qt-provider-options-panel [schema]="schema" [parameters]="{}" />
+    <qt-provider-options-panel [schema]="schema" [parameters]="{}" />
+  `,
+})
+class TwoPanels {
+  protected readonly schema: ProviderOptionsSchema = { groups: [{ title: 'Options', fields: [{ key: 'note', label: 'Note', type: 'string' }, NUMBER] }] };
+}
 
 describe('ProviderOptionsPanel', () => {
   it('draws nothing without a schema', () => {
@@ -62,9 +75,9 @@ describe('ProviderOptionsPanel', () => {
     expect(element.querySelector('h4')?.textContent).toBe('Options');
     expect(element.textContent).toContain('What each does.');
     expect(element.textContent).toContain('More of it.');
-    expect([...element.querySelectorAll('label')].map((label) => [label.htmlFor, label.textContent])).toEqual([
-      ['pof-fancy', 'Fancy'],
-      ['pof-note', 'Note'],
+    expect([...element.querySelectorAll('label')].map((label) => [label.control, label.textContent])).toEqual([
+      [control(element, 'fancy'), 'Fancy'],
+      [control(element, 'note'), 'Note'],
     ]);
   });
 
@@ -99,7 +112,17 @@ describe('ProviderOptionsPanel', () => {
     host.modelName.set('model-b');
     host.parameters.set({ fancy: true });
     await settle(fixture);
-    expect([...element.querySelectorAll('input')].map((input) => input.id)).toEqual(['pof-other', 'pof-depth']);
+    expect([...element.querySelectorAll('input')].map((input) => input.id.replace(/^.*-pof-/, ''))).toEqual(['other', 'depth']);
+  });
+
+  it('names its own controls when another panel has the same options', async () => {
+    const { fixture, element } = mount(TwoPanels);
+    await settle(fixture);
+    const panels = [...element.querySelectorAll<HTMLElement>('qt-provider-options-panel')];
+    expect(panels).toHaveLength(2);
+    for (const panel of panels) {
+      expect([...panel.querySelectorAll('label')].map((label) => label.control)).toEqual([control(panel, 'note'), control(panel, 'steps')]);
+    }
   });
 
   describe('a number (bug 72)', () => {

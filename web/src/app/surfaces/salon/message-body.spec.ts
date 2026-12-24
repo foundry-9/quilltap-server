@@ -58,6 +58,17 @@ describe('a message’s words', () => {
     expect(body().querySelector('code')?.className).toContain('qt-code-inline');
   });
 
+  it('are marked as not drawn until they are, for whoever measures their row', async () => {
+    // The words on the page as the mark is put on, and as it is taken away.
+    const words: string[] = [];
+    const marks = new MutationObserver((records) => records.forEach(({ target }) => words.push(target.textContent ?? '')));
+    marks.observe(document.body, { subtree: true, attributeFilter: ['data-undrawn'] });
+    const { element, until } = await draw({ content: 'At nine.' });
+    await until(() => expect(words).toEqual(['', expect.stringContaining('At nine.')]));
+    marks.disconnect();
+    expect(element.querySelector('[data-undrawn]')).toBeNull();
+  });
+
   it('never let markup in a message run', async () => {
     const { body } = await draw({ content: 'Hello <img src=x onerror="window.ran = true"> <script>window.ran = true</script>[x](javascript:alert(1))' });
     expect(body().querySelector('script')).toBeNull();

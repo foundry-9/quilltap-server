@@ -1,5 +1,5 @@
 import type { RouteAnswer } from '../../../testing/query-harness';
-import { clearBody } from '../../../testing/dom';
+import { clearBody, pressKey, pressMouse } from '../../../testing/dom';
 import { button, field, hasButton, mountSettings, type } from '../../settings/spec-harness';
 import { EDITOR_ROUTES, KEYS, choose, dialog, sent, toasts, words } from '../spec-kit';
 import { ApiKeysCard } from './api-keys-card';
@@ -159,6 +159,22 @@ describe('qt-api-keys-card', () => {
       await until(() => expect(field<HTMLInputElement>('API Key *').value).toBe(''));
     });
 
+    it('asks before a half-typed key is thrown away, and not before (#854)', async () => {
+      const { until } = await openModal();
+      const strayClick = () => pressMouse(dialog()!.parentElement!);
+      strayClick();
+      await until(() => expect(dialog()).toBeNull());
+      button('+ Add API Key').click();
+      await until(() => expect(dialog()).not.toBeNull());
+      type(field<HTMLInputElement>('API Key *'), PRETEND_KEY);
+      strayClick();
+      await until(() => expect(field<HTMLInputElement>('API Key *').value).toBe(PRETEND_KEY));
+      pressKey('Escape', dialog()!);
+      await until(() => expect(hasButton('Keep editing')).toBe(true));
+      button('Discard changes').click();
+      await until(() => expect(dialog()).toBeNull());
+    });
+
     it('stays open over a refusal, with the server’s reason', async () => {
       const { until } = await openModal({ 'POST /api/v1/api-keys': () => new Response('{"error":"That label is taken"}', { status: 409 }) });
       type(field<HTMLInputElement>('Label *'), 'Household');
@@ -210,6 +226,13 @@ describe('qt-api-keys-card', () => {
       expect(saved[0]!.blob.type).toBe('application/json');
       button('Close', dialog()!.querySelector('footer, .qt-dialog-footer') ?? dialog()!).click();
       await until(() => expect(dialog()).toBeNull());
+    });
+
+    it('keeps a passphrase being typed through a stray click (#854)', async () => {
+      const { until } = await openExport({});
+      type(field<HTMLInputElement>('Confirm Passphrase *'), 'much too');
+      pressMouse(dialog()!.parentElement!);
+      await until(() => expect(field<HTMLInputElement>('Confirm Passphrase *').value).toBe('much too'));
     });
 
     it('says why it failed, and starts afresh on Try Again', async () => {
@@ -285,6 +308,9 @@ describe('qt-api-keys-card', () => {
       await until(() => expect(button('Verify').disabled).toBe(false));
       button('Verify').click();
       await until(() => expect(words(dialog())).toContain('Invalid passphrase or corrupted file'));
+      // The passphrase typed survives a stray click (#854).
+      pressMouse(dialog()!.parentElement!);
+      await until(() => expect(field<HTMLInputElement>('Passphrase *').value).toBe('wrong one'));
       button('Back').click();
       await until(() => expect(words(dialog())).toContain('Click to select file'));
       expect(hasButton('Verify')).toBe(false);

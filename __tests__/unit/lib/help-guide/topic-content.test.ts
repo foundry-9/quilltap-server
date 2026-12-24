@@ -23,6 +23,12 @@ describe('processContent', () => {
     expect(processContent('# T\n\nbody\n\n## In-Chat Navigation\n\nsecret')).toBe('# T\n\nbody')
   })
 
+  it('leaves a deeper heading, or a longer one, of the same words', () => {
+    const page = '# T\n\n### In-Chat Navigation\n\nkept\n\n## In-Chat Navigation Tips\n\nkept too'
+    expect(processContent(page)).toBe(page)
+    expect(processContent(`${page}\n\n## In-Chat Navigation\n\nsecret`)).toBe(page)
+  })
+
   it('cuts both sections', () => {
     expect(processContent('a\n## In-Chat Settings Access\nx\n## In-Chat Navigation\ny\n## B\nb')).toBe('a\n\n## B\nb')
   })

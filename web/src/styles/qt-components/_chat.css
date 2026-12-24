@@ -3473,6 +3473,22 @@
     @apply space-y-2;
   }
 
+  /* An alert's tint is translucent and its words are chosen to be read over the
+     page: over the operator's own bubble they all but vanish. So the page's
+     colour is laid under the tint. */
+  .qt-chat-message-editor > .qt-alert-warning {
+    background: linear-gradient(var(--qt-alert-warning-bg), var(--qt-alert-warning-bg)) var(--color-background);
+  }
+
+  .qt-chat-message-editor > .qt-alert-info {
+    background: linear-gradient(var(--qt-alert-info-bg), var(--qt-alert-info-bg)) var(--color-background);
+  }
+
+  /* A line of plain words there takes the bubble's own colour. */
+  .qt-chat-message-editor > .qt-text-xs {
+    color: inherit;
+  }
+
   .qt-chat-message-editor-notice {
     @apply space-y-1;
   }

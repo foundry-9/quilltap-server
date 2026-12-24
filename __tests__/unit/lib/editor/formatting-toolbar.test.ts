@@ -32,13 +32,14 @@ const state = (value: string, start: number, end = start) => ({ value, start, en
 
 describe('markdownButtonName', () => {
   it('keeps the glyph a person can see when the words lack it', () => {
-    expect(markdownButtonName({ label: 'H4', tooltip: 'Heading 4' })).toBe('Heading 4 (H4)')
+    expect(markdownButtonName({ label: 'H4', tooltip: 'Heading 4' })).toBe('Heading 4, H4')
+    expect(markdownButtonName({ label: '1. …', tooltip: 'Ordered List' })).toBe('Ordered List, 1')
   })
 
   it('is the tooltip when the words already hold the label, or the label is a symbol', () => {
     expect(markdownButtonName({ label: 'B', tooltip: 'Bold' })).toBe('Bold')
     expect(markdownButtonName({ label: '•', tooltip: 'Bulleted list' })).toBe('Bulleted list')
-    expect(markdownButtonName({ label: '1.', tooltip: 'Numbered list' })).toBe('Numbered list')
+    expect(markdownButtonName({ label: '\u201C', tooltip: 'Blockquote' })).toBe('Blockquote')
   })
 })
 
@@ -117,6 +118,10 @@ describe('source view buttons', () => {
   it('prefixes every line a selection touches, the last line and the first included', () => {
     expect(formatSource(state('one\ntwo\nthree', 1, 10), 'ul')?.value).toBe('- one\n- two\n- three')
     expect(formatSource(state('first\nsecond', 0), 'ul')?.value).toBe('- first\nsecond')
+  })
+
+  it('prefixes an empty first line, not the one after it', () => {
+    expect(formatSource(state('\nabc', 0), 'h1')).toEqual({ value: '# \nabc', cursor: 2 })
   })
 
   it('answers null for a format with no source form', () => {

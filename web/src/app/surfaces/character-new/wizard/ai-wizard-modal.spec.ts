@@ -176,6 +176,14 @@ describe('AiWizardModal', () => {
     expect(button('Generate Character Content')).toBeDefined();
   });
 
+  it('says that the run broke off when the stream ends without its last word (#811)', async () => {
+    const bed = await open({ [STREAM]: streamed({ type: 'field_complete', field: 'title', snippet: 'The Ferry Keeper' }) });
+    await bed.ready('Title');
+    button('Generate Character Content').click();
+    await bed.until(() => expect(text(dialog())).toContain('The generation ended before it finished — do try again.'));
+    expect(button('Generate Character Content')).toBeDefined();
+  });
+
   it('asks before it closes on something typed, and not on nothing', async () => {
     const bed = await open();
     const asked = answerConfirmations(false);
@@ -202,7 +210,7 @@ describe('AiWizardModal', () => {
     expect(bed.asked(STREAM)[0].signal?.aborted).toBe(true);
   });
 
-  it('reads as React does where React writes entities', async () => {
+  it('reads as written, entities and all', async () => {
     const bed = await open();
     expect(text(dialog())).toContain("Choose the connection profile that will generate your character's details.");
     await bed.next();

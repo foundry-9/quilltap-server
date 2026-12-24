@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { getErrorMessage } from '@/lib/error-utils';
 import { planKeyValidation } from '@/lib/ui/first-run/key-validation';
 import type { ProviderInfo } from '@/lib/ui/first-run/types';
+import { isProviderValidated } from '@/lib/ui/first-run/wizard-state';
 import { createApiKey, testConnection, updateApiKeyValue } from '@/lib/ui/first-run/wizard-api';
 
 import { ProviderTile } from '../../../startup/first-run/provider-tile';
@@ -168,7 +169,7 @@ export class ApiKeyEntryStep {
       key: known?.key || '',
       baseUrl: baseUrls[provider.id] || provider.configRequirements.baseUrlDefault || '',
       validating: false,
-      validated: known?.validated || false,
+      validated: isProviderValidated(this.state(), provider),
       error: known?.error || null,
       apiKeyId: known?.apiKeyId || null,
       storedByWizard: known?.storedByWizard || false,
@@ -197,7 +198,9 @@ export class ApiKeyEntryStep {
 
   protected async validate(provider: ProviderInfo): Promise<void> {
     const form = this.formOf(provider.id);
-    const baseUrl = form.baseUrl || undefined;
+    // An emptied address means the default the page names under the field.
+    const { requiresBaseUrl, baseUrlDefault } = provider.configRequirements;
+    const baseUrl = form.baseUrl.trim() || (requiresBaseUrl && baseUrlDefault) || undefined;
     const label = `${provider.displayName} (Setup Wizard)`;
     const plan = planKeyValidation({
       requiresKey: provider.configRequirements.requiresApiKey,
@@ -243,7 +246,14 @@ export class ApiKeyEntryStep {
         }
       }
 
-      this.patch(provider.id, { validating: false, validated: true, error: null, apiKeyId, storedByWizard });
+      this.patch(provider.id, {
+        validating: false,
+        validated: true,
+        error: null,
+        apiKeyId,
+        storedByWizard,
+        baseUrl: baseUrl ?? '',
+      });
       this.wizard.dispatch({
         type: 'SET_API_KEY',
         providerId: provider.id,

@@ -104,8 +104,8 @@ test('dice are rolled from the gutter, and go with the next line', async ({ page
 
   await page.getByRole('button', { name: 'Random number generator', exact: true }).click();
   await page.getByRole('button', { name: 'Increase d6 count' }).click();
-  await page.getByRole('menuitem', { name: 'Roll 2d6' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Roll 2d6' })).toBeHidden();
+  await page.getByRole('button', { name: 'Roll 2d6', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Roll 2d6', exact: true })).toBeHidden();
   const waiting = page.getByRole('button', { name: /^Remove tool result .*2d6/ });
   await expect(waiting).toHaveCount(1);
   await sendButton(page).click();

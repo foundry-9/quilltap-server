@@ -8,15 +8,7 @@ import type { Page } from '@playwright/test';
 import { audit, type KnownFinding } from '../support/axe';
 import { expect, STAND_IN_MODELS, STAND_IN_PROVIDER, STAND_IN_PROVIDER_NAME, test } from '../support/harness';
 
-const KNOWN: readonly KnownFinding[] = [
-  {
-    state: /connection profiles|connection profile being|Courier profile/,
-    rule: 'nested-interactive',
-    target: /aria-roledescription="sortable"/,
-    reason:
-      'Each profile in the reorderable list is itself a button (the role @dnd-kit gives a sortable item) around its drag handle and actions.',
-  },
-];
+const KNOWN: readonly KnownFinding[] = [];
 
 async function open(page: Page, address: string): Promise<void> {
   await page.goto(address);

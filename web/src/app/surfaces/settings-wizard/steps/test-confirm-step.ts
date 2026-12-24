@@ -5,7 +5,8 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { queryKeys } from '@/lib/query/keys';
 import { existingProfilesFrom, saveStackConfiguration } from '@/lib/ui/first-run/save-configuration';
 import { loadExistingConfig, testEmbedding, testMessage } from '@/lib/ui/first-run/wizard-api';
-import { stackSaveInput, testedSummary, type TestStatus } from '@/lib/ui/first-run/wizard-state';
+import { BUILTIN_PROVIDER } from '@/lib/ui/profiles/embedding-form';
+import { addressOf, stackSaveInput, testedSummary, type TestStatus } from '@/lib/ui/first-run/wizard-state';
 
 import { injectInvalidateProfileLists } from '../../../data/profiles';
 import { Icon } from '../../../ui/icon';
@@ -100,7 +101,9 @@ export class TestStatusIndicator {
             <div class="flex-1">
               <span class="qt-text-label">Embeddings</span>
               <p class="qt-text-small qt-text-muted">
-                @if (state().embeddingConfig; as embedding) {
+                @if (builtinEmbedding()) {
+                  Built-in (TF-IDF)
+                } @else if (state().embeddingConfig; as embedding) {
                   {{ nameOf(embedding.provider) }} &mdash; {{ embedding.model }}
                   @if (embedding.dimensions) {
                     <span class="qt-text-xs">({{ embedding.dimensions }}d)</span>
@@ -155,7 +158,7 @@ export class TestStatusIndicator {
 
       <!-- Error display -->
       @if (state().error; as failure) {
-        <div class="qt-alert qt-alert-error">{{ failure }}</div>
+        <div role="alert" class="qt-alert qt-alert-error">{{ failure }}</div>
       }
 
       <!-- Save button -->
@@ -207,10 +210,8 @@ export class TestConfirmStep {
     const { strategy, provider, model } = this.state().cheapConfig;
     return strategy === 'USER_DEFINED' && !!provider && !!model;
   });
-  protected readonly embeddingTestable = computed(() => {
-    const embedding = this.state().embeddingConfig;
-    return !!embedding && embedding.provider !== 'BUILTIN';
-  });
+  protected readonly builtinEmbedding = computed(() => this.state().embeddingConfig?.provider === BUILTIN_PROVIDER);
+  protected readonly embeddingTestable = computed(() => !!this.state().embeddingConfig && !this.builtinEmbedding());
 
   private readonly statuses = computed(() => {
     const parts: TestedPart[] = ['chat'];
@@ -236,7 +237,14 @@ export class TestConfirmStep {
       fallback: string,
       test: () => Promise<{ success: boolean; error?: string }>,
     ): Promise<void> => {
-      const settle = (status: TestStatus) => this.wizard.dispatch({ type: 'SET_TEST_RESULT', key: part, status });
+      // A choice changed since (the step was left mid-test) has not been tested.
+      const tested = this.testedChoice(part);
+      const settle = (status: TestStatus) => {
+        const now = this.testedChoice(part);
+        if (now.every((value, i) => value === tested[i])) {
+          this.wizard.dispatch({ type: 'SET_TEST_RESULT', key: part, status });
+        }
+      };
       settle('testing');
       try {
         const result = await test();
@@ -271,8 +279,15 @@ export class TestConfirmStep {
   }
 
   private credentials(provider: string): { provider: string; apiKeyId?: string; baseUrl?: string } {
-    const { apiKeys, baseUrls } = this.state();
-    return { provider, apiKeyId: apiKeys[provider]?.apiKeyId, baseUrl: baseUrls[provider] };
+    return { provider, apiKeyId: this.state().apiKeys[provider]?.apiKeyId, baseUrl: addressOf(this.state(), provider) };
+  }
+
+  /** What a part's test depends on: the choice itself, and its provider's key and address. */
+  private testedChoice(part: TestedPart): readonly unknown[] {
+    const state = this.state();
+    const config = { chat: state.chatConfig, cheap: state.cheapConfig, embedding: state.embeddingConfig }[part];
+    const provider = config?.provider ?? '';
+    return [config, state.apiKeys[provider], state.baseUrls[provider]];
   }
 
   protected async save(): Promise<void> {

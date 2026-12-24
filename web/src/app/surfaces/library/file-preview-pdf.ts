@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, effect, input, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 
 import { getErrorMessage } from '@/lib/error-utils';
@@ -29,14 +29,14 @@ const SCALE_STEP = 0.25;
         @if (pdf(); as open) {
           <div class="flex items-center gap-4 mb-4 p-2 qt-bg-muted rounded">
             <div class="flex items-center gap-2">
-              <button type="button" class="qt-button qt-button-secondary px-2 py-1 disabled:opacity-50" aria-label="Previous page" [disabled]="page() <= 1" (click)="page.set(page() - 1)">←</button>
+              <button #back type="button" class="qt-button qt-button-secondary px-2 py-1 disabled:opacity-50" aria-label="Previous page" [disabled]="page() <= 1" (click)="turn(-1, back, onward)">←</button>
               <span class="text-sm qt-text-secondary min-w-[80px] text-center">{{ page() }} / {{ open.numPages }}</span>
-              <button type="button" class="qt-button qt-button-secondary px-2 py-1 disabled:opacity-50" aria-label="Next page" [disabled]="page() >= open.numPages" (click)="page.set(page() + 1)">→</button>
+              <button #onward type="button" class="qt-button qt-button-secondary px-2 py-1 disabled:opacity-50" aria-label="Next page" [disabled]="page() >= open.numPages" (click)="turn(1, onward, back)">→</button>
             </div>
             <div class="flex items-center gap-2 border-l qt-border-default pl-4">
-              <button type="button" class="qt-button qt-button-secondary px-2 py-1 disabled:opacity-50" aria-label="Zoom out" [disabled]="scale() <= 0.5" (click)="zoom(-1)">-</button>
+              <button #smaller type="button" class="qt-button qt-button-secondary px-2 py-1 disabled:opacity-50" aria-label="Zoom out" [disabled]="scale() <= 0.5" (click)="zoom(-1, smaller, larger)">-</button>
               <span class="text-sm qt-text-secondary min-w-[50px] text-center">{{ percent() }}%</span>
-              <button type="button" class="qt-button qt-button-secondary px-2 py-1 disabled:opacity-50" aria-label="Zoom in" [disabled]="scale() >= 3" (click)="zoom(1)">+</button>
+              <button #larger type="button" class="qt-button qt-button-secondary px-2 py-1 disabled:opacity-50" aria-label="Zoom in" [disabled]="scale() >= 3" (click)="zoom(1, larger, smaller)">+</button>
             </div>
             <a [href]="fileUrl()" [attr.download]="file().originalFilename || file().filename" class="qt-button qt-button-secondary px-2 py-1 ml-auto">Download</a>
           </div>
@@ -60,6 +60,7 @@ export class FilePreviewPdf {
 
   private readonly frame = viewChild<ElementRef<HTMLElement>>('frame');
   private readonly canvas = viewChild<ElementRef<HTMLCanvasElement>>('canvas');
+  private readonly injector = inject(Injector);
   private drawing: RenderTask | null = null;
 
   constructor() {
@@ -119,8 +120,27 @@ export class FilePreviewPdf {
     });
   }
 
-  protected zoom(direction: 1 | -1): void {
+  protected turn(step: 1 | -1, pressed: HTMLButtonElement, opposite: HTMLButtonElement): void {
+    this.page.update((page) => page + step);
+    this.keepFocus(pressed, opposite);
+  }
+
+  protected zoom(direction: 1 | -1, pressed: HTMLButtonElement, opposite: HTMLButtonElement): void {
     this.scale.update((scale) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale + direction * SCALE_STEP)));
+    this.keepFocus(pressed, opposite);
+  }
+
+  /**
+   * A button that reaches its limit is disabled, and a disabled button loses
+   * the focus, and with it Escape: its opposite, which has just come on, takes it.
+   */
+  private keepFocus(pressed: HTMLButtonElement, opposite: HTMLButtonElement): void {
+    afterNextRender(
+      () => {
+        if (pressed.disabled) opposite.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   private async open(url: string): Promise<PDFDocumentProxy> {

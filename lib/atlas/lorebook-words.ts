@@ -28,7 +28,7 @@ export function lossLines(losses: LorebookImportLosses): string[] {
     lines.push(`${plural(losses.secondaryKeys, 'entry', 'entries')} had secondary keys. Those conditions are set aside: the entry answers to its own keys alone.`)
   }
   if (losses.regexKeys > 0) {
-    lines.push(`${plural(losses.regexKeys, 'regular-expression key')} cannot be an alias and ${losses.regexKeys === 1 ? 'is' : 'are'} left behind.`)
+    lines.push(`${plural(losses.regexKeys, 'regular-expression key')} cannot be ${losses.regexKeys === 1 ? 'an alias' : 'aliases'} and ${losses.regexKeys === 1 ? 'is' : 'are'} left behind.`)
   }
   if (losses.droppedKeys > 0) {
     lines.push(`${plural(losses.droppedKeys, 'key')} past the fifty-alias limit (or longer than 200 characters) ${losses.droppedKeys === 1 ? 'is' : 'are'} left behind.`)

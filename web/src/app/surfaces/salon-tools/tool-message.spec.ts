@@ -152,7 +152,7 @@ describe('a painted picture', () => {
   });
 
   it('whose file is gone can be let go of', async () => {
-    const { fetchImpl, requests } = routedFetch({ 'DELETE /api/v1/images/file-1': {}, 'DELETE /api/v1/chat-files/file-1': {} });
+    const { fetchImpl, requests } = routedFetch({ 'DELETE /api/v1/images/file-1': {} });
     vi.stubGlobal('fetch', fetchImpl);
     const { element, host, settled } = await show({ tool: 'doc_write_file', success: true, result: 'Saved' }, { attachments: [PICTURE] });
     element.querySelector('img')!.dispatchEvent(new Event('error'));
@@ -160,7 +160,10 @@ describe('a painted picture', () => {
     expect(words(element)).toContain('Image Deleted');
     press('Remove', element);
     await vi.waitFor(() => expect(host.said).toEqual(['file-1']));
-    expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual(['DELETE /api/v1/images/file-1', 'DELETE /api/v1/chat-files/file-1']);
+    expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual(['DELETE /api/v1/images/file-1']);
+    await settled();
+    expect(words(element)).not.toContain('Image Deleted');
+    expect(element.querySelector('img')).toBeNull();
   });
 });
 

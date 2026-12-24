@@ -100,6 +100,17 @@ describe('a whisper', () => {
     await vi.waitFor(() => expect(reads()).toBe(before + 1));
   });
 
+  it('says so when the answer fails after it was taken', async () => {
+    const held = new HeldTurn();
+    const { toasts, until } = await open('whisper', { [`POST /api/v1/chats/${CHAT_ID}/messages`]: () => held.response }, to);
+    type('Behind the clock.');
+    await until(() => button(dialog()!, 'Whisper').click());
+    await until(() => expect(dialog()).toBeNull());
+    held.frame({ kind: 'error', message: 'The line is down', errorType: 'provider', details: 'no carrier', userMessagePersisted: true });
+    held.end();
+    await until(() => expect(toasts.error).toHaveBeenCalledWith('The whisper reached Percival Quoin, but no answer came back. The line is down: no carrier'));
+  });
+
   it('stays, words and all, when it does not go through', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { toasts, until } = await open('whisper', { [`POST /api/v1/chats/${CHAT_ID}/messages`]: () => jsonResponse({}, 500) }, to);
@@ -212,6 +223,16 @@ describe('a letter', () => {
     await vi.waitFor(() => expect(server.asked('POST', action('send-mail').slice(5))[0]?.body).toMatchObject({ toDisguiseId: 'orlov' }));
   });
 
+  it('says that the list of characters could not be read, not that there is nobody', async () => {
+    const { server, until } = await open('compose-mail', { [CHARACTERS]: () => jsonResponse({ error: 'No.' }, 500), [mailbox]: { letters: [] } });
+    await until(() => expect(dialog()!.textContent).toContain('The address book could not be read.'));
+    expect(dialog()!.textContent).not.toContain('There’s no one else to address a letter to.');
+    server.answers[CHARACTERS] = cast;
+    button(dialog()!, 'Retry').click();
+    await until(() => expect(select('mail-to')?.options.length).toBe(2));
+    expect(dialog()!.textContent).not.toContain('could not be read');
+  });
+
   it('says why it was not posted, and keeps every word', async () => {
     const { until, write } = await open('compose-mail', { [CHARACTERS]: cast, [mailbox]: { letters: [] }, [action('send-mail')]: () => jsonResponse({ error: 'No such address.' }, 400) });
     await until(() => expect(select('mail-to')).not.toBeNull());
@@ -276,6 +297,8 @@ describe('an announcement', () => {
     await write('Late.');
     button(dialog()!, 'Preview in character').click();
     await until(() => expect(dialog()!.textContent).toContain('What Zebedee Crane will say'));
+    // Its buttons are disabled, so the list that scrolls takes the keyboard itself.
+    expect(dialog()!.querySelector('[aria-label="Characters absent from this chat"]')!.getAttribute('tabindex')).toBe('0');
     await until(() => expect(dialog()!.textContent).toContain('I shall be late, alas.'));
     expect(server.asked('POST', preview.slice(5))[0]!.body).toEqual({ seedMarkdown: 'Late.', characterId: 'c-zed', connectionProfileId: 'p-2', systemPromptId: 's-2', targetParticipantIds: null });
 

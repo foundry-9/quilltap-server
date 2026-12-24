@@ -60,7 +60,9 @@ const DISGUISE_PREFIX = 'disguise:';
             @if (characters.isLoading()) {
               <div class="qt-text-secondary text-sm">Fetching the address book…</div>
             } @else if (!to()) {
-              <div class="qt-text-secondary text-sm">There’s no one else to address a letter to.</div>
+              @if (!unread()) {
+                <div class="qt-text-secondary text-sm">There’s no one else to address a letter to.</div>
+              }
             } @else {
               <select #recipient id="mail-to" class="qt-input w-full" [disabled]="sending()" (change)="toChoice.set(recipient.value)">
                 @if (disguises().length > 0) {
@@ -80,6 +82,9 @@ const DISGUISE_PREFIX = 'disguise:';
                   }
                 }
               </select>
+            }
+            @if (unread()) {
+              <qt-error-alert class="block mt-2" message="The address book could not be read." retryable (retried)="characters.refetch()" />
             }
           </div>
 
@@ -142,6 +147,8 @@ export class ComposeMailDialog {
   );
 
   protected readonly characters = injectCharactersList();
+  /** The list of characters was refused, and nothing of it is known: that is not the same as there being nobody. */
+  protected readonly unread = computed(() => this.characters.isError() && !this.characters.data());
   protected readonly recipients = computed(() =>
     (this.characters.data() ?? [])
       .filter((one) => one.id !== this.from())

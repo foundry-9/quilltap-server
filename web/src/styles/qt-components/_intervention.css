@@ -42,22 +42,22 @@
     cursor: pointer;
   }
 
-  /* One outcome row; click to force it. Wears the .qt-pascal-result accent. */
+  /* One outcome row; click to force it. Wears the .qt-pascal-result accent.
+     It is never dimmed: at three-quarter opacity its secondary text fell short
+     of 4.5:1. The winning row stands out by its own outline and weight. */
   .qt-intervention-row {
     display: block;
     width: 100%;
     text-align: left;
-    opacity: 0.75;
     cursor: pointer;
   }
 
   .qt-intervention-row:hover {
-    opacity: 1;
+    background-color: var(--color-muted);
   }
 
   /* The row that wins under the current settings. */
   .qt-intervention-row--winning {
-    opacity: 1;
     font-weight: 600;
     outline: 2px solid var(--qt-intervention-winning-outline, var(--color-primary));
     outline-offset: 1px;
@@ -102,6 +102,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    /* The least a target may measure (WCAG 2.2, 2.5.8). */
+    min-width: 24px;
+    min-height: 24px;
     padding: 0.125rem;
     border-radius: 0.25rem;
     color: var(--qt-intervene-toggle-fg, var(--color-primary));

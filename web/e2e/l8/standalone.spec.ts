@@ -409,7 +409,7 @@ test.describe('an edit that is the first thing done to a document', () => {
   test('a block button pressed before the text is clicked is saved', async ({ page, instance }) => {
     await writeFile(instance, store, 'heading.md', 'A line.');
     await openFile(page, store, 'heading.md', 'A line.');
-    await button(page, 'Heading 1 (H1)').click();
+    await button(page, 'Heading 1, H1').click();
     await expect(page.getByRole('heading', { name: 'A line.' })).toBeVisible();
     await button(page, 'Exit document mode').click();
     await expect(page.getByRole('tab', { name: /heading/ })).toHaveCount(0);

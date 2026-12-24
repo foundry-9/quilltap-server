@@ -25,6 +25,8 @@ type Filters = Readonly<Record<string, unknown>> | undefined
 export const queryKeys = {
   characters: {
     all: ['characters'] as const,
+    /** Prefix of every `list(filters)` key: the collection reads, not the per-character ones. */
+    lists: ['characters', 'list'] as const,
     list: (filters?: Filters) => ['characters', 'list', filters ?? {}] as const,
     detail: (id: string) => ['characters', 'detail', id] as const,
     prompts: (id: string) => ['characters', id, 'prompts'] as const,

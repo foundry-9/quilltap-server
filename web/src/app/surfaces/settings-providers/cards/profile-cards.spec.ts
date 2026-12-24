@@ -76,7 +76,7 @@ describe('qt-connection-profiles-card', () => {
       [{ ...base, id: 'a', name: 'Aether' }, { ...base, id: 'b', name: 'Brass' }],
       { 'POST /api/v1/connection-profiles?action=reorder': { success: true }, 'POST /api/v1/connection-profiles?action=reset-sort': { success: true } },
     );
-    element.querySelectorAll<HTMLElement>('[role="button"]').forEach((item, index) => (item.getBoundingClientRect = () => new DOMRect(0, index * 50, 100, 40)));
+    element.querySelectorAll<HTMLElement>('qt-sortable-list .relative').forEach((item, index) => (item.getBoundingClientRect = () => new DOMRect(0, index * 50, 100, 40)));
     const press = async (code: string, target: EventTarget) => {
       target.dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true }));
       await new Promise((resolve) => setTimeout(resolve));
@@ -218,11 +218,24 @@ describe('qt-embedding-profiles-card', () => {
     });
     button('Refit Vocabulary').click();
     await until(() => expect(words()).toContain('Nothing to read'));
-    // Retry here puts the message away and asks nothing.
-    button('Retry').click();
-    await until(() => expect(words()).not.toContain('Nothing to read'));
     refused = false;
-    button('Refit Vocabulary').click();
+    button('Retry').click();
     await until(() => expect(words()).toContain('Vocabulary refit job queued.'));
+    expect(words()).not.toContain('Nothing to read');
+  });
+
+  it('Retry beside a failed delete deletes again (#854)', async () => {
+    let refused = true;
+    const { until, requests, card } = await render([row('one')], {
+      'DELETE /api/v1/embedding-profiles/one': () => (refused ? refuse('It is in use')() : { success: true }),
+    });
+    button('Delete', card('Profile one')).click();
+    await until(() => button('Delete profile'));
+    button('Delete profile').click();
+    await until(() => expect(words()).toContain('It is in use'));
+    refused = false;
+    button('Retry').click();
+    await until(() => expect(requests.filter((one) => one.method === 'DELETE')).toHaveLength(2));
+    await until(() => expect(words()).not.toContain('It is in use'));
   });
 });

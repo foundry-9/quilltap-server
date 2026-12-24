@@ -121,29 +121,30 @@ interface ProfileRow {
                     <ng-container [ngTemplateOutlet]="option" [ngTemplateOutletContext]="{ $implicit: character }" />
                   }
                 }
-                <button type="button" [class]="makerClass" [disabled]="adding()" (click)="creating.set(true)">
-                  <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 flex items-center justify-center rounded qt-bg-primary/10 qt-text-brand flex-shrink-0">
-                      <qt-icon name="user-plus" class="w-6 h-6" />
-                    </div>
-                    <div class="min-w-0 flex-1">
-                      <div class="font-semibold qt-text-brand truncate">Create New NPC</div>
-                      <div class="qt-text-xs qt-text-secondary truncate">Add an ad-hoc character</div>
-                    </div>
-                  </div>
-                </button>
-                <button type="button" [class]="makerClass" [disabled]="adding()" (click)="summoning.set(true)">
-                  <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 flex items-center justify-center rounded qt-bg-primary/10 qt-text-brand flex-shrink-0">
-                      <qt-icon name="sparkles" class="w-6 h-6" />
-                    </div>
-                    <div class="min-w-0 flex-1">
-                      <div class="font-semibold qt-text-brand truncate">Summon from Lore</div>
-                      <div class="qt-text-xs qt-text-secondary truncate">Conjure a soul from your worldbuilding notes</div>
-                    </div>
-                  </div>
-                </button>
               }
+              <!-- Offered whoever is here: most wanted when nobody is left to pick. -->
+              <button type="button" [class]="makerClass" [disabled]="adding()" (click)="creating.set(true)">
+                <div class="flex items-center gap-3">
+                  <div class="w-10 h-10 flex items-center justify-center rounded qt-bg-primary/10 qt-text-brand flex-shrink-0">
+                    <qt-icon name="user-plus" class="w-6 h-6" />
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <div class="font-semibold qt-text-brand truncate">Create New NPC</div>
+                    <div class="qt-text-xs qt-text-secondary truncate">Add an ad-hoc character</div>
+                  </div>
+                </div>
+              </button>
+              <button type="button" [class]="makerClass" [disabled]="adding()" (click)="summoning.set(true)">
+                <div class="flex items-center gap-3">
+                  <div class="w-10 h-10 flex items-center justify-center rounded qt-bg-primary/10 qt-text-brand flex-shrink-0">
+                    <qt-icon name="sparkles" class="w-6 h-6" />
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <div class="font-semibold qt-text-brand truncate">Summon from Lore</div>
+                    <div class="qt-text-xs qt-text-secondary truncate">Conjure a soul from your worldbuilding notes</div>
+                  </div>
+                </div>
+              </button>
             </div>
           </div>
 

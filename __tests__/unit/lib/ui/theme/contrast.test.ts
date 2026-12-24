@@ -12,6 +12,12 @@ describe('getLuminance', () => {
     ['#0000ff', 0.0722],
     ['#f00', 0.2126],
     ['#808080', 0.2159],
+    ['#f00f', 0.2126],
+    ['#ff000080', 0.2126],
+    ['rgb(255, 0, 0)', 0.2126],
+    ['rgb(0 255 0 / 0.5)', 0.7152],
+    ['rgba(0, 0, 255, 0.2)', 0.0722],
+    ['rgb(100% 0% 0%)', 0.2126],
     ['#050505', 0.00152],
     ['hsl(0, 100%, 50%)', 0.2126],
     ['hsl(120deg 100% 50%)', 0.7152],
@@ -24,6 +30,8 @@ describe('getLuminance', () => {
 
   it('treats a colour it cannot read as mid-grey', () => {
     expect(getLuminance('rebeccapurple')).toBe(0.5)
+    expect(getLuminance('#12')).toBe(0.5)
+    expect(getLuminance('#nothex')).toBe(0.5)
   })
 })
 

@@ -21,9 +21,8 @@ export interface VersionBlock {
 
 // Module-level singleton so every component shares one poller
 let state: HealthState = { lockConflict: null, versionBlock: null };
-let listeners = new Set<() => void>();
+const listeners = new Set<() => void>();
 let pollingInterval: ReturnType<typeof setInterval> | null = null;
-let subscriberCount = 0;
 let initialCheckDone = false;
 
 function notify() {
@@ -40,18 +39,18 @@ export function getHealthSnapshot(): HealthState {
 }
 
 export function subscribeHealth(listener: () => void): () => void {
-  listeners.add(listener);
-  subscriberCount++;
+  // A reader of its own, so one function subscribed twice is two readers.
+  const reader = () => listener();
+  listeners.add(reader);
 
   // Start the health check on first subscriber
-  if (subscriberCount === 1) {
+  if (listeners.size === 1) {
     startChecking();
   }
 
   return () => {
-    listeners.delete(listener);
-    subscriberCount--;
-    if (subscriberCount === 0) {
+    // Leaving twice counts once.
+    if (listeners.delete(reader) && listeners.size === 0) {
       stopPolling();
       initialCheckDone = false;
     }
@@ -93,7 +92,8 @@ function startChecking() {
 }
 
 function ensurePolling() {
-  if (!pollingInterval) {
+  // The last reader may have left while the request was out.
+  if (!pollingInterval && listeners.size > 0) {
     pollingInterval = setInterval(checkHealth, 5000);
   }
 }

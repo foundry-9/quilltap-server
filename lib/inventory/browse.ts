@@ -60,7 +60,7 @@ export function filterInventory(items: readonly ResolvedInventoryItem[], filter:
       if (filter.kind === 'kits' && item.kind !== 'kit') return false
       if (filter.kind === 'archetypes' && !item.isArchetype) return false
       if (filter.kind === 'items' && (item.kind === 'kit' || item.isArchetype)) return false
-      if (carried && !carriedIds.has(item.id) && !(item.kind === 'kit' && carried.kits[item.id] !== 'none')) {
+      if (carried && !carriedIds.has(item.id) && !(item.kind === 'kit' && (carried.kits[item.id] ?? 'none') !== 'none')) {
         return false
       }
       if (term && !`${item.title ?? ''} ${item.name}`.toLowerCase().includes(term)) return false

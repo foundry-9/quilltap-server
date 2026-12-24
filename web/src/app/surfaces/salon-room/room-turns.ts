@@ -1,7 +1,10 @@
 import { Injectable, inject } from '@angular/core';
 
-import { addToQueue, isUserDrivenSeat, nudgeParticipant, removeFromQueue, type TurnState } from '@/lib/chat/turn-manager/client';
+import { addToQueue, computeSkipEligibility, isUserDrivenSeat, nudgeParticipant, removeFromQueue, type TurnState } from '@/lib/chat/turn-manager/client';
+import type { Character } from '@/lib/schemas/types';
+import { resolveChatSetting } from '@/lib/settings/chat-ladder';
 import { applyServerResponse, callTurnAction, type TurnActionResponse } from '@/lib/ui/salon/turn-actions';
+import { toTurnEvents } from '@/lib/ui/salon/turn-events';
 
 import { ToastService } from '../../ui/toast.service';
 import { SalonSession } from '../salon/salon-session';
@@ -20,6 +23,26 @@ export class RoomTurns {
   private played(participantId: string): boolean {
     const seat = this.session.participantsAsBase().find((p) => p.id === participantId);
     return !!seat && isUserDrivenSeat(seat, this.session.impersonatingParticipantIds());
+  }
+
+  /** Everyone else has passed, so this seat may not: the server refuses it too. Unsure, Skip is offered. */
+  mustSpeak(participantId: string): boolean {
+    const seat = this.session.participantData().find((p) => p.id === participantId);
+    if (!seat?.character) return false;
+    try {
+      return (
+        computeSkipEligibility({
+          events: toTurnEvents(this.session.messages()),
+          participants: this.session.participantsAsBase(),
+          respondingParticipantId: seat.id,
+          respondingCharacter: seat.character as unknown as Character,
+          summoned: false,
+          turnSkippingEnabled: resolveChatSetting('turnSkipping', { chat: this.session.chat() }).value,
+        }).mustSpeakReason === 'all-others-skipped'
+      );
+    } catch {
+      return false;
+    }
   }
 
   private refused(message: string, retry: () => Promise<void>): void {

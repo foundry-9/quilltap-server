@@ -28,6 +28,11 @@ export const SIZE_CONFIGS: Record<AvatarSize, { width: number; height: number; t
   chat: { width: 120, height: 150, textSize: 'text-4xl' },
 }
 
+/** A path rooted at the site; an address that carries its own scheme, as it stands. */
+function rooted(path: string): string {
+  return /^(?:\/|[a-z][a-z\d+.-]*:\/\/|data:|blob:)/i.test(path) ? path : `/${path}`
+}
+
 /**
  * Extract the actual image URL from various source formats
  */
@@ -36,13 +41,12 @@ export function getAvatarSrc(src: string | AvatarImageSource | null | undefined)
 
   // Direct URL string
   if (typeof src === 'string') {
-    return src.startsWith('/') ? src : `/${src}`
+    return rooted(src)
   }
 
   // Object with defaultImage or avatarUrl
   if (src.defaultImage) {
-    const filepath = src.defaultImage.url || src.defaultImage.filepath
-    return filepath.startsWith('/') ? filepath : `/${filepath}`
+    return rooted(src.defaultImage.url || src.defaultImage.filepath)
   }
 
   if (src.avatarUrl) {

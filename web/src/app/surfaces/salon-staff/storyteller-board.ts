@@ -13,7 +13,7 @@ import { Avatar, type AvatarImageSource } from '../../ui/avatar';
 import { Icon } from '../../ui/icon';
 import { ToastService } from '../../ui/toast.service';
 import { SalonSession } from '../salon/salon-session';
-import { CardSorter, SortableCard } from './card-sorter';
+import { CardHandle, CardSorter, SortableCard } from './card-sorter';
 
 /** The re-read while the realtime socket is down. */
 const FALLBACK_POLL_MS = 60_000;
@@ -30,7 +30,7 @@ const FALLBACK_POLL_MS = 60_000;
 @Component({
   selector: 'qt-storyteller-board',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Avatar, CardSorter, Icon, SortableCard],
+  imports: [Avatar, CardHandle, CardSorter, Icon, SortableCard],
   host: { class: 'contents' },
   template: `
     @if (summary(); as text) {
@@ -88,6 +88,9 @@ const FALLBACK_POLL_MS = 60_000;
                   <span class="qt-storyteller-card-name" [title]="bid.characterName">{{ bid.characterName }}</span>
                   @if (bid.status === 'bid' && bid.tier; as tier) {
                     <span [class]="'qt-badge ' + tierBadge[tier]">{{ tierLabels[tier] }}</span>
+                  }
+                  @if (bid.status === 'bid' && !shut()) {
+                    <button type="button" qtCardHandle class="qt-storyteller-card-handle" [attr.aria-label]="'Move ' + bid.characterName + '’s card'">⋮⋮</button>
                   }
                 </div>
                 @if (bid.status === 'bid' && bid.plan) {

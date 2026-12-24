@@ -61,6 +61,8 @@ describe('filterInventory', () => {
     expect(run({ carriedOnly })).toEqual(['ring'])
     expect(run({ kind: 'kits', carriedOnly })).toEqual(['kit'])
     expect(run({ kind: 'kits', carriedOnly: { equipped: [], kits: { kit: 'all', idle: 'none' } } })).toEqual(['kit'])
+    // A kit with no recorded state is not carried.
+    expect(run({ kind: 'kits', carriedOnly: { equipped: [], kits: { kit: 'all' } } })).toEqual(['kit'])
     expect(run({ carriedOnly: { equipped: [], kits: {} } })).toEqual([])
   })
 })

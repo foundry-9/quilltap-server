@@ -29,7 +29,7 @@ export {
  * to shorten an error. Every toast has a close button, and may carry one
  * `action` that points at a recovery that already exists (Retry, Open
  * settings), never "Undo". A toast with the same type and text as one showing
- * restarts that one; at most five show. An error for an action the user can
+ * restarts that one; at most three show. An error for an action the user can
  * retry in place carries the action's stable id (`toastIdFor`), and the
  * action's next success calls `dismiss(id)` (#651).
  *

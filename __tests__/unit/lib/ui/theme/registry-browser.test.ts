@@ -20,6 +20,7 @@ describe('filterRegistryThemes', () => {
     ['seaside', ['two']],
     ['DECO', ['three']],
     ['vale', ['four']],
+    [' vale ', ['four']],
     ['zzz', []],
   ])('finds %j', (query, ids) => {
     expect(find(query)).toEqual(ids)

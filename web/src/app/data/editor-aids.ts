@@ -83,6 +83,7 @@ export function injectDocReferences(): () => DocReferenceSource | null {
     results: () => (asked().term ? (query.data()?.results ?? undefined) : undefined),
     isPending: () => query.isPending(),
     isFetching: () => query.isFetching(),
+    isPrevious: () => query.isPlaceholderData(),
     isError: () => query.isError(),
   };
   return () => ((settings.data()?.composerDocReferences ?? true) ? source : null);

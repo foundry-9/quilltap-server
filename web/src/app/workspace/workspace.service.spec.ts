@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { hydrateWorkspaceState, readScopedLayout, serializeWorkspaceState } from '@/lib/workspace/workspace-persistence';
 import { PERSIST_DEBOUNCE_MS } from '@/lib/workspace/workspace-store';
 
-import { fakeSession, layoutKey, REACT_SAVED_LAYOUT, TEST_INSTANCE_ID, type FakeSession } from '../testing/workspace';
+import { fakeSession, layoutKey, SAVED_LAYOUT, TEST_INSTANCE_ID, type FakeSession } from '../testing/workspace';
 import { WorkspaceService } from './workspace.service';
 
 describe('WorkspaceService', () => {
@@ -30,7 +30,7 @@ describe('WorkspaceService', () => {
   });
 
   it('starts with the home tab and reads nothing until the session names the instance', () => {
-    localStorage.setItem(layoutKey(), REACT_SAVED_LAYOUT);
+    localStorage.setItem(layoutKey(), SAVED_LAYOUT);
     const service = make('loading');
     expect(service.hydrated()).toBe(false);
     expect(kinds(service)).toEqual(['home']);
@@ -42,7 +42,7 @@ describe('WorkspaceService', () => {
   });
 
   it('opens a layout saved by React as React left it', () => {
-    localStorage.setItem(layoutKey(), REACT_SAVED_LAYOUT);
+    localStorage.setItem(layoutKey(), SAVED_LAYOUT);
     const service = make();
     const state = service.state();
     expect(state.panes.left.order).toEqual(['home', 'tab-aurora', 'tab-settings', 'tab-about']);
@@ -74,7 +74,7 @@ describe('WorkspaceService', () => {
   });
 
   it('never loads another instance\'s layout (#663)', () => {
-    localStorage.setItem(layoutKey('some-other-instance'), REACT_SAVED_LAYOUT);
+    localStorage.setItem(layoutKey('some-other-instance'), SAVED_LAYOUT);
     const service = make();
     expect(service.hydrated()).toBe(true);
     expect(kinds(service)).toEqual(['home']);

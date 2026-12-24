@@ -89,8 +89,8 @@ export async function createUserProfile(name: string, archetype: Archetype): Pro
   // LLM-controlled characters. Failures are non-critical.
   const charsRes = await fetch('/api/v1/characters?controlledBy=llm').catch(() => null)
   if (charsRes?.ok) {
-    const charsData = (await charsRes.json()) as CharacterListResponse
-    const llmCharacters = charsData.characters || []
+    const charsData = (await charsRes.json().catch(() => null)) as CharacterListResponse | null
+    const llmCharacters = charsData?.characters || []
     await Promise.allSettled(
       llmCharacters.map((c) =>
         fetch(`/api/v1/characters/${c.id}?action=set-default-partner`, {

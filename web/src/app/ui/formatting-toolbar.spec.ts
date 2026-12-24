@@ -4,6 +4,7 @@ import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import unicodeDataset from '../../../../public/unicode/unicode-index.v1.json';
 import { clearBody, nextFrame } from '../testing/dom';
 import { configureQueryTestBed, createTestQueryClient, routedFetch } from '../testing/query-harness';
 import { FormattingToolbar } from './formatting-toolbar';
@@ -48,7 +49,11 @@ afterEach(() => {
 });
 
 async function draw() {
-  const { fetchImpl, requests } = routedFetch({ 'GET /api/v1/roleplay-templates': [TEMPLATE], 'GET /api/v1/settings/chat': {} });
+  const { fetchImpl, requests } = routedFetch({
+    'GET /api/v1/roleplay-templates': [TEMPLATE],
+    'GET /api/v1/settings/chat': {},
+    'GET /unicode/unicode-index.v1.json': unicodeDataset,
+  });
   vi.stubGlobal('fetch', fetchImpl);
   configureQueryTestBed(createTestQueryClient());
   const fixture = TestBed.createComponent(Host);
@@ -76,6 +81,27 @@ describe('over the source view', () => {
     expect(host.text()).toBe(expected);
     expect(area.value).toBe(expected);
     expect(document.activeElement).toBe(area);
+  });
+
+  it('puts a picked symbol in at the caret, over what is selected', async () => {
+    const { host, area, element, press, fixture } = await draw();
+    area.setSelectionRange(5, 11);
+    await press('Insert a symbol');
+    const search = element.querySelector<HTMLInputElement>('.qt-emoji-picker-search')!;
+    search.focus();
+    search.value = 'u+2192';
+    search.dispatchEvent(new Event('input'));
+    await vi.waitFor(async () => {
+      await fixture.whenStable();
+      expect(element.querySelector('.qt-emoji-picker-cell')).not.toBeNull();
+    });
+    element.querySelector<HTMLButtonElement>('.qt-emoji-picker-cell')!.click();
+    await fixture.whenStable();
+    await nextFrame();
+    expect(host.text()).toBe('Hello\u2192');
+    expect(document.activeElement).toBe(area);
+    expect(area.selectionStart).toBe(6);
+    expect(element.querySelector('.qt-emoji-picker')).toBeNull();
   });
 
   it('puts in a fence where nothing is selected', async () => {

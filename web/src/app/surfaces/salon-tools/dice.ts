@@ -8,9 +8,15 @@ import { Icon } from '../../ui/icon';
 import { Tooltip } from '../../ui/tooltip';
 import { SalonSession } from '../salon/salon-session';
 
+let nextDiceId = 0;
+
 /**
  * The dice in the composer's gutter. A roll is made at once and waits in the
  * composer as a chip, to go with the next line.
+ *
+ * What the button opens holds steppers and number fields beside its rolls, so
+ * it is a group the button discloses and not a menu: Tab goes through it, and
+ * Escape puts it away.
  */
 @Component({
   selector: 'qt-salon-dice',
@@ -21,9 +27,10 @@ import { SalonSession } from '../salon/salon-session';
     <div class="relative" #menu>
       <qt-tooltip content="Random number generator">
         <button
+          #toggleButton
           type="button"
           class="qt-composer-gutter-button"
-          aria-haspopup="menu"
+          [attr.aria-controls]="open() ? id : null"
           aria-label="Random number generator"
           [attr.aria-expanded]="open()"
           [disabled]="disabled() || rolling()"
@@ -40,13 +47,12 @@ import { SalonSession } from '../salon/salon-session';
       </qt-tooltip>
 
       @if (open()) {
-        <div class="absolute bottom-full left-0 mb-1 w-48 qt-card qt-shadow-lg rounded-lg border z-50" role="menu">
+        <div class="absolute bottom-full left-0 mb-1 w-48 qt-card qt-shadow-lg rounded-lg border z-50" role="group" aria-label="Dice to roll" [id]="id">
           <div class="py-1">
             @for (die of dice; track die.sides) {
               <div class="flex items-center px-3 py-1.5 gap-2">
                 <button
                   type="button"
-                  role="menuitem"
                   class="flex-1 px-2 py-1.5 text-left text-sm hover:qt-bg-muted transition-colors disabled:opacity-50 rounded"
                   [disabled]="rolling()"
                   (click)="roll(die.sides, count(die.sides))"
@@ -81,7 +87,6 @@ import { SalonSession } from '../salon/salon-session';
             @for (option of others; track option.type) {
               <button
                 type="button"
-                role="menuitem"
                 class="w-full px-3 py-2 text-left text-sm hover:qt-bg-muted transition-colors disabled:opacity-50"
                 [disabled]="rolling()"
                 (click)="roll(option.type, 1)"
@@ -92,7 +97,6 @@ import { SalonSession } from '../salon/salon-session';
 
             <button
               type="button"
-              role="menuitem"
               class="w-full px-3 py-2 text-left text-sm hover:qt-bg-muted transition-colors disabled:opacity-50 flex items-center justify-between"
               [attr.aria-expanded]="customOpen()"
               [disabled]="rolling()"
@@ -154,7 +158,9 @@ export class SalonDice {
 
   private readonly session = inject(SalonSession);
   private readonly menu = viewChild.required<ElementRef<HTMLElement>>('menu');
+  private readonly toggleButton = viewChild.required<ElementRef<HTMLButtonElement>>('toggleButton');
 
+  protected readonly id = `qt-salon-dice-${++nextDiceId}`;
   protected readonly dice = DICE_TYPES;
   protected readonly others = OTHER_OPTIONS;
   protected readonly open = signal(false);
@@ -166,7 +172,17 @@ export class SalonDice {
   private readonly counts = signal<Readonly<Record<number, number>>>({});
 
   constructor() {
-    clickOutside({ element: () => this.menu().nativeElement, onClickOutside: () => this.shut(), enabled: this.open });
+    clickOutside({
+      element: () => this.menu().nativeElement,
+      onClickOutside: () => this.shut(),
+      enabled: this.open,
+      onEscape: () => () => {
+        this.shut();
+        this.toggleButton().nativeElement.focus();
+      },
+      // The Tools sheet of a narrow chat stays open behind it.
+      escapeCapture: true,
+    });
   }
 
   protected count(sides: number): number {

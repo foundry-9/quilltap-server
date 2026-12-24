@@ -19,13 +19,15 @@ function stripFrontmatter(content: string): string {
  * - "## In-Chat Settings Access"
  */
 function removeLlmSections(content: string): string {
-  const sectionsToRemove = ['## In-Chat Navigation', '## In-Chat Settings Access']
+  // The heading's own line, whole: not a `###` heading that ends the same way.
+  const sectionsToRemove = [/^## In-Chat Navigation[ \t]*\r?$/m, /^## In-Chat Settings Access[ \t]*\r?$/m]
   let result = content
   for (const header of sectionsToRemove) {
-    const headerIndex = result.indexOf(header)
-    if (headerIndex === -1) continue
+    const match = header.exec(result)
+    if (!match) continue
+    const headerIndex = match.index
     // Find the next H2 after this section, or end of content
-    const afterHeader = result.indexOf('\n## ', headerIndex + header.length)
+    const afterHeader = result.indexOf('\n## ', headerIndex + match[0].length)
     if (afterHeader === -1) {
       // Remove from header to end
       result = result.slice(0, headerIndex).trimEnd()

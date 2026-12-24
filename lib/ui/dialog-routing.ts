@@ -46,9 +46,6 @@ export const FOCUSED_HOST_ATTR = 'data-focused'
  */
 export const WINDOW_LAYER_ATTR = 'data-qt-window-layer'
 
-/** Spread onto a window-wide modal surface's root: `<div {...windowLayerProps}>`. */
-export const windowLayerProps = { [WINDOW_LAYER_ATTR]: '' } as const
-
 function asElement(node: EventTarget | Node | null | undefined): Element | null {
   return typeof Element !== 'undefined' && node instanceof Element ? node : null
 }

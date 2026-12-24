@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal, viewChild } from '@angular/core';
 
 import type { CharacterCreatedResponse } from '@/lib/api/contract/responses/characters';
 import { DEFAULT_CHARACTER_KIND, type CharacterKind } from '@/lib/characters/kind';
@@ -26,7 +26,7 @@ import { DialogService } from '../../ui/dialog.service';
 import { Icon } from '../../ui/icon';
 import { ToastService } from '../../ui/toast.service';
 import { injectWorkspaceNavigate } from '../../workspace/workspace-navigate';
-import { injectCloseSelfTab } from '../../workspace/workspace-tab';
+import { injectCloseSelfTab, tabCloseGuard } from '../../workspace/workspace-tab';
 import { characterRequest } from '../character/character-request';
 import type { MarkdownFieldBinding, TextFieldBinding, ValueBinding } from '../character/field-bindings';
 import { CharacterDossierFields } from '../character/fields/character-dossier-fields';
@@ -79,7 +79,8 @@ let nextViewId = 0;
  *
  * A template asks before it takes the place of a system prompt already written,
  * and a second run of the wizard adds its scenarios and wardrobe to the first's
- * instead of dropping those (`v5-0-cutover.md` §9, L12).
+ * instead of dropping those (`v5-0-cutover.md` §9, L12). Closing the tab on a
+ * form with anything in it asks first (#811).
  */
 @Component({
   selector: 'qt-new-character-view',
@@ -213,6 +214,7 @@ export class NewCharacterView {
   /** Goes up when the wizard or a template replaced the prose: the editors take it afresh. */
   private readonly epoch = signal(0);
   private extras: Extras = NO_EXTRAS;
+  private readonly wizard = viewChild(AiWizardModal);
 
   protected readonly nameBinding: TextFieldBinding = {
     value: this.name,
@@ -240,6 +242,34 @@ export class NewCharacterView {
   protected readonly wizardData = computed(() =>
     buildWizardCurrentData({ ...this.prose(), title: this.title(), pronouns: this.pronouns(), aliases: this.aliases() }),
   );
+
+  constructor() {
+    tabCloseGuard(() => this.mayClose());
+  }
+
+  /** Something was typed, chosen or written, here or in the wizard, that closing would lose. */
+  private dirty(): boolean {
+    return (
+      [this.name(), this.title(), ...Object.values(this.prose())].some((text) => text.trim() !== '') ||
+      this.aliases().length > 0 ||
+      !!(this.pronouns() || this.birthday() || this.defaultProfileId()) ||
+      this.kind() !== DEFAULT_CHARACTER_KIND ||
+      this.extras !== NO_EXTRAS ||
+      !!this.wizard()?.dirty()
+    );
+  }
+
+  private async mayClose(): Promise<boolean> {
+    // The character is on the way to the server: the tab closes itself once they arrive.
+    if (this.creating()) return false;
+    if (!this.dirty()) return true;
+    return this.dialogs.confirm({
+      body: 'This character exists only on this page as yet. Close it now, and they vanish before making their entrance.',
+      confirmLabel: 'Discard the character',
+      cancelLabel: 'Keep writing',
+      tone: 'danger',
+    });
+  }
 
   private proseBinding(field: ProseField): MarkdownFieldBinding {
     return {
@@ -353,6 +383,6 @@ export class NewCharacterView {
     if (physicalDescription) {
       await this.writes.physicalDescription(characterId, physicalDescription, 'Character created, but physical description failed to save');
     }
-    if (wardrobe.length > 0) await this.writes.wardrobe(characterId, wardrobe);
+    if (wardrobe.length > 0) await this.writes.wardrobe(characterId, wardrobe, 'Character created, but ');
   }
 }

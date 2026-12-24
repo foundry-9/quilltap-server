@@ -77,7 +77,9 @@ describe('the Storyteller’s board', () => {
     const cards = [...element.querySelectorAll<HTMLElement>('.qt-storyteller-card')];
     cards.forEach((card, at) => (card.getBoundingClientRect = () => new DOMRect(at * 200, 0, 180, 80)));
     button(element, 'Select all').click();
-    pressKey(' ', cards[0], { code: 'Space' });
+    // A card holds a checkbox, so it is no button itself: its handle takes the keys.
+    expect(cards[0]!.hasAttribute('role') || cards[0]!.hasAttribute('tabindex')).toBe(false);
+    pressKey(' ', button(cards[0]!, 'Move Percival Quoin’s card'), { code: 'Space' });
     await until(() => expect(cards[0]!.className).toContain('qt-storyteller-card-dragging'));
     await new Promise((resolve) => setTimeout(resolve));
     pressKey('ArrowRight', document, { code: 'ArrowRight' });

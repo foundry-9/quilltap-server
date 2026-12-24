@@ -57,8 +57,8 @@ export const DEFAULT_TOAST_DURATIONS: Record<ToastType, number | 'sticky'> = {
   error: 'sticky',
 }
 
-/** At most this many toasts show at once. */
-export const MAX_VISIBLE_TOASTS = 5
+/** At most this many toasts show at once, held or not: a new one always takes the place of an older. */
+export const MAX_VISIBLE_TOASTS = 3
 
 /** One toast on the list. A renderer reads `id`, `message`, `type` and `action`. */
 export interface ToastEntry {

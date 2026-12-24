@@ -2,7 +2,6 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, output, si
 
 import { copyImageToClipboard } from '@/lib/clipboard-utils';
 import { formatMessageTime } from '@/lib/format-time';
-import { apiErrorMessage } from '@/lib/query/fetcher';
 import type { RouteAttempt } from '@/lib/schemas/chat.types';
 import { getAvatarSrc, type AvatarImageSource } from '@/lib/ui/avatar';
 import { copyText } from '@/lib/ui/copy-text';
@@ -22,7 +21,6 @@ import { Icon } from '../../ui/icon';
 import { RouteTrailBadge } from '../../ui/route-trail-badge';
 import { ToastService } from '../../ui/toast.service';
 import { DeletedImagePlaceholder } from '../library/deleted-image-placeholder';
-import { StoredFileDelete } from '../library/stored-file-delete';
 import { ToolThumbnail } from './tool-thumbnail';
 
 /** A TOOL message, as far as its card reads it. */
@@ -221,7 +219,7 @@ export interface ToolMessageAuthor extends AvatarImageSource {
                         [imageId]="picture.id"
                         [filename]="picture.filename"
                         placeholderClass="w-20 h-20 !p-2"
-                        (cleanedUp)="letGo(picture.id, picture.filename)"
+                        (cleanedUp)="letGo(picture.id)"
                       />
                     } @else {
                       <qt-tool-thumbnail [picture]="picture" (opened)="pictureOpened.emit($event)" (lost)="mark($event)" />
@@ -256,12 +254,13 @@ export class ToolMessage {
   readonly attachmentDeleted = output<string>();
 
   private readonly toasts = inject(ToastService);
-  private readonly deletes = inject(StoredFileDelete);
   private readonly imagesHidden = inject(IMAGES_HIDDEN);
 
   protected readonly requestOpen = signal(false);
   protected readonly responseOpen = signal(false);
   protected readonly missing = signal<ReadonlySet<string>>(new Set());
+  /** Let go of here, and still in the message until it is read again. */
+  private readonly gone = signal<ReadonlySet<string>>(new Set());
 
   protected readonly tool = computed(() => readToolResult(this.message().content));
   protected readonly notice = computed(
@@ -272,7 +271,7 @@ export class ToolMessage {
   );
   protected readonly isPicture = computed(() => this.tool().toolName === 'generate_image');
   protected readonly pictures = computed(() =>
-    (this.message().attachments ?? []).filter((file) => file.mimeType.startsWith('image/')),
+    (this.message().attachments ?? []).filter((file) => file.mimeType.startsWith('image/') && !this.gone().has(file.id)),
   );
   protected readonly whisper = computed(() => !!this.message().targetParticipantIds?.length);
   protected readonly authorPicture = computed(() => (this.imagesHidden() ? null : getAvatarSrc(this.author())));
@@ -302,14 +301,9 @@ export class ToolMessage {
     else this.toasts.error('Failed to copy image');
   }
 
-  protected async letGo(pictureId: string, filename: string): Promise<void> {
-    try {
-      // A picture still in use is listed in a confirmation first.
-      if ((await this.deletes.request(`/api/v1/chat-files/${pictureId}`, filename)) === 'kept') return;
-      this.missing.update((lost) => new Set([...lost].filter((id) => id !== pictureId)));
-      this.attachmentDeleted.emit(pictureId);
-    } catch (error) {
-      this.toasts.error(apiErrorMessage(error, 'Failed to delete attachment'));
-    }
+  /** The placeholder has deleted it, by the one route that knows every picture (`/api/v1/images/<id>`). */
+  protected letGo(pictureId: string): void {
+    this.gone.update((gone) => new Set(gone).add(pictureId));
+    this.attachmentDeleted.emit(pictureId);
   }
 }

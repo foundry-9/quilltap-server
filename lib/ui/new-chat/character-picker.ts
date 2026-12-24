@@ -29,8 +29,8 @@ export function pickerListHeightPx(characters: readonly Character[], selectedCou
  */
 export function pickerCharacters(characters: readonly Character[], searchQuery: string): Character[] {
   let result: readonly Character[] = characters
-  if (searchQuery.trim()) {
-    const q = searchQuery.toLowerCase()
+  const q = searchQuery.trim().toLowerCase()
+  if (q) {
     result = result.filter(
       (c) => c.name.toLowerCase().includes(q) || (c.title?.toLowerCase().includes(q) ?? false)
     )

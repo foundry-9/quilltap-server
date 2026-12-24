@@ -120,7 +120,7 @@ export function applyStateEdit(own: State, shown: State, edited: State): Record<
       <ng-container qtModalFooter>
         <div class="flex justify-between gap-2">
           <div>
-            @if (hasState()) {
+            @if (resettable()) {
               <button type="button" class="qt-button qt-button-secondary hover:qt-text-destructive" [disabled]="busy()" (click)="reset()">
                 {{ resetting() ? 'Resetting...' : 'Reset State' }}
               </button>
@@ -176,6 +176,10 @@ export class StateEditor {
   protected readonly resetting = signal(false);
   protected readonly busy = computed(() => this.query.isPending() || this.saving() || this.resetting());
   protected readonly hasState = computed(() => Object.keys(this.state()).length > 0 || this.unreadable() !== null);
+  /** A chat's reset empties the chat alone, so what it only inherits is nothing to reset. */
+  protected readonly resettable = computed(() =>
+    this.isChat() ? Object.keys(this.answer()?.chatState ?? EMPTY).length > 0 : this.hasState(),
+  );
   /** The unreadable file as it was found is the only copy of what it holds: it is not saved until it is changed. */
   protected readonly untouched = computed(() => this.draft.value() === this.unreadable()?.raw);
 

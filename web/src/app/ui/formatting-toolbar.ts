@@ -39,6 +39,7 @@ import type { NarrationDelimiters, TemplateDelimiter } from '@/lib/schemas/templ
 
 import { injectRoleplayTemplates } from '../data/profiles';
 import { CharPickerPanel } from '../editor/char-insert/char-picker-panel';
+import { CharRecents } from './char-recents';
 import { Icon } from './icon';
 import { Tooltip } from './tooltip';
 
@@ -68,7 +69,7 @@ import { Tooltip } from './tooltip';
       >{{ glyph() }}</button>
     </qt-tooltip>
     @if (open()) {
-      <qt-char-picker-panel [profile]="profile()" [editor]="editor()" [toggle]="button" (closed)="open.set(false)" />
+      <qt-char-picker-panel [profile]="profile()" [editor]="editor()" [toggle]="button" (picked)="picked.emit($event)" (closed)="open.set(false)" />
     }
   `,
 })
@@ -79,9 +80,12 @@ export class CharPickerButton {
   readonly glyph = input.required<string>();
   readonly tip = input.required<string>();
   readonly name = input.required<string>();
-  /** The editor the pick is inserted into. */
+  /** The editor the pick is inserted into; null where the owner inserts on `picked`. */
   readonly editor = input.required<LexicalEditor | null>();
   readonly disabled = input(false);
+
+  /** A character was picked; carries it. */
+  readonly picked = output<string>();
 
   protected readonly open = signal(false);
 }
@@ -188,16 +192,18 @@ export class CharPickerButton {
       glyph="☺"
       tip="Insert emoji (or type \`:\` and a name)"
       name="Insert emoji"
-      [editor]="editor()"
+      [editor]="showSource() ? null : editor()"
       [disabled]="editingDisabled()"
+      (picked)="insertInSource($event, emoji)"
     />
     <qt-char-picker-button
       [profile]="unicode"
       glyph="Ω"
       tip="Insert a symbol (or type \`\\\` and a name)"
       name="Insert a symbol"
-      [editor]="editor()"
+      [editor]="showSource() ? null : editor()"
       [disabled]="editingDisabled()"
+      (picked)="insertInSource($event, unicode)"
     />
 
     @if (sourceToggle()) {
@@ -281,6 +287,8 @@ export class FormattingToolbar {
     this.roleplayTemplateId() && this.templates.isLoading() ? [] : toolbarDelimiters(this.narrationDelimiters(), this.template()?.delimiters),
   );
 
+  private readonly recents = inject(CharRecents);
+
   constructor() {
     const element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
@@ -325,6 +333,15 @@ export class FormattingToolbar {
   protected delimit(delimiter: TemplateDelimiter): void {
     if (this.editSource((textarea) => delimitSource(sourceState(textarea), delimiter))) return;
     this.editRich((editor) => editor.dispatchCommand(APPLY_DELIMITER_COMMAND, delimiter));
+  }
+
+  /** A pick over the source view goes in at its caret, over what is selected. Over the rich editor the panel has put it in already. */
+  protected insertInSource(char: string, profile: CharProfile): void {
+    const inserted = this.editSource((textarea) => {
+      const { value, start, end } = sourceState(textarea);
+      return { value: value.slice(0, start) + char + value.slice(end), cursor: start + char.length };
+    });
+    if (inserted) this.recents.record(profile, char);
   }
 
   /** Run a button on the source view's text. False when the source view is not showing. */

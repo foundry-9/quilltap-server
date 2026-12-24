@@ -16,12 +16,13 @@ A few terms first. A **provider** is a company or program that runs AI models, s
 
 On first run there is also a shorter route. **Take the Express Route** on the **Set Up Your Profile** screen opens Quick Setup, one page that takes a name, your keys and a chat model and creates the basic profiles for you. It skips this wizard. [Getting Started with Quilltap](startup-wizard.md) describes it.
 
-**Later, from Settings.** Open **Settings**, stay in the **Connections** group, and click the **AI Stack Setup Wizard** card. The Providers card also has an **Open the Setup Wizard** button. When you open it this way, the wizard fills in your current setup so you do not start from scratch.
+**Later, from Settings.** Open **Settings**, stay in the **Connections** group, and click the **AI Stack Setup Wizard** card. The Providers card also has an **Open the Setup Wizard** button. When you open it this way, the wizard fills in your current setup so you do not start from scratch. Every provider you have a key for or already use is selected, including local servers such as Ollama, with the address you saved.
 
 When you save from Settings, Quilltap changes only what you changed:
 
 - A profile you did not touch stays as it is.
 - A profile whose model you changed is updated in place, not duplicated.
+- If you validate a new key or a new address for a provider, the profiles the wizard shows for that provider switch to it, even if you keep the same models.
 - A provider that had no profile gets a new one.
 
 On the first step, **Back** returns you to Settings. If you leave without saving, nothing changes.
@@ -54,7 +55,7 @@ For each selected provider that needs a key, paste the key and click **Validate*
 - Wizard-created keys are labeled "(Setup Wizard)" followed by the provider name, for example "Anthropic (Setup Wizard)". You can rename them later in **Settings**.
 - If you change a key or an address after validating, the check disappears and **Next** stays greyed out until you validate again.
 
-A provider that runs on your machine, such as Ollama, needs no key. It needs an address instead. The default for Ollama is `http://localhost:11434`. The **llama.cpp** provider is for a `llama-server` you run yourself: its default address is `http://localhost:9931`, and its key is optional. The **OpenAI-Compatible** provider needs an address and makes the key optional, so you can use it for local servers such as LM Studio.
+A provider that runs on your machine, such as Ollama, needs no key. It needs an address instead, and you click **Validate** to check that Quilltap can reach it before you go on. The default for Ollama is `http://localhost:11434`. The **llama.cpp** provider is for a `llama-server` you run yourself: its default address is `http://localhost:9931`, and its key is optional. The **OpenAI-Compatible** provider needs an address and makes the key optional, so you can use it for local servers such as LM Studio.
 
 When you reopen the wizard from Settings, a key you already have shows as dots. Leave it alone and click **Re-validate** to test the stored key without changing it.
 
@@ -75,9 +76,9 @@ This step has two parts.
 
 Embeddings are what let a character find the right memory in the Commonplace Book (a character's long-term memory). Choose an embedding provider and a model, or choose **Built-in (TF-IDF)**, which is free and needs no key. The Built-in option matches by shared words rather than by meaning, so it is less precise. The wizard shows the number of dimensions of the model you choose. This is only a size, and you do not need to act on it.
 
-Choosing **Built-in (TF-IDF)** here does not create anything, and it does not need to. On first run Quilltap already creates an embedding profile named **Built-in TF-IDF** and makes it the default, and the wizard leaves it as it is. If you choose a model from a real provider instead, the wizard creates a profile for it and makes it the default. Embedding calls to a real provider are paid, but they are small.
+Choosing **Built-in (TF-IDF)** makes the built-in embedding profile your default. On first run Quilltap already creates that profile, named **Built-in TF-IDF**, and makes it the default, so the wizard then has nothing to change. If your default is another embedding profile, choosing Built-in here switches back to the built-in one, and Quilltap redoes its memory-search data in the background. If you choose a model from a real provider instead, the wizard creates a profile for it and makes it the default. Embedding calls to a real provider are paid, but they are small.
 
-You can click **Skip** and set up embeddings later. See [Embedding Profiles](embedding-profiles.md).
+If you pick a provider but no model, the step counts as skipped. You can also click **Skip** and set up embeddings later; your current embedding profile stays as it is. See [Embedding Profiles](embedding-profiles.md).
 
 ## Step 5: Images (Optional)
 

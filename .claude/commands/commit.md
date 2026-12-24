@@ -48,7 +48,7 @@ What counts as documentation is [`scripts/docs-only.sh`](../../scripts/docs-only
 
     - `npm run lint` - this must run for all the source. Fix all warnings and errors that you find, regardless of whether you think you caused them.
     - `npx tsc`
-    - `npm run typecheck:tests` - the type-check of `__tests__/` and `scripts/` against its baseline, which may only shrink. If it says the baseline is stale, run `npm run typecheck:tests -- --update` and commit the baseline.
+    - `npm run typecheck:tests` - the type-check of `__tests__/`, `scripts/`, `web/e2e/` and `web/scripts/` against its baseline, which may only shrink. If it says the baseline is stale, run `npm run typecheck:tests -- --update` and commit the baseline.
     - `npm run test:unit` - this must run for all the testable source. Fix all test failures, regardless of whether you think you caused them.
     - `npm run test:integration` - the real-SQLite suites, migrations among them.
     - `npm run build:web` and `npm run test:web` - the Angular app (`web/`): its build, which is its type-check, and its unit specs. Run both when the commit changes `web/`, `angular.json`, or a `lib/` module the app imports.

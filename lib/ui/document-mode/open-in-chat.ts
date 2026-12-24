@@ -10,7 +10,8 @@
  *     `chatDocumentId` so the editor is visible immediately (`openTab`
  *     de-dupes, so the Salon's own tab reconciliation is a no-op afterwards).
  *  3. Dispatch `qtap-document-opened` so a mounted Salon reconciles its open-
- *     document set and focuses the new pane without a manual refresh.
+ *     document set, takes the mode and focuses the new pane without a manual
+ *     refresh.
  *
  * In-chat opens are chat-visible **on purpose** — the Librarian announces the
  * open and every later save, exactly as for a picker-opened document. The
@@ -56,11 +57,12 @@ export async function openDocumentInChat(
   params: OpenDocumentInChatParams,
   deps: OpenDocumentInChatDeps = {},
 ): Promise<void> {
+  const mode = params.mode ?? 'split'
   const data = await openDocumentForChat(chatId, {
     filePath: params.filePath,
     scope: params.scope,
     mountPoint: params.mountPoint ?? undefined,
-    mode: params.mode ?? 'split',
+    mode,
   })
 
   deps.openTab?.(
@@ -75,7 +77,7 @@ export async function openDocumentInChat(
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('qtap-document-opened', {
-      detail: { chatId, chatDocumentId: data.document.id },
+      detail: { chatId, chatDocumentId: data.document.id, mode },
     }))
   }
 }

@@ -25,7 +25,8 @@ export function restoredChatIds(restored: readonly WorkspaceTab[] | null): strin
     if (id) ids.add(id)
   }
   // The route answers at most 200 ids at a time; a layout with more chat
-  // tabs than that is checked only in part.
+  // tabs than that is checked only in part, and `deadChatTabIds` leaves the
+  // unchecked ones open.
   return [...ids].slice(0, MAX_CHECKED)
 }
 
@@ -35,21 +36,23 @@ export function existingChatsUrl(chatIds: readonly string[]): string {
 }
 
 /**
- * The restored tabs to close, in order, given the chats that exist: the top
- * of each chain first (a child tab goes with its Salon tab), then any child
- * left.
+ * The restored tabs to close, in order, given the server's answer for
+ * {@link restoredChatIds}: the top of each chain first (a child tab goes with
+ * its Salon tab), then any child left. A chat past the 200 asked about is not
+ * known to be gone, so its tabs stay.
  */
 export function deadChatTabIds(restored: readonly WorkspaceTab[] | null, existingIds: readonly string[]): string[] {
-  const existing = new Set(existingIds)
+  const gone = new Set(restoredChatIds(restored))
+  for (const id of existingIds) gone.delete(id)
   const out: string[] = []
   for (const tab of restored ?? []) {
     const chatId = chatIdOfTab(tab)
     // A child tab goes with its Salon tab; close only the top of each chain.
-    if (chatId && !existing.has(chatId) && !tab.parentTabId) out.push(tab.id)
+    if (chatId && gone.has(chatId) && !tab.parentTabId) out.push(tab.id)
   }
   for (const tab of restored ?? []) {
     const chatId = chatIdOfTab(tab)
-    if (chatId && !existing.has(chatId) && tab.parentTabId) out.push(tab.id)
+    if (chatId && gone.has(chatId) && tab.parentTabId) out.push(tab.id)
   }
   return out
 }

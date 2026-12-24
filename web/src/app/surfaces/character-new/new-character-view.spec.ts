@@ -125,6 +125,36 @@ describe('NewCharacterView', () => {
     expect(bed.toasts()).toEqual(['1 wardrobe item created']);
   });
 
+  it('asks before its tab closes on anything typed, and not on nothing (#811)', async () => {
+    const guards = vi.spyOn(WorkspaceService.prototype, 'registerCloseGuard');
+    const bed = await open();
+    const [tab, guard] = guards.mock.calls.at(-1)!;
+    expect(tab).toBe('tab-aurora');
+    const asked = answerConfirmations(false);
+    expect(await guard()).toBe(true);
+    expect(asked).not.toHaveBeenCalled();
+
+    bed.write('Identity', 'The ferry keeper.');
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(await guard()).toBe(false);
+    asked.mockResolvedValue(true);
+    expect(await guard()).toBe(true);
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
+
+  it('says how much of the wardrobe did not save (#811)', async () => {
+    const bed = await open({ ...MADE, 'POST /api/v1/characters/n1/wardrobe': () => jsonResponse({ error: 'The press is full.' }, 500) });
+    button('AI Wizard').click();
+    await bed.until(() => expect(dialog()).not.toBeNull());
+    const wizard = bed.fixture.debugElement.query(By.directive(AiWizardModal)).componentInstance as AiWizardModal;
+    wizard.applied.emit({ name: 'Maud', wardrobeItems: [{ title: 'Oilskin', description: '', types: ['top'] }] });
+    wizard.closed.emit();
+    await bed.until(() => expect(nameField().value).toBe('Maud'));
+    bed.submit();
+    await bed.until(() => expect(bed.openTab).toHaveBeenCalled());
+    expect(bed.toasts()).toEqual(['Character created, but 1 wardrobe item could not be saved.']);
+  });
+
   it('asks before a template takes the place of a prompt already written', async () => {
     const bed = await open({
       'GET /api/v1/prompt-templates': { templates: [{ id: 't1', name: 'Plain speaker', content: 'You speak plainly.', isBuiltIn: true }] },
@@ -154,7 +184,7 @@ describe('NewCharacterView', () => {
     await bed.until(() => expect(tick('Name', dialog()!).disabled).toBe(true));
   });
 
-  it('reads as React does where React writes entities', async () => {
+  it('reads as written, entities and all', async () => {
     await open();
     const words = text(document.body);
     expect(words).toContain('Saved as their first named system prompt, “Default”. More can be added on their page.');

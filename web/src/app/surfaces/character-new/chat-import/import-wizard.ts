@@ -37,7 +37,8 @@ const STEP_INDEX: Record<ImportStep, number> = { 'file-select': 0, analyzing: 0,
  * Chat.
  *
  * Mount it with `@if`. A mapping that was changed by hand asks before closing
- * throws it away.
+ * throws it away, and Back from it keeps it for as long as the file is the same
+ * one (#811).
  *
  * @example
  * <qt-chat-import-wizard [characters]="characters()" [profiles]="profiles()"
@@ -50,6 +51,7 @@ const STEP_INDEX: Record<ImportStep, number> = { 'file-select': 0, analyzing: 0,
   host: { class: 'contents' },
   template: `
     <qt-modal
+      #modal
       title="Import SillyTavern Chat"
       [subtitle]="'Step ' + (stepIndex() + 1) + ' of ' + steps.length"
       [showCloseButton]="true"
@@ -58,7 +60,7 @@ const STEP_INDEX: Record<ImportStep, number> = { 'file-select': 0, analyzing: 0,
       maxWidth="2xl"
       dialogClass="w-[90cqw]"
       footerClass="qt-dialog-footer-default flex-shrink-0"
-      (closed)="closed.emit()"
+      (closed)="finish()"
     >
       <qt-wizard-step-indicator [steps]="steps" [current]="stepIndex()" />
 
@@ -159,7 +161,7 @@ const STEP_INDEX: Record<ImportStep, number> = { 'file-select': 0, analyzing: 0,
       <ng-container qtModalFooter>
         @switch (step()) {
           @case ('file-select') {
-            <button type="button" class="qt-button qt-button-secondary" (click)="closed.emit()">Cancel</button>
+            <button type="button" class="qt-button qt-button-secondary" (click)="modal.requestClose()">Cancel</button>
             <button type="button" class="qt-button qt-button-primary" [disabled]="!file()" (click)="analyze()">Analyze File</button>
           }
           @case ('mapping') {
@@ -205,6 +207,8 @@ export class ChatImportWizard {
   protected readonly file = signal<File | null>(null);
   protected readonly dragActive = signal(false);
   protected readonly parsed = signal<ParseResult | null>(null);
+  /** The file `parsed` and `mappings` are of. */
+  private mappedFile: File | null = null;
   protected readonly mappings = signal<SpeakerMapping[]>([]);
   /** Someone was mapped by hand: closing asks first. */
   protected readonly mappingTouched = signal(false);
@@ -253,13 +257,18 @@ export class ChatImportWizard {
   protected async analyze(): Promise<void> {
     const file = this.file();
     if (!file) return;
-    this.step.set('analyzing');
     this.error.set(null);
+    if (file === this.mappedFile) {
+      this.step.set('mapping');
+      return;
+    }
+    this.step.set('analyzing');
     try {
       const parsed = parseSTFile(await file.text(), file.name);
       this.parsed.set(parsed);
       this.mappings.set(createDefaultMappings(parsed.speakers, this.characters().slice()));
       this.mappingTouched.set(false);
+      this.mappedFile = file;
       this.step.set('mapping');
     } catch (error) {
       const message = getErrorMessage(error, 'Failed to parse file');
@@ -276,9 +285,7 @@ export class ChatImportWizard {
 
   protected back(): void {
     this.step.set('file-select');
-    this.parsed.set(null);
-    this.mappings.set([]);
-    this.mappingTouched.set(false);
+    this.error.set(null);
   }
 
   protected async import(): Promise<void> {
@@ -326,6 +333,7 @@ export class ChatImportWizard {
     }
   }
 
+  /** Every way out: once a chat was made the caller hears of it, whichever was taken. */
   protected finish(): void {
     const chat = this.chat();
     if (chat) this.imported.emit(chat.id);

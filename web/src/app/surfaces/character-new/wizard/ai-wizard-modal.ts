@@ -46,7 +46,7 @@ const STEPS: readonly WizardStep[] = [1, 2, 3, 4];
       #modal
       [headerless]="true"
       [busy]="wizard.generating()"
-      [dirty]="wizard.dirty()"
+      [dirty]="dirty()"
       maxWidth="2xl"
       dialogClass="w-full m-4"
       bodyClass="flex-1 min-h-0 flex flex-col"
@@ -133,6 +133,8 @@ export class AiWizardModal {
   readonly closed = output<void>();
 
   protected readonly wizard = inject(AiWizardStore);
+  /** There is work here that closing would lose. */
+  readonly dirty = this.wizard.dirty;
   protected readonly titles = STEP_TITLES;
   protected readonly steps = STEPS;
 

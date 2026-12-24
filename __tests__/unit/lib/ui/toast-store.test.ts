@@ -1,7 +1,7 @@
 /**
  * The toast list's rules: a lifetime per type (errors stay), holds while the
  * pointer or focus is in the region, twins restart, stable ids replace, at most
- * five show, and the region lets go once it empties.
+ * three show, and the region lets go once it empties.
  */
 
 import {
@@ -224,14 +224,21 @@ describe('the cap', () => {
     store.show('success one', { type: 'success' })
     store.show('error two', { type: 'error' })
     store.show('success two', { type: 'success' })
+    expect(texts()).toEqual(['error one', 'error two', 'success two'])
     store.show('error three', { type: 'error' })
-    store.show('error four', { type: 'error' })
-    expect(texts()).toEqual(['error one', 'error two', 'success two', 'error three', 'error four'])
+    expect(texts()).toEqual(['error one', 'error two', 'error three'])
+  })
+
+  it('holds though the pointer rests on the stack: the oldest still leaves (#849)', () => {
+    store.show('one', { type: 'success' })
+    store.setHeld({ hovered: true })
+    for (const text of ['two', 'three', 'four']) store.show(text, { type: 'success' })
+    expect(texts()).toEqual(['two', 'three', 'four'])
   })
 
   it('drops the oldest when all are sticky', () => {
-    for (const n of [1, 2, 3, 4, 5, 6]) store.show(`sticky ${n}`, { type: 'error' })
-    expect(texts()).toEqual(['sticky 2', 'sticky 3', 'sticky 4', 'sticky 5', 'sticky 6'])
+    for (const n of [1, 2, 3, 4]) store.show(`sticky ${n}`, { type: 'error' })
+    expect(texts()).toEqual(['sticky 2', 'sticky 3', 'sticky 4'])
   })
 })
 

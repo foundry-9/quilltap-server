@@ -513,6 +513,7 @@ export class WorkbenchEditor {
     const content = this.content();
     const name = this.currentName();
     const changes = this.bench.changes();
+    const mended = parseDefinitionText(content).ok;
     const guarded = expectedMtime !== null && !force;
     const result = await apiFetch<MountFileWrittenResponse>(buildMountFileItemUrl(to.mountPointId, to.path), {
       method: 'PUT',
@@ -529,6 +530,7 @@ export class WorkbenchEditor {
     this.mtime = result.mtime;
     this.savedName.set(name);
     this.savedChanges.set(changes);
+    if (mended) this.repairReason.set(null);
     this.moved.set(false);
     this.refresh();
   }

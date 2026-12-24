@@ -125,16 +125,31 @@ export async function statDocument(resolved: ResolvedPath): Promise<'file' | 'fo
 }
 
 /**
- * Whether a document is at a path. A database store answers for its documents
- * alone; on disk, anything at the path counts (a directory too). An uploaded
- * blob is not a document here — a caller about to create, copy or move a file
- * to the path asks {@link pathTaken} instead.
+ * Whether a file a link can point at is at a path: a document, or an uploaded
+ * file (a picture, a PDF). A database store answers for its documents and its
+ * uploaded files, not its folders; on disk, anything at the path counts (a
+ * directory too). An uploaded file has a link row and no document, in a
+ * database store and in a filesystem-backed one alike, so the link row answers
+ * for it. A caller about to create, copy or move a file to the path asks
+ * {@link pathTaken} instead.
  */
 export async function documentExists(resolved: ResolvedPath): Promise<boolean> {
-  if (resolved.mountType === 'database') {
-    return (await statDocument(resolved)) === 'file';
+  const occupant = await statDocument(resolved);
+  if (resolved.mountType === 'database' ? occupant === 'file' : occupant !== null) {
+    return true;
   }
-  return (await statDocument(resolved)) !== null;
+  if (!resolved.mountPointId) return false;
+  const link = await getRepositories().docMountFileLinks.findByMountPointAndPath(
+    resolved.mountPointId,
+    resolved.relativePath,
+  );
+  const uploaded = link?.fileType === 'blob';
+  logger.debug('documentExists: no document at the path; asked the link row for an uploaded file', {
+    mountPointId: resolved.mountPointId,
+    relativePath: resolved.relativePath,
+    uploaded,
+  });
+  return uploaded;
 }
 
 /**

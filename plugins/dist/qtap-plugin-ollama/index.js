@@ -703,6 +703,13 @@ var NUM_CTX_CEILING = 16384;
 var NUM_CTX_FALLBACK = 8192;
 var numCtxCache = /* @__PURE__ */ new Map();
 var numCtxInflight = /* @__PURE__ */ new Map();
+function refusalReason(body, fallback) {
+  const error = body?.error;
+  if (!error) return fallback;
+  if (typeof error === "string") return error;
+  const message = error.message;
+  return typeof message === "string" && message ? message : JSON.stringify(error);
+}
 var OllamaEmbeddingProvider = class {
   constructor(baseUrl) {
     this.baseUrl = baseUrl || "http://localhost:11434";
@@ -752,7 +759,7 @@ var OllamaEmbeddingProvider = class {
     }
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
-      const errorMessage = error.error || response.statusText;
+      const errorMessage = refusalReason(error, response.statusText);
       logger3.error("Ollama embedding failed", {
         context: "OllamaEmbeddingProvider.generateEmbedding",
         status: response.status,
@@ -798,7 +805,7 @@ var OllamaEmbeddingProvider = class {
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
-      const errorMessage = error.error || response.statusText;
+      const errorMessage = refusalReason(error, response.statusText);
       logger3.error("Ollama embedding failed (legacy endpoint)", {
         context: "OllamaEmbeddingProvider.generateEmbeddingLegacy",
         status: response.status,

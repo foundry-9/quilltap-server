@@ -39,6 +39,10 @@ describe('parseFrontmatter', () => {
     expect(content).toBe('# Body')
   })
 
+  it('reads an empty list as empty, and drops a trailing comma', () => {
+    expect(parseFrontmatter('---\nnone: []\nblank: [ ]\nsome: [a, b,]\n---\n').data).toEqual({ none: [], blank: [], some: ['a', 'b'] })
+  })
+
   it.each(['# No frontmatter\n---\n', '---\nnever closed'])('leaves %j as it is', (text) => {
     expect(parseFrontmatter(text)).toEqual({ data: {}, content: text })
   })
@@ -83,6 +87,14 @@ describe('findFileByName', () => {
     ['chart.png', 'Chart.png'],
   ])('finds %s', (name, found) => {
     expect(findFileByName(files, name)?.originalFilename).toBe(found)
+  })
+
+  it('prefers the very name to one that needs an extension or another case', () => {
+    const near = [file('notes.markdown'), file('notes.md'), file('Notes'), file('notes')]
+    expect(findFileByName(near, 'notes')?.originalFilename).toBe('notes')
+    expect(findFileByName(near.slice(0, 3), 'notes')?.originalFilename).toBe('Notes')
+    expect(findFileByName(near.slice(0, 2), 'notes')?.originalFilename).toBe('notes.md')
+    expect(findFileByName([file('MAP.md'), file('map.md')], 'map.md')?.originalFilename).toBe('map.md')
   })
 
   it('does not drop an extension that is not Markdown', () => {

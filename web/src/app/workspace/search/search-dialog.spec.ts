@@ -462,7 +462,7 @@ describe('qt-search-dialog', () => {
 
   // The opening search runs whenever no search is on screen, so clearing the
   // box brings the opening term's results back.
-  it('searches the opening term again once the box is cleared, as React does', async () => {
+  it('searches the opening term again once the box is cleared', async () => {
     await start({ [`GET /api/v1/ui/search?q=lamp&types=${ALL}&perType=5`]: PREVIEW }, (h) => {
       h.initialQuery.set('lamp');
       h.open.set(true);

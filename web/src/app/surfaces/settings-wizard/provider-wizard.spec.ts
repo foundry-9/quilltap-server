@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 
 import { clearBody, settle } from '../../testing/dom';
-import { button, EMPTY_CONFIG, maybeButton, mountWizard } from './spec-kit';
+import { button, EMPTY_CONFIG, field, maybeButton, mountWizard } from './spec-kit';
 import { ProviderWizard } from './provider-wizard';
 
 @Component({
@@ -108,6 +108,33 @@ describe('ProviderWizard', () => {
     await press('Next');
     await says('Embeddings Skipped');
     await says('Widgetworks — widget-large');
+  });
+
+  it('in Settings, starts from a local server in use, its address shown and proved; a refused save is told once (#809)', async () => {
+    const { element, press, says, until, type } = mountWizard(SettingsHost, {
+      routes: {
+        ...EMPTY_CONFIG,
+        ...MODELS,
+        'GET /api/v1/connection-profiles': {
+          profiles: [
+            { id: 'p-1', name: 'Attic', provider: 'GADGETRY', apiKeyId: null, baseUrl: 'http://attic.local', modelName: 'gadget-7b', isDefault: true, isCheap: false },
+          ],
+        },
+        'PUT /api/v1/connection-profiles/p-1': () => Response.json({ error: 'The ledger is jammed' }, { status: 500 }),
+      },
+    });
+    await until(() => expect(button(element, 'Gadgetry Local').getAttribute('aria-pressed')).toBe('true'));
+    await press('Next');
+    expect(field<HTMLInputElement>(element, 'Base URL').value).toBe('http://attic.local');
+    expect(button(element, 'Next').disabled).toBe(false);
+    await type('Base URL', 'http://cellar.local');
+    expect(button(element, 'Next').disabled).toBe(true);
+    await press('Validate');
+    await says('Connection validated successfully.');
+    for (let i = 0; i < 4; i++) await press('Next');
+    await press('Save & Complete');
+    await says('The ledger is jammed');
+    expect(element.textContent?.split('The ledger is jammed')).toHaveLength(2);
   });
 
   it.each([

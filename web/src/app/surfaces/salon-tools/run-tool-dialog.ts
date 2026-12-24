@@ -3,7 +3,7 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query';
 
 import type { AvailableTool, ToolListResponse } from '@/lib/api/contract/responses/tools';
 import { jsonEqual } from '@/lib/query/draft';
-import { ApiFetchError, apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
+import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import { toolFormFields, toolFormLabels } from '@/lib/tools/operator-form/fields';
 import type { ToolFormChoices } from '@/lib/tools/operator-form/types';
@@ -12,6 +12,7 @@ import { cleanArgs, runBuiltInTool } from '@/lib/ui/salon/run-tool-request';
 import { buildArguments, isObjectValid, schemaDefaults } from '@/lib/ui/salon/run-tool-schema';
 
 import { Autofocus } from '../../ui/autofocus';
+import { ErrorAlert } from '../../ui/error-alert';
 import { Icon } from '../../ui/icon';
 import { Modal, ModalFooter } from '../../ui/modal';
 import { Spinner } from '../../ui/spinner';
@@ -42,7 +43,7 @@ let nextRunToolId = 0;
 @Component({
   selector: 'qt-run-tool-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AgentRunLog, Autofocus, Icon, Modal, ModalFooter, SchemaForm, Spinner],
+  imports: [AgentRunLog, Autofocus, ErrorAlert, Icon, Modal, ModalFooter, SchemaForm, Spinner],
   host: { class: 'contents' },
   template: `
     <qt-modal [title]="tool() ? 'Run Tool: ' + tool()!.name : 'Run Tool'" maxWidth="xl" [showCloseButton]="true" [dirty]="dirty()" (closed)="dialog.close()">
@@ -149,7 +150,11 @@ let nextRunToolId = 0;
               </div>
             </div>
           } @empty {
-            <p class="text-sm qt-text-secondary text-center py-4">{{ search() ? 'No tools match your search.' : 'No tools available.' }}</p>
+            @if (unread(); as reason) {
+              <qt-error-alert [message]="reason" retryable (retried)="load()" />
+            } @else {
+              <p class="text-sm qt-text-secondary text-center py-4">{{ search() ? 'No tools match your search.' : 'No tools available.' }}</p>
+            }
           }
         </div>
       }
@@ -188,6 +193,8 @@ export class RunToolDialog {
   protected readonly id = `qt-run-tool-${++nextRunToolId}`;
   protected readonly loading = signal(true);
   private readonly tools = signal<readonly AvailableTool[]>([]);
+  /** Why the list could not be read, when it could not. */
+  protected readonly unread = signal<string | null>(null);
   protected readonly search = signal('');
   protected readonly tool = signal<AvailableTool | null>(null);
   protected readonly values = signal<Record<string, unknown>>({});
@@ -291,8 +298,10 @@ export class RunToolDialog {
   }
 
   /** Read afresh at each opening, into the entry the composer's `/` menu reads. */
-  private async load(): Promise<void> {
+  protected async load(): Promise<void> {
     const chatId = this.session.chatId();
+    this.loading.set(true);
+    this.unread.set(null);
     try {
       const answer = await this.queryClient.fetchQuery({
         queryKey: queryKeys.tools.byChat(chatId),
@@ -308,9 +317,7 @@ export class RunToolDialog {
       else if (tool.available === false) this.toasts.error(tool.unavailableReason || `"${tool.name}" is not available in this chat`);
       else this.choose(tool);
     } catch (error) {
-      // A refusal that answered in JSON leaves an empty list and no toast.
-      if (error instanceof ApiFetchError && error.info !== undefined) return;
-      this.toasts.error('Failed to load available tools');
+      this.unread.set(`The list of tools could not be read. ${apiErrorMessage(error, '')}`.trim());
     } finally {
       this.loading.set(false);
     }

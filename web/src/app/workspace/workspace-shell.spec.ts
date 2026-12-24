@@ -7,7 +7,7 @@ import axe from 'axe-core';
 import { clearBody, nextFrame, pressKey, settle } from '../testing/dom';
 import { configureQueryTestBed, createTestQueryClient, routedFetch } from '../testing/query-harness';
 import { shellDoors } from '../testing/doors';
-import { fakeSession, layoutKey, REACT_SAVED_LAYOUT, type FakeSession } from '../testing/workspace';
+import { fakeSession, layoutKey, SAVED_LAYOUT, type FakeSession } from '../testing/workspace';
 import { ToastRegion } from '../ui/toast-region';
 import { HelpChatDoor } from './doors';
 import { WorkspaceShell } from './workspace-shell';
@@ -147,7 +147,7 @@ describe('WorkspaceShell', () => {
     });
 
     it('opens a layout saved by React, and names the tab in front in the address and the title', async () => {
-      await render({ saved: REACT_SAVED_LAYOUT });
+      await render({ saved: SAVED_LAYOUT });
       expect(tabs()).toEqual(['Home', 'Characters · Aurora', 'Settings · The Foundry', 'About*']);
       expect(window.location.pathname + window.location.search).toBe('/workspace?open=about');
       expect(document.title).toBe('About — Quilltap');
@@ -201,7 +201,7 @@ describe('WorkspaceShell', () => {
 
   describe('axe', () => {
     it('passes at rest', async () => {
-      await render({ saved: REACT_SAVED_LAYOUT });
+      await render({ saved: SAVED_LAYOUT });
       await audit('at rest');
     }, 60_000);
 
@@ -229,7 +229,7 @@ describe('WorkspaceShell', () => {
     }, 60_000);
 
     it('passes with the workspace split', async () => {
-      await render({ saved: REACT_SAVED_LAYOUT });
+      await render({ saved: SAVED_LAYOUT });
       TestBed.inject(WorkspaceService).splitTo('tab-about', 'right');
       await drawn();
       expect(one('[role="separator"]')).not.toBeNull();
@@ -238,7 +238,7 @@ describe('WorkspaceShell', () => {
 
     it('passes at a phone\'s width, with the drawer closed and open', async () => {
       narrow = true;
-      await render({ saved: REACT_SAVED_LAYOUT });
+      await render({ saved: SAVED_LAYOUT });
       expect(one('#main-navigation-drawer')!.hasAttribute('inert')).toBe(true);
       await audit('narrow: the drawer closed');
 

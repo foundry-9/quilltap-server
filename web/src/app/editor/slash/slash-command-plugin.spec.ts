@@ -187,7 +187,7 @@ describe('slashCommandPlugin', () => {
       expect(opens).toEqual([true, false])
     })
 
-    it('draws each row as React does: the command and its name, where it comes from, its icon', async () => {
+    it('draws each row: the command and its name, where it comes from, its icon', async () => {
       const h = mount()
       await openMenu(h, '/atta')
 

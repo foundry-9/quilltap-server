@@ -81,7 +81,12 @@ EXPOSE 3000
 ENV QUILLTAP_HOST="0.0.0.0"
 
 ENTRYPOINT ["entrypoint.sh"]
-CMD ["npm", "run", "dev"]
+# What `npm run dev` runs, without npm in front. As the container's first
+# process npm ends on `docker stop` without passing the signal on: the
+# container exited 1 and the server was killed before it could close its
+# databases and release the instance lock (#863). The supervisor passes
+# SIGTERM to the server and exits with its code, 0 for a clean stop.
+CMD ["node_modules/.bin/tsx", "server/dev-supervisor.ts"]
 
 # Build stage
 FROM build-base AS builder

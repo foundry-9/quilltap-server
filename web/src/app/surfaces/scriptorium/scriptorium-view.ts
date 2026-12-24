@@ -91,14 +91,18 @@ import { StoreDetail } from './store-detail';
           </div>
         }
 
-        <qt-create-store-dialog [open]="creating()" (submitted)="create($event)" (closed)="creating.set(false)" />
+        @if (creating()) {
+          <qt-create-store-dialog (submitted)="create($event)" (closed)="creating.set(false)" />
+        }
         @if (editing(); as store) {
           <qt-edit-store-dialog [store]="store" (submitted)="update(store.id, $event)" (closed)="editing.set(null)" />
         }
         @if (converting(); as store) {
           <qt-convert-store-dialog [store]="store" (confirmed)="convert(store.id)" (closed)="converting.set(null)" />
         }
-        <qt-deconvert-store-dialog [store]="deconverting()" (confirmed)="deconvert($event)" (closed)="deconverting.set(null)" />
+        @if (deconverting(); as store) {
+          <qt-deconvert-store-dialog [store]="store" (confirmed)="deconvert(store.id, $event)" (closed)="deconverting.set(null)" />
+        }
       </div>
     }
   `,
@@ -150,10 +154,8 @@ export class ScriptoriumView {
     await this.data.convertStore(id);
   }
 
-  protected async deconvert(targetPath: string): Promise<void> {
-    const store = this.deconverting();
-    if (!store) return;
+  protected async deconvert(id: string, targetPath: string): Promise<void> {
     this.deconverting.set(null);
-    await this.data.deconvertStore(store.id, targetPath);
+    await this.data.deconvertStore(id, targetPath);
   }
 }

@@ -32,6 +32,7 @@ test('the store list and its dialogs', async ({ page, instance }) => {
   await making.getByRole('radio', { name: /^Database-backed/ }).check();
   await audit(page, 'making a database store', KNOWN);
   await page.keyboard.press('Escape');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).click();
   await expect(making).toBeHidden();
 
   await folder.getByRole('button', { name: 'Edit document store' }).click();

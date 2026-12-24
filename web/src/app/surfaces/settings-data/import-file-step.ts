@@ -3,12 +3,13 @@ import { ChangeDetectionStrategy, Component, input, output, signal } from '@angu
 import { formatBytes } from '@/lib/utils/format-bytes';
 
 import { ActivateOnKey } from '../../ui/activate-on-key';
+import { ErrorBox } from './error-box';
 
 /** Choose the `.qtap` file, from the browse dialog or a drop. */
 @Component({
   selector: 'qt-import-file-step',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ActivateOnKey],
+  imports: [ActivateOnKey, ErrorBox],
   host: { class: 'contents' },
   template: `
     <div class="space-y-4">
@@ -53,11 +54,17 @@ import { ActivateOnKey } from '../../ui/activate-on-key';
           <p class="qt-text-small qt-text-secondary mt-1">{{ size(chosen.size) }}</p>
         </div>
       }
+
+      @if (error(); as message) {
+        <qt-data-error-box [message]="message" />
+      }
     </div>
   `,
 })
 export class ImportFileStep {
   readonly selectedFile = input.required<File | null>();
+  /** Why the last file offered was not taken. */
+  readonly error = input.required<string | null>();
   readonly chosen = output<File>();
 
   protected readonly dragActive = signal(false);

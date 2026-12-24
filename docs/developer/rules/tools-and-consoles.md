@@ -64,7 +64,7 @@ Read before adding or changing a tool in `lib/tools/`, a tool executor entry poi
 
 ## Tool loops before a chat exists: `mountPool`
 
-**A tool loop that must see "what this chat could see" before the chat exists** passes a `mountPool` built by `resolveScenarioBuilderMountPool` (`lib/scenario-builder/mount-pool.ts`), never `operatorSurface` — the executor refuses a context carrying both. The pool puts the cast's vaults in the *participant* tier; flatten it with `includeParticipants: true` and never `includeCharacterTier: false`, which drops the participant tier with it. Non-persisting tool loops (Brahma-as-Carina, the Scenario Builder, Atlas lore, the wardrobe designer, a custom tool's researched consult) run on `runOneShotToolLoop` (`lib/services/agent-loop/one-shot-loop.ts`); a new one calls it rather than copying the loop, and hands it a live stream's controller or an agent run's (below).
+**A tool loop that must see "what this chat could see" before the chat exists** passes a `mountPool` built by `resolveScenarioBuilderMountPool` (`lib/scenario-builder/mount-pool.ts`), never `operatorSurface` — the executor refuses a context carrying both. The pool puts the cast's vaults in the *participant* tier; flatten it with `flattenTierPool(pool, { includeParticipants: true })` (`lib/mount-index/reach.ts`); without the option the participant tier is left out. Non-persisting tool loops (Brahma-as-Carina, the Scenario Builder, Atlas lore, the wardrobe designer, a custom tool's researched consult) run on `runOneShotToolLoop` (`lib/services/agent-loop/one-shot-loop.ts`); a new one calls it rather than copying the loop, and hands it a live stream's controller or an agent run's (below).
 
 ## No silent tool loop: a stream, or an agent run
 

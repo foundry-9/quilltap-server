@@ -19,9 +19,8 @@ import { Modal, ModalTitle } from '../../ui/modal';
       <qt-modal-title titleClass="qt-dialog-title mb-4">Convert &ldquo;{{ store().name }}&rdquo; to Database-Backed Storage</qt-modal-title>
 
       <div class="space-y-3 mb-5">
-        <!-- No space round the path: its own margin parts it from the words. -->
         <p class="qt-text-small">
-          Every file currently indexed in this document store will be read from<code class="mx-1 rounded qt-bg-muted px-1.5 py-0.5 text-xs">{{ store().basePath }}</code>and stored inside the encrypted mount-index database.
+          Every file currently indexed in this document store will be read from <code class="rounded qt-bg-muted px-1.5 py-0.5 text-xs">{{ store().basePath }}</code> and stored inside the encrypted mount-index database.
         </p>
 
         <ul class="list-disc pl-5 qt-text-small space-y-1">

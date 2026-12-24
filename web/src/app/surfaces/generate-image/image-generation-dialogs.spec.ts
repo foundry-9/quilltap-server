@@ -1,7 +1,7 @@
 import { ApplicationRef, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
-import { clearBody } from '../../testing/dom';
+import { clearBody, pressKey, pressMouse } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient, jsonResponse, type RouteAnswer } from '../../testing/query-harness';
 import { ImageGenerationDoor } from '../library/doors';
 import { ImageUploadDialog } from '../library/image-upload-dialog';
@@ -103,6 +103,30 @@ describe('ImageGenerationDialogs', () => {
     expect(made).toEqual([null]);
     void service.open();
     await until(() => expect(field<HTMLTextAreaElement>('Prompt')?.value).toBe(''));
+  });
+
+  it('asks before Escape throws a typed prompt away, and ignores the backdrop', async () => {
+    const { made } = await open();
+    type('half a thought');
+    await until(() => expect(dialog()).not.toBeNull());
+    pressMouse(document.querySelector<HTMLElement>('.qt-dialog-overlay')!);
+    pressKey('Escape');
+    await until(() => expect(button('Keep editing')).toBeDefined());
+    button('Keep editing').click();
+    await until(() => expect(button('Keep editing')).toBeUndefined());
+    expect(field<HTMLTextAreaElement>('Prompt')!.value).toBe('half a thought');
+    expect(made).toEqual([]);
+    pressKey('Escape');
+    await until(() => expect(button('Discard changes')).toBeDefined());
+    button('Discard changes').click();
+    await until(() => expect(made).toEqual([null]));
+  });
+
+  it('closes at once on Escape while nothing is typed', async () => {
+    const { made } = await open();
+    type('   ');
+    pressKey('Escape');
+    await until(() => expect(made).toEqual([null]));
   });
 
   it('sends a fixed shape instead of a size, and offers no size or aspect ratio', async () => {

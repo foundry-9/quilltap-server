@@ -36,6 +36,7 @@ function room(over: Partial<AutonomousRoomRow> = {}): AutonomousRoomRow {
     currentRunId: null,
     runStartedAt: null,
     runEndedAt: null,
+    runPausedAt: null,
     runPausedAccumMs: 0,
     runTurnsConsumed: 0,
     runTokensConsumed: 0,
@@ -74,7 +75,11 @@ describe('short forms', () => {
     [1024 ** 2, '1M'],
     [2.5 * 1024 ** 2, '2.5M'],
     [10.6 * 1024 ** 2, '11M'],
+    [1024 ** 2 - 1, '1M'],
+    [1024 ** 3 - 1, '1B'],
+    [1023 * 1024, '1023K'],
     [1024 ** 3, '1B'],
+    [2000 * 1024 ** 3, '2000B'],
     [1.5 * 1024 ** 3, '1.5B'],
     [12.4 * 1024 ** 3, '12B'],
   ])('writes %d tokens as %s', (n, words) => {
@@ -106,6 +111,14 @@ describe('timeRemainingMs', () => {
   it('stops at the end of a finished run', () => {
     const ended = room({ ...base, runState: 'stopped', runEndedAt: new Date(t0 + 4 * MIN).toISOString() })
     expect(timeRemainingMs(ended, t0 + 60 * MIN)).toBe(6 * MIN)
+  })
+
+  it('stands still while paused, and stays there if the room is stopped before it resumes', () => {
+    const paused = room({ ...base, runState: 'paused', runPausedAt: new Date(t0 + 3 * MIN).toISOString(), runPausedAccumMs: MIN })
+    expect(timeRemainingMs(paused, t0 + 5 * MIN)).toBe(8 * MIN)
+    expect(timeRemainingMs(paused, t0 + 60 * MIN)).toBe(8 * MIN)
+    const stopped = room({ ...paused, runState: 'stopped', runEndedAt: new Date(t0 + 50 * MIN).toISOString() })
+    expect(timeRemainingMs(stopped, t0 + 60 * MIN)).toBe(8 * MIN)
   })
 
   it('falls back to the clock when the end is missing or unreadable', () => {
@@ -204,6 +217,7 @@ describe('the run controls', () => {
   it('writes a run’s time, or a dash', () => {
     expect(formatTimestamp(null)).toBe('—')
     expect(formatTimestamp(T0)).toBe(new Date(T0).toLocaleString())
+    expect(formatTimestamp('soon')).toBe('soon')
   })
 })
 
@@ -230,6 +244,13 @@ describe('summarizeBudget', () => {
     expect(summarizeBudget(r)).toBe(
       `3/10 turns · ${(1200).toLocaleString()}/${(50000).toLocaleString()} tokens · 10/30 min · $0.50/$2.00 est.`,
     )
+  })
+
+  it('stands still while paused, and shows no time for a start it cannot read', () => {
+    jest.useFakeTimers({ now: t0 + 25 * MIN })
+    const paused = room({ budgetMaxWallClockMs: 30 * MIN, runStartedAt: T0, runState: 'paused', runPausedAt: new Date(t0 + 5 * MIN).toISOString() })
+    expect(summarizeBudget(paused)).toContain('5/30 min')
+    expect(summarizeBudget({ ...paused, runStartedAt: 'soon' })).not.toContain('min')
   })
 
   it('counts an unended run to now, and shows no time before it starts', () => {

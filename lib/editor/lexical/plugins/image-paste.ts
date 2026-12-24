@@ -43,7 +43,8 @@ export function registerImagePaste(editor: LexicalEditor, { onImagePaste }: Imag
           // Extract file and rename it
           const file = item.getAsFile();
           if (file) {
-            const extension = file.type.split('/')[1] || 'png';
+            // `image/svg+xml` is an .svg: the part after a plus is not the format.
+            const extension = file.type.split('/')[1]?.split('+')[0] || 'png';
             const renamedFile = new File(
               [file],
               `pasted-image-${Date.now()}.${extension}`,

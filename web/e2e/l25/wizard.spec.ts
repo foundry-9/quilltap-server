@@ -4,7 +4,7 @@
  */
 
 import { expect, STAND_IN_MODELS, STAND_IN_PROVIDER, STAND_IN_PROVIDER_NAME, test } from '../support/harness';
-import { addressOllama, atStep, card, choose, openWizard, press, PRETEND_KEY, validateStandIn } from './wizard';
+import { addressOllama, atStep, card, choose, credentials, openWizard, press, PRETEND_KEY, validateStandIn } from './wizard';
 
 interface Profile {
   id: string;
@@ -29,15 +29,17 @@ test('the wizard, from Settings to a working profile and back', async ({ page, i
     await expect(page.getByText('Step 3 of 3')).toHaveCount(0);
   });
 
-  await test.step('a provider must be chosen, and its address proved', async () => {
-    await expect(page.getByText('Select at least one provider to get started.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
-    await choose(page, STAND_IN_PROVIDER_NAME);
+  await test.step('the provider in use is ticked, its address shown, and another address must be proved', async () => {
+    await expect(card(page, STAND_IN_PROVIDER_NAME)).toHaveAttribute('aria-pressed', 'true');
     await press(page, 'Next');
+    await atStep(page, 'Present Your Credentials');
+    await expect(page.getByLabel('Base URL', { exact: true })).toHaveValue(provider.baseUrl);
+    await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
 
     await validateStandIn(page, `${provider.baseUrl}/nowhere`);
     await expect(page.getByRole('button', { name: 'Validate', exact: true })).toBeEnabled();
     await expect(page.getByText('Connection validated successfully.')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
     await validateStandIn(page, provider.baseUrl);
     await expect(page.getByText('Connection validated successfully.')).toBeVisible();
     await press(page, 'Next');
@@ -121,7 +123,7 @@ test('a key is stored once, and a second run shows it only as a mask', async ({ 
     await expect(page.getByRole('button', { name: 'Validate', exact: true })).toBeDisabled();
     await key.fill(PRETEND_KEY);
     await press(page, 'Validate');
-    await expect(page.getByText('Connection validated successfully.')).toBeVisible();
+    await expect(credentials(page, 'OpenAI').getByText('Connection validated successfully.')).toBeVisible();
     expect(provider.requests.some((request) => request.authorization === `Bearer ${PRETEND_KEY}`)).toBe(true);
     expect((await keys()).map(({ provider: of, label }) => [of, label])).toEqual([['OPENAI', 'OpenAI (Setup Wizard)']]);
   });
@@ -139,12 +141,13 @@ test('a key is stored once, and a second run shows it only as a mask', async ({ 
     await choose(page, STAND_IN_PROVIDER_NAME);
     await press(page, 'Next');
     await expect(page.getByLabel('OpenAI API Key')).toHaveValue('********');
-    await press(page, 'Re-validate');
-    await expect(page.getByRole('button', { name: 'Re-validate' })).toBeEnabled();
+    const revalidate = credentials(page, 'OpenAI').getByRole('button', { name: 'Re-validate' });
+    await revalidate.click();
+    await expect(revalidate).toBeEnabled();
     expect(await keys()).toHaveLength(1);
     await addressOllama(page, provider.baseUrl);
     await validateStandIn(page, provider.baseUrl);
-    await expect(page.getByText('Connection validated successfully.')).toHaveCount(2);
+    await expect(page.getByText('Connection validated successfully.')).toHaveCount(3);
     await press(page, 'Next');
   });
 

@@ -39,6 +39,7 @@ describe('pickerCharacters', () => {
     const list = [who('a', { name: 'Ada', title: 'The Lamplighter' }), who('b', { name: 'Brin', title: null })]
     expect(ids(pickerCharacters(list, 'LAMP'))).toEqual(['a'])
     expect(ids(pickerCharacters(list, 'bri'))).toEqual(['b'])
+    expect(ids(pickerCharacters(list, ' bri '))).toEqual(['b'])
     expect(ids(pickerCharacters(list, 'zzz'))).toEqual([])
     expect(ids(pickerCharacters(list, '   '))).toEqual(['a', 'b'])
   })

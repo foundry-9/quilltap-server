@@ -81,6 +81,8 @@ export interface DocReferenceSource {
   results: () => readonly DocReferenceCandidate[] | undefined
   isPending: () => boolean
   isFetching: () => boolean
+  /** The list in `results` is the one before: the term last asked for has no answer yet. */
+  isPrevious: () => boolean
   isError: () => boolean
 }
 
@@ -187,16 +189,22 @@ export function docRefTypeaheadPlugin(options: DocRefTypeaheadOptions): EditorPl
       closeMenu()
     }
 
-    // "Loading" is only a list that has nothing to show yet: the debounce has not
-    // caught up with the typing, or the first answer is still on its way.
-    const loading = (): boolean => {
+    /**
+     * What is listed does not answer the text now typed: the debounce has not
+     * caught up with the typing, or the answer is still on its way. The last list
+     * may be on screen meanwhile. A list that answers the text and is only being
+     * read again does not count.
+     */
+    const waiting = (): boolean => {
       const source = options.source()
-      if (!source) return false
-      const waiting =
-        query !== null &&
-        (query !== settledQuery() || (searchTerm().length > 0 && (source.isPending() || source.isFetching())))
-      return waiting && listed().length === 0
+      if (!source || query === null) return false
+      if (query !== settledQuery()) return true
+      if (searchTerm().length === 0) return false
+      return source.isPending() || source.isPrevious() || (source.isFetching() && listed().length === 0)
     }
+
+    /** "Loading" is only a list that has nothing to show yet. */
+    const loading = (): boolean => waiting() && listed().length === 0
 
     const typeahead = registerTypeahead<DocReferenceCandidate>(editor, {
       injector,
@@ -220,15 +228,19 @@ export function docRefTypeaheadPlugin(options: DocRefTypeaheadOptions): EditorPl
     })
 
     /**
-     * Holds Enter and Tab while the first list is still on its way, so `#scen` +
-     * Enter typed before the catalogue answers does not send the draft with the
-     * fragment in it. Escape closes the menu and releases both keys.
+     * Holds Enter and Tab while the list for the text now typed is still on its
+     * way, so `#scen` + Enter typed before the catalogue answers neither sends the
+     * draft with the fragment in it nor picks from the list before (#846). Escape
+     * closes the menu and releases both keys. Shift+Enter picks nothing, and
+     * breaks the line as it does over any list.
      *
-     * These two handlers matter only while the menu is on screen and loading;
-     * they are registered once and ask both things at each key.
+     * These two handlers matter only while the menu is on screen and waiting;
+     * they are registered once, before the menu's own keys, and ask both things
+     * at each key.
      */
     const hold = (event: KeyboardEvent | null): boolean => {
-      if (!typeahead.isOpen() || !loading()) return false
+      if (!typeahead.isOpen() || !waiting()) return false
+      if (event?.key === 'Enter' && event.shiftKey && listed().length > 0) return false
       event?.preventDefault()
       return true
     }

@@ -31,7 +31,7 @@ async function show(answer?: RouteAnswer) {
   return { fixture, element, early, until, host: fixture.componentInstance, ...served };
 }
 
-const quality = (element: HTMLElement) => element.querySelector<HTMLSelectElement>('#pof-quality')!;
+const quality = (element: HTMLElement) => element.querySelector<HTMLSelectElement>('[id$="-pof-quality"]')!;
 
 async function choose(select: HTMLSelectElement, value: string) {
   select.value = value;

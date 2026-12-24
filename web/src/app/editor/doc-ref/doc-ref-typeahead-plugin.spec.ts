@@ -27,12 +27,14 @@ const SHELVES: DocReferenceCandidate[] = [
 
 const LISTBOX_ID = 'qt-doc-reference-typeahead-listbox'
 
-type Catalogue = 'answers' | 'never' | 'fails'
+type Catalogue = 'answers' | 'never' | 'fails' | 'slow'
 
 describe('docRefTypeaheadPlugin', () => {
   let harness: TypeaheadHarness | undefined
   /** Every `search` the plugin made for a term, `[term, limit]`. */
   let searches: [string, number][] = []
+  /** The slow catalogue's answer to the term last asked for comes; the last list stands till then. */
+  let answer = () => {}
   /** The chat setting `composerDocReferences`. */
   const setting = signal(true)
 
@@ -48,18 +50,21 @@ describe('docRefTypeaheadPlugin', () => {
     const catalogue = options.catalogue ?? 'answers'
     const term = signal('')
     searches = []
+    const answered = signal('')
+    answer = () => answered.set(term())
     // The server's matching, near enough: a case-insensitive substring of the path.
     const source: DocReferenceSource = {
       search: (next, limit) => {
         if (next) searches.push([next, limit])
         term.set(next)
       },
-      results: () =>
-        catalogue === 'answers' && term()
-          ? SHELVES.filter((doc) => doc.relativePath.toLowerCase().includes(term().toLowerCase()))
-          : undefined,
-      isPending: () => catalogue === 'never' || !term(),
-      isFetching: () => catalogue === 'never' && term().length > 0,
+      results: () => {
+        const listed = catalogue === 'answers' ? term() : catalogue === 'slow' ? answered() : ''
+        return listed ? SHELVES.filter((doc) => doc.relativePath.toLowerCase().includes(listed.toLowerCase())) : undefined
+      },
+      isPending: () => catalogue === 'never' || !term() || (catalogue === 'slow' && !answered()),
+      isFetching: () => (catalogue === 'never' || (catalogue === 'slow' && answered() !== term())) && term().length > 0,
+      isPrevious: () => catalogue === 'slow' && answered() !== '' && answered() !== term(),
       isError: () => catalogue === 'fails' && term().length > 0,
     }
     harness = mountTypeaheadEditor((injector) => [docRefTypeaheadPlugin({ source: () => (setting() ? source : null), injector })])
@@ -271,6 +276,50 @@ describe('docRefTypeaheadPlugin', () => {
       expect(h.press('Tab').handled).toBe(false)
       h.press('Enter')
       expect(h.text()).not.toBe('#scen')
+    })
+  })
+
+  describe('while the last list stands in for the next (#846)', () => {
+    it('holds Enter and Tab until the list answers the text now typed', async () => {
+      const h = mount({ catalogue: 'slow' })
+      await openMenu(h, '#scen')
+      answer()
+      await h.settle()
+      expect(h.menuRows()).toEqual(['scenes/01-opening.md', 'scenes/02-scene (old).md'])
+
+      // Before the pause is over.
+      h.type('es/02')
+      await h.settle()
+      expect(h.menuRows()).toHaveLength(2)
+      expect(h.press('Enter').handled).toBe(true)
+      expect(h.press('Tab').handled).toBe(true)
+      expect(h.text()).toBe('#scenes/02')
+
+      // And while the answer is on its way.
+      await settle(h)
+      expect(searches.at(-1)).toEqual(['scenes/02', 12])
+      expect(h.menuRows()).toHaveLength(2)
+      expect(h.press('Enter').handled).toBe(true)
+      expect(h.press('Tab').handled).toBe(true)
+      expect(h.text()).toBe('#scenes/02')
+
+      answer()
+      await h.settle()
+      expect(h.press('Enter').handled).toBe(true)
+      expect(describeLine(h)[0]).toBe('ref:qtap://Novel%20Drafts/scenes/02-scene%20%28old%29.md')
+    })
+
+    it('lets go of both keys at Escape', async () => {
+      const h = mount({ catalogue: 'slow' })
+      await openMenu(h, '#scen')
+      answer()
+      await h.settle()
+      h.type('es')
+      await h.settle()
+      h.press('Escape')
+      expect(h.press('Tab').handled).toBe(false)
+      h.press('Enter')
+      expect(h.text()).not.toBe('#scenes')
     })
   })
 

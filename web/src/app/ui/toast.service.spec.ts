@@ -51,8 +51,9 @@ describe('ToastService', () => {
     toasts.success('one');
     toasts.error('two');
     toasts.warning('three');
+    expect(toasts.toasts().map((toast) => toast.type)).toEqual(['success', 'error', 'warning']);
     toasts.info('four');
-    expect(toasts.toasts().map((toast) => toast.type)).toEqual(['success', 'error', 'warning', 'info']);
+    expect(toasts.toasts().at(-1)?.type).toBe('info');
   });
 
   it('gives each type its own lifetime', () => {
@@ -60,7 +61,6 @@ describe('ToastService', () => {
     toasts.success('Saved');
     toasts.info('For your information');
     toasts.warning('Mind the gap');
-    toasts.error('It broke');
 
     vi.advanceTimersByTime(3999);
     expect(messages()).toContain('Saved');
@@ -69,7 +69,8 @@ describe('ToastService', () => {
     vi.advanceTimersByTime(1000);
     expect(messages()).not.toContain('For your information');
     vi.advanceTimersByTime(3000);
-    expect(messages()).toEqual(['It broke']);
+    expect(messages()).toEqual([]);
+    toasts.error('It broke');
     vi.advanceTimersByTime(10 * 60 * 1000);
     expect(messages()).toEqual(['It broke']);
   });
@@ -78,9 +79,11 @@ describe('ToastService', () => {
     toasts.error('Brief error', 2000);
     toasts.success('Lingering success', { duration: 'sticky' });
     toasts.info('Long notice', { duration: 12000 });
-    toasts.show('Typed in options', { type: 'warning', duration: 1000 });
 
     vi.advanceTimersByTime(2000);
+    expect(messages()).toEqual(['Lingering success', 'Long notice']);
+    toasts.show('Typed in options', { type: 'warning', duration: 1000 });
+    vi.advanceTimersByTime(1000);
     expect(messages()).toEqual(['Lingering success', 'Long notice']);
     vi.advanceTimersByTime(10000);
     expect(messages()).toEqual(['Lingering success']);
@@ -138,20 +141,20 @@ describe('ToastService', () => {
     expect(messages()).toEqual(['Done', 'Done']);
   });
 
-  it('shows at most five, dropping the oldest timed toast first', () => {
-    expect(MAX_VISIBLE_TOASTS).toBe(5);
+  it('shows at most three, dropping the oldest timed toast first', () => {
+    expect(MAX_VISIBLE_TOASTS).toBe(3);
     toasts.error('error one');
     toasts.success('success one');
     toasts.error('error two');
     toasts.success('success two');
+    expect(messages()).toEqual(['error one', 'error two', 'success two']);
     toasts.error('error three');
-    toasts.error('error four');
-    expect(messages()).toEqual(['error one', 'error two', 'success two', 'error three', 'error four']);
+    expect(messages()).toEqual(['error one', 'error two', 'error three']);
   });
 
   it('drops the oldest when every toast showing is sticky', () => {
-    for (const n of [1, 2, 3, 4, 5, 6]) toasts.error(`sticky ${n}`);
-    expect(messages()).toEqual(['sticky 2', 'sticky 3', 'sticky 4', 'sticky 5', 'sticky 6']);
+    for (const n of [1, 2, 3, 4]) toasts.error(`sticky ${n}`);
+    expect(messages()).toEqual(['sticky 2', 'sticky 3', 'sticky 4']);
   });
 
   it('gives an action\'s toast a stable id: a repeat replaces it, a success dismisses it (#651)', () => {

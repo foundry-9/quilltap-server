@@ -22,7 +22,6 @@ import { isModifiedClick } from '@/lib/ui/search';
 import {
   standaloneDocKey,
   type DocumentStandaloneTabPayload,
-  type TabKind,
   type WorkspaceState,
 } from '@/lib/workspace/types';
 import { focusedActiveTab } from '@/lib/workspace/workspace-reducer';
@@ -42,12 +41,8 @@ export interface DocumentInChatParams {
   mode?: 'split' | 'focus';
 }
 
-/** What an in-chat open is given to show the document. */
+/** What an in-chat open is told of where the chat is. */
 export interface DocumentInChatDeps {
-  /** The workspace's `openTab`. */
-  openTab?:
-    | ((kind: TabKind, payload?: unknown, opts?: { focus?: boolean; parentTabId?: string; title?: string }) => string)
-    | null;
   /** The Salon tab the document belongs under, when it is known. */
   parentTabId?: string;
 }
@@ -109,7 +104,7 @@ export function injectOpenDocumentFromSearch(): (result: DocumentSearchResultIte
             mountPoint: result.mountPointId,
             mode: 'split',
           },
-          { openTab: workspace.openTab, parentTabId: activeSalon.tabId },
+          { parentTabId: activeSalon.tabId },
         )
         .catch((error: unknown) => {
           toasts.error(getErrorMessage(error, 'Failed to open document'));

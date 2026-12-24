@@ -22,6 +22,7 @@ import { blockIndexForLine, frontmatterLineCount } from '@/lib/editor/markdown-s
 import { CONFLICT_BODY, CONFLICT_CHOICES, CONFLICT_STATUS, CONFLICT_TITLE, type ConflictChoice } from '@/lib/ui/document-mode/document-conflict';
 import type { ActiveDocument } from '@/lib/ui/document-mode/document-mode';
 import { documentEditorKind, documentTypeLabel, focusLineInText, type DocumentEditorKind } from '@/lib/ui/document-mode/editor-kind';
+import { keepLineEndings } from '@/lib/ui/document-mode/line-endings';
 import { CODE_EDITOR_EMIT_MS, countWords, documentPaneUri, documentShareName, extractFrontmatter } from '@/lib/ui/document-mode/pane';
 
 import { injectChatSettings } from '../../data/chat-settings';
@@ -167,7 +168,7 @@ function withFrontmatter(rawBlock: string | null, body: string): string {
             sourceToggle
             [showRead]="showRead()"
             readToggle
-            (sourceChanged)="edit($event)"
+            (sourceChanged)="editHeld($event)"
             (sourceToggled)="toggleSource()"
             (readToggled)="toggleRead()"
           />
@@ -187,7 +188,7 @@ function withFrontmatter(rawBlock: string | null, body: string): string {
               style="line-height: 1.6; min-height: 100%; background-color: var(--color-background)"
               spellcheck="false"
               [value]="document().content"
-              (input)="edit(textarea.value)"
+              (input)="editHeld(textarea.value)"
             ></textarea>
           </div>
         } @else {
@@ -221,7 +222,7 @@ function withFrontmatter(rawBlock: string | null, body: string): string {
         <qt-document-diagram-editor
           [filePath]="document().filePath"
           [content]="document().content"
-          (contentChanged)="edit($event)"
+          (contentChanged)="editHeld($event)"
           (focusout)="blurred.emit()"
           (scrolled)="onScroll()"
         />
@@ -241,7 +242,7 @@ function withFrontmatter(rawBlock: string | null, body: string): string {
         </div>
       }
       @default {
-        <!-- Every other file, as it is. A text area keeps only LF: the first edit of a CRLF file writes it back with LF. -->
+        <!-- Every other file, as it is. -->
         <div #scroller class="flex-1 overflow-y-auto" (focusout)="blurred.emit()" (scroll)="onScroll()">
           <textarea
             #textarea
@@ -250,7 +251,7 @@ function withFrontmatter(rawBlock: string | null, body: string): string {
             style="line-height: 1.6; min-height: 100%; background-color: var(--color-background)"
             spellcheck="false"
             [value]="document().content"
-            (input)="edit(textarea.value)"
+            (input)="editHeld(textarea.value)"
           ></textarea>
         </div>
       }
@@ -438,6 +439,11 @@ export class DocumentPane {
 
   protected edit(content: string): void {
     if (content !== this.document().content) this.edited.emit({ content, version: this.contentVersion() });
+  }
+
+  /** An edit made in a text area, which holds LF whatever the file has. */
+  protected editHeld(held: string): void {
+    this.edit(keepLineEndings(this.document().content, held));
   }
 
   // --- The other views of a Markdown file ----------------------------------------

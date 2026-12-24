@@ -114,8 +114,9 @@ describe('Run Tool', () => {
   });
 
   it('says so when the list cannot be read', async () => {
-    const { toasts } = await open(undefined, { [TOOLS]: () => Promise.reject(new TypeError('offline')) });
-    expect(toasts.error).toHaveBeenCalledWith('Failed to load available tools');
+    await open(undefined, { [TOOLS]: () => Promise.reject(new TypeError('offline')) });
+    expect(words(dialog())).toContain('The list of tools could not be read. offline');
+    expect(words(dialog())).not.toContain('No tools available.');
   });
 
   it('asks what a field may be for the character it runs as, and lets go of the last one’s things', async () => {
@@ -145,9 +146,13 @@ describe('Run Tool', () => {
     expect(control('query').value).toBe('the lamp');
   });
 
-  it('a refusal in JSON leaves an empty list', async () => {
-    const { toasts } = await open(undefined, { [TOOLS]: () => jsonResponse({ error: 'No.' }, 500) });
-    expect(words(dialog())).toContain('No tools available.');
-    expect(toasts.error).not.toHaveBeenCalled();
+  it('says why the server refused the list, and reads it again when asked', async () => {
+    const { server, until } = await open(undefined, { [TOOLS]: () => jsonResponse({ error: 'Not now.' }, 500) });
+    expect(words(dialog())).toContain('The list of tools could not be read. Not now.');
+    expect(words(dialog())).not.toContain('No tools available.');
+    server.answers[TOOLS] = { tools: LIST };
+    press('Retry', dialog());
+    await until(() => expect(words(dialog())).toContain('Memory Search About Search.'));
+    expect(words(dialog())).not.toContain('could not be read');
   });
 });

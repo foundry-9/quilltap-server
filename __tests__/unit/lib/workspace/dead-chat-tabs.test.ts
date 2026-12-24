@@ -52,6 +52,13 @@ describe('deadChatTabIds', () => {
     expect(deadChatTabIds(restored, ['live'])).toEqual(['salon-gone', 'doc-alone', 'term-gone'])
   })
 
+  it('leaves open a tab whose chat was past the 200 the server was asked about', () => {
+    const many = Array.from({ length: 205 }, (_, i) => tab(`t${i}`, 'salon', `h${i}`))
+    const asked = restoredChatIds(many)
+    expect(deadChatTabIds(many, asked)).toEqual([])
+    expect(deadChatTabIds(many, asked.slice(1))).toEqual(['t0'])
+  })
+
   it('closes nothing when every chat exists', () => {
     expect(deadChatTabIds(restored, ['live', 'gone', 'gone2'])).toEqual([])
     expect(deadChatTabIds(null, [])).toEqual([])

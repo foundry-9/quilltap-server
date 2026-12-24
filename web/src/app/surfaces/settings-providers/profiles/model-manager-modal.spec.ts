@@ -1,8 +1,8 @@
 import type { RouteAnswer } from '../../../testing/query-harness';
-import { clearBody } from '../../../testing/dom';
+import { clearBody, pressKey, pressMouse } from '../../../testing/dom';
 import { DialogService } from '../../../ui/dialog.service';
 import { button, field, hasButton, mountSettings, type } from '../../settings/spec-harness';
-import { maybeField, words } from '../spec-kit';
+import { dialog, maybeField, words } from '../spec-kit';
 import { ModelManagerModal } from './model-manager-modal';
 
 const STATE = '/api/v1/models?action=server-state';
@@ -81,6 +81,20 @@ describe('qt-model-manager-modal', () => {
     button('Fetch It').click();
     await until(() => expect(actions()[0]).toMatchObject({ action: 'download', body: { model: 'ggml-org/gemma-3-270m-GGUF' } }));
     await until(() => expect(field<HTMLInputElement>('Send for a model').value).toBe(''));
+  });
+
+  it('asks before a half-typed name is thrown away', async () => {
+    const { until, instance } = await open([]);
+    const closed = vi.fn();
+    instance.closed.subscribe(closed);
+    await until(() => expect(maybeField('Send for a model')).not.toBeNull());
+    const overlay = () => document.querySelector<HTMLElement>('.qt-dialog-overlay')!;
+    type(field<HTMLInputElement>('Send for a model'), 'ggml-org/gem');
+    pressMouse(overlay());
+    expect(closed).not.toHaveBeenCalled();
+    pressKey('Escape', dialog()!);
+    await until(() => expect(closed).toHaveBeenCalledTimes(1));
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Discard changes' }));
   });
 
   it('shows a meter for a model that is arriving, and lets it be paused', async () => {

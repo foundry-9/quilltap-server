@@ -46,12 +46,11 @@ let nextManagerId = 0;
   imports: [Modal, ModalFooter, Spinner],
   host: { class: 'contents' },
   template: `
-    <!-- A half-typed model name is not guarded: the dialog closes over it. -->
     <qt-modal
       [title]="providerName() + ': Models in Residence'"
       subtitle="What this server keeps on its shelves, and what it has in hand at present."
       maxWidth="2xl"
-      [dirty]="false"
+      [dirty]="wanted().trim() !== ''"
       (closed)="closed.emit()"
     >
       <div class="space-y-4">

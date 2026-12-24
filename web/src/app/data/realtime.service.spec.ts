@@ -101,7 +101,7 @@ describe('RealtimeService', () => {
       expect(keysFrom(invalidate)).toEqual([queryKeys.characters.all]);
     });
 
-    it('narrows a row-scoped hint to that row', () => {
+    it('narrows a row-scoped hint to that row and the lists that show it', () => {
       const { invalidate, socket } = setup();
       socket.open();
       invalidate.mockClear();
@@ -113,6 +113,7 @@ describe('RealtimeService', () => {
         queryKeys.characters.subprompts('c1'),
         queryKeys.characters.photos('c1'),
         queryKeys.characters.stats('c1'),
+        queryKeys.characters.lists,
       ]);
     });
 

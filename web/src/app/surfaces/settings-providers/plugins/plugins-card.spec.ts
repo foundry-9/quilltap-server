@@ -1,5 +1,5 @@
 import type { RecordedRequest, RouteAnswer } from '../../../testing/query-harness';
-import { clearBody } from '../../../testing/dom';
+import { clearBody, pressKey, pressMouse } from '../../../testing/dom';
 import { DialogService } from '../../../ui/dialog.service';
 import { button, field, hasButton, mountSettings, type } from '../../settings/spec-harness';
 import { byText } from '../../../testing/dom';
@@ -306,8 +306,20 @@ describe('qt-plugins-card', () => {
       await until(() => expect(words(dialog())).toContain('This plugin has no configurable settings.'));
       clearBody();
       const again = await settings({ [CONFIG]: refuse(500, { error: 'The drawer is stuck' }) });
-      // The request's own words are shown rather than the server's.
-      await again.until(() => expect(words(dialog())).toContain('Request to /api/v1/plugins'));
+      await again.until(() => expect(words(dialog())).toContain('The drawer is stuck'));
+      expect(words(dialog())).not.toContain('Request to');
+    });
+
+    it('guards a setting changed and not saved', async () => {
+      const { until } = await settings({ [CONFIG]: { configSchema, config: {} } });
+      await until(() => expect(document.querySelector('#greeting')).not.toBeNull());
+      type(document.querySelector<HTMLInputElement>('#greeting')!, 'Good morrow');
+      pressMouse(dialog()!.parentElement!);
+      await until(() => expect(document.querySelector<HTMLInputElement>('#greeting')?.value).toBe('Good morrow'));
+      expect(confirm).not.toHaveBeenCalled();
+      pressKey('Escape', dialog()!);
+      await until(() => expect(dialog()).toBeNull());
+      expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Discard changes' }));
     });
 
     it('keeps the form open over a refused save', async () => {

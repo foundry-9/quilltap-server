@@ -4,16 +4,7 @@ import { audit, type KnownFinding } from '../support/axe';
 import { expect, test } from '../support/harness';
 import { card, makeCharacter, openPage, section } from './arrange';
 
-const KNOWN: readonly KnownFinding[] = [
-  {
-    state: /./,
-    rule: 'label-content-name-mismatch',
-    target: /\.qt-formatting-/,
-    reason: "The Markdown field's toolbar: a button reading \"H1\" is named \"Heading 1 (H1)\" (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).",
-    // axe reads only what is within the window, so it depends on which editor the page has scrolled to.
-    sometimes: true,
-  },
-];
+const KNOWN: readonly KnownFinding[] = [];
 
 test('the sections', async ({ page, instance }) => {
   test.setTimeout(120_000);

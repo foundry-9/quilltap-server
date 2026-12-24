@@ -15,6 +15,11 @@ export interface ToolGroup {
   id: string
   displayName: string
   type: 'built-in' | 'plugin'
+  /**
+   * The plugin whose pattern switches the whole group off. Absent on a built-in
+   * group, and on the group of a plugin's tool that names no plugin: no pattern
+   * reaches such a tool, so its group is switched tool by tool.
+   */
   pluginName?: string
   subgroups: ToolSubgroup[]
   tools: AvailableTool[] // Tools without subgroup (direct children)
@@ -89,6 +94,8 @@ export function buildToolHierarchy(availableTools: AvailableTool[]): ToolGroup[]
   const builtInCategoryTools = new Map<string, AvailableTool[]>()
   const pluginGroups = new Map<string, {
     displayName: string
+    /** Unset when the tools name no plugin. */
+    pluginName?: string
     subgroups: Map<string, { displayName: string; tools: AvailableTool[] }>
     directTools: AvailableTool[]
   }>()
@@ -111,13 +118,14 @@ export function buildToolHierarchy(availableTools: AvailableTool[]): ToolGroup[]
       if (!pluginGroups.has(effectivePluginName)) {
         pluginGroups.set(effectivePluginName, {
           displayName: effectivePluginName.charAt(0).toUpperCase() + effectivePluginName.slice(1),
+          pluginName: tool.pluginName,
           subgroups: new Map(),
           directTools: [],
         })
       }
       const group = pluginGroups.get(effectivePluginName)!
 
-      if (tool.subgroupId) {
+      if (tool.pluginName && tool.subgroupId) {
         // Add to subgroup
         if (!group.subgroups.has(tool.subgroupId)) {
           group.subgroups.set(tool.subgroupId, {
@@ -127,7 +135,7 @@ export function buildToolHierarchy(availableTools: AvailableTool[]): ToolGroup[]
         }
         group.subgroups.get(tool.subgroupId)!.tools.push(tool)
       } else {
-        // Direct child of plugin
+        // Direct child of plugin, or a tool no subgroup pattern can reach
         group.directTools.push(tool)
       }
     }
@@ -160,13 +168,13 @@ export function buildToolHierarchy(availableTools: AvailableTool[]): ToolGroup[]
   }
 
   // Add plugin groups
-  for (const [pluginName, group] of pluginGroups) {
+  for (const [groupName, group] of pluginGroups) {
     const subgroups: ToolSubgroup[] = []
     for (const [subgroupId, subgroup] of group.subgroups) {
       subgroups.push({
         id: subgroupId,
         displayName: subgroup.displayName,
-        pluginName,
+        pluginName: groupName,
         tools: subgroup.tools,
       })
     }
@@ -179,10 +187,10 @@ export function buildToolHierarchy(availableTools: AvailableTool[]): ToolGroup[]
     }
 
     groups.push({
-      id: `plugin:${pluginName}`,
+      id: `plugin:${groupName}`,
       displayName,
       type: 'plugin',
-      pluginName,
+      ...(group.pluginName && { pluginName: group.pluginName }),
       subgroups,
       tools: group.directTools,
     })

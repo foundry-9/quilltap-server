@@ -36,12 +36,6 @@ const KNOWN: readonly KnownFinding[] = [
   { ...SMALL_TARGET, state: 'narrow: the Wardrobe', target: /checkbox/, sometimes: true },
   {
     rule: 'label-content-name-mismatch',
-    target: /qt-formatting-button/,
-    state: 'the dressing instructions',
-    reason: "The Markdown field's toolbar: a button reading \"H1\" is named \"Heading 1 (H1)\" (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).",
-  },
-  {
-    rule: 'label-content-name-mismatch',
     target: /border-2/,
     state: 'import from an image',
     reason: 'The drop zone is named by a sentence other than the one it shows; reported by L13.',

@@ -20,7 +20,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { logger } from '@/lib/logger';
-import { throwIfRunStopped, untilRunStopped } from '@/lib/process/stoppable-runs';
+import { isCurrentRunStopped, throwIfRunStopped, untilRunStopped } from '@/lib/process/stoppable-runs';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -167,9 +167,11 @@ export function findRestoreUpload(uploadId: string): string | null {
 }
 
 /**
- * Run `work` on a waiting upload and delete it afterwards, whatever happens. It
- * leaves the list first, so the sweep never removes a file being restored.
- * Null when there is no such upload.
+ * Run `work` on a waiting upload, and delete it once the work succeeds. It
+ * leaves the list first, so the sweep never removes a file being restored. When
+ * the work fails the upload goes back on the list for another hour, so it can
+ * be tried again, unless a lock stopped the run: then nothing may be left on
+ * disk. Null when there is no such upload.
  */
 export async function consumeRestoreUpload<T>(
   uploadId: string,
@@ -178,11 +180,22 @@ export async function consumeRestoreUpload<T>(
   const upload = state.uploads.get(uploadId);
   if (!upload) return null;
   state.uploads.delete(uploadId);
+  let result: T;
   try {
-    return { result: await work(upload.path) };
-  } finally {
-    await deleteFile(upload.path);
+    result = await work(upload.path);
+  } catch (error) {
+    if (isCurrentRunStopped()) {
+      await deleteFile(upload.path);
+      moduleLogger.debug('Deleted a restore upload whose restore a lock stopped', { uploadId });
+    } else {
+      ensureSweepRunning();
+      state.uploads.set(uploadId, { path: upload.path, createdAt: new Date() });
+      moduleLogger.debug('Kept a restore upload after a failed restore', { uploadId, error: getErrorMessage(error) });
+    }
+    throw error;
   }
+  await deleteFile(upload.path);
+  return { result };
 }
 
 /**

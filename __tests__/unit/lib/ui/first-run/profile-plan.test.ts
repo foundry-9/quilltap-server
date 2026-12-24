@@ -18,6 +18,17 @@ describe('planProfileWrite', () => {
     })
   })
 
+  it('updates a row, name and all else kept, when only its key or address moved (#809)', () => {
+    const row = { ...existing, apiKeyId: 'k-1', baseUrl: 'http://a.local' }
+    const plan = (connection: { apiKeyId?: string; baseUrl?: string }) =>
+      planProfileWrite(row, { provider: 'OPENAI', model: 'gpt-5' }, autoName, [row.name], connection)
+    const update = { kind: 'update', id: 'p1', name: row.name }
+    expect(plan({ apiKeyId: 'k-2' })).toEqual(update)
+    expect(plan({ baseUrl: 'http://b.local' })).toEqual(update)
+    expect(plan({ apiKeyId: 'k-1', baseUrl: 'http://a.local' })).toEqual({ kind: 'keep', id: 'p1' })
+    expect(plan({})).toEqual({ kind: 'keep', id: 'p1' })
+  })
+
   it('updates the same row when only the model changed, renaming a wizard-named profile', () => {
     expect(planProfileWrite(existing, { provider: 'OPENAI', model: 'gpt-6' }, autoName, [existing.name])).toEqual({
       kind: 'update',

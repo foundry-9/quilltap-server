@@ -1,7 +1,7 @@
 /** What this folder's specs share: a page with the room's services on it. Imported by `*.spec.ts` files only. */
 
 import { NgComponentOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, Injector, InjectionToken, inject, type Type } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Injector, InjectionToken, inject, type Provider, type Type } from '@angular/core';
 import type { ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { $getRoot } from 'lexical';
@@ -49,12 +49,13 @@ export class RoomedSalon {
 }
 
 /** Draws `piece` in a room; a dialog is opened with `payload`, and `closed` hears it close. */
-export async function openRoom(piece: Type<unknown> | null = null, payload?: unknown) {
+export async function openRoom(piece: Type<unknown> | null = null, payload?: unknown, providers: Provider[] = []) {
   const closed = vi.fn();
   const salon = await openSalon(RoomedSalon, [
     { provide: DRAWN, useValue: piece },
     { provide: SalonDialogRef, useValue: new SalonDialogRef(payload, closed) },
     fakeSession().provider,
+    ...providers,
   ]);
   const opened = vi.spyOn(salon.host.dialogs, 'open').mockResolvedValue();
   return { ...salon, closed, opened, get: <T>(service: Type<T>): T => salon.host.injector.get(service) };

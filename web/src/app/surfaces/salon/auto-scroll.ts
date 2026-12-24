@@ -10,7 +10,7 @@ const SHOW_START_MS = 300;
 const GESTURE_MS = 150;
 /** How long after it a move up is still taken to be the reader's doing. */
 const GESTURE_LASTS_MS = 1000;
-/** How long a reply that has ended is waited for: it goes from under the rows before its own row comes. */
+/** How long a reply that has ended is waited for: it goes from under the rows before its own row comes, and the row comes before its words. */
 const REPLY_ROW_MS = 3000;
 /** Scrolls this close together are one movement. */
 const MOVEMENT_MS = 200;
@@ -42,6 +42,8 @@ export interface AutoScrollSource {
   newestOwn: () => string | undefined;
   /** The newest message is a note of the staff's, and nobody's line. */
   newestIsNote: () => boolean;
+  /** The rows on the page have their words in them, and are laid out at the height that gives them. */
+  drawn: () => boolean;
   loading: () => boolean;
   /** A reply is awaited or arriving. */
   responding: () => boolean;
@@ -488,7 +490,9 @@ export class AutoScroll {
   private replied(until = Date.now() + REPLY_ROW_MS): void {
     if (untracked(this.source.responding)) return;
     const container = untracked(this.source.container);
-    if (this.standing && container && Date.now() < until && (this.topOfPlace(container) ?? 0) > endOf(container) + 1) {
+    // A row without its words is short enough to fit, and the reader would be taken for one at the end, and to the end when they came (#860).
+    const inPlace = !container || (untracked(this.source.drawn) && (this.topOfPlace(container) ?? 0) <= endOf(container) + 1);
+    if (this.standing && !inPlace && Date.now() < until) {
       this.after(100, () => this.replied(until));
       return;
     }

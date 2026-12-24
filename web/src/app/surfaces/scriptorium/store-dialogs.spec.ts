@@ -2,6 +2,7 @@ import type { CreateDocumentStoreData, DocumentStore, UpdateDocumentStoreData } 
 
 import { clearBody, pressKey } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
+import { ConvertStoreDialog } from './convert-store-dialog';
 import { CreateStoreDialog } from './create-store-dialog';
 import { DirectoryPicker } from './directory-picker';
 import { EditStoreDialog } from './edit-store-dialog';
@@ -16,7 +17,7 @@ afterEach(() => {
 
 describe('qt-create-store-dialog', () => {
   async function show() {
-    const bed = await mountScriptorium(CreateStoreDialog, { inputs: { open: true } });
+    const bed = await mountScriptorium(CreateStoreDialog);
     const sent: CreateDocumentStoreData[] = [];
     bed.fixture.componentInstance.submitted.subscribe((data) => sent.push(data));
     return { ...bed, sent };
@@ -47,22 +48,19 @@ describe('qt-create-store-dialog', () => {
     expect(sent).toEqual([]);
   });
 
-  it('keeps the contents, kind and path between openings, and starts the name afresh', async () => {
+  it('asks before Escape discards what was typed, and not when nothing was (#853)', async () => {
     const { fixture, until } = await show();
+    let closed = 0;
+    fixture.componentInstance.closed.subscribe(() => closed++);
+    pressKey('Escape', field('Name'));
+    expect(closed).toBe(1);
     type(field('Name'), 'Field Notes');
-    type(path(), '/papers');
-    field<HTMLInputElement>('Obsidian Vault — filesystem with Obsidian-friendly defaults').click();
-    const contents = field<HTMLSelectElement>('Contents');
-    contents.value = 'character';
-    contents.dispatchEvent(new Event('change', { bubbles: true }));
-    fixture.componentRef.setInput('open', false);
-    await until(() => expect(dialog()).toBeNull());
-    fixture.componentRef.setInput('open', true);
-    await until(() => expect(dialog()).toBeTruthy());
-    expect(field<HTMLInputElement>('Name').value).toBe('');
-    expect(path().value).toBe('/papers');
-    expect(field<HTMLSelectElement>('Contents').value).toBe('character');
-    expect(field<HTMLInputElement>('Obsidian Vault — filesystem with Obsidian-friendly defaults').checked).toBe(true);
+    await until(() => expect(field<HTMLInputElement>('Name').value).toBe('Field Notes'));
+    pressKey('Escape', field('Name'));
+    await until(() => expect(button('Discard changes')).toBeTruthy());
+    expect(closed).toBe(1);
+    button('Discard changes').click();
+    await until(() => expect(closed).toBe(2));
   });
 });
 
@@ -104,15 +102,26 @@ describe('qt-edit-store-dialog', () => {
     expect(sent).toEqual([{}]);
   });
 
-  it('closes on Escape without asking, as React does', async () => {
-    const { fixture } = await show();
+  it('asks before Escape discards an edit (#853)', async () => {
+    const { fixture, until } = await show();
     let closed = 0;
     fixture.componentInstance.closed.subscribe(() => closed++);
     expect(text(dialog())).toContain("To gather these documents into Quilltap's own ledgers, close this dialog and use Convert.");
     expect(text(dialog())).toContain("Disabled stores won't be scanned or searched");
     type(field('Name'), 'Travel Notes');
     pressKey('Escape', field('Name'));
-    expect(closed).toBe(1);
+    await until(() => expect(button('Keep editing')).toBeTruthy());
+    expect(closed).toBe(0);
+    button('Keep editing').click();
+    await until(() => expect(buttons('Keep editing')).toHaveLength(0));
+    expect(field<HTMLInputElement>('Name').value).toBe('Travel Notes');
+  });
+});
+
+describe('qt-convert-store-dialog', () => {
+  it('sets the path off from the words with a space on each side (#853)', async () => {
+    await mountScriptorium(ConvertStoreDialog, { inputs: { store: store({ basePath: '/papers/field-notes' }) } });
+    expect(dialog()!.textContent).toContain('will be read from /papers/field-notes and stored inside');
   });
 });
 

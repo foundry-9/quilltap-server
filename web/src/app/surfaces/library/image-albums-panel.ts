@@ -71,6 +71,7 @@ import { mintDialogId } from '../../ui/dialog-focus';
   `,
 })
 export class ImageAlbumsPanel {
+  /** The picture's link id, which is what a character's portrait is kept as. */
   readonly imageId = input.required<string>();
   readonly characters = input.required<readonly Character[]>();
   readonly loading = input(false);

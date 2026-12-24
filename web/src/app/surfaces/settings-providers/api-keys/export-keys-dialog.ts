@@ -28,10 +28,9 @@ let nextDialogId = 0;
   host: { class: 'contents' },
   template: `
     @let now = state();
-    <!-- The passphrase is not guarded: a stray click closes the dialog unasked. -->
     <qt-modal
       title="Export API Keys"
-      [dirty]="false"
+      [dirty]="typed()"
       [closeOnClickOutside]="now.step !== 'exporting'"
       [closeOnEscape]="now.step !== 'exporting'"
       (closed)="closed.emit()"
@@ -126,6 +125,11 @@ export class ExportKeysDialog {
 
   protected readonly id = `qt-export-keys-${++nextDialogId}`;
   protected readonly state = signal<ExportState>(INITIAL_EXPORT_STATE);
+  /** A passphrase is typed and not yet used. */
+  protected readonly typed = computed(() => {
+    const { step, passphrase, passphraseConfirm } = this.state();
+    return step === 'passphrase' && (passphrase !== '' || passphraseConfirm !== '');
+  });
   protected readonly passphraseError = computed(() => exportPassphraseError(this.state()));
   protected readonly valid = computed(() => exportPassphraseIsValid(this.state()));
 

@@ -179,6 +179,16 @@ describe('a chat’s state', () => {
     expect(words(dialog())).toContain('2 groups apply — group state is not merged here. Edit each group’s state from its own page.');
   });
 
+  it('offers no reset where it only inherits, and one where it holds something', async () => {
+    let state: object = { ...answer, state: { season: 'autumn', lamp: 'lit' }, chatState: {} };
+    const { host, until } = await open('chat', { [`GET ${CHAT}get-state`]: () => state });
+    expect(text().value).toContain('autumn');
+    expect(words(dialog())).not.toContain('Reset State');
+    state = answer;
+    await host.client.invalidateQueries();
+    await until(() => expect(words(dialog())).toContain('Reset State'));
+  });
+
   it('takes only what was changed: a key it inherits is not copied into the chat', async () => {
     const { until, sent } = await open('chat', { [`GET ${CHAT}get-state`]: answer, [`PUT ${CHAT}set-state`]: {} });
     press('Edit', dialog());

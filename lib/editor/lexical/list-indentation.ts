@@ -29,6 +29,8 @@
  * @module lib/editor/lexical/list-indentation
  */
 
+import { lineStartAt } from '@/lib/chat/text-transforms'
+
 import type { LexicalEditor } from 'lexical'
 
 /**
@@ -253,7 +255,7 @@ function shiftSourceListLines(
   direction: 1 | -1,
 ): SourceEdit {
   const step = clampUnit(unit)
-  const lineStart = value.lastIndexOf('\n', start - 1) + 1
+  const lineStart = lineStartAt(value, start)
   const lineEnd = value.indexOf('\n', end)
   const blockEnd = lineEnd === -1 ? value.length : lineEnd
 

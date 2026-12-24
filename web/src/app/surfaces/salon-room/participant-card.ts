@@ -26,9 +26,10 @@ let nextId = 0;
  * their turn, who plays them and with what instructions, and what can be asked
  * of them.
  *
- * Two questions that sound alike: the operator's *own* seat (`own`) has Skip
- * and none of a model's settings; a seat the operator *plays* (`played`, their
- * own or one taken over) is queued and never nudged (#672).
+ * Two questions that sound alike: a seat that is the operator's *own* (`own`;
+ * there may be several) has none of a model's settings or buttons; a seat the
+ * operator *plays* (`played`, their own or one taken over) has Skip, and is
+ * queued and never nudged (#672).
  */
 @Component({
   selector: 'qt-participant-card',
@@ -235,13 +236,13 @@ let nextId = 0;
             >
               {{ turnLabel() }}
             </button>
-            @if (own()) {
+            @if (played()) {
               <button
                 type="button"
                 class="flex-1 qt-button qt-button-sm qt-chat-continue-button"
                 [disabled]="speaking() || !canSkip() || session.turnAsked()"
                 [title]="skipTip()"
-                (click)="turns.next()"
+                (click)="skip()"
               >
                 Skip
               </button>
@@ -327,10 +328,10 @@ export class ParticipantCard {
   protected readonly userValue = USER_IMPERSONATION_VALUE;
   protected readonly talkId = `qt-participant-talk-${++nextId}`;
 
-  protected readonly own = computed(() => this.participant().id === this.session.userParticipantId());
+  protected readonly own = computed(() => this.participant().controlledBy === 'user');
   protected readonly takenOver = computed(() => this.session.impersonatingParticipantIds().includes(this.participant().id));
   protected readonly speakingAs = computed(() => this.session.activeTypingParticipantId() === this.participant().id);
-  private readonly played = computed(() => {
+  protected readonly played = computed(() => {
     const { id, controlledBy } = this.participant();
     return isUserDrivenSeat({ id, controlledBy: controlledBy ?? 'llm' }, this.session.impersonatingParticipantIds());
   });
@@ -353,7 +354,13 @@ export class ParticipantCard {
 
   /** This seat's own reply is on its way. */
   protected readonly speaking = computed(() => this.current() && this.session.streams.responding());
-  protected readonly canSkip = computed(() => this.session.turnSelection()?.nextSpeakerId === null && !this.session.streams.responding());
+  /** The turn has come to this seat, or to the operator and no seat in particular. */
+  protected readonly canSkip = computed(() => {
+    const { id, isActive } = this.participant();
+    if (!isActive || this.session.streams.responding()) return false;
+    const next = this.session.turnSelection()?.nextSpeakerId;
+    return next === null || (next === id && !this.turns.mustSpeak(id));
+  });
   protected readonly skipTip = computed(() => (this.canSkip() ? 'Skip your turn and let a character respond' : "It's not your turn to skip"));
   /** While anybody speaks a summons would be refused, so the button queues instead (#254). */
   private readonly mayNudge = computed(() => !this.session.streams.responding() && !this.played());
@@ -372,6 +379,13 @@ export class ParticipantCard {
     if (this.queuePosition() > 0) void this.turns.dequeue(id);
     else if (this.mayNudge()) void this.turns.nudge(id);
     else void this.turns.queue(id);
+  }
+
+  /** A turn that is this seat's is passed, and noted as a pass; with nobody named, the next speaker is asked for. */
+  protected skip(): void {
+    const { id } = this.participant();
+    if (this.session.turnSelection()?.nextSpeakerId === id) void this.turns.skip(id);
+    else void this.turns.next();
   }
 
   // --- the settings --------------------------------------------------------------------

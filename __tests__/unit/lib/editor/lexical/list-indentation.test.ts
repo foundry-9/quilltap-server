@@ -148,6 +148,10 @@ describe('source-mode indent helpers', () => {
     expect(indentSourceLines({ value: prose, start: 0, end: 0 }, 2).value).toBe(prose)
   })
 
+  it('changes nothing from an empty first line', () => {
+    expect(indentSourceLines({ value: '\n- a', start: 0, end: 0 }, 2).value).toBe('\n- a')
+  })
+
   it('outdents a tab-indented line', () => {
     expect(outdentSourceLines({ value: '- a\n\t- b', start: 5, end: 5 }, 2).value).toBe('- a\n- b')
   })

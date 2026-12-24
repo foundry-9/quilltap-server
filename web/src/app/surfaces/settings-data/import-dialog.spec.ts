@@ -125,6 +125,8 @@ describe('ImportDialog', () => {
     work.resolve(jsonResponse({ error: 'The crate split' }, 500));
     await bed.until(() => expect(words()).toContain('The crate split'));
     expect(words()).toContain('Import Failed');
+    // Nothing to go on to (#854).
+    expect(button('Next')).toBeUndefined();
     button('Back').click();
     await bed.until(() => expect(button('Import').disabled).toBe(false));
   });
@@ -183,6 +185,7 @@ describe('ImportDialog', () => {
     await chooseAndLook(bed, 'tuesday.qtap');
     await bed.until(() => expect(button('Next')).toBeDefined());
     expect(words()).not.toContain('Osric Thimble');
+    expect(words()).toContain('Unreadable');
     expect(button('Next').disabled).toBe(true);
     button('Next').click();
     expect(executed(asked)).toEqual([]);
@@ -206,7 +209,7 @@ describe('ImportDialog', () => {
     expect(words()).not.toContain('Osric Thimble');
   });
 
-  it('takes a dropped file, and leaves the last good one in place of a bad one', async () => {
+  it('takes a dropped file; a bad one is refused aloud and leaves the last good one', async () => {
     answers({});
     const bed = openDialog(ImportDialog);
     const zone = dialog().querySelector<HTMLElement>('[role="button"]')!;
@@ -215,8 +218,11 @@ describe('ImportDialog', () => {
     expect(drop.defaultPrevented).toBe(true);
     await bed.until(() => expect(words()).toContain('dropped.qtap'));
     pick(new File(['nonsense'], 'bad.qtap'));
-    await bed.until(() => expect(console.error).toHaveBeenCalled());
+    await bed.until(() => expect(words()).toContain('"bad.qtap" was turned away at the door. Failed to parse file.'));
     expect(words()).toContain('dropped.qtap');
+    expect(button('Next').disabled).toBe(false);
+    pick(legacy('better.qtap'));
+    await bed.until(() => expect(words()).toContain('better.qtap'));
     expect(words()).not.toContain('bad.qtap');
   });
 });

@@ -96,8 +96,7 @@ export class QueuedNotice {
           <div class="space-y-4">
             @for (operation of [deleter, work.everything, work.reapply, work.mismatched]; track $index) {
               @if (operation.error(); as message) {
-                <!-- Retry here only puts the message away. -->
-                <div><qt-error-alert [message]="message" retryable (retried)="operation.clearError()" /></div>
+                <div><qt-error-alert [message]="message" retryable (retried)="retry(operation)" /></div>
               }
             }
             @for (kind of noticeOrder; track kind) {
@@ -141,6 +140,8 @@ export class EmbeddingProfilesCard {
     reapply: asyncOperation<void>(),
     mismatched: asyncOperation<void>(),
   };
+  /** What each operation was last asked to do, so Retry can ask it again. */
+  private readonly lastAsked = new Map<AsyncOperation<void>, () => Promise<void>>();
   protected readonly noticeOrder: readonly EmbeddingWork[] = ['mismatched', 'reapply', 'everything'];
   protected readonly confirmingId = signal<string | null>(null);
   /** Which profile each two-step action waits to be confirmed on. */
@@ -178,7 +179,13 @@ export class EmbeddingProfilesCard {
     this.queued.update((queued) => ({ ...queued, [work]: message }));
   }
 
+  /** Do again what failed; its message goes as the new attempt begins. */
+  protected async retry(operation: AsyncOperation<void>): Promise<void> {
+    if (!operation.loading()) await this.lastAsked.get(operation)?.();
+  }
+
   protected async remove(id: string): Promise<void> {
+    this.lastAsked.set(this.deleter, () => this.remove(id));
     await this.deleter.execute(async () => {
       const result = await fetchJson(`/api/v1/embedding-profiles/${id}`, { method: 'DELETE' });
       if (!result.ok) throw new Error(result.error || 'Failed to delete profile');
@@ -188,6 +195,7 @@ export class EmbeddingProfilesCard {
   }
 
   protected async queue(work: EmbeddingWork, profile: EmbeddingProfile): Promise<void> {
+    this.lastAsked.set(this.work[work], () => this.queue(work, profile));
     this.note(work, null);
     await this.work[work].execute(async () => {
       const message = await this.request(work, profile);

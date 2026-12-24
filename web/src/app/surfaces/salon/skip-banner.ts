@@ -1,10 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 
-import { computeSkipEligibility, isUserDrivenSeat, resolveFloorSeatId } from '@/lib/chat/turn-manager/client';
-import type { Character } from '@/lib/schemas/types';
-import { resolveChatSetting } from '@/lib/settings/chat-ladder';
-import { toTurnEvents } from '@/lib/ui/salon/turn-events';
+import { isUserDrivenSeat, resolveFloorSeatId } from '@/lib/chat/turn-manager/client';
 
+import { ToastsClear } from '../../ui/toast-clearance';
 import { RoomTurns } from '../salon-room/room-turns';
 import { SalonSession } from './salon-session';
 
@@ -13,15 +11,17 @@ import { SalonSession } from './salon-session';
  * can type as a seat (their own, or one they have taken over) and nobody is
  * speaking. It is about the floor, not the composer (bug 146): when the two
  * name different seats it says so, and Skip passes the seat that has the floor.
- * Pressed as the last turn closes, it waits for the floor.
+ * Pressed as the last turn closes, it waits for the floor. Toasts stand clear
+ * of it, as they do of the composer under it (#849).
  */
 @Component({
   selector: 'qt-skip-banner',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'contents' },
+  imports: [ToastsClear],
   template: `
     @if (seat(); as seat) {
-      <div class="qt-chat-user-turn-banner flex items-center justify-between px-4 py-2 border-t qt-border-default text-sm">
+      <div class="qt-chat-user-turn-banner flex items-center justify-between px-4 py-2 border-t qt-border-default text-sm" qtToastsClear>
         <span class="qt-text-secondary">{{ words() }}</span>
         @if (!mustSpeak()) {
           <button type="button" class="qt-button-secondary px-3 py-1 rounded text-sm" [disabled]="session.turnAsked()" (click)="turns.skip(seat.id)">Skip</button>
@@ -48,24 +48,9 @@ export class SkipBanner {
     return seat && isUserDrivenSeat({ id: seat.id, controlledBy: seat.controlledBy ?? 'llm' }, taken) ? seat : null;
   });
 
-  /** Everyone else has passed, so this seat may not: the server refuses it too. Unsure, Skip is offered. */
   protected readonly mustSpeak = computed(() => {
     const seat = this.seat();
-    if (!seat?.character) return false;
-    try {
-      return (
-        computeSkipEligibility({
-          events: toTurnEvents(this.session.messages()),
-          participants: this.session.participantsAsBase(),
-          respondingParticipantId: seat.id,
-          respondingCharacter: seat.character as unknown as Character,
-          summoned: false,
-          turnSkippingEnabled: resolveChatSetting('turnSkipping', { chat: this.session.chat() }).value,
-        }).mustSpeakReason === 'all-others-skipped'
-      );
-    } catch {
-      return false;
-    }
+    return !!seat && this.turns.mustSpeak(seat.id);
   });
 
   protected readonly words = computed(() => {

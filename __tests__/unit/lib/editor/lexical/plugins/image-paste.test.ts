@@ -66,6 +66,11 @@ describe('registerImagePaste', () => {
     expect(onImagePaste.mock.calls[0][0].name).toBe('pasted-image-1700000000000.jpeg')
   })
 
+  it('calls an SVG .svg', () => {
+    pasteItems(item('image/svg+xml', new File(['<svg/>'], 'a', { type: 'image/svg+xml' })))
+    expect(onImagePaste.mock.calls[0][0].name).toBe('pasted-image-1700000000000.svg')
+  })
+
   it('calls a file with no type a png', () => {
     pasteItems(item('image/png', new File(['d'], 'a')))
     expect(onImagePaste.mock.calls[0][0].name).toBe('pasted-image-1700000000000.png')

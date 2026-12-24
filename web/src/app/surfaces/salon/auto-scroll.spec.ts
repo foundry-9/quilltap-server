@@ -35,6 +35,7 @@ const follow = signal(false);
 const count = signal(3);
 const loading = signal(false);
 let newestIsNote = false;
+let drawn = true;
 let newestOwn: string | undefined;
 
 @Component({ selector: 'qt-scrolled', changeDetection: ChangeDetectionStrategy.OnPush, template: '', providers: [AutoScroll] })
@@ -49,6 +50,7 @@ class Scrolled {
       messageCount: count,
       newestOwn: () => newestOwn,
       newestIsNote: () => newestIsNote,
+      drawn: () => drawn,
       loading,
       responding,
       followReplies: follow,
@@ -85,6 +87,7 @@ beforeEach(() => {
   count.set(3);
   loading.set(false);
   newestIsNote = false;
+  drawn = true;
   newestOwn = undefined;
   Object.defineProperties(box, {
     clientHeight: { get: () => view.height },
@@ -426,6 +429,24 @@ describe('a reply', () => {
     expect(box.scrollTop).toBe(at + 100);
   });
 
+  it('is let grow under the view though its row comes a while before its words (#860)', () => {
+    opened();
+    begins();
+    says(60);
+    const at = box.scrollTop;
+    says(2400);
+    // The row takes the reply's place, with nothing in it yet.
+    drawn = false;
+    ends(100);
+    vi.advanceTimersByTime(300);
+    change(() => (sizes[5] = 2400));
+    drawn = true;
+    vi.advanceTimersByTime(300);
+    change(() => {});
+    expect(box.scrollTop).toBe(at);
+    expect(scroll.atBottom()).toBe(false);
+  });
+
   it('is waited for when its own row comes late, and the view is where it was', () => {
     opened();
     begins();
@@ -514,6 +535,22 @@ describe('a line that lands with nobody speaking', () => {
   it('is let stand under the view, without the setting', () => {
     lands();
     expect(fromEnd()).toBe(310);
+  });
+  it('is let stand though its words are drawn after its row', () => {
+    drawn = false;
+    open();
+    TestBed.tick();
+    const at = box.scrollTop;
+    sizes.push(60);
+    count.update((n) => n + 1);
+    TestBed.tick();
+    change(() => {});
+    vi.advanceTimersByTime(400);
+    change(() => (sizes[5] = 900));
+    drawn = true;
+    vi.advanceTimersByTime(400);
+    change(() => {});
+    expect(box.scrollTop).toBe(at);
   });
   it('is gone to with it', () => {
     follow.set(true);

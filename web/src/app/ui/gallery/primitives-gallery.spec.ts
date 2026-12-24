@@ -255,12 +255,17 @@ describe('the primitives gallery', () => {
   }
 
   it('passes axe with one toast of each kind showing', async () => {
-    for (const kind of ['success', 'info', 'warning', 'error'] as const) testId(`gallery-toast-${kind}`).click();
+    for (const kind of ['success', 'info', 'warning'] as const) testId(`gallery-toast-${kind}`).click();
     await drawn();
-    expect(document.querySelectorAll('[data-toast-id]')).toHaveLength(4);
-    expect(present('.qt-toast-action')).toBe(true);
+    expect(document.querySelectorAll('[data-toast-id]')).toHaveLength(3);
+    await audit('three toasts showing');
 
-    await audit('four toasts showing');
+    // A fourth takes the oldest one's place.
+    testId('gallery-toast-error').click();
+    await drawn();
+    expect(document.querySelectorAll('[data-toast-id]')).toHaveLength(3);
+    expect(present('.qt-toast-action')).toBe(true);
+    await audit('an error toast with an action showing');
   }, 60_000);
 
   it('passes axe with the typeahead menu open under the emoji field', async () => {

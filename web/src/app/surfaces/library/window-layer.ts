@@ -4,7 +4,7 @@ import { windowContainer } from '../../ui/dialog-layer';
 
 /**
  * A picture viewer's overlay: moved to the window, above every pane, and marked
- * as a window-wide layer (`windowLayerProps`) so a dialog opened over it opens
+ * as a window-wide layer (`WINDOW_LAYER_ATTR` in `lib/ui/dialog-routing.ts`) so a dialog opened over it opens
  * there too. Drawn in place it would be trapped in `.qt-workspace`'s stacking
  * context, under the sticky page toolbar (bug 99).
  *

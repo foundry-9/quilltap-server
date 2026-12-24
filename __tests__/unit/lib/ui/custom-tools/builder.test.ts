@@ -60,6 +60,12 @@ describe('parameters', () => {
     expect(parameterOfType(param('4'), 'boolean')).toEqual({ type: 'boolean', defaultValue: false, min: '', max: '' })
   })
 
+  it('starts a numeric type at 0 when what it held is no number', () => {
+    expect(parameterOfType(param(false), 'number').defaultValue).toBe('0')
+    expect(parameterOfType(param('brass'), 'integer').defaultValue).toBe('0')
+    expect(parameterOfType(param('brass'), 'string').defaultValue).toBe('brass')
+  })
+
   it('leaves a drawn default’s fallback behind', () => {
     expect(parameterOfType(param({ $state: 'hp', fallback: 7 }), 'number').defaultValue).toBe('7')
     expect(parameterOfType(param({ $inventory: 'a.metadata.b', fallback: 'x' }), 'string').defaultValue).toBe('x')
@@ -89,6 +95,10 @@ describe('describeRollRange', () => {
     expect(describeRollRange(range({ min: '1', max: '3', multiplier: '10', offset: '5' }))).toBe(
       'Draws uniformly in [1, 3), then ×10, then +5. Values land in [15, 35).',
     )
+  })
+
+  it('takes a negative offset away', () => {
+    expect(describeRollRange(range({ max: '6', offset: '-2' }))).toBe('Draws uniformly in [0, 6), then −2. Values land in [-2, 4).')
   })
 
   it('orders the bounds under a negative multiplier', () => {

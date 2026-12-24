@@ -8,6 +8,7 @@ import {
   EFFECT_TARGET_PREFIXES,
   OUTCOME_STATES,
   slotIsCoupled,
+  valueOfKind,
   whenChoiceOf,
   withRefAt,
   type FileEffectField,
@@ -411,8 +412,7 @@ export class SideEffectsSection {
 
   protected setValueKind(effect: DraftEffect, select: HTMLSelectElement): void {
     const valueKind = takenChoice(select, effect.valueKind) as DraftEffect['valueKind'];
-    const value = valueKind === 'literal-boolean' ? 'true' : valueKind === 'literal-number' ? '' : effect.value;
-    this.patch(effect.id, { valueKind, value });
+    this.patch(effect.id, { valueKind, value: valueOfKind(valueKind, effect.value) });
   }
 
   /** The slot a pick must cover, where the two are bound together. */

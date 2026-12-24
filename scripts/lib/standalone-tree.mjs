@@ -27,6 +27,21 @@ export const STANDALONE_DIR = join(PROJECT_ROOT, 'dist', 'standalone');
 export const INSTALL_DIR_PREFIX = 'quilltap-production-install-';
 
 /**
+ * The environment for the staged production install, and the names taken out
+ * of it. npm refuses `allow-scripts` from the command line or the environment
+ * in a project's own install (`EALLOWSCRIPTS`), and an `npm run` above this
+ * script can hand the setting of a person's `.npmrc` down as
+ * `npm_config_allow_scripts`. The install does not need it: the policy it
+ * follows is `allowScripts` in the `package.json` copied beside it, and the
+ * `.npmrc` files are still read.
+ */
+export function stagedInstallEnv(env = process.env) {
+  const dropped = Object.keys(env).filter((name) => /^npm_config_allow[-_]scripts$/i.test(name));
+  const kept = Object.fromEntries(Object.entries(env).filter(([name]) => !dropped.includes(name)));
+  return { env: kept, dropped };
+}
+
+/**
  * A source map, by its file's name. A build writes them for whoever works on
  * the code (`vite.config.mts`); nothing opens one at run time, and the tree
  * holds none. A built file may still end by naming its map: Node reads that

@@ -87,7 +87,7 @@ describe('MarkdownField', () => {
     expect(frame.getAttribute('aria-label')).toBe('Notes');
     expect(element.querySelector('[role="textbox"]')!.getAttribute('aria-label')).toBe('Notes');
     expect(element.querySelector('.qt-doc-toolbar-sticky .qt-formatting-toolbar')).not.toBeNull();
-    expect(button('Heading 1 (H1)').textContent).toBe('H1');
+    expect(button('Heading 1, H1').textContent).toBe('H1');
   });
 
   it('emits nothing for a document that is only opened, and shows its own bytes in the source view', async () => {
@@ -151,7 +151,7 @@ describe('MarkdownField', () => {
     await press('Bold');
     expect(host.value()).toBe('one **two**\nthree');
     source()!.setSelectionRange(0, 0);
-    await press('Heading 2 (H2)');
+    await press('Heading 2, H2');
     expect(host.value()).toBe('## one **two**\nthree');
     source()!.setSelectionRange(host.value().length, host.value().length);
     await press('Code block');
@@ -160,7 +160,7 @@ describe('MarkdownField', () => {
 
   it('formats the rich editor from the toolbar', async () => {
     const { host, press, button } = await draw('a line');
-    await press('Heading 3 (H3)');
+    await press('Heading 3, H3');
     expect(host.heard.at(-1)).toBe('### a line');
     await press('Code block');
     expect(host.heard.at(-1)).toContain('```');

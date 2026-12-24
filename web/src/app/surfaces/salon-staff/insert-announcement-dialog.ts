@@ -121,7 +121,13 @@ interface ProfileRow {
                 } @else if (offScene().length === 0) {
                   <div class="qt-text-secondary text-sm">No matching workspace characters are absent from this chat.</div>
                 } @else {
-                  <div class="max-h-40 overflow-y-auto qt-border-primary border rounded mb-3">
+                  <!-- While its buttons are disabled the list itself takes the keyboard, so that it can still be scrolled. -->
+                  <div
+                    class="max-h-40 overflow-y-auto qt-border-primary border rounded mb-3"
+                    role="group"
+                    aria-label="Characters absent from this chat"
+                    [attr.tabindex]="posting() || stage() !== 'compose' ? 0 : null"
+                  >
                     @for (one of offScene(); track one.id) {
                       <button
                         type="button"

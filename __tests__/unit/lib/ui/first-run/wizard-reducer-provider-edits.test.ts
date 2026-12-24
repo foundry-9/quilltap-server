@@ -71,3 +71,34 @@ describe('SET_BASE_URL', () => {
     expect('A' in next.baseUrls).toBe(false)
   })
 })
+
+describe('what was learned over an earlier choice (#809)', () => {
+  const tested = (): WizardState => ({
+    ...configured(),
+    availableModels: { A: ['a-chat'], B: ['b-chat'] },
+    testResults: { chat: 'success', cheap: 'success', embedding: 'error' },
+  })
+
+  it('forgets a part’s test when the part changes', () => {
+    const chat = wizardReducer(tested(), { type: 'SET_CHAT_CONFIG', config: { model: 'a-other' } })
+    expect(chat.testResults).toEqual({ cheap: 'success', embedding: 'error' })
+    const cheap = wizardReducer(tested(), { type: 'SET_CHEAP_CONFIG', config: { model: 'a-other' } })
+    expect(cheap.testResults).toEqual({ chat: 'success', embedding: 'error' })
+    const embedding = wizardReducer(tested(), { type: 'SET_EMBEDDING_CONFIG', config: null })
+    expect(embedding.testResults).toEqual({ chat: 'success', cheap: 'success' })
+  })
+
+  it.each([
+    ['key', { type: 'SET_API_KEY', providerId: 'A', entry: { label: '', key: 'k2', validated: true } }],
+    ['address', { type: 'SET_BASE_URL', providerId: 'A', url: 'https://new.example' }],
+  ] as const)('forgets a provider’s models and tests with another %s', (_what, action) => {
+    const next = wizardReducer(tested(), action)
+    expect(next.availableModels).toEqual({ B: ['b-chat'] })
+    expect(next.testResults).toEqual({})
+  })
+
+  it('keeps them when the address is set to what it was', () => {
+    const state = tested()
+    expect(wizardReducer(state, { type: 'SET_BASE_URL', providerId: 'A', url: 'https://a.example' })).toBe(state)
+  })
+})

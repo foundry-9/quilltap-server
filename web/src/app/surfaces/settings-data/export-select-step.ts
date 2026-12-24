@@ -3,12 +3,13 @@ import { ChangeDetectionStrategy, Component, computed, input, output } from '@an
 import type { AvailableEntity } from '@/lib/ui/import-export/types';
 
 import { Spinner } from '../../ui/spinner';
+import { ErrorBox } from './error-box';
 
 /** All of a kind, or the ones ticked. */
 @Component({
   selector: 'qt-export-select-step',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Spinner],
+  imports: [ErrorBox, Spinner],
   host: { class: 'contents' },
   template: `
     <div class="space-y-4">
@@ -37,6 +38,10 @@ import { Spinner } from '../../ui/spinner';
         </label>
       </div>
 
+      @if (error(); as message) {
+        <qt-data-error-box [message]="message" />
+      }
+
       @if (scope() === 'selected') {
         <div class="space-y-3 mt-4 pt-4 border-t qt-border-default">
           <input
@@ -51,7 +56,7 @@ import { Spinner } from '../../ui/spinner';
 
           @if (loading()) {
             <div class="flex justify-center py-6"><qt-spinner svgClass="w-6 h-6" /></div>
-          } @else if (found().length === 0) {
+          } @else if (found().length === 0 && !error()) {
             <div class="text-center py-6 qt-text-secondary">No entities found</div>
           } @else {
             <div class="space-y-2 max-h-64 overflow-y-auto">
@@ -80,6 +85,8 @@ export class ExportSelectStep {
   readonly selectedIds = input.required<readonly string[]>();
   readonly entities = input.required<readonly AvailableEntity[]>();
   readonly loading = input.required<boolean>();
+  /** Why the list could not be loaded. */
+  readonly error = input.required<string | null>();
   readonly query = input.required<string>();
 
   readonly scopeChange = output<'all' | 'selected'>();

@@ -35,7 +35,7 @@ import { RoomSeats } from './room-seats';
           <qt-icon name="chevron-down" class="w-4 h-4 transition-transform" [class.rotate-180]="open()" />
         </button>
         @if (open()) {
-          <div class="absolute bottom-full left-0 mb-1 w-64 max-h-64 overflow-y-auto qt-card qt-shadow-lg rounded-lg border z-50" role="listbox">
+          <div class="absolute bottom-full left-0 mb-1 w-64 max-h-64 overflow-y-auto qt-card qt-shadow-lg rounded-lg border z-50" role="listbox" aria-label="Who speaks your next line">
             <div class="py-1">
               @for (character of characters(); track character.participantId) {
                 @let chosen = character.participantId === session.activeTypingParticipantId();

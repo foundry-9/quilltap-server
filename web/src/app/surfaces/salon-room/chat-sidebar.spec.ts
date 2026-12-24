@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -6,6 +6,7 @@ import { takePendingMessageReveal } from '@/lib/chat/message-navigation';
 import type { GreenRoomState } from '@/lib/ui/salon/green-room';
 
 import { clearBody } from '../../testing/dom';
+import { IMAGES_HIDDEN } from '../../ui/avatar';
 import { SalonSession } from '../salon/salon-session';
 import { CHAT_ID, HeldTurn, SalonServer, button, message } from '../salon/testing';
 import { ChatUpkeep } from '../salon-keeping/chat-upkeep';
@@ -125,6 +126,25 @@ describe('Concepts Named', () => {
     expect(element.textContent).toContain('as “the milliner”');
     button(element, 'Mabel Thrush: go to where it is first named').click();
     expect(takePendingMessageReveal(CHAT_ID)).toBe('m-1');
+  });
+
+  it('shows no picture while pictures are hidden', async () => {
+    const person = { kind: 'person', messageId: 'm-1', characterId: 'c-mabel', text: 'Mabel Thrush', avatarUrl: '/mabel.png', card: { name: 'Mabel Thrush', aliases: [], facts: [] } };
+    const thing = { kind: 'thing', messageId: 'm-1', entryId: 'e-1', text: 'The Gilded Kettle', card: { name: 'The Gilded Kettle', aliases: [], imageFileId: 'f-1', origin: { scope: 'general' } } };
+    new SalonServer(lines(), {}, {
+      [`GET /api/v1/chats/${CHAT_ID}?action=absent-mentions`]: { mentions: [person] },
+      [`GET /api/v1/chats/${CHAT_ID}?action=atlas-mentions`]: { mentions: [thing] },
+    });
+    const hidden = signal(false);
+    const { element, until } = await openRoom(ConceptsNamed, undefined, [{ provide: IMAGES_HIDDEN, useValue: hidden }]);
+    await until(() => expect(element.querySelectorAll('img')).toHaveLength(2));
+    const kettle = button(element, 'The Gilded Kettle: go to where it is first named');
+    kettle.focus();
+    await until(() => expect(document.querySelector('[role="tooltip"] img')).not.toBeNull());
+    hidden.set(true);
+    await until(() => expect(document.querySelectorAll('img')).toHaveLength(0));
+    expect(document.querySelector('[role="tooltip"]')!.textContent).toContain('The Gilded Kettle');
+    expect(element.querySelectorAll('.qt-chat-concepts-thumb-empty')).toHaveLength(2);
   });
 });
 

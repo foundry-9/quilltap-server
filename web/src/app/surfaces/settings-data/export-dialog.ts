@@ -14,7 +14,10 @@ import { ExportTypeStep } from './export-type-step';
 import { WizardOutcome } from './wizard-outcome';
 
 /** The wizard's state; the memory count is summed from the choice, not kept. */
-type State = Omit<ExportState, 'memoryCount'>;
+type State = Omit<ExportState, 'memoryCount'> & {
+  /** Why the list of things to export could not be loaded; it stands until the list is asked for again. */
+  listError: string | null;
+};
 
 const INITIAL_STATE: State = {
   step: 'type',
@@ -23,6 +26,7 @@ const INITIAL_STATE: State = {
   selectedIds: [],
   availableEntities: [],
   loadingEntities: false,
+  listError: null,
   includeMemories: false,
   vaultPreview: null,
   exporting: false,
@@ -64,6 +68,7 @@ const INITIAL_STATE: State = {
             [selectedIds]="state().selectedIds"
             [entities]="state().availableEntities"
             [loading]="state().loadingEntities"
+            [error]="state().listError"
             [query]="searchQuery()"
             (scopeChange)="setScope($event)"
             (toggled)="toggle($event)"
@@ -131,8 +136,10 @@ export class ExportDialog {
     return step === 'options' || (step === 'select' && entityType !== null && !supportsMemories(entityType));
   });
 
-  protected readonly primary = computed<WizardPrimaryAction>(() => {
+  protected readonly primary = computed<WizardPrimaryAction | null>(() => {
     const { entityType, scope, selectedIds, step } = this.state();
+    // A failed export goes no further: Back returns to the choice.
+    if (step === 'error') return null;
     const nothingSelected = step === 'select' && scope === 'selected' && selectedIds.length === 0;
     return this.atExport()
       ? { label: 'Export', disabled: nothingSelected }
@@ -189,14 +196,14 @@ export class ExportDialog {
 
   private async loadEntities(type: ExportEntityType): Promise<void> {
     const asked = ++this.listAsked;
-    this.dialog.setFields({ loadingEntities: true, error: null });
+    this.dialog.setFields({ availableEntities: [], loadingEntities: true, listError: null });
     try {
       const { entities } = await fetchExportEntities(type);
       if (asked === this.listAsked) this.dialog.setFields({ availableEntities: entities ?? [], loadingEntities: false });
     } catch (error) {
       const message = apiErrorMessage(error, 'Failed to load entities');
       console.error('Failed to load entities', { context: 'export-dialog', error: message });
-      if (asked === this.listAsked) this.dialog.setFields({ loadingEntities: false, error: message });
+      if (asked === this.listAsked) this.dialog.setFields({ loadingEntities: false, listError: message });
     }
   }
 

@@ -22,12 +22,6 @@ const BOTH = "Reported by L12.";
 
 const KNOWN: readonly KnownFinding[] = [
   {
-    state: 'the form with no name',
-    rule: 'label-content-name-mismatch',
-    target: /qt-formatting-button/,
-    reason: "The Markdown field's toolbar: a button reading \"H1\" is named \"Heading 1 (H1)\" (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).",
-  },
-  {
     state: 'the optimizer, a proposal',
     rule: 'color-contrast',
     target: /qt-text-brand/,

@@ -148,8 +148,9 @@ export function connectionProbes(
           throw new Error(apiErrorMessage(error, 'Failed to fetch models'));
         }
       });
-      if (answer) models.set(fetchedFrom(answer));
-      else models.update((held) => ({ ...held, ids: [], message: null }));
+      // A failure clears the list and what was learned of each model with it:
+      // the form's address or key may no longer be the ones they came from.
+      models.set(answer ? fetchedFrom(answer) : NOTHING_FETCHED);
     },
 
     testMessage: async () => {

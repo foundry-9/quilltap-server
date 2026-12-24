@@ -50,13 +50,12 @@ interface Picker {
   imports: [Modal, ProfileOption],
   host: { class: 'contents' },
   template: `
-    <!-- A typed prompt is not guarded. -->
     <qt-modal
       title="Generate Image"
       maxWidth="2xl"
       dialogClass="mx-4"
       [busy]="generating()"
-      [dirty]="false"
+      [dirty]="promptTyped()"
       bodyClass="flex-1 overflow-y-auto"
       (closed)="closed.emit(null)"
     >
@@ -216,6 +215,8 @@ export class ImageGenerationDialog {
   protected readonly id = mintDialogId();
   protected readonly counts = [1, 2, 3, 4, 5];
   protected readonly prompt = signal('');
+  /** Escape asks before it is thrown away; Cancel still closes at once. */
+  protected readonly promptTyped = computed(() => this.prompt().trim() !== '');
   /** Null until the user picks one: the default image profile, else the first. */
   protected readonly pickedProfileId = signal<string | null>(null);
   protected readonly generating = signal(false);
@@ -277,7 +278,7 @@ export class ImageGenerationDialog {
     event.preventDefault();
     this.error.set(null);
     this.previews.set([]);
-    if (!this.prompt().trim()) {
+    if (!this.promptTyped()) {
       this.error.set('Please enter a prompt');
       return;
     }

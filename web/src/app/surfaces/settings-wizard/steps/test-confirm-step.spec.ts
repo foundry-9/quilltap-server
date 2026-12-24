@@ -1,6 +1,6 @@
 import type { WizardState } from '@/lib/ui/first-run/wizard-state';
 
-import { clearBody } from '../../../testing/dom';
+import { clearBody, settle } from '../../../testing/dom';
 import { jsonResponse, type RouteAnswer } from '../../../testing/query-harness';
 import { button, EMPTY_CONFIG, mountWizard, words } from '../spec-kit';
 import { TestConfirmStep } from './test-confirm-step';
@@ -143,6 +143,48 @@ describe('TestConfirmStep', () => {
       expect.objectContaining({ name: 'Widgetworks - widget-large', modelName: 'widget-large', isDefault: true }),
     ]);
     expect(sent('POST /api/v1/connection-profiles')).toEqual([]);
+  });
+
+  it('saves a new key and a new address though the models are the same (#809)', async () => {
+    const LOCAL = { ...PROFILE, id: 'p-cheap', name: 'Attic', provider: 'GADGETRY', apiKeyId: null, baseUrl: 'http://cellar.local', modelName: 'gadget-7b', isDefault: false, isCheap: true };
+    const { press, says, sent } = mountWizard(TestConfirmStep, {
+      routes: { ...over([PROFILE, LOCAL]), 'PUT /api/v1/connection-profiles/p-cheap': {} },
+      state: {
+        ...CHOSEN,
+        ...MANUAL,
+        apiKeys: { WIDGETWORKS: { label: '', key: '', validated: true, apiKeyId: 'k-new' } },
+        foundConnections: { apiKeyIds: { WIDGETWORKS: 'k-1' }, baseUrls: { GADGETRY: 'http://cellar.local' } },
+      },
+    });
+    await press('Save & Complete');
+    await says('Configuration saved successfully.');
+    expect(sent('PUT /api/v1/connection-profiles/p-old')).toEqual([expect.objectContaining({ apiKeyId: 'k-new', modelName: 'widget-large' })]);
+    expect(sent('PUT /api/v1/connection-profiles/p-cheap')).toEqual([
+      expect.objectContaining({ name: 'Attic', baseUrl: 'http://attic.local:11434' }),
+    ]);
+  });
+
+  it('sums up the Built-in embedder by its name, with nothing to test', () => {
+    const { element } = mountWizard(TestConfirmStep, {
+      state: { ...CHOSEN, embeddingConfig: { provider: 'BUILTIN', model: 'tfidf-bm25-v1' } },
+    });
+    expect(words(element)).toContain('Embeddings Built-in (TF-IDF) Images');
+    expect(words(element)).not.toContain('BUILTIN');
+  });
+
+  it('marks nothing as tested that was changed while its test ran', async () => {
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    const { element, fixture, press, wizard } = mountWizard(TestConfirmStep, {
+      routes: { 'POST /api/v1/models?action=probe': () => held.then(() => Response.json({ ok: true })) },
+      state: CHOSEN,
+    });
+    await press('Test All');
+    wizard.dispatch({ type: 'SET_CHAT_CONFIG', config: { model: 'widget-small' } });
+    answer();
+    for (let i = 0; i < 5; i++) await settle(fixture);
+    expect(passed(element)).toBe(0);
+    expect(wizard.state().testResults).toEqual({});
   });
 
   it('names a new profile apart from one that has its name', async () => {

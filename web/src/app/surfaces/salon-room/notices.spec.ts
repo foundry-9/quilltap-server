@@ -87,6 +87,7 @@ describe('the choice of speaker', () => {
     await until(() => expect(menu.textContent).toContain('Speaking as Percival Quoin'));
     menu.click();
     await until(() => expect(element.querySelectorAll('[role="option"]')).toHaveLength(2));
+    expect(element.querySelector('[role="listbox"]')!.getAttribute('aria-label')).toBe('Who speaks your next line');
     const option = (name: string) => [...element.querySelectorAll<HTMLElement>('[role="option"]')].find((one) => one.textContent?.includes(name))!;
     expect(option('Percival Quoin').getAttribute('aria-selected')).toBe('true');
     option('Ada Thimble').click();

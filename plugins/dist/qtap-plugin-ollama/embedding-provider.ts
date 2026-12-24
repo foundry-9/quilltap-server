@@ -37,6 +37,20 @@ const numCtxCache = new Map<string, number>();
 const numCtxInflight = new Map<string, Promise<{ numCtx: number; derived: boolean }>>();
 
 /**
+ * The words of a refused request. Ollama answers `{ error: "..." }`; a server
+ * or proxy that speaks the OpenAI shape in its place answers
+ * `{ error: { message: "..." } }`, which must not reach the person as
+ * "[object Object]".
+ */
+function refusalReason(body: unknown, fallback: string): string {
+  const error = (body as { error?: unknown } | null)?.error;
+  if (!error) return fallback;
+  if (typeof error === 'string') return error;
+  const message = (error as { message?: unknown }).message;
+  return typeof message === 'string' && message ? message : JSON.stringify(error);
+}
+
+/**
  * Ollama Embedding Provider
  *
  * Wraps Ollama's embeddings API for generating text embeddings.
@@ -111,7 +125,7 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
-      const errorMessage = error.error || response.statusText;
+      const errorMessage = refusalReason(error, response.statusText);
       logger.error('Ollama embedding failed', {
         context: 'OllamaEmbeddingProvider.generateEmbedding',
         status: response.status,
@@ -162,7 +176,7 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
-      const errorMessage = error.error || response.statusText;
+      const errorMessage = refusalReason(error, response.statusText);
       logger.error('Ollama embedding failed (legacy endpoint)', {
         context: 'OllamaEmbeddingProvider.generateEmbeddingLegacy',
         status: response.status,

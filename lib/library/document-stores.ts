@@ -165,7 +165,9 @@ export function deconvertDocumentStore(id: string, targetPath: string) {
 
 /** The toast after a scan. */
 export function scanCompleteMessage(result: ScanResponse): string {
-  return `Scan complete: ${result.scanResult.filesScanned} files scanned, ${result.embeddingJobsEnqueued} embedding jobs queued`
+  const files = result.scanResult.filesScanned
+  const jobs = result.embeddingJobsEnqueued
+  return `Scan complete: ${files} ${files === 1 ? 'file' : 'files'} scanned, ${jobs} embedding ${jobs === 1 ? 'job' : 'jobs'} queued`
 }
 
 /** The toast after a conversion into the database. */
