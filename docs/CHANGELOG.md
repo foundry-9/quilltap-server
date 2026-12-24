@@ -99,6 +99,7 @@
 
 #### Changes
 
+- Dependencies updated: `@anthropic-ai/sdk` 1.25.0, `openai` 7.82.1, `@hono/node-server` 2.2.0 (which now brings in `hono` 5), `tar` 8.2.0 (also in the CLI), `vite` 8.4.6, `dompurify` 3.5.2, `typescript-eslint` 8.77.0 and `angular-eslint` 22.9.0. The Anthropic and curl plugin bundles are rebuilt. `hono` 5 ships only as ES modules, so both Jest configs now transform it.
 - The release tarball and the Docker images carry one copy of the app's static files, inside `web/`, not a second in `public/` (17 MB less unpacked). The first run of `npx quilltap` downloads about 60 MB. (5.0 cutover, C4)
 - The user inside the Docker images is named `quilltap` (it was `nextjs`). Its uid and gid are still 1001, so existing volumes stay writable. A Dockerfile of your own that builds on the image and ends with `USER nextjs` must say `USER quilltap`.
 - What 5.0 changes, by reader:

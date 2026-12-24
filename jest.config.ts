@@ -66,8 +66,9 @@ const jestConfig: Config = {
   // Lexical went ESM-only in 0.51, and fontkit and five of its dependencies
   // in fontkit 3; all must be transformed. So must @angular/compiler, whose
   // template parser the Angular gates' self-tests call (__tests__/unit/web-gates/).
+  // And hono, ESM-only since 5: @hono/node-server's CommonJS build requires it.
   transformIgnorePatterns: [
-    'node_modules/(?!(@angular/compiler|jose|lexical|@lexical/[^/]+|@preact/signals-core|fontkit|restructure|unicode-trie|unicode-properties|dfa|brotli)/)',
+    'node_modules/(?!(@angular/compiler|hono|jose|lexical|@lexical/[^/]+|@preact/signals-core|fontkit|restructure|unicode-trie|unicode-properties|dfa|brotli)/)',
   ],
   testPathIgnorePatterns: [
     '/node_modules/',

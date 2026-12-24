@@ -24,6 +24,9 @@ const config: Config = {
   transform: {
     '^.+\\.(js|ts|mjs)$': '@swc/jest',
   },
+  // hono is ESM-only since 5, and @hono/node-server's CommonJS build requires
+  // it, so it must be transformed (as in jest.config.ts).
+  transformIgnorePatterns: ['node_modules/(?!hono/)'],
   moduleNameMapper: {
     // The repository locator → a shim that re-exports it from the factory, so
     // a test's factory mock drives the document-store and vault modules too
