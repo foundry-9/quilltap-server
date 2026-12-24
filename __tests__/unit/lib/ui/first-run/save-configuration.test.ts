@@ -1,0 +1,246 @@
+/**
+ * Writing a chosen AI stack: which profiles are created, updated or left, under
+ * what names, with which keys and addresses, and the background-model strategy.
+ */
+
+import { existingProfilesFrom, saveStackConfiguration, type StackSaveInput } from '@/lib/ui/first-run/save-configuration'
+
+const realFetch = global.fetch
+let calls: Array<{ method: string; url: string; body: Record<string, unknown> }>
+let refuse: string | null
+
+beforeEach(() => {
+  calls = []
+  refuse = null
+  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    calls.push({ method: init?.method ?? 'GET', url, body: init?.body ? JSON.parse(init.body as string) : {} })
+    if (refuse && url.startsWith(refuse)) {
+      return { ok: false, status: 409, statusText: 'x', json: async () => ({ error: 'Name taken' }) }
+    }
+    return { ok: true, status: 200, json: async () => ({ id: 'new-id', profile: { id: 'new-id' } }) }
+  }) as unknown as typeof fetch
+})
+afterEach(() => {
+  global.fetch = realFetch
+})
+
+function input(over: Partial<StackSaveInput> = {}): StackSaveInput {
+  return {
+    providerDisplayName: (id) => ({ ACME: 'Acme', LOCAL: 'Local' })[id] ?? id,
+    apiKeyIds: { ACME: 'key-1' },
+    baseUrls: { LOCAL: 'http://localhost:9' },
+    chatConfig: { provider: 'ACME', model: 'big' },
+    cheapConfig: { strategy: 'PROVIDER_CHEAPEST' },
+    embeddingConfig: null,
+    imageConfig: null,
+    existingProfiles: {},
+    takenProfileNames: { connection: [], embedding: [], image: [] },
+    ...over,
+  }
+}
+
+const made = () => calls.map((c) => `${c.method} ${c.url}`)
+const bodyOf = (method: string, url: string) => calls.find((c) => c.method === method && c.url === url)!.body
+
+describe('a first set-up', () => {
+  it('creates the default chat profile and records the strategy', async () => {
+    await saveStackConfiguration(input())
+    expect(made()).toEqual(['POST /api/v1/connection-profiles', 'PUT /api/v1/settings/chat'])
+    expect(calls[0].body).toMatchObject({
+      name: 'Acme - big',
+      provider: 'ACME',
+      modelName: 'big',
+      apiKeyId: 'key-1',
+      baseUrl: null,
+      isDefault: true,
+      isCheap: false,
+    })
+    expect(calls[1].body).toEqual({ cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST' } })
+  })
+
+  it('creates a manual background profile and points the strategy at it', async () => {
+    await saveStackConfiguration(
+      input({ cheapConfig: { strategy: 'USER_DEFINED', provider: 'LOCAL', model: 'small' } }),
+    )
+    expect(calls[1].body).toMatchObject({
+      name: 'Cheap - Local - small',
+      provider: 'LOCAL',
+      modelName: 'small',
+      apiKeyId: null,
+      baseUrl: 'http://localhost:9',
+      isCheap: true,
+      isDefault: false,
+    })
+    expect(calls[2].body).toEqual({
+      cheapLLMSettings: { strategy: 'USER_DEFINED', userDefinedProfileId: 'new-id' },
+    })
+  })
+
+  it.each([
+    ['no model', { strategy: 'USER_DEFINED' as const, provider: 'LOCAL' }],
+    ['no provider', { strategy: 'USER_DEFINED' as const, model: 'small' }],
+    ['the cheapest strategy', { strategy: 'PROVIDER_CHEAPEST' as const, provider: 'LOCAL', model: 'small' }],
+  ])('makes no background profile with %s', async (_name, cheapConfig) => {
+    await saveStackConfiguration(input({ cheapConfig }))
+    expect(made()).toEqual(['POST /api/v1/connection-profiles', 'PUT /api/v1/settings/chat'])
+  })
+
+  it('creates the embedding and image profiles as defaults', async () => {
+    await saveStackConfiguration(
+      input({
+        embeddingConfig: { provider: 'LOCAL', model: 'vec', dimensions: 384 },
+        imageConfig: { provider: 'ACME', model: 'paint' },
+      }),
+    )
+    expect(bodyOf('POST', '/api/v1/embedding-profiles')).toMatchObject({
+      name: 'Local - vec',
+      provider: 'LOCAL',
+      modelName: 'vec',
+      dimensions: 384,
+      baseUrl: 'http://localhost:9',
+      isDefault: true,
+    })
+    expect(bodyOf('POST', '/api/v1/image-profiles')).toMatchObject({
+      name: 'Acme - paint',
+      provider: 'ACME',
+      modelName: 'paint',
+      apiKeyId: 'key-1',
+      isDefault: true,
+    })
+  })
+
+  it('steps round names already taken, its own new ones included', async () => {
+    await saveStackConfiguration(
+      input({
+        cheapConfig: { strategy: 'USER_DEFINED', provider: 'ACME', model: 'big' },
+        embeddingConfig: { provider: 'ACME', model: 'vec' },
+        imageConfig: { provider: 'ACME', model: 'paint' },
+        takenProfileNames: {
+          connection: ['acme - big', 'Cheap - Acme - big'],
+          embedding: ['Acme - vec'],
+          image: ['Acme - paint'],
+        },
+      }),
+    )
+    expect(calls.map((c) => c.body.name)).toEqual([
+      'Acme - big (2)',
+      'Cheap - Acme - big (2)',
+      'Acme - vec (2)',
+      'Acme - paint (2)',
+      undefined,
+    ])
+  })
+
+  it('stops at the first refused write, in the server’s words', async () => {
+    refuse = '/api/v1/connection-profiles'
+    await expect(saveStackConfiguration(input())).rejects.toThrow('Name taken')
+    expect(calls).toHaveLength(1)
+  })
+})
+
+describe('a run over an existing set-up', () => {
+  const ref = (id: string, name: string, model: string) => ({ id, name, provider: 'ACME', model })
+  const existingProfiles = {
+    chat: ref('c-1', 'Acme - big', 'big'),
+    cheap: ref('k-1', 'Cheap - Acme - small', 'small'),
+    embedding: ref('e-1', 'Acme - vec', 'vec'),
+    image: ref('i-1', 'Acme - paint', 'paint'),
+  }
+  const takenProfileNames = {
+    connection: ['Acme - big', 'Cheap - Acme - small'],
+    embedding: ['Acme - vec'],
+    image: ['Acme - paint'],
+  }
+  const same = {
+    existingProfiles,
+    takenProfileNames,
+    cheapConfig: { strategy: 'USER_DEFINED' as const, provider: 'ACME', model: 'small' },
+    embeddingConfig: { provider: 'ACME', model: 'vec' },
+    imageConfig: { provider: 'ACME', model: 'paint' },
+  }
+
+  it('writes no profile that did not change', async () => {
+    await saveStackConfiguration(input(same))
+    expect(made()).toEqual(['PUT /api/v1/settings/chat'])
+    expect(calls[0].body).toEqual({ cheapLLMSettings: { strategy: 'USER_DEFINED', userDefinedProfileId: 'k-1' } })
+  })
+
+  it('updates the same rows when only the models moved', async () => {
+    await saveStackConfiguration(
+      input({
+        ...same,
+        chatConfig: { provider: 'ACME', model: 'big2' },
+        cheapConfig: { strategy: 'USER_DEFINED', provider: 'ACME', model: 'small2' },
+        embeddingConfig: { provider: 'ACME', model: 'vec2', dimensions: 8 },
+        imageConfig: { provider: 'ACME', model: 'paint2' },
+      }),
+    )
+    expect(made()).toEqual([
+      'PUT /api/v1/connection-profiles/c-1',
+      'PUT /api/v1/connection-profiles/k-1',
+      'PUT /api/v1/embedding-profiles/e-1',
+      'PUT /api/v1/image-profiles/i-1',
+      'PUT /api/v1/settings/chat',
+    ])
+    expect(calls[0].body).toMatchObject({ name: 'Acme - big2', modelName: 'big2', isDefault: true, apiKeyId: 'key-1' })
+    expect(calls[1].body).toMatchObject({ name: 'Cheap - Acme - small2', modelName: 'small2', isCheap: true })
+    expect(calls[2].body).toMatchObject({ name: 'Acme - vec2', modelName: 'vec2', dimensions: 8 })
+    expect(calls[3].body).toMatchObject({ name: 'Acme - paint2', modelName: 'paint2' })
+    expect(calls[4].body).toEqual({ cheapLLMSettings: { strategy: 'USER_DEFINED', userDefinedProfileId: 'k-1' } })
+  })
+
+  it.each([
+    ['created', {}],
+    ['updated', { chat: { id: 'c-1', name: 'Cheap - Acme - small', provider: 'RESELLER', model: 'old' } }],
+  ])('counts the chat name just %s as taken for the background one', async (_how, existing) => {
+    await saveStackConfiguration(
+      input({
+        providerDisplayName: (id) => (id === 'RESELLER' ? 'Cheap - Acme' : 'Acme'),
+        chatConfig: { provider: 'RESELLER', model: 'small' },
+        cheapConfig: { strategy: 'USER_DEFINED', provider: 'ACME', model: 'small' },
+        existingProfiles: existing,
+      }),
+    )
+    expect(calls[0].body.name).toBe('Cheap - Acme - small')
+    expect(calls[1].body.name).toBe('Cheap - Acme - small (2)')
+  })
+})
+
+describe('existingProfilesFrom', () => {
+  const profile = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    name: `name-${id}`,
+    provider: 'ACME',
+    modelName: `model-${id}`,
+    isDefault: false,
+    isCheap: false,
+    ...over,
+  })
+  const asRef = (id: string) => ({ id, name: `name-${id}`, provider: 'ACME', model: `model-${id}` })
+  const config = (c: unknown[], e: unknown[], i: unknown[]) =>
+    existingProfilesFrom({ connectionProfiles: c, embeddingProfiles: e, imageProfiles: i } as never)
+
+  it('takes the default of each kind, and the cheap connection', () => {
+    const out = config(
+      [profile('a'), profile('b', { isCheap: true }), profile('c', { isDefault: true })],
+      [profile('d'), profile('e', { isDefault: true })],
+      [profile('f'), profile('g', { isDefault: true })],
+    )
+    expect(out.existingProfiles).toEqual({ chat: asRef('c'), cheap: asRef('b'), embedding: asRef('e'), image: asRef('g') })
+    expect(out.takenProfileNames).toEqual({
+      connection: ['name-a', 'name-b', 'name-c'],
+      embedding: ['name-d', 'name-e'],
+      image: ['name-f', 'name-g'],
+    })
+  })
+
+  it('with no default takes no chat profile, but the first embedder and painter', () => {
+    const out = config([profile('a')], [profile('d')], [profile('f')])
+    expect(out.existingProfiles).toEqual({
+      chat: undefined,
+      cheap: undefined,
+      embedding: asRef('d'),
+      image: asRef('f'),
+    })
+  })
+})
