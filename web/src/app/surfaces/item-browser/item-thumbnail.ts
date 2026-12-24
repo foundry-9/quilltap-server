@@ -11,9 +11,7 @@ export class ThumbnailPlaceholder {}
 
 /**
  * An item's current picture, as a small square thumbnail, so two same-named
- * things with different pictures are told apart at a glance. The port of
- * `WardrobeItemThumbnail` (`components/wardrobe/wardrobe-item-thumbnail.tsx`,
- * lane L13's), written here because `qt-named-item-row` draws it.
+ * things with different pictures are told apart at a glance.
  *
  * It draws nothing when the item has no current picture, unless
  * `placeholderIcon` (or content marked `qtThumbnailPlaceholder`) asks for a

@@ -302,8 +302,7 @@ export class NavFlyoutBody {
 
 /**
  * The rail's flyout: the open menu (a group or the profile menu) or panel
- * (themes, quick-hide), placed in the window. The port of `NavFlyout`
- * (`components/layout/left-sidebar/nav-flyout.tsx`).
+ * (themes, quick-hide), placed in the window.
  *
  * One flyout is open at a time (the rail service holds which). It opens on
  * click, never hover; Escape, an outside press or a choice closes it and

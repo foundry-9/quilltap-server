@@ -1,7 +1,6 @@
 /**
- * What the Storyteller's board shows of a round, shared by both UIs (5.0
- * port): the cards' order, classes and words, and a bid folded into the round
- * as it arrives.
+ * What the Storyteller's board shows of a round: the cards' order, classes and
+ * words, and a bid folded into the round as it arrives.
  *
  * @module lib/ui/salon/storyteller-board
  */

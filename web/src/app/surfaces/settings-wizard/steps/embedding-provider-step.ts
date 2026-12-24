@@ -11,12 +11,11 @@ type EmbeddingModel = Awaited<ReturnType<typeof fetchEmbeddingModels>>[number];
 
 const BUILTIN_TFIDF_ID = '__builtin_tfidf__';
 
-/** Each instance's own ids for its labels (React's `useId`). */
+/** Each instance's own ids for its labels. */
 let instances = 0;
 
 /**
- * Step 4, optional: what files the characters' memories. The port of
- * `components/setup-wizard/steps/EmbeddingProviderStep.tsx`.
+ * Step 4, optional: what files the characters' memories.
  */
 @Component({
   selector: 'qt-embedding-provider-step',

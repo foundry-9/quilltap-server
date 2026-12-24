@@ -1,7 +1,7 @@
 /**
- * The emoji field's framework-free parts (`components/ui/emoji-field.tsx` and
- * its Angular port `web/src/app/ui/emoji-field.ts`): reading a plain
- * `<input>` for the engine, and what a committed value becomes.
+ * The emoji field's framework-free parts (`web/src/app/ui/emoji-field.ts` draws
+ * it): reading a plain `<input>` for the engine, and what a committed value
+ * becomes.
  *
  * @module lib/char-insert/field
  */

@@ -4,9 +4,8 @@ import { Icon } from './icon';
 
 /**
  * Stand-in for an image thumbnail while images are hidden (`IMAGES_HIDDEN`,
- * `ui/avatar.ts`): the port of `HiddenImageTile`
- * (`components/quick-hide/images-hidden-context.tsx`). Fills its parent box,
- * so it drops into the same sized container the `<img>` occupied.
+ * `ui/avatar.ts`). Fills its parent box, so it drops into the same sized
+ * container the `<img>` occupied.
  *
  * @example
  * <qt-hidden-image-tile [label]="entry().fileName" tileClass="rounded" />

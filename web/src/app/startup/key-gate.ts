@@ -10,8 +10,7 @@ import { PageNavigator, isUnlockPath } from './page-navigator';
 export const KEY_GATE_RETRY_MS = 2000;
 
 /**
- * Sends the page where the database key needs it to be: the port of
- * `PepperVaultGate` (`components/startup/pepper-vault-gate.tsx`).
+ * Sends the page where the database key needs it to be.
  *
  * Asked once per page load, unless the page is already a set-up page or the
  * unlock page:

@@ -24,9 +24,8 @@ export class PickerHeader {}
 export class PickerFooter {}
 
 /**
- * The Library in pick mode, in a dialog: the port of `LibraryPickerModal`
- * (`components/library/LibraryPickerModal.tsx`). The caller hands it the views
- * to choose between; opening a file emits `picked`, and the caller closes the
+ * The Library in pick mode, in a dialog. The caller hands it the views to
+ * choose between; opening a file emits `picked`, and the caller closes the
  * dialog. Each view's ⋮ menus stay, so housekeeping can be done from here.
  *
  * Each opening starts on `initialKey` (or the first choice). Closed, it reads

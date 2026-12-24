@@ -1,8 +1,7 @@
 /**
- * The framework-free half of the glyph editor (`components/ui/glyph-editor.tsx`),
- * shared with its Angular port (`web/src/app/ui/glyph-editor.ts`): the value
- * it edits, the reading of the server's refusal, and the small helpers of the
- * SVG box.
+ * The framework-free half of the glyph editor, shared with its Angular port
+ * (`web/src/app/ui/glyph-editor.ts`): the value it edits, the reading of the
+ * server's refusal, and the small helpers of the SVG box.
  *
  * @module lib/glyph/editor
  */

@@ -9,10 +9,9 @@ const PANE_SUMMARY =
   'flex items-center gap-1 cursor-pointer select-none qt-text-secondary hover:qt-text text-xs font-medium list-none [&::-webkit-details-marker]:hidden';
 
 /**
- * One `run_sql` call in a Console transcript: a line that says what was asked
- * of which database and how it went, opening on the query and on the rows it
- * brought back, or the reason it failed. It only shows; nothing here runs a
- * query. The port of `BrahmaToolCall` (`components/brahma-console/BrahmaToolCall.tsx`).
+ * One `run_sql` call in a Console transcript: a line that says what was asked of which
+ * database and how it went, opening on the query and on the rows it brought back, or
+ * the reason it failed. It only shows; nothing here runs a query.
  */
 @Component({
   selector: 'qt-console-sql-card',

@@ -3,11 +3,10 @@ import { DestroyRef, Directive, ElementRef, afterNextRender, inject, output } fr
 import { windowContainer } from '../../ui/dialog-layer';
 
 /**
- * A picture viewer's overlay: moved to the window, above every pane, and
- * marked as a window-wide layer so a dialog opened over it opens there too
- * (React's `createPortal(…, document.body)` with `windowLayerProps`). Drawn in
- * place it would be trapped in `.qt-workspace`'s stacking context, under the
- * sticky page toolbar (bug 99).
+ * A picture viewer's overlay: moved to the window, above every pane, and marked
+ * as a window-wide layer (`windowLayerProps`) so a dialog opened over it opens
+ * there too. Drawn in place it would be trapped in `.qt-workspace`'s stacking
+ * context, under the sticky page toolbar (bug 99).
  *
  * `dismissed` fires for a press on the backdrop: any click that is not on a
  * control or inside a {@link KeepsViewerOpen} part.

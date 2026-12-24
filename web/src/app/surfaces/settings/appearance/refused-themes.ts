@@ -8,10 +8,9 @@ import { Icon } from '../../../ui/icon';
 
 /**
  * The themes Quilltap found but would not wear: version 1 bundles among the
- * installed ones. Each shows the refusal's own explanation, a way to the
- * Themes help page (where help is provided) and an Uninstall button. Nothing
- * is removed unless the operator asks. The port of `RefusedThemes`
- * (`components/settings/appearance/components/RefusedThemes.tsx`).
+ * installed ones. Each shows the refusal's own explanation, a way to the Themes
+ * help page (where help is provided) and an Uninstall button. Nothing is
+ * removed unless the operator asks.
  */
 @Component({
   selector: 'qt-refused-themes',

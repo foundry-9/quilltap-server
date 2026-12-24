@@ -15,7 +15,7 @@ export function copyrightYears(currentYear: number): string {
 
 /**
  * The About tab: what Quilltap is, what it does, what it is made of, and who
- * made it. The port of `app/about/AboutView.tsx`.
+ * made it.
  *
  * The introduction is held (`data-theme-ready`) until the theme has finished
  * applying, so it does not play in default styling and then change underneath.

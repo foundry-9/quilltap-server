@@ -7,7 +7,7 @@ import { Modal, ModalFooter } from '../../../ui/modal';
 import { PlainMarkdown } from '../shared/plain-markdown';
 import { type ShownReport } from './almanack-run';
 
-/** What each element of the report wears (the `components` of React's dialog). */
+/** What each element of the report wears. */
 const DRESS: readonly (readonly [selector: string, classes: string])[] = [
   ['table', 'min-w-full border-collapse border qt-border-default'],
   ['thead', 'qt-bg-muted'],
@@ -29,8 +29,7 @@ export function reportDownloadHref(reportId: string): string {
 }
 
 /**
- * One Almanack, open to read, with a Download. The port of
- * `CapabilitiesReportDialog` (`components/tools/capabilities-report-dialog.tsx`).
+ * One Almanack, open to read, with a Download.
  */
 @Component({
   selector: 'qt-almanack-report-dialog',
@@ -71,7 +70,7 @@ export class AlmanackReportDialog {
   protected readonly subtitle = ALMANACK_TITLE;
   protected readonly downloadHref = computed(() => reportDownloadHref(this.report().id));
 
-  /** Put React's classes on what the Markdown made. */
+  /** Put those classes on what the Markdown made. */
   protected dress(root: HTMLElement): void {
     for (const table of [...root.querySelectorAll('table')]) {
       const frame = document.createElement('div');

@@ -4,8 +4,9 @@
  * Prism, when it loads in a browser, highlights every
  * `code[class*="language-"]` on the page on the next frame unless it finds
  * `window.Prism.manual` already set. The Salon's Markdown code blocks carry
- * exactly those classes, and React owns their DOM, so the code editor loads
- * Prism in manual mode: it highlights only what Lexical hands it.
+ * exactly those classes, and the message renderer has already highlighted them,
+ * so the code editor loads Prism in manual mode: it highlights only the text it
+ * is handed.
  *
  * @module lib/editor/code-prism-manual
  */

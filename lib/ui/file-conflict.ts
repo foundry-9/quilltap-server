@@ -1,7 +1,6 @@
 /**
  * A file attached to a chat that its project already has: what the server says
- * of the clash and what may be done about it. Shared by the React and the
- * Angular dialog.
+ * of the clash and what may be done about it.
  *
  * @module lib/ui/file-conflict
  */

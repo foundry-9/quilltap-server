@@ -6,9 +6,8 @@
  * strings, so this handles the bidirectional conversion, over the transformer
  * set and the two conversions of `lib/editor/lexical/markdown-bridge.ts`.
  *
- * Framework-free: React's `MarkdownBridgePlugin` and `useMarkdownBridge` and
- * the Angular editor both go through the functions here, sharing one
- * {@link MarkdownBridgeState} per mounted editor (5.0 port, A7).
+ * Framework-free: the editor goes through the functions here, with one {@link
+ * MarkdownBridgeState} per mounted editor.
  *
  * @module lib/editor/lexical/plugins/markdown-bridge
  */

@@ -3,8 +3,8 @@ import type { QuilltapExport } from '@/lib/export/types'
 
 /**
  * Read enough of a chosen file to know it is a Quilltap export: the envelope
- * line of a streamed (NDJSON) one, the whole of a legacy one. Shared by both
- * UIs' import wizards; the server reads the file itself.
+ * line of a streamed (NDJSON) one, the whole of a legacy one. Used by the
+ * import wizard; the server reads the file itself.
  */
 export async function parseExportFile(file: File): Promise<QuilltapExport> {
   try {

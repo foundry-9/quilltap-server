@@ -1,6 +1,6 @@
 /**
- * What a Console conversation shows of its stored messages: the arranging half
- * of `BrahmaConsoleMessageList` (`components/brahma-console/`).
+ * What a Console conversation shows of its stored messages: the arranging, not
+ * the drawing.
  */
 
 import { WRITING_OUTPUT_KIND, writingOutputFilename } from '@/lib/brahma-console/writing-output';

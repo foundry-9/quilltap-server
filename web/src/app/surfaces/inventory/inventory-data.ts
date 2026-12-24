@@ -1,8 +1,7 @@
 /**
- * The Inventory's client data: one tier's objects and folders, the archetypes
- * a tier can reach, and what a chat's cast carries, each a query under
- * `queryKeys.inventory`, with the writes as mutations. The port of
- * `lib/hooks/use-inventory.ts` and `lib/hooks/use-inventory-vantage-items.ts`.
+ * The Inventory's client data: one tier's objects and folders, the archetypes a
+ * tier can reach, and what a chat's cast carries, each a query under
+ * `queryKeys.inventory`, with the writes as mutations.
  *
  * No polling: the chat read refetches on the `chats` realtime topic, and the
  * lists, folders, archetype pickers and carried sets on the `inventory` topic,

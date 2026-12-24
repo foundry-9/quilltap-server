@@ -1,7 +1,6 @@
 /**
  * Calliope's Atelier — what is said when a theme file is opened as a draft: a
  * refusal's reasons, and a draft that could not keep the file's own id.
- * Shared by the React and Angular apps.
  *
  * @module lib/ui/theme-editor/import-refusal
  */

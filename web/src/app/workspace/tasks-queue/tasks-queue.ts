@@ -1,6 +1,5 @@
 /**
- * The Tasks Queue card's state and its calls: the port of `useTasksQueue`
- * (`components/tools/tasks-queue/hooks/useTasksQueue.ts`).
+ * The Tasks Queue card's state and its calls.
  *
  * The queue is pushed: the server's `jobs` topic fires on every enqueue,
  * claim, completion, failure and cancellation, and the realtime service

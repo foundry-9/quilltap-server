@@ -26,7 +26,6 @@ function rowClass(active: boolean): string {
 
 /**
  * One theme in the panel: its swatches, and its name in its own heading face.
- * The port of `ThemeOption` (`components/dashboard/nav-user-menu-theme.tsx`).
  */
 @Component({
   selector: 'qt-nav-theme-option',
@@ -64,9 +63,8 @@ export class NavThemeOption {
 
 /**
  * The contents of the rail's Theme panel: the default theme, the installed
- * ones, and the colour mode. The port of `NavUserMenuThemeContent`
- * (`components/dashboard/nav-user-menu-theme.tsx`). Choosing a theme closes
- * the panel; choosing a colour mode leaves it open.
+ * ones, and the colour mode. Choosing a theme closes the panel; choosing a
+ * colour mode leaves it open.
  */
 @Component({
   selector: 'qt-nav-theme-panel',

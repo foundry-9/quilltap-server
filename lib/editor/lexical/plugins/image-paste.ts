@@ -1,9 +1,8 @@
 /**
  * Image paste, framework-free: detects image paste events and delegates to a
  * callback. Handles clipboard data extraction, file renaming, and async
- * processing without blocking the paste command handler. React's
- * `ImagePastePlugin` and the Angular editor both register through
- * {@link registerImagePaste} (5.0 port, A7).
+ * processing without blocking the paste command handler. The editor registers
+ * through {@link registerImagePaste}.
  *
  * @module lib/editor/lexical/plugins/image-paste
  */

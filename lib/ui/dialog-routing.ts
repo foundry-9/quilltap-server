@@ -1,14 +1,14 @@
 /**
  * Dialog routing, read from the DOM (#645).
  *
- * Inside the workspace a dialog covers the pane it was opened from: it is
- * portalled into that pane's dialog host (`PaneDialogHost`, one per pane, see
- * `components/workspace/pane-dialog-layer.tsx`), not into `document.body`.
- * Several dialogs can then be open at once, one stack per pane, plus the
- * window-wide surfaces (the image viewers, a dialog opened over one) on the
- * body above them all. These helpers answer, from the DOM alone, the questions
- * the shells (`BaseModal`, `SlideOverPanel`) and the imperative helpers
- * (`lib/alert.tsx`, and the Angular dialog service) ask:
+ * Inside the workspace a dialog covers the pane it was opened from: it is moved
+ * into that pane's dialog host (one per pane, see
+ * `web/src/app/ui/dialog-layer.ts`), not into `document.body`. Several dialogs
+ * can then be open at once, one stack per pane, plus the window-wide surfaces
+ * (the image viewers, a dialog opened over one) on the body above them all.
+ * These helpers answer, from the DOM alone, the questions the shells (`Modal`,
+ * `SlideOverPanel`) and the dialog service (`web/src/app/ui/dialog.service.ts`)
+ * ask:
  *
  * - which pane an element is in (`paneOfElement`), read from the
  *   `data-qt-workspace-pane` the workspace writes on each pane's content,
@@ -20,7 +20,7 @@
  *   inside that pane, and only a press inside a dialog's own host is
  *   "outside" the dialog — a press in the other pane, a tab strip or the rail
  *   is not;
- * - where a dialog summoned without a React parent opens
+ * - where a dialog summoned from code, with no component around it, opens
  *   (`imperativeDialogContainer`).
  *
  * Outside the workspace there are no hosts, every answer is "the window", and
@@ -126,13 +126,12 @@ export function paneOfFocus(): PaneId | null {
 }
 
 /**
- * The container a dialog summoned without a React parent (`showConfirmation`,
- * `showAlert`, `showPrompt`) portals into: the dialog host of the pane that
- * asked — `origin`'s, else the focused element's — else the focused pane's;
- * null for the window (`document.body`). It opens on the window when there is
- * no workspace, when a window-wide surface is open (a confirm asked from an
- * image viewer paints above it), and when it was asked from a dialog on the
- * window (the Console).
+ * The container a dialog summoned from code (`DialogService` confirm, alert,
+ * prompt) opens in: the dialog host of the pane that asked — `origin`'s, else
+ * the focused element's — else the focused pane's; null for the window
+ * (`document.body`). It opens on the window when there is no workspace, when a
+ * window-wide surface is open (a confirm asked from an image viewer paints
+ * above it), and when it was asked from a dialog on the window (the Console).
  */
 export function imperativeDialogContainer(origin?: Element | null): HTMLElement | null {
   if (typeof document === 'undefined') return null

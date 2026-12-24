@@ -42,8 +42,8 @@ const CONCIERGE_SAID: Record<ConciergeState, string> = {
 
 /**
  * The drawer's Chat: the chat's own settings, its scene, and the tools that act
- * on it. The port of `ChatSection`. Mounted only while it is open, so its lists
- * are not read for a person who never opens it.
+ * on it. Mounted only while it is open, so its lists are not read for a person
+ * who never opens it.
  */
 @Component({
   selector: 'qt-chat-section',

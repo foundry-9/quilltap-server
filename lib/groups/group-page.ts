@@ -1,12 +1,9 @@
 /**
- * What the Aurora group list and a group's page share with neither UI's
+ * What the Aurora group list and a group's page work from, without the
  * framework: the rows they read, the edit form and the body a save sends, and
  * the words that are worked out from a group.
  *
- * Moved from `app/aurora/types.ts`, `app/aurora/hooks/useGroups.ts`,
- * `app/aurora/groups/hooks/useGroupDetail.ts`,
- * `app/aurora/groups/components/GroupMembersCard.tsx` and
- * `app/aurora/shared/confirm-delete-group.ts` (5.0 port, L10). Browser-safe.
+ * Browser-safe.
  *
  * @module lib/groups/group-page
  */

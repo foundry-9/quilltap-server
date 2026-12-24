@@ -1,7 +1,7 @@
 /**
  * The condition chips of Pascal's Workbench without their markup: what each
- * subject may be asked, how a chip is re-seated on a new one, and the rule
- * that a line tests each thing once. Shared by both UIs (5.0 port).
+ * subject may be asked, how a chip is re-seated on a new one, and the rule that
+ * a line tests each thing once.
  *
  * @module lib/ui/custom-tools/conditions
  */

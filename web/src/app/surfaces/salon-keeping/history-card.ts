@@ -33,7 +33,7 @@ interface ProposalDraft {
 
 /**
  * Which projects' chats a group's history reads: every one, or only those
- * ticked. The port of `GroupProjectNarrowing`.
+ * ticked.
  */
 @Component({
   selector: 'qt-history-projects',
@@ -80,8 +80,7 @@ export class HistoryProjects {
 /**
  * A project's or a group's running history: the daily sweep, how far back it
  * reads, and what waits for the operator — entries to look over, and a change
- * proposed to the standing facts. The port of `HistoryCard`
- * (`components/history/HistoryCard.tsx`).
+ * proposed to the standing facts.
  *
  * @example
  * <qt-history-card ownerKind="project" [ownerId]="project.id" [ownerName]="project.name" [expanded]="open.history" (toggled)="cards.toggle('history')" />

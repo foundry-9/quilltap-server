@@ -81,9 +81,9 @@ function saveUrl(target: SaveImageTarget): string {
 }
 
 /**
- * Keeps a picture in a photo album: the port of `SaveImageDialog`. A chat's
- * picture is offered the albums of the chat (its characters', its project's,
- * the linked stores', Quilltap General's); an item's is offered every store.
+ * Keeps a picture in a photo album. A chat's picture is offered the albums of
+ * the chat (its characters', its project's, the linked stores', Quilltap
+ * General's); an item's is offered every store.
  *
  * Mount it with `@if`: each opening reads the albums again.
  */

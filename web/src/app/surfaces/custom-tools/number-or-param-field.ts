@@ -8,8 +8,7 @@ import { ParamRefSelect, RawRefBadge } from './chip-parts';
 
 /**
  * A number that may instead be drawn from a parameter: a field with a button
- * that turns it into a list of the parameters that will do. The port of
- * `NumberOrParamField`.
+ * that turns it into a list of the parameters that will do.
  */
 @Component({
   selector: 'qt-number-or-param-field',

@@ -114,7 +114,8 @@ describe('a send that fails', () => {
     expect(localStorage.getItem(`quilltap-draft-${CHAT_ID}`)).toBe('Of some consequence.');
   });
 
-  // React drops the failed line when the composer is no longer empty.
+  // The old React UI dropped the failed line when the composer was no longer
+  // empty.
   it('puts the words above those typed since, losing neither', async () => {
     const server = new SalonServer();
     const { session } = await openSalon(BareSalon);
@@ -227,7 +228,8 @@ describe('interrupting', () => {
     return server;
   };
 
-  // React empties the composer, sweeps the bubble and keeps the words nowhere.
+  // The old React UI emptied the composer, swept the bubble and kept the words
+  // nowhere.
   it('gives back a line stopped before it reached the server, with its files', async () => {
     unsent(new SalonServer([], {}, { [STOP]: { stopped: 0 } }));
     const { session, until, toasts } = await openSalon(BareSalon);

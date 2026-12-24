@@ -4,10 +4,8 @@ import type { AutoConfigureResult } from '@/lib/services/auto-configure.types';
 import { FIELD_LABELS, FIELD_ORDER, formatValue } from '@/lib/ui/profiles/auto-configure-sources';
 
 /**
- * Where each Auto-Configure value came from, listed under the test buttons so
- * a looked-up figure can be told from a guessed one. The port of
- * `AutoConfigureSources`
- * (`components/settings/connection-profiles/AutoConfigureSources.tsx`).
+ * Where each Auto-Configure value came from, listed under the test buttons so a
+ * looked-up figure can be told from a guessed one.
  */
 @Component({
   selector: 'qt-auto-configure-sources',

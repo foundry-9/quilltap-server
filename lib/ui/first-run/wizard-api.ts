@@ -2,9 +2,6 @@
  * API helper functions for the provider setup wizard.
  * All functions are typed wrappers around existing REST endpoints.
  *
- * Shared by the React wizard (`components/setup-wizard/wizard-api.ts`
- * re-exports this module) and the Angular app's first-run screens (5.0 port).
- *
  * @module lib/ui/first-run/wizard-api
  */
 

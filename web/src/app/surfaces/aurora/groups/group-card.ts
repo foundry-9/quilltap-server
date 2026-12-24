@@ -6,10 +6,9 @@ import { Glyph, GlyphFallback } from '../../../ui/glyph';
 import { Icon } from '../../../ui/icon';
 
 /**
- * One group on the shelf: its glyph on its colour, its name, how many belong
- * to it, Edit and Delete. The port of `GroupCard`
- * (`app/aurora/components/GroupCard.tsx`). A press anywhere on the card but
- * its buttons opens the group too.
+ * One group on the shelf: its glyph on its colour, its name, how many belong to
+ * it, Edit and Delete. A press anywhere on the card but its buttons opens the
+ * group too.
  */
 @Component({
   selector: 'qt-group-card',
@@ -17,7 +16,7 @@ import { Icon } from '../../../ui/icon';
   imports: [Glyph, GlyphFallback, Icon],
   host: { class: 'contents' },
   template: `
-    <!-- A pointer's shortcut to what the card's own Edit button does from the keyboard, as in React. -->
+    <!-- A pointer's shortcut to what the card's own Edit button does from the keyboard. -->
     <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
     <div class="qt-entity-card cursor-pointer hover:qt-border-primary/50 transition-colors" (click)="onCardClick($event)">
       <div class="flex items-start justify-between mb-4">

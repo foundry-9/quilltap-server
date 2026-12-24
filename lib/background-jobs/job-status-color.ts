@@ -1,9 +1,6 @@
 /**
  * The text colour a job's status wears in the queue list and its detail dialog.
  *
- * Moved from `components/tools/tasks-queue/job-status.ts` (5.0 port, A6), so
- * the React queue and the Angular one share it.
- *
  * @module lib/background-jobs/job-status-color
  */
 export function jobStatusColor(status: string): string {

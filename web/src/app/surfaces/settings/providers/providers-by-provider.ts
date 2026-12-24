@@ -50,9 +50,7 @@ function part(name: string, load: () => Promise<Type<unknown>>) {
 
 /**
  * The Providers card's *By provider* view: a card per configured provider (one
- * with a key, or one any profile names), then *Add a provider*. The port of
- * `ProvidersByProvider`
- * (`components/settings/cards/providers-by-provider.tsx`).
+ * with a key, or one any profile names), then *Add a provider*.
  *
  * Every list is read once, here, through the shared read functions; the
  * provider cards are views over that one read. Coming back to the view reads

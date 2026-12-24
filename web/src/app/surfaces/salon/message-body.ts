@@ -61,9 +61,8 @@ interface MarkedNode {
 }
 
 /**
- * The page's nodes as the marker reads them. The spans the roleplay layer
- * wraps text in are passed through, because React marks names before that
- * layer runs, when their text is still the paragraph's own.
+ * The page's nodes as the marker reads them. The spans the roleplay layer wraps
+ * text in are passed through when their text is still the paragraph's own.
  */
 function markedTree(root: Element): { tree: MarkedNode; texts: MarkedNode[] } {
   const texts: MarkedNode[] = [];
@@ -83,15 +82,14 @@ function markedTree(root: Element): { tree: MarkedNode; texts: MarkedNode[] } {
 }
 
 /**
- * A message's words, drawn: the ports of `LazyMessageContent` and
- * `MessageContent`. The Markdown goes to the page through `qt-markdown-view`'s
- * one door; what React draws as components is attached to its nodes here:
- * the copy button of a code block, links that open outside the app, name
- * chips, the tile that stands for a hidden image, and the inert mark a
- * `qtap://` link is until its target is found. Those links are brought to life,
- * and diagrams drawn, by whoever provides `DOCUMENT_EMBEDS` (L24, L8).
+ * A message's words, drawn. The Markdown goes to the page through
+ * `qt-markdown-view`'s one door; what has behaviour of its own is attached to
+ * its nodes here: the copy button of a code block, links that open outside the
+ * app, name chips, the tile that stands for a hidden image, and the inert mark
+ * a `qtap://` link is until its target is found. Those links are brought to
+ * life, and diagrams drawn, by whoever provides `DOCUMENT_EMBEDS` (L24, L8).
  *
- * HTML the server made is shown as it is where React does the same: no chip,
+ * HTML the server made is shown as it is where nothing need be added: no chip,
  * no `qtap://` address, no diagram, and no image while images are hidden.
  */
 @Component({
@@ -249,7 +247,7 @@ export class MessageBody {
     }
   }
 
-  /** The first place each name is written becomes its chip, by the marker both UIs use. */
+  /** The first place each name is written becomes its chip, by the marker. */
   private placeChips(root: HTMLElement, mentions: readonly MentionChipData[]): void {
     if (mentions.length === 0) return;
     const { tree, texts } = markedTree(root);

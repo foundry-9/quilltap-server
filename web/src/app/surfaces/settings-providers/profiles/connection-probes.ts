@@ -57,9 +57,7 @@ export interface ConnectionProbes {
 
 /**
  * Connect, Fetch Models, Test Message and Auto-Configure for the draft as it
- * stands: the port of the operations of `useProfileForm`
- * (`components/settings/connection-profiles/hooks/useProfileForm.ts`) and the
- * handlers of `ConnectionProfileEditor`.
+ * stands.
  *
  * Every probe sends only a key and an address the provider's fields could
  * show (`outboundApiKeyId`, `outboundBaseUrl`: Bugs 73 and 76). `editTarget`

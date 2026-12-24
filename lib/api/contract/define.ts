@@ -9,8 +9,8 @@
  * wrappers answer an undeclared action with a 400 before any handler runs
  * (`check.ts`). Design: docs/developer/features/complete/refactor-4-17-api-contract.md §5.1–§5.4, §5.9.
  *
- * Data and types only: nothing here touches the database, the file system or
- * Next.js, so the server, the client and the scripts can all import it.
+ * Data and types only: nothing here touches the database or the file system, so
+ * the server, the client and the scripts can all import it.
  */
 
 import type { ZodType } from 'zod';

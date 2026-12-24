@@ -18,10 +18,10 @@ const json = (method: string, body: unknown): RequestInit => ({
 });
 
 /**
- * The running history of a project or a group, read and written: the port of
- * `useOwnerHistory` (`lib/hooks/use-history.ts`). The `histories` topic keeps
- * the read current: a sweep's end and every write publish it. Called in an
- * injection context; it follows the signals `owner` reads.
+ * The running history of a project or a group, read and written. The
+ * `histories` topic keeps the read current: a sweep's end and every write
+ * publish it. Called in an injection context; it follows the signals `owner`
+ * reads.
  */
 export function injectOwnerHistory(owner: () => { kind: HistoryOwnerKind; id: string }) {
   const queryClient = inject(QueryClient);

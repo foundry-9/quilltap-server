@@ -1,7 +1,7 @@
 /**
- * The projections of a chat's participants the Salon reads: the turn
- * manager's base rows, the sidebar's rows, and who the operator can speak as.
- * Pure; React memoises them in `useParticipants`, Angular in a computed.
+ * The projections of a chat's participants the Salon reads: the turn manager's
+ * base rows, the sidebar's rows, and who the operator can speak as. Pure; the
+ * Salon reads them in a computed.
  *
  * @module lib/ui/salon/participants
  */

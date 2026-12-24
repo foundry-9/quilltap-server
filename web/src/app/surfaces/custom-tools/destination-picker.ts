@@ -21,8 +21,8 @@ interface Shelf {
 
 /**
  * "Where shall Pascal keep this contrivance?": every store by tier, with what
- * keeping it there means. A store that already holds the name is refused,
- * with a way to the one it holds. The port of `DestinationPicker`.
+ * keeping it there means. A store that already holds the name is refused, with
+ * a way to the one it holds.
  */
 @Component({
   selector: 'qt-destination-picker',

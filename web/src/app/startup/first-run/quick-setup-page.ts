@@ -6,7 +6,6 @@ import { QuickSetup } from './quick-setup';
 /**
  * First run's Quick Setup page (`/setup/quick`): the one-page alternative to
  * the profile screen and the provider step, reached from the profile screen.
- * The port of `app/setup/quick/page.tsx`.
  */
 @Component({
   selector: 'qt-quick-setup-page',

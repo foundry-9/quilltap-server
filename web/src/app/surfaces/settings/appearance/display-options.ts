@@ -7,8 +7,7 @@ import { SettingsCard } from '../../../ui/settings-card';
 import { ColorModeSelector } from './color-mode-selector';
 
 /**
- * The colour mode, under any error from loading the preference: the port of
- * `DisplayOptions` (`components/settings/appearance/DisplayOptions.tsx`).
+ * The colour mode, under any error from loading the preference.
  */
 @Component({
   selector: 'qt-display-options',

@@ -10,7 +10,7 @@ function formatDate(value: string | null): string {
   return formatDateTime(value, { monthStyle: 'long' }) || 'Never';
 }
 
-/** The account's own facts, read-only. The port of `components/profile/ProfileInfoSection.tsx`. */
+/** The account's own facts, read-only. */
 @Component({
   selector: 'qt-profile-info-section',
   changeDetection: ChangeDetectionStrategy.OnPush,

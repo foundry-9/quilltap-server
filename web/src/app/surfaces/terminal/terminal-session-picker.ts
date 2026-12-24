@@ -7,9 +7,8 @@ import { Icon } from '../../ui/icon';
 import { Modal } from '../../ui/modal';
 
 /**
- * Which running terminal to bring into Terminal Mode, or a new one. The port
- * of `TerminalSessionPicker` (`app/salon/[id]/components/TerminalSessionPicker.tsx`).
- * Shown only when the chat has terminals running; with none, one is started.
+ * Which running terminal to bring into Terminal Mode, or a new one. Shown only when
+ * the chat has terminals running; with none, one is started.
  */
 @Component({
   selector: 'qt-terminal-session-picker',

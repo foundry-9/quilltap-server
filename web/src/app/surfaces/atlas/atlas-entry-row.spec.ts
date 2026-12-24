@@ -7,7 +7,6 @@ import { clearBody, mount, settle } from '../../testing/dom';
 import { AtlasEntryRow, type AtlasRowActions } from './atlas-entry-row';
 import { CONVERTIBLE, LIGHTHOUSE, PROJECT, entry } from './atlas-fixtures';
 
-// Mirrors `__tests__/unit/components/atlas/atlas-entry-row.test.tsx`.
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -85,7 +84,7 @@ describe('AtlasEntryRow', () => {
 
   it('says what it looks like, and that it is always on', async () => {
     await show();
-    // The margin alone parts them, as in React.
+    // The margin alone parts them.
     expect(element.querySelector('[title="Convertible"]')!.textContent!.trim()).toBe('Convertiblealso lander');
     expect(element.textContent).toContain('A cream 1930s roadster');
     fixture.componentInstance.entry.set(LIGHTHOUSE);

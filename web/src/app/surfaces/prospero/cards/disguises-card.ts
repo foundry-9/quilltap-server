@@ -8,8 +8,7 @@ import { DisguisesPanel } from '../../disguises/disguises-control-dialog';
 import { injectDisguiseList } from '../../disguises/disguises-data';
 
 /**
- * A project's Disguises: the shared library on this project's store. The port
- * of `DisguisesCard` (`app/prospero/[id]/components/DisguisesCard.tsx`).
+ * A project's Disguises: the shared library on this project's store.
  */
 @Component({
   selector: 'qt-project-disguises-card',

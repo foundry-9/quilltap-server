@@ -7,8 +7,7 @@ import { CONTROLLED } from '../shared/controlled';
 /**
  * One of the uncensored desk's profiles: a select of those marked
  * uncensored-compatible, with a stored choice that no longer is still shown and
- * said to be so. The port of `DeskSelect`
- * (`components/settings/concierge-settings/UncensoredDeskCard.tsx`).
+ * said to be so.
  */
 @Component({
   selector: 'qt-desk-select',

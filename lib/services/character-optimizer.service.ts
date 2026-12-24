@@ -186,10 +186,10 @@ const MIN_SIGNIFICANCE_THRESHOLD = 0.3;
 /**
  * Defensively coerce any value into a renderable string. The LLM sometimes
  * "structures" content that contains `{{user}}` / `{{char}}` template
- * placeholders into a JSON object like `{user: "...", char: "..."}` instead
- * of leaving the literal string alone — rendering that object as a React
- * child crashes the modal. Numbers/booleans become their string form,
- * null/undefined become empty string, and anything else is JSON-stringified.
+ * placeholders into a JSON object like `{user: "...", char: "..."}` instead of
+ * leaving the literal string alone — and the review dialog can only show text.
+ * Numbers/booleans become their string form, null/undefined become empty
+ * string, and anything else is JSON-stringified.
  */
 function coerceSuggestionText(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -1205,10 +1205,10 @@ export async function runCharacterOptimizer(
           id: crypto.randomUUID(),
           // The LLM occasionally serializes scenario/prompt bodies that contain
           // `{{user}}` / `{{char}}` template placeholders as JSON objects
-          // instead of leaving them as literal strings, which then crashes
-          // React when SuggestionCard tries to render them as children.
-          // Coerce every text-bearing field defensively so a malformed
-          // sub-call response can't take down the modal.
+          // instead of leaving them as literal strings, which the review's
+          // suggestion card cannot show. Coerce every text-bearing field
+          // defensively so a malformed sub-call response can't take down the
+          // modal.
           currentValue: coerceSuggestionText(s.currentValue),
           proposedValue: fitProposedValue(s, characterId),
           rationale: coerceSuggestionText(s.rationale),

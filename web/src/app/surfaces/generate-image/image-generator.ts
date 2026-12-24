@@ -55,7 +55,7 @@ export interface GeneratorChat {
   impersonatingParticipantIds?: readonly string[] | null;
 }
 
-/** What the picture viewer is handed: the props the generator gives React's `ImageModal`, as one value. */
+/** What the picture viewer is handed, as one value. */
 export interface PictureModalView {
   src: string;
   filename: string;
@@ -63,9 +63,9 @@ export interface PictureModalView {
 }
 
 /**
- * The full-screen picture with its Download, Copy, Share and Close buttons
- * (`components/chat/ImageModal.tsx`): a component with one input, `view`, a
- * {@link PictureModalView}. The Salon's (lane L3).
+ * The full-screen picture with its Download, Copy, Share and Close buttons: a
+ * component with one input, `view`, a {@link PictureModalView}. The Salon's
+ * (lane L3).
  */
 export const PICTURE_MODAL = new InjectionToken<Type<unknown>>('qt picture modal', {
   providedIn: 'root',
@@ -80,8 +80,7 @@ const PROMPT_PLACEHOLDER =
   'Describe the image you want to generate. Use {{placeholders}} for characters, the ones you play included.\n\nExamples:\n- {{me}} in a forest clearing at sunset\n- {{Alice}} and {{me}} having coffee together\n- A serene mountain landscape';
 
 /**
- * The one "type a prompt, get pictures" surface (#593): the port of
- * `ImageGenerator` (`components/images/generator/ImageGenerator.tsx`).
+ * The one "type a prompt, get pictures" surface (#593).
  *
  * The Generate Image tab draws it with no chat; the Salon's Generate Image
  * dialog draws it with the chat, which adds the `{{me}}` and cast buttons,

@@ -13,9 +13,8 @@ import { ScenarioRow } from './scenario-row';
 
 /**
  * A scenarios shelf: the list of one `Scenarios/` folder, with everything that
- * is done to it. The port of `ScenariosManager`
- * (`components/scenarios/ScenariosManager.tsx`), drawn by the Scenarios page
- * and by the Scenarios card of a project (L17) and of a group (L10's page).
+ * is done to it. Drawn by the Scenarios page and by the Scenarios card of a
+ * project (L17) and of a group (L10's page).
  *
  * `shelf` says which shelf it is. With one, the Host can be asked to set a
  * scene there: he reads that shelf's stores, and his Save offers every home

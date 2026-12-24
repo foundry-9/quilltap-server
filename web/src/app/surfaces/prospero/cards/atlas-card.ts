@@ -8,8 +8,7 @@ import { AtlasPanel } from '../../atlas/atlas-control-dialog';
 import { injectAtlasList } from '../../atlas/atlas-data';
 
 /**
- * A project's Atlas: the shared Atlas on this project's store. The port of
- * `AtlasCard` (`app/prospero/[id]/components/AtlasCard.tsx`).
+ * A project's Atlas: the shared Atlas on this project's store.
  */
 @Component({
   selector: 'qt-project-atlas-card',

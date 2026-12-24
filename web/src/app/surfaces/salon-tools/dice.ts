@@ -9,9 +9,8 @@ import { Tooltip } from '../../ui/tooltip';
 import { SalonSession } from '../salon/salon-session';
 
 /**
- * The dice in the composer's gutter: the port of `RngDropdown`
- * (`components/chat/RngDropdown.tsx`) as the composer mounts it. A roll is
- * made at once and waits in the composer as a chip, to go with the next line.
+ * The dice in the composer's gutter. A roll is made at once and waits in the
+ * composer as a chip, to go with the next line.
  */
 @Component({
   selector: 'qt-salon-dice',

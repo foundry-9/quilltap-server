@@ -1,7 +1,7 @@
 /**
- * The item editor's Picture section: what may be hung, how an image profile
- * is named in its picker, and the caption that says who drew the current
- * picture. Pure; shared by both UIs.
+ * The item editor's Picture section: what may be hung, how an image profile is
+ * named in its picker, and the caption that says who drew the current picture.
+ * Pure.
  *
  * @module lib/ui/wardrobe/item-image
  */

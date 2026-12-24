@@ -70,11 +70,8 @@ interface TierRead<T> {
 type Change<T> = (previous: T) => T;
 
 /**
- * The New Chat dialog's data and form state: the port of `useNewChat`
- * (`components/new-chat/hooks/useNewChat.ts`) and of the context that shares
- * it (`NewChatFormContext.tsx`). The dialog provides one; the form, the cast
- * picker and the mode card read it. The rules are `lib/ui/new-chat/`, shared
- * with React.
+ * The New Chat dialog's data and form state. The dialog provides one; the form,
+ * the cast picker and the mode card read it. The rules are `lib/ui/new-chat/`.
  *
  * Reference data rides the shared query caches. What the chat would get if the
  * operator changed nothing comes from the server's `?action=casting-defaults`,

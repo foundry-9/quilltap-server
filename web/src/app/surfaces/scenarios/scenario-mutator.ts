@@ -58,9 +58,8 @@ function refusal(err: unknown, verb: string): { ok: false; error: string } {
 }
 
 /**
- * Reads and changes the `Scenarios/*.md` files under one collection route: the
- * port of `useScenarioMutator` (`components/scenarios/use-scenario-mutator.ts`),
- * which General's page, a project's card and a group's card share.
+ * Reads and changes the `Scenarios/*.md` files under one collection route, which
+ * General's page, a project's card and a group's card share.
  *
  * `basePath` is the scope's collection route. `listKey` is the scope's list
  * key, when the pickers read the same list under one

@@ -1,10 +1,10 @@
 import { Directive, ElementRef, inject, input, type AfterContentChecked } from '@angular/core';
 
 /**
- * The value a `<select>` shows, held the way React holds a controlled one:
- * after its options are drawn, and again after a choice the caller did not
- * take (a menu that goes back to its prompt, a choice that changes nothing).
- * A value no option has shows the first option that can be chosen.
+ * The value a `<select>` shows, held to what the caller says: after its options
+ * are drawn, and again after a choice the caller did not take (a menu that goes
+ * back to its prompt, a choice that changes nothing). A value no option has
+ * shows the first option that can be chosen.
  *
  * @example
  * <select [qtSelectValue]="unit()" (change)="unit.set(valueOf($event))">…</select>

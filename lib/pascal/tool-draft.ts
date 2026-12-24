@@ -100,7 +100,7 @@ export const DEFAULT_SCHEMA_VALUE = '/schemas/qtap-custom-tool.schema.json';
 
 let draftIdCounter = 0;
 /**
- * Stable-enough ids for React keys within one session. Opaque: `prefix` only
+ * Stable-enough ids to track rows by within one session. Opaque: `prefix` only
  * helps a human reading the DOM, and every draft shape (this module's and the
  * Workbench sections') draws from the one counter.
  */

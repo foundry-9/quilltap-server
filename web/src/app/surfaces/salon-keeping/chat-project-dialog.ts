@@ -7,8 +7,7 @@ import { SalonDialogRef } from '../salon/salon-dialogs';
 import { SalonSession } from '../salon/salon-session';
 
 /**
- * Puts the chat in a project, or takes it out of one: the port of
- * `ChatProjectModal` (`components/chat/ChatProjectModal.tsx`).
+ * Puts the chat in a project, or takes it out of one.
  */
 @Component({
   selector: 'qt-chat-project-dialog',

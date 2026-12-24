@@ -119,8 +119,8 @@ test.describe('API keys', () => {
       await dialog.getByRole('radio', { name: /^Import as new/ }).check();
       await dialog.getByRole('button', { name: 'Import 1 Key' }).click();
       await expect(dialog.getByText('Import completed successfully!')).toBeVisible();
-      // It means to close itself in a second or two, which React's puts off as often as the page draws again
-      // (v5-0-cutover.md §9, L22), so it is closed by hand.
+      // It means to close itself in a second or two, which the old React one put off as often as the page
+      // drew again (v5-0-cutover.md §9, L22), so it is closed by hand.
       await dialog.getByRole('button', { name: 'Close' }).last().click();
       await expect(dialog).toBeHidden();
       await expect(keys.getByRole('heading', { name: 'Your API Keys (2)' })).toBeVisible();
@@ -197,7 +197,8 @@ test.describe('connection profiles', () => {
       await page.keyboard.press('Space');
       const said = profiles.getByRole('status');
       await expect(said).toHaveText(/^Draggable item (\S+) was moved over droppable area \1\.$/);
-      // React's list drops an arrow pressed before it has measured itself, and nothing on screen says when it has.
+      // The old React list dropped an arrow pressed before it had measured itself, and nothing on screen says when
+      // it has.
       await expect(async () => {
         await page.keyboard.press('ArrowDown');
         await expect(said).toHaveText(/^Draggable item (\S+) was moved over droppable area (?!\1)/, { timeout: 500 });
@@ -208,8 +209,8 @@ test.describe('connection profiles', () => {
     });
 
     await test.step('and back, dragged by its handle', async () => {
-      // React's cards glide to their new places after a drop: until they stand
-      // still, a handle is not where it was found a moment ago.
+      // The old React cards glided to their new places after a drop: until they
+      // stand still, a handle is not where it was found a moment ago.
       await expect
         .poll(() =>
           handles.evaluateAll((all) =>

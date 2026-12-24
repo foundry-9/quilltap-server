@@ -17,8 +17,7 @@
  * - Newline (Enter) is intentionally NOT a trigger in v1 — submission /
  *   paragraph-break handlers own that key.
  *
- * Framework-free: React's `TextReplacementPlugin` and the Angular editor both
- * register through {@link registerTextReplacement} (5.0 port, A7).
+ * Framework-free: the editor registers through {@link registerTextReplacement}.
  *
  * @module lib/editor/lexical/plugins/text-replacement
  */
@@ -69,8 +68,8 @@ export function registerTextReplacement(
       const selection = $getSelection()
       if (!$isRangeSelection(selection) || !selection.isCollapsed()) return null
 
-      // Never rewrite code as it is typed — bug 63. Shared with
-      // CharTypeaheadPlugin so the two bail lists cannot drift.
+      // Never rewrite code as it is typed — bug 63. Shared with the character
+      // typeahead so the two bail lists cannot drift.
       if ($isInCodeContext(selection)) return null
 
       const anchor = selection.anchor

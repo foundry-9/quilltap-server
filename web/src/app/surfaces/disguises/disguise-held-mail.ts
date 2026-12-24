@@ -12,8 +12,7 @@ import { injectDiscardHeldMail, injectDisguiseHeldMail } from './disguises-data'
  * The letters waiting for a disguise nobody is wearing. They are delivered to
  * the wearer's own inbox when someone puts the disguise on, or at a wearer's
  * next mail check; until then the operator may read them here and discard one
- * or all. The port of `DisguiseHeldMail`
- * (`components/disguises/disguise-held-mail.tsx`).
+ * or all.
  */
 @Component({
   selector: 'qt-disguise-held-mail',

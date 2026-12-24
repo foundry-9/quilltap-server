@@ -12,8 +12,6 @@ import { WardrobeDialog } from './wardrobe-dialog';
 import { GENERAL, button, field, garment, person, shared, wardrobeFetch } from './wardrobe-fixtures';
 import { WardrobeReferencePicker, type WardrobeReferenceForm } from './wardrobe-reference-picker';
 
-// Mirrors the picker half of
-// `__tests__/unit/components/custom-tools/wardrobe-reference-picker.test.tsx`.
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,

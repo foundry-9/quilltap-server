@@ -10,11 +10,10 @@ import { ToastService } from '../../ui/toast.service';
 import { injectWardrobeInstructions } from './wardrobe-data';
 
 /**
- * The browsed wardrobe's optional dressing instructions, folded away under
- * the container select: the guidance consulted when a character chooses their
- * own opening outfit. The port of `WardrobeInstructionsSection`
- * (`components/wardrobe/WardrobeInstructionsSection.tsx`). Each wardrobe has
- * its own; at outfit time the nearest one wins.
+ * The browsed wardrobe's optional dressing instructions, folded away under the
+ * container select: the guidance consulted when a character chooses their own
+ * opening outfit. Each wardrobe has its own; at outfit time the nearest one
+ * wins.
  */
 @Component({
   selector: 'qt-wardrobe-instructions-section',

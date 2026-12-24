@@ -1,7 +1,6 @@
 /**
  * What the history card asks of a project's or a group's history, and how it
- * writes its dates. Shared by React's `useOwnerHistory` / `HistoryCard` and
- * the Angular app's.
+ * writes its dates.
  *
  * Client-safe.
  *

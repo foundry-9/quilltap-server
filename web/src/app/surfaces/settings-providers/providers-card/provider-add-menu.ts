@@ -17,8 +17,7 @@ const NO_PROVIDERS: ProfileProviderRow[] = [];
 /**
  * A provider's "+ Add" menu: a key, or a profile of any kind its catalogue row
  * serves, with the provider already chosen. The Providers card's `addMenu`
- * part; the menu of `ProviderCard`
- * (`components/settings/cards/providers-by-provider.tsx`).
+ * part.
  */
 @Component({
   selector: 'qt-provider-add-menu',

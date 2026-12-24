@@ -19,10 +19,9 @@ const MIN_CONCURRENCY = 1;
 const MAX_CONCURRENCY = 32;
 
 /**
- * The Tasks Queue settings card: the background-job queue, its concurrency
- * cap, its controls, its counts, and the jobs themselves, each of which can
- * be paused, resumed, inspected and deleted. The port of `TasksQueueCard`
- * (`components/tools/tasks-queue/index.tsx`).
+ * The Tasks Queue settings card: the background-job queue, its concurrency cap,
+ * its controls, its counts, and the jobs themselves, each of which can be
+ * paused, resumed, inspected and deleted.
  *
  * @example
  * <qt-tasks-queue-card [focusKind]="kind()" />

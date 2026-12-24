@@ -12,11 +12,11 @@ function tally(counts: Record<string, number> | undefined): Array<{ kind: string
 }
 
 /**
- * What an import brought in, what it left, and what it warns of: the port of
- * `ImportCompleteStep`. An import the server refused, or that stopped partway
- * (`success: false`), is told as the failure it is: why first, then what had
- * already been written, which the server does not take back. The counts are of
- * the kinds it had finished, so the kind it stopped in may have added more.
+ * What an import brought in, what it left, and what it warns of. An import the
+ * server refused, or that stopped partway (`success: false`), is told as the
+ * failure it is: why first, then what had already been written, which the
+ * server does not take back. The counts are of the kinds it had finished, so
+ * the kind it stopped in may have added more.
  */
 @Component({
   selector: 'qt-import-complete-step',

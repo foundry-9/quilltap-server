@@ -23,7 +23,7 @@ import { WorkbenchDraft } from './workbench-draft';
 
 const NO_EQUIPPED: ReadonlySet<string> = new Set();
 
-/** An Inventory change: equip, unequip or pick up a few objects, each named by a reference. The port of `InventoryEffectFields`. */
+/** An Inventory change: equip, unequip or pick up a few objects, each named by a reference. */
 @Component({
   selector: 'qt-inventory-effect-fields',
   changeDetection: ChangeDetectionStrategy.OnPush,

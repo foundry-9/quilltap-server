@@ -5,7 +5,7 @@ import type { HomepageProject } from '@/lib/services/home-data.types';
 
 import { Icon } from '../../ui/icon';
 
-/** One project on the home page's shelf. The port of `ProjectItem` (`components/homepage/ProjectItem.tsx`). */
+/** One project on the home page's shelf. */
 @Component({
   selector: 'qt-home-project',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -26,9 +26,8 @@ import { ConciergeMark } from '../salon-staff/concierge-mark';
 export type ChatCardAction = 'delete' | 'remove';
 
 /**
- * One chat in a list: the port of `ChatCard` (`components/chat/ChatCard.tsx`).
- * The Salon list draws it; so do a project's chats (L17) and a character's
- * History (L11).
+ * One chat in a list. The Salon list draws it; so do a project's chats (L17)
+ * and a character's History (L11).
  *
  * The host is the card itself, so a list's spacing falls on it. Pressing
  * anywhere but a control opens the chat's tab.

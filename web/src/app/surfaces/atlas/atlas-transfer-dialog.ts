@@ -9,10 +9,9 @@ import { ItemTransferDialog, type ItemTransferWording } from '../item-browser/it
 import type { AtlasMutations } from './atlas-data';
 
 /**
- * Move or copy one Atlas entry to another tier: a character's vault, a
- * group's or project's store, or Quilltap General. A move keeps the entry's
- * id; a copy is a new entry. The folder path and the pictures come along. The
- * port of `AtlasTransferDialog` (`components/atlas/AtlasTransferDialog.tsx`).
+ * Move or copy one Atlas entry to another tier: a character's vault, a group's
+ * or project's store, or Quilltap General. A move keeps the entry's id; a copy
+ * is a new entry. The folder path and the pictures come along.
  */
 @Component({
   selector: 'qt-atlas-transfer-dialog',

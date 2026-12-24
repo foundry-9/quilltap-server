@@ -1,10 +1,9 @@
 /**
  * The Disguises browser's row actions and the overlays they open: the editor,
- * the folder picker, the cross-shelf transfer, a row's portrait full screen
- * and *Copy from a Character…*, plus archive, duplicate and delete. Every
- * confirmation goes through `requestConfirmation`, so the dialog that hosts
- * the browser can keep itself open while one is up. The port of
- * `components/disguises/hooks/useDisguiseActions.ts`.
+ * the folder picker, the cross-shelf transfer, a row's portrait full screen and
+ * *Copy from a Character…*, plus archive, duplicate and delete. Every
+ * confirmation goes through `requestConfirmation`, so the dialog that hosts the
+ * browser can keep itself open while one is up.
  *
  * Deleting a disguise deletes the letters waiting for it, so the confirmation
  * counts them first.

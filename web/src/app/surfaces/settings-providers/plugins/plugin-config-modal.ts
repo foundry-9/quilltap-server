@@ -21,9 +21,8 @@ const NO_CONFIG: Record<string, unknown> = {};
 const NO_FIELDS: ConfigField[] = [];
 
 /**
- * A plugin's settings, a form drawn from the schema in its manifest: the port
- * of `PluginConfigModal` (`components/settings/plugins/PluginConfigModal.tsx`).
- * The caller mounts it per opening.
+ * A plugin's settings, a form drawn from the schema in its manifest. The caller
+ * mounts it per opening.
  */
 @Component({
   selector: 'qt-plugin-config-modal',
@@ -31,7 +30,7 @@ const NO_FIELDS: ConfigField[] = [];
   imports: [ErrorAlert, FormActions, Modal, ModalFooter, NumberText],
   host: { class: 'contents' },
   template: `
-    <!-- React does not guard this form: a stray click closes it unasked. -->
+    <!-- The form is not guarded: a stray click closes it unasked. -->
     <qt-modal [title]="pluginTitle() + ' Settings'" maxWidth="lg" [dirty]="false" (closed)="closed.emit()">
       @if (query.isLoading()) {
         <div class="qt-loading-state">

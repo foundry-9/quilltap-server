@@ -26,8 +26,7 @@ function observerFor(root: Element | null): IntersectionObserver | null {
 }
 
 /**
- * A row that is mounted only near the viewport. The port of `LazyRow`
- * (`components/theme-editor/LazyRow.tsx`).
+ * A row that is mounted only near the viewport.
  *
  * Every section open is several hundred rows. A lazy row is an empty list
  * item of the row's last measured height until it comes within a screen or so

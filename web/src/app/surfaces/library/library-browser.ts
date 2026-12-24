@@ -13,11 +13,10 @@ export type { FooterActions } from './library-listing';
 const SEARCH_DEBOUNCE_MS = 350;
 
 /**
- * The Library browser: every screen that browses stored files is this
- * component handed a view (`lib/library/views.ts`): Files, a project's store,
- * the Scriptorium's store page, My Photos, a character's Photo Album and
- * Avatar Rolls, and the pickers. The port of `LibraryBrowser`
- * (`components/library/LibraryBrowser.tsx`).
+ * The Library browser: every screen that browses stored files is this component
+ * handed a view (`lib/library/views.ts`): Files, a project's store, the
+ * Scriptorium's store page, My Photos, a character's Photo Album and Avatar
+ * Rolls, and the pickers.
  *
  * The view says where the files come from, the layout before the person picks
  * one and the key that choice is remembered under, whether it shows pictures

@@ -5,9 +5,8 @@ import type { Scenario } from '@/lib/ui/scenario/scenario-file';
 import { ItemActionMenu, type MenuEntry } from '../item-browser/item-action-menu';
 
 /**
- * One scenario on a shelf: the port of `ScenarioRow`
- * (`components/scenarios/ScenarioRow.tsx`). It draws and reports; every change
- * is `qt-scenarios-manager`'s.
+ * One scenario on a shelf. It draws and reports; every change is
+ * `qt-scenarios-manager`'s.
  *
  * The row holds both forms of its actions and the CSS shows one, by the
  * shelf's own width (a container query): buttons from `@lg` up, one ⋮ menu

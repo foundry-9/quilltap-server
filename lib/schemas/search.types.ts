@@ -2,9 +2,9 @@
  * Search Type Definitions
  *
  * The ⌘K search's types (`GET /api/v1/ui/search`): the search types and their
- * order, the result and response shapes, and the page sizes. Read by the
- * route and by the search bar and dialog; the display labels and icons stay
- * with the components (`components/search/types.ts`).
+ * order, the result and response shapes, and the page sizes. Read by the route
+ * and by the search bar and dialog; the display labels and icons stay with the
+ * components.
  *
  * @module lib/schemas/search.types
  */

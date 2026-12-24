@@ -1,7 +1,6 @@
 /**
  * Document Mode's change markers: which of a document's blocks differ from the
- * text last saved, and where each block sits, for the gutter. Shared by the
- * React and the Angular pane; no framework.
+ * text last saved, and where each block sits, for the gutter.
  *
  * The baseline is block text (`readBlockTexts`), not Markdown, so both sides
  * of the diff use one representation. The changed set comes from a proper line

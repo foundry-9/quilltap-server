@@ -4,9 +4,7 @@ import { COMPONENT_MODE_NOTE, componentModeOptions, type ComponentMode } from '@
 
 /**
  * "What about the components?": the all-or-nothing choice offered when an
- * outfit is moved or copied, to another wardrobe or to a folder. The port of
- * `WardrobeComponentModeFieldset`
- * (`components/wardrobe/WardrobeComponentModeFieldset.tsx`).
+ * outfit is moved or copied, to another wardrobe or to a folder.
  */
 @Component({
   selector: 'qt-wardrobe-component-mode-fieldset',

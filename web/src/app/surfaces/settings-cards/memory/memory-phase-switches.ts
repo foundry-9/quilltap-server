@@ -8,8 +8,7 @@ import { type MemorySettingsDocument } from './memory-settings-document';
 
 /**
  * The automatic rounds: the master switch, one per phase, and how long the
- * archive keeps what has been superseded. The port of `PhaseSwitches`
- * (`components/tools/memory-maintenance-card.tsx`).
+ * archive keeps what has been superseded.
  */
 @Component({
   selector: 'qt-memory-phase-switches',

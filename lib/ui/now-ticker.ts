@@ -1,9 +1,8 @@
 /**
- * The shared clock's tickers: one timer per granularity, firing just after
- * each boundary (a minute, a second, local midnight), paused in a hidden tab
- * for anything finer than a minute and resynced on the way back. React's
- * `useNow` and the Angular app's `now` signal (`web/src/app/ui/now.ts`,
- * 5.0 port, phase A4) both subscribe here, so every relative time on screen
+ * The shared clock's tickers: one timer per granularity, firing just after each
+ * boundary (a minute, a second, local midnight), paused in a hidden tab for
+ * anything finer than a minute and resynced on the way back. The `now` signal
+ * (`web/src/app/ui/now.ts`) subscribes here, so every relative time on screen
  * flips together.
  *
  * @module lib/ui/now-ticker

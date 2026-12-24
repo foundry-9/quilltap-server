@@ -30,15 +30,14 @@ import { AutonomousRoomCard } from './autonomous-room-card';
 
 /**
  * Edits an autonomous room ("enclave") in place with the New Room form's own
- * card: the port of `EditEnclaveModal`
- * (`components/new-chat/EditEnclaveModal.tsx`). The Scheduled Autonomous Rooms
- * settings card (L23) and the Salon sidebar's Organize card (L4) open it.
+ * card. The Scheduled Autonomous Rooms settings card (L23) and the Salon
+ * sidebar's Organize card (L4) open it.
  *
  * What is saved lands on the live chat row: a running run reads its caps and
  * policy again each turn, and later runs start from them.
  *
- * React's dialog declares no unsaved work, so its backdrop discards an edit
- * without asking; ported as it is.
+ * The dialog declares no unsaved work, so its backdrop discards an edit without
+ * asking, as the old React dialog's did.
  *
  * @example
  * @if (editing(); as room) {

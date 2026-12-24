@@ -19,8 +19,7 @@ export interface CardProfile {
 }
 
 /**
- * One character on the Aurora shelf: the port of the card `AuroraView` draws
- * (`app/aurora/AuroraView.tsx`). The name, Chat and a press anywhere on the
+ * One character on the Aurora shelf. The name, Chat and a press anywhere on the
  * card but its other controls open the character in place of the shelf. The
  * first two are links all the same, marked so the workspace's interceptor
  * leaves them to the card.
@@ -32,7 +31,7 @@ export interface CardProfile {
   host: { class: 'contents' },
   template: `
     @let one = character();
-    <!-- A pointer's shortcut to what the card's own link does from the keyboard, as in React. -->
+    <!-- A pointer's shortcut to what the card's own link does from the keyboard. -->
     <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
     <div
       class="qt-entity-card character-card cursor-pointer hover:qt-border-primary/50 transition-colors"

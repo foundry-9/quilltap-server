@@ -1,10 +1,9 @@
 /**
- * The Library's reads and writes, without a UI: the entry a browser lists,
- * the requests behind a view (a store's record and listing, the My Photos
- * roll-up, Avatar Rolls), and the file and folder writes on a store. The React
- * hook (`components/library/useLibrarySource.ts`) and the Angular one
- * (`web/src/app/surfaces/library/library-source.ts`) bind these to their
- * query caches.
+ * The Library's reads and writes, without a UI: the entry a browser lists, the
+ * requests behind a view (a store's record and listing, the My Photos roll-up,
+ * Avatar Rolls), and the file and folder writes on a store. The Library
+ * (`web/src/app/surfaces/library/library-source.ts`) binds these to the query
+ * cache.
  *
  * @module lib/library/source
  */

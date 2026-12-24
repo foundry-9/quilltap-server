@@ -1,7 +1,7 @@
 /**
  * What deleting all data removes, counted: the summary the delete service
- * answers with (`lib/backup/restore/delete-service.ts`) and the rows the
- * Delete All Data card shows of it, in both UIs.
+ * answers with (`lib/backup/restore/delete-service.ts`) and the rows the Delete
+ * All Data card shows of it.
  *
  * Client-safe.
  *

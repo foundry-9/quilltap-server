@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import { formatFileDate, getFileIcon, getFileTypeLabel, type FileInfo } from '@/lib/library/preview-file';
 import { formatBytes } from '@/lib/utils/format-bytes';
 
-/** What is known of a file no viewer opens, and its download: the port of `FilePreviewFallback`. */
+/** What is known of a file no viewer opens, and its download. */
 @Component({
   selector: 'qt-file-preview-fallback',
   changeDetection: ChangeDetectionStrategy.OnPush,

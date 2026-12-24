@@ -36,8 +36,7 @@ const MAX_HEIGHT = 120;
 
 /**
  * The simple message box of the help chats and the consoles: a textarea that
- * grows, and Send. No formatting toolbar, no tool palette. The port of
- * `HelpChatComposer` (`components/help-chat/HelpChatComposer.tsx`).
+ * grows, and Send. No formatting toolbar, no tool palette.
  *
  * With `attachments` (the consoles): an attach button, paste of files and
  * images, drag and drop, and a row of pending chips above the box. Send waits

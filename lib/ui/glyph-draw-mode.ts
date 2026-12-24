@@ -1,7 +1,6 @@
 /**
- * Which way a glyph is drawn: the framework-free half of `<Glyph>`
- * (`components/ui/glyph.tsx`), shared with its Angular port
- * (`web/src/app/ui/glyph.ts`).
+ * Which way a glyph is drawn: the framework-free half of `<Glyph>`, shared with
+ * its Angular port (`web/src/app/ui/glyph.ts`).
  *
  * @module lib/ui/glyph-draw-mode
  */

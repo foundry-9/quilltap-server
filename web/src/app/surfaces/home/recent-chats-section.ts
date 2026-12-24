@@ -9,9 +9,7 @@ export const RECENT_CHAT_ROWS = 6;
 
 /**
  * The conversations before the latest one, in rows wide enough for a whole
- * title. The port of `RecentChatsSection`
- * (`components/homepage/RecentChatsSection.tsx`). Quick-hide has already been
- * applied by the band.
+ * title. Quick-hide has already been applied by the band.
  */
 @Component({
   selector: 'qt-home-recent-chats',

@@ -10,8 +10,7 @@ const LINKS = [
 ];
 
 /**
- * The Guide's greeting to someone with few chats yet: the port of
- * `HelpWelcomeCard` (`components/help-chat/HelpWelcomeCard.tsx`).
+ * The Guide's greeting to someone with few chats yet.
  */
 @Component({
   selector: 'qt-help-welcome-panel',

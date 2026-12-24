@@ -143,7 +143,8 @@ describe('a line of the transcript', () => {
     expect(server.asked('PUT', '/api/v1/messages/m-1')[0].body).toEqual({ content: 'At ten.', regenerateMemories: false });
   });
 
-  // React gives the composer the focus when a reply ends, wherever a person is writing.
+  // The old React UI gave the composer the focus when a reply ended, wherever a person
+  // was writing.
   it('keeps the caret in the line being edited when a reply ends', async () => {
     const { row, session, until } = await show([message('m-1', 'USER', 'At nine.')]);
     const focus = vi.spyOn(session.composer, 'focus');

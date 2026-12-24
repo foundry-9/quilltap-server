@@ -1,4 +1,4 @@
-/** A chat's documents, each in its workspace tab: the documents' half of `SalonModePanes`. */
+/** A chat's documents, each in its workspace tab. */
 
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';

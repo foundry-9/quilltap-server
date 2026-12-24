@@ -20,11 +20,9 @@ const byName = (a: { name: string }, b: { name: string }) => compareTitles(a.nam
 const DEFAULT_PREVIEW: ThemePreviewCss = { css: '', choices: {} };
 
 /**
- * The full-page preview of a theme: a banner in the theme's own colours (with
- * a foreground computed to be legible on them), the sample elements in light
- * or dark, the theme's bundled pictures, and the icons it overrides. The port
- * of `ThemePreviewModal`
- * (`components/settings/appearance/components/ThemePreviewModal.tsx`).
+ * The full-page preview of a theme: a banner in the theme's own colours (with a
+ * foreground computed to be legible on them), the sample elements in light or
+ * dark, the theme's bundled pictures, and the icons it overrides.
  *
  * Mounted only while a preview is open, so each one starts in light.
  */

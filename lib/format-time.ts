@@ -90,8 +90,9 @@ export function formatDateTime(
  * first day, then a short date+time. Falls back to the raw string if
  * parsing fails, and returns '' for null/undefined.
  *
- * Pass `nowMs` from `useNow(60_000)` in a component so the readout actually
- * advances; the `Date.now()` default keeps non-reactive callers working.
+ * Pass `nowMs` from the `now` signal (`web/src/app/ui/now.ts`) in a component
+ * so the readout actually advances; the `Date.now()` default keeps non-reactive
+ * callers working.
  */
 export function formatRelativeDate(
   dateString: string | null | undefined,
@@ -122,8 +123,9 @@ export function formatRelativeDate(
  * (with year only when different from current). When useRelative is false,
  * returns the plain locale date string.
  *
- * Pass `nowMs` from `useNow(DAY_GRANULARITY_MS)` so the "Yesterday"/weekday
- * rollover happens at midnight rather than whenever the card next re-renders.
+ * Pass `nowMs` from a `now` signal of day granularity so the
+ * "Yesterday"/weekday rollover happens at midnight rather than whenever the
+ * card next re-renders.
  */
 export function formatChatListDate(
   dateString: string,
@@ -158,7 +160,7 @@ export function formatChatListDate(
  * whole point is watching each step land. This lived as a private helper in
  * `StartupProgress` until the shared clock gave both readouts one home.
  *
- * Pass `nowMs` from `useNow(1_000)` to make it tick.
+ * Pass `nowMs` from a one-second `now` signal to make it tick.
  */
 export function formatRelativeAge(ts: number, nowMs: number = Date.now()): string {
   const seconds = Math.max(0, Math.round((nowMs - ts) / 1000))

@@ -25,10 +25,8 @@ let nextImageGenerationCardId = 0;
 
 /**
  * The pictures of a project's chats: avatars, the image profile, whether the
- * Lantern announces its work, the page's background and the house style. The
- * port of `ImageGenerationCard`
- * (`app/prospero/[id]/components/ImageGenerationCard.tsx`). It spans the
- * grid, since it holds the two aesthetic editors.
+ * Lantern announces its work, the page's background and the house style. It
+ * spans the grid, since it holds the two aesthetic editors.
  */
 @Component({
   selector: 'qt-project-image-generation-card',

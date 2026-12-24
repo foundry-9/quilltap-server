@@ -1,7 +1,6 @@
 /**
  * The Host's Scenario Builder: his picture, his words for a run, how a run's
- * answer is read, and the name a scene is offered under. Shared by the React
- * and Angular dialogs.
+ * answer is read, and the name a scene is offered under.
  *
  * Client-safe.
  *

@@ -26,11 +26,9 @@ function categoryLabelFor(slug: string): string {
 }
 
 /**
- * The Guide: the help pages by category, a search over them, and the reader.
- * The port of `HelpGuideTab` and `HelpGuideSearch`
- * (`components/help-chat/HelpGuideTab.tsx`, `HelpGuideSearch.tsx`). A title is
- * matched here, on the first keystroke; the pages' text is searched by the
- * server once typing settles.
+ * The Guide: the help pages by category, a search over them, and the reader. A
+ * title is matched here, on the first keystroke; the pages' text is searched by
+ * the server once typing settles.
  */
 @Component({
   selector: 'qt-help-guide-tab',

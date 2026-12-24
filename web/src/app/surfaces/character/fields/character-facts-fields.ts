@@ -10,10 +10,8 @@ import { PronounsField } from './pronouns-field';
 /**
  * The Facts block: name, title, aliases, pronouns and birthday, the short
  * public particulars of a character; the content (the kind picker, the tag
- * editor) goes below them. The port of `CharacterFactsFields`
- * (`components/characters/fields/CharacterFactsFields.tsx`). Presentational:
- * the character page binds it to its autosave, the New Character form (L12) to
- * state of its own.
+ * editor) goes below them. Presentational: the character page binds it to its
+ * autosave, the New Character form (L12) to state of its own.
  */
 @Component({
   selector: 'qt-character-facts-fields',

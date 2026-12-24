@@ -9,9 +9,8 @@ import { mountTypeaheadEditor, type TypeaheadHarness } from '../typeahead/spec-h
 import { DOC_REFERENCE_TAG, docRefTypeaheadPlugin, type DocReferenceSource } from './doc-ref-typeahead-plugin'
 
 /**
- * The composer's `#` document menu, against a REAL Lexical editor: React's
- * cases (`DocReferenceTypeaheadPlugin.test.tsx`), same shelves, same
- * keystrokes, same expected text.
+ * The composer's `#` document menu, against a REAL Lexical editor: the old
+ * React editor's cases, same shelves, same keystrokes, same expected text.
  *
  * Where a trigger starts is pinned in `lib/doc-references/__tests__`, and the
  * search's scope and ordering beside the search itself; this suite is about the
@@ -352,10 +351,10 @@ describe('docRefTypeaheadPlugin', () => {
     it('is one undo: the chip goes and the typed fragment comes back', async () => {
       const h = mount()
       h.seed('Read ')
-      // In one insertion, as React's test types it. Typed a key at a time, the
-      // pick falls within Lexical's history delay of the last key and reads to
-      // it as one more character typed (a new one-character text node, the
-      // caret after it), so the undo takes the typing with it. React's too.
+      // In one insertion. Typed a key at a time, the pick falls within
+      // Lexical's history delay of the last key and reads to it as one more
+      // character typed (a new one-character text node, the caret after it), so
+      // the undo takes the typing with it.
       h.editor.update(
         () => {
           const selection = $getSelection()

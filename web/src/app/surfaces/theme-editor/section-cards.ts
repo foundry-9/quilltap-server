@@ -11,7 +11,7 @@ import { TokenRow } from './token-row';
 /** The id of the list item that holds a token's row, mounted or not. */
 export const tokenRowSlotId = (name: string): string => `${tokenRowDomId(name)}-slot`;
 
-/** A section's rows, each mounted only near the viewport. The port of `RowList` (`components/theme-editor/DraftEditor.tsx`). */
+/** A section's rows, each mounted only near the viewport. */
 @Component({
   selector: 'qt-token-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,7 +37,7 @@ export class TokenList {
 
 /**
  * One registry group: its rows, then its advanced rows behind a disclosure.
- * Nothing is mounted while closed. The port of `SectionCard`.
+ * Nothing is mounted while closed.
  */
 @Component({
   selector: 'qt-token-section',
@@ -93,7 +93,7 @@ export class TokenSection {
   }
 }
 
-/** The registry's choices, each a group of radio buttons. The port of `ChoicesCard`. */
+/** The registry's choices, each a group of radio buttons. */
 @Component({
   selector: 'qt-choices-card',
   changeDetection: ChangeDetectionStrategy.OnPush,

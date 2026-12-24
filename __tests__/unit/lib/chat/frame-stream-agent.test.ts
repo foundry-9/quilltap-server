@@ -1,8 +1,8 @@
 /**
- * Pure-function tests for the shared agent SSE reader (`parse-agent-stream.ts`):
- * the line parser the non-frame protocols use, the buffer split, and the
- * tool-call fold over stream frames that the help chat, the Brahma console
- * and `useAgentStreamRun` share.
+ * Pure-function tests for the shared agent SSE reader
+ * (`lib/chat/frame-stream.ts`): the line parser the non-frame protocols use, the
+ * buffer split, and the tool-call fold over stream frames that the help chat,
+ * the Brahma console and the one-shot agent runs share.
  */
 
 import type { StreamFrame } from '@/lib/chat/stream-frames'

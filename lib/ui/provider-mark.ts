@@ -1,8 +1,7 @@
 /**
  * The provider badge's data: what `GET /api/v1/providers` sends about a
- * provider's mark, and whether a plugin's icon can be drawn. Shared by the
- * React badge (`components/providers/ProviderIcon.tsx`, `hooks/useProviders.ts`)
- * and the Angular one (`web/src/app/ui/provider-icon.ts`). Pure and client-safe.
+ * provider's mark, and whether a plugin's icon can be drawn. Used by
+ * `web/src/app/ui/provider-icon.ts`. Pure and client-safe.
  */
 
 /**

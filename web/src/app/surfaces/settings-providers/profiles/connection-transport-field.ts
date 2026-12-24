@@ -4,8 +4,7 @@ import type { ProfileFormData } from '@/lib/ui/profiles/connection-form';
 
 /**
  * The transport choice, drawn first: the Courier hides every provider-backed
- * field. The port of `ConnectionTransportField`
- * (`components/profiles/ConnectionProfileFields.tsx`).
+ * field.
  */
 @Component({
   selector: 'qt-connection-transport-field',

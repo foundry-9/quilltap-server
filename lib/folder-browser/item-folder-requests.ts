@@ -1,8 +1,7 @@
 /**
  * How each kind of item container (the Wardrobe's, the Inventory's, the
  * Atlas's, Disguises') addresses, writes and refreshes its folders: the pure
- * half of `lib/hooks/use-item-folders.ts`, shared with the Angular app.
- * Client-safe.
+ * half of `web/src/app/surfaces/item-browser/item-folders.ts`. Client-safe.
  *
  * @module lib/folder-browser/item-folder-requests
  */

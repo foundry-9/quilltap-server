@@ -9,8 +9,6 @@ import { GenerateImageDialog } from './generate-image-dialog';
 import { PICTURE_MODAL, type GeneratorParticipant, type PictureModalView } from './image-generator';
 import { PICTURES, studioFetch } from './testing';
 
-// Mirrors `image-generator-session.test.tsx`, `standalone-generate-image-dirty.test.tsx`
-// and `standalone-generate-image-seats.test.tsx`.
 
 const seat = (id: string, name: string, controlledBy: 'llm' | 'user', status: ParticipantStatus = 'active'): GeneratorParticipant => ({
   id,

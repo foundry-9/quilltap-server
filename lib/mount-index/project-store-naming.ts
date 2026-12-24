@@ -8,12 +8,11 @@
  * "the project's own store" apart from "manually linked stores" so reads
  * and writes land in the same place the Files card shows.
  *
- * This module is **client-safe** — it contains only pure functions over
- * already-fetched store rows. The runtime helper that creates / adopts a
- * project's official store lives in
- * `lib/mount-index/ensure-owner-store.ts` and pulls in repository code
- * (Node-only). Keep that split: anything that needs `getRepositories()`
- * MUST NOT live here, or the client bundle (`useProjectStoreId` in `components/library/store-ids.ts`) picks up `child_process`.
+ * This module is **client-safe** — it contains only pure functions over already-fetched store rows. The
+ * runtime helper that creates / adopts a project's official store lives in
+ * `lib/mount-index/ensure-owner-store.ts` and pulls in repository code (Node-only). Keep that split: anything
+ * that needs `getRepositories()` MUST NOT live here, or the browser bundle
+ * (`web/src/app/surfaces/library/store-ids.ts`) picks up `child_process`.
  *
  * @module mount-index/project-store-naming
  */

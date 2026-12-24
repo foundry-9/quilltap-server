@@ -15,9 +15,8 @@ import { DisguisesBrowser } from './disguises-browser';
 import { injectDisguiseList } from './disguises-data';
 
 /**
- * The operator's library of false faces, whatever frames it: the window-level
- * dialog or a card pinned to one shelf. The port of
- * `DisguisesControlDialogInner` (`components/disguises/disguises-control-dialog.tsx`).
+ * The operator's library of false faces, whatever frames it: the window-level dialog
+ * or a card pinned to one shelf.
  *
  * A container select covers every shelf a disguise can hang on; below it is
  * the Disguises browser for that shelf. It is browse-and-edit only: putting a
@@ -140,8 +139,7 @@ export class DisguisesControl {
 
 /**
  * The window-level dialog: draws the Disguises only while `DisguisesDialog` is
- * open, afresh for each thing it is opened on. The port of
- * `DisguisesControlDialog`. The service mounts it.
+ * open, afresh for each thing it is opened on. The service mounts it.
  */
 @Component({
   selector: 'qt-disguises-control-dialog',
@@ -165,7 +163,7 @@ export class DisguisesControlDialog {
   });
 }
 
-/** The Disguises pinned to one shelf, for a card (Prospero's project page). The port of `DisguisesPanel`. */
+/** The Disguises pinned to one shelf, for a card (Prospero's project page). */
 @Component({
   selector: 'qt-disguises-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,

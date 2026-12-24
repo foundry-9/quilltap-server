@@ -7,7 +7,7 @@ import { BoxedToggle } from '../shared/boxed-toggle';
 import { ChatSettingsCard, WITH_CHAT_SETTINGS } from '../shared/chat-settings-card';
 
 /**
- * The Token & Cost Display card. The port of `TokenDisplaySettingsComponent`.
+ * The Token & Cost Display card.
  */
 @Component({
   selector: 'qt-token-display-card',

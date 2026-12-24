@@ -10,7 +10,7 @@ import { Modal, ModalTitle } from './modal';
  * The dialog behind the dialog service's `alert` and `confirm`: the message,
  * and either the given buttons (the last one primary), a single Close, or a
  * named confirmation (Cancel and its verb; red, with Cancel focused, when the
- * tone is `danger`). The port of `AlertDialog` (`components/alert-dialog.tsx`).
+ * tone is `danger`).
  *
  * Mounted only by the dialog service; a surface asks through that.
  */

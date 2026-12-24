@@ -52,9 +52,8 @@ export abstract class ModalFrame {
 }
 
 /**
- * The accessible title of a `headerless` modal, drawn wherever the dialog's
- * own header puts it: `<qt-modal-title>Words</qt-modal-title>`. The port of
- * `ModalTitle`.
+ * The accessible title of a `headerless` modal, drawn wherever the dialog's own
+ * header puts it: `<qt-modal-title>Words</qt-modal-title>`.
  */
 @Component({
   selector: 'qt-modal-title',
@@ -81,9 +80,9 @@ export class ModalTitleIcon {}
 export class ModalHeaderActions {}
 
 /**
- * The one dialog shell: the port of `BaseModal` (`components/ui/BaseModal.tsx`).
- * Every modal in the app is a `qt-modal` (or `qt-wizard-modal`);
- * `web/scripts/check-modal-shell.ts` holds it. The shell owns:
+ * The one dialog shell. Every modal in the app is a `qt-modal` (or
+ * `qt-wizard-modal`); `web/scripts/check-modal-shell.ts` holds it. The shell
+ * owns:
  *
  * - the placement: inside the workspace, in the dialog host of the pane it was
  *   opened from, which covers that pane under its tab strip (#645); outside
@@ -103,7 +102,7 @@ export class ModalHeaderActions {}
  * draws its own header and puts a `<qt-modal-title>` in it.
  *
  * Projected content is created when the modal is, not when it opens: mount a
- * heavy dialog with `@if`, as the React callers do.
+ * heavy dialog with `@if`.
  *
  * @example
  * <qt-modal [open]="editing()" (closed)="editing.set(false)" title="Edit Profile" [dirty]="draft.dirty()">

@@ -4,9 +4,8 @@
  * one must parse in all).
  *
  * The `#` document reference is the eleventh node. It is added by each holder
- * of this list, because React's editor draws it and the Markdown codec does
- * not: `COMPOSER_NODES` (`components/chat/lexical/nodes.ts`) adds the chip,
- * and `CODEC_NODES` here adds the data node.
+ * of this list: `CODEC_NODES` here adds the data node, which the app's editor
+ * mounts with (`web/src/app/editor/lexical-mount.ts`).
  *
  * @module lib/editor/lexical/nodes
  */

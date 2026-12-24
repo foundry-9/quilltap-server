@@ -25,8 +25,7 @@ let nextMapperId = 0;
 
 /**
  * Who each speaker of an imported chat becomes: a character there already, a
- * new one, or nobody. The port of `SpeakerMapper`
- * (`components/import/speaker-mapper.tsx`).
+ * new one, or nobody.
  */
 @Component({
   selector: 'qt-speaker-mapper',

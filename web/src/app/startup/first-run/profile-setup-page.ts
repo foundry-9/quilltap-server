@@ -14,11 +14,10 @@ import { FirstRunStep } from '../first-run-step';
 import { PageNavigator } from '../page-navigator';
 
 /**
- * Step 2 of first run, **Set Up Your Profile**: the port of
- * `app/setup/profile/page.tsx`. A name and an archetype make the operator's
- * own character (`createUserProfile`, shared with React and Quick Setup);
- * the page then loads `/setup/providers` afresh, so the next step starts
- * with the character just created rather than a stale cache.
+ * Step 2 of first run, **Set Up Your Profile**. A name and an archetype make
+ * the operator's own character (`createUserProfile`, shared with Quick Setup);
+ * the page then loads `/setup/providers` afresh, so the next step starts with
+ * the character just created rather than a stale cache.
  */
 @Component({
   selector: 'qt-profile-setup-page',
@@ -106,7 +105,6 @@ export class ProfileSetupPage {
   protected readonly error = signal('');
 
   constructor() {
-    // React's `autoFocus`.
     afterNextRender(() => this.nameField()?.nativeElement.focus());
   }
 

@@ -22,8 +22,7 @@ export interface GroupDetailState {
 }
 
 /**
- * One group's record, the edit form's draft of it, and the save: the port of
- * `useGroupDetail` (`app/aurora/groups/hooks/useGroupDetail.ts`). A refetch (a
+ * One group's record, the edit form's draft of it, and the save. A refetch (a
  * switch back to the tab, a member change) never overwrites an edited draft
  * (#170). A save writes the answer to the cache and re-reads the group lists,
  * so the shelf and the pickers show the new name and colour.

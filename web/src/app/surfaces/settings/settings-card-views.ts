@@ -1,7 +1,6 @@
 /**
  * `SETTINGS_CARD_VIEWS`: what each settings card draws inside it, by its id in
- * the settings registry (`lib/settings/registry.ts`). The counterpart of
- * React's `SETTINGS_CARD_COMPONENTS` (`components/settings/cards.tsx`).
+ * the settings registry (`lib/settings/registry.ts`).
  *
  * The registry says what a card is called, where it lives and whom it belongs
  * to; this map says what renders in it: every registered card has a row,

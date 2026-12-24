@@ -9,8 +9,7 @@ import { ConciergeCard } from './concierge-card';
 /**
  * The Pre-screening card: the optional classifier, before a message or an image
  * prompt is sent and over chats' summaries in the background. All of it is off in
- * a new instance; the Concierge acts on refusals, not guesses. The port of
- * `PreScreeningCard` (`components/settings/concierge-settings/`).
+ * a new instance; the Concierge acts on refusals, not guesses.
  */
 @Component({
   selector: 'qt-pre-screening-card',

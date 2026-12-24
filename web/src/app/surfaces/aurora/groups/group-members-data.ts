@@ -22,8 +22,7 @@ export interface GroupMembers {
 }
 
 /**
- * A group's members, the characters it could take in, and the two writes: the
- * port of `useGroupMembers` (`app/aurora/groups/hooks/useGroupMembers.ts`). A
+ * A group's members, the characters it could take in, and the two writes. A
  * change re-reads the `groups` prefix (member counts, the pickers keyed by
  * cast) and the character's own stats, which list its groups.
  */

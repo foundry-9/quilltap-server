@@ -9,9 +9,8 @@ import { injectScenarioMutator } from '../../scenarios/scenario-mutator';
 import { ScenariosManager } from '../../scenarios/scenarios-manager';
 
 /**
- * The project's `Scenarios/` shelf on its page: the port of `ScenariosCard`
- * (`app/prospero/[id]/components/ScenariosCard.tsx`) and `useProjectScenarios`.
- * The shelf itself is `qt-scenarios-manager`.
+ * The project's `Scenarios/` shelf on its page. The shelf itself is
+ * `qt-scenarios-manager`.
  */
 @Component({
   selector: 'qt-project-scenarios-card',

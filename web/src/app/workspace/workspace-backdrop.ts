@@ -19,9 +19,8 @@ import { WorkspaceTabRef } from './workspace-tab';
 import { WorkspaceService } from './workspace.service';
 
 /**
- * The backgrounds the open views have reported, by tab: one background is
- * painted for the whole workspace instead of each pane painting its own. The
- * port of `WorkspaceBackdropProvider` (`components/workspace/workspace-backdrop.tsx`).
+ * The backgrounds the open views have reported, by tab: one background is painted for
+ * the whole workspace instead of each pane painting its own.
  */
 @Injectable({ providedIn: 'root' })
 export class WorkspaceBackdropRegistry {
@@ -47,9 +46,9 @@ export class WorkspaceBackdropRegistry {
 }
 
 /**
- * A view reports its story or subsystem background to the workspace: the port
- * of `useReportWorkspaceBackdrop`. Does nothing outside the workspace, so a
- * view may call it unconditionally. Call it in an injection context.
+ * A view reports its story or subsystem background to the workspace. Does
+ * nothing outside the workspace, so a view may call it unconditionally. Call it
+ * in an injection context.
  */
 export function reportWorkspaceBackdrop(url: () => string | null | undefined, isSalon: () => boolean): void {
   const tabId = inject(WorkspaceTabRef, { optional: true })?.id ?? null;
@@ -79,11 +78,10 @@ export function provideSubsystemBackdropReporter(): Provider {
 }
 
 /**
- * The workspace's one background, behind both panes: the port of
- * `WorkspaceBackdrop`. Which picture wins is `arbitrateBackdrop`
- * (`lib/workspace/backdrop.ts`): a conversation with a background fills the
- * screen; otherwise the active tab's does, or, split, each pane's own fades
- * into the other at the divider.
+ * The workspace's one background, behind both panes. Which picture wins is
+ * `arbitrateBackdrop` (`lib/workspace/backdrop.ts`): a conversation with a
+ * background fills the screen; otherwise the active tab's does, or, split, each
+ * pane's own fades into the other at the divider.
  */
 @Component({
   selector: 'qt-workspace-backdrop',

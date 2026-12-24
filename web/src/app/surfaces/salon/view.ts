@@ -55,10 +55,10 @@ import { Transcript } from './transcript';
 const MAX_SPOKEN_CHARS = 300;
 
 /**
- * One chat, in its tab: the port of `SalonView`. The state is
- * {@link SalonSession}'s; this places the parts and joins them to the
- * workspace: the toolbar, the title, the backdrop, the keyboard, and the
- * terminal, which is drawn into a tab of its own while it stays this view's.
+ * One chat, in its tab. The state is {@link SalonSession}'s; this places the
+ * parts and joins them to the workspace: the toolbar, the title, the backdrop,
+ * the keyboard, and the terminal, which is drawn into a tab of its own while it
+ * stays this view's.
  *
  * The workspace keeps the view alive while another tab is in front, so a reply
  * goes on arriving there. Nothing here navigates.

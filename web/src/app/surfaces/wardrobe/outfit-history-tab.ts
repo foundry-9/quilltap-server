@@ -38,8 +38,7 @@ function drawn(entry: OutfitHistoryEntry, characterName: string, nowMs: number) 
 
 /**
  * One character's numbered outfits in this chat, newest first, with *Wear
- * again* on every one but the current. The port of `OutfitHistoryTab`
- * (`components/wardrobe/outfit-history-tab.tsx`).
+ * again* on every one but the current.
  *
  * *Wear again* stages, like every other gesture here: the outfit appears on
  * the Live outfit tab and nothing is sent until Done. It replaces any other

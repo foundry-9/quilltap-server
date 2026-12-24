@@ -1,7 +1,6 @@
 /**
- * A Foundry subsystem's name, description and images as the active theme
- * shows them: the defaults with the theme's overrides merged on top. Shared
- * by React's `useSubsystemInfo` and the Angular app's (5.0 port).
+ * A Foundry subsystem's name, description and images as the active theme shows
+ * them: the defaults with the theme's overrides merged on top.
  *
  * @module lib/ui/theme/subsystem-info
  */

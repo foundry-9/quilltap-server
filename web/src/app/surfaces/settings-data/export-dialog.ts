@@ -31,9 +31,8 @@ const INITIAL_STATE: State = {
 
 /**
  * The export wizard: what kind, which of it, with its memories or without, and
- * a `.qtap` file to save. The port of `ExportDialog` and `useExportData`
- * (`components/tools/export-dialog.tsx`). A finished export closes the dialog:
- * the download is the confirmation.
+ * a `.qtap` file to save. A finished export closes the dialog: the download is
+ * the confirmation.
  */
 @Component({
   selector: 'qt-export-dialog',

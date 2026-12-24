@@ -64,10 +64,10 @@ export function cardTowards(rects: readonly DOMRect[], movable: readonly boolean
 let nextSorterId = 0;
 
 /**
- * Cards in a grid, put in order by dragging one, or from the keyboard: Space
- * or Enter on a card picks it up, the arrows move it, Space, Enter or Tab puts
- * it down, Escape puts it back. It behaves, and speaks to a screen reader, as
- * the `@dnd-kit` grid of React's board does. A card that cannot move makes
+ * Cards in a grid, put in order by dragging one, or from the keyboard: Space or
+ * Enter on a card picks it up, the arrows move it, Space, Enter or Tab puts it
+ * down, Escape puts it back. It behaves, and speaks to a screen reader, as the
+ * `@dnd-kit` grid of the old React board did. A card that cannot move makes
  * room and is never taken the place of.
  *
  * It keeps no order: it reports the new one, and the cards are drawn as the

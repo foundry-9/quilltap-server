@@ -9,12 +9,11 @@ import { ProviderTile } from '../../../startup/first-run/provider-tile';
 import { ModelSelector } from '../../../ui/model-selector';
 import { ProviderWizardState } from '../provider-wizard-state';
 
-/** Each instance's own ids for its labels (React's `useId`). */
+/** Each instance's own ids for its labels. */
 let instances = 0;
 
 /**
  * Step 3: the primary chat model, and the background model, Auto or Manual.
- * The port of `components/setup-wizard/steps/ModelSelectionStep.tsx`.
  *
  * Each chat provider's list is asked for once a run, with the key and address
  * just validated, and kept in the wizard's state.

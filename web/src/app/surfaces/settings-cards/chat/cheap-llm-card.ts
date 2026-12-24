@@ -19,8 +19,7 @@ const STRATEGIES: readonly { value: CheapLLMStrategy; label: string; description
 ];
 
 /**
- * The Cheap LLM card: which model does the background work. The port of
- * `CheapLLMSettings`.
+ * The Cheap LLM card: which model does the background work.
  */
 @Component({
   selector: 'qt-cheap-llm-card',

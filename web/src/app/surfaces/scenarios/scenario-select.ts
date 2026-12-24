@@ -39,11 +39,10 @@ interface Tier {
 }
 
 /**
- * The scenario dropdown: the port of `ScenarioSelect`
- * (`components/scenario/ScenarioSelect.tsx`), shared by the New Chat dialog
- * and the Salon sidebar. The four tiers are optgroups beneath a standing
- * "Custom..." entry; a pick from outside the chat's own hierarchy shows in an
- * "Elsewhere" optgroup that holds just that pick.
+ * The scenario dropdown, shared by the New Chat dialog and the Salon sidebar.
+ * The four tiers are optgroups beneath a standing "Custom..." entry; a pick
+ * from outside the chat's own hierarchy shows in an "Elsewhere" optgroup that
+ * holds just that pick.
  *
  * It is given its options and its selection and reports a new one
  * (`changed`); what is done with free text is the surface's own business.
@@ -159,8 +158,8 @@ export class ScenarioSelect {
   constructor() {
     // The select shows the selection it is given, whatever was last clicked:
     // after "Browse…", after a choice the surface did not take, and once the
-    // options that hold the selection arrive. A selection no option holds
-    // shows the first entry, as it does in React.
+    // options that hold the selection arrive. A selection no option holds shows
+    // the first entry.
     afterRenderEffect(() => {
       this.choices();
       this.tiers();

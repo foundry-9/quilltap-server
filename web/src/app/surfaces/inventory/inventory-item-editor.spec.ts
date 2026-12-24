@@ -12,7 +12,6 @@ import { BOW, KIT, LAMP, OWN, inventoryFetch, thing } from './inventory-fixtures
 import type { InventoryCreateMode } from './inventory-item-actions';
 import { InventoryItemEditor } from './inventory-item-editor';
 
-// Mirrors the editor half of `__tests__/unit/components/inventory/inventory-ui.test.tsx`.
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,

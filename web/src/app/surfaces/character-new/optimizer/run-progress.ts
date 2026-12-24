@@ -19,9 +19,7 @@ function isDone(key: string, current: string | null): boolean {
 
 /**
  * How far a refinement run has come: the bar, the three steps and the passes
- * under way. The port of `ProgressBar`
- * (`components/characters/optimizer/components/ProgressBar.tsx`) and of the
- * step list in `CharacterOptimizerModal`.
+ * under way.
  */
 @Component({
   selector: 'qt-optimizer-progress',

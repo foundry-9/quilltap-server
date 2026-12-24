@@ -1,8 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, booleanAttribute, computed, effect, inject, input, signal } from '@angular/core';
 
 /**
- * The app's one segmented task-progress bar. The port of `ProgressBar`
- * (`components/ui/ProgressBar.tsx`).
+ * The app's one segmented task-progress bar.
  *
  * A bar of named segments, one per phase of whatever long operation is running.
  * Completed segments are full, the active one animates toward ~90% over its
@@ -18,7 +17,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, booleanAttribute, compu
  * variables.
  *
  * The host element is the bar's root, so a class the caller writes on it sits
- * beside the bar's own, as React's `className` did.
+ * beside the bar's own.
  *
  * @example
  * <qt-progress-bar [segments]="phases" [currentKey]="phase()" [startedAt]="startedAt()" />

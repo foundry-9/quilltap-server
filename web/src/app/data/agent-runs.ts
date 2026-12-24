@@ -1,8 +1,7 @@
 /**
  * The agent-run log's one read (`GET /api/v1/system/agent-runs?scope=…`): the
- * tool loops with no stream of their own that are under way in a scope (a
- * chat, or Pascal's Workbench). The port of `useAgentRuns`
- * (`lib/hooks/use-agent-runs.ts`).
+ * tool loops with no stream of their own that are under way in a scope (a chat,
+ * or Pascal's Workbench).
  *
  * Pushed, not polled: the `agentRuns` realtime topic marks the scope's key
  * stale each time a run opens, moves or ends. The interval is only for while

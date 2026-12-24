@@ -7,8 +7,7 @@ import { ChatSettingsCard, WITH_CHAT_SETTINGS } from '../shared/chat-settings-ca
 import { CONTROLLED } from '../shared/controlled';
 
 /**
- * The Avatars card: when a message shows one, and its shape everywhere. The port
- * of `AvatarSettings`.
+ * The Avatars card: when a message shows one, and its shape everywhere.
  */
 @Component({
   selector: 'qt-avatar-settings-card',

@@ -27,8 +27,7 @@ export interface ShellModelField {
 }
 
 /**
- * The profile editor's model field: the port of `ProfileModelField`
- * (`components/profiles/ProfileEditorShell.tsx`).
+ * The profile editor's model field.
  */
 @Component({
   selector: 'qt-profile-model-field',

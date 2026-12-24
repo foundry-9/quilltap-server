@@ -8,10 +8,8 @@ import { ToastService } from '../../ui/toast.service';
 import { ContainerSelect } from './container-select';
 
 /**
- * The footer of a "Move / Copy to another tier" dialog: Cancel, and the
- * submit button that reads *Moving…* / *Copying…* while the transfer is out.
- * The port of `ItemTransferFooter`
- * (`components/item-browser/ItemTransferFooter.tsx`).
+ * The footer of a "Move / Copy to another tier" dialog: Cancel, and the submit
+ * button that reads *Moving…* / *Copying…* while the transfer is out.
  */
 @Component({
   selector: 'qt-item-transfer-footer',
@@ -69,8 +67,7 @@ export interface ItemTransferWording {
  * The "Move / Copy to another tier" dialog of the Inventory and the Atlas: a
  * note on what travels, a destination select that leaves out the item's own
  * home, and the shared footer. What the transfer sends, and the words around
- * it, stay each kind's own. The port of `ItemTransferDialog`
- * (`components/item-browser/ItemTransferDialog.tsx`).
+ * it, stay each kind's own.
  *
  * The wardrobe keeps its own dialog: its outfit components, default
  * destination and probed source have no place here.

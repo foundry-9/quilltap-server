@@ -7,7 +7,6 @@ import { SettingsToggleRow } from '../shared/settings-toggle-row';
 
 /**
  * The Slash Commands card: whether `/` opens the command menu in the Salon composer.
- * The port of `ComposerSlashCommandsSettings`.
  */
 @Component({
   selector: 'qt-slash-commands-card',

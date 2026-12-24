@@ -1,6 +1,6 @@
 /**
  * What the document picker reads from the server, and how it sorts and labels
- * it. Shared by the React and the Angular picker; no framework.
+ * it.
  *
  * @module lib/ui/document-mode/picker
  */

@@ -25,10 +25,9 @@ export function injectRefreshCloses(): () => void {
 }
 
 /**
- * A chat's closed scenes, and the acts on them: the ports of `useSceneCloses`
- * (`lib/hooks/use-scene-closes.ts`), of the Salon's scene-close context, and
- * of what `SalonView` does with them. The Salon's view provides it; the
- * dividers, each line's buttons and the drawer (L4) share it.
+ * A chat's closed scenes, and the acts on them, of the Salon's scene-close
+ * context, and of what `SalonView` does with them. The Salon's view provides
+ * it; the dividers, each line's buttons and the drawer (L4) share it.
  */
 @Injectable()
 export class SceneCloses {

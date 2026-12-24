@@ -1,10 +1,8 @@
 /**
- * What the Salon and the arrival dialogs read of disguises, and the one
- * client door to a change of face: a chat's ledger, the disguises a character
- * can be given, and `POST /api/v1/chats/[id]?action=disguise`. The ports of
- * `lib/hooks/use-disguise-ledger.ts`, `use-reachable-disguises.ts` and
- * `use-wear-disguise.ts`; what they share with React is in
- * `lib/ui/disguises/`.
+ * What the Salon and the arrival dialogs read of disguises, and the one client
+ * door to a change of face: a chat's ledger, the disguises a character can be
+ * given, and `POST /api/v1/chats/[id]?action=disguise`. Their shared rules are
+ * in `lib/ui/disguises/`.
  *
  * Every `inject…` function is called in an injection context, and follows the
  * signals its arguments read.

@@ -1,7 +1,6 @@
 /**
  * Keyboard use of a search box's results: the one helper behind the search
- * bar's input and the search dialog's input (#517). The port of
- * `components/search/use-result-navigation.ts`.
+ * bar's input and the search dialog's input (#517).
  *
  * The input is a combobox over a listbox. Every row a person could pick is a
  * `role="option"` element with a stable id, inside the element `list`
@@ -61,7 +60,7 @@ export interface ResultNavigation {
 
 let nextListboxId = 0;
 
-/** One listbox id per call, `qt-<name>-<n>` (React's `useId`). */
+/** One listbox id per call, `qt-<name>-<n>`. */
 export function mintListboxId(name: string): string {
   return `qt-${name}-${++nextListboxId}`;
 }
@@ -142,9 +141,8 @@ export function resultNavigation(options: ResultNavigationOptions): ResultNaviga
 }
 
 /**
- * The combobox attributes of a search input, from its navigation: React's
- * `{...navigation.comboboxProps}`. The keys stay the component's, because it
- * may answer more of them (the bar's Escape).
+ * The combobox attributes of a search input, from its navigation. The keys stay
+ * the component's, because it may answer more of them (the bar's Escape).
  */
 @Directive({
   selector: 'input[qtResultNavigation]',

@@ -50,9 +50,8 @@ interface Press {
 }
 
 /**
- * One diagram, full-window, to be examined and exported: the port of
- * `DiagramLightbox` (`components/chat/diagrams/DiagramLightbox.tsx`). Opened
- * only by `DiagramLightboxes`.
+ * One diagram, full-window, to be examined and exported. Opened only by
+ * `DiagramLightboxes`.
  *
  * The wheel, a trackpad pinch and a two-finger touch pinch zoom about the
  * point under the pointer; a drag pans. **Fit** shows the whole drawing and is

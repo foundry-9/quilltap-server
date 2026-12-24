@@ -1,8 +1,8 @@
 /**
- * Calliope's inspector — what inspect mode is made of, apart from the
- * framework that draws it: the bridges the editor and the gallery register,
- * where an element's outline goes, what the inspector leaves alone, and the
- * events it keeps from the app. Shared by the React and the Angular app.
+ * Calliope's inspector — what inspect mode is made of, apart from the framework
+ * that draws it: the bridges the editor and the gallery register, where an
+ * element's outline goes, what the inspector leaves alone, and the events it
+ * keeps from the app.
  *
  * @module lib/ui/theme-inspect/inspect-mode
  */

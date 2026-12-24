@@ -56,9 +56,8 @@ const WHENS: ReadonlyArray<{ value: WhenChoice; label: string }> = [
 ];
 
 /**
- * What a run writes back once the deal is done: a value, a change of outfit
- * or of what is carried, a line in the log, or a document filed. The port of
- * `SideEffectsSection`.
+ * What a run writes back once the deal is done: a value, a change of outfit or
+ * of what is carried, a line in the log, or a document filed.
  */
 @Component({
   selector: 'qt-side-effects-section',

@@ -26,9 +26,7 @@ import { InventoryTransferDialog } from './inventory-transfer-dialog';
 
 /**
  * Pascal the Croupier's table of things to carry, whatever frames it: the
- * window-level dialog, the workspace tab or a card pinned to one tier. The
- * port of `InventoryControlDialogInner`
- * (`components/inventory/inventory-control-dialog.tsx`).
+ * window-level dialog, the workspace tab or a card pinned to one tier.
  *
  * A container select covers every tier an object can live in; the left column
  * is the Inventory browser for it. Opened from a chat with a character chosen,
@@ -259,8 +257,7 @@ export class InventoryControl {
 
 /**
  * The window-level dialog: draws the Inventory only while `InventoryDialog` is
- * open, afresh for each thing it is opened on. The port of
- * `InventoryControlDialog`. The service mounts it.
+ * open, afresh for each thing it is opened on. The service mounts it.
  */
 @Component({
   selector: 'qt-inventory-control-dialog',
@@ -289,7 +286,7 @@ export class InventoryControlDialog {
   });
 }
 
-/** The Inventory as a workspace tab: browse and edit, no chat. The port of `InventoryView`. */
+/** The Inventory as a workspace tab: browse and edit, no chat. */
 @Component({
   selector: 'qt-inventory-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -298,13 +295,13 @@ export class InventoryControlDialog {
   template: `<qt-inventory-control [asTab]="true" [initialContainer]="initialContainer" [projectId]="projectId" />`,
 })
 export class InventoryView {
-  // Read once: like React's view, it opens on what the tab was opened with.
+  // Read once: it opens on what the tab was opened with.
   private readonly payload = inject(WorkspaceTabRef).tab().payload as InventoryTabPayload | undefined;
   protected readonly projectId = this.payload?.projectId ?? null;
   protected readonly initialContainer = inventoryContainerForContext(this.payload);
 }
 
-/** The Inventory pinned to one tier, for a card (Prospero's project page). The port of `InventoryPanel`. */
+/** The Inventory pinned to one tier, for a card (Prospero's project page). */
 @Component({
   selector: 'qt-inventory-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,

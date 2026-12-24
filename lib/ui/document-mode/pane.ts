@@ -1,7 +1,7 @@
 /**
  * What Document Mode's pane works out about the document it shows: its word
  * count, its frontmatter as a table, its `qtap://` address and the name it is
- * shared under. Shared by the React and the Angular pane; no framework.
+ * shared under.
  *
  * @module lib/ui/document-mode/pane
  */

@@ -36,8 +36,7 @@ export interface InventoryRowGive {
 }
 
 /**
- * One object in the Inventory browser: the port of `InventoryItemRow`
- * (`components/inventory/inventory-item-row.tsx`).
+ * One object in the Inventory browser.
  *
  * The glyph (SVG, emoji, default; never the picture), the title with the name
  * beside it when both differ, and chips: *Archetype*, *Instance of X*,

@@ -11,8 +11,7 @@ import { ToggleRow, TriStateSelect } from '../switches';
 
 /**
  * Abilities, *What may they do, see and be?*: every switch about the
- * character's powers in one place, each saving on change. The port of
- * `AbilitiesSection` (`app/aurora/[id]/sections/AbilitiesSection.tsx`).
+ * character's powers in one place, each saving on change.
  */
 @Component({
   selector: 'qt-character-abilities-section',

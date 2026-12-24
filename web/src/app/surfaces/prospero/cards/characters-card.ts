@@ -13,8 +13,7 @@ import { HIDES_BY_TAGS } from '../../../ui/quick-hide-rule';
 const NO_CHARACTERS: CharacterListRow[] = [];
 
 /**
- * A project's roster: the port of `CharactersCard`
- * (`app/prospero/[id]/components/CharactersCard.tsx`).
+ * A project's roster.
  *
  * The roster decides which characters may use their tools on the project's
  * files, its wardrobe and its Inventory shelf (`lib/projects/roster-access.ts`),

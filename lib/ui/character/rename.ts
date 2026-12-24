@@ -1,8 +1,6 @@
 /**
- * The rename tool's shapes: the extra pairs a person adds, the
- * `?action=rename` body and its answer. Moved as they were from
- * `components/characters/RenameReplaceTab.tsx` (5.0 port, L11), which imports
- * them; shared by both UIs.
+ * The rename tool's shapes: the extra pairs a person adds, the `?action=rename`
+ * body and its answer.
  *
  * @module lib/ui/character/rename
  */

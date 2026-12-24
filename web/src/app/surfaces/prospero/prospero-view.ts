@@ -9,8 +9,7 @@ import { injectProsperoProjects } from './projects-data';
 import { ProsperoList } from './prospero-list';
 
 /**
- * The Projects tab: the list, or one project drawn in its place. The port of
- * `ProsperoView` (`app/prospero/ProsperoView.tsx`).
+ * The Projects tab: the list, or one project drawn in its place.
  *
  * The tab's payload may ask for a project (`/prospero/<id>`). Coming back to
  * the tab reads the list again without taking it, or an open project, off the

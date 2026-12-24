@@ -9,10 +9,9 @@ let nextId = 0;
 
 /**
  * The Tasks Queue's kind filter: All, then the five activity kinds by their
- * plain names (`ACTIVITY_CHIPS`), the same grouping the toolbar chips count.
- * A select shows the chosen name, so a touch screen (no tooltips) still says
- * what the list is filtered to. The port of `TaskKindFilter`
- * (`components/tools/tasks-queue/TaskKindFilter.tsx`).
+ * plain names (`ACTIVITY_CHIPS`), the same grouping the toolbar chips count. A
+ * select shows the chosen name, so a touch screen (no tooltips) still says what
+ * the list is filtered to.
  *
  * @example
  * <qt-task-kind-filter [value]="kindFilter()" (changed)="kindFilter.set($event)" />

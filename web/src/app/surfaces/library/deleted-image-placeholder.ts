@@ -9,9 +9,8 @@ import { ToastService } from '../../ui/toast.service';
 import { StoredFileDelete } from './stored-file-delete';
 
 /**
- * What stands where a picture's bytes are gone, with a button that removes
- * the dangling reference: the port of `DeletedImagePlaceholder`
- * (`components/images/DeletedImagePlaceholder.tsx`).
+ * What stands where a picture's bytes are gone, with a button that removes the
+ * dangling reference.
  *
  * `placeholderClass` holding `!p-2` is the compact form (a thumbnail); one
  * holding `w-full` or `h-full` fills its box and ignores `width` and `height`.

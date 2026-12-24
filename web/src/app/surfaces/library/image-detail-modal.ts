@@ -31,9 +31,8 @@ function withMember(set: ReadonlySet<string>, id: string, member: boolean): Read
 
 /**
  * A stored picture, large, with what can be done with it: download, copy,
- * share, keep in one's own gallery, save to or take out of a character's
- * photo album, and set as a character's avatar. The port of
- * `ImageDetailModal` and `useImageActions` (`components/images/image-detail/`).
+ * share, keep in one's own gallery, save to or take out of a character's photo
+ * album, and set as a character's avatar.
  *
  * The viewer stays while `previous` and `next` change `image`: a picture that
  * did not load is remembered by its own id (#300), and an album lookup for a

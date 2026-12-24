@@ -12,9 +12,9 @@ import { mentionTypeaheadPlugin } from './mention-typeahead-plugin'
 
 /**
  * The composer's `@` character typeahead, against a REAL Lexical editor: the
- * mirror of React's `MentionTypeaheadPlugin.test.tsx`, same cast, same
- * keystrokes, same expected text, and the cases that are this port's own (the
- * signals source, the rows, the ARIA on the editable).
+ * old React editor's cases, same cast, same keystrokes, same expected text, and
+ * the cases that are this one's own (the signals source, the rows, the ARIA on
+ * the editable).
  *
  * Match rules and the keep-or-strip verdict are pinned in
  * `lib/mentions/__tests__`; this suite is about the wiring — that the menu
@@ -78,7 +78,7 @@ describe('mentionTypeaheadPlugin', () => {
     await h.settle()
   }
 
-  /** Type, then commit the update a verdict may have queued behind the keystroke (React's `type`). */
+  /** Type, then commit the update a verdict may have queued behind the keystroke. */
   function type(h: TypeaheadHarness, text: string): void {
     h.type(text)
     h.flush()
@@ -90,8 +90,8 @@ describe('mentionTypeaheadPlugin', () => {
     it('does not stay open, orphaned, when the trigger is cleared before the open commits (bug 250)', async () => {
       const h = mount()
       await h.settle()
-      // React's menu opens in a transition, after the update that asked for it;
-      // this one opens in that update, so the clear finds it open and shuts it.
+      // The menu opens in the update that asked for it, so the clear finds it
+      // open and shuts it.
       h.seed('hello @ar')
       h.seed('')
       await h.settle()
@@ -439,8 +439,8 @@ describe('mentionTypeaheadPlugin', () => {
     })
 
     it('Space once the highlight was moved is the shared menu pick, which keeps no space', async () => {
-      // React's: `GuardedTypeaheadMenuPlugin` sees the key first and turns it
-      // into Tab, so the `@` typeahead's own Space binding never runs.
+      // The menu sees the key first and turns it into Tab, so the `@`
+      // typeahead's own Space binding never runs.
       const h = mount()
       await openMenu(h, 'hello @ar')
       h.press('ArrowDown')

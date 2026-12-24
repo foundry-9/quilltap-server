@@ -15,11 +15,7 @@ export type { ResolvedSubsystemInfo } from '@/lib/ui/theme/subsystem-info';
 
 /**
  * A Foundry subsystem's name, description and images as the shown theme has
- * them: the port of `useSubsystemInfo`, `useAllSubsystemInfo`
- * (`components/providers/theme/useSubsystemInfo.ts`) and
- * `useSubsystemBackgroundStyle`
- * (`components/providers/theme/useSubsystemBackgroundStyle.ts`). The merge is
- * `lib/ui/theme/subsystem-info.ts`, shared with React.
+ * them. The merge is `lib/ui/theme/subsystem-info.ts`.
  */
 
 /** The default definition of subsystem `id` with the shown theme's overrides merged on top. */
@@ -36,13 +32,12 @@ export function injectAllSubsystemInfo(): Signal<ResolvedSubsystemInfo[]> {
 
 /**
  * The door through which a view hands its subsystem background to the
- * workspace's one arbitrated backdrop (React's `useReportWorkspaceBackdrop`).
- * Called once, where it may inject, with the image's address as a signal (null
- * for none); the receiver follows the signal and clears its entry when the
- * view is destroyed.
+ * workspace's one arbitrated backdrop. Called once, where it may inject, with
+ * the image's address as a signal (null for none); the receiver follows the
+ * signal and clears its entry when the view is destroyed.
  *
- * The default does nothing, which is React's behaviour outside the workspace.
- * The workspace shell (row A6) owns the backdrop and provides the receiver.
+ * The default does nothing. The workspace shell (row A6) owns the backdrop and
+ * provides the receiver.
  */
 export const SUBSYSTEM_BACKDROP_REPORTER = new InjectionToken<(url: Signal<string | null>) => void>(
   'SUBSYSTEM_BACKDROP_REPORTER',

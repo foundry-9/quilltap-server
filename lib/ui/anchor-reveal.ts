@@ -1,8 +1,7 @@
 /**
  * Asking a collapsed section to open: a window event carrying the section's
  * anchor. `revealAnchor` asks; a section listens for {@link REVEAL_EVENT} and
- * opens when the detail is its own anchor. One copy for both UIs (5.0 port,
- * phase A4).
+ * opens when the detail is its own anchor.
  *
  * @module lib/ui/anchor-reveal
  */

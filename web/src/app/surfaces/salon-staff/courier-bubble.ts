@@ -11,8 +11,7 @@ import { CourierReplies } from './courier-replies';
 
 /**
  * A turn the operator carries to another client by hand: the prompt to copy,
- * the files to take with it, and a field for the reply. The port of
- * `CourierBubble`.
+ * the files to take with it, and a field for the reply.
  */
 @Component({
   selector: 'qt-courier-bubble',

@@ -6,12 +6,12 @@
  * address travels verbatim) belongs to `lib/chat/parse-doc-references.ts`,
  * which the Salon turn also reads on send; this file adapts it to Lexical.
  *
- * Two editors hold the node. React's editor draws it as a chip
- * (`components/chat/lexical/nodes/DocumentReferenceNode.tsx`, a subclass that
- * adds the drawing). The Markdown codec (`lib/editor/markdown-codec.ts`) has no
- * view, and registers {@link DocumentReferenceDataNode} itself. Both carry the
- * same four fields and the same JSON, and each binds the one transformer
- * ({@link createDocReferenceTransformer}) to its own class.
+ * Two editors hold the node. The app draws it as a chip
+ * (`web/src/app/editor/doc-ref/doc-ref-chip.ts`). The Markdown codec
+ * (`lib/editor/markdown-codec.ts`) has no view, and registers {@link
+ * DocumentReferenceDataNode} itself. Both carry the same four fields and the
+ * same JSON, and each binds the one transformer ({@link
+ * createDocReferenceTransformer}) to its own class.
  *
  * @module lib/editor/lexical/doc-reference
  */

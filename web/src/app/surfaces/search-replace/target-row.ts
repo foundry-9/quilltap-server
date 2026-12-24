@@ -14,8 +14,7 @@ let nextId = 0;
 
 /**
  * One class of record: its checkbox, what becomes of its embeddings, and what
- * the search found with a few samples. The port of `TargetRow`; the list item
- * around it is the card's.
+ * the search found with a few samples. The list item around it is the card's.
  */
 @Component({
   selector: 'qt-search-replace-target',

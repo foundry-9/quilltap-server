@@ -1,6 +1,6 @@
 /**
  * The name chips of a message: absent characters and Atlas things at their
- * first mention. The shapes both UIs draw.
+ * first mention. The shapes the Salon draws.
  *
  * @module lib/ui/salon/mention-chips
  */

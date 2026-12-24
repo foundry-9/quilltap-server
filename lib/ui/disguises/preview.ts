@@ -1,6 +1,5 @@
 /**
- * A disguise's portrait address and its pronouns in words. Shared by the React
- * and the Angular Disguises. Client-safe: pure.
+ * A disguise's portrait address and its pronouns in words. Client-safe: pure.
  *
  * @module lib/ui/disguises/preview
  */

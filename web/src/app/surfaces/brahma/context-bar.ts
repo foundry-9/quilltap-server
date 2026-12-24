@@ -15,8 +15,7 @@ const KINDS: Record<ContextChip['ref']['kind'], { icon: IconName; name: string }
 /**
  * The sources of a Writing Assistant conversation: a chip for each, which may
  * be taken away, with the vaults of a conversation's cast beneath it; one that
- * is gone is struck through. The port of `ConsoleContextBar`
- * (`components/brahma-console/ConsoleContextBar.tsx`).
+ * is gone is struck through.
  */
 @Component({
   selector: 'qt-console-context-bar',

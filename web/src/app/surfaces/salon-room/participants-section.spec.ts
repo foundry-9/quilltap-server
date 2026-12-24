@@ -8,7 +8,6 @@ import { RoomSeats } from './room-seats';
 import { RoomTurns } from './room-turns';
 import { PROFILES, choose, openRoom } from './testing';
 
-// Mirrors `__tests__/unit/components/chat/ParticipantCard*.test.tsx` and the turn control's part of `ChatSidebar`.
 
 const PROFILE = { id: 'profile-1', name: 'Slow and Steady', provider: 'OPENAI_COMPATIBLE', modelName: 'tortoise' };
 const ADA = seat('seat-ada', 'Ada Thimble', 'user');

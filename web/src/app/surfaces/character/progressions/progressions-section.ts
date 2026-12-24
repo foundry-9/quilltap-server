@@ -20,8 +20,7 @@ const STATE_BADGE = {
 const OPEN_ENDED_BADGE = { label: 'counting up', class: 'qt-badge qt-badge-success' } as const;
 
 /**
- * A character's timed conditions: the port of `ProgressionsSection`
- * (`components/characters/progressions/ProgressionsSection.tsx`).
+ * A character's timed conditions.
  *
  * The line under each is rendered by the engine the server prompts with, at
  * this moment, so what is read here is what the character will read; it

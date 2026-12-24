@@ -9,8 +9,7 @@ export type { AtlasDialogContext } from '@/lib/folder-browser/item-dialog-contex
 /**
  * The window-level Atlas dialog: `inject(AtlasDialog).open(…)`, with an
  * optional character, group or project to browse, or the chat it was opened
- * from (with that chat's project, when it has one). The port of
- * `AtlasDialogProvider` (`components/providers/atlas-dialog-provider.tsx`).
+ * from (with that chat's project, when it has one).
  */
 @Injectable({ providedIn: 'root' })
 export class AtlasDialog extends ItemDialog<AtlasDialogContext> {

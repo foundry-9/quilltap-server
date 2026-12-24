@@ -7,7 +7,7 @@ import { SeatTaker } from './seat-taker';
 /**
  * In the composer's place in an ordinary chat where the operator plays nobody
  * (#671): the server refuses a line in their hand, so the two ways to take a
- * seat are offered. The port of `SeatlessComposerNotice`.
+ * seat are offered.
  */
 @Component({
   selector: 'qt-seatless-notice',

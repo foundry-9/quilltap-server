@@ -16,7 +16,7 @@ interface SeatsAnswer {
 
 /**
  * Taking a character's seat, giving it back, and choosing which of them to
- * speak as: the port of `useImpersonation`.
+ * speak as.
  *
  * A seat taken over is an overlay on the chat, never a change of the seat's own
  * `controlledBy`: whether the operator plays it is asked with

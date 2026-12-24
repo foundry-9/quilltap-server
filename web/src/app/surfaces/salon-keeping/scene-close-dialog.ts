@@ -13,11 +13,10 @@ const SUBTITLES = {
 } as const;
 
 /**
- * Closing a stretch of the chat by hand: the items, as they are drafted; the
- * standing facts, where something changed for more than its witnesses; and a
- * last look at what is filed and where. The port of `SceneCloseDialog`
- * (`components/chat/scene-close/SceneCloseDialog.tsx`), opened by name with
- * the line it runs through: `SalonDialogs.open('scene-close', { throughMessageId })`.
+ * Closing a stretch of the chat by hand: the items, as they are drafted; the standing
+ * facts, where something changed for more than its witnesses; and a last look at what
+ * is filed and where. Opened by name with the line it runs through:
+ * `SalonDialogs.open('scene-close', { throughMessageId })`.
  */
 @Component({
   selector: 'qt-scene-close-dialog',

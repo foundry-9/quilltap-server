@@ -10,10 +10,9 @@ import { ChatSettingsCard, WITH_CHAT_SETTINGS } from '../shared/chat-settings-ca
 import { CONTROLLED } from '../shared/controlled';
 
 /**
- * The Dynamic Backgrounds card: the changing collage behind the home, project
- * and character pages, whether an uncensored desk's pictures may join it, and how
+ * The Dynamic Backgrounds card: the changing collage behind the home, project and
+ * character pages, whether an uncensored desk's pictures may join it, and how
  * long each one stays. The server enforces the second; this records the choice.
- * The port of `DynamicBackgroundsSettings`.
  */
 @Component({
   selector: 'qt-dynamic-backgrounds-card',

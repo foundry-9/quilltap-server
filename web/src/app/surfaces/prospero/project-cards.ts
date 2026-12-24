@@ -18,8 +18,7 @@ export interface ProjectCards {
 
 /**
  * Which cards of a project's page are open: all of them the first time the
- * project is visited in this browser, none after. The port of
- * `useProjectCardState` (`app/prospero/[id]/hooks/useProjectCardState.ts`).
+ * project is visited in this browser, none after.
  */
 export function injectProjectCards(): ProjectCards {
   const injector = inject(Injector);

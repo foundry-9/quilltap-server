@@ -28,8 +28,7 @@ export interface DialogState<TState> {
 }
 
 /**
- * A dialog's state, reset whenever the dialog is closed: the port of
- * `useDialogState` (`hooks/useDialogState.ts`).
+ * A dialog's state, reset whenever the dialog is closed.
  *
  * It gathers what every dialog with a little state of its own repeated: the
  * state goes back to its initial value when the dialog closes, and `onReset`
@@ -91,9 +90,7 @@ export interface DialogStateWithFileInputOptions<TState> extends DialogStateOpti
 
 /**
  * `dialogState` for an import dialog: every reset also clears the file input,
- * so the same file can be chosen again. The port of
- * `useDialogStateWithFileInput`; the input comes from the caller's `viewChild`
- * where React handed back a ref.
+ * so the same file can be chosen again.
  *
  * @example
  * private readonly fileInput = viewChild<ElementRef<HTMLInputElement>>('file');

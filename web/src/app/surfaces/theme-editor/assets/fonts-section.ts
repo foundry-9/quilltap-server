@@ -23,7 +23,7 @@ import { ConfirmRemoveDialog, ProprietaryNote } from './shared';
 
 const SAMPLE = 'The quick brown fox jumps over the lazy dog — 0123456789';
 
-/** One face of a family, with a line set in it. The port of `FontFaceRow`. */
+/** One face of a family, with a line set in it. */
 @Component({
   selector: 'qt-font-face-row',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -72,8 +72,7 @@ export class FontFace {
 const faceName = (face: FontEntry): string => `${face.family} ${face.weight ?? '400'} ${face.style ?? 'normal'}`;
 
 /**
- * The Fonts section. The port of
- * `components/theme-editor/assets/FontsSection.tsx`.
+ * The Fonts section.
  *
  * One card per family the manifest declares, listing its faces (weight,
  * style, licence, file) with a sample line in each; "Add font" reads each

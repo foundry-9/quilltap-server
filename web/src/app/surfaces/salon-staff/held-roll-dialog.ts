@@ -27,8 +27,7 @@ type EffectPin = NonNullable<Pins['effects']>[string];
 
 /**
  * One roll, dealt and not yet shown: the operator may change what the tool's
- * author allows, then deal it, let it stand as rolled, or sweep it away. The
- * port of `HeldRun`, in `CustomToolInterventionDialog`.
+ * author allows, then deal it, let it stand as rolled, or sweep it away.
  *
  * Nothing is worked out here: each change is a pin, sent to the server, and
  * what comes back is what is shown, and what is dealt. Nobody at the table is

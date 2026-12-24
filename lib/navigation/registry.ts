@@ -2,13 +2,12 @@
  * The navigation registry — every place the left rail, the shell's native
  * menu bar and the help pages can send the operator.
  *
- * Pure data: no React, no Node built-ins, safe on the client and safe to
- * serialise as JSON (`GET /api/v1/system/navigation`, via `./listing.ts`).
- * The rail renders it (`components/layout/left-sidebar/`), a click is mapped
- * to behaviour by item id in `components/layout/left-sidebar/activators.ts`,
- * and the theme hook catalogue derives its `data-nav` values from it
- * (`lib/themes/hooks/sidebar.ts`). Nothing else may keep a list of rail
- * destinations (a grep-test holds it).
+ * Pure data: no framework, no Node built-ins, safe on the client and safe to
+ * serialise as JSON (`GET /api/v1/system/navigation`, via `./listing.ts`). The
+ * rail renders it, a click is mapped to behaviour by item id in
+ * `web/src/app/workspace/activators.ts`, and the theme hook catalogue derives
+ * its `data-nav` values from it (`lib/themes/hooks/sidebar.ts`). Nothing else
+ * may keep a list of rail destinations (a grep-test holds it).
  *
  * Adding a destination is one entry here (and, for an action, one activator).
  * An item id is written as `data-nav`; it is stable and never reused. A

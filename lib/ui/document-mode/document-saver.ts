@@ -1,6 +1,7 @@
 /**
- * The per-document save machine behind Document Mode (`useDocumentMode`) and
- * the workspace's standalone document tab (`StandaloneDocumentView`).
+ * The per-document save machine behind Document Mode
+ * (`web/src/app/surfaces/document/chat-documents.ts`) and the workspace's
+ * standalone document tab.
  *
  * It holds the pane's live text and the text last written to the store, the
  * "absorb Lexical's first re-serialization" flag, the 30-second autosave
@@ -19,7 +20,8 @@
  * hidden page with no blur at all (#709). Those writes ask the transport for
  * `keepalive` so the request outlives the page.
  *
- * Plain TypeScript, no React: a caller keeps one instance per open document.
+ * Plain TypeScript, no framework: a caller keeps one instance per open
+ * document.
  *
  * @module lib/ui/document-mode/document-saver
  */

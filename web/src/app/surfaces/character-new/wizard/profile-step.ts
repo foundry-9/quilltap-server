@@ -6,7 +6,7 @@ import { AiWizardStore } from './ai-wizard-store';
 
 let nextStepId = 0;
 
-/** Step 1: the model that writes. The port of `ProfileSelectionStep` (`components/characters/ai-wizard/steps/ProfileSelectionStep.tsx`). */
+/** Step 1: the model that writes. */
 @Component({
   selector: 'qt-ai-wizard-profile-step',
   changeDetection: ChangeDetectionStrategy.OnPush,

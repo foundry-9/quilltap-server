@@ -9,9 +9,8 @@ import { SettingsToggleRow } from '../shared/settings-toggle-row';
 
 /**
  * The Composition Mode card: how a new chat reads Enter, and what Return does on
- * a touch keyboard. The port of `CompositionModeDefaultSettings` and
- * `TouchReturnSettings`. The second is this browser's own setting, kept here and
- * not with the instance's, because it describes the device in hand.
+ * a touch keyboard. The second is this browser's own setting, kept here and not
+ * with the instance's, because it describes the device in hand.
  */
 @Component({
   selector: 'qt-composition-mode-card',

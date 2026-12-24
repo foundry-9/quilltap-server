@@ -1,6 +1,6 @@
 /**
  * One character's outfit timeline in a chat, as `?action=wardrobe-history`
- * answers it. Client-safe; shared by both UIs.
+ * answers it. Client-safe.
  *
  * @module lib/ui/wardrobe/outfit-history
  */

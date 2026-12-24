@@ -8,7 +8,7 @@ import { fieldId } from '../shared/field-id';
 
 /**
  * The Time Zone card: the zone a chat keeps when it names none of its own. Empty
- * means the server's. The port of `TimeZoneSettings`.
+ * means the server's.
  */
 @Component({
   selector: 'qt-time-zone-card',

@@ -23,12 +23,11 @@ import type { AtlasEntryActions } from './atlas-entry-actions';
 import { AtlasEntryRow, type AtlasRowActions } from './atlas-entry-row';
 
 /**
- * The Atlas browser: one tier's entries as a small file manager, on the
- * shared browser pieces. A search box that looks everywhere (names, aliases
- * and graphic prompts), *Show archived*, the breadcrumb and folder rows,
- * select mode with *Move / Copy to folder…*, the rows, and the footer that
- * makes, drafts, imports and exports. The port of `AtlasBrowser`
- * (`components/atlas/AtlasBrowser.tsx`).
+ * The Atlas browser: one tier's entries as a small file manager, on the shared
+ * browser pieces. A search box that looks everywhere (names, aliases and
+ * graphic prompts), *Show archived*, the breadcrumb and folder rows, select
+ * mode with *Move / Copy to folder…*, the rows, and the footer that makes,
+ * drafts, imports and exports.
  *
  * Folders are the operator's filing (an entry's folder is its path under
  * `Atlas/`); they never change who is told what.

@@ -11,8 +11,7 @@ import type { MarkdownFieldBinding } from '../field-bindings';
 /**
  * A labelled prose field: the hint above, the editor below, the hint's example
  * as the empty editor's placeholder, and an outline when a save failed. The
- * editor is the view: a filled field reads as prose, an empty one invites. The
- * port of `MarkdownField` (`components/characters/fields/MarkdownField.tsx`).
+ * editor is the view: a filled field reads as prose, an empty one invites.
  *
  * Focus is watched on the whole frame: the binding's `focus` when it enters,
  * its `commit` when it leaves altogether.

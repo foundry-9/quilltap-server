@@ -1,7 +1,6 @@
 /**
- * The Concierge's settings as the Settings page reads and writes them, and
- * what the uncensored desk's pickers show: shared by React's Moderation cards
- * (`components/settings/concierge-settings/`) and the Angular app's
+ * The Concierge's settings as the Settings page reads and writes them, and what
+ * the uncensored desk's pickers show: used by the Settings cards
  * (`web/src/app/surfaces/settings-cards/`).
  *
  * Client-safe.

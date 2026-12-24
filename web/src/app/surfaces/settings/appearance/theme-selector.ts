@@ -18,10 +18,9 @@ const DEFAULT_PREVIEW_ID = 'default';
 
 /**
  * The themes as cards to choose from: the default, the installed bundles, then
- * any theme that was found but refused. The port of `ThemeSelector`
- * (`components/settings/appearance/ThemeSelector.tsx`). A card's Preview opens
- * the one full-page preview; a `.qtap-theme` bundle is installed from a file,
- * exported and uninstalled here; "Design a theme" opens Calliope's Atelier.
+ * any theme that was found but refused. A card's Preview opens the one
+ * full-page preview; a `.qtap-theme` bundle is installed from a file, exported
+ * and uninstalled here; "Design a theme" opens Calliope's Atelier.
  */
 @Component({
   selector: 'qt-theme-selector',

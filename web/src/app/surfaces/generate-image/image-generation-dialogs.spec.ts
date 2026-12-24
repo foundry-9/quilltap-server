@@ -8,8 +8,7 @@ import { ImageUploadDialog } from '../library/image-upload-dialog';
 import { ImageGenerationDialogs, type ImageGenerationRequest } from './image-generation-dialogs';
 import { PROFILE, QUALITY_SCHEMA, studioFetch } from './testing';
 
-// The dialog as its callers open it. Mirrors
-// `__tests__/unit/components/images/image-generation-dialog.test.tsx`.
+// The dialog as its callers open it.
 
 const GENERATE = 'POST /api/v1/images generate';
 const MADE = { data: [{ id: 'img-1', url: '/api/v1/files/img-1', mimeType: 'image/png', revisedPrompt: 'A finer likeness' }, { url: '/x', mimeType: 'image/png' }] };

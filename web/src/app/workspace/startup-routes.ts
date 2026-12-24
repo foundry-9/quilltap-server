@@ -25,12 +25,12 @@ import { THEME_SETTINGS_OPENER } from '../theme/theme-fallback-notifier';
  *
  * - On the document's first navigation the guard lets the route stand: the
  *   gate is already drawing that page.
- * - A later navigation to one of them (a link or code inside the open app)
- *   is turned into a page load by the guard, through start-up's own
- *   `PageNavigator`. The page then starts from nothing, as React's does: a
- *   lock must discard what is in memory, and a database just unlocked or set
- *   up needs a fresh session and empty caches. The loads that follow unlock
- *   and first run are start-up's own (`PageNavigator.go`) and are untouched.
+ * - A later navigation to one of them (a link or code inside the open app) is
+ *   turned into a page load by the guard, through start-up's own
+ *   `PageNavigator`. The page then starts from nothing: a lock must discard
+ *   what is in memory, and a database just unlocked or set up needs a fresh
+ *   session and empty caches. The loads that follow unlock and first run are
+ *   start-up's own (`PageNavigator.go`) and are untouched.
  *
  * The routes name each page's component for the record; the outlet never
  * draws one.

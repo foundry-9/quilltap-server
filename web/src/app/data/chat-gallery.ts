@@ -1,8 +1,7 @@
 /**
- * `injectChatGallery(chatId)`: the one read of every picture in a
- * conversation (`GET /api/v1/chats/[id]?action=gallery`), for the gallery and
- * for the count beside the button that opens it. The port of `useChatGallery`
- * (`components/chat/hooks/useChatGallery.ts`).
+ * `injectChatGallery(chatId)`: the one read of every picture in a conversation
+ * (`GET /api/v1/chats/[id]?action=gallery`), for the gallery and for the count
+ * beside the button that opens it.
  *
  * Realtime rides the `chats` topic; the interval is only the offline
  * fallback.

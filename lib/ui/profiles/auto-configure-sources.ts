@@ -1,7 +1,6 @@
 /**
  * How Auto-Configure's figures are listed: each field's name, their order and
- * the wording of a value. Pure; shared by the React and Angular profile
- * editors (5.0 port).
+ * the wording of a value. Pure.
  *
  * @module lib/ui/profiles/auto-configure-sources
  */

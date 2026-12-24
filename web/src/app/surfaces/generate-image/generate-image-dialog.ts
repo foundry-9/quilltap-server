@@ -9,8 +9,7 @@ import { ImageGenerator, type GeneratorChat, type GeneratorParticipant } from '.
 
 /**
  * The Salon's Generate Image dialog: the shared generator in a modal, with the
- * chat (#593). The port of `StandaloneGenerateImageDialog`
- * (`components/chat/StandaloneGenerateImageDialog.tsx`).
+ * chat (#593).
  *
  * It stays open while the user generates as often as they like; every attempt
  * stays in its log, and the pictures ticked are kept with one button: the

@@ -1,8 +1,7 @@
 /**
  * The code editor's text arithmetic: line endings, indent unit, Tab and
- * Shift+Tab plans. The cases of React's
- * `__tests__/unit/components/code-editor/text.test.ts`, run here against the
- * module both editors share, so they outlive the React editor.
+ * Shift+Tab plans. The cases of the old React editor's test, run here against
+ * `lib/editor/code-text.ts`.
  */
 
 import {

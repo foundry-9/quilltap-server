@@ -8,8 +8,7 @@ let nextId = 0;
  * The New Chat dialog's mode card, directly below **Select Characters**: the
  * operator either chats as one or more of the selected characters (a tick
  * beside each one they play) or makes the chat an autonomous room and plays
- * nobody. Never both, never neither. The port of `ChatModeCard`
- * (`components/new-chat/ChatModeCard.tsx`).
+ * nobody. Never both, never neither.
  */
 @Component({
   selector: 'qt-chat-mode-card',

@@ -21,8 +21,7 @@ const NO_TERMS: readonly string[] = [];
 
 /**
  * A card's body, loaded by the card's id from `SETTINGS_CARD_VIEWS` when its
- * card first opens (React's `lazyCard`, `components/settings/cards.tsx`). It
- * provides the body with {@link SettingsCardContext}.
+ * card first opens. It provides the body with {@link SettingsCardContext}.
  */
 @Component({
   selector: 'qt-settings-card-body',

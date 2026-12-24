@@ -66,9 +66,8 @@ export function injectCustomTools(chatId: () => string, enabled: () => boolean =
 
 /**
  * The composer's side of the `/` menu: the gutter's own handlers, the tool
- * dialogs, and at once the tools that ask for nothing. The ports of
- * `SlashCommandPlugin`'s reads, `buildQuickRollActions` and
- * `useSlashCommandRunner`. Called in an injection context.
+ * dialogs, and at once the tools that ask for nothing. Called in an injection
+ * context.
  */
 export function injectSlashCommandHost(
   actions: Partial<Record<ComposerAction, () => void>>,

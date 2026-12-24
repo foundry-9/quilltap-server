@@ -21,7 +21,7 @@
  *   `runImmediate`, which only counts them into the shared status; their
  *   optimistic update and revert belong to the caller.
  *
- * Pure: no React, no DOM, timers injectable — unit-tested with fake timers.
+ * Pure: no framework, no DOM, timers injectable — unit-tested with fake timers.
  *
  * @module lib/autosave/autosave-engine
  */
@@ -93,7 +93,7 @@ export class AutosaveEngine {
     }
   }
 
-  /** Stable between changes, for `useSyncExternalStore`. */
+  /** Stable between changes. */
   getStatus = (): AutosaveStatus => this.snapshot
 
   hasDraft(key: string): boolean {

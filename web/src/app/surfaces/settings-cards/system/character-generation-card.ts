@@ -7,7 +7,7 @@ import { InstanceNumberSetting } from '../shared/instance-number-setting';
 
 /**
  * The Character Generation card: how many model calls the character generators
- * make at once. The port of `CharacterGenerationSettings`.
+ * make at once.
  */
 @Component({
   selector: 'qt-character-generation-card',

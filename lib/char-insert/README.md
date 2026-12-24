@@ -29,16 +29,16 @@ is ever more than that, something has been hardcoded that should not have been.
 
 ## The rule that matters
 
-**Nothing in this directory imports anything.** No React, no Lexical, no Next,
+**Nothing in this directory imports anything.** No Angular, no Lexical,
 no TanStack, no repo helper — the standard library only. An ESLint
 `no-restricted-imports` override scoped to `lib/char-insert/**` enforces it in
 `eslint.config.mjs`.
 
-That is not fastidiousness. quilltap-v5 (Rust core, Angular SPA, ProseMirror
-editor) copies this directory near-verbatim; the ~150 lines that know about
-Lexical and React live in `components/chat/`, get rewritten there, and nothing
-else has to be re-derived. If a file here needs a DOM type, it belongs in
-`components/chat/lexical/`, not here.
+That is not fastidiousness. When 5.0 replaced the React app with the Angular one,
+only the adapters that know about Lexical and the framework had to be written
+again. They live in `web/src/app/editor/char-insert/`
+(the composer) and `web/src/app/ui/emoji-field.ts` (a plain input). If a file here
+needs the editor or a component, it belongs there, not here.
 
 `load.ts` is the one boundary case: it touches `fetch`, so it stays thin —
 fetch, build, cache, cool down — and holds no decisions.

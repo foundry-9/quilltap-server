@@ -64,7 +64,7 @@ const KEY_BOXES: Partial<Record<string, { label: string; placeholder: string; hi
   inventoryCount: OBJECT_BOX,
 };
 
-/** One test of an outcome row: a subject, a comparator and an operand. The port of `ConditionChip` in `OutcomesSection`. */
+/** One test of an outcome row: a subject, a comparator and an operand. */
 @Component({
   selector: 'qt-condition-chip',
   changeDetection: ChangeDetectionStrategy.OnPush,

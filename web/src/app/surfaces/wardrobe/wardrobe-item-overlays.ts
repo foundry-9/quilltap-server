@@ -9,9 +9,8 @@ import type { WardrobeItemActions } from './wardrobe-item-actions';
 import { WardrobeTransferDialog } from './wardrobe-transfer-dialog';
 
 /**
- * What a browser's row actions open, above it: a row's picture full screen,
- * the item editor and the move / copy dialog. The port of
- * `WardrobeItemOverlays` (`components/wardrobe/WardrobeBrowser.tsx`).
+ * What a browser's row actions open, above it: a row's picture full screen, the
+ * item editor and the move / copy dialog.
  */
 @Component({
   selector: 'qt-wardrobe-item-overlays',

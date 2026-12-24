@@ -16,8 +16,7 @@ const TOAST_STYLES: Record<ToastType, string> = {
 
 /**
  * The toast region: the bottom-right stack the toast service's list is drawn
- * in. The port of the region `lib/toast.tsx` builds. Mounted once, by the app
- * shell; nothing else draws a toast.
+ * in. Mounted once, by the app shell; nothing else draws a toast.
  *
  * It is a polite live region, so a screen reader announces each toast as it
  * lands; an error is an alert and interrupts. While the pointer is over the

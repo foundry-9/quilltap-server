@@ -1,7 +1,6 @@
 /**
- * What a `qtap://` link points at and which chat it belongs to, shared by the
- * React provider (`components/providers/qtap-link-provider.tsx`) and the
- * Angular one (`web/src/app/surfaces/qtap-links/`).
+ * What a `qtap://` link points at and which chat it belongs to, used by
+ * `web/src/app/surfaces/qtap-links/`.
  */
 
 import type { QtapUriParts } from '@/lib/doc-edit/qtap-uri'

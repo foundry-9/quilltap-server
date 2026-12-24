@@ -1,7 +1,6 @@
 /**
  * Quick-hide's rules and what it keeps in the browser: which tags are on its
- * menu, the stored keys, and what hides a thing or a chat. Shared by React's
- * `QuickHideProvider` and the Angular app's `QuickHide`.
+ * menu, the stored keys, and what hides a thing or a chat. Used by `QuickHide`.
  *
  * Client-safe.
  *

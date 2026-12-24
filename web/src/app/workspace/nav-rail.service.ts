@@ -40,10 +40,9 @@ export function railButtonFor(anchor: string): HTMLElement | null {
 
 /**
  * The rail's shared state: which flyout is open (one at a time) and
- * `activate(id)`, the one way a navigation item is chosen, whether from a
- * rail button, a flyout row or the desktop shell's native menu (heard here,
- * through the shell bridge). The port of `NavRailProvider`
- * (`components/layout/left-sidebar/nav-rail-context.tsx`).
+ * `activate(id)`, the one way a navigation item is chosen, whether from a rail
+ * button, a flyout row or the desktop shell's native menu (heard here, through
+ * the shell bridge).
  *
  * Provided by the workspace shell.
  */

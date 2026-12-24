@@ -10,10 +10,8 @@ export type { AvatarImageSource, AvatarSize, AvatarStyle } from '@/lib/ui/avatar
 
 /**
  * Whether the surrounding subtree hides its images (the quick-hide "Salon
- * Images" switch): the Angular form of React's `useImagesHidden`
- * (`components/quick-hide/images-hidden-context`). False at the root. The
- * Salon's view provides the real signal around everything it draws; an avatar
- * only reads it.
+ * Images" switch). False at the root. The Salon's view provides the real signal
+ * around everything it draws; an avatar only reads it.
  */
 export const IMAGES_HIDDEN = new InjectionToken<Signal<boolean>>('qt images hidden', {
   providedIn: 'root',
@@ -21,8 +19,7 @@ export const IMAGES_HIDDEN = new InjectionToken<Signal<boolean>>('qt images hidd
 });
 
 /**
- * A unified avatar, used across the application: the port of `Avatar`
- * (`components/ui/Avatar.tsx`). Supports:
+ * A unified avatar, used across the application. Supports:
  * - size variants (xs, sm, md, lg, xl, chat, or custom dimensions);
  * - style variants (circular, rectangular with a 4:5 aspect ratio), from the
  *   user's avatar display setting unless overridden;
@@ -32,10 +29,9 @@ export const IMAGES_HIDDEN = new InjectionToken<Signal<boolean>>('qt images hidd
  * - a ring for the active state;
  * - a queue position badge.
  *
- * React draws a button when it is given a click handler. Angular cannot ask
- * whether an output is bound, so the two click affordances are said outright:
- * `clickable` makes the whole avatar a button (`clicked`), `zoomable` makes
- * the picture alone a button (`imageClicked`).
+ * Angular cannot ask whether an output is bound, so the two click affordances
+ * are said outright: `clickable` makes the whole avatar a button (`clicked`),
+ * `zoomable` makes the picture alone a button (`imageClicked`).
  *
  * @example
  * <qt-avatar name="Ottoline Vance" [src]="character" size="lg" [showName]="true" />

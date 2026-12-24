@@ -1,8 +1,6 @@
 /**
- * What the profile editor's frame draws differently per kind, and what a
- * passed probe says. Pure; shared by the React shell
- * (`components/profiles/ProfileEditorShell.tsx`) and the Angular one (5.0
- * port).
+ * What the profile editor's frame draws differently per kind, and what a passed
+ * probe says. Pure.
  *
  * @module lib/ui/profiles/editor-frame
  */

@@ -4,7 +4,7 @@ import { GLOBAL_REPLACE_MAX_TEXT_LENGTH } from '@/lib/search-replace/types';
 
 import { GlobalSearchReplace } from './global-search-replace';
 
-/** The term, its replacement and how it is matched. The port of `TermsCard`. */
+/** The term, its replacement and how it is matched. */
 @Component({
   selector: 'qt-search-replace-terms',
   changeDetection: ChangeDetectionStrategy.OnPush,

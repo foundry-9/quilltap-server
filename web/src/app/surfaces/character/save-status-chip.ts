@@ -4,8 +4,7 @@ import { CharacterPageContext } from './page-context';
 
 /**
  * The page's one save status: *All changes saved*, *Saving…*, *Could not save
- * Personality — Retry*. A polite live region. The port of `SaveStatusChip`
- * (`app/aurora/[id]/components/SaveStatusChip.tsx`).
+ * Personality — Retry*. A polite live region.
  */
 @Component({
   selector: 'qt-save-status-chip',

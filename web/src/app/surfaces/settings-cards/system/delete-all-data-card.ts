@@ -17,8 +17,7 @@ import { CONTROLLED } from '../shared/controlled';
 /**
  * The Delete All Data card: what would go, counted; the word DELETE typed out;
  * then the deletion. However the finished dialog is left, the page is loaded
- * afresh, since every list and open tab still holds what is gone (#349). The port
- * of `DeleteDataCard` (`components/tools/delete-data-card.tsx`).
+ * afresh, since every list and open tab still holds what is gone (#349).
  */
 @Component({
   selector: 'qt-delete-all-data-card',

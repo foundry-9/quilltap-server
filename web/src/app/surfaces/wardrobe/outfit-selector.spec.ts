@@ -9,7 +9,6 @@ import { configureQueryTestBed, createTestQueryClient } from '../../testing/quer
 import { OutfitSelector, type OutfitSelectorCharacter } from './outfit-selector';
 import { BARE, HAT, SHIRT, WORN, button, field, person, wardrobeFetch } from './wardrobe-fixtures';
 
-// Mirrors `components/wardrobe/__tests__/outfit-selector-server-modes.test.tsx`.
 
 const ALICE = { id: 'c1', name: 'Alice' };
 

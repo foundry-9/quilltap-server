@@ -2,7 +2,7 @@
  * Pascal operator intervention — the hold dialog, the Workbench's hand
  * toggles, and the "adjusted" badge on a Pascal chip.
  *
- *   qt-intervention*        — the hold dialog (components/chat/CustomToolInterventionDialog.tsx)
+ *   qt-intervention*        — the hold dialog (web/src/app/surfaces/salon-staff/held-roll-dialog.ts)
  *   qt-intervention-badge   — the hand beside an adjusted roll's chip label
  *   qt-intervention-mark    — the hand on an intervenable tool in the library
  *   qt-intervene-toggle*    — the Workbench's per-field show/hide toggle

@@ -1,7 +1,7 @@
 /**
- * In Their Own Words, the parts both UIs share: which line is taken over for
- * review before it is sent, what the review knows of the seat, and the wording
- * of the cue on the portrait and the Send button.
+ * In Their Own Words, the parts: which line is taken over for review before it
+ * is sent, what the review knows of the seat, and the wording of the cue on the
+ * portrait and the Send button.
  *
  * Client-only and pure.
  *

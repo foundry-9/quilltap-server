@@ -23,7 +23,7 @@ const branchSteps: Record<TestStep, WizardStepConfig<TestStep>> = {
   error: {},
 };
 
-/** A wizard at a fixed step, as each React case renders it. */
+/** A wizard at a fixed step. */
 function at(step: TestStep, steps = basicSteps, onStepChange?: (from: TestStep, to: TestStep) => void) {
   const setStep = vi.fn<(step: TestStep) => void>();
   const wizard = wizardState({ initialStep: 'start', steps, onStepChange }, () => step, setStep);

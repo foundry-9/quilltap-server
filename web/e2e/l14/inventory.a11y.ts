@@ -11,9 +11,8 @@ import { audit, type KnownFinding } from '../support/axe';
 import { expect, test } from '../support/harness';
 
 /**
- * a chooser is a `<ul role="listbox">` whose
- * options are buttons inside `<li>`s, and a listbox may hold only options and
- * groups (`DestinationPickerDialog.tsx`, `InventoryInstantiateDialog.tsx`).
+ * a chooser is a `<ul role="listbox">` whose options are buttons inside
+ * `<li>`s, and a listbox may hold only options and groups.
  */
 const LISTBOX_OF_LIST_ITEMS = {
   state: /^(the folder picker|choosing an archetype)$/,

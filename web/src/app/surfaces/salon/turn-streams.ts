@@ -105,8 +105,7 @@ function errorText(err: unknown): string {
 
 /**
  * The Salon's live transport: sending, asking a seat to speak, opening a chat,
- * a Storyteller's selection, stopping, and the raised hand. The port of
- * `useSSEStreaming`.
+ * a Storyteller's selection, stopping, and the raised hand.
  *
  * {@link run} is the one place a stream is opened: it holds the abort
  * controller, the single claim to the floor (#172) and the `finally`. The

@@ -47,8 +47,7 @@ const REVEAL_FRAMES = 30;
 let nextId = 0;
 
 /**
- * Calliope's specimen gallery: the theme-specimens workspace tab. The port of
- * `app/calliope/specimens/SpecimenGalleryView.tsx`.
+ * Calliope's specimen gallery: the theme-specimens workspace tab.
  *
  * The chrome (title, search, the mode switch and the list of surfaces) wears
  * the house default, like the editor's panel, so a draft cannot make it

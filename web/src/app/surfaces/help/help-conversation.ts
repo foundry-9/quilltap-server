@@ -34,9 +34,8 @@ function speakersOf(participants: readonly HelpParticipant[]): ReadonlyMap<strin
 
 /**
  * The conversation in Help's Ask tab: starting one, sending, and reading it
- * back. The part of `HelpChatDialog` (`components/help-chat/HelpChatDialog.tsx`)
- * that is not drawing. Provided by the dialog, which stays while Help is
- * closed.
+ * back. The part of Help that is not drawing. Provided by the dialog, which
+ * stays while Help is closed.
  *
  * A question the server never took comes back to the composer, above anything
  * typed since; one it has stays in the conversation.

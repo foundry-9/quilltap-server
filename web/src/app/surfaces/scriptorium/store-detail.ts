@@ -12,8 +12,7 @@ import { EditStoreDialog } from './edit-store-dialog';
 
 /**
  * One store's page: where it is kept, how its scan and embedding stand, its
- * patterns, and its files in the Library browser. The port of
- * `DocumentStoreDetailView` (`app/scriptorium/[id]/DocumentStoreDetailView.tsx`).
+ * patterns, and its files in the Library browser.
  *
  * Drawn in place of the store list, in the Scriptorium's own tab, so a
  * streaming chat in the other pane goes on. The caller makes a new one for

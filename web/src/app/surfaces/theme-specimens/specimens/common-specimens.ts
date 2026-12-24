@@ -7,8 +7,7 @@ import { QuillAnimation } from '../../../ui/quill-animation';
 import { SpecimenElement, SpecimenGroup, SpecimenTemplate } from '../specimen';
 
 /**
- * Specimens: the shared building blocks. The port of
- * `components/theme-specimens/specimens/common.tsx`.
+ * Specimens: the shared building blocks.
  *
  * Real components where they render from inputs alone: `qt-empty-state` and
  * `qt-quill-animation` (the thinking mark). The rest are utility classes the

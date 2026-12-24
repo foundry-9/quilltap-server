@@ -13,8 +13,7 @@ const DISPLAY_MODES = [
 
 /**
  * The Display card: how flagged or Unmoderated content looks in the Salon while
- * the Concierge is on duty. The port of `DisplayCard`
- * (`components/settings/concierge-settings/`).
+ * the Concierge is on duty.
  */
 @Component({
   selector: 'qt-display-card',

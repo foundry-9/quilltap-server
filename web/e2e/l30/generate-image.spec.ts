@@ -166,7 +166,8 @@ test('the parts of the studio stand apart', async ({ page, instance, provider })
     const [upper, lower] = [await box(above), await box(below)];
     return Math.round(lower.y - (upper.y + upper.height));
   };
-  // The spacing React's stack gives: 0.75rem between entries, 1rem between the form's parts.
+  // The spacing the old React UI gave: 0.75rem between entries, 1rem between the form's
+  // parts.
   await expect.poll(() => gap(attempts(page).first(), attempts(page).last())).toBe(12);
   const options = page.locator('.qt-card', { hasText: 'Options for this picture' }).last();
   await expect.poll(() => gap(options, page.getByText('Quick Insert'))).toBe(16);

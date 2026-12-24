@@ -22,7 +22,7 @@ import { WorkbenchDraft } from './workbench-draft';
 const stateClass = (state: OutcomeState, selected: boolean): string =>
   `${OUTCOME_STATE_OPTIONS.find((option) => option.state === state)?.badge ?? ''} ${selected ? '' : 'opacity-40'}`;
 
-/** One row of the table: when it wins, how it went, and what is said. The port of `OutcomeRow`. */
+/** One row of the table: when it wins, how it went, and what is said. */
 @Component({
   selector: 'qt-outcome-row',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -180,7 +180,7 @@ export class OutcomeRow {
 
 /**
  * The outcome table: checked from the top, the first row that holds wins, and
- * the last catches the rest. The port of `OutcomesSection`.
+ * the last catches the rest.
  */
 @Component({
   selector: 'qt-outcomes-section',

@@ -22,9 +22,8 @@ const NO_PROFILES: ImageProfileRow[] = [];
 const NO_PROVIDERS: ProviderKeyRow[] = [];
 
 /**
- * The Image Profiles card ("By kind"): the port of `ImageProfilesTab`
- * (`components/settings/image-profiles-tab.tsx`). A profile opens in the
- * shared profile editor.
+ * The Image Profiles card ("By kind"). A profile opens in the shared profile
+ * editor.
  */
 @Component({
   selector: 'qt-image-profiles-card',

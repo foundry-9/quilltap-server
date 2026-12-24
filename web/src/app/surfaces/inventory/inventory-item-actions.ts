@@ -10,8 +10,7 @@
  *   - **Equip over the cap**: which object and which cap.
  *
  * Every confirmation goes through `requestConfirmation` / `requestAlert`, so
- * the dialog that hosts the browser can keep itself open while one is up. The
- * port of `components/inventory/hooks/useInventoryItemActions.ts`.
+ * the dialog that hosts the browser can keep itself open while one is up.
  */
 
 import { computed, inject, signal } from '@angular/core';

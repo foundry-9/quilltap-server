@@ -1,6 +1,6 @@
 # Quilltap Testing Guide
 
-This guide documents testing conventions, patterns, and infrastructure for Quilltap unit tests.
+This guide documents testing conventions, patterns, and infrastructure for Quilltap's unit tests: Jest for the server, `lib/` and the packages, and Vitest for the Angular app in `web/`.
 
 ## Table of Contents
 
@@ -9,6 +9,7 @@ This guide documents testing conventions, patterns, and infrastructure for Quill
 - [What a test must do](#what-a-test-must-do)
 - [Writing Tests](#writing-tests)
 - [Mock Patterns](#mock-patterns)
+- [Testing the Angular App](#testing-the-angular-app)
 - [Test Organization](#test-organization)
 - [Grep-tests](#grep-tests)
 - [Type-checking tests](#type-checking-tests)
@@ -23,17 +24,18 @@ Quilltap uses Jest for unit testing with the following goals:
 - **Comprehensive coverage** of business logic, utilities, and critical paths
 - **Fast execution** through effective mocking and parallelization
 - **Maintainable tests** using factories, centralized mocks, and clear patterns
-- **Gated before work lands:** [`/commit`](../../.claude/commands/commit.md) step 7 runs `npm run lint`, `npx tsc`, `npm run typecheck:tests`, `npm run test:unit` and `npm run test:integration`. CI (`.github/workflows/ci.yml`) runs lint and both type-checks on every push to and pull request into `main` and `bugfix`, the unit suite in four shards on four runners at once (plain on pull requests, under coverage on pushes, with one merged report) and the integration suites in a job of their own. A pull request that changes only docs skips the suites. The pre-commit hook runs no tests (see [Pre-commit Hook](#pre-commit-hook)).
+- **Gated before work lands:** [`/commit`](../../.claude/commands/commit.md) step 7 runs `npm run lint`, `npx tsc`, `npm run typecheck:tests`, `npm run test:unit` and `npm run test:integration`, and `npm run build:web` and `npm run test:web` when the change reaches the Angular app. CI (`.github/workflows/ci.yml`) runs lint and both type-checks on every push to and pull request into `main` and `bugfix`, the unit suite in four shards on four runners at once (plain on pull requests, under coverage on pushes, with one merged report) the integration suites in a job of their own, the Angular app's build and specs in another, and the end-to-end specs on five runners. A pull request that changes only docs skips the suites. The pre-commit hook runs no tests (see [Pre-commit Hook](#pre-commit-hook)).
 
 ### Test Types
 
-- **Unit tests** (`__tests__/unit/`, and `__tests__/` folders beside the source under `lib/`, `components/`, `app/` and `packages/`) - Test individual functions, classes, and modules in isolation
+- **Unit tests** (`__tests__/unit/`, and `__tests__/` folders beside the source under `lib/` and `packages/`) - Test individual functions, classes, and modules in isolation
 - **Integration tests** (`__tests__/integration/`, named `*.integration.test.*`) - Test migrations, repositories, the CLI and multi-module interactions against real SQLite, under `jest.integration.config.ts`. None lives in the unit tree (`__tests__/unit/helpers/tests-exercise-source-guard.test.ts` fails if one does)
   - A suite that needs the whole data layer (every migration, all three databases, `getRepositories()`) starts a throwaway instance with `startRealInstance` (`__tests__/helpers/real-instance.ts`) and copies the mock block from `__tests__/integration/lib/repositories/single-user-equivalence.integration.test.ts` (the real `better-sqlite3` by absolute path, the manager and repository factory unmocked, the checkpoint timers and instance lock stubbed). That suite's snapshot is the proof that the `userId` refactor phases change nothing a user sees.
 
-- **End-to-end tests** (`web/e2e/`, Playwright) - Drive a real browser against the built server on a fresh data folder, the same specs once per UI (React and Angular), with axe audits of the same pages. They are the 5.0 port's parity evidence. Their guide is [web/e2e/README.md](../../web/e2e/README.md): how to add a spec, run one project, use the provider stand-in and declare a surface that is not ported yet.
+- **Angular specs** (`web/src/**/*.spec.ts`, Vitest through `ng test`) - Test the app's components, services and `inject…` functions in jsdom. See [Testing the Angular App](#testing-the-angular-app)
+- **End-to-end tests** (`web/e2e/`, Playwright) - Drive a real browser against the built server on a fresh data folder, with axe audits of the same pages. Their guide is [web/e2e/README.md](../../web/e2e/README.md): how to add a spec, run one project and use the provider stand-in.
 
-This guide focuses on **unit tests**.
+The rest of this guide is about the **Jest unit tests**, except where it says otherwise.
 
 ## Test Infrastructure
 
@@ -41,13 +43,13 @@ This guide focuses on **unit tests**.
 
 Tests are configured in [jest.config.ts](../../jest.config.ts):
 
-- **Compiler**: `@swc/jest` with the repository's [`.swcrc`](../../.swcrc) (TypeScript, the automatic JSX runtime), in both Jest configs; it hoists `jest.mock` above the imports. The `@/` alias is not rewritten by the compiler: `moduleNameMapper` resolves it. Style sheets and images map to `__mocks__/style-stub.js` and `__mocks__/file-stub.js`. Jest loads no `.env` file: `jest.setup.ts` sets the variables tests need, and a test that needs another sets it itself. `next/dynamic` is not rewritten as Next's own build rewrites it; the loader runs as written.
-- **Two projects, chosen by file name**: a `*.test.ts` or `*.test.js` file runs in the `node` project (the node environment); a `*.test.tsx` or `*.test.jsx` file runs in the `dom` project (jsdom). A `.ts` test that needs a DOM without JSX (a hook under `renderHook`, a module that reads `window` or `document`) starts with a `@jest-environment jsdom` docblock. Never write `@jest-environment node`: it is the default for a `.ts` test. `--selectProjects node` or `--selectProjects dom` runs one project.
+- **Compiler**: `@swc/jest` with the repository's [`.swcrc`](../../.swcrc) (TypeScript), in both Jest configs; it hoists `jest.mock` above the imports. The `@/` alias is not rewritten by the compiler: `moduleNameMapper` resolves it. Jest loads no `.env` file: `jest.setup.ts` sets the variables tests need, and a test that needs another sets it itself.
+- **Environment**: node, for every `*.test.ts` and `*.test.js` file. A test that needs a DOM (a module that reads `window` or `document`) starts with a `@jest-environment jsdom` docblock. Never write `@jest-environment node`: it is the default. `web/` is ignored: its specs run under Vitest.
 - **Workers**: `maxWorkers: '100%'`. Jest's default leaves one core idle, which on a 4-core runner is a quarter of the machine.
 - **Setup file**: [jest.setup.ts](../../jest.setup.ts) - Global mocks and test utilities, for every test
 - **Integration suites**: [jest.integration.config.ts](../../jest.integration.config.ts) adds [jest.integration.setup.ts](../../jest.integration.setup.ts), which turns off the root `__mocks__/better-sqlite3.ts` stand-in, and maps a bare `better-sqlite3` to the real driver. CLI code run in-process under these suites gets the real driver even where the CLI's own `node_modules` is not installed (CI); it needs no per-file `jest.mock`.
 - **Coverage**: v8 provider with text, lcov, and json-summary reporters
-- **Transform**: Handles TypeScript, JSX, and ESM modules
+- **Transform**: Handles TypeScript and ESM modules
 
 ### Global Mocks
 
@@ -56,7 +58,7 @@ Tests are configured in [jest.config.ts](../../jest.config.ts):
 - **LLM**: the `openai` and `@anthropic-ai/sdk` packages, `@/lib/llm`, `@/lib/llm/plugin-factory`, `@/lib/plugins/provider-validation`, `@/lib/services/llm-logging.service`
 - **Database**: `@/lib/repositories/factory`, `@/lib/database/manager` (and `better-sqlite3` through `moduleNameMapper`)
 - **Storage**: `@/lib/file-storage/manager`, the three document-store bridges, `@/lib/embedding/embedding-service`, `@/lib/embedding/vector-store`, `@/lib/files/tag-inheritance`
-- **Infrastructure**: `@/lib/auth/session`, `@/lib/startup/startup-state`, `@/lib/encryption`, the session provider, `fetch`
+- **Infrastructure**: `@/lib/auth/session`, `@/lib/startup/startup-state`, `@/lib/encryption`, `fetch`
 
 These mocks apply to every test file. A suite whose subject is one of these modules must take the real one back first (`jest.unmock('@/lib/encryption')`, or `jest.requireActual`): without that it asserts on the mock. See [What a test must do](#what-a-test-must-do).
 
@@ -64,7 +66,7 @@ These mocks apply to every test file. A suite whose subject is one of these modu
 
 Two critical fixture files power most tests:
 
-#### 1. [test-factories.ts](__tests__/unit/lib/fixtures/test-factories.ts)
+#### 1. [test-factories.ts](../../__tests__/unit/lib/fixtures/test-factories.ts)
 
 Factory functions for creating test data with sensible defaults:
 
@@ -87,16 +89,15 @@ Available factories:
 - `createMockChat()` - Chat sessions
 - `createMockMessage()` - Chat messages
 - `createMockMemory()` - Memory entities
-- `createMockProfile()` - User profiles
+- `createMockConnectionProfile()`, `createMockImageProfile()`, `createMockEmbeddingProfile()` - Provider profiles
 - `createMockTag()` - Tags
-- `createMockFile()` - File metadata
-- `createMockExport()` / `createMockImport()` - Export/import data
+- `createMockQuilltapExport()` and its parts - Export data
 - `createMockSyncInstance()` - Sync configurations
 - And many more...
 
 **Best practice**: Always use factories instead of manually constructing test objects.
 
-#### 2. [mock-repositories.ts](__tests__/unit/lib/fixtures/mock-repositories.ts)
+#### 2. [mock-repositories.ts](../../__tests__/unit/lib/fixtures/mock-repositories.ts)
 
 Centralized repository mocking utilities:
 
@@ -118,8 +119,6 @@ Available utilities:
 - `configureFindById()` - Set up findById mock responses
 - `configureFindAll()` - Set up findAll/list mock responses
 - `configureCreate()` - Set up create mock responses
-- `configureUpdate()` - Set up update mock responses
-- `configureDelete()` - Set up delete mock responses
 
 ## What a test must do
 
@@ -138,15 +137,12 @@ A test exists to fail when the code is wrong. These rules are what makes that po
 
 ### File Structure
 
-A unit test goes under `__tests__/unit/` at the path of its subject, with a `.test.ts` or `.test.tsx` suffix. Nothing sits loose in `__tests__/unit/` itself (the guard above fails if a file does). Existing tests in a `__tests__/` folder beside their source (`lib/memory/__tests__/`, for one) stay where they are, and a new test for the same module may join them.
-
-The suffix picks the environment: `.test.tsx` renders in jsdom, `.test.ts` runs in node ([Configuration](#configuration)).
+A unit test goes under `__tests__/unit/` at the path of its subject, with a `.test.ts` suffix. Nothing sits loose in `__tests__/unit/` itself (the guard above fails if a file does). Existing tests in a `__tests__/` folder beside their source (`lib/memory/__tests__/`, for one) stay where they are, and a new test for the same module may join them.
 
 ```
 Source:                         Test:
 lib/services/search.service.ts  __tests__/unit/lib/services/search.service.test.ts
-hooks/useDialogState.ts         __tests__/unit/hooks/useDialogState.test.ts
-components/chat/ChatInput.tsx   __tests__/unit/components/chat/ChatInput.test.tsx
+server/http/router.ts           __tests__/unit/server/http/router.test.ts
 ```
 
 ### Basic Test Template
@@ -349,57 +345,42 @@ describe('GET /api/v1/characters', () => {
 })
 ```
 
-### Testing React Hooks
+## Testing the Angular App
+
+The app's specs sit beside the file they test (`web/src/app/ui/modal.ts`, `modal.spec.ts`) and run with `npm run test:web`: Vitest with jsdom, through the Angular CLI's `test` target in `angular.json`. Jest ignores `web/`. To run one file, `npx ng test --watch=false --include='web/src/app/ui/modal.spec.ts'`.
+
+- **What goes where.** Logic with no component in it lives in `lib/` (much of it in `lib/ui/`) and is tested with Jest under `__tests__/unit/lib/`. A spec tests what only the app does: what a component draws, what a press does, what is asked of the server.
+- **Mount in the document** with `mount(HostComponent, providers)` from `web/src/app/testing/dom.ts`, so focus and `document` listeners work. Declare a small host component whose template uses the piece as a caller would. `settle(fixture)` lets effects, queries and the render they schedule finish; `pressKey`, `pressMouse`, `byText`, `nextFrame` and `clearBody` are beside it.
+- **Server state:** `web/src/app/testing/query-harness.ts` gives a fresh query cache per spec (`configureQueryTestBed`), a `fetch` that answers by route (`routedFetch`) and `inContext` for an `inject…` function. `fake-web-socket.ts` stands in for the realtime socket, `workspace.ts` for the workspace. Stub `fetch` and `WebSocket` with `vi.stubGlobal`, never a module mock.
+- **Each spec file is isolated** (`isolate` on the target): its own globals and modules, so its first test is the slow one. A test may take 20 seconds, and `vi.waitFor` waits 10 by default (`web/vitest.config.ts`, `web/src/test-setup.ts`); a wait ends as soon as its check passes.
+- **The type-check of the app and its templates is `npm run build:web`;** `npx tsc` leaves `web/` alone.
+- **jsdom has no layout and no cascade.** What depends on either (a width, a computed colour, typing in the editor as a browser does it) goes in an end-to-end spec.
+
+The rules for components themselves are in [frontend.md](rules/frontend.md).
 
 ```typescript
-import { renderHook, act, waitFor } from '@testing-library/react'
-import { useDialogState } from '@/hooks/useDialogState'
+import { ChangeDetectionStrategy, Component, signal } from '@angular/core'
 
-describe('useDialogState', () => {
-  it('should initialize with closed state', () => {
-    const { result } = renderHook(() => useDialogState())
-    expect(result.current.isOpen).toBe(false)
-  })
+import { byText, clearBody, mount, settle } from '../testing/dom'
+import { DestructiveActions } from './destructive-actions'
 
-  it('should open and close dialog', () => {
-    const { result } = renderHook(() => useDialogState())
-
-    act(() => {
-      result.current.open()
-    })
-    expect(result.current.isOpen).toBe(true)
-
-    act(() => {
-      result.current.close()
-    })
-    expect(result.current.isOpen).toBe(false)
-  })
+@Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [DestructiveActions],
+  template: `<qt-destructive-actions confirmLabel="Delete chat" (confirmed)="count.set(count() + 1)" />`,
 })
-```
+class Host {
+  readonly count = signal(0)
+}
 
-### Testing React Components
+describe('qt-destructive-actions', () => {
+  afterEach(clearBody)
 
-```typescript
-import { render, screen, fireEvent } from '@testing-library/react'
-import { CharacterCard } from '@/components/characters/CharacterCard'
-import { createMockCharacter } from '../fixtures/test-factories'
-
-describe('CharacterCard', () => {
-  it('should render character name', () => {
-    const character = createMockCharacter({ name: 'Test Character' })
-    render(<CharacterCard character={character} />)
-    
-    expect(screen.getByText('Test Character')).toBeInTheDocument()
-  })
-
-  it('should call onSelect when clicked', () => {
-    const character = createMockCharacter()
-    const onSelect = jest.fn()
-    
-    render(<CharacterCard character={character} onSelect={onSelect} />)
-    
-    fireEvent.click(screen.getByRole('button'))
-    expect(onSelect).toHaveBeenCalledWith(character.id)
+  it('says what the press does, and reports it', async () => {
+    const { fixture, element } = mount(Host)
+    await settle(fixture)
+    byText('Delete chat', element).click()
+    expect(fixture.componentInstance.count()).toBe(1)
   })
 })
 ```
@@ -473,13 +454,13 @@ describe('Module', () => {
 A grep-test reads the source tree and fails when a pattern appears where it should not: a chokepoint fence ("only this module may call that"), a guard ("nothing under here spells that path"), or a ratchet that tolerates known violations and may only shrink. They are how the "one door per decision" rules in CLAUDE.md stay true.
 
 - **Name** the file `*-chokepoint.test.ts`, `*-fence.test.ts` or `*-guard.test.ts`.
-- **List files through [`__tests__/helpers/source-tree.ts`](../../__tests__/helpers/source-tree.ts)**, never with your own `readdirSync` walk. `readSourceFiles({ roots, extensions?, includeTests?, exclude? })` returns `{ rel, abs, text }` for each file, and `listSourceFiles` returns only the repo-relative paths. The list comes from `git ls-files --cached --others --exclude-standard`, so `.gitignore` is the one ignore list (`node_modules`, `.next`, `coverage`, plugin installs and agent worktrees never appear) and a new file that is not yet staged is still scanned. A test states its roots, its allowlists and its patterns, and nothing else.
-- **Defaults:** `.ts` and `.tsx` files; tests and mocks (`__tests__/`, `__mocks__/`, `*.test.*`, `*.spec.*`) are dropped unless `includeTests: true`. Use `exclude` (repo-relative path prefixes, or patterns tested against the path) to leave out generated or deliberately exempt folders, and `extensions` when the fence covers `.js`, `.mjs` or `.css` too.
+- **List files through [`__tests__/helpers/source-tree.ts`](../../__tests__/helpers/source-tree.ts)**, never with your own `readdirSync` walk. `readSourceFiles({ roots, extensions?, includeTests?, exclude? })` returns `{ rel, abs, text }` for each file, and `listSourceFiles` returns only the repo-relative paths. The list comes from `git ls-files --cached --others --exclude-standard`, so `.gitignore` is the one ignore list (`node_modules`, `dist`, `coverage`, plugin installs and agent worktrees never appear) and a new file that is not yet staged is still scanned. A test states its roots, its allowlists and its patterns, and nothing else.
+- **Defaults:** `.ts` files (and `.tsx`, of which there are none); tests and mocks (`__tests__/`, `__mocks__/`, `*.test.*`, `*.spec.*`) are dropped unless `includeTests: true`. Use `exclude` (repo-relative path prefixes, or patterns tested against the path) to leave out generated or deliberately exempt folders, and `extensions` when the fence covers `.js`, `.mjs` or `.css` too.
 - **Comments:** when a comment could match the pattern (a docblock naming the thing the fence forbids), run the text through `stripComments`. It blanks `//` and block comments outside strings, templates and regular expressions, and keeps the line breaks, so a failure can still cite a line number.
 - **A ratchet** computes `{ file: count }`, keeps its baseline as a literal object in the test file, and passes both to `compareWithBaseline`, which returns `added`, `grown`, `shrunk` and `gone`. The test fails on any non-empty list, naming the files: new or grown violations are fixed; shrunk or gone ones come out of the baseline in the same commit. The baseline always equals the tree. One exception: the layer ratchet (`__tests__/unit/architecture/layering.test.ts`) keeps its baseline in `architecture/baseline.json`, keyed by file edge, because ESLint reads it too ("Layers" in [platform.md](rules/platform.md#layers)).
 - **Prove the fence can fail.** A fence that scans nothing passes forever: assert the file count is above a floor, or that a known file is in the list, and add a case that shows the pattern catches what it should.
 - **Cost.** A grep-test reads thousands of files, and there are about a hundred of them: before 2026-12-14 they were a fifth of the unit suite's CPU time. `stripComments` keeps one answer per text for the life of a test file, so call it freely, but read the tree once (in `beforeAll` or a module-level constant) and share it between cases. `buildImportGraph(roots, { emitted: true })` transpiles every file, about half a minute for the whole tree; it keeps each file's answer in `.cache/quilltap-tests/` (ignored by git), keyed by the file's content, and CI restores that folder.
-- **One walker.** `__tests__/unit/helpers/source-tree.test.ts` fails if another test both walks a directory and reads source under `lib/`, `app/`, `components/`, `hooks/`, `migrations/`, `packages/` or `plugins/`. A test that walks a temporary directory it built, or a folder that is not source, goes on that test's allowlist with a reason. A new grep-test is not an exception.
+- **One walker.** `__tests__/unit/helpers/source-tree.test.ts` fails if another test both walks a directory and reads source under `lib/`, `migrations/`, `packages/` or `plugins/`. A test that walks a temporary directory it built, or a folder that is not source, goes on that test's allowlist with a reason. A new grep-test is not an exception.
 
 ## Type-checking tests
 
@@ -498,7 +479,7 @@ Jest's SWC transform strips types without checking them, and `tsconfig.json` (wh
 ### NPM Scripts
 
 ```bash
-# Run the unit suite, then the integration suites
+# Run the unit suite, the integration suites, then the Angular app's specs
 npm test
 
 # Run the unit suite only (pass a path or pattern after --)
@@ -513,9 +494,6 @@ npm run test:coverage
 # Run specific test file
 npm run test:unit -- search.service.test.ts
 
-# Run one project: node (.ts and .js tests) or dom (.tsx tests)
-npm run test:unit -- --selectProjects node
-
 # Run one shard of four, as each CI runner does
 npm run test:unit -- --shard=1/4
 
@@ -525,17 +503,19 @@ npm run test:unit -- --testNamePattern="should parse query"
 # Run integration tests
 npm run test:integration
 
+# Run the Angular app's specs (Vitest)
+npm run test:web
+
 # Type-check __tests__/ and scripts/ against the baseline
 npm run typecheck:tests
 ```
 
 ### Pre-commit Hook
 
-The `.githooks/pre-commit` hook runs no lint, tests or type-check. It has four steps:
+The `.githooks/pre-commit` hook runs no lint, tests or type-check. It has three steps:
 1. Stops the Node processes running from this checkout (the dev server among them)
-2. Removes the `.next` directory
-3. Stops watchman watching this repository
-4. Refreshes `package-lock.json` (`npm install --package-lock-only`), regenerates the plugin manifest schema, rebuilds the plugins, and stages the lockfile, `package.json`, `README.md`, `packages/quilltap/package.json`, the schema and `plugins/`
+2. Stops watchman watching this repository
+3. Refreshes `package-lock.json` (`npm install --package-lock-only`), regenerates the plugin manifest schema, rebuilds the plugins, and stages the lockfile, `package.json`, `README.md`, `packages/quilltap/package.json`, the schema and `plugins/`
 
 A docs-only commit (`/commit docs-only`, or any `/commit` whose staged files `scripts/docs-only.sh --staged` passes) skips the hook with `--no-verify` and runs only the spelling sweep, so the hook can't stage another session's `plugins/` or `package.json` changes into it.
 
@@ -579,13 +559,14 @@ Coverage data is generated in multiple formats:
 - **JSON**: `coverage/coverage-summary.json`
 - **HTML**: `coverage/lcov-report/index.html` (detailed browser view)
 
+The report covers `lib/` and `server/` (`collectCoverageFrom`); the Angular app's specs are not in it.
+
 ### Current Coverage Goals
 
 Quilltap does not currently enforce coverage thresholds, allowing flexibility during rapid development. However, these informal targets guide our testing:
 
 - **Critical paths** (services, API layer): Aim for 80-85%
 - **Business logic** (utilities, repositories): Aim for 70-80%
-- **Components**: Aim for 60-70%
 - **Global**: Aim for 70%+
 
 ## Best Practices
@@ -763,54 +744,6 @@ describe('POST /api/v1/characters', () => {
 })
 ```
 
-### Testing Hooks
-
-Focus on state management, side effects, cleanup:
-
-```typescript
-import { renderHook, act } from '@testing-library/react'
-
-describe('useAsyncOperation', () => {
-  it('should track loading state', async () => {
-    const { result } = renderHook(() => useAsyncOperation())
-    
-    expect(result.current.loading).toBe(false)
-    
-    act(() => {
-      result.current.execute(async () => {})
-    })
-    
-    expect(result.current.loading).toBe(true)
-  })
-})
-```
-
-### Testing Components
-
-Focus on rendering, user interactions, accessibility:
-
-```typescript
-import { render, screen, fireEvent } from '@testing-library/react'
-
-describe('ChatInput', () => {
-  it('should render textarea', () => {
-    render(<ChatInput onSend={jest.fn()} />)
-    expect(screen.getByRole('textbox')).toBeInTheDocument()
-  })
-
-  it('should call onSend with message', () => {
-    const onSend = jest.fn()
-    render(<ChatInput onSend={onSend} />)
-    
-    const input = screen.getByRole('textbox')
-    fireEvent.change(input, { target: { value: 'Hello' } })
-    fireEvent.click(screen.getByText('Send'))
-    
-    expect(onSend).toHaveBeenCalledWith('Hello')
-  })
-})
-```
-
 ## Troubleshooting
 
 ### Common Issues
@@ -824,7 +757,7 @@ If you see "Cannot use import statement outside a module":
 
 #### `document is not defined` / `window is not defined`
 
-The test is a `.ts` file, so it runs in node. If it renders or needs the DOM, rename it `.test.tsx` when it has JSX, or start it with a `@jest-environment jsdom` docblock when it does not (a hook under `renderHook`, for one).
+Jest runs every test in node. Start one that needs the DOM with a `@jest-environment jsdom` docblock. A test of a component is a spec in `web/`, not a Jest test.
 
 #### Type Errors in Tests
 
@@ -859,35 +792,13 @@ describe('SlowModule', () => {
 })
 ```
 
-#### Component Tests That Pass Locally and Time Out on CI
+#### Specs That Pass Locally and Time Out on CI
 
-The GitHub Actions runner is roughly two to three times slower than a
-developer Mac on jsdom component tests (the theme-editor folder: about 9 s
-locally, 20 s or more on CI). A test with no margin passes on your machine
-and fails in CI. Two rules come out of this:
+The GitHub Actions runner is roughly two to three times slower than a developer Mac on jsdom tests. A spec with no margin passes on your machine and fails in CI.
 
-1. **Scope accessible-name queries to the part of the tree the test is about.**
-   In jsdom, `getByLabelText` and `getByRole(..., { name })` resolve each
-   candidate's label by walking the whole document, so a document-wide query
-   over a form with hundreds of labelled controls is roughly cubic. Query
-   inside the row, panel or toolbar instead, with `within(...)` or a helper
-   such as `__tests__/helpers/theme-editor-queries.ts`. Doing this took the
-   theme-editor tests from 85 s to 8 s.
-
-2. **Give a wait an explicit timeout when what it waits for comes after more
-   than one async step.** `findBy*` and `waitFor` give up after 1 second by
-   default. That is enough for one fetch and a render. It is not enough on CI
-   for a chain such as debounced save, then PUT, then operation, then refetch,
-   then re-render. Pass `{ timeout: 4000 }` to those waits, and use the same
-   value as the other tests in the file:
-
-   ```typescript
-   // The click flushes a pending save, runs the operation and re-renders
-   await screen.findByRole('button', { name: 'Begin a stylesheet' }, { timeout: 4000 })
-   ```
-
-   Before you push a new component test, look at every `findBy*` and
-   `waitFor` in it and ask how many async steps each one waits on.
+1. **Wait for what the test is about, not for a time.** `vi.waitFor` around the check itself ends as soon as it passes. Wait for the list, the button or the answer a step needs before taking the step: a spec that picks from a select before its options have loaded passes on a fast machine only.
+2. **Scope queries to the part of the tree the test is about.** Search inside the row, panel or toolbar, not the whole document.
+3. **Count the async steps a wait stands for.** A debounced save, then a `PUT`, then a refetch, then a render is four; before you push a new spec, look at each wait and ask what has to happen first.
 
 ## Resources
 
@@ -895,18 +806,18 @@ and fails in CI. Two rules come out of this:
 
 - [jest.config.ts](../../jest.config.ts) - Jest configuration
 - [jest.setup.ts](../../jest.setup.ts) - Global mocks and setup
-- [test-factories.ts](__tests__/unit/lib/fixtures/test-factories.ts) - Test data factories
-- [mock-repositories.ts](__tests__/unit/lib/fixtures/mock-repositories.ts) - Repository mocks
-- [__tests__/unit/](__tests__/unit/) - Example unit tests
+- [test-factories.ts](../../__tests__/unit/lib/fixtures/test-factories.ts) - Test data factories
+- [mock-repositories.ts](../../__tests__/unit/lib/fixtures/mock-repositories.ts) - Repository mocks
+- [__tests__/unit/](../../__tests__/unit/) - Example unit tests
 
 ### External Resources
 
 - [Jest Documentation](https://jestjs.io/docs/getting-started)
-- [Testing Library](https://testing-library.com/docs/react-testing-library/intro/)
+- [Vitest](https://vitest.dev/guide/) and [Angular testing](https://angular.dev/guide/testing)
 - [Jest Matchers](https://jestjs.io/docs/expect)
 - [Testing Best Practices](https://testingjavascript.com/)
 
 ---
 
-**Last Updated**: 2026-12-14  
+**Last Updated**: 2026-12-24  
 **Maintainer**: Foundry-9 LLC

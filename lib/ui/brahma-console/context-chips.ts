@@ -4,7 +4,7 @@
  * resolved context (`GET /api/v1/brahma-console/[id]`). The client never
  * resolves a name itself.
  *
- * Client-safe, and shared by both UIs.
+ * Client-safe.
  *
  * @module lib/ui/brahma-console/context-chips
  */

@@ -9,10 +9,8 @@ import { formatWornWhen } from '@/lib/wardrobe/wear-display';
 
 /**
  * The read-only foot of the item editor: when the item was made, how often it
- * has been put on, first and last wear (with a link to the chat, when it
- * still exists) and who has worn it. The port of `WardrobeWearHistorySection`
- * (`components/wardrobe/wardrobe-item-editor/WardrobeWearHistorySection.tsx`).
- * An existing item only: a new one has no history.
+ * has been put on, first and last wear (with a link to the chat, when it still
+ * exists) and who has worn it. An existing item only: a new one has no history.
  */
 @Component({
   selector: 'qt-wardrobe-wear-history-section',

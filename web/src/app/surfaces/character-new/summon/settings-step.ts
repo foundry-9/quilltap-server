@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 
 import { SummonStore } from './summon-store';
 
-/** Step 2, the model and what else to make. The port of `ConfigurationStep` in `AIImportWizard.tsx`. */
+/** Step 2, the model and what else to make. */
 @Component({
   selector: 'qt-summon-settings-step',
   changeDetection: ChangeDetectionStrategy.OnPush,

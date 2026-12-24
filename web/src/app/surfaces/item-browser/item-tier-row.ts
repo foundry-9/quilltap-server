@@ -6,8 +6,7 @@ import { Icon } from '../../ui/icon';
 
 /**
  * A tier row in a character's browser: a shared store the character borrows
- * from (a group, a project, Quilltap General), entered like a folder. The
- * port of `ItemTierRow` (`components/item-browser/ItemTierRow.tsx`).
+ * from (a group, a project, Quilltap General), entered like a folder.
  */
 @Component({
   selector: 'qt-item-tier-row',

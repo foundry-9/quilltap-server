@@ -1,7 +1,7 @@
 /**
  * Filing items of one tier into a folder of it: how the picker names what is
  * being filed, the folder it all already sits in, and what is said once it is
- * done. Shared by the React and the Angular pickers. Client-safe: pure.
+ * done. Client-safe: pure.
  *
  * @module lib/folder-browser/item-filing
  */

@@ -3,7 +3,7 @@
  *
  * Owns the open-tab set, their assignment to the left/right pane, the active
  * tab per pane, the focused pane, and the split ratio. Kept deliberately pure
- * (no React, no `crypto`, no `localStorage`) so it can be exhaustively unit
+ * (no framework, no `crypto`, no `localStorage`) so it can be exhaustively unit
  * tested — every id the reducer needs is supplied in the action by the caller.
  *
  * @module lib/workspace/workspace-reducer
@@ -145,9 +145,9 @@ export function focusedPaneId(state: WorkspaceState): PaneId {
 /**
  * Whether a tab's view is on screen. Wide, or narrow and unsplit, that is its
  * pane's active tab; narrow and split, only the focused pane is drawn, so the
- * other pane's active tab is hidden too (still mounted). This is the
- * `visible` every view reads (`useWorkspaceTabVisible`), so a hidden pane's
- * Salon answers no chord and shows no overlay.
+ * other pane's active tab is hidden too (still mounted). This is the `visible`
+ * every view reads, so a hidden pane's Salon answers no chord and shows no
+ * overlay.
  */
 export function isTabShown(state: WorkspaceState, tabId: string, narrow: boolean): boolean {
   if (!isActiveInItsPane(state, tabId)) return false

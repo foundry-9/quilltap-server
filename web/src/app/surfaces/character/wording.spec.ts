@@ -1,7 +1,6 @@
 /**
- * The sentences React's source writes with HTML entities (`&rsquo;`,
- * `&mdash;`, `&quot;`), as they read on screen. This is
- * the evidence that the Angular page says the same.
+ * The sentences with typographic quotes and dashes, as they read on screen.
+ * This is the evidence that the Angular page says the same.
  */
 
 import { By } from '@angular/platform-browser';

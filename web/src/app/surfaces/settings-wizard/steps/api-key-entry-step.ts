@@ -9,7 +9,7 @@ import { ProviderTile } from '../../../startup/first-run/provider-tile';
 import { Icon } from '../../../ui/icon';
 import { ProviderWizardState } from '../provider-wizard-state';
 
-/** What the step holds for one provider's credentials (React's `ProviderKeyFormState`). */
+/** What the step holds for one provider's credentials. */
 interface ProviderKeyForm {
   key: string;
   baseUrl: string;
@@ -30,12 +30,11 @@ const EMPTY_FORM: ProviderKeyForm = {
   storedByWizard: false,
 };
 
-/** Each instance's own ids for its labels (React's `useId`). */
+/** Each instance's own ids for its labels. */
 let instances = 0;
 
 /**
  * Step 2: a key, an address, or both, for each chosen provider, and Validate.
- * The port of `components/setup-wizard/steps/ApiKeyEntryStep.tsx`.
  *
  * A key is tested before it is stored and stored at most once a run
  * (`planKeyValidation`). A key the instance already holds is shown as a mask:

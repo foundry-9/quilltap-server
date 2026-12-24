@@ -1,8 +1,7 @@
 /**
  * The avatar's framework-free parts: its size presets, the shapes a picture
- * source may take, and the one reading of a source into a URL. Shared by the
- * React `Avatar` / `AvatarStack` (`components/ui/`) and their Angular ports
- * (`web/src/app/ui/avatar.ts`, `avatar-stack.ts`).
+ * source may take, and the one reading of a source into a URL. Used by
+ * `web/src/app/ui/avatar.ts` and `avatar-stack.ts`.
  *
  * @module lib/ui/avatar
  */

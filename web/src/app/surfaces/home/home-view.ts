@@ -21,9 +21,8 @@ export interface HomeData {
 /**
  * The home dashboard: a greeting and quick actions, then three bands sized to
  * what they hold: the conversation last touched beside the ones before it, the
- * company of characters, and the projects shelf. It fetches nothing
- * (`HomeTab` feeds it). The port of `HomeView`
- * (`components/homepage/HomeView.tsx`).
+ * company of characters, and the projects shelf. It fetches nothing (`HomeTab`
+ * feeds it).
  */
 @Component({
   selector: 'qt-home-view',

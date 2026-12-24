@@ -1,7 +1,7 @@
 /**
  * The links a help chat offers: what each is called, and which of them name a
  * kind of thing (`/aurora/:id`) rather than one, so the reader must choose
- * first. Shared by the React and Angular help dialogs.
+ * first.
  *
  * @module lib/help-guide/help-links
  */

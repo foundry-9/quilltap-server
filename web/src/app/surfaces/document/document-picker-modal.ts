@@ -36,10 +36,9 @@ interface Shelf {
 }
 
 /**
- * Choosing a document to open: the port of `DocumentPickerModal`
- * (`components/chat/DocumentPickerModal.tsx`). First the source (a new blank
- * document, the project's or the general library, a recent document, a
- * store), then the store's files, through the Library browser in pick mode.
+ * Choosing a document to open. First the source (a new blank document, the
+ * project's or the general library, a recent document, a store), then the
+ * store's files, through the Library browser in pick mode.
  *
  * `chatId` scopes it to what the chat can reach, with "Look everywhere" for
  * the rest. Null is the chat-less picker of the rail's Open Document: every

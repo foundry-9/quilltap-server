@@ -3,10 +3,9 @@ import { ChangeDetectionStrategy, Component, computed, input, output } from '@an
 import { WARDROBE_SLOT_META, WARDROBE_SLOT_TYPES, type WardrobeItemType } from '@/lib/schemas/wardrobe.types';
 
 /**
- * A slot's coloured chip, labelled with the slot's display name: the port of
- * `SlotBadge` (`components/wardrobe/slot-ui.tsx`). Labels and colours come
- * from `WARDROBE_SLOT_META`, so every row, card and picker names a slot the
- * same way.
+ * A slot's coloured chip, labelled with the slot's display name. Labels and
+ * colours come from `WARDROBE_SLOT_META`, so every row, card and picker names a
+ * slot the same way.
  */
 @Component({
   selector: 'qt-slot-badge',
@@ -19,7 +18,7 @@ export class SlotBadge {
   protected readonly meta = computed(() => WARDROBE_SLOT_META[this.slot()]);
 }
 
-/** One checkbox per slot, in canonical order: the port of `SlotCheckboxGroup`. */
+/** One checkbox per slot, in canonical order. */
 @Component({
   selector: 'qt-slot-checkbox-group',
   changeDetection: ChangeDetectionStrategy.OnPush,

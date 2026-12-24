@@ -1,4 +1,4 @@
-/** A document in a tab of its own. The counterpart of `standalone-document-save.test.tsx`. */
+/** A document in a tab of its own. */
 
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';

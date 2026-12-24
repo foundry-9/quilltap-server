@@ -29,10 +29,9 @@ export class CollapsibleCardBadge {}
 
 /**
  * Marks a body that is created only while the card is open:
- * `<ng-template qtCollapsibleCardBody>…</ng-template>`. Plain projected
- * content is created with the card, open or not, so a body that fetches, or
- * is heavy, goes in this template (React mounts a card's children only while
- * it is open).
+ * `<ng-template qtCollapsibleCardBody>…</ng-template>`. Plain projected content
+ * is created with the card, open or not, so a body that fetches, or is heavy,
+ * goes in this template.
  */
 @Directive({ selector: 'ng-template[qtCollapsibleCardBody]' })
 export class CollapsibleCardBody {
@@ -89,8 +88,7 @@ export function highlightRuns(text: string, terms: readonly string[] | undefined
 }
 
 /**
- * A card with a clickable header that toggles visibility of its body: the
- * port of `CollapsibleCard` (`components/ui/CollapsibleCard.tsx`). Uses the
+ * A card with a clickable header that toggles visibility of its body. Uses the
  * `qt-collapsible-card` CSS classes for theming.
  *
  * Supports deep-linking via `sectionId` (sets the element id) and `forceOpen`

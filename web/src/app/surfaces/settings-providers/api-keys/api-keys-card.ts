@@ -19,8 +19,7 @@ const NO_KEYS: ApiKeyListRow[] = [];
 
 /**
  * The API Keys card ("By kind"): every key with its Test and Delete, adding
- * one, and moving them all to or from an encrypted file. The port of
- * `ApiKeysTab` (`components/settings/api-keys-tab.tsx`).
+ * one, and moving them all to or from an encrypted file.
  */
 @Component({
   selector: 'qt-api-keys-card',

@@ -10,11 +10,10 @@ export interface TagGlyphPatch {
 }
 
 /**
- * A tag's glyph: its emoji (saved when the field commits, on blur or Enter)
- * and its SVG (a local draft, saved when the box loses focus, a file is
- * chosen, or Clear), never per keystroke, and never disabled while a save is
- * pending, which used to drop focus and the next character (#251). The port of
- * `TagGlyphField` (`components/settings/tags-tab.tsx`).
+ * A tag's glyph: its emoji (saved when the field commits, on blur or Enter) and
+ * its SVG (a local draft, saved when the box loses focus, a file is chosen, or
+ * Clear), never per keystroke, and never disabled while a save is pending,
+ * which used to drop focus and the next character (#251).
  */
 @Component({
   selector: 'qt-tag-glyph-field',

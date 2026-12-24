@@ -9,19 +9,17 @@ const TEXTAREA_MIN_HEIGHT = 40;
 const TEXTAREA_MAX_HEIGHT = 224;
 
 /**
- * The form drawn from a custom tool's declared parameters: the port of
- * `CustomToolParamsForm` (`components/custom-tools/CustomToolParamsForm.tsx`).
- * `inline` is the compact row, for the proving bench; `stacked` is for a
- * dialog, with each parameter's description and bounds in view.
+ * The form drawn from a custom tool's declared parameters. `inline` is the
+ * compact row, for the proving bench; `stacked` is for a dialog, with each
+ * parameter's description and bounds in view.
  *
  * Values are held loosely, as typed; `coerceParamValues`
  * (`lib/ui/custom-tools/params-form.ts`) makes them the declared types. A field
  * left goes back to showing the value it was given, for a caller that keeps
  * the coerced one.
  *
- * Its fields are its caller's to space, as React's fragment's are, but with
- * `gap` in a flex column: the host is `contents`, so `space-y-*` on the
- * container never reaches them.
+ * Its fields are its caller's to space, but with `gap` in a flex column: the
+ * host is `contents`, so `space-y-*` on the container never reaches them.
  */
 @Component({
   selector: 'qt-custom-tool-params-form',

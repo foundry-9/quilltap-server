@@ -1,10 +1,9 @@
 /**
  * The Atlas browser's row actions and the overlays they open: the editor, the
- * folder picker, the cross-tier transfer, a row's picture full screen, the
- * lore wizard and the lorebook import, plus archive, duplicate and delete.
- * Every confirmation goes through `requestConfirmation`, so the dialog that
- * hosts the browser can keep itself open while one is up. The port of
- * `components/atlas/hooks/useAtlasEntryActions.ts`.
+ * folder picker, the cross-tier transfer, a row's picture full screen, the lore
+ * wizard and the lorebook import, plus archive, duplicate and delete. Every
+ * confirmation goes through `requestConfirmation`, so the dialog that hosts the
+ * browser can keep itself open while one is up.
  */
 
 import { inject, signal } from '@angular/core';

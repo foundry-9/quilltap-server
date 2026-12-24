@@ -2,10 +2,7 @@
  * Home dashboard data service.
  *
  * Single source of truth for the home dashboard payload (recent chats,
- * projects, characters, plus the greeting name).
- * Extracted from `app/page.tsx` so it can feed both the server-rendered `/`
- * route and the client-fetched workspace home tab
- * (`/api/v1/system/home` → `HomeViewContainer`). See
+ * projects, characters, plus the greeting name). See
  * `docs/developer/features/complete/tabbed-workspace.md`.
  *
  * @module lib/services/home-data.service
@@ -137,8 +134,7 @@ function unfinishedProgressions(
 }
 
 /**
- * Compute the home dashboard payload. Mirrors the original `app/page.tsx`
- * server logic exactly; the route and the API endpoint both delegate here.
+ * Compute the home dashboard payload. The home route delegates here.
  */
 export async function getHomeData(
   repos: Repos,

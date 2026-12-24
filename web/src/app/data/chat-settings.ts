@@ -1,8 +1,7 @@
 /**
  * The chat-settings row (`/api/v1/settings/chat`): its one reader and its one
- * writer. The port of `hooks/useChatSettingsQuery.ts` and
- * `hooks/useChatSettingsMutation.ts`; the row's type, its request and its
- * cache read are `lib/settings/chat-settings-row.ts`.
+ * writer. The row's type, its request and its cache read are
+ * `lib/settings/chat-settings-row.ts`.
  *
  * Every settings card and every view that reads a field off the row goes
  * through here. A save:

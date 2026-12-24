@@ -4,8 +4,7 @@ import { AestheticEditorField } from './aesthetic-editor-field';
 
 /**
  * The Default Aesthetics card: how scenes look and how people are drawn, for the
- * whole instance. The port of `DefaultAestheticsCard`
- * (`components/settings/cards/images-cards.tsx`).
+ * whole instance.
  */
 @Component({
   selector: 'qt-default-aesthetics-card',

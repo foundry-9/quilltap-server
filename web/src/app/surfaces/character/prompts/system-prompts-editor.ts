@@ -19,9 +19,7 @@ interface OpenForm {
 
 /**
  * The character's named system prompts: list, create, import, edit, preview,
- * delete, and the star that sets the default. The port of
- * `SystemPromptsEditor`
- * (`components/characters/system-prompts-editor/index.tsx`).
+ * delete, and the star that sets the default.
  */
 @Component({
   selector: 'qt-system-prompts-editor',

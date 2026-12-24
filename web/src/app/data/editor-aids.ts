@@ -2,8 +2,8 @@
  * What a rich editor's typing aids read as the person types: the chat-settings
  * row's switches, the text replacements and the document search. Each is a
  * getter `hostPlugins` (`editor/plugin-sets.ts`) takes, so a setting that
- * changes takes effect without rebuilding the editor. React's plugins make
- * these reads themselves (`components/chat/lexical/plugins/`).
+ * changes takes effect without rebuilding the editor. The editor's owner makes
+ * these reads.
  *
  * Call the `inject…` functions in an injection context.
  */
@@ -42,7 +42,7 @@ export function injectSmartTypography(): () => SmartTypographyOptions {
   };
 }
 
-/** The person's text replacements, or null while they are switched off. The port of `useTextReplacementRules`. */
+/** The person's text replacements, or null while they are switched off. */
 export function injectTextReplacements(): () => CompiledRules | null {
   const settings = injectChatSettings();
   const rules = injectQuery(() => ({

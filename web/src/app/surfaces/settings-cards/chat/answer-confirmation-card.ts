@@ -8,8 +8,7 @@ import { SettingsToggleRow } from '../shared/settings-toggle-row';
 
 /**
  * The Answer Confirmation card: whether a reply that leans on recollection or a
- * lookup is read against its sources before it lands. The port of
- * `AnswerConfirmationSettings`.
+ * lookup is read against its sources before it lands.
  */
 @Component({
   selector: 'qt-answer-confirmation-card',

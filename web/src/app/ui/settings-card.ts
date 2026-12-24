@@ -114,9 +114,8 @@ const METADATA_GRID_CLASSES: Record<1 | 2 | 3 | 4, string> = {
 };
 
 /**
- * A comprehensive card for settings pages: the port of `SettingsCard`
- * (`components/ui/SettingsCard.tsx`). Provides consistent styling across all
- * settings tabs with support for badges, metadata grids, action buttons,
+ * A comprehensive card for settings pages. Provides consistent styling across
+ * all settings tabs with support for badges, metadata grids, action buttons,
  * status messages, and delete confirmation. Uses `qt-*` utility classes for
  * consistent theming.
  *

@@ -19,7 +19,7 @@ const FIELDS: readonly (NumberSpec & { key: LimitKey })[] = [
 /**
  * The rate limit on note-taking, on the Extraction Grain card: near a character's
  * hourly limit only the weightier candidates are kept, and at it none until the
- * hour rolls on. The port of `MemoryExtractionLimitsSection`.
+ * hour rolls on.
  */
 @Component({
   selector: 'qt-memory-extraction-limits',

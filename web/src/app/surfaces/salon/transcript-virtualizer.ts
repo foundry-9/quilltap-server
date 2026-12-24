@@ -27,18 +27,16 @@ export const rowTransform = (start: number) => `translateY(${start}px)`;
 const isHidden = (scroller: HTMLElement | null) => !scroller || scroller.clientHeight === 0;
 
 /**
- * The transcript's virtual rows: TanStack Virtual's core with Angular's
- * signals around it, as `useVirtualizer` puts React's state around it. Rows
- * have no fixed height; each is measured as it is drawn and whenever it
- * changes size (a narrow chat stacks its rows with CSS alone). `rowElements` are
- * the drawn rows, each carrying `data-index`. Called in an injection context.
+ * The transcript's virtual rows: TanStack Virtual's core with Angular's signals
+ * around it. Rows have no fixed height; each is measured as it is drawn and
+ * whenever it changes size (a narrow chat stacks its rows with CSS alone).
+ * `rowElements` are the drawn rows, each carrying `data-index`. Called in an
+ * injection context.
  *
- * While the chat's tab is hidden no row is drawn, as in React: a terminal
- * embedded in one would otherwise go on listening behind the terminal's own
- * tab, and close that tab the moment the shell ends. The rows keep the sizes
- * they had, and the scroller its place. (React measures each drawn row as
- * nothing on its way out, so the transcript is somewhere else when the tab
- * comes back.)
+ * While the chat's tab is hidden no row is drawn: a terminal embedded in one
+ * would otherwise go on listening behind the terminal's own tab, and close that
+ * tab the moment the shell ends. The rows keep the sizes they had, and the
+ * scroller its place.
  *
  * It only says where the rows are. Where the view is, is `AutoScroll`'s alone,
  * so the library's own corrections of the scroll are off: they leave out a row

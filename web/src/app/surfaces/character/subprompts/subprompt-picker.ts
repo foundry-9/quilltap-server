@@ -12,8 +12,7 @@ import { injectCharacterSubprompts } from './subprompts-data';
  * The "Subprompts" disclosure under a character's system-prompt choice (New
  * Chat, L2; the Salon's participants, L4): how many are in play, and once open
  * a checkbox for each in the character's vault and *New subprompt…*, whose
- * subprompt is ticked on as it is made. The port of `SubpromptPicker`
- * (`components/subprompts/SubpromptPicker.tsx`).
+ * subprompt is ticked on as it is made.
  *
  * The list opens in place rather than floating, so it works the same inside a
  * scrolling sidebar as in a dialog. The caller owns `selectedIds` and hears

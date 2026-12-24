@@ -98,9 +98,6 @@ interface Unfolding {
  * its start has been shown; the reader is at the end again if it all fits. A
  * note of the staff's is nobody's line, and comes of what the reader has just
  * done (the Librarian's, when a document is opened): it is shown.
- *
- * The port of `useAutoScroll`, whose timers go to the end and then let it move
- * (`v5-0-cutover.md` §9, L3, "A reader at the end stays there").
  */
 @Injectable()
 export class AutoScroll {

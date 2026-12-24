@@ -5,8 +5,7 @@ import { Modal, ModalTitle } from '../../ui/modal';
 let nextImportDialogId = 0;
 
 /**
- * Picks a SillyTavern card to import: the port of the import dialog in
- * `AuroraView` (`app/aurora/AuroraView.tsx`). The shelf sends the form.
+ * Picks a SillyTavern card to import. The shelf sends the form.
  */
 @Component({
   selector: 'qt-character-import-dialog',

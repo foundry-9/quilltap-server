@@ -10,8 +10,7 @@ import { injectInstanceSetting } from '../shared/instance-setting';
 
 /**
  * Calliope's card: the engine her conversations fall back to, and her turn
- * budget. Each control sends its own field only. The port of `CalliopeSettings`
- * (`components/settings/calliope/`).
+ * budget. Each control sends its own field only.
  */
 @Component({
   selector: 'qt-calliope-card',

@@ -24,8 +24,7 @@ export interface TerminalSession {
 }
 
 /**
- * The socket of one terminal session: the port of `useTerminalSession`
- * (`hooks/useTerminalSession.ts`). Open for the life of the caller.
+ * The socket of one terminal session. Open for the life of the caller.
  *
  * Connects again after a dropped connection (1006, 1011), up to three times,
  * waiting longer each time, and pings every 30 seconds. The server closes the

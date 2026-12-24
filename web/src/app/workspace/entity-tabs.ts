@@ -15,9 +15,8 @@ export interface EntityTab {
 
 /**
  * The tab strip of an entity page (a character, a project), with its content
- * below: the port of `EntityTabs` (`components/tabs/entity-tabs.tsx`). The
- * owner holds the active tab; `tabChange` reports clicks. The content is one
- * template, given the active tab's id:
+ * below. The owner holds the active tab; `tabChange` reports clicks. The
+ * content is one template, given the active tab's id:
  *
  * @example
  * <qt-entity-tabs [tabs]="tabs" [activeTab]="tab()" (tabChange)="tab.set($event)">

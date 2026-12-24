@@ -1,4 +1,5 @@
-/** The space between the pieces of lane L24's dialogs (see `foundation/spacing.spec.ts`): each distance is React's. */
+/** The space between the pieces of lane L24's dialogs (see `foundation/spacing.spec.ts`): each distance was measured
+ * in the old React UI. */
 
 import type { Locator } from '@playwright/test';
 

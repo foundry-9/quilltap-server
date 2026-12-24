@@ -4,9 +4,7 @@ import { Modal, ModalFooter } from '../../../ui/modal';
 
 /**
  * Asked when an outfit with components is switched back to a single garment:
- * the components go, and the types they were giving it are kept or reset. The
- * port of `WardrobeModeChangePrompt`
- * (`components/wardrobe/wardrobe-item-editor/WardrobeModeChangePrompt.tsx`).
+ * the components go, and the types they were giving it are kept or reset.
  */
 @Component({
   selector: 'qt-wardrobe-mode-change-prompt',

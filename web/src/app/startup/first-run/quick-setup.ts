@@ -52,19 +52,18 @@ interface CheckedKey {
 
 const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
 
-/** Each instance's own ids for its labels (React's `useId`). */
+/** Each instance's own ids for its labels. */
 let instances = 0;
 
 /**
- * Quick Setup, the express alternative to the first-run tour: the port of
- * `components/setup-wizard/QuickSetup.tsx`. One page takes a name, one or
- * more API keys (typed, or imported from a Quilltap key file) and a chat
- * model; Finish then creates the operator's profile, the default chat profile
- * and the memory-search profile, starts the embedding jobs and emits
- * `completed`. Everything it leaves out (a Manual background model, pictures,
- * a provider that needs an address) belongs to the full tour.
+ * Quick Setup, the express alternative to the first-run tour. One page takes a
+ * name, one or more API keys (typed, or imported from a Quilltap key file) and
+ * a chat model; Finish then creates the operator's profile, the default chat
+ * profile and the memory-search profile, starts the embedding jobs and emits
+ * `completed`. Everything it leaves out (a Manual background model, pictures, a
+ * provider that needs an address) belongs to the full tour.
  *
- * Every request and every decision is `lib/ui/first-run/`, shared with React.
+ * Every request and every decision is `lib/ui/first-run/`.
  */
 @Component({
   selector: 'qt-quick-setup',
@@ -491,7 +490,7 @@ export class QuickSetup {
       });
     });
 
-    // React's `autoFocus` on the name field, once it is first drawn.
+    // Focuses the name field, once it is first drawn.
     let focused = false;
     effect(() => {
       const field = this.nameField();

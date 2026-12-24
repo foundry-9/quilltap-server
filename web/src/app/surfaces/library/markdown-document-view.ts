@@ -30,9 +30,7 @@ function linkTarget(href: string): { name: string; heading?: string } {
 
 /**
  * One Markdown document, drawn for reading: its frontmatter as a table, its
- * wikilinks, math, and what it embeds. The port of `MarkdownDocumentView`
- * (`components/files/FilePreview/MarkdownDocumentView.tsx`); the host owns the
- * scroll container.
+ * wikilinks, math, and what it embeds. The host owns the scroll container.
  *
  * The HTML goes to the page through `qt-markdown-view`'s one door. Its
  * `qtap://` links and diagrams are brought to life by `DOCUMENT_EMBEDS`; where

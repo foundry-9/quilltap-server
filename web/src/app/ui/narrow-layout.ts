@@ -4,9 +4,8 @@ import { NARROW_MEDIA_QUERY } from '@/lib/layout/breakpoints';
 
 /**
  * Whether the viewport is narrow (at or below `NARROW_MAX_WIDTH`,
- * `lib/layout/breakpoints.ts`), following the window as it narrows and widens:
- * the port of `useNarrowLayout()` (`hooks/useNarrowLayout.ts`). The one
- * `matchMedia` for the one breakpoint; never write a second.
+ * `lib/layout/breakpoints.ts`), following the window as it narrows and widens.
+ * The one `matchMedia` for the one breakpoint; never write a second.
  *
  * What a phone shows on first paint is decided by CSS alone (`_narrow.css`
  * hides the rail and shows the Menu button on the same media query); only a
@@ -15,8 +14,8 @@ import { NARROW_MEDIA_QUERY } from '@/lib/layout/breakpoints';
  *
  * Call it in an injection context; the listener goes with the injector.
  *
- * React's `NarrowLayoutProvider`, which keeps `--qt-app-height` on `<html>`,
- * is the workspace's (`workspace/app-height.ts`).
+ * `--qt-app-height` on `<html>` is kept by the workspace
+ * (`workspace/app-height.ts`).
  *
  * @example
  * protected readonly narrow = injectNarrowLayout();

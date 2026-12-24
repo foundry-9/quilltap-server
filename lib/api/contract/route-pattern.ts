@@ -3,10 +3,10 @@
  *
  * A pattern is a route's URL path with its brackets (`/api/v1/characters/[id]`).
  * Its segments are static (`characters`), dynamic (`[id]`), a catch-all
- * (`[...path]`) or an optional catch-all (`[[...path]]`). When several
- * patterns match one path, the most specific wins, segment by segment, in
- * Next.js's order: static, then dynamic, then catch-all, then optional
- * catch-all. Among equals the first candidate wins.
+ * (`[...path]`) or an optional catch-all (`[[...path]]`). When several patterns
+ * match one path, the most specific wins, segment by segment: static, then
+ * dynamic, then catch-all, then optional catch-all. Among equals the first
+ * candidate wins.
  *
  * Two callers: the contract registry's `matchRoute` (`./index.ts`), which asks
  * which registry route a URL belongs to, and the server's router
@@ -104,9 +104,8 @@ function decodeSegment(part: string): string {
 
 /**
  * The params `segments` fills from `parts`, which it must match. Each value is
- * percent-decoded, as Next.js decodes a route's params; an empty optional
- * catch-all leaves its name out. Throws `RouteParamDecodeError` on a segment
- * that does not decode.
+ * percent-decoded; an empty optional catch-all leaves its name out. Throws
+ * `RouteParamDecodeError` on a segment that does not decode.
  */
 export function routeParams(segments: readonly RouteSegment[], parts: readonly string[]): RouteParams {
   const params: RouteParams = {};

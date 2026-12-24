@@ -49,8 +49,7 @@ export class ShortcutRows {
 }
 
 /**
- * The keyboard shortcuts list, opened by `?` (`shortcuts.show`): the port of
- * `ShortcutsDialog` (`components/keyboard/ShortcutsDialog.tsx`).
+ * The keyboard shortcuts list, opened by `?` (`shortcuts.show`).
  *
  * It draws the registry (`lib/keyboard/shortcuts.ts`) with `formatChord` for
  * this computer's platform: the same list `help/keyboard-shortcuts.md` is

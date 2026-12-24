@@ -4,7 +4,7 @@
  * Everything the narrow layout changes, in one file, imported last from
  * _index.css so it wins its ties. The shell is narrow at a viewport of 639
  * pixels or less: NARROW_MAX_WIDTH in lib/layout/breakpoints.ts, which code
- * reads through useNarrowLayout(). __tests__/unit/styles/narrow-breakpoint.test.ts
+ * reads through injectNarrowLayout(). __tests__/unit/styles/narrow-breakpoint.test.ts
  * fails if a width in this file differs from that constant.
  *
  * The shell at narrow width:

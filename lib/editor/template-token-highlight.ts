@@ -2,13 +2,12 @@
  * Tinting `{{char}}` / `{{user}}` template tokens with the CSS Custom
  * Highlight API.
  *
- * The half of template-token highlighting that knows the DOM but no editor:
- * the matcher for the tokens (and the names that could become them), the scan
- * of an editable root's text nodes into DOM `Range`s, and the document-wide
- * pool every mounted editor contributes its ranges to. One copy for the
- * Lexical plugin (`components/markdown-editor/TemplateTokenHighlightPlugin.tsx`)
- * and the Angular editor's (`web/src/app/editor/template-token-plugin.ts`).
- * The two highlights (`qt-template-char`, `qt-template-user`) are styled in
+ * The half of template-token highlighting that knows the DOM but no editor: the
+ * matcher for the tokens (and the names that could become them), the scan of an
+ * editable root's text nodes into DOM `Range`s, and the document-wide pool every
+ * mounted editor contributes its ranges to. One copy for the Lexical plugin and
+ * the Angular editor's (`web/src/app/editor/template-token-plugin.ts`). The two
+ * highlights (`qt-template-char`, `qt-template-user`) are styled in
  * `web/src/styles/_app-rules.css`.
  *
  * @module lib/editor/template-token-highlight

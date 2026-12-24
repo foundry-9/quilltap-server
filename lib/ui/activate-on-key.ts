@@ -7,13 +7,12 @@
  * that themes would restyle as a command (two bundled themes set every
  * `button` in tracked capitals).
  *
- * Takes a React keyboard event or a DOM one; one copy for both UIs (5.0 port,
- * phase A4).
+ * Takes any event with the few fields below.
  *
  * @module lib/ui/activate-on-key
  */
 
-/** The part of a keyboard event this needs, which React's and the DOM's both have. */
+/** The part of a keyboard event this needs. */
 export interface ActivationKeyEvent {
   key: string
   target: EventTarget | null

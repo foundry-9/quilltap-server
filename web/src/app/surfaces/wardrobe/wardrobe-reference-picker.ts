@@ -37,10 +37,8 @@ export const REFERENCE_FORM_HINT =
 
 /**
  * Choose a garment or outfit to NAME, not to wear, for Pascal's Workbench:
- * browse what a vantage can reach, see where each item lives, who can reach
- * it from there, its slots and its picture, and click one to pick it. The
- * port of `WardrobeReferencePicker`
- * (`components/wardrobe/wardrobe-reference-picker.tsx`).
+ * browse what a vantage can reach, see where each item lives, who can reach it
+ * from there, its slots and its picture, and click one to pick it.
  *
  * The picker knows nothing about drafts: it hands back the item and whether
  * the author wants it referenced by title or by id. The vantage select is

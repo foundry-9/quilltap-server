@@ -59,8 +59,7 @@ const sameAddress = (a: AddressParams, b: AddressParams) => ADDRESS_FIELDS.every
 let nextPageId = 0;
 
 /**
- * The Foundry, the instance-wide Settings page (tab `settings`): the port of
- * `SettingsView` (`app/settings/SettingsView.tsx`).
+ * The Foundry, the instance-wide Settings page (tab `settings`).
  *
  * It renders entirely from the settings registry
  * (`lib/settings/registry.ts`): a rail of groups (a select on a narrow page),

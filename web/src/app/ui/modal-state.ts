@@ -11,8 +11,7 @@ export interface ModalState<T> {
 }
 
 /**
- * Settings-tab modal state: the port of `useModalState`
- * (`hooks/useModalState.ts`). It captures the common pattern of "open, close,
+ * Settings-tab modal state. It captures the common pattern of "open, close,
  * refresh after success", with an optional payload that is cleared on close.
  *
  * Use the type parameter when the modal needs to know *which* item it is

@@ -22,9 +22,7 @@ let nextBrowserId = 0;
 
 /**
  * Browse, search and install themes from remote registries, and choose the
- * registries: the port of `ThemeBrowser`
- * (`components/settings/appearance/components/ThemeBrowser.tsx`). It asks
- * nothing of a registry until it is unfolded.
+ * registries. It asks nothing of a registry until it is unfolded.
  */
 @Component({
   selector: 'qt-theme-browser',

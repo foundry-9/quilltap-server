@@ -17,9 +17,8 @@ export interface UpdateCheckState {
 }
 
 /**
- * The Plugins card's Upgrades view: newer versions on npm, what each needs,
- * and the plugins npm could not be asked about. From `PluginsTab`
- * (`components/settings/plugins-tab.tsx`). A version this Quilltap cannot run
+ * The Plugins card's Upgrades view: newer versions on npm, what each needs, and
+ * the plugins npm could not be asked about. A version this Quilltap cannot run
  * is listed, not offered (#577); a plugin that could not be checked is never
  * called up to date (#587).
  */

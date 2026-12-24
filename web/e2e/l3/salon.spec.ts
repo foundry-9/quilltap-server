@@ -41,7 +41,8 @@ test('Enter sends, and Shift+Enter breaks the line', async ({ page, instance, pr
   await page.keyboard.type('Dear sir,');
   await page.keyboard.press('Shift+Enter');
   await page.keyboard.type('the roof is off.');
-  // The last turn has closed: until it has, React refuses Enter aloud.
+  // The last turn has closed: until it had, the old React UI refused Enter
+  // aloud.
   await expect(sendButton(page)).toBeEnabled();
   await page.keyboard.press('Enter');
   await expect(line(page, 'Two lines, I see.')).toBeVisible();
@@ -78,7 +79,8 @@ test('a reply is asked for again, and each answer can be had back', async ({ pag
   const second = line(page, 'Only on a Sunday.');
   await expect(second).toBeVisible();
   await expect(second).toContainText('2/2');
-  // Re-rolled, and read again: until then React turns back to the new answer.
+  // Re-rolled, and read again: until then the old React UI turned back to the
+  // new answer.
   await expect(composer(page)).toBeEditable();
   await expect(line(page, 'Never on a Sunday.')).toHaveCount(0);
 

@@ -26,11 +26,10 @@ export interface ProjectChats {
 }
 
 /**
- * A project's chats, a page at a time, as one infinite query: the port of
- * `useProjectChats` (`app/prospero/[id]/hooks/useProjectChats.ts`). Its key is
- * under the `projects` prefix, so coming back to the tab reads every page
- * already loaded again. Taking a chat out reads the list and the project's
- * counts again.
+ * A project's chats, a page at a time, as one infinite query. Its key is under
+ * the `projects` prefix, so coming back to the tab reads every page already
+ * loaded again. Taking a chat out reads the list and the project's counts
+ * again.
  */
 export function injectProjectChats(projectId: () => string): ProjectChats {
   const queryClient = inject(QueryClient);

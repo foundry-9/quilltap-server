@@ -4,8 +4,7 @@ import { ATLAS_GRAPHIC_PROMPT_SOFT_LIMIT } from '@/lib/schemas/atlas.types';
 
 /**
  * The graphic prompt's count line and, past the soft limit, its warning. It
- * never blocks a save. The port of `GraphicPromptCount`
- * (`components/atlas/atlas-entry-editor.tsx`).
+ * never blocks a save.
  */
 @Component({
   selector: 'qt-graphic-prompt-count',

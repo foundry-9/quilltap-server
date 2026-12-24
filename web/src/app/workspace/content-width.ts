@@ -11,11 +11,9 @@ const NARROW_PAGE_WIDTH = '75rem';
 const WIDE_PAGE_WIDTH = '100%';
 
 /**
- * The content width preference (narrow or wide) for single-column layouts:
- * the port of `ContentWidthProvider`
- * (`components/providers/content-width-provider.tsx`). The preference is kept
- * in the browser under the key React uses, and applied as two CSS variables
- * and `data-full-width` on `<html>`.
+ * The content width preference (narrow or wide) for single-column layouts. The
+ * preference is kept in the browser, and applied as two CSS variables and
+ * `data-full-width` on `<html>`.
  */
 @Injectable({ providedIn: 'root' })
 export class ContentWidth {
@@ -57,9 +55,8 @@ export class ContentWidth {
 
 /**
  * The page toolbar's button that switches between the narrow and the wide
- * content width: the port of `NavContentWidthToggle`
- * (`components/dashboard/nav-content-width-toggle.tsx`). Drawn only where the
- * viewport is wide enough for the wide mode to apply.
+ * content width. Drawn only where the viewport is wide enough for the wide mode
+ * to apply.
  */
 @Component({
   selector: 'qt-content-width-toggle',

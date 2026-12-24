@@ -77,17 +77,15 @@ const DEFAULTS: { [K in NestedKey]?: NonNullable<ChatSettings[K]> } = {
 };
 
 /**
- * The writing half of React's `useChatSettings`
- * (`components/settings/chat-settings/hooks/useChatSettings.ts`): every card's
- * way of saving to the chat-settings row. `ChatSettingsState` is the reading
- * half.
+ * The writing half of the chat settings: every card's way of saving to the
+ * chat-settings row. `ChatSettingsState` is the reading half.
  *
  * `set` writes one top-level key; `merge` folds a partial change into a nested
- * object, read from the cache at the moment of the change, so two quick
- * changes to one object never lose each other, and sends it whole. The
- * optimistic write, the rollback and the report of a failure are
- * `injectChatSettingsMutation`'s. One writer serves the page, as React's
- * provider does, so every card's controls rest while any of them saves.
+ * object, read from the cache at the moment of the change, so two quick changes
+ * to one object never lose each other, and sends it whole. The optimistic
+ * write, the rollback and the report of a failure are
+ * `injectChatSettingsMutation`'s. One writer serves the page, so every card's
+ * controls rest while any of them saves.
  */
 @Injectable({ providedIn: 'root' })
 export class ChatSettingsEdits {

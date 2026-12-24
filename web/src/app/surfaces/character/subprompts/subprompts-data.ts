@@ -18,10 +18,9 @@ export interface SubpromptList {
 }
 
 /**
- * A character's `Subprompts/` folder: the reading half of
- * `useCharacterSubprompts` (`components/subprompts/useCharacterSubprompts.ts`).
- * The New Chat picker, the Salon's participants and the character page share
- * its one cache entry. Idle without a character, or while `enabled` is false.
+ * A character's `Subprompts/` folder: the reading half. The New Chat picker,
+ * the Salon's participants and the character page share its one cache entry.
+ * Idle without a character, or while `enabled` is false.
  */
 export function injectCharacterSubprompts(
   characterId: () => string | null | undefined,

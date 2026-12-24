@@ -9,8 +9,7 @@ export type { WardrobeDialogContext } from '@/lib/folder-browser/item-dialog-con
 /**
  * The window-level Wardrobe dialog: `inject(WardrobeDialog).open(…)`, with an
  * optional character to preselect and a chat (which adds the Live outfit and
- * History tabs, and Try on). The port of `WardrobeDialogProvider`
- * (`components/providers/wardrobe-dialog-provider.tsx`).
+ * History tabs, and Try on).
  */
 @Injectable({ providedIn: 'root' })
 export class WardrobeDialog extends ItemDialog<WardrobeDialogContext> {

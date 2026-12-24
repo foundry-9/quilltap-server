@@ -1,8 +1,7 @@
 /**
- * What a few settings cards read and refuse in their fields: the typed
- * minutes, the time zones, a picker's label, an instance setting's error.
- * Shared by React's cards (`components/settings/chat-settings/`) and the
- * Angular app's (`web/src/app/surfaces/settings-cards/`).
+ * What a few settings cards read and refuse in their fields: the typed minutes,
+ * the time zones, a picker's label, an instance setting's error. Used by
+ * `web/src/app/surfaces/settings-cards/`.
  *
  * Client-safe.
  *

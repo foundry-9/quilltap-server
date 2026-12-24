@@ -1,7 +1,7 @@
 /**
- * The scenario browser's rules, shared by the React and Angular dialogs: what
- * `GET /api/v1/scenarios?action=everywhere` lists, which owners the chat's own
- * dropdown already offers, what a pick becomes, and which rows a search shows.
+ * The scenario browser's rules: what `GET /api/v1/scenarios?action=everywhere`
+ * lists, which owners the chat's own dropdown already offers, what a pick
+ * becomes, and which rows a search shows.
  *
  * Pure and client-safe.
  *

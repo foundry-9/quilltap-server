@@ -3,16 +3,14 @@
  * trigger becomes the match Lexical's menu works from, and how a pick
  * overwrites the trigger's text.
  *
- * Moved here from `components/chat/lexical/typeahead/useTypeaheadShell.tsx`
- * (5.0 port, A7), which keeps the hook that draws React's menu. The Angular
- * editor's typeaheads call the same functions.
+ * The Angular editor's typeaheads call the same functions.
  *
  * @module lib/editor/lexical/typeahead-shell
  */
 
 import { $getSelection, $isRangeSelection, type TextNode } from 'lexical'
 
-/** `MenuTextMatch` of `@lexical/react`'s typeahead plugin: a trigger in the text before the caret. */
+/** The match Lexical's typeahead menus work from: a trigger in the text before the caret. */
 export interface TypeaheadTextMatch {
   leadOffset: number
   matchingString: string

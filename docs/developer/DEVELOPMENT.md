@@ -6,74 +6,22 @@ This document covers the development setup and project structure for Quilltap.
 
 ```text
 quilltap/
-├── app/                      # Next.js App Router pages (the API is in server/routes/)
-│   ├── about/                # About page
-│   ├── aurora/               # Character UI (was /characters)
-│   ├── calliope/             # The Atelier theme editor
-│   ├── characters/           # Legacy redirect to /aurora
-│   ├── chats/                # Legacy redirect to /salon
-│   ├── custom-tools/         # Pascal's Workbench (custom pseudo-tool editor)
-│   ├── dashboard/            # Dashboard / home
-│   ├── files/                # Files browser
-│   ├── foundry/              # Legacy redirect to /settings
-│   ├── generate-image/       # Standalone image-generation page
-│   ├── personas/             # User persona management
-│   ├── photos/               # Character photo gallery
-│   ├── profile/              # User profile
-│   ├── projects/             # Legacy redirect to /prospero
-│   ├── prospero/             # Projects / agentic UI (was /projects)
-│   ├── salon/                # Chat UI (was /chats)
-│   ├── scenarios/            # Scenario editing surface
-│   ├── scriptorium/          # Document stores UI
-│   ├── settings/             # The Foundry settings page: ten groups, search, persona lenses
-│   ├── setup/                # First-run setup wizard
-│   ├── styles/               # qt-* utility class stylesheets
-│   ├── tools/                # Tools admin / inspection
-│   ├── unlock/               # Locked-mode unlock screen
-│   ├── workspace/            # Tabbed two-pane workspace shell (the default surface)
-│   ├── globals.css           # Root styles and Tailwind imports
-│   ├── layout.tsx            # Root layout (providers, themes, fonts)
-│   └── page.tsx              # Public landing page
-├── components/               # Reusable UI components
-│   ├── agent-stream/         # Live tool-loop progress (AgentRunLog)
-│   ├── atlas/                # The Atlas: named-thing editors and pickers
-│   ├── brahma-console/       # Brahma Console surface
-│   ├── character/            # Character editor pieces
-│   ├── characters/           # Character list / cards
-│   ├── chat/                 # Salon: chat surface, Lexical composer, tool palette
-│   ├── code-editor/          # Prism-tokenized code editor
-│   ├── custom-tools/         # Pascal's Workbench pieces
-│   ├── dashboard/            # Dashboard cards
-│   ├── files/                # File pickers / file UI
-│   ├── help-chat/            # In-app help chat
-│   ├── homepage/             # Marketing / homepage components
-│   ├── image-profiles/       # Image-profile pieces (options panel, LoRAs, picker)
-│   ├── images/               # Image gallery and tile components
-│   ├── import/               # Import wizard pieces
-│   ├── inventory/            # Pascal's Inventory UI
-│   ├── item-browser/         # Browser shared by Wardrobe, Inventory and Atlas
-│   ├── layout/               # Layout shells, sidebars
-│   ├── library/              # The Library browser: one store browser, a view per screen
-│   ├── markdown-editor/      # Lexical-based editor wrapper
-│   ├── memory/               # Commonplace Book UI
-│   ├── new-chat/             # New-chat dialog and dropdowns
-│   ├── profile/              # User profile pieces
-│   ├── profiles/             # The one profile editor: shell, host, kind bodies
-│   ├── providers/            # React context providers
-│   ├── quick-hide/           # Concierge quick-hide UI
-│   ├── search/               # Search surface
-│   ├── settings/             # Settings card bodies (mapped by id in cards.tsx)
-│   ├── setup-wizard/         # First-run wizard pieces
-│   ├── startup/              # Startup / loading components
-│   ├── state/                # Client-side state components
-│   ├── tabs/                 # Tab navigation
-│   ├── terminal/             # Ariel terminal UI
-│   ├── theme-editor/         # Calliope Atelier pieces
-│   ├── tags/                 # Tag UI
-│   ├── tools/                # Tool palette / tool admin
-│   ├── ui/                   # Generic UI primitives (Avatar, Badge, Button, …)
-│   ├── wardrobe/             # Wardrobe / outfit pieces
-│   └── workspace/            # Workspace shell: panes, tab strip, toolbar bridge
+├── web/                      # The Angular app (built by the Angular CLI from the root package.json)
+│   ├── src/
+│   │   ├── index.html, main.ts, styles.css   # The page, the bootstrap, the one stylesheet entry
+│   │   ├── styles/           # Theme tokens and the qt-* class stylesheets
+│   │   └── app/
+│   │       ├── app.ts, app.routes.ts, app.config.ts   # The root, the few real routes, the providers
+│   │       ├── startup/      # The start-up gate, unlock, first-run setup
+│   │       ├── workspace/    # The shell: rail, tabs, panes, page toolbar, address, shortcuts, tab view map
+│   │       ├── data/         # Doors to server state (TanStack Query), realtime, streams
+│   │       ├── ui/           # Shared pieces: modal, toast, dialogs, icon, glyph, fields…
+│   │       ├── editor/       # The Lexical rich-text editor, the code editor, the Markdown view
+│   │       ├── theme/        # The theme service
+│   │       ├── surfaces/     # One folder per screen or part of one (salon, aurora, settings, library, …)
+│   │       └── testing/      # Helpers for the specs
+│   ├── e2e/                  # End-to-end specs and axe audits (Playwright)
+│   └── scripts/              # The app's own lint gates (npm run lint:web)
 ├── lib/                      # Domain logic and utilities (large; see lib/ for full list)
 │   ├── api/                  # Middleware + response helpers (createContextHandler, withActionDispatch, etc.)
 │   ├── api-keys/             # Pepper Vault API-key storage (Saquel)
@@ -107,8 +55,7 @@ quilltap/
 │   ├── plugins/              # Plugin registry and loader
 │   ├── post-office/          # Suparṇā: inter-character mail
 │   ├── progressions/         # Character progressions: derivation engine and prompt section
-│   ├── prompts/              # Built-in system-prompt templates
-│   ├── query/                # TanStack Query keys, fetcher, provider
+│   ├── query/                # TanStack Query keys, fetcher, the query client
 │   ├── realtime/             # Invalidation bus, WebSocket handler, topic map (hints only, never data)
 │   ├── repositories/         # DB repositories (single source of truth for tables)
 │   ├── schemas/              # Zod schemas and TS types
@@ -122,9 +69,10 @@ quilltap/
 │   ├── terminal/             # Ariel: PTY terminal sessions
 │   ├── themes/               # Theme registry + bundle loader + Ed25519 crypto
 │   ├── tools/                # LLM tool definitions and handlers (doc_*, self_inventory, search, …)
+│   ├── ui/                   # The logic behind the Angular app's components, with no component in it
 │   ├── wardrobe/             # Wardrobe / outfit logic
 │   └── workspace/            # Workspace tab model, deep-link → tab resolution
-├── help/                     # User documentation (Markdown, built to MessagePack)
+├── help/                     # User documentation (Markdown, synced to the database)
 ├── migrations/               # Database migration scripts and migration-only files
 ├── plugins/                  # Plugin source code
 │   └── dist/                 # Each plugin: its source, manifest and built index.js (loaded at runtime)
@@ -133,12 +81,11 @@ quilltap/
 │   └── quilltap/             # The quilltap CLI (npx quilltap)
 ├── themes/                   # Bundled and built themes
 │   └── bundled/              # 6 .qtap-theme bundles (art-deco, earl-grey, great-estate, madmans-box, old-school, rains)
-├── hooks/                    # Custom React hooks
 ├── types/                    # TypeScript type augmentations
 ├── __tests__/                # Jest test files (unit and integration)
 ├── __mocks__/                # Test mocks for auth, providers, etc.
 ├── docs/                     # Documentation (API, deployment, backup guides)
-│   └── developer/features/   # Feature roadmap (with completed/ subdir)
+│   └── developer/features/   # Feature roadmap (with complete/ subdir)
 ├── docker/                   # Docker configuration (entrypoint script)
 ├── first-startup/            # First-startup helper assets
 ├── scripts/                  # Utility scripts (migrations, cleanup, builds)
@@ -148,13 +95,15 @@ quilltap/
 ├── Dockerfile                # Production Docker build
 ├── Dockerfile.ci             # CI Docker build
 ├── server/                   # The server (`npm run dev` loads server/main.ts through Vite)
-│   ├── main.ts               # Listener, lifecycle, start-up, WebSocket upgrades; hands pages to Next.js
-│   ├── start.ts              # The start order: Next prepares, start-up runs, upgrades, listen
+│   ├── main.ts               # Listener, lifecycle, start-up, WebSocket upgrades; hands pages to the Angular app
+│   ├── start.ts              # The start order: the pages are prepared, start-up runs, upgrades, listen
 │   ├── load-env.ts           # First import of main.ts: loads .env* before any lib/ module
 │   ├── app.ts                # handleRequest: origin gate → router or pages → security headers → compression
 │   ├── http/                 # Router, generated route table, Node bridge, pages handler, headers, compression
 │   └── routes/               # The API: one route.ts per URL under /api (mostly v1/)
 ├── vite.config.mts           # The server's dev and production build (Vite)
+├── angular.json              # The Angular app's project: build, serve, test
+├── playwright.config.ts      # The end-to-end projects
 ├── .swcrc                    # How Jest compiles TypeScript and JavaScript (@swc/jest)
 ├── jest.config.ts            # Jest unit test configuration
 ├── jest.integration.config.ts # Jest integration test configuration
@@ -196,8 +145,8 @@ The application will be available at [http://localhost:3000](http://localhost:30
 - **A change to a file `server/dev-restart.ts` lists** (`server/main.ts`, `server/dev.mts`, `vite.config.mts`, `server/externals.json`, and the `server/` files `main.ts` imports) restarts the process: the supervisor stops it with SIGTERM (an ordinary graceful shutdown) and starts it again. If the restarted server fails within ten seconds, the supervisor waits for the next change to a listed file; a fix in any other file does not wake it, so save a listed file (or stop and start `npm run dev`).
 - **Some running things keep the code of the copy that created them until a restart**, because they are made once per process and a re-run module does not replace them: start-up code under `lib/startup/` (held by `main.ts`, takes effect at the next start); the run function of each interval scheduler (`createIntervalScheduler`, until the scheduler is stopped and started again); the job dispatcher's claim-loop and stuck-sweep timers (until the dispatcher is restarted, which a job-child restart for a code change does); the PTY manager instance (`lib/terminal/pty-manager.ts`) and the terminals it holds; the document-event bridge the Scriptorium watcher subscribes once (`lib/mount-index/watcher.ts`), and each store's filesystem watcher.
 - **The job child** runs its own copy of the code from TypeScript (`node --import tsx`). A change under `lib/` or `migrations/` that the child can load (everything outside the layer map's `ui` layer, `server/dev-job-child-source.ts`) restarts it: the claim loop stops, the restart waits for the jobs it is running to finish, however long they take, and then forks a new child. A restart for a code change never fails a job or spends one of its attempts.
-- **The pages come from the Angular dev server**, `ng serve`, which the supervisor starts itself (`server/dev-angular.ts`) on 127.0.0.1, 1,200 above Quilltap's own port (4200 for 3000, 4205 for 3005), and the server relays to; its lines are marked `[ng]`. A save under `web/src` reaches the open page. A restart of the server leaves it running. While it makes its first build, a page says so and tries again by itself. If something already answers at that address, `npm run dev` uses it and starts none. Two servers running at once each have their own, as long as each has its own `PORT` (and data directory). A change to `angular.json` or the supervisor's own files needs `npm run dev` stopped and started. With `QUILLTAP_UI=react`, no Angular process is started, and Next.js serves the pages and reloads them as you edit. Open Quilltap at its own port, never at that one: the Angular dev server has no API, and a page opened there stays on "Loading…". The terminal says so: the supervisor replaces `ng`'s "Local:" line with Quilltap's address (`ngLineForTerminal`).
-- Ctrl-C, SIGTERM to the supervisor, or closing the terminal (SIGHUP) stops every process, even in the middle of a restart. With a page of the React app open in a browser, Next's reload socket holds the HTTP drain open, so a stop or a restart waits about five seconds.
+- **The pages come from the Angular dev server**, `ng serve`, which the supervisor starts itself (`server/dev-angular.ts`) on 127.0.0.1, 1,200 above Quilltap's own port (4200 for 3000, 4205 for 3005), and the server relays to; its lines are marked `[ng]`. A save under `web/src` reaches the open page. A restart of the server leaves it running. While it makes its first build, a page says so and tries again by itself. If something already answers at that address, `npm run dev` uses it and starts none. Two servers running at once each have their own, as long as each has its own `PORT` (and data directory). A change to `angular.json` or the supervisor's own files needs `npm run dev` stopped and started. Open Quilltap at its own port, never at that one: the Angular dev server has no API, and a page opened there stays on "Loading…". The terminal says so: the supervisor replaces `ng`'s "Local:" line with Quilltap's address (`ngLineForTerminal`).
+- Ctrl-C, SIGTERM to the supervisor, or closing the terminal (SIGHUP) stops every process, even in the middle of a restart.
 
 The server binds `127.0.0.1` unless `QUILLTAP_HOST` / `--host` says otherwise (the Docker image sets `QUILLTAP_HOST=0.0.0.0`, and `HOSTNAME` beside it). `HOSTNAME` alone counts only when it holds an IP address or `localhost`, so a shell that exports the machine's name does not move the bind (`lib/net/bind-address.ts`). Every API request and WebSocket upgrade passes one origin gate (`checkRequestOrigin`, `lib/api/request-origin.ts`): an unknown `Host` is refused, so testing from another device or a custom host name means adding it to `QUILLTAP_ALLOWED_HOSTS` (or `BASE_URL`). There are no CORS headers. See [help/network-access.md](../../help/network-access.md).
 
@@ -231,7 +180,9 @@ nested-path drops, skipped non-existent paths, and the Windows refusal).
 
 ### Running with the Desktop App (Electron)
 
-#### The Angular app (5.0 port)
+The Quilltap desktop app (Electron shell) lives in a separate repository. This repo produces the standalone tarball that the shell, and the `quilltap` npm package, download and run; see [Building the release tarball](#building-the-release-tarball).
+
+### The Angular app
 
 The UI is the Angular app in `web/` (`angular.json` is at the repository root; there is one `package.json`). The browser always talks to the Node server, never to the Angular dev server, so there is one origin and nothing to configure on the Angular side.
 
@@ -259,29 +210,11 @@ npm run test:web
 |---|---|
 | `QUILLTAP_NG_DEV_URL` | Where `ng serve` listens, in development. Default: 127.0.0.1, 1,200 above `PORT` (`http://127.0.0.1:4200` for 3000; `defaultNgDevUrl` in `server/ng-dev-url.ts`). `npm run dev` starts it there when the address is `http:` on this machine; for any other address it expects one to be running. |
 
-- In production with the Angular app, the server looks for the build's `index.html` in `web/` (the release package's layout) and then `dist/web/` (a checkout, where `ng build` writes it), and will not start without one. The files are listed once at start, so build before starting, and restart after a rebuild.
+- In production, the server looks for the build's `index.html` in `web/` (the release package's layout) and then `dist/web/` (a checkout, where `ng build` writes it), and will not start without one. The files are listed once at start, so build before starting, and restart after a rebuild.
 - In development a page request answers 503 while the dev server `npm run dev` started is still building, and 502 when it has stopped or none is running; the text says what to do.
 - The Angular CLI refuses a Node below the floor given above. `npm run dev` then starts no Angular dev server: the API answers, and the terminal and every page say which Node is running, which is needed and how to switch.
-- The two UIs cannot run against one instance from two servers at once: the instance lock refuses the second. Stop one server before starting the other, or give each its own `QUILLTAP_DATA_DIR`.
-- `ng build` type-checks the app and its templates (`strictTemplates`); `npx tsc` and Jest leave `web/` alone, and `npm run lint` lints it with `angular-eslint`. The rules are in [rules/frontend.md](rules/frontend.md#the-angular-app-50-port).
-
-A local preview entry for the Angular app on the V4test scratch instance goes in `.claude/launch.json` (untracked, so each machine adds it). Copy the existing `quilltap-v4test` entry (port 3005), which already points at V4test, and change the name and the port; the instance, and however that entry names it, stay as they are. Stop `quilltap-v4test` before starting this one (one server per instance).
-
-```json
-{
-  "name": "quilltap-v4test-angular",
-  "runtimeExecutable": "npm",
-  "runtimeArgs": ["run", "dev"],
-  "port": 3006,
-  "env": {
-    "PORT": "3006",
-    "QUILLTAP_DATA_DIR": "<V4test's directory, as the quilltap-v4test entry gives it>"
-  }
-}
-```
-
-The Quilltap desktop app (Electron shell) lives in a separate repository. This repo produces the standalone tarball that the shell, and the `quilltap` npm package, download and run; see [Building the release tarball](#building-the-release-tarball).
-
+- Two servers cannot run against one instance at once: the instance lock refuses the second. Give each its own `QUILLTAP_DATA_DIR` and `PORT`.
+- `ng build` type-checks the app and its templates (`strictTemplates`); `npx tsc` and Jest leave `web/` alone, and `npm run lint` lints it with `angular-eslint`. The rules are in [rules/frontend.md](rules/frontend.md#the-angular-app).
 
 **The primitives gallery.** Open `/gallery` (`http://localhost:3000/gallery`) to see every shared primitive of `web/src/app/ui/` on one page, with buttons that open each dialog, panel and toast. It is a development page: it is a route of its own (`web/src/app/app.routes.ts`), loaded as its own chunk only when asked for. `npx playwright test --project=a11y-angular gallery` runs axe-core over it in a real browser (`web/e2e/foundation/gallery.a11y.ts`), and the spec beside the gallery runs axe in `npm run test:web`.
 
@@ -310,7 +243,7 @@ npm run test:coverage
 # Run the Angular app's unit specs (web/, Vitest through ng test)
 npm run test:web
 
-# Run the end-to-end specs and axe audits against both UIs (web/e2e/, Playwright;
+# Run the end-to-end specs and axe audits (web/e2e/, Playwright;
 # needs `npm run build` and `npx playwright install chromium`)
 npm run test:e2e
 ```
@@ -328,16 +261,16 @@ npm run typecheck:tests
 # After fixing test type errors, lower the baseline and commit it
 npm run typecheck:tests -- --update
 
-# Full build including plugins: the React pages (next build --webpack), the server
-# (npm run build:server, which is vite build --app, into dist/server/), then the
-# Angular app (npm run build:web, which is ng build, into dist/web/)
+# Full build: the plugins, the server (npm run build:server, which is vite build --app,
+# into dist/server/), then the Angular app (npm run build:web, which is ng build, into dist/web/)
 npm run build
 
 # Run the built server (node dist/server/main.mjs with NODE_ENV=production)
 npm start
 ```
 
-`npm run build:server` writes `dist/server/main.mjs` (the server) and `dist/server/child-entry.mjs` (the background-job child): ES modules with source maps, everything pure JavaScript bundled, and only the packages in `server/externals.json` left to load from `node_modules`, each with its reason. `npm start` runs the build and needs `npm run build` first. 
+`npm run build:server` writes `dist/server/main.mjs` (the server) and `dist/server/child-entry.mjs` (the background-job child): ES modules with source maps, everything pure JavaScript bundled, and only the packages in `server/externals.json` left to load from `node_modules`, each with its reason. `npm start` runs the build and needs `npm run build` first.
+
 ### Building the release tarball
 
 ```bash
@@ -348,9 +281,7 @@ npm run build:standalone          # -> quilltap-standalone-<version>.tar.gz in t
 node scripts/check-standalone-start.mjs
 ```
 
-`npm run build` and `npm run build:standalone` run `next build`, which replaces `.next/`: stop `npm run dev` in this checkout first, and delete `.next/` before starting it again.
-
-One tree ships everywhere. `scripts/stage-standalone.mjs` assembles it in `dist/standalone/`: Next's standalone output for the React pages, the Angular app (`dist/web/`, as `web/`), `dist/server/`, a `server.js` that imports `dist/server/main.mjs` (`scripts/standalone-server-bootstrap.js`), the packages of `server/externals.json` from a production install made in a temporary folder, and what the server reads from its working directory (the plugins, `help/`, the bundled themes, `first-startup/`, the changelog and release notes). `public/` ships inside `web/` and not on its own. The tarball is that tree; both Dockerfiles copy it and add the image's own native packages. It holds no `better-sqlite3` and no `sharp` or canvas binaries: the launcher and the desktop shell supply their own. It holds no source maps either: `npm run build` writes them to `dist/server/`, and the staging leaves them behind. Rules: [The shipped tree](rules/platform.md#the-shipped-tree).
+One tree ships everywhere. `scripts/stage-standalone.mjs` assembles it in `dist/standalone/`: the Angular app (`dist/web/`, as `web/`), `dist/server/`, a `server.js` that imports `dist/server/main.mjs` (`scripts/standalone-server-bootstrap.js`), the packages of `server/externals.json` from a production install made in a temporary folder, and what the server reads from its working directory (the plugins, `help/`, the bundled themes, `first-startup/`, the changelog and release notes). `public/` ships inside `web/` and not on its own. The tarball is that tree; both Dockerfiles copy it and add the image's own native packages. It holds no `better-sqlite3` and no `sharp` or canvas binaries: the launcher and the desktop shell supply their own. It holds no source maps either: `npm run build` writes them to `dist/server/`, and the staging leaves them behind. Rules: [The shipped tree](rules/platform.md#the-shipped-tree).
 
 The start check runs on macOS and Linux and needs npm, the network and the `zip` command. It works in a temporary folder with a home of its own, on a free port of 127.0.0.1, never touches your instances, and removes what it made; `--keep` leaves the folder, logs included. CI runs it on every push and pull request (the **Start check** job). The release workflow runs it on the very tarball it is about to ship, and nothing is published (Docker Hub, the GitHub release, npm) until it has passed.
 
@@ -378,8 +309,8 @@ utility families (`qt-bg-`, `qt-text-`, `qt-border-`, `qt-shadow-`) plus any
 on hover" but an undefined class name, since Tailwind generates variants only for
 utilities it knows about and anything declared inside `@layer utilities` is
 invisible to it. Every state form has to be written out by hand in
-`app/styles/qt-components/_utilities.css`. A bare class in `app/` or
-`components/` markup (`qt-card` and friends) must be defined by the app's CSS (a
+`web/src/styles/qt-components/_utilities.css`. A bare class in the app's
+markup (`qt-card` and friends) must be defined by the app's CSS (a
 `::highlight(qt-…)` name counts), be a catalogued theme hook or state class
 (`lib/themes/hooks/`), or be listed in the script's `MARKERS` with a reason — an
 anchor with no look of its own. A marker that is no longer written, or has since
@@ -387,7 +318,7 @@ been defined or catalogued, fails too. The script reads the hook catalogue, so i
 runs under `tsx`. `lint:fix` does not run this check — use `npm run lint` before
 committing.
 
-`npm run lint` also runs the remaining project gates: `check-css-vars.mjs`, the four theme checks (`check-theme-hooks.ts`, `check-theme-variables.ts`, `check-theme-references.ts`, `check-theme-contrast.ts --check`), and two staleness checks for generated CLI files (`build-cli-theme-engine.mjs --check`, `build-cli-migrations.mjs --check`). When the last two fail, rebuild with `npm run build:cli-theme-engine` or `npm run build:cli-migrations`.
+`npm run lint` also runs the remaining project gates: `check-css-vars.mjs`, the four theme checks (`check-theme-hooks.ts`, `check-theme-variables.ts`, `check-theme-references.ts`, `check-theme-contrast.ts --check`), the staleness checks of the generated files (the CLI's bundles, the icon CSS, the API reference, the route table, the shortcuts help page and the rest; each failure names the command that rebuilds it), and the Angular app's own gates (`npm run lint:web`: accessible names, the modal shell, end-to-end selectors). The full list is in [workflow.md](rules/workflow.md#gates).
 
 ### Building Plugins
 
@@ -447,7 +378,7 @@ Schemas drift fast and there are 30+ tables across these three databases, so the
 - **background_jobs / embedding_status** — Prospero job queue
 - **tfidf_vocabularies** — TF-IDF search vocabularies (memory vectors live on `memories.embedding`)
 - **plugin_configs / instance_settings / migrations_state / migrations_metadata** — instance plumbing
-- **help_docs** — built MessagePack help index
+- **help_docs** — the help pages, synced from `help/` at start-up (`lib/help/help-doc-sync.ts`)
 
 The SQLite database file location depends on platform:
 
@@ -546,7 +477,7 @@ Walk this before every release. In Claude Code, `/release-checklist` walks it: a
     - [API Documentation](API.md)
     - [Developer Documentation](DEVELOPMENT.md)
     - [Claude instructions](../../CLAUDE.md) and the [developer rules](rules/README.md) it points at
-    - [About Page](../../app/about/AboutView.tsx)
+    - [About Page](../../web/src/app/surfaces/about/about-view.ts)
 18. **release-notes** — Write the [release notes for this release](../releases/), or bring an existing draft up to date. They **MUST EXIST FOR PRODUCTION RELEASE** and must match the version number in package.json exactly, or the version we are going to release at any rate
 19. Run the **verify** step again if anything but docs changed after it, and review what is still open.
 
@@ -561,7 +492,7 @@ Version fields (root `package.json`, `packages/quilltap/package.json` and the RE
 ## Testing Your Changes
 
 1. Check for TypeScript errors: `npx tsc` and `npm run typecheck:tests`
-2. Run relevant tests: `npm run test:unit` and `npm run test:integration`
+2. Run relevant tests: `npm run test:unit` and `npm run test:integration`; for the Angular app, `npm run build:web` and `npm run test:web`
 3. Test the UI manually at `http://localhost:3000`
 4. Check application logs in `logs/combined.log`
 
@@ -571,7 +502,7 @@ Version fields (root `package.json`, `packages/quilltap/package.json` and the RE
 2. Fork the repository
 3. Create a feature branch
 4. Make your changes, recording them in [docs/CHANGELOG.md](../CHANGELOG.md) (plain English) and documenting anything user-visible in `help/*.md`
-5. Run `npx tsc`, `npm run typecheck:tests`, `npm run lint`, `npm run test:unit` and `npm run test:integration`
+5. Run `npx tsc`, `npm run typecheck:tests`, `npm run lint`, `npm run test:unit` and `npm run test:integration`, and for a change to the Angular app `npm run build:web` and `npm run test:web`
 6. Submit a [pull request](https://github.com/foundry-9/quilltap-server/pulls) against `main`
 
 ### Reporting bugs

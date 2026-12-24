@@ -3,11 +3,11 @@ import { DestroyRef, effect, inject, signal, untracked, type Signal } from '@ang
 import { DAY_GRANULARITY_MS, __resetNowTickersForTests, nowSnapshot, subscribeNow } from '@/lib/ui/now-ticker';
 
 // The tickers (one timer per granularity, boundary-aligned, paused in a hidden
-// tab) live in `lib/ui/now-ticker.ts`, shared with the React UI.
+// tab) live in `lib/ui/now-ticker.ts`.
 export { DAY_GRANULARITY_MS, __resetNowTickersForTests };
 
 /**
- * The shared clock: the port of `useNow` (`hooks/useNow.ts`).
+ * The shared clock.
  *
  * Relative timestamps ("4m ago", "Yesterday") go stale for a reason that has
  * nothing to do with the server: the *client's* clock advanced. Nothing else

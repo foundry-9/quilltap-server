@@ -58,13 +58,12 @@ const mimeTypesByProvider = (rows: ProviderAttachmentRow[]): Map<string, string[
 
 /**
  * The AI Wizard's state: the model, what the physical description is drawn
- * from, the fields asked for, and the run. The port of `useAIWizard`
- * (`components/characters/ai-wizard/hooks/useAIWizard.ts`). Provided by
- * `qt-ai-wizard-modal`, so it lasts as long as the dialog; its steps inject it.
+ * from, the fields asked for, and the run. Provided by `qt-ai-wizard-modal`, so
+ * it lasts as long as the dialog; its steps inject it.
  *
- * Two things differ from React on purpose (`v5-0-cutover.md` §9, L12):
- * choosing to skip the physical description also takes it off the list of
- * fields, and closing the dialog's tab stops the run.
+ * Choosing to skip the physical description also takes it off the list of
+ * fields, and closing the dialog's tab stops the run (`v5-0-cutover.md` §9,
+ * L12).
  */
 @Injectable()
 export class AiWizardStore {

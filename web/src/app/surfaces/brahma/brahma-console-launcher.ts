@@ -6,10 +6,9 @@ import { Icon } from '../../ui/icon';
 import { FloatingConsoleState } from './floating-console-state';
 
 /**
- * The Console's button, at the bottom left of the window above every dialog.
- * It shows and hides the floating Console, and is never disabled: with no
- * engine to be had, the Console says so. The port of `BrahmaConsoleLauncher`
- * (`components/brahma-console/BrahmaConsoleLauncher.tsx`).
+ * The Console's button, at the bottom left of the window above every dialog. It
+ * shows and hides the floating Console, and is never disabled: with no engine
+ * to be had, the Console says so.
  */
 @Component({
   selector: 'qt-brahma-console-launcher',

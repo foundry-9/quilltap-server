@@ -28,10 +28,8 @@ const JSON_HEADERS = { 'Content-Type': 'application/json' };
 let nextManagerId = 0;
 
 /**
- * What a provider's own server keeps in its cache, and the levers to change
- * it: send for a model, load it, unload it, delete it. The port of
- * `ModelManagerModal`
- * (`components/settings/connection-profiles/ModelManagerModal.tsx`).
+ * What a provider's own server keeps in its cache, and the levers to change it:
+ * send for a model, load it, unload it, delete it.
  *
  * Only a provider whose plugin manages models offers this (llama.cpp in
  * router mode; the provider listing's `managesModels`). Everything goes
@@ -48,7 +46,7 @@ let nextManagerId = 0;
   imports: [Modal, ModalFooter, Spinner],
   host: { class: 'contents' },
   template: `
-    <!-- A half-typed model name is not guarded: React's dialog closes over it. -->
+    <!-- A half-typed model name is not guarded: the dialog closes over it. -->
     <qt-modal
       [title]="providerName() + ': Models in Residence'"
       subtitle="What this server keeps on its shelves, and what it has in hand at present."

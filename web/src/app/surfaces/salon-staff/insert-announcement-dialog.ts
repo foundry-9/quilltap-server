@@ -56,7 +56,7 @@ interface ProfileRow {
  * An announcement of the operator's own: signed by the Staff, by a character
  * who is not here (in their own words, if a model is asked to put it so), by
  * anybody at all, or by nobody, as established fact. It is for everyone unless
- * somebody is ticked. The port of `InsertAnnouncementDialog`.
+ * somebody is ticked.
  */
 @Component({
   selector: 'qt-insert-announcement-dialog',

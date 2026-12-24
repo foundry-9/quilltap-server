@@ -1,10 +1,9 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, input, type OnInit } from '@angular/core';
 
 /**
- * Something the Salon owns, drawn in another tab's element: the port of the
- * `createPortal` calls in `SalonModePanes`. It moves itself before its content
- * is drawn, so a terminal in it opens where it will stay; it is removed by
- * hand, since it no longer sits where Angular made it.
+ * Something the Salon owns, drawn in another tab's element. It moves itself
+ * before its content is drawn, so a terminal in it opens where it will stay; it
+ * is removed by hand, since it no longer sits where Angular made it.
  */
 @Component({
   selector: 'qt-portal-pane',

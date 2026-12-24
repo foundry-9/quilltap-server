@@ -1,6 +1,5 @@
 /**
  * `injectPlugins`: the one read of the plugin registry (`GET /api/v1/plugins`).
- * The port of `lib/hooks/use-plugins.ts`.
  *
  * The response carries the plugin rows, the registry's stats and its load
  * errors, so the function keeps the envelope and callers narrow with `select`.

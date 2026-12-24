@@ -3,8 +3,8 @@ import { ChangeDetectionStrategy, Component, ElementRef, effect, input, viewChil
 import { sanitizeDocxNodes } from '@/lib/library/sanitize-docx';
 
 /**
- * A `.docx` read-only, from the server's HTML rendering of it: the port of
- * `FilePreviewDocx`. The HTML is sanitised here before any of it is placed.
+ * A `.docx` read-only, from the server's HTML rendering of it. The HTML is
+ * sanitised here before any of it is placed.
  */
 @Component({
   selector: 'qt-file-preview-docx',

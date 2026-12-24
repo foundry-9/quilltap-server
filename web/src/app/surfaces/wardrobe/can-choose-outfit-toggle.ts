@@ -2,9 +2,8 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
 
 /**
  * The "let this character choose their opening outfit" card of the character
- * page's Wardrobe section: the port of `CanChooseOutfitToggle`
- * (`components/wardrobe/CanChooseOutfitToggle.tsx`). It only draws the
- * switch; the page that owns the character keeps the flag.
+ * page's Wardrobe section. It only draws the switch; the page that owns the
+ * character keeps the flag.
  */
 @Component({
   selector: 'qt-can-choose-outfit-toggle',

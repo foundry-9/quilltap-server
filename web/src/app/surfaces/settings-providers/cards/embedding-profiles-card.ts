@@ -56,10 +56,8 @@ export class QueuedNotice {
 
 /**
  * The Embedding Profiles card ("By kind"): the list, and re-embedding what is
- * stored against the default profile. The port of `EmbeddingProfilesTab`,
- * `ProfileList` and `useEmbeddingProfiles`
- * (`components/settings/embedding-profiles/`). A profile opens in the shared
- * profile editor.
+ * stored against the default profile. A profile opens in the shared profile
+ * editor.
  */
 @Component({
   selector: 'qt-embedding-profiles-card',
@@ -98,7 +96,7 @@ export class QueuedNotice {
           <div class="space-y-4">
             @for (operation of [deleter, work.everything, work.reapply, work.mismatched]; track $index) {
               @if (operation.error(); as message) {
-                <!-- React's Retry here only puts the message away. -->
+                <!-- Retry here only puts the message away. -->
                 <div><qt-error-alert [message]="message" retryable (retried)="operation.clearError()" /></div>
               }
             }

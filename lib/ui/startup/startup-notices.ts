@@ -9,9 +9,6 @@ import { getErrorMessage } from '@/lib/error-utils';
  * render first. When the server is not ready yet, or has nothing to report,
  * nothing is shown and nothing is marked.
  *
- * Shared by React's notifiers (`components/startup/`) and the Angular app's
- * (5.0 port).
- *
  * @module lib/ui/startup/startup-notices
  */
 

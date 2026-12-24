@@ -15,11 +15,10 @@ export interface ProfileDraft<T extends object> {
 export type SetField<T extends object> = ProfileDraft<T>['setField'];
 
 /**
- * A draft of what `opening` makes, once: the port of `useProfileDraft`
- * (`components/profiles/use-profile-draft.ts`). The editor is mounted per
- * opening, and its opening value already carries anything chosen for the
- * person on the way in (a provider from a card, the only key a provider has),
- * so those are not changes; a list that is read again later changes nothing.
+ * A draft of what `opening` makes, once. The editor is mounted per opening, and
+ * its opening value already carries anything chosen for the person on the way
+ * in (a provider from a card, the only key a provider has), so those are not
+ * changes; a list that is read again later changes nothing.
  *
  * `opening` runs the first time the draft is read, so it may read the
  * editor's required inputs.

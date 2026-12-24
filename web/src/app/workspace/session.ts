@@ -2,7 +2,7 @@ import { Injectable, computed, inject, type Signal } from '@angular/core';
 
 import { SessionService } from '../startup/session.service';
 
-/** Where the session stands: React's `SessionStatus`. */
+/** Where the session stands. */
 export type WorkspaceSessionStatus = 'loading' | 'authenticated' | 'unauthenticated';
 
 /** The session's user, as the rail's profile button reads it. */
@@ -13,10 +13,9 @@ export interface WorkspaceSessionUser {
 }
 
 /**
- * What the workspace needs of the session (React's `useSession()`,
- * `components/providers/session-provider.tsx`): whether there is one, the
- * instance's workspace scope id (the saved layout is keyed by it, #663), and
- * the user for the profile button.
+ * What the workspace needs of the session: whether there is one, the instance's
+ * workspace scope id (the saved layout is keyed by it, #663), and the user for
+ * the profile button.
  *
  * The session itself is start-up's (`SessionService`, phase A5), the only
  * caller of `GET /api/v1/session`; this class is the workspace's narrow view

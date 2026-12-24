@@ -6,8 +6,7 @@ import { Icon } from '../../../ui/icon';
 import { SpecimenElement, SpecimenGroup, SpecimenTemplate } from '../specimen';
 
 /**
- * Specimens: the character page, dialogs and settings. The port of
- * `components/theme-specimens/specimens/pages.tsx`.
+ * Specimens: the character page, dialogs and settings.
  *
  * The settings card is the real `qt-collapsible-card` (it renders from
  * inputs); each `data-card` value is drawn as markup, since the real card

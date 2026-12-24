@@ -15,10 +15,8 @@ import { SlotBadge, SlotCheckboxGroup } from '../slot-ui';
 /**
  * The outfit half of the item editor: the slots its components cover, what is
  * in it now, the searchable list of what may be bundled (grouped by slot), and
- * whether it clears its slots when worn. The port of
- * `WardrobeComponentPicker`
- * (`components/wardrobe/wardrobe-item-editor/WardrobeComponentPicker.tsx`).
- * The editor owns the draft; this keeps only which groups are folded.
+ * whether it clears its slots when worn. The editor owns the draft; this keeps
+ * only which groups are folded.
  */
 @Component({
   selector: 'qt-wardrobe-component-picker',

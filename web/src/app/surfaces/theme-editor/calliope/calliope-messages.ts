@@ -46,13 +46,11 @@ function rowOf(message: CalliopeMessage, proposals: ReadonlyMap<string, Proposal
 const MESSAGE_CLASSES = 'qt-chat-message-content qt-prose prose prose-sm qt-prose-auto message-content';
 
 /**
- * Calliope's side of the conversation and the author's: the author's
- * messages, her answers (reasoning above, prose below, in the shared
- * help-chat bubbles), a quiet line for each tool she used, and a proposal
- * card where she proposed. A proposal the engine refused is a quiet line too:
- * the author is never shown it as a proposal. The port of `CalliopeMessages`
- * (`components/theme-editor/calliope/CalliopeMessages.tsx`); the proposal's
- * card is the caller's template.
+ * Calliope's side of the conversation and the author's: the author's messages,
+ * her answers (reasoning above, prose below, in the shared help-chat bubbles),
+ * a quiet line for each tool she used, and a proposal card where she proposed.
+ * A proposal the engine refused is a quiet line too: the author is never shown
+ * it as a proposal. The proposal's card is the caller's template.
  */
 @Component({
   selector: 'qt-calliope-messages',

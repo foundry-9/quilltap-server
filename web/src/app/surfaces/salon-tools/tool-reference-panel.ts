@@ -4,7 +4,7 @@ import { referenceRows, type CustomTool } from '@/lib/ui/custom-tools/run-dialog
 
 import { Icon } from '../../ui/icon';
 
-/** Names as inline code, one after another (`CodeList` in React). */
+/** Names as inline code, one after another. */
 @Component({
   selector: 'qt-code-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -16,10 +16,9 @@ export class CodeList {
 }
 
 /**
- * What a custom tool quotes, reads and may write, and whose words those are:
- * the port of `ToolReferencePanel` (`components/chat/CustomToolRunDialog.tsx`).
- * It names the vocabulary and never the odds, which the server does not send.
- * A tool that quotes and writes nothing has no panel.
+ * What a custom tool quotes, reads and may write, and whose words those are. It
+ * names the vocabulary and never the odds, which the server does not send. A
+ * tool that quotes and writes nothing has no panel.
  */
 @Component({
   selector: 'qt-tool-reference-panel',

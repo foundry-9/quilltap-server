@@ -12,8 +12,7 @@ import { jobStatusColor } from './job-status';
 
 /**
  * The Tasks Queue's Job Details dialog: status, lane, attempts, schedule, the
- * last error and the job's parameters, with Close and Delete Job. The port of
- * `TaskDetails` (`components/tools/tasks-queue/TaskDetails.tsx`).
+ * last error and the job's parameters, with Close and Delete Job.
  *
  * Mount it with `@if`, as the card does: it is drawn only while a job is
  * selected.

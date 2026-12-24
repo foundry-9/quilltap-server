@@ -1,8 +1,5 @@
 /**
  * What the auto-lock shares between the browser's tabs, and its timings.
- * Shared by React's `AutoLockProvider`
- * (`components/providers/auto-lock-provider.tsx`) and the Angular app's
- * auto-lock (5.0 port).
  *
  * @module lib/ui/startup/auto-lock
  */

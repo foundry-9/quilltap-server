@@ -1,7 +1,6 @@
 /**
  * The state editor's four tiers: what the server answers for each, and the
- * query key and addresses each is read, saved and reset by. Pure; both UIs'
- * editors use it (5.0 port).
+ * query key and addresses each is read, saved and reset by. Pure.
  *
  * @module lib/ui/state-editor
  */

@@ -8,8 +8,7 @@ import { Modal } from '../../ui/modal';
 import { ImageGenerationDoor, type ImageGenerationRequest } from './doors';
 
 /**
- * Add a picture: a file, a web address, or one generated with AI. The port of
- * `ImageUploadDialog` (`components/images/image-upload-dialog.tsx`).
+ * Add a picture: a file, a web address, or one generated with AI.
  *
  * `succeeded` carries the stored pictures' link ids: one for an upload or an
  * import, one per picture generated. Generating is a dialog of its own, opened
@@ -21,7 +20,7 @@ import { ImageGenerationDoor, type ImageGenerationRequest } from './doors';
   imports: [Modal],
   host: { class: 'contents' },
   template: `
-    <!-- A chosen file or a pasted address is not guarded: React's dialog does not guard it either. -->
+    <!-- A chosen file or a pasted address is not guarded. -->
     <qt-modal
       [open]="open() && !generating()"
       (closed)="close()"

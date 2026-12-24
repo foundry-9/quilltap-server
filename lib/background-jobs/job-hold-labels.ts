@@ -1,9 +1,7 @@
 /**
  * What a held job reads as in the Tasks Queue's Job Details dialog.
  *
- * Moved from `components/tools/tasks-queue/TaskDetails.tsx` (5.0 port, A6), so
- * the React dialog and the Angular one share the wording. Client-safe:
- * imports nothing but a type.
+ * Client-safe: imports nothing but a type.
  *
  * @module lib/background-jobs/job-hold-labels
  */

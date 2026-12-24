@@ -45,9 +45,7 @@ export class LogText {
 
 /**
  * One face of a logged model call: what was asked, what came back, or what it
- * used. The ports of `RequestTab`, `ResponseTab` and `UsageTab`
- * (`components/chat/LLMInspectorEntry.tsx`), for the Inspector and the log
- * viewer both.
+ * used.
  */
 @Component({
   selector: 'qt-log-details',

@@ -43,10 +43,9 @@ const NO_ROWS: never[] = [];
 
 /**
  * One opening of a profile editor: reads the lists the editor works from (the
- * provider catalogue, read again on every opening; the stored keys; the kind's
- * own profiles), waits until each has answered or failed, and mounts the
- * kind's editor. A providers read that failed reaches the editor as its error
- * with Retry. The port of `ProfileEditor` (`components/profiles/ProfileEditor.tsx`).
+ * provider catalogue, read again on every opening; the stored keys; the kind's own
+ * profiles), waits until each has answered or failed, and mounts the kind's editor.
+ * A providers read that failed reaches the editor as its error with Retry.
  */
 @Component({
   selector: 'qt-profile-editor',

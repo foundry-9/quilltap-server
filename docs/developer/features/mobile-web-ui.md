@@ -1,6 +1,6 @@
 # Feature: Quilltap on phones and tablets — the mobile web interface
 
-**Status:** Designed 2026-12-16 for 4.20-dev or later. Not built. Tracked by [#710](https://github.com/foundry-9/quilltap-server/issues/710). The owner answered the four questions that shape it the same day; they are the first [decisions of record](#decisions-of-record). The choices made in writing it are listed after them, each with the phase it must be overruled before. **On 2026-12-21 the owner put this set behind [Quilltap 5.0](v5-0.md) (decision D9):** it is built in the Angular app after 5.0.0 ships. Everything below names React components, hooks and files; re-read it against the Angular app before starting, and treat the design as standing and the file names as stale.
+**Status:** Designed 2026-12-16 for 4.20-dev or later. Not built. Tracked by [#710](https://github.com/foundry-9/quilltap-server/issues/710). The owner answered the four questions that shape it the same day; they are the first [decisions of record](#decisions-of-record). The choices made in writing it are listed after them, each with the phase it must be overruled before. **On 2026-12-21 the owner put this set behind [Quilltap 5.0](v5-0.md) (decision D9):** it is built in the Angular app after 5.0.0 ships. **Re-read every file of the set against the Angular app before starting.** The design stands; the React components, hooks and files it names were deleted in 5.0, and [the doors in the Angular app](#the-doors-in-the-angular-app) gives their new names.
 
 A phone or a tablet reaches Quilltap only as a web page in a browser. There is no native app and none is planned. This set of specs designs that web page for touch screens of every size:
 
@@ -8,7 +8,7 @@ A phone or a tablet reaches Quilltap only as a web page in a browser. There is n
 - **A tablet gets everything.** Every surface works by touch at tablet widths, with the desktop's rail and tab strip.
 - **It can be installed** to the home screen and then runs without browser chrome. It still needs the server; nothing works offline.
 
-The 4.17 refactor built the first narrow layout ([refactor-4-17-workspace-navigation.md](complete/refactor-4-17-workspace-navigation.md) §5.5, bug #473): below 640 pixels the rail is a drawer, a split workspace shows one pane at a time, and a chat stacks its message rows and folds the composer's tools into a sheet. That work made a chat usable at 375 pixels. This set starts from it and keeps its doors (`NARROW_MAX_WIDTH`, `useNarrowLayout()`, `_narrow.css`, the `qt-salon` container query).
+The 4.17 refactor built the first narrow layout ([refactor-4-17-workspace-navigation.md](complete/refactor-4-17-workspace-navigation.md) §5.5, bug #473): below 640 pixels the rail is a drawer, a split workspace shows one pane at a time, and a chat stacks its message rows and folds the composer's tools into a sheet. That work made a chat usable at 375 pixels. This set starts from it and keeps its doors (`NARROW_MAX_WIDTH`, `injectNarrowLayout()`, `_narrow.css`, the `qt-salon` container query).
 
 ## The set
 
@@ -19,6 +19,42 @@ The 4.17 refactor built the first narrow layout ([refactor-4-17-workspace-naviga
 | 2 | [mobile-web-ui-phone-shell.md](mobile-web-ui-phone-shell.md) | The phone's shell: the bar, tab actions and the More sheet, the tab switcher, the drawer, support levels and the note, Back, installing to the home screen | S1–S6 |
 | 3 | [mobile-web-ui-phone-screens.md](mobile-web-ui-phone-screens.md) | The phone's screens: the Chats list and New Chat, the chat, documents, characters, photos and files, Help, search, the Console, unlock | P1–P7 |
 | 4 | [mobile-web-ui-tablet.md](mobile-web-ui-tablet.md) | Tablets: the shell at medium width, the chat by touch, then every other surface: characters and objects, the library and documents, settings and setup, the studio tools | T1–T6 |
+
+## The doors in the Angular app
+
+Written 2026-12-24, when the React app had gone. Paths are under `web/src/app/` unless they start elsewhere. `lib/` modules the set names keep their place. This table renames; it does not re-survey: whether each finding below still holds in the Angular app is the first thing to check.
+
+| The set says | In the Angular app |
+|---|---|
+| `useNarrowLayout()` | `injectNarrowLayout()`, `ui/narrow-layout.ts` |
+| `NarrowLayoutProvider` | `keepAppHeight()`, `workspace/app-height.ts` |
+| `NarrowMenuButton`, the narrow drawer | `workspace/narrow-drawer.ts` |
+| `app/styles/…` (`_narrow.css` and its neighbours) | `web/src/styles/…` |
+| `app/globals.css` | `web/src/styles.css` |
+| `app/layout.tsx`: the `viewport` export, the page's metadata | the `<meta>` and `<link>` tags of `web/src/index.html` |
+| `app/icon.svg` | `public/icon.svg` |
+| `app/manifest.ts` | nothing generates a manifest; one would be a static file under `public/`, linked from `web/src/index.html` |
+| `BaseModal`, `WizardModal` | `<qt-modal>`, `<qt-wizard-modal>` (`ui/`) |
+| `useDialogPlacement`, `pane-dialog-layer.tsx` | `injectDialogPlacement`, `ui/dialog-layer.ts` |
+| `useFixedMenu` | `fixedMenu`, `ui/fixed-menu.ts` |
+| `MenuPortal` (typeahead menus) | `editor/typeahead/menu-host.ts`, `ui/typeahead-menu.ts` |
+| `FloatingDialog`, `SlideOverPanel`, `Tooltip`, `DeleteConfirmPopover`, `SegmentedRadioGroup` | the `qt-` element of the same name in `ui/` |
+| `lib/toast.tsx` | `ToastService`, `ui/toast.service.ts` |
+| `useShare`, `useClickOutside`, `useCopyToClipboard`, `usePersistentState` | `ShareService`, `clickOutside`, `copyToClipboard`, `persistentState` (`ui/`) |
+| `TouchReturnProvider` | `TouchReturnSetting`, `editor/touch-return.ts` |
+| `WorkspaceHost`, `TabStrip`, `TabView`, `WorkspaceDivider`, `WorkspaceAddress` | the file of the same name in `workspace/` |
+| `PageToolbar`, `usePageToolbar`, `tab-toolbar.tsx` | `workspace/page-toolbar.ts`; a tab fills it with `qtTabToolbarLeft` and `qtTabToolbarRight` (`workspace/tab-toolbar.ts`) |
+| `WorkspaceLinkInterceptor` | `interceptWorkspaceLinks`, `workspace/workspace-link-interceptor.ts` |
+| `nav-flyout.tsx`, `nav-rail-context.tsx`, `search-bar.tsx`, `content-width-provider.tsx`, the footer, the status badges | `workspace/nav-flyout.ts`, `nav-rail.service.ts`, `search/search-bar.ts`, `content-width.ts`, `footer.ts`, `queue-status-badges.ts`, `autonomous-room-badges.ts` |
+| `SalonView`, `ChatComposer`, `VirtualizedMessageList`, `MessageActionBar`, `useAutoScroll` | `surfaces/salon/view.ts`, `composer.ts`, `transcript.ts`, `message-action-bar.ts`, `auto-scroll.ts` |
+| `ChatSidebar` and the participant cards | `surfaces/salon-room/` |
+| `ImageModal`, `FullScreenImageViewer`, `ImageDetailModal`, `useImageNavigation` | `surfaces/salon/image-modal.ts`; `surfaces/library/full-screen-image-viewer.ts`, `image-detail-modal.ts`, `image-navigation.ts` |
+| the chat list and New Chat | `surfaces/salon-list/`, `surfaces/new-chat/` |
+| `LibraryBrowser`, `DocumentViewer`, `DocumentRow`, `DocumentTile`, `MarkdownDocumentView` | `surfaces/library/` |
+| `DocumentPane`, `StandaloneDocumentView`, `DiagramLightbox` | `surfaces/document/document-pane.ts`, `surfaces/document-standalone/`, `surfaces/document/diagrams/diagram-lightbox.ts` |
+| `ItemActionMenu`, `FolderBrowserShell`, `ItemControlDialogShell` and the item browsers | `surfaces/item-browser/` |
+| the character list and page, `EntityTabs` | `surfaces/aurora/`, `surfaces/character/`, `workspace/entity-tabs.ts` |
+| Help, the Console, terminals | `surfaces/help/`, `surfaces/brahma/`, `surfaces/terminal/` |
 
 ## Vocabulary
 

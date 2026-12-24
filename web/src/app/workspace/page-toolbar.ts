@@ -10,12 +10,9 @@ import { WorkspaceToolbar } from './tab-toolbar';
 
 /**
  * The top toolbar: the search bar in the middle, the activity chips and the
- * width toggle on the right, and on either side whatever the tab in front
- * placed there. The port of `PageToolbar` (`components/layout/page-toolbar.tsx`)
- * with the workspace's bridge (`WorkspaceToolbarBridge`,
- * `components/workspace/tab-toolbar.tsx`) folded in: every tab keeps its own
- * toolbar content in {@link WorkspaceToolbar}, and this draws the content of
- * the focused pane's active tab.
+ * width toggle on the right, and on either side whatever the tab in front placed
+ * there. Every tab keeps its own toolbar content in {@link WorkspaceToolbar},
+ * and this draws the content of the focused pane's active tab.
  *
  * On a narrow viewport the left group starts with the Menu button that opens
  * the rail's drawer; it belongs to this one toolbar, not to any tab.

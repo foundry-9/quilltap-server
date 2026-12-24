@@ -19,8 +19,7 @@ import { ChatDocumentOpener, ChatImageViewer } from './doors';
 const NOWHERE: QtapTargetResolution = { exists: false, kind: 'other' };
 
 /**
- * Finds and opens what a `qtap://` address names: the port of
- * `QtapLinkProvider` (`components/providers/qtap-link-provider.tsx`).
+ * Finds and opens what a `qtap://` address names.
  *
  * The chat a link belongs to is the tab it is drawn in, and nothing else
  * (#248): a link in a Salon opens in that chat, one anywhere else opens

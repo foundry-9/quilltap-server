@@ -20,10 +20,9 @@ import { SECTION_CARD } from '../section-card';
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * Appearance, *What do they look like, and what do they wear?*: the photos,
- * the physical description, the depiction guidelines, and a card for each of
- * their shelves (wardrobe, inventory, atlas, disguises). The port of
- * `AppearanceSection` (`app/aurora/[id]/sections/AppearanceSection.tsx`).
+ * Appearance, *What do they look like, and what do they wear?*: the photos, the
+ * physical description, the depiction guidelines, and a card for each of their
+ * shelves (wardrobe, inventory, atlas, disguises).
  */
 @Component({
   selector: 'qt-character-appearance-section',

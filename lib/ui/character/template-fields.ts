@@ -1,8 +1,6 @@
 /**
  * `{{char}}` and `{{user}}` over a character's fields: which fields take part,
- * counting, and replacing both ways. Moved as it was from
- * `components/characters/TemplateHighlighter.tsx` (5.0 port, L11), which
- * re-exports it; shared by both UIs.
+ * counting, and replacing both ways.
  *
  * @module lib/ui/character/template-fields
  */

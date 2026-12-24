@@ -6,12 +6,10 @@ import { Modal, ModalTitle } from '../../ui/modal';
 import { DirectoryPicker } from './directory-picker';
 
 /**
- * Asks which folder a database-backed store is written out to: the port of
- * `DeconvertToFilesystemDialog`
- * (`app/scriptorium/components/DeconvertToFilesystemDialog.tsx`).
+ * Asks which folder a database-backed store is written out to.
  *
- * Kept mounted and shown while it has a store, as React keeps it, so the
- * folder last typed is still there at the next opening.
+ * Kept mounted and shown while it has a store, so the folder last typed is
+ * still there at the next opening.
  */
 @Component({
   selector: 'qt-deconvert-store-dialog',
@@ -20,7 +18,7 @@ import { DirectoryPicker } from './directory-picker';
   host: { class: 'contents' },
   template: `
     @if (store(); as current) {
-      <!-- React does not guard this dialog's words: Escape closes it unasked. -->
+      <!-- The words are not guarded: Escape closes the dialog unasked. -->
       <qt-modal
         dialogClass="p-6"
         bodyClass="overflow-y-auto"

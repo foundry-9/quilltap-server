@@ -10,10 +10,9 @@ import { EMPTY_COMPILED, compileRules } from '@/lib/text-replacement/rules';
 export const TEXT_REPLACEMENT_RULES_URL = '/api/v1/settings/text-replacements';
 
 /**
- * The operator's text-replacement rules, and the same rules compiled for
- * lookup (`compileRules`): the port of `useTextReplacementRules`
- * (`lib/text-replacement/useTextReplacementRules.ts`). Until they load
- * `compiled` is empty, so an editor's plugin does nothing.
+ * The operator's text-replacement rules, and the same rules compiled for lookup
+ * (`compileRules`). Until they load `compiled` is empty, so an editor's plugin
+ * does nothing.
  *
  * A write invalidates `queryKeys.settings.textReplacements`. Call it in an
  * injection context.

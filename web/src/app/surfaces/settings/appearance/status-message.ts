@@ -9,8 +9,7 @@ export interface Status {
 }
 
 /**
- * The line that says how the last errand went, until it is dismissed: the
- * alert React writes out twice, in `ThemeSelector.tsx` and `ThemeBrowser.tsx`.
+ * The line that says how the last errand went, until it is dismissed.
  */
 @Component({
   selector: 'qt-theme-status',

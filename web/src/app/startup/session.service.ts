@@ -28,8 +28,7 @@ export const SESSION_RETRY_MS = 5000;
 const SESSION_URL = '/api/v1/session';
 
 /**
- * The session: the port of `CustomSessionProvider` and `useSession`
- * (`components/providers/session-provider.tsx`).
+ * The session.
  *
  * A Quilltap instance has one user and no login, so the session route always
  * answers with that user once the instance is ready. The route answers 503

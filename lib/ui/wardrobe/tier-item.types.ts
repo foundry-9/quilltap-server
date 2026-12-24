@@ -1,5 +1,5 @@
 /**
- * An item as the wardrobe UI lists it. Shared by both UIs.
+ * An item as the wardrobe UI lists it.
  *
  * @module lib/ui/wardrobe/tier-item.types
  */

@@ -9,7 +9,6 @@ import { configureQueryTestBed, createTestQueryClient, jsonResponse } from '../.
 import { OutfitHistoryTab } from './outfit-history-tab';
 import { BARE, button, buttons, person, wardrobeFetch } from './wardrobe-fixtures';
 
-// Mirrors `components/wardrobe/__tests__/outfit-history-tab.test.tsx`.
 
 const entry = (index: number, fields: Partial<OutfitHistoryEntry>): OutfitHistoryEntry =>
   ({

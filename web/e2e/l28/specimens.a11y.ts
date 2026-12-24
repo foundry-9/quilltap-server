@@ -10,8 +10,8 @@ import { audit, type KnownFinding } from '../support/axe';
 import { expect, test } from '../support/harness';
 
 /**
- * Each is in the markup of a specimen: a part of the app
- * drawn out of its place. React's specimens are frozen (decision D16), so they
+ * Each is in the markup of a specimen: a part of the app drawn out of its
+ * place. The specimens' markup was carried over from the old React UI, so these
  * are recorded and reported, not fixed.
  */
 const KNOWN: readonly KnownFinding[] = [

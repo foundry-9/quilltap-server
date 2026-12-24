@@ -4,13 +4,12 @@ import type { PromptFieldHint } from '@/lib/ui/prompt-fields/field-hints';
 
 /**
  * The header of a prompt-bearing field: the label line, the helper paragraph
- * and a worked example in the field's correct form of address. The port of
- * `PromptFieldLabel` (`components/prompt-fields/PromptFieldLabel.tsx`).
+ * and a worked example in the field's correct form of address.
  *
  * It draws the header only and goes above any input. The words come from
- * `PROMPT_FIELD_HINTS` (`lib/ui/prompt-fields/field-hints.ts`), shared with
- * React; pass a `hint`, or override single pieces. Controls for the label
- * row's right end are the content.
+ * `PROMPT_FIELD_HINTS` (`lib/ui/prompt-fields/field-hints.ts`); pass a `hint`,
+ * or override single pieces. Controls for the label row's right end are the
+ * content.
  *
  * @example
  * <qt-prompt-field-label [hint]="hints.wardrobeInstructions" optional />

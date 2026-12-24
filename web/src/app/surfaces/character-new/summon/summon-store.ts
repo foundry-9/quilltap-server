@@ -52,14 +52,13 @@ const NOT_BEGUN: AIImportGenerationState = { generating: false, steps: INITIAL_S
 const NO_PROFILES: ProfileRow[] = [];
 
 /**
- * Summon From Lore's state: the source material, the settings, the run and
- * the import. The port of `useAIImport`
- * (`components/settings/ai-import/hooks/useAIImport.ts`). Provided by
- * `qt-summon-wizard`, whose steps inject it. Destroying the wizard stops a run
- * under way, so a closed dialog leaves no LLM steps going (#253).
+ * Summon From Lore's state: the source material, the settings, the run and the
+ * import. Provided by `qt-summon-wizard`, whose steps inject it. Destroying the
+ * wizard stops a run under way, so a closed dialog leaves no LLM steps going
+ * (#253).
  *
- * One thing differs from React on purpose (`v5-0-cutover.md` §9, L12): an
- * import that fails says so in `error`, which the review shows.
+ * An import that fails says so in `error`, which the review shows
+ * (`v5-0-cutover.md` §9, L12).
  */
 @Injectable()
 export class SummonStore {

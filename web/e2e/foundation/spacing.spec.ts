@@ -1,9 +1,9 @@
 /**
- * The space between stacked pieces (5.0 port). `space-y-*` puts its margin on
- * a container's direct children. In Angular a direct child may be a
- * component's host with no box of its own, and then the margin is lost and
- * two pieces touch. Each distance here is one that was lost that way, and is
- * React's.
+ * The space between stacked pieces (5.0 port). `space-y-*` puts its margin on a
+ * container's direct children. In Angular a direct child may be a component's
+ * host with no box of its own, and then the margin is lost and two pieces
+ * touch. Each distance here is one that was lost that way, and was measured in
+ * the old React UI.
  */
 
 import { randomBytes } from 'node:crypto';

@@ -2,11 +2,11 @@
  * Who runs the server's start-up (docs/developer/features/v5-0-server.md §5.6).
  *
  * `runServerStartup()` (`lib/startup/run-phases.ts`) has two callers:
- * `server/main.ts`, which hands it to the start sequence (`server/start.ts`)
- * so it runs before the listener opens, and the unlock route, which runs it
- * again after a start that stopped at the passphrase. Next no longer calls
- * start-up: there is no `instrumentation.ts`, and a new one would have Next run
- * its `register()` inside the pages' bundle, in a copy of `lib/` of its own.
+ * `server/main.ts`, which hands it to the start sequence (`server/start.ts`) so
+ * it runs before the listener opens, and the unlock route, which runs it again
+ * after a start that stopped at the passphrase. There is no
+ * `instrumentation.ts`, the file Next.js once ran start-up from, and none may
+ * come back.
  */
 
 import { listSourceFiles, readSourceFiles, stripComments } from '../../helpers/source-tree'

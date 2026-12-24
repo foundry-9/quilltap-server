@@ -4,9 +4,6 @@
  * conflict or a version block) starts 5-second polling, which stops once the
  * problem resolves.
  *
- * Shared by React's `useHealthCheck` (`hooks/useHealthCheck.ts`, through
- * `useSyncExternalStore`) and the Angular app's start-up gates (5.0 port).
- *
  * @module lib/ui/startup/health-check
  */
 

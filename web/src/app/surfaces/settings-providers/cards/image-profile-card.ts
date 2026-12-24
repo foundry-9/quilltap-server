@@ -7,8 +7,7 @@ import { ProviderBadge } from '../../../ui/provider-icon';
 import { SettingsCard, type SettingsCardAction, type SettingsCardBadge, type SettingsCardMetadata } from '../../../ui/settings-card';
 
 /**
- * One image profile in the By kind list: the card `ImageProfilesTab` draws per
- * profile (`components/settings/image-profiles-tab.tsx`).
+ * One image profile in the By kind list.
  */
 @Component({
   selector: 'qt-image-profile-card',

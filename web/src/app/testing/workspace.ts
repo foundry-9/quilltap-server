@@ -34,9 +34,9 @@ export function layoutKey(instanceId: string | null = TEST_INSTANCE_ID): string 
 }
 
 /**
- * A layout exactly as React's `WorkspaceProvider` saves it (copied from a
- * layout the React app wrote on a scratch instance, with its ids renamed):
- * four tabs in the left pane, the last in front, no split.
+ * A layout exactly as the old React app's `WorkspaceProvider` saved it (copied
+ * from a layout it wrote on a scratch instance, with its ids renamed): four
+ * tabs in the left pane, the last in front, no split.
  */
 export const REACT_SAVED_LAYOUT = JSON.stringify({
   tabs: {

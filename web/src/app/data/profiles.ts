@@ -1,7 +1,7 @@
 /**
  * One read function per settings entity list: connection, image and embedding
  * profiles, API keys, roleplay and prompt templates, and the provider
- * catalogue. The port of `lib/hooks/use-profiles.ts`.
+ * catalogue.
  *
  * Each is the one query for its endpoint, keyed by `lib/query/keys.ts`, so
  * every view shares one cache entry. Callers narrow with their own `select`

@@ -3,7 +3,7 @@
  * anything is created: a set of pieces and, optionally, a name for the outfit
  * they make together. Two wizards produce one (Import from Image, Import from
  * Instructions); both are read by `parseWardrobeProposal` (`./parse.ts`) and
- * imported by `useProposalImport` (`components/wardrobe/proposal-review/`).
+ * imported by `lib/ui/wardrobe/proposal-import.ts`.
  *
  * Client-safe: no server imports.
  *

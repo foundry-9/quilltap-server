@@ -1,8 +1,7 @@
 /**
  * The API key dialogs' shapes and rules: which providers may hold a key, the
  * steps of an export and an import, the passphrase rule and the wording of a
- * step. Pure; shared by the React dialogs (`components/settings/api-keys/`)
- * and the Angular ones (5.0 port).
+ * step. Pure.
  *
  * A key's secret is only ever in the "add" form's own state; nothing here
  * holds or returns one.

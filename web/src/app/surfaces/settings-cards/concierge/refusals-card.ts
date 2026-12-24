@@ -20,8 +20,7 @@ const NEW_CHAT_STATES = [
 
 /**
  * The Refusals card: how many refusals move a chat to Unmoderated, and the state
- * a new chat starts in. The port of `RefusalsCard`
- * (`components/settings/concierge-settings/`).
+ * a new chat starts in.
  */
 @Component({
   selector: 'qt-refusals-card',

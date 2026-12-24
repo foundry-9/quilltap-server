@@ -6,10 +6,9 @@ import { NewChatRequest } from './new-chat-request';
 import { NewChatStore } from './new-chat-store';
 
 /**
- * The New Chat dialog: the port of `NewChatModal`
- * (`components/new-chat/NewChatModal.tsx`). Mounted only by
- * `NewChatDialogs`, whose `open` is the one way it appears; closing it leaves
- * the operator wherever they opened it from.
+ * The New Chat dialog. Mounted only by `NewChatDialogs`, whose `open` is the
+ * one way it appears; closing it leaves the operator wherever they opened it
+ * from.
  *
  * The card draws its own header. The form does not close on a stray backdrop
  * press, and Escape asks before it throws typed notes away (#619).

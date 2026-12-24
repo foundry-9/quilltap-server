@@ -4,8 +4,7 @@ import { ValueControlBase, refusal } from './control';
 import { CommitText } from './commit-text';
 
 /**
- * The value as text, checked by the engine's type check. The port of
- * `TextControl` (`components/theme-editor/controls.tsx`).
+ * The value as text, checked by the engine's type check.
  */
 @Component({
   selector: 'qt-value-text',

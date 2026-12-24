@@ -5,7 +5,7 @@ import { describeNoRoom, type CheckState } from '@/lib/ui/tool-settings';
 
 import { Icon } from '../../ui/icon';
 
-/** The box at the head of a group: all on, all off, or some (`TriStateCheckbox` in React). */
+/** The box at the head of a group: all on, all off, or some. */
 @Component({
   selector: 'qt-tool-group-box',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -40,7 +40,7 @@ export class ToolGroupBox {
   readonly toggled = output<void>();
 }
 
-/** One tool and its switch, with why it is out of reach or had no room on the last turn (`ToolToggle` in React). */
+/** One tool and its switch, with why it is out of reach or had no room on the last turn. */
 @Component({
   selector: 'qt-tool-toggle',
   changeDetection: ChangeDetectionStrategy.OnPush,

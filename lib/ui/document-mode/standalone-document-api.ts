@@ -1,8 +1,7 @@
 /**
  * The chat-less document actions (`/api/v1/documents?action=…`), as the
- * standalone document tab calls them. Shared by the React and the Angular
- * app. The raw `Response` is handed back: the save loop branches on a 409
- * (`documentWriteOutcome`, document-saver.ts).
+ * standalone document tab calls them. The raw `Response` is handed back: the
+ * save loop branches on a 409 (`documentWriteOutcome`, document-saver.ts).
  *
  * @module lib/ui/document-mode/standalone-document-api
  */

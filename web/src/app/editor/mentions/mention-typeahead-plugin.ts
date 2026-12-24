@@ -1,9 +1,5 @@
 /**
- * The `@` mention typeahead: `MentionTypeaheadPlugin`
- * (`components/chat/lexical/plugins/MentionTypeaheadPlugin.tsx`) on the Lexical
- * editor Angular mounts. The trigger, the pick, the extra keys and the watch
- * on a line-start `@` are React's, line for line; the menu is drawn by
- * `../typeahead/typeahead.ts`.
+ * The `@` mention typeahead. The menu is drawn by `../typeahead/typeahead.ts`.
  *
  * Type `@` at the start of a word and a list of characters opens beneath the
  * cursor, narrowing as you type. Enter, Tab or a click takes the highlighted
@@ -23,9 +19,9 @@
  * typeahead (the keyboard plugin's HIGH-priority Enter would otherwise send
  * the draft).
  *
- * Where React reads `useCharactersList`, this reads the source the editor's
- * owner hands over (`mention-source.ts`): `data`, `isPending` and `isError`
- * are its three readers, and `enabled: query !== null` is `setActive`.
+ * The characters come from the source the editor's owner hands over
+ * (`mention-source.ts`): `data`, `isPending` and `isError` are its three
+ * readers, and `setActive` says when the list is wanted.
  */
 
 import type { EnvironmentInjector } from '@angular/core'
@@ -75,9 +71,8 @@ const ERROR_LABEL = 'The register could not be reached'
 
 export interface MentionTypeaheadOptions {
   /**
-   * Where the characters come from, read live. Null while the editor has no
-   * `@` typeahead (anywhere but the Salon composer): the plugin is inert, as
-   * React's is unmounted.
+   * Where the characters come from, read live. Null while the editor has no `@`
+   * typeahead (anywhere but the Salon composer): the plugin is inert.
    */
   source: () => MentionCharacterSource | null
   /** Characters to list first, read live — normally the current chat's cast. */
@@ -88,7 +83,7 @@ export interface MentionTypeaheadOptions {
 
 export function mentionTypeaheadPlugin(options: MentionTypeaheadOptions): EditorPlugin {
   return (editor: LexicalEditor) => {
-    /** The query at the caret, as the engine last reported it (React's `query` state). */
+    /** The query at the caret, as the engine last reported it. */
     let query: string | null = null
     /** Whether the open trigger's `@` starts a line — Brahma is offered only there. */
     let atLineStart = false
@@ -161,10 +156,9 @@ export function mentionTypeaheadPlugin(options: MentionTypeaheadOptions): Editor
     }
 
     /**
-     * The menu's extra keys, registered for as long as the menu is on screen
-     * (`MenuKeyBindings`, which React renders inside the menu). That ties the
-     * handlers' lifetime to the menu's, and hands them the menu's own
-     * highlighted index rather than a guess at it.
+     * The menu's extra keys, registered for as long as the menu is on screen.
+     * That ties the handlers' lifetime to the menu's, and hands them the menu's
+     * own highlighted index rather than a guess at it.
      */
     let releaseSpace: (() => void) | null = null
     let releaseCommitKeys: (() => void) | null = null
@@ -226,13 +220,13 @@ export function mentionTypeaheadPlugin(options: MentionTypeaheadOptions): Editor
       listboxId: LISTBOX_ID,
       enabled: () => options.source() !== null,
       triggerFn,
-      // The engine lists again whenever a signal read here changes, as React
-      // renders again when the query hook does.
+      // The engine lists again whenever a signal read here changes.
       options(matchingString) {
         prioritySet = new Set(options.priorityCharacterIds())
         const candidates = mentionCandidatesFor(data() ?? [], atLineStart)
         const listed = rankMentionCandidates(candidates, matchingString, prioritySet, MENU_LIMIT)
-        // This is the menu's render, where React works `holdCommitKeys` out.
+        // This runs as the menu is drawn, which is where `holdCommitKeys` is
+        // worked out.
         setHoldCommitKeys(loading() && listed.length === 0)
         return listed
       },

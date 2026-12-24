@@ -3,10 +3,9 @@
  * the character list's address, the owner-store keys, and what a plugin or
  * provider read says when it goes wrong.
  *
- * Both UIs read each list through one function per entity (React's hooks in
- * `lib/hooks/use-*.ts`, the Angular app's `inject…` functions in
- * `web/src/app/data/`). The query bindings differ by framework; everything
- * here is what they would otherwise each hold a copy of.
+ * The app reads each list through one function per entity (the `inject…`
+ * functions in `web/src/app/data/`). The query bindings differ by framework;
+ * everything here is what they would otherwise each hold a copy of.
  *
  * Pure and client-safe.
  *

@@ -15,8 +15,7 @@ export interface AsyncOperation<T> {
 }
 
 /**
- * The loading and error state of an async operation: the port of
- * `useAsyncOperation` (`hooks/useAsyncOperation.ts`).
+ * The loading and error state of an async operation.
  *
  * `execute` clears the previous error, shows `loading` while the operation
  * runs, and answers its result. A failure is caught: its message becomes

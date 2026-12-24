@@ -33,8 +33,7 @@ export class ConceptGroup {
 /**
  * Everybody not here and everything in the Atlas that the chat has named, in
  * the order first named: the chips of the transcript, gathered. Each shows the
- * chip's card on hover and goes to the first mention on a click. The port of
- * `ChatConceptsNamed`.
+ * chip's card on hover and goes to the first mention on a click.
  */
 @Component({
   selector: 'qt-concepts-named',

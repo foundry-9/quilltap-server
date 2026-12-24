@@ -15,9 +15,7 @@ import { DelimiterEditor } from './delimiter-editor';
 /**
  * The roleplay template editor: its words for the model, how narration is
  * marked, how unmarked text looks, and the delimiters behind the composer's
- * buttons. The port of the Create/Edit modal in
- * `components/settings/roleplay-templates/index.tsx`. The card saves; this holds
- * the form, made afresh each time it opens.
+ * buttons. The card saves; this holds the form, made afresh each time it opens.
  */
 @Component({
   selector: 'qt-template-form-dialog',
@@ -25,7 +23,7 @@ import { DelimiterEditor } from './delimiter-editor';
   imports: [AddOnsEditor, CONTROLLED, DelimiterEditor, MarkdownField, Modal, ModalTitle, PromptFieldLabel],
   host: { class: 'block' },
   template: `
-    <!-- React guards this form only against the backdrop: Escape closes it unasked, so nothing here is "dirty". -->
+    <!-- This form is guarded only against the backdrop: Escape closes it unasked, so nothing here is "dirty". -->
     <qt-modal
       maxWidth="2xl"
       dialogClass="w-full mx-4"

@@ -13,8 +13,7 @@ import { Modal, ModalTitle } from './modal';
 
 /**
  * The dialog behind the dialog service's `prompt`: a message, one text field
- * (focused and selected when it opens), Cancel and OK. The port of
- * `PromptDialog` (`components/prompt-dialog.tsx`).
+ * (focused and selected when it opens), Cancel and OK.
  *
  * Mounted only by the dialog service; a surface asks through that.
  */

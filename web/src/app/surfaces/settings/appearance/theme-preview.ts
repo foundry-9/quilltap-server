@@ -26,10 +26,8 @@ export interface ThemePreviewData {
 
 /**
  * A theme's compiled CSS, choices, icon overrides and preview images, for its
- * preview: the port of `useThemePreview`
- * (`components/settings/appearance/hooks/useThemePreview.ts`). The answer is
- * kept under `queryKeys.themes.tokens(id)`, so reopening a preview shows it at
- * once. The default theme (`null`) needs no request.
+ * preview. The answer is kept under `queryKeys.themes.tokens(id)`, so reopening
+ * a preview shows it at once. The default theme (`null`) needs no request.
  */
 export function injectThemePreview(themeId: () => string | null): ThemePreviewData {
   const query = injectQuery(() => {

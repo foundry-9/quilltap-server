@@ -8,11 +8,9 @@ import { WorkspaceService } from '../../workspace/workspace.service';
 
 /**
  * Returns a function that opens the specimen gallery: a tab in the pane beside
- * the one the caller's tab is in (the focused pane when the caller is in
- * none), splitting the workspace if need be, so the gallery never covers it.
- * The port of `useOpenSpecimenGallery`
- * (`components/theme-specimens/OpenGalleryButton.tsx`). Call it in an
- * injection context.
+ * the one the caller's tab is in (the focused pane when the caller is in none),
+ * splitting the workspace if need be, so the gallery never covers it. Call it
+ * in an injection context.
  */
 export function injectOpenSpecimenGallery(): () => void {
   const workspace = inject(WorkspaceService);
@@ -26,9 +24,8 @@ export function injectOpenSpecimenGallery(): () => void {
 
 /**
  * "Open the gallery": opens Calliope's specimen gallery in the other pane, so
- * it sits beside the editor and repaints as the author works. The port of
- * `OpenGalleryButton` (`components/theme-specimens/OpenGalleryButton.tsx`);
- * the Atelier (L29) draws it.
+ * it sits beside the editor and repaints as the author works. The Atelier (L29)
+ * draws it.
  */
 @Component({
   selector: 'qt-open-gallery-button',

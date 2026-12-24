@@ -6,8 +6,7 @@ import { ConciergeCard } from './concierge-card';
 
 /**
  * The On Duty card: the Concierge's master switch. Off, he does nothing at all,
- * and every chat's own Concierge select is dead until he returns. The port of
- * `OnDutyCard` (`components/settings/concierge-settings/`).
+ * and every chat's own Concierge select is dead until he returns.
  */
 @Component({
   selector: 'qt-on-duty-card',

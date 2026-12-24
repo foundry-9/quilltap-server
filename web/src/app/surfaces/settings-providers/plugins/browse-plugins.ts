@@ -8,8 +8,8 @@ import { SettingsCard, SettingsCardHeaderExtra, type SettingsCardBadge } from '.
 
 /**
  * The Plugins card's Browse npm view: a search of the registry, and Install.
- * From `PluginsTab` (`components/settings/plugins-tab.tsx`). The words typed
- * and what they found are the card's, so they outlast a visit to another view.
+ * The words typed and what they found are the card's, so they outlast a visit
+ * to another view.
  */
 @Component({
   selector: 'qt-browse-plugins',

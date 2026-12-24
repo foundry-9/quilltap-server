@@ -2,8 +2,7 @@
  * What `GET /api/v1/system/tools?action=tasks-queue` answers with, as the
  * Tasks Queue card reads it.
  *
- * Moved from `components/tools/tasks-queue/types.ts` (5.0 port, A6), so the
- * React queue and the Angular one share the shapes. Types only.
+ * Types only.
  *
  * @module lib/background-jobs/tasks-queue-types
  */

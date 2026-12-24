@@ -15,8 +15,7 @@ import {
  * The one read of the start-up status (`GET /api/v1/system/startup-status`,
  * `queryKeys.system.startupStatus`): the gate and the screen are two observers
  * of it, so they share each poll. Each says how often it wants one; a failed
- * poll is not retried early, because the next tick is the retry. The port of
- * `useStartupStatusQuery` (`components/loading/StartupProgress.tsx`).
+ * poll is not retried early, because the next tick is the retry.
  */
 export function injectStartupStatus(
   refetchInterval: number | false | ((query: Query<StartupStatus>) => number | false),
@@ -47,9 +46,9 @@ export interface StartupGateState {
 }
 
 /**
- * The gate's reading of the start-up status: the port of `useStartupPhase`.
- * It polls through the `complete` phase and stops only once the background
- * work has settled, or start-up has failed.
+ * The gate's reading of the start-up status. It polls through the `complete`
+ * phase and stops only once the background work has settled, or start-up has
+ * failed.
  */
 export function injectStartupPhase(): StartupGateState {
   const status = injectStartupStatus(gateInterval);

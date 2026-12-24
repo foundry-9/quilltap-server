@@ -1,13 +1,12 @@
 /**
- * The realtime hub's Angular binding (spec 2 §5.4): the port of
- * `components/providers/realtime-provider.tsx` and `hooks/useRealtime.ts`,
- * over the socket both UIs share, `lib/realtime/client.ts`.
+ * The realtime hub's Angular binding (spec 2 §5.4), over the socket,
+ * `lib/realtime/client.ts`.
  *
  * The contract is one-way and content-free: the server says that something
  * under a topic changed, and the matching query keys are marked stale
- * (`queryKeysForTopic`, the table React uses). TanStack then refetches what is
- * on screen through the ordinary HTTP API, which stays the single source of
- * truth for what the data is.
+ * (`queryKeysForTopic`). TanStack then refetches what is on screen through the
+ * ordinary HTTP API, which stays the single source of truth for what the data
+ * is.
  *
  * On every (re)connect the hub invalidates every prefix this build knows
  * about (`ALL_REALTIME_PREFIXES`): a client that was disconnected cannot learn
@@ -90,7 +89,7 @@ export class RealtimeService {
 
   /**
    * Run `onChange` whenever the server announces a change under `topic`, and
-   * again on every (re)connect. The port of `useRealtimeTopic`.
+   * again on every (re)connect.
    *
    * Call it in an injection context; the subscription ends with the caller.
    *
@@ -113,9 +112,9 @@ export class RealtimeService {
   }
 
   /**
-   * A `refetchInterval` value that polls only while the socket is down. The
-   * port of `useRealtimeRefetchInterval`. Read it inside a query's options so
-   * the interval engages the moment the socket drops.
+   * A `refetchInterval` value that polls only while the socket is down. Read it
+   * inside a query's options so the interval engages the moment the socket
+   * drops.
    *
    * @param pollMs The pre-realtime cadence, or `false` to disable polling.
    */
@@ -125,9 +124,8 @@ export class RealtimeService {
   }
 
   /**
-   * Run `tick` on a timer, but only while the socket is down and, when
-   * `armed` is given, only while it answers true. The port of
-   * `useRealtimeFallbackPoll`, for a readout that is not a query.
+   * Run `tick` on a timer, but only while the socket is down and, when `armed`
+   * is given, only while it answers true. For a readout that is not a query.
    *
    * Call it in an injection context; the timer ends with the caller.
    */

@@ -10,11 +10,8 @@ import { ProfileEditorHost } from '../profiles/profile-editor-host';
 
 /**
  * The key and profile editors of the Providers card's By provider view, which
- * mounts this once under its provider cards and calls it: the
- * `ProfileEditorHost`, `ApiKeyModal` and `useApiKeyActions` that
- * `ProvidersByProvider` (`components/settings/cards/providers-by-provider.tsx`)
- * holds. The keys' own Test and Delete are `keyActions`, which
- * `qt-provider-key-card` reads.
+ * mounts this once under its provider cards and calls it. The keys' own Test
+ * and Delete are `keyActions`, which `qt-provider-key-card` reads.
  */
 @Component({
   selector: 'qt-provider-editors',

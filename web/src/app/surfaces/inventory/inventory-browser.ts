@@ -33,11 +33,10 @@ const KIND_TABS: { kind: InventoryKindFilter; label: string }[] = [
 
 /**
  * The Inventory browser: one tier's objects as a small file manager. A search
- * box that looks everywhere, the *Items / Kits / Archetypes* filter,
- * *Equipped only* (in a chat), *Show archived* and *Show shared*, the
- * breadcrumb and folder rows, a character's borrowed tiers as tier rows,
- * select mode with *Move / Copy to folder…*, and the rows themselves. The
- * port of `InventoryBrowser` (`components/inventory/InventoryBrowser.tsx`).
+ * box that looks everywhere, the *Items / Kits / Archetypes* filter, *Equipped
+ * only* (in a chat), *Show archived* and *Show shared*, the breadcrumb and
+ * folder rows, a character's borrowed tiers as tier rows, select mode with
+ * *Move / Copy to folder…*, and the rows themselves.
  *
  * Folders are the operator's filing (an object's folder is its path under
  * `Inventory/`); they never change what anyone carries.

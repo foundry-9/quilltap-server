@@ -1,8 +1,6 @@
 /**
  * What the theme browser reads from the theme registries, and how it narrows
- * the list as you type. Shared by React's `ThemeBrowser`
- * (`components/settings/appearance/components/ThemeBrowser.tsx`) and the
- * Angular app's (5.0 port).
+ * the list as you type.
  *
  * @module lib/ui/theme/registry-browser
  */

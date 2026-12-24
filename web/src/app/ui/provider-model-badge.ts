@@ -10,10 +10,8 @@ const SIZE_CONFIG = {
 } as const;
 
 /**
- * Reusable badge showing a provider icon and model name: the port of
- * `ProviderModelBadge` (`components/ui/ProviderModelBadge.tsx`).
- * Draws nothing when `provider` is empty (old messages, the user's own
- * messages).
+ * Reusable badge showing a provider icon and model name. Draws nothing when
+ * `provider` is empty (old messages, the user's own messages).
  *
  * By default the badge carries a native `title` ("provider: model", or the
  * `title` given). Give it a Quilltap tooltip instead with `tooltip` (plain

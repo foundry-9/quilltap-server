@@ -3,14 +3,11 @@ import type { RichEditor } from '../editor/rich-editor';
 /**
  * The Markdown a rich editor was opened on, for the host that saves it.
  *
- * The editor writes Markdown in one form, so a file that was written in
- * another (`*` bullets, a `+` list, a differently padded table) reads back
- * changed though nobody touched it. This remembers what the editor made of
- * the text it was given, and while the editor still says exactly that, the
- * document is the text as it was: a file that is only looked at, or edited and
- * put back, keeps every byte. React's saver "absorbs" the first re-reading for
- * the same purpose (`absorbsFirstChange`, `lib/ui/document-mode/document-saver.ts`),
- * which this replaces.
+ * The editor writes Markdown in one form, so a file that was written in another (`*`
+ * bullets, a `+` list, a differently padded table) reads back changed though nobody
+ * touched it. This remembers what the editor made of the text it was given, and
+ * while the editor still says exactly that, the document is the text as it was: a
+ * file that is only looked at, or edited and put back, keeps every byte.
  */
 export class OpenedMarkdown {
   private source = '';

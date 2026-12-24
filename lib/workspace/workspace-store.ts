@@ -1,9 +1,7 @@
 /**
- * What the two workspace stores share beyond the reducer: the React provider
- * (`components/providers/workspace-provider.tsx`) and the Angular service
- * (`web/src/app/workspace/workspace.service.ts`) both keep the layout in a
- * signal or reducer of their own, and take these constants, types and the
- * close cascade from here.
+ * What the workspace store shares beyond the reducer: the service
+ * (`web/src/app/workspace/workspace.service.ts`) keeps the layout in a signal
+ * of its own, and takes these constants, types and the close cascade from here.
  *
  * @module lib/workspace/workspace-store
  */

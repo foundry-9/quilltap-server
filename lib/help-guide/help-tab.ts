@@ -1,6 +1,6 @@
 /**
  * Which of the Help dialog's two tabs was in front, kept for as long as the
- * browser tab lives. Shared by the React and Angular help dialogs.
+ * browser tab lives.
  *
  * @module lib/help-guide/help-tab
  */

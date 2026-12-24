@@ -91,7 +91,7 @@ test('a refused name leaves the row as it was, and says why', async ({ page, ins
   const ask = page.getByRole('dialog', { name: 'Rename scenario "Alder" to:' });
   await ask.getByRole('textbox').fill('Birch');
   await ask.getByRole('button', { name: 'OK' }).click();
-  // By its words: the router's own announcer, which the React page has, is an empty alert.
+  // By its words: the old React page's router announcer was an empty alert.
   await expect(page.getByRole('alert').filter({ hasText: 'A scenario named "Birch" already exists' })).toBeVisible();
   await expect(row(page, 'Alder')).toContainText('Alder.md');
 });

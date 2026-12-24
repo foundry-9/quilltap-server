@@ -8,10 +8,9 @@ import { ToastService } from '../../../ui/toast.service';
 import { SummonWizard } from './summon-wizard';
 
 /**
- * Summon From Lore over the Salon's Add Character dialog: the wizard, whose
- * one new character is handed back to be seated. The port of
- * `SummonFromLoreModal` (`components/chat/SummonFromLoreModal.tsx`). Mount it
- * with `@if`; the wizard is a chunk of its own, loaded when this opens.
+ * Summon From Lore over the Salon's Add Character dialog: the wizard, whose one
+ * new character is handed back to be seated. Mount it with `@if`; the wizard is
+ * a chunk of its own, loaded when this opens.
  *
  * @example
  * <qt-summon-from-lore-modal (summoned)="choose($event)" (closed)="summoning.set(false)" />

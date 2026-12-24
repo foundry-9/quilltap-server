@@ -306,7 +306,7 @@ describe('qt-plugins-card', () => {
       await until(() => expect(words(dialog())).toContain('This plugin has no configurable settings.'));
       clearBody();
       const again = await settings({ [CONFIG]: refuse(500, { error: 'The drawer is stuck' }) });
-      // As in React, the request's own words are shown rather than the server's.
+      // The request's own words are shown rather than the server's.
       await again.until(() => expect(words(dialog())).toContain('Request to /api/v1/plugins'));
     });
 

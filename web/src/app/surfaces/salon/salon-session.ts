@@ -68,19 +68,19 @@ import { TurnStreams, type Submission, type TurnStreamHost } from './turn-stream
 import { CallBoard } from '../salon-staff/call-board-state';
 
 /**
- * Whether a person is writing somewhere already, or has a dialog open. The end
- * of a reply gives the composer the focus; taken from a line being edited, or
- * from a dialog, the next words would go in the wrong place, as they do in React.
+ * Whether a person is writing somewhere already, or has a dialog open. The end of
+ * a reply gives the composer the focus; taken from a line being edited, or from a
+ * dialog, the next words would go in the wrong place.
  */
 function isTypingElsewhere(): boolean {
   return !!document.activeElement?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"]');
 }
 
 /**
- * One open chat, and everything drawn from it: the state `SalonView` holds in
- * React, without its markup. The Salon's view provides it (with the services
- * it is made of, `SALON_PROVIDERS`) and calls {@link connect} once; every piece
- * inside the Salon, this lane's and the others', reads it.
+ * One open chat, and everything drawn from it: its state, without its markup.
+ * The Salon's view provides it (with the services it is made of,
+ * `SALON_PROVIDERS`) and calls {@link connect} once; every piece inside the
+ * Salon, this lane's and the others', reads it.
  *
  * What the server owns is not decided here: who speaks next, what a turn
  * holds, and what the room contains are read, never worked out a second way.

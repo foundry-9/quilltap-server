@@ -1,7 +1,7 @@
 /**
  * What the wardrobe wizards' review pane holds: each proposed piece and the
  * outfit card as the operator has them, and what that means for the import.
- * Pure; shared by the React review pane and the Angular one.
+ * Pure.
  *
  * @module lib/ui/wardrobe/proposal-review
  */

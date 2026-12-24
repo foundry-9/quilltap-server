@@ -780,8 +780,8 @@ export type ParticipantType = z.infer<typeof ParticipantTypeEnum>;
 export const ParticipantStatusEnum = z.enum(['active', 'silent', 'absent', 'removed']);
 export type ParticipantStatus = z.infer<typeof ParticipantStatusEnum>;
 
-// Pure, and read in the browser by both UIs: they live apart from this file's
-// schemas, whose imports reach the server's logger.
+// Pure, and read in the browser: they live apart from this file's schemas,
+// whose imports reach the server's logger.
 export { isParticipantPresent, isUserDrivenSeat, userSeatOf } from './participant-seats';
 
 /**

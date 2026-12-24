@@ -404,7 +404,8 @@ test('a new blank document is made once, and is the same one after a reload', as
 });
 
 test.describe('an edit that is the first thing done to a document', () => {
-  // React takes it for the document read back, and says Saved without saving it.
+  // The old React UI took it for the document read back, and said Saved without
+  // saving it.
   test('a block button pressed before the text is clicked is saved', async ({ page, instance }) => {
     await writeFile(instance, store, 'heading.md', 'A line.');
     await openFile(page, store, 'heading.md', 'A line.');

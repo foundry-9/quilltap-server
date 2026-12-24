@@ -5,8 +5,8 @@ import type { DialogueDetection, RenderingPattern } from '@/lib/schemas/template
 import { sanitizeMarkdownHtml } from './sanitize-html';
 
 /**
- * What the full React render adds to the renderer's HTML with plain markup
- * (`components/chat/MessageContent.tsx`), done here on the sanitised nodes:
+ * What the page adds to the renderer's HTML with plain markup, done here on the
+ * sanitised nodes:
  *  - a table sits in a `div.overflow-x-auto`, so a wide one scrolls instead of
  *    stretching the page;
  *  - a link carries `qt-link`;
@@ -54,36 +54,32 @@ function isGrowthOf(next: Draw | null, drawn: Draw): boolean {
 }
 
 /**
- * Markdown, drawn: a message, a document, a help page. The Angular side of
- * `LazyMessageContent` and `MessageContent` (`components/chat/`).
+ * Markdown, drawn: a message, a document, a help page.
  *
  * `content` is rendered in the browser by the function the server pre-renders
  * with (`renderMarkdownHtml`, `lib/services/markdown-render-html.ts`): GFM,
  * math, highlighted code, the roleplay template's patterns and dialogue
- * detection, optional curled quotes. The pipeline is loaded on first use, in
- * a chunk of its own. When `html` is given (a message's `renderedHtml`, which
- * the server made with the same function) nothing is rendered and that HTML
- * is shown, as React's fast path shows it; the caller decides when it may be
- * used (React does not use it for a message with a `qtap://` address, a name
- * chip, a diagram, or an image while images are hidden).
+ * detection, optional curled quotes. The pipeline is loaded on first use, in a
+ * chunk of its own. When `html` is given (a message's `renderedHtml`, which the
+ * server made with the same function) nothing is rendered and that HTML is
+ * shown; the caller decides when it may be used (not for a message with a
+ * `qtap://` address, a name chip, a diagram, or an image while images are
+ * hidden).
  *
  * Either way the HTML goes through the one sanitising door
  * (`sanitizeMarkdownHtml`) and its nodes are placed in this element. Nothing
  * here uses `innerHTML` or Angular's `bypassSecurityTrust*`.
  *
- * The element is the container, so the caller gives it the container's
- * classes. React's are:
+ * The element is the container, so the caller gives it the container's classes:
  *  - a message, from server HTML: `qt-chat-message-content qt-prose prose prose-sm qt-prose-auto`
- *    and the caller's own (`LazyMessageContent`);
- *  - a message, rendered in the browser: the same and `message-content`
- *    (`MessageContent`).
+ *    and the caller's own;
+ *  - a message, rendered in the browser: the same and `message-content`.
  *
- * `rendered` fires each time the element's content has been replaced. What
- * React draws as components is attached then, by the surface that needs it,
- * and is not drawn here: the code block's copy button, `qtap://` links, name
- * chips, router navigation for in-app links, images from a document store,
- * hidden images. A diagram fence is a code block here; a surface draws it
- * through `renderDiagramFence`'s port.
+ * `rendered` fires each time the element's content has been replaced. What has
+ * behaviour of its own is attached then, by the surface that needs it, and is
+ * not drawn here: the code block's copy button, `qtap://` links, name chips,
+ * router navigation for in-app links, images from a document store, hidden
+ * images. A diagram fence is a code block here; a surface draws it.
  *
  * @example
  * <qt-markdown-view

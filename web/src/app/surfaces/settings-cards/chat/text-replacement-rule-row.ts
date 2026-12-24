@@ -5,10 +5,8 @@ import { type TextReplacementRule } from '@/lib/schemas/text-replacement.types';
 import { CONTROLLED } from '../shared/controlled';
 
 /**
- * One text-replacement rule in the card's list, each field saved when it is left
- * or on Enter. The port of `RuleRow`
- * (`components/settings/chat-settings/TextReplacementSettings.tsx`). Its fields are
- * the cells of the list item's grid.
+ * One text-replacement rule in the card's list, each field saved when it is left or
+ * on Enter. Its fields are the cells of the list item's grid.
  */
 @Component({
   selector: 'qt-replacement-rule-row',

@@ -10,7 +10,7 @@ import { fieldId } from '../shared/field-id';
 
 /**
  * The Story Backgrounds card: whether chats are given painted backdrops, and
- * which image profile paints them. The port of `StoryBackgroundsSettings`.
+ * which image profile paints them.
  */
 @Component({
   selector: 'qt-story-backgrounds-card',

@@ -22,7 +22,7 @@ const REACHES: SegmentedOption<ToolDraft['llmResearch']>[] = RESEARCH_OPTIONS.ma
   title: helper,
 }));
 
-/** The model a run may consult, and what it is asked. The port of the oracle card of `BuilderForm`. */
+/** The model a run may consult, and what it is asked. */
 @Component({
   selector: 'qt-oracle-section',
   changeDetection: ChangeDetectionStrategy.OnPush,

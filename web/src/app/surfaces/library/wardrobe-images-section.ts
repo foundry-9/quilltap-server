@@ -18,11 +18,10 @@ import { ImageDetailModal } from './image-detail-modal';
 import { UncensoredBadge } from './uncensored-badge';
 
 /**
- * The pictures drawn of the garments a character can reach (their own
- * wardrobe, their groups' and Quilltap General), read-only, each captioned
- * with its item and the wardrobe it hangs in. The port of
- * `WardrobeImagesSection` with its grid (`components/images/embedded-gallery/`).
- * Collapsed at first, and absent when there is nothing to show.
+ * The pictures drawn of the garments a character can reach (their own wardrobe,
+ * their groups' and Quilltap General), read-only, each captioned with its item
+ * and the wardrobe it hangs in. Collapsed at first, and absent when there is
+ * nothing to show.
  */
 @Component({
   selector: 'qt-wardrobe-images-section',

@@ -1,6 +1,6 @@
 /**
  * The span of what a held roll could have come to. Its own module, with no
- * server import, because the browser reads it (both UIs' hold dialog).
+ * server import, because the browser reads it (the hold dialog).
  */
 
 /**

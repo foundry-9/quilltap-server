@@ -3,8 +3,7 @@ import { ChangeDetectionStrategy, Component, computed } from '@angular/core';
 import { injectHealth } from './health';
 
 /**
- * The full-screen notice shown when the instance lock stopped start-up: the
- * port of `InstanceLockGate` (`components/startup/instance-lock-gate.tsx`).
+ * The full-screen notice shown when the instance lock stopped start-up.
  *
  * Only a `held` conflict has a holder to describe. When the lock file could
  * not be read, or was caught half-written, the PID, host and time the server

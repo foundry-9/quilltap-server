@@ -4,7 +4,7 @@ import type { GlobalReplaceResult } from '@/lib/search-replace/types';
 
 import { OutcomeRow } from './outcome-row';
 
-/** What the replace did, class by class. The port of `ResultsPanel`. */
+/** What the replace did, class by class. */
 @Component({
   selector: 'qt-search-replace-results',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -34,9 +34,8 @@ export interface TerminalModeSource {
 
 /**
  * Terminal Mode in a Salon: whether the pane is shown, which session is in it,
- * and how a terminal is opened, hidden and ended. The port of `useTerminalMode`
- * and its context (`components/chat/hooks/useTerminalMode.ts`). The layout, the
- * session and the divider are kept on the chat's row.
+ * and how a terminal is opened, hidden and ended. The layout, the session and
+ * the divider are kept on the chat's row.
  *
  * The Salon's view lists it in its `providers` and calls {@link connect} once;
  * the terminals shown in its transcript inject it, to know whether the pane

@@ -31,10 +31,9 @@ export interface HelpPageTurn {
 }
 
 /**
- * One help page, drawn for reading: the port of `HelpTopicReader`
- * (`components/help-chat/HelpTopicReader.tsx`). The sections written for the
- * help characters are left out. A link to another help page turns to it here;
- * one to a screen of the app opens that screen; any other opens outside.
+ * One help page, drawn for reading. The sections written for the help
+ * characters are left out. A link to another help page turns to it here; one to
+ * a screen of the app opens that screen; any other opens outside.
  *
  * The page goes through `qt-markdown-view`'s one door, from the renderer the
  * Library's documents use. Diagram fences are drawn by what

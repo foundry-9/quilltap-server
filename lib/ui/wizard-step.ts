@@ -1,8 +1,7 @@
 /**
  * The "Step N of M" line for a wizard whose steps run in a fixed order: the
  * step's place in `order`, counted from one (an unlisted step counts as the
- * first), out of the length of `order`. One copy for both UIs (5.0 port,
- * phase A4).
+ * first), out of the length of `order`.
  *
  * @module lib/ui/wizard-step
  */

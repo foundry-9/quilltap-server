@@ -1,6 +1,6 @@
 /**
- * "What about the components?" — the choices offered when an outfit is moved
- * or copied, and their words. Pure; shared by both UIs.
+ * "What about the components?" — the choices offered when an outfit is moved or
+ * copied, and their words. Pure.
  *
  * @module lib/ui/wardrobe/component-mode
  */

@@ -19,8 +19,7 @@ function reasonOf(err: ApiFetchError): string {
 /**
  * What the drawer's Organize and Edit Content sections do to the chat as a
  * whole: its exports, its running summary, and the memories taken from it. The
- * ports of `useSummaryActions`, `useMemoryActions` and the sidebar's exports.
- * The Salon's view provides it; the drawer (L4) draws the buttons. The dialogs
+ * Salon's view provides it; the drawer (L4) draws the buttons. The dialogs
  * beside them are opened by name (`SalonDialogs`), and the scene is closed by
  * `SceneCloses.closeThroughLast`.
  */

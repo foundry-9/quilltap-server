@@ -21,16 +21,14 @@ const STEPS: readonly WizardStep[] = [1, 2, 3, 4];
 
 /**
  * The character AI Wizard: choose a model, what the physical description is
- * drawn from and the fields to write, then review what came back. The port of
- * `AIWizardModal` (`components/characters/ai-wizard/AIWizardModal.tsx`).
+ * drawn from and the fields to write, then review what came back.
  *
  * It writes nothing itself: `applied` carries what the operator accepted, and
  * its caller (the New Character form, the character page) puts it where it
- * belongs. The scenarios are the new ones only; React adds the character's own
- * to them, which its page then saves a second time.
+ * belongs. The scenarios are the new ones only, without the character's own.
  *
  * Mount it with `@if`: each opening is a wizard afresh. `dirty` work asks
- * before it is thrown away, which React's does not.
+ * before it is thrown away.
  *
  * @example
  * @if (wizardOpen()) {

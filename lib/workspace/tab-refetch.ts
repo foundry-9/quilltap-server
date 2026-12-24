@@ -22,13 +22,10 @@
  *  - `brahma` — a console chat, live by nature.
  *  - `about` — static.
  *  - `scenarios` / `wardrobe` — their views fetch outside TanStack Query and
- *    re-run their own loads via `useOnTabActivated`.
+ *    re-run their own loads via `onTabActivated`.
  *
- * Views that still fetch outside TanStack Query (Prospero, the Scriptorium,
- * Photos, FileBrowser, …) additionally re-run their own
- * loads via `useOnTabActivated` (see
- * `components/workspace/workspace-tab-context.tsx`); the entries here cover
- * their TanStack-side reads and keep working as those views migrate.
+ * A view that fetches outside TanStack Query additionally re-runs its own loads
+ * via `onTabActivated`; the entries here cover the TanStack-side reads.
  *
  * @module lib/workspace/tab-refetch
  */

@@ -13,8 +13,7 @@ export interface FormState<T> {
 }
 
 /**
- * A form's values, with one handler for every field: the port of
- * `useFormState` (`hooks/useFormState.ts`).
+ * A form's values, with one handler for every field.
  *
  * `handleChange` reads the field's `name`, `type` and value from the event and
  * converts by type:

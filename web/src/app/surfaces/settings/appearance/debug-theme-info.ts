@@ -4,8 +4,7 @@ import type { ColorMode } from '@/lib/themes/types';
 
 /**
  * The theme's state and four of its variables as swatches, drawn in a
- * development build only: the port of `DebugThemeInfo`
- * (`components/settings/appearance/components/DebugThemeInfo.tsx`).
+ * development build only.
  */
 @Component({
   selector: 'qt-debug-theme-info',

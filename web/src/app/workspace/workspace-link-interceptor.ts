@@ -15,21 +15,18 @@ import { WorkspaceService } from './workspace.service';
 export const WORKSPACE_IN_PLACE_ATTR = 'data-workspace-in-place';
 
 /**
- * One delegated click handler that keeps the whole app's links
- * keep-alive-safe inside the workspace: the port of `WorkspaceLinkInterceptor`
- * (`components/workspace/WorkspaceLinkInterceptor.tsx`).
+ * One delegated click handler that keeps the whole app's links keep-alive-safe
+ * inside the workspace.
  *
  * It listens once, at the document, in the capture phase, and intercepts any
  * anchor click whose href maps to a tab, opening (or focusing) that tab in
  * place with no navigation. `/salon/new` opens the New Chat dialog. A link
  * elsewhere needs no handler of its own.
  *
- * Where React leaves the rest to Next's `<Link>` (a client navigation the
- * workspace's address reader then applies), a plain anchor here would reload
- * the page: so an in-app address with no tab of its own (`/workspace?open=…`,
- * `/foundry/…`) is handed to the router, which gets it to the same reader.
- * Anything else (an `/api/` file, an external link, a download) is the
- * browser's.
+ * A plain anchor would reload the page: so an in-app address with no tab of its
+ * own (`/workspace?open=…`, `/foundry/…`) is handed to the router, which gets
+ * it to the workspace's address reader. Anything else (an `/api/` file, an
+ * external link, a download) is the browser's.
  *
  * Call it once, in an injection context (the workspace shell does).
  */

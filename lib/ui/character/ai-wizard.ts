@@ -1,7 +1,6 @@
 /**
  * The character AI Wizard's fields, its request, what it generates and the
- * words its lists use. Moved from `components/characters/ai-wizard/types.ts`
- * (5.0 port, L12); shared by both UIs.
+ * words its lists use.
  */
 
 import { parseLLMJson } from '@/lib/llm/llm-json'

@@ -2,14 +2,12 @@
  * Shared roleplay-rendering core.
  *
  * Single source of truth for turning a template's rendering patterns into styled
- * output. Both the client renderer (`components/chat/MessageContent.tsx`, which
- * emits React nodes) and the server renderer
- * (`lib/services/markdown-renderer.service.ts`, which emits an HTML string)
- * derive their behavior from this module, so they can no longer drift apart —
- * a new delimiter kind is implemented here exactly once.
+ * output. The one message renderer (`lib/services/markdown-render-html.ts`),
+ * which the server and the browser both run, derives its behavior from this
+ * module — a new delimiter kind is implemented here exactly once.
  *
- * Framework-agnostic: no React, no DOM, no ESM-only deps — pure string work, so
- * it imports cleanly into both a `'use client'` component and a server service.
+ * Framework-agnostic: no UI framework, no DOM, no ESM-only deps — pure string
+ * work, so it imports cleanly into the browser and the server alike.
  *
  * @module lib/chat/roleplay-rendering
  */
@@ -167,9 +165,7 @@ export function unmarkedClassFor(rules: CompiledRule[]): string | undefined {
  * matching text already claimed by an earlier one — e.g. dialogue `"…"` matching
  * the quoted `class="…"` attribute of a span an earlier pattern inserted.
  *
- * This is the single implementation of the walk that previously lived twice
- * (`processRoleplayText` in MessageContent and the inner loop of
- * `applyRoleplayPatterns` on the server).
+ * This is the single implementation of the walk.
  */
 /** How deep inline rules nest inside one another (dialogue › emphasis › …). */
 const MAX_INLINE_NESTING = 3

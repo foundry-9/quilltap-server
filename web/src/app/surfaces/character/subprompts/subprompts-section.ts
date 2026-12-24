@@ -10,10 +10,8 @@ import { SubpromptEditorModal } from './subprompt-editor-modal';
 import { injectCharacterSubprompts, injectSubpromptMutations } from './subprompts-data';
 
 /**
- * The list of a character's subprompts, under the system prompts: the port of
- * `SubpromptsSection`
- * (`components/characters/system-prompts-editor/SubpromptsSection.tsx`).
- * Adding and editing open the editor the New Chat and Salon pickers open.
+ * The list of a character's subprompts, under the system prompts. Adding and
+ * editing open the editor the New Chat and Salon pickers open.
  */
 @Component({
   selector: 'qt-subprompts-section',

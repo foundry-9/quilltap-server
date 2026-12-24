@@ -35,8 +35,7 @@ const SEGMENTS: readonly ProgressSegment[] = ALMANACK_PHASES.map((phase) => ({
 /**
  * The Almanack's card: compile a report of the whole instance, watch it by
  * phases, and read, fetch or burn an earlier one. The run itself is
- * `AlmanackRun`'s, so folding the card does not lose it. The port of
- * `CapabilitiesReportCard` (`components/tools/capabilities-report-card.tsx`).
+ * `AlmanackRun`'s, so folding the card does not lose it.
  */
 @Component({
   selector: 'qt-capabilities-report-card',

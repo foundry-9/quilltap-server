@@ -16,8 +16,7 @@ const SLIDE_IN_MS = 300;
 
 /**
  * The LLM Inspector: every model call made for this chat, oldest first, in a
- * panel at the side. The port of `LLMInspectorPanel`
- * (`components/chat/LLMInspectorPanel.tsx`), and of the chord that opens it.
+ * panel at the side.
  */
 @Component({
   selector: 'qt-llm-inspector',

@@ -1,10 +1,9 @@
 import { InjectionToken } from '@angular/core';
 
 /**
- * Calliope's hand-off within one open draft: any part of the editor (an
- * issue, a token row's contrast line) may open her panel with a message
- * begun. Null outside a draft editor, where nothing offers to ask her. The
- * port of `components/theme-editor/calliope/context.ts`.
+ * Calliope's hand-off within one open draft: any part of the editor (an issue,
+ * a token row's contrast line) may open her panel with a message begun. Null
+ * outside a draft editor, where nothing offers to ask her.
  */
 export interface CalliopeHandOff {
   /** Open her panel with `text` in the composer, for the author to finish and send. */

@@ -13,7 +13,7 @@ describe('RecentChatItem', () => {
     expect(words(row.querySelector('.qt-homepage-row-title'))).toBe('A long evening');
     expect(row.querySelector('.qt-homepage-row-title')!.classList.contains('truncate')).toBe(false);
     expect(words(row.querySelector('.qt-card-subtitle'))).toBe('Alice · The Estate');
-    // React writes "1 msgs"; so does this.
+    // "1 msgs" is the wording as it stands.
     expect([...row.querySelectorAll('.qt-meta')].map(words)).toEqual(['just now', '1 msgs']);
   });
 

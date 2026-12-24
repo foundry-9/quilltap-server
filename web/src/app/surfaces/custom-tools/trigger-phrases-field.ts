@@ -7,8 +7,7 @@ import { WorkbenchDraft } from './workbench-draft';
 
 /**
  * The phrases that, said by anyone in a chat, run the tool with its defaults.
- * Added with Enter or the button, taken off with the chip's ×. The port of
- * `TriggerPhrasesField`.
+ * Added with Enter or the button, taken off with the chip's ×.
  */
 @Component({
   selector: 'qt-trigger-phrases-field',

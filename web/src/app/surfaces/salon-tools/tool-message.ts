@@ -43,11 +43,10 @@ export interface ToolMessageAuthor extends AvatarImageSource {
 }
 
 /**
- * One tool call and its result: the port of `ToolMessage`
- * (`components/chat/ToolMessage.tsx`). It stands alone under its author's
- * face, or `embedded` in the bubble of the character who made the call. It
- * reads nothing but its inputs, so any console may draw a call with it.
- * DISPLAY ONLY: nothing drawn here is sent to a model.
+ * One tool call and its result. It stands alone under its author's face, or
+ * `embedded` in the bubble of the character who made the call. It reads nothing
+ * but its inputs, so any console may draw a call with it. DISPLAY ONLY: nothing
+ * drawn here is sent to a model.
  *
  * @example
  * <qt-tool-message [message]="row" [embedded]="true" (pictureOpened)="view($event)" />

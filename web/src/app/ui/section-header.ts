@@ -13,9 +13,8 @@ export class SectionHeaderIcon {}
 
 /**
  * A header for a section: a title, an optional count in parentheses, an
- * optional action button and an optional secondary action (an icon button
- * with a tooltip). The port of `SectionHeader`
- * (`components/ui/SectionHeader.tsx`).
+ * optional action button and an optional secondary action (an icon button with
+ * a tooltip).
  *
  * The host element is the header row itself. Each action is drawn when its
  * label is given and its `show…` input has not been turned off; a click is

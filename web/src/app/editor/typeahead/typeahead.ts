@@ -1,10 +1,9 @@
 /**
- * The engine every editor typeahead (`:` and `\`, `@`, `/`, `#`) runs on:
- * `LexicalTypeaheadMenuPlugin` and its `LexicalMenu` (`@lexical/react`), with
- * the additions of `GuardedTypeaheadMenuPlugin`
- * (`components/chat/lexical/typeahead/`), on a Lexical editor mounted without
- * React. The trigger matching and the key handling are theirs, command for
- * command and at their priorities; only the drawing differs, which is A4's
+ * The engine every editor typeahead (`:` and `\`, `@`, `/`, `#`) runs on: the
+ * behaviour of `LexicalTypeaheadMenuPlugin` and its `LexicalMenu`
+ * (`@lexical/react`), with this app's additions, on a Lexical editor mounted
+ * without React. The trigger matching and the key handling are theirs, command
+ * for command and at their priorities; only the drawing differs, which is A4's
  * `qt-typeahead-menu` through `menu-host.ts`.
  *
  * What is reproduced, and from where:
@@ -19,12 +18,11 @@
  *   highlight is a remembered index held to the list's length; a new query
  *   puts it back on the first row. A pick splits the query out of its text
  *   node and hands that node to the consumer inside one `editor.update`.
- * - **`GuardedTypeaheadMenuPlugin`**: at critical priority on every key,
- *   Ctrl+N / Ctrl+P become ↓ / ↑, Space after the highlight was moved becomes
- *   Tab, and Escape records its trigger as dismissed, so more typing does not
- *   open it again and a consumer's menu-free commit can ask `isDismissed`.
- *   Its remounting guard is not here: it exists for React's deferred open,
- *   and this menu opens in the update that asked for it.
+ * - **The guard**: at critical priority on every key, Ctrl+N / Ctrl+P become ↓
+ *   / ↑, Space after the highlight was moved becomes Tab, and Escape records
+ *   its trigger as dismissed, so more typing does not open it again and a
+ *   consumer's menu-free commit can ask `isDismissed`. There is no remounting
+ *   guard: this menu opens in the update that asked for it.
  *
  * Two things are this port's own, as they were before it moved to Lexical: the
  * menu closes while the editor is not focused, and what the menu lists may
@@ -66,7 +64,7 @@ export type { MenuTextMatch }
 
 /**
  * One trigger the writer pressed Escape on, by its text node and the opener's
- * offset in it (`TypeaheadDismissal` of `GuardedTypeaheadMenuPlugin`).
+ * offset in it.
  */
 export interface TypeaheadDismissal {
   isDismissed(nodeKey: string, leadOffset: number): boolean
@@ -96,8 +94,8 @@ export interface TypeaheadSpec<T> {
   /** An extra class on the menu surface. */
   menuClass?: string
   /**
-   * Whether the typeahead is mounted. React unmounts a plugin whose setting is
-   * off; here it is asked on every update, and off, the menu does nothing.
+   * Whether the typeahead is mounted. A plugin's setting is asked on every
+   * update, and off, the menu does nothing.
    */
   enabled: () => boolean
   /** The trigger in the text before the caret, or null. Runs inside a read of the editor's state. */
@@ -152,7 +150,7 @@ function getTextUpToAnchor(selection: RangeSelection): string | null {
   return anchorNode.getTextContent().slice(0, anchor.offset)
 }
 
-/** `$caretText` of `GuardedTypeaheadMenuPlugin`. */
+/** The text node the caret is in, and its text up to the caret. */
 function $caretText(): { nodeKey: string; text: string } | null {
   const selection = $getSelection()
   if (!$isRangeSelection(selection) || !selection.isCollapsed()) return null
@@ -457,7 +455,7 @@ export function registerTypeahead<T>(editor: LexicalEditor, spec: TypeaheadSpec<
     editor.registerEditableListener((isEditable) => {
       if (!isEditable) closeTypeahead()
     }),
-    // The additions of `GuardedTypeaheadMenuPlugin`.
+    // This app's additions.
     editor.registerCommand(
       KEY_DOWN_COMMAND,
       (event: KeyboardEvent) => {

@@ -27,7 +27,7 @@ const SEARCHES: Readonly<Record<Tab, { label: string; placeholder: string }>> = 
 /** How many token rows are drawn at once; a search narrows the rest. */
 export const TOKEN_ROW_LIMIT = 60;
 
-/** One hook: what it is, the selectors it can be written as, and where the page wears it. The port of `HookEntry`. */
+/** One hook: what it is, the selectors it can be written as, and where the page wears it. */
 @Component({
   selector: 'qt-hook-entry',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -75,10 +75,8 @@ export class HookEntry {
 
 /**
  * The reference beside the custom CSS: the hook catalogue, the tokens and
- * primitives, and the draft's images, each searchable, each entry inserting
- * its selector, `var(--name)` or `url()` at the caret. It stands in for
- * completion. The port of
- * `components/theme-editor/assets/StylesReference.tsx`.
+ * primitives, and the draft's images, each searchable, each entry inserting its
+ * selector, `var(--name)` or `url()` at the caret. It stands in for completion.
  */
 @Component({
   selector: 'qt-styles-reference',

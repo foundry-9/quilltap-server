@@ -11,8 +11,7 @@ interface Count {
 }
 
 /**
- * What a backup holds, that it is being restored, and what was restored: the
- * port of `RestoreProgress` (`components/tools/restore/RestoreProgress.tsx`).
+ * What a backup holds, that it is being restored, and what was restored.
  */
 @Component({
   selector: 'qt-restore-progress',

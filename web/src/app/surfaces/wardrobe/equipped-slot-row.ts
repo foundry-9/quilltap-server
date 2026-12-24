@@ -10,10 +10,9 @@ import { ItemThumbnail } from '../item-browser/item-thumbnail';
 import { SlotBadge } from './slot-ui';
 
 /**
- * One slot of an outfit being composed: what fills it, as removable chips,
- * and a "+" picker of the garments that cover it. The port of
- * `EquippedSlotRow` (`components/wardrobe/equipped-slot-row.tsx`). A chip
- * removes the stored id, which may be an outfit's.
+ * One slot of an outfit being composed: what fills it, as removable chips, and
+ * a "+" picker of the garments that cover it. A chip removes the stored id,
+ * which may be an outfit's.
  */
 @Component({
   selector: 'qt-equipped-slot-row',

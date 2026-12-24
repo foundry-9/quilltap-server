@@ -1,7 +1,6 @@
 /**
  * What the provider-options panel decides about a schema's fields: which are
- * drawn for a model, what value each shows, and a multi-enum's choices. Pure,
- * for both UIs' panels.
+ * drawn for a model, what value each shows, and a multi-enum's choices. Pure.
  *
  * @module lib/ui/provider-options
  */

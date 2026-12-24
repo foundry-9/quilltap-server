@@ -29,18 +29,14 @@ export const THEME_STYLE_ELEMENT_ID = 'quilltap-theme-variables';
 type ThemePreferencePatch = Parameters<typeof saveThemePreference>[0];
 
 /**
- * The app's theme: which one is worn, the colour mode, the list of themes,
- * and the one place the shown theme reaches the DOM. The port of
- * `ThemeProvider` (`components/providers/theme/ThemeProvider.tsx`), with
- * `ThemeStyleInjector` (`components/providers/theme-style-injector.tsx`) and
- * `useTheme` folded in: a component reads the signals and calls the methods
- * React's `ThemeContextValue` names.
+ * The app's theme: which one is worn, the colour mode, the list of themes, and
+ * the one place the shown theme reaches the DOM.
  *
- * Themes load from the server (spec 2 §5.3): the list from `/api/v1/themes`,
- * a theme's compiled CSS from `/api/v1/themes/[themeId]?action=tokens`, the
+ * Themes load from the server (spec 2 §5.3): the list from `/api/v1/themes`, a
+ * theme's compiled CSS from `/api/v1/themes/[themeId]?action=tokens`, the
  * preference from `/api/v1/user/profile?action=theme-preference`. Every
  * request, and the rules for the `<html>` attributes, is
- * `lib/ui/theme/theme-client.ts`, shared with React.
+ * `lib/ui/theme/theme-client.ts`.
  *
  * - The default theme injects no CSS; the app's own stylesheet is the default.
  * - A slow load for an earlier choice never lands over a later one (#276).
@@ -53,7 +49,7 @@ type ThemePreferencePatch = Parameters<typeof saveThemePreference>[0];
  *   `<style>` element and `<html>` attributes, leaving the worn theme and the
  *   stored preference alone.
  *
- * The preference is read once the session answers, as in React.
+ * The preference is read once the session answers.
  */
 @Injectable({ providedIn: 'root' })
 export class ThemeService {

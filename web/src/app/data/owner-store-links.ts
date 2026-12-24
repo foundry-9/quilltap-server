@@ -1,6 +1,6 @@
 /**
- * The document stores linked to a project or a group, and the writes that
- * link and unlink them. The port of `lib/hooks/use-owner-store-links.ts`.
+ * The document stores linked to a project or a group, and the writes that link
+ * and unlink them.
  *
  * Both owners answer from one server route factory, so the client has one
  * function: `injectOwnerStores` is the one read of

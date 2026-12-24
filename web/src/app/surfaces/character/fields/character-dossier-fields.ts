@@ -11,8 +11,7 @@ import { CharacterMarkdownField } from './markdown-field';
  * The Dossier's six prose fields in the glossary's vantage-point order, each
  * with its hint and its example as the empty editor's placeholder, so a blank
  * character shows its whole shape. The content (the template tools) goes above
- * them. The port of `CharacterDossierFields`
- * (`components/characters/fields/CharacterDossierFields.tsx`).
+ * them.
  */
 @Component({
   selector: 'qt-character-dossier-fields',

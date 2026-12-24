@@ -18,8 +18,7 @@ interface OpenDialog {
 }
 
 /**
- * The dialogs other folders own, opened by name from anywhere in the Salon: the
- * port of what `useModalState` and `ChatModals` do for them.
+ * The dialogs other folders own, opened by name from anywhere in the Salon.
  */
 @Injectable()
 export class SalonDialogs {

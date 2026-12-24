@@ -1,6 +1,5 @@
 /**
- * Is the instance ready for API calls? The app's one answer, the port of
- * `lib/hooks/use-instance-ready.ts`.
+ * Is the instance ready for API calls? The app's one answer.
  *
  * Every `/api/v1/` route with a request context answers 503 while first-run
  * setup is needed and 423 while the database key waits for its passphrase. A
@@ -57,11 +56,10 @@ export function injectInstanceReady(): Signal<boolean> {
 
 /**
  * One fresh read of `GET /api/v1/system/unlock`, for a screen that asks once
- * and decides where to go (the set-up page, the unlock page, the key gate):
- * the port of the bare `fetch` each of React's makes. It is never answered
- * from the cache and never retried by the cache (the caller owns the retry),
- * and what it learns is written to `queryKeys.system.unlock`, so
- * `injectInstanceReady` hears it too. A refusal throws `ApiFetchError`.
+ * and decides where to go (the set-up page, the unlock page, the key gate). It
+ * is never answered from the cache and never retried by the cache (the caller
+ * owns the retry), and what it learns is written to `queryKeys.system.unlock`,
+ * so `injectInstanceReady` hears it too. A refusal throws `ApiFetchError`.
  *
  * Call it in an injection context; the function it returns may be called
  * anywhere.

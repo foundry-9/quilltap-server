@@ -35,8 +35,7 @@ import { InspectLayer, type InspectHover } from './inspect-layer';
 export type { EditorBridge, GalleryBridge };
 
 /**
- * Calliope's inspector: inspect mode, the selection and the overlay. The port
- * of `InspectProvider` (`components/theme-inspect/InspectProvider.tsx`).
+ * Calliope's inspector: inspect mode, the selection and the overlay.
  *
  * One for the window, so the editor tab, the gallery tab and the rest of the
  * app agree on whether inspect mode is on and what is selected. Any surface

@@ -16,9 +16,7 @@ import type { ConsoleSeat } from './console-seat';
 
 /**
  * The Console's launcher, above its composer: the conversations there have
- * been, to open or delete. One with attachments asks before it goes. The
- * launcher half of `BrahmaConsolePanel`
- * (`components/brahma-console/BrahmaConsolePanel.tsx`).
+ * been, to open or delete. One with attachments asks before it goes.
  */
 @Component({
   selector: 'qt-past-console-conversations',

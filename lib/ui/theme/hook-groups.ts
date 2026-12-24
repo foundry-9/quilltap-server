@@ -1,8 +1,7 @@
 /**
- * The hook catalogue as Calliope's pages list it: every selector a hook can
- * be written as, and the catalogue grouped by surface and narrowed by a
- * search. Shared by the Custom CSS reference, the specimen gallery and the
- * inspector, in the React and the Angular app.
+ * The hook catalogue as Calliope's pages list it: every selector a hook can be
+ * written as, and the catalogue grouped by surface and narrowed by a search.
+ * Shared by the Custom CSS reference, the specimen gallery and the inspector.
  *
  * Pure and client-safe.
  *

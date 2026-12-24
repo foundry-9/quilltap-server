@@ -14,7 +14,7 @@ export interface ImageGenerationRequest {
   orientation?: 'portrait' | 'landscape' | 'square';
 }
 
-/** The Generate with AI dialog (`components/images/image-generation-dialog.tsx`). */
+/** The Generate with AI dialog. */
 export abstract class ImageGenerationDoor {
   /** Open the dialog; answers the link ids of the pictures made, or null when it was closed without any. */
   abstract open(request: ImageGenerationRequest): Promise<string[] | null>;

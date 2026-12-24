@@ -29,7 +29,8 @@ describe('editing a line', () => {
     expect(toasts.success).toHaveBeenCalledWith('Saved. 2 memories retired; fresh ones are being drawn from the new text.');
   });
 
-  // React opens the second editor and the words in the first are gone.
+  // The old React UI opened the second editor and the words in the first were
+  // gone.
   it('asks before another editor takes the place of words not saved', async () => {
     new SalonServer(lines(), {}, { ...impactOf('m-1'), ...impactOf('m-2') });
     const { session, confirm } = await openSalon(BareSalon);
@@ -46,7 +47,8 @@ describe('editing a line', () => {
     expect(session.actions.editContent()).toBe('Noted.');
   });
 
-  // React closes the editor when the save lands, and what was typed meanwhile is gone.
+  // The old React UI closed the editor when the save landed, and what was typed
+  // meanwhile was gone.
   it('stays open on words typed while the save was on its way', async () => {
     const server = new SalonServer(lines(), {}, impactOf('m-1'));
     let land = (_: Response) => {};
@@ -125,7 +127,7 @@ describe('resending a line', () => {
     expect(session.messages().map((m) => m.id)).toEqual(['m-1']);
   });
 
-  // React writes the line over whatever is there.
+  // The old React UI wrote the line over whatever was there.
   it('keeps the words already in the composer, below it', async () => {
     new SalonServer(lost(), {}, { 'DELETE /api/v1/messages/m-2': { deleted: true } });
     const { session } = await openSalon(BareSalon);
@@ -134,7 +136,8 @@ describe('resending a line', () => {
     expect(session.composer.text()).toBe('Any news?\n\nA new thought.');
   });
 
-  // React takes the server's question for a delete: the line stays saved, and is then sent a second time.
+  // The old React UI took the server's question for a delete: the line stayed saved, and was then sent a
+  // second time.
   it('really deletes a line that memories hang on, and keeps the memories', async () => {
     const forced = '/api/v1/messages/m-2?memoryAction=KEEP_MEMORIES&skipConfirmation=true';
     const server = new SalonServer(lost(), {}, {

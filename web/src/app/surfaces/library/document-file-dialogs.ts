@@ -9,9 +9,8 @@ import { injectDocumentFileLinks } from './library-source';
 
 /**
  * "Where else this appears…": every location sharing a file's content, the
- * hard-linked ones marked, and a way to go to each. The port of
- * `DocumentLinksDialog` (`components/library/DocumentFileDialogs.tsx`). Mount
- * it while a file is asked about.
+ * hard-linked ones marked, and a way to go to each. Mount it while a file is
+ * asked about.
  */
 @Component({
   selector: 'qt-document-links-dialog',
@@ -83,8 +82,8 @@ export class DocumentLinksDialog {
 }
 
 /**
- * The searchable description (or transcript) a stored file carries: the port
- * of `DocumentDescriptionDialog`. Mount it while a file is being described.
+ * The searchable description (or transcript) a stored file carries. Mount it
+ * while a file is being described.
  */
 @Component({
   selector: 'qt-document-description-dialog',
@@ -92,7 +91,7 @@ export class DocumentLinksDialog {
   imports: [Modal],
   host: { class: 'contents' },
   template: `
-    <!-- Not guarded, as React's is not: Escape and the backdrop close it. -->
+    <!-- Not guarded: Escape and the backdrop close it. -->
     <qt-modal [title]="'Describe ' + file().fileName" maxWidth="lg" [dirty]="false" (closed)="closed.emit()">
       <div class="flex flex-col gap-3">
         <label [attr.for]="fieldId" class="qt-label">Description or transcript (searchable)</label>

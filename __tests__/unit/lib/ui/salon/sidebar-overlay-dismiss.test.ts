@@ -21,7 +21,7 @@ describe('shouldDismissSidebarOverlay', () => {
     panel.appendChild(inside)
     document.body.appendChild(panel)
 
-    // BaseModal portals to <body>, a sibling of the sidebar rather than a child.
+    // A modal is moved to <body>, a sibling of the sidebar rather than a child.
     dialogOverlay = document.createElement('div')
     dialogOverlay.className = 'qt-dialog-overlay'
     const dialog = document.createElement('div')

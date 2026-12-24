@@ -15,7 +15,7 @@ import {
 import { clickOutside } from '../../ui/click-outside';
 import { fixedMenu, type FixedMenuAlign } from '../../ui/fixed-menu';
 
-/** Text, or a template for something richer: React's `ReactNode`. */
+/** Text, or a template for something richer. */
 export type MenuContent = string | TemplateRef<unknown>;
 
 export interface MenuEntry {
@@ -75,8 +75,7 @@ interface DrawnEntry {
 
 /**
  * The ⋮ menu every folder-of-items browser row carries (items and folders
- * alike), stated once: the port of `ItemActionMenu`
- * (`components/item-browser/ItemActionMenu.tsx`).
+ * alike), stated once.
  *
  * A row declares its actions as `MenuEntry` values; entries that are `false`,
  * `null` or `undefined` are dropped, so a row can write `manageable && { … }`

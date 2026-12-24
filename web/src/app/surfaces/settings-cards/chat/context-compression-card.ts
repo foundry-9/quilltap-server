@@ -25,8 +25,7 @@ function clamp(value: number, { min, max }: Bounds): number {
 
 /**
  * The Context Compression card: how older messages are folded to save tokens. A
- * slider shows its value as it moves and saves when it is let go (#259). The port
- * of `ContextCompressionSettingsComponent`.
+ * slider shows its value as it moves and saves when it is let go (#259).
  */
 @Component({
   selector: 'qt-context-compression-card',

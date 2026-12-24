@@ -5,10 +5,9 @@ import { getHealthSnapshot, subscribeHealth, type HealthState } from '@/lib/ui/s
 export type { HealthState, VersionBlock } from '@/lib/ui/startup/health-check';
 
 /**
- * What `/api/health` says stopped start-up, if anything: the port of
- * `useHealthCheck` (`hooks/useHealthCheck.ts`). The poller is
- * `lib/ui/startup/health-check.ts`, shared with React: one for every reader,
- * asking once and polling only while a problem stands.
+ * What `/api/health` says stopped start-up, if anything. The poller is
+ * `lib/ui/startup/health-check.ts`: one for every reader, asking once and
+ * polling only while a problem stands.
  *
  * Call it in an injection context; the subscription goes with the injector.
  */

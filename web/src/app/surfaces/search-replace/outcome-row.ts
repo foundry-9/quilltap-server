@@ -5,7 +5,7 @@ import type { TargetOutcome } from '@/lib/search-replace/types';
 
 let nextId = 0;
 
-/** What the replace did to one class of record. The port of `OutcomeRow`; the list item around it is the panel's. */
+/** What the replace did to one class of record. The list item around it is the panel's. */
 @Component({
   selector: 'qt-search-replace-outcome',
   changeDetection: ChangeDetectionStrategy.OnPush,

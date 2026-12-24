@@ -9,10 +9,9 @@ import { BrandName } from '../../../ui/brand-name';
 import { Icon } from '../../../ui/icon';
 
 /**
- * One theme in the picker, dressed in its own colours and heading font: the
- * port of `ThemeCard` (`components/settings/appearance/components/ThemeCard.tsx`).
- * The whole card chooses the theme; its Preview button asks the picker for
- * the full-page preview. `theme` is null for the default theme.
+ * One theme in the picker, dressed in its own colours and heading font. The whole
+ * card chooses the theme; its Preview button asks the picker for the full-page
+ * preview. `theme` is null for the default theme.
  */
 @Component({
   selector: 'qt-theme-card',

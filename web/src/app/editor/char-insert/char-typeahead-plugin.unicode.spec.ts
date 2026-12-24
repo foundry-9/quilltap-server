@@ -18,8 +18,8 @@ import { insertCharAtSelection } from './insert-char'
  * The Unicode profile of the character typeahead: the same adapter and engine
  * as emoji, a second dataset, so the two suites differ only where the profiles
  * do. The trailing-space commit, the math bail, alias case, code points, and
- * the rule that the space bar never fetches the dataset. The cases are React's
- * (`CharTypeaheadPlugin.unicode.test.tsx`), then this port's own: the menu.
+ * the rule that the space bar never fetches the dataset. The cases are the old
+ * React editor's, then this one's own: the menu.
  */
 
 const index = buildIndex(datasetPayload)
@@ -32,10 +32,10 @@ const DEGREE = findByAlias(index, 'degree', { caseSensitive: true })!.char
 const NO_RULES = compileRules([])
 
 /**
- * Who hears Enter and Tab beneath the menu: the composer sends on Enter at
- * high priority (`KeyboardPlugin`), so a key the menu leaves alone must arrive
- * there. Without it, rich text takes both keys itself and prevents their
- * default, which says nothing about the menu.
+ * Who hears Enter and Tab beneath the menu: the composer sends on Enter at high
+ * priority, so a key the menu leaves alone must arrive there. Without it, rich
+ * text takes both keys itself and prevents their default, which says nothing
+ * about the menu.
  */
 function keysBeneath(h: TypeaheadHarness): string[] {
   const heard: string[] = []

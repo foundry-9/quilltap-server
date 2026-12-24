@@ -8,16 +8,16 @@ A step brief for [/release-checklist](../commands/release-checklist.md). The coo
 
 ```bash
 LAST_TAG=$(scripts/last-release-tag.sh)  # rel/X.Y.Z on main-line branches, X.Y.Z on bugfix; never a dev tag
-git diff --name-only "${LAST_TAG}"..HEAD -- '*.ts' '*.tsx' | grep -vE '__tests__|\.test\.' | sort -u
+git diff --name-only "${LAST_TAG}"..HEAD -- '*.ts' | grep -vE '__tests__|\.test\.' | sort -u
 ```
 
 ## Audit (read-only)
 
 1. Find logging added since the last release:
    ```bash
-   git diff "${LAST_TAG}"..HEAD -- '*.ts' '*.tsx' | grep -nE '^\+.*(console\.(log|debug)|logger\.(debug|trace)|\.debug\()'
+   git diff "${LAST_TAG}"..HEAD -- '*.ts' | grep -nE '^\+.*(console\.(log|debug)|logger\.(debug|trace)|\.debug\()'
    ```
-   With `--whole-tree`, grep `lib/` and `app/` for `console\.(log|debug)` instead.
+   With `--whole-tree`, grep `lib/`, `server/` and `web/src/` for `console\.(log|debug)` instead.
 2. Classify each:
    - **Remove:** stray `console.log`, one-off "got here"/dump-the-variable traces, temporary correlation prints — the debugging detritus.
    - **Convert:** a `console.*` in a backend path that should be a real logger call.

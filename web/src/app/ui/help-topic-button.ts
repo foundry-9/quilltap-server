@@ -5,9 +5,8 @@ import { Icon } from './icon';
 /**
  * The door from a help button to the Help dialog. The dialog belongs to the
  * help chat, which provides this class at the app's root (`app.config.ts`);
- * there is no default provider. Where nothing provides it (a spec, a
- * page with no help), `qt-help-topic-button` draws nothing, as React's button
- * does outside its help provider.
+ * there is no default provider. Where nothing provides it (a spec, a page with
+ * no help), `qt-help-topic-button` draws nothing.
  */
 export abstract class HelpTopics {
   /**
@@ -19,11 +18,10 @@ export abstract class HelpTopics {
 }
 
 /**
- * The small help icon beside a page heading or a settings card's toggle: the
- * port of `HelpTopicButton` (`components/help-chat/HelpTopicButton.tsx`). A
- * click opens the Help dialog's Guide on one help page, through
- * {@link HelpTopics.openHelpTopic}. With no {@link HelpTopics} provided it
- * draws nothing.
+ * The small help icon beside a page heading or a settings card's toggle. A
+ * click opens the Help dialog's Guide on one help page, through {@link
+ * HelpTopics.openHelpTopic}. With no {@link HelpTopics} provided it draws
+ * nothing.
  *
  * It is a plain click target: no shortcut, and nothing global, so a copy in a
  * hidden workspace tab stays quiet.

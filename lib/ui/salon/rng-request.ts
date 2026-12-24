@@ -1,7 +1,8 @@
 /**
  * The dice button's request — `POST /api/v1/chats/[id]?action=rng` — and the
- * shape of the pending-result chip it produces. Shared by `RngDropdown` and the
- * composer's `/d6`, `/d20`, `/coin`, `/bottle` commands: one request, one chip.
+ * shape of the pending-result chip it produces. Shared by the gutter's dice and
+ * the composer's `/d6`, `/d20`, `/coin`, `/bottle` commands: one request, one
+ * chip.
  *
  * @module lib/ui/salon/rng-request
  */

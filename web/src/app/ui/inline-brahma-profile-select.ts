@@ -14,13 +14,12 @@ interface ProfileRow {
 }
 
 /**
- * A select of the connection profiles an agent that works through its tools
- * may run on: Brahma's inline answerer, in Settings and on a project's page,
- * and Calliope. The empty choice means "inherit"; the caller says what is
+ * A select of the connection profiles an agent that works through its tools may
+ * run on: Brahma's inline answerer, in Settings and on a project's page, and
+ * Calliope. The empty choice means "inherit"; the caller says what is
  * inherited. A profile with tool use switched off is not offered, and a saved
- * choice that has gone, or lost its tools since, is still shown and called
- * what it is, since the server passes over it. The port of
- * `InlineBrahmaProfileSelect` (`components/brahma-console/`).
+ * choice that has gone, or lost its tools since, is still shown and called what
+ * it is, since the server passes over it.
  *
  * The caller names it: a `<label for>` with `selectId`, or `labelledBy`.
  *

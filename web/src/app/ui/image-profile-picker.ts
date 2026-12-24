@@ -22,9 +22,8 @@ interface SortedImageProfiles {
 }
 
 /**
- * Choose an image profile, or none: the port of `ImageProfilePicker`
- * (`components/image-profiles/ImageProfilePicker.tsx`), for the image
- * generator, New Chat and a character's chat defaults.
+ * Choose an image profile, or none, for the image generator, New Chat and a
+ * character's chat defaults.
  *
  * It holds no choice of its own: `value` is the caller's, and `chosen` carries
  * the profile's id, or null for "No image generation". Below the list it shows

@@ -13,10 +13,9 @@ import { DocumentRenameInput, KIND_ICONS, documentItem, formatModified, rollNote
 import { UncensoredBadge } from './uncensored-badge';
 
 /**
- * One file in the Library's picture view: a large square with the image
- * itself or the glyph for its kind, its name and date laid over the foot, and
- * the checkbox and ⋮ menu over the top corners. The port of `DocumentTile`
- * (`components/library/DocumentTile.tsx`). The menu and the rename box sit
+ * One file in the Library's picture view: a large square with the image itself
+ * or the glyph for its kind, its name and date laid over the foot, and the
+ * checkbox and ⋮ menu over the top corners. The menu and the rename box sit
  * beside the tile's button: a button may not hold another control.
  */
 @Component({

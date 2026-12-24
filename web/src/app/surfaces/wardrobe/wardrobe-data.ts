@@ -1,9 +1,7 @@
 /**
  * The Wardrobe's client data: one tier's garments, a character's merged pool,
  * what a chat's cast is wearing, a wardrobe's folders and its dressing
- * instructions, and the pronoun-aware filter. The port of the
- * `lib/hooks/use-*wardrobe*` hooks, `use-outfit.ts`,
- * `use-pronoun-guidance-filter.ts` and `hooks/useWardrobeListData.ts`.
+ * instructions, and the pronoun-aware filter.
  *
  * No polling: every write through a wardrobe location publishes the
  * `wardrobe` realtime topic, which refreshes the lists. Nothing is merged

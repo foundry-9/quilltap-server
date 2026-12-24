@@ -39,12 +39,10 @@ const KIND_TABS: { kind: WardrobeKindFilter; label: string }[] = [
 ];
 
 /**
- * The wardrobe browser: one wardrobe as a small file manager. A search box
- * that looks everywhere, the kind, slot, sort, visibility and pronoun-aware
- * filters, the breadcrumb and folder rows, a character's borrowed wardrobes
- * as rows of their own, select mode for filing several items at once, and the
- * item rows. The port of `WardrobeBrowser`
- * (`components/wardrobe/WardrobeBrowser.tsx`).
+ * The wardrobe browser: one wardrobe as a small file manager. A search box that
+ * looks everywhere, the kind, slot, sort, visibility and pronoun-aware filters,
+ * the breadcrumb and folder rows, a character's borrowed wardrobes as rows of
+ * their own, select mode for filing several items at once, and the item rows.
  *
  * Folders are the operator's filing (an item's folder is its path under
  * `Wardrobe/`); they never change what a character can wear, and are never

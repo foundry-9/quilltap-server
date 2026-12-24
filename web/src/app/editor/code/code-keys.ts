@@ -1,6 +1,5 @@
 /**
- * The code editor's keyboard: the counterpart of `CodeBehaviourPlugin` in
- * React's `components/code-editor/CodeEditor.tsx`.
+ * The code editor's keyboard.
  *
  * - Tab indents and Shift+Tab outdents, by the file's own unit. Escape arms
  *   the next Tab to leave the editor instead: that Tab is not handled, so the
@@ -10,9 +9,9 @@
  * - A closing `}` or `]` typed on a line of indentation steps out one unit.
  *
  * What each key does to the text is planned by `@/lib/editor/code-text`
- * (`planIndent`, `planOutdent`, `planEnter`, `planCloseBracket`), the rules
- * React's editor uses; which braces are structure is the highlighter's say
- * (`./highlight.ts`). Each key is one transaction, so one step of undo.
+ * (`planIndent`, `planOutdent`, `planEnter`, `planCloseBracket`); which braces
+ * are structure is the highlighter's say (`./highlight.ts`). Each key is one
+ * transaction, so one step of undo.
  */
 
 import { Plugin, PluginKey } from 'prosemirror-state';

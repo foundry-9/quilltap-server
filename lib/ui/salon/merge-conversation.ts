@@ -1,6 +1,5 @@
 /**
  * Which conversations may be merged into a chat, and who would come with one.
- * Shared by React's `MergeConversationModal` and the Angular app's.
  *
  * Client-safe.
  *

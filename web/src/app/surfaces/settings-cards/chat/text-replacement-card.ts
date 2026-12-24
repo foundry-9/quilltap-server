@@ -37,8 +37,7 @@ function sendRule(url: string, method: 'POST' | 'PATCH', body: Partial<TextRepla
 
 /**
  * The Text Replacement card: the switch, the rules, and a box to try them in,
- * which fires exactly when the editors' plugin would. The port of
- * `TextReplacementSettings`.
+ * which fires exactly when the editors' plugin would.
  */
 @Component({
   selector: 'qt-replacement-card',

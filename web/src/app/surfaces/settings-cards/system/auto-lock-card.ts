@@ -15,7 +15,6 @@ const DEFAULT_AUTO_LOCK: AutoLockSettings = { enabled: false, idleMinutes: 15 };
 /**
  * The Auto-Lock card: lock the app after a stretch of idleness. It works only
  * behind a passphrase, and follows one being set or removed on the card above.
- * The port of `AutoLockSettingsCard`.
  */
 @Component({
   selector: 'qt-auto-lock-card',

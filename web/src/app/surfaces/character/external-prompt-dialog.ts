@@ -20,9 +20,7 @@ const NO_PROFILES: ProfileRow[] = [];
 
 /**
  * Asks how a prompt for another program is to be written: which model writes
- * it, from which system prompt and scenario, and how long. The port of
- * `ExternalPromptDialog`
- * (`app/aurora/[id]/components/ExternalPromptDialog.tsx`). The server adds the
+ * it, from which system prompt and scenario, and how long. The server adds the
  * physical description and the wardrobe itself.
  */
 @Component({
@@ -31,7 +29,7 @@ const NO_PROFILES: ProfileRow[] = [];
   imports: [Modal, ModalTitle],
   host: { class: 'contents' },
   template: `
-    <!-- Choices, not typed work: React's dialog does not guard them either. -->
+    <!-- Choices, not typed work, so not guarded. -->
     <qt-modal
       [busy]="generating()"
       [headerless]="true"

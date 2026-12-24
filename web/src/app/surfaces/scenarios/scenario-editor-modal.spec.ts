@@ -8,7 +8,6 @@ import { configureQueryTestBed, createTestQueryClient, routedFetch } from '../..
 import { ScenarioEditorModal } from './scenario-editor-modal';
 import { button, labelled, pageText, scenario, sees, type } from './testing';
 
-// Mirrors `components/scenarios/__tests__/ScenarioEditorModal.test.tsx`.
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -12,9 +12,8 @@ const NO_LOGS: LLMLog[] = [];
 
 /**
  * The model calls made for one chat, and whether the Inspector that shows them
- * is open: the port of `useLLMLogs` (`app/salon/[id]/hooks/useLLMLogs.ts`).
- * The Salon's view provides it; the toolbar's toggle, each line's button and
- * the panel share it.
+ * is open. The Salon's view provides it; the toolbar's toggle, each line's
+ * button and the panel share it.
  */
 @Injectable()
 export class SalonLlmLogs {

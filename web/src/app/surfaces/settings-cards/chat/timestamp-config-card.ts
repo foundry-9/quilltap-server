@@ -11,9 +11,7 @@ const DEFAULT_INTERVAL_MINUTES = 15;
 
 /**
  * What a chat tells its models of the date and time: when, in what form, by
- * whose clock, and whether the clock is a made-up one. The port of
- * `TimestampConfigCard`
- * (`components/settings/chat-settings/components/TimestampConfigCard.tsx`).
+ * whose clock, and whether the clock is a made-up one.
  *
  * It is controlled and saves nothing, so it stands anywhere: the New Chat form
  * (lane L2) and a chat's own settings (lane L7) embed it. Bind `config` (null

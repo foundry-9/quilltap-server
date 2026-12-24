@@ -5,8 +5,7 @@
  * cannot be missed. The POST's own response is what settles the run; this only
  * feeds the live status line, so every failure here is swallowed.
  *
- * Shared by the React page (`components/tools/global-search-replace/`) and the
- * Angular one (`web/src/app/surfaces/search-replace/`).
+ * Used by `web/src/app/surfaces/search-replace/`.
  *
  * @module lib/ui/search-replace/progress-stream
  */

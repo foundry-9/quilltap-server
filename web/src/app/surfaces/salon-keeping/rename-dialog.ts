@@ -19,10 +19,9 @@ import { SalonDialogRef } from '../salon/salon-dialogs';
 import { SalonSession } from '../salon/salon-session';
 
 /**
- * Naming the chat, or leaving its name to the server: the port of
- * `ChatRenameModal` (`components/chat/ChatRenameModal.tsx`). It takes the name
- * as it is when it opens, and a new one arriving meanwhile replaces nothing
- * typed (#275). Unlike React's, it asks before it drops a name not saved.
+ * Naming the chat, or leaving its name to the server. It takes the name as it
+ * is when it opens, and a new one arriving meanwhile replaces nothing typed
+ * (#275). It asks before it drops a name not saved.
  */
 @Component({
   selector: 'qt-chat-rename-dialog',

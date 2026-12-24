@@ -23,8 +23,8 @@
  * a path under one goes wherever it lies. Then **by shape**, for a path under
  * no known folder.
  *
- * Pure text: it reads no path and no environment itself, because
- * `lib/chat/stream-frames.ts` takes it into the React client.
+ * Pure text: it reads no path and no environment itself; what it needs is
+ * registered with it.
  */
 
 import { getErrorMessage } from '@/lib/error-utils';

@@ -8,9 +8,8 @@ import { downloadNewBackup } from './data-requests';
 import { ErrorBox } from './error-box';
 
 /**
- * Makes a backup and saves it: the port of `BackupDialog`
- * (`components/tools/backup-dialog.tsx`). It stays mounted while closed, so
- * the Compact tick is remembered between openings, as React remembers it.
+ * Makes a backup and saves it. It stays mounted while closed, so the Compact
+ * tick is remembered between openings.
  */
 @Component({
   selector: 'qt-backup-dialog',

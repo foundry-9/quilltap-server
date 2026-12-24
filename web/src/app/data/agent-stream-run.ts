@@ -1,7 +1,6 @@
 /**
  * One run of a one-shot agent surface (the Atlas's lore draft, the Scenario
- * Builder, the wardrobe designer): the port of `useAgentStreamRun`
- * (`components/agent-stream/useAgentStreamRun.ts`).
+ * Builder, the wardrobe designer).
  *
  * `run` POSTs a body to `url`, folds the frame stream (tool calls, reasoning,
  * the terminal `agentResult` or `error`) into signals and resolves with the

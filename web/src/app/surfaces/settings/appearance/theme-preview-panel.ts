@@ -4,9 +4,7 @@ import { ThemePreviewElements } from './theme-preview-elements';
 import { ThemeScope } from './theme-scope';
 
 /**
- * The sample elements dressed in one theme, apart from the rest of the page:
- * the port of `ThemePreviewPanel`
- * (`components/settings/appearance/components/ThemePreviewPanel.tsx`).
+ * The sample elements dressed in one theme, apart from the rest of the page.
  */
 @Component({
   selector: 'qt-theme-preview-panel',

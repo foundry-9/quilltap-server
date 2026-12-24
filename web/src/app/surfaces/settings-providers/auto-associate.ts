@@ -14,7 +14,7 @@ export type AnnouncedAssociation = Pick<ProfileAssociation, 'profileName' | 'key
  * linked, and a refresh of the three profile lists, because the server rewrote
  * those rows' `apiKeyId` and a card that read them before still shows the key
  * as missing. Used after key creation, key import and the cards' sweep on
- * opening. The port of `useAnnounceAssociations` (`hooks/useAutoAssociate.ts`).
+ * opening.
  */
 export function injectAnnounceAssociations(): (associations: readonly AnnouncedAssociation[] | undefined) => void {
   const toasts = inject(ToastService);
@@ -28,8 +28,7 @@ export function injectAnnounceAssociations(): (associations: readonly AnnouncedA
 
 /**
  * Ask the server to link profiles that lack a key to the keys it holds, and
- * announce what it linked: the port of `useAutoAssociate`. A failure says
- * nothing; the sweep is a convenience.
+ * announce what it linked. A failure says nothing; the sweep is a convenience.
  */
 export function injectAutoAssociate(): () => Promise<void> {
   const announce = injectAnnounceAssociations();

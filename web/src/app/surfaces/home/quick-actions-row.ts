@@ -5,9 +5,8 @@ import { NewProjectDialog } from '../prospero/new-project-dialog';
 
 /**
  * The home page's quick actions: Start a Chat, Start Autonomous Room, New
- * Project, Generate Image. The port of `QuickActionsRow`
- * (`components/homepage/QuickActionsRow.tsx`). Picking up the last
- * conversation is the resume card's work, which honours quick-hide.
+ * Project, Generate Image. Picking up the last conversation is the resume
+ * card's work, which honours quick-hide.
  *
  * The links are the workspace's: its link interceptor opens the New Chat
  * dialog (`NewChatDoor`) or the tab. New Project opens Prospero's dialog

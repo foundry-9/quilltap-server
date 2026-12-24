@@ -84,8 +84,8 @@ function badgesOf(tool: CustomToolLibraryEntry, places: number | undefined): Bad
 }
 
 /**
- * The Workbench's first page: every definition in every enabled store, valid
- * or not. The port of `WorkbenchLibrary`.
+ * The Workbench's first page: every definition in every enabled store, valid or
+ * not.
  */
 @Component({
   selector: 'qt-workbench-library',

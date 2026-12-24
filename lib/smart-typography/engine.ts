@@ -8,13 +8,13 @@
  * dash — the hyphen is a keyboard workaround for a character with no key, and
  * the dash is genuinely part of what was written.
  *
- * **This file imports nothing.** Not React, not Lexical, not a repo path alias
- * — nothing outside the standard library, which an ESLint `no-restricted-imports`
- * override on `lib/smart-typography/**` enforces. It is copied near-verbatim
- * into quilltap-v5, where the surrounding editor is ProseMirror rather than
- * Lexical and nothing else transfers. Every decision the feature makes lives
- * here; if the Lexical adapter grows an `if` about dashes, that `if` is in the
- * wrong file.
+ * **This file imports nothing.** Not a UI framework, not Lexical, not a repo path
+ * alias — nothing outside the standard library, which an ESLint
+ * `no-restricted-imports` override on `lib/smart-typography/**` enforces. It is
+ * copied near-verbatim into quilltap-v5, where the surrounding editor is
+ * ProseMirror rather than Lexical and nothing else transfers. Every decision the
+ * feature makes lives here; if the Lexical adapter grows an `if` about dashes,
+ * that `if` is in the wrong file.
  *
  * The companion fixture corpus (`fixtures/typography-vectors.json`) is the
  * contract between the two apps: v5 copies it byte-for-byte and asserts

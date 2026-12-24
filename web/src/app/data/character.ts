@@ -1,7 +1,6 @@
 /**
  * `injectCharacter(id)`: the one read of a character's own record
- * (`GET /api/v1/characters/[id]`). The port of `useCharacter`
- * (`components/characters/hooks/useCharacter.ts`).
+ * (`GET /api/v1/characters/[id]`).
  *
  * Keyed by `queryKeys.characters.detail(id)`, so the character page, its
  * sections and every reader share one cache entry, which the `characters`

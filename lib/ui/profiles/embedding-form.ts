@@ -1,8 +1,6 @@
 /**
  * The embedding profile's form: the rows it reads, its draft, what it opens
- * with and the line about a model. Pure; shared by the React editor
- * (`components/profiles/EmbeddingProfileEditor.tsx`) and the Angular one (5.0
- * port).
+ * with and the line about a model. Pure.
  *
  * @module lib/ui/profiles/embedding-form
  */

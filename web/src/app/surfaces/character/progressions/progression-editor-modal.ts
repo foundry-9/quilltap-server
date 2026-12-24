@@ -37,11 +37,9 @@ const DURATIONS: ReadonlyArray<{ count: number; unit: TimeIncrement }> = [
 ];
 
 /**
- * The progression editor, one dialog for one entry: the port of
- * `ProgressionEditorModal`
- * (`components/characters/progressions/ProgressionEditorModal.tsx`). The times
- * are in the browser's own zone and become instants on save; the wording has a
- * live preview by the engine the server prompts with.
+ * The progression editor, one dialog for one entry. The times are in the
+ * browser's own zone and become instants on save; the wording has a live
+ * preview by the engine the server prompts with.
  *
  * On create the id follows the name until the author edits it; afterwards it
  * never moves, since a custom tool addresses it. The form is seeded once: the

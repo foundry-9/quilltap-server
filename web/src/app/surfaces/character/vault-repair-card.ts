@@ -13,8 +13,7 @@ const REPAIR_FAILURE = 'The vault could not be repaired.';
 
 /**
  * What the character page shows instead of a dead page when the character's
- * vault is broken (the item GET answers 503): the port of `VaultRepairCard`
- * (`app/aurora/[id]/components/VaultRepairCard.tsx`).
+ * vault is broken (the item GET answers 503).
  *
  * It reads `?action=vault-health`, which answers from the row and the file
  * list, and lists each layout file: present or absent, and the parser's

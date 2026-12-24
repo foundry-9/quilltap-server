@@ -4,7 +4,7 @@ import { ColourPicker } from './colour-fields';
 import { ValueControlBase } from './control';
 import { TextControl } from './text-control';
 
-/** A colour picker beside the text field. The picker keeps the alpha of the value it replaces. The port of `ColorControl`. */
+/** A colour picker beside the text field. The picker keeps the alpha of the value it replaces. */
 @Component({
   selector: 'qt-color-control',
   changeDetection: ChangeDetectionStrategy.OnPush,

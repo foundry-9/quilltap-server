@@ -27,7 +27,7 @@ export const MAX_UNLOCK_ATTEMPTS = 3;
 let nextFieldId = 0;
 
 /**
- * `/unlock`: the passphrase. The port of `app/unlock/page.tsx`.
+ * `/unlock`: the passphrase.
  *
  * It asks the key's state until it gets a usable answer (a cold server can
  * refuse, or answer something that is not JSON, while it starts). A key
@@ -125,7 +125,7 @@ export class UnlockPage {
       if (this.timer) clearTimeout(this.timer);
     });
 
-    // The field takes the focus when the form appears (React's `autoFocus`).
+    // The field takes the focus when the form appears.
     let focused = false;
     effect(() => {
       const field = this.passphraseField();

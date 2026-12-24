@@ -1,8 +1,7 @@
 /**
  * Calliope's transcript, as the author reads it: what each of her tools is
  * called, which stored rows are tools, a message's attachments, and what is
- * asked of her when a proposal has gone stale. Shared by the React and
- * Angular apps.
+ * asked of her when a proposal has gone stale.
  *
  * @module lib/ui/theme-editor/calliope-transcript
  */

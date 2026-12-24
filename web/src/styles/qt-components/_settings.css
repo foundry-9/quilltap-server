@@ -20,7 +20,7 @@
  *
  * Plain CSS (no @apply). Every colour reads a --qt-settings-* hook with a token fallback.
  *
- * Component: app/settings/SettingsView.tsx
+ * Component: web/src/app/surfaces/settings/settings-view.ts
  */
 
 @layer components {
@@ -402,7 +402,7 @@
     font-family: var(--font-sans);
   }
 
-  /* Auto-Configure's source list (components/settings/connection-profiles/AutoConfigureSources.tsx) */
+  /* Auto-Configure's source list (web/src/app/surfaces/settings-providers/profiles/auto-configure-sources.ts) */
   .qt-settings-sources {
     margin-top: 0.5rem;
     font-size: 0.875rem;

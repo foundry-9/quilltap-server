@@ -29,8 +29,7 @@ import { ToastService } from '../../ui/toast.service';
 import { SaveImageDialog } from '../salon/save-image-dialog';
 
 /**
- * What the full-screen frame is handed: the props React's
- * `FullScreenImageViewer` takes, as one value.
+ * What the full-screen frame is handed, as one value.
  */
 export interface FullScreenImageView {
   src: string;
@@ -61,7 +60,7 @@ export interface FullScreenImageView {
   removeMissing: () => Promise<void>;
 }
 
-/** What the save dialog is handed: the props React's `SaveImageDialog` takes, as one value. */
+/** What the save dialog is handed, as one value. */
 export interface ItemImageSaveRequest {
   target: { kind: ItemKind; itemId: string; container: WardrobeContainer; fileId: string };
   attachments: { id: string; filename: string; filepath: string; mimeType: string }[];
@@ -71,17 +70,15 @@ export interface ItemImageSaveRequest {
 }
 
 /**
- * The full-screen frame (`components/images/FullScreenImageViewer.tsx`): a
- * component with one input, `view`, a {@link FullScreenImageView}. Each
- * family's control provides it for its own rows and editor, with
- * `ITEM_PICTURE_FRAME` (`item-picture-frame.ts`).
+ * The full-screen frame: a component with one input, `view`, a {@link
+ * FullScreenImageView}. Each family's control provides it for its own rows and
+ * editor, with `ITEM_PICTURE_FRAME` (`item-picture-frame.ts`).
  */
 export const FULL_SCREEN_IMAGE_FRAME = new InjectionToken<Type<unknown>>('qt full-screen image frame');
 
 /**
- * The save-to-a-store dialog (`components/chat/SaveImageDialog.tsx`): a
- * component with one input, `request`, an {@link ItemImageSaveRequest}. The
- * Salon's.
+ * The save-to-a-store dialog: a component with one input, `request`, an {@link
+ * ItemImageSaveRequest}. The Salon's.
  */
 export const SAVE_IMAGE_DIALOG = new InjectionToken<Type<unknown>>('qt save image dialog', {
   providedIn: 'root',
@@ -90,8 +87,7 @@ export const SAVE_IMAGE_DIALOG = new InjectionToken<Type<unknown>>('qt save imag
 
 /**
  * A Wardrobe item's, Inventory object's, Atlas entry's or disguise's picture,
- * full screen: the port of `ItemImageViewer`
- * (`components/item-browser/ItemImageViewer.tsx`).
+ * full screen.
  *
  * The frame with three buttons: Save (offered every document store), Download
  * and Copy. When the picture's bytes are missing, the frame's Remove deletes

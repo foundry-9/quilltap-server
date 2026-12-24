@@ -1,8 +1,7 @@
 /**
  * The Tasks Queue's kind filter value: one activity kind, or All.
  *
- * Moved from `components/tools/tasks-queue/TaskKindFilter.tsx` (5.0 port, A6),
- * so the React filter and the Angular one share it. Client-safe.
+ * Client-safe.
  *
  * @module lib/background-jobs/activity-kind-filter
  */

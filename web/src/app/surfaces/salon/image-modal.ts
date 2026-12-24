@@ -32,8 +32,8 @@ export interface ImageModalView extends PictureModalView {
 
 /**
  * A picture from the chat, full screen, with Download, Copy, Share and, for a
- * chat's own file, the albums it can be kept in and Delete: the port of
- * `ImageModal`, drawn in the frame every full-screen picture shares.
+ * chat's own file, the albums it can be kept in and Delete, drawn in the frame
+ * every full-screen picture shares.
  */
 @Component({
   selector: 'qt-image-modal',

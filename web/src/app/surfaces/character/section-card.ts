@@ -28,8 +28,7 @@ export class CardBody {
 /**
  * One card of a character-page section: a heading that names the question it
  * answers, an optional line of explanation, optional controls on the heading
- * row, and the body. The port of `SectionCard`
- * (`app/aurora/[id]/components/SectionCard.tsx`).
+ * row, and the body.
  *
  * A `collapsible` card starts shut: its heading is a disclosure button (with
  * an optional `summary` beside it) and its body, given as `qtCardBody`, is

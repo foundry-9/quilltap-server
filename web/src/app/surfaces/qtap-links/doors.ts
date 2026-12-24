@@ -5,7 +5,7 @@
 
 import type { QtapUriParts } from '@/lib/doc-edit/qtap-uri';
 
-/** Opens a document beside its chat (`lib/hooks/open-document-in-chat.ts`). */
+/** Opens a document beside its chat. */
 export abstract class ChatDocumentOpener {
   /** The store goes by its id where the address resolved to one. Rejects with what went wrong. */
   abstract open(
@@ -14,7 +14,7 @@ export abstract class ChatDocumentOpener {
   ): Promise<void>;
 }
 
-/** Shows one picture over the whole window (`components/chat/ImageModal.tsx`). */
+/** Shows one picture over the whole window. */
 export abstract class ChatImageViewer {
   abstract open(image: { src: string; filename: string }): void;
 }

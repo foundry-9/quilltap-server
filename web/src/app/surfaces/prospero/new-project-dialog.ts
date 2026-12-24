@@ -9,10 +9,8 @@ import { ItemDialog } from '../item-browser/item-dialog';
  * project, says how it went, and closes itself once the project is made; every
  * project list then reads again. It covers the pane it was opened from.
  *
- * React's two callers each mount `CreateProjectDialog`
- * (`components/projects/CreateProjectDialog.tsx`) and wire it to
- * `useCreateProject`; here the dialog does that itself. It mounts itself on
- * the window the first time it is opened, so a caller draws nothing.
+ * The dialog makes the project itself. It mounts itself on the window the first
+ * time it is opened, so a caller draws nothing.
  */
 @Injectable({ providedIn: 'root' })
 export class NewProjectDialog extends ItemDialog<never> {

@@ -4,9 +4,8 @@ import { ProviderWizard } from '../../surfaces/settings-wizard/provider-wizard';
 import { PageNavigator } from '../page-navigator';
 
 /**
- * Step 3 of first run (`/setup/providers`): the provider setup wizard, the
- * same one Settings opens, starting from nothing. The port of
- * `app/setup/providers/page.tsx`.
+ * Step 3 of first run (`/setup/providers`): the provider setup wizard, the same
+ * one Settings opens, starting from nothing.
  */
 @Component({
   selector: 'qt-provider-setup-page',

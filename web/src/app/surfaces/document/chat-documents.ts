@@ -49,22 +49,20 @@ export interface ChatDocumentsSource {
 }
 
 /**
- * The documents open beside a chat: the port of `useDocumentMode`
- * (`components/chat/hooks/useDocumentMode.ts`). Several may be open, each in
- * a tab of its own; everything is addressed by the `chat_documents` row id.
- * Each has a save machine (`DocumentSaver`): one write at a time, thirty
- * seconds after the last key or when the editor loses the focus; what is
- * unsaved is never closed or renamed over.
+ * The documents open beside a chat. Several may be open, each in a tab of its
+ * own; everything is addressed by the `chat_documents` row id. Each has a save
+ * machine (`DocumentSaver`): one write at a time, thirty seconds after the last
+ * key or when the editor loses the focus; what is unsaved is never closed or
+ * renamed over.
  *
  * The Salon's view lists it in its `providers` and calls {@link connect} once;
  * `qt-chat-document-panes` draws it.
  *
- * **Which text wins, and where it goes.** Four holds React lacks: an edit made
- * on an earlier load of a document is dropped (`DocumentEdit.version`); a copy
- * read again from the store is taken only if nothing was typed or saved while
- * it was being read; a write waits for a rename under way and goes to the new
- * path; and a file a character has moved is followed even while its text is
- * unsaved.
+ * **Which text wins, and where it goes.** Four rules: an edit made on an
+ * earlier load of a document is dropped (`DocumentEdit.version`); a copy read
+ * again from the store is taken only if nothing was typed or saved while it was
+ * being read; a write waits for a rename under way and goes to the new path;
+ * and a file a character has moved is followed even while its text is unsaved.
  */
 @Injectable()
 export class ChatDocuments {

@@ -1,6 +1,5 @@
 /**
- * Where a chat's document and terminal tabs go, and which one is already
- * there. Shared by the React Salon and the Angular one.
+ * Where a chat's document and terminal tabs go, and which one is already there.
  *
  * @module lib/workspace/child-tabs
  */

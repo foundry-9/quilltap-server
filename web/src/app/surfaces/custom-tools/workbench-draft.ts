@@ -15,10 +15,9 @@ import { injectCustomToolDestinations } from './destinations';
 
 /**
  * The definition on the bench: the draft every section of the form reads and
- * changes, what is wrong with it, and whose wardrobe is being browsed. One
- * for each editor. React hands these down as props; here a section changes
- * the draft as it stands now, so two changes made in one breath (a field left
- * by pressing a button) both stay.
+ * changes, what is wrong with it, and whose wardrobe is being browsed. One for
+ * each editor. A section changes the draft as it stands now, so two changes
+ * made in one breath (a field left by pressing a button) both stay.
  */
 @Injectable()
 export class WorkbenchDraft {

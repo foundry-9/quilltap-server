@@ -40,8 +40,7 @@ const IDLE: AlmanackState = {
  * One Almanack run per page, apart from any card (#325). The card's body goes
  * when it is folded, so the run, the phase it has reached and its report are
  * kept here: a card that opens mid-run draws the same bar, and a report that
- * finished with no card open is shown by the next to open. The port of the
- * module-level store in `components/tools/capabilities-report-card.tsx`.
+ * finished with no card open is shown by the next to open.
  *
  * The POST answers with the whole report; its phases arrive meanwhile on a
  * second stream, joined by an id made here.

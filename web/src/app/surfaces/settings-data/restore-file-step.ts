@@ -4,7 +4,7 @@ import { ActivateOnKey } from '../../ui/activate-on-key';
 import { Icon } from '../../ui/icon';
 import { ErrorBox } from './error-box';
 
-/** Choose the backup file, from the browse dialog or a drop (#334): the port of `RestoreItemSelector`. */
+/** Choose the backup file, from the browse dialog or a drop (#334). */
 @Component({
   selector: 'qt-restore-file-step',
   changeDetection: ChangeDetectionStrategy.OnPush,

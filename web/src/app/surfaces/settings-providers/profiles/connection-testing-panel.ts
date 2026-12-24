@@ -6,10 +6,8 @@ import { AutoConfigureSources } from './auto-configure-sources';
 import type { ConnectionProbes } from './connection-probes';
 
 /**
- * The connection probes and what they answered, between the key and the
- * model: the port of `ConnectionTestingPanel`
- * (`components/profiles/ConnectionProfileFields.tsx`). The probes themselves
- * are {@link ConnectionProbes}.
+ * The connection probes and what they answered, between the key and the model.
+ * The probes themselves are {@link ConnectionProbes}.
  */
 @Component({
   selector: 'qt-connection-testing-panel',

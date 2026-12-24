@@ -53,9 +53,8 @@ function preloadedUrl(next: () => string | null, active: () => boolean): Signal<
 /**
  * The page's dynamic background: the URL of a server-composed collage, or null
  * when the feature is off, the pool is below the floor, or the view is not on
- * screen. The port of `useDynamicBackground` (`hooks/useDynamicBackground.ts`).
- * A caller puts it first in the expression that already picks its background,
- * so null leaves that background in place.
+ * screen. A caller puts it first in the expression that already picks its
+ * background, so null leaves that background in place.
  *
  * - The switch, uncensored allowance and interval come from the one
  *   chat-settings query (narrowed with `select`).

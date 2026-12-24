@@ -29,9 +29,6 @@ export class HelpSpeakerAvatar {
 /**
  * The lines of a help chat: what was asked, what was answered, the reply as it
  * arrives, and the pages it points to. A plain list, for help chats are short.
- * The port of `HelpChatMessageList`
- * (`components/help-chat/HelpChatMessageList.tsx`); a line's words are drawn by
- * the Salon's `qt-message-body`, as React's are by the Salon's renderer.
  */
 @Component({
   selector: 'qt-help-message-list',

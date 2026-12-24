@@ -13,7 +13,7 @@ import { TermsCard } from './terms-card';
  * The Search & Replace tab, the Library's global find-and-replace: name a term
  * and its replacement, take a census of every class of record that holds it,
  * choose the classes, and run the replacement. One scrolling page, not a
- * wizard. The port of `app/search-replace/SearchReplaceView.tsx`.
+ * wizard.
  */
 @Component({
   selector: 'qt-search-replace-view',

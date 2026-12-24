@@ -23,11 +23,10 @@ interface ChosenFile {
 }
 
 /**
- * The lorebook import: a SillyTavern World Info file (or a character book, or
- * a whole card carrying one) filed as Atlas entries in the tier being
- * browsed, or the lorebook a character's own imported card carried, filed in
- * that character's tier. The port of `AtlasLorebookImportDialog`
- * (`components/atlas/AtlasLorebookImportDialog.tsx`).
+ * The lorebook import: a SillyTavern World Info file (or a character book, or a
+ * whole card carrying one) filed as Atlas entries in the tier being browsed, or
+ * the lorebook a character's own imported card carried, filed in that
+ * character's tier.
  *
  * A file is read and mapped in the browser with the same code the server
  * imports with, so the preview says what will be filed and what will be left

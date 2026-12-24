@@ -44,10 +44,8 @@ type LivePart = { kind: 'thinking'; text: string; arriving: boolean } | { kind: 
 
 /**
  * A Console conversation: what was asked, the thinking, a card for each query,
- * the answers, and the reply as it arrives. In a Writing Assistant
- * conversation each finished piece is a card of its own. The port of
- * `BrahmaConsoleMessageList`
- * (`components/brahma-console/BrahmaConsoleMessageList.tsx`).
+ * the answers, and the reply as it arrives. In a Writing Assistant conversation
+ * each finished piece is a card of its own.
  */
 @Component({
   selector: 'qt-console-message-list',

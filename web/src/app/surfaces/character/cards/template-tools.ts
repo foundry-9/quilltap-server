@@ -22,8 +22,7 @@ const TOOL_CLASS =
  * The Dossier's template toolbar: a name to `{{char}}` or `{{user}}` and back,
  * each with its count. They rewrite every field that may hold a token (the
  * prose, every scenario and system prompt, the physical description), so they
- * live beside the fields they rewrite. The port of `TemplateTools`
- * (`app/aurora/[id]/cards/TemplateTools.tsx`).
+ * live beside the fields they rewrite.
  *
  * Pending drafts are sent first, so the change runs over what is on screen;
  * the page is read again afterwards.

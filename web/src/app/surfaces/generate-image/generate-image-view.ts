@@ -5,8 +5,7 @@ import { injectGenerationSession } from './generation-session';
 import { ImageGenerator } from './image-generator';
 
 /**
- * The Generate Image tab: the shared generator with no chat (#593). The port
- * of `GenerateImageView` (`app/generate-image/GenerateImageView.tsx`).
+ * The Generate Image tab: the shared generator with no chat (#593).
  *
  * Every attempt and its pictures stay in the log for as long as the tab is
  * open, and every picture is stored in the Lantern's generated-pictures folder

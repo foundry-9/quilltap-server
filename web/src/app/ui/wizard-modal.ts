@@ -36,10 +36,10 @@ export interface WizardPrimaryAction {
 export class WizardFooter {}
 
 /**
- * The tools dialogs' shell (export, import, backup, restore, the Almanack,
- * delete data): a `qt-modal` with a step line under the title, a busy guard,
- * and a Back / Cancel / forward footer that turns into one Close button when
- * the wizard is done. The port of `WizardModal` (`components/ui/WizardModal.tsx`).
+ * The tools dialogs' shell (export, import, backup, restore, the Almanack, delete
+ * data): a `qt-modal` with a step line under the title, a busy guard, and a Back /
+ * Cancel / forward footer that turns into one Close button when the wizard is
+ * done.
  *
  * `primary` names the forward action and `(primaryClicked)` answers it; Back
  * shows when `showBack` is set. A footer of the wizard's own is

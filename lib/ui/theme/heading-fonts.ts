@@ -1,8 +1,7 @@
 /**
- * The `@font-face` rules that let a theme picker set each theme's name in
- * the theme's own heading face, and the id of the one style element that
- * holds them. Shared by React's `useThemeHeadingFonts` and the Angular app's
- * (5.0 port).
+ * The `@font-face` rules that let a theme picker set each theme's name in the
+ * theme's own heading face, and the id of the one style element that holds
+ * them.
  *
  * @module lib/ui/theme/heading-fonts
  */

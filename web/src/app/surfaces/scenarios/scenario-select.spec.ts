@@ -7,7 +7,6 @@ import { clearBody, mount, settle } from '../../testing/dom';
 import { ScenarioSelect } from './scenario-select';
 import { choose } from './testing';
 
-// Mirrors the dropdown's part of `components/scenario/__tests__/scenario-selection.test.tsx`.
 
 const option = (path: string, name: string, extra: Partial<ScenarioOption> = {}): ScenarioOption => ({
   path,

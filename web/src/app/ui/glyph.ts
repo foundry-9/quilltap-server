@@ -24,7 +24,7 @@ type Drawn =
 /**
  * The one renderer for the small mark that stands for a thing in a row, chip,
  * badge or card (a tag, a group, a project, an Atlas entry, an Inventory
- * object): the port of `Glyph` (`components/ui/glyph.tsx`).
+ * object).
  *
  * - `svg` present and monochrome (it paints only in `currentColor`): a span
  *   masked by the SVG and filled with the text colour, so a line icon follows

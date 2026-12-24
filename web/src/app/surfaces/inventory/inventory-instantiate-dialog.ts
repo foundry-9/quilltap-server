@@ -18,8 +18,7 @@ import { describeInventoryRefusal, type InstantiateRequest } from './inventory-i
  * Make an instance of an archetype, two ways in: from a tier ("+ From
  * archetype"), choose one of the archetypes it can reach, shown with their
  * pictures; from an archetype's row ("Instantiate…"), choose the tier the
- * instance lands in. The port of `InventoryInstantiateDialog`
- * (`components/inventory/InventoryInstantiateDialog.tsx`).
+ * instance lands in.
  *
  * Instantiating is not copying: `canCopy` does not apply. The instance
  * inherits every field it does not override, and follows later edits to the

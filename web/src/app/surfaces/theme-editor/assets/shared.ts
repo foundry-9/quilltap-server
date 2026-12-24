@@ -8,9 +8,7 @@ import { mintId, valueOf } from '../dom';
 import { SelectValue } from '../select-value';
 
 /**
- * A removal confirm: an alertdialog. The words of what happens are the
- * content. The port of `ConfirmRemoveDialog`
- * (`components/theme-editor/assets/shared.tsx`).
+ * A removal confirm: an alertdialog. The words of what happens are the content.
  */
 @Component({
   selector: 'qt-confirm-remove-dialog',
@@ -54,8 +52,8 @@ const isListed = (value: string): boolean => value === PROPRIETARY || NAMED_LICE
 
 /**
  * A font licence: one of the named licences, another SPDX identifier typed in
- * full, or proprietary. The option shown follows `value`, so a licence set
- * from outside (read from a font) is shown too. The port of `LicencePicker`.
+ * full, or proprietary. The option shown follows `value`, so a licence set from
+ * outside (read from a font) is shown too.
  */
 @Component({
   selector: 'qt-licence-picker',
@@ -115,7 +113,7 @@ export class LicencePicker {
   }
 }
 
-/** The note shown while any font is proprietary. The port of `ProprietaryNote`. */
+/** The note shown while any font is proprietary. */
 @Component({
   selector: 'qt-proprietary-note',
   changeDetection: ChangeDetectionStrategy.OnPush,

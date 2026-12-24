@@ -53,8 +53,6 @@ const INVENTORY_PICTURES: ItemPicturesSpec = {
 
 /**
  * The Inventory object editor: create or edit one object, kit or archetype.
- * The port of `InventoryItemEditor`
- * (`components/inventory/inventory-item-editor.tsx`).
  *
  * Every field of the object: the name and title, the two descriptions (what
  * the characters know about it; how it should be drawn), *Equipped by

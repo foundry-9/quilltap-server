@@ -1,14 +1,13 @@
 /**
  * The typeahead menu's framework-free parts: the shape of a row and the id of
- * an option. Shared by the React menu (`components/chat/lexical/typeahead/`)
- * and its Angular port (`web/src/app/ui/typeahead-menu.ts`).
+ * an option. Used by `web/src/app/ui/typeahead-menu.ts`.
  *
  * @module lib/ui/typeahead
  */
 
 /**
- * One rendered row in a typeahead menu. `Glyph` is what the surface can draw
- * as the leading glyph: a string in the Angular menu, any node in React's.
+ * One rendered row in a typeahead menu. `Glyph` is what the surface can draw as
+ * the leading glyph: a string, in the app's menu.
  */
 export interface TypeaheadRow<Glyph = string> {
   /** Stable identity — also the underlying Lexical `MenuOption` key. */

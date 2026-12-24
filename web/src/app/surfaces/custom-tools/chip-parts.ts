@@ -33,7 +33,7 @@ export class SubjectKeyField {
 
 /**
  * The key box of an `inventoryAggregate` chip, with a helper that fills in a
- * `<scope>.<field>` skeleton. The port of `AggregateKeyField`.
+ * `<scope>.<field>` skeleton.
  */
 @Component({
   selector: 'qt-aggregate-key-field',

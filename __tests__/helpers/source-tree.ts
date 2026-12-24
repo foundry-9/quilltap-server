@@ -18,7 +18,7 @@ import path from 'node:path'
 export const REPO_ROOT: string = path.resolve(__dirname, '..', '..')
 
 export interface SourceQuery {
-  /** Repo-relative directories or files: `['lib', 'instrumentation.ts']`; `'.'` is the whole repository. */
+  /** Repo-relative directories or files: `['lib', 'vite.config.mts']`; `'.'` is the whole repository. */
   roots: readonly string[]
   /** File extensions to keep, with the dot. Default `['.ts', '.tsx']`. */
   extensions?: readonly string[]

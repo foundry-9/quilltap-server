@@ -28,10 +28,9 @@ function fileOf({ filePath, scope, mountPoint }: ActiveDocument) {
 }
 
 /**
- * A document in a tab of its own, with no chat: the port of
- * `StandaloneDocumentView` (`components/workspace/StandaloneDocumentView.tsx`).
- * It is bound to `/api/v1/documents`; no chat is told of the open or of any
- * save, and the tab's payload is the only record of it.
+ * A document in a tab of its own, with no chat. It is bound to
+ * `/api/v1/documents`; no chat is told of the open or of any save, and the
+ * tab's payload is the only record of it.
  *
  * It saves through the same machine as a chat's documents (`DocumentSaver`),
  * and closing the tab saves first and stays open if the store refuses.

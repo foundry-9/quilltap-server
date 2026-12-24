@@ -16,8 +16,8 @@ const WIDTH_CODEC = {
 
 /**
  * Whether the participants drawer is open, and how wide: shared by the drawer
- * and, in a narrow window, the toolbar's Participants button. The width and
- * the folded state are kept in the browser under React's keys.
+ * and, in a narrow window, the toolbar's Participants button. The width and the
+ * folded state are kept in the browser.
  */
 @Injectable()
 export class RoomDrawer {

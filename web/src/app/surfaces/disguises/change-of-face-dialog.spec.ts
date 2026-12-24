@@ -11,7 +11,6 @@ import { ChangeOfFaceDialog, type ChangeOfFaceSeat } from './change-of-face-dial
 import { MOUNT, ORLOV, disguisesFetch, ledgerRow, reachable, refusal } from './disguise-fixtures';
 import { DisguisesDialog } from './disguises-dialog';
 
-// Mirrors `__tests__/unit/components/disguises/DisguiseDialog.test.tsx`.
 
 const KIT = { participantId: 'seat-k', characterId: 'of-seat-k', name: 'Kit' };
 const MABEL = { participantId: 'seat-m', characterId: 'of-seat-m', name: 'Mabel' };

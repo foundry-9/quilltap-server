@@ -10,8 +10,7 @@ import { ItemActionMenu, type MenuEntryLike, type MenuTrigger } from './item-act
 /**
  * One subfolder in a folder-of-items browser: open it, or, where the browser
  * manages folders, rename or delete it from its ⋮ menu. `tile` draws it as a
- * square for a browser's picture view. The port of `ItemFolderRow`
- * (`components/item-browser/ItemFolderRow.tsx`).
+ * square for a browser's picture view.
  *
  * `rename` is a function, not an output: the box stays open when it resolves
  * false.
@@ -157,8 +156,8 @@ export class ItemFolderRow {
   }
 
   protected async submit(): Promise<void> {
-    // Taking the box away blurs it, and React hears no blur from an element it
-    // is removing: without this, a finished rename would be sent again.
+    // Taking the box away blurs it: without this, a finished rename would be
+    // sent again.
     if (!this.renaming()) return;
     const next = this.name().trim();
     if (!next || next === this.row().name) {

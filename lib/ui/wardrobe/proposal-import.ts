@@ -1,6 +1,6 @@
 /**
- * The one routine that turns a reviewed wardrobe proposal into wardrobe
- * items, for the React hook (`useProposalImport`) and the Angular wizards.
+ * The one routine that turns a reviewed wardrobe proposal into wardrobe items,
+ * for both import wizards.
  *
  * The pieces are created first, one ordinary create each, in the container's
  * own collection; their returned ids (with any existing pieces the operator

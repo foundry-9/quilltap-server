@@ -1,7 +1,5 @@
 /**
- * The page toolbar's content, tab by tab. The port of
- * `components/providers/page-toolbar-provider.tsx` and
- * `components/workspace/tab-toolbar.tsx`.
+ * The page toolbar's content, tab by tab.
  *
  * There is one page toolbar and two panes, so what a view puts in the toolbar
  * is kept per tab and the toolbar shows the content of the tab in front
@@ -43,9 +41,8 @@ type ToolbarSide = keyof ToolbarSlots;
 const EMPTY_SLOTS: ToolbarSlots = { left: null, right: null, search: null };
 
 /**
- * What a view places in the page toolbar: React's `usePageToolbar()`. Inside
- * a tab it is that tab's own; the content is drawn only while the tab is in
- * front.
+ * What a view places in the page toolbar. Inside a tab it is that tab's own;
+ * the content is drawn only while the tab is in front.
  */
 export abstract class PageToolbar {
   /** Content for the toolbar's left group (a project link in a chat). */

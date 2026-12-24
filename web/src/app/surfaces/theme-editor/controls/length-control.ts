@@ -9,7 +9,7 @@ import { TypedFrame, typedValue } from './typed-value';
 
 const CORNERS = ['top left', 'top right', 'bottom right', 'bottom left'] as const;
 
-/** One to four lengths; a radius can be split into four corners. The port of `LengthControl`. */
+/** One to four lengths; a radius can be split into four corners. */
 @Component({
   selector: 'qt-length-control',
   changeDetection: ChangeDetectionStrategy.OnPush,

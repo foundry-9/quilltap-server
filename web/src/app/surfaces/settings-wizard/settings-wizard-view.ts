@@ -5,8 +5,7 @@ import { injectCloseSelfTab } from '../../workspace/workspace-tab';
 import { ProviderWizard } from './provider-wizard';
 
 /**
- * The setup wizard's tab, reached from Settings. The port of
- * `app/settings/wizard/SettingsWizardView.tsx`: finished or cancelled, it
+ * The setup wizard's tab, reached from Settings. Finished or cancelled, it
  * brings the Settings tab to the front and closes itself, so a chat streaming
  * in the other pane is untouched.
  */

@@ -1,8 +1,6 @@
 /**
  * The connection profile's form: the rows it reads, its draft, how a stored
- * profile becomes a draft and how a draft becomes the body of a save. Pure;
- * shared by the React editor (`components/profiles/`, `components/settings/
- * connection-profiles/`) and the Angular one (5.0 port).
+ * profile becomes a draft and how a draft becomes the body of a save. Pure.
  *
  * @module lib/ui/profiles/connection-form
  */

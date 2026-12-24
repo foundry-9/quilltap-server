@@ -44,7 +44,7 @@ let nextId = 0;
 /**
  * The drawer's Visibility: what is shown, what the characters may see of each
  * other, and the chat's own say over a setting it otherwise inherits, each
- * Inherit saying what it gives and where from. The port of `VisibilitySection`.
+ * Inherit saying what it gives and where from.
  */
 @Component({
   selector: 'qt-visibility-section',

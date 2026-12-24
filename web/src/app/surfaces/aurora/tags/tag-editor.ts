@@ -38,10 +38,9 @@ const JSON_POST = { method: 'POST', headers: { 'Content-Type': 'application/json
 const NO_TAGS: Tag[] = [];
 
 /**
- * Shows an entity's tags, adds one (an existing tag by suggestion, or a new
- * one by name) and removes one, each saved at once: the port of `TagEditor`
- * (`components/tags/tag-editor.tsx`). The character page and the connection
- * profile editor embed it.
+ * Shows an entity's tags, adds one (an existing tag by suggestion, or a new one
+ * by name) and removes one, each saved at once. The character page and the
+ * connection profile editor embed it.
  *
  * @example
  * <qt-tag-editor entityType="character" [entityId]="character().id" (tagsChange)="tags.set($event)" />

@@ -1,6 +1,6 @@
 /**
- * How a text file is previewed: as Markdown, as highlighted code (and in
- * which language), or as plain text. One copy for both UIs.
+ * How a text file is previewed: as Markdown, as highlighted code (and in which
+ * language), or as plain text.
  *
  * @module lib/library/text-preview
  */

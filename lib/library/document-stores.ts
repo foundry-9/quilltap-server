@@ -1,8 +1,8 @@
 /**
  * The Scriptorium's document stores, without a UI: the record the store list
- * reads, the writes to a store, the two forms' bodies, and the words worked
- * out from an answer. The React screens (`app/scriptorium/`) and the Angular
- * one (`web/src/app/surfaces/scriptorium/`) bind these to their query caches.
+ * reads, the writes to a store, the two forms' bodies, and the words worked out
+ * from an answer. The Scriptorium's screens
+ * (`web/src/app/surfaces/scriptorium/`) bind these to the query cache.
  *
  * Each request goes through `apiFetch`, so a refusal throws an
  * `ApiFetchError` whose `apiErrorMessage` is the server's own sentence (a
@@ -10,10 +10,7 @@
  * cache around a request — an optimistic status, a re-read — stays the
  * caller's.
  *
- * Moved from `app/scriptorium/types.ts`,
- * `app/scriptorium/document-store-requests.ts`,
- * `app/scriptorium/hooks/useDocumentStores.ts`, the Create and Edit dialogs
- * and `app/scriptorium/ScriptoriumView.tsx` (5.0 port, L19). Browser-safe.
+ * Browser-safe.
  *
  * @module lib/library/document-stores
  */

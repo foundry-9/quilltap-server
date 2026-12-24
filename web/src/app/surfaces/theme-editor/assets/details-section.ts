@@ -20,7 +20,7 @@ const NO_PICTURE = 'none';
 
 type SubsystemField = 'name' | 'description' | 'thumbnail' | 'backgroundImage';
 
-/** One subsystem's name, description and pictures. The port of `SubsystemForm`. */
+/** One subsystem's name, description and pictures. */
 @Component({
   selector: 'qt-subsystem-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -137,7 +137,7 @@ function manifestForm(manifest: Record<string, unknown> | null): ManifestForm {
   };
 }
 
-/** The manifest's own details: author, licence, tags and dark mode. The port of `ManifestDetails`. */
+/** The manifest's own details: author, licence, tags and dark mode. */
 @Component({
   selector: 'qt-manifest-details',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -249,8 +249,7 @@ export class ManifestDetails {
 }
 
 /**
- * The Subsystems and details section. The port of
- * `components/theme-editor/assets/DetailsSection.tsx`.
+ * The Subsystems and details section.
  *
  * The manifest's own details, then, per subsystem, its name, description,
  * thumbnail and background picture (one of the draft's pictures, "none", or

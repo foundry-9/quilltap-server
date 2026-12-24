@@ -16,12 +16,12 @@ export interface ReferenceChip<T> {
 /**
  * The item list of a wardrobe or an Inventory side effect, one row for each
  * reference. One the vantage resolves is drawn as the caller's
- * `<ng-template #chip let-row>`; any other keeps its text box, with a note
- * when the vantage was read and did not hold it. The port of `ReferenceRows`.
+ * `<ng-template #chip let-row>`; any other keeps its text box, with a note when
+ * the vantage was read and did not hold it.
  *
- * A row being typed in stays a text box until it is left: React turns it into
- * a chip the moment what is typed so far names something, and the rest of a
- * longer name goes nowhere.
+ * A row being typed in stays a text box until it is left: turned into a chip
+ * the moment what is typed so far names something, it would lose the rest of a
+ * longer name.
  */
 @Component({
   selector: 'qt-reference-rows',

@@ -1,7 +1,6 @@
 /**
  * Character names as spell-checker dictionary words: the pure half of the
- * dictionary feed, shared by React's `useDictionaryFeed` and the Angular
- * shell bridge. Moved from `lib/spellcheck/useDictionaryFeed.ts` (5.0 port, A6).
+ * dictionary feed, used by the shell bridge.
  *
  * @module lib/spellcheck/tokenize-names
  */

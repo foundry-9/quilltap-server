@@ -51,10 +51,9 @@ let nextPopoverId = 0;
  * Chat dialog seeded with this character. Resting on it, or tabbing to it,
  * opens a small card with the character's title and model, the groups they
  * belong to, the progressions under way, a way back into their latest
- * conversation, and the door to their page. The port of `CharacterCard`
- * (`components/homepage/CharacterCard.tsx`); its limits, its list of
- * progressions and its placing are `lib/ui/home/character-card.ts`, shared
- * with React. Design of record:
+ * conversation, and the door to their page. Its limits, its list of
+ * progressions and its placing are `lib/ui/home/character-card.ts`. Design of
+ * record:
  * `docs/developer/features/complete/portrait-card-groups-progressions.md`.
  */
 @Component({
@@ -251,7 +250,7 @@ export class CharacterCard {
   protected startChat(): void {
     this.clearHoverTimer();
     this.open.set(false);
-    // The name goes too, as React sends it, for the dialog to show at once.
+    // The name goes too, for the dialog to show at once.
     const seed = { characterId: this.character().id, characterName: this.character().name };
     this.openNewChat(seed);
   }

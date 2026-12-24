@@ -2,10 +2,9 @@
  * The Markdown ⇄ Lexical bridge: the transformer set and the two conversions
  * every Quilltap editor reads and writes Markdown with.
  *
- * Messages and documents are stored as Markdown strings. React's editor
- * converts through this module from `MarkdownBridgePlugin`; the Angular
- * editor converts through it from the Markdown codec
- * (`lib/editor/markdown-codec.ts`). One copy, so the two cannot write
+ * Messages and documents are stored as Markdown strings. The app's editor
+ * converts through this module, from its own plugins and from the Markdown
+ * codec (`lib/editor/markdown-codec.ts`). One copy, so the two cannot write
  * different bytes for the same document.
  *
  * Critical design note: uses a custom transformer set that maps italic to

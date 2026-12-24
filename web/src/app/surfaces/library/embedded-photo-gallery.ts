@@ -11,8 +11,7 @@ import { WardrobeImagesSection } from './wardrobe-images-section';
 /**
  * A character's pictures on the character page (the Photos card): the Photo
  * Album and the Avatar Rolls, each a Library view, and the wardrobe items'
- * pictures under them. The port of `EmbeddedPhotoGallery`
- * (`components/images/embedded-gallery/EmbeddedPhotoGallery.tsx`).
+ * pictures under them.
  *
  * All three start collapsed; `revealAnchor` names the anchor whose navigation
  * opens the album. The rolls are absent until the avatar cache has drawn

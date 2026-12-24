@@ -28,9 +28,7 @@ const PROMPTS: ReadonlyArray<{ field: keyof GeneratedPhysicalDescription; label:
 ];
 
 /**
- * Step 4: ready, writing, and the review of what was written. The port of
- * `GenerationStep`
- * (`components/characters/ai-wizard/steps/GenerationStep.tsx`). Nothing is
+ * Step 4: ready, writing, and the review of what was written. Nothing is
  * written to the character here: `applied` is the operator's word to do it.
  */
 @Component({

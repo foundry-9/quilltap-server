@@ -2,13 +2,11 @@ import { DestroyRef, inject } from '@angular/core';
 
 import { REVEAL_EVENT, revealAnchor } from '@/lib/ui/anchor-reveal';
 
-// `revealAnchor` and the event's name live in `lib/ui/anchor-reveal.ts`, shared
-// with the React UI.
+// `revealAnchor` and the event's name live in `lib/ui/anchor-reveal.ts`.
 export { revealAnchor };
 
 /**
- * Reveal a collapsed card when something navigates to it: the port of
- * `useAnchorReveal` (`hooks/useAnchorReveal.ts`).
+ * Reveal a collapsed card when something navigates to it.
  *
  * A stat link on the character page scrolls to a card by its anchor id; a card
  * that starts collapsed (the photo album, Conversations, Memories) would then

@@ -9,7 +9,6 @@ import { configureQueryTestBed, createTestQueryClient, routedFetch } from '../..
 import { DialogService } from '../../ui/dialog.service';
 import { ITEM_CONTROL_SLOTS, ItemControlShell, itemControlState } from './item-control-shell';
 
-// Mirrors the control half of `__tests__/unit/components/item-browser/item-control-shared.test.tsx`.
 
 let initial: WardrobeContainer | null = null;
 let kind: ItemKind = 'inventory';

@@ -19,11 +19,9 @@ import { triStateSetting, triStateValue } from '../tri-state';
 let nextModelBehaviorCardId = 0;
 
 /**
- * How the models behave in a project's chats: agent mode, answer
- * confirmation, the roleplay template, the inline Brahma engine, the web
- * search provider and the tools a new chat starts without. Each is saved as it
- * is chosen. The port of `ModelBehaviorCard`
- * (`app/prospero/[id]/components/ModelBehaviorCard.tsx`).
+ * How the models behave in a project's chats: agent mode, answer confirmation,
+ * the roleplay template, the inline Brahma engine, the web search provider and
+ * the tools a new chat starts without. Each is saved as it is chosen.
  */
 @Component({
   selector: 'qt-project-model-behavior-card',

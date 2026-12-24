@@ -68,10 +68,9 @@ let nextListId = 0;
 /**
  * A vertical list reordered by dragging a handle, or from the keyboard: Space
  * or Enter on a handle picks the item up, Up and Down move it, Space, Enter or
- * Tab drops it, Escape puts it back. It behaves, and speaks to a screen
- * reader, as the `@dnd-kit` list React's connection profiles use (pointer and
- * keyboard sensors, closest centre, vertical strategy, default instructions
- * and announcements).
+ * Tab drops it, Escape puts it back. It behaves, and speaks to a screen reader,
+ * as the `@dnd-kit` list the old React UI used (pointer and keyboard sensors,
+ * closest centre, vertical strategy, default instructions and announcements).
  *
  * The list holds no order of its own: it reports the new one with `reordered`,
  * and the items are drawn as the caller hands them back.

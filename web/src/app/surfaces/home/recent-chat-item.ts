@@ -11,7 +11,6 @@ import { ConciergeMark } from '../salon-staff/concierge-mark';
 /**
  * One conversation in the home page's recent list: its picture, its title in
  * full (two lines if it needs them), and a line saying who, where and when.
- * The port of `RecentChatItem` (`components/homepage/RecentChatItem.tsx`).
  */
 @Component({
   selector: 'qt-home-recent-chat',

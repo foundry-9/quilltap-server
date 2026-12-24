@@ -9,10 +9,9 @@ import { Spinner } from '../../ui/spinner';
 
 /**
  * One press of Generate in the log: which profile, provider and model were
- * asked, with which changed options and prompt; while it runs, the stage it
- * has reached and for how long; once done, the pictures and the prompt
- * actually sent, or how it failed. The port of `AttemptEntry`
- * (`components/images/generator/GenerationAttemptLog.tsx`).
+ * asked, with which changed options and prompt; while it runs, the stage it has
+ * reached and for how long; once done, the pictures and the prompt actually
+ * sent, or how it failed.
  */
 @Component({
   // eslint-disable-next-line @angular-eslint/component-selector -- a list holds only list items, so the entry is the <li> itself, and the list's spacing falls on it
@@ -179,8 +178,7 @@ export class GenerationAttemptEntry {
 
 /**
  * The attempt log (#595) and the session's gallery (#593) in one list: one
- * entry per press of Generate, newest first. The port of `GenerationAttemptLog`
- * (`components/images/generator/GenerationAttemptLog.tsx`).
+ * entry per press of Generate, newest first.
  */
 @Component({
   selector: 'qt-generation-attempt-log',

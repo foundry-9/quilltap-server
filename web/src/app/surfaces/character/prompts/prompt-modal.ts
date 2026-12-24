@@ -10,9 +10,8 @@ import { PromptFieldLabel } from '../../../ui/prompt-field-label';
 import { elementId } from '../element-id';
 
 /**
- * Creates or edits one named system prompt. The port of `PromptModal`
- * (`components/characters/system-prompts-editor/PromptModal.tsx`). It keeps
- * its own form, seeded from `opening` once; the caller mounts it while open.
+ * Creates or edits one named system prompt. It keeps its own form, seeded from
+ * `opening` once; the caller mounts it while open.
  */
 @Component({
   selector: 'qt-system-prompt-modal',

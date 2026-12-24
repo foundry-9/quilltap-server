@@ -26,12 +26,11 @@ import { injectScenarioRefBody, type ScenarioFileRef } from './scenario-ref-body
 const NO_SOURCES: BrowserSource[] = [];
 
 /**
- * The scenario browser, "Every scene on every shelf": the port of
- * `ScenarioBrowserDialog` (`components/scenario/ScenarioBrowserDialog.tsx`).
- * It lists every scenario in the instance by owner, searches across every
- * shelf, and previews the highlighted scene. The New Chat dialog and the
- * Salon's in-chat control open it from the dropdown's "Browse all scenarios…"
- * (`qt-scenario-select`'s `browseAsked`). Mount it while it is wanted (`@if`).
+ * The scenario browser, "Every scene on every shelf". It lists every scenario
+ * in the instance by owner, searches across every shelf, and previews the
+ * highlighted scene. The New Chat dialog and the Salon's in-chat control open
+ * it from the dropdown's "Browse all scenarios…" (`qt-scenario-select`'s
+ * `browseAsked`). Mount it while it is wanted (`@if`).
  *
  * A pick inside the chat's own `hierarchy` comes back as its native kind, so
  * the dropdown shows it under its usual heading; any other is a `store`

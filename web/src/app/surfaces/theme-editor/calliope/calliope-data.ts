@@ -1,8 +1,8 @@
 /**
- * Calliope's conversations about a draft, as the app reads them. The port of
- * the hooks in `components/theme-editor/calliope/api.ts`, over the requests
- * in `lib/ui/theme-editor/calliope-client.ts`. Every function is called in an
- * injection context, and its arguments are functions that read signals.
+ * Calliope's conversations about a draft, as the app reads them. Over the
+ * requests in `lib/ui/theme-editor/calliope-client.ts`. Every function is
+ * called in an injection context, and its arguments are functions that read
+ * signals.
  */
 
 import { injectQuery } from '@tanstack/angular-query';

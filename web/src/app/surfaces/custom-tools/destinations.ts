@@ -6,9 +6,8 @@ import { queryKeys } from '@/lib/query/keys';
 
 /**
  * The Workbench's one read of the stores a definition may be kept in: whose
- * wardrobe may be browsed, the save dialog and the bench's characters all
- * come from it. The port of `useCustomToolDestinations`
- * (`components/custom-tools/use-custom-tool-destinations.ts`).
+ * wardrobe may be browsed, the save dialog and the bench's characters all come
+ * from it.
  */
 export function injectCustomToolDestinations() {
   return injectQuery(() => ({

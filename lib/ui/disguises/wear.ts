@@ -1,7 +1,6 @@
 /**
  * A change of face as it is asked for and answered: the request and response
- * bodies, the ways the room may hear of it, and its words. Shared by the React
- * and the Angular dialogs. Client-safe: pure.
+ * bodies, the ways the room may hear of it, and its words. Client-safe: pure.
  *
  * @module lib/ui/disguises/wear
  */

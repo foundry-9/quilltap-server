@@ -1,7 +1,6 @@
 /**
  * Calliope's inspector — what its panel works out before it draws: which side
  * of the window to stand on, and where a token's value comes from in words.
- * Shared by the React and the Angular app.
  *
  * @module lib/ui/theme-inspect/panel
  */

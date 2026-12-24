@@ -15,13 +15,12 @@ import { charTypeaheadPlugin } from './char-typeahead-plugin'
 import { insertCharAtSelection } from './insert-char'
 
 /**
- * The emoji profile of the character typeahead, against the real Lexical
- * editor and the real committed dataset (served through a fetch stub, as the
- * browser would fetch it): the lazy load, the trigger, the closing-colon
- * commit, the bail conditions, the menu and its keys, and undo. The cases are
- * React's (`CharTypeaheadPlugin.emoji.test.tsx`), then this port's own: the
- * menu, which React leaves to `@lexical/react`. The `:name` match rules
- * themselves are pinned in `lib/char-insert/__tests__`.
+ * The emoji profile of the character typeahead, against the real Lexical editor
+ * and the real committed dataset (served through a fetch stub, as the browser
+ * would fetch it): the lazy load, the trigger, the closing-colon commit, the
+ * bail conditions, the menu and its keys, and undo. The cases are the old React
+ * editor's, then this one's own: the menu. The `:name` match rules themselves
+ * are pinned in `lib/char-insert/__tests__`.
  */
 
 /** The dataset's own characters, found by lookup so no invisible code point is transcribed. */
@@ -38,10 +37,10 @@ const NO_RULES = compileRules([])
 const recents = () => JSON.parse(window.localStorage.getItem(EMOJI_PROFILE.recentsStorageKey) ?? 'null') as string[] | null
 
 /**
- * Who hears Enter and Tab beneath the menu: the composer sends on Enter at
- * high priority (`KeyboardPlugin`), so a key the menu leaves alone must arrive
- * there. Without it, rich text takes both keys itself and prevents their
- * default, which says nothing about the menu.
+ * Who hears Enter and Tab beneath the menu: the composer sends on Enter at high
+ * priority, so a key the menu leaves alone must arrive there. Without it, rich
+ * text takes both keys itself and prevents their default, which says nothing
+ * about the menu.
  */
 function keysBeneath(h: TypeaheadHarness): string[] {
   const heard: string[] = []

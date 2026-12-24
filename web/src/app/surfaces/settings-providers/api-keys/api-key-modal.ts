@@ -20,9 +20,8 @@ const NO_OPTIONS: ProviderOption[] = [];
 let nextModalId = 0;
 
 /**
- * Adds an API key: the port of `ApiKeyModal`
- * (`components/settings/api-keys/ApiKeyModal.tsx`). It refreshes the key list
- * itself and announces the profiles the server linked to the new key.
+ * Adds an API key. It refreshes the key list itself and announces the profiles
+ * the server linked to the new key.
  *
  * The key as typed lives only in this component, which the caller mounts per
  * opening: it goes to the server in the request's body and nowhere else, and
@@ -34,7 +33,7 @@ let nextModalId = 0;
   imports: [ErrorAlert, FormActions, Modal, ModalFooter],
   host: { class: 'contents' },
   template: `
-    <!-- React does not guard this dialog's fields: a stray click closes it unasked. -->
+    <!-- The fields are not guarded: a stray click closes the dialog unasked. -->
     <qt-modal title="Add New API Key" [dirty]="false" (closed)="closed.emit()">
       @if (create.error(); as message) {
         <qt-error-alert [message]="message" rootClass="mb-4" />

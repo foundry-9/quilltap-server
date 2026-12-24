@@ -12,7 +12,6 @@ import { BOW, KIT, LAMP, PROJECT, RING, SWORD, THINGS, inventoryFetch, thing } f
 import { inventoryItemActions } from './inventory-item-actions';
 import type { InventoryRowGive } from './inventory-item-row';
 
-// Mirrors the browser half of `__tests__/unit/components/inventory/inventory-ui.test.tsx`.
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,

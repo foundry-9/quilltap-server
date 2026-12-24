@@ -1,10 +1,9 @@
 /**
- * The plugins a host gives the editor, in the order React mounts them
- * (`LexicalComposerWrapper`, `DocumentPane`, `MarkdownLexicalEditor`). Each is
- * a function that registers on the Lexical editor; the typing aids are the
- * one copy both UIs call (`lib/editor/lexical/plugins/`). The order is part
- * of the behaviour (two handlers of one command at one priority run in the
- * order they were registered), so it is written once, here:
+ * The plugins a host gives the editor, in the order they are registered. Each
+ * is a function that registers on the Lexical editor; the typing aids live in
+ * `lib/editor/lexical/plugins/`. The order is part of the behaviour (two
+ * handlers of one command at one priority run in the order they were
+ * registered), so it is written once, here:
  *
  *  1. the `:` emoji and `\` Unicode typeaheads, above text replacement: `:`
  *     and a space are word boundaries for both, and a typeahead takes the key
@@ -59,7 +58,7 @@ export interface PunctuationLintInputs {
   proseMode: boolean
 }
 
-/** What `TemplateTokenHighlightPlugin` is given. */
+/** What the template-token plugin is given. */
 export interface TemplateTokenNames {
   /** The character's own name: a candidate for `{{char}}`. */
   characterName?: string | null
@@ -91,9 +90,8 @@ export interface EditorPluginOptions {
 }
 
 /**
- * A plugin whose options are read as passed (React registers it again when a
- * prop changes): registered in a reaction, so it is registered again when what
- * `register` read changes.
+ * A plugin whose options are read as passed: registered in a reaction, so it is
+ * registered again when what `register` read changes.
  */
 function reregistering(
   injector: EnvironmentInjector,
@@ -120,7 +118,7 @@ function reregistering(
 
 let templateTokenEditors = 0
 
-/** The plugins for `options`, in React's order. */
+/** The plugins for `options`, in order. */
 export function hostPlugins(options: EditorPluginOptions): EditorPlugin[] {
   const { injector } = options
   const plugins: EditorPlugin[] = []
@@ -167,7 +165,7 @@ export function hostPlugins(options: EditorPluginOptions): EditorPlugin[] {
   const templateTokens = options.templateTokens
   if (templateTokens) {
     plugins.push((editor) => {
-      // React's `useId`: this editor's key in the shared pool of ranges.
+      // This editor's key in the shared pool of ranges.
       const instanceId = `qt-template-tokens-${(templateTokenEditors += 1)}`
       return reregistering(injector, (e) => {
         const names = templateTokens()

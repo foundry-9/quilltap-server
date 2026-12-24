@@ -1,8 +1,8 @@
 /**
  * What the full-screen item picture viewer needs of each kind (a Wardrobe
- * item's, an Inventory object's, an Atlas entry's, a disguise's): the
- * filename a picture is saved under, and how a picture whose bytes are gone
- * is removed. Shared by the React and the Angular viewers. Client-safe.
+ * item's, an Inventory object's, an Atlas entry's, a disguise's): the filename
+ * a picture is saved under, and how a picture whose bytes are gone is removed.
+ * Client-safe.
  *
  * @module lib/folder-browser/item-picture
  */

@@ -10,9 +10,8 @@ import { ToastService } from '../../ui/toast.service';
 import { SalonSession } from './salon-session';
 
 /**
- * Says another participant wrote a line: the port of
- * `ReattributeMessageDialog`. The line's memories go with the change. Mount it
- * while `SalonSession.reattributing` names a line.
+ * Says another participant wrote a line. The line's memories go with the
+ * change. Mount it while `SalonSession.reattributing` names a line.
  */
 @Component({
   selector: 'qt-reattribute-dialog',

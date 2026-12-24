@@ -18,10 +18,9 @@ export interface ImageNavigationOptions {
 }
 
 /**
- * The keys of a picture viewer and the page's scroll lock while it is open:
- * the port of `useImageNavigation` (`hooks/useImageNavigation.ts`). Escape
- * closes, the arrows step to the previous and next picture. Call it in an
- * injection context.
+ * The keys of a picture viewer and the page's scroll lock while it is open.
+ * Escape closes, the arrows step to the previous and next picture. Call it in
+ * an injection context.
  */
 export function imageNavigation(options: ImageNavigationOptions): void {
   effect((onCleanup) => {

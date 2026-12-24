@@ -16,8 +16,7 @@ export interface AestheticAutosave {
 /**
  * A Markdown file kept in a document store, edited in place: the instance's two
  * default aesthetics in Settings, a project's own (lane L17) and a character's
- * depiction guidelines (lane L11). The port of `AestheticEditorField`
- * (`components/settings/AestheticEditorField.tsx`).
+ * depiction guidelines (lane L11).
  *
  * `url` answers GET with `{ content }` and takes PUT with the same; an empty
  * body deletes the file, which brings back whatever stood behind it. The file is

@@ -69,18 +69,17 @@ let nextViewId = 0;
 /**
  * Create a character: the `character-new` workspace tab, and the one form in
  * Aurora with a Create button, because there is no row to autosave against
- * until there is one. The port of `app/aurora/new/NewCharacterView.tsx`. Its
- * field blocks are the character page's own, bound to signals here.
+ * until there is one. Its field blocks are the character page's own, bound to
+ * signals here.
  *
  * What the POST takes goes in its body, the System Prompt and the opening
  * Scenario as a named prompt and a named scenario (#146). What the AI Wizard
  * wrote beyond the form follows in writes against the new id; then the new
  * character's page opens and this tab closes.
  *
- * Two things differ from React on purpose (`v5-0-cutover.md` §9, L12): a
- * template asks before it takes the place of a system prompt already written,
- * and a second run of the wizard adds its scenarios and wardrobe to the
- * first's instead of dropping those.
+ * A template asks before it takes the place of a system prompt already written,
+ * and a second run of the wizard adds its scenarios and wardrobe to the first's
+ * instead of dropping those (`v5-0-cutover.md` §9, L12).
  */
 @Component({
   selector: 'qt-new-character-view',

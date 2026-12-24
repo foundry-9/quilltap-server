@@ -4,7 +4,7 @@ import { Injectable, signal } from '@angular/core';
  * The replies pasted for turns the Courier carries, by message, until each is
  * sent. The transcript draws only the rows near the view, and none while the
  * chat is behind another tab, so a field that kept its own text would lose a
- * long reply to a scroll or a look elsewhere, as React's does.
+ * long reply to a scroll or a look elsewhere.
  */
 @Injectable({ providedIn: 'root' })
 export class CourierReplies {

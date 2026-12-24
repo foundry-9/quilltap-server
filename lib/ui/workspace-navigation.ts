@@ -1,8 +1,7 @@
 /**
- * Opening things in the workspace from an address: the two functions both
- * workspace stores call (React's provider, the Angular service). They sit in
- * the ui layer because a Salon link may also ask its chat to reveal a message
- * (`lib/chat/message-navigation.ts`).
+ * Opening things in the workspace from an address: the two functions the
+ * workspace store calls. They sit in the ui layer because a Salon link may also
+ * ask its chat to reveal a message (`lib/chat/message-navigation.ts`).
  *
  * - {@link openHrefInWorkspace}: what "go to this href" means inside the
  *   workspace. The one place an in-app href becomes a tab: the delegated
@@ -15,9 +14,6 @@
  *   the character preselected.
  * - {@link applyWorkspaceIntent}: open or focus what a `/workspace?open=…`
  *   address names (the workspace address's one reader calls it).
- *
- * Moved from `components/workspace/open-href-in-workspace.ts` and
- * `components/workspace/WorkspaceAddress.tsx` (5.0 port, A6).
  *
  * @module lib/ui/workspace-navigation
  */

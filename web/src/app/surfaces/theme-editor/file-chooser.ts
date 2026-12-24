@@ -1,9 +1,8 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 
 /**
- * A button that opens the file picker; the files chosen go to `chosen`, and
- * the input is cleared for the next choice. The port of `FileChooser`
- * (`components/theme-editor/assets/shared.tsx`).
+ * A button that opens the file picker; the files chosen go to `chosen`, and the
+ * input is cleared for the next choice.
  */
 @Component({
   selector: 'qt-file-chooser',

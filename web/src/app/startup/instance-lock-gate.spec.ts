@@ -55,7 +55,7 @@ describe('qt-instance-lock-gate', () => {
     expect(text).toContain(
       'Another Quilltap instance is already using this database. Running two instances against the same data can cause corruption.',
     );
-    // The padlock React writes as the entity `&#x1F512;`.
+    // The padlock, `&#x1F512;`.
     expect(text).toContain('\u{1F512}');
     expect(text).toContain('Held by: a Docker container');
     expect(text).toContain('PID: 4242');

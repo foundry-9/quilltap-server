@@ -1,5 +1,5 @@
 /**
- * A wardrobe item's wear history, as its route answers it. Shared by both UIs.
+ * A wardrobe item's wear history, as its route answers it.
  *
  * @module lib/ui/wardrobe/wear-history.types
  */

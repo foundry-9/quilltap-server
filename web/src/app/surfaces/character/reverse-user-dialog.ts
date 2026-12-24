@@ -6,9 +6,8 @@ import { Modal, ModalFooter } from '../../ui/modal';
 
 /**
  * Picks the character the operator plays whose name takes the place of every
- * `{{user}}` in this character's prompts. The port of `ReverseUserDialog`
- * (`app/aurora/[id]/components/ReverseUserDialog.tsx`). Mounted while open,
- * so it starts on the first of the list as it is then.
+ * `{{user}}` in this character's prompts. Mounted while open, so it starts on
+ * the first of the list as it is then.
  */
 @Component({
   selector: 'qt-reverse-user-dialog',

@@ -1,9 +1,8 @@
 /**
  * What the Library's global Search & Replace page knows without its framework:
  * its sentences, its progress, what a preview adds up to over the checked
- * classes, and which caches a replace makes stale. Shared by the React page
- * (`components/tools/global-search-replace/`) and the Angular one
- * (`web/src/app/surfaces/search-replace/`).
+ * classes, and which caches a replace makes stale. Used by
+ * `web/src/app/surfaces/search-replace/`.
  *
  * @module lib/ui/search-replace/global-replace
  */

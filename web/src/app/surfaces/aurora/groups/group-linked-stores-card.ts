@@ -7,8 +7,7 @@ import { CollapsibleCard, CollapsibleCardIcon } from '../../../ui/collapsible-ca
 import { Icon } from '../../../ui/icon';
 
 /**
- * The document stores linked to a group, with link and unlink: the port of
- * `GroupLinkedStoresCard` (`app/aurora/groups/components/GroupLinkedStoresCard.tsx`).
+ * The document stores linked to a group, with link and unlink.
  */
 @Component({
   selector: 'qt-group-linked-stores-card',

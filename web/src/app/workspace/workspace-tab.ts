@@ -1,8 +1,7 @@
 /**
- * What a view knows of the workspace tab it is drawn in, and what it may ask
- * of it. The ports of `components/workspace/workspace-tab-context.tsx` and of
- * the hooks a view calls there: `useTabTitle`, `useCloseSelfTab`,
- * `useTabCloseGuard`, `useInTabDrilldown`, `useOnTabActivated`.
+ * What a view knows of the workspace tab it is drawn in, and what it may ask of
+ * it: its title, closing itself, guarding a close, drilling down in place, and
+ * hearing that it came to the front.
  *
  * `qt-tab-view` provides {@link WorkspaceTabRef} for each kept-alive tab; a
  * view reads its payload from `tab()`. Every function here is called in an

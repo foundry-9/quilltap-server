@@ -4,8 +4,6 @@ import { ToastService } from '../../ui/toast.service';
 import { GenerateImageView } from './generate-image-view';
 import { PICTURES, studioFetch } from './testing';
 
-// Mirrors `__tests__/unit/app/generate-image/generate-image-placeholders.test.tsx`
-// and, for the shared generator, `generate-image.test.tsx`.
 
 const toasts = { success: vi.fn(), error: vi.fn(), info: vi.fn() };
 const GENERATE = 'POST /api/v1/image-profiles/prof-lens generate';

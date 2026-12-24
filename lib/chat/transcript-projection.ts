@@ -84,9 +84,9 @@ export async function projectChatTranscript(
 
   // Smart typography, Part A: whether pre-rendered HTML gets curly quotes.
   // Display only — `event.content` below is still the writer's straight-quoted
-  // text, which is what goes to the model, the embeddings and every export.
-  // The client renderer (MessageContent) reads the same setting for messages
-  // it renders itself, so streaming and settled output agree.
+  // text, which is what goes to the model, the embeddings and every export. The
+  // browser's render reads the same setting for messages it renders itself, so
+  // streaming and settled output agree.
   const preRenderSettings = await getInstanceSettings();
   const displayQuotes = preRenderSettings?.smartTypographySettings?.displayQuotes ?? false;
 

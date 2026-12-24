@@ -39,8 +39,7 @@ export async function fileForAvatarPicker(characterId: string | null | undefined
 /**
  * The avatar picker: the Library in pick mode over a character's own pictures
  * (its Photo Album, its Avatar Rolls) and All photos; without a character (the
- * Profile page's avatar), All photos alone. The port of `AvatarPicker`
- * (`components/images/AvatarPicker.tsx`).
+ * Profile page's avatar), All photos alone.
  *
  * Choosing a picture is opening it: `picked` carries its link id, or an empty
  * string for Clear Avatar. A roll is promoted first, which copies it into the

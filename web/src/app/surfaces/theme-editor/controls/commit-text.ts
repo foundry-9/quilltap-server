@@ -4,9 +4,8 @@ import { mintId, valueOf } from '../dom';
 
 /**
  * A text field that commits on Enter or when it loses focus, and only text
- * `problem` finds nothing wrong with; Escape puts back `value`. A value
- * changed elsewhere replaces what it shows. The port of `CommitText`
- * (`components/theme-editor/controls.tsx`).
+ * `problem` finds nothing wrong with; Escape puts back `value`. A value changed
+ * elsewhere replaces what it shows.
  */
 @Component({
   selector: 'qt-commit-text',

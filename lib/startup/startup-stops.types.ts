@@ -4,10 +4,10 @@
  * 409.
  *
  * Types only, and no import: the browser's health check
- * (`lib/ui/startup/health-check.ts`, shared by the React UI and the Angular
- * app of the 5.0 port) names these, and a type import of `startup-state.ts`
- * itself would put the server behind it into the browser's type-check.
- * `startup-state.ts` re-exports every one.
+ * (`lib/ui/startup/health-check.ts`, used by the app of the 5.0 port) names
+ * these, and a type import of `startup-state.ts` itself would put the server
+ * behind it into the browser's type-check. `startup-state.ts` re-exports every
+ * one.
  *
  * @module lib/startup/startup-stops.types
  */

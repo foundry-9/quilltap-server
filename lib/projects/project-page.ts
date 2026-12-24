@@ -1,12 +1,10 @@
 /**
- * What the Prospero project list and a project's page share with neither UI's
+ * What the Prospero project list and a project's page work from, without the
  * framework: the rows they read, the header's draft and the body its save
  * sends, the settings' saves and the words said after each, the roster card's
  * filters, and which cards start open.
  *
- * Moved from `app/prospero/types.ts`, `app/prospero/[id]/types.ts`,
- * `app/prospero/hooks/useProjects.ts`, `app/prospero/[id]/hooks/` and
- * `app/prospero/[id]/components/` (5.0 port, L17). Browser-safe.
+ * Browser-safe.
  *
  * @module lib/projects/project-page
  */

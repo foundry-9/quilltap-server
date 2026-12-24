@@ -18,14 +18,11 @@ const SIGNIFICANCE = {
 let nextCardId = 0;
 
 /**
- * One proposed refinement, to accept, reject or amend. The port of
- * `SuggestionCard`
- * (`components/characters/optimizer/components/SuggestionCard.tsx`).
+ * One proposed refinement, to accept, reject or amend.
  *
  * The wording being amended (`draft`) is the owner's, kept by suggestion, so
- * turning to another proposal neither loses it nor carries it across; React's
- * card carries it across. And "Accepted (Edited)" stays accepted as edited:
- * React's puts the model's wording back without a word.
+ * turning to another proposal neither loses it nor carries it across. And
+ * "Accepted (Edited)" stays accepted as edited.
  */
 @Component({
   selector: 'qt-optimizer-suggestion-card',

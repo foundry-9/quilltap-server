@@ -26,11 +26,10 @@ const GENERAL_KEY = encodeWardrobeContainer(GENERAL_CONTAINER);
 const named = ({ scope, id }: WardrobeContainer) => ({ scope, ...(id ? { id } : {}) });
 
 /**
- * Move or copy one wardrobe item to another wardrobe: the port of
- * `WardrobeTransferDialog` (`components/wardrobe/WardrobeTransferDialog.tsx`).
- * A move keeps the item's id; a copy is a new item. An outfit asks what
- * becomes of its components, all or nothing. The item's own wardrobe is left
- * out of the destinations, and General is the first choice.
+ * Move or copy one wardrobe item to another wardrobe. A move keeps the item's
+ * id; a copy is a new item. An outfit asks what becomes of its components, all
+ * or nothing. The item's own wardrobe is left out of the destinations, and
+ * General is the first choice.
  */
 @Component({
   selector: 'qt-wardrobe-transfer-dialog',

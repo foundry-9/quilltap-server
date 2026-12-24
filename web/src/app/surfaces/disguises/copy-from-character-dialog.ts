@@ -12,12 +12,10 @@ import type { DisguiseMutations } from './disguises-data';
 let nextDialogId = 0;
 
 /**
- * *Copy from a Character…*: fill a new disguise from a real character's
- * outward fields (name, aliases, pronouns, age, identity, description,
- * physical description and its image prompts). A one-time copy with no live
- * link. Give it a new name to make a false name over the character's own
- * face. The port of `CopyFromCharacterDialog`
- * (`components/disguises/CopyFromCharacterDialog.tsx`).
+ * *Copy from a Character…*: fill a new disguise from a real character's outward
+ * fields (name, aliases, pronouns, age, identity, description, physical
+ * description and its image prompts). A one-time copy with no live link. Give
+ * it a new name to make a false name over the character's own face.
  *
  * On success the new disguise opens in the editor.
  */

@@ -1,7 +1,7 @@
 /**
- * The pictures the viewers and the picture grids show, for both UIs: a
- * picture as the detail viewer takes it, a character's album links, and the
- * wardrobe items' pictures with the answer they are read from.
+ * The pictures the viewers and the picture grids show: a picture as the detail
+ * viewer takes it, a character's album links, and the wardrobe items' pictures
+ * with the answer they are read from.
  *
  * @module lib/library/pictures
  */

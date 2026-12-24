@@ -16,8 +16,7 @@ export function frequencyBadge(frequency: string | null | undefined): string {
 
 /**
  * What the optimizer made of the memories and the instructions, before its
- * proposals come. The port of `AnalysisSummary`
- * (`components/characters/optimizer/components/AnalysisSummary.tsx`).
+ * proposals come.
  */
 @Component({
   selector: 'qt-optimizer-analysis',

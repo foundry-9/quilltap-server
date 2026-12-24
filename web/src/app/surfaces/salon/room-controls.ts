@@ -48,9 +48,8 @@ interface ProfileRow {
 }
 
 /**
- * What the room's drawer does to the chat and its seats: the port of
- * `useChatControls` and of `useSalonAvatars`' regenerate-avatar action. The
- * drawer (L4) draws them; this only writes, and says how it went.
+ * What the room's drawer does to the chat and its seats. The drawer (L4) draws
+ * them; this only writes, and says how it went.
  *
  * Each value is read from the chat itself (`session.chat()`), which every
  * write changes at once: there is no second copy to fall out of step (bug 123, #262).

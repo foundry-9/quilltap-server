@@ -53,13 +53,11 @@ export class SpecimenStage {
 }
 
 /**
- * One hook in the gallery: its name, its description, "Inspect this" and
- * "Show on this page", and every instance on its stages. The port of
- * `HookSpecimen`, `SpecimenActions` and `Stage`
- * (`components/theme-specimens/SpecimenGallery.tsx`).
+ * One hook in the gallery: its name, its description, "Inspect this" and "Show
+ * on this page", and every instance on its stages.
  *
  * The host element is the article itself, so the section's spacing and the
- * card's own land on it as they do on React's `<article>`.
+ * card's own land on it.
  *
  * The theme probe (`scripts/theme-probe`) addresses an instance as
  * `[data-specimen-for] [data-specimen-instance] [data-specimen-stage]`.

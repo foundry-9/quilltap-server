@@ -18,7 +18,7 @@ interface PreviewEntity {
   basePath?: string;
 }
 
-/** What an import file holds, each with its box: the port of `ImportPreviewStep`. */
+/** What an import file holds, each with its box. */
 @Component({
   selector: 'qt-import-preview-step',
   changeDetection: ChangeDetectionStrategy.OnPush,

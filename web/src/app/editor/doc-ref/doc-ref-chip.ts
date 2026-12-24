@@ -1,19 +1,13 @@
 /**
- * The chip a `#` document reference draws: React's `DocumentReferenceChip`
- * (`components/chat/lexical/nodes/DocumentReferenceNode.tsx`), without React.
+ * The chip a `#` document reference draws.
  *
- * React's node is a decorator whose decoration is a React element, drawn into
- * the node's own `span.qt-doc-ref` by `@lexical/react`. The node here is the
- * data node both UIs share (`lib/editor/lexical/doc-reference.ts`), which
+ * The node is a data node (`lib/editor/lexical/doc-reference.ts`), which
  * decorates with nothing; this listens for the node being made or changed and
- * draws the same markup, with the same classes, into the same span.
+ * draws the chip into the node's own `span.qt-doc-ref`.
  *
- * React's chip also asks the app's `qtap://` link service whether its
- * document is there, and opens it on a click. Where that service is absent
- * React draws the chip plain and inert, and that is what is drawn here: no
- * surface of the Angular app carries the link service yet. An address that
- * does not parse is marked missing, as in React. A click selects the chip, as
- * `useLexicalNodeSelection` does.
+ * The chip does not ask whether its document is there, and a click does not
+ * open it. An address that does not parse is marked missing. A click selects
+ * the chip, as `useLexicalNodeSelection` does.
  */
 
 import {
@@ -41,7 +35,7 @@ function isMissing(uri: string): boolean {
   }
 }
 
-/** The chip's element for a reference, as React renders it. */
+/** The chip's element for a reference. */
 function chipElement(document: Document, uri: string, displayName: string): HTMLElement {
   const missing = isMissing(uri)
   const chip = document.createElement('span')

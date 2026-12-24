@@ -7,8 +7,7 @@ import { SlotBadge } from './slot-ui';
 
 /**
  * An outfit still worn as its own id, as one card above the slot rows rather
- * than a chip in each: the port of `EquippedBundleCard`
- * (`components/wardrobe/equipped-bundle-card.tsx`).
+ * than a chip in each.
  */
 @Component({
   selector: 'qt-equipped-bundle-card',

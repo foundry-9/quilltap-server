@@ -9,7 +9,7 @@ import { ChatSettingsCard, WITH_CHAT_SETTINGS } from '../shared/chat-settings-ca
 /**
  * The Thinking / Reasoning card: whether a new chat shows a reasoning model's
  * working. Display only; the reasoning is kept either way and never sent back to
- * a model. The port of `ThinkingDisplaySettings`.
+ * a model.
  */
 @Component({
   selector: 'qt-thinking-display-card',

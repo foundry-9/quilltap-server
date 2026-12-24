@@ -1,6 +1,5 @@
 /**
- * The inspector's panel: the counterpart of the second half of
- * `__tests__/unit/components/theme-inspect/inspect-mode.test.tsx`.
+ * The inspector's panel.
  */
 
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';

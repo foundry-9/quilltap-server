@@ -6,9 +6,8 @@ import { shortcut } from './shortcut';
 import { WorkspaceService } from './workspace.service';
 
 /**
- * The workspace's keyboard shortcuts: the port of `useWorkspaceShortcuts`
- * (`components/workspace/useWorkspaceShortcuts.ts`). The chords live in the
- * registry (`lib/keyboard/shortcuts.ts`); all sit under Primary+Alt.
+ * The workspace's keyboard shortcuts. The chords live in the registry
+ * (`lib/keyboard/shortcuts.ts`); all sit under Primary+Alt.
  *
  *  - `workspace.next-tab` / `prev-tab`: step through the focused pane's tabs (wraps)
  *  - `workspace.go-to-tab`: 1 to 9, the nth tab in the focused pane

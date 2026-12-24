@@ -9,11 +9,9 @@ import { ItemTransferDialog, type ItemTransferWording } from '../item-browser/it
 import type { DisguiseMutations } from './disguises-data';
 
 /**
- * Move or copy one disguise to another shelf: a character's vault, a group's
- * or project's store, or Quilltap General. A move keeps the disguise's id; a
- * copy is a new disguise. The folder path and the portraits come along. The
- * port of `DisguiseTransferDialog`
- * (`components/disguises/DisguiseTransferDialog.tsx`).
+ * Move or copy one disguise to another shelf: a character's vault, a group's or
+ * project's store, or Quilltap General. A move keeps the disguise's id; a copy
+ * is a new disguise. The folder path and the portraits come along.
  */
 @Component({
   selector: 'qt-disguise-transfer-dialog',

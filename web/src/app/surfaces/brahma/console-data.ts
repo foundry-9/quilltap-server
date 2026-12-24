@@ -1,9 +1,8 @@
 /**
  * The Brahma Console's conversations, as the app reads and changes them
- * (`/api/v1/brahma-console`). The requests of `BrahmaConsolePanel` and
- * `useBrahmaConsoleSession` (`components/brahma-console/`), kept in the one
- * query cache. The `inject…` functions are called in an injection context, and
- * their arguments are functions that read signals.
+ * (`/api/v1/brahma-console`). Kept in the one query cache. The `inject…`
+ * functions are called in an injection context, and their arguments are
+ * functions that read signals.
  */
 
 import { injectQuery } from '@tanstack/angular-query';

@@ -1,7 +1,7 @@
 /**
  * The lorebook import dialog's words: what is left out, what does not come
- * along from SillyTavern, and why a chosen file could not be read. Shared by
- * the React and the Angular dialogs. Client-safe: pure.
+ * along from SillyTavern, and why a chosen file could not be read. Client-safe:
+ * pure.
  *
  * @module lib/atlas/lorebook-words
  */

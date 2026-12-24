@@ -4,10 +4,8 @@ import type { PronounGuidanceFilter } from './wardrobe-data';
 
 /**
  * The "Pronoun-aware" checkbox the Wardrobe lists and the outfit composers
- * share: the port of `PronounAwareToggle`
- * (`components/wardrobe/PronounAwareToggle.tsx`). Draws nothing when the
- * character has no standard pronouns (nothing could be hidden), and says how
- * many items are held back while it is on.
+ * share. Draws nothing when the character has no standard pronouns (nothing
+ * could be hidden), and says how many items are held back while it is on.
  */
 @Component({
   selector: 'qt-pronoun-aware-toggle',

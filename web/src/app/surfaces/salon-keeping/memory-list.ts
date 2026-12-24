@@ -30,9 +30,8 @@ const NO_MEMORIES: MemoryWithTagDetails[] = [];
 export const MEMORY_SEARCH_DEBOUNCE_MS = 300;
 
 /**
- * A character's memories, a page at a time, to search, sort, write, correct
- * and tear out: the port of `MemoryList` (`components/memory/memory-list.tsx`).
- * The character page's History section shows it.
+ * A character's memories, a page at a time, to search, sort, write, correct and
+ * tear out. The character page's History section shows it.
  *
  * @example
  * <qt-memory-list [characterId]="id" [refreshKey]="refreshKey()" />

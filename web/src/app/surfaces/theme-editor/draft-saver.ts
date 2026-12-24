@@ -13,11 +13,9 @@ const SAVE_DELAY_MS = 700;
 type Pending = Omit<ThemeDraftSave, 'revision' | 'manifestRevision' | 'stylesRevision'>;
 
 /**
- * The save queue for one draft: edits merge into one pending body, a timer
- * sends it, one PUT is in flight at a time, and each carries the newest
- * revision seen. A stale revision reads the draft again and hands it to the
- * editor. The port of `useDraftSaver` (`components/theme-editor/use-draft-saver.ts`)
- * with `reloadAfterConflict` (`assets/use-draft-operations.ts`).
+ * The save queue for one draft: edits merge into one pending body, a timer sends it,
+ * one PUT is in flight at a time, and each carries the newest revision seen. A stale
+ * revision reads the draft again and hands it to the editor.
  */
 @Injectable()
 export class DraftSaver {
@@ -135,8 +133,7 @@ export interface RunOptions {
 }
 
 /**
- * Running a manifest or file operation on the open draft. The port of
- * `useDraftOperationsState` (`components/theme-editor/assets/use-draft-operations.ts`).
+ * Running a manifest or file operation on the open draft.
  *
  * Every asset section changes the draft through one of the draft's named
  * operations (`?action=add-font`, `remove-file`, `set-manifest` …). Each

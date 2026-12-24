@@ -1,9 +1,6 @@
 /**
  * The editor's inline character typeahead, one implementation for two dataset
- * profiles: `CharTypeaheadPlugin`
- * (`components/chat/lexical/plugins/CharTypeaheadPlugin.tsx`) on the Lexical
- * editor Angular mounts. The trigger, the commit and the commit key are
- * React's, line for line; the menu is drawn by `../typeahead/typeahead.ts`.
+ * profiles. The menu is drawn by `../typeahead/typeahead.ts`.
  *
  * - **Emoji**: type `:` plus at least two characters and pick an emoji by
  *   name. A closing `:` on an exact shortcode (`:smile:`) commits without the
@@ -153,13 +150,13 @@ export function charTypeaheadPlugin(options: CharTypeaheadOptions): EditorPlugin
       },
       dismissal,
       /*
-       * CRITICAL, not NORMAL — and this is load-bearing. `KeyboardPlugin`
-       * registers KEY_ENTER_COMMAND at COMMAND_PRIORITY_HIGH to submit the
-       * message, so a lower-priority menu never sees Enter and picking a
-       * character with the keyboard silently sends the draft instead.
+       * CRITICAL, not NORMAL — and this is load-bearing. The composer's
+       * keyboard plugin registers KEY_ENTER_COMMAND at COMMAND_PRIORITY_HIGH to
+       * submit the message, so a lower-priority menu never sees Enter and
+       * picking a character with the keyboard silently sends the draft instead.
        *
-       * Safe because these handlers exist ONLY while the menu is open. With
-       * the menu shut, Enter reaches KeyboardPlugin exactly as before.
+       * Safe because these handlers exist ONLY while the menu is open. With the
+       * menu shut, Enter reaches that plugin exactly as before.
        */
       commandPriority: COMMAND_PRIORITY_CRITICAL,
     })

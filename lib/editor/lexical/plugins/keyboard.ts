@@ -1,7 +1,6 @@
 /**
- * The chat composer's Enter key, framework-free: React's `KeyboardPlugin` and
- * the Angular editor both register through {@link registerComposerKeyboard}
- * (5.0 port, A7).
+ * The chat composer's Enter key, framework-free: The editor registers through
+ * {@link registerComposerKeyboard}.
  *
  * @module lib/editor/lexical/plugins/keyboard
  */
@@ -22,7 +21,7 @@ import { matchShortcut } from '@/lib/keyboard/shortcuts';
 import { touchReturnAddsNewline, type TouchReturn } from '@/lib/keyboard/touch-return';
 
 /**
- * KeyboardPlugin - Handles keyboard behavior for the chat composer
+ * Handles keyboard behavior for the chat composer
  *
  * Manages two modes, with the chords from the shortcut registry
  * (`lib/keyboard/shortcuts.ts`, the `composer.*` entries):

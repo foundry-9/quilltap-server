@@ -25,8 +25,7 @@ export interface RevealTarget {
 /**
  * Finding a line in the Salon: the header search bar's look inside this chat,
  * and bringing a message to the top of the view, for a search hit, a `?msg=`
- * link, or a request from elsewhere in the workspace. The port of
- * `useMessageReveal` and `useSearchHighlight`.
+ * link, or a request from elsewhere in the workspace.
  */
 @Injectable()
 export class MessageReveal {

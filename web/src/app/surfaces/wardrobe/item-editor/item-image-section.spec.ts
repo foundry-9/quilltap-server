@@ -13,8 +13,6 @@ import { ITEM_PICTURE_FRAME } from '../../item-browser/item-picture-frame';
 import { GENERAL, SHIRT, button, buttons, person, shared, wardrobeFetch } from '../wardrobe-fixtures';
 import { WardrobeItemImageSection } from './item-image-section';
 
-// Mirrors the picture section of
-// `components/wardrobe/__tests__/wardrobe-item-images-ui.test.tsx`.
 
 let view: FullScreenImageView;
 @Component({ changeDetection: ChangeDetectionStrategy.OnPush, template: `<p data-testid="frame">{{ read() }}</p>` })

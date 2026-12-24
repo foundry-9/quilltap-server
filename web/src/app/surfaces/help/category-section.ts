@@ -5,8 +5,7 @@ import type { HelpDocument } from './help-data';
 
 /**
  * One category of the Guide: its heading, which folds, and its pages, the ones
- * about the screen in front first. The port of `HelpCategorySection`
- * (`components/help-chat/HelpCategorySection.tsx`).
+ * about the screen in front first.
  */
 @Component({
   selector: 'qt-help-category-section',

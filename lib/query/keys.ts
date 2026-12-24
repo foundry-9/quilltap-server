@@ -2,11 +2,11 @@
  * Query-key factory — the single source of truth for TanStack Query cache
  * identity.
  *
- * RULE: components and hooks must NEVER pass raw string/array keys to
- * `useQuery`/`invalidateQueries`. Always go through `queryKeys`. This is what
- * makes targeted, prefix-based invalidation reliable instead of brittle
- * URL string-matching — e.g. `invalidateQueries({ queryKey: queryKeys.characters.all })`
- * invalidates every list and detail under `['characters']`.
+ * RULE: components must NEVER pass raw string/array keys to
+ * `injectQuery`/`invalidateQueries`. Always go through `queryKeys`. This is what makes
+ * targeted, prefix-based invalidation reliable instead of brittle URL string-matching —
+ * e.g. `invalidateQueries({ queryKey: queryKeys.characters.all })` invalidates every
+ * list and detail under `['characters']`.
  *
  * Convention per entity:
  *   all:    the broadest prefix — invalidate this to refetch everything for the entity.
@@ -274,9 +274,9 @@ export const queryKeys = {
   },
   /**
    * A provider's model lists through the provider door (`POST /api/v1/models`,
-   * `lib/hooks/use-provider-models.ts`): one per capability, provider, stored
-   * key, address and source. Never an unsaved key: a list is asked with a
-   * stored key or none.
+   * `web/src/app/surfaces/settings-providers/provider-models.ts`): one per
+   * capability, provider, stored key, address and source. Never an unsaved key:
+   * a list is asked with a stored key or none.
    */
   providerModels: {
     all: ['provider-models'] as const,

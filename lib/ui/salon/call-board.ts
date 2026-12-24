@@ -1,8 +1,8 @@
 /**
- * The Call Board's rules, shared by both UIs (5.0 port): when there is room
- * for it, which notices of a stack are shown, how a folded stack is tinted,
- * which entries open larger, and how a row is held where it is on screen while
- * what is above it changes. Browser code; nothing here is a component.
+ * The Call Board's rules: when there is room for it, which notices of a stack
+ * are shown, how a folded stack is tinted, which entries open larger, and how a
+ * row is held where it is on screen while what is above it changes. Browser
+ * code; nothing here is a component.
  *
  * @module lib/ui/salon/call-board
  */
@@ -93,7 +93,7 @@ export const MODE_SWITCH_FRAMES = 30
  * Hold an element where it is on screen across a change that moves what is
  * above it (an entry opening or closing, the Call Board folding, the switch
  * between board and inline mode). Records the element's top, makes the change,
- * then — once React has committed and the virtualizer has re-measured the rows
+ * then — once the rows are drawn again and the virtualizer has re-measured them
  * — adds the drift to the scroller's `scrollTop`. It keeps checking for a few
  * frames, because rows are measured on a microtask and through a
  * `ResizeObserver`, not in the same frame.

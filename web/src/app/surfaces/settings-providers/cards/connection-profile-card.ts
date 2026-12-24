@@ -16,11 +16,9 @@ import { TagBadge } from '../../../ui/tag-badge';
 const LEDGERS = ['chat', 'automatic'] as const;
 
 /**
- * One connection profile in the By kind list: what it is, what it has been
- * used for, and Edit, Auto-Configure and Delete. The port of
- * `ProfileCardContent`
- * (`components/settings/connection-profiles/ProfileCard.tsx`); the drag handle
- * beside it is the list's.
+ * One connection profile in the By kind list: what it is, what it has been used
+ * for, and Edit, Auto-Configure and Delete. The drag handle beside it is the
+ * list's.
  */
 @Component({
   selector: 'qt-connection-profile-card',

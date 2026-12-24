@@ -6,8 +6,7 @@ import { CollapsibleCard, CollapsibleCardIcon } from '../../../ui/collapsible-ca
 import { Icon } from '../../../ui/icon';
 
 /**
- * The characters in a group, with add and remove: the port of
- * `GroupMembersCard` (`app/aurora/groups/components/GroupMembersCard.tsx`).
+ * The characters in a group, with add and remove.
  */
 @Component({
   selector: 'qt-group-members-card',

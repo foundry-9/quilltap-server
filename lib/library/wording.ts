@@ -1,7 +1,7 @@
 /**
  * The words a Library view uses where the store browser's are not right: what
  * it says while its store is looked up or missing, its root's name, its search
- * box and its empty line. One copy for both UIs.
+ * box and its empty line.
  *
  * @module lib/library/wording
  */

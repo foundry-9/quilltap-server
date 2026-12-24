@@ -6,9 +6,8 @@ import { WorkspaceTabRef } from '../../workspace/workspace-tab';
 import { TabPortalHost } from '../terminal/tab-portal-host';
 
 /**
- * The document workspace tab: the port of `DocumentView`
- * (`components/workspace/TerminalDocumentViews.tsx`). It belongs to a chat's
- * tab, whose Salon draws the document's pane here (`qt-chat-document-panes`).
+ * The document workspace tab. It belongs to a chat's tab, whose Salon draws the
+ * document's pane here (`qt-chat-document-panes`).
  */
 @Component({
   selector: 'qt-document-view',

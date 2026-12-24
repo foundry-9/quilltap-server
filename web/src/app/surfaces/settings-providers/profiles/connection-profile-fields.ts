@@ -47,8 +47,7 @@ export class ContextWindowNote {
  * Everything an API-backed connection profile has beyond the shared fields and
  * the plugin's own options: the sampling parameters, the tool, vision and
  * web-search switches, the multi-character prefill, the model class and
- * context, the capability and the fallback understudy. The port of `ApiFields`
- * (`components/profiles/ConnectionProfileFields.tsx`).
+ * context, the capability and the fallback understudy.
  */
 @Component({
   selector: 'qt-connection-profile-fields',

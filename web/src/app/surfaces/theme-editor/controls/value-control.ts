@@ -20,8 +20,7 @@ import { TransitionControl } from './transition-control';
 
 /**
  * The control for a value's type: its own where it has one, the text control
- * otherwise (raw, border). The port of `ValueControl` and the controls it
- * picks from (`components/theme-editor/controls.tsx`).
+ * otherwise (raw, border).
  *
  * A row (a token's, or a primitive's) owns everything rows share and takes
  * the control for one mode's value from here. Every typed control is built on

@@ -1,6 +1,6 @@
 /**
  * `injectProjects`: the one read of the project list (`GET /api/v1/projects`),
- * and `injectCreateProject`. The port of `lib/hooks/use-projects.ts`.
+ * and `injectCreateProject`.
  *
  * Keyed by `queryKeys.projects.list()`, which the `projects` realtime topic
  * sweeps, so a project created, renamed or deleted anywhere refreshes the

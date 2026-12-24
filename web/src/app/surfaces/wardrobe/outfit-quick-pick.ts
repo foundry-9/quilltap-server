@@ -10,11 +10,9 @@ import { Icon } from '../../ui/icon';
 import { ItemThumbnail } from '../item-browser/item-thumbnail';
 
 /**
- * The "Wear an outfit…" pull-down above the slot rows: every composed outfit
- * in the pool, and only here, so a three-slot outfit is not in three slot
- * menus. The port of `OutfitQuickPick`
- * (`components/wardrobe/outfit-quick-pick.tsx`). Draws nothing when there are
- * no outfits.
+ * The "Wear an outfit…" pull-down above the slot rows: every composed outfit in
+ * the pool, and only here, so a three-slot outfit is not in three slot menus.
+ * Draws nothing when there are no outfits.
  */
 @Component({
   selector: 'qt-outfit-quick-pick',

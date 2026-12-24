@@ -39,9 +39,8 @@ function injectProviderMark(provider: () => string) {
 
 /**
  * The provider's mark: the plugin's icon, or, without one, the plugin's
- * abbreviation on a neutral `qt-badge-secondary` tile. The port of
- * `ProviderIcon` (`components/providers/ProviderIcon.tsx`), the one provider
- * badge (profile-kernel spec §5.6).
+ * abbreviation on a neutral `qt-badge-secondary` tile. The one provider badge
+ * (profile-kernel spec §5.6).
  *
  * It takes a provider name and reads everything else from the plugin
  * catalogue (`GET /api/v1/providers`): the plugin's `icon`, its
@@ -178,9 +177,8 @@ export class ProviderIcon {
 }
 
 /**
- * The provider pill: the mark and the plugin's display name on a neutral
- * badge. Its accessible name is the display name it shows. The port of
- * `ProviderBadge` (`components/providers/ProviderIcon.tsx`).
+ * The provider pill: the mark and the plugin's display name on a neutral badge.
+ * Its accessible name is the display name it shows.
  *
  * @example
  * <qt-provider-badge provider="OPENAI" />

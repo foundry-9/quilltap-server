@@ -1,9 +1,8 @@
 /**
  * The pane dialog layer (#645): a dialog covers the workspace pane it was
- * opened from, under that pane's tab strip, and leaves the other pane, both
- * tab strips and the rail usable. The port of
- * `components/workspace/pane-dialog-layer.tsx`; the questions asked of the DOM
- * are `lib/ui/dialog-routing.ts`, shared with React.
+ * opened from, under that pane's tab strip, and leaves the other pane, both tab
+ * strips and the rail usable. The questions asked of the DOM are
+ * `lib/ui/dialog-routing.ts`.
  *
  * - {@link PaneDialogHost} (`qt-pane-dialog-host`): one per pane, drawn by the
  *   workspace host in the pane's content cell, above the pane's content. A
@@ -366,8 +365,7 @@ export const DIALOG_TARGET = new InjectionToken<{ container: HTMLElement | null 
 
 /**
  * Whether the workspace tab a dialog sits in is on screen. True outside a tab.
- * The workspace's tab view (phase A6) provides it for each kept-alive tab, as
- * React's `useWorkspaceTabVisible` does.
+ * The workspace's tab view (phase A6) provides it for each kept-alive tab.
  */
 export const WORKSPACE_TAB_VISIBLE = new InjectionToken<Signal<boolean>>('qt workspace tab visible', {
   providedIn: 'root',

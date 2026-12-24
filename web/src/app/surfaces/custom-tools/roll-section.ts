@@ -23,7 +23,7 @@ const RANGE_FIELDS = [
   { field: 'offset', label: 'Offset', fallback: '+0' },
 ] as const;
 
-/** What is rolled: a draw from a range, dice, or the dice an object names. The port of the roll card of `BuilderForm`. */
+/** What is rolled: a draw from a range, dice, or the dice an object names. */
 @Component({
   selector: 'qt-roll-section',
   changeDetection: ChangeDetectionStrategy.OnPush,

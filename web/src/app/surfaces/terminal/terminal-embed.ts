@@ -7,8 +7,7 @@ import { TerminalEmbedActions, injectTerminalEmbedControls } from './terminal-em
 
 /**
  * A terminal drawn inside an Ariel announcement in the chat: a header with
- * pop-out and kill over the live terminal, which folds away. The port of
- * `TerminalEmbed` (`components/terminal/TerminalEmbed.tsx`). Whether it is
+ * pop-out and kill over the live terminal, which folds away. Whether it is
  * folded is remembered in this browser, by session.
  */
 @Component({

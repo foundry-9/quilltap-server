@@ -9,7 +9,7 @@ const HOUR_MS = 60 * 60 * 1000;
 
 /**
  * The Autonomous Rooms card: the defaults every room starts from and the daily
- * ceiling over them all. The port of `AutonomousRoomSettingsComponent`.
+ * ceiling over them all.
  */
 @Component({
   selector: 'qt-autonomous-rooms-card',

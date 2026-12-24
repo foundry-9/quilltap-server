@@ -1,9 +1,8 @@
 /**
  * `nodeRequire` (lib/utils/node-require.ts): Node's own `require`, rooted at
  * the working directory (the app root wherever Quilltap runs), the same in
- * every loader of lib/: Vite's runner, the Rolldown bundle, tsx, Jest,
- * Next's webpack build and the CLI's esbuild bundles
- * (docs/developer/features/v5-0-server.md §5.8, §9 V5).
+ * every loader of lib/: Vite's runner, the Rolldown bundle, tsx, Jest and the
+ * CLI's esbuild bundles (docs/developer/features/v5-0-server.md §5.8, §9 V5).
  */
 
 import fs from 'fs'

@@ -1,10 +1,10 @@
 /**
- * The Library's saved views, as data. Every screen that browses stored files
- * is one `LibraryBrowser` (`components/library/`) handed one of these: which
- * files it shows (`source`), how it lays them out at first (`layout`, with the
- * user's toggle remembered under `layoutKey`), whether it shows pictures only
- * (`imagesOnly`) and which of the browser's actions it offers (`actions`, an
- * allow-list each file's store capabilities narrow further, never widen).
+ * The Library's saved views, as data. Every screen that browses stored files is
+ * one `LibraryBrowser` handed one of these: which files it shows (`source`),
+ * how it lays them out at first (`layout`, with the user's toggle remembered
+ * under `layoutKey`), whether it shows pictures only (`imagesOnly`) and which
+ * of the browser's actions it offers (`actions`, an allow-list each file's
+ * store capabilities narrow further, never widen).
  *
  * The views (refactor 4.17 spec 7, §5.10): Files (Quilltap Uploads), a
  * project's own store, any one store by id (the Scriptorium's store page and

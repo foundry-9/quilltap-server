@@ -1,7 +1,7 @@
 /**
- * Import from Instructions, the browser's half: where the run is asked for,
- * how its result is read, and the words for what Aurora is doing and what is
- * out of her reach. Pure; shared by the React wizard and the Angular one.
+ * Import from Instructions, the browser's half: where the run is asked for, how
+ * its result is read, and the words for what Aurora is doing and what is out of
+ * her reach. Pure.
  *
  * @module lib/ui/wardrobe/instruction-design
  */

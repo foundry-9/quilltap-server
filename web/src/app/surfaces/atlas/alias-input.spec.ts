@@ -4,7 +4,6 @@ import type { ComponentFixture } from '@angular/core/testing';
 import { clearBody, mount, pressKey, settle } from '../../testing/dom';
 import { AtlasAliasInput } from './alias-input';
 
-// Mirrors the alias half of `__tests__/unit/components/atlas/atlas-entry-editor.test.tsx`.
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,

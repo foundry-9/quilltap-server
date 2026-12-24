@@ -27,8 +27,9 @@ test.describe('passing a turn', () => {
     const chatId = await makeChat(instance, 'After You');
     speak(provider, OPENING, 'If nobody else will.');
     await openChat(page, chatId, OPENING);
-    // The opening has closed: until it has, React takes the pass and refuses the
-    // turn that follows. Send, with something to send, is lit when it has.
+    // The opening has closed: until it had, the old React UI took the pass and
+    // refused the turn that follows. Send, with something to send, is lit when
+    // it has.
     await composer(page).click();
     await page.keyboard.type('On second thoughts,');
     await expect(sendButton(page)).toBeEnabled();

@@ -1,8 +1,6 @@
 /**
- * A character's subprompts as the client reads them: the row, the addresses
- * and the words for a refusal. Moved as it was from
- * `components/subprompts/useCharacterSubprompts.ts` and `SubpromptPicker.tsx`
- * (5.0 port, L11), which import it; shared by both UIs.
+ * A character's subprompts as the client reads them: the row, the addresses and
+ * the words for a refusal.
  *
  * @module lib/ui/character/subprompts
  */

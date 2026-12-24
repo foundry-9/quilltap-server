@@ -1,7 +1,6 @@
 /**
- * The Atlas entry editor's draft: the fields as they are typed, the body a
- * save sends, and which overlap notices are still about them. Shared by the
- * React and the Angular editors. Client-safe: pure.
+ * The Atlas entry editor's draft: the fields as they are typed, the body a save
+ * sends, and which overlap notices are still about them. Client-safe: pure.
  *
  * @module lib/atlas/entry-draft
  */

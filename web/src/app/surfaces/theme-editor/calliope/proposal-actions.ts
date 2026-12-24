@@ -26,9 +26,7 @@ export interface ProposalTarget {
  * What Calliope's proposals do to the open draft. Try wears a proposal in the
  * preview and leaves the draft untouched; Keep applies its operations through
  * the editor: tokens, primitives and choices as one edit (one undo step), the
- * stylesheet through its own save, begun first when the draft has none. The
- * port of `useCalliopeProposalActions`
- * (`components/theme-editor/calliope/use-proposal-actions.ts`).
+ * stylesheet through its own save, begun first when the draft has none.
  */
 export class ProposalActions {
   private readonly triedState = signal<TriedProposal | null>(null);

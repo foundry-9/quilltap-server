@@ -21,8 +21,7 @@ const NO_ALBUMS: PhotoAlbumOption[] = [];
 
 /**
  * The Photos tab: My Photos, the roll-up of every album outside the character
- * vaults, or one store's album chosen above it, in the Library browser. The
- * port of `PhotosView` (`app/photos/PhotosView.tsx`).
+ * vaults, or one store's album chosen above it, in the Library browser.
  */
 @Component({
   selector: 'qt-photos-view',

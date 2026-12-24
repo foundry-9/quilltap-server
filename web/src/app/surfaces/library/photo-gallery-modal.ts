@@ -28,7 +28,7 @@ const SOURCES: ReadonlyArray<{ source: ChatGallerySource; label: string }> = [
   { source: 'inline', label: 'Inline' },
 ];
 
-/** What the enlarged view of a chat's picture is given (`ChatGalleryImageViewModal`, lane L7). */
+/** What the enlarged view of a chat's picture is given (lane L7). */
 export interface GalleryPictureContext {
   $implicit: ChatGalleryEntry;
   hasPrevious: boolean;
@@ -54,8 +54,7 @@ export interface GallerySaveContext {
 
 /**
  * The chat gallery: every image in one conversation, whatever produced it,
- * filtered by where it came from. The port of `PhotoGalleryModal`
- * (`components/images/PhotoGalleryModal.tsx`).
+ * filtered by where it came from.
  *
  * The enlarged view and the save dialog are other lanes' components, handed in
  * as templates: `pictureView` ({@link GalleryPictureContext}) and `saveDialog`

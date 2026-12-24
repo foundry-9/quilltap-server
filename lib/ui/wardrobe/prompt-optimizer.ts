@@ -1,7 +1,6 @@
 /**
  * The portrait-cue wizard, the browser's half: what the review answers with,
- * and the words for its scope and its recommendations. Pure; shared by both
- * UIs.
+ * and the words for its scope and its recommendations. Pure.
  *
  * @module lib/ui/wardrobe/prompt-optimizer
  */

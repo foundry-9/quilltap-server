@@ -1,6 +1,5 @@
 /**
- * Inspect mode: the counterpart of the first half of
- * `__tests__/unit/components/theme-inspect/inspect-mode.test.tsx`.
+ * Inspect mode.
  */
 
 import { ChangeDetectionStrategy, Component } from '@angular/core';

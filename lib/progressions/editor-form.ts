@@ -1,9 +1,6 @@
 /**
  * The progression editor's form, and what a write to the reserved
- * `progressions` key of `metadata.json` starts from. Moved as it was from
- * `components/characters/progressions/ProgressionEditorModal.tsx` and
- * `useCharacterProgressions.ts` (5.0 port, L11), which import it; shared by
- * both UIs.
+ * `progressions` key of `metadata.json` starts from.
  *
  * @module lib/progressions/editor-form
  */

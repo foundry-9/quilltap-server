@@ -3,9 +3,6 @@
  *
  * Utility functions for theme handling, DOM manipulation, and system preference detection.
  *
- * Shared by React's theme provider (`components/providers/theme/theme-utils.ts`
- * re-exports this module) and the Angular app's theme service (5.0 port).
- *
  * @module lib/ui/theme/theme-client
  */
 

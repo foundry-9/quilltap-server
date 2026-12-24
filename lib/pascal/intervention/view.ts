@@ -3,9 +3,8 @@
  *
  * Client-safe: types only. The server builds these in
  * `server/routes/v1/chats/[id]/custom-tools/interventions.ts`; the dialog
- * (`components/chat/CustomToolInterventionDialog.tsx`) renders them. The
- * client never computes a run itself — every edit asks the server to
- * recompute (`?action=intervention-preview`).
+ * renders them. The client never computes a run itself — every edit asks the
+ * server to recompute (`?action=intervention-preview`).
  */
 
 import type {

@@ -51,9 +51,7 @@ export function typedValue<T>(control: ValueControlBase, parse: (value: string) 
 /**
  * The frame of a typed control: the projected controls for a value its parser
  * reads, the text form for one it does not (with a word saying so), and a
- * toggle between the two. The port of `Typed`
- * (`components/theme-editor/controls.tsx`), whose render function is the
- * content here.
+ * toggle between the two.
  *
  * @example
  * <qt-typed-frame [typed]="typed" [control]="this">

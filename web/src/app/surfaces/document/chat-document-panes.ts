@@ -12,9 +12,8 @@ import { DocumentPane } from './document-pane';
 import { DocumentViewerPane } from './document-viewer-pane';
 
 /**
- * One of a chat's open documents, bound to its pane: the port of
- * `DocumentPaneBinding` (`app/salon/[id]/components/DocumentPaneBinding.tsx`).
- * A file shown read-only gets the viewer in place of the editor.
+ * One of a chat's open documents, bound to its pane. A file shown read-only
+ * gets the viewer in place of the editor.
  */
 @Component({
   selector: 'qt-chat-document-pane',
@@ -83,10 +82,9 @@ export class DrawnIn {
 }
 
 /**
- * A chat's open documents, each in a workspace tab of its own: the documents'
- * half of `SalonModePanes` (`app/salon/[id]/components/SalonModePanes.tsx`).
- * The Salon's view mounts it once, inside the element that provides
- * `ChatDocuments`, beside the chat:
+ * A chat's open documents, each in a workspace tab of its own. The Salon's view
+ * mounts it once, inside the element that provides `ChatDocuments`, beside the
+ * chat:
  *
  * ```html
  * <qt-chat-document-panes [chatId]="chatId()" [roleplayTemplateId]="chat()?.roleplayTemplateId" />

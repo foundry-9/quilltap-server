@@ -6,10 +6,10 @@ import { applyTextEdits, codeText, createCodeDocument } from './code-document';
 import { classOfPiece, decorationsOf, highlightKey, highlightPlugin, tokenTypeLookup, tokenizeToPieces, type CodePiece } from './highlight';
 
 /**
- * The pieces React's `tokenizeToPieces` (`components/code-editor/tokenizer.ts`)
- * makes of each text, recorded from it: `[from, to, type]`. The Angular
- * tokenizer must cut the same text into the same pieces, because the pieces
- * are both the colours and what the brace indentation asks.
+ * The pieces the old React editor's `tokenizeToPieces` made of each text,
+ * recorded from it: `[from, to, type]`. The Angular tokenizer must cut the same
+ * text into the same pieces, because the pieces are both the colours and what
+ * the brace indentation asks.
  */
 const RECORDED: { language: string; text: string; pieces: [number, number, string | undefined][] }[] = [
   {

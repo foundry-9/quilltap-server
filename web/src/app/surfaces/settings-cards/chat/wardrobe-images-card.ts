@@ -12,8 +12,7 @@ import { CONTROLLED } from '../shared/controlled';
 /**
  * The Wardrobe Images card: which image profile draws garments and outfits, and
  * whether the wardrobe tools may commission a picture. No choice means the
- * default image profile, which the server resolves. The port of
- * `WardrobeImageSettings`.
+ * default image profile, which the server resolves.
  */
 @Component({
   selector: 'qt-wardrobe-images-card',

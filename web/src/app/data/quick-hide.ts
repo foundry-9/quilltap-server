@@ -1,7 +1,6 @@
 /**
  * What quick-hide is hiding, as every list that must honour it asks: the
- * reading and switching half of React's `useQuickHide`
- * (`components/providers/quick-hide-provider.tsx`).
+ * reading and switching half.
  *
  * This is a door, not the state itself, which is `QuickHide`
  * (`ui/quick-hide.ts`), provided by `app.config.ts`. A caller injects it with

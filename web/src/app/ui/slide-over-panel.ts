@@ -25,9 +25,8 @@ import { injectNarrowLayout } from './narrow-layout';
 export class SlideOverActions {}
 
 /**
- * A reusable slide-over panel that slides in from the right edge of the pane
- * it was opened from (inside the workspace, #645) or of the viewport (outside
- * it): the port of `SlideOverPanel` (`components/ui/SlideOverPanel.tsx`).
+ * A reusable slide-over panel that slides in from the right edge of the pane it
+ * was opened from (inside the workspace, #645) or of the viewport (outside it).
  * Placed as `qt-modal` is (`injectDialogPlacement`). On a narrow viewport
  * (below 640 pixels, `injectNarrowLayout()`) it takes the full width, whatever
  * `width` the caller asks for. The default width reads the container: the

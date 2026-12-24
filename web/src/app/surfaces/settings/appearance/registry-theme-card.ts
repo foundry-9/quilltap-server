@@ -5,8 +5,7 @@ import type { RegistryTheme } from '@/lib/ui/theme/registry-browser';
 import { Icon } from '../../../ui/icon';
 
 /**
- * One theme a registry offers: the port of `RegistryThemeCard`
- * (`components/settings/appearance/components/ThemeBrowser.tsx`).
+ * One theme a registry offers.
  */
 @Component({
   selector: 'qt-registry-theme-card',

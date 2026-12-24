@@ -12,8 +12,7 @@ export interface CommittedRange {
 
 /**
  * A range input that shows its value live and saves it once the operator lets
- * go, by mouse, touch, pen *or keyboard* (#259): the port of
- * `useCommittedRange` (`hooks/useCommittedRange.ts`).
+ * go, by mouse, touch, pen *or keyboard* (#259).
  *
  * Every step (a drag step or an arrow key) becomes the displayed value; the
  * value is committed on pointer release, key release or blur, so a keyboard
@@ -22,7 +21,7 @@ export interface CommittedRange {
  * follows the persisted value again (so a failed save snaps back).
  *
  * Put `[qtCommittedRange]` on the `<input type="range">`: it binds the value
- * and every event, as spreading `inputProps` did in React.
+ * and every event.
  *
  * @example
  * protected readonly volume = committedRange({

@@ -18,8 +18,6 @@ const CANNOT_SAVE = 'The piece could not be saved';
  * One finished piece of the Writing Assistant's, in a frame of its own: copied
  * as its stored Markdown, downloaded, filed in a document store, and shown as
  * its source as well as drawn. A piece still being written has no controls.
- * The port of `WritingOutputCard`
- * (`components/brahma-console/WritingOutputCard.tsx`).
  */
 @Component({
   selector: 'qt-writing-output-card',

@@ -35,9 +35,7 @@ function payloadOf(frame: FrameOf<'toolResult'>): unknown {
 }
 
 /**
- * One turn of a help chat: the port of `useHelpChatStreaming`
- * (`components/help-chat/hooks/useHelpChatStreaming.ts`), over the frame
- * reader every stream uses.
+ * One turn of a help chat, over the frame reader every stream uses.
  */
 export function helpStream(onMessageComplete: (chatId: string) => void): HelpStream {
   const isStreaming = signal(false);

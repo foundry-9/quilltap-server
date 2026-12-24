@@ -28,9 +28,8 @@ const IDS: PersistentStateCodec<string[]> = {
 
 /**
  * What outlives the Help dialog: whether it is open, the conversation, the
- * chosen characters, the page asked for and the unsent question. The state of
- * `HelpChatProvider` (`components/providers/help-chat-provider.tsx`). What is
- * drawn in Help reads it here; everything else opens Help through `HelpChat`.
+ * chosen characters, the page asked for and the unsent question. What is drawn
+ * in Help reads it here; everything else opens Help through `HelpChat`.
  */
 @Injectable({ providedIn: 'root' })
 export class HelpState {

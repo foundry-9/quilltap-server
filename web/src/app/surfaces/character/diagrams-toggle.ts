@@ -11,9 +11,7 @@ const STYLE_OPTIONS: ReadonlyArray<{ value: DiagramStyle; label: string; hint: s
 
 /**
  * Whether the character may draw diagrams, and in which style. The style keeps
- * its value while the ability is off, so switching it off and on loses
- * nothing. The port of `CanDrawDiagramsToggle`
- * (`components/characters/CanDrawDiagramsToggle.tsx`).
+ * its value while the ability is off, so switching it off and on loses nothing.
  */
 @Component({
   selector: 'qt-can-draw-diagrams-toggle',

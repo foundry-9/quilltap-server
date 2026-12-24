@@ -37,7 +37,7 @@ export class ConciergeTooltipBody {
 
 /**
  * The asterisk on a chat in a list whose Concierge state is not the ordinary
- * one: the port of `ConciergeMark`. A Moderated chat wears nothing.
+ * one. A Moderated chat wears nothing.
  *
  * It cannot be focused or pinned: it sits inside a link, and a press on it
  * must follow the link. The Salon's sidebar has the same words in full.
@@ -82,7 +82,7 @@ export class ConciergeMark {
   });
 }
 
-/** Said beneath a chat's Concierge choice while he is off duty everywhere: the port of `ConciergeOffDutyHint`. */
+/** Said beneath a chat's Concierge choice while he is off duty everywhere. */
 @Component({
   selector: 'qt-concierge-off-duty-hint',
   changeDetection: ChangeDetectionStrategy.OnPush,

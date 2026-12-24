@@ -1,8 +1,7 @@
 /**
- * What the Settings page works out from the registry as it is searched,
- * narrowed and opened: which cards pass, how many stand in each group, and
- * which cards are open. Shared by React's page (`app/settings/SettingsView.tsx`)
- * and the Angular app's (5.0 port). Pure and client-safe.
+ * What the Settings page works out from the registry as it is searched, narrowed
+ * and opened: which cards pass, how many stand in each group, and which cards
+ * are open. Pure and client-safe.
  *
  * @module lib/settings/page-state
  */

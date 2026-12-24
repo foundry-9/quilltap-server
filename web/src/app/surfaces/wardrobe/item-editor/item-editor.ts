@@ -74,9 +74,8 @@ const toggled = <T,>(list: readonly T[], entry: T): T[] =>
   list.includes(entry) ? list.filter((other) => other !== entry) : [...list, entry];
 
 /**
- * The wardrobe item editor: make or edit one garment, or an outfit that
- * bundles several. The port of `WardrobeItemEditor`
- * (`components/wardrobe/wardrobe-item-editor.tsx`).
+ * The wardrobe item editor: make or edit one garment, or an outfit that bundles
+ * several.
  *
  * Opened on a shared wardrobe it is pinned to it. In a character's view a new
  * item asks where it goes; an existing one is saved in the wardrobe its

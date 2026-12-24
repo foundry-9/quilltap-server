@@ -9,12 +9,11 @@ import { formText } from './form-text';
 let nextId = 0;
 
 /**
- * Makes a document store: the port of `CreateDocumentStoreDialog`
- * (`app/scriptorium/components/CreateDocumentStoreDialog.tsx`).
+ * Makes a document store.
  *
- * Kept mounted and shown by `open`, as React keeps it: a second opening finds
- * the kind, the contents and the path as they were last left, and the name
- * and the patterns afresh.
+ * Kept mounted and shown by `open`: a second opening finds the kind, the
+ * contents and the path as they were last left, and the name and the patterns
+ * afresh.
  */
 @Component({
   selector: 'qt-create-store-dialog',
@@ -23,7 +22,7 @@ let nextId = 0;
   host: { class: 'contents' },
   template: `
     @if (open()) {
-      <!-- React does not guard this dialog's words: Escape closes it unasked. -->
+      <!-- The words are not guarded: Escape closes the dialog unasked. -->
       <qt-modal
         dialogClass="p-6"
         bodyClass="overflow-y-auto"

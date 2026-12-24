@@ -1,6 +1,5 @@
 /**
- * `injectTags`: the one read of the tag list (`GET /api/v1/tags`). The port of
- * `lib/hooks/use-tags.ts`.
+ * `injectTags`: the one read of the tag list (`GET /api/v1/tags`).
  *
  * The tag badges' styles, the quick-hide menu, the tag editor's suggestions
  * and the Tags settings card all read this one cache entry, so a write that

@@ -3,9 +3,7 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { BrandName } from '../../../ui/brand-name';
 
 /**
- * A sample of the app's own elements, to be drawn inside a scoped theme: the
- * port of `ThemePreviewElements`
- * (`components/settings/appearance/components/ThemePreviewElements.tsx`). Only
+ * A sample of the app's own elements, to be drawn inside a scoped theme. Only
  * `qt-*` classes, so everything in it answers to the theme.
  */
 @Component({

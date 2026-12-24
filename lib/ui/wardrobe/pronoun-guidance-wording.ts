@@ -1,7 +1,6 @@
 /**
  * The words for a change of an outfit's pronoun guidance: the question asked
- * when its pieces would change too, and the toast after. Pure; shared by both
- * UIs.
+ * when its pieces would change too, and the toast after. Pure.
  *
  * @module lib/ui/wardrobe/pronoun-guidance-wording
  */

@@ -6,8 +6,7 @@ import { injectNarrowLayout } from '../ui/narrow-layout';
 export const NARROW_DRAWER_ID = 'main-navigation-drawer';
 
 /**
- * The rail as a drawer, on a narrow viewport: the port of
- * `NarrowDrawerProvider` (`components/layout/narrow-drawer.tsx`).
+ * The rail as a drawer, on a narrow viewport.
  *
  * Below `NARROW_MAX_WIDTH` the left rail is off-canvas. The Menu button at
  * the start of the page toolbar's left group (drawn only by CSS at narrow

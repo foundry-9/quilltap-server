@@ -11,12 +11,12 @@ import { DataDirectorySection } from './data-directory-section';
 import { ProfileEditSection } from './profile-edit-section';
 import { ProfileInfoSection } from './profile-info-section';
 
-/** The read answers `{ profile }`; a bare profile is taken too, as React takes it. */
+/** The read answers `{ profile }`; a bare profile is taken too. */
 type ProfileAnswer = { profile: UserProfile } | UserProfile;
 
 /**
  * The Profile tab: the operator's name, email and picture, the account's own
- * facts, and where the data is kept. The port of `app/profile/ProfileView.tsx`.
+ * facts, and where the data is kept.
  */
 @Component({
   selector: 'qt-profile-view',

@@ -218,7 +218,7 @@ describe('qt-search-bar', () => {
     });
     await type('lamps');
     expect(byText('Searching...', element)).toBeTruthy();
-    // The last term's rows give way to the busy mark, as in React.
+    // The last term's rows give way to the busy mark.
     expect(options()).toHaveLength(0);
     release();
     await advance(0);

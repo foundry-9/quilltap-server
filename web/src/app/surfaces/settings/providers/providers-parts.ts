@@ -7,7 +7,7 @@ import type { ProviderProfileKind } from '@/lib/settings/provider-groups';
  * `settings-providers/` owns, each a chunk of its own loaded by its row in
  * `PROVIDERS_CARD_PARTS` (`settings-card-views.ts`).
  *
- * | Part | React |
+ * | Part | The old React component |
  * |---|---|
  * | `editors` | `ProfileEditorHost`, `ApiKeyModal`, `useApiKeyActions` |
  * | `apiKeyCard` | `ApiKeyCard` |

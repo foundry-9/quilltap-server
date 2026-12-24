@@ -6,8 +6,7 @@ import { EmptyStatePanel } from '../../../ui/empty-state';
 import { GroupCard } from './group-card';
 
 /**
- * The shelf's groups, or the invitation to make the first one: the port of
- * `GroupsGrid` (`app/aurora/components/GroupsGrid.tsx`).
+ * The shelf's groups, or the invitation to make the first one.
  */
 @Component({
   selector: 'qt-groups-grid',

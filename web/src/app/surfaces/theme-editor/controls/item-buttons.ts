@@ -1,8 +1,7 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 
 /**
- * Move up, move down and remove, for one item of a list. The port of
- * `ItemButtons` (`components/theme-editor/controls.tsx`).
+ * Move up, move down and remove, for one item of a list.
  */
 @Component({
   selector: 'qt-item-buttons',

@@ -16,7 +16,7 @@ const KINDS: ReadonlyArray<{ value: LiteralOperand['kind']; label: string }> = [
  * The literal right-hand side of a condition chip, for the outcome table and
  * the gate: a number / text / true-false picker where only the author can say
  * which is meant, then the field that kind takes. With `stateOptions` it is a
- * select of those instead. The port of `LiteralOperandField`.
+ * select of those instead.
  */
 @Component({
   selector: 'qt-literal-operand-field',

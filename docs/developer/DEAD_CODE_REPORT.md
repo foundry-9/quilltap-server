@@ -4,6 +4,8 @@
 **Tool Used**: knip
 **Codebase**: Quilltap v4.20-dev
 
+Every sweep below predates the 5.0 cutover (2026-12-23), which deleted the React app (`app/`, `components/`, `hooks/`, `lib/hooks/`); entries that name a file there are history. No sweep has been recorded since.
+
 ---
 
 ## Executive Summary

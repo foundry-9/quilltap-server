@@ -67,8 +67,7 @@ const AVATAR_MAX_PX = 240;
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 /**
- * The character page's sticky header: the port of `CharacterHeader`
- * (`app/aurora/[id]/CharacterHeader.tsx`).
+ * The character page's sticky header.
  *
  * The name; the title, pronouns, age, kind and state badges with the save
  * status at the right; aliases and groups; the stats, every figure a link to

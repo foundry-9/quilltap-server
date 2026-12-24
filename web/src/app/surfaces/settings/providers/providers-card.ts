@@ -12,9 +12,8 @@ import { ProvidersViewChoice } from './providers-view';
 
 /**
  * The Providers card, two views over the same lists: *By provider* (one card
- * per configured provider) and *By kind* (the four kind cards the registry
- * says it hosts). The port of `ProvidersCard`
- * (`components/settings/cards/providers-card.tsx`).
+ * per configured provider) and *By kind* (the four kind cards the registry says
+ * it hosts).
  *
  * A deep link to a hosted card (`?section=image-profiles`) shows *By kind*
  * with that card open; a missing key's chip shows *By provider* with the

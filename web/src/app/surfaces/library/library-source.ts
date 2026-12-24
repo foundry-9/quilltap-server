@@ -1,8 +1,7 @@
 /**
- * What a Library view shows, as the browser sees it: the port of
- * `useLibrarySource` (`components/library/useLibrarySource.ts`). The requests,
- * the entry's shape and the store writes are `lib/library/source.ts`, shared
- * with React; this binds them to the query cache.
+ * What a Library view shows, as the browser sees it. The requests, the entry's
+ * shape and the store writes are `lib/library/source.ts`; this binds them to
+ * the query cache.
  *
  *  - **a store** (and My Photos with one album chosen) is resolved
  *    (`injectStoreRefId`), then its record and listing are read under

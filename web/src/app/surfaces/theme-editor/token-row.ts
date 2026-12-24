@@ -80,9 +80,8 @@ export class ContrastLine {
 const OWN_VALUE = '';
 
 /**
- * One mode's value: what it follows, the control, and the type check of what
- * is in force. What the heading's row offers is the content. The port of
- * `ModeBlock` (`components/theme-editor/TokenRow.tsx`).
+ * One mode's value: what it follows, the control, and the type check of what is
+ * in force. What the heading's row offers is the content.
  */
 @Component({
   selector: 'qt-token-mode-block',
@@ -180,8 +179,7 @@ export class TokenModeBlock {
 }
 
 /**
- * One token's row, for any type. The port of `TokenRow`
- * (`components/theme-editor/TokenRow.tsx`).
+ * One token's row, for any type.
  *
  * What every row shares lives here: the label, name and help, where the value
  * comes from (the default, a choice, this theme, or unset), what it follows

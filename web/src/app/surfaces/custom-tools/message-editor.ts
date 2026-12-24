@@ -7,7 +7,7 @@ import { DialogService } from '../../ui/dialog.service';
 import { ItemActionMenu, type MenuEntryLike } from '../item-browser/item-action-menu';
 import { WorkbenchDraft } from './workbench-draft';
 
-/** What Pascal says when a row wins, and the menu of what he can put in it. The port of `MessageEditor` in `OutcomesSection`. */
+/** What Pascal says when a row wins, and the menu of what he can put in it. */
 @Component({
   selector: 'qt-outcome-message-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,

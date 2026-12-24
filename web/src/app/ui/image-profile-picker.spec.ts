@@ -4,7 +4,6 @@ import { clearBody, mount, settle } from '../testing/dom';
 import { configureQueryTestBed, createTestQueryClient, routedFetch } from '../testing/query-harness';
 import { ImageProfilePicker } from './image-profile-picker';
 
-// Mirrors `__tests__/unit/components/image-profiles/image-profile-picker-default.test.tsx`.
 
 const PROVIDERS = [
   { name: 'ACME_PAINT', displayName: 'Acme Paint', abbreviation: 'ACM', configRequirements: { requiresApiKey: true } },

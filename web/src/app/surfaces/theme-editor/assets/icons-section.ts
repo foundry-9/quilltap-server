@@ -20,10 +20,9 @@ interface Glyph {
 }
 
 /**
- * One icon as the app paints it: a mask over the text colour, or the picture
- * as it is. The panel wears the house default, so `qt-icon` would draw the
- * default; each glyph is painted from the file it resolves to instead. The
- * port of `IconGlyph` (`components/theme-editor/assets/IconsSection.tsx`).
+ * One icon as the app paints it: a mask over the text colour, or the picture as
+ * it is. The panel wears the house default, so `qt-icon` would draw the
+ * default; each glyph is painted from the file it resolves to instead.
  */
 @Component({
   selector: 'qt-icon-file-glyph',
@@ -49,8 +48,7 @@ export class IconFileGlyph {
 }
 
 /**
- * The Icons section. The port of
- * `components/theme-editor/assets/IconsSection.tsx`.
+ * The Icons section.
  *
  * Every icon in Quilltap as this theme draws it, in registry order, with a
  * search by name; the ones the theme redraws are marked. Choosing one offers

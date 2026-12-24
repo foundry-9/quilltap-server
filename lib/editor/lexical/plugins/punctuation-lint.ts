@@ -24,9 +24,8 @@
  * the engine's input (one string per text block, code masked out, the caret's
  * offset) and turns the engine's offsets back into DOM ranges.
  *
- * Framework-free: React's `PunctuationLintPlugin` and the Angular editor both
- * register through {@link registerPunctuationLint} and
- * {@link registerPunctuationLintHover} (5.0 port, A7).
+ * Framework-free: the editor registers through {@link registerPunctuationLint}
+ * and {@link registerPunctuationLintHover}.
  *
  * @module lib/editor/lexical/plugins/punctuation-lint
  */

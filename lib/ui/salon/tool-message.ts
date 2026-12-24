@@ -1,8 +1,7 @@
 /**
  * What a tool call's card says: the result read from a TOOL message's content,
  * the wardrobe and Inventory notices, each tool's name and glyph, and the
- * request and the response as text. DISPLAY ONLY. Pure; both UIs' cards draw
- * from it (5.0 port).
+ * request and the response as text. DISPLAY ONLY. Pure.
  *
  * @module lib/ui/salon/tool-message
  */

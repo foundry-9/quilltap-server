@@ -1,7 +1,7 @@
 /**
  * What a terminal's stream is on the client: its states, its exit, its address
- * and its replay buffer. Shared by React's `useTerminalSession` and the Angular
- * `injectTerminalSession`, which each keep the socket itself.
+ * and its replay buffer. Used by `injectTerminalSession`, which each keep the
+ * socket itself.
  *
  * @module lib/ui/terminal/session
  */

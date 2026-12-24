@@ -79,8 +79,8 @@ test('typing Markdown shortcuts makes the formats, and they are saved as typed',
   await expect(saved(page)).toHaveText('# Ledger\n- first\n- second with **weight** and `code`');
 });
 
-// What the next letter takes after a selection is deleted depends on where
-// the selection's ends were, as it does in React's editor in this browser: a
+// What the next letter takes after a selection is deleted depends on where the
+// selection's ends were, as it did in the old React editor in this browser: a
 // drag across the word and Shift+Arrow back over it leave them in different
 // text nodes, and the letter differs with them.
 

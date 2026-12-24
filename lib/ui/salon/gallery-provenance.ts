@@ -1,7 +1,6 @@
 /**
  * The line under an enlarged picture of a chat's gallery: where it came from,
- * whose it is, and when it was painted. Shared by React's
- * `ChatGalleryImageViewModal` and the Angular app's.
+ * whose it is, and when it was painted.
  *
  * Client-safe.
  *

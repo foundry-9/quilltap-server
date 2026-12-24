@@ -316,7 +316,8 @@ describe('Search & Replace in the chat', () => {
     expect(words(dialog())).toContain('Tea at Four');
     const [, character] = dialog()!.querySelectorAll<HTMLInputElement>('input[type="radio"]');
     character.click();
-    // React goes on searching this chat here, with the other box ticked.
+    // The old React dialog went on searching this chat here, with the other box
+    // ticked.
     await until(() => expect(button(dialog()!, 'Next').disabled).toBe(true));
     await until(() => expect(field(dialog()!, 'Character').disabled).toBe(false));
     type(field(dialog()!, 'Character'), 'c-1');

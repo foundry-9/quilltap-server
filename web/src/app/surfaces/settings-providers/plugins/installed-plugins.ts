@@ -19,9 +19,8 @@ export interface PluginToUninstall {
 const canUninstall = (source: PluginSource | undefined) => source === 'site' || source === 'npm';
 
 /**
- * The Plugins card's Installed view: every plugin with its switch, and each
- * one that was found but refused at load, with its reason. From `PluginsTab`
- * (`components/settings/plugins-tab.tsx`).
+ * The Plugins card's Installed view: every plugin with its switch, and each one
+ * that was found but refused at load, with its reason.
  */
 @Component({
   selector: 'qt-installed-plugins',

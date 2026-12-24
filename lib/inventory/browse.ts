@@ -1,8 +1,7 @@
 /**
- * What the Inventory browser shows: the *Items / Kits / Archetypes* filter
- * with the search box and *Equipped only*, the tier an object sits in from a
- * character's view, and the words of its folder picker. Shared by the React
- * and the Angular browsers. Client-safe: pure.
+ * What the Inventory browser shows: the *Items / Kits / Archetypes* filter with
+ * the search box and *Equipped only*, the tier an object sits in from a
+ * character's view, and the words of its folder picker. Client-safe: pure.
  *
  * @module lib/inventory/browse
  */

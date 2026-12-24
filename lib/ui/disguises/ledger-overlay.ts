@@ -1,7 +1,6 @@
 /**
  * A chat's disguise ledger as the Salon draws it: the name and the face each
- * seat wears at a moment. Shared by the React and the Angular Disguises.
- * Client-safe: pure.
+ * seat wears at a moment. Client-safe: pure.
  *
  * @module lib/ui/disguises/ledger-overlay
  */

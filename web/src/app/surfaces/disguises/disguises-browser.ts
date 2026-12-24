@@ -16,11 +16,10 @@ import { DisguiseRow, type DisguiseRowActions } from './disguise-row';
 import { injectDisguiseFolders } from './disguises-data';
 
 /**
- * The Disguises browser: one shelf's disguises as a small file manager, on
- * the shared browser pieces. A search box over names, aliases and identities,
- * *Show archived*, the breadcrumb and folder rows, select mode with *Move /
- * Copy to folder…*, and the rows. The port of `DisguisesBrowser`
- * (`components/disguises/DisguisesBrowser.tsx`).
+ * The Disguises browser: one shelf's disguises as a small file manager, on the
+ * shared browser pieces. A search box over names, aliases and identities, *Show
+ * archived*, the breadcrumb and folder rows, select mode with *Move / Copy to
+ * folder…*, and the rows.
  *
  * Folders are the operator's filing (a disguise's folder is its path under
  * `Disguises/`); they never change who may wear what.

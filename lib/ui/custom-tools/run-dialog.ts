@@ -1,7 +1,7 @@
 /**
- * What the custom-tool dialog reads and says: Pascal's roster and its presets
- * as the server answers them, a roster entry's identity, and the rows of the
- * panel that names what a tool quotes. Pure; both UIs' dialogs use it (5.0 port).
+ * What the custom-tool dialog reads and says: Pascal's roster and its presets as
+ * the server answers them, a roster entry's identity, and the rows of the panel
+ * that names what a tool quotes. Pure.
  *
  * @module lib/ui/custom-tools/run-dialog
  */

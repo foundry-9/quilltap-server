@@ -7,10 +7,9 @@ import { AutoScroll } from '../salon/auto-scroll';
 
 /**
  * The Call Board's state: whether there is room for it, whether it is folded,
- * which entry is open and which stacks are shown in full. The port of
- * `useCallBoard` and `useCallBoardRoom`. What is pressed stays where it is, and
- * so does a reader's place when the board comes, goes or is folded: both are
- * `AutoScroll`'s doing, which alone moves the transcript.
+ * which entry is open and which stacks are shown in full. What is pressed stays
+ * where it is, and so does a reader's place when the board comes, goes or is
+ * folded: both are `AutoScroll`'s doing, which alone moves the transcript.
  *
  * One of the Salon's own services (`SALON_PROVIDERS`): the session asks it how
  * to lay the transcript out, so it knows nothing of the session.

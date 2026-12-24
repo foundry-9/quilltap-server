@@ -20,9 +20,8 @@ export interface StoryBackground {
 }
 
 /**
- * A chat's story background: the port of `useStoryBackground`. `changed` runs
- * when the picture becomes another one, however the news arrived. Called in an
- * injection context.
+ * A chat's story background. `changed` runs when the picture becomes another
+ * one, however the news arrived. Called in an injection context.
  */
 export function injectStoryBackground(chatId: string, enabled: () => boolean, changed: () => void): StoryBackground {
   const realtime = inject(RealtimeService);

@@ -2,8 +2,8 @@
  * Which viewer a file opens in, stated once for every browser and preview
  * surface: `image`, `pdf`, `docx` (rendered read-only to HTML), `markdown`,
  * `diagram` (a diagram file's source, drawn: `.svg`, `.mmd`, `.dot`, …; #768),
- * `text`, or `unsupported` (metadata and a download). `getPreviewType`
- * (`components/files/FilePreview/types.ts`) is a caller.
+ * `text`, or `unsupported` (metadata and a download). `getPreviewType` is a
+ * caller.
  *
  * A diagram file is judged by its name first, since an `.svg` is
  * `image/svg+xml` and a `.mmd` has no MIME type anyone agrees on; a

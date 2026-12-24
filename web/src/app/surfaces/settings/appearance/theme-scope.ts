@@ -12,10 +12,9 @@ import { DestroyRef, Directive, ElementRef, effect, inject, input } from '@angul
  * the element and goes with it. The default theme has none and shows the
  * defaults alone.
  *
- * React spreads the choices as props and renders the style element itself
- * (`ThemePreviewPanel.tsx`, `ThemeIconSheet` in `ThemePreviewModal.tsx`); an
- * Angular template can do neither with names and rules it does not know, so
- * this directive does both.
+ * An Angular template can neither spread attributes whose names it does not
+ * know nor write a style element with rules it does not know, so this directive
+ * does both.
  */
 @Directive({
   selector: '[qtThemeScope]',

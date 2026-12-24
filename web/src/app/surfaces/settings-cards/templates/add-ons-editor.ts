@@ -8,8 +8,7 @@ import { fieldId } from '../shared/field-id';
 
 /**
  * The flourishes laid over a style: bold, italic, reverse, an underline, a border
- * and a font. Shared by a delimiter and by unmarked text. The port of
- * `AddOnsEditor` (`components/settings/roleplay-templates/index.tsx`).
+ * and a font. Shared by a delimiter and by unmarked text.
  */
 @Component({
   selector: 'qt-add-ons-editor',

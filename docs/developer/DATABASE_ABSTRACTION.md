@@ -197,7 +197,7 @@ Quilltap stores all application data in SQLite. The database contains tables for
 - **Embedding Profiles**: Embedding provider configurations
 - **Image Profiles**: Image generation configurations
 
-For data backup and restoration, see [Backup & Restore Guide](BACKUP-RESTORE.md).
+For data backup and restoration, see [Backup & Restore Guide](../BACKUP-RESTORE.md).
 
 ## Current Status
 

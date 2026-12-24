@@ -28,8 +28,7 @@ const BUDGETS = [
 /**
  * The Core Whisper card: when Aurora offers a character its own `Core/` folder
  * before it speaks. These are the instance's defaults; a character and a chat may
- * each say otherwise. The port of `CoreWhisperSection`
- * (`components/settings/core-whisper/`).
+ * each say otherwise.
  */
 @Component({
   selector: 'qt-core-whisper-card',

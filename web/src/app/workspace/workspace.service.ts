@@ -32,16 +32,14 @@ function freshId(): string {
 }
 
 /**
- * The store of the tabbed workspace: the open tabs, their pane, the active
- * tab of each pane, the focused pane and the split ratio. The port of
- * `WorkspaceProvider` (`components/providers/workspace-provider.tsx`).
+ * The store of the tabbed workspace: the open tabs, their pane, the active tab
+ * of each pane, the focused pane and the split ratio.
  *
  * The state is `lib/workspace/`'s: every change goes through
  * `workspaceReducer`, and the saved layout is read and written by
- * `workspace-persistence.ts` under the same key React uses
- * (`quilltap.workspace.layout.<instanceId>`), so a layout saved by either UI
- * opens in the other. This service only binds that to a signal, mints ids and
- * keeps the close guards.
+ * `workspace-persistence.ts` under one key
+ * (`quilltap.workspace.layout.<instanceId>`). This service only binds that to a
+ * signal, mints ids and keeps the close guards.
  *
  * Keep-alive: the store never decides whether a view is mounted. The host
  * draws every open tab and hides the ones not in front.

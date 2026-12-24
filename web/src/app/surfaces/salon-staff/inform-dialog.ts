@@ -13,13 +13,13 @@ import { SalonDialogRef } from '../salon/salon-dialogs';
 import { SalonSession } from '../salon/salon-session';
 import { audienceCandidates, injectDiscardQuestion } from './audience';
 
-/** Wide enough for the whole formatting toolbar on one line (the sum is in React's `InformDialog.tsx`). */
+/** Wide enough for the whole formatting toolbar on one line. */
 const TOOLBAR_MIN_WIDTH = 720;
 
 /**
- * A quiet word, out of character, to one, several or every seat a model
- * plays: each is given the passage before their next turn, or on every turn
- * until it is withdrawn. The port of `InformDialog`.
+ * A quiet word, out of character, to one, several or every seat a model plays:
+ * each is given the passage before their next turn, or on every turn until it
+ * is withdrawn.
  */
 @Component({
   selector: 'qt-inform-dialog',

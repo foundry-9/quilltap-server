@@ -16,13 +16,12 @@ import { WizardLayout, WizardNav } from './wizard-layout';
 /**
  * The AI stack setup wizard: several providers, their keys, the chat and
  * background models, the optional embedding and image profiles, and a review
- * that tests and saves. The port of `ProviderWizard`
- * (`components/setup-wizard/ProviderWizard.tsx`).
+ * that tests and saves.
  *
- * Drawn in two places, as React's is: first run's third step
- * (`/setup/providers`, `mode="setup"`), which starts from nothing, and the
- * Settings wizard tab (`mode="settings"`), which starts from the setup the
- * instance already has and offers Back on its first step (`cancelled`).
+ * Drawn in two places: first run's third step (`/setup/providers`,
+ * `mode="setup"`), which starts from nothing, and the Settings wizard tab
+ * (`mode="settings"`), which starts from the setup the instance already has and
+ * offers Back on its first step (`cancelled`).
  */
 @Component({
   selector: 'qt-provider-wizard',

@@ -16,9 +16,8 @@ import { ProgressionsSection } from '../progressions/progressions-section';
 import { SECTION_CARD } from '../section-card';
 
 /**
- * Details, *Who are they?*: the facts, the Dossier with the template tools,
- * the progressions, the vault and the metadata fact sheet. The port of
- * `DetailsSection` (`app/aurora/[id]/sections/DetailsSection.tsx`).
+ * Details, *Who are they?*: the facts, the Dossier with the template tools, the
+ * progressions, the vault and the metadata fact sheet.
  */
 @Component({
   selector: 'qt-character-details-section',

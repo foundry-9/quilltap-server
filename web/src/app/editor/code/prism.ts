@@ -1,8 +1,7 @@
 /**
  * The Angular code editor's one door to Prism: manual mode first, then Prism
- * (whose own bundle holds the CSS grammar), then the JSON grammar, then the
- * one correction to the CSS grammar. Import order is the point of this file,
- * as it is of React's `components/code-editor/prism.ts`.
+ * (whose own bundle holds the CSS grammar), then the JSON grammar, then the one
+ * correction to the CSS grammar. Import order is the point of this file.
  *
  * Prism, when it loads in a browser, highlights every
  * `code[class*="language-"]` on the page on the next frame unless it finds

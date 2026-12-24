@@ -28,10 +28,8 @@ import { injectProjectDetail } from './project-detail-data';
 
 /**
  * A project's page, drawn in place in the Projects tab: its head, a card for
- * each thing that belongs to it, and its chats. The port of
- * `ProjectDetailView` (`app/prospero/[id]/ProjectDetailView.tsx`). The parent
- * makes a new one for each project, so no draft is carried from one to the
- * next.
+ * each thing that belongs to it, and its chats. The parent makes a new one for
+ * each project, so no draft is carried from one to the next.
  *
  * The compact cards flow through the grid's columns; the two that hold an
  * editor span it at the foot.

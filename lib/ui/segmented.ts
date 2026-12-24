@@ -1,7 +1,6 @@
 /**
  * The usual look of a segmented radio group's options: joined buttons, the
- * chosen one primary. One copy for the React `SegmentedRadioGroup` and the
- * Angular `qt-segmented-radio-group` (5.0 port, phase A4).
+ * chosen one primary. Used by the `qt-segmented-radio-group`.
  *
  * @module lib/ui/segmented
  */

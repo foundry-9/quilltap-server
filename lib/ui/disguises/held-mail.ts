@@ -1,6 +1,6 @@
 /**
  * The letters waiting for a disguise nobody is wearing: how they are read and
- * dated. Shared by the React and the Angular Disguises. Client-safe.
+ * dated. Client-safe.
  *
  * @module lib/ui/disguises/held-mail
  */

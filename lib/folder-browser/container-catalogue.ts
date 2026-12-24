@@ -1,8 +1,7 @@
 /**
  * Every container a tiered item can live in, as a browser offers them: the
- * characters, projects and groups sorted by name, and the grouped options of
- * a container select. Shared by the React and the Angular browsers.
- * Client-safe: pure.
+ * characters, projects and groups sorted by name, and the grouped options of a
+ * container select. Client-safe: pure.
  *
  * @module lib/folder-browser/container-catalogue
  */

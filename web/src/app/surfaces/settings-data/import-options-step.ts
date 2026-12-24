@@ -4,7 +4,7 @@ import type { ConflictStrategy } from '@/lib/export/types';
 
 let nextId = 0;
 
-/** What happens to what is here already, and whether memories come too: the port of `ImportOptionsStep`. */
+/** What happens to what is here already, and whether memories come too. */
 @Component({
   selector: 'qt-import-options-step',
   changeDetection: ChangeDetectionStrategy.OnPush,

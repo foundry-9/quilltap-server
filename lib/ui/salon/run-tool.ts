@@ -1,6 +1,6 @@
 /**
  * What the Run Tool dialog knows of a tool: its category's heading, and its
- * parameters as a form can draw them. Pure; both UIs' dialogs read it (5.0 port).
+ * parameters as a form can draw them. Pure.
  *
  * @module lib/ui/salon/run-tool
  */

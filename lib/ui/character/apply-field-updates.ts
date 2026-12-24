@@ -14,9 +14,6 @@
  * It never throws on an HTTP failure — failures are collected and returned so
  * the caller can decide how to surface a partial apply (there is no transaction
  * across endpoints, and each write is idempotent, so a re-run is safe).
- *
- * Moved whole from `components/characters/apply-character-field-updates.ts`
- * (5.0 port, L11); shared by both UIs.
  */
 
 import { errorSentence } from '@/lib/api/contract/errors'

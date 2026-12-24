@@ -172,7 +172,7 @@ describe('no second list', () => {
     expect(quoting(/['"`]\.(toml|editorconfig)['"`]/)).toEqual([
       // MIME type of an upload, by extension.
       'lib/files/text-detection.ts',
-      // Syntax-highlighting language for the preview (shared by both UIs).
+      // Syntax-highlighting language for the preview.
       'lib/library/text-preview.ts',
       'lib/mount-index/text-file-types.ts',
       // Code-fence language for extracted file content.

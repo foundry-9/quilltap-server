@@ -1,7 +1,7 @@
 /**
  * The Green Room's rooms: what a chat's opening (or a narrated join) has said
- * so far, folded from `greenRoom` stream frames. The reducer both UIs run;
- * React's binding is `app/salon/[id]/hooks/useGreenRoom.ts`.
+ * so far, folded from `greenRoom` stream frames. The reducer the Green Room
+ * runs.
  *
  * @module lib/ui/salon/green-room
  */

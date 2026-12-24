@@ -1,7 +1,6 @@
 /**
  * The disguises one character can be given: how the pool is read, and how the
- * pickers group it by shelf. Shared by the React and the Angular Disguises.
- * Client-safe.
+ * pickers group it by shelf. Client-safe.
  *
  * @module lib/ui/disguises/reach
  */

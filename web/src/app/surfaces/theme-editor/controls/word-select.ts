@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
 import { valueOf } from '../dom';
 import { SelectValue } from '../select-value';
 
-/** A select of plain words. The port of `WordSelect` (`components/theme-editor/controls.tsx`). */
+/** A select of plain words. */
 @Component({
   selector: 'qt-word-select',
   changeDetection: ChangeDetectionStrategy.OnPush,

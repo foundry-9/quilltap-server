@@ -8,9 +8,8 @@ import { injectScenarioMutator } from '../../scenarios/scenario-mutator';
 import { ScenariosManager } from '../../scenarios/scenarios-manager';
 
 /**
- * The group's `Scenarios/` shelf on its page: the port of `GroupScenariosCard`
- * (`app/aurora/groups/components/GroupScenariosCard.tsx`). The shelf itself is
- * lane L20's `qt-scenarios-manager`.
+ * The group's `Scenarios/` shelf on its page. The shelf itself is lane L20's
+ * `qt-scenarios-manager`.
  */
 @Component({
   selector: 'qt-group-scenarios-card',

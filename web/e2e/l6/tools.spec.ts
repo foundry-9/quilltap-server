@@ -8,7 +8,8 @@ import { LOCKPICK, command, dialog, diceCards, fileInGeneral, hasResult } from '
 const OPENING = 'The kettle is on.';
 
 test.describe('in a column with no room for the Call Board', () => {
-  // On the Call Board React prints a run's stored JSON where the column draws its card, so the card is looked for in the column.
+  // On the Call Board the old React UI printed a run's stored JSON where the column draws its card, so the card is looked for in
+  // the column.
   test.use({ viewport: { width: 900, height: 800 } });
 
   test('a tool is run from the dialog, and its result stands in the chat', async ({ page, instance, provider }) => {

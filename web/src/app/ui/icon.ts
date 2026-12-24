@@ -5,8 +5,7 @@ import type { IconName } from '@/lib/icons/registry';
 export type { IconName };
 
 /**
- * The single, theme-replaceable icon primitive: the port of `Icon`
- * (`components/ui/icon.tsx`).
+ * The single, theme-replaceable icon primitive.
  *
  * The element is `class="qt-icon" data-icon="<name>"` and nothing else; the
  * glyph and its colour are CSS (`web/src/styles/qt-components/_icons.css`), so a

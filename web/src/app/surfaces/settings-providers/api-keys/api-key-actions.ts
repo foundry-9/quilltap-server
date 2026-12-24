@@ -20,11 +20,9 @@ export interface ApiKeyActions {
 
 /**
  * The actions an API key row offers, stated once for both surfaces that list
- * keys, the API Keys card (By kind) and the per-provider cards (By provider):
- * the port of `useApiKeyActions`
- * (`components/settings/api-keys/hooks/useApiKeyActions.ts`). Each surface
- * owns its own confirm target and test results. Call it in an injection
- * context.
+ * keys, the API Keys card (By kind) and the per-provider cards (By provider).
+ * Each surface owns its own confirm target and test results. Call it in an
+ * injection context.
  */
 export function injectApiKeyActions(): ApiKeyActions {
   const invalidate = injectInvalidateProfileLists();

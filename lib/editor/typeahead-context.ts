@@ -1,7 +1,7 @@
 /**
  * The typeaheads' "is the opener glued to what came before?" rule, apart from
- * any editor. Shared by React's `$isGluedToPreviousRun`
- * (`lib/editor/lexical/trigger-context.ts`), which both apps' typeaheads call.
+ * any editor. Used by `$isGluedToPreviousRun`
+ * (`lib/editor/lexical/trigger-context.ts`), which every typeahead calls.
  *
  * @module lib/editor/typeahead-context
  */

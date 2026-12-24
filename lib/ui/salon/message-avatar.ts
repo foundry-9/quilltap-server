@@ -1,7 +1,7 @@
 /**
  * The name, title and face each Salon bubble wears, from the chat's avatar
  * timeline (`lib/chat/salon-avatar.ts`) and, for a seat in disguise, the name
- * in force when the line was written. Pure; both UIs call it.
+ * in force when the line was written. Pure.
  *
  * @module lib/ui/salon/message-avatar
  */

@@ -19,8 +19,7 @@ export function highlightParts(text: string, query: string): HighlightPart[] {
 }
 
 /**
- * A text with every occurrence of the query marked (`qt-highlight`): the port
- * of `HighlightedText` (`components/search/search-results.tsx`). The host
+ * A text with every occurrence of the query marked (`qt-highlight`). The host
  * draws no box of its own, so the text flows in the paragraph that holds it.
  */
 @Component({

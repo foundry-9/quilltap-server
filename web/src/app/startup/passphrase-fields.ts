@@ -1,8 +1,7 @@
 import { ChangeDetectionStrategy, Component, input, model } from '@angular/core';
 
 /**
- * The optional passphrase and, once one is typed, its confirmation: the port
- * of `PassphraseFields` in `app/setup/page.tsx`.
+ * The optional passphrase and, once one is typed, its confirmation.
  */
 @Component({
   selector: 'qt-passphrase-fields',

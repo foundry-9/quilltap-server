@@ -13,8 +13,7 @@ import {
 const PREVIEW_DEBOUNCE_MS = 300;
 
 /**
- * The state of the Search & Replace wizard for one chat or one character: the
- * port of `useSearchReplace` (`components/tools/search-replace/hooks/`). The
+ * The state of the Search & Replace wizard for one chat or one character. The
  * dialog provides one for each opening.
  *
  * A preview is of the words, the scope and the kinds it was asked for: a

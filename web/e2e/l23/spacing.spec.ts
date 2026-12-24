@@ -1,7 +1,7 @@
 /**
- * The space between a settings card's pieces (5.0 port, lane L23): the pieces
- * most apt to lose it in Angular, a component's host standing where React has
- * a plain element. Each distance is React's.
+ * The space between a settings card's pieces: the pieces most apt to lose it in
+ * Angular, a component's host standing where the old React UI had a plain
+ * element. Each distance was measured in the old React UI.
  */
 
 import type { Locator } from '@playwright/test';

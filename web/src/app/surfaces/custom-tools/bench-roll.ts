@@ -58,9 +58,8 @@ function linesOf(effect: Effect, roll: BenchRoll): EffectLine[] {
 
 /**
  * A bench roll, drawn as the Salon would announce it, and under it what the
- * Salon never shows: the raw draw, the row that won, the sheet it read, and
- * its effects, which are worked out and never applied. The port of
- * `MiniPascalBubble` in `ProvingBench`.
+ * Salon never shows: the raw draw, the row that won, the sheet it read, and its
+ * effects, which are worked out and never applied.
  */
 @Component({
   selector: 'qt-bench-roll',
@@ -134,7 +133,7 @@ export class BenchRollBubble {
   });
 }
 
-/** Whether the sheet in hand would be offered the tool at all: the one thing a roll can never show. The port of `GateVerdictLine`. */
+/** Whether the sheet in hand would be offered the tool at all: the one thing a roll can never show. */
 @Component({
   selector: 'qt-gate-verdict',
   changeDetection: ChangeDetectionStrategy.OnPush,

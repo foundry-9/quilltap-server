@@ -20,11 +20,9 @@ export class ChatSettingsLoaded {
 }
 
 /**
- * The loading and failed branches every chat-settings-backed card shares: the
- * port of `WithChatSettings` (`components/settings/cards/with-chat-settings.tsx`).
- * The row and the profile lists come from the page's one
- * {@link ChatSettingsState}, so a card never fetches them itself; a card that
- * needs the profiles injects it.
+ * The loading and failed branches every chat-settings-backed card shares. The row
+ * and the profile lists come from the page's one {@link ChatSettingsState}, so a
+ * card never fetches them itself; a card that needs the profiles injects it.
  *
  * @example
  * <qt-with-chat-settings>

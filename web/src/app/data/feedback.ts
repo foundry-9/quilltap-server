@@ -1,8 +1,7 @@
 /**
  * How a shared writer in `data/` tells the person what happened.
  *
- * React's writers call `showSuccessToast` / `showErrorToast` themselves. Here
- * the writers ask this door instead, so the data layer names no component:
+ * Here the writers ask this door instead, so the data layer names no component:
  * the toast service (phase A4, spec 2 §5.6) provides it. There is no default
  * provider on purpose. A writer used where nothing provides the door fails at
  * injection, so a failed save can never pass unannounced.

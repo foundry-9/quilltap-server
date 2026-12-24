@@ -87,7 +87,7 @@ test('New Project makes a project without leaving Home', async ({ page }) => {
   await expect(page.getByText('Project created successfully!')).toBeVisible();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true');
-  // The shelf does not hear of a new project, on either UI: it is there when Home is next read.
+  // The shelf does not hear of a new project: it is there when Home is next read.
   await page.reload();
   await expect(page.locator(band('projects')).getByRole('link', { name: /^The Tide Office/ })).toBeVisible();
 });

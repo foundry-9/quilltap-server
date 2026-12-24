@@ -17,10 +17,8 @@ const COLOR_MODE_OPTIONS: readonly ColorModeOption[] = [
 ];
 
 /**
- * Light, dark or the system's, as a compact row of buttons: the port of
- * `ColorModeSelector`
- * (`components/settings/appearance/components/ColorModeSelector.tsx`). System
- * says which of the two it comes to now.
+ * Light, dark or the system's, as a compact row of buttons. System says which
+ * of the two it comes to now.
  */
 @Component({
   selector: 'qt-color-mode-selector',

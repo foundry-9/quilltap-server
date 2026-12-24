@@ -10,10 +10,8 @@ import {
 } from '@/lib/ui/first-run/wizard-state';
 
 /**
- * One run of the provider setup wizard: the port of `useProviderWizardState`
- * (`components/setup-wizard/useProviderWizardState.ts`). The reducer, the step
- * order and the rule for Next are `lib/ui/first-run/wizard-state.ts`, shared
- * with React.
+ * One run of the provider setup wizard. The reducer, the step order and the
+ * rule for Next are `lib/ui/first-run/wizard-state.ts`.
  *
  * `qt-provider-wizard` provides one for itself and its steps, so what a step
  * holds outlives the step and dies with the wizard. A typed API key is held

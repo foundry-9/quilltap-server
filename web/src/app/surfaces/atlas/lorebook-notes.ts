@@ -6,8 +6,7 @@ import type { LorebookImportLosses, LorebookSkip } from '@/lib/sillytavern/loreb
 /**
  * What a lorebook import says beside its count, before and after filing: the
  * entries that stay always on, what of SillyTavern does not come along, and
- * what is left out. The port of `AlwaysOnNote`, `LossList` and `SkipList`
- * (`components/atlas/AtlasLorebookImportDialog.tsx`).
+ * what is left out.
  */
 @Component({
   selector: 'qt-lorebook-notes',

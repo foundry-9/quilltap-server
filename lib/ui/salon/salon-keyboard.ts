@@ -8,7 +8,7 @@
  * terminal or a document it opened). Outside the workspace (the
  * single-chat route) there is only one Salon, and it always answers.
  *
- * The Salon passes this as `useShortcut`'s `enabled`; the hook itself skips a
+ * The Salon passes this as the shortcut's `enabled`; the listener itself skips a
  * key pressed inside a dialog (`isFromDialog`, `lib/keyboard/targets.ts`, #304).
  *
  * @module lib/ui/salon/salon-keyboard

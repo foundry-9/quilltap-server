@@ -9,10 +9,9 @@ import { ToastService } from '../../../ui/toast.service';
 
 /**
  * Offers to read an imported chat for memories: one background job per turn,
- * for every character who spoke, as a live chat's are read. The port of
- * `MemoryCreationDialog` (`components/import/memory-creation-dialog.tsx`). The
- * action takes no character and finds its own connection profile, so the
- * dialog names none (#330).
+ * for every character who spoke, as a live chat's are read. The action takes no
+ * character and finds its own connection profile, so the dialog names none
+ * (#330).
  */
 @Component({
   selector: 'qt-memory-creation-dialog',

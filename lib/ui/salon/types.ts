@@ -1,5 +1,5 @@
 /**
- * The Salon's client-side shapes, shared by both UIs.
+ * The Salon's client-side shapes.
  *
  * @module lib/ui/salon/types
  */

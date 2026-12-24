@@ -13,14 +13,13 @@ import { searchOptionId } from './result-navigation';
 import { TYPE_ICONS, TYPE_LABELS, TYPE_LABELS_PLURAL } from './types';
 
 /**
- * The results of a search, one group per type in the order the route sent
- * them: the port of `SearchResults` (`components/search/search-results.tsx`).
+ * The results of a search, one group per type in the order the route sent them.
  *
  * Every row is an option of the search box's listbox (`listboxId`), with a
- * stable id the keyboard can make active; the box opens a row by clicking it.
- * A row is a link to the result's own address, and needs no handler to open
- * it: the workspace's link interceptor opens that address as a tab in place,
- * as it does for React's `<Link>`, and a modified click is the browser's.
+ * stable id the keyboard can make active; the box opens a row by clicking it. A
+ * row is a link to the result's own address, and needs no handler to open it:
+ * the workspace's link interceptor opens that address as a tab in place, and a
+ * modified click is the browser's.
  *
  * A document is the exception. Its href is the *standalone* deep link, so a
  * middle-click or a copied link opens it with no chat attached, and a plain
@@ -30,9 +29,8 @@ import { TYPE_ICONS, TYPE_LABELS, TYPE_LABELS_PLURAL } from './types';
  * which would otherwise hand the standalone address to the router, leaves the
  * click to that handler.
  *
- * A group's "Show all N" row is drawn only when `showAllOffered` (React drew
- * it only when `onShowAll` was passed; the dialog's one-type view pages
- * instead).
+ * A group's "Show all N" row is drawn only when `showAllOffered` (the dialog's
+ * one-type view pages instead).
  */
 @Component({
   selector: 'qt-search-results',

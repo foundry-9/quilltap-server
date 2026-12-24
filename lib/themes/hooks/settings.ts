@@ -1,5 +1,5 @@
 /**
- * Theme hooks — the Settings page (`app/settings/SettingsView.tsx`).
+ * Theme hooks — the Settings page.
  *
  * @module lib/themes/hooks/settings
  */

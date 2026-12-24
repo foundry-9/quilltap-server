@@ -11,8 +11,7 @@ export class EmptyStateIcon {}
 
 /**
  * A flexible empty state with an icon, a title, a description and an optional
- * action, in one of three looks. The port of `EmptyState`
- * (`components/ui/EmptyState.tsx`).
+ * action, in one of three looks.
  *
  * The host element is the container itself (`qt-empty-state` lays it out).
  * The action button is drawn when `actionLabel` is given, and a click on it
@@ -71,8 +70,7 @@ export class EmptyState {
 /**
  * The large dashed card a list page shows when it has nothing to list (no
  * projects, no chats, no photos yet). The caller supplies the words and the
- * call to action; the panel is the frame they sit in. The port of
- * `EmptyStatePanel` (`components/ui/EmptyState.tsx`).
+ * call to action; the panel is the frame they sit in.
  */
 @Component({
   selector: 'qt-empty-state-panel',

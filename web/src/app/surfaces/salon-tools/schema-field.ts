@@ -32,7 +32,6 @@ export function withValue(values: Values, name: string, value: unknown): Record<
  * One parameter: its name, what it is for, and its control. Which control is
  * the shared model's to say (`lib/ui/salon/run-tool-schema.ts`). A list of
  * objects and an object draw fields of their own with this same component.
- * The port of `Field` and `Control` in `components/chat/JsonSchemaForm.tsx`.
  */
 @Component({
   selector: 'qt-schema-field',

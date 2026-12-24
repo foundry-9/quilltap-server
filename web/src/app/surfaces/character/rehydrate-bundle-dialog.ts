@@ -10,8 +10,7 @@ const DISCARD_FAILURE = 'Failed to discard the bundle';
 
 /**
  * After a rehydration, asks whether the archive bundle, left on the shelf as
- * cheap insurance, stays there. The port of `RehydrateBundleDialog`
- * (`app/aurora/[id]/components/RehydrateBundleDialog.tsx`).
+ * cheap insurance, stays there.
  */
 @Component({
   selector: 'qt-rehydrate-bundle-dialog',

@@ -10,7 +10,7 @@ import { CONTROLLED } from '../shared/controlled';
 
 /**
  * The LLM Logging card: whether requests and replies are kept, and for how many
- * days. The port of `LLMLoggingSettingsComponent`.
+ * days.
  */
 @Component({
   selector: 'qt-llm-logging-card',

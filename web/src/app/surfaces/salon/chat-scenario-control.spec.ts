@@ -7,7 +7,6 @@ import { ChatScenarioControl } from './chat-scenario-control';
 import { SALON_PROVIDERS } from './salon-session';
 import { CHAT_ID, SalonServer, button, connectSession, openSalon } from './testing';
 
-// Mirrors `__tests__/unit/components/chat/chat-scenario-control.test.tsx`.
 
 @Component({
   selector: 'qt-scened-salon',

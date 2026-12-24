@@ -7,8 +7,7 @@ const COLOURS = { ins: 'qt-text-success', del: 'qt-text-destructive line-through
 
 /**
  * A proposed change to a history's standing facts: the lines that change, and
- * the proposed text, which may be edited. The port of `StandingFactsDiff`
- * (`components/history/StandingFactsDiff.tsx`).
+ * the proposed text, which may be edited.
  */
 @Component({
   selector: 'qt-standing-facts-diff',

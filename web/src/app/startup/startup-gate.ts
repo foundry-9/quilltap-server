@@ -49,9 +49,7 @@ export function gatePageFor(path: string): GatePage | null {
 }
 
 /**
- * The start-up gate: what stands between a loaded page and the app. The port
- * of the root layout (`app/layout.tsx`) and the gating half of `AppLayoutInner`
- * (`components/layout/app-layout.tsx`).
+ * The start-up gate: what stands between a loaded page and the app.
  *
  * The app is handed in as a template and is not created until the gate opens,
  * so nothing in it asks the server anything while the instance is being set
@@ -148,9 +146,9 @@ export class StartupGate {
 
   /**
    * The gate had to hold, and has now settled: load the page once more, with
-   * the start-up screen kept up across it. React does this because the page
-   * under the gate was drawn with the empty data of the settling window. The
-   * reloaded page finds the server settled, so it neither holds nor reloads.
+   * the start-up screen kept up across it. The page under the gate may have
+   * been drawn with the empty data of the settling window. The reloaded page
+   * finds the server settled, so it neither holds nor reloads.
    */
   private readonly reloadingAfterSettle = computed(
     () => this.startup.everSettling() && this.startupResolved() && this.startup.phase() !== 'failed',
@@ -162,7 +160,7 @@ export class StartupGate {
   });
 
   constructor() {
-    // Headless from the first moment, on every page, as React's root layout has them.
+    // Headless from the first moment, on every page.
     inject(ThemeService);
     inject(ThemeFallbackNotifier);
     inject(AutoLockService);

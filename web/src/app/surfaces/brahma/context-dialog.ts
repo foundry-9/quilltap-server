@@ -47,10 +47,9 @@ function conversationRow(chat: ChatListRow): SourceRow {
 const byName = (a: NamedRow, b: NamedRow): number => compareTitles(a.name, b.name);
 
 /**
- * "Add to the Context": the conversations, projects and stores a piece may
- * draw upon, and Quilltap General. What is picked comes back with its name, so
- * its chip needs no read of its own. Mount it while it is open. The port of
- * `ConsoleContextDialog` (`components/brahma-console/ConsoleContextDialog.tsx`).
+ * "Add to the Context": the conversations, projects and stores a piece may draw
+ * upon, and Quilltap General. What is picked comes back with its name, so its
+ * chip needs no read of its own. Mount it while it is open.
  */
 @Component({
   selector: 'qt-console-context-dialog',

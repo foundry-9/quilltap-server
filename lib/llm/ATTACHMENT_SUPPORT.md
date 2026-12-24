@@ -8,7 +8,7 @@ Which file attachments a chat request may carry to a provider is the provider pl
   - `providerAttachmentSupport(provider)` — the declaration, or `null` when no installed plugin with a text part answers to the name.
   - `providerAttachmentMimeTypes(provider)` — the declared MIME types when the plugin supports attachments at all, else `[]`.
   - `imageTransportingProviderNames()` — the display names of the chat providers whose plugins can send images.
-- **Client code** reads the same declaration from the `GET /api/v1/providers` payload (`attachmentSupport` on each entry, through `useProvidersQuery` with a `select`).
+- **Client code** reads the same declaration from the `GET /api/v1/providers` payload (`attachmentSupport` on each entry, through `injectProviders` with a `select`).
 - Whether a plugin can put image bytes on the wire at all is `providerCanTransportImages` (`lib/llm/image-transport.ts`); a provider no plugin declares for is assumed able to. `profileCanReceiveAttachment` there is the one predicate behind "send the bytes, or describe them?".
 
 ## Shared helpers (`lib/llm/attachment-support.ts`)

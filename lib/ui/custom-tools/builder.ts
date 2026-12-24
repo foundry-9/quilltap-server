@@ -1,6 +1,6 @@
 /**
- * What the Workbench's form says and makes of what is typed in it, without
- * its markup. Shared by both UIs (5.0 port).
+ * What the Workbench's form says and makes of what is typed in it, without its
+ * markup.
  *
  * @module lib/ui/custom-tools/builder
  */

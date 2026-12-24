@@ -11,8 +11,6 @@ import { ToastService } from '../../ui/toast.service';
 import { FULL_SCREEN_IMAGE_FRAME, SAVE_IMAGE_DIALOG, type FullScreenImageView, type ItemImageSaveRequest } from './item-image-viewer';
 import { ItemPicturesSection, type ItemPicture, type ItemPicturesSpec } from './item-pictures-section';
 
-// Mirrors `__tests__/unit/components/item-browser/item-pictures-section.test.tsx`
-// and, for the viewer, `item-image-viewer.test.tsx`.
 
 let frameView: FullScreenImageView | null = null;
 let saveRequest: ItemImageSaveRequest | null = null;

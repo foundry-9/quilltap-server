@@ -8,8 +8,6 @@ import { asText, suggestionBadge, suggestionLabel } from './suggestion-text';
 
 /**
  * The accepted refinements, listed before they are written to the character.
- * The port of `ApplyConfirmation`
- * (`components/characters/optimizer/components/ApplyConfirmation.tsx`).
  */
 @Component({
   selector: 'qt-optimizer-apply-confirmation',

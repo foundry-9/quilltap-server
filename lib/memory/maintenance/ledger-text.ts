@@ -1,8 +1,6 @@
 /**
- * How a maintenance run reads: the phases' names, why a run was made, when,
- * and what it did in one line. Shared by React's ledger and report
- * (`components/tools/memory-maintenance-ledger.tsx`,
- * `components/memory/maintenance-report.tsx`) and the Angular app's ledger.
+ * How a maintenance run reads: the phases' names, why a run was made, when, and
+ * what it did in one line.
  *
  * Client-safe.
  *

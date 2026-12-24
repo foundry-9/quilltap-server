@@ -1,7 +1,6 @@
 /**
- * The specimen gallery covers the hook catalogue: the Angular counterpart of
- * `__tests__/unit/components/theme-specimens/coverage.test.tsx`, run on the
- * Angular specimens against the same catalogue.
+ * The specimen gallery covers the hook catalogue, run on the Angular specimens
+ * against the same catalogue.
  *
  * The gallery is rendered whole and every catalogued hook must be drawn in its
  * own specimen: its class, every closed variant value (an open set by a

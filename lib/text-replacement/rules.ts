@@ -1,10 +1,9 @@
 /**
  * Text-replacement rules, compiled for lookup.
  *
- * The pure half of `useTextReplacementRules`: a rule list becomes two O(1)
- * lookup maps, and a typed word is looked up in them. One copy for the React
- * hook (`./useTextReplacementRules`), the Lexical `TextReplacementPlugin` and
- * the Angular editor's plugin (`web/src/app/editor/text-replacement-plugin.ts`).
+ * The pure half of the text replacements: a rule list becomes two O(1) lookup
+ * maps, and a typed word is looked up in them. Used by the editor's plugin
+ * (`web/src/app/editor/text-replacement-plugin.ts`).
  *
  * - `caseSensitive` — keyed by exact `fromText`
  * - `caseInsensitive` — keyed by `fromText.toLowerCase()`

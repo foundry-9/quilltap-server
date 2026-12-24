@@ -36,9 +36,8 @@ interface ProfileRow {
 let nextWizardId = 0;
 
 /**
- * The Atlas lore wizard, "Draft from lore": Brahma writes an entry up from
- * what the operator's stores and records already hold. The port of
- * `AtlasLoreWizard` (`components/atlas/AtlasLoreWizard.tsx`).
+ * The Atlas lore wizard, "Draft from lore": Brahma writes an entry up from what
+ * the operator's stores and records already hold.
  *
  * Three panes: Inputs (the subject, whether Brahma may search the stores,
  * further details, the model), Running (Brahma's searches, live) and Review
@@ -304,7 +303,7 @@ export class AtlasLoreWizard {
   private readonly brahmaProfileId = injectBrahmaProfileId(() => this.container());
 
   protected readonly subject = signal('');
-  /** The details as written; past the limit they are shown and not sent, as in React. */
+  /** The details as written; past the limit they are shown and not sent. */
   protected readonly detailsText = signal('');
   private readonly details = computed(() => this.detailsText().slice(0, ATLAS_LORE_DETAILS_MAX));
   protected readonly searchStores = signal(true);

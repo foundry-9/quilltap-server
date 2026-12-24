@@ -1,8 +1,7 @@
 /**
  * The inline character typeahead's decisions that are not the search itself:
  * what a query's menu lists, what the menu-free commit resolves to, and how an
- * entry reads as a menu row. Shared by React's `CharTypeaheadPlugin` and the
- * Angular editor's `charTypeaheadPlugin`.
+ * entry reads as a menu row. Used by the editor's `charTypeaheadPlugin`.
  *
  * Tier B, like its siblings: imports nothing but them.
  *

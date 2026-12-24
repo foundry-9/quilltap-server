@@ -1,7 +1,7 @@
 import { signal, type Signal } from '@angular/core';
 
 // The copy itself (the Clipboard API, then a hidden textarea) lives in
-// `lib/ui/copy-text.ts`, shared with the React UI.
+// `lib/ui/copy-text.ts`.
 import { copyText } from '@/lib/ui/copy-text';
 
 /** What `copyToClipboard` returns. */
@@ -13,11 +13,10 @@ export interface CopyToClipboard {
 }
 
 /**
- * The "click, then copied!" state machine: the port of `useCopyToClipboard`
- * (`hooks/useCopyToClipboard.ts`). `copy` writes the text to the clipboard
- * (the Clipboard API, else a hidden textarea and `document.execCommand`) and
- * turns `copied` true for `revertAfterMs`, so the caller can swap an icon or a
- * label.
+ * The "click, then copied!" state machine. `copy` writes the text to the
+ * clipboard (the Clipboard API, else a hidden textarea and
+ * `document.execCommand`) and turns `copied` true for `revertAfterMs`, so the
+ * caller can swap an icon or a label.
  *
  * @example
  * protected readonly clipboard = copyToClipboard();

@@ -20,8 +20,7 @@ export type AutonomousRoomActionVerb = 'start' | 'pause' | 'stop' | 'resume';
 type RunState = NonNullable<AutonomousRoomRow['runState']>;
 
 /**
- * The shared optimistic start/pause/stop/resume write for autonomous rooms:
- * the port of `useAutonomousRoomAction` (`hooks/useAutonomousRoomAction.ts`).
+ * The shared optimistic start/pause/stop/resume write for autonomous rooms.
  *
  * The server flips the run state synchronously (start/resume → running,
  * pause → paused, stop → stopped), so the cached run state is patched the
@@ -104,10 +103,9 @@ interface BadgeView {
 
 /**
  * Compact handles in the page toolbar, one per autonomous chat that is
- * currently idle, paused, or running: the port of `AutonomousRoomBadges`
- * (`components/layout/autonomous-room-badges.tsx`). Each badge abbreviates the
- * chat title (and the parent project, if any), shows a single
- * budget-remaining readout, and exposes an inline play/pause button.
+ * currently idle, paused, or running. Each badge abbreviates the chat title
+ * (and the parent project, if any), shows a single budget-remaining readout,
+ * and exposes an inline play/pause button.
  *
  * The list is pushed by the `autonomousRooms` topic; the 5 s poll is the
  * fallback for a dropped socket. A shared 1 s clock (`now`) refreshes the time

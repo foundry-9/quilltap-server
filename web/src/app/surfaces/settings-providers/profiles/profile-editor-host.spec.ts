@@ -430,7 +430,7 @@ describe('qt-profile-editor-host', () => {
     await until(() => expect(sent(requests, SAVE)[0]).toMatchObject({ modelName: 'a/model-of-my-own', parameters: { useCustomModel: true, verbosity: 'high' } }));
   });
 
-  // The sentences React writes with JSX entities, as they read on screen.
+  // The sentences with typographic quotes and dashes, as they read on screen.
   it('says each note of the forms in full', async () => {
     const bed = await openNew('connection', 'OPENAI');
     for (const said of [

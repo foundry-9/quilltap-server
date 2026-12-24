@@ -15,7 +15,7 @@ import { WorkbenchDraft } from './workbench-draft';
 
 const TYPES: readonly DraftParameter['type'][] = ['number', 'integer', 'string', 'boolean'];
 
-/** The tool's parameters: the caller's way to weight the roll. The port of the Parameters card of `BuilderForm`. */
+/** The tool's parameters: the caller's way to weight the roll. */
 @Component({
   selector: 'qt-parameters-section',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -184,10 +184,10 @@ export class ParametersSection {
   }
 
   /**
-   * A new name is carried to everything that used the old one when the field
-   * is left, so a half-typed one is not. While the field stands empty, or
-   * holds another parameter's name, the references keep the old name and wait:
-   * React writes them over with it, and they cannot be told apart afterwards.
+   * A new name is carried to everything that used the old one when the field is
+   * left, so a half-typed one is not. While the field stands empty, or holds
+   * another parameter's name, the references keep the old name and wait:
+   * written over with it, they could not be told apart afterwards.
    */
   protected settleRename(id: string): void {
     const from = this.renaming.get(id);

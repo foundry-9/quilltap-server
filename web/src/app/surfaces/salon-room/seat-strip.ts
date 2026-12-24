@@ -12,8 +12,7 @@ import { TurnOrder } from './turn-order';
 
 /**
  * The drawer folded: the cast's faces in the order they are likely to speak,
- * and the button that pauses the room and sets it going again. The port of
- * `CollapsedStrip`.
+ * and the button that pauses the room and sets it going again.
  */
 @Component({
   selector: 'qt-seat-strip',

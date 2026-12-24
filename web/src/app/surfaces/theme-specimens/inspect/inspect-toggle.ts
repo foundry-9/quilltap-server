@@ -5,8 +5,7 @@ import { InspectService } from './inspect.service';
 
 /**
  * The "Inspect" toggle, in the Atelier and in the specimen gallery. Turns
- * inspect mode on and off; Escape also turns it off. The port of
- * `components/theme-inspect/InspectToggle.tsx`.
+ * inspect mode on and off; Escape also turns it off.
  */
 @Component({
   selector: 'qt-inspect-toggle',

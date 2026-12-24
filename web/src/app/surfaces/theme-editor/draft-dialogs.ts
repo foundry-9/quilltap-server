@@ -14,7 +14,6 @@ const BLANK = 'default';
 
 /**
  * "New theme": a name and what to start from (blank or an installed theme).
- * The port of `NewDraftDialog` (`components/theme-editor/DraftDialogs.tsx`).
  * Mounted while it is open.
  */
 @Component({
@@ -103,7 +102,7 @@ export class NewDraftDialog {
   }
 }
 
-/** The delete confirm: an alertdialog, since a deleted draft is gone. The port of `DeleteDraftDialog`. */
+/** The delete confirm: an alertdialog, since a deleted draft is gone. */
 @Component({
   selector: 'qt-delete-draft-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,

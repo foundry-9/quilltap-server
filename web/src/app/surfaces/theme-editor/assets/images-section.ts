@@ -10,8 +10,7 @@ import { FileChooser } from '../file-chooser';
 import { ConfirmRemoveDialog } from './shared';
 
 /**
- * The Images section. The port of
- * `components/theme-editor/assets/ImagesSection.tsx`.
+ * The Images section.
  *
  * A grid of the draft's pictures with their size and what uses each; add,
  * remove (an image something still uses is kept until it is let go), and the

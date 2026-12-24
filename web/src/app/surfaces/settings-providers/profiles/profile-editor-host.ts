@@ -6,8 +6,7 @@ import { injectInvalidateProfileLists } from '../../../data/profiles';
 import { ProfileEditor, type ProfileEditorRequest, type ProfileRowOfKind } from './profile-editor';
 
 /**
- * The one door to the profile editors: the port of `ProfileEditorHost` and
- * `useProfileEditor` (`components/profiles/ProfileEditorHost.tsx`).
+ * The one door to the profile editors.
  *
  * A view mounts one and calls it: `openNew(kind, { provider? })` for a new
  * connection, image or embedding profile, its provider chosen when a

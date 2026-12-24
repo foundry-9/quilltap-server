@@ -87,8 +87,8 @@ describe('injectNarrowLayout', () => {
     expect(byText('wide', element)).toBeTruthy();
   });
 
-  // React answers wide on the server and while hydrating; this app is not
-  // rendered on a server, so the first answer is already the window's.
+  // This app is not rendered on a server, so the first answer is already the
+  // window's.
   it('answers from the window on its first read', async () => {
     installMatchMedia(true);
     const { fixture, element } = mount(Probe);

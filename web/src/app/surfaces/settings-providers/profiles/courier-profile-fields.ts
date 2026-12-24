@@ -6,8 +6,6 @@ import type { SetField } from './profile-draft';
 
 /**
  * A Courier profile's own fields: which LLM the operator carries to, and how.
- * The port of `CourierFields`
- * (`components/profiles/ConnectionProfileFields.tsx`).
  */
 @Component({
   selector: 'qt-courier-profile-fields',

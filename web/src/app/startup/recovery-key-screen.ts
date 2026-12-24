@@ -14,9 +14,7 @@ import { FirstRunStep } from './first-run-step';
 const DETAILS_REGION_ID = 'setup-recovery-key-details';
 
 /**
- * Step 1 of first run, after the key is generated: **Save your recovery
- * key**. The port of `RecoveryKeyScreen`
- * (`components/setup-wizard/RecoveryKeyScreen.tsx`).
+ * Step 1 of first run, after the key is generated: **Save your recovery key**.
  *
  * The key is shown once, in a selectable block, with **Copy** and **Download
  * as file** (a text file built here, in the browser). Continue waits for

@@ -2,7 +2,7 @@
  * The requests the Salon makes for a chat's transcript and its turns. The
  * streaming ones hand back the raw `Response`: a turn's stream is read by
  * `readTurnStreamWith` (`lib/ui/salon/read-turn-stream.ts`), never cached and
- * never a query (the TanStack Query boundary in `useSSEStreaming.ts`).
+ * never a query.
  */
 
 import type { ChatMemoryCountResponse } from '@/lib/api/contract/responses/memories';

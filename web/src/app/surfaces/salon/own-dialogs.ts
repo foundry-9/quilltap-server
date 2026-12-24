@@ -18,9 +18,8 @@ import { SalonSession } from './salon-session';
 import { SaveImageDialog, type SaveImageRequest } from './save-image-dialog';
 
 /**
- * The dialogs of the chat itself, each drawn while what it is about is set:
- * this lane's part of `ChatModals`. The others are opened by name through
- * `SalonDialogs`.
+ * The dialogs of the chat itself, each drawn while what it is about is set. The
+ * others are opened by name through `SalonDialogs`.
  */
 @Component({
   selector: 'qt-salon-own-dialogs',

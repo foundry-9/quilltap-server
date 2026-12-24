@@ -7,11 +7,10 @@ import { GENERAL_CONTAINER, type WardrobeContainer } from '@/lib/wardrobe/wardro
 import { injectWardrobeTier } from '../wardrobe/wardrobe-data';
 
 /**
- * A disguise's outfit: the wardrobe pieces that go on with it and come off
- * with it. Each piece is a reference, an item's id when picked from the
- * wardrobe or a title typed by hand; both are resolved in the wearer's own
- * reach at put-on, and one that cannot be found is skipped, never fatal. The
- * port of `DisguiseOutfitField` (`components/disguises/disguise-outfit-field.tsx`).
+ * A disguise's outfit: the wardrobe pieces that go on with it and come off with it.
+ * Each piece is a reference, an item's id when picked from the wardrobe or a title
+ * typed by hand; both are resolved in the wearer's own reach at put-on, and one
+ * that cannot be found is skipped, never fatal.
  *
  * The picker offers the shelf's own wardrobe and Quilltap General's, the two a
  * wearer of this disguise can most surely reach. A reference that names an

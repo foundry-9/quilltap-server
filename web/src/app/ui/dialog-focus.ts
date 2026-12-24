@@ -6,7 +6,7 @@ export const DIALOG_FOCUSABLE =
 
 let nextDialogId = 0;
 
-/** One id per call, for a dialog's `aria-labelledby` and `aria-describedby` targets (React's `useId`). */
+/** One id per call, for a dialog's `aria-labelledby` and `aria-describedby` targets. */
 export function mintDialogId(): string {
   return `qt-dialog-${++nextDialogId}`;
 }
@@ -36,8 +36,7 @@ function giveBack({ element, selected }: Opener): void {
 }
 
 /**
- * Keyboard focus for a modal surface (WCAG 2.4.3 / 2.1.2): the port of
- * `useDialogFocus` (`hooks/useDialogFocus.ts`).
+ * Keyboard focus for a modal surface (WCAG 2.4.3 / 2.1.2).
  *
  * - On open, moves focus into the host one frame later (unless something
  *   inside already took it): to a `[data-autofocus]` control when there is one
@@ -47,8 +46,9 @@ function giveBack({ element, selected }: Opener): void {
  *   an editor its caret or selection too.
  *
  * The host needs `tabindex="-1"` so it can take focus itself. `qtDialogFocus`
- * is React's `isOpen`: a host drawn only while open leaves it at its default
- * (true); a surface that stays mounted binds `[qtDialogFocus]="open()"`.
+ * is whether the dialog is open: a host drawn only while open leaves it at its
+ * default (true); a surface that stays mounted binds
+ * `[qtDialogFocus]="open()"`.
  *
  * The opener is read when the open edge is seen, not after the frame, so a
  * field inside the dialog that takes focus as it is drawn does not become the

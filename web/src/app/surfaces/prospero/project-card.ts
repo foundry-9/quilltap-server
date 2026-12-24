@@ -7,9 +7,8 @@ import { Icon } from '../../ui/icon';
 
 /**
  * One project on the list: its glyph on its colour, its name and counts, Open
- * and Delete. The port of `ProjectCard`
- * (`app/prospero/components/ProjectCard.tsx`). A press anywhere on the card
- * but its buttons opens the project too.
+ * and Delete. A press anywhere on the card but its buttons opens the project
+ * too.
  */
 @Component({
   selector: 'qt-project-card',
@@ -18,7 +17,7 @@ import { Icon } from '../../ui/icon';
   host: { class: 'contents' },
   template: `
     @let shown = project();
-    <!-- A pointer's shortcut to what the card's own Open button does from the keyboard, as in React. -->
+    <!-- A pointer's shortcut to what the card's own Open button does from the keyboard. -->
     <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
     <div class="qt-entity-card cursor-pointer hover:qt-border-primary/50 transition-colors" (click)="onCardClick($event)">
       <div class="flex items-start justify-between mb-4">

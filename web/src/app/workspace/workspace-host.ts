@@ -37,8 +37,7 @@ interface TabCell {
 }
 
 /**
- * The two-pane tab host: the port of `WorkspaceHost`
- * (`components/workspace/WorkspaceHost.tsx`).
+ * The two-pane tab host.
  *
  * It draws every open tab's view at once, as flat siblings in one CSS grid;
  * each sits in its pane's column and is hidden, never destroyed, while it is

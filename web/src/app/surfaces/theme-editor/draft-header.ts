@@ -16,8 +16,7 @@ const MODES = [
 
 /**
  * The header of an open draft: back, the save status, the mode, the preview,
- * the gallery, the inspector, Calliope, export and install. The port of
- * `DraftHeader` (`components/theme-editor/DraftHeader.tsx`).
+ * the gallery, the inspector, Calliope, export and install.
  */
 @Component({
   selector: 'qt-draft-header',
@@ -122,7 +121,7 @@ export class DraftHeader {
   protected readonly blocked = computed(() => this.errorsId() !== null);
 }
 
-/** The last save's issues of one severity, each with "Ask Calliope". The port of `DraftIssueList`. */
+/** The last save's issues of one severity, each with "Ask Calliope". */
 @Component({
   selector: 'qt-draft-issue-list',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -1,6 +1,5 @@
 /**
- * What saving a scene answers with, shared by the React and Angular surfaces
- * that open the Scenario Builder.
+ * What saving a scene answers with.
  *
  * @module lib/ui/scenario/saved-target
  */

@@ -32,9 +32,8 @@ export interface TerminalEmbedControls {
 /**
  * What a terminal shown from a Salon announcement needs, whether it is drawn
  * inline in the chat (`TerminalEmbed`) or opened from the Call Board in a
- * dialog (`TerminalDialogLauncher`). The port of `useTerminalEmbedControls`
- * (`components/terminal/useTerminalEmbedControls.tsx`). It also tells the
- * Salon when the shell ends, so that Ariel's closing announcement appears.
+ * dialog (`TerminalDialogLauncher`). It also tells the Salon when the shell
+ * ends, so that Ariel's closing announcement appears.
  *
  * Call it in an injection context.
  */
@@ -76,7 +75,7 @@ export function injectTerminalEmbedControls({ sessionId, chatId, label }: Termin
   };
 }
 
-/** The pop-out and kill buttons shown beside a terminal's title. The port of `TerminalEmbedActions`. */
+/** The pop-out and kill buttons shown beside a terminal's title. */
 @Component({
   selector: 'qt-terminal-embed-actions',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -1,9 +1,7 @@
 /**
  * What the New Chat form works out from its state: the scenario a selection
  * previews, which of a character's scenarios are offered, which scene a save
- * from the Scenario Builder selects, and the folded fields that hold
- * something. Shared by both UIs; moved from
- * `components/new-chat/NewChatForm.tsx` (5.0 port, L2).
+ * from the Scenario Builder selects, and the folded fields that hold something.
  *
  * Pure and client-safe.
  *

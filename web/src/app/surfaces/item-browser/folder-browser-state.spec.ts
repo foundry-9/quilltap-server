@@ -12,7 +12,6 @@ import {
   type ItemFolderOps,
 } from './folder-browser-state';
 
-// Mirrors `__tests__/unit/components/item-browser/useFolderBrowserState.test.tsx`.
 
 interface Row {
   id: string;
