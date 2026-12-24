@@ -3,7 +3,7 @@
  * a pattern appears (or grows) where it should not.
  *
  * Files come from `git ls-files --cached --others --exclude-standard`, so
- * `.gitignore` is the one ignore list (`node_modules`, `.next`, coverage,
+ * `.gitignore` is the one ignore list (`node_modules`, `dist`, coverage,
  * plugin installs and agent worktrees never appear) and a new file that is not
  * yet staged is still scanned. The listing runs once per Jest worker.
  *

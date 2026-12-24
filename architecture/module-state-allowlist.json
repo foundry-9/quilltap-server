@@ -37,7 +37,7 @@
     { "file": "lib/memory/time/calendar.ts", "name": "cachedAtMs", "reason": "memo-cache", "note": "Instance timezone, re-read after 5 minutes." },
     { "file": "lib/memory/time/calendar.ts", "name": "cachedInstanceTimeZone", "reason": "memo-cache", "note": "Instance timezone, re-read after 5 minutes." },
     { "file": "lib/memory/time/calendar.ts", "name": "formatterCache", "reason": "memo-cache", "note": "Intl.DateTimeFormat per timezone." },
-    { "file": "lib/pascal/tool-draft.ts", "name": "draftIdCounter", "reason": "per-copy-by-design", "note": "React keys for the Builder's drafts, unique within one page." },
+    { "file": "lib/pascal/tool-draft.ts", "name": "draftIdCounter", "reason": "per-copy-by-design", "note": "Row keys for the Builder's drafts, unique within one page." },
     { "file": "lib/plugins/moderation-provider-registry.ts", "name": "moderationProviderRegistry", "reason": "already-process-wide", "note": "Registry state on globalThis (globalStateKey)." },
     { "file": "lib/plugins/provider-registry.ts", "name": "providerRegistry", "reason": "already-process-wide", "note": "Registry state on globalThis (globalStateKey)." },
     { "file": "lib/plugins/registry.ts", "name": "pluginRegistry", "reason": "already-process-wide", "note": "Registry state on globalThis (globalStateKey)." },

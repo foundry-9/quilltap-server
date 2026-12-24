@@ -120,9 +120,7 @@ const NAME_AT_OPENING = 'Ottoline Vance';
  * of `web/src/app/ui/` at least once, in sensible states. It exists to prove
  * that the primitives render and pass axe (its spec runs axe-core over the
  * page at rest and with each overlay open; `web/e2e/foundation/gallery.a11y.ts`
- * does the same in a real browser). The app shell shows it for `?gallery` in the
- * address. The workspace phase replaces that switch, and cutover deletes this
- * page.
+ * does the same in a real browser). It is at `/gallery`, and nothing links to it.
  *
  * Nothing here is faked: a primitive that reads server state (the avatar
  * style, the provider list) falls back as it does on any page with no server.

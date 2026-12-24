@@ -102,7 +102,7 @@ describe('every test file runs application code', () => {
     expect(reachesTheApplication(`const { run } = require('../../../packages/quilltap/lib/run')`)).toBe(true)
     expect(reachesTheApplication(`import { buildSlashCommands } from '..'`)).toBe(true)
     expect(reachesTheApplication(`import type { Plugin } from '@quilltap/plugin-sdk'`)).toBe(true)
-    expect(reachesTheApplication(`const config = require(path.join(__dirname, '..', 'next.config.js'))`)).toBe(true)
+    expect(reachesTheApplication(`const config = require(path.join(__dirname, '..', 'vite.config.mts'))`)).toBe(true)
   })
 })
 

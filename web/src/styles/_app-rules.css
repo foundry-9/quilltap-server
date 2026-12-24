@@ -88,8 +88,7 @@
 }
 
 /* The arrow beside a chat just imported into the Salon's list: it nudges
-   right, then fades. React's SalonListView writes the same rule in a <style>
-   of its own; the Angular view reads it from here. */
+   right, then fades. */
 @keyframes chatCardHighlight {
   0% { opacity: 1; transform: translateX(0); }
   50% { opacity: 1; transform: translateX(10px); }

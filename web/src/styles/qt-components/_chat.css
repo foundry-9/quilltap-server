@@ -1097,7 +1097,7 @@
 
   /* Inline text formatting — allows themes to override via CSS variables rather
      than needing inline Tailwind classes on every rendered element.
-     Note: The React table component intentionally keeps an overflow-x-auto wrapper
+     Note: The table markup intentionally keeps an overflow-x-auto wrapper
      <div> around <table> elements — CSS cannot inject a wrapper element, and
      overflow protection for wide tables is a layout priority. */
   .qt-chat-message-content strong {
