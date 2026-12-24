@@ -1,9 +1,15 @@
 /**
  * #273: a scenario that fails to save is counted and logged, so both AI
- * Wizard callers can say so instead of dropping it silently.
+ * Wizard callers can say so instead of dropping it silently. #811: the same
+ * for a wardrobe item.
  */
 
-import { saveGeneratedScenarios, scenarioFailureMessage } from '@/lib/ui/character/save-generated'
+import {
+  createGeneratedWardrobeItems,
+  saveGeneratedScenarios,
+  scenarioFailureMessage,
+  wardrobeFailureMessage,
+} from '@/lib/ui/character/save-generated'
 
 function res(status: number, body: unknown) {
   return { ok: status < 400, status, json: async () => body }
@@ -46,5 +52,29 @@ describe('saveGeneratedScenarios', () => {
   it('words the failure toast by count', () => {
     expect(scenarioFailureMessage(1)).toBe('1 scenario could not be saved.')
     expect(scenarioFailureMessage(3)).toBe('3 scenarios could not be saved.')
+  })
+})
+
+describe('createGeneratedWardrobeItems', () => {
+  it('counts what was refused and what never arrived, and saves the rest', async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce(res(500, { error: 'boom' }))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(res(201, { wardrobeItem: { id: 'w3' } })) as unknown as typeof fetch
+
+    const result = await createGeneratedWardrobeItems('c1', [
+      { title: 'Hat', description: '', types: ['accessories'] },
+      { title: 'Coat', description: '', types: ['top'] },
+      { title: 'Boots', description: '', types: ['footwear'] },
+    ])
+
+    expect(result).toEqual({ saved: 1, outfits: 0, failed: 2 })
+    expect(errorSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it('words the failure toast by count', () => {
+    expect(wardrobeFailureMessage(1)).toBe('1 wardrobe item could not be saved.')
+    expect(wardrobeFailureMessage(2)).toBe('2 wardrobe items could not be saved.')
   })
 })

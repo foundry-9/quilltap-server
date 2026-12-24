@@ -238,12 +238,18 @@ export class AiWizardStore {
     this.progress.set(NOTHING_YET);
     const controller = new AbortController();
     this.controller = controller;
+    let finished = false;
     try {
       await postEventStream<WizardStreamEvent>(
         '/api/v1/characters?action=ai-wizard-stream',
         { body: this.request(), signal: controller.signal, failure: 'Generation failed' },
-        (event) => this.hear(event),
+        (event) => {
+          finished ||= event.type === 'done';
+          this.hear(event);
+        },
       );
+      // The fields come whole with the last event, so without it there are none (#811).
+      if (!finished && !controller.signal.aborted) throw new Error('The generation ended before it finished — do try again.');
     } catch (error) {
       if (controller.signal.aborted) return;
       const message = getErrorMessage(error, 'Generation failed');

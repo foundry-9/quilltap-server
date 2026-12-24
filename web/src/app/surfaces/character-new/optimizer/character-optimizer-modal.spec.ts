@@ -62,7 +62,7 @@ describe('CharacterOptimizerModal', () => {
     vi.restoreAllMocks();
   });
 
-  it('reads as React does before a run, entities and all', async () => {
+  it('reads as written before a run, entities and all', async () => {
     await open();
     for (const line of [
       'Refine from Memories & Instructions',
@@ -221,6 +221,19 @@ describe('CharacterOptimizerModal', () => {
     expect(bed.asked(PROMPTS).map(({ body }) => (body as { name: string }).name)).toEqual(['Plain speech', 'Storm voice', 'Storm voice']);
     button('Close').click();
     expect(bed.heard).toEqual([['applied', undefined]]);
+  });
+
+  it('says that a run broke off, and reviews what had come of it (#811)', async () => {
+    const bed = await open({ [STREAM]: streamed({ type: 'step_start', step: 'loading' }) });
+    type(amending(), 'Soften her temper.');
+    await bed.press('Commence Refinement');
+    await bed.until(() => expect(words()).toContain('The refinement broke off before it was finished — do try again.'));
+    await bed.press('Back');
+    clearBody();
+
+    const partly = await open({ [STREAM]: streamed({ type: 'substep_complete', subStep: { index: 0, total: 2, label: 'General' }, partialSuggestions: [suggest('a')] }) });
+    await partly.review();
+    expect(partly.toasts()).toEqual([expect.stringContaining('The refinement broke off')]);
   });
 
   it('gives the instructions back when a run fails', async () => {

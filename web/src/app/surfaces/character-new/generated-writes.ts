@@ -1,7 +1,7 @@
 import { inject } from '@angular/core';
 
 import type { GeneratedPhysicalDescription, GeneratedWardrobeItem } from '@/lib/ui/character/ai-wizard';
-import { createGeneratedWardrobeItems, putGeneratedPhysicalDescription, wardrobeCreatedMessage } from '@/lib/ui/character/save-generated';
+import { createGeneratedWardrobeItems, putGeneratedPhysicalDescription, wardrobeCreatedMessage, wardrobeFailureMessage } from '@/lib/ui/character/save-generated';
 
 import { ToastService } from '../../ui/toast.service';
 
@@ -19,9 +19,11 @@ export function injectGeneratedWrites() {
       if (refusal) toasts.error(refusal);
       else toasts.success('Physical description saved');
     },
-    wardrobe: async (characterId: string, items: GeneratedWardrobeItem[]): Promise<void> => {
+    /** `lead` begins the sentence about what did not save (“Character created, but ”). */
+    wardrobe: async (characterId: string, items: GeneratedWardrobeItem[], lead = ''): Promise<void> => {
       const made = await createGeneratedWardrobeItems(characterId, items);
       if (made.saved > 0) toasts.success(wardrobeCreatedMessage(made));
+      if (made.failed > 0) toasts.error(lead + wardrobeFailureMessage(made.failed));
     },
   };
 }

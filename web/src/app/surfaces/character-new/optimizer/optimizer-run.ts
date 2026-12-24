@@ -14,6 +14,7 @@ import type {
 import { applyAcceptedRefinements } from '@/lib/ui/character/optimizer-apply';
 
 import { postEventStream } from '../../../data/event-stream';
+import { ToastService } from '../../../ui/toast.service';
 
 /** Where the suggestion passes stand: which are in flight, and how many are done. */
 export interface OptimizerPassProgress {
@@ -47,6 +48,8 @@ interface OptimizerEvent {
 const NO_REFINEMENTS =
   'The dossier has been consulted most thoroughly, yet your character appears already quite splendidly rendered. No refinements were deemed necessary by our panel of discerning automata.';
 const CANNOT_REFINE = 'The refinement endeavour encountered an unexpected impediment.';
+const BROKE_OFF = 'The refinement broke off before it was finished — do try again.';
+const BROKE_OFF_REVIEWABLE = 'The refinement broke off before it was finished. What had arrived by then awaits your judgement.';
 
 /**
  * One run of the character optimizer: the stream, the review of what it
@@ -58,6 +61,7 @@ const CANNOT_REFINE = 'The refinement endeavour encountered an unexpected impedi
  * L12).
  */
 export function injectOptimizerRun(characterId: () => string) {
+  const toasts = inject(ToastService);
   const phase = signal<OptimizerPhase>('preflight');
   const analysis = signal<OptimizerAnalysis | null>(null);
   const suggestions = signal<OptimizerSuggestion[]>([]);
@@ -176,14 +180,24 @@ export function injectOptimizerRun(characterId: () => string) {
     phase.set('progress');
     const own = new AbortController();
     controller = own;
+    let ended = false;
     try {
       await postEventStream<OptimizerEvent>(
         `/api/v1/characters/${characterId()}?action=optimize-stream`,
         { body: { connectionProfileId, outputMode, ...filters, ...sources }, signal: own.signal, failure: CANNOT_REFINE },
-        (event) => hear(event, outputMode),
+        (event) => {
+          ended ||= event.type === 'done' || event.type === 'error';
+          hear(event, outputMode);
+        },
       );
-      // The stream may close with no word of the end: what it did send is reviewed.
-      if (phase() === 'progress' && suggestions().length > 0) phase.set('review');
+      // The stream may close with no word of the end: what it did send is
+      // reviewed, and either way the reader is told it broke off (#811).
+      if (!ended && !own.signal.aborted) {
+        if (suggestions().length > 0) {
+          phase.set('review');
+          toasts.warning(BROKE_OFF_REVIEWABLE);
+        } else error.set(BROKE_OFF);
+      }
     } catch (caught) {
       if (own.signal.aborted) return;
       error.set(getErrorMessage(caught, CANNOT_REFINE));

@@ -132,6 +132,32 @@ describe('ChatImportWizard', () => {
     expect(bed.toasts()).toEqual(['No room at the inn.']);
   });
 
+  it('keeps the mapping through Back, until another file is chosen (#811)', async () => {
+    const bed = await open();
+    await bed.map();
+    const maud = () => document.querySelector<HTMLSelectElement>('select[aria-label="Character for Maud"]')!;
+    choose(maud(), 'c2');
+    await bed.press('Back');
+    const asked = answerConfirmations(false);
+    await bed.press('Cancel');
+    await bed.until(() => expect(asked).toHaveBeenCalledTimes(1));
+    await bed.press('Analyze File');
+    await bed.until(() => expect(maud().value).toBe('c2'));
+
+    await bed.press('Back');
+    await bed.map();
+    expect(maud().value).toBe('c1');
+  });
+
+  it('tells its caller of the chat it made when it is closed by its cross (#811)', async () => {
+    const bed = await open();
+    await bed.map();
+    await bed.press('Import Chat');
+    await bed.until(() => button('Done'));
+    await bed.press('Close');
+    expect(bed.heard).toEqual([['imported', 'chat1'], ['closed', undefined]]);
+  });
+
   it('asks before it closes on a mapping made by hand', async () => {
     const bed = await open();
     await bed.map();

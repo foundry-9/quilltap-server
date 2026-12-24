@@ -73,6 +73,21 @@ describe('SummonWizard', () => {
     await bed.until(() => expect(words()).toContain('Failed to upload lore.md'));
   });
 
+  it('takes the others when one file will not go up (#811)', async () => {
+    let sent = 0;
+    const bed = await open({
+      [UPLOAD]: () => (++sent === 2 ? jsonResponse({ error: 'Too heavy to lift.' }, 413) : { data: { id: `f${sent}` } }),
+    });
+    const input = document.querySelector<HTMLInputElement>('input[type=file]')!;
+    Object.defineProperty(input, 'files', { value: ['one.md', 'two.md', 'three.md'].map((name) => new File(['abc'], name)) });
+    input.dispatchEvent(new Event('change'));
+    await bed.until(() => expect(words()).toContain('three.md (3 B)'));
+    expect(words()).toContain('one.md (3 B)');
+    expect(words()).not.toContain('two.md (3 B)');
+    expect(text(document.querySelector('[role=alert]'))).toBe('Failed to upload two.md: Too heavy to lift.');
+    expect(button('Next').disabled).toBe(false);
+  });
+
   it('runs on what was given, step by step', async () => {
     const stream = eventStream();
     const bed = await open({ [STREAM]: stream.answer });

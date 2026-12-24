@@ -117,11 +117,12 @@ export async function saveGeneratedScenarios(
 export async function createGeneratedWardrobeItems(
   characterId: string,
   items: GeneratedWardrobeItem[],
-): Promise<{ saved: number; outfits: number }> {
+): Promise<{ saved: number; outfits: number; failed: number }> {
   const ordered = orderGeneratedItemsLeafFirst(items)
   const idByTitle = new Map<string, string>()
   let saved = 0
   let outfits = 0
+  let failed = 0
 
   for (const item of ordered) {
     const componentItemIds = (item.components ?? [])
@@ -152,14 +153,21 @@ export async function createGeneratedWardrobeItems(
           idByTitle.set(item.title.trim().toLowerCase(), createdId)
         }
       } else {
+        failed++
         console.error('Failed to save generated wardrobe item', { title: item.title, status: res.status })
       }
     } catch (err) {
+      failed++
       console.error('Error saving generated wardrobe item', getErrorMessage(err))
     }
   }
 
-  return { saved, outfits }
+  return { saved, outfits, failed }
+}
+
+/** The error-toast text for wardrobe items that did not save. */
+export function wardrobeFailureMessage(failed: number): string {
+  return `${failed} wardrobe item${failed === 1 ? '' : 's'} could not be saved.`
 }
 
 /** The success-toast text for wardrobe items that saved. */

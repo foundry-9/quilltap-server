@@ -36,7 +36,7 @@ const READABLE_ENDINGS = ['.txt', '.md', '.pdf'];
       </div>
 
       @if (summon.uploadError(); as message) {
-        <p class="qt-text-small qt-text-destructive mt-2">{{ message }}</p>
+        <p role="alert" class="qt-text-small qt-text-destructive mt-2 whitespace-pre-wrap">{{ message }}</p>
       }
 
       @if (summon.files().length > 0) {
