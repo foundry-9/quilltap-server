@@ -421,7 +421,7 @@ describe('RichEditor', () => {
     it('Enter then a letter saves a blank line and the letter', async () => {
       const { editor, editable } = await start('', 'document')
       caretToEnd(editor)
-      await perform(editor.editor()!, { key: 'Enter' }, async (work) => void (await work()))
+      await perform(editor.editor()!, { key: 'Enter' })
       typeText(editor, 'x')
       expect(editor.getMarkdown()).toBe('\nx')
       expect(editable.isConnected).toBe(true)

@@ -5,8 +5,7 @@
  *
  * - **A Salon is focused**: open it *in that chat*, as the composer's document
  *   picker would. The Librarian announces the open, and the chat sees later
- *   saves. That open belongs to the Document Mode lane, behind
- *   {@link DocumentInChatDoor}.
+ *   saves. That open is Document Mode's, behind {@link DocumentInChatDoor}.
  * - **No Salon focused**: open a `document-standalone` tab in place.
  *   Standalone Document Mode touches no `chat_documents` row, so no
  *   conversation is told of the open or of any edit.
@@ -30,7 +29,6 @@ import {
 import { focusedActiveTab } from '@/lib/workspace/workspace-reducer';
 
 import { ToastService } from '../../ui/toast.service';
-import { NotPortedNotice } from '../doors';
 import { WorkspaceService } from '../workspace.service';
 
 export { isModifiedClick };
@@ -58,8 +56,8 @@ export interface DocumentInChatDeps {
 /**
  * Opening a document inside a chat (`openDocumentInChat`,
  * `lib/hooks/open-document-in-chat.ts`): the chat's row, the Librarian's
- * announcement, the document tab. The Document Mode lane provides it. Rejects
- * with the server's sentence when the open fails.
+ * announcement, the document tab. Document Mode provides it. Rejects with the
+ * server's sentence when the open fails.
  */
 export abstract class DocumentInChatDoor {
   abstract open(chatId: string, params: DocumentInChatParams, deps?: DocumentInChatDeps): Promise<void>;
@@ -95,9 +93,8 @@ export function activeSalonOf(state: WorkspaceState): ActiveSalon | null {
  */
 export function injectOpenDocumentFromSearch(): (result: DocumentSearchResultItem, event: MouseEvent) => void {
   const workspace = inject(WorkspaceService);
-  const inChat = inject(DocumentInChatDoor, { optional: true });
+  const inChat = inject(DocumentInChatDoor);
   const toasts = inject(ToastService);
-  const notPorted = inject(NotPortedNotice);
 
   return (result, event) => {
     if (isModifiedClick(event)) return;
@@ -105,10 +102,6 @@ export function injectOpenDocumentFromSearch(): (result: DocumentSearchResultIte
 
     const activeSalon = activeSalonOf(workspace.state());
     if (activeSalon) {
-      if (!inChat) {
-        notPorted.say('Opening a document in a chat');
-        return;
-      }
       void inChat
         .open(
           activeSalon.chatId,

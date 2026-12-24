@@ -2,7 +2,7 @@
 
 import { expect, type Locator, type Page } from '@playwright/test';
 
-import type { Instance, Ui } from '../support/harness';
+import type { Instance } from '../support/harness';
 import { composer, makeChat, sendButton } from '../l3/support';
 
 export { PLAYED, VOICED, composer, line, latch, makeChat, openChat, quiet, say, speak } from '../l3/support';
@@ -80,19 +80,4 @@ export async function makeRoom(instance: Instance, title: string): Promise<strin
     },
   });
   return json!.chat.id;
-}
-
-/**
- * The last turn has closed, as a person can see it: Send, with something to
- * send, is lit. Only React has to be waited for. While a turn closes, it
- * refuses to start another, and the read that ends the turn gives a seat just
- * taken over back to the operator's own (web/port/L4/divergences.md, "The floor").
- */
-export async function turnClosed(page: Page, ui: Ui): Promise<void> {
-  if (ui === 'angular') return;
-  await composer(page).click();
-  await page.keyboard.type('x');
-  await expect(sendButton(page)).toBeEnabled();
-  await page.keyboard.press('Backspace');
-  await expect(composer(page)).toHaveText('');
 }

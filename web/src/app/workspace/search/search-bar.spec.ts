@@ -8,6 +8,7 @@ import type { SearchGroup, SearchResponse, SearchResult } from '@/lib/schemas/se
 import { createInitialState } from '@/lib/workspace/workspace-reducer';
 
 import { byText, clearBody, mount, pressKey, pressMouse } from '../../testing/dom';
+import { shellDoors } from '../../testing/doors';
 import {
   configureQueryTestBed,
   createTestQueryClient,
@@ -100,6 +101,7 @@ describe('qt-search-bar', () => {
       { provide: WorkspaceToolbar, useValue: { conversationSearch: conversation } },
       { provide: WorkspaceService, useValue: { state: signal(createInitialState('home')), openTab } },
       { provide: ToastService, useValue: { error: vi.fn(), info: vi.fn() } },
+      ...shellDoors(),
     ]);
     fixture = mounted.fixture;
     element = mounted.element;

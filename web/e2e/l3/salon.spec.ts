@@ -5,7 +5,7 @@
  * came.
  */
 
-import { expect, recordedDifference, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { action, composer, isTurn, latch, line, makeChat, openChat, quiet, say, saved, sendButton, speak, stopButton } from './support';
 
 const OPENING = 'The kettle is on.';
@@ -118,8 +118,6 @@ test('a line is changed, and one is deleted', async ({ page, instance, provider 
 });
 
 test.describe('a line the server has not given back yet', () => {
-  recordedDifference('React opens an editor that goes, with its words, when the saved line comes (web/port/L3/divergences.md, "What a person has written")');
-
   test('is changed only once it is saved, and the editor stays', async ({ page, instance, provider }) => {
     const chatId = await makeChat(instance, 'Too Soon');
     speak(provider, OPENING, 'Noted.');
@@ -186,8 +184,6 @@ test('a reply that never came says why, beside Resend', async ({ page, instance,
 });
 
 test.describe('stopped before it is sent', () => {
-  recordedDifference('React loses a line stopped before the server has it (web/port/L3/divergences.md, "What a person has written")');
-
   test('a line stopped before the server has it is back in the composer', async ({ page, instance, provider }) => {
     const chatId = await makeChat(instance, 'The Slow Post');
     speak(provider, OPENING, 'It arrived.');

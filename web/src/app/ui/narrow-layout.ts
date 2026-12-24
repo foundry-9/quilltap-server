@@ -16,7 +16,7 @@ import { NARROW_MEDIA_QUERY } from '@/lib/layout/breakpoints';
  * Call it in an injection context; the listener goes with the injector.
  *
  * React's `NarrowLayoutProvider`, which keeps `--qt-app-height` on `<html>`,
- * is the workspace's (phase A6) and is not ported here.
+ * is the workspace's (`workspace/app-height.ts`).
  *
  * @example
  * protected readonly narrow = injectNarrowLayout();

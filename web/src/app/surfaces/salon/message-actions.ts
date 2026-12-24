@@ -47,7 +47,7 @@ function withoutDeleted(messages: Message[], messageId: string): Message[] {
  * resend, copy, view its source. The port of `useMessageActions`.
  *
  * It departs from React in four places where React loses or doubles what a
- * person has typed (`web/port/L3/divergences.md`): opening another line's editor
+ * person has typed (`v5-0-cutover.md` §9, L3): opening another line's editor
  * over unsaved words asks first; words typed while a save is in flight stay in
  * the editor; Resend keeps what was already in the composer, and deletes the old
  * line even when memories hang on it.

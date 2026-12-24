@@ -1,6 +1,6 @@
 /**
  * Every settings card of lane L23 (5.0 port), opened at rest and read whole:
- * its words, its controls, their names and their states are React's.
+ * its words, its controls, their names and their states are the recorded ones.
  */
 
 import { STAND_IN_PROVIDER, test, type Instance } from '../support/harness';
@@ -97,7 +97,7 @@ test.beforeEach(async ({ page, instance }) => {
 });
 
 for (const [id, title] of CARDS) {
-  test(`${title} reads as in React`, async ({ page, ui }) => {
-    await asRecorded(ui, await openCard(page, id, title), id);
+  test(`${title} reads as recorded`, async ({ page }) => {
+    await asRecorded(await openCard(page, id, title), id);
   });
 }

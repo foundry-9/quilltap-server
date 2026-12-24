@@ -2,7 +2,7 @@ import { inject } from '@angular/core';
 import { Router, type Route, type Routes, type UrlTree } from '@angular/router';
 
 import { HOME_ADDRESS, oldRouteWorkspaceAddress } from './workspace/old-routes';
-import { OLD_ROUTE_PATHS } from './workspace/old-routes.generated';
+import { OLD_ROUTE_PATHS } from './workspace/old-route-paths';
 import { startupRoutes } from './workspace/startup-routes';
 
 /** A kept old address, redirected to the workspace tab it names. */

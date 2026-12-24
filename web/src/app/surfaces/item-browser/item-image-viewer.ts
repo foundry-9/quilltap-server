@@ -7,7 +7,6 @@ import {
   ChangeDetectionStrategy,
   Component,
   InjectionToken,
-  afterNextRender,
   computed,
   inject,
   input,
@@ -27,7 +26,6 @@ import { wardrobeImageUrl } from '@/lib/wardrobe/item-images-client';
 import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container';
 
 import { ToastService } from '../../ui/toast.service';
-import { NotPortedNotice } from '../../workspace/doors';
 import { SaveImageDialog } from '../salon/save-image-dialog';
 
 /**
@@ -73,16 +71,17 @@ export interface ItemImageSaveRequest {
 }
 
 /**
- * The full-screen frame (`components/images/FullScreenImageViewer.tsx`, lane
- * L18): a component with one input, `view`, a {@link FullScreenImageView}.
- * Absent until that lane provides it; the viewer then says it is not ported.
+ * The full-screen frame (`components/images/FullScreenImageViewer.tsx`): a
+ * component with one input, `view`, a {@link FullScreenImageView}. Each
+ * family's control provides it for its own rows and editor, with
+ * `ITEM_PICTURE_FRAME` (`item-picture-frame.ts`).
  */
 export const FULL_SCREEN_IMAGE_FRAME = new InjectionToken<Type<unknown>>('qt full-screen image frame');
 
 /**
  * The save-to-a-store dialog (`components/chat/SaveImageDialog.tsx`): a
  * component with one input, `request`, an {@link ItemImageSaveRequest}. The
- * Salon's (lane L3).
+ * Salon's.
  */
 export const SAVE_IMAGE_DIALOG = new InjectionToken<Type<unknown>>('qt save image dialog', {
   providedIn: 'root',
@@ -100,8 +99,8 @@ export const SAVE_IMAGE_DIALOG = new InjectionToken<Type<unknown>>('qt save imag
  * which knows nothing about the item's links or its current-picture pointer
  * (bug 194), and refreshes the kind's queries.
  *
- * The frame is lane L18's ({@link FULL_SCREEN_IMAGE_FRAME}), the save dialog
- * lane L3's ({@link SAVE_IMAGE_DIALOG}).
+ * The frame is {@link FULL_SCREEN_IMAGE_FRAME}, the save dialog
+ * {@link SAVE_IMAGE_DIALOG}.
  */
 @Component({
   selector: 'qt-item-image-viewer',
@@ -109,9 +108,7 @@ export const SAVE_IMAGE_DIALOG = new InjectionToken<Type<unknown>>('qt save imag
   imports: [NgComponentOutlet],
   host: { class: 'contents' },
   template: `
-    @if (frame) {
-      <ng-container [ngComponentOutlet]="frame" [ngComponentOutletInputs]="{ view: view() }" />
-    }
+    <ng-container [ngComponentOutlet]="frame" [ngComponentOutletInputs]="{ view: view() }" />
     @if (saving()) {
       <ng-container [ngComponentOutlet]="saveDialog" [ngComponentOutletInputs]="{ request: saveRequest() }" />
     }
@@ -138,9 +135,8 @@ export class ItemImageViewer {
   readonly previousChosen = output<void>();
   readonly nextChosen = output<void>();
 
-  protected readonly frame = inject(FULL_SCREEN_IMAGE_FRAME, { optional: true });
+  protected readonly frame = inject(FULL_SCREEN_IMAGE_FRAME);
   protected readonly saveDialog = inject(SAVE_IMAGE_DIALOG);
-  private readonly notPorted = inject(NotPortedNotice);
   private readonly toasts = inject(ToastService);
   private readonly queryClient = inject(QueryClient);
 
@@ -185,15 +181,6 @@ export class ItemImageViewer {
     close: () => this.saving.set(false),
     saved: (info) => this.toasts.success(`Saved to ${info.mountPoint}`),
   }));
-
-  constructor() {
-    if (this.frame) return;
-    // Nothing would be drawn, and nothing could be closed: say so and step aside.
-    afterNextRender(() => {
-      this.notPorted.say('The full-screen picture viewer');
-      this.closed.emit();
-    });
-  }
 
   private save(): void {
     this.saving.set(true);

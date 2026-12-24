@@ -10,6 +10,7 @@ import type { HomepageCharacter, HomepageProject, RecentChat } from '@/lib/servi
 
 import { DataFeedback } from '../../data/feedback';
 import { QuickHideState, type QuickHideChat, type QuickHideTag } from '../../data/quick-hide';
+import { shellDoors } from '../../testing/doors';
 import { configureQueryTestBed, createTestQueryClient, routedFetch, type RouteAnswer } from '../../testing/query-harness';
 import { fakeSession } from '../../testing/workspace';
 import { windowContainer } from '../../ui/dialog-layer';
@@ -120,6 +121,7 @@ export function mountHome<T>(
     provideZonelessChangeDetection(),
     provideRouter([]),
     fakeSession().provider,
+    ...shellDoors(),
     { provide: DataFeedback, useValue: { success: vi.fn(), error: vi.fn() } },
     ...(options.providers ?? []),
   ]);

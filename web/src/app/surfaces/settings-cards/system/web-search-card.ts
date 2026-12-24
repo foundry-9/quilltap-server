@@ -36,7 +36,6 @@ interface WebSearchSettings {
         <label class="qt-text-label block" [attr.for]="id">Web search provider</label>
         <qt-settings-card-part
           part="webSearchProviderSelect"
-          what="The search provider list"
           [inputs]="select()"
           [outputs]="['chosen']"
           (said)="choose($event.value)"

@@ -15,11 +15,9 @@ import { renderItemMessageIds } from '@/lib/ui/salon/announcement-render-items';
 import { Icon } from '../../ui/icon';
 import { CallBoardCell, CallBoardHeader } from '../salon-staff/call-board';
 import { CallBoard } from '../salon-staff/call-board-state';
-import { notPortedSentence } from '../../workspace/doors';
 import { AutoScroll } from './auto-scroll';
 import { MessageRow } from './message-row';
 import { SalonSession } from './salon-session';
-import { injectPiecePorted } from './salon-places';
 import { SalonSlot } from './salon-slot';
 import { StreamingMessage } from './streaming-message';
 import { rowTransform, rowVirtualizer } from './transcript-virtualizer';
@@ -65,29 +63,14 @@ import { rowTransform, rowVirtualizer } from './transcript-virtualizer';
                     <!-- On the Call Board, a close that ended on a notice beside this line stands above it. -->
                     <qt-salon-slot piece="scene-dividers" [with]="{ message: row.item.message, place: 'before' }" />
                     @if (row.item.message.role === 'TOOL') {
-                      @if (toolsPorted) {
-                        <qt-salon-slot piece="tool-message" [with]="{ message: row.item.message, embedded: false }" />
-                      } @else {
-                        <p class="qt-chat-message-row qt-text-xs qt-text-secondary">{{ notPorted("A tool's result") }}</p>
-                      }
+                      <qt-salon-slot piece="tool-message" [with]="{ message: row.item.message, embedded: false }" />
                     } @else {
                       <qt-message-row [message]="row.item.message" />
                     }
                     <qt-salon-slot piece="scene-dividers" [with]="{ message: row.item.message, place: 'after' }" />
                   }
                   @case ('announcement-group') {
-                    @if (announcementsPorted) {
-                      <qt-salon-slot piece="announcement-group" [with]="{ messages: messagesOf(row.item) }" />
-                    } @else {
-                      <!-- Where nobody provides the chips (a spec), each announcement is drawn in full, so none is lost. -->
-                      @for (member of row.item.members; track member.message.id) {
-                        @if (toolsPorted && member.message.role === 'TOOL') {
-                          <qt-salon-slot piece="tool-message" [with]="{ message: member.message, embedded: false }" />
-                        } @else {
-                          <qt-message-row [message]="member.message" />
-                        }
-                      }
-                    }
+                    <qt-salon-slot piece="announcement-group" [with]="{ messages: messagesOf(row.item) }" />
                     @for (member of row.item.members; track member.message.id) {
                       <qt-salon-slot piece="scene-dividers" [with]="{ message: member.message, place: 'after' }" />
                     }
@@ -154,9 +137,6 @@ export class Transcript {
   protected readonly streams = this.session.streams;
   protected readonly scroll = inject(AutoScroll);
   protected readonly board = inject(CallBoard);
-  protected readonly notPorted = notPortedSentence;
-  protected readonly toolsPorted = injectPiecePorted('tool-message');
-  protected readonly announcementsPorted = injectPiecePorted('announcement-group');
 
   private readonly viewport = viewChild.required<ElementRef<HTMLElement>>('viewport');
   private readonly scroller = viewChild.required<ElementRef<HTMLElement>>('scroller');

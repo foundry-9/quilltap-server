@@ -244,10 +244,10 @@ export class ProfileMenu {
 })
 export class SidebarFooter {
   protected readonly rail = inject(NavRailService);
-  private readonly quickHide = inject(QuickHideDoor, { optional: true });
+  private readonly quickHide = inject(QuickHideDoor);
   protected readonly pinned: readonly NavItem<NavItemId>[] = NAV_PINNED;
   protected readonly quickHideFlyoutId = navFlyoutId('quick-hide');
-  protected readonly hasAnyHidden = computed(() => this.quickHide?.hasAnyHidden() ?? false);
+  protected readonly hasAnyHidden = this.quickHide.hasAnyHidden;
 
   protected currentFor(item: NavItem): 'page' | null {
     const current = this.rail.currentTabKind();

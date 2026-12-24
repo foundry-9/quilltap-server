@@ -20,7 +20,7 @@ import { NAV_GROUPS, NAV_PROFILE, type NavItem, type NavItemId } from '@/lib/nav
 import { windowContainer } from '../ui/dialog-layer';
 import { Icon } from '../ui/icon';
 import { injectNarrowLayout } from '../ui/narrow-layout';
-import { NavPanelViews, notPortedSentence, type NavPanelId } from './doors';
+import { NavPanelViews, type NavPanelId } from './doors';
 import { NavRailService, railButtonFor, type NavMenuId, type OpenNavMenu } from './nav-rail.service';
 
 /** Gap between the rail button and the flyout, and the viewport margin. */
@@ -142,8 +142,6 @@ function placeBeside(anchor: HTMLElement, flyout: HTMLElement): Placement {
         <p [id]="headingId()" class="qt-left-sidebar-menu-heading">{{ panelTitle() }}</p>
         @if (panelView(); as view) {
           <ng-container *ngComponentOutlet="view" />
-        } @else if (!panelLoader) {
-          <p class="qt-text-small qt-text-secondary" data-testid="nav-panel-not-ported">{{ panelNotPorted() }}</p>
         }
       </div>
     }
@@ -156,7 +154,7 @@ export class NavFlyoutBody {
   /** A narrow viewport shows the flyout as a bottom sheet. */
   protected readonly sheet = injectNarrowLayout();
   private readonly flyout = viewChild<ElementRef<HTMLElement>>('flyout');
-  private readonly panels = inject(NavPanelViews, { optional: true });
+  private readonly panels = inject(NavPanelViews);
 
   protected readonly group = computed(() => menuFor(this.menu().id));
   protected readonly headingId = computed(() => `qt-nav-flyout-${this.menu().id}-heading`);
@@ -165,13 +163,10 @@ export class NavFlyoutBody {
     () => `qt-left-sidebar-popout${this.sheet() ? ' qt-left-sidebar-popout-sheet' : ''}`,
   );
   protected readonly panelTitle = computed(() => PANEL_TITLES[this.menu().id as NavPanelId] ?? '');
-  protected readonly panelNotPorted = computed(() => notPortedSentence(`The ${this.panelTitle()} panel`));
 
   /** Where the flyout sits beside its button; null until it has been measured. */
   protected readonly place = signal<Placement | null>(null);
   protected readonly panelView = signal<Type<unknown> | null>(null);
-  /** The panel's loader, when a lane has ported it. Read once: a flyout body lives for one menu. */
-  protected panelLoader: (() => Promise<Type<unknown>>) | undefined;
   /** The flyout as last placed: it lives outside this component's element, so it is removed by hand. */
   private placed: HTMLElement | null = null;
 
@@ -259,11 +254,10 @@ export class NavFlyoutBody {
       document.removeEventListener('keydown', onEscape, true);
     });
 
-    // A panel's contents belong to another lane: fetch them when asked for.
+    // A panel's contents are a chunk of their own: fetch them when asked for.
     afterNextRender(() => {
       if (this.group()) return;
-      this.panelLoader = this.panels?.views[this.menu().id as NavPanelId];
-      void this.panelLoader?.().then(
+      void this.panels.views[this.menu().id as NavPanelId]().then(
         (view) => this.panelView.set(view),
         (error: unknown) => console.error('[nav] Could not fetch the panel', { id: this.menu().id, error }),
       );
@@ -317,8 +311,7 @@ export class NavFlyoutBody {
  * Up/Down/Home/End; Left closes. At narrow width the flyout is a sheet along
  * the bottom of the screen, above the rail's drawer.
  *
- * A panel's contents are another lane's ({@link NavPanelViews}); until that
- * lane ports them the panel says so.
+ * A panel's contents come through {@link NavPanelViews}.
  */
 @Component({
   selector: 'qt-nav-flyout',

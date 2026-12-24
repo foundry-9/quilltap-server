@@ -6,6 +6,7 @@ import axe from 'axe-core';
 
 import { clearBody, nextFrame, pressKey, settle } from '../testing/dom';
 import { configureQueryTestBed, createTestQueryClient, routedFetch } from '../testing/query-harness';
+import { shellDoors } from '../testing/doors';
 import { fakeSession, layoutKey, REACT_SAVED_LAYOUT, type FakeSession } from '../testing/workspace';
 import { ToastRegion } from '../ui/toast-region';
 import { HelpChatDoor } from './doors';
@@ -77,6 +78,7 @@ describe('WorkspaceShell', () => {
     session = fakeSession(options.status ?? 'authenticated');
     configureQueryTestBed(createTestQueryClient(), [
       session.provider,
+      ...shellDoors(),
       { provide: PlatformLocation, useClass: BrowserPlatformLocation },
       provideRouter([{ path: 'workspace', component: ShellHost }], withRouterConfig({ onSameUrlNavigation: 'reload' })),
       ...((options.providers ?? []) as never[]),
@@ -143,7 +145,6 @@ describe('WorkspaceShell', () => {
       await render();
       expect(tabs()).toEqual(['Home*']);
       await vi.waitFor(() => expect(one('qt-tab-view qt-home-tab')).not.toBeNull());
-      expect(one('qt-tab-view qt-not-ported-pane')).toBeNull();
     });
 
     it('opens a layout saved by React, and names the tab in front in the address and the title', async () => {

@@ -12,8 +12,8 @@ export type { AvatarImageSource, AvatarSize, AvatarStyle } from '@/lib/ui/avatar
  * Whether the surrounding subtree hides its images (the quick-hide "Salon
  * Images" switch): the Angular form of React's `useImagesHidden`
  * (`components/quick-hide/images-hidden-context`). False at the root. The
- * quick-hide lane provides the real signal around the subtrees it governs; an
- * avatar only reads it.
+ * Salon's view provides the real signal around everything it draws; an avatar
+ * only reads it.
  */
 export const IMAGES_HIDDEN = new InjectionToken<Signal<boolean>>('qt images hidden', {
   providedIn: 'root',

@@ -3,7 +3,7 @@
  * and the page sits inside the Characters tab.
  */
 
-import { expect, recordedDifference, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { card, makeCharacter, openPage, read, saveStatus, section } from './arrange';
 
 test('a field saves itself: a word when it is left, prose when the typing rests', async ({ page, instance }) => {
@@ -54,8 +54,6 @@ test('an empty name is not saved', async ({ page, instance }) => {
 });
 
 test.describe('typing back to what is stored', () => {
-  recordedDifference("web/port/L11/divergences.md, 'Typed back to the stored value': React puts the last draft back in the field");
-
   test('leaves what was typed', async ({ page, instance }) => {
     const made = await makeCharacter(instance, 'Hester Bly', { title: 'Lamplighter' });
     await openPage(page, made, 'Hester Bly');

@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 
 import type { Locator } from '@playwright/test';
 
-import { expect, recordedDifference, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 
 /** Each distance is polled: a page still hydrating or loading a font reports pieces out of place for a moment. */
 /** The pixels from the foot of one piece to the head of the next. */
@@ -58,8 +58,6 @@ test('the specimen gallery title keeps its distance from the words under it', as
 });
 
 test.describe('the glyph editor', () => {
-  recordedDifference('drawn alone only in the primitives gallery (/gallery), a page of the Angular app; spec 2 §9, A4');
-
   test('the hint keeps its distance from the emoji field', async ({ page }) => {
     await page.goto('/gallery');
     const field = page.getByRole('combobox', { name: 'Emoji', exact: true });

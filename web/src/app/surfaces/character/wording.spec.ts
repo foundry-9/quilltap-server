@@ -1,8 +1,7 @@
 /**
  * The sentences React's source writes with HTML entities (`&rsquo;`,
- * `&mdash;`, `&quot;`), as they read on screen. The census compares source
- * with source, so it lists each; this is the evidence that the Angular page
- * says the same (`web/port/L11/divergences.md`).
+ * `&mdash;`, `&quot;`), as they read on screen. This is
+ * the evidence that the Angular page says the same.
  */
 
 import { By } from '@angular/platform-browser';

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 
 import type { Page } from '@playwright/test';
 
-import { expect, recordedDifference, test, type Instance } from '../support/harness';
+import { expect, test, type Instance } from '../support/harness';
 import { addressOf, button, diagram, editor, leaveEditor, makeChat, makeStore, openFile, openPicker, pickFile, readFile, source, status, takeABreath, typeAtEnd, watchWrites, writeFile, type Store } from './documents';
 
 /** Markdown the rich editor would write another way, with policy flags in its frontmatter. */
@@ -405,8 +405,6 @@ test('a new blank document is made once, and is the same one after a reload', as
 
 test.describe('an edit that is the first thing done to a document', () => {
   // React takes it for the document read back, and says Saved without saving it.
-  recordedDifference('web/port/L8/divergences.md, "The first edit is always an edit"');
-
   test('a block button pressed before the text is clicked is saved', async ({ page, instance }) => {
     await writeFile(instance, store, 'heading.md', 'A line.');
     await openFile(page, store, 'heading.md', 'A line.');

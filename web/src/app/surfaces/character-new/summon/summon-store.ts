@@ -58,7 +58,7 @@ const NO_PROFILES: ProfileRow[] = [];
  * `qt-summon-wizard`, whose steps inject it. Destroying the wizard stops a run
  * under way, so a closed dialog leaves no LLM steps going (#253).
  *
- * One thing differs from React on purpose (`web/port/L12/divergences.md`): an
+ * One thing differs from React on purpose (`v5-0-cutover.md` §9, L12): an
  * import that fails says so in `error`, which the review shows.
  */
 @Injectable()

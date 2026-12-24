@@ -77,7 +77,7 @@ let nextViewId = 0;
  * wrote beyond the form follows in writes against the new id; then the new
  * character's page opens and this tab closes.
  *
- * Two things differ from React on purpose (`web/port/L12/divergences.md`): a
+ * Two things differ from React on purpose (`v5-0-cutover.md` §9, L12): a
  * template asks before it takes the place of a system prompt already written,
  * and a second run of the wizard adds its scenarios and wardrobe to the
  * first's instead of dropping those.

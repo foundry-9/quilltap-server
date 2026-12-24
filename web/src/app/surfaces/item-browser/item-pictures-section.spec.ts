@@ -58,14 +58,14 @@ class Host {
   });
 }
 
-const toasts = { success: vi.fn(), error: vi.fn(), info: vi.fn() };
+const toasts = { success: vi.fn(), error: vi.fn() };
 const dialogs = { confirm: vi.fn(async () => true) };
 const fetched = vi.fn();
 let fixture: ComponentFixture<Host>;
 let queryClient: QueryClient;
 let listed: { current: string | null; images: ItemPicture[] };
 
-async function show(images: ItemPicture[], opts: { change?: (host: Host) => void; frame?: boolean; save?: boolean } = {}) {
+async function show(images: ItemPicture[], opts: { change?: (host: Host) => void; save?: boolean } = {}) {
   listed = { current: images[0]?.fileId ?? null, images };
   fetched.mockImplementation(async (url: string) => (String(url).includes('?action=') ? jsonResponse({}) : jsonResponse(listed)));
   vi.stubGlobal('fetch', fetched);
@@ -73,7 +73,7 @@ async function show(images: ItemPicture[], opts: { change?: (host: Host) => void
   configureQueryTestBed(queryClient, [
     { provide: ToastService, useValue: toasts },
     { provide: DialogService, useValue: dialogs },
-    ...(opts.frame === false ? [] : [{ provide: FULL_SCREEN_IMAGE_FRAME, useValue: Frame }]),
+    { provide: FULL_SCREEN_IMAGE_FRAME, useValue: Frame },
     ...(opts.save === false ? [] : [{ provide: SAVE_IMAGE_DIALOG, useValue: SaveDialog }]),
   ]);
   ({ fixture } = mount(Host));
@@ -244,13 +244,7 @@ describe('ItemImageViewer', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.inventory.all });
   });
 
-  it('without the full-screen frame, says so and leaves nothing open; the save dialog is the Salon’s', async () => {
-    await show([picture('f1')], { frame: false });
-    await view(1);
-    await vi.waitFor(() => expect(toasts.info).toHaveBeenCalledWith('The full-screen picture viewer has not been ported to the Angular app yet.'));
-    await settle(fixture);
-    expect(document.querySelector('qt-item-image-viewer')).toBeNull();
-    clearBody();
+  it('saves through the Salon’s own dialog', async () => {
     await show([picture('f1')], { save: false });
     await view(1);
     frameView!.actions[0].run();

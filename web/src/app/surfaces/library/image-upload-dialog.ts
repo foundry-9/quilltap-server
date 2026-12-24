@@ -5,7 +5,6 @@ import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 
 import { mintDialogId } from '../../ui/dialog-focus';
 import { Modal } from '../../ui/modal';
-import { NotPortedNotice } from '../../workspace/doors';
 import { ImageGenerationDoor, type ImageGenerationRequest } from './doors';
 
 /**
@@ -13,7 +12,7 @@ import { ImageGenerationDoor, type ImageGenerationRequest } from './doors';
  * `ImageUploadDialog` (`components/images/image-upload-dialog.tsx`).
  *
  * `succeeded` carries the stored pictures' link ids: one for an upload or an
- * import, one per picture generated. Generating is lane L30's dialog, opened
+ * import, one per picture generated. Generating is a dialog of its own, opened
  * through `ImageGenerationDoor`; this one stands aside while it is up.
  */
 @Component({
@@ -114,8 +113,7 @@ export class ImageUploadDialog {
   protected readonly error = signal<string | null>(null);
   protected readonly kilobytes = computed(() => Math.round((this.file()?.size ?? 0) / 1024));
 
-  private readonly generation = inject(ImageGenerationDoor, { optional: true });
-  private readonly notPorted = inject(NotPortedNotice);
+  private readonly generation = inject(ImageGenerationDoor);
 
   protected modeClass(chosen: boolean): string {
     return `px-4 py-2 font-medium transition-colors ${
@@ -132,10 +130,6 @@ export class ImageUploadDialog {
   }
 
   protected async generate(): Promise<void> {
-    if (!this.generation) {
-      this.notPorted.say('The Generate with AI dialog');
-      return;
-    }
     this.generating.set(true);
     try {
       const made = await this.generation.open({

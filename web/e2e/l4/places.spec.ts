@@ -4,7 +4,7 @@
  * drawer's sections and width, and the drawer in a narrow window.
  */
 
-import { expect, recordedDifference, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { card, composer, drawer, kept, latch, line, makeChat, makeRoom, mode, openChat, openDrawer, openSection, PLAYED, say, speak, THIRD, VOICED } from './support';
 
 const OPENING = 'The kettle is on.';
@@ -95,8 +95,6 @@ test('the drawer keeps the chat’s settings, and says where an inherited one co
 });
 
 test.describe('a slow read', () => {
-  recordedDifference('React shows whichever read lands last (web/port/L4/divergences.md, "A read already under way")');
-
   test('what a person sets holds against a slower read of the chat', async ({ page, instance, provider }) => {
     const chatId = await makeChat(instance, 'Slow Post');
     speak(provider, OPENING, 'Quite so.');

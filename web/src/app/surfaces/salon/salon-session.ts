@@ -423,8 +423,6 @@ export class SalonSession {
 
   /** A turn has been asked for, and waits for the floor or for the server's word: another press does nothing. Set by the room (L4). */
   readonly turnAsked = signal(false);
-  /** The turn actions of the room (L4): passing the operator's turn. Null until that lane sets it. */
-  skipTurn: ((participantId: string) => void) | null = null;
 
   /** The chat's story background, or null (none, or the Salon's images are hidden). Set by the view. */
   readonly backdrop = signal<{ url: string; fileId: string | null; filename: string | null } | null>(null);

@@ -6,40 +6,32 @@ import { cardHead, cardOf, makeCharacter, makeProject, makeProjectChat, makeStor
 
 const KNOWN: readonly KnownFinding[] = [
   {
-    rule: 'aria-roles',
-    target: /alert-dialog-content/,
-    state: 'the delete question',
-    ui: 'react',
-    reason: "React's confirmation wraps its message in role=\"alert-dialog-content\", which is not a role; Angular's does not.",
-  },
-  {
     rule: 'nested-interactive',
     target: /(\.qt-entity-card|qt-chat-card)$/,
     state: /^(a project's page|the head being edited)/,
-    ui: 'both',
     reason: 'The whole chat card is a button (it opens the chat) and holds the link and the remove button; reported by L2.',
   },
 ];
 
-test('the list and its dialogs', async ({ page, instance, ui }) => {
+test('the list and its dialogs', async ({ page, instance }) => {
   await openList(page);
   await expect(page.getByText('No projects yet')).toBeVisible();
-  await audit(page, ui, 'the empty list', KNOWN);
+  await audit(page, 'the empty list', KNOWN);
   await makeProject(instance, 'The Harbour Almanac', { description: 'Tides and tempers.', icon: '⚓' });
   await openList(page);
   await expect(cardOf(page, 'The Harbour Almanac')).toBeVisible();
-  await audit(page, ui, 'the list', KNOWN);
+  await audit(page, 'the list', KNOWN);
 
   await page.getByRole('button', { name: 'Create Project', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Create Project' })).toBeVisible();
-  await audit(page, ui, 'the Create Project dialog', KNOWN);
+  await audit(page, 'the Create Project dialog', KNOWN);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Delete project' }).click();
   await expect(page.getByRole('alertdialog')).toBeVisible();
-  await audit(page, ui, 'the delete question', KNOWN);
+  await audit(page, 'the delete question', KNOWN);
 });
 
-test("a project's page", async ({ page, instance, ui }) => {
+test("a project's page", async ({ page, instance }) => {
   const wren = await makeCharacter(instance, 'Philippa Wren');
   await makeCharacter(instance, 'Lucasta Fen');
   await makeStore(instance, 'Tide tables');
@@ -55,13 +47,13 @@ test("a project's page", async ({ page, instance, ui }) => {
   await pageCard(page, 'Characters').getByRole('button', { name: 'Add character' }).click();
   await expect(pageCard(page, 'Characters').getByRole('button', { name: /Lucasta Fen/ })).toBeVisible();
   await pageCard(page, 'The Scriptorium').getByRole('button', { name: 'Link Document Store', exact: true }).click();
-  await audit(page, ui, "a project's page with its cards open", KNOWN);
+  await audit(page, "a project's page with its cards open", KNOWN);
 
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Project name' })).toBeVisible();
-  await audit(page, ui, 'the head being edited', KNOWN);
+  await audit(page, 'the head being edited', KNOWN);
 
   await page.reload();
   await expect(cardHead(page, 'Characters')).toHaveAttribute('aria-expanded', 'false');
-  await audit(page, ui, "a project's page with its cards shut", KNOWN);
+  await audit(page, "a project's page with its cards shut", KNOWN);
 });

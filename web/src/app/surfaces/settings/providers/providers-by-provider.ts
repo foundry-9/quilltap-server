@@ -24,7 +24,7 @@ import {
 } from '../../../data/profiles';
 import { ErrorAlert } from '../../../ui/error-alert';
 import { LoadingState } from '../../../ui/loading-state';
-import { NotPortedNotice } from '../../../workspace/doors';
+import { ToastService } from '../../../ui/toast.service';
 import { PROVIDERS_CARD_PARTS_MAP } from '../settings-card-map';
 import { ProviderCard, type ProviderProfileEntry, type ProviderProfileRow } from './provider-card';
 import type { ProviderEditors } from './providers-parts';
@@ -37,16 +37,14 @@ interface ProviderListing {
 
 const EMPTY: never[] = [];
 
-/** A lane's component for a slot, or null until it has loaded (or for good, while no lane has filled it). */
-function part<T>(name: string, load: (() => Promise<Type<T>>) | undefined, then?: (component: Type<T>) => void) {
-  const component = signal<Type<T> | null>(null);
-  load?.().then(
-    (loaded) => {
-      component.set(loaded);
-      then?.(loaded);
-    },
-    (error: unknown) => console.error('[Settings] A part of the Providers card failed to load', { part: name, error }),
-  );
+function partFailed(part: string, error: unknown): void {
+  console.error('[Settings] A part of the Providers card failed to load', { part, error });
+}
+
+/** The component of a part, or null until it has loaded. */
+function part(name: string, load: () => Promise<Type<unknown>>) {
+  const component = signal<Type<unknown> | null>(null);
+  load().then(component.set, (error: unknown) => partFailed(name, error));
   return component.asReadonly();
 }
 
@@ -112,11 +110,13 @@ export class ProvidersByProvider {
   /** A provider whose card to open (an attention chip's, or a link's). */
   readonly focusProvider = input<string | null>(null);
 
-  private readonly notPorted = inject(NotPortedNotice);
+  private readonly toasts = inject(ToastService);
   private readonly parts = inject(PROVIDERS_CARD_PARTS_MAP);
   private readonly editorsSlot = viewChild.required('editorsSlot', { read: ViewContainerRef });
 
   protected readonly editors = signal<ProviderEditors | null>(null);
+  /** The editors once they are in the page, or null when they cannot be had: a press before then waits for them. */
+  private readonly editorsReady: Promise<ProviderEditors | null>;
   protected readonly apiKeyCard = part('apiKeyCard', this.parts.apiKeyCard);
   protected readonly addMenu = part('addMenu', this.parts.addMenu);
 
@@ -151,9 +151,19 @@ export class ProvidersByProvider {
   constructor() {
     let destroyed = false;
     const slot = this.editorsSlot;
-    part('editors', this.parts.editors, (component) => {
-      if (!destroyed) this.editors.set(slot().createComponent(component).instance);
-    });
+    this.editorsReady = this.parts.editors().then(
+      (component) => {
+        if (destroyed) return null;
+        const editors = slot().createComponent(component).instance;
+        this.editors.set(editors);
+        return editors;
+      },
+      (error: unknown) => {
+        partFailed('editors', error);
+        if (!destroyed) this.toasts.error('The profile and key editors could not be fetched from the server.');
+        return null;
+      },
+    );
     inject(DestroyRef).onDestroy(() => (destroyed = true));
   }
 
@@ -170,15 +180,11 @@ export class ProvidersByProvider {
   }
 
   protected openProfile(entry: ProviderProfileEntry): void {
-    const editors = this.editors();
-    if (editors) editors.editProfile(entry.kind, entry.profile);
-    else this.notPorted.say('The profile editor');
+    void this.editorsReady.then((editors) => editors?.editProfile(entry.kind, entry.profile));
   }
 
   protected addKey(): void {
-    const editors = this.editors();
-    if (editors) editors.addKey();
-    else this.notPorted.say('The API key dialog');
+    void this.editorsReady.then((editors) => editors?.addKey());
   }
 
   private listedName(provider: string): string {

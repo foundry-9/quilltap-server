@@ -8,7 +8,7 @@
 
 import type { Page } from '@playwright/test';
 
-import { expect, recordedDifference, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { plainPicture } from '../support/provider-stand-in';
 import { PLAYED, VOICED, action, composer, latch, line, makeChat, openChat, quiet, saved, say, speak, stopButton } from './support';
 
@@ -183,8 +183,6 @@ test('a picture sent with a line is looked at, kept, and deleted', async ({ page
 });
 
 test.describe('a picture whose line the server has not given back yet', () => {
-  recordedDifference('React opens a dialog on the bubble that can never save (web/port/L3/divergences.md, "What a person has written")');
-
   test('is kept only once its line is saved', async ({ page, instance, provider }) => {
     const chatId = await makeChat(instance, 'The Hasty Photograph');
     speak(provider, OPENING, 'A handsome square.');

@@ -2,10 +2,7 @@
  * Opening and closing tabs (5.0 port, row A8): the workspace's tab strip, the
  * address and the browser's title follow what the rail opens, a tab closes by
  * its close button and by the keyboard, the last tab closes into Home, and
- * the open tabs come back after a reload.
- *
- * It asks nothing of what a tab shows, so it passes while a surface is still
- * the not-ported pane in the Angular app.
+ * the open tabs come back after a reload. It asks nothing of what a tab shows.
  */
 
 import type { Page } from '@playwright/test';

@@ -24,7 +24,7 @@ import { RunningHistoryCard } from './running-history-card';
 import { TabooCard } from './taboo-card';
 import { WebSearchCard } from './web-search-card';
 
-/** Stands for lane L22's provider list. */
+/** Stands for the provider list. */
 @Component({
   selector: 'qt-spec-provider-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -315,19 +315,10 @@ describe('the cards that name an engine', () => {
   });
 });
 
-describe('the pieces other lanes fill', () => {
+describe('the pieces other folders own', () => {
   const quiet = {
     'GET /api/v1/settings/web-search': { providerName: null, providers: [{ name: 'x', ready: false }] },
   };
-
-  it('say they are not ported until one is given', async () => {
-    const { element, until } = await mountSettings(WebSearchCard, {
-      providers: [SPOKEN, { provide: SETTINGS_CARD_PARTS_MAP, useValue: {} }],
-      routes: quiet,
-    });
-    await until(() => expect(element.textContent).toContain('The search provider list has not been ported'));
-    expect(element.textContent).toContain('None of the installed providers has an API key yet.');
-  });
 
   it('draw what is given, and hear its outputs', async () => {
     const url = '/api/v1/settings/web-search';
@@ -336,6 +327,7 @@ describe('the pieces other lanes fill', () => {
       routes: { ...quiet, [`PUT ${url}`]: ({ body }: RecordedRequest) => body },
     });
     await until(() => expect(hasButton('Automatic (the first one with a key)', element)).toBe(true));
+    expect(element.textContent).toContain('None of the installed providers has an API key yet.');
     button('Automatic (the first one with a key)', element).click();
     await until(() => expect(sent(requests, 'PUT', url)).toEqual([{ providerName: 'wire' }]));
   });

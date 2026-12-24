@@ -100,7 +100,7 @@ interface Unfolding {
  * done (the Librarian's, when a document is opened): it is shown.
  *
  * The port of `useAutoScroll`, whose timers go to the end and then let it move
- * (web/port/L3/divergences.md, "A reader at the end stays there").
+ * (`v5-0-cutover.md` §9, L3, "A reader at the end stays there").
  */
 @Injectable()
 export class AutoScroll {

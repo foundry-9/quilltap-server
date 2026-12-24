@@ -8,7 +8,6 @@ import { NewChatDoor } from './doors';
 import { interceptWorkspaceLinks, WORKSPACE_IN_PLACE_ATTR } from './workspace-link-interceptor';
 import { injectWorkspaceNavigate } from './workspace-navigate';
 import { WorkspaceService } from './workspace.service';
-import { ToastService } from '../ui/toast.service';
 
 @Component({
   selector: 'qt-test-links',
@@ -37,17 +36,17 @@ class Links {
 describe('interceptWorkspaceLinks and injectWorkspaceNavigate', () => {
   let host: Links;
   let element: HTMLElement;
-  let newChat: { open: ReturnType<typeof vi.fn> } | null;
+  let newChat: { open: ReturnType<typeof vi.fn> };
   let routed: string[];
 
-  function render(options: { withNewChat?: boolean; path?: string } = {}) {
+  function render(options: { path?: string } = {}) {
     window.history.replaceState(null, '', options.path ?? '/workspace');
-    newChat = options.withNewChat === false ? null : { open: vi.fn() };
+    newChat = { open: vi.fn() };
     TestBed.configureTestingModule({
       providers: [
         fakeSession().provider,
         provideRouter([]),
-        ...(newChat ? [{ provide: NewChatDoor, useValue: newChat }] : []),
+        { provide: NewChatDoor, useValue: newChat },
       ],
     });
     routed = [];
@@ -105,15 +104,8 @@ describe('interceptWorkspaceLinks and injectWorkspaceNavigate', () => {
   it('opens the New Chat dialog for /salon/new', () => {
     render();
     expect(intercepted(click('new-chat'))).toBe(true);
-    expect(newChat!.open).toHaveBeenCalledWith({ projectId: undefined, characterId: 'char-1', autonomous: true });
+    expect(newChat.open).toHaveBeenCalledWith({ projectId: undefined, characterId: 'char-1', autonomous: true });
     expect(kinds()).toEqual(['home']);
-  });
-
-  it('says the New Chat dialog is not ported while no lane provides it', () => {
-    render({ withNewChat: false });
-    const toast = vi.spyOn(TestBed.inject(ToastService), 'info');
-    click('new-chat');
-    expect(toast).toHaveBeenCalledWith('The New Chat dialog has not been ported to the Angular app yet.');
   });
 
   it('hands an in-app address with no tab of its own to the router', () => {
@@ -158,6 +150,6 @@ describe('interceptWorkspaceLinks and injectWorkspaceNavigate', () => {
     host.navigate('/salon/new?projectId=project-3');
     host.navigate('/foundry/lantern');
     expect(routed).toEqual(['/salon/new?projectId=project-3', '/foundry/lantern']);
-    expect(newChat!.open).not.toHaveBeenCalled();
+    expect(newChat.open).not.toHaveBeenCalled();
   });
 });

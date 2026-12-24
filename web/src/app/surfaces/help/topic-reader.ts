@@ -37,8 +37,9 @@ export interface HelpPageTurn {
  * one to a screen of the app opens that screen; any other opens outside.
  *
  * The page goes through `qt-markdown-view`'s one door, from the renderer the
- * Library's documents use. Diagram fences are drawn by whoever provides
- * `DOCUMENT_EMBEDS`; until lane L8 does, a fence stays its code.
+ * Library's documents use. Diagram fences are drawn by what
+ * `DOCUMENT_EMBEDS` provides (`provideDiagrams`); without it a fence stays its
+ * code.
  */
 @Component({
   selector: 'qt-help-topic-reader',

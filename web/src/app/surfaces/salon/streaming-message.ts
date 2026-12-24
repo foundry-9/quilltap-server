@@ -6,11 +6,9 @@ import type { CharacterData } from '@/lib/ui/salon/types';
 
 import { QuillAnimation } from '../../ui/quill-animation';
 import { ThinkingBlock } from '../../ui/thinking-block';
-import { notPortedSentence } from '../../workspace/doors';
 import { MessageAvatar } from './message-avatar';
 import { MessageBody } from './message-body';
 import { SalonSession } from './salon-session';
-import { injectPiecePorted } from './salon-places';
 import { SalonSlot } from './salon-slot';
 
 /**
@@ -41,11 +39,7 @@ import { SalonSlot } from './salon-slot';
             />
             @for (part of parts(); track $index) {
               @if (part.kind === 'tools') {
-                @if (toolsPorted) {
-                  <qt-salon-slot piece="pending-tool-calls" [with]="{ calls: part.batch.calls, beforeProse: proseFollows($index) }" />
-                } @else {
-                  <p class="qt-text-xs qt-text-secondary">{{ notPorted('What a tool is doing') }}</p>
-                }
+                <qt-salon-slot piece="pending-tool-calls" [with]="{ calls: part.batch.calls, beforeProse: proseFollows($index) }" />
               } @else if (part.text || $last) {
                 <qt-message-body [content]="part.text" [patterns]="patterns()" [dialogueDetection]="detection()" [streaming]="true" />
                 @if ($last) {
@@ -73,8 +67,6 @@ export class StreamingMessage {
   readonly batches = input<StreamingToolBatch[]>([]);
 
   protected readonly session = inject(SalonSession);
-  protected readonly notPorted = notPortedSentence;
-  protected readonly toolsPorted = injectPiecePorted('pending-tool-calls');
   protected readonly patterns = computed(() => this.session.template()?.renderingPatterns);
   protected readonly detection = computed(() => this.session.template()?.dialogueDetection);
   protected readonly parts = computed(() => buildStreamingParts(this.content(), this.batches()));

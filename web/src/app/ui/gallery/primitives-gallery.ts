@@ -75,8 +75,8 @@ export type GalleryOverlay =
 export type GalleryToast = 'success' | 'info' | 'warning' | 'error';
 
 /**
- * The gallery's own help door: the Help dialog belongs to the help chat, which
- * is not ported yet, so here a help button says which page it would open.
+ * The gallery's own help door: the gallery stands apart from the help chat, so
+ * here a help button says which page it would open.
  * Without a `HelpTopics` the button draws nothing.
  */
 @Injectable()

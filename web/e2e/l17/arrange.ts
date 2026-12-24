@@ -78,9 +78,7 @@ export function pageCard(page: Page, title: string | RegExp): Locator {
 }
 
 /**
- * Open a card on a project's page, whichever way the visit left it. A first
- * visit is meant to open every card; React does so only sometimes
- * (`web/port/L17/divergences.md`).
+ * Open a card on a project's page, whichever way the visit left it.
  */
 export async function openCard(page: Page, title: string | RegExp): Promise<Locator> {
   const card = pageCard(page, title);

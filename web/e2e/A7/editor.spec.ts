@@ -2,20 +2,17 @@
  * The rich editor in a real browser (5.0 port, row A7): what is typed in the
  * development gallery's editor, and the Markdown it then saves.
  *
- * The editor's pins and its differential test run under jsdom, where a
+ * The editor's pins run under jsdom, where a
  * deletion and the format of the next letter are not what a browser makes
  * them. These few sequences are the check in Chromium, on the editor
  * `qt-rich-editor` mounts.
  *
- * The gallery is a development page of the Angular app only, deleted at
- * cutover; React has no such page.
+ * The gallery is a development page.
  */
 
 import type { Page } from '@playwright/test';
 
-import { expect, recordedDifference, test } from '../support/harness';
-
-recordedDifference('the primitives gallery (/gallery) is a development page of the Angular app; spec 2 §9, A4');
+import { expect, test } from '../support/harness';
 
 const editor = (page: Page) => page.getByRole('textbox', { name: 'Gallery editor' });
 const saved = (page: Page) => page.getByLabel('Saved Markdown');

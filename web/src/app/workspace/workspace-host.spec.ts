@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, type OnDestroy } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 
 import { NARROW_MEDIA_QUERY } from '@/lib/layout/breakpoints';
+import { TAB_KINDS } from '@/lib/workspace/types';
 
 import { clearBody, pressMouse, settle } from '../testing/dom';
 import { configureQueryTestBed, createTestQueryClient } from '../testing/query-harness';
@@ -14,13 +15,13 @@ import { WorkspaceService } from './workspace.service';
 
 const alive = new Set<string>();
 
-/** A view that stands for any ported surface and records its life. */
+/** A view that stands for any surface and records its life. */
 @Component({
   selector: 'qt-test-surface',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `<p data-testid="surface">{{ id }}</p>`,
 })
-class Surface {
+class Surface implements OnDestroy {
   protected readonly id = inject(WorkspaceTabRef).id;
   constructor() {
     alive.add(this.id);
@@ -52,7 +53,7 @@ describe('WorkspaceHost', () => {
     const load = () => Promise.resolve(Surface);
     configureQueryTestBed(createTestQueryClient(), [
       fakeSession().provider,
-      { provide: WORKSPACE_VIEW_MAP, useValue: { salon: load, about: load, aurora: load, settings: load, terminal: load } },
+      { provide: WORKSPACE_VIEW_MAP, useValue: Object.fromEntries(TAB_KINDS.map((kind) => [kind, load])) },
     ]);
     fixture = TestBed.createComponent(WorkspaceHost);
     element = fixture.nativeElement as HTMLElement;

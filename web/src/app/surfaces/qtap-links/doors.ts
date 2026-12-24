@@ -1,12 +1,11 @@
 /**
- * What a followed `qtap://` link opens that another lane owns. Each door has
- * no provider until that lane ports its piece; the lane provides it at the
- * root and edits nothing here.
+ * What a followed `qtap://` link opens that another folder owns, each provided
+ * at the root (`app.config.ts`).
  */
 
 import type { QtapUriParts } from '@/lib/doc-edit/qtap-uri';
 
-/** Opens a document beside its chat (`lib/hooks/open-document-in-chat.ts`, lane L8). */
+/** Opens a document beside its chat (`lib/hooks/open-document-in-chat.ts`). */
 export abstract class ChatDocumentOpener {
   /** The store goes by its id where the address resolved to one. Rejects with what went wrong. */
   abstract open(
@@ -15,7 +14,7 @@ export abstract class ChatDocumentOpener {
   ): Promise<void>;
 }
 
-/** Shows one picture over the whole window (`components/chat/ImageModal.tsx`, lane L3). */
+/** Shows one picture over the whole window (`components/chat/ImageModal.tsx`). */
 export abstract class ChatImageViewer {
   abstract open(image: { src: string; filename: string }): void;
 }

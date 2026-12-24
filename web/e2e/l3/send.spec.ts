@@ -6,7 +6,7 @@
 
 import type { Page } from '@playwright/test';
 
-import { expect, recordedDifference, test, type Instance } from '../support/harness';
+import { expect, test, type Instance } from '../support/harness';
 import type { ProviderStandIn } from '../support/provider-stand-in';
 import { composer, latch, line, makeChat, openChat, quiet, say, sendButton, speak, stopButton } from './support';
 
@@ -36,16 +36,12 @@ test('a click on Send sends the line, once it is lit', async ({ page, instance, 
 });
 
 test.describe('straight after the last letter', () => {
-  recordedDifference('React lights Send 100 ms after the last letter, and a click before that is lost (web/port/L3/divergences.md, "Send is lit")');
-
   test('a click on Send sends the line', async ({ page, instance, provider }) => {
     await press('at once', { page, instance, provider });
   });
 });
 
 test.describe('while the last turn is closing', () => {
-  recordedDifference('React dims Send, and shuts the composer after a send, until the chat has been read again (web/port/L3/divergences.md, "A line sent as the last turn closes")');
-
   test('a line is typed and sent, and goes when the floor is free', async ({ page, instance, provider }) => {
     const chatId = await makeChat(instance, 'Hard on the Heels');
     speak(provider, OPENING, 'Quite so.', 'If you insist.');

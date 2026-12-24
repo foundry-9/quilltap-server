@@ -2,7 +2,7 @@
 
 import type { Locator } from '@playwright/test';
 
-import { expect, recordedDifference, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { askFor, openForm, readNamed, wizard, wizardReply } from './arrange';
 
 test('a character made by hand is saved whole, and its page opens', async ({ page, instance }) => {
@@ -88,7 +88,6 @@ test('a SillyTavern card becomes a character on the shelf', async ({ page, insta
 });
 
 test.describe('a prompt template', () => {
-  recordedDifference('web/port/L12/divergences.md');
   test('a template does not replace a written prompt unasked', async ({ page }) => {
     await openForm(page);
     const prompt = page.getByRole('textbox', { name: 'System Prompt' });

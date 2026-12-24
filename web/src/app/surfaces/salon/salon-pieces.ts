@@ -1,8 +1,7 @@
 /**
- * What other lanes draw inside the Salon (5.0 port, spec 3 §4.4: L3 owns each
- * slot, the lane named in `salon-places.ts` owns the piece). **A lane adds its
- * row to `pieces` or `dialogs`**; nothing else here changes. Only the view
- * imports this file, and the beds of specs that mount its pieces.
+ * What other folders draw inside the Salon: a row for every place and dialog
+ * `salon-places.ts` names. Only the view imports this file, and the beds of
+ * specs that mount its pieces.
  *
  * A piece is a standalone component. It reads the chat, the streams, the
  * composer and the room from `inject(SalonSession)`, and takes the inputs its
@@ -18,7 +17,6 @@ import { SALON_LOADERS, type SalonLoaders } from './salon-places';
 /** Not exported: a bed that takes the pieces takes what they share too (`SALON_PIECE_PROVIDERS`). */
 const SALON_PIECES: SalonLoaders = {
   pieces: {
-    // L4
     sidebar: () => import('../salon-room/chat-sidebar').then((m) => m.ChatSidebar),
     'participants-toggle': () => import('../salon-room/participants-toggle').then((m) => m.ParticipantsToggle),
     'green-room': () => import('../salon-room/green-room-panel').then((m) => m.GreenRoomPanel),
@@ -55,7 +53,6 @@ const SALON_PIECES: SalonLoaders = {
     'search-replace': () => import('../salon-keeping/chat-search-replace').then((m) => m.ChatSearchReplace),
     'scene-close': () => import('../salon-keeping/scene-close-dialog').then((m) => m.SceneCloseDialog),
     disguise: () => import('./change-of-face').then((m) => m.SalonChangeOfFace),
-    // L4
     'add-character': () => import('../salon-room/add-character-dialog').then((m) => m.AddCharacterDialog),
     'bulk-replace': () => import('../salon-room/bulk-replace-dialog').then((m) => m.BulkReplaceDialog),
     'all-llm-pause': () => import('../salon-room/all-llm-pause-dialog').then((m) => m.AllLlmPauseDialog),

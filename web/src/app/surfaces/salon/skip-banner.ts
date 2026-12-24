@@ -5,7 +5,7 @@ import type { Character } from '@/lib/schemas/types';
 import { resolveChatSetting } from '@/lib/settings/chat-ladder';
 import { toTurnEvents } from '@/lib/ui/salon/turn-events';
 
-import { NotPortedNotice } from '../../workspace/doors';
+import { RoomTurns } from '../salon-room/room-turns';
 import { SalonSession } from './salon-session';
 
 /**
@@ -24,7 +24,7 @@ import { SalonSession } from './salon-session';
       <div class="qt-chat-user-turn-banner flex items-center justify-between px-4 py-2 border-t qt-border-default text-sm">
         <span class="qt-text-secondary">{{ words() }}</span>
         @if (!mustSpeak()) {
-          <button type="button" class="qt-button-secondary px-3 py-1 rounded text-sm" [disabled]="session.turnAsked()" (click)="skip(seat.id)">Skip</button>
+          <button type="button" class="qt-button-secondary px-3 py-1 rounded text-sm" [disabled]="session.turnAsked()" (click)="turns.skip(seat.id)">Skip</button>
         }
       </div>
     }
@@ -32,7 +32,7 @@ import { SalonSession } from './salon-session';
 })
 export class SkipBanner {
   protected readonly session = inject(SalonSession);
-  private readonly notice = inject(NotPortedNotice);
+  protected readonly turns = inject(RoomTurns);
 
   protected readonly seat = computed(() => {
     const { session } = this;
@@ -80,9 +80,4 @@ export class SkipBanner {
       ? `${name}'s turn — type as them, or skip to let someone else respond.`
       : `${name}'s turn — switch the speaker to them to type, or skip to let someone else respond.`;
   });
-
-  protected skip(participantId: string): void {
-    if (this.session.skipTurn) this.session.skipTurn(participantId);
-    else this.notice.say('Skipping a turn');
-  }
 }

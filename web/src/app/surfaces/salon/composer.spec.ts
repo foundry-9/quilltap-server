@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { $getRoot } from 'lexical';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -7,6 +7,7 @@ import type { RichEditor } from '../../editor/rich-editor';
 import { clearBody, pressKey, settle } from '../../testing/dom';
 import { TerminalMode } from '../terminal/terminal-mode';
 import { ChatComposer } from './composer';
+import { SalonDialogs } from './salon-dialogs';
 import { SALON_PROVIDERS } from './salon-session';
 import { CHAT_ID, HeldTurn, SalonServer, button, connectSession, openSalon, seat } from './testing';
 
@@ -19,6 +20,7 @@ import { CHAT_ID, HeldTurn, SalonServer, button, connectSession, openSalon, seat
 })
 class ComposingSalon {
   readonly session = connectSession();
+  readonly dialogs = inject(SalonDialogs);
   readonly seated = signal(true);
 }
 
@@ -155,15 +157,16 @@ describe('the composer', () => {
   });
 
   it('offers the tools again in a sheet, which closes on a choice', async () => {
-    const { element, until, session, toasts } = await compose(new SalonServer());
+    const { element, until, session, host } = await compose(new SalonServer());
     button(element, 'Tools').click();
     const sheet = () => document.querySelector('.qt-narrow-composer-tools-sheet');
     await until(() => expect(sheet()).not.toBeNull());
     button(sheet()!, 'Generate image').click();
     await until(() => expect(sheet()).toBeNull());
     expect(session.generateImageOpen()).toBe(true);
-    // Another lane's dialog says so until it is ported.
+    // A dialog that is another folder's is opened by its name.
+    const opened = vi.spyOn(host.dialogs, 'open');
     button(element, 'Post a letter').click();
-    await until(() => expect(toasts.info).toHaveBeenCalledWith('Posting a letter has not been ported to the Angular app yet.'));
+    expect(opened).toHaveBeenCalledWith('compose-mail');
   });
 });

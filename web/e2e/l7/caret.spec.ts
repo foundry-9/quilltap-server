@@ -6,10 +6,8 @@
 import type { Locator, Page } from '@playwright/test';
 
 import { card, makeCharacter, openPage, section } from '../l11/arrange';
-import { expect, recordedDifference, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { OPENING, keepRecord, openNewChat } from './support';
-
-recordedDifference('React throws the words of these three away at an Escape (web/port/L7/divergences.md, "What a person has written")');
 
 /** Type, with the caret left inside the words; Escape; keep editing; and type on without a click. */
 async function typeOn(page: Page, body: Locator): Promise<void> {

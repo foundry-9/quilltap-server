@@ -19,28 +19,28 @@ async function open(page: Page, address: string): Promise<void> {
   await expect(page.getByRole('heading', { level: 1, name: 'Settings · The Foundry' })).toBeVisible();
 }
 
-test('the page: a group, a search, a lens, a phone', async ({ page, ui }) => {
+test('the page: a group, a search, a lens, a phone', async ({ page }) => {
   await open(page, '/settings?group=images');
   await expect(page.getByRole('region', { name: 'Images' })).toBeVisible();
-  await audit(page, ui, 'a group at rest', KNOWN);
+  await audit(page, 'a group at rest', KNOWN);
 
   // A search opens every card it finds, so it is one that finds none.
   await page.getByRole('searchbox', { name: 'Search settings' }).fill('zzzz');
   await expect(page.getByText('Nothing here answers to that description.')).toBeVisible();
-  await audit(page, ui, 'a search that finds nothing', KNOWN);
+  await audit(page, 'a search that finds nothing', KNOWN);
   await page.getByRole('searchbox', { name: 'Search settings' }).fill('');
 
   await page.getByRole('button', { name: 'Pascal the Croupier' }).click();
   await expect(page.getByRole('button', { name: 'Show everything' })).toBeVisible();
-  await audit(page, ui, 'the page through a lens', KNOWN);
+  await audit(page, 'the page through a lens', KNOWN);
   await page.getByRole('button', { name: 'Show everything' }).click();
 
   await page.setViewportSize(PHONE);
   await expect(page.getByRole('combobox', { name: 'Section' })).toBeVisible();
-  await audit(page, ui, 'a group on a phone', KNOWN);
+  await audit(page, 'a group on a phone', KNOWN);
 });
 
-test('the Appearance card, the theme registries and a preview', async ({ page, ui }) => {
+test('the Appearance card, the theme registries and a preview', async ({ page }) => {
   // The registries are on the internet, which a run never reaches: a made-up one answers.
   const answers: Record<string, unknown> = {
     registry: {
@@ -76,41 +76,41 @@ test('the Appearance card, the theme registries and a preview', async ({ page, u
 
   await open(page, '/settings?section=appearance');
   await expect(page.getByRole('button', { name: 'Select Default theme' })).toBeVisible();
-  await audit(page, ui, 'the Appearance card', KNOWN);
+  await audit(page, 'the Appearance card', KNOWN);
 
   await page.getByRole('button', { name: 'Browse Themes' }).click();
   await expect(page.getByText('Verdigris', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Add Source' }).click();
   await expect(page.getByRole('textbox', { name: 'URL' })).toBeVisible();
-  await audit(page, ui, 'the theme registries unfolded', KNOWN);
+  await audit(page, 'the theme registries unfolded', KNOWN);
 
   await page.getByRole('button', { name: 'Preview' }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Default' });
   await expect(dialog.getByRole('heading', { name: 'Welcome to Quilltap' })).toBeVisible();
-  await audit(page, ui, 'a theme previewed in light', KNOWN);
+  await audit(page, 'a theme previewed in light', KNOWN);
   await dialog.getByRole('button', { name: 'Dark' }).click();
   // The change of mode is a transition of its own: it has begun once this is pressed.
   await expect(dialog.getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true');
-  await audit(page, ui, 'a theme previewed in dark', KNOWN);
+  await audit(page, 'a theme previewed in dark', KNOWN);
 });
 
-test('the Tags card', async ({ page, ui, instance }) => {
+test('the Tags card', async ({ page, instance }) => {
   await instance.api('/api/v1/tags', { method: 'POST', body: { name: 'Barometers' } });
   await open(page, '/settings?section=tags');
   await page.getByRole('combobox', { name: 'Tag', exact: true }).selectOption({ label: 'Barometers' });
   await page.getByRole('button', { name: 'Add Style' }).click();
   await expect(page.getByRole('checkbox', { name: 'Bold' })).toBeEnabled();
-  await audit(page, ui, 'the Tags card with a styled tag', KNOWN);
+  await audit(page, 'the Tags card with a styled tag', KNOWN);
 
   await page.getByRole('button', { name: 'Delete tag Barometers' }).click();
   await expect(page.getByRole('alertdialog')).toBeVisible();
-  await audit(page, ui, 'a tag about to be deleted', KNOWN);
+  await audit(page, 'a tag about to be deleted', KNOWN);
 });
 
-test('the Providers card', async ({ page, ui }) => {
+test('the Providers card', async ({ page }) => {
   await open(page, '/settings?group=connections');
   const provider = page.getByRole('region', { name: 'OpenAI-Compatible' });
   await provider.getByRole('button').first().click();
   await expect(provider.getByRole('listitem')).toHaveCount(1);
-  await audit(page, ui, 'a provider unfolded', KNOWN);
+  await audit(page, 'a provider unfolded', KNOWN);
 });

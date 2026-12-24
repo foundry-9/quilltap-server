@@ -6,8 +6,8 @@
 
 import type { Page } from '@playwright/test';
 
-import { expect, recordedDifference, test } from '../support/harness';
-import { turnClosed, card, composer, drawer, kept, latch, line, makeChat, mode, openChat, openDrawer, PLAYED, quiet, say, seatOf, speak, THIRD, VOICED } from './support';
+import { expect, test } from '../support/harness';
+import { card, composer, drawer, kept, latch, line, makeChat, mode, openChat, openDrawer, PLAYED, quiet, say, seatOf, speak, THIRD, VOICED } from './support';
 
 /** The banner's Skip. The operator's own card in the drawer, which comes after it, has another. */
 const skipOverComposer = (page: Page) => page.getByRole('button', { name: 'Skip', exact: true }).first();
@@ -41,12 +41,11 @@ test('Turns mode gives everybody one turn, and Next Round gives them another', a
   await quiet(page);
 });
 
-test('Next Round has a character speak, where the operator plays nobody', async ({ page, ui, instance, provider }) => {
+test('Next Round has a character speak, where the operator plays nobody', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'Without a Chair', [THIRD]);
   speak(provider, OPENING, 'One.', 'Two.', 'Three.');
   await openChat(page, chatId, OPENING);
   await openDrawer(page);
-  await turnClosed(page, ui);
   await mode(page, 'Turns').click();
   await expect.poll(async () => (await kept(instance, chatId)).turnMode).toBe('turns');
   await card(page, PLAYED).getByRole('combobox', { name: `Connection profile for ${PLAYED}` }).selectOption({ index: 2 });
@@ -124,12 +123,11 @@ test('a raised hand is shown, and lowered', async ({ page, instance, provider })
   await expect(page.getByText('The room fell quiet before anyone was asked — the floor is yours')).toBeHidden();
 });
 
-test('a character is spoken as, and given back', async ({ page, ui, instance, provider }) => {
+test('a character is spoken as, and given back', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'The Understudy', [THIRD]);
   speak(provider, OPENING);
   await openChat(page, chatId, OPENING);
   await openDrawer(page);
-  await turnClosed(page, ui);
   await card(page, VOICED).getByRole('button', { name: `Speak as ${VOICED}`, exact: true }).click();
   await expect(page.getByText(`Now speaking as ${VOICED}`)).toBeVisible();
   // Taken over, they are queued and never nudged.
@@ -146,8 +144,6 @@ test('a character is spoken as, and given back', async ({ page, ui, instance, pr
 });
 
 test.describe('a seat taken over', () => {
-  recordedDifference('React gives the floor away at the next read of the chat (web/port/L4/divergences.md, "The floor")');
-
   test('the floor stays with a seat taken over until its line is spoken', async ({ page, instance, provider }) => {
     const chatId = await makeChat(instance, 'The Prompt Corner', [THIRD]);
     speak(provider, OPENING, 'So you say.', 'And so do I.');

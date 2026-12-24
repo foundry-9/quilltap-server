@@ -115,8 +115,6 @@ function asRow(room: AutonomousRoomRow) {
     @if (edited(); as room) {
       <qt-settings-card-part
         part="enclaveEditor"
-        what="The enclave editor"
-        dialog
         [inputs]="room"
         [outputs]="['closed', 'saved']"
         (said)="finishEdit($event.name)"

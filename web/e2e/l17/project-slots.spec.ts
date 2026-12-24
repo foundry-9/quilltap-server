@@ -4,7 +4,7 @@
  * in, since its tests then pass.
  */
 
-import { expect, notPortedYet, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { makeProject, openCard, openProject } from './arrange';
 
 const DIALOGS: [card: string, button: string, dialog: RegExp][] = [

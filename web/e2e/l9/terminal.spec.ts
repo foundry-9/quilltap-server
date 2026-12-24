@@ -4,7 +4,7 @@
  * from Ariel's announcement, in the Call Board's dialog and inline.
  */
 
-import { expect, recordedDifference, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { announcement, chatTab, hidePane, makeChat, openChat, openTerminal, runCommand, runLine, runningTerminals, terminalInput, terminalTab } from './support';
 
 test('open a terminal, run a command, close it', async ({ page, instance }) => {
@@ -41,8 +41,6 @@ test('a hidden terminal keeps running, and opening it again is the same shell', 
 
 test.describe('when the shell ends', () => {
   // On React the line is sometimes missing: the socket's close can hide the exit.
-  recordedDifference('web/port/L9/divergences.md, "The end of a session is always said"');
-
   test('a terminal says when its shell has ended and takes no more typing', async ({ page, instance }) => {
     const title = 'Curtain down';
     const chatId = await makeChat(instance, title);

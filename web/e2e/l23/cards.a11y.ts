@@ -10,14 +10,12 @@ import { openCard } from './record';
 const KNOWN: readonly KnownFinding[] = [
   {
     state: /^(Default Aesthetics|the template editor with a delimiter|the prompt editor)$/,
-    ui: 'both',
     rule: 'label-content-name-mismatch',
     target: /qt-formatting-/,
-    reason: "The Markdown field's toolbar: a button reading \"H1\" is named \"Heading 1 (H1)\", in both UIs (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).",
+    reason: "The Markdown field's toolbar: a button reading \"H1\" is named \"Heading 1 (H1)\" (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).",
   },
   {
     state: 'what deleting everything would take',
-    ui: 'both',
     rule: 'color-contrast',
     target: /font-(semibold|medium)/,
     reason: 'the destructive red on its own ten-per-cent tint, and the total on the muted panel: 4.49 to 1 where 4.5 is asked. The theme’s colours; owner: coordinator.',
@@ -64,40 +62,40 @@ const GROUPS: readonly (readonly [state: string, cards: readonly (readonly [id: 
 ];
 
 for (const [state, cards] of GROUPS) {
-  test(`the cards of ${state}`, async ({ page, ui }) => {
+  test(`the cards of ${state}`, async ({ page }) => {
     test.slow();
     for (const [id, title] of cards) {
       const card = await openCard(page, id, title);
       await expect(card.getByText(/(Loading|Consulting)\b.*(…|\.\.\.)/)).toHaveCount(0);
       // Angular fetches the list of providers apart from its card.
       if (id === 'web-search') await expect(card.getByRole('combobox', { name: 'Web search provider' })).toBeEnabled();
-      await audit(page, ui, title, KNOWN);
+      await audit(page, title, KNOWN);
     }
   });
 }
 
-test('the template and prompt editors, and deleting everything', async ({ page, ui }) => {
+test('the template and prompt editors, and deleting everything', async ({ page }) => {
   const templates = await openCard(page, 'roleplay-templates', 'Roleplay Templates');
   await templates.getByRole('button', { name: 'Create Template' }).click();
   const editor = page.getByRole('dialog', { name: 'Create Template' });
   await editor.getByRole('checkbox', { name: 'Style unmarked text' }).check();
   await editor.getByRole('button', { name: '+ Add Delimiter' }).click();
-  await audit(page, ui, 'the template editor with a delimiter', KNOWN);
+  await audit(page, 'the template editor with a delimiter', KNOWN);
   await editor.getByRole('button', { name: 'Cancel' }).click();
   await templates.getByRole('button', { name: 'Preview' }).first().click();
   await expect(page.getByRole('dialog')).toBeVisible();
-  await audit(page, ui, 'a template previewed', KNOWN);
+  await audit(page, 'a template previewed', KNOWN);
 
   const prompts = await openCard(page, 'prompts', 'Prompts');
   await prompts.getByRole('button', { name: 'Create Prompt' }).first().click();
   await expect(page.getByRole('dialog', { name: 'Create Prompt' })).toBeVisible();
-  await audit(page, ui, 'the prompt editor', KNOWN);
+  await audit(page, 'the prompt editor', KNOWN);
 
   const deletion = await openCard(page, 'delete-all-data', 'Delete All Data');
   await deletion.getByRole('button', { name: 'Delete All Data', exact: true }).click();
   const dialog = page.getByRole('alertdialog');
   await expect(dialog.getByText('Total Items')).toBeVisible();
-  await audit(page, ui, 'what deleting everything would take', KNOWN);
+  await audit(page, 'what deleting everything would take', KNOWN);
   await dialog.getByRole('button', { name: 'Continue' }).click();
-  await audit(page, ui, 'the word to type', KNOWN);
+  await audit(page, 'the word to type', KNOWN);
 });

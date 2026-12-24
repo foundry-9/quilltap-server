@@ -4,8 +4,8 @@
  * React's `SETTINGS_CARD_COMPONENTS` (`components/settings/cards.tsx`).
  *
  * The registry says what a card is called, where it lives and whom it belongs
- * to; this map says what renders in it. **A lane fills a card by adding its
- * row here**: `'card-id': () => import('…').then((m) => m.TheCard)`. The body
+ * to; this map says what renders in it: every registered card has a row,
+ * `'card-id': () => import('…').then((m) => m.TheCard)`. The body
  * is a standalone component with no inputs: what the page tells it (the
  * address's focus, the search terms) it takes from `SettingsCardContext`
  * (`settings-card-context.ts`), and the chat-settings row and the profile
@@ -13,12 +13,11 @@
  * loading and failed branches drawn, `qt-with-chat-settings`. A body loads the
  * first time its card opens and exists only while the card is open.
  *
- * A card with no row says it has not been ported. The hosted cards
- * (`hostedBy: 'providers'`) have rows of their own: a search result draws one
+ * The hosted cards (`hostedBy: 'providers'`) have rows of their own: a search result draws one
  * alone, and the Providers card's *By kind* view draws all four.
  *
  * `PROVIDERS_CARD_PARTS` below is the same thing for the pieces of the
- * Providers card's *By provider* view that lanes L14 and L22 own.
+ * Providers card's *By provider* view that `settings-providers/` owns.
  */
 
 import type { ProvidersCardParts } from './providers/providers-parts';

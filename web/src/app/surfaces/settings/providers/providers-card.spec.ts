@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 
 import { PROVIDERS_VIEW_STORAGE_KEY } from '@/lib/settings/provider-groups';
 
 import { clearBody, nextFrame } from '../../../testing/dom';
-import { NotPortedNotice } from '../../../workspace/doors';
+import { ToastService } from '../../../ui/toast.service';
 import { SettingsCardContext } from '../settings-card-context';
 import { PROVIDERS_CARD_PARTS_MAP, SETTINGS_CARD_VIEW_MAP } from '../settings-card-map';
 import { button, hasButton, mountSettings } from '../spec-harness';
@@ -29,7 +30,7 @@ const asked: unknown[][] = [];
 
 @Component({ changeDetection: ChangeDetectionStrategy.OnPush, template: `<p data-testid="editors"></p>` })
 class Editors extends ProviderEditors {
-  readonly keyDeleteError = signal<string | null>('That key is in use.');
+  readonly keyDeleteError = signal<string | null>(null);
   addKey(provider?: string) {
     asked.push(['key', provider]);
   }
@@ -39,6 +40,11 @@ class Editors extends ProviderEditors {
   editProfile(kind: string, profile: { id: string }) {
     asked.push(['edit', kind, profile.id]);
   }
+}
+
+@Component({ changeDetection: ChangeDetectionStrategy.OnPush, template: '' })
+class RefusedEditors extends Editors {
+  override readonly keyDeleteError = signal<string | null>('That key is in use.');
 }
 
 @Component({ changeDetection: ChangeDetectionStrategy.OnPush, template: `<p data-testid="key">{{ apiKey().label }}</p>` })
@@ -57,6 +63,18 @@ class AddMenu {
   readonly editors = input<ProviderEditors | null>(null);
 }
 
+@Component({ changeDetection: ChangeDetectionStrategy.OnPush, template: '' })
+class KindCard {}
+
+const PARTS: ProvidersCardParts = {
+  editors: () => Promise.resolve(Editors),
+  apiKeyCard: () => Promise.resolve(KeyCard),
+  addMenu: () => Promise.resolve(AddMenu),
+};
+const KIND_CARDS = Object.fromEntries(
+  ['api-keys', 'connection-profiles', 'image-profiles', 'embedding-profiles'].map((id) => [id, () => Promise.resolve(KindCard)]),
+);
+
 describe('qt-providers-card', () => {
   const context = {
     focusCard: signal<string | null>(null),
@@ -64,16 +82,14 @@ describe('qt-providers-card', () => {
     focusKind: signal<string | null>(null),
     highlight: signal<readonly string[]>([]),
   };
-  const say = vi.fn();
 
-  async function render(parts: ProvidersCardParts = {}, routes: Record<string, object> = ROUTES) {
+  async function render(parts: ProvidersCardParts = PARTS, routes: Record<string, object> = ROUTES) {
     const bed = await mountSettings(ProvidersCard, {
       routes,
       providers: [
         { provide: SettingsCardContext, useValue: context },
         { provide: PROVIDERS_CARD_PARTS_MAP, useValue: parts },
-        { provide: SETTINGS_CARD_VIEW_MAP, useValue: {} },
-        { provide: NotPortedNotice, useValue: { say } },
+        { provide: SETTINGS_CARD_VIEW_MAP, useValue: KIND_CARDS },
       ],
     });
     await bed.until(() => expect(bed.element.querySelector('#provider-add-heading, .qt-collapsible-card')).not.toBeNull());
@@ -86,7 +102,6 @@ describe('qt-providers-card', () => {
   beforeEach(() => {
     localStorage.clear();
     asked.length = 0;
-    say.mockClear();
     context.focusCard.set(null);
     context.focusProvider.set(null);
     Element.prototype.scrollIntoView = () => undefined;
@@ -110,7 +125,7 @@ describe('qt-providers-card', () => {
     ]);
   });
 
-  it('lists a provider’s profiles by kind, and says what is not ported', async () => {
+  it('lists a provider’s profiles by kind', async () => {
     const bed = await render();
     cardOf('OPENAI').querySelector('button')!.click();
     await bed.until(() => expect(expanded('OPENAI')).toBe('true'));
@@ -120,26 +135,37 @@ describe('qt-providers-card', () => {
       ['image', 'Gallery'],
       ['embedding', 'Recall'],
     ]);
-    expect(cardOf('OPENAI').textContent).toContain('The API key card has not been ported to the Angular app yet.');
-    rows[0]!.click();
-    button('Add an API key').click();
-    expect(say.mock.calls).toEqual([['The profile editor'], ['The API key dialog']]);
   });
 
-  it('hands the work to the parts once they are there', async () => {
-    const bed = await render({
-      editors: () => Promise.resolve(Editors),
-      apiKeyCard: () => Promise.resolve(KeyCard),
-      addMenu: () => Promise.resolve(AddMenu),
-    });
+  it('hands the work to the parts', async () => {
+    const bed = await render({ ...PARTS, editors: () => Promise.resolve(RefusedEditors) });
     await bed.until(() => expect(bed.element.textContent).toContain('That key is in use.'));
     cardOf('OPENAI').querySelector('button')!.click();
     await bed.until(() => expect(cardOf('OPENAI').querySelector('[data-testid="key"]')?.textContent).toBe('Household key'));
     button('Add to OpenAI').click();
     cardOf('OPENAI').querySelectorAll<HTMLElement>('.qt-settings-provider-profile-row')[1]!.click();
     button('Add an API key').click();
-    expect(asked).toEqual([['add', 'image', 'OPENAI'], ['edit', 'image', 'i1'], ['key', undefined]]);
-    expect(say).not.toHaveBeenCalled();
+    await bed.until(() => expect(asked).toEqual([['add', 'image', 'OPENAI'], ['edit', 'image', 'i1'], ['key', undefined]]));
+  });
+
+  it('keeps a press made before the editors have come', async () => {
+    let arrive: (component: typeof Editors) => void = () => undefined;
+    const bed = await render({ ...PARTS, editors: () => new Promise((resolve) => (arrive = resolve)) });
+    button('Add an API key').click();
+    expect(asked).toEqual([]);
+    arrive(Editors);
+    await bed.until(() => expect(asked).toEqual([['key', undefined]]));
+  });
+
+  it('says so when the editors cannot be fetched', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const bed = await render({ ...PARTS, editors: () => Promise.reject(new Error('gone')) });
+    await bed.until(() =>
+      expect(TestBed.inject(ToastService).toasts().map((toast) => toast.message)).toEqual([
+        'The profile and key editors could not be fetched from the server.',
+      ]),
+    );
+    vi.restoreAllMocks();
   });
 
   it('a chip’s provider opens its card, whether or not the view is already up (#287)', async () => {
@@ -153,7 +179,7 @@ describe('qt-providers-card', () => {
 
   it('says so when a list could not be read, and tries again', async () => {
     let up = false;
-    const bed = await render({}, {
+    const bed = await render(PARTS, {
       ...ROUTES,
       'GET /api/v1/api-keys': () => (up ? { apiKeys: [], count: 0 } : new Response('{}', { status: 500 })),
     });
@@ -164,7 +190,7 @@ describe('qt-providers-card', () => {
   });
 
   it('invites a first key when there is no provider', async () => {
-    const bed = await render({}, {});
+    const bed = await render(PARTS, {});
     expect(bed.element.textContent).toContain('No providers yet. Add a key, or let the Setup Wizard walk you through it.');
   });
 

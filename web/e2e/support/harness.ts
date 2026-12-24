@@ -6,7 +6,6 @@
  *
  * `test` is Playwright's, with:
  *
- *   ui         'react' or 'angular': the UI this project's server draws.
  *   startAs    an option: `test.use({ startAs: 'new' })`. What the instance is
  *              when the test begins: 'ready' (the default: first run done
  *              through the API) or 'new' (nothing set up).
@@ -23,34 +22,23 @@
  *
  * A test fails when its server tried to reach anything outside this machine
  * (`egress.ts`), whatever else it found.
- *
- * Three declarations, each a line a search finds:
- *
- *   notPortedYet(lane, what)                  the Angular app does not have this surface yet
- *   notPortedYetStep(ui, lane, what, step)    one step of a flow that only React has yet
- *   recordedDifference(reason)                the React app cannot pass this, by a recorded difference
  */
 
 import { relative } from 'node:path';
 
 import { test as base, expect, type BrowserContext, type TestInfo } from '@playwright/test';
 
-import { Instance, REPO_ROOT, type InstanceState, type Ui } from './instance';
+import { Instance, REPO_ROOT, type InstanceState } from './instance';
 import type { ProviderStandIn } from './provider-stand-in';
 
 export { expect };
-export type { Instance, InstanceState, Ui };
+export type { Instance, InstanceState };
 export { OPERATOR_NAME, STAND_IN_PROVIDER, STAND_IN_PROVIDER_NAME } from './instance';
 export { STAND_IN_MODELS } from './provider-stand-in';
 
 /** What a spec file may set with `test.use`. */
 export interface HarnessOptions {
   startAs: InstanceState;
-}
-
-/** What a project sets in `playwright.config.ts`. */
-export interface HarnessWorkerOptions {
-  ui: Ui;
 }
 
 interface HarnessFixtures {
@@ -69,13 +57,11 @@ interface HarnessWorkerFixtures {
 class InstanceKeeper {
   private current: { file: string; state: InstanceState; instance: Instance } | null = null;
 
-  constructor(private readonly ui: Ui) {}
-
   async for(file: string, state: InstanceState): Promise<Instance> {
     const reusable = this.current && this.current.file === file && this.current.state === state && state === 'ready';
     if (reusable && this.current) return this.current.instance;
     await this.stop();
-    const instance = await Instance.start(this.ui, state);
+    const instance = await Instance.start(state);
     this.current = { file, state, instance };
     return instance;
   }
@@ -121,17 +107,12 @@ async function attachOnFailure(testInfo: TestInfo, instance: Instance, notes: st
   await testInfo.attach('server-output.txt', { body: instance.serverOutput() || '(nothing)', contentType: 'text/plain' });
 }
 
-// Playwright calls a fixture's second argument `use`; it is named `provide` here because the React hooks lint rule reads
-// any call of `use(…)` as the React hook.
-
-export const test = base.extend<HarnessOptions & HarnessFixtures, HarnessWorkerOptions & HarnessWorkerFixtures>({
-  // Each project sets its own in playwright.config.ts.
-  ui: ['angular', { option: true, scope: 'worker' }],
+export const test = base.extend<HarnessOptions & HarnessFixtures, HarnessWorkerFixtures>({
   startAs: ['ready', { option: true }],
 
   keeper: [
-    async ({ ui }, provide) => {
-      const keeper = new InstanceKeeper(ui);
+    async ({}, provide) => {
+      const keeper = new InstanceKeeper();
       await provide(keeper);
       await keeper.stop();
     },
@@ -166,46 +147,3 @@ export const test = base.extend<HarnessOptions & HarnessFixtures, HarnessWorkerO
     { auto: true },
   ],
 });
-
-/**
- * Declare that the tests of this file (or of the `test.describe` this is
- * called in) cannot pass on the Angular app yet, because the lane named has
- * not ported the surface. They still run there, and must fail: when the
- * surface arrives they pass, Playwright reports "expected to fail, but
- * passed", and the declaration has to go. On React they run as usual.
- *
- * `lane` is the row that will port it (`L7`); `what` names the surface.
- * Find them all with `grep -rn "notPortedYet" web/e2e`.
- */
-export function notPortedYet(lane: string, what: string): void {
-  test.fail(({ ui }) => ui === 'angular', `not ported yet (${lane}): ${what}`);
-}
-
-/**
- * One step of a flow that only the React app has, because the Angular app
- * draws a shorter form of the same screen until the lane named ports it: the
- * step runs on React and is left out on Angular. Use it for a step the flow
- * cannot do without (a wizard's Next), so that when the lane's port arrives
- * the spec fails on Angular for want of the step, and the declaration has to
- * go. A whole test that cannot pass is `notPortedYet`, not this.
- *
- * Found by the same search: `grep -rn "notPortedYet" web/e2e`.
- */
-export async function notPortedYetStep(ui: Ui, lane: string, what: string, step: () => Promise<unknown>): Promise<void> {
-  if (ui === 'angular') return;
-  await test.step(`${what} (React only until ${lane})`, step);
-}
-
-/**
- * Declare that the tests of this file (or of the `test.describe` this is
- * called in) test a recorded difference: something the Angular app does and
- * the React app, by a decision written down, does not. They are skipped on
- * React and are no evidence of parity (spec 2 §5.9).
- *
- * `reason` names where the difference is recorded (a line of the lane's
- * `web/port/<lane>/divergences.md`, or the spec section that rules it).
- * Find them all with `grep -rn "recordedDifference(" web/e2e`.
- */
-export function recordedDifference(reason: string): void {
-  test.skip(({ ui }) => ui === 'react', `recorded difference: ${reason}`);
-}

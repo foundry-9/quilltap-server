@@ -14,6 +14,7 @@ import type { WorkspaceState } from '@/lib/workspace/types';
 import { createInitialState } from '@/lib/workspace/workspace-reducer';
 
 import { byText, clearBody, mount, settle } from '../../testing/dom';
+import { shellDoors } from '../../testing/doors';
 import { ToastService } from '../../ui/toast.service';
 import { WORKSPACE_IN_PLACE_ATTR } from '../workspace-link-interceptor';
 import { WorkspaceService } from '../workspace.service';
@@ -143,6 +144,7 @@ describe('qt-search-results', () => {
     mount(Host, [
       { provide: WorkspaceService, useValue: { state, openTab } },
       { provide: ToastService, useValue: toasts },
+      ...shellDoors(),
     ]);
 
   const option = (element: HTMLElement, type: string, id: string) =>

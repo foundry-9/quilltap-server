@@ -55,7 +55,7 @@ const CANNOT_REFINE = 'The refinement endeavour encountered an unexpected impedi
  * (`components/characters/optimizer/hooks/useCharacterOptimizer.ts`). Call it
  * in an injection context; destroying the caller stops a run under way.
  *
- * Two things differ from React on purpose (`web/port/L12/divergences.md`): the
+ * Two things differ from React on purpose (`v5-0-cutover.md` §9, L12): the
  * wording being amended is kept with its own suggestion, and a second try at
  * applying does not make again what the first made.
  */

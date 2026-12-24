@@ -4,14 +4,12 @@
  * by the character's own model.
  */
 
-import { expect, recordedDifference, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { card, composer, line, makeChat, openChat, openDrawer, say, speak, VOICED } from './support';
 
 const OPENING = 'The kettle is on.';
 
 test.describe('a line typed for a seat taken over', () => {
-  recordedDifference('React gives the floor away at the next read of the chat (web/port/L4/divergences.md, "The floor")');
-
   test('a line is reviewed before it is sent, and goes as written', async ({ page, instance, provider }) => {
     await instance.api('/api/v1/settings/chat', { method: 'PUT', body: { impersonationVoiceMode: 'ask' } });
     const chatId = await makeChat(instance, 'Elocution');

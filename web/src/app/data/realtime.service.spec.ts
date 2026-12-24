@@ -12,9 +12,8 @@ import { configureQueryTestBed, createTestQueryClient } from '../testing/query-h
 import { RealtimeService, provideRealtime } from './realtime.service';
 
 /**
- * The hub against the shared socket client. The cases are the donor's
- * (`core/realtime.service.spec.ts`), less those of its own event stream, on a
- * fake `WebSocket`: the client under the service is the real one.
+ * The hub against the shared socket client, on a fake `WebSocket`: the client
+ * under the service is the real one.
  */
 describe('RealtimeService', () => {
   let queryClient: QueryClient;

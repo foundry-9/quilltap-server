@@ -3,25 +3,23 @@ import type { Signal, Type } from '@angular/core';
 import type { ProviderProfileKind } from '@/lib/settings/provider-groups';
 
 /**
- * The pieces of the Providers card's *By provider* view that other lanes own
- * (spec 3 §4.4: this lane has the slots, they have the components). Each is
- * filled by a loader in `PROVIDERS_CARD_PARTS` (`settings-card-views.ts`);
- * until then the view says the piece has not been ported where a person would
- * meet it.
+ * The pieces of the Providers card's *By provider* view that
+ * `settings-providers/` owns, each a chunk of its own loaded by its row in
+ * `PROVIDERS_CARD_PARTS` (`settings-card-views.ts`).
  *
- * | Part | Lane | React |
- * |---|---|---|
- * | `editors` | L22 | `ProfileEditorHost`, `ApiKeyModal`, `useApiKeyActions` |
- * | `apiKeyCard` | L22 | `ApiKeyCard` |
- * | `addMenu` | L22, over L14's item menu | `ItemActionMenu` with `kindsOffered` |
+ * | Part | React |
+ * |---|---|
+ * | `editors` | `ProfileEditorHost`, `ApiKeyModal`, `useApiKeyActions` |
+ * | `apiKeyCard` | `ApiKeyCard` |
+ * | `addMenu` | `ItemActionMenu` with `kindsOffered` |
  */
 export interface ProvidersCardParts {
   /** The key and profile editors, mounted once under the provider cards and called by them. */
-  editors?: () => Promise<Type<ProviderEditors>>;
+  readonly editors: () => Promise<Type<ProviderEditors>>;
   /** One API key with its Test and Delete. Its inputs are {@link ApiKeyCardInputs}. */
-  apiKeyCard?: () => Promise<Type<unknown>>;
+  readonly apiKeyCard: () => Promise<Type<unknown>>;
   /** A provider's "+ Add" menu. Its inputs are {@link AddMenuInputs}. */
-  addMenu?: () => Promise<Type<unknown>>;
+  readonly addMenu: () => Promise<Type<unknown>>;
 }
 
 /**

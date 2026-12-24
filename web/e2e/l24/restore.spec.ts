@@ -7,7 +7,7 @@
 
 import type { Page } from '@playwright/test';
 
-import { expect, recordedDifference, test, type Instance } from '../support/harness';
+import { expect, test, type Instance } from '../support/harness';
 import { Instance as Quilltap } from '../support/instance';
 import {
   archiveCharacter,
@@ -340,8 +340,8 @@ test('importing as new data adds the backup beside what is here, and touches non
   expect(tally(after.chats)['Tea at the boathouse']).toBe(2);
 });
 
-test('a backup restored into a fresh instance brings everything with it', async ({ browser, ui }) => {
-  const fresh = await Quilltap.start(ui, 'ready');
+test('a backup restored into a fresh instance brings everything with it', async ({ browser }) => {
+  const fresh = await Quilltap.start('ready');
   const context = await browser.newContext({ baseURL: fresh.baseUrl });
   try {
     const own = await holdings(fresh);
@@ -365,10 +365,6 @@ test('a backup restored into a fresh instance brings everything with it', async 
 });
 
 test.describe('a restore is started by a press of its own', () => {
-  recordedDifference(
-    "web/port/L24/divergences.md, 'Guarded presses': in React the Next button becomes Start Restore and keeps the focus, so a second Enter runs it",
-  );
-
   test('neither the second half of a double click nor a second Enter on Next runs it', async ({ page, instance }) => {
     await openCard(page, 'backup-restore');
     const sent = watchPosts(page);
@@ -400,8 +396,6 @@ test.describe('a restore is started by a press of its own', () => {
 });
 
 test.describe('a restore is of the backup it was agreed to for, and is seen everywhere', () => {
-  recordedDifference("web/port/L24/divergences.md, 'One agreement, one backup' and 'A restore always loads the page again'");
-
   test('choosing a second backup takes back what was agreed to for the first', async ({ page, instance }) => {
     await openCard(page, 'backup-restore');
     const sent = watchPosts(page);

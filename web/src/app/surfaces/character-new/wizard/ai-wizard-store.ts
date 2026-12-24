@@ -62,7 +62,7 @@ const mimeTypesByProvider = (rows: ProviderAttachmentRow[]): Map<string, string[
  * (`components/characters/ai-wizard/hooks/useAIWizard.ts`). Provided by
  * `qt-ai-wizard-modal`, so it lasts as long as the dialog; its steps inject it.
  *
- * Two things differ from React on purpose (`web/port/L12/divergences.md`):
+ * Two things differ from React on purpose (`v5-0-cutover.md` §9, L12):
  * choosing to skip the physical description also takes it off the list of
  * fields, and closing the dialog's tab stops the run.
  */

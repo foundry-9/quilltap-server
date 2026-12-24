@@ -6,7 +6,7 @@
 
 import type { JSHandle, Page } from '@playwright/test';
 
-import { expect, recordedDifference, test, type Instance } from '../support/harness';
+import { expect, test, type Instance } from '../support/harness';
 import { announce, notice } from '../l5/support';
 import { button, makeStore, writeFile } from '../l8/documents';
 import { LINES, importLongChat } from './long-chat';
@@ -165,8 +165,6 @@ async function holdWords(page: Page): Promise<{ release: () => void; held: () =>
 }
 
 test.describe('words drawn late', () => {
-  recordedDifference('React has no such file to wait for (web/port/L3/divergences.md, "A reader at the end stays there")');
-
   test('a chat opens at its newest line, however late its words are drawn', async ({ page, instance }) => {
     const words = await holdWords(page);
     const chatId = await importLongChat(instance, 'Late Tides', DRAWN_HERE);
@@ -197,8 +195,6 @@ test.describe('words drawn late', () => {
 });
 
 test.describe('a document beside a long chat', () => {
-  recordedDifference('React leaves the reader above the end, and elsewhere when reading back (web/port/L3/divergences.md, "A reader at the end stays there")');
-
   test('leaves a reader at the end at the end, and so does its closing', async ({ page, instance }) => {
     await openLong(page, instance, 'Beside the Tides');
     const before = await width(page);
@@ -226,8 +222,6 @@ test.describe('a document beside a long chat', () => {
 });
 
 test.describe('a reply to a long chat', () => {
-  recordedDifference('React lets go of the end while a chased reply arrives, and of the place when any reply ends (web/port/L3/divergences.md, "A reader at the end stays there")');
-
   const REPLY = `Noted, at length. ${'The log is in order. '.repeat(400)}The end.`;
   const chase = (instance: Instance, on: boolean) =>
     instance.api('/api/v1/settings/chat', { method: 'PUT', body: { autoScrollOnResponseComplete: on } });

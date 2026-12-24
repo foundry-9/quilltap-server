@@ -3,9 +3,8 @@ import { InjectionToken } from '@angular/core';
 import type { DiagramStyle } from '@/lib/markdown/diagrams';
 
 /**
- * What the Library's dialogs open that another lane owns. Each door has no
- * provider until that lane ports its piece; the lane provides it at the root
- * and edits nothing here.
+ * What the Library's dialogs and documents open that another folder owns, each
+ * provided at the root (`app.config.ts`).
  */
 
 /** What a picture is generated for. */
@@ -15,7 +14,7 @@ export interface ImageGenerationRequest {
   orientation?: 'portrait' | 'landscape' | 'square';
 }
 
-/** The Generate with AI dialog (`components/images/image-generation-dialog.tsx`, lane L30). */
+/** The Generate with AI dialog (`components/images/image-generation-dialog.tsx`). */
 export abstract class ImageGenerationDoor {
   /** Open the dialog; answers the link ids of the pictures made, or null when it was closed without any. */
   abstract open(request: ImageGenerationRequest): Promise<string[] | null>;
@@ -45,7 +44,7 @@ export const DOCUMENT_EMBEDS = new InjectionToken<readonly DocumentEmbed[]>('qt 
   factory: () => [],
 });
 
-/** Draws a diagram file's source into an element, and answers what undoes it (`DiagramFile`, lane L8). */
+/** Draws a diagram file's source into an element, and answers what undoes it (`DiagramFile`). */
 export type DiagramFileDrawer = (host: HTMLElement, diagram: { path: string; source: string; style: 'clean' }) => () => void;
 
 /** The diagram drawer, or null where none is provided (a spec): a diagram file's preview is then an empty frame. */

@@ -17,23 +17,21 @@ function item(id: string): NavItem<NavItemId> {
   return found;
 }
 
-/** A context with every door absent and every call recorded. */
+/** A context with every door open and every call recorded. */
 function contextFor(id: string, overrides: Partial<NavActivatorContext> = {}) {
   const calls = {
     openTab: vi.fn((..._args: unknown[]) => 'tab-1'),
     openPanel: vi.fn(),
     openDocumentPicker: vi.fn(),
-    notPorted: vi.fn(),
   };
   const ctx: NavActivatorContext = {
     item: item(id),
     openTab: calls.openTab,
-    helpChat: null,
-    brahmaConsole: null,
-    newChat: null,
+    helpChat: helpChat(true),
+    brahmaConsole: brahma(true),
+    newChat: { open: vi.fn() },
     openPanel: calls.openPanel,
     openDocumentPicker: calls.openDocumentPicker,
-    notPorted: calls.notPorted,
     ...overrides,
   };
   return { ctx, calls };
@@ -41,6 +39,10 @@ function contextFor(id: string, overrides: Partial<NavActivatorContext> = {}) {
 
 function helpChat(eligible: boolean, loading = false) {
   return { isEligible: signal(eligible), eligibilityLoading: signal(loading), openHelpChat: vi.fn() };
+}
+
+function brahma(eligible: boolean) {
+  return { isEligible: signal(eligible) };
 }
 
 describe('activatorFor', () => {
@@ -87,7 +89,6 @@ describe('a destination', () => {
       expect(calls.openTab.mock.calls.map((call) => call[0])).toEqual([navItem.target.tabKind]);
       expect(calls.openPanel).not.toHaveBeenCalled();
       expect(calls.openDocumentPicker).not.toHaveBeenCalled();
-      expect(calls.notPorted).not.toHaveBeenCalled();
     }
   });
 
@@ -99,63 +100,43 @@ describe('a destination', () => {
 });
 
 describe('the Brahma console', () => {
-  it('opens when no lane has provided its eligibility', () => {
-    const { ctx, calls } = contextFor('brahma');
-    activatorFor(ctx.item)(ctx);
-    expect(calls.openTab.mock.calls.map((call) => call[0])).toEqual(['brahma']);
-  });
 
   it('opens when a profile that allows tools exists', () => {
-    const { ctx, calls } = contextFor('brahma', { brahmaConsole: { isEligible: signal(true) } });
+    const { ctx, calls } = contextFor('brahma', { brahmaConsole: brahma(true) });
     activatorFor(ctx.item)(ctx);
     expect(calls.openTab.mock.calls.map((call) => call[0])).toEqual(['brahma']);
   });
 
   it('stays shut, silently, when none does', () => {
-    const { ctx, calls } = contextFor('brahma', { brahmaConsole: { isEligible: signal(false) } });
+    const { ctx, calls } = contextFor('brahma', { brahmaConsole: brahma(false) });
     activatorFor(ctx.item)(ctx);
     expect(calls.openTab).not.toHaveBeenCalled();
-    expect(calls.notPorted).not.toHaveBeenCalled();
   });
 });
 
 describe('Help', () => {
-  it('says the help chat is not ported while its door is absent', () => {
-    const { ctx, calls } = contextFor('help');
-    ACTION_ACTIVATORS.help(ctx);
-    expect(calls.notPorted).toHaveBeenCalledWith('The help chat');
-  });
 
   it('opens the help chat when it is eligible', () => {
     const door = helpChat(true);
-    const { ctx, calls } = contextFor('help', { helpChat: door });
+    const { ctx } = contextFor('help', { helpChat: door });
     ACTION_ACTIVATORS.help(ctx);
     expect(door.openHelpChat).toHaveBeenCalledTimes(1);
-    expect(calls.notPorted).not.toHaveBeenCalled();
   });
 
   it('does nothing when it is not', () => {
     const door = helpChat(false);
-    const { ctx, calls } = contextFor('help', { helpChat: door });
+    const { ctx } = contextFor('help', { helpChat: door });
     ACTION_ACTIVATORS.help(ctx);
     expect(door.openHelpChat).not.toHaveBeenCalled();
-    expect(calls.notPorted).not.toHaveBeenCalled();
   });
 });
 
 describe('New Chat', () => {
   it('opens the dialog with no options', () => {
     const open = vi.fn();
-    const { ctx, calls } = contextFor('new-chat', { newChat: { open } });
+    const { ctx } = contextFor('new-chat', { newChat: { open } });
     ACTION_ACTIVATORS['new-chat'](ctx);
     expect(open).toHaveBeenCalledWith();
-    expect(calls.notPorted).not.toHaveBeenCalled();
-  });
-
-  it('says the dialog is not ported while its door is absent', () => {
-    const { ctx, calls } = contextFor('new-chat');
-    ACTION_ACTIVATORS['new-chat'](ctx);
-    expect(calls.notPorted).toHaveBeenCalledWith('The New Chat dialog');
   });
 });
 
@@ -181,39 +162,33 @@ describe('the other actions', () => {
 });
 
 describe('navAvailability', () => {
-  const absent = { helpChat: null, brahmaConsole: null };
-
-  it('lets everything be chosen while no door is provided', () => {
-    for (const navItem of NAV_ITEMS) expect(navAvailability(navItem.id, absent)).toEqual({ disabled: false });
-  });
-
   it('refuses Help, with the reason, when no help character can answer', () => {
-    expect(navAvailability('help', { helpChat: helpChat(false), brahmaConsole: null })).toEqual({
+    expect(navAvailability('help', { helpChat: helpChat(false), brahmaConsole: brahma(true) })).toEqual({
       disabled: true,
       reason: 'Needs a help-enabled character with a tool-capable connection',
     });
   });
 
   it('does not refuse Help while its eligibility is still being worked out', () => {
-    expect(navAvailability('help', { helpChat: helpChat(false, true), brahmaConsole: null })).toEqual({ disabled: false });
+    expect(navAvailability('help', { helpChat: helpChat(false, true), brahmaConsole: brahma(true) })).toEqual({ disabled: false });
   });
 
   it('allows Help when it is eligible', () => {
-    expect(navAvailability('help', { helpChat: helpChat(true), brahmaConsole: null })).toEqual({ disabled: false });
+    expect(navAvailability('help', { helpChat: helpChat(true), brahmaConsole: brahma(true) })).toEqual({ disabled: false });
   });
 
   it('refuses Brahma, with the reason, when no profile allows tools', () => {
-    expect(navAvailability('brahma', { helpChat: null, brahmaConsole: { isEligible: signal(false) } })).toEqual({
+    expect(navAvailability('brahma', { helpChat: helpChat(true), brahmaConsole: brahma(false) })).toEqual({
       disabled: true,
       reason: 'Needs a connection profile that allows tools',
     });
-    expect(navAvailability('brahma', { helpChat: null, brahmaConsole: { isEligible: signal(true) } })).toEqual({
+    expect(navAvailability('brahma', { helpChat: helpChat(true), brahmaConsole: brahma(true) })).toEqual({
       disabled: false,
     });
   });
 
   it('never refuses another item, whatever the two doors say', () => {
-    const shut = { helpChat: helpChat(false), brahmaConsole: { isEligible: signal(false) } };
+    const shut = { helpChat: helpChat(false), brahmaConsole: brahma(false) };
     for (const navItem of NAV_ITEMS) {
       if (navItem.id === 'help' || navItem.id === 'brahma') continue;
       expect(navAvailability(navItem.id, shut)).toEqual({ disabled: false });

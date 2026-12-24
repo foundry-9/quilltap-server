@@ -1,5 +1,5 @@
 /**
- * The About tab (5.0 port, lane L32): it says the same words on both UIs, and
+ * The About tab (5.0 port, lane L32): it says what `about-words.ts` lists, and
  * its links lead where they should.
  */
 
