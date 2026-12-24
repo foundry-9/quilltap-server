@@ -1,9 +1,8 @@
 /**
  * Lexical, mounted without a framework binding, for the app's three editors
  * (the Salon composer, Document Mode, the Markdown field), with the same
- * options for each. No framework is imported, so the pins and the differential
- * test (`__tests__/unit/editor-pin/`) mount exactly what `qt-rich-editor`
- * mounts.
+ * options for each. No framework is imported, so the pins
+ * (`web/src/app/editor/pin/`) mount exactly what `qt-rich-editor` mounts.
  *
  * Each wrapper is a few lines over a framework-free `register…` function; this
  * calls those functions directly:

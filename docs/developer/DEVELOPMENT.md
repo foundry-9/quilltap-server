@@ -72,7 +72,7 @@ quilltap/
 │   ├── ui/                   # The logic behind the Angular app's components, with no component in it
 │   ├── wardrobe/             # Wardrobe / outfit logic
 │   └── workspace/            # Workspace tab model, deep-link → tab resolution
-├── help/                     # User documentation (Markdown, built to MessagePack)
+├── help/                     # User documentation (Markdown, synced to the database)
 ├── migrations/               # Database migration scripts and migration-only files
 ├── plugins/                  # Plugin source code
 │   └── dist/                 # Each plugin: its source, manifest and built index.js (loaded at runtime)
@@ -85,7 +85,7 @@ quilltap/
 ├── __tests__/                # Jest test files (unit and integration)
 ├── __mocks__/                # Test mocks for auth, providers, etc.
 ├── docs/                     # Documentation (API, deployment, backup guides)
-│   └── developer/features/   # Feature roadmap (with completed/ subdir)
+│   └── developer/features/   # Feature roadmap (with complete/ subdir)
 ├── docker/                   # Docker configuration (entrypoint script)
 ├── first-startup/            # First-startup helper assets
 ├── scripts/                  # Utility scripts (migrations, cleanup, builds)
@@ -378,7 +378,7 @@ Schemas drift fast and there are 30+ tables across these three databases, so the
 - **background_jobs / embedding_status** — Prospero job queue
 - **tfidf_vocabularies** — TF-IDF search vocabularies (memory vectors live on `memories.embedding`)
 - **plugin_configs / instance_settings / migrations_state / migrations_metadata** — instance plumbing
-- **help_docs** — built MessagePack help index
+- **help_docs** — the help pages, synced from `help/` at start-up (`lib/help/help-doc-sync.ts`)
 
 The SQLite database file location depends on platform:
 
