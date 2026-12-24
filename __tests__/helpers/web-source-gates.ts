@@ -202,6 +202,8 @@ export interface OneReader {
   allowedName: string
   patterns: RegExp[]
   instead: string
+  /** Whether `lib/` is read too: the browser runs it, and nothing there may do this either. */
+  readsLib?: true
 }
 
 export const ONE_READERS: OneReader[] = [
@@ -214,8 +216,9 @@ export const ONE_READERS: OneReader[] = [
   {
     what: 'the document title',
     allowedName: 'document-title.service.ts',
-    patterns: [/\bdocument\s*[?!]?\.\s*title\b/, /\.\s*setTitle\s*\(/, /import\s*\{[^}]*\bTitle\b[^}]*\}\s*from\s*['"]@angular\/platform-browser['"]/],
+    patterns: [/(?:^|[^.\w$]|\b(?:window|globalThis|self|this)\s*[?!]?\.\s*)document\s*[?!]?\.\s*title\b/, /\.\s*setTitle\s*\(/, /import\s*\{[^}]*\bTitle\b[^}]*\}\s*from\s*['"]@angular\/platform-browser['"]/],
     instead: 'the workspace has one writer of the title (spec 2 §5.5)',
+    readsLib: true,
   },
   {
     what: 'localStorage',
@@ -228,13 +231,14 @@ export const ONE_READERS: OneReader[] = [
     allowedName: 'workspace-address.ts',
     patterns: [/\.\s*(?:replaceState|pushState)\s*\(/],
     instead: 'the workspace address has one writer (spec 2 §5.5); open a tab or use injectWorkspaceNavigate()',
+    readsLib: true,
   },
 ]
 
 /** `file:line: text` for each match outside the reader's own file, and a line for a second file of that name. */
 export function oneReaderFindings(reader: OneReader, files: readonly { rel: string; text: string }[]): string[] {
   const out: string[] = []
-  const owners = files.filter((file) => file.rel.split('/').pop() === reader.allowedName)
+  const owners = files.filter((file) => file.rel.startsWith('web/src/') && file.rel.split('/').pop() === reader.allowedName)
   if (owners.length > 1) out.push(`${owners.length} files are named ${reader.allowedName}: ${owners.map((f) => f.rel).join(', ')}; there is one`)
   for (const file of files) {
     if (owners.includes(file)) continue

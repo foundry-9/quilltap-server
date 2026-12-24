@@ -11,7 +11,8 @@
  *  - No component styles. No `styles`, `styleUrl`, `styleUrls` or
  *    `templateUrl` on a component (D13).
  *  - One reader each of `window.quilltap`, the document title and
- *    `localStorage`, and one writer of the address bar.
+ *    `localStorage`, and one writer of the address bar. The title and the
+ *    address are looked for in `lib/` too.
  *
  * The pure parts are in `__tests__/helpers/web-source-gates.ts`.
  */
@@ -36,6 +37,7 @@ import {
 
 const WEB_ROOT = 'web/src'
 const webFiles = readSourceFiles({ roots: [WEB_ROOT], extensions: ['.ts'] })
+const libFiles = readSourceFiles({ roots: ['lib'] })
 
 /** Twins that are not copies, each with its reason. */
 const TWIN_ALLOWLIST: Record<string, string> = {}
@@ -142,8 +144,6 @@ describe('browser-safe imports', () => {
 })
 
 describe('no twin of a lib/ module', () => {
-  const libFiles = readSourceFiles({ roots: ['lib'] })
-
   it('no file under web/src/ shares its exported function names with a lib/ module', () => {
     const twins = findTwins(webFiles, libFiles).filter((twin) => !(`${twin.web} ~ ${twin.lib}` in TWIN_ALLOWLIST))
     expect(twins.map((twin) => `${twin.web} exports ${twin.shared.join(', ')}, as ${twin.lib} does: import it from @/lib instead`)).toEqual([])
@@ -190,13 +190,13 @@ describe('no component styles', () => {
 })
 
 describe.each(ONE_READERS)('one reader of $what', (reader) => {
-  it('nothing under web/src/ reads it but its one file', () => {
-    expect(oneReaderFindings(reader, webFiles).map((line) => `${line}\n    ${reader.instead}`)).toEqual([])
+  it(`nothing under web/src/${reader.readsLib ? ' or lib/' : ''} reads it but its one file`, () => {
+    expect(oneReaderFindings(reader, reader.readsLib ? [...webFiles, ...libFiles] : webFiles).map((line) => `${line}\n    ${reader.instead}`)).toEqual([])
   })
 
   const planted: Record<string, string[]> = {
     'shell-bridge.service.ts': ['const bridge = window.quilltap', "if (window['quilltap']) go()", 'const b = (window as unknown as Shell).quilltap', 'globalThis.quilltap?.share(x)'],
-    'document-title.service.ts': ["document.title = 'Home'", 'this.title.setTitle(name)', "import { Title } from '@angular/platform-browser'"],
+    'document-title.service.ts': ["document.title = 'Home'", "this.document.title = name", "window.document.title = 'x'", 'this.title.setTitle(name)', "import { Title } from '@angular/platform-browser'"],
     'persistent-state.ts': ["localStorage.setItem('k', 'v')", "const v = window.localStorage.getItem('k')", "sessionStorage.removeItem('k')"],
     'workspace-address.ts': ["window.history.replaceState(null, '', '/workspace?open=home')", "history.pushState({}, '', href)"],
   }
@@ -204,6 +204,11 @@ describe.each(ONE_READERS)('one reader of $what', (reader) => {
   it.each(planted[reader.allowedName])('catches a planted read: %s', (line) => {
     const elsewhere = [{ rel: 'web/src/app/surfaces/home/view.ts', text: `export function f() {\n  ${line}\n}\n` }]
     expect(oneReaderFindings(reader, elsewhere)).toEqual([`web/src/app/surfaces/home/view.ts:2: ${line}`])
+  })
+
+  it('exempts no file of that name under lib/', () => {
+    const line = planted[reader.allowedName][0]
+    expect(oneReaderFindings(reader, [{ rel: `lib/ui/${reader.allowedName}`, text: `${line}\n` }])).toEqual([`lib/ui/${reader.allowedName}:1: ${line}`])
   })
 
   it('allows it in its own file, ignores a comment, and refuses a second file of that name', () => {
