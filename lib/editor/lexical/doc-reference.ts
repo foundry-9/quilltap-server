@@ -36,6 +36,8 @@ import {
   unescapeDocReferenceDisplay,
 } from '@/lib/chat/parse-doc-references'
 
+import { ANY_ESCAPE_PLACEHOLDER, escapePlaceholder, placeholdersToEscapes } from './markdown-escapes'
+
 export interface DocumentReferencePayload {
   /** The store the document was in when the chip was made; '' when read back from Markdown. */
   mountPointId: string
@@ -173,6 +175,16 @@ export function $isDocumentReferenceDataNode(
 }
 
 /**
+ * The form as an import meets it: the two escapes the bracketed text may hold
+ * are placeholders by then, and any other escape still rules a reference out.
+ */
+const IMPORT_PATTERN_SOURCE = DOC_REFERENCE_PATTERN_SOURCE.replace(
+  String.raw`[^\]\\\n]`,
+  (character) =>
+    `${escapePlaceholder(']')}|${escapePlaceholder('\\')}|(?!${ANY_ESCAPE_PLACEHOLDER})${character}`,
+)
+
+/**
  * The Markdown transformer for `#` document references, bound to the class an
  * editor registered and to the function that makes one.
  *
@@ -194,7 +206,7 @@ export function createDocReferenceTransformer(
       return formatDocReference({ uri: node.getUri(), displayName: node.getDisplayName() })
     },
 
-    importRegExp: new RegExp(DOC_REFERENCE_PATTERN_SOURCE),
+    importRegExp: new RegExp(IMPORT_PATTERN_SOURCE),
     // Typed out by hand (or pasted a character at a time), the closing `)`
     // turns the text into a chip.
     regExp: new RegExp(`${DOC_REFERENCE_PATTERN_SOURCE}$`),
@@ -206,8 +218,8 @@ export function createDocReferenceTransformer(
         // only known to a chip made from the menu.
         mountPointId: '',
         path: '',
-        uri: match[2],
-        displayName: unescapeDocReferenceDisplay(match[1]),
+        uri: placeholdersToEscapes(match[2]),
+        displayName: unescapeDocReferenceDisplay(placeholdersToEscapes(match[1])),
       })
       textNode.replace(reference)
     },

@@ -214,9 +214,10 @@ export const ONE_READERS: OneReader[] = [
     instead: 'ask the shell bridge service (spec 2 §5.5)',
   },
   {
+    // `node.setTitle(` is left alone: a Lexical link node's title (the hover text of a Markdown link), not the document's.
     what: 'the document title',
     allowedName: 'document-title.service.ts',
-    patterns: [/(?:^|[^.\w$]|\b(?:window|globalThis|self|this)\s*[?!]?\.\s*)document\s*[?!]?\.\s*title\b/, /\.\s*setTitle\s*\(/, /import\s*\{[^}]*\bTitle\b[^}]*\}\s*from\s*['"]@angular\/platform-browser['"]/],
+    patterns: [/(?:^|[^.\w$]|\b(?:window|globalThis|self|this)\s*[?!]?\.\s*)document\s*[?!]?\.\s*title\b/, /(?<!\bnode\s*)\.\s*setTitle\s*\(/, /import\s*\{[^}]*\bTitle\b[^}]*\}\s*from\s*['"]@angular\/platform-browser['"]/],
     instead: 'the workspace has one writer of the title (spec 2 §5.5)',
     readsLib: true,
   },

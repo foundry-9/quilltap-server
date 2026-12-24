@@ -223,6 +223,17 @@ describe('a Markdown document', () => {
     expect(pane.element.querySelector('[contenteditable]')!.textContent).toContain('three');
   });
 
+  it.each([
+    ['a.md', 'a Markdown file in its source view'],
+    ['a.txt', 'any other text'],
+    ['a.mmd', 'a diagram'],
+  ])('keeps CRLF line endings when edited in a text area: %s, %s', async (path) => {
+    const pane = await draw(path, 'one\r\ntwo\r\n');
+    if (path === 'a.md') await pane.press('Edit markdown source');
+    typeInto(pane.area()!, 'one\n\ntwo!\n');
+    expect(pane.host.edits.at(-1)!.content).toBe('one\r\n\r\ntwo!\r\n');
+  });
+
   it('shows its frontmatter above the text', async () => {
     const pane = await draw('a.md', AWKWARD);
     const cells = (tag: string) => [...pane.element.querySelectorAll(`.qt-frontmatter-table ${tag}`)].map((cell) => cell.textContent!.trim());
@@ -238,7 +249,7 @@ describe('a Markdown document', () => {
     const reading = () => pane.element.querySelector('[role="region"][aria-label="Document reading view"]');
     await vi.waitFor(() => expect(reading()!.querySelector('h1')?.textContent).toBe('Pears'));
     expect(pane.rich()).toBeUndefined();
-    expect(pane.button('Heading 1 (H1)').disabled).toBe(true);
+    expect(pane.button('Heading 1, H1').disabled).toBe(true);
     expect(pane.button('Edit markdown source').disabled).toBe(false);
 
     pane.host.document.update((document) => ({ ...document, content: '# Plums' }));

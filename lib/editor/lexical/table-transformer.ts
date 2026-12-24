@@ -27,6 +27,8 @@ import {
 } from '@lexical/table'
 import { $createParagraphNode, $createTextNode, $isParagraphNode, type LexicalNode } from 'lexical'
 
+import { placeholdersToEscapes } from './markdown-escapes'
+
 type Alignment = 'left' | 'center' | 'right'
 
 /**
@@ -49,7 +51,7 @@ function splitRow(row: string): string[] {
   // Remove leading/trailing pipe and whitespace
   let trimmed = row.trim()
   if (trimmed.startsWith('|')) trimmed = trimmed.slice(1)
-  if (trimmed.endsWith('|')) trimmed = trimmed.slice(0, -1)
+  if (trimmed.endsWith('|') && !trimmed.endsWith('\\|')) trimmed = trimmed.slice(0, -1)
 
   // Split on unescaped pipes
   const cells: string[] = []
@@ -141,7 +143,7 @@ export const TABLE_TRANSFORMER: MultilineElementTransformer = {
     // Collect all contiguous lines that look like table rows
     const tableLines: string[] = []
     for (let i = startLineIndex; i < lines.length; i++) {
-      const line = lines[i].trim()
+      const line = placeholdersToEscapes(lines[i]).trim()
       if (line.startsWith('|') || (line.includes('|') && tableLines.length > 0)) {
         tableLines.push(line)
       } else {
