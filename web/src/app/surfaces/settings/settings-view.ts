@@ -68,7 +68,7 @@ let nextPageId = 0;
  * narrows the page as you type, a persona row whose chips are lenses over the
  * whole page, and the attention strip. Every card wears its persona's badge.
  * What a card draws inside is `SETTINGS_CARD_VIEWS`
- * (`settings-card-views.ts`), the one place a lane fills a card.
+ * (`settings-card-views.ts`).
  *
  * Addressing: `group`, `section` (a card), `persona`, `q`, and the legacy
  * `tab` and `tab` with `section`, all resolved by `resolveSettingsLink`. The

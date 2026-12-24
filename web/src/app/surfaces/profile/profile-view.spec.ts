@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DataDirInfo, UserProfile } from '@/lib/ui/profile';
 
 import { clearBody, mount, settle } from '../../testing/dom';
+import { imageGenerationDoor } from '../../testing/doors';
 import { configureQueryTestBed, createTestQueryClient, jsonResponse, routedFetch, type RouteAnswer } from '../../testing/query-harness';
 import { ToastService } from '../../ui/toast.service';
 import { AvatarPicker } from '../library/avatar-picker';
@@ -51,7 +52,7 @@ async function open(routes: Record<string, RouteAnswer> = {}) {
   });
   vi.stubGlobal('fetch', fetchImpl);
   configureQueryTestBed(queryClient);
-  const { fixture, element } = mount(ProfileView, [{ provide: ToastService, useValue: toasts }]);
+  const { fixture, element } = mount(ProfileView, [{ provide: ToastService, useValue: toasts }, imageGenerationDoor()]);
   const loading = element.textContent;
   const until = (check: () => void) =>
     vi.waitFor(() => {

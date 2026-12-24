@@ -97,8 +97,6 @@ import { injectQuery } from '@tanstack/angular-query';
       @if (viewed(); as log) {
         <qt-settings-card-part
           part="logViewer"
-          what="The log viewer"
-          dialog
           [inputs]="{ logs: [log] }"
           (said)="viewed.set(null)"
         />

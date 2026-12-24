@@ -18,7 +18,7 @@ A choice is set in `tokens.json` under `choices`, e.g. `"choices": { "density": 
 
 Group id `colors`, 27 tokens.
 
-The semantic colour pairs every component derives from: surfaces, text, actions, status, borders. Each X has an X-foreground meant to read on it. Tailwind maps each to a --color-* utility (app/styles/theme-tokens.css).
+The semantic colour pairs every component derives from: surfaces, text, actions, status, borders. Each X has an X-foreground meant to read on it. Tailwind maps each to a --color-* utility (web/src/styles/theme-tokens.css).
 
 | Token | Type | Default | Dark default | By choice | Visibility | What it is |
 | --- | --- | --- | --- | --- | --- | --- |

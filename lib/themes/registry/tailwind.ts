@@ -1,5 +1,5 @@
 /**
- * Theme token registry — Tailwind's token map (app/styles/theme-tokens.css),
+ * Theme token registry — Tailwind's token map (web/src/styles/theme-tokens.css),
  * read off the registry: `--color-<x>` for every semantic colour,
  * `--radius-sm/md/lg`, `--font-<x>` for the font stacks. A test keeps it equal
  * to the CSS.

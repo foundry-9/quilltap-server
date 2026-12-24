@@ -3,7 +3,7 @@ import { Router } from '@angular/router';
 
 import { openHrefInWorkspace } from '@/lib/ui/workspace-navigation';
 
-import { NewChatDoor, NotPortedNotice } from './doors';
+import { NewChatDoor } from './doors';
 import { isAppRoutePath } from './old-routes';
 import { WorkspaceService } from './workspace.service';
 
@@ -32,15 +32,8 @@ export function injectWorkspaceNavigate(): (href: string) => void {
   };
 }
 
-/**
- * The New Chat dialog's opener for the workspace's own callers (an address, a
- * link): the lane's door when it is ported, else a notice that it is not.
- */
+/** The New Chat dialog's opener for the workspace's own callers (an address, a link). */
 export function injectOpenNewChat(): (options?: Parameters<NewChatDoor['open']>[0]) => void {
-  const door = inject(NewChatDoor, { optional: true });
-  const notPorted = inject(NotPortedNotice);
-  return (options) => {
-    if (door) door.open(options);
-    else notPorted.say('The New Chat dialog');
-  };
+  const door = inject(NewChatDoor);
+  return (options) => door.open(options);
 }

@@ -1,6 +1,5 @@
 /**
- * One modal shell in the Angular app (5.0 port, spec 2 §5.6 and §5.8): the
- * Angular form of `scripts/check-modal-shell.mjs`, with the same three rules.
+ * One modal shell. Three rules:
  *
  *  1. A modal is `qt-modal` or `qt-wizard-modal`. No other component draws an
  *     overlay: an element that writes the class `qt-dialog-overlay`, or both
@@ -26,25 +25,25 @@ import ts from 'typescript'
 import type { GateFile, GateFinding } from './files'
 import { allElements, classesOf, readAngularFile, type MarkupElement } from './templates'
 
-/** The two shells' selectors (spec 2 §5.6). */
+/** The two shells' selectors. */
 export const SHELL_SELECTORS = ['qt-modal', 'qt-wizard-modal'] as const
 
 /** Files allowed to draw a full-screen overlay without the shell, each with its reason. */
 export const OVERLAY_ALLOWLIST = new Map<string, string>([
   [
     'web/src/app/startup/instance-lock-gate.ts',
-    'a blocked state of the whole window, not a dialog: another Quilltap holds the database, there is nothing to dismiss and nothing behind it to return to (React allowlists its twin for the same reason)',
+    'a blocked state of the whole window, not a dialog: another Quilltap holds the database, there is nothing to dismiss and nothing behind it to return to',
   ],
   [
     'web/src/app/startup/version-guard-gate.ts',
-    'a blocked state of the whole window, not a dialog: this Quilltap is older than the database, there is nothing to dismiss and nothing behind it to return to (React allowlists its twin for the same reason)',
+    'a blocked state of the whole window, not a dialog: this Quilltap is older than the database, there is nothing to dismiss and nothing behind it to return to',
   ],
   [
     'web/src/app/surfaces/theme-specimens/specimens/page-specimens.ts',
-    'the specimen gallery: draws the dialog hooks inside a contained stage, never opens one (React allowlists its twin for the same reason)',
+    'the specimen gallery: draws the dialog hooks inside a contained stage, never opens one',
   ],
-  ['web/src/app/surfaces/library/full-screen-image-viewer.ts', 'the picture viewer: window-wide by decision, a different shell (React allowlists its twin)'],
-  ['web/src/app/surfaces/library/image-detail-modal.ts', 'the picture detail viewer: window-wide by decision, a different shell (React allowlists its twin)'],
+  ['web/src/app/surfaces/library/full-screen-image-viewer.ts', 'the picture viewer: window-wide by decision, a different shell'],
+  ['web/src/app/surfaces/library/image-detail-modal.ts', 'the picture detail viewer: window-wide by decision, a different shell'],
 ])
 
 /** Files allowed to name `document.body`, each with the reason it belongs to the whole window. */

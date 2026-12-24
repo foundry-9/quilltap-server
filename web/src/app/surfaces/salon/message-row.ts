@@ -14,7 +14,6 @@ import { HiddenImageTile } from '../../ui/hidden-image-tile';
 import { Icon } from '../../ui/icon';
 import { QuillAnimation } from '../../ui/quill-animation';
 import { ThinkingBlock } from '../../ui/thinking-block';
-import { notPortedSentence } from '../../workspace/doors';
 import { TerminalDialogLauncher } from '../terminal/terminal-dialog-launcher';
 import { TerminalEmbed } from '../terminal/terminal-embed';
 import { DangerCover } from './danger-cover';
@@ -24,7 +23,6 @@ import { MessageBody } from './message-body';
 import { MessageEditor } from './message-editor';
 import { SalonPictures } from './salon-pictures';
 import { SalonSession } from './salon-session';
-import { injectPiecePorted } from './salon-places';
 import { SalonSlot } from './salon-slot';
 
 const NO_MENTIONS: readonly MentionChipData[] = [];
@@ -32,8 +30,8 @@ const NO_MENTIONS: readonly MentionChipData[] = [];
 /**
  * One message in the transcript: the port of `MessageRow`. It draws a
  * character's line, the operator's, an established fact's band, an open Staff
- * announcement and a Courier placeholder. A tool call that stands alone is lane
- * L6's row, and `qt-transcript` draws the folded announcements.
+ * announcement and a Courier placeholder. `qt-transcript` draws a tool
+ * call that stands alone, and the folded announcements.
  *
  * What it knows beyond its message it reads from {@link SalonSession}, so a row
  * is redrawn only by what it shows. Reasoning is display only: it is drawn
@@ -71,11 +69,7 @@ const NO_MENTIONS: readonly MentionChipData[] = [];
       <div class="qt-chat-message-body group">
         @if (message().pendingExternalPrompt) {
           <div class="chat-message qt-chat-message-assistant">
-            @if (courierPorted) {
-              <qt-salon-slot piece="courier" [with]="{ message: message(), characterName: avatar()?.name || 'this character' }" />
-            } @else {
-              {{ notPorted('A turn carried by the Courier') }}
-            }
+            <qt-salon-slot piece="courier" [with]="{ message: message(), characterName: avatar()?.name || 'this character' }" />
           </div>
         } @else {
           @if (message().systemSender && !editing() && !onBoard()) {
@@ -149,11 +143,7 @@ const NO_MENTIONS: readonly MentionChipData[] = [];
                               [class.qt-chat-message-tools-before-prose]="split.parts[$index + 1]?.kind === 'text'"
                             >
                               @for (tool of part.messages; track tool.id) {
-                                @if (toolsPorted) {
-                                  <qt-salon-slot piece="tool-message" [with]="{ message: tool, embedded: true }" />
-                                } @else {
-                                  {{ notPorted("A tool's result") }}
-                                }
+                                <qt-salon-slot piece="tool-message" [with]="{ message: tool, embedded: true }" />
                               }
                             </div>
                           }
@@ -209,11 +199,7 @@ const NO_MENTIONS: readonly MentionChipData[] = [];
               @if (trailingTools().length > 0) {
                 <div class="qt-chat-message-tools">
                   @for (tool of trailingTools(); track tool.id) {
-                    @if (toolsPorted) {
-                      <qt-salon-slot piece="tool-message" [with]="{ message: tool, embedded: true }" />
-                    } @else {
-                      {{ notPorted("A tool's result") }}
-                    }
+                    <qt-salon-slot piece="tool-message" [with]="{ message: tool, embedded: true }" />
                   }
                 </div>
               }
@@ -247,9 +233,6 @@ export class MessageRow {
   protected readonly session = inject(SalonSession);
   protected readonly pictures = inject(SalonPictures);
   protected readonly imagesHidden = inject(IMAGES_HIDDEN);
-  protected readonly notPorted = notPortedSentence;
-  protected readonly toolsPorted = injectPiecePorted('tool-message');
-  protected readonly courierPorted = injectPiecePorted('courier');
   protected readonly noMentions = NO_MENTIONS;
 
   protected readonly role = computed(() => messageRowRole(this.message()));

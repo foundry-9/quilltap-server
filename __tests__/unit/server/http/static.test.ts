@@ -9,7 +9,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { ANGULAR_PAGE_CONTENT_SECURITY_POLICY } from '@/server/http/security-headers'
 import {
   contentTypeOf,
   createStaticHandler,
@@ -39,8 +38,8 @@ beforeAll(async () => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-static-'))
   root = path.join(tmp, 'build')
   write(root, 'index.html', INDEX)
-  write(root, 'main-3F2A9C1B.js', BUNDLE)
-  write(root, 'styles-6LQOHTJQ.css', 'body{}')
+  write(root, 'main-CVINPVJK.js', BUNDLE)
+  write(root, 'styles-4Q2L4AGR.css', 'body{}')
   write(root, 'media/inter-ABCDEFGH.woff2', 'font')
   write(root, 'fonts/Inter-SemiBold.woff2', 'font')
   write(root, 'fonts/copied-ABCDEFGH.js', 'copied from public/')
@@ -65,10 +64,10 @@ describe('scanStaticRoot', () => {
       '/fonts/copied-ABCDEFGH.js',
       '/icon.svg',
       '/index.html',
-      '/main-3F2A9C1B.js',
+      '/main-CVINPVJK.js',
       '/media/inter-ABCDEFGH.woff2',
       '/pdf.worker.mjs',
-      '/styles-6LQOHTJQ.css',
+      '/styles-4Q2L4AGR.css',
     ])
   })
 
@@ -82,21 +81,61 @@ describe('scanStaticRoot', () => {
 })
 
 describe('isHashedBuildFile', () => {
-  it.each(['/main-3F2A9C1B.js', '/chunk-ABCDEFGH.js', '/styles-6LQOHTJQ.css', '/main-3F2A9C1B.js.map', '/media/inter-ABCDEFGH.woff2'])(
-    'takes %s as hashed',
-    (urlPath) => expect(isHashedBuildFile(urlPath)).toBe(true),
-  )
+  // Names from a real `ng build`: the entry bundles, lazy chunks with every
+  // character their hash may hold, and the style sheet's fonts.
+  it.each([
+    '/main-CVINPVJK.js',
+    '/styles-4Q2L4AGR.css',
+    '/chunk-CstcX4c5.js',
+    '/chunk-m1QPJXwM.js',
+    '/chunk-VUoPa-uk.js',
+    '/chunk-r2p_JXVN.js',
+    '/chunk--5jcqDhG.js',
+    '/chunk-0Yug--Hn.js',
+    '/chunk-B26pK76_.js',
+    '/chunk-m1QPJXwM.js.map',
+    '/main-CVINPVJK.js.map',
+    '/media/KaTeX_AMS-Regular-U6PRYMIZ.woff2',
+    '/media/KaTeX_Main-Bold-2GA4IZIN.woff',
+    '/media/KaTeX_Size2-Regular-222HN3GT.ttf',
+  ])('takes %s as hashed', (urlPath) => expect(isHashedBuildFile(urlPath)).toBe(true))
 
-  it.each(['/index.html', '/pdf.worker.mjs', '/icon.svg', '/fonts/Inter-SemiBold.woff2', '/fonts/copied-ABCDEFGH.js', '/main.js', '/main-abcdefgh.js'])(
-    'does not take %s as hashed',
-    (urlPath) => expect(isHashedBuildFile(urlPath)).toBe(false),
-  )
+  it.each([
+    '/index.html',
+    '/3rdpartylicenses.txt',
+    '/pdf.worker.mjs',
+    '/icon.svg',
+    '/quill.svg',
+    '/emoji/emoji-index.v2.json',
+    '/unicode/unicode-index.v1.json',
+    '/schemas/qtap-export.schema.json',
+    '/images/icons/check-circle.svg',
+    '/images/avatars/calliope-avatar.webp',
+    '/fonts/Inter-SemiBold.woff2',
+    '/fonts/copied-ABCDEFGH.js',
+    '/fonts/chunk-m1QPJXwM.js',
+    '/main.js',
+    '/main-abcdefgh.js',
+    '/chunk-short.js',
+    '/chunk-toolong123.js',
+    '/chunk-m1QPJXwM.mjs',
+    '/my-settings.js',
+    '/pdf-ABCDEFGH.js',
+    '/media/picture-of-the-day.webp',
+  ])('does not take %s as hashed', (urlPath) => expect(isHashedBuildFile(urlPath)).toBe(false))
+
+  it('takes no file of public/ as hashed: they are copied to the build under their own names', async () => {
+    const copied = [...(await scanStaticRoot(path.resolve(__dirname, '../../../../public'))).keys()]
+    expect(copied.length).toBeGreaterThan(100)
+    expect(copied).toContain('/pdf.worker.mjs')
+    expect(copied.filter(isHashedBuildFile)).toEqual([])
+  })
 })
 
 describe('contentTypeOf', () => {
   it('knows the build\'s file types and falls back to octet-stream', () => {
     expect(contentTypeOf('index.html')).toBe('text/html; charset=utf-8')
-    expect(contentTypeOf('main-3F2A9C1B.js')).toBe('text/javascript; charset=utf-8')
+    expect(contentTypeOf('main-CVINPVJK.js')).toBe('text/javascript; charset=utf-8')
     expect(contentTypeOf('pdf.worker.MJS')).toBe('text/javascript; charset=utf-8')
     expect(contentTypeOf('icon.svg')).toBe('image/svg+xml')
     expect(contentTypeOf('x.woff2')).toBe('font/woff2')
@@ -110,18 +149,16 @@ describe('the static handler', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
     expect(res.headers.get('cache-control')).toBe(REVALIDATE_STATIC_CACHE_CONTROL)
-    expect(res.headers.get('content-security-policy')).toBe(ANGULAR_PAGE_CONTENT_SECURITY_POLICY)
     expect(res.headers.get('etag')).toMatch(/^W\/"[0-9a-f]+-[0-9a-f]+"$/)
     expect(res.headers.get('content-length')).toBe(String(INDEX.length))
     expect(await res.text()).toBe(INDEX)
   })
 
   it('serves a hashed bundle as immutable', async () => {
-    const res = await get('/main-3F2A9C1B.js')
+    const res = await get('/main-CVINPVJK.js')
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toBe('text/javascript; charset=utf-8')
     expect(res.headers.get('cache-control')).toBe(IMMUTABLE_CACHE_CONTROL)
-    expect(res.headers.get('content-security-policy')).toBe(ANGULAR_PAGE_CONTENT_SECURITY_POLICY)
     expect(await res.text()).toBe(BUNDLE)
   })
 
@@ -132,17 +169,17 @@ describe('the static handler', () => {
   })
 
   it('answers 304 to a matching If-None-Match, with the validators and no body', async () => {
-    const etag = (await get('/main-3F2A9C1B.js')).headers.get('etag') as string
-    const res = await get('/main-3F2A9C1B.js', { headers: { 'If-None-Match': etag } })
+    const etag = (await get('/main-CVINPVJK.js')).headers.get('etag') as string
+    const res = await get('/main-CVINPVJK.js', { headers: { 'If-None-Match': etag } })
     expect(res.status).toBe(304)
     expect(res.headers.get('etag')).toBe(etag)
     expect(res.headers.get('cache-control')).toBe(IMMUTABLE_CACHE_CONTROL)
     expect(await res.text()).toBe('')
-    expect((await get('/main-3F2A9C1B.js', { headers: { 'If-None-Match': 'W/"other"' } })).status).toBe(200)
+    expect((await get('/main-CVINPVJK.js', { headers: { 'If-None-Match': 'W/"other"' } })).status).toBe(200)
   })
 
   it('answers HEAD with the headers and no body', async () => {
-    const res = await get('/main-3F2A9C1B.js', { method: 'HEAD' })
+    const res = await get('/main-CVINPVJK.js', { method: 'HEAD' })
     expect(res.status).toBe(200)
     expect(res.headers.get('content-length')).toBe(String(BUNDLE.length))
     expect(res.body).toBeNull()
@@ -159,13 +196,12 @@ describe('the static handler', () => {
     },
   )
 
-  it.each(['/missing-3F2A9C1B.js', '/fonts/nope.woff2', '/workspace/picture.png', '/favicon.ico'])(
+  it.each(['/chunk-3F2A9C1B.js', '/fonts/nope.woff2', '/workspace/picture.png', '/favicon.ico'])(
     'answers the missing asset %s with 404, never index.html',
     async (asset) => {
       const res = await get(asset)
       expect(res.status).toBe(404)
       expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8')
-      expect(res.headers.get('content-security-policy')).toBe(ANGULAR_PAGE_CONTENT_SECURITY_POLICY)
       expect(await res.text()).toBe('Not Found')
     },
   )
@@ -197,7 +233,7 @@ describe('the static handler', () => {
 
   it('cannot be built over a directory with no index.html', async () => {
     const empty = path.join(tmp, 'empty')
-    write(empty, 'main-3F2A9C1B.js', BUNDLE)
+    write(empty, 'main-CVINPVJK.js', BUNDLE)
     expect(() => createStaticHandler(new Map())).toThrow('no index.html')
     const files = await scanStaticRoot(empty)
     expect(() => createStaticHandler(files)).toThrow('no index.html')

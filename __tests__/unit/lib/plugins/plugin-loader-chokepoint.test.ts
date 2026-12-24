@@ -16,7 +16,7 @@
 
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree';
 
-const SCAN = { roots: ['lib', 'app', 'server', 'components', 'hooks'] };
+const SCAN = { roots: ['lib', 'server', 'web/src'] };
 
 const LOAD_MODULE = 'lib/cli-core/plugins/load-module.ts';
 const LOADER = 'lib/plugins/loader.ts';

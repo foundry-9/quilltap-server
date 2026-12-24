@@ -1,5 +1,5 @@
 /**
- * Self-tests of the Angular markup gates (5.0 port, spec 2 §5.8): each is
+ * Self-tests of the markup gates: each is
  * shown failing on a planted violation and passing on the same markup put
  * right. The rules are tried in-process on source text; then each gate's own
  * entry point is run on a temporary folder holding a violation, so what is
@@ -20,7 +20,7 @@ import type { HookCatalogue } from '@/lib/themes/hooks/types'
 import { a11yNameFindings } from '../../../web/scripts/lib/a11y-names'
 import { modalShellFindings } from '../../../web/scripts/lib/modal-shell'
 import { allElements, attributesOf, classesOf, readAngularFile } from '../../../web/scripts/lib/templates'
-import { hooksMissingFromWeb, lintAngularMarkup } from '../../../web/scripts/lib/theme-hooks'
+import { lintAngularMarkup } from '../../../web/scripts/lib/theme-hooks'
 import { component, runGate, withPlantedFiles } from '../../helpers/web-gate'
 
 const file = (content: string, name = 'web/src/app/planted.ts') => ({ path: name, content })
@@ -121,12 +121,6 @@ describe('theme hooks in Angular markup', () => {
     expect(issues[0].message).toContain('write `qt-tab`')
   })
 
-  it('reports, and does not fail on, a catalogued name the Angular app does not write yet', () => {
-    const partial = component(`<div class="qt-tab" [class.qt-tab-active]="on()"></div>`)
-    expect(hooksMissingFromWeb(catalogue, [file(partial)])).toEqual(['data-tab-kind', 'qt-panel'])
-    expect(lintAngularMarkup(catalogue, [file(partial)])).toEqual([])
-  })
-
   it('the real catalogue has a closed variant list to plant against', () => {
     expect(closedVariantValues(HOOK_CATALOGUE).size).toBeGreaterThan(0)
   })
@@ -140,16 +134,17 @@ describe('theme hooks in Angular markup', () => {
       expect(run.status).toBe(1)
       expect(run.output).toContain(`app/planted.ts:5: \`${attribute}="no-such-value-anywhere"\` is not a catalogued value`)
     })
+    // The folder writes no other hook, so the gate still fails; it has nothing to say about this file.
     withPlantedFiles({ 'planted.ts': good }, (root) => {
-      expect(runGate('scripts/check-theme-hooks.ts', ['--web-root', root]).status).toBe(0)
+      expect(runGate('scripts/check-theme-hooks.ts', ['--web-root', root]).output).not.toContain('planted.ts')
     })
   })
 
-  it('the gate fails on a missing hook once --require-web-hooks is given (C1)', () => {
+  it('the gate fails on a hook the markup no longer writes', () => {
     withPlantedFiles({ 'planted.ts': component('<p>nothing</p>') }, (root) => {
-      const run = runGate('scripts/check-theme-hooks.ts', ['--web-root', root, '--require-web-hooks'])
+      const run = runGate('scripts/check-theme-hooks.ts', ['--web-root', root])
       expect(run.status).toBe(1)
-      expect(run.output).toContain('is not in the Angular markup')
+      expect(run.output).toContain('is no longer in the markup')
     })
   })
 })

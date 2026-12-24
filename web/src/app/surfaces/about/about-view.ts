@@ -251,10 +251,10 @@ export function copyrightYears(currentYear: number): string {
             <span class="font-medium">Runtime:</span> Node.js 24+
           </div>
           <div>
-            <span class="font-medium">Framework:</span> Next.js 16+
+            <span class="font-medium">Framework:</span> Angular 22+
           </div>
           <div>
-            <span class="font-medium">UI:</span> React 19
+            <span class="font-medium">Build:</span> Vite 8+
           </div>
           <div>
             <span class="font-medium">Language:</span> TypeScript 6+
@@ -369,16 +369,16 @@ export function copyrightYears(currentYear: number): string {
           <qt-brand-name /> stands on the shoulders of these excellent open source projects, and is grateful for the view.
         </p>
         <div class="qt-text-primary space-y-2 text-sm">
-          <p><span class="font-medium">Core:</span> React, Next.js, TypeScript, better-sqlite3-multiple-ciphers (SQLite3 Multiple Ciphers, ChaCha20-Poly1305), Zod, Ajv, &#64;tanstack/react-query</p>
-          <p><span class="font-medium">Editor:</span> Lexical (and the &#64;lexical family &mdash; rich-text, markdown, list, code, table, link, history, selection, clipboard, react), Prism</p>
+          <p><span class="font-medium">Core:</span> Angular, RxJS, Vite, TypeScript, better-sqlite3-multiple-ciphers (SQLite3 Multiple Ciphers, ChaCha20-Poly1305), Zod, Ajv, &#64;hono/node-server, &#64;tanstack/angular-query</p>
+          <p><span class="font-medium">Editor:</span> Lexical (and the &#64;lexical family &mdash; rich-text, markdown, list, code, table, link, history, selection, clipboard), ProseMirror, Prism</p>
           <p><span class="font-medium">AI &amp; LLM:</span> OpenAI SDK, Anthropic SDK, Model Context Protocol SDK</p>
-          <p><span class="font-medium">Markdown &amp; Documents:</span> unified, remark-parse, remark-gfm, remark-math, remark-rehype, rehype-stringify, rehype-highlight, rehype-katex, remark-breaks, remark-smartypants, KaTeX, react-markdown, react-syntax-highlighter, mammoth, PDF.js, yaml, jsonrepair</p>
+          <p><span class="font-medium">Markdown &amp; Documents:</span> unified, remark-parse, remark-gfm, remark-math, remark-rehype, rehype-stringify, rehype-highlight, rehype-katex, remark-breaks, remark-smartypants, KaTeX, mammoth, PDF.js, yaml, jsonrepair</p>
           <p><span class="font-medium">Diagrams:</span> Mermaid (with its hand-drawn plugin, &#64;mermaid-js/plugin-hand-drawn), Graphviz (&#64;hpcc-js/wasm-graphviz), svg2roughjs, DOMPurify</p>
-          <p><span class="font-medium">UI &amp; Interaction:</span> Tailwind CSS, dnd-kit, &#64;tanstack/react-virtual, sharp</p>
+          <p><span class="font-medium">UI &amp; Interaction:</span> Tailwind CSS, &#64;tanstack/virtual-core, sharp</p>
           <p><span class="font-medium">Terminals &amp; Realtime:</span> xterm.js, node-pty, ws, croner</p>
           <p><span class="font-medium">Filesystem &amp; Archives:</span> tar, yauzl, semver</p>
           <p><span class="font-medium">Desktop &amp; Infrastructure:</span> Electron, Docker</p>
-          <p><span class="font-medium">Testing:</span> Jest, Testing Library</p>
+          <p><span class="font-medium">Testing:</span> Jest, Vitest, Playwright, axe-core</p>
         </div>
         <p class="qt-text-muted text-sm mt-4">
           Special thanks to <a href="https://github.com/SillyTavern/SillyTavern" target="_blank" rel="noopener noreferrer" class="qt-link">SillyTavern</a> for pioneering this space and inspiring character format compatibility.

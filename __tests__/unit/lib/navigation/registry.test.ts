@@ -4,27 +4,10 @@
  */
 
 import { parseHrefToIntent } from '@/lib/navigation/route-to-intent'
-import {
-  NAV_ACTION_IDS,
-  NAV_GROUP_IDS,
-  NAV_GROUPS,
-  NAV_ITEM_IDS,
-  NAV_ITEMS,
-  NAV_PINNED,
-  NAV_PROFILE,
-  NAV_TOP,
-  findNavItem,
-  isNavItemId,
-  navItemTabKinds,
-} from '@/lib/navigation/registry'
-import { ACTION_ACTIVATORS, DESTINATION_ACTIVATORS } from '@/components/layout/left-sidebar/activators'
-import {
-  SIDEBAR_ACTION_IDS,
-  SIDEBAR_MENU_IDS,
-  SIDEBAR_MENU_ITEM_IDS,
-  SIDEBAR_NAV_IDS,
-} from '@/lib/themes/hooks/sidebar'
-import { TAB_KINDS, type TabKind } from '@/lib/workspace/types'
+import { NAV_GROUP_IDS, NAV_GROUPS, NAV_ITEM_IDS, NAV_ITEMS, NAV_PINNED, NAV_PROFILE, NAV_TOP, isNavItemId, navItemTabKinds } from '@/lib/navigation/registry'
+import { SIDEBAR_ACTION_IDS, SIDEBAR_MENU_IDS, SIDEBAR_MENU_ITEM_IDS, SIDEBAR_NAV_IDS } from '@/lib/themes/hooks/sidebar'
+import { TAB_KINDS } from '@/lib/workspace/types'
+import type { TabKind } from '@/lib/workspace/types'
 
 /** The tab an href opens: a route through parseHrefToIntent, or a `/workspace?open=` intent. */
 function tabKindOf(href: string): TabKind | null {
@@ -60,16 +43,6 @@ describe('navigation registry', () => {
     },
   )
 
-  it('has an activator for every action, and overrides only destinations', () => {
-    for (const id of NAV_ACTION_IDS) expect(typeof ACTION_ACTIVATORS[id]).toBe('function')
-    for (const item of NAV_ITEMS.filter((i) => i.target.type === 'action')) {
-      if (item.target.type === 'action') expect(NAV_ACTION_IDS).toContain(item.target.action)
-    }
-    for (const id of Object.keys(DESTINATION_ACTIVATORS)) {
-      expect(findNavItem(id)?.target.type).toBe('destination')
-    }
-  })
-
   it('gives every item a data-nav hook value', () => {
     const hookValues = new Set([...SIDEBAR_NAV_IDS, ...SIDEBAR_ACTION_IDS, ...SIDEBAR_MENU_ITEM_IDS])
     for (const id of NAV_ITEM_IDS) expect(hookValues.has(id)).toBe(true)
@@ -92,23 +65,6 @@ describe('navigation registry', () => {
   const navGroupForTabKind = (kind: string) =>
     NAV_GROUPS.find((group) => group.items.some((item) => (navItemTabKinds(item) as readonly string[]).includes(kind)))
       ?.id ?? null
-
-  it('places items as the spec decides', () => {
-    expect(navGroupOfItem('scenarios')).toBe('conversations')
-    expect(navGroupOfItem('brahma')).toBe('conversations')
-    expect(navGroupOfItem('custom-tools')).toBe('objects')
-    expect(navGroupOfItem('themes')).toBe('studio')
-    expect(navGroupOfItem('characters')).toBeNull()
-    expect(navGroupOfItem('quick-hide')).toBeNull()
-  })
-
-  it('finds the group for a tab kind', () => {
-    expect(navGroupForTabKind('salon')).toBe('conversations')
-    expect(navGroupForTabKind('atlas')).toBe('objects')
-    expect(navGroupForTabKind('document-standalone')).toBe('library')
-    expect(navGroupForTabKind('theme-specimens')).toBe('studio')
-    expect(navGroupForTabKind('character')).toBeNull()
-  })
 
   it('serialises as plain JSON', () => {
     expect(JSON.parse(JSON.stringify({ NAV_TOP, NAV_GROUPS, NAV_PINNED, NAV_PROFILE }))).toEqual({

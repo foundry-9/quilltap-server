@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 
 import { SALON_LOADERS, type SalonPiece, type SalonPieceInputs } from './salon-places';
 
-/** Draws another lane's piece of the Salon, or nothing until that lane has ported it. */
+/** Draws one of the Salon's pieces by its name, once its chunk has loaded. */
 @Component({
   selector: 'qt-salon-slot',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -26,7 +26,7 @@ export class SalonSlot<Piece extends SalonPiece> {
     effect((onCleanup) => {
       let current = true;
       onCleanup(() => (current = false));
-      void pieces[this.piece()]?.().then((component) => {
+      void pieces[this.piece()]().then((component) => {
         if (current) this.component.set(component);
       });
     });

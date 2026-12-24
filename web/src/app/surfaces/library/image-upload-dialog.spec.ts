@@ -2,12 +2,12 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { clearBody } from '../../testing/dom';
-import { ToastService } from '../../ui/toast.service';
+import { imageGenerationDoor } from '../../testing/doors';
 import { ImageGenerationDoor } from './doors';
 import { ImageUploadDialog } from './image-upload-dialog';
 
 function open(inputs: Record<string, unknown> = {}, door?: ImageGenerationDoor) {
-  if (door) TestBed.configureTestingModule({ providers: [{ provide: ImageGenerationDoor, useValue: door }] });
+  TestBed.configureTestingModule({ providers: [door ? { provide: ImageGenerationDoor, useValue: door } : imageGenerationDoor()] });
   const fixture = TestBed.createComponent(ImageUploadDialog);
   for (const [name, value] of Object.entries({ open: true, ...inputs })) fixture.componentRef.setInput(name, value);
   fixture.detectChanges();
@@ -72,12 +72,5 @@ describe('ImageUploadDialog', () => {
     expect(asked).toHaveBeenCalledWith({ contextType: undefined, contextId: undefined, orientation: 'portrait' });
     answer(['link-1', 'link-2']);
     await vi.waitFor(() => expect(succeeded).toEqual([['link-1', 'link-2']]));
-  });
-
-  it('says so while generating is not ported', () => {
-    open();
-    button('Generate with AI').click();
-    expect(TestBed.inject(ToastService).toasts()[0].message).toContain('The Generate with AI dialog');
-    expect(dialog()).not.toBeNull();
   });
 });

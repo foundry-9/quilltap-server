@@ -16,10 +16,6 @@ export class RoomTurns {
   private readonly session = inject(SalonSession);
   private readonly toasts = inject(ToastService);
 
-  constructor() {
-    this.session.skipTurn = (participantId) => void this.skip(participantId);
-  }
-
   /** A seat the operator plays: their own, or one taken over (the overlay; its `controlledBy` stays `llm`, #672). */
   private played(participantId: string): boolean {
     const seat = this.session.participantsAsBase().find((p) => p.id === participantId);

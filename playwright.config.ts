@@ -2,22 +2,15 @@
  * The end-to-end harness (5.0 port, spec 2 §5.9; row A8). The guide for
  * writing a spec is `web/e2e/README.md`.
  *
- * The same spec files run against both UIs, one Playwright project each:
- *
- *   react          every `*.spec.ts` under web/e2e/, the server started with QUILLTAP_UI=react
- *   angular        the same files, QUILLTAP_UI=angular
- *   a11y-react     every `*.a11y.ts` under web/e2e/ (axe-core, WCAG 2.2 AA), on React
- *   a11y-angular   the same files, on Angular
- *
- * A spec counts as evidence for Angular only once it passes on React (§5.9),
- * so both run, always.
+ *   angular        every `*.spec.ts` under web/e2e/
+ *   a11y-angular   every `*.a11y.ts` under web/e2e/ (axe-core, WCAG 2.2 AA)
  *
  * Nothing here starts a server: each spec file gets its own instance from the
  * fixtures in `web/e2e/support/harness.ts` (a new data directory in the
  * system's temporary folder, the built server on a port the system picks, a
  * local provider stand-in). The tree must be built first:
  *
- *   npm run build        the server, the React pages and the Angular app
+ *   npm run build        the server and the Angular app
  *
  * One worker, files in order: specs run serially (§5.9). Each file's server
  * is its own, so the order of files does not matter; the tests of a file
@@ -26,7 +19,7 @@
 
 import { defineConfig, devices } from '@playwright/test';
 
-import type { HarnessOptions, HarnessWorkerOptions } from './web/e2e/support/harness';
+import type { HarnessOptions } from './web/e2e/support/harness';
 
 const CI = Boolean(process.env.CI);
 
@@ -43,7 +36,7 @@ const browser = {
   ...(chromiumPath ? { launchOptions: { executablePath: chromiumPath } } : {}),
 };
 
-export default defineConfig<HarnessOptions, HarnessWorkerOptions>({
+export default defineConfig<HarnessOptions>({
   testDir: 'web/e2e',
   outputDir: 'test-results/e2e',
   fullyParallel: false,
@@ -72,9 +65,7 @@ export default defineConfig<HarnessOptions, HarnessWorkerOptions>({
     colorScheme: 'light',
   },
   projects: [
-    { name: 'react', testMatch: '**/*.spec.ts', use: { ...browser, ui: 'react' } },
-    { name: 'angular', testMatch: '**/*.spec.ts', use: { ...browser, ui: 'angular' } },
-    { name: 'a11y-react', testMatch: '**/*.a11y.ts', use: { ...browser, ui: 'react' } },
-    { name: 'a11y-angular', testMatch: '**/*.a11y.ts', use: { ...browser, ui: 'angular' } },
+    { name: 'angular', testMatch: '**/*.spec.ts', use: browser },
+    { name: 'a11y-angular', testMatch: '**/*.a11y.ts', use: browser },
   ],
 });

@@ -19,9 +19,9 @@
  * idempotent — the watcher debounces its own embedding-scheduler calls, so
  * firing the same event twice in rapid succession is safe.
  *
- * The emitter is a {@link processSingleton}: Next evaluates this module once
- * per bundle, and a plain module-level emitter gave each route its own copy,
- * so a delete made through an API route reached no listener (the watcher
+ * The emitter is a {@link processSingleton}: this module can be evaluated more
+ * than once in a process, and a plain module-level emitter gave each copy its
+ * own listeners, so a delete made through an API route reached no listener (the watcher
  * subscribes from the startup bundle) and the store's stats were never
  * refreshed (bug 235's shape).
  */

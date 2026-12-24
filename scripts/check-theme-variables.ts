@@ -1,6 +1,6 @@
 /**
- * Lint gate: app/styles/_theme-defaults.css and
- * app/styles/qt-components/_variables.css must be exactly what the theme token
+ * Lint gate: web/src/styles/_theme-defaults.css and
+ * web/src/styles/qt-components/_variables.css must be exactly what the theme token
  * registry (lib/themes/registry/) generates.
  *
  * The file is build output; the registry is where tokens are edited. This

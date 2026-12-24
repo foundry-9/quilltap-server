@@ -17,6 +17,7 @@ import { mount, settle } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient, jsonResponse } from '../../testing/query-harness';
 import { DialogService } from '../../ui/dialog.service';
 import { ToastService } from '../../ui/toast.service';
+import { SALON_LOADERS, type Loader, type SalonLoaders } from './salon-places';
 import { SALON_PROVIDERS, SalonSession } from './salon-session';
 
 export const CHAT_ID = 'chat-1';
@@ -165,6 +166,20 @@ export class BareSalon {
   readonly session = connectSession();
 }
 
+@Component({ selector: 'qt-blank-dialog', changeDetection: ChangeDetectionStrategy.OnPush, template: '' })
+class BlankDialog {}
+
+/** The same loader, whatever is asked for. */
+function always<Name extends string>(load: Loader): Record<Name, Loader> {
+  return new Proxy({} as Record<Name, Loader>, { get: () => load });
+}
+
+/** Pieces whose chunks never come, and dialogs with nothing on them: a spec that is about either provides `SALON_PIECE_PROVIDERS`. */
+const BLANK_LOADERS: SalonLoaders = {
+  pieces: always(() => new Promise(() => undefined)),
+  dialogs: always(() => Promise.resolve(BlankDialog)),
+};
+
 /** Draws `component` (which has a `session`) and waits for the chat to be read. */
 export async function openSalon<T extends { session: SalonSession }>(component: Type<T>, providers: Provider[] = []): Promise<OpenSalon<T>> {
   const toasts = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn(), show: vi.fn(), dismiss: vi.fn() };
@@ -175,6 +190,7 @@ export async function openSalon<T extends { session: SalonSession }>(component: 
     { provide: DataFeedback, useValue: toasts },
     { provide: DialogService, useValue: { confirm } },
     { provide: RealtimeService, useValue: realtime },
+    { provide: SALON_LOADERS, useValue: BLANK_LOADERS },
   ]);
   const { fixture, element } = mount(component, providers);
   const until = (check: () => void) =>

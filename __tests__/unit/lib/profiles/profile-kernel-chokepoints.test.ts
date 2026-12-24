@@ -37,7 +37,7 @@ const NAMES_MODULE = 'lib/profiles/names.ts'
 const NAME_HELPERS = ['normalizeProfileName', 'makeUniqueProfileName'] as const
 
 const productionFiles = () =>
-  readSourceFiles({ roots: ['lib', 'app', 'server', 'components', 'hooks', 'migrations', 'scripts'], extensions: ['.ts', '.tsx', '.mjs', '.js'] })
+  readSourceFiles({ roots: ['lib', 'server', 'web/src', 'migrations', 'scripts'], extensions: ['.ts', '.tsx', '.mjs', '.js'] })
 
 describe('profile kernel chokepoints: the name rule', () => {
   it('the old module is gone', () => {

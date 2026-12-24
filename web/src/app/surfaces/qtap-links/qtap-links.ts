@@ -13,7 +13,6 @@ import {
 import { standaloneDocKey, type DocumentStandaloneTabPayload } from '@/lib/workspace/types';
 
 import { ToastService } from '../../ui/toast.service';
-import { NotPortedNotice } from '../../workspace/doors';
 import { WorkspaceService } from '../../workspace/workspace.service';
 import { ChatDocumentOpener, ChatImageViewer } from './doors';
 
@@ -32,9 +31,8 @@ const NOWHERE: QtapTargetResolution = { exists: false, kind: 'other' };
 export class QtapLinks {
   private readonly workspace = inject(WorkspaceService);
   private readonly toasts = inject(ToastService);
-  private readonly notPorted = inject(NotPortedNotice);
-  private readonly documents = inject(ChatDocumentOpener, { optional: true });
-  private readonly images = inject(ChatImageViewer, { optional: true });
+  private readonly documents = inject(ChatDocumentOpener);
+  private readonly images = inject(ChatImageViewer);
 
   /** One question per target and chat, for the life of the page. */
   private readonly asked = new Map<string, Promise<QtapTargetResolution>>();
@@ -107,19 +105,11 @@ export class QtapLinks {
   }
 
   private openImage(chatId: string, parts: QtapUriParts, href: string): void {
-    if (!this.images) {
-      this.notPorted.say('The image viewer');
-      return;
-    }
     this.images.open({ src: buildQtapTargetUrl(chatId, parts), filename: basename(parts.path) || href });
   }
 
   private async openInChat(chatId: string, parts: QtapUriParts, resolution: QtapTargetResolution): Promise<void> {
     this.workspace.openTab('salon', { chatId }, { focus: true });
-    if (!this.documents) {
-      this.notPorted.say('Document Mode');
-      return;
-    }
     try {
       await this.documents.open(chatId, {
         filePath: parts.path,

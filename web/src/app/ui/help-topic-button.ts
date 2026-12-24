@@ -4,8 +4,8 @@ import { Icon } from './icon';
 
 /**
  * The door from a help button to the Help dialog. The dialog belongs to the
- * help chat (lane L31), which provides this class at the app's root once it is
- * ported; there is no default provider. Where nothing provides it (a spec, a
+ * help chat, which provides this class at the app's root (`app.config.ts`);
+ * there is no default provider. Where nothing provides it (a spec, a
  * page with no help), `qt-help-topic-button` draws nothing, as React's button
  * does outside its help provider.
  */

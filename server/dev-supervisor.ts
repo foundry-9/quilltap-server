@@ -23,7 +23,7 @@
  *   not start): then this process waits for the next change to a listed file
  *   and tries again. A change to any other file does not wake it.
  * - **The Angular dev server** (`ng serve`, `server/dev-angular.ts`) is this
- *   process's other child, unless `QUILLTAP_UI` is `react`. It is started once,
+ *   process's other child. It is started once,
  *   before the first server, and keeps running while the server restarts; it
  *   stops when `npm run dev` ends, however that comes about. When something
  *   already answers at its address, that is used and none is started. Its
@@ -34,7 +34,7 @@
  *
  * This process loads nothing from `lib/` but the pure `process/withheld-env.ts`:
  * what it imports is the copy it keeps for its whole life. A change to this file itself, to `server/dev-restart.ts`,
- * `server/dev-angular.ts` or `server/ui-choice.ts`, or to `angular.json`, needs
+ * `server/dev-angular.ts` or `server/ng-dev-url.ts`, or to `angular.json`, needs
  * a manual restart.
  */
 
@@ -47,7 +47,7 @@ import { loadEnvConfig } from '@next/env';
 
 import { isAnswering, nodeProblem, ngLineForTerminal, planAngularDev, startAngularDevServer, type AngularDevServer } from './dev-angular';
 import { DEV_RESTART_FILES, decideOnServerExit } from './dev-restart';
-import { NG_DEV_PID_VARIABLE, NG_DEV_PROBLEM_VARIABLE, quilltapDevUrl } from './ui-choice';
+import { NG_DEV_PID_VARIABLE, NG_DEV_PROBLEM_VARIABLE, quilltapDevUrl } from './ng-dev-url';
 
 const ROOT = process.cwd();
 const DEV_ENTRY = path.join(ROOT, 'server', 'dev.mts');
@@ -105,7 +105,7 @@ function angularCliNodeRange(): string | undefined {
   }
 }
 
-/** Starts `ng serve` when the UI is Angular and nothing answers at its address yet. */
+/** Starts `ng serve` when nothing answers at its address yet. */
 async function startAngular(): Promise<void> {
   const plan = planAngularDev(serverEnvironment());
   if (plan.kind === 'none') return;

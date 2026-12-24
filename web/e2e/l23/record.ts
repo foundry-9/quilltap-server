@@ -1,11 +1,11 @@
 /**
- * What React shows, on record (5.0 port, lane L23). `react-record.json` holds
- * the accessible outline of each settings card, and of each of its dialogs and
- * unfolded states, as the React UI draws it; both UIs are held to it, so every
- * word, control, name and state is compared at once.
+ * What the settings cards show, on record (5.0 port, lane L23).
+ * `cards-record.json` holds the accessible outline of each card, and of each of
+ * its dialogs and unfolded states, so every word, control, name and state is
+ * compared at once. It was taken from the React UI; the Angular one matched it.
  *
- * To take the record again after a change to a React card:
- *   L23_RECORD=1 npx playwright test web/e2e/l23 --project=react
+ * To take the record again after a change to a card (read the difference):
+ *   L23_RECORD=1 npx playwright test web/e2e/l23 --project=angular
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -13,16 +13,16 @@ import { join } from 'node:path';
 
 import type { Locator, Page } from '@playwright/test';
 
-import { expect, type Ui } from '../support/harness';
+import { expect } from '../support/harness';
 
-const RECORD = join(__dirname, 'react-record.json');
+const RECORD = join(__dirname, 'cards-record.json');
 const RECORDING = process.env.L23_RECORD === '1';
 
-/** Pieces of a card another lane ports, so the Angular page has none yet; and what differs from one run to the next. */
+/** Left out of an outline: the help buttons, which every card with a help page has. */
 const LEFT_OUT: readonly RegExp[] = [
-  // Lane L31's help buttons.
   /^\s*- '?button "Help: /,
 ];
+/** What differs from one run to the next, and what stands for it. */
 const STAND_INS: readonly (readonly [RegExp, string])[] = [
   [/[A-Z][a-z]{2} \d{1,2}(, \d{4})?,? \d{1,2}:\d{2}(:\d{2})?\s[AP]M/g, '<date>'],
   [/\d{1,2}\/\d{1,2}\/\d{4}(, \d{1,2}:\d{2}(:\d{2})?\s[AP]M)?/g, '<date>'],
@@ -50,9 +50,9 @@ function read(): Record<string, string[]> {
   return existsSync(RECORD) ? (JSON.parse(readFileSync(RECORD, 'utf8')) as Record<string, string[]>) : {};
 }
 
-/** Hold `target` to what React showed under `name`; on React, with `L23_RECORD=1`, take the record instead. */
-export async function asRecorded(ui: Ui, target: Locator, name: string, slice?: Slice): Promise<void> {
-  if (RECORDING && ui === 'react') {
+/** Hold `target` to what is on record under `name`; with `L23_RECORD=1`, take the record instead. */
+export async function asRecorded(target: Locator, name: string, slice?: Slice): Promise<void> {
+  if (RECORDING) {
     // Two readings alike, and neither a "Loading…": the card is as it will stay.
     let last = await outline(target, slice);
     await expect
@@ -68,14 +68,14 @@ export async function asRecorded(ui: Ui, target: Locator, name: string, slice?: 
     writeFileSync(RECORD, `${JSON.stringify(sorted, null, 1)}\n`);
   } else {
     const wanted = read()[name];
-    if (!wanted) throw new Error(`No record of "${name}": take one with L23_RECORD=1 on the react project`);
+    if (!wanted) throw new Error(`No record of "${name}": take one with L23_RECORD=1`);
     await expect.poll(() => outline(target, slice), { message: name, timeout: 10_000 }).toEqual(wanted);
   }
   // A picture of each, for a person to compare: L23_SHOTS=<folder>.
   const shots = process.env.L23_SHOTS;
   if (shots) {
-    mkdirSync(join(shots, ui), { recursive: true });
-    await target.screenshot({ path: join(shots, ui, `${name.replace(/[^\w-]+/g, '-')}.png`) });
+    mkdirSync(shots, { recursive: true });
+    await target.screenshot({ path: join(shots, `${name.replace(/[^\w-]+/g, '-')}.png`) });
   }
 }
 

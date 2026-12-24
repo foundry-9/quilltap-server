@@ -55,7 +55,7 @@ const NOT_ABOUT_THE_APPLICATION: Record<string, string> = {
 }
 
 const testFiles = readSourceFiles({
-  roots: ['__tests__', 'lib', 'app', 'server', 'components', 'hooks', 'packages', 'plugins', 'scripts', 'migrations'],
+  roots: ['__tests__', 'lib', 'server', 'web/src', 'packages', 'plugins', 'scripts', 'migrations'],
   extensions: ['.ts', '.tsx', '.js', '.jsx'],
   includeTests: true,
 })
@@ -102,7 +102,7 @@ describe('every test file runs application code', () => {
     expect(reachesTheApplication(`const { run } = require('../../../packages/quilltap/lib/run')`)).toBe(true)
     expect(reachesTheApplication(`import { buildSlashCommands } from '..'`)).toBe(true)
     expect(reachesTheApplication(`import type { Plugin } from '@quilltap/plugin-sdk'`)).toBe(true)
-    expect(reachesTheApplication(`const config = require(path.join(__dirname, '..', 'next.config.js'))`)).toBe(true)
+    expect(reachesTheApplication(`const config = require(path.join(__dirname, '..', 'vite.config.mts'))`)).toBe(true)
   })
 })
 

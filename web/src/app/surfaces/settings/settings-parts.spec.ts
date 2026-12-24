@@ -16,11 +16,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('every row of the card map names a registered card and loads', async () => {
-  const ids = new Set(SETTINGS_CARDS.map((card) => card.id));
+it('every registered card has a row in the card map, and no other is there; each loads', async () => {
+  expect(Object.keys(SETTINGS_CARD_VIEWS).sort()).toEqual(SETTINGS_CARDS.map((card) => card.id).sort());
   for (const [id, load] of Object.entries(SETTINGS_CARD_VIEWS)) {
-    expect(ids.has(id), id).toBe(true);
-    expect(typeof (await load!()), id).toBe('function');
+    expect(typeof (await load()), id).toBe('function');
   }
 });
 

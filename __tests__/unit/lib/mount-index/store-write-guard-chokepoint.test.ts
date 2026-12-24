@@ -119,7 +119,7 @@ describe('the writers\' guard', () => {
   })
 
   it('only the sanctioned writers may write to a disabled store', () => {
-    const files = readSourceFiles({ roots: ['lib', 'app', 'server', 'migrations'] })
+    const files = readSourceFiles({ roots: ['lib', 'server', 'migrations'] })
     expect(files.length).toBeGreaterThan(100)
 
     const claimants = files
@@ -131,7 +131,7 @@ describe('the writers\' guard', () => {
   })
 
   it('no route passes the bypass at all', () => {
-    const offenders = readSourceFiles({ roots: ['app', 'server'] })
+    const offenders = readSourceFiles({ roots: ['server'] })
       .filter(({ text }) => /\ballowDisabled(Store)?\b/.test(code(text)))
       .map(({ rel }) => rel)
     expect(offenders).toEqual([])

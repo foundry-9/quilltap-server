@@ -1,12 +1,17 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
-    "app/**/*.{ts,tsx}",
+    "web/src/main.ts",
+    "web/src/**/*.spec.ts",
+    "web/src/test-setup.ts",
+    "web/vitest.config.ts",
+    "web/scripts/*.ts",
+    "web/e2e/**/*.ts",
+    "playwright.config.ts",
     "scripts/*.ts",
     "migrations/*.ts",
     "jest.integration.config.ts",
     "jest.integration.setup.ts",
-    "jest.setup.dom.ts",
     "lib/database/index.ts",
     "lib/cli-core/index.ts",
     "server/main.ts",
@@ -19,19 +24,20 @@
     "scripts/theme-probe/run.ts"
   ],
   "project": [
-    "**/*.{ts,tsx}",
+    "**/*.ts",
     "!packages/**",
     "!plugins/**"
   ],
   "ignore": [
     "packages/**",
     "lib/background-jobs/child/child-entry.ts",
-    "__tests__/helpers/lexicalPluginHarness.tsx",
     "**/*.d.ts"
   ],
   "ignoreDependencies": [
     "@types/*",
-    "better-sqlite3-multiple-ciphers"
+    "better-sqlite3-multiple-ciphers",
+    "tslib",
+    "rxjs"
   ],
   "ignoreBinaries": [
     "tasklist"

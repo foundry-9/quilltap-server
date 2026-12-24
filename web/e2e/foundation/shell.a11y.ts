@@ -13,7 +13,7 @@ import type { Page } from '@playwright/test';
 import { audit, type KnownFinding } from '../support/axe';
 import { expect, test } from '../support/harness';
 
-/** Nothing known: every state here passes on both UIs. */
+/** Nothing known: every state here passes. */
 const KNOWN: readonly KnownFinding[] = [];
 
 const PHONE = { width: 420, height: 800 };
@@ -25,40 +25,40 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true');
 });
 
-test('the shell at rest and with tabs open', async ({ page, ui }) => {
-  await audit(page, ui, 'the workspace at rest', KNOWN);
+test('the shell at rest and with tabs open', async ({ page }) => {
+  await audit(page, 'the workspace at rest', KNOWN);
 
   await rail(page).getByRole('link', { name: 'Settings' }).click();
   await expect(page.getByRole('tab', { name: 'Settings · The Foundry' })).toHaveAttribute('aria-selected', 'true');
-  await audit(page, ui, 'a second tab open', KNOWN);
+  await audit(page, 'a second tab open', KNOWN);
 
   await page.keyboard.press('ControlOrMeta+Alt+Backslash');
   await expect(page.getByRole('tablist')).toHaveCount(2);
-  await audit(page, ui, 'the workspace split', KNOWN);
+  await audit(page, 'the workspace split', KNOWN);
 });
 
-test('the rail: a group menu, the profile menu and a panel', async ({ page, ui }) => {
+test('the rail: a group menu, the profile menu and a panel', async ({ page }) => {
   await rail(page).getByRole('button', { name: 'Conversations' }).click();
   await expect(page.getByRole('menu').getByRole('menuitem').first()).toBeVisible();
-  await audit(page, ui, "a group's menu open", KNOWN);
+  await audit(page, "a group's menu open", KNOWN);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menu')).toBeHidden();
 
   await rail(page).getByRole('button', { name: 'Profile menu' }).click();
   await expect(page.getByRole('menu').getByRole('menuitem').first()).toBeVisible();
-  await audit(page, ui, 'the profile menu open', KNOWN);
+  await audit(page, 'the profile menu open', KNOWN);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menu')).toBeHidden();
 
   await rail(page).getByRole('button', { name: 'Quick-hide' }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
-  await audit(page, ui, 'a panel open', KNOWN);
+  await audit(page, 'a panel open', KNOWN);
 });
 
-test('the shortcut dialog and search results', async ({ page, ui }) => {
+test('the shortcut dialog and search results', async ({ page }) => {
   await page.keyboard.press('Shift+?');
   await expect(page.getByRole('dialog')).toBeVisible();
-  await audit(page, ui, 'the shortcut dialog open', KNOWN);
+  await audit(page, 'the shortcut dialog open', KNOWN);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toBeHidden();
 
@@ -67,20 +67,20 @@ test('the shortcut dialog and search results', async ({ page, ui }) => {
   await expect(search).toBeFocused();
   await search.fill('zzzz');
   await expect(page.getByText('No results found')).toBeVisible();
-  await audit(page, ui, 'search with no results', KNOWN);
+  await audit(page, 'search with no results', KNOWN);
 });
 
-test('at a phone width: the drawer shut, open, and under a group sheet', async ({ page, ui }) => {
+test('at a phone width: the drawer shut, open, and under a group sheet', async ({ page }) => {
   await page.setViewportSize(PHONE);
   const drawer = page.locator('.qt-left-sidebar');
   await expect(drawer).toHaveAttribute('data-drawer', 'closed');
-  await audit(page, ui, 'narrow: the drawer shut', KNOWN);
+  await audit(page, 'narrow: the drawer shut', KNOWN);
 
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await expect(drawer).toHaveAttribute('data-drawer', 'open');
-  await audit(page, ui, 'narrow: the drawer open', KNOWN);
+  await audit(page, 'narrow: the drawer open', KNOWN);
 
   await drawer.getByRole('button', { name: 'Library' }).click();
   await expect(page.getByRole('menu').getByRole('menuitem').first()).toBeVisible();
-  await audit(page, ui, "narrow: a group's sheet over the drawer", KNOWN);
+  await audit(page, "narrow: a group's sheet over the drawer", KNOWN);
 });

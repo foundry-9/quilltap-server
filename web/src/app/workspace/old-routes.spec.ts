@@ -1,7 +1,7 @@
 import { parseWorkspaceIntent } from '@/lib/navigation/workspace-address';
 
 import { HOME_ADDRESS, isAppRoutePath, oldRouteWorkspaceAddress } from './old-routes';
-import { OLD_ROUTE_PATHS } from './old-routes.generated';
+import { OLD_ROUTE_PATHS } from './old-route-paths';
 
 /** What the workspace would open for an old address. */
 function intentOf(href: string) {
@@ -86,7 +86,7 @@ describe('old addresses', () => {
     expect(oldRouteWorkspaceAddress('/no-such-page')).toBe(HOME_ADDRESS);
   });
 
-  it('resolves every kept address in the generated table to a tab or the New Chat dialog', () => {
+  it('resolves every kept address in the table to a tab or the New Chat dialog', () => {
     for (const pattern of OLD_ROUTE_PATHS) {
       const href = `/${pattern.replace(/:[^/]+/g, 'some-id')}`;
       expect(intentOf(href), href).not.toBeNull();

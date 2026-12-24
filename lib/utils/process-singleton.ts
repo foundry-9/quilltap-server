@@ -2,10 +2,9 @@
  * Process-wide singletons that survive module duplication.
  *
  * One source module may be evaluated several times in a single Node
- * process: the server's own copy (`server/main.ts`: start-up, the job
- * dispatcher and its host-RPC handlers, the API routes) and Next's page
- * bundles each get their own, and the development server re-evaluates a
- * changed module. A module-level `const cache = new
+ * process: the development server re-evaluates a changed module while
+ * `server/main.ts` keeps the copy it started with, and a CLI bundle loaded in
+ * the process holds its own. A module-level `const cache = new
  * Map()` is therefore one cache *per copy*, and a write or invalidation made
  * through one copy is invisible to the others (bug 235: the dispatcher dropped
  * its copy of a character's vector cache after a reindex while chat recall

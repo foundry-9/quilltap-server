@@ -52,14 +52,9 @@ describe('clientUuid', () => {
   })
 })
 
-/** Browser code: the React UI, the workspace model, and the Angular app (`web/src/`; 5.0 port, spec 2 §5.8). */
+/** Browser code: the Angular app, and what `lib/` keeps for it. */
 const CLIENT_PATHS = [
-  'app/*.ts',
-  'app/*.tsx',
-  'components/*.ts',
-  'components/*.tsx',
-  'hooks/*.ts',
-  'hooks/*.tsx',
+  'lib/ui/*.ts',
   'lib/workspace/*.ts',
   'web/src/*.ts',
 ]

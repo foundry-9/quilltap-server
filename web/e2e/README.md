@@ -1,8 +1,8 @@
 # The end-to-end harness
 
-Browser specs that run against a built Quilltap server, once with the React app and once with the Angular app. They are the 5.0 port's evidence that a ported surface behaves as the React one does (spec 2, [§5.9](../../docs/developer/features/v5-0-angular.md)): a spec counts for Angular only once it passes on React, so every spec runs on both.
+Browser specs that run against a built Quilltap server. They came with the 5.0 port (spec 2, [§5.9](../../docs/developer/features/v5-0-angular.md)), where each passed on the React app first.
 
-- `support/harness.ts` is the one import for a spec: `test`, `expect` and the declarations.
+- `support/harness.ts` is the one import for a spec: `test` and `expect`.
 - `support/instance.ts` starts an instance; `support/egress.ts` (with `egress-guard.mjs`) keeps what it sends on this machine; `support/provider-stand-in.ts` is the model provider it talks to; `support/axe.ts` is the accessibility audit.
 - `foundation/` holds row A8's specs (first run, unlock, tabs, spacing, the block on outside connections) and audits. A lane puts its own in `web/e2e/<lane>/` (`web/e2e/L7/…`).
 - The Playwright configuration is `playwright.config.ts` at the repository root.
@@ -15,7 +15,7 @@ The harness starts the **built** server, so build first. It tells you which comm
 npm run build
 ```
 
-`npm run build` makes the server, the React pages and the Angular app (a few minutes). The Angular project needs only the server and the Angular app, so when you are working on Angular alone, `npm run build:server && npm run build:web` (seconds) is enough for it. Rebuild after changing application code; a change to a spec needs no rebuild.
+`npm run build` makes the plugins, the server and the Angular app; `npm run build:server && npm run build:web` is enough when no plugin changed. Rebuild after changing application code; a change to a spec needs no rebuild.
 
 The browser is Playwright's own Chromium. Install it once per machine:
 
@@ -30,21 +30,19 @@ npx playwright test --project=angular
 ```
 
 ```bash
-npx playwright test --project=react web/e2e/foundation/tabs.spec.ts
+npx playwright test --project=angular web/e2e/foundation/tabs.spec.ts
 ```
 
 ```bash
 npx playwright test --project=angular -g "closing the last tab"
 ```
 
-| Project | Files | UI |
-|---|---|---|
-| `react` | every `*.spec.ts` | `QUILLTAP_UI=react` |
-| `angular` | the same files | `QUILLTAP_UI=angular` |
-| `a11y-react` | every `*.a11y.ts` | React |
-| `a11y-angular` | the same files | Angular |
+| Project | Files |
+|---|---|
+| `angular` | every `*.spec.ts` |
+| `a11y-angular` | every `*.a11y.ts` |
 
-`npm run test:e2e` runs all four. Add `--headed` to watch, `--trace on` to record a trace, `--debug` to step. A failure leaves a screenshot, the page's console (`browser-console.txt`) and the server's output (`server-output.txt`) under `test-results/e2e/`; CI adds a trace and uploads the folder as the `e2e-react` or `e2e-angular` artifact (`npx playwright show-trace <trace.zip>` opens one).
+`npm run test:e2e` runs both. Add `--headed` to watch, `--trace on` to record a trace, `--debug` to step. A failure leaves a screenshot, the page's console (`browser-console.txt`) and the server's output (`server-output.txt`) under `test-results/e2e/`; CI adds a trace and uploads the folder as an `e2e-<shard>` artifact (`npx playwright show-trace <trace.zip>` opens one).
 
 If the machine has a Chromium but not the build this Playwright version wants, name it: `QUILLTAP_E2E_CHROMIUM=/path/to/chrome`.
 
@@ -63,7 +61,6 @@ test('the rail opens the Characters tab', async ({ page }) => {
 - **`page`**: Playwright's page. A relative address goes to the instance.
 - **`instance`**: the Quilltap instance under test. `instance.api(path, { method, body, expect })` calls its API from Node (to arrange data, or to check what a screen saved); `instance.lock()` and `instance.unlock()`; `instance.passphrase`; `instance.baseUrl`; `instance.dataDir`; `instance.outside` ([below](#nothing-leaves-the-machine)).
 - **`provider`**: the provider stand-in (below).
-- **`ui`**: `'react'` or `'angular'`, for the rare step that must know.
 
 **Every spec file gets its own instance**: a new data folder in the system's temporary folder, the built server on a free port, its own stand-in. It is deleted when the file is done. Nothing ever touches a real instance, and the server sees none of your shell's environment.
 
@@ -76,7 +73,7 @@ Each project runs one file at a time (one worker). Starting an instance takes ab
 
 A spec selects by **role and accessible name** (`getByRole`, `getByLabel`, `getByText`), and where that cannot say it, by a **hook in the theme catalogue** (`lib/themes/hooks/`, listed in [THEME_HOOKS.md](../../docs/developer/THEME_HOOKS.md)): `page.locator('.qt-tab-close')`. Nothing else: no element names (`qt-modal`, `button`), no ids, no utility classes, no test ids, no XPath. `npm run lint` checks every selector (`web/scripts/check-e2e-selectors.ts`).
 
-If something cannot be found that way in one UI, **that is a finding to report**, not a reason to add markup: React takes no new hook (decision D16), and Angular takes only what the catalogue names.
+If something cannot be found that way, **that is a finding to report**, not a reason to add a hook the catalogue does not name.
 
 ## Waiting
 
@@ -106,7 +103,7 @@ The server tried to leave the machine, and was refused:
   - api.x.ai:443 (connect, from main.mjs)
 ```
 
-`main.mjs` is the server and `child-entry.mjs` the job child. The server works in the background, so an attempt can come from something an earlier test of the file set up. One made after a file's last test fails the next file's first test, or the run, and the message names the file it belongs to. In a test that is expected to fail (`notPortedYet`), the attempt is reported by the next check instead.
+`main.mjs` is the server and `child-entry.mjs` the job child. The server works in the background, so an attempt can come from something an earlier test of the file set up. One made after a file's last test fails the next file's first test, or the run, and the message names the file it belongs to. In a test that is expected to fail, the attempt is reported by the next check instead.
 
 To set up a provider that stays here:
 
@@ -148,36 +145,9 @@ test('a turn shows the reply', async ({ page, provider }) => {
 
 The server makes other model calls of its own (titles, memory, and so on). They go to the same stand-in and get the same kind of reply; filter `provider.chatRequests` if a spec counts turns.
 
-## A surface one UI does not have yet
-
-A spec for a surface must pass on React first. Until the lane's port lands, it cannot pass on Angular, and it says so in one line:
-
-```ts
-import { expect, notPortedYet, test } from '../support/harness';
-
-notPortedYet('L7', 'the character list');
-
-test('the list shows every character', async ({ page }) => { … });
-```
-
-The tests still run on Angular and **must fail** there. When the surface arrives they pass, Playwright reports "Expected to fail, but passed", and the run is red until the line is deleted. So a declaration cannot outlive its reason. Inside a `test.describe` it covers that block; at the top of a file, the file.
-
-Two relatives, both rare:
-
-- `notPortedYetStep(ui, 'L7', 'what', step)` runs one step on React only, for a flow whose Angular form is shorter until a lane ports the rest (first run's provider step was one until L25 ported the wizard). Use it only for a step the flow cannot finish without, so the spec breaks on Angular when the longer form arrives.
-- `recordedDifference('where it is recorded')` skips the tests on React, for something Angular does and React, by a written decision, does not. Such a spec is no evidence of parity.
-
-To list them all:
-
-```bash
-grep -rn "notPortedYet\|recordedDifference(" web/e2e
-```
-
-A lane's pull request deletes the `notPortedYet` lines for its surface. If the two UIs behave differently and no decision says they should, do not paper over it in the spec: report it.
-
 ## Accessibility audits
 
-A file named `*.a11y.ts` belongs to the `a11y-*` projects. It walks to each state a spec of the surface visits and audits the page with axe-core, with the WCAG 2.2 AA tags:
+A file named `*.a11y.ts` belongs to the `a11y-angular` project. It walks to each state a spec of the surface visits and audits the page with axe-core, with the WCAG 2.2 AA tags:
 
 ```ts
 import { audit, type KnownFinding } from '../support/axe';
@@ -185,17 +155,17 @@ import { expect, test } from '../support/harness';
 
 const KNOWN: readonly KnownFinding[] = [];
 
-test('the character list passes axe', async ({ page, ui }) => {
+test('the character list passes axe', async ({ page }) => {
   await page.goto('/workspace?open=aurora');
   await expect(page.getByRole('heading', { name: 'Characters' })).toBeVisible();
-  await audit(page, ui, 'the character list at rest', KNOWN);
+  await audit(page, 'the character list at rest', KNOWN);
 });
 ```
 
-`audit` waits for animations to finish, then fails (printing axe's own account of each failure, such as the contrast ratio and colours) on any violation the file's `KNOWN` table does not list, **and** on a row of the table it no longer finds (so a fix is red until its row is deleted). A row names the state (its label, or a pattern for a finding that shows in several states), the UI (`'react'`, `'angular'` or `'both'`), the axe rule, a pattern for the element, and the reason it is still there. Audit each state that looks different: at rest, each menu and dialog open, an error showing, a narrow window. A new finding is fixed, or reported; it goes in `KNOWN` only with a reason and an owner.
+`audit` waits for animations to finish, then fails (printing axe's own account of each failure, such as the contrast ratio and colours) on any violation the file's `KNOWN` table does not list, **and** on a row of the table it no longer finds (so a fix is red until its row is deleted). A row names the state (its label, or a pattern for a finding that shows in several states), the axe rule, a pattern for the element, and the reason it is still there. Audit each state that looks different: at rest, each menu and dialog open, an error showing, a narrow window. A new finding is fixed, or reported; it goes in `KNOWN` only with a reason and an owner.
 
-The audits of `foundation/` cover start-up, the workspace shell and (Angular only) the development gallery.
+The audits of `foundation/` cover start-up, the workspace shell and the development gallery.
 
 ## In CI
 
-The `End to end` job of `.github/workflows/ci.yml` runs on every pull request that is not docs-only: two runners, one per UI, each building what its UI needs, installing Chromium, then running that UI's specs and audits with one worker. Its result is a row of the CI Summary, so a pull request cannot go green without it.
+The `End to end` job of `.github/workflows/ci.yml` runs on every pull request that is not docs-only: five runners, each building the server and the Angular app, installing Chromium, then running a fifth of the specs and audits with one worker. Its result is a row of the CI Summary, so a pull request cannot go green without it.

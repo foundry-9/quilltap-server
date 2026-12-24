@@ -1,5 +1,5 @@
 /**
- * The server's start order (`server/start.ts`): Next prepares, start-up runs,
+ * The server's start order (`server/start.ts`): the pages are prepared, start-up runs,
  * the upgrade paths are claimed, the listener opens, each after the one
  * before has finished. A start-up that must not serve (a rejection, or an exit
  * from inside its phase, which never resolves) leaves the listener closed; a
@@ -15,8 +15,8 @@ import type { StartupPhase } from '@/lib/startup/phases/types'
 function recordingSteps(runStartup: ServerStartSteps['runStartup']) {
   const calls: string[] = []
   const steps: ServerStartSteps = {
-    prepareNext: jest.fn(async () => {
-      calls.push('prepareNext')
+    preparePages: jest.fn(async () => {
+      calls.push('preparePages')
     }),
     runStartup: jest.fn(async () => {
       calls.push('runStartup:begin')
@@ -40,7 +40,7 @@ async function settle(): Promise<void> {
 }
 
 describe('startServer', () => {
-  it('prepares Next, runs start-up to its end, then claims the upgrades and listens', async () => {
+  it('prepares the pages, runs start-up to its end, then claims the upgrades and listens', async () => {
     let finishStartup: () => void = () => undefined
     const { calls, steps } = recordingSteps(
       () => new Promise<void>((resolve) => { finishStartup = resolve }),
@@ -49,18 +49,18 @@ describe('startServer', () => {
     const started = startServer(steps)
     await settle()
     // Start-up is still running: nothing may listen yet.
-    expect(calls).toEqual(['prepareNext', 'runStartup:begin'])
+    expect(calls).toEqual(['preparePages', 'runStartup:begin'])
     expect(steps.listen).not.toHaveBeenCalled()
 
     finishStartup()
     await started
-    expect(calls).toEqual(['prepareNext', 'runStartup:begin', 'runStartup:end', 'attachUpgrades', 'listen'])
+    expect(calls).toEqual(['preparePages', 'runStartup:begin', 'runStartup:end', 'attachUpgrades', 'listen'])
   })
 
-  it('does not run start-up before Next has prepared', async () => {
+  it('does not run start-up before the pages are prepared', async () => {
     let finishPrepare: () => void = () => undefined
     const { calls, steps } = recordingSteps(async () => 'completed')
-    steps.prepareNext = jest.fn(() => new Promise<void>((resolve) => { finishPrepare = resolve }))
+    steps.preparePages = jest.fn(() => new Promise<void>((resolve) => { finishPrepare = resolve }))
 
     const started = startServer(steps)
     await settle()
@@ -77,7 +77,7 @@ describe('startServer', () => {
     })
 
     await expect(startServer(steps)).rejects.toThrow('no database key')
-    expect(calls).toEqual(['prepareNext', 'runStartup:begin'])
+    expect(calls).toEqual(['preparePages', 'runStartup:begin'])
     expect(steps.attachUpgrades).not.toHaveBeenCalled()
     expect(steps.listen).not.toHaveBeenCalled()
   })
@@ -91,9 +91,9 @@ describe('startServer', () => {
     expect(steps.attachUpgrades).not.toHaveBeenCalled()
   })
 
-  it('never runs start-up or listens when Next fails to prepare', async () => {
+  it('never runs start-up or listens when the pages cannot be prepared', async () => {
     const { steps } = recordingSteps(async () => 'completed')
-    steps.prepareNext = jest.fn(async () => {
+    steps.preparePages = jest.fn(async () => {
       throw new Error('no build')
     })
 
@@ -107,7 +107,7 @@ describe('startServer', () => {
     async (outcome) => {
       const { calls, steps } = recordingSteps(async () => outcome)
       await startServer(steps)
-      expect(calls).toEqual(['prepareNext', 'runStartup:begin', 'runStartup:end', 'attachUpgrades', 'listen'])
+      expect(calls).toEqual(['preparePages', 'runStartup:begin', 'runStartup:end', 'attachUpgrades', 'listen'])
     },
   )
 

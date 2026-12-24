@@ -22,8 +22,6 @@ import { SettingsCardPart } from '../shared/settings-card-part';
       @if (editing()) {
         <qt-settings-card-part
           part="stateEditor"
-          what="The state editor"
-          dialog
           [inputs]="{ entityType: 'general' }"
           (said)="editing.set(false)"
         />

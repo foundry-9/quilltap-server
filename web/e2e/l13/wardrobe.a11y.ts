@@ -18,14 +18,12 @@ import { WEARER, choose, hang, openWardrobe, row, slot, wearerId } from './suppo
  */
 const OUTFIT_LISTBOX = {
   state: 'choosing an outfit',
-  ui: 'both',
-  reason: 'React draws the outfit pull-down this way, and Angular keeps its markup until both change; reported by L13.',
+  reason: 'The outfit pull-down is drawn this way; reported by L13.',
 } as const;
 /** The 16-pixel checkboxes and the outfit row's 12-pixel arrow, where they stand close together. */
 const SMALL_TARGET = {
   rule: 'target-size',
-  ui: 'both',
-  reason: "The shared stylesheet's checkbox is 16 pixels and the row's arrow 12, in both UIs; reported by L13.",
+  reason: "The shared stylesheet's checkbox is 16 pixels and the row's arrow 12; reported by L13.",
 } as const;
 
 const KNOWN: readonly KnownFinding[] = [
@@ -40,22 +38,13 @@ const KNOWN: readonly KnownFinding[] = [
     rule: 'label-content-name-mismatch',
     target: /qt-formatting-button/,
     state: 'the dressing instructions',
-    ui: 'both',
-    reason: "The Markdown field's toolbar: a button reading \"H1\" is named \"Heading 1 (H1)\", in both UIs (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).",
+    reason: "The Markdown field's toolbar: a button reading \"H1\" is named \"Heading 1 (H1)\" (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).",
   },
   {
     rule: 'label-content-name-mismatch',
     target: /border-2/,
     state: 'import from an image',
-    ui: 'both',
-    reason: 'The drop zone is named by a sentence other than the one it shows, in both UIs; reported by L13.',
-  },
-  {
-    rule: 'aria-roles',
-    target: /alert-dialog-content/,
-    state: 'the delete confirmation',
-    ui: 'react',
-    reason: "React's confirmation wraps its message in role=\"alert-dialog-content\", which is not a role; Angular's does not.",
+    reason: 'The drop zone is named by a sentence other than the one it shows; reported by L13.',
   },
 ];
 
@@ -84,93 +73,93 @@ test.beforeEach(async ({ page, instance }) => {
 
 const menuOf = (page: Page, title: string) => row(page, title).getByRole('button', { name: 'More actions' });
 
-test('the browser and the builder', async ({ page, ui }) => {
+test('the browser and the builder', async ({ page }) => {
   await expect(slot(page, 'top')).toContainText('Oilskin Coat');
-  await audit(page, ui, 'the Wardrobe at rest', KNOWN);
+  await audit(page, 'the Wardrobe at rest', KNOWN);
 
   await menuOf(page, 'Oilskin Coat').click();
   await expect(page.getByRole('menu')).toBeVisible();
-  await audit(page, ui, "a row's menu open", KNOWN);
+  await audit(page, "a row's menu open", KNOWN);
   await page.getByRole('menuitem', { name: 'Pronoun guidance' }).click();
   await expect(page.getByRole('menuitemcheckbox', { name: 'Everyone' })).toBeVisible();
-  await audit(page, ui, 'the pronoun guidance submenu', KNOWN);
+  await audit(page, 'the pronoun guidance submenu', KNOWN);
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Select' }).click();
   await page.getByRole('checkbox', { name: 'Select Sea Boots' }).check();
   await expect(page.getByText('1 selected')).toBeVisible();
-  await audit(page, ui, 'select mode', KNOWN);
+  await audit(page, 'select mode', KNOWN);
 
   await page.getByRole('tab', { name: 'Outfits' }).click();
   await row(page, 'Deckhand').getByRole('button', { name: 'Expand components' }).click();
   await expect(row(page, 'Sea Boots').last()).toBeVisible();
-  await audit(page, ui, 'an outfit opened', KNOWN);
+  await audit(page, 'an outfit opened', KNOWN);
 });
 
-test("a shared wardrobe's own list", async ({ page, ui }) => {
+test("a shared wardrobe's own list", async ({ page }) => {
   await page.getByRole('combobox', { name: 'Wardrobe:' }).selectOption({ label: 'Quilltap General' });
   await expect(row(page, 'Straw Hat')).toBeVisible();
-  await audit(page, ui, 'a shared wardrobe', KNOWN);
+  await audit(page, 'a shared wardrobe', KNOWN);
 });
 
-test('the outfit pickers', async ({ page, ui }) => {
+test('the outfit pickers', async ({ page }) => {
   await slot(page, 'footwear').getByRole('button', { name: '+' }).click();
   await expect(page.getByRole('searchbox', { name: 'Search footwear items' })).toBeFocused();
-  await audit(page, ui, "a slot's picker", KNOWN);
+  await audit(page, "a slot's picker", KNOWN);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Wear an outfit…' }).click();
   await expect(page.getByRole('option', { name: /^Deckhand/ })).toBeVisible();
-  await audit(page, ui, 'choosing an outfit', KNOWN);
+  await audit(page, 'choosing an outfit', KNOWN);
 });
 
-test('the dressing instructions', async ({ page, ui }) => {
+test('the dressing instructions', async ({ page }) => {
   await page.getByRole('button', { name: /^Dressing Instructions/ }).click();
   await expect(page.getByRole('textbox', { name: 'Dressing instructions' })).toBeEditable();
-  await audit(page, ui, 'the dressing instructions', KNOWN);
+  await audit(page, 'the dressing instructions', KNOWN);
 });
 
-test('the editor', async ({ page, ui }) => {
+test('the editor', async ({ page }) => {
   await page.getByRole('button', { name: '+ New Item' }).click();
   await expect(page.getByRole('dialog', { name: 'New Wardrobe Item' })).toBeVisible();
-  await audit(page, ui, 'a new garment', KNOWN);
+  await audit(page, 'a new garment', KNOWN);
   await page.getByRole('tab', { name: 'Outfit bundle' }).click();
   await expect(page.getByRole('checkbox', { name: /^Oilskin Coat/ })).toBeVisible();
-  await audit(page, ui, 'a new outfit', KNOWN);
+  await audit(page, 'a new outfit', KNOWN);
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
 
   await choose(page, 'Oilskin Coat', 'Edit');
   await expect(page.getByText('Times worn')).toBeVisible();
-  await audit(page, ui, 'an item being edited', KNOWN);
+  await audit(page, 'an item being edited', KNOWN);
 });
 
-test('the dialogs', async ({ page, ui }) => {
+test('the dialogs', async ({ page }) => {
   await choose(page, 'Oilskin Coat', 'Copy to another wardrobe…');
   await expect(page.getByRole('combobox', { name: 'Destination' })).toBeVisible();
-  await audit(page, ui, 'the transfer dialog', KNOWN);
+  await audit(page, 'the transfer dialog', KNOWN);
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Import from image' }).click();
   await expect(page.getByRole('dialog', { name: 'Import from Image' })).toBeVisible();
-  await audit(page, ui, 'import from an image', KNOWN);
+  await audit(page, 'import from an image', KNOWN);
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Import from instructions' }).click();
   await expect(page.getByRole('dialog', { name: 'Import from Instructions' }).getByRole('status')).toBeVisible();
-  await audit(page, ui, 'import from instructions', KNOWN);
+  await audit(page, 'import from instructions', KNOWN);
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
 
   await page.getByRole('button', { name: 'Polish portrait cues' }).click();
   await expect(page.getByRole('dialog', { name: 'Polish the Portrait Cues' })).toBeVisible();
-  await audit(page, ui, 'the portrait cues', KNOWN);
+  await audit(page, 'the portrait cues', KNOWN);
   await page.keyboard.press('Escape');
 
   await choose(page, 'Oilskin Coat', 'Delete');
   await expect(page.getByRole('alertdialog')).toBeVisible();
-  await audit(page, ui, 'the delete confirmation', KNOWN);
+  await audit(page, 'the delete confirmation', KNOWN);
 });
 
-test('at a phone width', async ({ page, ui }) => {
+test('at a phone width', async ({ page }) => {
   await page.setViewportSize({ width: 420, height: 800 });
   await expect(row(page, 'Oilskin Coat')).toBeVisible();
-  await audit(page, ui, 'narrow: the Wardrobe', KNOWN);
+  await audit(page, 'narrow: the Wardrobe', KNOWN);
 });

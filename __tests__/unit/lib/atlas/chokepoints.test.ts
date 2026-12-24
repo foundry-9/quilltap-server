@@ -26,7 +26,7 @@ function grep(pattern: string, dirs: string[]): string[] {
   }
 }
 
-const SOURCE = ['lib/*.ts', 'app/*.ts', 'app/*.tsx', 'components/*.tsx', 'components/*.ts', 'hooks/*.ts']
+const SOURCE = ['lib/*.ts', 'server/*.ts', 'web/src/*.ts']
 
 it('nothing outside lib/atlas/vault-writes.ts projects or writes an Atlas file', () => {
   const callers = grep("projectArrayIntoVaultFolder\\([^)]*ATLAS_FOLDER|writeDatabaseDocument\\([^)]*['\"`]Atlas/", SOURCE)

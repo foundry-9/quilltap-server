@@ -127,18 +127,14 @@ export class SalonOwnDialogs {
     inject(DestroyRef).onDestroy(() => {
       if (this.later !== null) clearTimeout(this.later);
     });
-    // L8's dialog answers it through ComposerState; where nobody provides that dialog (a spec) the file is not taken.
+    // The dialog answers it through ComposerState.
     effect(() => {
-      if (!this.session.composer.conflict()) return;
-      untracked(() => {
-        void this.dialogs.open('file-conflict');
-        if (!this.dialogs.isPorted('file-conflict')) this.session.composer.cancelConflict();
-      });
+      if (this.session.composer.conflict()) untracked(() => void this.dialogs.open('file-conflict'));
     });
     // An all-character room the server has paused asks what to do next, each time it becomes paused.
     const held = computed(() => this.session.chat()?.isPaused === true && this.session.isAllLLM());
     effect(() => {
-      if (held()) untracked(() => this.dialogs.isPorted('all-llm-pause') && void this.dialogs.open('all-llm-pause'));
+      if (held()) untracked(() => void this.dialogs.open('all-llm-pause'));
     });
   }
 

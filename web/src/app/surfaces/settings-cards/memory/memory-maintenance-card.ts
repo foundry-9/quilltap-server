@@ -80,8 +80,6 @@ interface CountRow {
         @if (running()) {
           <qt-settings-card-part
             part="maintenanceDialog"
-            what="The maintenance run"
-            dialog
             (said)="running.set(false)"
           />
         }

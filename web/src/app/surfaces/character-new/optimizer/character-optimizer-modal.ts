@@ -26,7 +26,7 @@ const COMMISSIONED_MS = 1500;
  * again: after a full success, and also when the dialog is closed after a try
  * that landed only in part.
  *
- * What differs from React on purpose is in `web/port/L12/divergences.md`:
+ * What differs from React on purpose is in `v5-0-cutover.md` §9, L12:
  * closing asks before it throws away instructions or a review; a failed run
  * offers the way back to them; and a dossier written to the vault is
  * announced, where React goes on to the review.

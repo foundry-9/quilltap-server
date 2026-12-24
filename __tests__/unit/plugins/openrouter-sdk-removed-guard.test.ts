@@ -1,9 +1,9 @@
 /**
  * Refactor 4.17, spec 2 Phase 4: OpenRouter's SDK is gone from the tree. The
  * plugin and the host's pricing fetch speak to OpenRouter over bounded `fetch`
- * calls (#484), and the package is no root dependency, Jest mapping, Next.js
- * external or traced file. This fails when the name comes back in a
- * `package.json`, a Jest or Next.js config, a source file, a test or a
+ * calls (#484), and the package is no root dependency, Jest mapping or
+ * external. This fails when the name comes back in a
+ * `package.json`, a Jest config, a source file, a test or a
  * committed plugin bundle.
  */
 import { readSourceFiles } from '../../helpers/source-tree'
@@ -14,10 +14,8 @@ const PACKAGE_NAME = ['@openrouter', 'sdk'].join('/')
 describe('the OpenRouter SDK is not in the tree', () => {
   const files = readSourceFiles({
     roots: [
-      'app',
       'server',
-      'components',
-      'hooks',
+      'web/src',
       'lib',
       'migrations',
       'packages',
@@ -29,7 +27,6 @@ describe('the OpenRouter SDK is not in the tree', () => {
       'jest.config.ts',
       'jest.integration.config.ts',
       'jest.setup.ts',
-      'next.config.js',
       'package.json',
     ],
     extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs', '.json'],
@@ -43,7 +40,6 @@ describe('the OpenRouter SDK is not in the tree', () => {
       'package.json',
       'jest.config.ts',
       'jest.integration.config.ts',
-      'next.config.js',
       'lib/llm/pricing-fetcher.ts',
       'plugins/dist/qtap-plugin-openrouter/openrouter-api.ts',
       'plugins/dist/qtap-plugin-openrouter/index.js',

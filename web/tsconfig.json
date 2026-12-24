@@ -9,7 +9,6 @@
     "noEmit": false,
     "allowJs": false,
     "incremental": false,
-    "plugins": [],
     "lib": ["ES2022", "dom", "dom.iterable"],
     "experimentalDecorators": true,
     "importHelpers": true,

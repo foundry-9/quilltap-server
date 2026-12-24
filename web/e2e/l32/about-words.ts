@@ -1,9 +1,6 @@
 /**
- * Every word of the About page, line by line as the browser lays it out, read
- * from the React page. `about.spec.ts` holds both UIs to it, and it is the
- * proof the census lines in `web/port/L32/divergences.md` name: React writes
- * its dashes, apostrophes and ampersands as entities, and these are the
- * characters they show. Change it when the page's words change.
+ * Every word of the About page, line by line as the browser lays it out.
+ * `about.spec.ts` holds the page to it. Change it when the page's words change.
  *
  * `{years}` stands for the copyright years.
  */
@@ -73,8 +70,8 @@ export const ABOUT_WORDS: readonly string[] = [
   'Secure by design – AES-256-GCM encrypted API keys, all data stays on your infrastructure, no external dependencies',
   'The Machinery Behind the Curtain',
   'Runtime: Node.js 24+',
-  'Framework: Next.js 16+',
-  'UI: React 19',
+  'Framework: Angular 22+',
+  'Build: Vite 8+',
   'Language: TypeScript 6+',
   'Database: SQLite + SQLite3 Multiple Ciphers',
   'Editor: Lexical',
@@ -95,16 +92,16 @@ export const ABOUT_WORDS: readonly string[] = [
   'Website: foundry-9.com',
   'Acknowledgments',
   'Quilltap stands on the shoulders of these excellent open source projects, and is grateful for the view.',
-  'Core: React, Next.js, TypeScript, better-sqlite3-multiple-ciphers (SQLite3 Multiple Ciphers, ChaCha20-Poly1305), Zod, Ajv, @tanstack/react-query',
-  'Editor: Lexical (and the @lexical family — rich-text, markdown, list, code, table, link, history, selection, clipboard, react), Prism',
+  'Core: Angular, RxJS, Vite, TypeScript, better-sqlite3-multiple-ciphers (SQLite3 Multiple Ciphers, ChaCha20-Poly1305), Zod, Ajv, @hono/node-server, @tanstack/angular-query',
+  'Editor: Lexical (and the @lexical family — rich-text, markdown, list, code, table, link, history, selection, clipboard), ProseMirror, Prism',
   'AI & LLM: OpenAI SDK, Anthropic SDK, Model Context Protocol SDK',
-  'Markdown & Documents: unified, remark-parse, remark-gfm, remark-math, remark-rehype, rehype-stringify, rehype-highlight, rehype-katex, remark-breaks, remark-smartypants, KaTeX, react-markdown, react-syntax-highlighter, mammoth, PDF.js, yaml, jsonrepair',
+  'Markdown & Documents: unified, remark-parse, remark-gfm, remark-math, remark-rehype, rehype-stringify, rehype-highlight, rehype-katex, remark-breaks, remark-smartypants, KaTeX, mammoth, PDF.js, yaml, jsonrepair',
   'Diagrams: Mermaid (with its hand-drawn plugin, @mermaid-js/plugin-hand-drawn), Graphviz (@hpcc-js/wasm-graphviz), svg2roughjs, DOMPurify',
-  'UI & Interaction: Tailwind CSS, dnd-kit, @tanstack/react-virtual, sharp',
+  'UI & Interaction: Tailwind CSS, @tanstack/virtual-core, sharp',
   'Terminals & Realtime: xterm.js, node-pty, ws, croner',
   'Filesystem & Archives: tar, yauzl, semver',
   'Desktop & Infrastructure: Electron, Docker',
-  'Testing: Jest, Testing Library',
+  'Testing: Jest, Vitest, Playwright, axe-core',
   'Special thanks to SillyTavern for pioneering this space and inspiring character format compatibility. One does not forget those who blazed the trail.',
   '© {years} Foundry-9 LLC. All rights reserved.',
   'Released under the MIT License. Free software for personal and commercial use.',

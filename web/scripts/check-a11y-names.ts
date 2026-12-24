@@ -1,6 +1,6 @@
 /**
  * check-a11y-names — no unnamed form control, button or dialog in an Angular
- * template (5.0 port, spec 2 §5.8). The rules are in `lib/a11y-names.ts`.
+ * template. The rules are in `lib/a11y-names.ts`.
  *
  * Run alone with `npx tsx web/scripts/check-a11y-names.ts`; `npm run lint`
  * runs it with the other Angular gates (`npm run lint:web`). `--web-root

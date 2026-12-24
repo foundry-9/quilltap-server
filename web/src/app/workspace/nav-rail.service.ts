@@ -10,7 +10,6 @@ import {
   DocumentPickerDoor,
   HelpChatDoor,
   NewChatDoor,
-  NotPortedNotice,
   type NavPanelId,
   type PickedDocument,
 } from './doors';
@@ -52,11 +51,10 @@ export function railButtonFor(anchor: string): HTMLElement | null {
 export class NavRailService {
   private readonly workspace = inject(WorkspaceService);
   private readonly drawer = inject(NarrowDrawer);
-  private readonly helpChat = inject(HelpChatDoor, { optional: true });
-  private readonly brahmaConsole = inject(BrahmaConsoleDoor, { optional: true });
-  private readonly newChat = inject(NewChatDoor, { optional: true });
-  private readonly documentPicker = inject(DocumentPickerDoor, { optional: true });
-  private readonly notPorted = inject(NotPortedNotice);
+  private readonly helpChat = inject(HelpChatDoor);
+  private readonly brahmaConsole = inject(BrahmaConsoleDoor);
+  private readonly newChat = inject(NewChatDoor);
+  private readonly documentPicker = inject(DocumentPickerDoor);
 
   private readonly menu = signal<OpenNavMenu | null>(null);
   /** The open flyout, or null. */
@@ -117,7 +115,6 @@ export class NavRailService {
         this.menu.update((prev) => ({ id: panel, anchor: prev?.anchor ?? PANEL_ANCHOR[panel], focusFirst: true }));
       },
       openDocumentPicker: () => this.openDocumentPicker(),
-      notPorted: (what) => this.notPorted.say(what),
     };
     try {
       activatorFor(item)(context);
@@ -137,10 +134,6 @@ export class NavRailService {
    * when it is edited.
    */
   private openDocumentPicker(): void {
-    if (!this.documentPicker) {
-      this.notPorted.say('The document picker');
-      return;
-    }
     this.documentPicker.open((picked) => this.openPickedDocument(picked));
   }
 

@@ -1,9 +1,9 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal, type OnDestroy } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { QueryClient } from '@tanstack/angular-query';
 
 import { queryKeys } from '@/lib/query/keys';
-import type { PaneId, WorkspaceTab } from '@/lib/workspace/types';
+import { TAB_KINDS, type PaneId, type WorkspaceTab } from '@/lib/workspace/types';
 
 import { clearBody, settle } from '../testing/dom';
 import { configureQueryTestBed, createTestQueryClient } from '../testing/query-harness';
@@ -11,25 +11,25 @@ import { fakeSession } from '../testing/workspace';
 import { DialogPaneScopeSource, WORKSPACE_TAB_VISIBLE } from '../ui/dialog-layer';
 import { TabView, WORKSPACE_VIEW_MAP } from './tab-view';
 import { PageToolbar } from './tab-toolbar';
-import type { WorkspaceViewMap } from './views';
+import type { WorkspaceViewLoader, WorkspaceViewMap } from './views';
 import { WorkspaceTabRef } from './workspace-tab';
 
 let created = 0;
 let destroyed = 0;
-let lastView: PortedView | null = null;
+let lastView: TestView | null = null;
 
-/** A lane's view: it reads its tab, and what the tab view provides around it. */
+/** A surface's view: it reads its tab, and what the tab view provides around it. */
 @Component({
-  selector: 'qt-test-ported-view',
+  selector: 'qt-test-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<p data-testid="ported">Chat {{ chatId() }}</p>`,
+  template: `<p data-testid="view">Chat {{ chatId() }}</p>`,
 })
-class PortedView {
+class TestView implements OnDestroy {
   readonly ref = inject(WorkspaceTabRef);
   readonly visible = inject(WORKSPACE_TAB_VISIBLE);
   readonly scope = inject(DialogPaneScopeSource);
   readonly toolbar = inject(PageToolbar);
-  protected readonly chatId = () => (this.ref.tab().payload as { chatId: string }).chatId;
+  protected readonly chatId = () => (this.ref.tab().payload as { chatId: string } | undefined)?.chatId;
   constructor() {
     created += 1;
     lastView = this;
@@ -79,12 +79,14 @@ describe('TabView', () => {
     await settle(fixture);
   }
 
-  const salonViews = (): WorkspaceViewMap => ({
-    salon: () => {
+  /** Every tab kind with the one view. */
+  const viewsFrom = (load: WorkspaceViewLoader) =>
+    Object.fromEntries(TAB_KINDS.map((kind) => [kind, load])) as Record<(typeof TAB_KINDS)[number], WorkspaceViewLoader>;
+  const testViews = () =>
+    viewsFrom(() => {
       loads += 1;
-      return Promise.resolve(PortedView);
-    },
-  });
+      return Promise.resolve(TestView);
+    });
 
   async function show(visible: boolean) {
     host.active.set(visible);
@@ -107,7 +109,7 @@ describe('TabView', () => {
   });
 
   it('draws nothing until the tab first comes to the front', async () => {
-    await render(salonViews());
+    await render(testViews());
     expect(loads).toBe(0);
     expect(element.children).toHaveLength(0);
     expect(element.style.display).toBe('none');
@@ -116,21 +118,21 @@ describe('TabView', () => {
   });
 
   it('loads the kind\'s view once and keeps it alive while hidden', async () => {
-    await render(salonViews());
+    await render(testViews());
     await show(true);
-    expect(element.querySelector('[data-testid="ported"]')?.textContent).toBe('Chat chat-9');
+    expect(element.querySelector('[data-testid="view"]')?.textContent).toBe('Chat chat-9');
     expect(element.style.display).toBe('');
     expect(element.getAttribute('aria-hidden')).toBe('false');
 
     await show(false);
     expect(element.style.display).toBe('none');
-    expect(element.querySelector('[data-testid="ported"]')).not.toBeNull();
+    expect(element.querySelector('[data-testid="view"]')).not.toBeNull();
     await show(true);
     expect([loads, created, destroyed]).toEqual([1, 1, 0]);
   });
 
   it('keeps the view through a move to the other pane: only its column changes', async () => {
-    await render(salonViews());
+    await render(testViews());
     await show(true);
     host.pane.set('right');
     host.column.set(3);
@@ -143,7 +145,7 @@ describe('TabView', () => {
   });
 
   it('creates a Salon\'s view while its child tab is in front, without showing it', async () => {
-    await render(salonViews());
+    await render(testViews());
     host.active.set(true);
     await settle(fixture);
     await settle(fixture);
@@ -153,7 +155,7 @@ describe('TabView', () => {
   });
 
   it('gives the view its tab, whether it is on screen, and a toolbar of its own', async () => {
-    await render(salonViews());
+    await render(testViews());
     await show(true);
     expect(lastView!.ref.id).toBe('tab-1');
     expect(lastView!.ref.tab().kind).toBe('salon');
@@ -163,29 +165,22 @@ describe('TabView', () => {
     expect(lastView!.visible()).toBe(false);
   });
 
-  it('shows the not-ported pane for a kind no lane has given a view', async () => {
-    await render({});
-    await show(true);
-    expect(element.querySelector('qt-not-ported-pane')).not.toBeNull();
-    expect(element.querySelector('[data-testid="ported"]')).toBeNull();
-  });
-
   it('says so when a view fails to load, and loads it on a second try', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     let fail = true;
-    await render({ salon: () => (fail ? Promise.reject(new Error('chunk missing')) : Promise.resolve(PortedView)) });
+    await render(viewsFrom(() => (fail ? Promise.reject(new Error('chunk missing')) : Promise.resolve(TestView))));
     await show(true);
     expect(element.querySelector('.qt-alert-error')).not.toBeNull();
     fail = false;
     element.querySelector<HTMLButtonElement>('.qt-alert-error button')!.click();
     await settle(fixture);
     await settle(fixture);
-    expect(element.querySelector('[data-testid="ported"]')).not.toBeNull();
+    expect(element.querySelector('[data-testid="view"]')).not.toBeNull();
     error.mockRestore();
   });
 
   it('refreshes the tab\'s lists when a person comes back to it, never on the first showing', async () => {
-    await render(salonViews());
+    await render(testViews());
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
     host.tab.set({ id: 'tab-2', kind: 'salon-list', title: 'Chats', icon: 'chat' });
     await show(true);
@@ -196,9 +191,9 @@ describe('TabView', () => {
   });
 
   it('reports a press anywhere in the cell, before the view sees it', async () => {
-    await render(salonViews());
+    await render(testViews());
     await show(true);
-    element.querySelector('[data-testid="ported"]')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    element.querySelector('[data-testid="view"]')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     expect(host.pressed).toEqual(['left']);
   });
 });

@@ -158,7 +158,6 @@ quilltap/
 ├── .swcrc                    # How Jest compiles TypeScript and JavaScript (@swc/jest)
 ├── jest.config.ts            # Jest unit test configuration
 ├── jest.integration.config.ts # Jest integration test configuration
-├── tailwind.config.ts        # Tailwind CSS configuration
 ├── eslint.config.mjs         # ESLint configuration
 ├── eslint-quilltap-plugin.js # Project-local ESLint rules (e.g., the "Quilltap" spelling rule)
 ├── quilltap-spelling.js      # The "Quilltap" misspelling pattern, shared by the ESLint rule and the repo-wide sweep
@@ -234,20 +233,17 @@ nested-path drops, skipped non-existent paths, and the Windows refusal).
 
 #### The Angular app (5.0 port)
 
-The Angular app that replaces the React UI at 5.0 lives in `web/` (`angular.json` is at the repository root; there is one `package.json`). It has been the default since the 5.0 cutover's second step; `QUILLTAP_UI=react` still serves the React app until that is deleted. The browser always talks to the Node server, never to the Angular dev server, so there is one origin and nothing to configure on the Angular side.
+The UI is the Angular app in `web/` (`angular.json` is at the repository root; there is one `package.json`). The browser always talks to the Node server, never to the Angular dev server, so there is one origin and nothing to configure on the Angular side.
 
 ```bash
 # Development: Quilltap and, as its child, the Angular dev server (ng serve,
 # 127.0.0.1:4200, or 1,200 above PORT). Every non-API request and the reload socket are relayed to it.
 npm run dev
 
-# The React app instead (Next.js; no Angular process)
-QUILLTAP_UI=react npm run dev
-
 # The Angular dev server by itself, on 4200; a later `npm run dev` on port 3000 uses it
 npm run dev:web
 
-# Production: npm run build makes the React pages, the server (dist/server) and
+# Production: npm run build makes the plugins, the server (dist/server) and
 # the Angular app (dist/web), which the server answers with as static files
 npm run build
 npm start
@@ -261,8 +257,7 @@ npm run test:web
 
 | Variable | Meaning |
 |---|---|
-| `QUILLTAP_UI` | `angular` (the default) or `react` (Next renders the pages; goes when React is deleted). Any other value stops the server at start. Read once, at start (`resolveUi` in `server/ui-choice.ts`, called by `server/main.ts`, and by `npm run dev` to know whether to start `ng serve`). May be set in a `.env` file. |
-| `QUILLTAP_NG_DEV_URL` | Where `ng serve` listens, in development. Default: 127.0.0.1, 1,200 above `PORT` (`http://127.0.0.1:4200` for 3000; `defaultNgDevUrl` in `server/ui-choice.ts`). `npm run dev` starts it there when the address is `http:` on this machine; for any other address it expects one to be running. |
+| `QUILLTAP_NG_DEV_URL` | Where `ng serve` listens, in development. Default: 127.0.0.1, 1,200 above `PORT` (`http://127.0.0.1:4200` for 3000; `defaultNgDevUrl` in `server/ng-dev-url.ts`). `npm run dev` starts it there when the address is `http:` on this machine; for any other address it expects one to be running. |
 
 - In production with the Angular app, the server looks for the build's `index.html` in `web/` (the release package's layout) and then `dist/web/` (a checkout, where `ng build` writes it), and will not start without one. The files are listed once at start, so build before starting, and restart after a rebuild.
 - In development a page request answers 503 while the dev server `npm run dev` started is still building, and 502 when it has stopped or none is running; the text says what to do.
@@ -288,11 +283,11 @@ A local preview entry for the Angular app on the V4test scratch instance goes in
 The Quilltap desktop app (Electron shell) lives in a separate repository. This repo produces the standalone tarball that the shell, and the `quilltap` npm package, download and run; see [Building the release tarball](#building-the-release-tarball).
 
 
-**The primitives gallery.** With the Angular app served, open `/gallery` (`http://localhost:3000/gallery`) to see every shared primitive of `web/src/app/ui/` on one page, with buttons that open each dialog, panel and toast. It is a development page: it is a route of its own (`web/src/app/app.routes.ts`), loaded as its own chunk only when asked for, and cutover deletes it. `npx playwright test --project=a11y-angular gallery` runs axe-core over it in a real browser (`web/e2e/foundation/gallery.a11y.ts`), and the spec beside the gallery runs axe in `npm run test:web`.
+**The primitives gallery.** Open `/gallery` (`http://localhost:3000/gallery`) to see every shared primitive of `web/src/app/ui/` on one page, with buttons that open each dialog, panel and toast. It is a development page: it is a route of its own (`web/src/app/app.routes.ts`), loaded as its own chunk only when asked for. `npx playwright test --project=a11y-angular gallery` runs axe-core over it in a real browser (`web/e2e/foundation/gallery.a11y.ts`), and the spec beside the gallery runs axe in `npm run test:web`.
 
-**The workspace shell.** With the Angular app served, `/workspace` is the shell (`web/src/app/workspace/`): the rail, the page toolbar, the tabs and the footer. A tab whose surface no lane has ported yet shows a pane that says so. Every other address the app still answers redirects into it (`app.routes.ts`; the list of kept addresses is `web/src/app/workspace/old-routes.generated.ts`, written by `npm run generate:old-routes` from `web/port/lanes.json` and checked by `npm run lint`). `npx playwright test --project=a11y-angular shell` (or `a11y-react`) runs axe-core over the shell in a real browser, at rest and with its menus, the shortcut dialog, a split and the narrow drawer open (`web/e2e/foundation/shell.a11y.ts`), against an instance the harness starts for itself.
+**The workspace shell.** `/workspace` is the shell (`web/src/app/workspace/`): the rail, the page toolbar, the tabs and the footer. Every other address the app still answers redirects into it (`app.routes.ts`; the list of kept addresses is `web/src/app/workspace/old-route-paths.ts`). `npx playwright test --project=a11y-angular shell` runs axe-core over the shell in a real browser, at rest and with its menus, the shortcut dialog, a split and the narrow drawer open (`web/e2e/foundation/shell.a11y.ts`), against an instance the harness starts for itself.
 
-**The end-to-end harness.** `web/e2e/` holds browser specs (Playwright) that run against the built server on a fresh data folder, the same files once with `QUILLTAP_UI=react` and once with `QUILLTAP_UI=angular`, and axe audits of the same pages. Build first (`npm run build`), install the browser once (`npx playwright install chromium`), then `npx playwright test --project=angular` (or `react`, `a11y-angular`, `a11y-react`; `npm run test:e2e` runs all four). The guide for writing a spec is [web/e2e/README.md](../../web/e2e/README.md).
+**The end-to-end harness.** `web/e2e/` holds browser specs (Playwright) that run against the built server on a fresh data folder, and axe audits of the same pages. Build first (`npm run build`), install the browser once (`npx playwright install chromium`), then `npx playwright test --project=angular` (or `a11y-angular`; `npm run test:e2e` runs both). The guide for writing a spec is [web/e2e/README.md](../../web/e2e/README.md).
 
 ### Testing
 
@@ -392,7 +387,7 @@ been defined or catalogued, fails too. The script reads the hook catalogue, so i
 runs under `tsx`. `lint:fix` does not run this check — use `npm run lint` before
 committing.
 
-`npm run lint` also runs the remaining project gates: `check-css-vars.mjs`, `check-modal-shell.mjs`, the four theme checks (`check-theme-hooks.ts`, `check-theme-variables.ts`, `check-theme-references.ts`, `check-theme-contrast.ts --check`), and two staleness checks for generated CLI files (`build-cli-theme-engine.mjs --check`, `build-cli-migrations.mjs --check`). When the last two fail, rebuild with `npm run build:cli-theme-engine` or `npm run build:cli-migrations`.
+`npm run lint` also runs the remaining project gates: `check-css-vars.mjs`, the four theme checks (`check-theme-hooks.ts`, `check-theme-variables.ts`, `check-theme-references.ts`, `check-theme-contrast.ts --check`), and two staleness checks for generated CLI files (`build-cli-theme-engine.mjs --check`, `build-cli-migrations.mjs --check`). When the last two fail, rebuild with `npm run build:cli-theme-engine` or `npm run build:cli-migrations`.
 
 ### Building Plugins
 

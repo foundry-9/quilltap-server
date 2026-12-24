@@ -21,7 +21,7 @@ import path from 'path'
 import { readSourceFiles } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
-const SCAN_DIRS = ['lib', 'app', 'server']
+const SCAN_DIRS = ['lib', 'server']
 const REACH_DIR = 'lib/mount-index/'
 
 /** How far after a membership read a store lookup still counts as the same loop. */

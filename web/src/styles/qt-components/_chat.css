@@ -1,0 +1,4598 @@
+/**
+ * Quilltap Component System - Chat Components
+ *
+ * Chat messages, composer, participant cards
+ *
+ * Note: We define shared base styles using comma-separated selectors
+ * rather than @apply to reference other qt-* classes.
+ */
+
+@layer components {
+  /* ==========================================================================
+     CHAT MESSAGES - Shared base styles
+     ========================================================================== */
+
+  /**
+   * All message variants share these base styles
+   */
+  .qt-chat-message,
+  .qt-chat-message-user,
+  .qt-chat-message-assistant,
+  .qt-chat-message-whisper,
+  .qt-chat-message-silent,
+  .qt-chat-message-system {
+    @apply relative;
+    @apply transition-all duration-200;
+    padding: var(--qt-chat-message-padding);
+    border-radius: var(--qt-chat-message-radius);
+    box-shadow: var(--qt-chat-message-shadow);
+  }
+
+  .qt-chat-message:hover,
+  .qt-chat-message-user:hover,
+  .qt-chat-message-assistant:hover {
+    @apply shadow-md;
+  }
+
+  /* ==========================================================================
+     CHAT MESSAGE VARIANTS
+     ========================================================================== */
+
+  /**
+   * User message - sent by the user
+   */
+  .qt-chat-message-user {
+    background: var(--qt-chat-user-bg);
+    color: var(--qt-chat-user-fg);
+    border: 1px solid var(--qt-chat-user-border);
+    font-family: var(--qt-chat-user-font);
+  }
+
+  /**
+   * Assistant message - AI responses
+   */
+  .qt-chat-message-assistant {
+    background: var(--qt-chat-assistant-bg);
+    color: var(--qt-chat-assistant-fg);
+    border: 1px solid var(--qt-chat-assistant-border);
+    font-family: var(--qt-chat-assistant-font);
+    font-weight: var(--qt-chat-assistant-font-weight);
+  }
+
+  /**
+   * Whisper message - private messages between characters, not heard by all
+   */
+  .qt-chat-message-whisper {
+    background: var(--qt-chat-whisper-bg);
+    color: var(--qt-chat-whisper-fg);
+    border: 2px dashed var(--qt-chat-whisper-border);
+    font-style: italic;
+  }
+
+  .qt-chat-whisper-label {
+    font-size: 0.75rem;
+    color: var(--qt-chat-whisper-label-fg);
+    font-style: italic;
+    margin-bottom: 0.25rem;
+  }
+
+  .qt-chat-message-whisper-overheard {
+    opacity: 0.6;
+  }
+
+  /**
+   * Pascal result - the outcome of a custom tool (pseudo-tool) roll, announced
+   * by Pascal the Croupier. The accent carries the outcome's semantic `state`
+   * so a success reads as a success at a glance; definition authors choose a
+   * state and never write any styling themselves.
+   *
+   * Built on the --qt-alert-* token families, which every bundled theme defines,
+   * so the four states stay legible without per-theme work.
+   */
+  .qt-pascal-result {
+    border-left: 3px solid var(--qt-alert-info-border);
+    padding-left: 0.75rem;
+  }
+
+  .qt-pascal-result--success {
+    border-left-color: var(--qt-alert-success-border);
+  }
+
+  .qt-pascal-result--partial {
+    border-left-color: var(--qt-alert-warning-border);
+  }
+
+  .qt-pascal-result--failure {
+    border-left-color: var(--qt-alert-error-border);
+  }
+
+  .qt-pascal-result--info {
+    border-left-color: var(--qt-alert-info-border);
+  }
+
+  /**
+   * Silent message - inner thoughts and actions from a character in silent mode.
+   * Distinguished from whispers by a dotted border (vs dashed) and a different
+   * color scheme — muted teal/sage tones to suggest inward contemplation.
+   */
+  .qt-chat-message-silent {
+    background: var(--qt-chat-silent-bg);
+    color: var(--qt-chat-silent-fg);
+    border: 2px dotted var(--qt-chat-silent-border);
+    font-style: italic;
+  }
+
+  .qt-chat-silent-label {
+    font-size: 0.75rem;
+    color: var(--qt-chat-silent-label-fg);
+    font-style: italic;
+    margin-bottom: 0.25rem;
+  }
+
+  /**
+   * Regeneration — a line being re-rolled in place.
+   *
+   * Two states, one bubble. Before the first token the old line is still there
+   * but visibly out of service (dimmed, desaturated, unselectable) under a
+   * plate that says what is happening. From the first token the plate and the
+   * old line are both gone and the new prose streams in their place, so the
+   * transition the operator sees is "this is being replaced" → "here is what
+   * is replacing it", with no blank gap between.
+   */
+  .qt-chat-message-regenerating {
+    border-color: color-mix(in srgb, var(--qt-response-status-streaming-fg) 45%, transparent);
+  }
+
+  .qt-chat-regenerating {
+    @apply relative;
+  }
+
+  .qt-chat-regenerating-original {
+    opacity: 0.3;
+    filter: grayscale(0.8);
+    /* The text underneath is a record of what is being replaced, not something
+       to interact with: no selecting it out from under the plate. */
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .qt-chat-regenerating-plate {
+    @apply absolute inset-0 flex items-center justify-center gap-2;
+    color: var(--qt-response-status-streaming-fg);
+  }
+
+  /* The words are in the bubble's own ink: the streaming green is a status
+     accent, and on a mid-tone bubble it fell below 3:1. The green stays on the
+     border and the quill. */
+  .qt-chat-regenerating-plate-text {
+    @apply text-sm font-medium px-3 py-1.5 rounded-md;
+    color: var(--qt-chat-regenerating-plate-fg, var(--qt-chat-assistant-fg, var(--color-foreground)));
+    background: color-mix(in srgb, var(--qt-chat-assistant-bg) 88%, transparent);
+    border: 1px solid color-mix(in srgb, var(--qt-response-status-streaming-fg) 35%, transparent);
+    letter-spacing: 0.02em;
+  }
+
+  /**
+   * The action bar of a line that is mid-replacement. Every button on it acts
+   * on content that is about to be different, so none of them is safe to press.
+   */
+  .qt-chat-message-action-bar-disabled {
+    pointer-events: none;
+    opacity: 0.4;
+  }
+
+  /**
+   * Thinking / reasoning block — a thinking model's chain-of-thought, spliced
+   * into the prose at the point it fired. DISPLAY ONLY. Visually signals
+   * "temporary reasoning, not the final answer": right-justified, dimmed,
+   * italic, collapsible. Theme-aware via the qt-chat-thinking-* tokens (which
+   * fall back to the silent-message tokens, so untouched themes still render).
+   */
+  /* The block is OFFSET to the right (a flex container pushes it over and caps
+     its width) rather than right-justified — body text reads left-to-right. */
+  .qt-chat-thinking {
+    display: flex;
+    justify-content: flex-end;
+    margin: 0.4rem 0;
+  }
+
+  .qt-chat-thinking-details {
+    max-width: 85%;
+  }
+
+  /* Start-aligned variant: thinking set flush left in a column of tool cards
+     (the Brahma Console), where the right offset would read as misplaced. */
+  /*
+   * Collapsible tool card summary (the Brahma Console's "Ran SQL" card): one
+   * line that stays put; the chevron turns and the query preview hides when the
+   * card is open (the full query is in the body then).
+   */
+  .qt-tool-card-summary {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    user-select: none;
+    list-style: none;
+  }
+
+  .qt-tool-card-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .qt-tool-card-summary > * {
+    flex-shrink: 0;
+  }
+
+  .qt-tool-card-chevron {
+    transition: transform 150ms ease;
+  }
+
+  details[open] > .qt-tool-card-summary .qt-tool-card-chevron {
+    transform: rotate(90deg);
+  }
+
+  .qt-tool-card-summary > .qt-tool-card-preview {
+    flex: 1 1 0%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  details[open] > .qt-tool-card-summary .qt-tool-card-preview {
+    visibility: hidden;
+  }
+
+  .qt-chat-thinking-start {
+    justify-content: flex-start;
+  }
+
+  .qt-chat-thinking-start .qt-chat-thinking-details {
+    max-width: 100%;
+  }
+
+  .qt-chat-thinking-start .qt-chat-thinking-summary {
+    justify-content: flex-start;
+  }
+
+  .qt-chat-thinking-summary {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.35rem;
+    cursor: pointer;
+    list-style: none;
+    font-style: italic;
+    font-variant: small-caps;
+    font-size: 0.75rem;
+    letter-spacing: 0.02em;
+    color: var(--qt-chat-thinking-label-fg);
+    user-select: none;
+  }
+
+  .qt-chat-thinking-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .qt-chat-thinking-summary::marker {
+    content: '';
+  }
+
+  .qt-chat-thinking-chevron {
+    width: 0.85rem;
+    height: 0.85rem;
+    flex-shrink: 0;
+    opacity: 0.7;
+  }
+
+  .qt-chat-thinking-body {
+    margin-top: 0.3rem;
+    padding: 0.4rem 0.65rem;
+    border-right: 2px solid var(--qt-chat-thinking-border);
+    background: var(--qt-chat-thinking-bg);
+    border-radius: 0.25rem;
+    color: var(--qt-chat-thinking-fg);
+    font-style: italic;
+    font-size: 0.85rem;
+    line-height: 1.45;
+    /* The block hugs the right (see .qt-chat-thinking / -details), but the body
+       text reads left-to-right — right-aligning rendered Markdown (lists, code,
+       headings) reads as broken. */
+    text-align: left;
+    word-break: break-word;
+  }
+
+  /**
+   * Wardrobe action notice — inline summary of outfit changes (equip, unequip, gift).
+   * Distinguished from whispers (dashed purple) and silent (dotted teal) by a double
+   * border and warm amber/gold tones, evoking a dressing room bulletin.
+   */
+  .qt-chat-wardrobe-notice {
+    background: var(--qt-chat-wardrobe-bg);
+    color: var(--qt-chat-wardrobe-fg);
+    border: 3px double var(--qt-chat-wardrobe-border);
+    border-radius: var(--radius-md, 0.375rem);
+    padding: 0.5rem 0.75rem;
+    margin-bottom: 0.5rem;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .qt-chat-wardrobe-label {
+    font-size: 0.6875rem;
+    color: var(--qt-chat-wardrobe-label-fg);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 0.25rem;
+  }
+
+  .qt-chat-wardrobe-summary {
+    color: var(--qt-chat-wardrobe-fg);
+  }
+
+  /**
+   * System message - notifications, status updates
+   */
+  .qt-chat-message-system {
+    @apply text-sm italic text-center py-2;
+    background: color-mix(in srgb, var(--color-muted) 50%, transparent);
+    color: var(--color-muted-foreground);
+  }
+
+  /**
+   * Collapsed bar for Staff-authored ("systemSender") messages.
+   * Single-line summary: sender name · kind · timestamp · chevron.
+   * Click to expand into the regular message body.
+   */
+  .qt-chat-system-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    width: 100%;
+    padding: 0.25rem 0.625rem;
+    margin: 0.125rem 0;
+    background: var(--qt-chat-system-bar-bg);
+    color: var(--qt-chat-system-bar-fg);
+    border: 1px solid var(--qt-chat-system-bar-border);
+    border-radius: var(--radius-sm, 0.25rem);
+    font-size: 0.75rem;
+    line-height: 1.2;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 120ms ease;
+  }
+
+  .qt-chat-system-bar:hover,
+  .qt-chat-system-bar:focus-visible {
+    background: var(--qt-chat-system-bar-hover-bg);
+    outline: none;
+  }
+
+  /* The tint alone was too faint to find; keyboard focus also gets the ring
+     every other control wears (WCAG 2.4.7). */
+  .qt-chat-system-bar:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  .qt-chat-system-bar-sender {
+    color: var(--qt-chat-system-bar-sender-fg);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .qt-chat-system-bar-kind {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-style: italic;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /**
+   * Whisper audience on an announcement bar or chip ("to Alice, Bob"). Wears
+   * the same ink as the message body's whisper label so a private aside reads
+   * the same whether it is collapsed to a chip or opened in full.
+   */
+  .qt-chat-system-bar-whisper {
+    flex: 0 1 auto;
+    min-width: 0;
+    color: var(--qt-chat-whisper-label-fg);
+    font-style: italic;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Full strength: at 0.75 opacity the timestamp fell to ~3:1 on the bar. */
+  .qt-chat-system-bar-time {
+    color: var(--qt-chat-system-bar-fg);
+    white-space: nowrap;
+  }
+
+  .qt-chat-system-bar-chevron {
+    flex-shrink: 0;
+    width: 0.875rem;
+    height: 0.875rem;
+    opacity: 0.7;
+  }
+
+  /**
+   * Variant rendered at the top of an *expanded* Staff-authored message,
+   * giving the user a prominent click target to re-collapse. Keeps the
+   * collapsed-bar look so the affordance is visually consistent.
+   */
+  .qt-chat-system-bar-expanded {
+    margin-bottom: 0.25rem;
+  }
+
+  /**
+   * Packed announcement chips. A run of consecutive *collapsed* Staff-authored
+   * messages renders as one flex-wrapping row of content-width chips instead of
+   * a full-width bar each, so they take far less vertical space.
+   */
+  .qt-chat-announcement-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    width: 95%;
+    max-width: var(--qt-chat-message-row-max-width);
+    margin: 1.5rem auto 0; /* matches the 1.5rem top margin of message rows above/below */
+    align-items: flex-start;
+  }
+
+  /**
+   * A single collapsed announcement, sized to its content (never full width).
+   * Reuses the -sender / -kind / -time / -chevron element classes from the
+   * system bar; only the -kind sizing differs (see override below).
+   */
+  .qt-chat-announcement-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0.25rem 0.625rem;
+    background: var(--qt-chat-system-bar-bg);
+    color: var(--qt-chat-system-bar-fg);
+    border: 1px solid var(--qt-chat-system-bar-border);
+    border-radius: var(--radius-sm, 0.25rem);
+    font-size: 0.75rem;
+    line-height: 1.2;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 120ms ease;
+  }
+
+  .qt-chat-announcement-chip:hover,
+  .qt-chat-announcement-chip:focus-visible {
+    background: var(--qt-chat-system-bar-hover-bg);
+    outline: none;
+  }
+
+  /* The tint alone was too faint to find; keyboard focus also gets the ring
+     every other control wears (WCAG 2.4.7). */
+  .qt-chat-announcement-chip:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  /* A collapsed announcement that holds the first mention of a thing or an
+     absent character: the bar, then its name chips beside it, since the body
+     (where the chips would otherwise be) is hidden. */
+  .qt-chat-announcement-chip-wrap {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .qt-chat-announcement-chip-wrap .qt-mention-chip {
+    font-size: 0.8125rem;
+  }
+
+  /* Inside a chip the kind must not greedily fill the row (that is what made the
+     full-width bar stretch); cap it so long kinds don't dominate a packed row. */
+  .qt-chat-announcement-chip .qt-chat-system-bar-kind {
+    flex: 0 1 auto;
+    max-width: 22ch;
+  }
+
+  /* Same cap for a long audience list — a whisper to five people must not push
+     the timestamp and chevron off the chip. */
+  .qt-chat-announcement-chip .qt-chat-system-bar-whisper {
+    max-width: 18ch;
+  }
+
+  /* A whispered announcement carries the whisper's border colour, so a private
+     aside is distinguishable from a public one before it is ever expanded. */
+  .qt-chat-announcement-chip-whisper {
+    border-color: var(--qt-chat-whisper-label-fg);
+  }
+
+  /**
+   * Importance dot before the sender name. Filled for high/medium, hollow for
+   * low, so the eye lands on what matters (file changes, arrivals/departures)
+   * and skims past the low-noise chatter (time calls, periodic context).
+   */
+  .qt-chat-announcement-dot {
+    flex-shrink: 0;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    border: 1px solid transparent;
+  }
+
+  .qt-chat-announcement-dot-high {
+    background: var(--qt-chat-announcement-dot-high);
+  }
+
+  .qt-chat-announcement-dot-medium {
+    background: var(--qt-chat-announcement-dot-medium);
+  }
+
+  .qt-chat-announcement-dot-low {
+    background: transparent;
+    border-color: var(--qt-chat-announcement-dot-low);
+  }
+
+  /**
+   * Outcome dot for a Pascal roll announcement. A roll has a verdict of its own
+   * — success / partial / failure / info — and that verdict, not a generic
+   * importance tier, is what the reader is looking for. Filled with the solid
+   * --qt-alert-*-fg (the -border tints are alpha-thin and vanish at 8px);
+   * the bar's leading accent below uses the -border tints, as the Workbench and
+   * Proving Bench do.
+   */
+  .qt-chat-announcement-dot-outcome-success {
+    background: var(--qt-alert-success-fg);
+  }
+
+  .qt-chat-announcement-dot-outcome-partial {
+    background: var(--qt-alert-warning-fg);
+  }
+
+  .qt-chat-announcement-dot-outcome-failure {
+    background: var(--qt-alert-error-fg);
+  }
+
+  .qt-chat-announcement-dot-outcome-info {
+    background: var(--qt-alert-info-fg);
+  }
+
+  /**
+   * The bar/chip of a Pascal roll wears the same .qt-pascal-result accent as the
+   * Workbench's outcome rows and the Proving Bench's miniature, so one outcome
+   * reads identically wherever it is shown.
+   *
+   * These compound selectors only restate that accent: .qt-pascal-result is
+   * declared earlier in this file, and both wrappers set a `border` SHORTHAND
+   * (which resets border-left-color) at equal specificity, so the plain family
+   * would lose on source order. Nothing new is styled here — change the accent
+   * itself at .qt-pascal-result.
+   */
+  .qt-chat-system-bar.qt-pascal-result,
+  .qt-chat-announcement-chip.qt-pascal-result,
+  .qt-call-board-entry-header.qt-pascal-result {
+    border-left-width: 3px;
+    border-left-color: var(--qt-alert-info-border);
+    /* Matches .qt-pascal-result's own padding-left, which the wrappers' `padding`
+       shorthand would otherwise win on source order. */
+    padding-left: 0.75rem;
+  }
+
+  .qt-chat-system-bar.qt-pascal-result--success,
+  .qt-chat-announcement-chip.qt-pascal-result--success,
+  .qt-call-board-entry-header.qt-pascal-result--success {
+    border-left-color: var(--qt-alert-success-border);
+  }
+
+  .qt-chat-system-bar.qt-pascal-result--partial,
+  .qt-chat-announcement-chip.qt-pascal-result--partial,
+  .qt-call-board-entry-header.qt-pascal-result--partial {
+    border-left-color: var(--qt-alert-warning-border);
+  }
+
+  .qt-chat-system-bar.qt-pascal-result--failure,
+  .qt-chat-announcement-chip.qt-pascal-result--failure,
+  .qt-call-board-entry-header.qt-pascal-result--failure {
+    border-left-color: var(--qt-alert-error-border);
+  }
+
+  .qt-chat-system-bar.qt-pascal-result--info,
+  .qt-chat-announcement-chip.qt-pascal-result--info,
+  .qt-call-board-entry-header.qt-pascal-result--info {
+    border-left-color: var(--qt-alert-info-border);
+  }
+
+  /**
+   * Deus Ex Machina — established facts in the Salon.
+   *
+   * Built on existing tokens only (the --qt-alert-info-* family and --color-ring,
+   * the focus-ring colour), so every bundled theme renders it without per-theme
+   * work and the armed frame holds the focus ring's own contrast.
+   *
+   * - .qt-chat-composer-established-fact: the composer's editor wrapper while
+   *   `/deus` is armed — a frame and a faint tint, so the operator can see the
+   *   next line will be posted as fact.
+   * - .qt-chat-message-established-fact: the small ribbon on an operator line
+   *   posted as fact.
+   * - .qt-chat-established-fact: the accent on a machine fact's bar/chip.
+   * - .qt-chat-established-fact-row / -band: a machine fact renders as a
+   *   full-width band (no avatar) rather than a speech bubble.
+   */
+  .qt-chat-composer-established-fact .qt-chat-composer-input {
+    border-color: var(--color-ring);
+    box-shadow: inset 0 0 0 1px var(--color-ring);
+    background-image: linear-gradient(var(--qt-alert-info-bg), var(--qt-alert-info-bg));
+  }
+
+  /* The ribbon sits on whatever the theme paints the speaker's bubble, so it
+     takes the bubble's own text colour (every theme pairs those) and stands
+     apart by weight and small caps rather than by a hue of its own. */
+  .qt-chat-message-established-fact {
+    font-size: 0.75rem;
+    font-weight: 600;
+    font-variant-caps: all-small-caps;
+    letter-spacing: 0.04em;
+    color: inherit;
+    margin-bottom: 0.25rem;
+  }
+
+  .qt-chat-system-bar.qt-chat-established-fact,
+  .qt-chat-announcement-chip.qt-chat-established-fact {
+    border-left-width: 3px;
+    border-left-color: var(--color-ring);
+    padding-left: 0.75rem;
+  }
+
+  .qt-chat-established-fact-row {
+    width: 100%;
+    max-width: none;
+  }
+
+  .qt-chat-established-fact-band {
+    width: 100%;
+    background: var(--qt-alert-info-bg);
+    border: 1px solid var(--qt-alert-info-border);
+    border-left: 3px solid var(--color-ring);
+    box-shadow: none;
+  }
+
+  /* The toggle that arms Deus Ex Machina, seated in the corner of the composer's
+     "speaking as" portrait. A small frosted tile at rest; armed, it wears the
+     composer frame's own ring and tint so the two read as one state. */
+  .qt-chat-established-fact-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.625rem;
+    height: 1.625rem;
+    padding: 0;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background-color: color-mix(in srgb, var(--color-background) 82%, transparent);
+    color: var(--color-foreground);
+    cursor: pointer;
+    opacity: 0.85;
+    transition: opacity 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .qt-chat-established-fact-toggle:hover,
+  .qt-chat-established-fact-toggle:focus-visible {
+    opacity: 1;
+  }
+
+  .qt-chat-established-fact-toggle:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 1px;
+  }
+
+  .qt-chat-established-fact-toggle[aria-pressed="true"] {
+    opacity: 1;
+    border-color: var(--color-ring);
+    box-shadow: inset 0 0 0 1px var(--color-ring);
+    background-image: linear-gradient(var(--qt-alert-info-bg), var(--qt-alert-info-bg));
+  }
+
+  .qt-chat-established-fact-toggle:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  /**
+   * The Courier — manual / clipboard transport placeholder bubble.
+   * Stands in for an assistant message that is awaiting a pasted reply
+   * from an external LLM. Wider than a normal message, with a stacked
+   * layout: instructions, copyable Markdown blob, attachment list,
+   * paste textarea, action row.
+   */
+  .qt-courier-bubble {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    width: 100%;
+  }
+
+  .qt-courier-bubble-header {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .qt-courier-bubble-title {
+    font-weight: 600;
+    font-size: 0.95rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .qt-courier-bubble-mode-badge {
+    display: inline-block;
+    font-size: 0.6875rem;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 0.0625rem 0.375rem;
+    border-radius: var(--radius-sm, 0.25rem);
+    border: 1px solid var(--qt-border-default, currentColor);
+    opacity: 0.75;
+  }
+
+  .qt-courier-bubble-hint {
+    font-size: 0.8125rem;
+    opacity: 0.75;
+  }
+
+  .qt-courier-bubble-prompt {
+    position: relative;
+    border: 1px solid var(--qt-border-default, currentColor);
+    border-radius: var(--radius-sm, 0.25rem);
+    background: var(--qt-chat-system-bar-bg, transparent);
+  }
+
+  .qt-courier-bubble-prompt-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    padding: 0.375rem 0.5rem;
+    border-bottom: 1px solid var(--qt-border-default, currentColor);
+  }
+
+  .qt-courier-bubble-prompt-body {
+    margin: 0;
+    padding: 0.75rem 0.875rem;
+    max-height: 24rem;
+    overflow: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .qt-courier-bubble-attachments-label {
+    font-size: 0.8125rem;
+    opacity: 0.85;
+    margin-bottom: 0.375rem;
+  }
+
+  .qt-courier-bubble-attachments-list {
+    list-style: disc;
+    padding-left: 1.25rem;
+    margin: 0;
+    font-size: 0.8125rem;
+  }
+
+  .qt-courier-bubble-attachments-list li {
+    margin-bottom: 0.125rem;
+  }
+
+  .qt-courier-bubble-attachment-meta {
+    margin-left: 0.5rem;
+    opacity: 0.65;
+  }
+
+  .qt-courier-bubble-paste-label {
+    display: block;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    margin-bottom: 0.375rem;
+  }
+
+  .qt-courier-bubble-textarea {
+    width: 100%;
+    font-family: inherit;
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .qt-courier-bubble-error {
+    color: var(--qt-status-danger, #b91c1c);
+    font-size: 0.8125rem;
+  }
+
+  .qt-courier-bubble-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
+
+  /**
+   * Message header - avatar, name, timestamp
+   */
+  .qt-chat-message-header {
+    @apply flex items-center gap-2 mb-2;
+  }
+
+  /**
+   * Message author name
+   */
+  .qt-chat-message-author {
+    @apply font-semibold text-sm;
+  }
+
+  /**
+   * Message timestamp
+   */
+  .qt-chat-message-time {
+    @apply text-xs text-muted-foreground;
+  }
+
+  /**
+   * Message content area
+   * Note: Use with "prose prose-sm dark:prose-invert" classes in the component
+   * for typography plugin support
+   */
+  .qt-chat-message-content {
+    @apply max-w-none w-full;
+    overflow-x: auto;
+    /* Override Tailwind prose body color to use full foreground instead of muted gray */
+    --tw-prose-body: var(--color-foreground);
+    --tw-prose-invert-body: var(--color-foreground);
+    /* Direct color override - prose plugin applies color via specificity, so we need to be explicit */
+    color: var(--color-foreground);
+  }
+
+  /* Force code blocks inside messages to wrap text */
+  .qt-chat-message-content pre,
+  .qt-chat-message-content pre code {
+    white-space: pre-wrap !important;
+    text-wrap-mode: wrap !important;
+    word-break: break-word !important;
+    overflow-wrap: break-word !important;
+  }
+
+  /* Ensure prose elements inherit foreground color from message content */
+  .qt-chat-message-content p,
+  .qt-chat-message-content li,
+  .qt-chat-message-content blockquote {
+    color: inherit;
+  }
+
+  /* Rendered math (KaTeX) — chat messages, help docs, and file previews.
+     Wide display equations scroll in place instead of stretching their
+     container; a little vertical padding keeps tall scripts (integrals,
+     matrices) clear of neighbouring lines. */
+  .katex-display {
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0.25rem 0;
+  }
+
+  /* Name chip: an absent character's first mention in a chat (MentionChip).
+     It keeps the surrounding roleplay colour; a soft tint and a dotted rule
+     say there is a card to hover. */
+  .qt-mention-chip {
+    color: inherit;
+    padding: 0 0.25em;
+    border-radius: 0.375rem;
+    background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+    border-bottom: 1px dotted color-mix(in srgb, var(--color-primary) 70%, transparent);
+    cursor: help;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+
+  .qt-mention-chip:hover,
+  .qt-mention-chip:focus-visible {
+    background: color-mix(in srgb, var(--color-primary) 26%, transparent);
+    outline: none;
+  }
+
+  /* The tint alone was too faint to find; keyboard focus also gets the ring
+     every other control wears (WCAG 2.4.7). */
+  .qt-mention-chip:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  /* A thing from the Atlas: the same chip, a dashed rule instead of a dotted
+     one, so a thing is told from a person by shape as well as by the popup. */
+  .qt-mention-chip-thing {
+    border-bottom-style: dashed;
+  }
+
+  /* A `#` document reference in the composer or a document: one unit to the
+     caret, like a mention chip, with a document glyph and the path as the
+     operator saw it. The outer span is the editor's own wrapper. */
+  .qt-doc-ref {
+    display: inline;
+  }
+
+  .qt-doc-ref-chip {
+    color: inherit;
+    padding: 0 0.3em;
+    border-radius: 0.375rem;
+    background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-primary) 40%, transparent);
+    cursor: pointer;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+
+  .qt-doc-ref-chip:hover {
+    background: color-mix(in srgb, var(--color-primary) 26%, transparent);
+  }
+
+  /* Selected by the arrow keys or a click: the ring every other control wears,
+     since the chip is not a focus stop of its own (WCAG 2.4.7). */
+  .qt-doc-ref-chip-selected {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 1px;
+  }
+
+  .qt-doc-ref-chip-icon {
+    @apply inline-block w-3.5 h-3.5 mr-1 align-middle;
+    opacity: 0.8;
+  }
+
+  /* The document is gone (deleted, moved, or its store renamed): told by the
+     dashed rule, the warning glyph and the words, never by colour alone. */
+  .qt-doc-ref-chip-missing {
+    background: color-mix(in srgb, var(--color-destructive) 12%, transparent);
+    border: 1px dashed color-mix(in srgb, var(--color-destructive) 65%, transparent);
+    cursor: default;
+  }
+
+  .qt-doc-ref-chip-missing:hover {
+    background: color-mix(in srgb, var(--color-destructive) 12%, transparent);
+  }
+
+  .qt-doc-ref-chip-missing .qt-doc-ref-chip-label {
+    text-decoration: line-through;
+  }
+
+  .qt-doc-ref-chip-note {
+    margin-left: 0.4em;
+    font-size: 0.75em;
+    font-style: italic;
+  }
+
+  /* The Atlas chip's popup: the entry's current picture, and its knowledge
+     rendered as Markdown inside the bubble. */
+  .qt-tooltip-image {
+    display: block;
+    max-width: 100%;
+    max-height: 9rem;
+    margin: 0.35rem 0;
+    border-radius: 0.375rem;
+    object-fit: contain;
+  }
+
+  .qt-tooltip-markdown p,
+  .qt-tooltip-markdown ul,
+  .qt-tooltip-markdown ol {
+    margin: 0.25rem 0;
+  }
+
+  .qt-tooltip-markdown ul,
+  .qt-tooltip-markdown ol {
+    padding-left: 1.1rem;
+  }
+
+  /* ==========================================================================
+     MARKDOWN ELEMENT SPACING
+     Since @tailwindcss/typography is not installed in v4, we define all
+     typography spacing manually for .qt-chat-message-content to ensure
+     consistent rendering between client-side ReactMarkdown components
+     and server-side pre-rendered HTML.
+     ========================================================================== */
+
+  /* Paragraph spacing */
+  .qt-chat-message-content p {
+    @apply mb-2;
+  }
+  .qt-chat-message-content p:last-child {
+    @apply mb-0;
+  }
+
+  /* Heading spacing - matches MessageContent.tsx custom components */
+  .qt-chat-message-content h1 {
+    @apply text-2xl font-bold mb-2 mt-4;
+  }
+  .qt-chat-message-content h1:first-child {
+    @apply mt-0;
+  }
+  .qt-chat-message-content h2 {
+    @apply text-xl font-bold mb-2 mt-3;
+  }
+  .qt-chat-message-content h2:first-child {
+    @apply mt-0;
+  }
+  .qt-chat-message-content h3 {
+    @apply text-lg font-semibold mb-2 mt-3;
+  }
+  .qt-chat-message-content h3:first-child {
+    @apply mt-0;
+  }
+  .qt-chat-message-content h4 {
+    @apply text-base font-semibold mb-1 mt-2;
+  }
+  .qt-chat-message-content h4:first-child {
+    @apply mt-0;
+  }
+  .qt-chat-message-content h5 {
+    @apply text-sm font-semibold mb-1 mt-2;
+  }
+  .qt-chat-message-content h5:first-child {
+    @apply mt-0;
+  }
+  .qt-chat-message-content h6 {
+    @apply text-xs font-semibold mb-1 mt-2;
+  }
+  .qt-chat-message-content h6:first-child {
+    @apply mt-0;
+  }
+
+  /* List spacing */
+  .qt-chat-message-content ul {
+    @apply list-disc list-outside mb-2 ml-6;
+  }
+  .qt-chat-message-content ol {
+    @apply list-decimal list-outside mb-2 ml-6;
+  }
+  .qt-chat-message-content li {
+    @apply mb-1;
+  }
+  .qt-chat-message-content li > p {
+    display: inline;
+  }
+  .qt-chat-message-content li > p + p {
+    display: block;
+    margin-top: calc(var(--spacing) * 1);
+  }
+
+  /* Blockquote spacing */
+  .qt-chat-message-content blockquote {
+    @apply border-l-4 border-border pl-4 py-1 my-2 italic;
+  }
+
+  /* Horizontal rule spacing */
+  .qt-chat-message-content hr {
+    @apply my-4 border-border;
+  }
+
+  /* Table styling */
+  .qt-chat-message-content table {
+    @apply min-w-full border-collapse border border-border my-2;
+  }
+  .qt-chat-message-content thead {
+    @apply bg-muted;
+  }
+  .qt-chat-message-content th {
+    @apply border border-border px-4 py-2 text-left font-semibold;
+  }
+  .qt-chat-message-content td {
+    @apply border border-border px-4 py-2;
+  }
+
+  /* Inline text formatting — allows themes to override via CSS variables rather
+     than needing inline Tailwind classes on every rendered element.
+     Note: The table markup intentionally keeps an overflow-x-auto wrapper
+     <div> around <table> elements — CSS cannot inject a wrapper element, and
+     overflow protection for wide tables is a layout priority. */
+  .qt-chat-message-content strong {
+    @apply font-bold;
+  }
+
+  /* <em> is Emphasis: its slant, and the upright flip inside an italic voice,
+     live with .qt-roleplay-emphasis in _roleplay.css. */
+
+  .qt-chat-message-content del {
+    @apply line-through;
+  }
+
+  /**
+   * Links inside rendered chat messages must be visibly clickable. The default
+   * .qt-link decoration is `none`, which leaves markdown links indistinguishable
+   * from surrounding prose. Force a colored, underlined treatment in this scope.
+   */
+  .qt-chat-message-content a,
+  .qt-chat-message-content a.qt-link {
+    color: var(--qt-link-color, var(--color-primary));
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .qt-chat-message-content a:hover,
+  .qt-chat-message-content a.qt-link:hover {
+    color: var(--qt-link-hover-color, var(--color-primary));
+    text-decoration: underline;
+  }
+
+  /**
+   * User message content - must use user foreground color, not global foreground
+   * This overrides the generic .qt-chat-message-content color to ensure
+   * white text on the blue user message bubble.
+   */
+  .qt-chat-message-user .qt-chat-message-content {
+    --tw-prose-body: var(--qt-chat-user-fg);
+    --tw-prose-invert-body: var(--qt-chat-user-fg);
+    color: var(--qt-chat-user-fg);
+  }
+
+  /**
+   * Message actions (edit, delete, copy, etc.)
+   */
+  .qt-chat-message-actions {
+    @apply absolute top-2 right-2;
+    @apply flex gap-1;
+    @apply opacity-0 transition-opacity;
+  }
+
+  .qt-chat-message:hover .qt-chat-message-actions,
+  .qt-chat-message-user:hover .qt-chat-message-actions,
+  .qt-chat-message-assistant:hover .qt-chat-message-actions {
+    @apply opacity-100;
+  }
+
+  /**
+   * Inline turn error: one line under the operator's message, beside Resend,
+   * saying why no reply came. The bubble's own foreground keeps its contrast;
+   * the destructive rule at its edge marks it as a failure.
+   */
+  .qt-message-turn-error {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.375rem;
+    margin-top: 0.5rem;
+    padding-left: 0.5rem;
+    border-left: 3px solid var(--color-destructive);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    overflow-wrap: anywhere;
+  }
+
+  .qt-message-turn-error .qt-icon {
+    flex-shrink: 0;
+    width: 1rem;
+    height: 1rem;
+    margin-top: 0.125rem;
+  }
+
+  /* ==========================================================================
+     CHAT COMPOSER
+     ========================================================================== */
+
+  /**
+   * Composer container
+   */
+  .qt-chat-composer {
+    background: var(--qt-chat-composer-bg);
+    border-top: 1px solid var(--qt-chat-composer-border);
+    padding: var(--qt-chat-composer-padding-y) var(--qt-chat-composer-padding-x);
+  }
+
+  /**
+   * Composer inner wrapper
+   */
+  .qt-chat-composer-inner {
+    @apply flex items-center;
+    gap: var(--qt-chat-toolbar-gap);
+    @apply max-w-4xl mx-auto;
+  }
+
+  /**
+   * Container for form + helper blocks
+   */
+  .qt-chat-composer-content {
+    @apply mx-auto space-y-4;
+    max-width: var(--qt-chat-message-row-max-width);
+  }
+
+  /**
+   * The "speaking as" portrait's slot, directly left of the toolbar row. A
+   * narrow chat moves it into the Tools sheet (`_narrow.css`).
+   */
+  .qt-chat-composer-speaking-as {
+    display: flex;
+    align-self: stretch;
+    flex-shrink: 0;
+  }
+
+  /**
+   * Horizontal toolbar row - contains gutter tools and main toolbar
+   * Arranges items horizontally with the main toolbar buttons closest to textarea
+   */
+  .qt-chat-toolbar-row {
+    @apply flex items-end;
+    gap: 0.75rem;
+  }
+
+  /**
+   * Vertical toolbar stacks for composer buttons
+   */
+  .qt-chat-toolbar {
+    @apply flex flex-col;
+    gap: var(--qt-chat-toolbar-gap);
+  }
+
+  /**
+   * Toolbar button - used for attachment/tools/continue controls
+   * Self-contained styles so qt-button class is not needed
+   */
+  .qt-chat-toolbar-button {
+    @apply inline-flex items-center justify-center;
+    @apply focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background;
+    @apply disabled:pointer-events-none disabled:opacity-50;
+    cursor: pointer;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    gap: 0;
+    border-radius: var(--qt-button-radius);
+    border: 1px solid var(--qt-chat-toolbar-button-border);
+    background: var(--qt-chat-toolbar-button-bg);
+    color: var(--qt-chat-toolbar-button-fg);
+    transition: var(--qt-button-transition);
+  }
+
+  .qt-chat-toolbar-button:hover:not(:disabled) {
+    background: var(--qt-chat-toolbar-button-hover-bg);
+  }
+
+  .qt-chat-toolbar-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /**
+   * Continue/pass turn button
+   */
+  .qt-chat-continue-button {
+    background: var(--qt-status-info-bg);
+    color: var(--qt-status-info-fg);
+    border: 1px solid var(--qt-status-info-border);
+  }
+
+  /**
+   * Composer input area
+   * Uses flex-grow to fill available space in the composer-inner container.
+   * The min-h-12 ensures a minimum height, max-h-48 caps growth.
+   * When the composer-inner is taller (due to toolbar buttons), the input
+   * will stretch to fill that height via align-self: stretch.
+   */
+  .qt-chat-composer-input {
+    @apply flex-1;
+    @apply min-h-12 max-h-48;
+    @apply resize-none;
+    @apply w-full;
+    @apply text-sm;
+    @apply focus:outline-none focus:ring-2;
+    @apply disabled:bg-muted disabled:cursor-not-allowed;
+    @apply placeholder:text-muted-foreground;
+    align-self: stretch;
+    padding: var(--qt-input-padding-y) var(--qt-input-padding-x);
+    border-radius: var(--qt-chat-composer-radius);
+    background: var(--qt-input-bg);
+    color: var(--qt-input-fg);
+    border: 1px solid var(--qt-input-border);
+    /* Share the typeface used for rendered user messages
+       (.qt-chat-message-user .qt-chat-message-content) so what you type matches
+       what you'll read back. In the default theme --qt-chat-user-font resolves to
+       --font-sans (a no-op); themes that give user messages a distinct font
+       (e.g. Madman's Box → Mulish) get a matching composer instead of the body sans. */
+    font-family: var(--qt-chat-user-font);
+  }
+
+  .qt-chat-composer-input:focus,
+  .qt-chat-composer-input:focus-within {
+    border-color: var(--qt-input-focus-ring);
+    --tw-ring-color: var(--qt-input-focus-ring);
+  }
+
+  /**
+   * Source mode textarea — monospace raw markdown editing
+   */
+  .qt-source-mode-textarea {
+    @apply resize-none overflow-y-auto flex-1 min-w-0 self-stretch;
+    font-family: var(--qt-formatting-code-font, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace);
+    font-size: 0.8125rem;
+    tab-size: 2;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+  }
+
+  /**
+   * Lexical editor contenteditable styling
+   * Ensures the rich text editor matches the textarea appearance.
+   */
+  .qt-chat-composer-input.qt-lexical-contenteditable {
+    @apply overflow-y-auto h-full;
+    position: relative;
+  }
+
+  .qt-lexical-contenteditable [contenteditable] {
+    outline: none;
+    min-height: 1.5em;
+    background: var(--color-background);
+  }
+
+  /**
+   * Lexical placeholder — positioned absolutely over the editor
+   */
+  .qt-lexical-placeholder {
+    @apply text-muted-foreground text-sm pointer-events-none;
+    @apply absolute;
+    padding: var(--qt-input-padding-y) var(--qt-input-padding-x);
+    top: 0;
+    left: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /**
+   * Composer punctuation warnings — painted by PunctuationLintPlugin through the
+   * CSS Custom Highlight API, so no element carries a class. Only background
+   * and text-decoration are styleable on a ::highlight.
+   */
+  ::highlight(qt-punctuation-warning) {
+    background-color: var(--qt-punctuation-warning-bg);
+    text-decoration: underline wavy var(--qt-punctuation-warning-underline);
+    text-decoration-thickness: 2px;
+  }
+
+  /**
+   * Prose mode (a template like Novel: unmarked narration, quoted dialogue).
+   * The no-dialogue tint covers every narrated run while the draft has no
+   * dialogue at all; the preview marks narration and ((asides)) the way the
+   * rendered message will set them. ::highlight cannot set font-style, so
+   * narration is told apart by colour rather than italics.
+   */
+  ::highlight(qt-punctuation-no-dialogue) {
+    background-color: var(--qt-punctuation-no-dialogue-bg);
+    text-decoration: underline dotted var(--qt-punctuation-no-dialogue-underline);
+    text-decoration-thickness: 2px;
+  }
+
+  ::highlight(qt-composer-narration) {
+    color: var(--qt-composer-narration-fg);
+    background-color: var(--qt-composer-narration-bg);
+  }
+
+  ::highlight(qt-composer-ooc) {
+    color: var(--qt-composer-ooc-fg);
+    background-color: var(--qt-composer-ooc-bg);
+  }
+
+  /**
+   * Lexical rich text node styles
+   */
+  .qt-lexical-root {
+    outline: none;
+    min-height: 1.5em;
+  }
+
+  .qt-lexical-paragraph {
+    margin: 0;
+  }
+
+  .qt-lexical-bold {
+    font-weight: 700;
+  }
+
+  .qt-lexical-italic {
+    font-style: italic;
+  }
+
+  .qt-lexical-underline {
+    text-decoration: underline;
+  }
+
+  .qt-lexical-strikethrough {
+    text-decoration: line-through;
+  }
+
+  .qt-lexical-code {
+    @apply font-mono text-xs;
+    background: var(--qt-code-bg, rgba(0, 0, 0, 0.1));
+    padding: 0.1em 0.3em;
+    border-radius: 0.2em;
+  }
+
+  .qt-lexical-h1 {
+    @apply text-xl font-bold;
+    margin: 0.5em 0 0.25em;
+  }
+
+  .qt-lexical-h2 {
+    @apply text-lg font-bold;
+    margin: 0.4em 0 0.2em;
+  }
+
+  .qt-lexical-h3 {
+    @apply text-base font-semibold;
+    margin: 0.3em 0 0.15em;
+  }
+
+  .qt-lexical-h4 {
+    @apply text-sm font-semibold;
+    margin: 0.25em 0 0.1em;
+  }
+
+  .qt-lexical-h5 {
+    @apply text-xs font-semibold;
+    margin: 0.2em 0 0.1em;
+  }
+
+  .qt-lexical-h6 {
+    @apply text-xs font-medium;
+    margin: 0.2em 0 0.1em;
+  }
+
+  .qt-lexical-ul {
+    @apply list-disc pl-6;
+    margin: 0.25em 0;
+  }
+
+  .qt-lexical-ol {
+    @apply list-decimal pl-6;
+    margin: 0.25em 0;
+  }
+
+  .qt-lexical-li {
+    margin: 0.1em 0;
+  }
+
+  /**
+   * Wrapper item for a sub-list. Lexical represents nesting as a list item
+   * whose only child is another list, so this <li> is structure rather than
+   * content — left to itself it draws the parent list's bullet right beside
+   * the sub-list's own first bullet. Ordered lists are unaffected: Lexical
+   * writes an explicit `value` on every real item and skips the wrapper, so
+   * hiding this marker doesn't disturb the numbering.
+   */
+  .qt-lexical-li-nested {
+    list-style-type: none;
+    margin: 0;
+  }
+
+  .qt-lexical-li-nested::before,
+  .qt-lexical-li-nested::after {
+    display: none;
+  }
+
+  /* Checklist items */
+  .qt-lexical-checklist {
+    @apply list-none pl-0;
+  }
+
+  .qt-lexical-li-checked,
+  .qt-lexical-li-unchecked {
+    @apply relative pl-6 list-none;
+    margin: 0.15em 0;
+  }
+
+  .qt-lexical-li-checked::before,
+  .qt-lexical-li-unchecked::before {
+    content: '';
+    @apply absolute left-0 top-1 w-4 h-4 rounded border cursor-pointer;
+    border-color: var(--qt-border-color, var(--color-border));
+  }
+
+  .qt-lexical-li-checked::before {
+    background: var(--color-primary);
+    border-color: var(--color-primary);
+    /* Checkmark via CSS */
+    content: '';
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='white'%3E%3Cpath d='M12.207 4.793a1 1 0 010 1.414l-5 5a1 1 0 01-1.414 0l-2-2a1 1 0 011.414-1.414L6.5 9.086l4.293-4.293a1 1 0 011.414 0z'/%3E%3C/svg%3E");
+    background-size: 12px 12px;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+
+  .qt-lexical-li-checked {
+    @apply opacity-60 line-through;
+  }
+
+  .qt-lexical-blockquote {
+    @apply border-l-4 pl-3 italic;
+    border-color: var(--qt-border-color, rgba(0, 0, 0, 0.2));
+    margin: 0.25em 0;
+  }
+
+  .qt-lexical-link {
+    @apply underline;
+    color: var(--qt-link-color, var(--color-primary));
+  }
+
+  .qt-lexical-code-block {
+    @apply font-mono text-xs;
+    background: var(--qt-code-bg, rgba(0, 0, 0, 0.15));
+    padding: 0.5em 0.75em;
+    border-radius: 0.3em;
+    margin: 0.25em 0;
+    overflow-x: auto;
+    tab-size: 2;
+  }
+
+  /* Lexical table styling */
+  .qt-lexical-contenteditable table {
+    @apply w-full border-collapse my-2;
+  }
+
+  .qt-lexical-contenteditable th,
+  .qt-lexical-contenteditable td {
+    @apply border border-border px-3 py-1.5 text-left;
+    min-width: 60px;
+  }
+
+  .qt-lexical-contenteditable th {
+    @apply font-semibold;
+    background: var(--color-muted);
+  }
+
+  .qt-lexical-contenteditable tr:nth-child(even) td {
+    background: color-mix(in srgb, var(--color-muted) 30%, transparent);
+  }
+
+  /**
+   * Composer actions container
+   */
+  .qt-chat-composer-actions {
+    @apply flex flex-col items-center;
+    gap: 0.375rem;
+    flex-shrink: 0;
+  }
+
+  /* Three round buttons (Send / raise hand / Stop) side by side would steal
+     a lot of the editor's width, so they stack in a column beside it, a size
+     smaller than a lone Send button. */
+  .qt-chat-composer-actions .qt-chat-composer-send {
+    height: 2.5rem;
+    width: 2.5rem;
+  }
+
+  /**
+   * Send button
+   */
+  .qt-chat-composer-send {
+    @apply inline-flex items-center justify-center;
+    @apply h-12 w-12;
+    @apply rounded-full;
+    @apply transition-all duration-200;
+    @apply focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background;
+    @apply disabled:opacity-50 disabled:cursor-not-allowed;
+    cursor: pointer;
+    background: var(--qt-button-primary-bg);
+    color: var(--qt-button-primary-fg);
+    box-shadow: var(--qt-button-primary-shadow);
+  }
+
+  .qt-chat-composer-send:hover:not(:disabled) {
+    background: var(--qt-button-primary-hover-bg);
+  }
+
+  /**
+   * Stop button - the composer's hard stop: cut the reply off, keep what
+   * streamed, take the floor. Danger red. These follow .qt-chat-composer-send
+   * on purpose: the buttons carry both classes, and at equal specificity the
+   * later rule's colours must win.
+   */
+  .qt-chat-stop-button {
+    background: var(--qt-status-danger-bg);
+    color: var(--qt-status-danger-fg);
+    border: 1px solid var(--qt-status-danger-border);
+  }
+
+  .qt-chat-stop-button:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--qt-status-danger-bg) 70%, black);
+  }
+
+  /**
+   * Interrupt button - the composer's soft interrupt: raise a hand and let the
+   * next speaker choose whether to yield. Warning amber; while the hand is up
+   * it gains a ring and a slow pulse so it reads as "waiting on an answer".
+   */
+  .qt-chat-interrupt-button {
+    background: var(--qt-status-warning-bg);
+    color: var(--qt-status-warning-fg);
+    border: 1px solid var(--qt-status-warning-border);
+  }
+
+  .qt-chat-interrupt-button:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--qt-status-warning-bg) 70%, black);
+  }
+
+  .qt-chat-interrupt-button-raised {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--qt-status-warning-border) 45%, transparent);
+    animation: qt-hand-raised-pulse 1.6s ease-in-out infinite;
+  }
+
+  @keyframes qt-hand-raised-pulse {
+    0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--qt-status-warning-border) 45%, transparent); }
+    50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--qt-status-warning-border) 15%, transparent); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .qt-chat-interrupt-button-raised { animation: none; }
+  }
+
+  /* ==========================================================================
+     COMPOSER GUTTER TOOLS
+     ========================================================================== */
+
+  /**
+   * Container for gutter tools (Attach, Generate, RNG)
+   * Displays icons horizontally with consistent spacing
+   */
+  .qt-composer-gutter-tools {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 0.25rem 0.5rem;
+    align-items: center;
+  }
+
+  /**
+   * Gutter button - icon-only variant for quick access tools
+   * Smaller and subtler than toolbar buttons
+   */
+  .qt-composer-gutter-button {
+    @apply inline-flex items-center justify-center;
+    @apply focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background;
+    @apply disabled:pointer-events-none disabled:opacity-50;
+    @apply transition-colors duration-150;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border-radius: var(--radius-md);
+    border: none;
+    background: transparent;
+    color: var(--color-muted-foreground);
+    cursor: pointer;
+  }
+
+  .qt-composer-gutter-button:hover:not(:disabled) {
+    color: var(--color-foreground);
+    background: color-mix(in srgb, var(--color-muted) 50%, transparent);
+  }
+
+  .qt-composer-gutter-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /**
+   * Container for a dropdown in the gutter (RNG) - needed for proper
+   * positioning of the upward-opening popover. Custom tools no longer needs
+   * one: it opens a modal dialog rather than a popover, so its button sits in
+   * the grid unwrapped like the rest.
+   */
+  .qt-composer-gutter-rng {
+    @apply relative;
+  }
+
+  /**
+   * Vertical column wrapper for outfit notify button + gutter tools.
+   * Stacks the notify button above the 2x2 gutter grid.
+   */
+  .qt-composer-gutter-column {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+  }
+
+  /* ==========================================================================
+     DESKTOP TOOL PALETTE POPOVER
+     ========================================================================== */
+
+  /**
+   * Tool palette popover - sectioned menu above the composer
+   * Replaces the old flat bar with organized sections
+   * Left margin aligns with hamburger button (past the gutter tools)
+   */
+  .qt-tool-palette-popover {
+    @apply flex flex-col;
+    padding: 0.5rem 0;
+    background: var(--qt-chat-composer-bg);
+    border: 1px solid var(--qt-chat-composer-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--qt-card-shadow);
+    animation: qt-slide-up 150ms ease-out;
+    /* Offset to align with hamburger button (3 gutter buttons @ 2rem + gaps) */
+    margin-left: calc(6rem + 1.75rem);
+  }
+
+  /**
+   * Tool palette section - groups related tools together
+   */
+  .qt-tool-palette-section {
+    @apply flex flex-col;
+  }
+
+  .qt-tool-palette-section + .qt-tool-palette-section {
+    border-top: 1px solid var(--color-border);
+    margin-top: 0.25rem;
+    padding-top: 0.25rem;
+  }
+
+  /**
+   * Section header with icon and title
+   */
+  .qt-tool-palette-section-header {
+    @apply flex items-center gap-2;
+    @apply text-xs font-medium uppercase tracking-wide;
+    padding: 0.5rem 0.75rem 0.25rem;
+    color: var(--color-muted-foreground);
+  }
+
+  /**
+   * Section content - horizontal flow of buttons
+   */
+  .qt-tool-palette-section-content {
+    @apply flex flex-wrap items-center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.75rem 0.5rem;
+  }
+
+  /* Legacy support - keep old bar class working */
+  .qt-tool-palette-bar {
+    @apply flex items-center justify-center gap-2;
+    padding: 0.5rem 0.75rem;
+    background: var(--qt-chat-composer-bg);
+    border-bottom: 1px solid var(--qt-chat-composer-border);
+    animation: qt-slide-up 150ms ease-out;
+  }
+
+  .qt-tool-palette-section-left {
+    @apply flex-wrap;
+  }
+
+  .qt-tool-palette-section-center {
+    @apply flex-1 justify-center flex-wrap;
+  }
+
+  .qt-tool-palette-section-right {
+    @apply flex-wrap justify-end;
+  }
+
+  .qt-tool-palette-button {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md;
+    @apply transition-colors duration-150;
+    background: var(--color-muted);
+    color: var(--color-foreground);
+    border: 1px solid transparent;
+    cursor: pointer;
+  }
+
+  .qt-tool-palette-button:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-muted) 70%, black);
+  }
+
+  .qt-tool-palette-button:disabled {
+    @apply opacity-50 cursor-not-allowed;
+  }
+
+  .qt-tool-palette-button-danger {
+    color: var(--qt-status-danger-fg);
+  }
+
+  .qt-tool-palette-button-danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--qt-status-danger-bg) 50%, transparent);
+  }
+
+  /**
+   * Agent mode toggle badge styles
+   * Badge-like appearance for on/off states
+   */
+  .qt-tool-palette-badge {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full;
+    @apply transition-colors duration-150;
+    cursor: pointer;
+    border: 1px solid transparent;
+  }
+
+  .qt-tool-palette-badge:hover:not(:disabled) {
+    filter: brightness(0.95);
+  }
+
+  .qt-tool-palette-badge:disabled {
+    @apply opacity-50 cursor-not-allowed;
+  }
+
+  .qt-tool-palette-badge-off {
+    background: var(--qt-badge-disabled-bg);
+    color: var(--qt-badge-disabled-fg);
+    border-color: var(--color-border);
+  }
+
+  .qt-tool-palette-badge-off:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--qt-badge-disabled-bg) 80%, var(--color-foreground) 5%);
+  }
+
+  .qt-tool-palette-badge-on {
+    background: var(--qt-badge-enabled-bg);
+    color: var(--qt-badge-enabled-fg);
+    border-color: color-mix(in srgb, var(--qt-badge-enabled-fg) 30%, transparent);
+  }
+
+  .qt-tool-palette-badge-on:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--qt-badge-enabled-bg) 120%, transparent);
+  }
+
+  .qt-tool-palette-inline-select {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md;
+    background: var(--color-muted);
+    color: var(--color-foreground);
+    border: 1px solid transparent;
+  }
+
+  .qt-tool-palette-select {
+    @apply text-xs bg-transparent border-none outline-none cursor-pointer;
+    color: var(--color-foreground);
+    max-width: 160px;
+  }
+
+  .qt-tool-palette-select:disabled {
+    @apply opacity-50 cursor-not-allowed;
+  }
+
+  /* ==========================================================================
+     FORMATTING TOOLBAR (Document Editing Mode)
+     ========================================================================== */
+
+  /**
+   * Formatting toolbar container - shown above textarea in document editing mode
+   */
+  /* Wraps rather than overflowing: at 320px or 200% text a single row runs
+     past its card, whose overflow:hidden then clips the last buttons
+     (WCAG 1.4.4 / 1.4.10). */
+  .qt-formatting-toolbar {
+    @apply flex flex-wrap items-center justify-center gap-1;
+    padding: 0.375rem 0.5rem;
+    background: color-mix(in srgb, var(--color-muted) 50%, transparent);
+    border-radius: var(--radius-md);
+    margin-bottom: 0.5rem;
+  }
+
+  /**
+   * Section groups buttons together in the markup only. It lays out as
+   * `display: contents` so every button wraps in the toolbar's one flow: a
+   * section that wrapped on its own took the full row and pushed whatever
+   * followed it onto a third line.
+   */
+  .qt-formatting-toolbar-section {
+    display: contents;
+  }
+
+  /**
+   * A toolbar button that anchors a popover (the emoji / symbol pickers)
+   * needs a real positioned box, so it is not flattened like a section.
+   */
+  .qt-formatting-toolbar-anchor {
+    @apply relative inline-flex items-center;
+  }
+
+  /**
+   * Vertical divider between sections
+   */
+  .qt-formatting-toolbar-divider {
+    @apply h-5 mx-1;
+    width: 1px;
+    background: var(--color-border);
+  }
+
+  /* A divider at the start or end of a wrapped row separates nothing;
+     FormattingToolbar marks it and it keeps its space but goes unseen. */
+  .qt-formatting-toolbar-divider[data-wrapped] {
+    visibility: hidden;
+  }
+
+  /**
+   * Base formatting button style
+   */
+  .qt-formatting-button {
+    @apply inline-flex items-center justify-center;
+    @apply text-xs font-medium;
+    @apply transition-colors duration-150;
+    min-width: 1.75rem;
+    height: 1.75rem;
+    padding: 0 0.375rem;
+    border-radius: var(--radius-sm);
+    background: var(--qt-content-bg);
+    color: var(--color-foreground);
+    border: 1px solid var(--color-border);
+    cursor: pointer;
+  }
+
+  .qt-formatting-button:hover:not(:disabled) {
+    background: var(--qt-content-bg-hover, var(--color-muted));
+    border-color: var(--color-foreground);
+  }
+
+  .qt-formatting-button:disabled {
+    @apply opacity-50 cursor-not-allowed;
+  }
+
+  /**
+   * Bold button - use heavier font weight
+   */
+  .qt-formatting-button-bold {
+    font-weight: 700;
+  }
+
+  /**
+   * Italic button - use italic style
+   */
+  .qt-formatting-button-italic {
+    font-style: italic;
+  }
+
+  /**
+   * Heading buttons - serif font to distinguish from body text buttons
+   */
+  .qt-formatting-button-h1,
+  .qt-formatting-button-h2,
+  .qt-formatting-button-h3,
+  .qt-formatting-button-h4,
+  .qt-formatting-button-h5,
+  .qt-formatting-button-h6 {
+    font-family: var(--qt-formatting-heading-font, Georgia, 'Times New Roman', serif);
+  }
+
+  /**
+   * Blockquote button - larger smart quote character for readability
+   */
+  .qt-formatting-button-blockquote {
+    font-family: var(--qt-formatting-heading-font, Georgia, 'Times New Roman', serif);
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1;
+    padding-top: 0.35em;
+    padding-bottom: 0;
+  }
+
+  /**
+   * Code block button - monospace font
+   */
+  .qt-formatting-button-code-block {
+    font-family: var(--qt-formatting-code-font, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace);
+  }
+
+  /**
+   * List indent / outdent buttons - arrow glyphs sized to match the text labels
+   */
+  .qt-formatting-button-indent,
+  .qt-formatting-button-outdent {
+    font-size: 1.05rem;
+    line-height: 1;
+  }
+
+  /**
+   * Emoji picker button - the glyph carries the meaning, so size it like the
+   * arrow-glyph buttons rather than the text-label ones
+   */
+  .qt-formatting-button-emoji {
+    font-size: 1.05rem;
+    line-height: 1;
+  }
+
+  /**
+   * Source and Read toggle buttons (Read: Document Mode's reading view)
+   */
+  .qt-formatting-button-source,
+  .qt-formatting-button-read {
+    @apply flex items-center justify-center;
+    min-width: 1.75rem;
+    height: 1.75rem;
+    padding: 0 0.375rem;
+  }
+
+
+  /**
+   * Active state for formatting toggle buttons (e.g., CODE block toggle)
+   */
+  .qt-formatting-button-active {
+    background: var(--color-primary);
+    color: var(--color-primary-foreground);
+    border-color: var(--color-primary);
+  }
+
+  .qt-formatting-button-active:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-primary) 85%, black);
+    border-color: color-mix(in srgb, var(--color-primary) 85%, black);
+  }
+
+  /**
+   * Active state for toggle buttons (e.g., document editing mode toggle)
+   */
+  .qt-chat-toolbar-button-active {
+    background: var(--color-primary);
+    color: var(--color-primary-foreground);
+    border-color: var(--color-primary);
+  }
+
+  .qt-chat-toolbar-button-active:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-primary) 85%, black);
+  }
+
+  /* ==========================================================================
+     EMOJI PICKER
+     ==========================================================================
+     The toolbar's browsable half of the composer emoji feature. The popover
+     shell itself is `.qt-popover` (see _surfaces.css); these classes shape what
+     sits inside it. */
+
+  .qt-emoji-picker {
+    @apply flex flex-col gap-2 p-2;
+    width: 20rem;
+  }
+
+  .qt-emoji-picker-search {
+    @apply w-full;
+  }
+
+  /**
+   * The scrolling body. A fixed height keeps the popover from growing to the
+   * full 1,900-emoji set when the query is empty.
+   */
+  .qt-emoji-picker-grid {
+    @apply overflow-y-auto overflow-x-hidden;
+    max-height: 16rem;
+  }
+
+  /**
+   * Sticky group headers, so the category stays legible while scrolling.
+   */
+  .qt-emoji-picker-group-header {
+    @apply sticky top-0 z-10 px-1 py-1 text-xs font-semibold;
+    background: var(--qt-popover-bg);
+    color: var(--qt-text-secondary-fg, var(--color-muted-foreground));
+  }
+
+  .qt-emoji-picker-row {
+    @apply flex;
+  }
+
+  .qt-emoji-picker-cell {
+    @apply flex items-center justify-center rounded;
+    @apply cursor-pointer transition-colors duration-150;
+    width: 2.25rem;
+    height: 2.25rem;
+    font-size: 1.25rem;
+    line-height: 1;
+    background: transparent;
+    border: none;
+  }
+
+  .qt-emoji-picker-cell:hover {
+    background: var(--qt-content-bg-hover, var(--color-muted));
+  }
+
+  .qt-emoji-picker-cell:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+  }
+
+  /**
+   * Loading / failure / empty states. Failure is silent and non-blocking by
+   * design — typing is never impeded, the picker just says so.
+   */
+  .qt-emoji-picker-message {
+    @apply px-2 py-6 text-center text-sm;
+    color: var(--qt-text-secondary-fg, var(--color-muted-foreground));
+  }
+
+  /* ==========================================================================
+     ROLEPLAY ANNOTATION STYLES
+     ========================================================================== */
+
+  /**
+   * Base annotation button style
+   */
+  .qt-rp-annotation-button {
+    @apply inline-flex items-center justify-center;
+    @apply text-xs font-medium;
+    @apply px-3 py-1.5;
+    @apply rounded-md;
+    @apply transition-all duration-150;
+    cursor: pointer;
+    border: none;
+  }
+
+  .qt-rp-annotation-button:hover:not(:disabled) {
+    @apply opacity-80;
+    transform: translateY(-1px);
+  }
+
+  .qt-rp-annotation-button:disabled {
+    @apply opacity-50 cursor-not-allowed;
+  }
+
+  /* ==========================================================================
+     ROLEPLAY TEXT STYLING IN MESSAGES
+     ========================================================================== */
+
+  /**
+   * Dialogue text styling
+   * Note: Must override Tailwind prose styles, hence .qt-chat-message-content context
+   */
+  .qt-chat-message-content .qt-chat-dialogue {
+    --qt-rp-fg: var(--qt-rp-dialogue-color);
+    --qt-rp-bg: var(--qt-rp-dialogue-bg);
+    color: var(--qt-rp-fg);
+    background: var(--qt-rp-bg);
+  }
+
+  /**
+   * Dialogue in a user message follows the bubble's own foreground.
+   * --qt-rp-dialogue-color is set for the page background (it defaults to
+   * --color-foreground), and dialogue has no chip of its own, so on a dark
+   * user bubble in a light theme it was dark ink on a dark bubble.
+   * Themes may override with --qt-rp-user-dialogue-color.
+   */
+  .qt-chat-message-user .qt-chat-message-content .qt-chat-dialogue {
+    --qt-rp-fg: var(--qt-rp-user-dialogue-color, var(--qt-chat-user-fg));
+  }
+
+  /**
+   * Narration/action text styling
+   * Dark background for contrast on any message bubble
+   * Note: Must override Tailwind prose styles, hence .qt-chat-message-content context
+   */
+  .qt-chat-message-content .qt-chat-narration {
+    --qt-rp-fg: var(--qt-rp-narration-color);
+    --qt-rp-bg: var(--qt-rp-narration-bg);
+    color: var(--qt-rp-fg);
+    background: var(--qt-rp-bg);
+    font-style: var(--qt-rp-narration-style);
+    --qt-rp-voice-style: var(--qt-rp-narration-style);
+    padding: var(--qt-rp-narration-padding);
+    border-radius: var(--qt-rp-narration-radius);
+    display: inline;
+  }
+
+  /**
+   * Internal monologue text styling - italic purple
+   * Dark background for contrast on any message bubble
+   * Note: Must override Tailwind prose styles, hence .qt-chat-message-content context
+   */
+  .qt-chat-message-content .qt-chat-inner-monologue {
+    --qt-rp-fg: var(--qt-rp-inner-monologue-color);
+    --qt-rp-bg: var(--qt-rp-inner-monologue-bg);
+    color: var(--qt-rp-fg);
+    background: var(--qt-rp-bg);
+    font-style: var(--qt-rp-inner-monologue-style);
+    --qt-rp-voice-style: var(--qt-rp-inner-monologue-style);
+    padding: var(--qt-rp-inner-monologue-padding);
+    border-radius: var(--qt-rp-inner-monologue-radius);
+    display: inline;
+  }
+
+  /**
+   * Out of Character (OOC) text styling
+   * Terminal-style bright green on black
+   * Note: Must override Tailwind prose styles, hence .qt-chat-message-content context
+   */
+  .qt-chat-message-content .qt-chat-ooc {
+    --qt-rp-fg: var(--qt-rp-ooc-color);
+    --qt-rp-bg: var(--qt-rp-ooc-bg);
+    color: var(--qt-rp-fg);
+    background: var(--qt-rp-bg);
+    font-family: var(--qt-rp-ooc-font);
+    padding: var(--qt-rp-ooc-padding);
+    border-radius: var(--qt-rp-ooc-radius);
+    display: inline;
+  }
+
+  /* Line-scoped rules (linePrefix / tagPrefix — e.g. a default `// OOC` line)
+     land one of these legacy chip classes on the BLOCK element itself. The
+     `display: inline` above is for inline narration spans; on a block it would
+     collapse every paragraph into one run and erase blank-line paragraph breaks.
+     Restore block flow when a chip lands on a block element. Mirrors the
+     qt-roleplay-* override in _roleplay.css. */
+  .qt-chat-message-content :is(p, blockquote, h1, h2, h3, h4, h5, h6):is(
+    .qt-chat-narration, .qt-chat-ooc, .qt-chat-inner-monologue
+  ) {
+    display: block;
+  }
+  .qt-chat-message-content li:is(
+    .qt-chat-narration, .qt-chat-ooc, .qt-chat-inner-monologue
+  ) {
+    display: list-item;
+  }
+
+  /* ==========================================================================
+     PARTICIPANT CARDS - Shared base styles
+     ========================================================================== */
+
+  /**
+   * All participant card variants share these base styles
+   */
+  .qt-participant-card,
+  .qt-participant-card-active {
+    @apply relative p-3;
+    @apply transition-all duration-200;
+    border-radius: var(--qt-participant-card-radius);
+    background: var(--qt-participant-card-bg);
+    border: 1px solid var(--qt-participant-card-border);
+  }
+
+  .qt-participant-card:hover {
+    @apply bg-muted/50;
+  }
+
+  /* ==========================================================================
+     PARTICIPANT CARD VARIANTS
+     ========================================================================== */
+
+  /**
+   * Active participant (currently speaking)
+   */
+  .qt-participant-card-active {
+    border-color: var(--qt-participant-card-active-border);
+    box-shadow: var(--qt-participant-card-active-shadow);
+    background: color-mix(in srgb, var(--color-primary) 5%, var(--qt-participant-card-bg));
+  }
+
+  /**
+   * Participant card header
+   */
+  .qt-participant-card-header {
+    @apply flex items-start gap-3;
+  }
+
+  /**
+   * Participant avatar
+   */
+  .qt-participant-card-avatar {
+    @apply w-10 h-10;
+    @apply rounded-full;
+    @apply object-cover;
+    @apply border-2 border-border;
+  }
+
+  /**
+   * Participant info
+   */
+  .qt-participant-card-info {
+    @apply flex-1 min-w-0;
+  }
+
+  /**
+   * Participant name
+   */
+  .qt-participant-card-name {
+    @apply font-medium text-sm truncate;
+  }
+
+  /**
+   * Participant status
+   */
+  .qt-participant-card-status {
+    @apply text-xs text-muted-foreground;
+  }
+
+  /**
+   * Participant actions
+   */
+  .qt-participant-card-actions {
+    @apply flex flex-wrap items-center gap-1;
+    margin-top: 0.625rem;
+  }
+
+  /**
+   * The turn buttons (Nudge / Queue / Skip) take the first line of the
+   * actions; the status select and the icon buttons share the second.
+   */
+  .qt-participant-card-turn {
+    @apply flex gap-1;
+    flex: 1 0 100%;
+  }
+
+  .qt-participant-card-actions .qt-participant-status-select {
+    flex: 1 1 3.5rem;
+    width: auto;
+    min-width: 0;
+  }
+
+  /**
+   * The icon buttons beside the status select (whisper, speak as, remove):
+   * the same 28px square as the tool buttons, whatever the button padding.
+   */
+  .qt-participant-card-actions .qt-participant-card-icon-button {
+    flex: none;
+    width: 1.75rem;
+    height: 1.75rem;
+    padding: 0;
+  }
+
+  /**
+   * Participant settings — the connection profile, prompt, subprompts and
+   * talkativeness, in a block as wide as the card under the portrait row.
+   */
+  .qt-participant-card-settings {
+    @apply flex flex-col;
+    gap: 0.375rem;
+    margin-top: 0.625rem;
+    padding-top: 0.625rem;
+    border-top: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
+  }
+
+  .qt-participant-card-settings:empty {
+    display: none;
+  }
+
+  /**
+   * System prompt row — the named-prompt dropdown and the rebuild button
+   */
+  .qt-participant-card-prompt-row {
+    @apply flex items-center gap-1;
+  }
+
+  .qt-participant-card-prompt-row > select {
+    @apply flex-1 min-w-0;
+  }
+
+  .qt-participant-card-prompt-row > button {
+    @apply py-1 px-1.5 shrink-0;
+  }
+
+  /**
+   * Talkativeness — label, slider and value on one line
+   */
+  .qt-participant-card-talk {
+    @apply grid items-center gap-2 text-xs text-muted-foreground;
+    grid-template-columns: auto minmax(2.5rem, 1fr) auto;
+  }
+
+  .qt-participant-card-talk > input {
+    min-width: 0;
+  }
+
+  .qt-participant-card-talk-value {
+    @apply text-right tabular-nums;
+    min-width: 2rem;
+  }
+
+  /**
+   * Active participant indicator dot
+   */
+  .qt-participant-turn-dot {
+    @apply absolute rounded-full animate-pulse;
+    width: 0.5rem;
+    height: 0.5rem;
+    background: var(--qt-status-success-fg);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--qt-status-success-fg) 25%, transparent);
+    top: 0.5rem;
+    left: 0.5rem;
+  }
+
+  /**
+   * Turn indicator badge
+   */
+  .qt-participant-turn-indicator {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-full;
+    background: var(--qt-status-success-bg);
+    color: var(--qt-status-success-fg);
+    border: 1px solid var(--qt-status-success-border);
+  }
+
+  /**
+   * Queue position badge
+   */
+  .qt-participant-queue-badge {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-full;
+    background: var(--qt-status-info-bg);
+    color: var(--qt-status-info-fg);
+    border: 1px solid var(--qt-status-info-border);
+  }
+
+  /* ==========================================================================
+     CHAT CONTAINER
+     ========================================================================== */
+
+  /**
+   * Chat page layout
+   * Uses h-full to fill the parent container (main element in root layout)
+   * rather than h-screen which would overflow when nav/footer are present.
+   * overflow-hidden prevents any scrolling at this level.
+   */
+  .qt-chat-layout {
+    @apply flex h-full;
+    @apply overflow-hidden;
+    @apply relative;
+    background: var(--qt-content-bg);
+  }
+
+  /**
+   * Story background image layer
+   * Renders behind all chat content using a ::before pseudo-element.
+   * Only visible when --story-background-url CSS variable is set.
+   * Uses fixed attachment for parallax effect while scrolling.
+   */
+  .qt-chat-layout::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--story-background-url) top center/cover no-repeat fixed;
+    z-index: 0;
+    opacity: 0.45;
+    pointer-events: none;
+  }
+
+  /**
+   * Hide background layer when no story background URL is set
+   * Checks for absence of the CSS variable in the style attribute
+   */
+  .qt-chat-layout:not([style*="--story-background-url"])::before {
+    display: none;
+  }
+
+  /**
+   * Chat main area
+   * overflow-hidden ensures this container never scrolls;
+   * scrolling happens in .qt-chat-messages instead.
+   * Uses semi-transparent background to let story background show through
+   * while maintaining readability.
+   */
+  .qt-chat-main {
+    @apply flex-1 flex flex-col;
+    @apply min-w-0;
+    @apply overflow-hidden;
+    @apply relative;
+    z-index: 1;
+    background: color-mix(in srgb, var(--qt-content-bg) 85%, transparent);
+  }
+
+  .qt-chat-main-split {
+    width: 50%;
+  }
+
+  .qt-chat-debug-panel {
+    width: 50%;
+    @apply h-full;
+  }
+
+  /* ========================================================================
+   * Document Mode — Split-panel layout (Scriptorium Phase 3.5)
+   * ======================================================================== */
+
+  /**
+   * Split layout container for Document Mode
+   * Wraps the chat pane + divider + document pane inside .qt-chat-main
+   */
+  .qt-doc-split-layout {
+    @apply flex flex-row h-full;
+    @apply overflow-hidden;
+  }
+
+  /**
+   * Chat pane in split mode
+   * Min-width prevents the chat from becoming unusable
+   */
+  .qt-doc-chat-pane {
+    @apply flex flex-col h-full;
+    @apply overflow-hidden;
+    min-width: 320px;
+  }
+
+  /**
+   * Draggable divider between chat and document panes
+   * 6px wide handle with a visible grip indicator
+   */
+  .qt-doc-divider {
+    @apply flex-shrink-0 h-full;
+    @apply flex items-center justify-center;
+    width: 6px;
+    cursor: col-resize;
+    background: var(--color-border);
+    transition: background 0.15s ease;
+    user-select: none;
+    touch-action: none;
+  }
+
+  .qt-doc-divider:hover,
+  .qt-doc-divider.qt-doc-divider-active {
+    background: var(--color-primary);
+  }
+
+  /** Grip dots indicator on the divider */
+  .qt-doc-divider-grip {
+    @apply flex flex-col gap-1;
+  }
+
+  .qt-doc-divider-grip span {
+    display: block;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: var(--color-muted-foreground);
+  }
+
+  .qt-doc-divider:hover .qt-doc-divider-grip span,
+  .qt-doc-divider.qt-doc-divider-active .qt-doc-divider-grip span {
+    background: var(--qt-primary-fg, var(--color-primary-foreground));
+  }
+
+  /**
+   * Document pane container
+   * Sits to the right of the divider in split mode
+   */
+  .qt-doc-pane {
+    @apply flex flex-col h-full;
+    @apply overflow-hidden;
+    min-width: 360px;
+    background: color-mix(in srgb, var(--qt-content-bg) 92%, transparent);
+    border-left: 1px solid var(--color-border);
+  }
+
+  /**
+   * Vertical (top/bottom) split inside the right pane — used when both
+   * Document Mode and Terminal Mode are active. Document on top, terminal
+   * on bottom, with a draggable horizontal divider between them.
+   */
+  .qt-doc-vertical-split-layout {
+    @apply flex flex-col h-full w-full;
+    @apply overflow-hidden;
+  }
+
+  .qt-doc-vertical-pane {
+    @apply flex flex-col w-full;
+    @apply overflow-hidden;
+    min-height: 200px;
+  }
+
+  .qt-doc-vertical-divider {
+    @apply flex-shrink-0 w-full;
+    @apply flex items-center justify-center;
+    height: 6px;
+    cursor: row-resize;
+    background: var(--color-border);
+    transition: background 0.15s ease;
+    user-select: none;
+    touch-action: none;
+  }
+
+  .qt-doc-vertical-divider:hover,
+  .qt-doc-vertical-divider.qt-doc-vertical-divider-active {
+    background: var(--color-primary);
+  }
+
+  .qt-doc-vertical-divider-grip {
+    @apply flex flex-row gap-1;
+  }
+
+  .qt-doc-vertical-divider-grip span {
+    display: block;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: var(--color-muted-foreground);
+  }
+
+  .qt-doc-vertical-divider:hover .qt-doc-vertical-divider-grip span,
+  .qt-doc-vertical-divider.qt-doc-vertical-divider-active .qt-doc-vertical-divider-grip span {
+    background: var(--qt-primary-fg, var(--color-primary-foreground));
+  }
+
+  /**
+   * Focus mode — document pane fills the entire main area
+   * Chat pane is hidden
+   */
+  .qt-doc-focus-mode .qt-doc-editor-area {
+    max-width: 640px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  /**
+   * Document header bar
+   * Contains title, badges, and mode toggle buttons
+   */
+  .qt-doc-header {
+    @apply flex items-center gap-2 px-4 py-2;
+    @apply flex-shrink-0;
+    border-bottom: 1px solid var(--color-border);
+    background: color-mix(in srgb, var(--qt-content-bg) 95%, transparent);
+  }
+
+  /** Green "Document" badge in the header */
+  .qt-doc-badge {
+    @apply inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium;
+    background: var(--qt-success-bg, color-mix(in srgb, #22c55e 15%, var(--qt-content-bg)));
+    color: var(--qt-success-fg, #22c55e);
+  }
+
+  /** Editable document title in the header */
+  .qt-doc-title {
+    @apply flex-1 text-sm font-medium truncate;
+    color: var(--color-foreground);
+  }
+
+  .qt-doc-title-input {
+    @apply text-sm font-medium w-full;
+    @apply bg-transparent border-b border-dashed;
+    border-color: var(--color-border);
+    color: var(--color-foreground);
+    outline: none;
+  }
+
+  .qt-doc-title-input:focus {
+    border-color: var(--color-primary);
+  }
+
+  /** Header action buttons (maximize, show chat, exit) */
+  .qt-doc-header-button {
+    @apply p-1.5 rounded transition-colors;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-doc-header-button:hover {
+    color: var(--color-foreground);
+    background: var(--qt-hover-bg, color-mix(in srgb, var(--color-foreground) 10%, transparent));
+  }
+
+  /** Compact qtap:// URL line shown under the document header */
+  .qt-doc-uri-row {
+    @apply flex items-center gap-2 px-4 py-1;
+    @apply flex-shrink-0;
+    border-bottom: 1px solid var(--color-border);
+    background: color-mix(in srgb, var(--qt-content-bg) 95%, transparent);
+  }
+
+  .qt-doc-uri-label {
+    @apply text-[10px] font-semibold uppercase tracking-wide;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-doc-uri-value {
+    @apply min-w-0 flex-1 truncate text-xs font-mono;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-doc-uri-copy-button {
+    @apply p-1 rounded transition-colors;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-doc-uri-copy-button:hover {
+    color: var(--color-foreground);
+    background: var(--qt-hover-bg, color-mix(in srgb, var(--color-foreground) 10%, transparent));
+  }
+
+  /**
+   * Document editor toolbar
+   * Formatting buttons for the document pane, always visible
+   */
+  .qt-doc-toolbar {
+    @apply flex items-center gap-1 px-4 py-1.5;
+    @apply flex-shrink-0;
+    border-bottom: 1px solid var(--color-border);
+    background: color-mix(in srgb, var(--qt-content-bg) 95%, transparent);
+  }
+
+  /**
+   * The Markdown editor's toolbar stays in reach on long text: it sticks to
+   * the top of whatever surface scrolls the editor (a dialog body, a card
+   * page). Its frame clips with `overflow: clip`, not `hidden`, so the frame
+   * does not become the scroll container and pin the toolbar to itself.
+   * Opaque, so the text it rides over does not show through. Sticky stops
+   * at the scroller's padding edge, so the upward shadow covers that strip
+   * of padding; at rest the frame's clip hides it.
+   */
+  .qt-doc-toolbar-sticky {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--qt-content-bg);
+    box-shadow: 0 -2rem 0 0 var(--qt-content-bg);
+  }
+
+  /**
+   * Document editor area
+   * Fills available vertical space, independently scrollable
+   */
+  .qt-doc-editor-area {
+    @apply flex-1;
+    @apply overflow-y-auto;
+    position: relative;
+    padding: 1rem 1.5rem;
+    background: var(--color-background);
+  }
+
+  /**
+   * Status bar at the bottom of the document pane
+   */
+  .qt-doc-status-bar {
+    @apply flex items-center gap-4 px-4 py-1;
+    @apply flex-shrink-0;
+    @apply text-xs;
+    border-top: 1px solid var(--color-border);
+    color: var(--color-muted-foreground);
+    background: color-mix(in srgb, var(--qt-content-bg) 95%, transparent);
+  }
+
+  .qt-doc-status-item {
+    @apply inline-flex items-center gap-1;
+  }
+
+  /** Saving indicator dot animation */
+  .qt-doc-status-saving {
+    @apply inline-block w-1.5 h-1.5 rounded-full;
+    background: var(--qt-warning-fg, #f59e0b);
+    animation: qt-doc-pulse 1s ease-in-out infinite;
+  }
+
+  @keyframes qt-doc-pulse {
+    0%, 100% { opacity: 0.4; }
+    50% { opacity: 1; }
+  }
+
+  /** Saved indicator dot */
+  .qt-doc-status-saved {
+    @apply inline-block w-1.5 h-1.5 rounded-full;
+    background: var(--qt-success-fg, #22c55e);
+  }
+
+  /* Document Gutter */
+  .qt-doc-editor-with-gutter {
+    display: flex;
+    flex-direction: row;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  /* Document Mode's reading view: a Markdown document rendered read-only
+     (MarkdownDocumentView), scrolling in the space the editor would take. */
+  .qt-doc-reading-view {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 1rem;
+  }
+
+  /* Document Mode's diagram editor (#768): the drawing above, the source
+     below, each scrolling on its own. */
+  .qt-doc-diagram-editor {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .qt-doc-diagram-drawing {
+    flex: 0 1 55%;
+    min-height: 6rem;
+    overflow: auto;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--qt-diagram-border);
+  }
+
+  .qt-doc-diagram-source {
+    flex: 1 1 45%;
+    min-height: 6rem;
+    overflow-y: auto;
+  }
+
+  /* A Markdown image that links to a diagram file, drawn (#768). The
+     paragraph holding it is a block, since a drawing may not sit in a <p>. */
+  .qt-diagram-link-block {
+    margin: 0.75em 0;
+  }
+
+  .qt-diagram-link {
+    display: block;
+  }
+
+  /* Its source could not be read (yet): the link shows as its label. */
+  .qt-diagram-link--unread {
+    display: inline;
+    color: var(--qt-diagram-muted-fg);
+  }
+
+  /* A diagram file shown read-only (the Scriptorium preview, Document Mode's
+     view-only pane). */
+  .qt-diagram-file-view {
+    min-height: 0;
+    overflow: auto;
+    padding: 1rem;
+  }
+
+  /* A note where a diagram file's drawing would be: loading, blank, failed. */
+  .qt-diagram-file-status {
+    padding: 1rem 1.5rem;
+    color: var(--qt-diagram-muted-fg);
+  }
+
+  .qt-diagram-file-status--loading {
+    animation: qt-diagram-file-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  @keyframes qt-diagram-file-pulse {
+    50% { opacity: 0.5; }
+  }
+
+  /* The diagram editor's source textarea, as the plain editor's looks. */
+  .qt-doc-diagram-source-input {
+    display: block;
+    width: 100%;
+    height: 100%;
+    min-height: 100%;
+    padding: 1rem;
+    resize: none;
+    outline: none;
+    border: 0;
+    font-family: var(--font-mono);
+    font-size: 0.875rem;
+    line-height: 1.6;
+    color: var(--color-foreground);
+    background-color: var(--color-background);
+  }
+
+  /* Document Mode's code editor (JSON and CSS): fills the pane edge to edge,
+     as the plain textarea beside it does. */
+  .qt-doc-code-editor {
+    border-radius: 0;
+  }
+
+  .qt-doc-gutter {
+    position: relative;
+    flex-shrink: 0;
+    width: 20px;
+    border-right: 1px solid var(--qt-border-color, rgba(128, 128, 128, 0.2));
+  }
+
+  .qt-doc-gutter-change {
+    position: absolute;
+    left: 6px;
+    width: 3px;
+    border-radius: 1.5px;
+    background-color: var(--qt-gutter-change-color, #3b82f6);
+    opacity: 0.6;
+  }
+
+  .qt-doc-gutter-eye {
+    position: absolute;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    color: var(--qt-gutter-eye-color, #f59e0b);
+    opacity: 0.85;
+    pointer-events: none;
+  }
+
+  /* Focus highlight: DocumentFocusPlugin creates a fixed-position overlay on
+     document.body with all styles inline. Themes can override the highlight
+     color by setting --qt-focus-highlight-color on the editor root. */
+
+  /**
+   * Chat messages container
+   */
+  .qt-chat-messages {
+    @apply flex-1 overflow-y-auto;
+    padding: var(--qt-card-padding);
+  }
+
+  /**
+   * Chat messages list
+   */
+  .qt-chat-messages-list {
+    @apply mx-auto space-y-4;
+    max-width: var(--qt-chat-message-row-max-width);
+  }
+
+  /**
+   * Messages viewport — a non-scrolling positioning context wrapping the
+   * scrollable .qt-chat-messages, so the floating jump-to-bottom button can be
+   * anchored to the visible area instead of scrolling away with the content.
+   */
+  .qt-chat-messages-viewport {
+    @apply relative flex flex-col flex-1 min-h-0;
+  }
+
+  /**
+   * Floating "jump to latest" button — shown only when the reader has scrolled
+   * up away from the newest message.
+   */
+  .qt-chat-scroll-to-bottom {
+    @apply absolute flex items-center justify-center;
+    bottom: 1rem;
+    right: 1.25rem;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 9999px;
+    background: var(--qt-chat-assistant-bg);
+    color: var(--qt-chat-assistant-fg);
+    border: 1px solid var(--qt-chat-assistant-border);
+    box-shadow: var(--qt-chat-message-shadow, 0 2px 8px rgba(0, 0, 0, 0.25));
+    cursor: pointer;
+    z-index: 20;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+  }
+
+  .qt-chat-scroll-to-bottom:hover {
+    transform: translateY(-1px);
+    opacity: 0.95;
+  }
+
+  /* ==========================================================================
+     THE CALL BOARD - Staff announcements in a column beside a wide chat
+     ==========================================================================
+     Board mode (app/salon/[id]/hooks/useCallBoard.ts) is decided in code from
+     the messages viewport's width (CALL_BOARD_MIN_WIDTH). There is one
+     scroller: every virtual row is a two-cell grid, the chat cell and the
+     board cell, so an announcement stays level with the message it precedes.
+     The board cell comes first in the DOM and is placed in column 2. */
+
+  /**
+   * The scroller in board mode. Its background paints the board's stripe and
+   * the rule beside it, so the stripe reads as one column whatever rows are
+   * mounted. `local` places it against the scrolled content, which ends where
+   * the grid's track ends; the default places it against the scroller's own
+   * box, and a classic (always-shown) scrollbar then pushed the rule inside
+   * the column by the scrollbar's width. The sticky header supplies the top
+   * spacing the padding gave.
+   */
+  .qt-chat-messages-with-board {
+    --qt-call-board-track: var(--qt-call-board-width);
+    padding-top: 0;
+    padding-right: 0;
+    background-image:
+      linear-gradient(var(--qt-call-board-border), var(--qt-call-board-border)),
+      linear-gradient(var(--qt-call-board-bg), var(--qt-call-board-bg));
+    background-size: 1px 100%, var(--qt-call-board-track) 100%;
+    background-position: right var(--qt-call-board-track) top, right top;
+    background-repeat: no-repeat;
+    background-attachment: local;
+  }
+
+  .qt-chat-messages-board-collapsed {
+    --qt-call-board-track: var(--qt-call-board-collapsed-width);
+  }
+
+  .qt-chat-messages-with-board .qt-chat-messages-list {
+    max-width: none;
+  }
+
+  /** One virtual row in board mode: the chat cell, then the board track. */
+  .qt-call-board-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--qt-call-board-track);
+    align-items: start;
+  }
+
+  /** The chat cell: the message where it sits without the board, centred. */
+  .qt-call-board-row-main {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+    width: 100%;
+    max-width: var(--qt-chat-message-row-max-width);
+    margin: 0 auto;
+    padding-right: var(--qt-card-padding);
+  }
+
+  /** The board cell. Its top padding matches a message row's top margin. */
+  .qt-call-board-cell {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    padding: 1.5rem 0.5rem 0;
+  }
+
+  .qt-call-board-cell:empty {
+    padding: 0;
+  }
+
+  .qt-chat-messages-board-collapsed .qt-call-board-cell {
+    display: flex;
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  /** Sticky at the top of the board track: the title and the fold button. */
+  .qt-call-board-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    width: var(--qt-call-board-track);
+    min-height: 2.25rem;
+    margin-left: auto;
+    padding: 0.25rem 0.5rem;
+    background: var(--qt-chat-sidebar-bg);
+    border-left: 1px solid var(--qt-call-board-border);
+    border-bottom: 1px solid var(--qt-call-board-border);
+  }
+
+  .qt-chat-messages-board-collapsed .qt-call-board-header {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .qt-call-board-title {
+    margin: 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--qt-heading-font);
+    font-weight: var(--qt-heading-font-weight, 600);
+    letter-spacing: var(--qt-heading-letter-spacing, normal);
+    text-transform: var(--qt-heading-text-transform, none);
+    font-size: 0.75rem;
+    color: var(--qt-call-board-heading-fg);
+  }
+
+  .qt-call-board-toggle {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 0;
+    border-radius: var(--radius-sm, 0.25rem);
+    background: transparent;
+    color: var(--qt-call-board-heading-fg);
+    cursor: pointer;
+  }
+
+  .qt-call-board-toggle:hover {
+    background: var(--qt-chat-system-bar-hover-bg);
+  }
+
+  .qt-call-board-toggle:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  /** The notices before one message, under a rule level with its top edge. */
+  .qt-call-board-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding-top: 0.25rem;
+    border-top: 1px solid var(--qt-call-board-border);
+  }
+
+  /** One notice: its header, and its body while open. */
+  .qt-call-board-entry {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .qt-call-board-entry-open {
+    padding-left: 0.25rem;
+    border-left: 2px solid var(--theme-chat-system);
+  }
+
+  /** The chip's furniture laid out as a full-width one-line bar. */
+  .qt-call-board-entry-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    min-width: 0;
+    min-height: 1.75rem;
+    padding: 0.25rem 0.5rem;
+    background: var(--qt-chat-system-bar-bg);
+    color: var(--qt-chat-system-bar-fg);
+    border: 1px solid var(--qt-chat-system-bar-border);
+    border-radius: var(--radius-sm, 0.25rem);
+    font-size: 0.75rem;
+    line-height: 1.2;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 120ms ease;
+  }
+
+  .qt-call-board-entry-header:hover,
+  .qt-call-board-entry-header:focus-visible {
+    background: var(--qt-chat-system-bar-hover-bg);
+  }
+
+  .qt-call-board-entry-header:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  .qt-call-board-entry-header .qt-chat-system-bar-whisper {
+    max-width: 10ch;
+  }
+
+  .qt-call-board-entry-whisper > .qt-call-board-entry-header {
+    border-color: var(--qt-chat-whisper-label-fg);
+  }
+
+  /** Name chips first mentioned in a closed notice, under its header. */
+  .qt-call-board-entry-mentions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 0 0.25rem;
+  }
+
+  .qt-call-board-entry-mentions .qt-mention-chip {
+    font-size: 0.75rem;
+  }
+
+  /** The open notice: the expanded announcement, held to the column's width. */
+  .qt-call-board-entry-body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    font-size: 0.8125rem;
+  }
+
+  .qt-call-board-entry-body .qt-chat-message-row,
+  .qt-call-board-dialog-message .qt-chat-message-row {
+    width: 100%;
+    max-width: none;
+    margin-top: 0;
+    gap: 0;
+  }
+
+  .qt-call-board-entry-body .chat-message {
+    font-size: 0.8125rem;
+    padding: 0.5rem 0.625rem;
+  }
+
+  .qt-call-board-entry-body img,
+  .qt-call-board-entry-body pre {
+    max-width: 100%;
+  }
+
+  .qt-call-board-entry-body pre {
+    overflow-x: auto;
+  }
+
+  /** "Open larger": a Librarian change or a diff, in a wide dialog. */
+  .qt-call-board-entry-wide {
+    display: inline-flex;
+    align-self: flex-end;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 1.5rem;
+    margin-bottom: 0.25rem;
+    padding: 0.125rem 0.5rem;
+    background: var(--qt-chat-system-bar-bg);
+    color: var(--qt-chat-system-bar-fg);
+    border: 1px solid var(--qt-chat-system-bar-border);
+    border-radius: var(--radius-sm, 0.25rem);
+    font-size: 0.75rem;
+    cursor: pointer;
+  }
+
+  .qt-call-board-entry-wide:hover {
+    background: var(--qt-chat-system-bar-hover-bg);
+  }
+
+  .qt-call-board-entry-wide:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  /** "and N more" / "Show fewer" at the foot of a capped stack. */
+  .qt-call-board-more {
+    align-self: flex-start;
+    min-height: 1.5rem;
+    padding: 0.125rem 0.5rem;
+    border: 0;
+    background: transparent;
+    color: var(--color-foreground);
+    font-size: 0.75rem;
+    font-style: italic;
+    text-decoration: underline dotted;
+    cursor: pointer;
+  }
+
+  .qt-call-board-more:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  /** Folded: the count of a row's notices, edged in its highest importance. */
+  .qt-call-board-pip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.5rem;
+    height: 1.5rem;
+    padding: 0 0.25rem;
+    border: 2px solid var(--qt-chat-system-bar-border);
+    border-radius: 9999px;
+    background: var(--qt-chat-system-bar-bg);
+    color: var(--qt-chat-system-bar-fg);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .qt-call-board-pip:hover {
+    background: var(--qt-chat-system-bar-hover-bg);
+  }
+
+  .qt-call-board-pip:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  .qt-call-board-pip-high {
+    border-color: var(--qt-chat-announcement-dot-high);
+  }
+
+  .qt-call-board-pip-medium {
+    border-color: var(--qt-chat-announcement-dot-medium);
+  }
+
+  .qt-call-board-pip-low {
+    border-color: var(--qt-chat-announcement-dot-low);
+  }
+
+  /** An Ariel terminal on the board: its state and the button to its dialog. */
+  .qt-call-board-terminal {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .qt-call-board-terminal-state {
+    font-style: italic;
+  }
+
+  /** The wide dialog a Call Board entry opens (a terminal, or a change with its diff). */
+  .qt-call-board-dialog {
+    width: 100%;
+  }
+
+  .qt-call-board-dialog-body {
+    min-width: 0;
+  }
+
+  .qt-call-board-dialog-terminal {
+    height: min(70cqh, 48rem);
+    min-height: 20rem;
+  }
+
+  /**
+   * Chat message row container
+   * Uses isolation: isolate to create stacking context and prevent
+   * avatars/content from overlapping between adjacent rows
+   */
+  .qt-chat-message-row {
+    @apply flex gap-4;
+    width: 95%;
+    max-width: var(--qt-chat-message-row-max-width);
+    isolation: isolate;
+    position: relative;
+  }
+
+  .qt-chat-message-row-user {
+    margin-left: auto;
+    justify-content: flex-end;
+    margin-top: 1.5rem;
+  }
+
+  .qt-chat-message-row-assistant {
+    justify-content: flex-start;
+    margin-top: 1.5rem;
+  }
+
+  /**
+   * Tool message row - for tool request/response messages
+   * Uses isolation: isolate to create stacking context like regular message rows
+   * Has vertical margin to separate from adjacent messages
+   */
+  .qt-chat-message-row-tool {
+    @apply flex gap-4;
+    width: 95%;
+    max-width: var(--qt-chat-message-row-max-width);
+    isolation: isolate;
+    position: relative;
+    justify-content: flex-start;
+    margin-top: 1rem;
+    margin-bottom: 1rem;
+  }
+
+  /**
+   * Embedded tool message - inside assistant message bubble
+   * Uses base sans-serif font to match avatar name/title styling
+   */
+  .qt-chat-tool-embedded {
+    font-family: var(--font-sans);
+  }
+
+  /**
+   * Container for tool calls nested inside a message bubble (assistant prose or
+   * the streaming bubble). Separates the tool blocks from the character's prose
+   * and from each other so they read as distinct paragraphs, not inline text.
+   */
+  .qt-chat-message-tools {
+    @apply mt-3 space-y-2;
+  }
+
+  /**
+   * Applied to a nested tool block when the character's prose resumes beneath
+   * it, opening a clear paragraph break between the tool flourish and the words
+   * that follow. Omitted when the turn ended on the tool call (nothing below).
+   */
+  .qt-chat-message-tools-before-prose {
+    @apply mb-5;
+  }
+
+  /**
+   * Desktop avatar container
+   * Ensures avatar with name/title doesn't overflow into adjacent rows
+   */
+  .qt-chat-desktop-avatar {
+    @apply flex-shrink-0;
+    align-self: flex-start;
+    position: relative;
+    z-index: 0;
+  }
+
+  /**
+   * Chat message body wrapper
+   */
+  .qt-chat-message-body {
+    @apply flex-1 min-w-0 relative;
+    z-index: 1;
+  }
+
+  /**
+   * Attachment list + thumbnails
+   */
+  .qt-chat-attachment-list {
+    @apply flex flex-wrap gap-2 mt-2;
+  }
+
+  .qt-chat-attachment-button {
+    @apply relative overflow-hidden rounded transition-colors;
+    cursor: pointer;
+    border: 1px solid var(--qt-chat-attachment-border);
+  }
+
+  .qt-chat-attachment-button:hover {
+    border-color: var(--qt-chat-attachment-hover-border);
+  }
+
+  .qt-chat-attachment-image {
+    width: 5rem;
+    height: 5rem;
+    @apply object-cover;
+  }
+
+  .qt-chat-attachment-overlay {
+    @apply absolute inset-0 flex items-center justify-center;
+    background: transparent;
+    transition: background 150ms ease, opacity 150ms ease;
+  }
+
+  .qt-chat-attachment-button:hover .qt-chat-attachment-overlay {
+    background: var(--qt-chat-attachment-overlay);
+  }
+
+  .qt-chat-attachment-overlay svg,
+  .qt-chat-attachment-overlay .qt-icon {
+    @apply w-6 h-6 text-white;
+    opacity: 0;
+    transition: opacity 150ms ease;
+    filter: drop-shadow(0 0 8px rgb(0 0 0 / 0.45));
+  }
+
+  .qt-chat-attachment-button:hover .qt-chat-attachment-overlay svg,
+  .qt-chat-attachment-button:hover .qt-chat-attachment-overlay .qt-icon {
+    opacity: 1;
+  }
+
+  /**
+   * Attachment chips (composer preview)
+   */
+  .qt-chat-attachment-chip {
+    @apply inline-flex items-center gap-2 rounded-lg text-sm;
+    padding: 0.375rem 0.75rem;
+    background: var(--color-muted);
+    color: var(--color-foreground);
+  }
+
+  .qt-chat-attachment-chip-icon {
+    @apply w-4 h-4;
+  }
+
+  .qt-chat-attachment-chip-icon-success {
+    color: var(--qt-status-success-fg);
+  }
+
+  .qt-chat-attachment-chip-icon-info {
+    color: var(--qt-status-info-fg);
+  }
+
+  .qt-chat-attachment-chip-remove {
+    color: var(--color-muted-foreground);
+    transition: color 150ms ease;
+  }
+
+  /**
+   * Tool result chip variant - for pending tool results in composer
+   * Distinct from file attachment chips with a colored border
+   */
+  .qt-chat-tool-result-chip {
+    @apply inline-flex items-center gap-2 rounded-lg text-sm;
+    padding: 0.375rem 0.75rem;
+    background: color-mix(in srgb, var(--qt-status-info-bg) 50%, var(--color-muted));
+    color: var(--color-foreground);
+    border: 1px solid var(--qt-status-info-border);
+  }
+
+  .qt-chat-tool-result-chip:hover {
+    background: color-mix(in srgb, var(--qt-status-info-bg) 70%, var(--color-muted));
+  }
+
+  .qt-chat-attachment-chip-remove:hover {
+    color: var(--qt-status-danger-fg);
+  }
+
+  /**
+   * In-place message editor — the notices above the textarea (a model has
+   * read the line; memories it formed, with the regenerate checkbox) and the
+   * Save / Cancel row beneath it.
+   */
+  .qt-chat-message-editor {
+    @apply space-y-2;
+  }
+
+  .qt-chat-message-editor-notice {
+    @apply space-y-1;
+  }
+
+  .qt-chat-message-editor-option {
+    @apply flex items-start gap-2 cursor-pointer;
+  }
+
+  .qt-chat-message-editor-option input {
+    @apply mt-0.5;
+  }
+
+  .qt-chat-message-editor-actions {
+    @apply flex gap-2;
+  }
+
+  /**
+   * Message action bar - shows action icons at bottom of message
+   * Persistent on mobile, replaces hover-based actions
+   */
+  .qt-chat-message-action-bar {
+    @apply flex items-center gap-3 mt-2 pt-2;
+    border-top: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
+  }
+
+  .qt-chat-message-action-bar-icons {
+    @apply flex items-center gap-1;
+  }
+
+  .qt-chat-message-action-icon {
+    @apply p-1.5 rounded transition-colors;
+    color: var(--color-muted-foreground);
+    cursor: pointer;
+  }
+
+  .qt-chat-message-action-icon:hover {
+    color: var(--color-foreground);
+    background: color-mix(in srgb, var(--color-muted) 50%, transparent);
+  }
+
+  .qt-chat-message-action-icon-danger:hover {
+    color: var(--qt-status-danger-fg);
+    background: color-mix(in srgb, var(--qt-status-danger-bg) 50%, transparent);
+  }
+
+  .qt-chat-message-action-icon svg,
+  .qt-chat-message-action-icon .qt-icon {
+    @apply w-4 h-4;
+  }
+
+  /**
+   * User message action icons - use white/light colors on blue background
+   */
+  .qt-chat-message-user .qt-chat-message-action-bar {
+    border-top-color: color-mix(in srgb, var(--qt-chat-user-fg) 30%, transparent);
+  }
+
+  .qt-chat-message-user .qt-chat-message-action-icon {
+    color: color-mix(in srgb, var(--qt-chat-user-fg) 70%, transparent);
+  }
+
+  .qt-chat-message-user .qt-chat-message-action-icon:hover {
+    color: var(--qt-chat-user-fg);
+    background: color-mix(in srgb, var(--qt-chat-user-fg) 15%, transparent);
+  }
+
+  .qt-chat-message-user .qt-chat-message-action-icon-danger:hover {
+    color: hsl(0 100% 85%);
+    background: color-mix(in srgb, hsl(0 70% 50%) 25%, transparent);
+  }
+
+  .qt-chat-message-action-timestamp {
+    @apply text-xs text-muted-foreground ml-auto;
+  }
+
+  .qt-chat-message-user .qt-chat-message-action-timestamp {
+    color: color-mix(in srgb, var(--qt-chat-user-fg) 70%, transparent);
+  }
+
+  /**
+   * Chat sidebar (participants)
+   */
+  .qt-chat-sidebar {
+    position: relative;
+    width: var(--qt-chat-sidebar-width);
+    border-left: 1px solid var(--qt-chat-sidebar-border);
+    background: var(--qt-chat-sidebar-bg);
+    /* Tighten the boxing of accordion cards inside the sidebar only —
+       scoped override of the global card padding (default 1.25rem). */
+    --qt-card-padding: 0.5rem;
+    @apply overflow-hidden flex flex-col;
+  }
+
+  /**
+   * Narrow-pane overlay: in a split/narrow pane the expanded sidebar floats over
+   * the chat (anchored to the relatively-positioned .qt-chat-layout) instead of
+   * squeezing it. A click outside, or Escape, collapses it back to the mini
+   * strip (handled in ChatSidebar). Wide/full panes never use this.
+   */
+  .qt-chat-sidebar.qt-chat-sidebar-overlay {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    max-width: 100%;
+    box-shadow: var(--qt-chat-sidebar-overlay-shadow,
+      -8px 0 24px -8px color-mix(in srgb, var(--color-foreground) 30%, transparent));
+  }
+
+  /**
+   * Drag handle on the inner (left) edge of the expanded sidebar.
+   * Transparent until hovered/active so it doesn't read as a second border.
+   * Visuals mirror .qt-doc-divider / .qt-doc-divider-grip.
+   */
+  .qt-chat-sidebar-resizer {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 10px;
+    transform: translateX(-50%);
+    z-index: 20;
+    cursor: col-resize;
+    user-select: none;
+    touch-action: none;
+    @apply flex items-center justify-center;
+  }
+
+  .qt-chat-sidebar-resizer::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 2px;
+    transform: translateX(-50%);
+    background: transparent;
+    transition: background 0.15s ease;
+  }
+
+  .qt-chat-sidebar-resizer:hover::before,
+  .qt-chat-sidebar-resizer:focus-visible::before,
+  .qt-chat-sidebar-resizer-active::before {
+    background: var(--color-primary);
+  }
+
+  .qt-chat-sidebar-resizer:focus-visible {
+    outline: none;
+  }
+
+  .qt-chat-sidebar-resizer-grip {
+    @apply flex flex-col gap-1;
+    position: relative;
+    z-index: 1;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .qt-chat-sidebar-resizer:hover .qt-chat-sidebar-resizer-grip,
+  .qt-chat-sidebar-resizer:focus-visible .qt-chat-sidebar-resizer-grip,
+  .qt-chat-sidebar-resizer-active .qt-chat-sidebar-resizer-grip {
+    opacity: 1;
+  }
+
+  .qt-chat-sidebar-resizer-grip span {
+    display: block;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: var(--color-muted-foreground);
+  }
+
+  .qt-chat-sidebar-header {
+    border-bottom: 1px solid var(--qt-chat-sidebar-header-border);
+    padding: 1rem;
+  }
+
+  .qt-chat-sidebar-heading {
+    color: var(--qt-chat-sidebar-heading);
+    @apply text-base font-semibold;
+  }
+
+  .qt-chat-sidebar-meta {
+    color: var(--qt-chat-sidebar-muted);
+    @apply text-xs;
+  }
+
+  .qt-chat-sidebar-queue {
+    color: var(--qt-status-info-fg);
+  }
+
+  /**
+   * Pause/Resume button in sidebar header
+   */
+  .qt-chat-pause-button {
+    @apply w-full flex items-center justify-center gap-2;
+    @apply py-2 px-3 text-sm font-medium rounded-lg;
+    @apply transition-colors cursor-pointer;
+    background: var(--qt-content-bg);
+    border: 1px solid var(--qt-chat-sidebar-border);
+    color: var(--qt-chat-sidebar-heading);
+  }
+
+  .qt-chat-pause-button:hover {
+    background: var(--qt-content-bg-hover, var(--color-muted));
+  }
+
+  .qt-chat-pause-button-paused {
+    background: var(--qt-status-warning-bg);
+    border-color: var(--qt-status-warning-border);
+    color: var(--qt-status-warning-fg);
+  }
+
+  .qt-chat-pause-button-paused:hover {
+    filter: brightness(0.95);
+  }
+
+  .qt-chat-sidebar-list {
+    @apply flex-1 overflow-y-auto;
+    padding: 0.375rem;
+    @apply space-y-2;
+  }
+
+  /* Match the tightened card body padding (scoped to the sidebar) so the
+     header/body divider doesn't sit further in than the content. */
+  .qt-chat-sidebar .qt-collapsible-card-divider {
+    @apply mx-2;
+  }
+
+  /* The "Concepts Named" card: the absent characters and Atlas entries the
+     chat names, in two labelled groups, each row a button that goes to its
+     first mention. */
+  .qt-chat-concepts {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .qt-chat-concepts-group-label {
+    @apply text-xs;
+    padding: 0 0.375rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-chat-concepts-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+  }
+
+  .qt-chat-concepts-anchor {
+    display: block;
+  }
+
+  .qt-chat-concepts-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.25rem 0.375rem;
+    border-radius: 0.375rem;
+    text-align: left;
+    color: var(--color-foreground);
+    background: transparent;
+  }
+
+  .qt-chat-concepts-item:hover,
+  .qt-chat-concepts-item:focus-visible {
+    background: var(--color-muted);
+    outline: none;
+  }
+
+  .qt-chat-concepts-item:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 1px;
+  }
+
+  .qt-chat-concepts-thumb {
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.25rem;
+    object-fit: cover;
+    border: 1px solid var(--color-border);
+  }
+
+  .qt-chat-concepts-thumb-empty {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-chat-concepts-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .qt-chat-concepts-name {
+    @apply text-sm truncate;
+  }
+
+  .qt-chat-concepts-term {
+    @apply text-xs truncate;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-chat-sidebar-add {
+    border-top: 1px solid var(--qt-chat-sidebar-header-border);
+    padding: 0.5rem 0 0;
+  }
+
+  .qt-chat-sidebar-debug {
+    border-top: 1px solid var(--qt-chat-sidebar-header-border);
+    padding: 1rem;
+    color: var(--qt-chat-sidebar-muted);
+    @apply text-xs;
+  }
+
+  /* ==========================================================================
+     PARTICIPANT POSITION BADGES & TURN ORDER UI
+     ========================================================================== */
+
+  /**
+   * Base position number badge - shown on all active participants
+   */
+  .qt-participant-position-badge {
+    @apply absolute -top-2 -right-2 w-6 h-6 shadow-md;
+    @apply inline-flex items-center justify-center;
+    @apply text-xs font-bold rounded-full;
+    z-index: 10;
+  }
+
+  /**
+   * Generating position badge - green pulsing (#1 during generation)
+   */
+  .qt-participant-position-generating {
+    background: var(--qt-status-success-bg);
+    color: var(--qt-status-success-fg);
+    border: 1px solid var(--qt-status-success-border);
+    animation: qt-position-pulse 1.5s ease-in-out infinite;
+  }
+
+  @keyframes qt-position-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.8; transform: scale(1.1); }
+  }
+
+  /**
+   * Next speaker position badge - green static
+   */
+  .qt-participant-position-next {
+    background: var(--qt-status-success-bg);
+    color: var(--qt-status-success-fg);
+    border: 1px solid var(--qt-status-success-border);
+  }
+
+  /**
+   * Queued position badge - blue (info color)
+   */
+  .qt-participant-position-queued {
+    background: var(--qt-status-info-bg);
+    color: var(--qt-status-info-fg);
+    border: 1px solid var(--qt-status-info-border);
+  }
+
+  /**
+   * Eligible position badge - neutral/muted
+   */
+  .qt-participant-position-eligible {
+    background: var(--color-muted);
+    color: var(--color-muted-foreground);
+    border: 1px solid var(--color-border);
+  }
+
+  /**
+   * User turn position badge - amber/warning
+   */
+  .qt-participant-position-user-turn {
+    background: var(--qt-status-warning-bg);
+    color: var(--qt-status-warning-fg);
+    border: 1px solid var(--qt-status-warning-border);
+  }
+
+  /**
+   * Spoken position badge - receded, but still legible. A dashed outline on
+   * the page colour marks "already spoke"; the number stays at full
+   * muted-foreground strength (WCAG 1.4.3) rather than fading to half opacity.
+   */
+  .qt-participant-position-spoken {
+    background: var(--color-background);
+    color: var(--color-muted-foreground);
+    border: 1px dashed var(--color-muted-foreground);
+  }
+
+  /**
+   * Inactive participant card styling - dimmed/greyed
+   */
+  .qt-participant-card-inactive {
+    @apply relative p-3;
+    @apply transition-all duration-200;
+    border-radius: var(--qt-participant-card-radius);
+    background: var(--qt-participant-card-bg);
+    border: 1px solid var(--qt-participant-card-border);
+    opacity: 0.5;
+    filter: grayscale(0.3);
+  }
+
+  /**
+   * Silent participant card — subtle teal tint
+   */
+  .qt-participant-card-silent {
+    border-color: var(--qt-chat-silent-border);
+  }
+
+  /**
+   * Dangerous chat — red border on participant cards when the Concierge
+   * has flagged this conversation and is auto-routing to uncensored providers.
+   */
+  .qt-participant-card-dangerous {
+    border-color: var(--color-destructive, #dc2626);
+    box-shadow: 0 0 0 1px var(--color-destructive, #dc2626);
+  }
+
+  /**
+   * Dangerous chat — red ring on message avatars in the chat window
+   * when the Concierge has flagged the conversation.
+   * Targets the Avatar component's image container (the overflow-hidden div).
+   */
+  .qt-chat-avatar-dangerous .overflow-hidden {
+    outline: 2px solid var(--color-destructive, #dc2626);
+    outline-offset: 2px;
+  }
+
+  /**
+   * Concierge badge for the breadcrumb header. Parameterized over one CSS
+   * var so the family is a recolor, not a rule per state: the base is the
+   * red Unmoderated pill; the modifier below recolors it grey for Locked
+   * (Moderated renders no badge at all).
+   */
+  .qt-danger-badge {
+    --qt-concierge-badge-color: var(--color-destructive, #dc2626);
+    /* The ink is the alert token, not the fill red: --color-destructive on its
+       own 15% tint read at ~3.5:1 on every bundled theme. */
+    --qt-concierge-badge-fg: var(--qt-alert-error-fg, var(--qt-concierge-badge-color));
+    @apply inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium;
+    background: color-mix(in srgb, var(--qt-concierge-badge-color) 15%, transparent);
+    color: var(--qt-concierge-badge-fg);
+    border: 1px solid color-mix(in srgb, var(--qt-concierge-badge-color) 40%, transparent);
+  }
+
+  /* Locked — no colour: the chat keeps to the ordinary desks. The grey lives
+     in the tint and the rule; the word is in body ink so it stays legible. */
+  .qt-danger-badge-muted {
+    --qt-concierge-badge-color: var(--color-muted-foreground, #6b7280);
+    --qt-concierge-badge-fg: var(--color-foreground);
+  }
+
+
+  /**
+   * Concierge mark — the list-view asterisk, on chat cards and the homepage's
+   * Recent Chats. Same two tones as the badge above and the same colour
+   * tokens, so a theme that retints one retints both. Moderated draws no mark,
+   * so there is no third modifier.
+   */
+  .qt-concierge-mark {
+    --qt-concierge-mark-color: var(--qt-alert-error-fg, var(--color-destructive, #dc2626));
+    @apply inline-block font-bold leading-none;
+    color: var(--qt-concierge-mark-color);
+  }
+
+  /* Locked — no colour: the chat keeps to the ordinary desks. */
+  .qt-concierge-mark-muted {
+    --qt-concierge-mark-color: var(--color-muted-foreground, #6b7280);
+  }
+
+
+  /**
+   * Status badges for silent/absent participants
+   */
+  .qt-badge-silent {
+    background: var(--qt-chat-silent-bg);
+    color: var(--qt-chat-silent-label-fg);
+    border: 1px solid var(--qt-chat-silent-border);
+    @apply rounded-full px-2 py-0.5 font-medium;
+  }
+
+  .qt-badge-absent {
+    background: color-mix(in srgb, var(--color-muted) 40%, transparent);
+    color: var(--color-muted-foreground);
+    border: 1px solid var(--color-muted);
+    @apply rounded-full px-2 py-0.5 font-medium;
+    opacity: 0.8;
+  }
+
+  /**
+   * Status overlay on participant avatar — small icon badge in the
+   * bottom-right corner, visible even when the sidebar is collapsed
+   * and only the avatar row is showing.
+   */
+  .qt-participant-status-overlay {
+    @apply absolute -bottom-0.5 -right-0.5 w-4.5 h-4.5 rounded-full flex items-center justify-center;
+    border: 1.5px solid var(--color-background);
+    z-index: 2;
+  }
+
+  .qt-participant-status-overlay-silent {
+    background: var(--qt-chat-silent-border);
+    color: white;
+  }
+
+  .qt-participant-status-overlay-absent {
+    background: var(--color-muted);
+    color: var(--color-muted-foreground);
+  }
+
+  /**
+   * The character's effects — square icon buttons (regenerate portrait,
+   * wardrobe, inventory, disguise) in a row under the name. Each is a 28px
+   * target that may narrow to 24px in a sidebar at its narrowest, and the grid
+   * wraps, so one more button never spills out.
+   */
+  .qt-participant-card-tools {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(1.5rem, 1fr));
+    gap: 0.25rem;
+    margin-top: 0.375rem;
+  }
+
+  .qt-participant-card-tool-button {
+    @apply flex items-center justify-center cursor-pointer transition-colors rounded;
+    width: 100%;
+    max-width: 1.75rem;
+    height: 1.75rem;
+    background: var(--qt-surface-alt, var(--color-muted));
+    color: var(--qt-text-secondary, var(--color-muted-foreground));
+    border: 1px solid var(--color-border);
+  }
+
+  .qt-participant-card-tool-button:hover {
+    background: var(--qt-accent-bg, var(--color-primary));
+    color: var(--qt-accent-fg, var(--color-primary-foreground));
+  }
+
+  /**
+   * Active toggle button on participant card
+   */
+  .qt-participant-active-toggle {
+    @apply transition-colors;
+  }
+
+  .qt-participant-active-toggle[data-active="true"] {
+    color: var(--qt-status-success-fg);
+  }
+
+  .qt-participant-active-toggle[data-active="false"] {
+    color: var(--color-muted-foreground);
+    opacity: 0.6;
+  }
+
+  /**
+   * Position badge for collapsed sidebar avatars
+   */
+  .qt-chat-sidebar-collapsed-position-badge {
+    @apply absolute -top-1 -right-1;
+    @apply w-5 h-5 text-xs font-bold;
+    @apply flex items-center justify-center;
+    @apply rounded-full;
+    z-index: 10;
+  }
+
+  /**
+   * Dimmed collapsed avatar for inactive participants
+   */
+  .qt-chat-sidebar-collapsed-avatar-inactive {
+    opacity: 0.4;
+    filter: grayscale(0.3);
+  }
+
+  /* ==========================================================================
+     COLLAPSED SIDEBAR STYLES
+     ========================================================================== */
+
+  /**
+   * Collapsed sidebar state - narrow width with mini avatars
+   */
+  .qt-chat-sidebar-collapsed {
+    width: var(--qt-chat-sidebar-collapsed-width);
+    border-left: 1px solid var(--qt-chat-sidebar-border);
+    background: var(--qt-chat-sidebar-bg);
+    @apply flex flex-col items-center py-3 gap-3;
+  }
+
+  /**
+   * Toggle button for expand/collapse
+   */
+  .qt-chat-sidebar-toggle {
+    @apply flex items-center justify-center;
+    @apply transition-colors duration-150;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--color-muted-foreground);
+    border: none;
+    cursor: pointer;
+  }
+
+  .qt-chat-sidebar-toggle:hover {
+    background: var(--color-muted);
+    color: var(--color-foreground);
+  }
+
+  /**
+   * Icon-only pause button in collapsed sidebar
+   */
+  .qt-chat-sidebar-collapsed-pause {
+    @apply flex items-center justify-center;
+    @apply transition-colors duration-150;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-md);
+    background: var(--qt-content-bg);
+    border: 1px solid var(--qt-chat-sidebar-border);
+    color: var(--qt-chat-sidebar-heading);
+    cursor: pointer;
+  }
+
+  .qt-chat-sidebar-collapsed-pause:hover {
+    background: var(--qt-content-bg-hover, var(--color-muted));
+  }
+
+  .qt-chat-sidebar-collapsed-pause-paused {
+    background: var(--qt-status-warning-bg);
+    border-color: var(--qt-status-warning-border);
+    color: var(--qt-status-warning-fg);
+  }
+
+  .qt-chat-sidebar-collapsed-pause-paused:hover {
+    filter: brightness(0.95);
+  }
+
+  /**
+   * Scrollable avatar container
+   */
+  .qt-chat-sidebar-collapsed-avatars {
+    @apply flex-1 flex flex-col items-center gap-3 w-full;
+    @apply overflow-y-auto overflow-x-hidden;
+    /* Padding to prevent glow/scale animation from being clipped */
+    padding: 0.75rem 0.75rem;
+    /* Hide scrollbar but allow scrolling */
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .qt-chat-sidebar-collapsed-avatars::-webkit-scrollbar {
+    display: none;
+  }
+
+  /**
+   * Avatar button wrapper in collapsed sidebar
+   */
+  .qt-chat-sidebar-collapsed-avatar {
+    @apply relative flex-shrink-0;
+    @apply transition-transform duration-150;
+    cursor: pointer;
+    border: 2px solid transparent;
+    border-radius: var(--qt-avatar-radius);
+  }
+
+  .qt-chat-sidebar-collapsed-avatar:hover {
+    transform: scale(1.05);
+  }
+
+  /**
+   * Active turn indicator - solid green border
+   */
+  .qt-chat-sidebar-collapsed-avatar-active {
+    border-color: var(--qt-status-success-fg);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--qt-status-success-fg) 40%, transparent);
+  }
+
+  /**
+   * Streaming indicator - pulsating green border/glow
+   * Uses scale + intense glow for high visibility
+   */
+  .qt-chat-sidebar-collapsed-avatar-streaming {
+    animation: qt-avatar-pulse 1s ease-in-out infinite;
+  }
+
+  @keyframes qt-avatar-pulse {
+    0%, 100% {
+      transform: scale(1);
+      box-shadow:
+        0 0 8px var(--qt-status-success-fg),
+        0 0 16px color-mix(in srgb, var(--qt-status-success-fg) 50%, transparent);
+    }
+    50% {
+      transform: scale(1.08);
+      box-shadow:
+        0 0 12px var(--qt-status-success-fg),
+        0 0 24px var(--qt-status-success-fg),
+        0 0 36px color-mix(in srgb, var(--qt-status-success-fg) 60%, transparent);
+    }
+  }
+
+  /**
+   * Queue position badge for collapsed avatars
+   */
+  .qt-chat-sidebar-collapsed-queue-badge {
+    @apply absolute -top-1 -right-1;
+    @apply w-5 h-5 text-xs font-bold;
+    @apply flex items-center justify-center;
+    @apply rounded-full;
+    background: var(--qt-status-info-bg);
+    color: var(--qt-status-info-fg);
+    border: 1px solid var(--qt-status-info-border);
+    z-index: 10;
+  }
+
+  /* ==========================================================================
+     MEMORY SOURCE HIGHLIGHT
+     Applied when scrolling to a message from memory provenance link
+     ========================================================================== */
+
+  /**
+   * Highlight animation for message when navigated from memory source link
+   */
+  .qt-memory-source-highlight {
+    animation: memory-highlight-pulse 1s ease-in-out 2;
+    position: relative;
+  }
+
+  .qt-memory-source-highlight::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border: 2px solid var(--color-primary);
+    border-radius: var(--qt-chat-message-radius);
+    pointer-events: none;
+    animation: memory-highlight-border 3s ease-out forwards;
+  }
+
+  @keyframes memory-highlight-pulse {
+    0%, 100% {
+      background-color: transparent;
+    }
+    50% {
+      background-color: color-mix(in srgb, var(--color-primary) 10%, transparent);
+    }
+  }
+
+  @keyframes memory-highlight-border {
+    0% {
+      opacity: 1;
+    }
+    80% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+
+  /* ==========================================================================
+     RESPONSE STATUS INDICATOR
+     Shows the current processing stage during AI response generation
+     ========================================================================== */
+
+  .qt-chat-response-status {
+    @apply flex items-center gap-2 px-3 py-1.5 text-sm mb-2 rounded-md;
+    background: var(--qt-response-status-bg);
+    color: var(--qt-response-status-fg);
+    border: 1px solid var(--qt-response-status-border);
+    animation: qt-status-fade-in 150ms ease-out;
+  }
+
+  .qt-chat-response-status-icon {
+    @apply flex-shrink-0 w-4 h-4;
+  }
+
+  .qt-chat-response-status-text {
+    @apply font-medium;
+  }
+
+  /* Stage-specific colors */
+  .qt-chat-response-status[data-stage="compressing"] {
+    color: var(--qt-response-status-compressing-fg);
+    border-color: color-mix(in srgb, var(--qt-response-status-compressing-fg) 30%, transparent);
+  }
+
+  .qt-chat-response-status[data-stage="gathering"] {
+    color: var(--qt-response-status-gathering-fg);
+    border-color: color-mix(in srgb, var(--qt-response-status-gathering-fg) 30%, transparent);
+  }
+
+  .qt-chat-response-status[data-stage="building"] {
+    color: var(--qt-response-status-building-fg);
+    border-color: color-mix(in srgb, var(--qt-response-status-building-fg) 30%, transparent);
+  }
+
+  .qt-chat-response-status[data-stage="sending"] {
+    color: var(--qt-response-status-sending-fg);
+    border-color: color-mix(in srgb, var(--qt-response-status-sending-fg) 30%, transparent);
+  }
+
+  .qt-chat-response-status[data-stage="streaming"] {
+    color: var(--qt-response-status-streaming-fg);
+    border-color: color-mix(in srgb, var(--qt-response-status-streaming-fg) 30%, transparent);
+  }
+
+  /* A regeneration narrates itself through the same strip, in the same voice as
+     a first-time turn: `regenerating` once prose is arriving, `saving` while
+     the new line is filed. */
+  .qt-chat-response-status[data-stage="regenerating"],
+  .qt-chat-response-status[data-stage="saving"] {
+    color: var(--qt-response-status-streaming-fg);
+    border-color: color-mix(in srgb, var(--qt-response-status-streaming-fg) 30%, transparent);
+  }
+
+  .qt-chat-response-status[data-stage="tool_executing"] {
+    color: var(--qt-response-status-tool-fg);
+    border-color: color-mix(in srgb, var(--qt-response-status-tool-fg) 30%, transparent);
+  }
+
+  @keyframes qt-status-fade-in {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .qt-chat-response-status { animation: none; }
+    .qt-chat-response-status-icon .animate-pulse { animation: none; }
+  }
+
+  /* ==========================================================================
+     THINKING INDICATOR
+     The quill that rocks while a response is awaited, streaming, or a tool is
+     still running (see components/chat/QuillAnimation.tsx). The GLYPH is the
+     themeable `thinking` icon; this class owns only the MOTION, so a theme can
+     retune the two independently:
+
+       - swap the glyph:   manifest `icons: { "thinking": "..." }`
+       - retune the rock:  override --qt-thinking-* below
+       - replace it whole: re-declare .qt-thinking-indicator (any animation)
+
+     The default rock sweeps between upright and the quill's natural writing
+     lean, which is why the rest angle is negative — the `thinking` glyph is
+     drawn on the diagonal, nib to the lower left.
+
+     It pivots on the NIB, not the centre: the default origin is the nib's
+     position in the default glyph, (3,21) of its 24x24 viewBox = 12.5% 87.5%.
+     The point that would be touching the page therefore stays put and the
+     feather swings above it, the way a held quill actually moves. A theme
+     shipping a differently-drawn glyph must move this origin to ITS nib —
+     otherwise the pivot lands on empty space and the whole thing orbits.
+
+     Consequence worth knowing: a quill is longer than the box is tall, so at
+     the upright extreme the feather tip paints a little above the element's
+     layout box. Nothing clips it (mask/background paint rides the transform),
+     and every call site has slack for it, but don't wrap this in an
+     overflow: hidden container.
+     ========================================================================== */
+
+  .qt-thinking-indicator {
+    animation: qt-thinking-rock var(--qt-thinking-duration, 1.2s)
+               var(--qt-thinking-easing, ease-in-out) infinite;
+    transform-origin: var(--qt-thinking-origin, 12.5% 87.5%);
+  }
+
+  @keyframes qt-thinking-rock {
+    0%, 100% { transform: rotate(var(--qt-thinking-angle-rest, -45deg)); }
+    50%      { transform: rotate(var(--qt-thinking-angle-lean, 0deg)); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .qt-thinking-indicator {
+      animation: none;
+      transform: rotate(var(--qt-thinking-angle-rest, -45deg));
+    }
+  }
+
+  /* ==========================================================================
+     TERMINAL — IN-CHAT EMBED, POP-OUT PAGE, AND PANE SURFACES
+     A terminal carries its own identity (dark by default) regardless of the
+     surrounding theme's light/dark mode. Themes may re-tint these via the
+     --qt-terminal-* and --qt-terminal-chrome-* tokens in _variables.css.
+     ========================================================================== */
+
+  /**
+   * Bare terminal surface — the dark canvas that xterm renders on.
+   * Use anywhere the xterm Terminal component is mounted.
+   */
+  .qt-terminal-surface {
+    background-color: var(--qt-terminal-bg);
+  }
+
+  /**
+   * In-chat embed wrapper — outer card around the terminal embed.
+   * Mirrors a chat bubble's border/rounding but keeps the terminal body dark.
+   */
+  .qt-terminal-embed {
+    @apply rounded-lg overflow-hidden;
+    background-color: var(--qt-terminal-embed-bg);
+    border: 1px solid var(--qt-terminal-embed-border);
+  }
+
+  /**
+   * Header strip of the in-chat embed — collapse toggle, pop-out, kill.
+   * Sits on a neutral surface so the title is readable against the chat bg.
+   */
+  .qt-terminal-embed-header {
+    @apply flex items-center justify-between px-4 py-3;
+    background-color: var(--qt-terminal-embed-header-bg);
+    border-bottom: 1px solid var(--qt-terminal-embed-header-border);
+  }
+
+  /**
+   * Footer strip — used when Terminal Mode pane has taken over the body
+   * and the embed shows a "Go to pane →" affordance instead of the live PTY.
+   */
+  .qt-terminal-embed-footer {
+    @apply flex items-center justify-between gap-3 px-4 py-3 text-sm;
+    background-color: var(--qt-terminal-embed-header-bg);
+    border-top: 1px solid var(--qt-terminal-embed-header-border);
+  }
+
+  /**
+   * Pop-out page — full-screen terminal opened via /salon/[id]/terminal/[sessionId].
+   * Carries the terminal identity end-to-end, even on light themes.
+   */
+  .qt-terminal-popout-page {
+    background-color: var(--qt-terminal-bg);
+    color: var(--qt-terminal-chrome-fg);
+  }
+
+  /**
+   * Top bar of the pop-out page — back link, title, kill button.
+   */
+  .qt-terminal-popout-header {
+    @apply flex items-center justify-between px-4 py-3;
+    background-color: var(--qt-terminal-chrome-bg);
+    border-bottom: 1px solid var(--qt-terminal-chrome-border);
+    color: var(--qt-terminal-chrome-fg);
+  }
+
+  /**
+   * Anchor in the pop-out header (back-to-chat link).
+   */
+  .qt-terminal-popout-link {
+    color: var(--qt-terminal-chrome-fg);
+  }
+
+  .qt-terminal-popout-link:hover {
+    text-decoration: underline;
+  }
+
+  /**
+   * Title text in the pop-out header.
+   */
+  .qt-terminal-popout-title {
+    color: var(--qt-terminal-chrome-fg);
+    font-weight: 500;
+  }
+
+  /**
+   * Separator (slash) between breadcrumb fragments in the pop-out header.
+   */
+  .qt-terminal-popout-separator {
+    color: var(--qt-terminal-chrome-muted-fg);
+  }
+
+  /**
+   * Overlay badge shown when a session has exited and the terminal stays
+   * mounted (e.g. in the inline embed before the user dismisses it).
+   */
+  .qt-terminal-closed-badge {
+    @apply absolute top-2 right-2 px-2 py-1 text-xs rounded;
+    background-color: var(--qt-terminal-closed-badge-bg);
+    color: var(--qt-terminal-closed-badge-fg);
+  }
+
+  /**
+   * The agent-run log: what a tool loop with no stream of its own is doing
+   * while it runs (a Carina answerer, Brahma consulted inline, a custom
+   * tool's researched consult). One progress block per run; the log scrolls
+   * within itself once it is tall.
+   *
+   *   qt-agent-run-log        — the log
+   *   qt-agent-run-log-strip  — a band across the Salon, above the composer
+   *   qt-agent-run-log-header — sits above a dialog's content
+   *
+   * Component: components/agent-stream/AgentRunLog.tsx
+   */
+  .qt-agent-run-log {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    max-height: 18rem;
+    overflow-y: auto;
+  }
+
+  .qt-agent-run-log-strip {
+    padding: 0.75rem 1rem;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .qt-agent-run-log-header {
+    margin-bottom: 1rem;
+  }
+}
+
+/* ==========================================================================
+   CHAT LAYOUT STYLES
+   These styles are outside @layer to ensure they have proper specificity
+   ========================================================================== */
+
+/* Always show the icon action bar */
+.qt-chat-message-action-bar {
+  display: flex !important;
+}
+
+/* Ensure message content doesn't overflow */
+.qt-chat-message-user,
+.qt-chat-message-assistant {
+  max-width: 100%;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+/* Ensure action bar wraps if needed */
+.qt-chat-message-action-bar {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.qt-chat-message-action-bar-icons {
+  flex-wrap: wrap;
+}
+
+/* Balance composer vertical padding */
+.qt-chat-composer {
+  padding-top: 0.625rem;
+  padding-bottom: 1.25rem;
+}
+
+/* Full-width mode: popover margin stays the same (gutter tools width) */
+/* but the composer-content max-width is 100%, allowing textarea to expand */
+:root[data-full-width="true"] .qt-chat-composer-content {
+  max-width: 100%;
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+/* ==========================================================================
+   ANSWER-CONFIRMATION BADGE
+   A quiet per-message indicator; the glyph carries the state, the title holds
+   the discrepancy notes / original text on hover. Metadata, not an alarm.
+   ========================================================================== */
+
+.qt-confirmation-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 0.375rem;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  background: transparent;
+  font: inherit;
+  line-height: 1.4;
+  cursor: help;
+  color: var(--qt-text-secondary-fg, var(--color-muted-foreground));
+  opacity: 0.8;
+  user-select: none;
+  white-space: nowrap;
+  transition: color 150ms, background-color 150ms, border-color 150ms, opacity 150ms;
+}
+
+/* The badge sits among the action icons and must answer the pointer the same
+   way they do — it was the one control in the row with no hover state at all. */
+.qt-confirmation-badge:hover,
+.qt-confirmation-badge:focus-visible {
+  opacity: 1;
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
+  background: color-mix(in srgb, var(--color-muted) 50%, transparent);
+}
+
+/* The tinted states (stood-by, amended) keep their own colour on hover; the
+   quiet ones brighten to the foreground the way the action icons do. */
+.qt-confirmation-badge[data-confirmation-state="vouched"]:hover,
+.qt-confirmation-badge[data-confirmation-state="vouched"]:focus-visible,
+.qt-confirmation-badge[data-confirmation-state="unvetted"]:hover,
+.qt-confirmation-badge[data-confirmation-state="unvetted"]:focus-visible {
+  color: var(--color-foreground);
+}
+
+.qt-confirmation-badge:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-foreground) 45%, transparent);
+  outline-offset: 2px;
+}
+
+.qt-chat-message-user .qt-confirmation-badge:hover,
+.qt-chat-message-user .qt-confirmation-badge:focus-visible {
+  color: var(--qt-chat-user-fg);
+  background: color-mix(in srgb, var(--qt-chat-user-fg) 15%, transparent);
+}
+
+.qt-confirmation-badge-glyph {
+  font-weight: 600;
+}
+
+.qt-confirmation-badge[data-confirmation-state="stood-by"] {
+  color: var(--qt-warning-box-fg, var(--qt-text-secondary-fg));
+  opacity: 1;
+}
+
+.qt-confirmation-badge[data-confirmation-state="amended"] {
+  opacity: 1;
+}

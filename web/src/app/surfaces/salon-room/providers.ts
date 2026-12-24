@@ -10,11 +10,10 @@ import { VoiceRehearsal } from './voice-rehearsal';
 export const SALON_ROOM_PROVIDERS = [RoomDrawer, RoomSeats, RoomTurns, TurnOrder, VoiceRehearsal];
 
 /**
- * Makes the two the session calls on, before anything is drawn: Skip, and the
- * review of a line spoken as a seat taken over. Called once by the view, in an
- * injection context.
+ * Makes the one the session calls on, before anything is drawn: the review of a
+ * line spoken as a seat taken over. Called once by the view, in an injection
+ * context.
  */
 export function connectSalonRoom(): void {
-  inject(RoomTurns);
   inject(VoiceRehearsal);
 }

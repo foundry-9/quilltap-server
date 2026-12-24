@@ -85,7 +85,7 @@ interface ManifestAttachmentSupport {
 
 /**
  * Load every bundled provider plugin's *manifest* declaration of the same
- * capability. Nothing in `app/` or `lib/` reads this field, which is exactly
+ * capability. Nothing in `server/` or `lib/` reads this field, which is exactly
  * why it needs a test: a declaration with no reader produces no symptom when
  * it goes stale (bug 118). Keyed by `providerConfig.providerName` so it lines
  * up with the built declarations above.

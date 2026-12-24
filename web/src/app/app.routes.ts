@@ -2,7 +2,7 @@ import { inject } from '@angular/core';
 import { Router, type Route, type Routes, type UrlTree } from '@angular/router';
 
 import { HOME_ADDRESS, oldRouteWorkspaceAddress } from './workspace/old-routes';
-import { OLD_ROUTE_PATHS } from './workspace/old-routes.generated';
+import { OLD_ROUTE_PATHS } from './workspace/old-route-paths';
 import { startupRoutes } from './workspace/startup-routes';
 
 /** A kept old address, redirected to the workspace tab it names. */
@@ -22,8 +22,8 @@ const toHome: NonNullable<Route['redirectTo']> = (): UrlTree => inject(Router).p
  * The app's routes (5.0 port, spec 2 §5.5). There are few real ones:
  *
  * - `/workspace`: the shell, every surface a tab inside it (phase A6).
- * - `/gallery`: the primitives gallery, a development page that cutover (C3)
- *   deletes with this line.
+ * - `/gallery`: the primitives gallery, a development page that nothing links to.
+ *   The component specs and the axe audits run on it.
  * - Start-up's pages (`/setup`, `/setup/profile`, `/setup/quick`,
  *   `/setup/providers`, `/unlock`; phase A5), which the start-up gate draws
  *   in the app's place and which are always loaded as pages

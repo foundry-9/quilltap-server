@@ -1,6 +1,6 @@
 /**
- * The Angular dev server behind the Node server (the Angular UI in
- * development; 5.0 port, spec 2 §5.2).
+ * The Angular dev server behind the Node server, in development (5.0 port,
+ * spec 2 §5.2).
  *
  * `npm run dev` starts `ng serve` (`server/dev-angular.ts`). It listens on `QUILLTAP_NG_DEV_URL` (by
  * default 1,200 above Quilltap's own port: 4200 for 3000) and the browser never talks to it: every request
@@ -10,7 +10,7 @@
  *
  * - **Pages and modules** go through `handleRequest` (`server/app.ts`) like
  *   any page: the origin gate first, then this handler, then compression. The
- *   answer carries the Angular page's content security policy.
+ *   answer carries the page's content security policy, whatever `ng serve` sent.
  * - **The reload socket** is an `upgrade` request no API path claimed. It
  *   passes the same origin gate (`checkRequestOrigin`) before it is connected
  *   to the dev server.
@@ -29,7 +29,7 @@ import { isPidAlive } from '@/lib/database/backends/sqlite/instance-lock-core';
 import { getErrorMessage } from '@/lib/error-utils';
 import { logger } from '@/lib/logger';
 
-import { ANGULAR_PAGE_CONTENT_SECURITY_POLICY } from './security-headers';
+import { PAGE_CONTENT_SECURITY_POLICY } from './security-headers';
 
 const log = logger.child({ module: 'server-http-dev-proxy' });
 
@@ -52,7 +52,6 @@ function standIn(status: number, text: string, extra: Record<string, string> = {
     headers: {
       'Content-Type': 'text/plain; charset=utf-8',
       'Cache-Control': 'no-store',
-      'Content-Security-Policy': ANGULAR_PAGE_CONTENT_SECURITY_POLICY,
       ...extra,
     },
   });
@@ -139,7 +138,7 @@ export function createDevProxyHandler(
       if (HOP_BY_HOP.has(name) || name === 'content-encoding' || name === 'content-length') continue;
       answer.append(name, value);
     }
-    answer.set('Content-Security-Policy', ANGULAR_PAGE_CONTENT_SECURITY_POLICY);
+    answer.set('Content-Security-Policy', PAGE_CONTENT_SECURITY_POLICY);
     log.debug('Page request answered by the Angular dev server', { method, pathname, status: upstream.status });
     return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: answer });
   };

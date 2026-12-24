@@ -1,6 +1,6 @@
 /**
  * The Angular app's production build, served as static files
- * (the default UI, in production; 5.0 port, spec 2 §5.2).
+ * (5.0 port, spec 2 §5.2).
  *
  * **The files are listed once, at start.** `scanStaticRoot` walks the build
  * directory and keeps one entry per file under its URL path. A request is
@@ -11,7 +11,7 @@
  *
  * - a listed file: its bytes, with a weak `ETag` (its size and modification
  *   time) and a 304 for a matching `If-None-Match`. A bundle the build named
- *   by its content hash (`main-3F2A9C1B.js`, `media/…`) is
+ *   by its content hash (`main-CVINPVJK.js`, `chunk-m1QPJXwM.js`, `media/…`) is
  *   `public, max-age=31536000, immutable`; every other file, `index.html`
  *   included, is `no-cache`, so the browser asks each time and usually gets
  *   the 304;
@@ -22,10 +22,8 @@
  *   missing script or picture fails as itself;
  * - any other method: 405.
  *
- * Every answer carries the Angular page's content security policy
- * (`ANGULAR_PAGE_CONTENT_SECURITY_POLICY`), which `handleRequest`
- * (`server/app.ts`) leaves alone because a response's own header wins. The
- * origin gate has already run, and compression comes after.
+ * The origin gate has already run; the security headers and compression come
+ * after (`server/app.ts`).
  *
  * **Where the build is.** In the release package the build is `<cwd>/web/`;
  * in a checkout, `ng build` writes `<cwd>/dist/web/` (and `web/` holds the
@@ -42,8 +40,6 @@ import { requestUrl } from '@/lib/api/request-url';
 import { ifNoneMatchHits } from '@/lib/api/serve-stored-bytes';
 import { walkTree } from '@/lib/files/walk';
 import { logger } from '@/lib/logger';
-
-import { ANGULAR_PAGE_CONTENT_SECURITY_POLICY } from './security-headers';
 
 const log = logger.child({ module: 'server-http-static' });
 
@@ -93,18 +89,32 @@ export interface StaticFile {
   cacheControl: string;
 }
 
-/** The build's files, by URL path (`/main-3F2A9C1B.js`). */
+/** The build's files, by URL path (`/main-CVINPVJK.js`). */
 export type StaticFiles = ReadonlyMap<string, StaticFile>;
 
 /**
- * Whether the build named this file by its content hash. Angular writes its
- * bundles to the root of the output as `<name>-<8 characters>.js` or `.css`
- * (and their source maps), and files a stylesheet refers to under `media/`
- * with the same suffix. Nothing copied from `public/` is renamed, so a file in
- * any other directory is never treated as hashed.
+ * Whether the build named this file by its content hash. `ng build` writes,
+ * each with an optional source map beside it:
+ *
+ * - at the root, the entry bundles, named by esbuild with 8 characters of
+ *   `A-Z2-7` (`main-CVINPVJK.js`, `styles-4Q2L4AGR.css`, and `polyfills` or
+ *   `scripts` if the app gains them);
+ * - at the root, the lazy chunks, named by the chunk optimizer with 8
+ *   characters of URL-safe base64 (`chunk-m1QPJXwM.js`, `chunk--5jcqDhG.js`),
+ *   or by esbuild when that step is off;
+ * - under `media/`, the files a style sheet refers to, named by esbuild
+ *   (`media/KaTeX_Main-Bold-YP5VVQRP.woff2`).
+ *
+ * The prefixes are the build's own words, and nothing copied from `public/`
+ * is renamed or lands in `media/`, so no file named by hand is treated as
+ * hashed.
  */
 export function isHashedBuildFile(urlPath: string): boolean {
-  return /^\/[^/]+-[A-Z0-9]{8}\.(?:js|css)(?:\.map)?$/.test(urlPath) || /^\/media\/[^/]+-[A-Z0-9]{8}\.[^/.]+$/.test(urlPath);
+  return (
+    /^\/(?:main|styles|polyfills|scripts)-[A-Z2-7]{8}\.(?:js|css)(?:\.map)?$/.test(urlPath) ||
+    /^\/chunk-[A-Za-z0-9_-]{8}\.js(?:\.map)?$/.test(urlPath) ||
+    /^\/media\/[^/]+-[A-Z2-7]{8}\.[^/.]+$/.test(urlPath)
+  );
 }
 
 /** The `Content-Type` for a file name, by its extension. */
@@ -171,23 +181,19 @@ function namesAFile(urlPath: string): boolean {
   return path.posix.extname(urlPath.slice(urlPath.lastIndexOf('/') + 1)) !== '';
 }
 
-function staticHeaders(extra: Record<string, string> = {}): Headers {
-  return new Headers({ 'Content-Security-Policy': ANGULAR_PAGE_CONTENT_SECURITY_POLICY, ...extra });
-}
-
 function plain(status: number, text: string, extra: Record<string, string> = {}): Response {
   return new Response(text, {
     status,
-    headers: staticHeaders({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...extra }),
+    headers: new Headers({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...extra }),
   });
 }
 
 function serveFile(request: Request, file: StaticFile, head: boolean): Response {
   const validators = { ETag: file.etag, 'Cache-Control': file.cacheControl };
   if (ifNoneMatchHits(request, file.etag)) {
-    return new Response(null, { status: 304, headers: staticHeaders(validators) });
+    return new Response(null, { status: 304, headers: new Headers(validators) });
   }
-  const headers = staticHeaders({
+  const headers = new Headers({
     ...validators,
     'Content-Type': file.contentType,
     'Content-Length': String(file.size),

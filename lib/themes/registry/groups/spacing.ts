@@ -1,7 +1,7 @@
 /**
  * Theme token registry — Spacing scale (semantic tier).
  *
- * Generated into app/styles/_theme-defaults.css by
+ * Generated into web/src/styles/_theme-defaults.css by
  * `npm run generate:theme-variables`; edit here, not there.
  */
 

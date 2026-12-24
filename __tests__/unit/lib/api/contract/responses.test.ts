@@ -79,7 +79,7 @@ describe('shared response types', () => {
   it('no file outside lib/api/contract/responses/ declares a type with a response name', () => {
     const names = new Set(named.keys())
     const outside = readSourceFiles({
-      roots: ['app', 'server', 'components', 'hooks', 'lib', 'packages', 'plugins', 'scripts', 'types', 'web'],
+      roots: ['server', 'lib', 'packages', 'plugins', 'scripts', 'types', 'web'],
       exclude: [RESPONSES_DIR],
     })
     const clashes: string[] = []

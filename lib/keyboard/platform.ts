@@ -3,8 +3,7 @@
  *
  * Only `lib/keyboard/` and `lib/utils/platform.ts` call `isMacPlatform`
  * (`__tests__/unit/lib/keyboard/keydown-chokepoint.test.ts`). Code that shows a
- * key to a person formats it with `formatChord` and reads the platform here
- * or through `useMacKeyboard()` (`lib/keyboard/use-shortcut.ts`).
+ * key to a person formats it with `formatChord` and reads the platform here.
  *
  * @module lib/keyboard/platform
  */

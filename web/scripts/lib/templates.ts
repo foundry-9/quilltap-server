@@ -1,6 +1,5 @@
 /**
- * The one reader of Angular markup for the 5.0 port's gates and its census
- * (spec 2 §5.8 and §5.9).
+ * The one reader of Angular markup for the gates.
  *
  * An Angular component here is one `.ts` file with an inline `template` (D13).
  * This finds each `@Component` and `@Directive` in a file with the TypeScript

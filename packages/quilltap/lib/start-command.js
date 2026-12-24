@@ -3,7 +3,7 @@
 /**
  * `quilltap start` (and bare `quilltap`): download this version's server files
  * into the CLI's cache, link the native modules into them, and fork the
- * Next.js standalone server.
+ * standalone server.
  *
  * The handler resolves when the server exits: with nothing when it exits 0 or
  * dies of a signal, and with a CliError carrying the server's own exit status
@@ -332,7 +332,7 @@ async function start(input, ctx) {
   out().line('  Starting server...');
   out().line('');
 
-  // Fork the Next.js standalone server. It is the one child given the whole
+  // Fork the standalone server. It is the one child given the whole
   // environment: it reads ENCRYPTION_MASTER_PEPPER from it when that is set.
   const child = fork(serverJs, [], {
     cwd: standaloneDir,

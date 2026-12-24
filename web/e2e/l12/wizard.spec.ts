@@ -1,6 +1,6 @@
 /** The AI Wizard on a character's page. */
 
-import { expect, recordedDifference, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { askFor, fromGenerateMenu, makeCharacter, openPage, read, wizard, wizardReply } from './arrange';
 
 const titlesOf = (character: Record<string, unknown>) => (character['scenarios'] as Array<{ title: string }>).map((one) => one.title).sort();
@@ -26,8 +26,6 @@ test('writes what was reviewed, and nothing before Apply', async ({ page, instan
 });
 
 test.describe('what the character already has', () => {
-  recordedDifference('web/port/L12/divergences.md');
-
   test('the scenarios already there are not saved again', async ({ page, instance, provider }) => {
     provider.reply = wizardReply;
     const id = await makeCharacter(instance, 'Ilse Marrow', { scenarios: [{ title: 'The quay', content: 'Fog.' }] });

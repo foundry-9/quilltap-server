@@ -6,7 +6,7 @@
 
 import type { Page } from '@playwright/test';
 
-import { expect, recordedDifference, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { LINES, importLongChat } from './long-chat';
 import { composer, latch, line, quiet, say, speak } from './support';
 
@@ -55,8 +55,6 @@ test('an early line of a long chat is found by a search', async ({ page, instanc
 });
 
 test.describe('behind another tab', () => {
-  recordedDifference('React comes back many lines from where the reader was (web/port/L3/divergences.md, "A visit to another tab")');
-
   /** Where the transcript is scrolled to. Read in one go: a line can leave the page between two looks. */
   const place = (page: Page) =>
     page.evaluate(() => {

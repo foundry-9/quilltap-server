@@ -6,6 +6,7 @@ import { parseQtapUri } from '@/lib/doc-edit/qtap-uri';
 import type { WorkspaceState } from '@/lib/workspace/types';
 
 import { clearBody } from '../../testing/dom';
+import { qtapDoors } from '../../testing/doors';
 import { routedFetch } from '../../testing/query-harness';
 import { ToastService } from '../../ui/toast.service';
 import { WorkspaceService } from '../../workspace/workspace.service';
@@ -30,7 +31,7 @@ const IN_CHAT = 'POST /api/v1/chats/chat-1?action=resolve-document';
 const FOUND = { exists: true, kind: 'document', mountPointId: 'store-1' } as const;
 
 const openTab = vi.fn();
-const toasts = { warning: vi.fn(), error: vi.fn(), info: vi.fn() };
+const toasts = { warning: vi.fn(), error: vi.fn() };
 
 function links(routes: Parameters<typeof routedFetch>[0] = {}, providers: Provider[] = []) {
   const { fetchImpl, requests } = routedFetch(routes);
@@ -39,6 +40,7 @@ function links(routes: Parameters<typeof routedFetch>[0] = {}, providers: Provid
     providers: [
       { provide: WorkspaceService, useValue: { state: signal(STATE), openTab } },
       { provide: ToastService, useValue: toasts },
+      ...qtapDoors(),
       ...providers,
     ],
   });
@@ -110,16 +112,6 @@ describe('opening a target', () => {
     documents.open.mockRejectedValueOnce(new Error('The page is torn'));
     service.open(PARTS, FOUND, HREF, { tabId: 'salon' });
     await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith('The page is torn'));
-  });
-
-  it('says what is not ported while a door is empty', () => {
-    const { service } = links();
-    service.open(PARTS, FOUND, HREF, { tabId: 'salon' });
-    service.open(PARTS, { exists: true, kind: 'image' }, HREF, { tabId: 'salon' });
-    expect(toasts.info.mock.calls.map(([words]) => words)).toEqual([
-      'Document Mode has not been ported to the Angular app yet.',
-      'The image viewer has not been ported to the Angular app yet.',
-    ]);
   });
 });
 

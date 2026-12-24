@@ -10,7 +10,8 @@
 import { gunzipSync } from 'node:zlib'
 
 import { compileRoutePattern } from '@/lib/api/contract/route-pattern'
-import { handleRequest, type PagesHandler } from '@/server/app'
+import { handleRequest } from '@/server/app'
+import type { PagesHandler } from '@/server/http/pages'
 import { createRouter, type RouteRow } from '@/server/http/router'
 import { SECURITY_HEADERS } from '@/server/http/security-headers'
 

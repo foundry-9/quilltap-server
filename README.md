@@ -239,7 +239,7 @@ Themes are `.qtap-theme` bundles — JSON design tokens, CSS, fonts, and images;
 
 Quilltap was built to be extended. Plugins are npm packages built against [`@quilltap/plugin-sdk`](packages/plugin-sdk/README.md) (plugin contract 1), and they can provide **LLM providers**, **image providers**, **embedding providers**, **moderation providers**, **tools** the AI can use mid-conversation, **search providers**, **system prompt templates** and **API routes**. The `quilltap plugins create`, `validate` and `link` commands scaffold, check and load one while you work on it. (Themes are bundles, not plugins.)
 
-Quilltap is a single application: its own Node server (built with Vite) answers the API and serves the UI, an Angular app. The former React UI (Next.js 16) is still in the tree, one variable away (`QUILLTAP_UI=react`), until 5.0 is released. It uses TypeScript, Tailwind CSS 4 with a semantic `qt-*` class system for full theme overrideability, TanStack Query, Lexical, and the SVAR file manager on the front; web-standard API route handlers, encrypted SQLite (`better-sqlite3-multiple-ciphers`), and Zod on the back; GitHub Actions building multi-arch Docker images and the npm package from a single tag push.
+Quilltap is a single application: its own Node server (built with Vite) answers the API and serves the UI, an Angular app. It uses TypeScript, Tailwind CSS 4 with a semantic `qt-*` class system for full theme overrideability, TanStack Query, Lexical, and the SVAR file manager on the front; web-standard API route handlers, encrypted SQLite (`better-sqlite3-multiple-ciphers`), and Zod on the back; GitHub Actions building multi-arch Docker images and the npm package from a single tag push.
 
 - [Development Guide](docs/developer/DEVELOPMENT.md) — local setup, testing, building
 - [API Reference](docs/developer/API.md)
@@ -292,17 +292,17 @@ Copyright © 2025, 2026 Foundry-9 LLC
 
 Quilltap stands on the shoulders of these excellent open source projects, and is grateful for the view:
 
-**Core:** Angular, React, Next.js, TypeScript, better-sqlite3-multiple-ciphers, Zod
+**Core:** Angular, TypeScript, better-sqlite3-multiple-ciphers, Zod
 
 **AI & LLM:** OpenAI SDK, Anthropic SDK, Model Context Protocol SDK
 
-**UI:** Tailwind CSS, TanStack Query, Lexical, React Markdown, React Syntax Highlighter, KaTeX, PDF.js, sharp
+**UI:** Tailwind CSS, TanStack Query, Lexical, unified (remark and rehype), Prism, KaTeX, PDF.js, sharp
 
 **Diagrams:** Mermaid (with its hand-drawn plugin), Graphviz (@hpcc-js/wasm-graphviz), svg2roughjs, DOMPurify
 
 **Infrastructure:** Docker
 
-**Testing:** Jest, Testing Library
+**Testing:** Jest, Vitest, Playwright
 
 **Build & Tooling:** tsx, cross-env
 

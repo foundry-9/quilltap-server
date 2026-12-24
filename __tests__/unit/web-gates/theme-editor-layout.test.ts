@@ -1,0 +1,31 @@
+/**
+ * The theme editor lays out by the width of its pane, not of the window
+ * (Calliope Live, Spec I decision 4): a split pane in a wide window must not
+ * get the wide layout. So no viewport breakpoint (`sm:`, `md:`, `lg:`, `xl:`,
+ * `2xl:`, or their `max-` forms) may appear in
+ * `web/src/app/surfaces/theme-editor/`;
+ * container variants (`@lg:` and the like) are the way.
+ */
+
+import { readSourceFiles } from '../../helpers/source-tree'
+
+const VIEWPORT_VARIANT = /(?<![@\w-])(?:max-)?(?:sm|md|lg|xl|2xl):[a-z-[]/g
+
+describe('theme editor layout', () => {
+  it('uses no viewport breakpoint', () => {
+    const offenders: string[] = []
+    const files = readSourceFiles({ roots: ['web/src/app/surfaces/theme-editor'], includeTests: true })
+    expect(files.length).toBeGreaterThan(20)
+    for (const { rel, text } of files) {
+      for (const match of text.matchAll(VIEWPORT_VARIANT)) {
+        offenders.push(`${rel}: ${match[0]}`)
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+
+  it('would catch one', () => {
+    expect('grid md:grid-cols-2'.match(VIEWPORT_VARIANT)).not.toBeNull()
+    expect('grid @md:grid-cols-2 @3xl:hidden'.match(VIEWPORT_VARIANT)).toBeNull()
+  })
+})

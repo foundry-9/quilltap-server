@@ -1,5 +1,5 @@
 /**
- * Which files an Angular gate reads (5.0 port, spec 2 §5.8).
+ * Which files an Angular gate reads.
  *
  * By default: every `.ts` file under `web/src/` that git tracks or would track
  * (so a new file is checked before it is staged), specs aside. With

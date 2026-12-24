@@ -1,6 +1,6 @@
 /** Pascal's Workbench (5.0 port, lane L27): a tool made, proved, kept, run, and its mark left on the state. */
 
-import { expect, recordedDifference, test, type Instance } from '../support/harness';
+import { expect, test, type Instance } from '../support/harness';
 import { makeChat, openChat, speak } from '../l3/support';
 import { card, coin, dialog, entry, openLibrary, openTool, putTool, readTool, save, unsaved } from './support';
 
@@ -167,8 +167,6 @@ test('a gate and a row are built from their chips, and the bench says who would 
 });
 
 test.describe('what a person has typed', () => {
-  recordedDifference('web/port/L27/divergences.md, "What a person has typed is not lost where React loses it"');
-
   test('is still there when a renamed file has been saved', async ({ page, instance }) => {
     await putTool(instance, 'old_name.tool.json', coin('old_name', 'A Coin Renamed'));
     await openTool(page, 'A Coin Renamed');

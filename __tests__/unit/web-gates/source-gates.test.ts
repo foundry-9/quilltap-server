@@ -11,7 +11,8 @@
  *  - No component styles. No `styles`, `styleUrl`, `styleUrls` or
  *    `templateUrl` on a component (D13).
  *  - One reader each of `window.quilltap`, the document title and
- *    `localStorage`, and one writer of the address bar.
+ *    `localStorage`, and one writer of the address bar. The title and the
+ *    address are looked for in `lib/` too.
  *
  * The pure parts are in `__tests__/helpers/web-source-gates.ts`.
  */
@@ -36,6 +37,7 @@ import {
 
 const WEB_ROOT = 'web/src'
 const webFiles = readSourceFiles({ roots: [WEB_ROOT], extensions: ['.ts'] })
+const libFiles = readSourceFiles({ roots: ['lib'] })
 
 /** Twins that are not copies, each with its reason. */
 const TWIN_ALLOWLIST: Record<string, string> = {}
@@ -94,8 +96,8 @@ describe('browser-safe imports', () => {
       'web/src/app/panel.ts': "import { useState } from 'react'\nexport const panel = useState\n",
       'web/src/app/repo.ts': "import { rows } from '@/lib/repositories/planted'\nexport const r = rows\n",
       'lib/repositories/planted.ts': 'export const rows = []\n',
-      'web/src/app/widget.ts': "import { Thing } from '@/lib/planted/thing'\nexport const w = Thing\n",
-      'lib/planted/thing.tsx': 'export const Thing = () => null\n',
+      'web/src/app/widget.ts': "import { Thing } from '@/lib/profiles/routes/planted'\nexport const w = Thing\n",
+      'lib/profiles/routes/planted.ts': 'export const Thing = () => null\n',
       'web/src/app/clean.ts': "import { pure } from '@/lib/planted/pure'\nexport const c = pure\n",
       'lib/planted/pure.ts': 'export const pure = 1\n',
     }
@@ -116,9 +118,9 @@ describe('browser-safe imports', () => {
       expect(chains('web/src/app/lazy.ts')).toEqual([{ chain: ['web/src/app/lazy.ts', 'web/src/app/panel.ts'], reach: "'react' (React)" }])
     })
 
-    it('fails on a repository and on a .tsx module', () => {
+    it('fails on a repository and on the profile routes', () => {
       expect(chains('web/src/app/repo.ts').map((found) => found.reach)).toEqual(['lib/repositories/planted.ts (a repository)'])
-      expect(chains('web/src/app/widget.ts').map((found) => found.reach)).toEqual(['lib/planted/thing.tsx (React (a .tsx module))'])
+      expect(chains('web/src/app/widget.ts').map((found) => found.reach)).toEqual(['lib/profiles/routes/planted.ts (the profile routes, which read the plugin registries)'])
     })
 
     it('passes a pure module', () => {
@@ -142,8 +144,6 @@ describe('browser-safe imports', () => {
 })
 
 describe('no twin of a lib/ module', () => {
-  const libFiles = readSourceFiles({ roots: ['lib'] })
-
   it('no file under web/src/ shares its exported function names with a lib/ module', () => {
     const twins = findTwins(webFiles, libFiles).filter((twin) => !(`${twin.web} ~ ${twin.lib}` in TWIN_ALLOWLIST))
     expect(twins.map((twin) => `${twin.web} exports ${twin.shared.join(', ')}, as ${twin.lib} does: import it from @/lib instead`)).toEqual([])
@@ -190,13 +190,13 @@ describe('no component styles', () => {
 })
 
 describe.each(ONE_READERS)('one reader of $what', (reader) => {
-  it('nothing under web/src/ reads it but its one file', () => {
-    expect(oneReaderFindings(reader, webFiles).map((line) => `${line}\n    ${reader.instead}`)).toEqual([])
+  it(`nothing under web/src/${reader.readsLib ? ' or lib/' : ''} reads it but its one file`, () => {
+    expect(oneReaderFindings(reader, reader.readsLib ? [...webFiles, ...libFiles] : webFiles).map((line) => `${line}\n    ${reader.instead}`)).toEqual([])
   })
 
   const planted: Record<string, string[]> = {
     'shell-bridge.service.ts': ['const bridge = window.quilltap', "if (window['quilltap']) go()", 'const b = (window as unknown as Shell).quilltap', 'globalThis.quilltap?.share(x)'],
-    'document-title.service.ts': ["document.title = 'Home'", 'this.title.setTitle(name)', "import { Title } from '@angular/platform-browser'"],
+    'document-title.service.ts': ["document.title = 'Home'", "this.document.title = name", "window.document.title = 'x'", 'this.title.setTitle(name)', "import { Title } from '@angular/platform-browser'"],
     'persistent-state.ts': ["localStorage.setItem('k', 'v')", "const v = window.localStorage.getItem('k')", "sessionStorage.removeItem('k')"],
     'workspace-address.ts': ["window.history.replaceState(null, '', '/workspace?open=home')", "history.pushState({}, '', href)"],
   }
@@ -204,6 +204,11 @@ describe.each(ONE_READERS)('one reader of $what', (reader) => {
   it.each(planted[reader.allowedName])('catches a planted read: %s', (line) => {
     const elsewhere = [{ rel: 'web/src/app/surfaces/home/view.ts', text: `export function f() {\n  ${line}\n}\n` }]
     expect(oneReaderFindings(reader, elsewhere)).toEqual([`web/src/app/surfaces/home/view.ts:2: ${line}`])
+  })
+
+  it('exempts no file of that name under lib/', () => {
+    const line = planted[reader.allowedName][0]
+    expect(oneReaderFindings(reader, [{ rel: `lib/ui/${reader.allowedName}`, text: `${line}\n` }])).toEqual([`lib/ui/${reader.allowedName}:1: ${line}`])
   })
 
   it('allows it in its own file, ignores a comment, and refuses a second file of that name', () => {

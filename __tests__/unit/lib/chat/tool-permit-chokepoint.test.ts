@@ -19,7 +19,7 @@ import path from 'path'
 import { readSourceFiles, stripComments as code } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
-const SCAN_DIRS = ['lib', 'app', 'server']
+const SCAN_DIRS = ['lib', 'server']
 const EXECUTOR = 'lib/chat/tool-executor.ts'
 
 /** The only callers of `executeToolCallWithContext`. */

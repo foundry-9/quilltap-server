@@ -27,7 +27,7 @@ const isHalfWritten = ({ lead, text, worldChangeOn, worldChange }: EditableItem)
  * The state of React's `SceneCloseDialog`; the dialog provides one for each
  * opening, so a run left behind has nowhere to write.
  *
- * Three things React loses are kept (`web/port/L7/divergences.md`): an item
+ * Three things React loses are kept (`v5-0-cutover.md` §9, L7): an item
  * half written is asked about before it is left out, standing facts edited
  * here survive a step back, and a world change taken back takes its standing
  * facts with it.

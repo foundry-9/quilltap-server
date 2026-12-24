@@ -12,9 +12,6 @@
  * On every (re)connect the hub invalidates every prefix this build knows
  * about (`ALL_REALTIME_PREFIXES`): a client that was disconnected cannot learn
  * what it missed, so a dropped connection costs latency, never correctness.
- *
- * Shape harvested from the donor's `core/realtime.service.ts`; the connection
- * is this repository's WebSocket client, not the donor's event stream.
  */
 
 import {

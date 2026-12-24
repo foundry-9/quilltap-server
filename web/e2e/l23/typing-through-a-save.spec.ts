@@ -6,10 +6,8 @@
  * once the save before it is done.
  */
 
-import { expect, recordedDifference, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { openCard } from './record';
-
-recordedDifference('web/port/L23/divergences.md, "Typing through a save"');
 
 test('what is typed in the next field while the last is being saved is kept', async ({ page, instance }) => {
   const kept = async () =>

@@ -2,7 +2,7 @@
  * The class each Prism token type is drawn with in the code editor. The
  * colours are the `--qt-code-token-*` tokens
  * (lib/themes/registry/groups/code-block.ts), applied by the matching
- * `qt-code-token-*` classes in app/styles/qt-components/_content.css.
+ * `qt-code-token-*` classes in web/src/styles/qt-components/_content.css.
  *
  * Prism's token types are many; they fold into eight colours.
  *

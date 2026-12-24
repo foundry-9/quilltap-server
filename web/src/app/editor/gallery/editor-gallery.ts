@@ -66,7 +66,7 @@ const CSS_SAMPLE = `.orchard {\n  color: var(--color-foreground);\n  padding: 1r
  * The editor's part of the development gallery: the rich editor with its
  * typeaheads and typing aids, the Markdown it would save, that Markdown
  * drawn by the Markdown view, the Ω picker, and the code editor. Development
- * only; cutover deletes it with the gallery.
+ * only.
  *
  * The `@` and `/` menus need a chat's cast and tools, so they are not mounted
  * here; their specs cover them. The sample has no check list: its markup is

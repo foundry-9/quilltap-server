@@ -1,6 +1,6 @@
 /** The Salon's tools (5.0 port, lane L6): run by the operator, called by a character, and seen at work. */
 
-import { expect, recordedDifference, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import type { StandInChatBody } from '../support/provider-stand-in';
 import { action, composer, isTurn, latch, line, makeChat, openChat, quiet, say, speak, sendButton } from '../l3/support';
 import { LOCKPICK, command, dialog, diceCards, fileInGeneral, hasResult } from './support';
@@ -62,7 +62,6 @@ test('a command and Enter, typed without a pause, run the command and leave noth
 });
 
 test.describe('on the Call Board', () => {
-  recordedDifference('web/port/L6/divergences.md, "Other differences": React prints the run’s stored JSON there');
   test.use({ viewport: { width: 1600, height: 900 } });
 
   test('a run of the operator’s is drawn as its card', async ({ page, instance, provider }) => {
@@ -84,8 +83,6 @@ test.describe('on the Call Board', () => {
 });
 
 test.describe('a form half filled', () => {
-  recordedDifference('web/port/L6/divergences.md, "What a person has written is not lost where React loses it"');
-
   test('is closed only when told to', async ({ page, instance, provider }) => {
     const chatId = await makeChat(instance, 'Second Thoughts');
     speak(provider, OPENING);

@@ -1,16 +1,13 @@
 /**
- * The default security headers (server/http/security-headers.ts) are the ones
- * `next.config.js` `headers()` sent until the 5.0 port's V3 deleted it, byte
- * for byte, and a response's own header wins over the default
- * (docs/developer/features/v5-0-server.md §5.5). V2's test compared them with
- * next.config.js; with `headers()` gone the values are pinned here, copied
- * from that file as it stood at 810341c00.
+ * The default security headers (server/http/security-headers.ts), pinned: a
+ * directive that is loosened fails here. A response's own header wins over the
+ * default (docs/developer/features/v5-0-server.md §5.5).
  */
 
 import { STORED_BYTES_CSP, storedBytesHeaders } from '@/lib/api/serve-stored-bytes'
-import { SECURITY_HEADERS, withSecurityHeaders } from '@/server/http/security-headers'
+import { PAGE_CONTENT_SECURITY_POLICY, SECURITY_HEADERS, withSecurityHeaders } from '@/server/http/security-headers'
 
-/** next.config.js `headers()` at 810341c00: the seven static headers, then the page policy. */
+/** The seven static headers, then the page policy. */
 const PINNED: [string, string][] = [
   ['X-DNS-Prefetch-Control', 'on'],
   ['Strict-Transport-Security', 'max-age=31536000; includeSubDomains'],
@@ -21,7 +18,7 @@ const PINNED: [string, string][] = [
   ['Permissions-Policy', 'geolocation=(), microphone=(), camera=()'],
   [
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; " +
       "img-src 'self' data: https:; font-src 'self' data:; " +
       "connect-src 'self' https://api.openai.com https://api.anthropic.com https://openrouter.ai; " +
       "frame-src 'self'; frame-ancestors 'self'",
@@ -29,8 +26,14 @@ const PINNED: [string, string][] = [
 ]
 
 describe('SECURITY_HEADERS', () => {
-  it('equals what next.config.js headers() sent, in order', () => {
+  it('is exactly this, in order', () => {
     expect(SECURITY_HEADERS.map(([name, value]) => [name, value])).toEqual(PINNED)
+  })
+
+  it('allows no script evaluation and no inline script', () => {
+    const scripts = PAGE_CONTENT_SECURITY_POLICY.split('; ').find((directive) => directive.startsWith('script-src '))
+    expect(scripts?.split(' ')).not.toContain("'unsafe-eval'")
+    expect(scripts?.split(' ')).not.toContain("'unsafe-inline'")
   })
 })
 

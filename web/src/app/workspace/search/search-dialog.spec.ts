@@ -8,6 +8,7 @@ import type { SearchGroup, SearchResponse, SearchResult, SearchType } from '@/li
 import { createInitialState } from '@/lib/workspace/workspace-reducer';
 
 import { byText, clearBody, mount, pressKey } from '../../testing/dom';
+import { shellDoors } from '../../testing/doors';
 import {
   configureQueryTestBed,
   createTestQueryClient,
@@ -128,6 +129,7 @@ describe('qt-search-dialog', () => {
     fixture = mount(Host, [
       { provide: WorkspaceService, useValue: { state: signal(createInitialState('home')), openTab } },
       { provide: ToastService, useValue: { error: vi.fn(), info: vi.fn() } },
+      ...shellDoors(),
     ]).fixture;
     host = fixture.componentInstance;
     prepare(host);

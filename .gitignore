@@ -75,8 +75,10 @@ web_modules/
 .cache
 .parcel-cache
 
-# Next.js build output
+# Leftovers of the 5.0 port that a checkout may still hold: a Next.js build and
+# the donor repository. Nothing reads them; delete them.
 .next
+.donor/
 out
 
 # Nuxt.js build / generate output
@@ -89,9 +91,6 @@ dist
 
 # Gatsby files
 .cache/
-# Comment in the public line in if your project uses Gatsby and not Next.js
-# https://nextjs.org/blog/next-9-1#public-directory-support
-# public
 
 # vuepress build output
 .vuepress/dist
@@ -150,7 +149,6 @@ vite.config.ts.timestamp-*
 !.claude/commands
 !.claude/release-checklist
 certs
-next-env.d.ts
 .DS_Store
 public/uploads/*
 backups/*
@@ -179,8 +177,6 @@ help/help-index.json
 # Theme probe results (scripts/theme-probe), never tracked
 /.theme-probe/
 
-# The 5.0 port's donor checkout (scripts/fetch-donor.sh)
-.donor/
 
 # The Angular CLI's build cache (ng build, ng serve, ng test)
 .angular/

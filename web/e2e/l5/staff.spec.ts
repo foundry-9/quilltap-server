@@ -4,7 +4,7 @@
  * notes, a roll Pascal holds, and a Storyteller's round.
  */
 
-import { expect, recordedDifference, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { messageText } from '../support/provider-stand-in';
 import { composer, isTurn, line, makeChat, openChat, quiet, say, speak } from '../l3/support';
 import { announce, heldTool, notice, seatsOf, stacks } from './support';
@@ -248,8 +248,6 @@ test('an Escape in the emoji menu closes the menu, and the note stays', async ({
 });
 
 test.describe('a letter half written', () => {
-  recordedDifference('React throws it away at an Escape (web/port/L5/divergences.md, "What a person has written")');
-
   test('is not lost to an Escape', async ({ page, instance, provider }) => {
     const chatId = await makeChat(instance, 'Interrupted');
     speak(provider, OPENING);
@@ -312,8 +310,6 @@ test('a Storyteller’s round is bid for, chosen and run', async ({ page, instan
 });
 
 test.describe('a turn the Courier carries', () => {
-  recordedDifference('React loses the pasted reply when the chat goes behind another tab (web/port/L5/divergences.md, "What a person has written")');
-
   test('keeps the pasted reply while the operator looks elsewhere, and takes it', async ({ page, instance, provider }) => {
     speak(provider, OPENING);
     const chatId = await makeChat(instance, 'By Hand');

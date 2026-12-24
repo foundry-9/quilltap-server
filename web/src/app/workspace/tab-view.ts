@@ -24,7 +24,6 @@ import type { PaneId, WorkspaceTab } from '@/lib/workspace/types';
 
 import { DialogPaneScopeSource, WORKSPACE_TAB_VISIBLE, type DialogPaneScope } from '../ui/dialog-layer';
 import { ErrorAlert } from '../ui/error-alert';
-import { NotPortedPane } from './not-ported-pane';
 import { PageToolbar, TabPageToolbar } from './tab-toolbar';
 import { WORKSPACE_VIEWS, type WorkspaceViewMap } from './views';
 import { WorkspaceTabRef } from './workspace-tab';
@@ -43,8 +42,7 @@ export const WORKSPACE_VIEW_MAP = new InjectionToken<WorkspaceViewMap>('qt works
  * Lazy, then kept alive: a tab's view is not created until the tab first
  * comes to the front, and once created it is never destroyed by a tab switch
  * (a tab not in front is `display: none`). That is what lets a streaming Salon
- * survive a tab switch. The view is loaded by kind from `WORKSPACE_VIEWS`; a
- * kind with no row draws the not-ported pane.
+ * survive a tab switch. The view is loaded by kind from `WORKSPACE_VIEWS`.
  *
  * The component provides what the view beneath it injects, per tab:
  * {@link WorkspaceTabRef} (which tab, its payload, whether it is on screen),
@@ -58,7 +56,7 @@ export const WORKSPACE_VIEW_MAP = new InjectionToken<WorkspaceViewMap>('qt works
 @Component({
   selector: 'qt-tab-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgComponentOutlet, NotPortedPane, ErrorAlert],
+  imports: [NgComponentOutlet, ErrorAlert],
   providers: [
     { provide: WorkspaceTabRef, useExisting: forwardRef(() => TabView) },
     { provide: DialogPaneScopeSource, useExisting: forwardRef(() => TabView) },
@@ -82,8 +80,6 @@ export const WORKSPACE_VIEW_MAP = new InjectionToken<WorkspaceViewMap>('qt works
         <ng-container [ngComponentOutlet]="component" />
       } @else if (loadError(); as message) {
         <qt-error-alert [message]="message" retryable (retried)="load()" />
-      } @else if (!ported()) {
-        <qt-not-ported-pane [tab]="tab()" />
       }
     }
   `,
@@ -115,8 +111,6 @@ export class TabView implements WorkspaceTabRef, DialogPaneScopeSource {
   private readonly queryClient = inject(QueryClient);
   protected readonly view = signal<Type<unknown> | null>(null);
   protected readonly loadError = signal<string | null>(null);
-  /** Whether a lane has given this kind a view. A tab's kind never changes. */
-  protected readonly ported = computed(() => Boolean(this.views[this.tab().kind]));
   private loading = false;
 
   readonly scope: Signal<DialogPaneScope> = computed(() => ({ pane: this.pane(), shown: this.visible() }));
@@ -156,11 +150,9 @@ export class TabView implements WorkspaceTabRef, DialogPaneScopeSource {
   /** Load the kind's view once; a failed load can be tried again. */
   protected load(): void {
     if (this.view() || this.loading) return;
-    const loader = this.views[this.tab().kind];
-    if (!loader) return;
     this.loading = true;
     this.loadError.set(null);
-    loader().then(
+    this.views[this.tab().kind]().then(
       (component) => {
         this.loading = false;
         this.view.set(component);

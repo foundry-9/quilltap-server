@@ -3,8 +3,8 @@
  * the generated route table, reaches the route file and the export the
  * registry names (docs/developer/features/v5-0-server.md §6, V2).
  *
- * The registry's path for a route is its directory under `app/`, so the file
- * a request to it must reach is `app<path>/route.ts`. Each path is requested
+ * The registry's path for a route is its directory under `server/routes/` without the `/api`, so the file
+ * a request to it must reach is that directory's `route.ts`. Each path is requested
  * with every parameter filled (`[id]` → `x`, `[...path]` → `x/y`), and the
  * module that row loads must export a function for each verb the registry
  * declares. The table also holds the three route families the registry does

@@ -6,7 +6,7 @@
 
 import type { Locator, Page } from '@playwright/test';
 
-import { expect, recordedDifference, test, type Instance } from '../support/harness';
+import { expect, test, type Instance } from '../support/harness';
 import { Instance as Quilltap } from '../support/instance';
 import { browse, bytesOf, holdings, makeCharacter, makeMemory, makeTag, openCard, press, tally, watchPosts, wizard } from './data';
 
@@ -276,8 +276,8 @@ test('an import the server refuses says why, and may be tried again', async ({ p
   expect(await holdings(instance)).toEqual(before);
 });
 
-test('a character exported here can be brought into a fresh instance', async ({ browser, ui }) => {
-  const fresh = await Quilltap.start(ui, 'ready');
+test('a character exported here can be brought into a fresh instance', async ({ browser }) => {
+  const fresh = await Quilltap.start('ready');
   const context = await browser.newContext({ baseURL: fresh.baseUrl });
   try {
     const before = await holdings(fresh);
@@ -303,10 +303,6 @@ test('a character exported here can be brought into a fresh instance', async ({ 
 });
 
 test.describe('an import is what was shown and confirmed', () => {
-  recordedDifference(
-    "web/port/L24/divergences.md, 'Guarded presses', 'Only what was shown' and 'A failed import is called one': in React a second Enter on Next runs the import, a file whose preview failed can be imported whole, and a refused import reads as complete",
-  );
-
   test('a second Enter on Next does not import, and a file that could not be shown goes no further', async ({ page, instance }) => {
     const before = await holdings(instance);
     await openCard(page, 'import-export');

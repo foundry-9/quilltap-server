@@ -8,9 +8,6 @@
  * the instance stops. Nothing the server sends leaves the machine
  * (`egress.ts`): `outside` is what it tried.
  *
- * The UI is fixed when the server starts (`QUILLTAP_UI`), so an instance is
- * for one UI.
- *
  * `state` is what the spec file asked for:
  *   - `new`:   nothing is set up. The app will show first run.
  *   - `ready`: first run is done through the API, as §5.9 of the Angular spec
@@ -32,7 +29,6 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { OutsideWatch } from './egress';
 import { ProviderStandIn } from './provider-stand-in';
 
-export type Ui = 'react' | 'angular';
 export type InstanceState = 'new' | 'ready';
 
 // Playwright loads these files as CommonJS (the root package.json sets no module type), so `__dirname` is there.
@@ -53,21 +49,15 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const STOP_TIMEOUT_MS = 20_000;
 const POLL_MS = 100;
 
-/** What each UI needs built before its server can start, and the command that builds it. */
-const BUILT: Record<Ui, Array<{ file: string; command: string }>> = {
-  react: [
-    { file: 'dist/server/main.mjs', command: 'npm run build' },
-    { file: '.next/BUILD_ID', command: 'npm run build' },
-  ],
-  angular: [
-    { file: 'dist/server/main.mjs', command: 'npm run build:server' },
-    { file: 'dist/web/index.html', command: 'npm run build:web' },
-  ],
-};
+/** What must be built before a server can start, and the command that builds it. */
+const BUILT: ReadonlyArray<{ file: string; command: string }> = [
+  { file: 'dist/server/main.mjs', command: 'npm run build:server' },
+  { file: 'dist/web/index.html', command: 'npm run build:web' },
+];
 
-/** Stop with the command to run when the tree is not built for `ui`. */
-export function requireBuilt(ui: Ui): void {
-  for (const { file, command } of BUILT[ui]) {
+/** Stop with the command to run when the tree is not built. */
+export function requireBuilt(): void {
+  for (const { file, command } of BUILT) {
     if (!existsSync(join(REPO_ROOT, file))) {
       throw new Error(`The end-to-end harness runs the built server, and ${file} is missing. Run \`${command}\` first.`);
     }
@@ -105,7 +95,6 @@ export class Instance {
   private output = '';
 
   private constructor(
-    readonly ui: Ui,
     readonly state: InstanceState,
     /** `http://127.0.0.1:<port>`: the address the browser and `api()` use. */
     readonly baseUrl: string,
@@ -132,9 +121,9 @@ export class Instance {
     });
   }
 
-  /** Start a server for `ui` on a new data directory and bring it to `state`. */
-  static async start(ui: Ui, state: InstanceState): Promise<Instance> {
-    requireBuilt(ui);
+  /** Start a server on a new data directory and bring it to `state`. */
+  static async start(state: InstanceState): Promise<Instance> {
+    requireBuilt();
     const work = realpathSync(mkdtempSync(join(tmpdir(), 'quilltap-e2e-')));
     const dataDir = join(work, 'data');
     for (const dir of ['home', 'tmp', 'data']) mkdirSync(join(work, dir));
@@ -156,7 +145,6 @@ export class Instance {
         PORT: String(port),
         QUILLTAP_HOST: '127.0.0.1',
         QUILLTAP_DATA_DIR: dataDir,
-        QUILLTAP_UI: ui,
         // The "OpenAI" provider, whose profiles have no address to set, sends
         // everything to the stand-in: its plugin reads this. Its key is made up.
         OPENAI_BASE_URL: provider.baseUrl,
@@ -166,7 +154,7 @@ export class Instance {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const passphrase = state === 'ready' ? randomBytes(18).toString('base64url') : '';
-    const instance = new Instance(ui, state, `http://127.0.0.1:${port}`, work, dataDir, passphrase, provider, outside, child);
+    const instance = new Instance(state, `http://127.0.0.1:${port}`, work, dataDir, passphrase, provider, outside, child);
     try {
       await instance.until('/api/health to answer', async () => (await instance.api('/api/health', { expect: 0 })).status !== 0, START_TIMEOUT_MS);
       if (!outside.guarded.includes('main.mjs')) throw new Error('The server is running without the block on outside connections (web/e2e/support/egress.ts).');

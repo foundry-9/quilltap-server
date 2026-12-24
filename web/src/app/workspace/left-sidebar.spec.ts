@@ -1,13 +1,13 @@
-import { signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 
 import { NAV_GROUPS, NAV_PINNED, NAV_PROFILE, NAV_TOP } from '@/lib/navigation/registry';
 import { NARROW_MEDIA_QUERY } from '@/lib/layout/breakpoints';
 
 import { clearBody, nextFrame, pressKey, settle } from '../testing/dom';
+import { shellDoors } from '../testing/doors';
 import { fakeSession } from '../testing/workspace';
-import { ToastService } from '../ui/toast.service';
-import { BrahmaConsoleDoor, HelpChatDoor, NewChatDoor } from './doors';
+import { BrahmaConsoleDoor, DocumentPickerDoor, HelpChatDoor, NavPanelViews, NewChatDoor } from './doors';
 import { LeftSidebar } from './left-sidebar';
 import { NarrowDrawer } from './narrow-drawer';
 import { NavRailService } from './nav-rail.service';
@@ -38,6 +38,7 @@ describe('LeftSidebar (the rail, its flyout and the drawer)', () => {
     TestBed.configureTestingModule({
       providers: [
         fakeSession().provider,
+        ...shellDoors(),
         NarrowDrawer,
         NavRailService,
         {
@@ -191,45 +192,33 @@ describe('LeftSidebar (the rail, its flyout and the drawer)', () => {
     expect(frontKind()).toBe('about');
   });
 
-  it('says a panel is not ported while no lane has given it contents', async () => {
-    await render();
+  it('opens a panel in the flyout, with its contents', async () => {
+    @Component({ selector: 'qt-test-panel', changeDetection: ChangeDetectionStrategy.OnPush, template: `<button type="button">Hide by tag</button>` })
+    class Panel {}
+    @Component({ selector: 'qt-test-themes', changeDetection: ChangeDetectionStrategy.OnPush, template: `<button type="button">A theme</button>` })
+    class Themes {}
+    const views = { 'quick-hide': () => Promise.resolve(Panel), themes: () => Promise.resolve(Themes) };
+    await render([{ provide: NavPanelViews, useValue: { views } }]);
     await click(button('quick-hide'));
     expect(button('quick-hide').getAttribute('aria-expanded')).toBe('true');
     expect(flyout()!.getAttribute('role')).toBe('dialog');
-    expect(flyout()!.textContent).toContain('The Quick-hide panel has not been ported to the Angular app yet.');
+    expect(flyout()!.textContent).toContain('Hide by tag');
 
     await click(button('studio'));
     await click(rows().at(-1)!);
-    expect(flyout()!.textContent).toContain('has not been ported to the Angular app yet.');
+    expect(flyout()!.textContent).toContain('A theme');
   });
 
-  it('opens the lanes\' doors when they are provided, and says so when they are not', async () => {
-    const newChat = { open: vi.fn() };
-    const helpChat = {
-      isEligible: signal(true),
-      eligibilityLoading: signal(false),
-      openHelpChat: vi.fn(),
-      reportWorkspacePageUrl: vi.fn(),
-    };
-    await render([
-      { provide: NewChatDoor, useValue: newChat },
-      { provide: HelpChatDoor, useValue: helpChat },
-    ]);
+  it('opens the New Chat dialog, the help chat and the document picker', async () => {
+    await render();
     await click(button('conversations'));
     await click(rows()[1]!);
-    expect(newChat.open).toHaveBeenCalledTimes(1);
+    expect(TestBed.inject(NewChatDoor).open).toHaveBeenCalledTimes(1);
     await click(button('help'));
-    expect(helpChat.openHelpChat).toHaveBeenCalledTimes(1);
-
-    vi.unstubAllGlobals();
-    clearBody();
-    await render();
-    const info = vi.spyOn(TestBed.inject(ToastService), 'info');
-    await click(button('help'));
-    expect(info).toHaveBeenCalledWith('The help chat has not been ported to the Angular app yet.');
+    expect(TestBed.inject(HelpChatDoor).openHelpChat).toHaveBeenCalledTimes(1);
     await click(button('library'));
     await click(rows()[4]!);
-    expect(info).toHaveBeenLastCalledWith('The document picker has not been ported to the Angular app yet.');
+    expect(TestBed.inject(DocumentPickerDoor).open).toHaveBeenCalledTimes(1);
   });
 
   it('greys out the Console row, with its reason, while no connection allows tools', async () => {

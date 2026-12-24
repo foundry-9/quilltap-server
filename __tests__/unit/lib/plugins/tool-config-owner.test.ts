@@ -133,7 +133,7 @@ describe('loadSavedToolConfigs', () => {
 });
 
 describe('one door for saved tool configuration', () => {
-  const SCAN = { roots: ['lib', 'app', 'server', 'components', 'hooks'] };
+  const SCAN = { roots: ['lib', 'server', 'web/src'] };
 
   /** Lines matching `pattern` in files other than `allowed`, as `file:line`. */
   function offenders(pattern: RegExp, allowed: readonly string[]): string[] {

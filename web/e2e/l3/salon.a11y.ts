@@ -6,56 +6,56 @@ import { action, latch, line, makeChat, openChat, quiet, saved, say, speak } fro
 
 const OPENING = 'The kettle is on.';
 
-test('the chat passes axe, at rest and while somebody answers', async ({ page, ui, instance, provider }) => {
+test('the chat passes axe, at rest and while somebody answers', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'Tea at Four');
   const pause = latch();
   speak(provider, OPENING, { text: 'One lump or two, my dear?', after: 3, until: pause.settled });
   await openChat(page, chatId, OPENING);
-  await audit(page, ui, 'the chat at rest');
+  await audit(page, 'the chat at rest');
   await say(page, 'Sugar, if you please.');
   await expect(page.getByText('One lump or')).toBeVisible();
-  await audit(page, ui, 'a reply arriving');
+  await audit(page, 'a reply arriving');
   pause.release();
   await quiet(page);
   await saved(line(page, 'Sugar, if you please.'));
   await action(line(page, 'Sugar, if you please.'), 'Edit message').click();
   await expect(page.getByRole('textbox', { name: 'Edit message' })).toBeVisible();
   await expect(page.getByText(/already been put before a model/)).toBeVisible();
-  await audit(page, ui, 'a line open for editing');
+  await audit(page, 'a line open for editing');
 });
 
-test('a line that got no answer passes axe', async ({ page, ui, instance, provider }) => {
+test('a line that got no answer passes axe', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'The Lost Post');
   speak(provider, OPENING, { status: 400, message: 'The line to the coast is down.' });
   await openChat(page, chatId, OPENING);
   await say(page, 'Any news?');
   await expect(line(page, 'Any news?')).toContainText('The reply went astray:');
-  await audit(page, ui, 'a reply that never came');
+  await audit(page, 'a reply that never came');
 });
 
-test('the dialogs of a chat pass axe', async ({ page, ui, instance, provider }) => {
+test('the dialogs of a chat pass axe', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'Mistaken Identity');
   speak(provider, OPENING);
   await openChat(page, chatId, OPENING);
   await action(line(page, OPENING), 'Re-attribute to a different participant').click();
   await expect(page.getByRole('dialog', { name: 'Re-attribute Message' })).toBeVisible();
-  await audit(page, ui, 'the re-attribute dialog');
+  await audit(page, 'the re-attribute dialog');
   await page.getByRole('dialog', { name: 'Re-attribute Message' }).getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Attach file from library', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Choose File Source' })).toContainText('Quilltap Uploads');
-  await audit(page, ui, 'the library file picker');
+  await audit(page, 'the library file picker');
 });
 
 test.describe('in a narrow chat', () => {
   test.use({ viewport: { width: 390, height: 800 } });
 
-  test('the composer and its tools pass axe', async ({ page, ui, instance, provider }) => {
+  test('the composer and its tools pass axe', async ({ page, instance, provider }) => {
     const chatId = await makeChat(instance, 'By Telephone');
     speak(provider, OPENING);
     await openChat(page, chatId, OPENING);
-    await audit(page, ui, 'a narrow chat');
+    await audit(page, 'a narrow chat');
     await page.getByRole('button', { name: 'Tools', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'Tools' })).toBeVisible();
-    await audit(page, ui, 'the tools of a narrow chat');
+    await audit(page, 'the tools of a narrow chat');
   });
 });

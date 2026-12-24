@@ -3,7 +3,7 @@
  * a pattern appears (or grows) where it should not.
  *
  * Files come from `git ls-files --cached --others --exclude-standard`, so
- * `.gitignore` is the one ignore list (`node_modules`, `.next`, coverage,
+ * `.gitignore` is the one ignore list (`node_modules`, `dist`, coverage,
  * plugin installs and agent worktrees never appear) and a new file that is not
  * yet staged is still scanned. The listing runs once per Jest worker.
  *
@@ -18,7 +18,7 @@ import path from 'node:path'
 export const REPO_ROOT: string = path.resolve(__dirname, '..', '..')
 
 export interface SourceQuery {
-  /** Repo-relative directories or files: `['lib', 'app', 'instrumentation.ts']`; `'.'` is the whole repository. */
+  /** Repo-relative directories or files: `['lib', 'instrumentation.ts']`; `'.'` is the whole repository. */
   roots: readonly string[]
   /** File extensions to keep, with the dot. Default `['.ts', '.tsx']`. */
   extensions?: readonly string[]

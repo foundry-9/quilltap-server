@@ -3,7 +3,7 @@
  * `childProcessEnv` (`lib/process/child-env.ts`), never by inheriting
  * `process.env` whole.
  *
- * - Every module in `lib/`, `app/` and `server/` that imports
+ * - Every module in `lib/` and `server/` that imports
  *   `child_process` or `node-pty` must call `childProcessEnv(` at least as
  *   often as it starts a process, and must not spread `process.env`.
  * - Two exceptions start a process that is the server's own: the background-job
@@ -29,7 +29,7 @@ jest.mock('@/lib/logger', () => {
 import { childProcessEnv, CHILD_ENV_WITHHELD_KEYS } from '@/lib/process/child-env'
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
-const SCAN_ROOTS = ['lib', 'app', 'server']
+const SCAN_ROOTS = ['lib', 'server']
 
 /** Full environment on purpose: the job child opens the databases; the supervisor starts the server itself. */
 const EXEMPT = new Set(['lib/background-jobs/host/processor-host.ts', 'server/dev-supervisor.ts'])

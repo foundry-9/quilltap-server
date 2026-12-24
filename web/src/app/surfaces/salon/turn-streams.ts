@@ -27,7 +27,6 @@ import { postOpening, postStorytellerRun, postTurn, requestRaiseHand, requestSto
 import { ToastService } from '../../ui/toast.service';
 import { SalonChatData } from './chat-data';
 import { LiveTools } from './live-tools';
-import { injectPiecePorted } from './salon-places';
 import { frameBuffer } from './streaming-buffers';
 
 /** The four kinds of turn stream the Salon opens, each a request over the one {@link TurnStreams.run}. */
@@ -87,9 +86,6 @@ interface RunOptions {
 const STILL_SPEAKING = 'One moment — the room is still speaking.';
 const STILL_SPEAKING_KEEP_TEXT = 'One moment — the room is still speaking. Your remark waits in the composer.';
 
-/** The end of a sentence that says the room is paused, while the drawer that resumes it (L4) is not ported. */
-const NO_RESUME = ', and what resumes it has not been ported to the Angular app yet.';
-
 /** How long a stopped stream has to drain its closing frames before it is let go. */
 const STOP_DRAIN_MS = 3000;
 
@@ -122,8 +118,6 @@ export class TurnStreams {
   private readonly data = inject(SalonChatData);
   private readonly tools = inject(LiveTools);
   private readonly toasts = inject(ToastService);
-  /** Resume, Next Round and the seats are in the drawer (L4): until it is there, nobody is sent to it. */
-  private readonly drawer = injectPiecePorted('sidebar');
   private host!: TurnStreamHost;
 
   readonly streaming = signal(false);
@@ -752,51 +746,30 @@ export class TurnStreams {
 
   /** Say why the room has gone quiet, where it would otherwise look broken (bugs 123 and 137, #672). */
   private announceQuietRoom(event: { reason: string; paused: boolean; heldUserTurn?: boolean }): void {
-    const { drawer } = this;
     if (event.reason === 'turn_complete') {
       if (this.roundCloseAnnounced) return;
       this.roundCloseAnnounced = true;
-      this.toasts.info(
-        drawer
-          ? 'The round is complete — everyone has had their say. Post a line, or press Next Round in the sidebar.'
-          : 'The round is complete — everyone has had their say. Post a line to begin another.',
-      );
+      this.toasts.info('The round is complete — everyone has had their say. Post a line, or press Next Round in the sidebar.');
       return;
     }
     if (event.heldUserTurn && !event.paused) {
       if (this.operatorFloorAnnounced) return;
       this.operatorFloorAnnounced = true;
-      this.toasts.info(
-        drawer
-          ? 'Your line is in the record. Every character present is yours to play, so nobody answers — stop speaking as one of them, or bring in another, should you want company.'
-          : 'Your line is in the record. Every character present is yours to play, so nobody answers.',
-      );
+      this.toasts.info('Your line is in the record. Every character present is yours to play, so nobody answers — stop speaking as one of them, or bring in another, should you want company.');
       return;
     }
     if (!event.paused) return;
     if (event.heldUserTurn) {
       if (this.heldTurnAnnounced) return;
       this.heldTurnAnnounced = true;
-      this.toasts.info(
-        drawer
-          ? 'Your remark is in the record. The room stays paused — nudge a character for a single turn, or press Resume.'
-          : `Your remark is in the record. The room stays paused${NO_RESUME}`,
-      );
+      this.toasts.info('Your remark is in the record. The room stays paused — nudge a character for a single turn, or press Resume.');
       return;
     }
     if (this.host.isPaused() || isAllLLMChat(this.host.participantsAsBase())) return;
     if (event.reason === 'error') {
-      this.toasts.warning(
-        drawer
-          ? 'A character\'s turn failed, so auto-responses are paused. Press Resume in the sidebar to carry on.'
-          : `A character's turn failed, so auto-responses are paused${NO_RESUME}`,
-      );
+      this.toasts.warning('A character\'s turn failed, so auto-responses are paused. Press Resume in the sidebar to carry on.');
     } else {
-      this.toasts.info(
-        drawer
-          ? 'Auto-responses are paused. Press Resume in the sidebar to let the others answer.'
-          : `Auto-responses are paused${NO_RESUME}`,
-      );
+      this.toasts.info('Auto-responses are paused. Press Resume in the sidebar to let the others answer.');
     }
   }
 }

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearBody } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
 import { SalonOwnDialogs } from './own-dialogs';
+import { SalonDialogs } from './salon-dialogs';
 import { SalonPictures } from './salon-pictures';
 import { SALON_PROVIDERS } from './salon-session';
 import { CHAT_ID, SalonServer, button, connectSession, message, openSalon } from './testing';
@@ -18,6 +19,7 @@ import { CHAT_ID, SalonServer, button, connectSession, message, openSalon } from
 class DialoguedSalon {
   readonly session = connectSession();
   readonly pictures = inject(SalonPictures);
+  readonly dialogs = inject(SalonDialogs);
   readonly wanted: string[] = [];
 }
 
@@ -133,12 +135,12 @@ describe('attaching from the library', () => {
 });
 
 describe('a file the server already has', () => {
-  it('is let go, aloud, until the dialog that settles it is ported', async () => {
+  it('waits for the dialog that settles it', async () => {
     new SalonServer([], {}, { [`POST /api/v1/chats/${CHAT_ID}/files`]: { duplicate: true, conflictType: 'content', existingFile: { id: 'o' }, newFile: {} } });
-    const { session, until, toasts } = await openSalon(DialoguedSalon);
+    const { host, session, until } = await openSalon(DialoguedSalon);
     await session.composer.attachChosen(new File(['x'], 'map.png'));
-    await until(() => expect(session.composer.conflict()).toBeNull());
-    expect(toasts.info).toHaveBeenCalledWith('Choosing what to do with a file that is already here has not been ported to the Angular app yet.');
+    await until(() => expect(host.dialogs.open$().map((dialog) => dialog.id)).toEqual(['file-conflict']));
+    expect(session.composer.conflict()).toMatchObject({ conflictType: 'content', existingFile: { id: 'o' } });
   });
 });
 

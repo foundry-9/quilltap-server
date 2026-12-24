@@ -27,9 +27,7 @@ class Body {
   protected readonly card = inject(SettingsCardContext);
 }
 
-const BODIES = Object.fromEntries(
-  SETTINGS_CARDS.filter((card) => card.id !== 'taboo').map((card) => [card.id, () => Promise.resolve(Body)]),
-);
+const BODIES = Object.fromEntries(SETTINGS_CARDS.map((card) => [card.id, () => Promise.resolve(Body)]));
 const OFF_DUTY = { 'GET /api/v1/settings/chat': { conciergeSettings: { enabled: false } } };
 
 describe('SettingsView', () => {
@@ -111,11 +109,6 @@ describe('SettingsView', () => {
     menu.value = 'images';
     menu.dispatchEvent(new Event('change'));
     await bed.until(() => expect(current()).toBe('Images'));
-  });
-
-  it('says so where a card has not been ported', async () => {
-    await renderAt('section=taboo');
-    expect(card('taboo')?.textContent).toContain('This card (“Taboo”) has not been ported to the Angular app yet.');
   });
 
   describe('the group of an address that names none', () => {

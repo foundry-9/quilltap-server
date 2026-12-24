@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, type Routes } from '@angular/router';
 
 import { routes } from './app.routes';
-import { OLD_ROUTE_PATHS } from './workspace/old-routes.generated';
+import { OLD_ROUTE_PATHS } from './workspace/old-route-paths';
 
 @Component({ selector: 'qt-test-page', changeDetection: ChangeDetectionStrategy.OnPush, template: '' })
 class Page {}
@@ -72,7 +72,7 @@ describe('the app\'s routes', () => {
     }
   });
 
-  it('redirects every address in the generated table', async () => {
+  it('redirects every address in the table', async () => {
     for (const pattern of OLD_ROUTE_PATHS) {
       const address = `/${pattern.replace(/:[^/]+/g, 'some-id')}`;
       expect((await landsOn(address)).startsWith('/workspace?open='), address).toBe(true);

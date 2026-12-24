@@ -16,9 +16,11 @@ process.env.TZ = 'UTC'
 // they don't apply when the rootDir itself is a worktree.
 const isAgentWorktree = process.cwd().includes('/.claude/worktrees/')
 
-// Everything both projects share; the two below differ only in their
-// environment and in which files they own.
-const shared: Config = {
+const jestConfig: Config = {
+  // Tests run in node. One that needs a DOM (a module that reads `window` or
+  // `document`) says so with a `@jest-environment jsdom` docblock.
+  testEnvironment: 'node',
+  testMatch: ['**/*.test.{js,ts}'],
   // Runs once before the whole suite: arms the V8 Sparkplug segfault guard
   // (nodejs/node#62393 — see the note in jest.global-setup.js).
   globalSetup: '<rootDir>/jest.global-setup.js',
@@ -27,13 +29,9 @@ const shared: Config = {
   // @swc/jest compiles with the repository's .swcrc and adds jest.mock
   // hoisting. No .env file is loaded: jest.setup.ts sets what tests need.
   transform: {
-    '^.+\\.(js|jsx|ts|tsx|mjs)$': '@swc/jest',
+    '^.+\\.(js|ts|mjs)$': '@swc/jest',
   },
   moduleNameMapper: {
-    // Style sheets and images → stubs. First, so that an `@/` path to one
-    // does not reach the catch-all rule below.
-    '^.+\\.(css|sass|scss)$': '<rootDir>/__mocks__/style-stub.js',
-    '^.+\\.(png|jpg|jpeg|gif|webp|avif|ico|bmp|svg)$': '<rootDir>/__mocks__/file-stub.js',
     // The repository locator → a shim that re-exports it from the factory, so
     // a test's factory mock drives the document-store and vault modules too
     // (docs/developer/TESTING_GUIDE.md). Before the catch-all `@/` rule: Jest
@@ -73,25 +71,27 @@ const shared: Config = {
   ],
   testPathIgnorePatterns: [
     '/node_modules/',
-    '/.next/',
-    // The server's build output (vite build --app).
+    // Leftovers of the 5.0 port that a checkout may still hold: the donor repository and a Next.js build.
+    '/\\.donor/',
+    '/\\.next/',
+    // The server's build output (vite build --app) and the Angular app's (ng build).
     '<rootDir>/dist/',
-    String.raw`\.integration\.test\.[jt]sx?$`,
+    String.raw`\.integration\.test\.[jt]s$`,
     // Claude Code agent worktrees are full repo checkouts; their duplicated
     // test files must not be picked up (and their packages/plugins would
     // collide in the Haste map — see modulePathIgnorePatterns below).
     // Skipped when jest itself runs inside a worktree (see isAgentWorktree).
     ...(isAgentWorktree ? [] : ['/\\.claude/']),
-    // The 5.0 port's donor checkout (scripts/fetch-donor.sh); deleted at cutover (C3).
-    '/\\.donor/',
     '/__tests__/integration/',
-    // The Angular app (5.0 port): its specs run under Vitest through `ng test` (npm run test:web).
+    // The Angular app: its specs run under Vitest through `ng test` (npm run test:web).
     '<rootDir>/web/',
   ],
-  watchPathIgnorePatterns: ['/.next/'],
+  watchPathIgnorePatterns: ['/\\.donor/', '/\\.next/'],
   modulePathIgnorePatterns: [
-    '/.next/',
     '<rootDir>/dist/',
+    // As above.
+    '/\\.donor/',
+    '/\\.next/',
     // Exclude Claude Code agent worktrees so their copies of packages/* and
     // plugins/* don't register as duplicate Haste modules ("looked up in the
     // Haste module map ... several different files") and break unrelated suites.
@@ -99,22 +99,7 @@ const shared: Config = {
     // nested worktrees, so there is nothing to exclude — and the pattern would
     // otherwise ignore the whole rootDir).
     ...(isAgentWorktree ? [] : ['/\\.claude/']),
-    // The 5.0 port's donor checkout (scripts/fetch-donor.sh); deleted at cutover (C3).
-    '/\\.donor/',
   ],
-}
-
-// The environment a test runs in follows from its file name:
-//
-//   *.test.ts, *.test.js    → node   (libraries, services, routes, the CLI)
-//   *.test.tsx, *.test.jsx  → jsdom  (components, and anything that renders)
-//
-// A `.ts` test that needs a DOM without JSX (a hook driven by `renderHook`, a
-// module that reads `window`) says so with a `@jest-environment jsdom`
-// docblock. jest.setup.ts loads Testing Library only where there is a DOM.
-// Before this split every file ran in jsdom unless it opted out, and 750 of
-// them did.
-const jestConfig: Config = {
   // Jest's default leaves one core idle (cores − 1). The parent does little
   // but hand out files, so on a 4-core CI runner that idles a quarter of the
   // machine: using every core cut the suite's wall time by about 15%.
@@ -124,40 +109,21 @@ const jestConfig: Config = {
   // files; without recycling, memory accumulates and GC grows aggressive.
   workerIdleMemoryLimit: '512MB',
   // Per-test ceiling. Jest's 5 s default is too tight for CI, where the
-  // suite runs under v8 coverage on a shared runner and render-heavy jsdom
-  // suites take several times longer than locally. Matches the integration
-  // config. Testing Library's own findBy / waitFor ceiling is raised in
-  // jest.setup.ts.
+  // suite runs under v8 coverage on a shared runner and the heavier suites take
+  // several times longer than locally. Matches the integration
+  // config.
   testTimeout: 30000,
   coverageProvider: 'v8',
   collectCoverageFrom: [
-    'app/**/*.{js,jsx,ts,tsx}',
-    'components/**/*.{js,jsx,ts,tsx}',
-    'lib/**/*.{js,jsx,ts,tsx}',
-    'server/**/*.{js,jsx,ts,tsx}',
-    'features/**/*.{js,jsx,ts,tsx}',
+    'lib/**/*.{js,ts}',
+    'server/**/*.{js,ts}',
     '!**/*.d.ts',
     '!**/node_modules/**',
-    '!**/.next/**',
     '!**/coverage/**',
     '!**/jest.config.ts',
   ],
   coverageReporters: ['text', 'lcov', 'json-summary'],
   coverageDirectory: 'coverage',
-  projects: [
-    {
-      ...shared,
-      displayName: 'node',
-      testEnvironment: 'node',
-      testMatch: ['**/*.test.{js,ts}'],
-    },
-    {
-      ...shared,
-      displayName: 'dom',
-      testEnvironment: 'jsdom',
-      testMatch: ['**/*.test.{jsx,tsx}'],
-    },
-  ],
 }
 
 export default jestConfig

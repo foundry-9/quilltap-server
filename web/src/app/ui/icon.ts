@@ -9,7 +9,7 @@ export type { IconName };
  * (`components/ui/icon.tsx`).
  *
  * The element is `class="qt-icon" data-icon="<name>"` and nothing else; the
- * glyph and its colour are CSS (`app/styles/qt-components/_icons.css`), so a
+ * glyph and its colour are CSS (`web/src/styles/qt-components/_icons.css`), so a
  * theme overrides an icon by its name. Size and colour come from the classes
  * the caller writes on it (`class="w-5 h-5"`).
  *

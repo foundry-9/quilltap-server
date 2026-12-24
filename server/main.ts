@@ -5,9 +5,9 @@
  *
  * Every HTTP request goes through the Node bridge (`server/http/node-bridge.ts`)
  * to `handleRequest` (`server/app.ts`): the origin gate, then our router for
- * `/api/**` and the UI's pages (`server/http/pages.ts`) for everything
+ * `/api/**` and the Angular app (`server/http/pages.ts`) for everything
  * else, then the security headers and compression. Start-up
- * (`runServerStartup()`, `lib/startup/run-phases.ts`) runs after Next has
+ * (`runServerStartup()`, `lib/startup/run-phases.ts`) runs after the pages are
  * prepared and before the listener opens, in the order `server/start.ts`
  * holds; the unlock route runs it again after a locked start.
  *
@@ -16,7 +16,7 @@
  * entry (`dist/server/main.mjs`, which the tarball's `server.js` imports). It
  * claims itself with `claimOncePerProcess`, so a second evaluation throws
  * rather than opening a second listener. What it imports statically (start-up,
- * the lifecycle, Next) is the copy it started with for the life of the
+ * the lifecycle) is the copy it started with for the life of the
  * process; a change to one of the files `server/dev-restart.ts` lists restarts
  * the development process instead.
  *
@@ -48,8 +48,7 @@ import { raiseConnectAttemptTimeout } from '../lib/net/connect-attempt-timeout';
 import { registerInstanceDiskRoots } from '../lib/paths/disk-roots';
 import { runServerStartup } from '../lib/startup/run-phases';
 import type { NodeRequestListener } from './app';
-import { prepareStandaloneNextConfig } from './http/next-standalone';
-import type { NextRequestHandler, PagesSource } from './http/pages';
+import type { PagesSource } from './http/pages';
 import { claimOncePerProcess } from './once';
 import { startServer } from './start';
 
@@ -111,7 +110,7 @@ async function main(): Promise<void> {
   // Stop signals and fatal errors go through one ordered shutdown: drain (this
   // server's in-flight requests, the job child's in-flight jobs), then close
   // the databases and release the instance lock, then exit. Installed before
-  // Next starts so a signal during start-up is handled the same way.
+  // anything starts so a signal during start-up is handled the same way.
   installProcessLifecycleHandlers();
   moduleLogger.debug('Env files loaded before lib/', { files: loadedEnvFiles });
   logBindAddress();
@@ -119,10 +118,9 @@ async function main(): Promise<void> {
   registerInstanceDiskRoots();
 
   // Every request: the bridge turns it into a `Request` for handleRequest,
-  // whose pages handler hands non-API paths to the UI QUILLTAP_UI names (the
-  // Angular app, unless it says `react`: then Next, on the Node response). What the pages are served
-  // from exists only once the UI is prepared below; no request arrives
-  // before `listen`, which comes after it and after start-up.
+  // whose pages handler answers non-API paths with the Angular app. What the
+  // pages are served from exists only once they are prepared below; no request
+  // arrives before `listen`, which comes after that and after start-up.
   let pagesSource: PagesSource | null = null;
   const listener: NodeRequestListener = async (req, res) => {
     const appModule = await loadApp();
@@ -134,9 +132,6 @@ async function main(): Promise<void> {
     await appListener(req, res);
   };
 
-  // Create the HTTP server first so we can hand it to Next; this lets Next
-  // attach its own upgrade listener (HMR, dev RSC) at prepare time rather
-  // than lazily on the first request.
   const server = createServer((req, res) => {
     listener(req, res).catch((err) => {
       moduleLogger.error('Request handler error', { url: req.url }, err as Error);
@@ -174,25 +169,12 @@ async function main(): Promise<void> {
     });
   }));
 
-  // QUILLTAP_UI chooses what answers the pages, once, here. `react`: Next,
-  // created now and prepared by start-up's first step. `angular`: the Angular
-  // dev server or build (server/http/pages.ts), made ready at that same step;
-  // Next is never loaded. `server/http/pages.ts` is reached dynamically, as
+  // The Angular dev server or build (server/http/pages.ts), made ready at
+  // start-up's first step. `server/http/pages.ts` is reached dynamically, as
   // the request path is, so this file holds no copy of it.
-  const ui = (await import('./http/pages')).resolveUi(process.env.QUILLTAP_UI);
-  let preparePages: () => Promise<void>;
-  if (ui === 'react') {
-    // In the standalone tree Next needs the configuration its build recorded.
-    if (!dev) prepareStandaloneNextConfig(process.cwd());
-    const { default: next } = await import('next');
-    const app = next({ dev, hostname, port, httpServer: server });
-    pagesSource = { ui, nextHandle: app.getRequestHandler() as NextRequestHandler };
-    preparePages = () => app.prepare();
-  } else {
-    preparePages = async () => {
-      pagesSource = await (await import('./http/pages')).prepareAngularPages({ dev });
-    };
-  }
+  const preparePages = async (): Promise<void> => {
+    pagesSource = await (await import('./http/pages')).preparePages({ dev });
+  };
 
   // Dispatch one upgrade to a lazily-loaded handler module.
   //
@@ -248,7 +230,7 @@ async function main(): Promise<void> {
       });
   };
 
-  // Claim the two WebSocket paths; every other upgrade is left to Next.
+  // Claim the two WebSocket paths; every other upgrade goes to the pages.
   const attachUpgrades = (): void => {
     server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
       const url = req.url ?? '';
@@ -266,19 +248,13 @@ async function main(): Promise<void> {
         );
         return;
       }
-      // Other upgrades (Next HMR, dev RSC, devtools) are handled by Next's own
-      // upgrade listener, which it attaches to this same server on first request.
-      // Returning without destroying lets that listener take over. Both branches
-      // above are anchored regexes for exactly that reason — a loose match would
-      // swallow Next's HMR socket.
-      if (ui !== 'angular') return;
-      // With the Angular app there is no Next: the Angular dev server's reload
-      // socket is relayed in development, and anything else is refused.
+      // Any other: the Angular dev server's reload socket is relayed in
+      // development, and anything else is refused.
       socket.on('error', (err: Error) => {
         moduleLogger.debug('Page WS upgrade socket error', { url, error: err.message });
       });
       import('./http/pages')
-        .then((m) => m.handleAngularUpgrade(pagesSource, req, socket, head))
+        .then((m) => m.handlePageUpgrade(pagesSource, req, socket, head))
         .catch((err) => {
           moduleLogger.error('Failed to load the page WS upgrade handler', { url }, err as Error);
           socket.destroy();
@@ -286,11 +262,11 @@ async function main(): Promise<void> {
     });
   };
 
-  // Prepare Next, run start-up, claim the upgrades, listen: server/start.ts.
+  // Prepare the pages, run start-up, claim the upgrades, listen: server/start.ts.
   // A start-up that must not serve exits from inside its phase or rejects
   // here, and the listener never opens.
   await startServer({
-    prepareNext: preparePages,
+    preparePages,
     runStartup: runServerStartup,
     attachUpgrades,
     listen: () => {

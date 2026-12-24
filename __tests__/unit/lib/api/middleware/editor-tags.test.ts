@@ -1,6 +1,6 @@
 /**
  * `resolveEditorTags` — the one projection every `?action=get-tags` route hands
- * to `components/tags/tag-editor.tsx` (Bug 74).
+ * to the tag editor (Bug 74).
  *
  * It is a flattening of `enrichWithTags`, so these also pin the two properties
  * the editor depends on and the envelope shape hides: the entity's own tag

@@ -84,9 +84,8 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# Build the plugins, the React pages (Next.js with webpack; Turbopack exceeds
-# Docker memory limits too), the server with the job child (Vite ->
-# dist/server/) and the Angular app (ng build -> dist/web/).
+# Build the plugins, the server with the job child (Vite -> dist/server/) and
+# the Angular app (ng build -> dist/web/).
 # SKIP_ENV_VALIDATION=true skips runtime env var validation during build
 # NODE_OPTIONS caps V8 heap to prevent OOM-kills in memory-constrained containers
 RUN SKIP_ENV_VALIDATION=true NODE_OPTIONS="--max-old-space-size=3072" npm run build
@@ -143,7 +142,7 @@ RUN addgroup -S -g 1001 nodejs \
 RUN mkdir -p /app/quilltap/data /app/quilltap/files /app/quilltap/logs /app/quilltap/plugins/npm && \
     chown -R nextjs:nodejs /app/quilltap
 
-# Copy the tree that ships: server.js, the server's bundle, both UIs, the
+# Copy the tree that ships: server.js, the server's bundle, the Angular app, the
 # bundled plugins, themes and help. It holds no native package but node-pty.
 COPY --from=builder --chown=nextjs:nodejs /app/dist/standalone ./
 

@@ -120,7 +120,7 @@ test.describe('API keys', () => {
       await dialog.getByRole('button', { name: 'Import 1 Key' }).click();
       await expect(dialog.getByText('Import completed successfully!')).toBeVisible();
       // It means to close itself in a second or two, which React's puts off as often as the page draws again
-      // (web/port/L22/divergences.md), so it is closed by hand.
+      // (v5-0-cutover.md §9, L22), so it is closed by hand.
       await dialog.getByRole('button', { name: 'Close' }).last().click();
       await expect(dialog).toBeHidden();
       await expect(keys.getByRole('heading', { name: 'Your API Keys (2)' })).toBeVisible();

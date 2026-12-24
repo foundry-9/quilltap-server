@@ -9,8 +9,8 @@
  *    logged; an `/api/` `OPTIONS` answers 204, since no CORS is offered.
  *    These are the answers `proxy.ts` gave before the 5.0 port's V3.
  * 2. **The router** (`server/http/router.ts`) for `/api/` paths; the `pages`
- *    handler the caller supplies for everything else. Until the 5.0 port's
- *    cutover that is Next's page renderer (`server/http/pages.ts`).
+ *    handler the caller supplies for everything else: the Angular app
+ *    (`server/http/pages.ts`).
  *    A throw from either is a 500 with the one error body.
  * 3. **Security headers** (`server/http/security-headers.ts`), only where the
  *    response has not set the header itself.
@@ -27,7 +27,7 @@ import { logger } from '@/lib/logger';
 
 import { compressResponse } from './http/compression';
 import { createNodeRequestListener } from './http/node-bridge';
-import { createPagesHandlerFor, type NodePagesHandler, type PagesSource } from './http/pages';
+import { createPagesHandler, type PagesHandler, type PagesSource } from './http/pages';
 import { ROUTE_TABLE } from './http/route-table.generated';
 import { createRouter, type Router } from './http/router';
 import { withSecurityHeaders } from './http/security-headers';
@@ -36,9 +36,6 @@ const log = logger.child({ module: 'server-app' });
 
 /** An `http.Server` request listener over `handleRequest`. */
 export type NodeRequestListener = ReturnType<typeof createNodeRequestListener>;
-
-/** What answers a request that is not under `/api/`. */
-export type PagesHandler = (request: Request) => Promise<Response>;
 
 export interface HandleRequestOptions {
   /** Answers every path outside `/api/`. */
@@ -90,22 +87,21 @@ export async function handleRequest(request: Request, options: HandleRequestOpti
 
 /**
  * The `http.Server` request listener `server/main.ts` serves with: the Node
- * bridge over `handleRequest`, whose pages handler is `pages()`'s, given the
- * Node request and response. `pages()` is read per request because Next's
- * handler exists only once `next()` has been called; a page request before
- * then is a 500.
+ * bridge over `handleRequest`, whose pages handler is `pages()`'s. `pages()`
+ * is read per request because the pages exist only once they have been
+ * prepared; a page request before then is a 500.
  */
 export function createAppRequestListener(
-  pages: () => NodePagesHandler | null,
+  pages: () => PagesHandler | null,
   router?: Router,
 ): NodeRequestListener {
-  return createNodeRequestListener((request, node) =>
+  return createNodeRequestListener((request) =>
     handleRequest(request, {
       router,
       pages: (pageRequest) => {
         const handler = pages();
         if (!handler) throw new Error('A page request arrived before the pages were prepared');
-        return handler(pageRequest, node);
+        return handler(pageRequest);
       },
     }),
   );
@@ -113,22 +109,21 @@ export function createAppRequestListener(
 
 /**
  * The listener `server/main.ts` serves with: {@link createAppRequestListener}
- * with the pages handler made here over what `source()` gives once the UI
- * exists: Next's own request handler for `react`, the Angular dev server's
- * address or the Angular build's file list for `angular`
- * (`server/http/pages.ts`). Made here and not in `server/main.ts` so that each
+ * with the pages handler made here over what `source()` gives once the pages
+ * are prepared: the Angular dev server's address or the Angular build's file
+ * list (`server/http/pages.ts`). Made here and not in `server/main.ts` so that each
  * copy of this module, and so each development reload of it, uses the pages
  * handler and security headers it was loaded with.
  */
 export function createServerRequestListener(source: () => PagesSource | null): NodeRequestListener {
   let wrapped: PagesSource | null = null;
-  let pages: NodePagesHandler | null = null;
+  let pages: PagesHandler | null = null;
   return createAppRequestListener(() => {
     const current = source();
     if (!current) return null;
     if (current !== wrapped) {
       wrapped = current;
-      pages = createPagesHandlerFor(current);
+      pages = createPagesHandler(current);
     }
     return pages;
   });

@@ -30,9 +30,9 @@ import { WorkspaceService } from './workspace.service';
  * What React mounts as providers above the workspace is mounted here: the
  * rail's state and the drawer (provided), the address's reader and writer,
  * the link interceptor, dead-tab closing, the app-height keeper, the content
- * width and the desktop shell's dictionary feed. The dialogs that belong to
- * other lanes (help chat, Brahma, the item families) arrive through the
- * doors in `doors.ts`.
+ * width and the desktop shell's dictionary feed. What belongs to
+ * the surfaces (the New Chat dialog, the help chat, Brahma, the document
+ * picker) arrives through the doors in `doors.ts`.
  *
  * The start-up gate (`qt-startup-gate`, phase A5's) stands outside the
  * router's outlet at the app's root, so this component is not created until
@@ -84,19 +84,17 @@ export class WorkspaceShell {
 
     // Tell the help chat which page the workspace is showing: the path is
     // always /workspace, so it cannot tell on its own (#247).
-    const helpChat = inject(HelpChatDoor, { optional: true });
-    if (helpChat) {
-      const workspace = inject(WorkspaceService);
-      effect((onCleanup) => {
-        let href: string | null = null;
-        if (workspace.hydrated()) {
-          const tab = focusedActiveTab(workspace.state());
-          if (tab) href = hrefForTabIntent(tab.kind, tab.payload);
-        }
-        helpChat.reportWorkspacePageUrl(href);
-        onCleanup(() => helpChat.reportWorkspacePageUrl(null));
-      });
-    }
+    const helpChat = inject(HelpChatDoor);
+    const workspace = inject(WorkspaceService);
+    effect((onCleanup) => {
+      let href: string | null = null;
+      if (workspace.hydrated()) {
+        const tab = focusedActiveTab(workspace.state());
+        if (tab) href = hrefForTabIntent(tab.kind, tab.payload);
+      }
+      helpChat.reportWorkspacePageUrl(href);
+      onCleanup(() => helpChat.reportWorkspacePageUrl(null));
+    });
   }
 
   /**

@@ -1,10 +1,7 @@
 /**
- * The pages have one production build, webpack's, and one command runs it:
- * `npm run build`. CI and the release used to spell `next build --webpack`
- * themselves while `npm run build` ran a bare `next build` (Turbopack), so it
- * broke without a gate noticing; and a Turbopack tree carries the build
- * machine's natives to every platform (bug 90). docs/developer/rules/platform.md,
- * "The server's build".
+ * One command makes the production build: `npm run build`. CI and the release
+ * once spelled the build themselves, so `npm run build` broke without a gate
+ * noticing. docs/developer/rules/platform.md, "The server's build".
  */
 
 import fs from 'fs'
@@ -25,12 +22,10 @@ const commands = (file: string): string =>
 const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts
 
 describe('the production build', () => {
-  it('builds the pages with webpack, then the server, then the Angular app', () => {
-    expect(scripts['build:next']).toBe('npm run build:plugins && next build --webpack')
+  it('builds the plugins, then the server, then the Angular app', () => {
     expect(scripts['build:server']).toBe('vite build --app')
     expect(scripts['build:web']).toBe('ng build')
-    // The default UI is the Angular app: a build without it does not start.
-    expect(scripts.build).toBe('npm run build:next && npm run build:server && npm run build:web')
+    expect(scripts.build).toBe('npm run build:plugins && npm run build:server && npm run build:web')
   })
 
   it.each(['Dockerfile', '.github/workflows/release.yml', 'scripts/build-standalone-tarball.mjs'])('%s runs npm run build', (file) => {
@@ -48,7 +43,7 @@ describe('the production build', () => {
       'Dockerfile.ci',
       ...listSourceFiles({ roots: ['.github', 'scripts'], extensions: ['.yml', '.mjs', '.js', '.ts', '.sh', '.ps1'] }),
     ]
-    expect(files.filter((file) => /\bnext build\b|\bvite build\b/.test(commands(file)))).toEqual([])
+    expect(files.filter((file) => /\bng build\b|\bvite build\b/.test(commands(file)))).toEqual([])
   })
 })
 

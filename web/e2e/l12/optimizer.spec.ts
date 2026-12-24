@@ -2,7 +2,7 @@
 
 import type { Page } from '@playwright/test';
 
-import { expect, recordedDifference, test, type Instance } from '../support/harness';
+import { expect, test, type Instance } from '../support/harness';
 import { fromGenerateMenu, makeCharacter, openPage, optimizer, optimizerReply, read } from './arrange';
 
 const BEFORE = { identity: 'Lights the lamps on Quay Street.', personality: 'You keep your own counsel.' };
@@ -44,8 +44,6 @@ test('an accepted refinement is saved, and nothing before Apply', async ({ page,
 });
 
 test.describe('what is written and where it goes', () => {
-  recordedDifference('web/port/L12/divergences.md');
-
   test('an amendment stays with its own proposal', async ({ page, instance, provider }) => {
     provider.reply = optimizerReply;
     const id = await prepare(page, instance, 'Ilse Marrow');

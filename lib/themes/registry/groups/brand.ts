@@ -1,7 +1,7 @@
 /**
  * Theme token registry — Brand.
  *
- * Generated into app/styles/qt-components/_variables.css by
+ * Generated into web/src/styles/qt-components/_variables.css by
  * `npm run generate:theme-variables`; edit here, not there.
  */
 

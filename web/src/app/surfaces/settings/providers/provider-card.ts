@@ -24,7 +24,6 @@ import {
 
 import { Icon } from '../../../ui/icon';
 import { ProviderIcon } from '../../../ui/provider-icon';
-import { notPortedSentence } from '../../../workspace/doors';
 import { PersonaBadge } from '../persona-badge';
 import type { AddMenuInputs, ApiKeyCardInputs, ProviderEditors } from './providers-parts';
 
@@ -46,8 +45,8 @@ export type ProviderProfileEntry = SettingsProviderGroup['profiles'][number];
  * `ProviderCard` (`components/settings/cards/providers-by-provider.tsx`).
  *
  * Folded until it is opened or `focused` (an attention chip's target), which
- * also scrolls to it. A key's own card and the Add menu are other lanes'
- * (`providers-parts.ts`).
+ * also scrolls to it. A key's own card and the Add menu are handed in
+ * (`providers-parts.ts`), null until they have loaded.
  */
 @Component({
   selector: 'qt-provider-card',
@@ -103,8 +102,6 @@ export type ProviderProfileEntry = SettingsProviderGroup['profiles'][number];
                     <ng-container [ngComponentOutlet]="card" [ngComponentOutletInputs]="keyInputs(key)" />
                   }
                 </div>
-              } @else {
-                <p class="qt-text-secondary">{{ keysNotPorted }}</p>
               }
             </div>
           }
@@ -155,7 +152,6 @@ export class ProviderCard {
 
   protected readonly kindLabels = PROVIDER_PROFILE_KIND_LABELS;
   protected readonly kindPersona = KIND_PERSONA;
-  protected readonly keysNotPorted = notPortedSentence('The API key card');
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly section = viewChild<ElementRef<HTMLElement>>('section');

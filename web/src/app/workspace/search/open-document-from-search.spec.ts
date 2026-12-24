@@ -6,7 +6,6 @@ import { standaloneDocKey, type WorkspaceState } from '@/lib/workspace/types';
 import { createInitialState, workspaceReducer } from '@/lib/workspace/workspace-reducer';
 
 import { ToastService } from '../../ui/toast.service';
-import { notPortedSentence } from '../doors';
 import { WorkspaceService } from '../workspace.service';
 import {
   DocumentInChatDoor,
@@ -72,15 +71,15 @@ describe('activeSalonOf', () => {
 describe('injectOpenDocumentFromSearch', () => {
   const state = signal<WorkspaceState>(HOME);
   const openTab = vi.fn(() => 'tab-1');
-  const toasts = { error: vi.fn(), info: vi.fn() };
+  const toasts = { error: vi.fn() };
   let inChat: { open: ReturnType<typeof vi.fn> };
 
-  const handler = (withDoor: boolean) => {
+  const handler = () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: WorkspaceService, useValue: { state, openTab } },
         { provide: ToastService, useValue: toasts },
-        ...(withDoor ? [{ provide: DocumentInChatDoor, useValue: inChat }] : []),
+        { provide: DocumentInChatDoor, useValue: inChat },
       ],
     });
     return TestBed.runInInjectionContext(() => injectOpenDocumentFromSearch());
@@ -90,14 +89,13 @@ describe('injectOpenDocumentFromSearch', () => {
     state.set(HOME);
     openTab.mockClear();
     toasts.error.mockClear();
-    toasts.info.mockClear();
     inChat = { open: vi.fn(() => Promise.resolve()) };
   });
 
   afterEach(() => TestBed.resetTestingModule());
 
   it('leaves a modified click to the browser', () => {
-    const open = handler(true);
+    const open = handler();
     const event = click({ metaKey: true });
     open(DOCUMENT, event);
     expect(event.defaultPrevented).toBe(false);
@@ -106,7 +104,7 @@ describe('injectOpenDocumentFromSearch', () => {
   });
 
   it('opens a standalone document tab when no Salon is in front', () => {
-    const open = handler(true);
+    const open = handler();
     const event = click();
     open(DOCUMENT, event);
     expect(event.defaultPrevented).toBe(true);
@@ -126,7 +124,7 @@ describe('injectOpenDocumentFromSearch', () => {
 
   it('opens the document in the chat when a Salon is in front', () => {
     state.set(withSalonInFront('chat-9'));
-    const open = handler(true);
+    const open = handler();
     const event = click();
     open(DOCUMENT, event);
     expect(event.defaultPrevented).toBe(true);
@@ -139,7 +137,7 @@ describe('injectOpenDocumentFromSearch', () => {
   });
 
   it('reads the tab in front at the click, not when the handler was made', () => {
-    const open = handler(true);
+    const open = handler();
     state.set(withSalonInFront('chat-4'));
     open(DOCUMENT, click());
     expect(inChat.open).toHaveBeenCalledTimes(1);
@@ -149,23 +147,14 @@ describe('injectOpenDocumentFromSearch', () => {
   it('says why when the in-chat open is refused', async () => {
     state.set(withSalonInFront('chat-9'));
     inChat.open.mockImplementation(() => Promise.reject(new Error('That store is closed for the night.')));
-    handler(true)(DOCUMENT, click());
+    handler()(DOCUMENT, click());
     await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith('That store is closed for the night.'));
   });
 
   it('falls back to its own words when the refusal carries none', async () => {
     state.set(withSalonInFront('chat-9'));
     inChat.open.mockImplementation(() => Promise.reject(null));
-    handler(true)(DOCUMENT, click());
+    handler()(DOCUMENT, click());
     await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith('Failed to open document'));
-  });
-
-  it('says the in-chat open is not ported while no lane provides it, and opens nothing', () => {
-    state.set(withSalonInFront('chat-9'));
-    const event = click();
-    handler(false)(DOCUMENT, event);
-    expect(event.defaultPrevented).toBe(true);
-    expect(openTab).not.toHaveBeenCalled();
-    expect(toasts.info).toHaveBeenCalledWith(notPortedSentence('Opening a document in a chat'));
   });
 });

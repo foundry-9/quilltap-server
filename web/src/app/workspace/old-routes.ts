@@ -1,20 +1,18 @@
 /**
  * Where an old per-surface address goes in the workspace (5.0 port, spec 2
  * §5.5; decision D17): `/salon/<id>` to `/workspace?open=salon&chatId=<id>`,
- * and so on. In React each address is a `page.tsx` that redirects on the
- * server (`lib/navigation/workspace-redirect.ts`); here the router redirects,
- * and the answer comes from the same `lib/navigation/` functions the
- * workspace reads an address with.
+ * and so on. The router redirects, and the answer comes from the same
+ * `lib/navigation/` functions the workspace reads an address with.
  *
- * The addresses kept are `OLD_ROUTE_PATHS` (generated from
- * `web/port/lanes.json`); anything else falls to Home.
+ * The addresses kept are `OLD_ROUTE_PATHS` (`old-route-paths.ts`); anything
+ * else falls to Home.
  */
 
 import { DEFAULT_SUBSYSTEM_DEFINITIONS } from '@/lib/foundry/subsystem-defaults';
 import { parseHrefToIntent } from '@/lib/navigation/route-to-intent';
 import { WORKSPACE_PATH, workspaceAddressFor } from '@/lib/navigation/workspace-address';
 
-import { OLD_ROUTE_PATHS } from './old-routes.generated';
+import { OLD_ROUTE_PATHS } from './old-route-paths';
 
 /** The address of Home. */
 export const HOME_ADDRESS = `${WORKSPACE_PATH}?open=home`;

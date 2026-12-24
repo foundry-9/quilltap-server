@@ -5,8 +5,8 @@
  * the same whichever way Vite loads it.
  *
  * Vite builds and serves the server (docs/developer/features/v5-0-server.md
- * §5.7, §5.8). It never touches the pages: Next renders those until the
- * cutover (spec 4 C3).
+ * §5.7, §5.8). It never touches the pages: those are the Angular app's, which
+ * `ng build` and `ng serve` make.
  *
  * **Development** (`server/dev.mts`): one `server` environment whose module
  * runner loads `server/main.ts` in the same process as the listener. A saved
@@ -70,8 +70,9 @@ const EXTERNAL_PACKAGES: readonly string[] = externals.external.map((entry) => e
 const WATCH_IGNORED_DIRS: readonly string[] = [
   '.git',
   'node_modules',
-  '.next',
+  // Leftovers of the 5.0 port that a checkout may still hold: the donor repository and a Next.js build.
   '.donor',
+  '.next',
   '.claude',
   '.cache',
   '.swc',
@@ -87,10 +88,6 @@ const WATCH_IGNORED_DIRS: readonly string[] = [
   'public',
   'plugins',
   'packages',
-  // The pages: Next watches and recompiles them itself.
-  'app',
-  'components',
-  'hooks',
   // The Angular app and its build cache: `ng serve` watches them itself.
   'web',
   '.angular',
@@ -156,7 +153,7 @@ export default function viteConfig({ command }: ConfigEnv): UserConfig {
     root: ROOT,
     appType: 'custom',
     clearScreen: false,
-    // `.env*` files are loaded by server/load-env.ts with Next's loader, before
+    // `.env*` files are loaded by server/load-env.ts, before
     // Vite exists; Vite must not load them a second way.
     envDir: false,
     publicDir: false,

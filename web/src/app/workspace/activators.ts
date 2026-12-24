@@ -14,7 +14,6 @@
  *   `href`; open the Wardrobe, Inventory or Atlas dialog against the Salon
  *   chat on show) has nothing to port: those routes redirect to the workspace
  *   in React too.
- * - An action whose surface no lane has ported yet says so.
  */
 
 import type { Signal } from '@angular/core';
@@ -28,15 +27,11 @@ import type { NavPanelId, NewChatOptions } from './doors';
 export interface NavActivatorContext {
   item: NavItem<NavItemId>;
   openTab: OpenTab;
-  /** The help chat, when its lane has ported it. */
-  helpChat: { isEligible: Signal<boolean>; eligibilityLoading: Signal<boolean>; openHelpChat(): void } | null;
-  /** The Brahma console's eligibility, when its lane has ported it. */
-  brahmaConsole: { isEligible: Signal<boolean> } | null;
-  newChat: { open(options?: NewChatOptions): void } | null;
+  helpChat: { isEligible: Signal<boolean>; eligibilityLoading: Signal<boolean>; openHelpChat(): void };
+  brahmaConsole: { isEligible: Signal<boolean> };
+  newChat: { open(options?: NewChatOptions): void };
   openPanel: (panel: NavPanelId) => void;
   openDocumentPicker: () => void;
-  /** Say that a surface is not ported yet. */
-  notPorted: (what: string) => void;
 }
 
 export type NavActivator = (ctx: NavActivatorContext) => void;
@@ -59,14 +54,10 @@ export const openDestination: NavActivator = (ctx) => {
 /** Every action's behaviour. A full record: a new action id will not compile without one. */
 export const ACTION_ACTIVATORS: Record<NavActionId, NavActivator> = {
   help: (ctx) => {
-    if (!ctx.helpChat) return ctx.notPorted('The help chat');
     if (!ctx.helpChat.isEligible()) return;
     ctx.helpChat.openHelpChat();
   },
-  'new-chat': (ctx) => {
-    if (ctx.newChat) ctx.newChat.open();
-    else ctx.notPorted('The New Chat dialog');
-  },
+  'new-chat': (ctx) => ctx.newChat.open(),
   'open-document': (ctx) => ctx.openDocumentPicker(),
   themes: (ctx) => ctx.openPanel('themes'),
   'quick-hide': (ctx) => ctx.openPanel('quick-hide'),
@@ -75,7 +66,7 @@ export const ACTION_ACTIVATORS: Record<NavActionId, NavActivator> = {
 /** Destinations whose behaviour is not the default. */
 export const DESTINATION_ACTIVATORS: Partial<Record<NavItemId, NavActivator>> = {
   brahma: (ctx) => {
-    if (ctx.brahmaConsole && !ctx.brahmaConsole.isEligible()) return;
+    if (!ctx.brahmaConsole.isEligible()) return;
     openDestination(ctx);
   },
 };
@@ -91,10 +82,10 @@ export function navAvailability(
   id: NavItemId,
   deps: Pick<NavActivatorContext, 'helpChat' | 'brahmaConsole'>,
 ): NavAvailability {
-  if (id === 'help' && deps.helpChat && !deps.helpChat.isEligible() && !deps.helpChat.eligibilityLoading()) {
+  if (id === 'help' && !deps.helpChat.isEligible() && !deps.helpChat.eligibilityLoading()) {
     return { disabled: true, reason: 'Needs a help-enabled character with a tool-capable connection' };
   }
-  if (id === 'brahma' && deps.brahmaConsole && !deps.brahmaConsole.isEligible()) {
+  if (id === 'brahma' && !deps.brahmaConsole.isEligible()) {
     return { disabled: true, reason: 'Needs a connection profile that allows tools' };
   }
   return { disabled: false };

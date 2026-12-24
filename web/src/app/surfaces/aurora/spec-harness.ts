@@ -11,6 +11,7 @@ import type { AuroraTabPayload, WorkspaceTab } from '@/lib/workspace/types';
 
 import { DataFeedback } from '../../data/feedback';
 import { settle } from '../../testing/dom';
+import { imageGenerationDoor, qtapDoors } from '../../testing/doors';
 import {
   configureQueryTestBed,
   createTestQueryClient,
@@ -111,6 +112,8 @@ export async function mountAurora<T>(
     { provide: ThemeService, useValue: { subsystems: signal(null) } },
     { provide: WorkspaceTabRef, useValue: tab },
     { provide: DataFeedback, useExisting: ToastService },
+    imageGenerationDoor(),
+    ...qtapDoors(),
     ...providers,
   ]);
   const fixture = TestBed.createComponent(component);

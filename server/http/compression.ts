@@ -1,5 +1,5 @@
 /**
- * Response compression: the server's own, replacing Next's `compress`.
+ * Response compression: the server's own.
  *
  * A response is compressed with gzip or Brotli when all of these hold:
  *
@@ -13,9 +13,9 @@
  * - the request is not `HEAD`, and its `Accept-Encoding` accepts the encoding.
  *
  * gzip is chosen when the client weighs it as high as Brotli, which is what a
- * browser's `gzip, deflate, br` gets and what Next sent; Brotli only when the
+ * browser's `gzip, deflate, br` gets; Brotli only when the
  * client prefers it or accepts nothing else. A compressible response gets
- * `Vary: Accept-Encoding` whether or not it was compressed, as Next's did.
+ * `Vary: Accept-Encoding` whether or not it was compressed.
  *
  * The body is never read whole: the first 1,024 bytes decide, then the rest
  * streams through the compressor with back-pressure, and cancelling the

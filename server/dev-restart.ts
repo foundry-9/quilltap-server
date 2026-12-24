@@ -31,7 +31,6 @@ export const DEV_RESTART_FILES: readonly string[] = [
   'server/load-env.ts',
   'server/once.ts',
   'server/start.ts',
-  'server/http/next-standalone.ts',
 ];
 
 /** What `server/dev-supervisor.ts` does when the server process exits. */

@@ -24,7 +24,7 @@
 
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
-const ROOTS = ['app', 'server', 'components', 'hooks', 'lib']
+const ROOTS = ['server', 'web/src', 'lib']
 const DOOR_FOLDER = 'lib/plugins/'
 
 const ALLOWED: Record<string, { count: number; reason: string }> = {

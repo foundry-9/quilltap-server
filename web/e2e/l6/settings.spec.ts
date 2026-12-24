@@ -1,6 +1,6 @@
 /** Which tools are offered, and the state they keep (5.0 port, lane L6). */
 
-import { expect, recordedDifference, test, type Instance } from '../support/harness';
+import { expect, test, type Instance } from '../support/harness';
 import { makeChat, openChat, speak } from '../l3/support';
 import { makeProject, openCard, openProject, projectRecord } from '../l17/arrange';
 import { dialog } from './support';
@@ -49,8 +49,6 @@ test('a project’s state is read, edited and swept clean', async ({ page, insta
 });
 
 test.describe('a state another hand is writing', () => {
-  recordedDifference('web/port/L6/divergences.md, "What a person has written is not lost where React loses it"');
-
   test('keeps what that hand wrote', async ({ page, instance }) => {
     const project = await makeProject(instance, 'The Shared Ledger');
     const put = (state: object) => instance.api(`/api/v1/projects/${project}?action=set-state`, { method: 'PUT', body: { state } });

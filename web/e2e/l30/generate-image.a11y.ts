@@ -11,7 +11,6 @@ import { attempts, generateButton, openStudio, promptBox } from './studio';
 const KNOWN: readonly KnownFinding[] = [
   {
     state: /log|running/,
-    ui: 'both',
     rule: 'color-contrast',
     target: /\.qt-queue-badge/,
     sometimes: true,
@@ -20,19 +19,19 @@ const KNOWN: readonly KnownFinding[] = [
   },
 ];
 
-test('with no image profile', async ({ page, ui }) => {
+test('with no image profile', async ({ page }) => {
   await page.goto('/workspace?open=generate-image');
   await expect(page.getByText('No image profiles available. Create one in Settings first.')).toBeVisible();
-  await audit(page, ui, 'the studio with no profile', KNOWN);
+  await audit(page, 'the studio with no profile', KNOWN);
 });
 
-test('the studio in use', async ({ page, ui, instance, provider }) => {
+test('the studio in use', async ({ page, instance, provider }) => {
   await openStudio(page, instance);
-  await audit(page, ui, 'the studio ready', KNOWN);
+  await audit(page, 'the studio ready', KNOWN);
 
   await page.getByRole('button', { name: 'Other Characters...' }).click();
   await expect(page.getByRole('textbox', { name: 'Search characters' })).toBeVisible();
-  await audit(page, ui, 'the character search open', KNOWN);
+  await audit(page, 'the character search open', KNOWN);
   await page.getByRole('button', { name: 'Other Characters...' }).click();
 
   await page.getByRole('combobox', { name: 'Quality' }).selectOption('high');
@@ -45,16 +44,16 @@ test('the studio in use', async ({ page, ui, instance, provider }) => {
   };
   await generateButton(page).click();
   await expect(attempts(page).getByRole('status')).toContainText('Waiting on the provider');
-  await audit(page, ui, 'an attempt running', KNOWN);
+  await audit(page, 'an attempt running', KNOWN);
   finish();
   await expect(attempts(page).getByRole('alert')).toBeVisible();
 
   provider.reset();
   await generateButton(page).click();
   await expect(attempts(page).first().getByRole('button', { name: 'View picture' })).toBeVisible();
-  await audit(page, ui, 'a picture and a failure in the log', KNOWN);
+  await audit(page, 'a picture and a failure in the log', KNOWN);
 
   await page.setViewportSize({ width: 420, height: 800 });
   await expect(promptBox(page)).toBeVisible();
-  await audit(page, ui, 'narrow: the studio', KNOWN);
+  await audit(page, 'narrow: the studio', KNOWN);
 });

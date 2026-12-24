@@ -17,10 +17,6 @@ jest.mock('@/lib/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), child: jest.fn().mockReturnThis() },
 }))
 
-jest.mock('next/cache', () => ({
-  revalidatePath: jest.fn(),
-}))
-
 jest.mock('@/lib/api/middleware', () => ({
   exists: (entity: unknown) => entity != null,
 }))

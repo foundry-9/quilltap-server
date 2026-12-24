@@ -271,7 +271,7 @@ describe('interrupting', () => {
 });
 
 describe('a paused room', () => {
-  it('sends nobody to a control that is not there yet', async () => {
+  it('says that the remark was heard, and what sets the room going again', async () => {
     const server = new SalonServer([], { isPaused: true });
     const { session, toasts } = await openSalon(BareSalon);
     const turn = await speaking(server);
@@ -281,7 +281,7 @@ describe('a paused room', () => {
     turn.end();
     await sent;
     const said = toasts.info.mock.calls.map(([words]) => words as string);
-    expect(said).toEqual(['Your remark is in the record. The room stays paused, and what resumes it has not been ported to the Angular app yet.']);
+    expect(said).toEqual(['Your remark is in the record. The room stays paused — nudge a character for a single turn, or press Resume.']);
     expect(session.composer.text()).toBe('');
   });
 });

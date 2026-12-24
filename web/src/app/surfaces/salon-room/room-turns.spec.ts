@@ -130,11 +130,11 @@ describe('RoomTurns', () => {
   });
 
   it('passes the turn of a seat the operator plays, and of no other', async () => {
-    const { turns, summoned, toasts, server, session } = await open({ [SKIP]: answer({ nextSpeakerId: 'seat-percival' }) });
+    const { turns, summoned, toasts, server } = await open({ [SKIP]: answer({ nextSpeakerId: 'seat-percival' }) });
     await turns.skip('seat-percival');
     expect(server.asked('POST', '/api/v1/chats/chat-1?action=turn-')).toHaveLength(0);
     expect(toasts.error).toHaveBeenCalledWith('Only a character you are speaking as can be skipped.');
-    session.skipTurn?.('seat-ada');
+    void turns.skip('seat-ada');
     await vi.waitFor(() => expect(summoned).toHaveBeenCalledWith('seat-percival'));
     expect(server.asked('POST', '/api/v1/chats/chat-1?action=turn-')[0].body).toEqual({ participantId: 'seat-ada' });
   });

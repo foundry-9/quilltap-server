@@ -272,7 +272,7 @@ describe('API Context Middleware', () => {
       expect(innerHandler).not.toHaveBeenCalled();
     });
 
-    it('should be usable as Next.js route handler', async () => {
+    it('should be usable as a route handler', async () => {
       // Pattern: export const GET = createContextHandler(async (req: NextRequest, { user, repos }: RequestContext) => {...})
       const handler = createContextHandler(async (req: Request, { user, repos }: RequestContext) => {
         return Response.json({ userId: user.id });
@@ -352,7 +352,7 @@ describe('API Context Middleware', () => {
       expect(innerHandler).not.toHaveBeenCalled();
     });
 
-    it('should be usable as Next.js route handler with params', async () => {
+    it('should be usable as a route handler with params', async () => {
       // Pattern: export const GET = createContextParamsHandler(...)
       const handler = createContextParamsHandler(
         async (req: Request, { user }: RequestContext, { id }: { id: string }) => {

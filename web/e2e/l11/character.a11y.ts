@@ -7,16 +7,15 @@ import { card, makeCharacter, openPage, section } from './arrange';
 const KNOWN: readonly KnownFinding[] = [
   {
     state: /./,
-    ui: 'both',
     rule: 'label-content-name-mismatch',
     target: /\.qt-formatting-/,
-    reason: "The Markdown field's toolbar: a button reading \"H1\" is named \"Heading 1 (H1)\", in both UIs (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).",
+    reason: "The Markdown field's toolbar: a button reading \"H1\" is named \"Heading 1 (H1)\" (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).",
     // axe reads only what is within the window, so it depends on which editor the page has scrolled to.
     sometimes: true,
   },
 ];
 
-test('the sections', async ({ page, instance, ui }) => {
+test('the sections', async ({ page, instance }) => {
   test.setTimeout(120_000);
   const made = await makeCharacter(instance, 'Ottilie Crane', {
     title: 'The ferrywoman',
@@ -30,7 +29,7 @@ test('the sections', async ({ page, instance, ui }) => {
   await instance.api(`/api/v1/characters/${made.id}/prompts`, { method: 'POST', body: { name: 'Plain', content: 'You are {{char}}.' } });
   await openPage(page, made, 'Ottilie Crane');
   await expect(page.locator('.qt-character-stats')).toContainText('1 scenario');
-  await audit(page, ui, 'Details', KNOWN);
+  await audit(page, 'Details', KNOWN);
 
   const settledOn: Record<string, () => Promise<void>> = {
     Prompts: () => expect(page.getByRole('heading', { name: 'Keep it brief' })).toBeVisible(),
@@ -45,23 +44,23 @@ test('the sections', async ({ page, instance, ui }) => {
   for (const [name, settled] of Object.entries(settledOn)) {
     await section(page, name);
     await settled();
-    await audit(page, ui, name, KNOWN);
+    await audit(page, name, KNOWN);
   }
 });
 
-test('the dialogs and the menus', async ({ page, instance, ui }) => {
+test('the dialogs and the menus', async ({ page, instance }) => {
   test.setTimeout(120_000);
   const made = await makeCharacter(instance, 'Cormac Weir');
   await openPage(page, made, 'Cormac Weir');
   await page.getByRole('button', { name: 'More actions' }).click();
   await expect(page.getByRole('menuitem', { name: 'Archive…' })).toBeVisible();
-  await audit(page, ui, 'the overflow menu', KNOWN);
+  await audit(page, 'the overflow menu', KNOWN);
   await page.keyboard.press('Escape');
 
   const shown = async (name: string) => {
     const dialog = page.getByRole('dialog').or(page.getByRole('alertdialog'));
     await expect(dialog).toBeVisible();
-    await audit(page, ui, name, KNOWN);
+    await audit(page, name, KNOWN);
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
   };
@@ -85,16 +84,16 @@ test('the dialogs and the menus', async ({ page, instance, ui }) => {
   await shown('the rename dialog');
 });
 
-test('an archived character, and a broken vault', async ({ page, instance, ui }) => {
+test('an archived character, and a broken vault', async ({ page, instance }) => {
   const resting = await makeCharacter(instance, 'Philippa Sedge');
   await instance.api(`/api/v1/characters/${resting.id}?action=archive`, { method: 'POST' });
   await openPage(page, resting, 'Philippa Sedge');
   await expect(page.getByRole('button', { name: 'Rehydrate' })).toBeVisible();
-  await audit(page, ui, 'an archived character', KNOWN);
+  await audit(page, 'an archived character', KNOWN);
 
   const broken = await makeCharacter(instance, 'Silas Marrow');
   await instance.api(`/api/v1/mount-points/${broken.storeId}/files/properties.json`, { method: 'DELETE' });
   await page.goto(`/aurora/${broken.id}`);
   await expect(page.getByRole('button', { name: 'Restore properties.json' })).toBeVisible();
-  await audit(page, ui, 'the vault report', KNOWN);
+  await audit(page, 'the vault report', KNOWN);
 });

@@ -3,7 +3,6 @@
   "compilerOptions": {
     "incremental": true,
     "tsBuildInfoFile": "./tsconfig.tests.tsbuildinfo",
-    "plugins": [],
     "moduleDetection": "force",
     "paths": {
       "@/*": ["./*"],
@@ -13,7 +12,7 @@
       "@quilltap/plugin-sdk/testing": ["./packages/plugin-sdk/src/testing/index.ts"]
     }
   },
-  "include": ["next-env.d.ts", "jest.setup.ts", "jest.setup.dom.ts", "jest.integration.setup.ts", "types/**/*.d.ts", "lib/**/*.d.ts",
-              "__tests__/**/*.ts", "__tests__/**/*.tsx", "scripts/**/*.ts", "web/scripts/**/*.ts", "web/e2e/**/*.ts"],
+  "include": ["jest.setup.ts", "jest.integration.setup.ts", "types/**/*.d.ts", "lib/**/*.d.ts",
+              "__tests__/**/*.ts", "scripts/**/*.ts", "web/scripts/**/*.ts", "web/e2e/**/*.ts"],
   "exclude": ["node_modules"]
 }

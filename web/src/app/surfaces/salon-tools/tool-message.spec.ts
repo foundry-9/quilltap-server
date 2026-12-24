@@ -188,7 +188,6 @@ describe('in the transcript', () => {
     await until(() => expect(element.querySelectorAll('.qt-chat-tool-call')).toHaveLength(2));
     const bubble = element.querySelector('[data-message-id="m-1"]')!;
     expect(words(bubble)).toContain('Search Success');
-    expect(words(bubble)).not.toContain('not been ported');
     const alone = element.querySelector('.qt-chat-message-row-tool')!;
     expect(words(alone)).toContain('Ada Thimble ran rng');
     expect(() => button(alone, 'Copy response')).not.toThrow();

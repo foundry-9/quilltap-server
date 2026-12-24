@@ -13,8 +13,8 @@ import type { Duplex } from 'node:stream'
 import { WebSocket, WebSocketServer } from 'ws'
 
 import { createDevProxyHandler, createDevProxyUpgrade } from '@/server/http/dev-proxy'
-import { ANGULAR_PAGE_CONTENT_SECURITY_POLICY } from '@/server/http/security-headers'
-import { defaultNgDevUrl, resolveNgDevUrl } from '@/server/ui-choice'
+import { PAGE_CONTENT_SECURITY_POLICY } from '@/server/http/security-headers'
+import { defaultNgDevUrl, resolveNgDevUrl } from '@/server/ng-dev-url'
 
 const TARGET = new URL('http://127.0.0.1:4200')
 
@@ -75,7 +75,7 @@ describe('createDevProxyHandler', () => {
     expect(calls[0].init.redirect).toBe('manual')
   })
 
-  it('answers with the dev server\'s status, type and body, under the Angular policy', async () => {
+  it('answers with the dev server\'s status, type and body, under the page policy', async () => {
     const { handle } = proxyWith(
       new Response('export const a = 1', {
         status: 200,
@@ -94,7 +94,7 @@ describe('createDevProxyHandler', () => {
     expect(res.headers.get('cache-control')).toBe('no-cache')
     expect(res.headers.get('content-encoding')).toBeNull()
     expect(res.headers.get('content-length')).toBeNull()
-    expect(res.headers.get('content-security-policy')).toBe(ANGULAR_PAGE_CONTENT_SECURITY_POLICY)
+    expect(res.headers.get('content-security-policy')).toBe(PAGE_CONTENT_SECURITY_POLICY)
     expect(await res.text()).toBe('export const a = 1')
   })
 
@@ -108,7 +108,6 @@ describe('createDevProxyHandler', () => {
     const { handle } = proxyWith(new TypeError('fetch failed'))
     const res = await handle(new Request('http://localhost:3000/'))
     expect(res.status).toBe(502)
-    expect(res.headers.get('content-security-policy')).toBe(ANGULAR_PAGE_CONTENT_SECURITY_POLICY)
     const text = await res.text()
     expect(text).toContain('http://127.0.0.1:4200')
     expect(text).toContain('npm run dev:web')
@@ -120,7 +119,6 @@ describe('createDevProxyHandler', () => {
     const res = await handle(new Request('http://localhost:3000/'))
     expect(res.status).toBe(503)
     expect(res.headers.get('refresh')).toBe('2')
-    expect(res.headers.get('content-security-policy')).toBe(ANGULAR_PAGE_CONTENT_SECURITY_POLICY)
     const text = await res.text()
     expect(text).toContain('is being built')
     expect(text).not.toContain('dev:web')

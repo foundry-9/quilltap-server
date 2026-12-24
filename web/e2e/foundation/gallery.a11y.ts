@@ -3,16 +3,13 @@
  * rest and with each overlay open, the passes `web/scripts/axe-gallery.mjs`
  * made before it was folded in here.
  *
- * The gallery is a development page of the Angular app only, deleted at
- * cutover; React has no such page.
+ * The gallery is a development page.
  */
 
 import type { Locator, Page } from '@playwright/test';
 
 import { audit, type KnownFinding } from '../support/axe';
-import { expect, recordedDifference, test } from '../support/harness';
-
-recordedDifference('the primitives gallery (/gallery) is a development page of the Angular app; spec 2 §9, A4');
+import { expect, test } from '../support/harness';
 
 const KNOWN: readonly KnownFinding[] = [];
 
@@ -97,16 +94,16 @@ const PASSES: readonly Pass[] = [
   },
 ];
 
-test('the gallery passes axe at rest and with each overlay open', async ({ page, ui }) => {
+test('the gallery passes axe at rest and with each overlay open', async ({ page }) => {
   await page.goto('/gallery');
   await expect(page.getByRole('button', { name: 'Modal', exact: true })).toBeVisible();
-  await audit(page, ui, 'the gallery at rest', KNOWN);
+  await audit(page, 'the gallery at rest', KNOWN);
 
   for (const pass of PASSES) {
     await test.step(pass.state, async () => {
       await pass.open(page);
       await expect(pass.shown(page)).toBeVisible();
-      await audit(page, ui, pass.state, KNOWN);
+      await audit(page, pass.state, KNOWN);
       await pass.close(page);
       await expect(pass.shown(page)).toBeHidden();
     });
