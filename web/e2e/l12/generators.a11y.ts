@@ -51,6 +51,30 @@ const KNOWN: readonly KnownFinding[] = [
     target: /qt-bg-success/,
     reason: `The User badge, 3.87:1. ${BOTH}`,
   },
+  // The chat list behind the dialog follows the import (#866), so the new
+  // chat's card is on the page once the hint has landed. The findings are the
+  // card's own, recorded by L2 (`l2/new-chat.a11y.ts`).
+  {
+    state: 'the chat import, the memories',
+    rule: 'nested-interactive',
+    target: /(\.qt-entity-card|qt-chat-card)$/,
+    sometimes: true,
+    reason: 'The whole chat card is a button (it opens the chat) and holds the badges, the link and the delete button; reported by L2.',
+  },
+  {
+    state: 'the chat import, the memories',
+    rule: 'target-size',
+    target: /\.hover\\:qt-bg-primary\\\/20$/,
+    sometimes: true,
+    reason: 'The chat card\'s memory badge is as tall as its line of text, half a pixel under 24; reported by L2.',
+  },
+  {
+    state: 'the chat import, the memories',
+    rule: 'target-size',
+    target: /\.(px-2|qt-bg-destructive\\\/10|qt-bg-warning\\\/10|qt-bg-success\\\/10)$/,
+    sometimes: true,
+    reason: 'The chat card\'s search-index badge is an icon button 16 pixels tall; reported by L2.',
+  },
 ];
 
 test('the New Character form', async ({ page }) => {
