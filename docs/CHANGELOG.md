@@ -6,6 +6,7 @@
 
 #### Features
 
+- `npm run dev` says which address to open. The Angular dev server's own "Local: http://…:4200/" line is replaced by Quilltap's address and a note that the other port has no API, since a page opened there stayed on "Loading…" for good.
 - Fixed: in a chat, the portrait of a speaker who has no picture lay over the first column of composer buttons. It now takes the same width a picture does.
 - The theme-hook check in `npm run lint` now fails when a catalogued hook is missing from the Angular app (5.0 cutover, the audit). A class the Angular app takes from a shared helper under `lib/ui/` counts as written.
 - The Salon in the Angular app (5.0 port, lane L3): a chat loads, streams and takes lines, with stop, regenerate, edit, delete, resend and re-attribute. The participant sidebar, Staff announcements, tool results and chat settings follow in lanes L4 to L7.

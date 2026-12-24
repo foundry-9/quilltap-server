@@ -9,7 +9,8 @@ import { createServer, type AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 
-import { isAnswering, nodeProblem, planAngularDev, startAngularDevServer } from '@/server/dev-angular'
+import { isAnswering, ngLineForTerminal, nodeProblem, planAngularDev, startAngularDevServer } from '@/server/dev-angular'
+import { quilltapDevUrl } from '@/server/ui-choice'
 
 describe('planAngularDev', () => {
   it.each([undefined, '', 'angular'])('starts ng serve on the default address when QUILLTAP_UI is %p', (ui) => {
@@ -148,5 +149,33 @@ describe('startAngularDevServer', () => {
     const { server, unexpected } = start('process.exit(3)')
     expect(await unexpected).toBe('code 3')
     await server.stop()
+  })
+})
+
+describe('ngLineForTerminal', () => {
+  const ng = new URL('http://127.0.0.1:4205')
+  const quilltap = quilltapDevUrl('3005')
+
+  it('gives Quilltap’s address where ng announces its own, colours or none', () => {
+    expect(quilltap).toBe('http://localhost:3005/')
+    for (const line of [
+      '  ➜  Local:   http://127.0.0.1:4205/',
+      '  \u001B[32m➜\u001B[39m  \u001B[1mLocal\u001B[22m:   \u001B[36mhttp://localhost:\u001B[1m4205\u001B[22m/\u001B[39m',
+    ]) {
+      const shown = ngLineForTerminal(line, ng, quilltap)
+      expect(shown).toContain('Open Quilltap at http://localhost:3005/')
+      expect(shown).not.toMatch(/https?:\/\/[^ ]*4205/)
+    }
+  })
+
+  it('leaves every other line as it is, another port’s address among them', () => {
+    for (const line of ['❯ Building...', 'Application bundle generation complete. [2.1 seconds]', 'see http://localhost:42050/ and http://localhost:3005/']) {
+      expect(ngLineForTerminal(line, ng, quilltap)).toBe(line)
+    }
+  })
+
+  it('falls back to the default port for a PORT that is not one', () => {
+    expect(quilltapDevUrl(undefined)).toBe('http://localhost:3000/')
+    expect(quilltapDevUrl('nonsense')).toBe('http://localhost:3000/')
   })
 })

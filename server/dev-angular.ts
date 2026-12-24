@@ -68,6 +68,23 @@ export function nodeProblem(range: string | undefined, version: string = process
   );
 }
 
+// eslint-disable-next-line no-control-regex -- the colour codes `ng` prints are control sequences
+const ANSI = /\u001B\[[0-9;]*m/g;
+
+/**
+ * A line `ng serve` printed, as `npm run dev` shows it. `ng` announces its own
+ * address ("Local: http://127.0.0.1:4200/") as the place to go, and a page
+ * opened there never loads: it has no API behind it. That line is replaced by
+ * one that gives Quilltap's address and says what the other is.
+ */
+export function ngLineForTerminal(line: string, ngUrl: URL, quilltapUrl: string): string {
+  const plain = line.replace(ANSI, '');
+  const port = ngUrl.port || '80';
+  const names = new RegExp(`https?://(?:localhost|127\\.0\\.0\\.1|\\[::1\\]|${ngUrl.hostname.replace(/[.[\]]/g, '\\$&')}):${port}(?:/|\\b)`);
+  if (!names.test(plain)) return line;
+  return `  ➜  Open Quilltap at ${quilltapUrl}  (port ${port} is the Angular dev server alone: it has no API, and a page opened there never loads)`;
+}
+
 /** Whether something accepts connections at `url`. */
 export function isAnswering(url: URL, timeoutMs = 1_000): Promise<boolean> {
   return new Promise((resolve) => {

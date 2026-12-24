@@ -45,9 +45,9 @@ import path from 'node:path';
 
 import { loadEnvConfig } from '@next/env';
 
-import { isAnswering, nodeProblem, planAngularDev, startAngularDevServer, type AngularDevServer } from './dev-angular';
+import { isAnswering, nodeProblem, ngLineForTerminal, planAngularDev, startAngularDevServer, type AngularDevServer } from './dev-angular';
 import { DEV_RESTART_FILES, decideOnServerExit } from './dev-restart';
-import { NG_DEV_PID_VARIABLE, NG_DEV_PROBLEM_VARIABLE } from './ui-choice';
+import { NG_DEV_PID_VARIABLE, NG_DEV_PROBLEM_VARIABLE, quilltapDevUrl } from './ui-choice';
 
 const ROOT = process.cwd();
 const DEV_ENTRY = path.join(ROOT, 'server', 'dev.mts');
@@ -123,13 +123,14 @@ async function startAngular(): Promise<void> {
     return;
   }
   if (stopping) return;
-  say(`Starting the Angular dev server at ${plan.url.origin}; its output is marked [ng]. Open Quilltap at its own address, not at that one`);
+  const quilltap = quilltapDevUrl(serverEnvironment().PORT);
+  say(`Open Quilltap at ${quilltap}. Starting the Angular dev server beside it (port ${plan.url.port}; its output is marked [ng]); that port serves no API, so do not open it`);
   const colour = process.stdout.isTTY && !process.env.NO_COLOR ? { FORCE_COLOR: '1' } : {};
   angular = startAngularDevServer({
     cwd: ROOT,
     env: { ...process.env, ...colour },
     ngArgs: plan.ngArgs,
-    onLine: (line) => console.log(`[ng] ${line}`),
+    onLine: (line) => console.log(`[ng] ${ngLineForTerminal(line, plan.url, quilltap)}`),
     onUnexpectedExit: (how) => {
       say(`The Angular dev server exited (${how}). The API still answers, but no page will load until you stop \`npm run dev\` and start it again`);
     },

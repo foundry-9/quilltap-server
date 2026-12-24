@@ -22,6 +22,12 @@ export function resolveUi(value: string | undefined): QuilltapUi {
 const DEFAULT_PORT = 3000;
 const DEFAULT_NG_PORT = 4200;
 
+/** The address to open in a browser for the server `npm run dev` starts: Quilltap's own, never the Angular dev server's. */
+export function quilltapDevUrl(port: string | undefined): string {
+  const own = Number(port?.trim() || DEFAULT_PORT);
+  return `http://localhost:${Number.isInteger(own) && own > 0 && own <= 65_535 ? own : DEFAULT_PORT}/`;
+}
+
 /**
  * Where `ng serve` listens when `QUILLTAP_NG_DEV_URL` is unset: as far above
  * Quilltap's own port as 4200 is above 3000 (3005 gives 4205), so that two
