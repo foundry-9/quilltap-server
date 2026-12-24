@@ -149,7 +149,7 @@ In each phase's entry. The gate after C3 is `npm run lint`, `npx tsc`, `npm run 
 6. **The drift list is empty**: every row is marked carried, or as a same-code move with nothing to carry.
 7. **A real instance.** Not run: the owner's.
 8. **A saved layout.** Not run on a real instance. On V4test a layout of some twenty tabs saved by the Angular app opened again with the same tabs.
-9. **The shell.** Not run: the owner's.
+9. **The shell.** Run by the owner on 2026-12-23 with the 5.0.0-dev.536 tarball in shell 4.2.13, on V4test: it starts, serves the Angular app, the native menu navigates, share works, a terminal opens. The share menu opened away from its button, which is the shell's placing (the page sends the same anchor in both UIs).
 
 **C2, the switch (2026-12-23).** `QUILLTAP_UI` unset or empty is `angular`; `react` serves React as before. §6 calls this one line. It was not, because three things assumed the Angular app was the exception:
 

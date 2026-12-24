@@ -82,7 +82,7 @@ export function SpeakingAsAvatar({
     // and the portrait fill it, and the toggle floats over its corner. A
     // stretched aspect box takes its width from its content, so a bare initial
     // would shrink it to a sliver — hence the floor when there is no picture.
-    <div className={`relative flex self-stretch aspect-[4/5] max-h-40 flex-shrink-0${avatarSrc ? '' : ' min-w-24'} ${className}`}>
+    <div className={`relative flex self-stretch aspect-[4/5] max-h-40 flex-shrink-0${avatarSrc ? '' : ' min-w-32'} ${className}`}>
       <Tooltip content={portraitTip} anchorClassName="w-full h-full">
         <div
           className={`qt-speaking-as-avatar relative w-full h-full overflow-hidden qt-bg-muted flex items-center justify-center transition-[filter,opacity] duration-200 ${

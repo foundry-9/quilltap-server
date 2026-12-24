@@ -206,3 +206,22 @@ test.describe('in a narrow window', () => {
     await expect(drawer(page)).toHaveCount(0);
   });
 });
+
+test('the portrait of a speaker with no picture stands clear of the composer’s tools', async ({ page, instance, provider }) => {
+  const chatId = await makeChat(instance, 'Elbow Room');
+  speak(provider, OPENING);
+  await openChat(page, chatId, OPENING);
+  const portrait = page.getByRole('img', { name: /^Speaking as / });
+  await expect(portrait).toBeVisible();
+  // The first column of tools, top to bottom.
+  for (const name of ['Insert announcement', 'Attach file from library', 'Attach file']) {
+    const tool = page.getByRole('button', { name, exact: true });
+    await expect(tool).toBeVisible();
+    await expect
+      .poll(async () => {
+        const [face, button] = await Promise.all([portrait.boundingBox(), tool.boundingBox()]);
+        return face && button ? Math.round(button.x - (face.x + face.width)) : null;
+      })
+      .toBeGreaterThanOrEqual(0);
+  }
+});

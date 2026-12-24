@@ -24,8 +24,9 @@ import { VoiceRehearsal } from './voice-rehearsal';
   template: `
     @if (seat(); as seat) {
       <!-- The box carries the 4:5 shape as the composer's flex item. With no picture its width would come
-           from an initial, so it is given a floor. -->
-      <div class="relative flex self-stretch aspect-[4/5] max-h-40 flex-shrink-0" [class.min-w-24]="!seat.picture">
+           from an initial, so it is given the width a picture has at full height (4/5 of max-h-40): a narrower floor
+           left the slot narrower than the box drawn in it, which then lay over the tools beside it. -->
+      <div class="relative flex self-stretch aspect-[4/5] max-h-40 flex-shrink-0" [class.min-w-32]="!seat.picture">
         <qt-tooltip class="w-full h-full" [content]="tip()">
           <div
             class="qt-speaking-as-avatar relative w-full h-full overflow-hidden qt-bg-muted flex items-center justify-center transition-[filter,opacity] duration-200"
