@@ -165,7 +165,7 @@ Files are stored on the local filesystem:
 
 **Important:**
 
-- `data/quilltap.dbkey` — the one `.dbkey` file, holding the encrypted database key (pepper). All three databases open with it; without it, none of them can be opened. Note the `data/` subdirectory: the key file sits alongside the `.db` files, not in the base directory. See [Database Encryption](DATABASE_ENCRYPTION.md) for details.
+- `data/quilltap.dbkey` — the one `.dbkey` file, holding the encrypted database key (pepper). All three databases open with it; without it, none of them can be opened. Note the `data/` subdirectory: the key file sits alongside the `.db` files, not in the base directory. See [Database Encryption](developer/DATABASE_ENCRYPTION.md) for details.
 - The instance's base directory (`QUILLTAP_DATA_DIR`, or the platform default): the databases live in its `data/` folder and the files in its `files/` folder
 
 ## Regular Backups
@@ -418,7 +418,7 @@ chmod 600 /secure/location/quilltap.dbkey
 
 There is one `.dbkey` file per instance, and every database opens with it. If you find a `quilltap-llm-logs.dbkey` beside it, that is a leftover from before 4.8.1 — nothing reads it, and it may hold an out-of-date copy of the key, so do not treat it as a spare. Back up `quilltap.dbkey`.
 
-If you set a custom passphrase on the `.dbkey` file, you must also remember the passphrase. See [Database Encryption](DATABASE_ENCRYPTION.md) for details.
+If you set a custom passphrase on the `.dbkey` file, you must also remember the passphrase. See [Database Encryption](developer/DATABASE_ENCRYPTION.md) for details.
 
 ### Corrupted SQLite Database
 

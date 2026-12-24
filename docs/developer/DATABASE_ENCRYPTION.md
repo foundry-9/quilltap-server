@@ -1,6 +1,6 @@
 # Database Encryption
 
-This document describes Quilltap's database-at-rest encryption system: ChaCha20-Poly1305 page encryption from SQLite3 Multiple Ciphers. For user-facing documentation, see [help/database-protection.md](../help/database-protection.md).
+This document describes Quilltap's database-at-rest encryption system: ChaCha20-Poly1305 page encryption from SQLite3 Multiple Ciphers. For user-facing documentation, see [help/database-protection.md](../../help/database-protection.md).
 
 ## Overview
 

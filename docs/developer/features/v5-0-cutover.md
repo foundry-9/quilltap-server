@@ -173,6 +173,14 @@ In each phase's entry. The gate after C3 is `npm run lint`, `npx tsc`, `npm run 
 
 **What C4 still has to do:** not ship `public/` beside `web/`, which holds a second copy of it; rename the images' `nextjs` user; re-read the two shell contract documents; and the owner's run in the desktop shell.
 
+**C5, the documents (2026-12-24).** CLAUDE.md, the commands, the rules, the developer guides and the source comments describe the Angular app and the one server. No behaviour changed. What differs from §5.5, or was decided on the way:
+
+- **This set has not moved to `complete/`, and the roadmap's Now section is not cleared.** C6 is still open and `/port-5-0` reads the runbook and this file. The roadmap entry says what is left instead. The move belongs to the end of C6.
+- **Help pages: none changed.** None named an address dropped by D17, and none named React.
+- **`local-information.md` is not a tracked file**, so there was nothing to bring up to date.
+- **Comments.** "The port of `X`", "moved from `components/…`" and "shared by both UIs" are gone where they were the whole point of the sentence; where a comment records why the app does what it does, it now says so without the comparison, or says "the old React UI" in the past tense. Row and lane names (A5, L13) stay: they lead to this file and the runbook. Test titles that say "as React does" were left, since a title is code.
+- **Two things the sweep found that are not comments:** `absorbsFirstChange` (`lib/ui/document-mode/document-saver.ts`) has no caller but its own test, and a few identifiers still carry the old framework's name (`REACT_SAVED_LAYOUT` in `web/src/app/testing/workspace.ts`).
+
 ### The combined divergence list
 
 Copied at C3 from the lanes' `web/port/<lane>/divergences.md`, which are deleted, and read by the owner before the deletion. Every behavioural difference, every fault kept on purpose and every note between lanes is as the lane wrote it; the census lines that recorded only bookkeeping are counted, not copied. "React" is the UI as it stood at bfcb31ed0, the last commit that has it: its paths (`app/`, `components/`, `hooks/`, `lib/hooks/`) and `app/styles/` (now `web/src/styles/`) are to be read there. Lines that were out of date when copied (the help button, Pascal's Workbench, the state editor) are corrected.
