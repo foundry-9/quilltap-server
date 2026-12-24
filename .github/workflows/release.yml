@@ -88,7 +88,7 @@ jobs:
       # The plugins, the server with the job child (Vite, dist/server/) and the
       # Angular app (dist/web/), by the one build command.
       - name: Build the plugins, the server and the Angular app
-        run: SKIP_ENV_VALIDATION=true npm run build
+        run: npm run build
 
       # Assemble the one tree every target ships, dist/standalone/: our
       # server.js and dist/server/, the Angular app as web/, the packages of
@@ -287,8 +287,7 @@ jobs:
           install: 'false'
 
       # Named, not a bare download-artifact: with no filter that drags in
-      # app-build too — the whole traced standalone tree, hundreds of MB — to
-      # use one file.
+      # app-build too, the whole tree unpacked, to use one file.
       - name: Download standalone artifact
         uses: actions/download-artifact@v8
         with:
@@ -368,7 +367,7 @@ jobs:
           quilltap
           \`\`\`
 
-          On first run, the CLI downloads the application files (~150-250 MB)
+          On first run, the CLI downloads the application files (about 60 MB)
           and caches them locally. Subsequent launches start instantly.
 
           ### Docker

@@ -93,6 +93,8 @@
 
 #### Changes
 
+- The release tarball and the Docker images carry one copy of the app's static files, inside `web/`, not a second in `public/` (17 MB less unpacked). The first run of `npx quilltap` downloads about 60 MB. (5.0 cutover, C4)
+- The user inside the Docker images is named `quilltap` (it was `nextjs`). Its uid and gid are still 1001, so existing volumes stay writable. A Dockerfile of your own that builds on the image and ends with `USER nextjs` must say `USER quilltap`.
 - What 5.0 changes, by reader:
   - **Using Quilltap:** the screens, wording and themes are meant to be the same. A few addresses that only forwarded to a newer one (`/characters`, `/chats`, `/projects`, `/dashboard` and the like) now open Home; every other address still goes where it did.
   - **Running it:** the start commands are the same (`npx quilltap`, the Docker image, the desktop app), and an existing instance needs nothing done to it. The release package is laid out differently inside, with `server.js` still at its root.
@@ -148,6 +150,7 @@
 
 #### Fixes
 
+- A container of the `Dockerfile`'s development target can be reached through its published port. The server had been listening only on the container's own loopback.
 - The browser keeps the Angular app's scripts instead of asking the server about each one on every visit. The server recognized only 8 of the build's 648 script names as permanent.
 - The release check fails when the shipped app is missing a file it loads by a fixed address, such as the PDF worker, a font or an icon.
 - In the Angular app, themes that set a serif or a chat font (Earl Grey, Old School and Rains) show it. The CSS build had dropped the variables those fonts are read from.

@@ -57,7 +57,6 @@
     { "file": "lib/themes/drafts/service.ts", "name": "servedCache", "reason": "memo-cache", "note": "A draft's served set, checked against the folder's file signature on every read." },
     { "file": "lib/themes/theme-registry.ts", "name": "themeRegistry", "reason": "already-process-wide", "note": "Registry state on globalThis (globalStateKey); its defaultPreview field is a memo." },
     { "file": "lib/tools/registry.ts", "name": "toolRegistry", "reason": "constant-after-init", "note": "Made on first use; nothing registers into it (getToolRegistry has no caller)." },
-    { "file": "lib/validation/qtap-schema-validator.ts", "name": "cachedSchema", "reason": "constant-after-init", "note": "The custom-tool JSON schema, read once." },
     { "file": "lib/validation/qtap-schema-validator.ts", "name": "cachedValidator", "reason": "constant-after-init", "note": "The compiled validator, built once." },
     { "file": "server/routes/v1/system/api-schema/route.ts", "name": "built", "reason": "memo-cache", "note": "The API schema built from the contract registry; a copy that has none builds it again." }
   ],

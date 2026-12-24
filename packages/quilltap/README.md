@@ -13,7 +13,7 @@ quilltap
 
 Then open [http://localhost:3000](http://localhost:3000).
 
-On first run, the CLI downloads the application files (~150-250 MB compressed) and caches them locally. Subsequent launches start instantly.
+On first run, the CLI downloads the application files (about 60 MB compressed) and caches them locally. Subsequent launches start instantly.
 
 ## Installation
 

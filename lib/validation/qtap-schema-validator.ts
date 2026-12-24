@@ -7,10 +7,9 @@
 
 import Ajv2020 from 'ajv/dist/2020';
 import addFormats from 'ajv-formats';
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import qtapExportSchema from '@/public/schemas/qtap-export.schema.json';
 
 // ============================================================================
 // Types
@@ -22,34 +21,6 @@ interface ValidationResult {
 }
 
 // ============================================================================
-// Schema Loading
-// ============================================================================
-
-let cachedSchema: object | null = null;
-
-/**
- * Load the qtap-export schema from the public/schemas directory.
- * Caches the schema after first load.
- */
-function loadSchema(): object {
-  if (cachedSchema) {
-    return cachedSchema;
-  }
-
-  try {
-    const schemaPath = join(process.cwd(), 'public', 'schemas', 'qtap-export.schema.json');
-    const schemaText = readFileSync(schemaPath, 'utf-8');
-    cachedSchema = JSON.parse(schemaText);
-    return cachedSchema!;
-  } catch (error) {
-    logger.error('[QtapSchemaValidator] Failed to load schema', {
-      error: getErrorMessage(error),
-    });
-    throw new Error(`Failed to load qtap-export schema: ${getErrorMessage(error)}`);
-  }
-}
-
-// ============================================================================
 // Validator
 // ============================================================================
 
@@ -57,7 +28,8 @@ let cachedValidator: ReturnType<Ajv2020['compile']> | null = null;
 
 /**
  * Get or create the compiled Ajv validator.
- * Caches the compiled validator after first compilation.
+ * Caches the compiled validator after first compilation. The schema is part of
+ * the server's bundle: the shipped tree has no `public/` to read it from.
  */
 function getValidator(): ReturnType<Ajv2020['compile']> {
   if (cachedValidator) {
@@ -71,8 +43,8 @@ function getValidator(): ReturnType<Ajv2020['compile']> {
   });
   addFormats(ajv);
 
-  const schema = loadSchema();
-  cachedValidator = ajv.compile(schema);
+  cachedValidator = ajv.compile(qtapExportSchema);
+  logger.debug('[QtapSchemaValidator] Compiled the export schema');
   return cachedValidator;
 }
 
@@ -106,10 +78,9 @@ export function validateQtapExport(data: unknown): ValidationResult {
 }
 
 /**
- * Reset the cached validator and schema.
- * Useful for testing or when the schema file changes.
+ * Reset the cached validator.
+ * Useful for testing.
  */
 export function resetValidatorCache(): void {
-  cachedSchema = null;
   cachedValidator = null;
 }
