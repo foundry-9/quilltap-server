@@ -198,6 +198,7 @@
 
 #### Docs
 
+- The developer docs, the rules, CLAUDE.md, the Claude Code commands and the code comments describe the one Angular app and the one server (5.0 cutover, C5). Statements about the React app, Next.js and `QUILLTAP_UI` are corrected or removed.
 - Moved the 4.20.0 changelog section to `docs/changes/CHANGELOG_V4.20.md`.
 - Added the spec for the Call Board (#780), now built and moved to `docs/developer/features/complete/salon-call-board.md`.
 - Added the spec set for Quilltap 5.0, `docs/developer/features/v5-0.md` and five companions: the API, start-up and WebSockets leave Next.js for a Node server built by Vite (`v5-0-server.md`), an Angular app in `web/` replaces the React front end (`v5-0-angular.md`, `v5-0-surfaces.md`), and React and Next.js are deleted in one cutover (`v5-0-cutover.md`). `v5-0-runbook.md` is the queue and ledger, run by the new `/port-5-0` command. Records the owner's seventeen decisions of 2026-12-21. Nothing is built. Listed on the roadmap under Now.

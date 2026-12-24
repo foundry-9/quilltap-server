@@ -7,16 +7,16 @@ A step brief for [/release-checklist](../commands/release-checklist.md). The coo
 ## Scope
 
 - **Themes:** the default theme plus every bundle in `themes/bundled/` (Art Deco, Earl Grey, Great Estate, Madman's Box, Old School, Rains), each in light **and** dark where `theme.json` has `"supportsDarkMode": true`. A theme with `false` (Madman's Box) still needs a check with the OS set to dark, to confirm it holds its own palette rather than half-switching.
-- **Surfaces:** first-run/unlock (`/setup`, `/unlock`), dashboard, the Salon (`/salon/[id]`: composer, message list, whispers, Staff bubbles, Concierge danger styling, Terminal Mode pane, Document Mode), `/salon/new`, Aurora (`/aurora` list + character editor + wardrobe/inventory dialogs), Prospero, the Scriptorium, Pascal's Workbench (`/custom-tools`), Brahma's Console, `/workspace` (split panes, sticky toolbar), every `/settings?tab=…` tab, the help dialog, toasts, and `/about`.
+- **Surfaces:** first-run/unlock (`/setup`, `/unlock`), dashboard, the Salon (`/salon/[id]`: composer, message list, whispers, Staff bubbles, Concierge danger styling, Terminal Mode pane, Document Mode), `/salon/new`, Aurora (`/aurora` list + character editor + wardrobe/inventory dialogs), Prospero, the Scriptorium, Pascal's Workbench (`/custom-tools`), Brahma's Console, `/workspace` (split panes, sticky toolbar), every settings group (`/settings?group=…`), the help dialog, toasts, and `/about`.
 - **This cycle first:** start with what changed since the last tag, then sweep the rest:
   ```bash
   LAST_TAG=$(scripts/last-release-tag.sh)  # rel/X.Y.Z on main-line branches, X.Y.Z on bugfix; never a dev tag
-  git diff --name-only "${LAST_TAG}"..HEAD -- 'app/**/*.tsx' 'components/**/*.tsx' 'app/styles/**' 'themes/bundled/**' | grep -vE '__tests__|\.test\.|\.stories\.' | sort -u
+  git diff --name-only "${LAST_TAG}"..HEAD -- 'web/src/**' 'lib/ui/**' 'themes/bundled/**' | grep -vE '__tests__|\.test\.|\.spec\.' | sort -u
   ```
 
 ## Steps
 
-1. **Static token contrast (every theme × mode).** Write a throwaway Node script in your scratchpad (not the repo) that reads each `themes/bundled/*/tokens.json` (plus the default theme's `--color-*` values in `app/globals.css`), converts the HSL values, and computes WCAG contrast ratios for:
+1. **Static token contrast (every theme × mode).** Write a throwaway Node script in your scratchpad (not the repo) that reads each `themes/bundled/*/tokens.json` (plus the default theme's values in `web/src/styles/_theme-defaults.css` and the `--color-*` map in `web/src/styles/theme-tokens.css`), converts the HSL values, and computes WCAG contrast ratios for:
    - every `X` / `XForeground` pair (`primary`, `secondary`, `muted`, `accent`, `destructive`, `card`, `popover`, `success`, `warning`, `info`, `chatUser`, …) — **≥ 4.5:1** (SC 1.4.3);
    - `foreground` and `mutedForeground` on `background`, `card`, `muted` and `popover` — `mutedForeground` is the usual offender;
    - `border` / `input` against `background` and `card`, and `ring` against everything a focused control can sit on — **≥ 3:1** (SC 1.4.11, 2.4.7);
@@ -32,7 +32,7 @@ A step brief for [/release-checklist](../commands/release-checklist.md). The coo
    - Dialogs move focus in on open and return it on close; `Esc` closes them.
 4. **Semantics and assistive tech.** Grep and inspect (`read_page` gives the accessibility tree):
    - icon-only buttons and links have an accessible name (`aria-label`/`title`/visually-hidden text) — SC 4.1.2; names should say plainly what the control does (a little period flavour is fine; obscurity is not);
-   - `<img>` has meaningful `alt` (or `alt=""` when decorative) — SC 1.1.1. Don't swap `<img>` for `<Image>` (deliberate, per CLAUDE.md);
+   - `<img>` has meaningful `alt` (or `alt=""` when decorative) — SC 1.1.1;
    - form fields have associated labels and errors are announced (1.3.1, 3.3.1, 3.3.2);
    - one `h1` per page, sane heading order, landmarks (`main`, `nav`) present (1.3.1, 2.4.6);
    - toasts, streaming status and "saved" notices are in an `aria-live` region (4.1.3);
@@ -41,7 +41,7 @@ A step brief for [/release-checklist](../commands/release-checklist.md). The coo
 6. **Motion and modes.** Animations and transitions respect `prefers-reduced-motion` (2.3.3 is AAA, but honour it — the app already does in places; check new animation does too); auto-moving content (story backgrounds, spinners that never stop) can be paused or is brief (2.2.2). Note behaviour under `forced-colors: active` (Windows High Contrast) — mask-based icons and custom-drawn controls tend to disappear there; flag rather than fix unless trivial.
 7. **Fix what you can, in the right layer.**
    - A token that fails contrast → fix it in that theme's `tokens.json` (both modes as needed), and bump the theme's `version` in its `theme.json`.
-   - A rule in `app/styles/qt-components/*` → fix it there and run `npm run generate:theme-styled-by` so Calliope's styled-by table follows (lint fails if it is stale). Check the specimen gallery (the Atelier's **Open the gallery**) for the element, so the fix is seen where theme authors look.
+   - A rule in `web/src/styles/qt-components/*` → fix it there and run `npm run generate:theme-styled-by` so Calliope's styled-by table follows (lint fails if it is stale). Check the specimen gallery (the Atelier's **Open the gallery**) for the element, so the fix is seen where theme authors look.
    - A component problem (missing label, focus trap, colour-only state) → fix the component; new styling goes through a `qt-*` utility, never raw Tailwind. `npm run lint` catches undefined or variant-prefixed `qt-*` classes.
    - Anything large or design-heavy (a palette rework, a new focus-ring treatment across the app) → flag it for the human rather than redesigning a theme on your own.
    - User-visible changes get a `help/*.md` update (likely `help/themes.md` or `help/appearance-settings.md`) and a CHANGELOG entry (plain voice).

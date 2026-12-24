@@ -7,7 +7,7 @@ Guidance for Claude Code in this repository. This file is loaded on every turn, 
 Quilltap is a self-hosted AI workspace for writers, worldbuilders and roleplayers: characters with real personalities and memory, projects with persistent files, any LLM provider. One user per instance; there is no login.
 
 - **What exists:** [README](README.md), [docs/FEATURES.md](docs/FEATURES.md). **Roadmap and specs:** `enhancement` issues and `docs/developer/features/` (finished work in `complete/`).
-- **Stack:** our own Node server built and served by Vite (`vite.config.mts`) + the Angular app in `web/`, the default UI (`QUILLTAP_UI=react` serves the old one, React on Next.js 16, until the 5.0 cutover deletes it) + TypeScript, npm, Jest, TanStack Query; encrypted SQLite through `better-sqlite3`; local-filesystem storage; background jobs in a forked child process. Details: [platform.md](docs/developer/rules/platform.md).
+- **Stack:** our own Node server built and served by Vite (`vite.config.mts`) + the Angular app in `web/` + TypeScript, npm, Jest (Vitest for the Angular app), TanStack Query; encrypted SQLite through `better-sqlite3`; local-filesystem storage; background jobs in a forked child process. Details: [platform.md](docs/developer/rules/platform.md).
 
 ## Rules for every task
 
@@ -20,9 +20,6 @@ The project is **"Quilltap"** (quill + tap), **never** "Quilttap" (quilt + tap).
 - **User-facing** writing (UI, prompts, migration loading-screen labels) is in the style of *steampunk + Roaring 20s + Great Gatsby + Wodehouse + Lemony Snicket*.
 - **Two exceptions, both plain modern American English with no house voice:** `docs/CHANGELOG.md` (terse and direct) and the help pages in `help/*.md` (clear, accurate user documentation written for someone new to AI chat — [rules](docs/developer/rules/help-docs.md)).
 
-### The React freeze (5.0 port)
-
-Until cutover, the React UI (`components/`, `hooks/`, `lib/hooks/` and `app/`) takes fixes only, never a new UI feature; a server feature ships its UI in Angular only. Every change there adds a row to the [React drift list](docs/developer/features/v5-0-runbook.md#9-the-react-drift-list) in the same commit, and `npm run lint` fails without it. [Details](docs/developer/rules/frontend.md#the-react-freeze-50-port).
 
 ### The human's instances stay out of the repo
 
@@ -78,9 +75,9 @@ The code is built on chokepoints: for most decisions there is one function allow
 | Wardrobe, Inventory, Atlas, scenarios | [item-families.md](docs/developer/rules/item-families.md) |
 | API routes, request origin, served bytes, paths, server-side fetches | [api-and-security.md](docs/developer/rules/api-and-security.md) · [API.md](docs/developer/API.md) |
 | Schema, migrations, background jobs, realtime, search, search and replace, import / export | [data-and-jobs.md](docs/developer/rules/data-and-jobs.md) · [DDL.md](docs/developer/DDL.md) · [BACKGROUND_JOBS_CHILD.md](docs/developer/BACKGROUND_JOBS_CHILD.md) |
-| Client data fetching, modals, settings cards, accessibility | [frontend.md](docs/developer/rules/frontend.md) |
-| Themes, CSS classes, CSS variables, `app/styles/` | [themes.md](docs/developer/rules/themes.md) |
-| Dependencies, native modules, builds, Next.js conventions, server layers (the layer map and ratchet), the runtime role (am I the job child), process-wide state (`processSingleton`), start-up phases (`lib/startup/phases/`) | [platform.md](docs/developer/rules/platform.md) |
+| The Angular app (`web/`): data fetching, tab views, modals, settings cards, the editor, accessibility | [frontend.md](docs/developer/rules/frontend.md) |
+| Themes, CSS classes, CSS variables, `web/src/styles/` | [themes.md](docs/developer/rules/themes.md) |
+| Dependencies, native modules, builds, the server (`server/`), server layers (the layer map and ratchet), the runtime role (am I the job child), process-wide state (`processSingleton`), start-up phases (`lib/startup/phases/`) | [platform.md](docs/developer/rules/platform.md) |
 | Help pages (`help/*.md`) | [help-docs.md](docs/developer/rules/help-docs.md) |
 | Tests | [TESTING_GUIDE.md](docs/developer/TESTING_GUIDE.md) |
 
@@ -90,8 +87,8 @@ The code is built on chokepoints: for most decisions there is one function allow
 - **API:** new routes only under `/api/v1/` (a `route.ts` under `server/routes/v1/`; then `npm run generate:route-table`), with `?action=` dispatch through the middleware — never read `?action=` by hand.
 - **Data/schema changes:** check exports, the export schema, backups and `migrations/`, and keep [DDL.md](docs/developer/DDL.md) current.
 - **Job handlers run in a forked child; the parent is the only DB writer.** In a handler, writes are buffered — never assume read-your-writes.
-- **UI:** style with `qt-*` classes rather than new Tailwind classes; a modal is `BaseModal`; keep `<img>` (don't swap in Next.js `<Image>`); server state goes through TanStack Query and the `queryKeys` factory.
-- **Next.js 16 renders the React pages only** (`QUILLTAP_UI=react`): App Router only; every request goes through `server/main.ts` → `handleRequest` (`server/app.ts`), which holds the origin gate, routes `/api/**` to `server/routes/` and sets the security headers, so there is no `middleware.ts` or `proxy.ts`; `cookies()`, `headers()`, `params` and `searchParams` are async.
+- **UI:** Angular 22, standalone components with signals and inline templates (no `styles`, no `templateUrl`); style with `qt-*` classes rather than new Tailwind classes; a modal is `<qt-modal>` (`web/src/app/ui/modal.ts`); server state goes through TanStack Query and the `queryKeys` factory; `lib/` is imported, never copied.
+- **Server:** every request goes through `server/main.ts` → `handleRequest` (`server/app.ts`), which holds the origin gate, routes `/api/**` to `server/routes/`, serves the Angular app for everything else and sets the security headers. A route handler takes a web-standard `Request` and answers a `Response`; its `params` is a Promise.
 - **Principles:** encapsulation, single source of truth (prefer inheritance over duplication), SRP, DRY, KISS, YAGNI.
 
 ### Working environment

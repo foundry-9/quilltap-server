@@ -12,15 +12,15 @@ A step brief for [/release-checklist](../commands/release-checklist.md). The coo
    ```
    `knip` reports unused files, exports, dependencies, and types. Treat its output as **candidates**, not gospel — it has false positives here.
 2. For each candidate, verify it's truly unused:
-   - Dynamic imports, plugin entry points, migration scripts, CLI subcommands, theme specimens (`components/theme-specimens/specimens/`), and anything referenced only by string/config can look dead but aren't.
+   - Dynamic imports, plugin entry points, migration scripts, CLI subcommands, theme specimens (`web/src/app/surfaces/theme-specimens/`), and anything referenced only by string/config can look dead but aren't.
    - Confirm with a real search:
      ```bash
-     grep -rn "theSymbolName" lib app packages plugins migrations --include='*.ts' --include='*.tsx'
+     grep -rn "theSymbolName" lib server web packages plugins migrations scripts --include='*.ts'
      ```
 3. Find stubs and `TODO` code added since the last release (the whole tree with `--whole-tree`). CLAUDE.md allows none unless agreed in advance:
    ```bash
    LAST_TAG=$(scripts/last-release-tag.sh)  # rel/X.Y.Z on main-line branches, X.Y.Z on bugfix; never a dev tag
-   git diff "${LAST_TAG}"..HEAD -- '*.ts' '*.tsx' ':(exclude)__tests__' \
+   git diff "${LAST_TAG}"..HEAD -- '*.ts' ':(exclude)__tests__' \
      | grep -nE "^\+.*(TODO|FIXME|XXX|HACK|not (yet )?implemented|placeholder|stub)"
    ```
    Read each hit. A stub is code that pretends to work: a function that returns a fixed value, throws "not implemented", or skips the job its name promises. A comment that only uses one of these words is not one.
