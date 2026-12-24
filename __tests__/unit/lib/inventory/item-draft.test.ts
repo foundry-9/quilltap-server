@@ -162,6 +162,7 @@ describe('inventoryItemBody', () => {
 
   it('parses the metadata, and refuses anything but a JSON object', () => {
     expect(body({ draft: draft({ metadataText: '{"wards": 2}' }) })?.metadata).toEqual({ wards: 2 })
+    expect(body({ draft: draft({ metadataText: ' \n ' }) })).not.toBeNull()
     for (const metadataText of ['{oops', '[1]', '3', '"words"', 'null']) {
       expect(body({ draft: draft({ metadataText }) })).toBeNull()
     }

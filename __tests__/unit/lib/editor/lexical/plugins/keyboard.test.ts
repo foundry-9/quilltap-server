@@ -19,6 +19,7 @@ import {
   $isParagraphNode,
   $isRangeSelection,
   $setSelection,
+  COMMAND_PRIORITY_LOW,
   KEY_ENTER_COMMAND,
   type LexicalEditor,
   type RangeSelection,
@@ -146,9 +147,23 @@ describe('submit keys', () => {
   it('leaves a command with no event alone', () => {
     const editor = mount()
     seedParagraph(editor, 'hello')
+    const next = jest.fn(() => true)
+    editor.registerCommand(KEY_ENTER_COMMAND, next, COMMAND_PRIORITY_LOW)
     editor.dispatchCommand(KEY_ENTER_COMMAND, null)
     flush(editor)
     expect(onSubmit).not.toHaveBeenCalled()
+    expect(next).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps an Enter it sent from the listeners after it', () => {
+    const editor = mount()
+    seedParagraph(editor, 'hello')
+    const next = jest.fn(() => true)
+    editor.registerCommand(KEY_ENTER_COMMAND, next, COMMAND_PRIORITY_LOW)
+    pressEnter(editor)
+    pressEnter(editor, { ctrlKey: true, shiftKey: true })
+    expect(onSubmit).toHaveBeenCalledTimes(2)
+    expect(next).not.toHaveBeenCalled()
   })
 
   it('stops listening once unregistered', () => {

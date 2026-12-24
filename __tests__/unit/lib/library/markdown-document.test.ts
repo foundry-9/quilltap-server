@@ -10,6 +10,7 @@ describe('parseFrontmatter', () => {
         '---',
         'title: "A: Tale"',
         "by: 'Ida'",
+        "half: 'tis",
         'tags: [sea, "salt", \'sky\']',
         'draft: true',
         'done: false',
@@ -27,6 +28,7 @@ describe('parseFrontmatter', () => {
     expect(data).toEqual({
       title: 'A: Tale',
       by: 'Ida',
+      half: "'tis",
       tags: ['sea', 'salt', 'sky'],
       draft: true,
       done: false,

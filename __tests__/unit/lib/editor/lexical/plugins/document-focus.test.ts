@@ -237,7 +237,12 @@ describe('the highlight', () => {
     expect(overlays()[0].style.backgroundColor).toBe('rgb(1, 2, 3)')
   })
 
-  it('draws nothing over words with no size, but still reports them', () => {
+  it.each([
+    ['no size', 0, 0],
+    ['no height', 50, 0],
+    ['no width', 0, 10],
+  ])('draws nothing over words with %s, but still reports them', (_what, width, height) => {
+    Range.prototype.getBoundingClientRect = () => rect(1107, width, height)
     run({ highlight: 'lamp' })
     jest.advanceTimersByTime(700)
     expect(overlays()).toHaveLength(0)
