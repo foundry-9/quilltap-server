@@ -311,6 +311,26 @@ describe('restoring', () => {
     expect(bed.closed).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps focus while it works, so Escape closes the summary; a failed one may be tried again (#854)', async () => {
+    let answer: () => unknown = () => jsonResponse({ error: 'The vault door stuck' }, 500);
+    const bed = start({ [RESTORE]: () => answer() });
+    await toMode(bed);
+    button('Start Restore').focus();
+    button('Start Restore').click();
+    await bed.until(() => expect(words()).toContain('The vault door stuck'));
+    expect(document.activeElement).toBe(dialog());
+    answer = () => ({ summary: SUMMARY });
+    button('Start Restore').focus();
+    button('Start Restore').click();
+    await bed.until(() => expect(words()).toContain('Backup restored successfully!'));
+    // The same upload, not sent again.
+    expect(restores(bed.asked).map((one) => (one as { uploadId: string }).uploadId)).toEqual(['upload-1', 'upload-1']);
+    expect(FakeUpload.made).toHaveLength(1);
+    expect(document.activeElement).toBe(dialog());
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(bed.closed).toHaveBeenCalledTimes(1);
+  });
+
   it('a restore refused comes back to the choice with the reason, and closing then loads nothing again', async () => {
     const bed = start({ [RESTORE]: () => jsonResponse({ error: 'Upload not found or expired' }, 400) });
     await toMode(bed);

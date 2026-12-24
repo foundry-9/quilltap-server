@@ -62,12 +62,13 @@ const INITIAL_STATE: ImportState = {
     >
       @switch (state().step) {
         @case ('file') {
-          <qt-import-file-step [selectedFile]="state().selectedFile" (chosen)="chooseFile($event)" />
+          <qt-import-file-step [selectedFile]="state().selectedFile" [error]="state().error" (chosen)="chooseFile($event)" />
         }
         @case ('preview') {
           <qt-import-preview-step
             [loading]="state().loadingPreview"
             [preview]="state().preview"
+            [error]="state().error"
             [selectedIds]="state().selectedEntityIds"
             (toggled)="toggle($event.kind, $event.id)"
           />
@@ -120,13 +121,15 @@ export class ImportDialog {
   });
   protected readonly hasMemories = computed(() => previewHasMemories(this.state().preview));
 
-  protected readonly primary = computed<WizardPrimaryAction>(() => {
+  protected readonly primary = computed<WizardPrimaryAction | null>(() => {
     const { exportData, importing, loadingPreview, preview, step } = this.state();
     if (step === 'options') {
       return importing
         ? { label: 'Importing...', disabled: true, spinner: 'w-6 h-6', guarded: true }
         : { label: 'Import', guarded: true };
     }
+    // A failed or finished import goes no further: a failure goes Back to the options.
+    if (step === 'error' || step === 'complete') return null;
     if (loadingPreview) return { label: 'Loading...', disabled: true, spinner: 'w-6 h-6' };
     return { label: 'Next', disabled: (step === 'file' && !exportData) || (step === 'preview' && !preview) };
   });
@@ -141,7 +144,7 @@ export class ImportDialog {
     } catch (error) {
       const message = getErrorMessage(error);
       console.error('Failed to parse import file', { context: 'import-dialog', error: message });
-      if (read === this.fileRead) this.dialog.setField('error', message);
+      if (read === this.fileRead) this.dialog.setField('error', `"${file.name}" was turned away at the door. ${message}`);
     }
   }
 

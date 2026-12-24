@@ -141,6 +141,7 @@ test('a kind without memories is exported from the second step, and a failure sa
   await expect(dialog.getByRole('heading', { name: 'Export Failed' })).toBeVisible();
   await expect(dialog).toContainText('The binder is out');
   await expect(dialog).toContainText('Step 3 of 4');
+  await expect(dialog.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
   await page.unroute('**/api/v1/system/tools?action=export');
 
   await press(dialog, 'Back');
@@ -324,6 +325,7 @@ test.describe('an import is what was shown and confirmed', () => {
     await page.route('**/api/v1/system/tools?action=import-preview', (route) => route.fulfill({ status: 500, json: { error: 'No light' } }));
     await press(dialog, 'Next');
     await expect(dialog).toContainText('Step 2 of 5');
+    await expect(dialog).toContainText('No light');
     await expect(dialog.getByRole('checkbox')).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
     await press(dialog, 'Cancel');

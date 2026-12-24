@@ -43,13 +43,12 @@ let nextDialogId = 0;
   host: { class: 'contents' },
   template: `
     @let now = state();
-    <!-- The passphrase is not guarded: a stray click closes the dialog unasked. -->
     <qt-modal
       [title]="title()"
       [busy]="now.step === 'importing'"
       maxWidth="lg"
       dialogClass="!max-h-[80cqh]"
-      [dirty]="false"
+      [dirty]="typed()"
       (closed)="closed.emit()"
     >
       @if (now.error) {
@@ -198,6 +197,11 @@ export class ImportKeysDialog {
   protected readonly id = `qt-import-keys-${++nextDialogId}`;
   protected readonly duplicateOptions = DUPLICATE_OPTIONS;
   protected readonly state = signal<ImportState>(INITIAL_IMPORT_STATE);
+  /** A passphrase is typed, and the keys it opens are not yet imported. */
+  protected readonly typed = computed(() => {
+    const { step, passphrase } = this.state();
+    return (step === 'passphrase' || step === 'preview') && passphrase !== '';
+  });
   protected readonly title = computed(() => importStepTitle(this.state().step));
 
   protected readonly fileLine = computed(() => {

@@ -68,7 +68,7 @@ describe('qt-sortable-list', () => {
     expect(said()).toBe('');
     pointer('pointermove', document, 80);
     await settle(fixture);
-    expect(item('a').getAttribute('aria-pressed')).toBe('true');
+    expect(handle('a').getAttribute('aria-pressed')).toBe('true');
     expect(item('a').style.transform).toBe('translate3d(0px, 60px, 0px)');
     expect(item('b').style.transform).toBe(`translate3d(0px, ${-STRIDE}px, 0px)`);
     expect(item('c').style.transform).toBe('');
@@ -94,7 +94,11 @@ describe('qt-sortable-list', () => {
 
   it('is worked from the keyboard, and says each step', async () => {
     const { host, handle, said, key, element, item } = render();
-    expect(item('a').getAttribute('aria-describedby')).toBe(element.querySelector('[hidden]')!.id);
+    expect(handle('a').getAttribute('aria-describedby')).toBe(element.querySelector('[hidden]')!.id);
+    expect(handle('a').getAttribute('aria-roledescription')).toBe('sortable');
+    // The item is not a button around its handle (#854).
+    expect(item('a').hasAttribute('role')).toBe(false);
+    expect(item('a').hasAttribute('tabindex')).toBe(false);
     expect((await key('Space', handle('a'))).defaultPrevented).toBe(true);
     expect(said()).toBe('Draggable item a was moved over droppable area a.');
     await key('ArrowUp');

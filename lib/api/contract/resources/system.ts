@@ -102,7 +102,7 @@ export const system = defineResource({
     },
     '/api/v1/system/restore': {
       POST: {
-        default: destructive('Restore an uploaded backup, replacing this instance\'s data or as a new account; removes the upload', { input: RestoreSchema }),
+        default: destructive('Restore an uploaded backup, replacing this instance\'s data or as a new account; removes the upload once it succeeds', { input: RestoreSchema }),
         actions: {
           upload: write('Upload a backup zip as a raw binary body and hold it an hour for preview and restore'),
           preview: read('Preview what an uploaded backup holds', { input: RestorePreviewSchema }),

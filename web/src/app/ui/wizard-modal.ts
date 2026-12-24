@@ -2,7 +2,6 @@ import {
   ChangeDetectionStrategy,
   Component,
   Directive,
-  ElementRef,
   afterRenderEffect,
   computed,
   contentChild,
@@ -11,6 +10,7 @@ import {
   viewChild,
 } from '@angular/core';
 
+import { windowContainer } from './dialog-layer';
 import { Modal, ModalFooter, ModalTitleIcon, type ModalSize } from './modal';
 import { Spinner } from './spinner';
 
@@ -29,6 +29,12 @@ export interface WizardPrimaryAction {
    * second Enter. The second half of a double click does nothing.
    */
   guarded?: boolean;
+}
+
+/** Whether what held focus in `dialog` can no longer answer a key: it was removed, or disabled. */
+function focusIsLost(dialog: HTMLElement): boolean {
+  const active = document.activeElement;
+  return !active || active === windowContainer() || (dialog.contains(active) && active.matches(':disabled'));
 }
 
 /** Replaces the wizard's whole standard footer: `<ng-container qtWizardFooter>…</ng-container>`. */
@@ -94,7 +100,6 @@ export class WizardFooter {}
               <!-- Tracked by the guard, so a guarded action never takes over the button before it. -->
               @for (action of forward(); track action.guarded ?? false) {
                 <button
-                  #forwardButton
                   type="button"
                   class="qt-button qt-button-primary"
                   [disabled]="action.disabled ?? false"
@@ -173,18 +178,25 @@ export class WizardModal {
     const action = this.primary();
     return action ? [action] : [];
   });
-  private readonly forwardButton = viewChild<ElementRef<HTMLElement>>('forwardButton');
+  private readonly modal = viewChild.required(Modal);
 
   constructor() {
-    // The button a guarded action replaced took the focus with it: give it to the dialog.
-    let guarded = false;
+    // A button that is pressed and then hidden, replaced or disabled takes the
+    // focus with it, and with focus nowhere Escape reaches no dialog: give it
+    // to the dialog. Not as the dialog opens; its shell sees to that.
+    let drawn = false;
     afterRenderEffect(() => {
-      const button = this.forwardButton()?.nativeElement;
-      const now = this.primary()?.guarded ?? false;
-      const arrived = now && !guarded;
-      guarded = now;
-      if (!arrived || !button) return;
-      if (!document.querySelector(':focus')) button.closest<HTMLElement>('[data-qt-modal]')?.focus();
+      this.primary();
+      this.hideActions();
+      this.done();
+      this.busy();
+      this.backDisabled();
+      const dialog = this.open()
+        ? document.getElementById(this.modal().titleId)?.closest<HTMLElement>('[data-qt-modal]')
+        : null;
+      const opening = !drawn;
+      drawn = !!dialog;
+      if (dialog && !opening && focusIsLost(dialog)) dialog.focus();
     });
   }
 

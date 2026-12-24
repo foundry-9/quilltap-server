@@ -1223,7 +1223,7 @@ Restore is upload-then-reference, which avoids a multipart body limit, a second 
 
 - `POST /api/v1/system/restore?action=upload` takes the zip as a raw body (`Content-Type: application/octet-stream`), not multipart, and streams it to a temp file. It answers `{ uploadId, size }`; `400` with no body, `500` if the file could not be written (the partial file is removed). Uploads unused for an hour are discarded on the next request to this route, and they live in process memory, so a restart forgets them.
 - `?action=preview` answers `{ preview }`, a `RestoreSummary` (`lib/backup/types.ts`) counted from the backup and kept for the restore. `npmPluginNames` lists plugins the backup holds, which a restore never installs; `userInstalledThemes` is always 0 in a preview. An unknown or expired `uploadId` is `400` (`"Upload not found or expired"`); an unreadable zip is `500`.
-- `POST /api/v1/system/restore` with no action restores; an unknown `?action=` is a `400`, never a restore. The summary's `embeddingProfilesNeedingKey` names the embedding profiles that need an API key and have none once the restore is done (a backup leaves keys out); their embedding jobs are held until a key is saved (#648). `keepArchivedCharacterBundles` (default `true`, replace mode only) spares archived-character `.qtap` bundles (`files/<id>/` with their `bundle.json` sidecars) from the wipe; their tombstone character rows are still replaced, so a spared bundle is importable, not rehydratable. The temp upload is deleted when the restore ends, success or not, so a retry needs a new upload.
+- `POST /api/v1/system/restore` with no action restores; an unknown `?action=` is a `400`, never a restore. The summary's `embeddingProfilesNeedingKey` names the embedding profiles that need an API key and have none once the restore is done (a backup leaves keys out); their embedding jobs are held until a key is saved (#648). `keepArchivedCharacterBundles` (default `true`, replace mode only) spares archived-character `.qtap` bundles (`files/<id>/` with their `bundle.json` sidecars) from the wipe; their tombstone character rows are still replaced, so a spared bundle is importable, not rehydratable. The temp upload is deleted when the restore succeeds. After a failure it is kept for another hour, so the same `uploadId` can be tried again; a lock deletes it.
 
 #### Data directory
 
@@ -1524,7 +1524,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `070e4d12f969182bf2fabc37b0a34a4aa71d3fd7b4af13a1f6c88e74635bc062`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `260716e33a3e342272ac4a9d7ae51760757993363b947e9bff4e4820fff09e76`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -3802,7 +3802,7 @@ The server itself: start-up, unlock, backup and restore, background jobs, plugin
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| POST | — | destructive | Restore an uploaded backup, replacing this instance's data or as a new account; removes the upload |  | json |
+| POST | — | destructive | Restore an uploaded backup, replacing this instance's data or as a new account; removes the upload once it succeeds |  | json |
 | POST | `preview` | read | Preview what an uploaded backup holds |  | json |
 | POST | `upload` | write | Upload a backup zip as a raw binary body and hold it an hour for preview and restore |  | json |
 

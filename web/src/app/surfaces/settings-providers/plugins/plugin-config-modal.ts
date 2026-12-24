@@ -30,8 +30,7 @@ const NO_FIELDS: ConfigField[] = [];
   imports: [ErrorAlert, FormActions, Modal, ModalFooter, NumberText],
   host: { class: 'contents' },
   template: `
-    <!-- The form is not guarded: a stray click closes it unasked. -->
-    <qt-modal [title]="pluginTitle() + ' Settings'" maxWidth="lg" [dirty]="false" (closed)="closed.emit()">
+    <qt-modal [title]="pluginTitle() + ' Settings'" maxWidth="lg" [dirty]="draft.dirty()" (closed)="closed.emit()">
       @if (query.isLoading()) {
         <div class="qt-loading-state">
           <div class="flex items-center gap-3">
@@ -158,7 +157,7 @@ export class PluginConfigModal {
   }));
 
   /** The form drafts the stored config; a refetch never overwrites an edit. */
-  private readonly draft = draftOf<Record<string, unknown>>(() => this.query.data()?.config ?? NO_CONFIG);
+  protected readonly draft = draftOf<Record<string, unknown>>(() => this.query.data()?.config ?? NO_CONFIG);
   protected readonly error = signal<string | null>(null);
 
   protected readonly fields = computed(() =>
@@ -178,7 +177,7 @@ export class PluginConfigModal {
   constructor() {
     effect(() => {
       const error = this.query.error();
-      if (error) this.error.set(error.message || 'Failed to load configuration');
+      if (error) this.error.set(apiErrorMessage(error, 'Failed to load configuration'));
     });
   }
 

@@ -140,7 +140,7 @@ Check that the computer has free disk space, wait for running tasks to finish an
 Images and uploaded files make up most of the size. Try a compact backup, or delete files you no longer need.
 
 **The restore failed or the file was refused.**
-Check that the file is a Quilltap backup `.zip` and is not damaged or only partly downloaded. A file that Quilltap does not recognize as a backup is refused at the preview step. A `.qtap` file is a different thing. Use Import Data for that.
+Check that the file is a Quilltap backup `.zip` and is not damaged or only partly downloaded. A file that Quilltap does not recognize as a backup is refused at the preview step. A `.qtap` file is a different thing. Use Import Data for that. If the restore itself failed, you can click **Start Restore** again without choosing the file again. Quilltap keeps the uploaded file for an hour after a failed try. If the message says "Upload not found or expired", click **Back** until you reach the first step, then click **Next** to send the file again.
 
 **Characters or chats are missing after a restore.**
 Look at the warnings in the restore summary. If you used **Import as New Data**, the items are added as new copies rather than replacing existing ones.

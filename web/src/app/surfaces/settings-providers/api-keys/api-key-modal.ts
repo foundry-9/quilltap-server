@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, linkedSignal, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
 import { fetchJson } from '@/lib/fetch-helpers';
 import { toKeyProviderOptions, type KeyProviderRow, type ProfileAssociation, type ProviderOption } from '@/lib/ui/api-keys';
@@ -9,6 +9,7 @@ import { ErrorAlert } from '../../../ui/error-alert';
 import { FormActions } from '../../../ui/form-actions';
 import { Modal, ModalFooter } from '../../../ui/modal';
 import { injectAnnounceAssociations } from '../auto-associate';
+import { profileDraft } from '../profiles/profile-draft';
 
 /** What `POST /api/v1/api-keys` answers, as far as the dialog reads it. */
 interface CreatedKey {
@@ -33,8 +34,7 @@ let nextModalId = 0;
   imports: [ErrorAlert, FormActions, Modal, ModalFooter],
   host: { class: 'contents' },
   template: `
-    <!-- The fields are not guarded: a stray click closes the dialog unasked. -->
-    <qt-modal title="Add New API Key" [dirty]="false" (closed)="closed.emit()">
+    <qt-modal title="Add New API Key" [dirty]="form.dirty()" (closed)="closed.emit()">
       @if (create.error(); as message) {
         <qt-error-alert [message]="message" rootClass="mb-4" />
       }
@@ -50,8 +50,8 @@ let nextModalId = 0;
             placeholder="e.g., My OpenAI Key"
             data-autofocus
             [id]="id + '-label'"
-            [value]="label()"
-            (input)="label.set(labelBox.value)"
+            [value]="form.value().label"
+            (input)="form.setField('label', labelBox.value)"
           />
           <p class="qt-text-xs mt-1">A friendly name to identify this key</p>
         </div>
@@ -64,14 +64,14 @@ let nextModalId = 0;
             class="qt-select"
             [id]="id + '-provider'"
             [disabled]="providers.isPending()"
-            (change)="provider.set(providerBox.value)"
+            (change)="form.setField('provider', providerBox.value)"
           >
             @if (providers.isPending()) {
               <option value="">Loading providers...</option>
             } @else {
-              <option value="" [selected]="!provider()">Select a provider</option>
+              <option value="" [selected]="!form.value().provider">Select a provider</option>
               @for (option of options(); track option.value) {
-                <option [value]="option.value" [selected]="option.value === provider()">{{ option.label }}</option>
+                <option [value]="option.value" [selected]="option.value === form.value().provider">{{ option.label }}</option>
               }
             }
           </select>
@@ -86,8 +86,8 @@ let nextModalId = 0;
             class="qt-input"
             placeholder="Your API key (will be encrypted)"
             [id]="id + '-key'"
-            [value]="apiKey()"
-            (input)="apiKey.set(keyBox.value)"
+            [value]="form.value().apiKey"
+            (input)="form.setField('apiKey', keyBox.value)"
           />
           <p class="qt-text-xs mt-1">Your key is encrypted and never exposed</p>
         </div>
@@ -115,13 +115,13 @@ export class ApiKeyModal {
   protected readonly providers = injectProviders<KeyProviderRow, ProviderOption[]>({ select: toKeyProviderOptions });
   protected readonly options = computed(() => this.providers.data() ?? NO_OPTIONS);
 
-  protected readonly label = signal('');
-  protected readonly provider = linkedSignal(() => this.initialProvider() ?? '');
-  protected readonly apiKey = signal('');
+  /** The key as typed; a provider chosen on the way in is not a change. */
+  protected readonly form = profileDraft(() => ({ label: '', provider: this.initialProvider() ?? '', apiKey: '' }));
   protected readonly create = asyncOperation<CreatedKey>();
-  protected readonly valid = computed(
-    () => !this.providers.isPending() && !!this.label().trim() && !!this.provider() && !!this.apiKey().trim(),
-  );
+  protected readonly valid = computed(() => {
+    const { label, provider, apiKey } = this.form.value();
+    return !this.providers.isPending() && !!label.trim() && !!provider && !!apiKey.trim();
+  });
 
   private readonly announce = injectAnnounceAssociations();
   private readonly invalidate = injectInvalidateProfileLists();
@@ -131,7 +131,7 @@ export class ApiKeyModal {
       const response = await fetchJson<{ apiKey: CreatedKey }>('/api/v1/api-keys', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ label: this.label(), provider: this.provider(), apiKey: this.apiKey() }),
+        body: JSON.stringify(this.form.value()),
       });
       if (!response.ok || !response.data) throw new Error(response.error || 'Failed to create API key');
       return response.data.apiKey;

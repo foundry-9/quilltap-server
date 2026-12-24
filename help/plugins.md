@@ -79,6 +79,8 @@ To keep a plugin off from startup, an administrator can set the `SITE_PLUGINS_DI
 2. Change the fields in the window titled "<plugin name> Settings".
 3. Click **Save**. A message confirms "Configuration saved successfully".
 
+If you press Escape after changing a field, Quilltap asks whether to discard your changes first. A click outside the window does not close it while it holds changes. **Cancel** always closes it without saving.
+
 For a tool plugin, the new settings apply from the next chat reply or tool call, to every tool it offers, whatever those tools are called. Before you save anything, the plugin's tools run with the default values the settings window shows.
 
 Fields that hold secrets, such as the MCP connector's server list (which can contain tokens), are left out of exports and backups. Enter them again on a new instance.

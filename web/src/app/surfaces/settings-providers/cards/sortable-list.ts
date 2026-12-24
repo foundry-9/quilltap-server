@@ -282,16 +282,14 @@ export class SortableList {
   }
 }
 
-/** One item of a `qt-sortable-list`, drawn where the drag puts it. */
+/**
+ * One item of a `qt-sortable-list`, drawn where the drag puts it. It has no
+ * role of its own: the handle is the control, so what else the item holds
+ * (buttons, links) is never inside a button.
+ */
 @Directive({
   selector: '[qtSortableItem]',
   host: {
-    role: 'button',
-    tabindex: '0',
-    'aria-disabled': 'false',
-    'aria-roledescription': 'sortable',
-    '[attr.aria-describedby]': 'list.instructionsId',
-    '[attr.aria-pressed]': 'dragged() ? true : null',
     '[style.transform]': 'transform()',
     '[style.transition]': 'transition()',
     '[style.opacity]': 'dragged() ? 0.5 : null',
@@ -303,7 +301,7 @@ export class SortableItem {
   readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   protected readonly list = inject(SortableList);
 
-  protected readonly dragged = computed(() => this.list.drag()?.id === this.id());
+  readonly dragged = computed(() => this.list.drag()?.id === this.id());
 
   /** The dragged item follows the pointer; the ones it passes make room for it. */
   protected readonly transform = computed(() => {
@@ -320,10 +318,16 @@ export class SortableItem {
   protected readonly transition = computed(() => (this.list.drag() && !this.dragged() ? 'transform 200ms ease' : null));
 }
 
-/** The control that drags its item. */
+/** The control that drags its item, by pointer or keyboard: put it on a `<button>`. */
 @Directive({
   selector: '[qtSortableHandle]',
-  host: { '(pointerdown)': 'list.press($event, item.id())', '(keydown)': 'list.key($event, item.id())' },
+  host: {
+    'aria-roledescription': 'sortable',
+    '[attr.aria-describedby]': 'list.instructionsId',
+    '[attr.aria-pressed]': 'item.dragged() ? true : null',
+    '(pointerdown)': 'list.press($event, item.id())',
+    '(keydown)': 'list.key($event, item.id())',
+  },
 })
 export class SortableHandle {
   protected readonly list = inject(SortableList);

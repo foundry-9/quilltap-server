@@ -79,7 +79,7 @@ async function handlePreview(req: Request): Promise<ApiResponse> {
  * POST /api/v1/system/restore (no action)
  *
  * Accepts JSON body: { uploadId, mode, keepArchivedCharacterBundles? }
- * Performs the restore and cleans up the temp file.
+ * Performs the restore and, once it succeeds, deletes the temp file.
  */
 async function handleRestore(req: Request): Promise<ApiResponse> {
   // A malformed body is the middleware's 400. Replace mode spares
@@ -93,7 +93,7 @@ async function handleRestore(req: Request): Promise<ApiResponse> {
     keepArchivedCharacterBundles,
   });
 
-  // The upload is deleted afterwards, whether or not the restore succeeds.
+  // The upload is deleted once the restore succeeds; after a failure it is kept, so the same id can be tried again.
   const restored = await runStoppable('restore', () => consumeRestoreUpload(uploadId, (zipPath) => restore(zipPath, {
     mode,
     keepArchivedCharacterBundles,

@@ -111,10 +111,13 @@ describe('qt-profile-editor-host', () => {
     });
 
     it('clamps Max Tokens to what the fetched model reports', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      let answering = true;
       const { until, requests } = await openNew('connection', 'OPENAI', {
-        'POST /api/v1/models': {
-          models: ['gpt-3.5-turbo'], modelsWithInfo: [{ id: 'gpt-3.5-turbo', label: 'gpt-3.5-turbo', maxOutputTokens: 8192, contextWindow: 16384 }],
-        },
+        'POST /api/v1/models': () =>
+          answering
+            ? { models: ['gpt-3.5-turbo'], modelsWithInfo: [{ id: 'gpt-3.5-turbo', label: 'gpt-3.5-turbo', maxOutputTokens: 8192, contextWindow: 16384 }] }
+            : new Response(JSON.stringify({ error: 'The line is dead' }), { status: 502 }),
       });
       expect(field<HTMLInputElement>('Max Tokens').max).toBe('128000');
       choose('API Key *', 'key-openai');
@@ -127,6 +130,14 @@ describe('qt-profile-editor-host', () => {
       choose('Model *', 'gpt-3.5-turbo');
       await until(() => expect(field<HTMLInputElement>('Max Tokens').max).toBe('8192'));
       expect(words()).toMatch(/Reported model limit.*8,192/);
+      // A fetch that fails clears what was learned of the models with their list (#854).
+      answering = false;
+      button('Fetch Models').click();
+      await until(() => expect(words()).toContain('The line is dead'));
+      expect(words()).not.toContain('Found 1 models');
+      expect(words()).not.toMatch(/Reported model limit/);
+      expect(field<HTMLInputElement>('Model *').value).toBe('gpt-3.5-turbo');
+      expect(field<HTMLInputElement>('Max Tokens').max).toBe('128000');
       button('Test Message').click();
       await until(() => expect(sent(requests, PROBE)).toHaveLength(2));
       expect(sent(requests, PROBE)[1]).toMatchObject({ provider: 'OPENAI', apiKeyId: 'key-openai', modelName: 'gpt-3.5-turbo' });

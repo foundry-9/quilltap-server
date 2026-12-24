@@ -256,6 +256,23 @@ describe('qt-wizard-modal', () => {
       expect(document.activeElement).toBe(dialog());
     });
 
+    it.each<[string, (host: Host) => void]>([
+      ['hidden', (host) => host.hideActions.set(true)],
+      ['disabled while the work runs', (host) => host.primary.set({ label: 'Importing...', disabled: true })],
+      ['no longer offered', (host) => host.primary.set(null)],
+      ['turned into Close', (host) => host.done.set(true)],
+    ])('focus stays in the dialog when the button pressed is %s, so Escape still reaches it', async (_what, change) => {
+      const { fixture } = mount(Host);
+      fixture.componentInstance.primary.set({ label: 'Next' });
+      await settle(fixture);
+      byText('Next').focus();
+      change(fixture.componentInstance);
+      await settle(fixture);
+      expect(document.activeElement).toBe(dialog());
+      pressKey('Escape', document.activeElement!);
+      expect(fixture.componentInstance.closes()).toBe(1);
+    });
+
     it('leaves focus where it is when it was not on the button replaced', async () => {
       const { fixture } = mount(Host);
       fixture.componentInstance.primary.set({ label: 'Next' });

@@ -307,8 +307,10 @@ test('replacing with the shelf swept takes the archived bundles the backup does 
   await expect(dialog).toContainText('Backup restored successfully!');
   expect(sent.at(-1)!.said).toMatchObject({ mode: 'replace', keepArchivedCharacterBundles: false });
 
-  // Escape is another way out of a finished restore, and loads the page again too (#333).
-  await closeAndReload(page, () => dialog.press('Escape'));
+  // Escape is another way out of a finished restore, and loads the page again too (#333). It is pressed
+  // where focus is: the dialog keeps it when the button that began the restore goes (#854).
+  await expect(dialog).toBeFocused();
+  await closeAndReload(page, () => page.keyboard.press('Escape'));
   expect(await holdings(instance)).toEqual(backedUp);
 });
 

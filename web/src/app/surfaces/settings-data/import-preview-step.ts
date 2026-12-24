@@ -5,6 +5,7 @@ import { toExportEntityType } from '@/lib/ui/import-export/preview';
 import { ENTITY_TYPE_LABELS, type ImportPreviewUI } from '@/lib/ui/import-export/types';
 
 import { Spinner } from '../../ui/spinner';
+import { ErrorBox } from './error-box';
 
 /** One thing an import file holds, as the server lists it. */
 interface PreviewEntity {
@@ -22,11 +23,13 @@ interface PreviewEntity {
 @Component({
   selector: 'qt-import-preview-step',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Spinner],
+  imports: [ErrorBox, Spinner],
   host: { class: 'contents' },
   template: `
     @if (loading()) {
       <div class="flex justify-center py-8"><qt-spinner svgClass="w-6 h-6" /></div>
+    } @else if (error(); as message) {
+      <qt-data-error-box [message]="message" />
     } @else if (preview(); as shown) {
       <div class="space-y-4">
         <div class="p-4 qt-bg-muted/50 rounded-lg space-y-2">
@@ -88,6 +91,8 @@ interface PreviewEntity {
 export class ImportPreviewStep {
   readonly loading = input.required<boolean>();
   readonly preview = input.required<ImportPreviewUI | null>();
+  /** Why the file's contents could not be shown. */
+  readonly error = input.required<string | null>();
   readonly selectedIds = input.required<Record<string, string[]>>();
   readonly toggled = output<{ kind: string; id: string }>();
 
