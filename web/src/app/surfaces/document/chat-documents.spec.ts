@@ -407,8 +407,11 @@ describe('what the server says is open', () => {
     shelf.open = [{ id: 'doc:a.md', filePath: 'a.md', scope: 'project', displayTitle: 'a.md' }];
     window.dispatchEvent(new CustomEvent('qtap-document-opened', { detail: { chatId: 'another', chatDocumentId: 'x' } }));
     expect(shelf.calls).toEqual([]);
-    window.dispatchEvent(new CustomEvent('qtap-document-opened', { detail: { chatId: 'chat-1', chatDocumentId: 'doc:a.md' } }));
+    expect(docs.documentMode()).toBe('normal');
+    window.dispatchEvent(new CustomEvent('qtap-document-opened', { detail: { chatId: 'chat-1', chatDocumentId: 'doc:a.md', mode: 'split' } }));
     await vi.waitFor(() => expect(docs.activeDocument()?.content).toBe('one'));
+    // Without waiting for the chat to be read again.
+    await vi.waitFor(() => expect(docs.documentMode()).toBe('split'));
   });
 });
 

@@ -46,7 +46,7 @@ describe('openDocumentInChat', () => {
       { chatId: 'c-1', chatDocumentId: 'doc-9', displayTitle: 'Harbour notes' },
       { focus: true, parentTabId: 'salon-1' },
     )
-    expect(heard).toEqual([{ chatId: 'c-1', chatDocumentId: 'doc-9' }])
+    expect(heard).toEqual([{ chatId: 'c-1', chatDocumentId: 'doc-9', mode: 'split' }])
   })
 
   it('sends the store and the mode asked for, and works with no workspace', async () => {

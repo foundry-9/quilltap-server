@@ -132,7 +132,7 @@ describe('injectOpenDocumentFromSearch', () => {
     expect(inChat.open).toHaveBeenCalledWith(
       'chat-9',
       { filePath: 'notes/Harbour notes.md', scope: 'document_store', mountPoint: 'store-1', mode: 'split' },
-      { openTab, parentTabId: 'salon-tab' },
+      { parentTabId: 'salon-tab' },
     );
   });
 

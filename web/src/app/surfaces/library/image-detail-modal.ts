@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
+import { QueryClient } from '@tanstack/angular-query';
 
 import type { CharacterPhotoSavedResponse } from '@/lib/api/contract/responses/characters';
 import { copyImageToClipboard } from '@/lib/clipboard-utils';
@@ -6,6 +7,7 @@ import { downloadFetchedFile } from '@/lib/download-utils';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { Character, CharacterGalleryLink, ImageData } from '@/lib/library/pictures';
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
+import { queryKeys } from '@/lib/query/keys';
 
 import { injectCharactersList } from '../../data/characters-list';
 import { DialogFocus } from '../../ui/dialog-focus';
@@ -83,7 +85,7 @@ function withMember(set: ReadonlySet<string>, id: string, member: boolean): Read
               <div class="mt-2 flex justify-center"><qt-uncensored-badge [moderation]="moderation" /></div>
             }
             <qt-image-albums-panel
-              [imageId]="image().id"
+              [imageId]="linkId()"
               [characters]="characters()"
               [loading]="charactersQuery.isLoading() || loadingLinks()"
               [links]="links()"
@@ -115,6 +117,7 @@ export class ImageDetailModal {
 
   protected readonly share = inject(ShareService);
   private readonly toasts = inject(ToastService);
+  private readonly queryClient = inject(QueryClient);
   private readonly deletes = inject(StoredFileDelete);
 
   protected readonly charactersQuery = injectCharactersList<Character>(undefined, () => ({ enabled: this.open() }));
@@ -133,7 +136,7 @@ export class ImageDetailModal {
     return path.startsWith('/') ? path : `/${path}`;
   });
   /** The picture as a stored file: its link id where the viewer was given one, else its id (#260). */
-  private readonly linkId = computed(() => this.image().linkId ?? this.image().id);
+  protected readonly linkId = computed(() => this.image().linkId ?? this.image().id);
 
   constructor() {
     effect((onCleanup) => {
@@ -219,6 +222,8 @@ export class ImageDetailModal {
       });
       this.toasts.success('Set as avatar for character');
       this.avatarSet.emit();
+      // The mark is read from the character list; the button waits for it.
+      await this.queryClient.invalidateQueries({ queryKey: queryKeys.characters.lists });
     } catch (error) {
       const message = apiErrorMessage(error, 'Failed to set avatar');
       console.error('Set avatar failed', { characterId, error: message });

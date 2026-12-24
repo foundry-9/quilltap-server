@@ -113,10 +113,12 @@ export class ChatDocuments {
 
     // A document opened in this chat from somewhere else: a qtap:// link, the search.
     const onOpened = (event: Event) => {
-      const detail = (event as CustomEvent<{ chatId?: string; chatDocumentId?: string } | null>).detail;
+      const detail = (event as CustomEvent<{ chatId?: string; chatDocumentId?: string; mode?: DocumentMode } | null>).detail;
       if (!detail || detail.chatId !== source.chatId()) return;
       void this.reconcile().then(() => {
         if (detail.chatDocumentId) this.focused.set(detail.chatDocumentId);
+        // The server set the chat's mode with the open; the chat has not been read again yet.
+        if (this.entries().length > 0) this.mode.set(detail.mode ?? 'split');
       });
     };
     window.addEventListener('qtap-document-opened', onOpened);

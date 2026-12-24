@@ -139,6 +139,10 @@ test("a document a character's line links to opens in the chat", async ({ page, 
   // In a tab of its own, one only, and it is the chat's: a character may read what is written there.
   await expect(shown(page)).toHaveText('As it was.');
   await expect(page.getByRole('tab', { name: /ledger/ })).toHaveCount(1);
+  // Opposite the chat, whose own button says at once that a document is open (#853).
+  await button(page, 'Tools').click();
+  await expect(button(page, 'Open another document')).toBeVisible();
+  await page.getByRole('dialog', { name: 'Tools' }).getByRole('button', { name: 'Close', exact: true }).click();
   await typeAtEnd(page, ' And more.');
   await leaveEditor(page);
   await expect.poll(() => readFile(instance, store, 'ledger.md')).toBe('As it was. And more.');

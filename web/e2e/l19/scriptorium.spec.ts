@@ -61,8 +61,9 @@ test('a store is made, its files are read, and it is renamed', async ({ page, in
     await viewer.getByRole('button', { name: 'Next page' }).click();
     await expect(viewer.getByText('2 / 2')).toBeVisible();
     await expect(viewer.getByRole('button', { name: 'Next page' })).toBeDisabled();
-    // Not Escape: the button that held focus is now off, so focus is nowhere, and nothing answers Escape (divergences.md).
-    await viewer.getByRole('button', exact('Close')).last().click();
+    // The button that held focus is now off: its opposite has it, so Escape still answers (#853).
+    await expect(viewer.getByRole('button', { name: 'Previous page' })).toBeFocused();
+    await page.keyboard.press('Escape');
     await expect(viewer).toBeHidden();
   });
 
@@ -124,7 +125,7 @@ test("a folder's store is found by walking the disk, converted, and written out 
     // The scan a new store starts by itself holds the buttons until it is done.
     await expect(card.getByRole('button', { name: 'Scan' })).toBeEnabled();
     await card.getByRole('button', { name: 'Scan' }).click();
-    await expect(page.getByText(/Scan complete: 1 files scanned/)).toBeVisible();
+    await expect(page.getByText(/Scan complete: 1 file scanned/)).toBeVisible();
     await expect(card).toContainText(/1\s*Files/);
   });
 

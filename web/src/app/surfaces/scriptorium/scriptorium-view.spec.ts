@@ -209,9 +209,31 @@ describe('qt-scriptorium-view', () => {
     expect(requests.find((r) => r.url.endsWith('deconvert'))!.body).toEqual({ targetPath: '/papers/out' });
     await until(() => expect(document.querySelector('[title="That directory is not empty."]')).toBeTruthy());
 
-    // The folder typed is still there at the next opening.
+    // The next opening starts afresh (#853).
     button('Deconvert').click();
-    await until(() => expect(document.querySelector<HTMLInputElement>('[aria-label="Directory path"]')!.value).toBe(' /papers/out '));
+    await until(() => expect(document.querySelector<HTMLInputElement>('[aria-label="Directory path"]')!.value).toBe(''));
+  });
+
+  it('opens the Add dialog as the first time, whatever was left in it (#853)', async () => {
+    const { until } = await show({ routes: server([]) });
+    const path = () => document.querySelector<HTMLInputElement>('[aria-label="Directory path"]')!;
+    button('Add Document Store').click();
+    await until(() => expect(dialog()).toBeTruthy());
+    type(field('Name'), 'Letters');
+    type(path(), '/papers');
+    field<HTMLInputElement>('Obsidian Vault — filesystem with Obsidian-friendly defaults').click();
+    const contents = field<HTMLSelectElement>('Contents');
+    contents.value = 'character';
+    contents.dispatchEvent(new Event('change', { bubbles: true }));
+    button('Cancel', dialog()!).click();
+    await until(() => expect(dialog()).toBeNull());
+
+    button('Add Document Store').click();
+    await until(() => expect(dialog()).toBeTruthy());
+    expect(field<HTMLInputElement>('Name').value).toBe('');
+    expect(path().value).toBe('');
+    expect(field<HTMLSelectElement>('Contents').value).toBe('documents');
+    expect(field<HTMLInputElement>('Filesystem — read/write documents on disk').checked).toBe(true);
   });
 
   it('opens a store in place from its card, and comes back', async () => {

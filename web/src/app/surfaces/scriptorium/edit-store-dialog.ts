@@ -1,17 +1,29 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
-import { storeChanges, type DocumentStore, type UpdateDocumentStoreData } from '@/lib/library/document-stores';
+import { storeChanges, type DocumentStore, type DocumentStoreForm, type UpdateDocumentStoreData } from '@/lib/library/document-stores';
 
+import { draftOf } from '../../data/draft';
 import { Modal, ModalTitle } from '../../ui/modal';
 import { DirectoryPicker } from './directory-picker';
-import { formText } from './form-text';
 
 let nextId = 0;
 
+/** What the dialog edits of a store. */
+function formOf(store: DocumentStore): DocumentStoreForm & { enabled: boolean } {
+  return {
+    name: store.name,
+    mountType: store.mountType || 'filesystem',
+    storeType: store.storeType || 'documents',
+    basePath: store.basePath || '',
+    includePatterns: store.includePatterns.join(', '),
+    excludePatterns: store.excludePatterns.join(', '),
+    enabled: store.enabled ?? true,
+  };
+}
+
 /**
- * Edits a document store. It takes its values from `store` once, when it is
- * made, so mount it with `@if` for the store being edited. What is emitted is
- * only what changed (#169).
+ * Edits a document store. Mount it with `@if` for the store being edited. What
+ * is emitted is only what changed (#169).
  *
  * A folder-backed store may be relabelled between Filesystem and Obsidian.
  * Whether the documents live in a folder or in the database is not a setting:
@@ -23,13 +35,11 @@ let nextId = 0;
   imports: [DirectoryPicker, Modal, ModalTitle],
   host: { class: 'contents' },
   template: `
-    <!-- The words are not guarded: Escape closes the dialog unasked. -->
     <qt-modal
       dialogClass="p-6"
       bodyClass="overflow-y-auto"
       [headerless]="true"
-      [dirty]="false"
-      [closeOnClickOutside]="false"
+      [dirty]="form.dirty()"
       (closed)="closed.emit()"
     >
       <qt-modal-title titleClass="qt-dialog-title mb-4">Edit Document Store</qt-modal-title>
@@ -37,13 +47,15 @@ let nextId = 0;
         <div class="mb-4">
           <label [attr.for]="id + '-name'" class="qt-label mb-2 block">Name</label>
           <input
+            #name
             [id]="id + '-name'"
             type="text"
             name="name"
             required
             maxlength="200"
             class="qt-input"
-            [attr.value]="store().name"
+            [value]="form.value().name"
+            (input)="edit({ name: name.value })"
           />
           @if (formerly(); as names) {
             <p class="mt-1 qt-text-xs qt-text-secondary">
@@ -54,16 +66,16 @@ let nextId = 0;
 
         <div class="mb-4">
           <label [attr.for]="id + '-contents'" class="qt-label mb-2 block">Contents</label>
-          <select #contents [id]="id + '-contents'" class="qt-input" (change)="storeType.set($any(contents.value))">
-            <option value="documents" [selected]="storeType() === 'documents'">Documents — general notes, references, research</option>
-            <option value="character" [selected]="storeType() === 'character'">Character — character sheets and related material</option>
+          <select #contents [id]="id + '-contents'" class="qt-input" (change)="edit({ storeType: $any(contents.value) })">
+            <option value="documents" [selected]="form.value().storeType === 'documents'">Documents — general notes, references, research</option>
+            <option value="character" [selected]="form.value().storeType === 'character'">Character — character sheets and related material</option>
           </select>
         </div>
 
         @if (!inDatabase()) {
           <div class="mb-4">
             <span class="qt-label mb-2 block">Path</span>
-            <qt-directory-picker [(value)]="basePath" required placeholder="/path/to/documents" />
+            <qt-directory-picker [value]="form.value().basePath" (valueChange)="edit({ basePath: $event })" required placeholder="/path/to/documents" />
             <p class="mt-1 text-xs qt-text-secondary">Absolute filesystem path to the document directory</p>
           </div>
         }
@@ -84,8 +96,8 @@ let nextId = 0;
                     name="mountType"
                     class="qt-radio"
                     [value]="choice.value"
-                    [checked]="mountType() === choice.value"
-                    (change)="mountType.set(choice.value)"
+                    [checked]="form.value().mountType === choice.value"
+                    (change)="edit({ mountType: choice.value })"
                   />
                   <span class="qt-body">{{ choice.label }}</span>
                 </label>
@@ -103,8 +115,8 @@ let nextId = 0;
               #switch
               type="checkbox"
               class="qt-checkbox"
-              [checked]="enabled()"
-              (change)="enabled.set(switch.checked)"
+              [checked]="form.value().enabled"
+              (change)="edit({ enabled: switch.checked })"
             />
             <span class="qt-label">Enabled</span>
           </label>
@@ -115,11 +127,13 @@ let nextId = 0;
           <div class="mb-4">
             <label [attr.for]="id + '-include'" class="qt-label mb-2 block">Include Patterns</label>
             <input
+              #include
               [id]="id + '-include'"
               type="text"
               name="includePatterns"
               class="qt-input"
-              [attr.value]="store().includePatterns.join(', ')"
+              [value]="form.value().includePatterns"
+              (input)="edit({ includePatterns: include.value })"
             />
             <p class="mt-1 text-xs qt-text-secondary">Comma-separated glob patterns for files to include</p>
           </div>
@@ -127,11 +141,13 @@ let nextId = 0;
           <div class="mb-4">
             <label [attr.for]="id + '-exclude'" class="qt-label mb-2 block">Exclude Patterns</label>
             <input
+              #exclude
               [id]="id + '-exclude'"
               type="text"
               name="excludePatterns"
               class="qt-input"
-              [attr.value]="store().excludePatterns.join(', ')"
+              [value]="form.value().excludePatterns"
+              (input)="edit({ excludePatterns: exclude.value })"
             />
             <p class="mt-1 text-xs qt-text-secondary">Comma-separated glob patterns for files/directories to exclude</p>
           </div>
@@ -145,16 +161,13 @@ let nextId = 0;
     </qt-modal>
   `,
 })
-export class EditStoreDialog implements OnInit {
+export class EditStoreDialog {
   readonly store = input.required<DocumentStore>();
   readonly submitted = output<UpdateDocumentStoreData>();
   readonly closed = output<void>();
 
   protected readonly id = `qt-edit-store-${++nextId}`;
-  protected readonly mountType = signal<DocumentStore['mountType']>('filesystem');
-  protected readonly storeType = signal<DocumentStore['storeType']>('documents');
-  protected readonly basePath = signal('');
-  protected readonly enabled = signal(true);
+  protected readonly form = draftOf(() => formOf(this.store()));
   protected readonly inDatabase = computed(() => this.store().mountType === 'database');
   protected readonly formerly = computed(() => (this.store().formerNames ?? []).map((former) => `“${former}”`).join(', '));
 
@@ -163,27 +176,12 @@ export class EditStoreDialog implements OnInit {
     { value: 'obsidian', label: 'Obsidian Vault' },
   ];
 
-  ngOnInit(): void {
-    const store = this.store();
-    this.mountType.set(store.mountType || 'filesystem');
-    this.storeType.set(store.storeType || 'documents');
-    this.basePath.set(store.basePath || '');
-    this.enabled.set(store.enabled ?? true);
+  protected edit(fields: Partial<ReturnType<typeof formOf>>): void {
+    this.form.update((form) => ({ ...form, ...fields }));
   }
 
   protected submit(event: Event): void {
     event.preventDefault();
-    const text = formText(event);
-    this.submitted.emit(
-      storeChanges(this.store(), {
-        name: text('name'),
-        mountType: this.mountType(),
-        storeType: this.storeType(),
-        basePath: this.basePath(),
-        enabled: this.enabled(),
-        includePatterns: text('includePatterns'),
-        excludePatterns: text('excludePatterns'),
-      }),
-    );
+    this.submitted.emit(storeChanges(this.store(), this.form.value()));
   }
 }

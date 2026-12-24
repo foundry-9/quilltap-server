@@ -18,7 +18,7 @@ const IMAGE: ImageData = {
   size: 1024,
   createdAt: '2026-08-01T00:00:00.000Z',
 };
-const CAST = [
+const CAST: { id: string; name: string; defaultImageId: string | null }[] = [
   { id: 'char-2', name: 'Wilhelmina', defaultImageId: null },
   { id: 'char-1', name: 'Bertram', defaultImageId: null },
 ];
@@ -87,18 +87,25 @@ describe('ImageDetailModal', () => {
     expect(requests.at(-1)?.url).toContain('dissociate=true');
   });
 
-  it('sets the avatar by link and tells its caller', async () => {
+  it('sets the avatar by link and tells its caller, and the button becomes the mark (#853)', async () => {
+    let cast = CAST;
     const { fixture, requests, said } = open({
+      'GET /api/v1/characters': () => ({ characters: cast }),
       'GET /api/v1/images/link-1': { data: { characterGalleryLinks: [{ characterId: 'char-2', characterName: 'Wilhelmina', linkId: 'album-2' }] } },
-      'POST /api/v1/characters/char-2?action=avatar': { success: true },
+      'POST /api/v1/characters/char-2?action=avatar': () => {
+        cast = CAST.map((character) => (character.id === 'char-2' ? { ...character, defaultImageId: 'link-1' } : character));
+        return { character: cast[0] };
+      },
     });
     const told = vi.fn();
     fixture.componentInstance.avatarSet.subscribe(told);
     await vi.waitFor(() => expect(button('Set Avatar')).toBeTruthy());
     button('Set Avatar').click();
     await vi.waitFor(() => expect(told).toHaveBeenCalled());
-    expect(requests.at(-1)?.body).toEqual({ imageId: 'link-1' });
+    expect(requests.find((r) => r.method === 'POST')?.body).toEqual({ imageId: 'link-1' });
     expect(said()).toEqual(['Set as avatar for character']);
+    await vi.waitFor(() => expect(button('Set Avatar')).toBeUndefined());
+    expect([...dialog().querySelectorAll('span')].map((span) => span.textContent)).toContain('Avatar');
   });
 
   it('keeps the picture in one’s own gallery, and says why it could not', async () => {
