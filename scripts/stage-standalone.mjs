@@ -52,12 +52,25 @@ import {
   isSourceMap,
   launcherSupplied,
   readExternals,
+  stagedInstallEnv,
 } from './lib/standalone-tree.mjs';
 
 function fail(message) {
   console.error(`stage-standalone: ${message}`);
   process.exit(1);
 }
+
+/** Set once this run has begun writing dist/standalone/, and cleared when the tree is whole. */
+let treeUnfinished = false;
+
+// A tree this run started and did not finish is taken away again, however the
+// run ends (`fail`, or an error thrown by a copy). Left behind, a later
+// `build-standalone-tarball.mjs --skip-build` would take it for a staged tree.
+process.on('exit', (code) => {
+  if (code === 0 || !treeUnfinished) return;
+  rmSync(STANDALONE_DIR, { recursive: true, force: true });
+  console.error(`stage-standalone: removed the unfinished tree at ${STANDALONE_DIR}`);
+});
 
 /** The `version` of an installed package, or null. */
 function versionAt(root, path) {
@@ -73,11 +86,18 @@ function productionInstall() {
     mkdirSync(dirname(join(dir, file)), { recursive: true });
     copyFileSync(join(PROJECT_ROOT, file), join(dir, file));
   }
+  const { env, dropped } = stagedInstallEnv();
+  if (dropped.length > 0) {
+    console.log(`==> Not handing ${dropped.join(', ')} to the production install: npm refuses that setting from the environment there (EALLOWSCRIPTS). It follows allowScripts in package.json`);
+  }
   // One command string: Windows starts npm through a shell.
-  const result = spawnSync('npm ci --omit=dev --no-audit --no-fund', { cwd: dir, stdio: 'inherit', shell: true });
+  const result = spawnSync('npm ci --omit=dev --no-audit --no-fund', { cwd: dir, stdio: 'inherit', shell: true, env });
   if (result.status !== 0) {
     rmSync(dir, { recursive: true, force: true });
-    fail('the production install (npm ci --omit=dev) failed');
+    fail(
+      'the production install (npm ci --omit=dev) failed; npm\'s own error is above. '
+      + 'It reads your npm configuration (.npmrc, NPM_CONFIG_* variables): a setting there that restricts install scripts or the registry applies to it too',
+    );
   }
   return dir;
 }
@@ -116,6 +136,7 @@ for (const file of [...SERVER_BUNDLE, `${ANGULAR_APP.built}/index.html`, ...APP_
 }
 
 rmSync(STANDALONE_DIR, { recursive: true, force: true });
+treeUnfinished = true;
 mkdirSync(STANDALONE_DIR, { recursive: true });
 
 cpSync(join(PROJECT_ROOT, ANGULAR_APP.built), join(STANDALONE_DIR, ANGULAR_APP.shipped), {
@@ -142,5 +163,6 @@ try {
 // Before `fail`, which exits at once.
 if (!givenInstall) rmSync(installRoot, { recursive: true, force: true });
 if (problem) fail(problem.message);
+treeUnfinished = false;
 
 console.log(`==> The tree is at ${STANDALONE_DIR}`);
