@@ -41,6 +41,7 @@ export function injectDocReferenceSource(): DocReferenceSource {
     results: () => query.data()?.results,
     isPending: () => query.isPending(),
     isFetching: () => query.isFetching(),
+    isPrevious: () => query.isPlaceholderData(),
     isError: () => query.isError(),
   };
 }

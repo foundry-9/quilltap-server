@@ -187,6 +187,7 @@ export class EditorGallery {
     results: () => this.found(),
     isPending: () => false,
     isFetching: () => false,
+    isPrevious: () => false,
     isError: () => false,
   }
 
