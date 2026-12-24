@@ -65,7 +65,7 @@ let nextSorterId = 0;
 
 /**
  * Cards in a grid, put in order by dragging one, or from the keyboard: Space or
- * Enter on a card picks it up, the arrows move it, Space, Enter or Tab puts it
+ * Enter on a card's `[qtCardHandle]` picks it up, the arrows move it, Space, Enter or Tab puts it
  * down, Escape puts it back. It behaves, and speaks to a screen reader, as the
  * `@dnd-kit` grid of the old React board did. A card that cannot move makes
  * room and is never taken the place of.
@@ -202,9 +202,9 @@ export class CardSorter {
     return pickUp;
   }
 
-  /** Space or Enter on the card itself, never on a control inside it. */
+  /** Space or Enter on a card's handle. */
   key(event: KeyboardEvent, id: string): void {
-    if (this.drag() || event.target !== event.currentTarget || !['Space', 'Enter'].includes(event.code)) return;
+    if (this.drag() || !['Space', 'Enter'].includes(event.code)) return;
     event.preventDefault();
     this.release();
     if (!this.pickUp(id)) return;
@@ -288,30 +288,26 @@ export class CardSorter {
   }
 }
 
-/** One card of a `qt-card-sorter`: all of it is the handle. */
+/**
+ * One card of a `qt-card-sorter`. A pointer drags it by any part. It is no
+ * button itself, since it holds controls; the keyboard has its `[qtCardHandle]`.
+ */
 @Directive({
   selector: '[qtSortableCard]',
   host: {
-    '[attr.role]': "movable() ? 'button' : null",
-    '[attr.tabindex]': 'movable() ? 0 : null',
-    '[attr.aria-disabled]': "movable() ? 'false' : null",
-    '[attr.aria-roledescription]': "movable() ? 'draggable bid' : null",
-    '[attr.aria-describedby]': 'movable() ? sorter.instructionsId : null',
-    '[attr.aria-pressed]': 'carried() ? true : null',
     '[style.transform]': 'transform()',
     '[style.transition]': 'transition()',
     '(mousedown)': 'movable() && sorter.mouse($event, id())',
     '(touchstart)': 'movable() && sorter.touch($event, id())',
-    '(keydown)': 'movable() && sorter.key($event, id())',
   },
 })
 export class SortableCard {
   readonly id = input.required<string>({ alias: 'qtSortableCard' });
   readonly movable = input(true);
   readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-  protected readonly sorter = inject(CardSorter);
+  readonly sorter = inject(CardSorter);
 
-  protected readonly carried = computed(() => this.sorter.drag()?.id === this.id());
+  readonly carried = computed(() => this.sorter.drag()?.id === this.id());
 
   /** The carried card goes with the pointer; each other stands where the new order would put it. */
   protected readonly transform = computed(() => {
@@ -326,6 +322,20 @@ export class SortableCard {
     return `translate3d(${place.left - own.left}px, ${place.top - own.top}px, 0)`;
   });
   protected readonly transition = computed(() => (this.sorter.drag() && !this.carried() ? 'transform 200ms ease' : null));
+}
+
+/** The button inside a movable card that picks it up from the keyboard. The caller names it. */
+@Directive({
+  selector: 'button[qtCardHandle]',
+  host: {
+    'aria-roledescription': 'draggable bid',
+    '[attr.aria-describedby]': 'card.sorter.instructionsId',
+    '[attr.aria-pressed]': 'card.carried() ? true : null',
+    '(keydown)': 'card.sorter.key($event, card.id())',
+  },
+})
+export class CardHandle {
+  protected readonly card = inject(SortableCard);
 }
 
 /** The nearest pane round `element` that scrolls up and down. */

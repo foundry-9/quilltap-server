@@ -1,28 +1,12 @@
 /** axe over the Salon's tools (5.0 port, lane L6): the cards, the menus and each dialog. */
 
-import { audit, type KnownFinding } from '../support/axe';
+import { audit } from '../support/axe';
 import { expect, test } from '../support/harness';
 import type { StandInChatBody } from '../support/provider-stand-in';
 import { isTurn, latch, line, makeChat, openChat, quiet, say, speak } from '../l3/support';
 import { makeProject, openCard, openProject } from '../l17/arrange';
 import { LOCKPICK, command, dialog, diceCards, fileInGeneral, hasResult } from './support';
 
-const KNOWN: readonly KnownFinding[] = [
-  {
-    state: /^(the tool settings|the state editor, with a fault in it)$/,
-    rule: 'label-content-name-mismatch',
-    target: /qt-formatting-/,
-    reason: 'The formatting toolbar on the page behind the dialog: a button reading "H1" is named "Heading 1 (H1)". L8 owns the toolbar.',
-    // axe reads only what is within the window, so it depends on where the page behind has scrolled to.
-    sometimes: true,
-  },
-  {
-    state: 'the dice',
-    rule: 'aria-required-children',
-    target: /bottom-full/,
-    reason: 'The dice menu holds steppers and number fields beside its items, which role="menu" does not allow.',
-  },
-];
 const OPENING = 'The kettle is on.';
 
 test('a tool’s calls pass axe, at work and done', async ({ page, instance, provider }) => {
@@ -37,18 +21,18 @@ test('a tool’s calls pass axe, at work and done', async ({ page, instance, pro
   };
   await say(page, 'Shall we go to the coast?');
   await expect(page.locator('.qt-chat-pending-tools')).toContainText('Complete');
-  await audit(page, 'a call under way', KNOWN);
+  await audit(page, 'a call under way');
   pause.release();
   await quiet(page);
   const reply = line(page, 'The die has spoken');
   await reply.getByRole('button', { name: /Tool Request/ }).click();
   await reply.getByRole('button', { name: /Tool Response/ }).click();
   await expect(diceCards(page)).toContainText('"type": 6');
-  await audit(page, 'a call’s request and response', KNOWN);
+  await audit(page, 'a call’s request and response');
   await page.getByRole('button', { name: 'Random number generator', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Custom Roll' }).click();
+  await page.getByRole('button', { name: 'Custom Roll', exact: true }).click();
   await expect(page.getByRole('spinbutton', { name: 'Sides per die' })).toBeVisible();
-  await audit(page, 'the dice', KNOWN);
+  await audit(page, 'the dice');
 });
 
 test('Run Tool passes axe', async ({ page, instance, provider }) => {
@@ -57,10 +41,10 @@ test('Run Tool passes axe', async ({ page, instance, provider }) => {
   await openChat(page, chatId, OPENING);
   await command(page, 'tool');
   await expect(dialog(page, 'Run Tool').getByRole('button', { name: /Random Number/ })).toBeVisible();
-  await audit(page, 'the list of tools', KNOWN);
+  await audit(page, 'the list of tools');
   await dialog(page, 'Run Tool').getByRole('button', { name: /Random Number/ }).click();
   await expect(dialog(page, /^Run Tool: /)).toContainText('Parameters');
-  await audit(page, 'a tool’s form', KNOWN);
+  await audit(page, 'a tool’s form');
 });
 
 test('Pascal’s table passes axe', async ({ page, instance, provider }) => {
@@ -71,23 +55,23 @@ test('Pascal’s table passes axe', async ({ page, instance, provider }) => {
   await openChat(page, chatId, OPENING);
   await page.getByRole('button', { name: 'Custom tools', exact: true }).click();
   await expect(dialog(page, "Pascal's Table")).toContainText('Would not read');
-  await audit(page, 'the roster', KNOWN);
+  await audit(page, 'the roster');
   await dialog(page, "Pascal's Table").getByRole('button', { name: /^Force the Lock/ }).first().click();
   await expect(dialog(page, 'Run Force the Lock')).toContainText('Save into');
-  await audit(page, 'a custom tool’s form', KNOWN);
+  await audit(page, 'a custom tool’s form');
 });
 
 test('the tool settings and the state editor pass axe', async ({ page, instance }) => {
   await openProject(page, await makeProject(instance, 'The Dry House'), 'The Dry House');
   // Open for both audits, so that what stands behind the dialogs is the same each time.
-  await expect((await openCard(page, 'Project Settings')).getByRole('button', { name: 'Heading 1 (H1)' })).toBeVisible();
+  await expect((await openCard(page, 'Project Settings')).getByRole('button', { name: 'Heading 1, H1' })).toBeVisible();
   // axe reads only what the page is scrolled to, and a card that fills late moves the rest down.
-  const toolbarInView = () => page.getByRole('button', { name: 'Heading 1 (H1)', includeHidden: true }).first().scrollIntoViewIfNeeded();
+  const toolbarInView = () => page.getByRole('button', { name: 'Heading 1, H1', includeHidden: true }).first().scrollIntoViewIfNeeded();
   await (await openCard(page, 'Model Behavior')).getByRole('button', { name: 'Configure' }).click();
   const settings = dialog(page, 'Default Tool Settings');
   await expect(settings).toContainText('tools enabled');
   await toolbarInView();
-  await audit(page, 'the tool settings', KNOWN);
+  await audit(page, 'the tool settings');
   await settings.getByRole('button', { name: 'Cancel' }).click();
   await (await openCard(page, 'Project Settings')).getByRole('button', { name: 'View/Edit' }).click();
   const editor = dialog(page, /^Project State/);
@@ -95,5 +79,5 @@ test('the tool settings and the state editor pass axe', async ({ page, instance 
   await editor.getByRole('textbox').fill('{');
   await expect(editor.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   await toolbarInView();
-  await audit(page, 'the state editor, with a fault in it', KNOWN);
+  await audit(page, 'the state editor, with a fault in it');
 });

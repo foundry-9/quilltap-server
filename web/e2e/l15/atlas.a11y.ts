@@ -18,12 +18,6 @@ const LISTBOX_OF_LIST_ITEMS = {
 } as const;
 
 const KNOWN: readonly KnownFinding[] = [
-  {
-    rule: 'label-content-name-mismatch',
-    target: /qt-formatting-button-(h[1-6]|ol)/,
-    state: /^(a new entry|a refused entry with a long prompt|an entry being edited|the wizard's inputs)$/,
-    reason: "The Markdown field's toolbar: a button reading \"H1\" is named \"Heading 1 (H1)\" (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).",
-  },
   { ...LISTBOX_OF_LIST_ITEMS, rule: 'aria-required-children', target: /^ul/ },
   { ...LISTBOX_OF_LIST_ITEMS, rule: 'aria-required-parent', target: /\.px-2|role="option"|\.qt-bg-muted/ },
   { ...LISTBOX_OF_LIST_ITEMS, rule: 'listitem', target: /^li/ },

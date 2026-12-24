@@ -66,7 +66,7 @@ export class WhisperDialog {
     const content = this.words().trim();
     if (!content || this.sending()) return;
     this.sending.set(true);
-    let reply: { replied: Promise<void> };
+    let reply: Awaited<ReturnType<typeof postWhisper>>;
     try {
       reply = await postWhisper(this.session.chatId(), {
         content,
@@ -81,8 +81,10 @@ export class WhisperDialog {
       return;
     }
     // The person is not kept waiting for the answer; the chat is read when it has come.
+    const name = this.name();
     this.dialog.close();
-    await reply.replied;
+    const failed = await reply.replied;
+    if (failed) this.toasts.error(`The whisper reached ${name}, but no answer came back. ${failed.reason}`);
     void this.session.data.fetchChat();
   }
 }

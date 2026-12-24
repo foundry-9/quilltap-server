@@ -88,18 +88,19 @@ describe('a chat’s tool settings', () => {
   selector: 'qt-tool-settings-host',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ToolSettingsContent],
-  template: `<qt-tool-settings-content [tools]="tools" [draft]="draft" footerNote="Note." />`,
+  template: `<qt-tool-settings-content [tools]="tools()" [draft]="draft" footerNote="Note." />`,
 })
 class Host {
-  readonly tools = TOOLS;
+  readonly tools = signal(TOOLS);
   readonly storedTools = signal<string[]>([]);
   readonly storedGroups = signal<string[]>([]);
   readonly draft = toolSettingsDraft(this.storedTools, this.storedGroups);
 }
 
 describe('the switches', () => {
-  const draw = async (tools: string[], groups: string[]) => {
+  const draw = async (tools: string[], groups: string[], offered = TOOLS) => {
     const { fixture, element } = mount(Host);
+    fixture.componentInstance.tools.set(offered);
     fixture.componentInstance.storedTools.set(tools);
     fixture.componentInstance.storedGroups.set(groups);
     await settle(fixture);
@@ -128,6 +129,20 @@ describe('the switches', () => {
     expect(whole.getAttribute('aria-checked')).toBe('true');
     whole.click();
     expect(off()).toEqual([[], ['plugin:mcp']]);
+  });
+
+  it('of a plugin’s tool that names no plugin work tool by tool', async () => {
+    const { element, off, settled } = await draw([], [], [{ id: 'orrery', name: 'Orrery', description: 'Turns.', source: 'plugin' } as AvailableTool]);
+    const whole = button(element, 'Toggle all Orrery');
+    whole.click();
+    await settled();
+    expect(off()).toEqual([['orrery'], []]);
+    expect(whole.getAttribute('aria-checked')).toBe('false');
+    whole.click();
+    await settled();
+    expect(off()).toEqual([[], []]);
+    press('Disable All', element);
+    expect(off()).toEqual([['orrery'], []]);
   });
 
   it('all go off, and all come on', async () => {

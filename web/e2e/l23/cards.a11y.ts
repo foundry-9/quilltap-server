@@ -9,12 +9,6 @@ import { openCard } from './record';
 
 const KNOWN: readonly KnownFinding[] = [
   {
-    state: /^(Default Aesthetics|the template editor with a delimiter|the prompt editor)$/,
-    rule: 'label-content-name-mismatch',
-    target: /qt-formatting-/,
-    reason: "The Markdown field's toolbar: a button reading \"H1\" is named \"Heading 1 (H1)\" (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).",
-  },
-  {
     state: 'what deleting everything would take',
     rule: 'color-contrast',
     target: /font-(semibold|medium)/,

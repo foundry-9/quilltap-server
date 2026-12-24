@@ -8,12 +8,6 @@ import { OPENING, action, keepRecord, line, openNewChat } from './support';
 
 const KNOWN: readonly KnownFinding[] = [
   {
-    state: 'the memory editor',
-    rule: 'label-content-name-mismatch',
-    target: /qt-formatting-/,
-    reason: 'The Markdown field\'s toolbar: a button reading "H1" is named "Heading 1 (H1)" (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).',
-  },
-  {
     state: 'the inspector',
     rule: 'color-contrast',
     target: /qt-bg-info/,

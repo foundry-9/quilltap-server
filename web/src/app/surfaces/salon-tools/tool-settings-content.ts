@@ -17,7 +17,8 @@ import { ToolGroupBox, ToolToggle } from './tool-toggle';
 /**
  * The tools in their groups, each with a switch, the body of a chat's and of a
  * project's tool settings. A plugin's group is switched off by a pattern, so
- * tools it gains later are off too; a built-in group is its tools, one by one.
+ * tools it gains later are off too; a built-in group, and one whose tools name
+ * no plugin, is its tools, one by one.
  */
 @Component({
   selector: 'qt-tool-settings-content',
@@ -156,9 +157,9 @@ export class ToolSettingsContent {
   protected toggleGroup(group: ToolGroup): void {
     const tools = this.toolsOf(group);
     const on = !tools.every((tool) => this.isOn(tool));
-    if (group.type === 'built-in') {
+    if (!group.pluginName) {
       this.switchTools(tools, on);
-    } else if (group.pluginName) {
+    } else {
       const whole = makePluginGroupPattern(group.pluginName);
       this.switchPatterns(on ? [whole, ...group.subgroups.map(this.patternOf)] : [whole], on);
       if (on) this.switchTools(tools, true);
@@ -179,8 +180,8 @@ export class ToolSettingsContent {
 
   protected disableAll(): void {
     const groups = this.groups();
-    this.draft().setTools(groups.filter((group) => group.type === 'built-in').flatMap((group) => group.tools.map((tool) => tool.id)));
-    this.draft().setGroups(groups.flatMap((group) => (group.type === 'plugin' && group.pluginName ? [makePluginGroupPattern(group.pluginName)] : [])));
+    this.draft().setTools(groups.filter((group) => !group.pluginName).flatMap((group) => group.tools.map((tool) => tool.id)));
+    this.draft().setGroups(groups.flatMap((group) => (group.pluginName ? [makePluginGroupPattern(group.pluginName)] : [])));
   }
 
   private switchTools(tools: readonly AvailableTool[], on: boolean): void {

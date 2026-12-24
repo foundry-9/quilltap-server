@@ -11,6 +11,8 @@ import type { StorytellerBid } from '@/lib/schemas/storyteller.types';
 import { postChatAction } from '@/lib/ui/salon/chat-actions';
 import type { StorytellerRoundResponse } from '@/lib/ui/salon/storyteller-board';
 
+import { readFrameStream } from './frame-stream';
+
 const json = (body: unknown): RequestInit => ({
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
@@ -108,23 +110,28 @@ export function sendMail(
 
 /**
  * Whisper to one seat. Resolves once the server has taken it, with a promise
- * of the reply's end: the stream is read to nowhere, so the server can finish.
+ * of the reply's end: null when it came, or why it did not. The words
+ * themselves are read with the chat, not from the stream.
  */
 export async function postWhisper(
   chatId: string,
   body: { content: string; targetParticipantIds: string[]; speakingAsParticipantId?: string },
-): Promise<{ replied: Promise<void> }> {
+): Promise<{ replied: Promise<{ reason: string } | null> }> {
   const response = await fetch(`/api/v1/chats/${chatId}/messages`, json(body));
   if (!response.ok) throw new Error('Failed to send whisper');
-  const drain = async () => {
-    const reader = response.body?.getReader();
+  const listen = async () => {
+    let failed: { reason: string } | null = null;
     try {
-      while (reader && !(await reader.read()).done);
+      // Read to its end even so: a later character may still be answering.
+      await readFrameStream(response, (frame) => {
+        if (frame.kind === 'error') failed ??= { reason: frame.details ? `${frame.message}: ${frame.details}` : frame.message };
+      });
     } catch {
-      // A stream cut short is still over.
+      // A stream cut short here says nothing of the reply, which the server may yet finish.
     }
+    return failed;
   };
-  return { replied: drain() };
+  return { replied: listen() };
 }
 
 // --- the Courier -----------------------------------------------------------------------

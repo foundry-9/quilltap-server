@@ -50,7 +50,7 @@ If you post again while a round is still open, the open round closes without bei
 
 ### Setting the speaking order
 
-By default, chosen characters speak in the room's normal rotation. To set the order yourself, drag the cards into place (on a touch screen, press and hold first). After you drag, each chosen card shows a number for when that character speaks, and the board says "Chosen bids run in the order shown." Click **Reset order** to put the cards back and return the decision to the rotation.
+By default, chosen characters speak in the room's normal rotation. To set the order yourself, drag the cards into place (on a touch screen, press and hold first). With the keyboard, move to the dotted handle on a card, press Space to pick the card up, use the arrow keys to move it, and press Space again to put it down (Escape puts it back). After you drag, each chosen card shows a number for when that character speaks, and the board says "Chosen bids run in the order shown." Click **Reset order** to put the cards back and return the decision to the rotation.
 
 ### Characters that pass
 

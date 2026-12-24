@@ -6,12 +6,6 @@ import { addressOf, button, diagram, editor, makeChat, makeStore, openFile, open
 
 const KNOWN: readonly KnownFinding[] = [
   {
-    rule: 'label-content-name-mismatch',
-    target: /qt-formatting-button-(h[1-6]|ol)/,
-    state: /^(a document (in the rich editor|as source|in the reading view|being renamed)|the diagram lightbox|a chat with a document beside it)$/,
-    reason: 'The toolbar: a button reading "H1" is named "Heading 1 (H1)" (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).',
-  },
-  {
     rule: 'scrollable-region-focusable',
     target: /qt-doc-editor-with-gutter/,
     state: /^a document (in the rich editor|being renamed)$/,

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { PendingToolCall } from '@/lib/ui/salon/stream-helpers';
 
-import { clearBody, mount, pressMouse, settle } from '../../testing/dom';
+import { clearBody, mount, pressKey, pressMouse, settle } from '../../testing/dom';
 import { SALON_PROVIDERS } from '../salon/salon-session';
 import { CHAT_ID, SalonServer, button, connectSession, openSalon } from '../salon/testing';
 import { SalonDice } from './dice';
@@ -29,7 +29,7 @@ async function open(answers: Record<string, unknown> = { [ROLL]: answer }) {
   const server = new SalonServer([], {}, answers);
   const salon = await openSalon(DicedSalon);
   press('Random number generator', salon.element);
-  await salon.until(() => expect(salon.element.querySelector('[role="menu"]')).not.toBeNull());
+  await salon.until(() => expect(salon.element.querySelector('[role="group"]')).not.toBeNull());
   return { ...salon, server };
 }
 
@@ -49,7 +49,7 @@ describe('the dice', () => {
     press('Roll 2d6', element);
     await until(() => expect(session.composer.pendingToolResults()).toMatchObject([{ summary: '2d6 = 7', formattedResult: '3 + 4' }]));
     expect(server.asked('POST', `/api/v1/chats/${CHAT_ID}?action=rng`)[0].body).toEqual({ type: 6, rolls: 2, preview: true });
-    await until(() => expect(element.querySelector('[role="menu"]')).toBeNull());
+    await until(() => expect(element.querySelector('[role="group"]')).toBeNull());
     expect(host.chosen).toHaveBeenCalledTimes(1);
   });
 
@@ -70,17 +70,31 @@ describe('the dice', () => {
     await until(() => expect(rolls()[0]?.body).toEqual({ type: 12, rolls: 3, preview: true }));
   });
 
-  it('that would not roll say why, in the menu', async () => {
+  it('that would not roll say why, among the rolls', async () => {
     const { element, session, until } = await open({ [ROLL]: () => new Response('{"error":"The cup is empty."}', { status: 400 }) });
     press('Flip Coin', element);
     await until(() => expect(words(element)).toContain('The cup is empty.'));
     expect(session.composer.pendingToolResults()).toEqual([]);
   });
 
+  it('are a group the button discloses, never a menu, which may not hold fields', async () => {
+    const { element, until } = await open();
+    const toggle = button(element, 'Random number generator');
+    expect(element.querySelector('[role^="menu"]')).toBeNull();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.hasAttribute('aria-haspopup')).toBe(false);
+    expect(document.getElementById(toggle.getAttribute('aria-controls')!)?.getAttribute('aria-label')).toBe('Dice to roll');
+    button(element, 'Custom Roll').focus();
+    pressKey('Escape', document.activeElement!);
+    await until(() => expect(element.querySelector('[role="group"]')).toBeNull());
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.hasAttribute('aria-controls')).toBe(false);
+  });
+
   it('are put away by a press elsewhere', async () => {
     const { element, until } = await open();
     pressMouse(document.body);
-    await until(() => expect(element.querySelector('[role="menu"]')).toBeNull());
+    await until(() => expect(element.querySelector('[role="group"]')).toBeNull());
   });
 });
 

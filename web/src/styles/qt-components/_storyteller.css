@@ -160,6 +160,29 @@
     gap: 0.5rem;
   }
 
+  /* The room WCAG 2.5.8 asks of a target. */
+  .qt-storyteller-card-head input[type='checkbox'] {
+    flex-shrink: 0;
+    width: 1.5rem;
+    height: 1.5rem;
+    accent-color: var(--qt-checkbox-accent);
+  }
+
+  /* Picks the card up from the keyboard; a pointer may drag any part of it. */
+  .qt-storyteller-card-handle {
+    flex-shrink: 0;
+    width: 1.5rem;
+    height: 1.5rem;
+    line-height: 1;
+    border-radius: 0.25rem;
+    color: var(--color-muted-foreground);
+    cursor: inherit;
+  }
+
+  .qt-storyteller-card-handle:focus-visible {
+    outline: 2px solid var(--color-ring);
+  }
+
   .qt-storyteller-card-name {
     flex: 1 1 0%;
     min-width: 0;

@@ -11,12 +11,6 @@ import { builder, file, openScenarios, row, sendTheHost } from './shelf';
 
 const KNOWN: readonly KnownFinding[] = [
   {
-    rule: 'label-content-name-mismatch',
-    target: /qt-formatting-button-(h[1-6]|ol)/,
-    state: /^(a new scenario|a refused scenario|a scenario being edited|the builder's inputs|the builder's review|filing the scene)$/,
-    reason: "The Markdown field's toolbar: a button reading \"H1\" is named \"Heading 1 (H1)\" (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).",
-  },
-  {
     rule: 'color-contrast',
     target: /opacity-60/,
     state: 'the scenario browser',
