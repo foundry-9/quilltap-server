@@ -13,7 +13,6 @@
  */
 
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -55,20 +54,11 @@ export function planAngularDev(env: Env): AngularDevPlan {
 
 /**
  * What is wrong with this Node for the installed Angular CLI, and the cure, in
- * one line; null when it will do. The CLI's own `engines.node` is the measure.
- * Null too when that cannot be read: `ng` then says what is wrong itself.
+ * one line; null when it will do. `range` is the CLI's own `engines.node`.
+ * Null too when there is none to go by: `ng` then says what is wrong itself.
  */
-export function nodeProblem(cwd: string, version: string = process.versions.node): string | null {
-  let range: string;
-  try {
-    const manifest = JSON.parse(readFileSync(path.join(cwd, 'node_modules', '@angular', 'cli', 'package.json'), 'utf8')) as {
-      engines?: { node?: string };
-    };
-    range = semver.validRange(manifest.engines?.node) ? (manifest.engines?.node ?? '') : '';
-  } catch {
-    return null;
-  }
-  if (!range || semver.satisfies(version, range)) return null;
+export function nodeProblem(range: string | undefined, version: string = process.versions.node): string | null {
+  if (!range || !semver.validRange(range) || semver.satisfies(version, range)) return null;
   // Of `^22.22.3 || ^24.15.0 || >=26.0.0`, the part for this Node's major, or the newest.
   const floors = range.split('||').flatMap((part) => semver.minVersion(part) ?? []);
   const floor = floors.find(({ major }) => major === semver.major(version)) ?? floors[floors.length - 1];

@@ -48,37 +48,29 @@ describe('planAngularDev', () => {
 })
 
 describe('nodeProblem', () => {
-  let dir: string
-  beforeAll(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-node-problem-'))
-    fs.mkdirSync(path.join(dir, 'node_modules/@angular/cli'), { recursive: true })
-    fs.writeFileSync(
-      path.join(dir, 'node_modules/@angular/cli/package.json'),
-      JSON.stringify({ engines: { node: '^22.22.3 || ^24.15.0 || >=26.0.0' } }),
-    )
-  })
-  afterAll(() => {
-    fs.rmSync(dir, { recursive: true, force: true })
-  })
+  const range = '^22.22.3 || ^24.15.0 || >=26.0.0'
 
   it.each(['22.22.3', '24.15.0', '24.19.0', '27.1.0'])('has nothing against Node %s', (version) => {
-    expect(nodeProblem(dir, version)).toBeNull()
+    expect(nodeProblem(range, version)).toBeNull()
   })
 
   it.each([
     ['24.13.1', '24.15.0', 'nvm use 24'],
     ['25.1.0', '26.0.0', 'nvm use 26'],
   ])('says what Node %s lacks: %s', (version, needed, cure) => {
-    const problem = nodeProblem(dir, version)
+    const problem = nodeProblem(range, version)
     expect(problem).toContain(`This is Node ${version}`)
     expect(problem).toContain(`needs Node ${needed} or later`)
     expect(problem).toContain(cure)
     expect(problem).not.toContain('\n')
   })
 
-  it('reads the installed CLI, and leaves a missing one to ng', () => {
-    expect(nodeProblem(process.cwd(), '18.0.0')).toContain('This is Node 18.0.0')
-    expect(nodeProblem(path.join(dir, 'nowhere'), '18.0.0')).toBeNull()
+  it('understands what the installed CLI declares, and leaves a missing declaration to ng', () => {
+    const cli = path.join(process.cwd(), 'node_modules', '@angular', 'cli', 'package.json')
+    const { engines } = JSON.parse(fs.readFileSync(cli, 'utf8')) as { engines: { node: string } }
+    expect(nodeProblem(engines.node, '18.0.0')).toContain('This is Node 18.0.0')
+    expect(nodeProblem(undefined, '18.0.0')).toBeNull()
+    expect(nodeProblem('nonsense', '18.0.0')).toBeNull()
   })
 })
 

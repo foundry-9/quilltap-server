@@ -95,6 +95,16 @@ function serverEnvironment(): Record<string, string | undefined> {
   }
 }
 
+/** The Node versions the installed Angular CLI accepts, from its `package.json`; undefined when it cannot be read. */
+function angularCliNodeRange(): string | undefined {
+  try {
+    const manifest = fs.readFileSync(path.join(ROOT, 'node_modules', '@angular', 'cli', 'package.json'), 'utf8');
+    return (JSON.parse(manifest) as { engines?: { node?: string } }).engines?.node;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Starts `ng serve` when the UI is Angular and nothing answers at its address yet. */
 async function startAngular(): Promise<void> {
   const plan = planAngularDev(serverEnvironment());
@@ -107,7 +117,7 @@ async function startAngular(): Promise<void> {
     say(`Something already answers at ${plan.url.origin}; using it as the Angular dev server. If that is not what you want, stop it or set QUILLTAP_NG_DEV_URL to a free port`);
     return;
   }
-  angularProblem = nodeProblem(ROOT);
+  angularProblem = nodeProblem(angularCliNodeRange());
   if (angularProblem) {
     say(`${angularProblem} Until then the API answers and no page loads`);
     return;
