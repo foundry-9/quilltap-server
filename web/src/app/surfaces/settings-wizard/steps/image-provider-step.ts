@@ -105,19 +105,26 @@ export class ImageProviderStep {
   private async loadModels(provider: string): Promise<void> {
     this.loading.set(true);
     this.error.set(null);
+    this.models.set([]);
+    // An answer that lands after another provider was picked is not that one's.
+    const current = () => this.selectedProvider() === provider;
     try {
-      this.models.set(await fetchImageModels(provider, this.wizard.state().apiKeys[provider]?.apiKeyId));
+      const models = await fetchImageModels(provider, this.wizard.state().apiKeys[provider]?.apiKeyId);
+      if (current()) this.models.set(models);
     } catch (err) {
+      if (!current()) return;
       this.error.set(getErrorMessage(err, 'Failed to fetch image models'));
-      this.models.set([]);
     } finally {
-      this.loading.set(false);
+      if (current()) this.loading.set(false);
     }
   }
 
   protected pickProvider(providerId: string): void {
+    if (providerId === this.selectedProvider()) return;
     this.selectedProvider.set(providerId);
     this.selectedModel.set('');
+    // No choice until a model is one, and the earlier choice is no longer wanted.
+    this.wizard.dispatch({ type: 'SET_IMAGE_CONFIG', config: null });
   }
 
   protected pickModel(modelId: string): void {

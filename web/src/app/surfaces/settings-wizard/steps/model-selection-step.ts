@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, u
 import { getErrorMessage } from '@/lib/error-utils';
 import type { CheapConfig, ProviderInfo } from '@/lib/ui/first-run/types';
 import { fetchModels } from '@/lib/ui/first-run/wizard-api';
-import { providersWithCapability } from '@/lib/ui/first-run/wizard-state';
+import { addressOf, providersWithCapability } from '@/lib/ui/first-run/wizard-state';
 
 import { ProviderTile } from '../../../startup/first-run/provider-tile';
 import { ModelSelector } from '../../../ui/model-selector';
@@ -15,8 +15,9 @@ let instances = 0;
 /**
  * Step 3: the primary chat model, and the background model, Auto or Manual.
  *
- * Each chat provider's list is asked for once a run, with the key and address
- * just validated, and kept in the wizard's state.
+ * Each chat provider's list is asked for with the key and address just
+ * validated and kept in the wizard's state, which drops it when another key or
+ * address is validated.
  */
 @Component({
   selector: 'qt-model-selection-step',
@@ -204,11 +205,14 @@ export class ModelSelectionStep {
   }
 
   protected async load(provider: ProviderInfo): Promise<void> {
-    const { apiKeys, baseUrls } = this.state();
+    const apiKey = this.state().apiKeys[provider.id];
+    const address = addressOf(this.state(), provider.id);
     this.loading.update((all) => ({ ...all, [provider.id]: true }));
     this.errors.update(({ [provider.id]: _cleared, ...rest }) => rest);
     try {
-      const models = await fetchModels(provider.id, apiKeys[provider.id]?.apiKeyId, baseUrls[provider.id] || undefined);
+      const models = await fetchModels(provider.id, apiKey?.apiKeyId, address);
+      // The list of a key or address since replaced (this step was left while it was read) is not this one's.
+      if (this.state().apiKeys[provider.id] !== apiKey || addressOf(this.state(), provider.id) !== address) return;
       this.wizard.dispatch({ type: 'SET_AVAILABLE_MODELS', providerId: provider.id, models });
     } catch (err) {
       this.errors.update((all) => ({ ...all, [provider.id]: getErrorMessage(err, 'Failed to fetch models') }));

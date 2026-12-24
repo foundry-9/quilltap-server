@@ -45,9 +45,6 @@ import { WizardLayout, WizardNav } from './wizard-layout';
       [title]="words().title"
       [subtitle]="words().subtitle"
     >
-      @if (state().error; as failure) {
-        <div class="qt-alert qt-alert-error text-sm mb-4">{{ failure }}</div>
-      }
       @switch (state().currentStep) {
         @case ('providers') {
           <qt-provider-selection-step [preloading]="preloading()" />

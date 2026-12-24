@@ -2,14 +2,13 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, u
 
 import { getErrorMessage } from '@/lib/error-utils';
 import { fetchEmbeddingModels } from '@/lib/ui/first-run/wizard-api';
+import { BUILTIN_MODEL, BUILTIN_PROVIDER } from '@/lib/ui/profiles/embedding-form';
 import { providersWithCapability } from '@/lib/ui/first-run/wizard-state';
 
 import { ProviderTile } from '../../../startup/first-run/provider-tile';
 import { ProviderWizardState } from '../provider-wizard-state';
 
 type EmbeddingModel = Awaited<ReturnType<typeof fetchEmbeddingModels>>[number];
-
-const BUILTIN_TFIDF_ID = '__builtin_tfidf__';
 
 /** Each instance's own ids for its labels. */
 let instances = 0;
@@ -121,30 +120,26 @@ export class EmbeddingProviderStep {
   private readonly wizard = inject(ProviderWizardState);
   private readonly preset = this.wizard.state().embeddingConfig;
 
-  protected readonly builtin = BUILTIN_TFIDF_ID;
+  protected readonly builtin = BUILTIN_PROVIDER;
   protected readonly headingId = `qt-wizard-embedding-${instances++}-provider`;
 
-  /**
-   * A preloaded Built-in profile carries provider `BUILTIN`; it is shown as
-   * the Built-in option rather than as nothing selected (#268).
-   */
-  protected readonly selectedProvider = signal(
-    this.preset?.provider === 'BUILTIN' ? BUILTIN_TFIDF_ID : this.preset?.provider || '',
-  );
+  protected readonly selectedProvider = signal(this.preset?.provider || '');
   protected readonly selectedModel = signal(this.preset?.model || '');
   protected readonly models = signal<EmbeddingModel[]>([]);
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
 
-  protected readonly embeddingProviders = computed(() => providersWithCapability(this.wizard.state(), 'embeddings'));
+  /** The Built-in embedder is a provider like another to the server; here it has its own option. */
+  protected readonly embeddingProviders = computed(() =>
+    providersWithCapability(this.wizard.state(), 'embeddings').filter((provider) => provider.id !== BUILTIN_PROVIDER),
+  );
   protected readonly selectedModelInfo = computed(() => this.models().find((m) => m.id === this.selectedModel()));
 
   constructor() {
     effect(() => {
       const provider = this.selectedProvider();
       untracked(() => {
-        if (provider && provider !== BUILTIN_TFIDF_ID) void this.loadModels(provider);
-        else this.models.set([]);
+        if (provider && provider !== BUILTIN_PROVIDER) void this.loadModels(provider);
       });
     });
   }
@@ -152,21 +147,30 @@ export class EmbeddingProviderStep {
   private async loadModels(provider: string): Promise<void> {
     this.loading.set(true);
     this.error.set(null);
+    this.models.set([]);
+    // An answer that lands after another provider was picked is not that one's.
+    const current = () => this.selectedProvider() === provider;
     try {
-      this.models.set(await fetchEmbeddingModels(provider));
+      const models = await fetchEmbeddingModels(provider);
+      if (current()) this.models.set(models);
     } catch (err) {
+      if (!current()) return;
       this.error.set(getErrorMessage(err, 'Failed to fetch embedding models'));
-      this.models.set([]);
     } finally {
-      this.loading.set(false);
+      if (current()) this.loading.set(false);
     }
   }
 
   protected pickProvider(providerId: string): void {
+    if (providerId === this.selectedProvider()) return;
     this.selectedProvider.set(providerId);
     this.selectedModel.set('');
-    // The Built-in search has no model to select, so it configures nothing.
-    if (providerId === BUILTIN_TFIDF_ID) this.wizard.dispatch({ type: 'SET_EMBEDDING_CONFIG', config: null });
+    // The Built-in search is complete as it stands; any other provider is no
+    // choice until a model is, and the earlier choice is no longer wanted.
+    this.wizard.dispatch({
+      type: 'SET_EMBEDDING_CONFIG',
+      config: providerId === BUILTIN_PROVIDER ? { provider: BUILTIN_PROVIDER, model: BUILTIN_MODEL } : null,
+    });
   }
 
   protected pickModel(modelId: string): void {

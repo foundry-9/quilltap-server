@@ -42,6 +42,34 @@ describe('preloadedWizardState', () => {
     })
   })
 
+  it('ticks a provider in use that has no key, at its saved address, but never the Built-in embedder (#809)', () => {
+    const row = { apiKeyId: null, isDefault: true }
+    const state = preloadedWizardState({
+      ...EMPTY,
+      connectionProfiles: [
+        { ...row, id: 'p-1', name: 'Attic', provider: 'LOCAL', baseUrl: 'http://attic.local', modelName: 'm', isCheap: false },
+      ],
+      embeddingProfiles: [
+        { ...row, id: 'e-1', name: 'Built-in', provider: 'BUILTIN', baseUrl: null, modelName: 'tfidf', dimensions: null },
+      ],
+    })
+    expect(state.selectedProviders).toEqual(['LOCAL'])
+    expect(state.baseUrls).toEqual({ LOCAL: 'http://attic.local' })
+    expect(canLeaveStep(at({ ...state, currentStep: 'api-keys' }))).toBe(true)
+  })
+
+  it('shows the key a profile uses, not merely the first of its provider', () => {
+    const key = { provider: 'KEYED', isActive: true }
+    const state = preloadedWizardState({
+      ...EMPTY,
+      apiKeys: [{ ...key, id: 'k-1', label: 'First' }, { ...key, id: 'k-2', label: 'Second' }],
+      imageProfiles: [
+        { id: 'i-1', name: 'Easel', provider: 'KEYED', apiKeyId: 'k-2', baseUrl: null, modelName: 'm', isDefault: true },
+      ],
+    })
+    expect(state.apiKeys?.KEYED?.apiKeyId).toBe('k-2')
+  })
+
   it('ticks each provider with a key once, masks the key, and takes the default and cheap profiles', () => {
     const row = { apiKeyId: 'k-1', baseUrl: null, provider: 'KEYED' }
     const state = preloadedWizardState({
@@ -74,12 +102,25 @@ describe('canLeaveStep', () => {
   })
 
   it('needs every key validated, where a key is needed', () => {
-    const keys = (validated: boolean) => ({ KEYED: { label: '', key: '', validated } })
-    expect(canLeaveStep(at({ currentStep: 'api-keys', selectedProviders: ['LOCAL'] }))).toBe(true)
-    const both = { currentStep: 'api-keys' as const, selectedProviders: ['KEYED', 'LOCAL'] }
+    const keys = (validated: boolean) => ({ KEYED: { label: '', key: '', validated, apiKeyId: 'k-1' } })
+    const reached = { LOCAL: { label: '', key: '', validated: true } }
+    const address = { LOCAL: 'http://attic.local' }
+    const both = { currentStep: 'api-keys' as const, selectedProviders: ['KEYED', 'LOCAL'], baseUrls: address }
     expect(canLeaveStep(at(both))).toBe(false)
-    expect(canLeaveStep(at({ ...both, apiKeys: keys(false) }))).toBe(false)
-    expect(canLeaveStep(at({ ...both, apiKeys: keys(true) }))).toBe(true)
+    expect(canLeaveStep(at({ ...both, apiKeys: { ...reached, ...keys(false) } }))).toBe(false)
+    expect(canLeaveStep(at({ ...both, apiKeys: { ...reached, ...keys(true) } }))).toBe(true)
+    // An entry that names no stored key proves none.
+    expect(canLeaveStep(at({ ...both, apiKeys: { ...reached, KEYED: { label: '', key: '', validated: true } } }))).toBe(false)
+  })
+
+  it('needs an address validated, where a provider takes one and no key (#809)', () => {
+    const local = { currentStep: 'api-keys' as const, selectedProviders: ['LOCAL'] }
+    const entry = (validated: boolean) => ({ LOCAL: { label: '', key: '', validated } })
+    const baseUrls = { LOCAL: 'http://attic.local' }
+    expect(canLeaveStep(at(local))).toBe(false)
+    expect(canLeaveStep(at({ ...local, baseUrls, apiKeys: entry(false) }))).toBe(false)
+    expect(canLeaveStep(at({ ...local, apiKeys: entry(true) }))).toBe(false)
+    expect(canLeaveStep(at({ ...local, baseUrls, apiKeys: entry(true) }))).toBe(true)
   })
 
   it('needs a chat model, and nothing of the optional steps', () => {
@@ -91,6 +132,21 @@ describe('canLeaveStep', () => {
 })
 
 describe('stackSaveInput', () => {
+  it('tells a key and address chosen in this run from those it found, and sends no address to a provider that takes none', () => {
+    const entry = (apiKeyId: string) => ({ label: '', key: '', validated: true, apiKeyId })
+    const input = stackSaveInput(
+      at({
+        apiKeys: { KEYED: entry('k-1'), EASEL: entry('k-new') },
+        baseUrls: { LOCAL: 'http://attic.local', KEYED: 'http://hidden' },
+        foundConnections: { apiKeyIds: { KEYED: 'k-1', EASEL: 'k-old' }, baseUrls: { LOCAL: 'http://cellar.local', KEYED: 'http://hidden' } },
+      }),
+    )
+    expect([...(input.unchangedKeys ?? [])]).toEqual(['KEYED'])
+    expect([...(input.unchangedAddresses ?? [])]).toEqual([])
+    expect(input.baseUrls).toEqual({ LOCAL: 'http://attic.local' })
+    expect(input.requiresApiKey?.('LOCAL')).toBe(false)
+  })
+
   it('sends key ids and never a key', () => {
     const input = stackSaveInput(
       at({ apiKeys: { KEYED: { label: '', key: 'pretend-key', validated: true, apiKeyId: 'k-1' } } }),

@@ -115,6 +115,12 @@ describe('ApiKeyEntryStep', () => {
     ]);
     expect(sent('POST /api/v1/api-keys')).toEqual([]);
     expect(wizard.state().baseUrls).toEqual({ GADGETRY: 'http://attic.local:11434' });
+
+    // Emptied, the address is the default the page names.
+    await type('Base URL', '');
+    await press('Validate');
+    await says('Connection validated successfully.');
+    expect(wizard.state().baseUrls).toEqual({ GADGETRY: 'http://localhost:11434' });
   });
 
   it('says so when no provider was chosen', async () => {

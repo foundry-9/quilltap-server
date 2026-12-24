@@ -286,7 +286,8 @@ export interface WizardProfileUpdate {
   modelName: string
   apiKeyId?: string
   baseUrl?: string
-  dimensions?: number
+  /** Embedding only: the new model's vector size; left out when the model did not move. */
+  dimensions?: number | null
   isDefault?: boolean
   isCheap?: boolean
 }
@@ -330,7 +331,7 @@ export async function updateEmbeddingProfile(id: string, params: WizardProfileUp
     {
       name: params.name,
       modelName: params.modelName,
-      dimensions: params.dimensions || null,
+      ...(params.dimensions !== undefined ? { dimensions: params.dimensions } : {}),
       ...(params.apiKeyId ? { apiKeyId: params.apiKeyId } : {}),
       ...(params.baseUrl ? { baseUrl: params.baseUrl } : {}),
       isDefault: params.isDefault ?? true,
@@ -456,6 +457,7 @@ export async function loadExistingConfig(): Promise<{
     name: string
     provider: string
     apiKeyId: string | null
+    baseUrl: string | null
     modelName: string
     dimensions: number | null
     isDefault: boolean
@@ -465,6 +467,7 @@ export async function loadExistingConfig(): Promise<{
     name: string
     provider: string
     apiKeyId: string | null
+    baseUrl: string | null
     modelName: string
     isDefault: boolean
   }>

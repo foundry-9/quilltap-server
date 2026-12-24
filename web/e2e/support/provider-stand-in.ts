@@ -262,6 +262,11 @@ export class ProviderStandIn {
       });
       return;
     }
+    // An Ollama server with nothing pulled: enough for its address to be accepted.
+    if (method === 'GET' && path === '/api/tags') {
+      sendJson(response, 200, { models: [] });
+      return;
+    }
     if (method === 'POST' && path === '/v1/chat/completions') {
       if (!body) {
         sendJson(response, 400, { error: { message: 'The stand-in needs a JSON body.', type: 'invalid_request_error' } });

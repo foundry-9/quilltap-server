@@ -1,6 +1,6 @@
-import { clearBody } from '../../../testing/dom';
+import { clearBody, settle } from '../../../testing/dom';
 import { jsonResponse } from '../../../testing/query-harness';
-import { button, mountWizard, words } from '../spec-kit';
+import { button, mountWizard, WIDGETWORKS, words } from '../spec-kit';
 import { EmbeddingProviderStep } from './embedding-provider-step';
 
 const LIST = {
@@ -33,8 +33,33 @@ describe('EmbeddingProviderStep', () => {
     expect(words(element)).toContain('Widget Embed produces 768-dimensional vectors. Small and quick');
 
     await press('Built-in (TF-IDF)');
-    expect(wizard.state().embeddingConfig).toBeNull();
+    expect(wizard.state().embeddingConfig).toEqual({ provider: 'BUILTIN', model: 'tfidf-bm25-v1' });
     expect(element.querySelector('select')).toBeNull();
+
+    // Another provider with no model yet is no choice, and the last one is dropped (#809).
+    await press('Widgetworks');
+    expect(wizard.state().embeddingConfig).toBeNull();
+  });
+
+  it('offers the models of the provider picked last, whichever list lands last (#809)', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const embeds = { ...WIDGETWORKS, id: 'SPROCKETS', displayName: 'Sprockets' };
+    const list = (id: string) => Response.json({ modelsWithInfo: [{ id, name: id, dimensions: 8 }] });
+    const { element, fixture, press, until } = mountWizard(EmbeddingProviderStep, {
+      routes: {
+        'POST /api/v1/models': ({ body }) =>
+          (body as { provider: string }).provider === 'WIDGETWORKS' ? held.then(() => list('widget-embed')) : list('sprocket-embed'),
+      },
+      state: { availableProviders: [WIDGETWORKS, embeds], selectedProviders: ['WIDGETWORKS', 'SPROCKETS'] },
+    });
+    const offered = () => [...element.querySelectorAll('option')].slice(1).map((o) => o.value);
+    await press('Widgetworks');
+    await press('Sprockets');
+    await until(() => expect(offered()).toEqual(['sprocket-embed']));
+    release();
+    for (let i = 0; i < 5; i++) await settle(fixture);
+    expect(offered()).toEqual(['sprocket-embed']);
   });
 
   it('shows a preloaded Built-in profile as the Built-in option (#268)', () => {

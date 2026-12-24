@@ -139,7 +139,7 @@ describe('a first set-up', () => {
 })
 
 describe('a run over an existing set-up', () => {
-  const ref = (id: string, name: string, model: string) => ({ id, name, provider: 'ACME', model })
+  const ref = (id: string, name: string, model: string) => ({ id, name, provider: 'ACME', model, apiKeyId: 'key-1', baseUrl: null })
   const existingProfiles = {
     chat: ref('c-1', 'Acme - big', 'big'),
     cheap: ref('k-1', 'Cheap - Acme - small', 'small'),
@@ -189,6 +189,79 @@ describe('a run over an existing set-up', () => {
     expect(calls[4].body).toEqual({ cheapLLMSettings: { strategy: 'USER_DEFINED', userDefinedProfileId: 'k-1' } })
   })
 
+  it('gives a new key to every row of its provider, and nothing else (#809)', async () => {
+    await saveStackConfiguration(input({ ...same, apiKeyIds: { ACME: 'key-2' } }))
+    expect(made()).toEqual([
+      'PUT /api/v1/connection-profiles/c-1',
+      'PUT /api/v1/connection-profiles/k-1',
+      'PUT /api/v1/embedding-profiles/e-1',
+      'PUT /api/v1/image-profiles/i-1',
+      'PUT /api/v1/settings/chat',
+    ])
+    expect(calls[0].body).toEqual({ name: 'Acme - big', modelName: 'big', apiKeyId: 'key-2', isDefault: true })
+    // No vector size: a new key must not have everything embedded again.
+    expect(calls[2].body).toEqual({ name: 'Acme - vec', modelName: 'vec', apiKeyId: 'key-2', isDefault: true })
+  })
+
+  it('writes a new address, and leaves a key and address nobody changed (#809)', async () => {
+    const row = { id: 'c-1', name: 'Mine', provider: 'LOCAL', model: 'big', apiKeyId: 'key-own', baseUrl: 'http://old' }
+    const local = {
+      chatConfig: { provider: 'LOCAL', model: 'big' },
+      apiKeyIds: { LOCAL: 'key-other' },
+      baseUrls: { LOCAL: 'http://new' },
+      existingProfiles: { chat: row },
+    }
+    await saveStackConfiguration(input({ ...local, unchangedKeys: new Set(['LOCAL']) }))
+    expect(calls[0]).toMatchObject({ method: 'PUT', url: '/api/v1/connection-profiles/c-1' })
+    expect(calls[0].body).toEqual({ name: 'Mine', modelName: 'big', baseUrl: 'http://new', isDefault: true })
+
+    calls = []
+    const untouched = { unchangedKeys: new Set(['LOCAL']), unchangedAddresses: new Set(['LOCAL']) }
+    await saveStackConfiguration(input({ ...local, ...untouched }))
+    expect(made()).toEqual(['PUT /api/v1/settings/chat'])
+  })
+
+  it('gives a stored key to a row that lacks one it needs, and to no other', async () => {
+    const chat = { ...ref('c-1', 'Acme - big', 'big'), apiKeyId: null }
+    const unchangedKeys = new Set(['ACME'])
+    await saveStackConfiguration(input({ existingProfiles: { chat }, unchangedKeys }))
+    expect(calls[0].body).toMatchObject({ apiKeyId: 'key-1' })
+
+    calls = []
+    await saveStackConfiguration(input({ existingProfiles: { chat }, unchangedKeys, requiresApiKey: () => false }))
+    expect(made()).toEqual(['PUT /api/v1/settings/chat'])
+  })
+
+  describe('the Built-in embedder, chosen (#809)', () => {
+    const embeddingConfig = { provider: 'BUILTIN', model: 'tfidf-bm25-v1' }
+    const builtin = { id: 'b-1', name: 'Built-in TF-IDF', provider: 'BUILTIN', model: 'tfidf-bm25-v1' }
+    const save = (existing: Partial<typeof existingProfiles> & { builtinEmbedding?: typeof builtin & { isDefault: boolean } }) =>
+      saveStackConfiguration(input({ embeddingConfig, existingProfiles: { ...existing } }))
+
+    it('is made the default when another profile is', async () => {
+      await save({ embedding: existingProfiles.embedding, builtinEmbedding: { ...builtin, isDefault: false } })
+      expect(bodyOf('PUT', '/api/v1/embedding-profiles/b-1')).toEqual({
+        name: 'Built-in TF-IDF',
+        modelName: 'tfidf-bm25-v1',
+        isDefault: true,
+      })
+    })
+
+    it('is left alone when it is the default already', async () => {
+      await save({ builtinEmbedding: { ...builtin, isDefault: true } })
+      expect(made()).toEqual(['POST /api/v1/connection-profiles', 'PUT /api/v1/settings/chat'])
+    })
+
+    it('is made again, and set to work, when the instance has none', async () => {
+      await save({})
+      expect(made().slice(1, 3)).toEqual([
+        'POST /api/v1/embedding-profiles',
+        'POST /api/v1/embedding-profiles/new-id?action=refit',
+      ])
+      expect(bodyOf('POST', '/api/v1/embedding-profiles')).toMatchObject({ name: 'Built-in TF-IDF', provider: 'BUILTIN', isDefault: true })
+    })
+  })
+
   it.each([
     ['created', {}],
     ['updated', { chat: { id: 'c-1', name: 'Cheap - Acme - small', provider: 'RESELLER', model: 'old' } }],
@@ -232,6 +305,17 @@ describe('existingProfilesFrom', () => {
       embedding: ['name-d', 'name-e'],
       image: ['name-f', 'name-g'],
     })
+  })
+
+  it('finds the Built-in embedder beside another default, and each row’s key and address', () => {
+    const { existingProfiles } = config(
+      [profile('a', { isDefault: true, apiKeyId: 'k', baseUrl: 'http://x' })],
+      [profile('d', { isDefault: true }), profile('e', { provider: 'BUILTIN' })],
+      [],
+    )
+    expect(existingProfiles.chat).toMatchObject({ apiKeyId: 'k', baseUrl: 'http://x' })
+    expect(existingProfiles.embedding?.id).toBe('d')
+    expect(existingProfiles.builtinEmbedding).toMatchObject({ id: 'e', isDefault: false })
   })
 
   it('with no default takes no chat profile, but the first embedder and painter', () => {

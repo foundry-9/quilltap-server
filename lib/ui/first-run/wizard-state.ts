@@ -7,6 +7,7 @@
  */
 
 import { pickProfile } from '@/lib/profiles/pick'
+import { BUILTIN_PROVIDER } from '@/lib/ui/profiles/embedding-form'
 import { existingProfilesFrom, type StackSaveInput } from './save-configuration'
 import {
   EXISTING_KEY_MASK,
@@ -69,6 +70,11 @@ export interface WizardState {
   existingProfiles: ExistingProfiles
   /** Settings mode only: names already taken, per profile kind. */
   takenProfileNames: TakenProfileNames
+  /**
+   * Settings mode only: the key and address each provider was found with, so
+   * Save can tell one chosen in this run from one that was there (#809).
+   */
+  foundConnections: { apiKeyIds: Record<string, string>; baseUrls: Record<string, string> }
 }
 
 // ============================================================================
@@ -113,6 +119,7 @@ export const INITIAL_WIZARD_STATE: WizardState = {
   error: null,
   existingProfiles: {},
   takenProfileNames: { connection: [], embedding: [], image: [] },
+  foundConnections: { apiKeyIds: {}, baseUrls: {} },
 }
 
 // ============================================================================
@@ -175,6 +182,25 @@ export const STEP_TITLES: Record<WizardStep, { title: string; subtitle: string }
 // Reducer
 // ============================================================================
 
+/** The state with some parts' test results forgotten: what they tested has changed. */
+function withoutTests(state: WizardState, ...parts: string[]): WizardState {
+  if (!parts.some((part) => part in state.testResults)) return state
+  const testResults = Object.fromEntries(Object.entries(state.testResults).filter(([part]) => !parts.includes(part)))
+  return { ...state, testResults }
+}
+
+/** The state with all that was learned over a provider's earlier key or address forgotten. */
+function withoutFindingsOf(state: WizardState, providerId: string): WizardState {
+  const { [providerId]: _models, ...availableModels } = state.availableModels
+  void _models
+  const parts = [
+    ...(state.chatConfig.provider === providerId ? ['chat'] : []),
+    ...(state.cheapConfig.provider === providerId ? ['cheap'] : []),
+    ...(state.embeddingConfig?.provider === providerId ? ['embedding'] : []),
+  ]
+  return withoutTests({ ...state, availableModels }, ...parts)
+}
+
 export function wizardReducer(state: WizardState, action: WizardAction): WizardState {
   switch (action.type) {
     case 'SET_STEP':
@@ -193,7 +219,7 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
       // would create its profiles anyway (#331).
       const removed = action.providerId
       return {
-        ...state,
+        ...withoutFindingsOf(state, removed),
         selectedProviders,
         chatConfig:
           state.chatConfig.provider === removed ? { provider: '', model: '' } : state.chatConfig,
@@ -218,16 +244,17 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
 
     case 'SET_API_KEY':
       return {
-        ...state,
+        ...withoutFindingsOf(state, action.providerId),
         apiKeys: { ...state.apiKeys, [action.providerId]: action.entry },
       }
 
     case 'SET_BASE_URL': {
+      if (action.url === (state.baseUrls[action.providerId] ?? '')) return state
       // An emptied field means "no URL", not an empty-string URL.
       const { [action.providerId]: _previous, ...rest } = state.baseUrls
       void _previous
       return {
-        ...state,
+        ...withoutFindingsOf(state, action.providerId),
         baseUrls: action.url ? { ...rest, [action.providerId]: action.url } : rest,
       }
     }
@@ -239,13 +266,13 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
       }
 
     case 'SET_CHAT_CONFIG':
-      return { ...state, chatConfig: { ...state.chatConfig, ...action.config } }
+      return { ...withoutTests(state, 'chat'), chatConfig: { ...state.chatConfig, ...action.config } }
 
     case 'SET_CHEAP_CONFIG':
-      return { ...state, cheapConfig: { ...state.cheapConfig, ...action.config } }
+      return { ...withoutTests(state, 'cheap'), cheapConfig: { ...state.cheapConfig, ...action.config } }
 
     case 'SET_EMBEDDING_CONFIG':
-      return { ...state, embeddingConfig: action.config }
+      return { ...withoutTests(state, 'embedding'), embeddingConfig: action.config }
 
     case 'SET_IMAGE_CONFIG':
       return { ...state, imageConfig: action.config }
@@ -284,14 +311,39 @@ export function providersWithCapability(
     .filter((p): p is ProviderInfo => p !== undefined && p.capabilities[capability])
 }
 
-/** Whether every selected provider has a validated API key, or needs none. */
+/** The address a provider is reached at; none for a provider that takes no address. */
+export function addressOf(
+  state: Pick<WizardState, 'availableProviders' | 'baseUrls'>,
+  providerId: string,
+): string | undefined {
+  const provider = state.availableProviders.find((p) => p.id === providerId)
+  if (provider && !provider.configRequirements.requiresBaseUrl) return undefined
+  return state.baseUrls[providerId] || undefined
+}
+
+/**
+ * Whether a provider's key and address stand validated. A provider that takes
+ * an address has none proved until one is on record, whatever its key (#809).
+ */
+export function isProviderValidated(
+  state: Pick<WizardState, 'apiKeys' | 'baseUrls'>,
+  provider: ProviderInfo,
+): boolean {
+  if (provider.configRequirements.requiresBaseUrl && !state.baseUrls[provider.id]) return false
+  const entry = state.apiKeys[provider.id]
+  if (provider.configRequirements.requiresApiKey && !entry?.apiKeyId) return false
+  return entry?.validated === true
+}
+
+/** Whether every selected provider that takes a key or an address has had it validated. */
 export function allKeysValidated(
-  state: Pick<WizardState, 'selectedProviders' | 'availableProviders' | 'apiKeys'>,
+  state: Pick<WizardState, 'selectedProviders' | 'availableProviders' | 'apiKeys' | 'baseUrls'>,
 ): boolean {
   return state.selectedProviders.every((id) => {
     const provider = state.availableProviders.find((p) => p.id === id)
-    if (!provider?.configRequirements.requiresApiKey) return true
-    return state.apiKeys[id]?.validated === true
+    const needs = provider?.configRequirements
+    if (!provider || (!needs?.requiresApiKey && !needs?.requiresBaseUrl)) return true
+    return isProviderValidated(state, provider)
   })
 }
 
@@ -321,24 +373,6 @@ export function canLeaveStep(state: WizardState): boolean {
 
 /** What the wizard starts from in Settings: the setup the instance already has. */
 export function preloadedWizardState(config: Awaited<ReturnType<typeof loadExistingConfig>>): Partial<WizardState> {
-  // Pre-populate selected providers from existing API keys
-  const existingProviders = [
-    ...new Set(config.apiKeys.map((k) => k.provider)),
-  ]
-
-  // Pre-populate API keys as validated (they exist already)
-  const apiKeys: Record<string, { label: string; key: string; validated: boolean; apiKeyId?: string }> = {}
-  for (const key of config.apiKeys) {
-    if (!apiKeys[key.provider]) {
-      apiKeys[key.provider] = {
-        label: key.label,
-        key: EXISTING_KEY_MASK,
-        validated: true,
-        apiKeyId: key.id,
-      }
-    }
-  }
-
   // Pre-populate chat config from default connection profile
   const defaultProfile = pickProfile(config.connectionProfiles, { lastResort: 'none' })
   const chatConfig = defaultProfile
@@ -363,9 +397,36 @@ export function preloadedWizardState(config: Awaited<ReturnType<typeof loadExist
     ? { provider: defaultImg.provider, model: defaultImg.modelName }
     : null
 
+  // The profiles the wizard's parts came from. One on a provider without a
+  // stored key (Ollama, a server of one's own) is in use all the same.
+  const inUse = [defaultProfile, cheapProfile, defaultEmb, defaultImg].filter(
+    (p): p is NonNullable<typeof p> => !!p && p.provider !== BUILTIN_PROVIDER,
+  )
+  const selectedProviders = [...new Set([...config.apiKeys, ...inUse].map((row) => row.provider))]
+
+  // Existing keys and addresses stand as validated. The key and address shown
+  // are the ones in use, where a profile has one.
+  const apiKeys: Record<string, ApiKeyEntry> = {}
+  const foundConnections: WizardState['foundConnections'] = { apiKeyIds: {}, baseUrls: {} }
+  for (const provider of selectedProviders) {
+    const keys = config.apiKeys.filter((k) => k.provider === provider)
+    const usedKeyIds = inUse.filter((p) => p.provider === provider).map((p) => p.apiKeyId)
+    const key = keys.find((k) => usedKeyIds.includes(k.id)) ?? keys.find((k) => k.isActive) ?? keys[0]
+    const baseUrl = inUse.find((p) => p.provider === provider && p.baseUrl)?.baseUrl
+    if (key) {
+      apiKeys[provider] = { label: key.label, key: EXISTING_KEY_MASK, validated: true, apiKeyId: key.id }
+      foundConnections.apiKeyIds[provider] = key.id
+    } else if (baseUrl) {
+      apiKeys[provider] = { label: '', key: '', validated: true }
+    }
+    if (baseUrl) foundConnections.baseUrls[provider] = baseUrl
+  }
+
   return {
-    selectedProviders: existingProviders,
+    selectedProviders,
     apiKeys,
+    baseUrls: { ...foundConnections.baseUrls },
+    foundConnections,
     chatConfig,
     cheapConfig,
     embeddingConfig,
@@ -378,13 +439,24 @@ export function preloadedWizardState(config: Awaited<ReturnType<typeof loadExist
 
 /** What Save & Complete writes, from the wizard's state. */
 export function stackSaveInput(state: WizardState): StackSaveInput {
+  const { apiKeyIds: foundKeys, baseUrls: foundAddresses } = state.foundConnections
+  const baseUrls = Object.fromEntries(
+    Object.keys(state.baseUrls).flatMap((provider) => {
+      const address = addressOf(state, provider)
+      return address ? [[provider, address]] : []
+    }),
+  )
   return {
     providerDisplayName: (provider) =>
       state.availableProviders.find((p) => p.id === provider)?.displayName || provider,
     apiKeyIds: Object.fromEntries(
       Object.entries(state.apiKeys).map(([provider, entry]) => [provider, entry.apiKeyId])
     ),
-    baseUrls: state.baseUrls,
+    baseUrls,
+    unchangedKeys: new Set(Object.keys(foundKeys).filter((p) => state.apiKeys[p]?.apiKeyId === foundKeys[p])),
+    unchangedAddresses: new Set(Object.keys(foundAddresses).filter((p) => baseUrls[p] === foundAddresses[p])),
+    requiresApiKey: (provider) =>
+      state.availableProviders.find((p) => p.id === provider)?.configRequirements.requiresApiKey ?? true,
     chatConfig: state.chatConfig,
     cheapConfig: state.cheapConfig,
     embeddingConfig: state.embeddingConfig,

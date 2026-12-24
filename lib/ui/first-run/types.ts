@@ -67,6 +67,8 @@ export interface ExistingProfiles {
   chat?: ExistingProfileRef
   cheap?: ExistingProfileRef
   embedding?: ExistingProfileRef
+  /** The instance's own Built-in (TF-IDF) embedder, whichever profile is the default. */
+  builtinEmbedding?: ExistingProfileRef & { isDefault: boolean }
   image?: ExistingProfileRef
 }
 
