@@ -194,7 +194,27 @@ describe('queryKeysForTopic', () => {
       queryKeys.characters.subprompts('char-1'),
       queryKeys.characters.photos('char-1'),
       queryKeys.characters.stats('char-1'),
+      queryKeys.characters.lists,
     ]);
+  });
+
+  /**
+   * #786. A rename, a new picture or a favourite mark changes what a list
+   * shows, so a row hint must reach every character list, whatever its
+   * filters, without sweeping the other characters' own queries.
+   */
+  it('reaches every character list from a row hint, and no other character', () => {
+    const prefixes = queryKeysForTopic('characters', 'char-1').map((key) => JSON.stringify(key).slice(0, -1));
+    const reached = (key: readonly unknown[]) => prefixes.some((prefix) => JSON.stringify(key).startsWith(prefix));
+
+    expect(reached(queryKeys.characters.list())).toBe(true);
+    expect(reached(queryKeys.characters.list({ controlledBy: 'user' }))).toBe(true);
+    expect(reached(queryKeys.characters.detail('char-2'))).toBe(false);
+  });
+
+  it('reaches every character list from a collection-wide hint (a create or a delete)', () => {
+    const prefixes = queryKeysForTopic('characters').map((key) => JSON.stringify(key).slice(0, -1));
+    expect(prefixes.some((prefix) => JSON.stringify(queryKeys.characters.list()).startsWith(prefix))).toBe(true);
   });
 });
 

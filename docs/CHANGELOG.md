@@ -151,6 +151,7 @@
 
 #### Fixes
 
+- A character list open in one window follows a character created, deleted, renamed or otherwise changed somewhere else (a second window, a tool, an import, the API) without waiting for a reconnect. Creating and deleting a character now publish a realtime hint, and a hint about one character also reaches the character lists (#786).
 - A `qtap://` link to a picture or other uploaded file kept in a database-backed document store becomes a live link. The existence check counted only text documents there, so the link stayed an inert mark (#815).
 - The server no longer reads `SKIP_ENV_VALIDATION`, a flag of the retired Next.js build. Left set to `true` in an old Dockerfile or CI step, it made start-up skip the database key provisioning, the cloud-file pre-materialization and the environment validation (#861).
 - A container of the `Dockerfile`'s development target can be reached through its published port. The server had been listening only on the container's own loopback.

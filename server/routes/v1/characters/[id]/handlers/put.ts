@@ -168,7 +168,9 @@ async function handleUpdateCharacter(
     });
   }
 
-  // A second tab (or the workspace's other pane) refetches on this topic.
+  // A second tab (or the workspace's other pane) refetches on this topic: the
+  // character's own queries, and every character list (the topic map carries
+  // a row hint to the lists, since a list shows the name, title and picture).
   publishRealtime('characters', id);
 
   logger.info('[Characters v1] Character updated', { characterId: id, fields: Object.keys(validated) });
