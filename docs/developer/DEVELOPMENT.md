@@ -158,7 +158,6 @@ quilltap/
 ├── .swcrc                    # How Jest compiles TypeScript and JavaScript (@swc/jest)
 ├── jest.config.ts            # Jest unit test configuration
 ├── jest.integration.config.ts # Jest integration test configuration
-├── tailwind.config.ts        # Tailwind CSS configuration
 ├── eslint.config.mjs         # ESLint configuration
 ├── eslint-quilltap-plugin.js # Project-local ESLint rules (e.g., the "Quilltap" spelling rule)
 ├── quilltap-spelling.js      # The "Quilltap" misspelling pattern, shared by the ESLint rule and the repo-wide sweep

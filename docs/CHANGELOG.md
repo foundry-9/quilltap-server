@@ -96,6 +96,7 @@
 - React and Next.js are gone (5.0 cutover, C3). The Angular app is the only UI, and the `QUILLTAP_UI` setting no longer exists: a value left in the environment or a `.env` file is ignored. 21 packages leave `package.json`. If you update an existing checkout, delete `.next/` and `next-env.d.ts`; a leftover `next-env.d.ts` breaks `npx tsc`.
 - `npm run build` builds the plugins, the server and the Angular app. `build:next`, `dev:next` and `generate:old-routes` are removed. The release tarball and the Docker images carry one UI.
 - Pages are served under a stricter content security policy: no `'unsafe-eval'` and no inline scripts.
+- For plugin authors: every response now carries the page's content security policy by default. A plugin route that serves HTML with an inline script must set its own `Content-Security-Policy` header.
 - The stylesheets moved from `app/` to `web/src/styles/`, and the page icon to `public/icon.svg`.
 - `npm run lint` and the source checks in the unit tests now read the Angular app where they read the React one. `check-theme-hooks` always fails when a catalogued hook is missing from the markup. The React freeze check, the port census and the React modal check are removed.
 - The end-to-end tests run against one UI: projects `angular` and `a11y-angular`.
@@ -142,6 +143,8 @@
 
 #### Fixes
 
+- The browser keeps the Angular app's scripts instead of asking the server about each one on every visit. The server recognized only 8 of the build's 648 script names as permanent.
+- The release check fails when the shipped app is missing a file it loads by a fixed address, such as the PDF worker, a font or an icon.
 - In the Angular app, themes that set a serif or a chat font (Earl Grey, Old School and Rains) show it. The CSS build had dropped the variables those fonts are read from.
 - When the profile and key editors of the Providers card cannot be loaded, the card says so.
 - In the folded chat sidebar, each character's button is named by what it shows, its initial and turn number, and then the character's name, so voice control can find it (WCAG 2.5.3). Both UIs.

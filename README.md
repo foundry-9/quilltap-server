@@ -296,13 +296,13 @@ Quilltap stands on the shoulders of these excellent open source projects, and is
 
 **AI & LLM:** OpenAI SDK, Anthropic SDK, Model Context Protocol SDK
 
-**UI:** Tailwind CSS, TanStack Query, Lexical, React Markdown, React Syntax Highlighter, KaTeX, PDF.js, sharp
+**UI:** Tailwind CSS, TanStack Query, Lexical, unified (remark and rehype), Prism, KaTeX, PDF.js, sharp
 
 **Diagrams:** Mermaid (with its hand-drawn plugin), Graphviz (@hpcc-js/wasm-graphviz), svg2roughjs, DOMPurify
 
 **Infrastructure:** Docker
 
-**Testing:** Jest, Testing Library
+**Testing:** Jest, Vitest, Playwright
 
 **Build & Tooling:** tsx, cross-env
 
