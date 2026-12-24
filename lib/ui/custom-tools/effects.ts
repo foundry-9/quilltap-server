@@ -14,6 +14,8 @@ import type {
 } from '@/lib/pascal/custom-tool.types'
 import type { DraftEffect, DraftWardrobeGesture } from '@/lib/pascal/tool-draft'
 
+import { literalFrom } from './intervention'
+
 export const OUTCOME_STATES: readonly OutcomeState[] = ['success', 'partial', 'failure', 'info'] as const
 
 /** The When select's flat values; 'verbatim' never appears as an option. */
@@ -23,6 +25,18 @@ export function whenChoiceOf(effect: DraftEffect): WhenChoice | 'verbatim' {
   if (effect.when.kind === 'always') return 'always'
   if (effect.when.kind === 'outcome-state') return effect.when.state
   return 'verbatim'
+}
+
+/**
+ * The value a written effect keeps when its kind changes: a number typed as an
+ * expression stays one, a truth keeps its answer, and an expression takes
+ * whatever was there. What the new kind cannot hold is left behind.
+ */
+export function valueOfKind(kind: DraftEffect['valueKind'], value: string): string {
+  if (kind === 'expression') return value
+  if (kind === 'literal-boolean') return value.trim() === 'false' ? 'false' : 'true'
+  const literal = literalFrom(value.trim())
+  return typeof literal === 'number' ? String(literal) : ''
 }
 
 /** The prefixes offered while a write's target is blank, with what each one writes. */

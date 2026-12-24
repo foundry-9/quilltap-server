@@ -73,7 +73,7 @@ async function show(change: (host: Host) => void = () => {}, answers: Record<str
       await settle(fixture);
       check();
     });
-  await until(() => expect(document.querySelector('#pof-quality')).not.toBeNull());
+  await until(() => expect(document.querySelector('[id$="-pof-quality"]')).not.toBeNull());
   return { fixture, until, host: fixture.componentInstance, ...served };
 }
 

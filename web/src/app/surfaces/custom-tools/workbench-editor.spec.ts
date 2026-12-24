@@ -85,6 +85,20 @@ describe('opening', () => {
     await until(() => press('Save anyway', dialog()));
     await until(() => expect(sent('PUT')).toHaveLength(1));
     expect(sent('PUT')[0].body.content).toBe('{"name": "vig"}');
+    // Filed, and as broken as it was.
+    await redraw();
+    expect(words()).toContain('Repair mode.');
+  });
+
+  it('takes the repair notice down once the file is saved mended', async () => {
+    const { sent, until } = await open(undefined, {}, { content: '{"name": "vigour"}', mtime: 1 });
+    type(named('Definition JSON'), TEXT);
+    await until(() => expect(named<HTMLButtonElement>('Form').disabled).toBe(false));
+    expect(words()).toContain('Repair mode.');
+    press('Save');
+    await until(() => expect(sent('PUT')).toHaveLength(1));
+    await until(() => expect(words()).not.toContain('Repair mode.'));
+    expect(named('Definition JSON').value).toBe(TEXT);
   });
 });
 

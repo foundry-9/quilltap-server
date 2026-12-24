@@ -3,6 +3,8 @@ import type { ProviderOptionField, ProviderOptionsSchema } from '@quilltap/plugi
 
 import { fieldValue, multiEnumChoices, shouldRenderField, toInputString } from '@/lib/ui/provider-options';
 
+import { mintDialogId } from './dialog-focus';
+
 /** A parameter the panel changed; `undefined` unsets it. */
 export interface ProviderOptionChange {
   key: string;
@@ -18,13 +20,13 @@ const NO_MODELS: string[] = [];
   host: { class: 'block' },
   template: `
     @let option = field();
-    <label [attr.for]="'pof-' + option.key" class="qt-text-label-xs">{{ option.label }}</label>
+    <label [attr.for]="controlId()" class="qt-text-label-xs">{{ option.label }}</label>
     <!-- An empty box means "unset", so the default shows through as the
          placeholder: the only way to see that "leave blank for the default"
          has been reached. -->
     <input
       #box
-      [id]="'pof-' + option.key"
+      [id]="controlId()"
       type="number"
       class="qt-input text-sm"
       [attr.placeholder]="option.default === undefined ? null : defaultText()"
@@ -36,6 +38,8 @@ const NO_MODELS: string[] = [];
   `,
 })
 export class ProviderNumberOption {
+  /** The box's id, which its label names. */
+  readonly controlId = input.required<string>();
   readonly field = input.required<ProviderOptionField>();
   readonly value = input<unknown>();
   readonly changed = output<unknown>();
@@ -152,7 +156,7 @@ export class ProviderMultiOption {
             <div class="space-y-3">
               @for (entry of group.fields; track entry.field.key) {
                 @let field = entry.field;
-                @let id = 'pof-' + field.key;
+                @let id = panelId + '-pof-' + field.key;
                 @switch (field.type) {
                   @case ('boolean') {
                     <div class="flex items-start gap-2">
@@ -196,7 +200,7 @@ export class ProviderMultiOption {
                     }
                   }
                   @case ('number') {
-                    <qt-provider-number-option [field]="field" [value]="entry.value" (changed)="set(field, $event)" />
+                    <qt-provider-number-option [controlId]="id" [field]="field" [value]="entry.value" (changed)="set(field, $event)" />
                   }
                   @case ('string') {
                     <div>
@@ -227,6 +231,9 @@ export class ProviderMultiOption {
   `,
 })
 export class ProviderOptionsPanel {
+  /** Sets this panel's ids apart: a dialog's panel may stand over a tab's, with the same options. */
+  protected readonly panelId = mintDialogId();
+
   readonly schema = input<ProviderOptionsSchema | null>();
   readonly parameters = input.required<Record<string, unknown>>();
   /** The provider's fetched models, for a multi-enum that lists them. */

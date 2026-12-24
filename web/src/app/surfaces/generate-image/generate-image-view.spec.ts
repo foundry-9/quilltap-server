@@ -21,7 +21,7 @@ async function show(answers: Record<string, RouteAnswer> = {}) {
       await settle(fixture);
       check();
     });
-  await until(() => expect(element.querySelector('#pof-quality')).not.toBeNull());
+  await until(() => expect(element.querySelector('[id$="-pof-quality"]')).not.toBeNull());
   return { fixture, element, until, ...served };
 }
 
@@ -82,7 +82,7 @@ describe('GenerateImageView', () => {
     });
     expect(button(element, 'Generate Image').disabled).toBe(true);
     type(promptBox(element), '  a gramophone  ');
-    const quality = element.querySelector<HTMLSelectElement>('#pof-quality')!;
+    const quality = element.querySelector<HTMLSelectElement>('[id$="-pof-quality"]')!;
     quality.value = 'hd';
     quality.dispatchEvent(new Event('change'));
     const count = element.querySelector<HTMLSelectElement>('select.w-20')!;
@@ -108,7 +108,7 @@ describe('GenerateImageView', () => {
       { id: 'prof-lens', name: 'Brass Lens', provider: 'OPENAI', modelName: 'img-a', isDefault: true, parameters: { quality: 'standard' }, apiKey: { id: 'k' } },
       other,
     ] } });
-    const quality = () => element.querySelector<HTMLSelectElement>('#pof-quality')!;
+    const quality = () => element.querySelector<HTMLSelectElement>('[id$="-pof-quality"]')!;
     quality().value = '';
     quality().dispatchEvent(new Event('change'));
     await until(() => expect(element.textContent).toContain('1 changed from the profile'));

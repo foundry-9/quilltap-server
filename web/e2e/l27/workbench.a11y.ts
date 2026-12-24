@@ -1,24 +1,8 @@
 /** axe over Pascal's Workbench (5.0 port, lane L27): the library, the form with every card open, the text, and each dialog. */
 
-import { audit, type KnownFinding } from '../support/axe';
+import { audit } from '../support/axe';
 import { expect, test } from '../support/harness';
 import { card, coin, dialog, openLibrary, openTool, putTool, save } from './support';
-
-const KNOWN: readonly KnownFinding[] = [
-  {
-    state: /^(the form|where to keep it|a file changed elsewhere)$/,
-    rule: 'target-size',
-    target: /qt-intervene-toggle/,
-    reason: 'The raised hands beside "Title" and "Chip label" are under 24 pixels and stand close to the field below. The size is the shared hook’s (qt-intervene-toggle).',
-  },
-  {
-    state: /^the bench after a roll and an audit$/,
-    rule: 'target-size',
-    target: /qt-intervene-toggle/,
-    sometimes: true,
-    reason: 'The same hands. axe measures only what is scrolled into sight, and the page has been scrolled to the bench.',
-  },
-];
 
 const FULL = coin('full', 'The Full Table', {
   chipLabel: 'Coin — {{value}}',
@@ -39,29 +23,29 @@ const FULL = coin('full', 'The Full Table', {
 test('the library passes axe', async ({ page, instance }) => {
   await openLibrary(page);
   await expect(page.getByText('The baize is bare — not a single contrivance on the table.')).toBeVisible();
-  await audit(page, 'the bare table', KNOWN);
+  await audit(page, 'the bare table');
   await putTool(instance, 'full.tool.json', FULL);
   await putTool(instance, 'broken.tool.json', '{ "name": "broken" }');
   await openLibrary(page);
   await expect(page.getByRole('heading', { name: 'Cards that would not read' })).toBeVisible();
-  await audit(page, 'the library', KNOWN);
+  await audit(page, 'the library');
 });
 
 test('the form and the bench pass axe', async ({ page, instance }) => {
   await putTool(instance, 'full.tool.json', FULL);
   await openTool(page, 'The Full Table');
   await expect(card(page, 'Side effects').getByRole('combobox', { name: /^Whose/ })).toBeVisible();
-  await audit(page, 'the form', KNOWN);
+  await audit(page, 'the form');
   await card(page, 'Mock inventory').getByRole('button', { name: 'add object' }).click();
   await page.getByRole('button', { name: 'Roll', exact: true }).click();
   await expect(card(page, 'The proving bench')).toContainText('The bench computes effects; it never applies them.');
   await page.getByRole('button', { name: 'Deal ten thousand hands' }).click();
   await expect(card(page, 'The audit')).toContainText('10,000 draws');
-  await audit(page, 'the bench after a roll and an audit', KNOWN);
+  await audit(page, 'the bench after a roll and an audit');
   await page.getByRole('radio', { name: 'JSON' }).click();
   await page.getByRole('textbox', { name: 'Definition JSON' }).fill('{');
   await expect(page.getByText(/^Not valid JSON/)).toBeVisible();
-  await audit(page, 'the text, with a fault in it', KNOWN);
+  await audit(page, 'the text, with a fault in it');
 });
 
 test('the dialogs pass axe', async ({ page, instance }) => {
@@ -69,11 +53,11 @@ test('the dialogs pass axe', async ({ page, instance }) => {
   await openTool(page, 'The Full Table');
   await page.getByRole('button', { name: 'Save As…' }).click();
   await expect(dialog(page, 'Where shall Pascal keep this contrivance?').getByRole('button', { name: /^Quilltap General/ })).toBeVisible();
-  await audit(page, 'where to keep it', KNOWN);
+  await audit(page, 'where to keep it');
   await dialog(page, 'Where shall Pascal keep this contrivance?').getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Mine.');
   await putTool(instance, 'full.tool.json', { ...FULL, description: 'Theirs.' });
   await save(page).click();
   await expect(page.getByRole('alertdialog', { name: 'The file has moved under your hand' })).toBeVisible();
-  await audit(page, 'a file changed elsewhere', KNOWN);
+  await audit(page, 'a file changed elsewhere');
 });

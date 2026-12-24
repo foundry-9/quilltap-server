@@ -283,6 +283,15 @@ function payloadEqual(a: unknown, b: unknown): boolean {
 }
 
 /**
+ * Whether the payload asks for something new rather than naming a thing to
+ * show. Asked twice, it is two requests: the open tab is given the second
+ * payload too, though it reads the same, and its view answers it.
+ */
+function asksForNew(kind: TabKind, payload: unknown): boolean {
+  return kind === 'custom-tools' && (payload as { create?: boolean } | undefined)?.create === true
+}
+
+/**
  * Remove a set of tab ids, repair active references, collapse an emptied right
  * pane, promote the right pane into the left if the left empties, and reset to
  * a fresh home tab if everything is gone.
@@ -338,7 +347,8 @@ export function workspaceReducer(
             : undefined
         let tabs = state.tabs
         if (
-          (action.payload !== undefined && !payloadEqual(existing.payload, action.payload)) ||
+          (action.payload !== undefined &&
+            (asksForNew(action.kind, action.payload) || !payloadEqual(existing.payload, action.payload))) ||
           (derivedTitle !== undefined && derivedTitle !== existing.title)
         ) {
           tabs = {
