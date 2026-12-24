@@ -21,7 +21,7 @@ test('a tool is made, proved on the bench, kept, and run in a chat, where it cha
   const roll = card(page, 'The roll');
   await roll.getByRole('spinbutton', { name: 'Min', exact: true }).fill('3');
   await roll.getByRole('spinbutton', { name: 'Max', exact: true }).fill('3');
-  await expect(roll).toContainText('Values land in [3, 3).');
+  await expect(roll).toContainText('Values land in [3, 3].');
   await page.getByRole('button', { name: 'Delete outcome 1' }).click();
   await expect(page.getByRole('textbox', { name: 'Outcome message' })).toHaveCount(1);
   await page.getByRole('textbox', { name: 'Outcome message' }).fill('The bell rings out: ');

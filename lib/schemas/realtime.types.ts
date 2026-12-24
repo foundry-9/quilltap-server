@@ -30,6 +30,13 @@ export const REALTIME_TOPICS = [
   'autonomousRooms',
   /** Chats: list membership, detail, per-chat background/state. */
   'chats',
+  /**
+   * The chat lists only: a chat created, deleted, renamed or moved between
+   * projects (`ChatsRepository`). Collection-wide. Kept apart from `chats`,
+   * whose bare form sweeps every open Salon tab and whose row form is
+   * published on every message.
+   */
+  'chatLists',
   /** Projects, including their story backgrounds. */
   'projects',
   /** Characters and their prompts/photos. */

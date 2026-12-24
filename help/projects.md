@@ -100,7 +100,7 @@ The project may be set to roster only. Open the **Characters** card and either s
 
 ### I cannot find my project
 
-Open **Library** and choose **Projects**. Every project is listed there. If the page says "No projects yet", click **Create your first project**.
+Open **Library** and choose **Projects**. Every project is listed there. The list updates by itself when a project is created, renamed or deleted somewhere else, such as in a second window or by an import. If the page says "No projects yet", click **Create your first project**.
 
 ## In-Chat Navigation
 

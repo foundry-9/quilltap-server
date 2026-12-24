@@ -14,6 +14,7 @@ import {
   parameterOfType,
   withToolFieldShown,
 } from '@/lib/ui/custom-tools/builder'
+import { rangeRollSpan, transformSpan } from '@/lib/pascal/roll-span'
 import { defaultRollRange, newDraft, type DraftParameter, type DraftRollRange, type NumberOrParamValue } from '@/lib/pascal/tool-draft'
 
 describe('coerceIdentifier', () => {
@@ -101,14 +102,46 @@ describe('describeRollRange', () => {
     expect(describeRollRange(range({ max: '6', offset: '-2' }))).toBe('Draws uniformly in [0, 6), then −2. Values land in [-2, 4).')
   })
 
-  it('orders the bounds under a negative multiplier', () => {
-    expect(describeRollRange(range({ min: '1', max: '3', multiplier: '-1' }))).toContain('Values land in [-3, -1).')
+  it('puts the open end on the low side under a negative multiplier (#867)', () => {
+    expect(describeRollRange(range({ min: '1', max: '3', multiplier: '-1' }))).toContain('Values land in (-3, -1].')
+    expect(describeRollRange(range({ multiplier: '-10' }))).toContain('Values land in (-10, 0].')
   })
 
-  it('rounds the bounds when the roll rounds', () => {
+  it('closes both ends of a rounded roll, whose top can be reached (#867)', () => {
+    expect(describeRollRange(range({ max: '3' }, true))).toBe('Draws uniformly in [0, 3), then rounds. Values land in [0, 3].')
     expect(describeRollRange(range({ min: '0.4', max: '2.6' }, true))).toBe(
-      'Draws uniformly in [0.4, 2.6), then rounds. Values land in [0, 3).',
+      'Draws uniformly in [0.4, 2.6), then rounds. Values land in [0, 3].',
     )
+    // A top the draw cannot round up to stays out: [0, 2.5) rounds to 0..2.
+    expect(describeRollRange(range({ max: '2.5' }, true))).toContain('Values land in [0, 2].')
+  })
+
+  it('says the one value of a roll whose ends meet, or whose multiplier is 0', () => {
+    expect(describeRollRange(range({ min: '4', max: '4' }))).toContain('Values land in [4, 4].')
+    expect(describeRollRange(range({ max: '6', multiplier: '0', offset: '2' }))).toContain('Values land in [2, 2].')
+  })
+
+  it('gives no bounds when the low bound is above the high one, which the runner refuses', () => {
+    expect(describeRollRange(range({ min: '5', max: '2' }))).toBe('Draws uniformly in [5, 2).')
+  })
+
+  // The sentence and the runner share `transformSpan`; this holds the bounds
+  // and their brackets to what the runner reports for the same roll.
+  it.each([
+    ['a rounded roll', { min: '0', max: '3' }, true],
+    ['a negative multiplier', { min: '0', max: '1', multiplier: '-10' }, false],
+    ['both together', { min: '0.2', max: '2.7', multiplier: '-3', offset: '1' }, true],
+    ['neither', { min: '1', max: '3', multiplier: '10', offset: '5' }, false],
+  ] as const)('prints the runner’s span for %s (#867)', (_name, over, round) => {
+    const n = (key: 'min' | 'max' | 'multiplier' | 'offset', fallback: number) =>
+      (over as Partial<Record<string, string>>)[key] !== undefined ? Number((over as Record<string, string>)[key]) : fallback
+    const span = transformSpan(rangeRollSpan(n('min', 0), n('max', 1)), n('multiplier', 1), n('offset', 0), round)
+    const printed = /Values land in ([[(])(-?[\d.]+), (-?[\d.]+)([\])])\.$/.exec(describeRollRange(range(over, round)))
+    expect(printed).not.toBeNull()
+    expect(printed![1]).toBe(span.minExclusive ? '(' : '[')
+    expect(Number(printed![2])).toBe(span.min + 0)
+    expect(Number(printed![3])).toBe(span.max + 0)
+    expect(printed![4]).toBe(span.maxExclusive ? ')' : ']')
   })
 
   it('gives no bounds for a figure it cannot read', () => {

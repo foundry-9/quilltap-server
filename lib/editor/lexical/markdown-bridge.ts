@@ -133,10 +133,80 @@ function normalizeExportMarkdown(markdown: string, chars: string[]): string {
 }
 
 /**
- * Read `markdown` into the root, with its backslash escapes remembered (see
- * [[markdown-escapes]]). A document is never read differently for that: if the
- * tree is not the one the plain Markdown gives, the plain one is loaded, and
- * its escapes are lost on the next save as Lexical loses them.
+ * How many times a document is read over to find the lines that cannot have
+ * their escapes remembered. Enough to single out one such line among a
+ * thousand; past it, what is still in doubt is read plainly.
+ */
+const ESCAPE_SEARCH_READS = 24
+
+/** What each plain reading of one document says, by the Markdown read: most trials share one. */
+type PlainReadings = Map<string, string>
+
+/**
+ * Read `encoded` into the root and say whether the tree is the one the plain
+ * `markdown` gives. The tree is left as read, with what landed in code, table
+ * cells and links put back.
+ */
+function $readEncoded(
+  markdown: string,
+  encoded: string,
+  transformers: Transformer[],
+  plainReadings: PlainReadings,
+): boolean {
+  const reference = referenceMarkdown(markdown, encoded)
+  let plain = plainReadings.get(reference)
+  if (plain === undefined) {
+    $convertFromMarkdownString(reference, transformers, undefined, true)
+    plain = $treeSignature()
+    plainReadings.set(reference, plain)
+  }
+  $convertFromMarkdownString(encoded, transformers, undefined, true)
+  $restoreVerbatimEscapes()
+  return $treeSignature() === plain
+}
+
+/**
+ * `markdown` with the escapes of the lines that can keep them written as
+ * placeholders, when the document as a whole cannot: the lines are halved
+ * until those that change the reading are found, and they alone are left
+ * plain (#868). Null when no line can keep its escapes.
+ */
+function $encodeWhatReadsTheSame(
+  markdown: string,
+  encoded: string,
+  transformers: Transformer[],
+  plainReadings: PlainReadings,
+): string | null {
+  const plainLines = markdown.split('\n')
+  const encodedLines = encoded.split('\n')
+  const mixed = (lines: readonly number[]): string => {
+    const out = [...plainLines]
+    for (const i of lines) out[i] = encodedLines[i]
+    return out.join('\n')
+  }
+  let reads = ESCAPE_SEARCH_READS
+  const keepers = (lines: number[]): number[] => {
+    if (lines.length === 0 || reads <= 0) return []
+    reads--
+    if ($readEncoded(markdown, mixed(lines), transformers, plainReadings)) return lines
+    if (lines.length === 1) return []
+    const half = lines.length >> 1
+    return [...keepers(lines.slice(0, half)), ...keepers(lines.slice(half))]
+  }
+  const candidates = plainLines.flatMap((line, i) => (line === encodedLines[i] ? [] : [i]))
+  // The whole set is known to fail, so the search starts with its halves.
+  const half = candidates.length >> 1
+  const kept = [...keepers(candidates.slice(0, half)), ...keepers(candidates.slice(half))]
+  return kept.length === 0 ? null : mixed(kept)
+}
+
+/**
+ * Read `markdown` into the root, with its backslash escapes and numeric
+ * character references remembered (see [[markdown-escapes]]). A document is
+ * never read differently for that: if the tree is not the one the plain
+ * Markdown gives, the lines that make the difference are read plainly, and
+ * only their escapes are lost on the next save as Lexical loses them. If no
+ * set of lines can be found, the whole document is read plainly.
  */
 function $convertFromMarkdown(markdown: string, transformers: Transformer[]): void {
   const encoded = encodeMarkdownEscapes(markdown)
@@ -145,12 +215,18 @@ function $convertFromMarkdown(markdown: string, transformers: Transformer[]): vo
     return
   }
 
-  $convertFromMarkdownString(referenceMarkdown(markdown, encoded), transformers, undefined, true)
-  const plain = $treeSignature()
-  $convertFromMarkdownString(encoded, transformers, undefined, true)
-  $restoreVerbatimEscapes()
-  if ($treeSignature() === plain) $restoreMarkdownEscapes()
-  else $convertFromMarkdownString(markdown, transformers, undefined, true)
+  const plainReadings: PlainReadings = new Map()
+  if ($readEncoded(markdown, encoded, transformers, plainReadings)) {
+    $restoreMarkdownEscapes()
+    return
+  }
+  // Lines that each read the same may not do so together, so the set is read once more.
+  const partly = $encodeWhatReadsTheSame(markdown, encoded, transformers, plainReadings)
+  if (partly !== null && $readEncoded(markdown, partly, transformers, plainReadings)) {
+    $restoreMarkdownEscapes()
+    return
+  }
+  $convertFromMarkdownString(markdown, transformers, undefined, true)
 }
 
 /**

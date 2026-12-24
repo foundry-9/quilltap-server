@@ -94,7 +94,7 @@ Use a parameter in a roll field, a condition or a message as `{{params.name}}`. 
 
 The roll card has three forms, chosen with the **Range**, **Dice** and **From an object** switch.
 
-- **Range** draws a random number between **Min** and **Max** (defaults 0 and 1), multiplies it by **Multiplier** (default 1), adds **Offset** (default 0), and rounds it if **Round the final value** is ticked. Each of the four fields can be a number or a reference to a numeric parameter. A sentence under the fields spells out the whole calculation.
+- **Range** draws a random number between **Min** and **Max** (defaults 0 and 1), multiplies it by **Multiplier** (default 1), adds **Offset** (default 0), and rounds it if **Round the final value** is ticked. Each of the four fields can be a number or a reference to a numeric parameter. A sentence under the fields spells out the whole calculation. When all four fields are plain numbers, it also says where the values land. A square bracket marks an end that can be rolled and a round bracket marks one that cannot: `[0, 3)` is 0 up to but not including 3, `[0, 3]` includes 3 (a rounded roll can reach its top value), and `(-10, 0]` is above −10 up to and including 0 (a negative multiplier moves the open end to the low side).
 - **Dice** takes dice notation such as `3d6+2`. The form checks the notation as you type and tells you what it understood. Dice carry their own modifier, so the range fields do not apply.
 - **From an object** reads the dice from an Inventory object's metadata, for example `sword.metadata.damage`, with fallback dice (such as `1d4`) for when the rolling character has no such object or the object names no dice. See [The Inventory](inventory.md).
 

@@ -218,6 +218,23 @@ describe('queryKeysForTopic', () => {
   });
 });
 
+describe('chat and project lists (#866)', () => {
+  it('carries chatLists to the chat lists and to no open chat', () => {
+    expect(queryKeysForTopic('chatLists')).toEqual([queryKeys.chats.lists]);
+  });
+
+  it('keeps a chats row hint, published on every message, away from the chat lists', () => {
+    expect(queryKeysForTopic('chats', 'chat-1')).not.toContainEqual(queryKeys.chats.lists);
+  });
+
+  it('carries a project row hint to the lists and to that project\'s chat list', () => {
+    const keys = queryKeysForTopic('projects', 'project-1');
+    expect(keys).toContainEqual(queryKeys.projects.lists);
+    expect(keys).toContainEqual(queryKeys.projects.chats('project-1'));
+    expect(keys).not.toContainEqual(queryKeys.projects.chats('project-2'));
+  });
+});
+
 describe('ALL_REALTIME_PREFIXES', () => {
   it('covers every topic, so a reconnect catch-up misses nothing', () => {
     const serialized = ALL_REALTIME_PREFIXES.map((key) => JSON.stringify(key));

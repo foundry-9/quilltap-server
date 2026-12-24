@@ -14,6 +14,8 @@
  * `userId` is gone — projects are global to the instance (single-user-per-instance).
  */
 
+import { logger } from '@/lib/logger';
+import { publishRealtime } from '@/lib/realtime/bus';
 import {
   Project,
   ProjectSchema,
@@ -34,6 +36,21 @@ import {
 } from '@/lib/projects/project-store/write-overlay';
 import { sanitizeGlyphSvgForWrite } from '@/lib/glyph/write';
 import { ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store';
+
+/**
+ * Tell every open window that a project changed (#866). Every way a project
+ * is made, changed or removed ends in this repository (the API, an import, a
+ * tool, a job's replayed write), so the hint is published here and not by
+ * each caller. A create or a delete is collection-wide, since pickers and
+ * counts under the namespace change with it; an update carries the id, which
+ * reaches that project's own queries and the lists. In the job child
+ * publishing is a no-op.
+ */
+function publishProjectChanged(change: 'created' | 'updated' | 'deleted', projectId: string): void {
+  logger.debug('Publishing a projects hint', { change, projectId });
+  if (change === 'updated') publishRealtime('projects', projectId);
+  else publishRealtime('projects');
+}
 
 /**
  * Projects Repository
@@ -65,6 +82,23 @@ export class ProjectsRepository extends AbstractStoreBackedRepository<Project> {
       allowAnyCharacter: data.allowAnyCharacter ?? DEFAULT_ALLOW_ANY_CHARACTER,
       characterRoster: data.characterRoster ?? [],
     };
+  }
+
+  /** A new project changes every project list and picker. */
+  protected async afterCreate(project: Project): Promise<void> {
+    publishProjectChanged('created', project.id);
+  }
+
+  /** A deleted project leaves every project list and picker. */
+  protected async afterDelete(id: string): Promise<void> {
+    publishProjectChanged('deleted', id);
+  }
+
+  /** Any update may change what a list shows of the project (name, glyph, colour), or its state. */
+  async update(id: string, data: Partial<Project>): Promise<Project | null> {
+    const updated = await super.update(id, data);
+    if (updated) publishProjectChanged('updated', id);
+    return updated;
   }
 
   /** The project's glyph SVG is cleaned on every create and update (a 400 when it will not do). */

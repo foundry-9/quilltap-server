@@ -28,7 +28,7 @@ To chat you need at least one character and at least one connection profile. A c
 There are three ways to open the New Chat dialog.
 
 1. **From the menu.** Open **Conversations** and choose **New Chat…**.
-2. **From the chat list.** Open **Conversations**, choose **Chats**, and press **New Chat**. The same page has **New Autonomous Room** and **Import SillyTavern Chat** buttons.
+2. **From the chat list.** Open **Conversations**, choose **Chats**, and press **New Chat**. The same page has **New Autonomous Room** and **Import SillyTavern Chat** buttons. The list updates by itself when a chat is created, deleted, renamed or moved to another project somewhere else, such as in a second window or by an import.
 3. **From a character.** Open the character and press **Start Chat**. The character is already chosen for you.
 
 In the dialog:

@@ -6,6 +6,7 @@
  */
 
 import type { InterventionFieldKey } from '@/lib/pascal/custom-tool.types'
+import { rangeRollSpan, transformSpan } from '@/lib/pascal/roll-span'
 import {
   nextDraftId,
   parseNumberText,
@@ -82,7 +83,11 @@ export function parameterOfType(param: DraftParameter, type: DraftParameter['typ
   }
 }
 
-/** What a range roll will do, in a sentence; when it is fully literal, with the bounds of its values. */
+/**
+ * What a range roll will do, in a sentence; when it is fully literal, with the
+ * bounds of its values in interval notation: a square bracket for an end that
+ * can be reached, a round one for an end that cannot.
+ */
 export function describeRollRange(r: DraftRollRange): string {
   const part = (value: NumberOrParamValue, fallback: string) =>
     value.kind === 'param'
@@ -114,15 +119,12 @@ export function describeRollRange(r: DraftRollRange): string {
   const multiplierN = r.multiplier.kind === 'literal' && r.multiplier.text.trim() !== '' ? parseNumberText(r.multiplier.text) : 1
   const offsetN = r.offset.kind === 'literal' && r.offset.text.trim() !== '' ? parseNumberText(r.offset.text) : 0
   if (![minN, maxN, multiplierN, offsetN].every(Number.isFinite)) return sentence
-  const lowRaw = minN * multiplierN + offsetN
-  const highRaw = maxN * multiplierN + offsetN
-  let low = Math.min(lowRaw, highRaw)
-  let high = Math.max(lowRaw, highRaw)
-  if (r.round) {
-    low = Math.round(low)
-    high = Math.round(high)
-  }
-  return `${sentence} Values land in [${low}, ${high}).`
+  // The runner refuses a low bound above the high one, so there is nothing to say of it.
+  if (minN > maxN) return sentence
+  // The runner's own arithmetic: which end is open, and what rounding reaches.
+  const span = transformSpan(rangeRollSpan(minN, maxN), multiplierN, offsetN, r.round)
+  // `+ 0` prints a negative zero (0 × −10) as 0.
+  return `${sentence} Values land in ${span.minExclusive ? '(' : '['}${span.min + 0}, ${span.max + 0}${span.maxExclusive ? ')' : ']'}.`
 }
 
 /** Whether a tool-level field is shown in the hold dialog (absent key = shown). */

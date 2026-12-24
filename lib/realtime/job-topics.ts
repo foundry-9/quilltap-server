@@ -134,6 +134,8 @@ const REPOSITORY_TOPICS: Record<string, RealtimeTopic> = {
 const TOPIC_ID_FIELDS: Record<RealtimeTopic, readonly string[]> = {
   characters: ['characterId', 'id'],
   chats: ['chatId', 'id'],
+  // Published by `ChatsRepository` itself when the parent applies the write.
+  chatLists: [],
   projects: ['projectId', 'id'],
   mountPoints: ['mountPointId', 'id'],
   autonomousRooms: [],

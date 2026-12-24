@@ -348,6 +348,24 @@
     "edited": "A Z\\[bracket\\] and a \\(paren\\)."
   },
   {
+    "name": "escapes in a link address and title",
+    "md": "See [the page](https://example.com/a\\_b \"it\\*s here\") for more.",
+    "saved": "See [the page](https://example.com/a\\_b \"it\\*s here\") for more.",
+    "edited": "See Z[the page](https://example.com/a\\_b \"it\\*s here\") for more."
+  },
+  {
+    "name": "an escape before an unclosed fence",
+    "md": "A \\*star\\* here.\n\n```\ncode \\* here",
+    "saved": "A \\*star\\* here.\n\n```\ncode \\* here\n```",
+    "edited": "A Z\\*star\\* here.\n\n```\ncode \\* here\n```"
+  },
+  {
+    "name": "three backslashes at the end of a quote line",
+    "md": "Not \\*narration\\*.\n\n> First line\\\\\\\n> second \\_line\\_",
+    "saved": "Not \\*narration\\*.\n\n> First line\\\\\n> second \\_line\\_",
+    "edited": "Not Z\\*narration\\*.\n\n> First line\\\\\n> second \\_line\\_"
+  },
+  {
     "name": "a lone backslash",
     "md": "a \\ b",
     "saved": "a \\ b",
@@ -392,8 +410,14 @@
   {
     "name": "html entities",
     "md": "Fish &amp; chips, &lt;tag&gt;, &copy; 1924, &#169; and &nbsp;.",
-    "saved": "Fish &amp; chips, &lt;tag&gt;, &copy; 1924, © and &nbsp;.",
-    "edited": "Fish &amp; chips, &lt;tag&gt;, &copy; 1924, © and &nbsp;.Z"
+    "saved": "Fish &amp; chips, &lt;tag&gt;, &copy; 1924, &#169; and &nbsp;.",
+    "edited": "Fish &amp; chips, &lt;tag&gt;, &copy; 1924, Z&#169; and &nbsp;."
+  },
+  {
+    "name": "numeric character references",
+    "md": "Copyright &#169; 1924, caf&#xE9; and &#42;not bold&#42;.",
+    "saved": "Copyright &#169; 1924, caf&#xE9; and &#42;not bold&#42;.",
+    "edited": "Copyright Z&#169; 1924, caf&#xE9; and &#42;not bold&#42;."
   },
   {
     "name": "angle brackets",

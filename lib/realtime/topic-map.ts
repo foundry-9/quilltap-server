@@ -136,6 +136,12 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
           ]
         : [queryKeys.chats.all]
 
+    case 'chatLists':
+      // The set of chats changed, or a chat's title or project did (#866).
+      // Only the collection reads: a row hint on `chats` is published on
+      // every message, and `chats.all` would refetch every open Salon tab.
+      return [queryKeys.chats.lists]
+
     case 'storytellerRounds':
       // Scoped by chat id: the board for that chat re-reads its round.
       return id ? [queryKeys.chats.storytellerRound(id)] : [queryKeys.chats.all]
@@ -162,6 +168,11 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
             queryKeys.projects.detail(id),
             queryKeys.projects.state(id),
             queryKeys.projects.background(id),
+            // The lists show a project's name, glyph and counts, and the
+            // project's own chat list changes when a chat joins, leaves or is
+            // renamed (#866). Other projects' own queries are left alone.
+            queryKeys.projects.chats(id),
+            queryKeys.projects.lists,
           ]
         : [queryKeys.projects.all]
 

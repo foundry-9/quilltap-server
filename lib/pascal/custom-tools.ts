@@ -52,6 +52,7 @@ import type {
   ResolvedWardrobeGesture,
 } from './run-result.types';
 import type { RunSpan } from './run-span.types';
+import { rangeRollSpan, transformSpan } from './roll-span';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { parsePath, getAtPath } from '@/lib/state/state-paths';
 import {
@@ -977,32 +978,8 @@ function rollRange(
     throw new CustomToolRunError(`${definition.name}: the roll produced a value that is not a finite number`);
   }
 
-  const rollSpan: RunSpan = min === max ? { min, max } : { min, max, maxExclusive: true };
+  const rollSpan = rangeRollSpan(min, max);
   return { raw, value, unit, rollSpan, valueSpan: transformSpan(rollSpan, multiplier, offset, range.round === true) };
-}
-
-/**
- * Carry a raw span through the range form's transform (multiply, offset,
- * round). A negative multiplier swaps the ends, and with them which end is
- * open. Rounding makes both ends reachable values: the largest rounding of a
- * value strictly below `t` is `ceil(t - 0.5)`, the smallest of one strictly
- * above is `Math.round(t)` (which rounds halves up).
- */
-function transformSpan(span: RunSpan, multiplier: number, offset: number, round: boolean): RunSpan {
-  const low = span.min * multiplier + offset;
-  const high = span.max * multiplier + offset;
-  const swapped = multiplier < 0;
-  const out: RunSpan =
-    multiplier === 0
-      ? { min: offset, max: offset }
-      : swapped
-        ? { min: high, max: low, ...(span.maxExclusive ? { minExclusive: true } : {}) }
-        : { min: low, max: high, ...(span.maxExclusive ? { maxExclusive: true } : {}) };
-  if (!round) return out;
-  return {
-    min: Math.round(out.min),
-    max: out.maxExclusive ? Math.ceil(out.max - 0.5) : Math.round(out.max),
-  };
 }
 
 /** A dice notation's reachable totals: every die low, every die high. */
