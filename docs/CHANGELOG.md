@@ -151,6 +151,7 @@
 
 #### Fixes
 
+- A `qtap://` link to a picture or other uploaded file kept in a database-backed document store becomes a live link. The existence check counted only text documents there, so the link stayed an inert mark (#815).
 - The server no longer reads `SKIP_ENV_VALIDATION`, a flag of the retired Next.js build. Left set to `true` in an old Dockerfile or CI step, it made start-up skip the database key provisioning, the cloud-file pre-materialization and the environment validation (#861).
 - A container of the `Dockerfile`'s development target can be reached through its published port. The server had been listening only on the container's own loopback.
 - The browser keeps the Angular app's scripts instead of asking the server about each one on every visit. The server recognized only 8 of the build's 648 script names as permanent.

@@ -214,6 +214,23 @@ describe('statDocument / documentExists', () => {
     jest.mocked(statResolvedFile).mockResolvedValueOnce(DIR)
     await expect(documentExists(disk('Notes'))).resolves.toBe(true)
   })
+
+  it('an uploaded file exists in either kind of store, by its link row (#815)', async () => {
+    // To statDocument an uploaded picture is not a document.
+    await expect(statDocument(db('art/map.png'))).resolves.toBeNull()
+    mockFindLink.mockResolvedValueOnce({ ...BLOB_LINK, relativePath: 'art/map.png' })
+    await expect(documentExists(db('art/map.png'))).resolves.toBe(true)
+    expect(mockFindLink).toHaveBeenLastCalledWith('mp-db', 'art/map.png')
+
+    // Filed in a filesystem-backed store it has a link row and nothing on disk.
+    mockFindLink.mockResolvedValueOnce({ ...BLOB_LINK, relativePath: 'art/map.png' })
+    await expect(documentExists(disk('art/map.png'))).resolves.toBe(true)
+
+    // No link row, or a link that is no uploaded file: nothing is there.
+    await expect(documentExists(db('art/gone.png'))).resolves.toBe(false)
+    mockFindLink.mockResolvedValueOnce({ ...BLOB_LINK, fileType: 'markdown', relativePath: 'stale.md' })
+    await expect(documentExists(db('stale.md'))).resolves.toBe(false)
+  })
 })
 
 describe('pathTaken', () => {
