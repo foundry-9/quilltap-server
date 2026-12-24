@@ -11,7 +11,7 @@
  *
  * - a listed file: its bytes, with a weak `ETag` (its size and modification
  *   time) and a 304 for a matching `If-None-Match`. A bundle the build named
- *   by its content hash (`main-3F2A9C1B.js`, `media/…`) is
+ *   by its content hash (`main-CVINPVJK.js`, `chunk-m1QPJXwM.js`, `media/…`) is
  *   `public, max-age=31536000, immutable`; every other file, `index.html`
  *   included, is `no-cache`, so the browser asks each time and usually gets
  *   the 304;
@@ -89,18 +89,32 @@ export interface StaticFile {
   cacheControl: string;
 }
 
-/** The build's files, by URL path (`/main-3F2A9C1B.js`). */
+/** The build's files, by URL path (`/main-CVINPVJK.js`). */
 export type StaticFiles = ReadonlyMap<string, StaticFile>;
 
 /**
- * Whether the build named this file by its content hash. Angular writes its
- * bundles to the root of the output as `<name>-<8 characters>.js` or `.css`
- * (and their source maps), and files a stylesheet refers to under `media/`
- * with the same suffix. Nothing copied from `public/` is renamed, so a file in
- * any other directory is never treated as hashed.
+ * Whether the build named this file by its content hash. `ng build` writes,
+ * each with an optional source map beside it:
+ *
+ * - at the root, the entry bundles, named by esbuild with 8 characters of
+ *   `A-Z2-7` (`main-CVINPVJK.js`, `styles-4Q2L4AGR.css`, and `polyfills` or
+ *   `scripts` if the app gains them);
+ * - at the root, the lazy chunks, named by the chunk optimizer with 8
+ *   characters of URL-safe base64 (`chunk-m1QPJXwM.js`, `chunk--5jcqDhG.js`),
+ *   or by esbuild when that step is off;
+ * - under `media/`, the files a style sheet refers to, named by esbuild
+ *   (`media/KaTeX_Main-Bold-YP5VVQRP.woff2`).
+ *
+ * The prefixes are the build's own words, and nothing copied from `public/`
+ * is renamed or lands in `media/`, so no file named by hand is treated as
+ * hashed.
  */
 export function isHashedBuildFile(urlPath: string): boolean {
-  return /^\/[^/]+-[A-Z0-9]{8}\.(?:js|css)(?:\.map)?$/.test(urlPath) || /^\/media\/[^/]+-[A-Z0-9]{8}\.[^/.]+$/.test(urlPath);
+  return (
+    /^\/(?:main|styles|polyfills|scripts)-[A-Z2-7]{8}\.(?:js|css)(?:\.map)?$/.test(urlPath) ||
+    /^\/chunk-[A-Za-z0-9_-]{8}\.js(?:\.map)?$/.test(urlPath) ||
+    /^\/media\/[^/]+-[A-Z2-7]{8}\.[^/.]+$/.test(urlPath)
+  );
 }
 
 /** The `Content-Type` for a file name, by its extension. */
