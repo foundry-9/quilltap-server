@@ -46,7 +46,7 @@ export interface ModelClass {
  *
  * A profile stores the class's name, never its letter or its quality, so a
  * class may be added between two others without touching stored profiles.
- * Expansive was added in 4.21 because nearly every current model has more
+ * Expansive was added in 5.0 because nearly every current model has more
  * than 200,000 tokens of context and landed in Deep, which left the fallback
  * tier pick ("the same class or better") with nothing to tell models apart.
  */
@@ -137,7 +137,7 @@ export function deriveModelClass(maxContext: number, maxTokens: number): string 
 }
 
 /**
- * The class table as it stood before 4.21 added Expansive, smallest first.
+ * The class table as it stood before 5.0 added Expansive, smallest first.
  * Frozen: it exists to recognize a class that Auto-Configure derived under
  * the old table, and must never follow `MODEL_CLASSES`.
  */
@@ -157,7 +157,7 @@ export interface StoredModelClass {
 
 /**
  * Judge a class that has no record of where it came from (a row or an archive
- * older than `modelClassSource`, 4.21).
+ * older than `modelClassSource`, 5.0).
  *
  * Nothing recorded whether such a class was derived or picked by hand, so the
  * limits stored beside it are the evidence: a class equal to what the table

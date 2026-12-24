@@ -185,7 +185,7 @@ const NEW_CONNECTION_PROFILE_FIELDS = {
   multiCharacterPrefill: false,
   fallbackProfileId: 'profile-2',
   allowTierFallback: true,
-  // 4.21: capability and where the class came from.
+  // 5.0: capability and where the class came from.
   capability: 'flagship',
   modelClassSource: 'chosen',
 }

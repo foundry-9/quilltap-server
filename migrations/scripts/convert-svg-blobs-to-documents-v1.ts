@@ -4,7 +4,7 @@
  *
  * A diagram file is a text document a character reads and edits with the doc
  * tools. A database-backed store used to keep every `.svg` as a blob (an
- * image upload), out of the text tools' reach. From 4.21 a database store
+ * image upload), out of the text tools' reach. From 5.0 a database store
  * keeps a standalone `.svg` as a document when its bytes are UTF-8 XML no
  * larger than `SVG_TEXT_DOCUMENT_MAX_BYTES` (`svgFitsAsTextDocument`,
  * `lib/mount-index/path-utils.ts`), the same test `storeMountFile` applies on
@@ -124,7 +124,7 @@ export const convertSvgBlobsToDocumentsMigration: Migration = {
   id: MIGRATION_ID,
   description:
     'Turn the standalone .svg blobs in database-backed stores that are UTF-8 XML within the size cap into text documents, so characters can read and edit them (#768)',
-  introducedInVersion: '4.21.0',
+  introducedInVersion: '5.0.0',
   // A store mid-conversion refuses the write; the next boot tries again.
   resumable: true,
   dependsOn: [

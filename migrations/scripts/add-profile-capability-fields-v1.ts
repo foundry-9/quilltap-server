@@ -16,7 +16,7 @@
  * evidence (`judgeUnsourcedModelClass`, `lib/llm/model-classes.ts`): a class
  * equal to what the table derives from the profile's own limits was derived,
  * and is re-derived under the current table, which is how a model with a
- * 262,144-token window classed Deep before 4.21 becomes Expansive. A class
+ * 262,144-token window classed Deep before 5.0 becomes Expansive. A class
  * that differs was picked by hand and is kept. With a limit missing the class
  * is kept and its source stays NULL.
  *
@@ -70,7 +70,7 @@ export const addProfileCapabilityFieldsMigration: Migration = {
   id: MIGRATION_ID,
   description:
     'Add capability and modelClassSource columns to connection_profiles, and re-derive the model class of profiles whose class was derived from their limits',
-  introducedInVersion: '4.21.0',
+  introducedInVersion: '5.0.0',
   dependsOn: ['add-profile-tool-result-verbatim-turns-v1'],
 
   async shouldRun(): Promise<boolean> {

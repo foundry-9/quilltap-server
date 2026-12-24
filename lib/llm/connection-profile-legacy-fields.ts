@@ -33,7 +33,7 @@
  * holding a *reference*: a hand-edited bundle can name the profile itself,
  * and a self-referential chain is the one shape config validation forbids.
  *
- * The 4.21 **`modelClassSource`** is judged from the archive's own limits (see
+ * The 5.0 **`modelClassSource`** is judged from the archive's own limits (see
  * below), and **`capability`** is seeded as an explicit `null`, not stated.
  *
  * The 4.14.2 usage ledgers replace an older combined usage total; an archive
@@ -111,7 +111,7 @@ export function seedLegacyConnectionProfileFields<T extends Partial<ConnectionPr
     seeded.toolResultVerbatimTurns = DEFAULT_TOOL_RESULT_VERBATIM_TURNS;
   }
 
-  // Capability and the class's source (4.21). An older archive states no
+  // Capability and the class's source (5.0). An older archive states no
   // capability, which is the neutral answer (fallback then compares classes,
   // as it did). Its class has no record of where it came from, so it is
   // judged from the limits beside it exactly as

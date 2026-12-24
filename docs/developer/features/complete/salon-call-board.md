@@ -1,6 +1,6 @@
 # The Call Board — Staff announcements in a column of their own
 
-**Status:** Built 2026-12-19 (4.21-dev). Tracked by #780. One addition made while building, at the owner's request: an entry for a Librarian document change, or any announcement that shows a diff, has an **Open larger** button that shows the same body in a wide dialog (`offersWideView`, `CallBoardDialog`, shared with the Ariel terminal's dialog).
+**Status:** Built 2026-12-19 (5.0-dev). Tracked by #780. One addition made while building, at the owner's request: an entry for a Librarian document change, or any announcement that shows a diff, has an **Open larger** button that shows the same body in a wide dialog (`offersWideView`, `CallBoardDialog`, shared with the Ariel terminal's dialog).
 
 Read first: [frontend.md](../../rules/frontend.md) (the narrow layout, accessibility), [themes.md](../../rules/themes.md) (every lint gate named below), [salon-turn.md](../../rules/salon-turn.md).
 

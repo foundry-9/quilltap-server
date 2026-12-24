@@ -1412,17 +1412,17 @@
         "modelClass": {
           "type": ["string", "null"],
           "enum": ["Compact", "Standard", "Extended", "Expansive", "Deep", null],
-          "description": "Model size class: the smallest class whose context window and output limit hold the model's. Not a measure of capability. Expansive was added in 4.21."
+          "description": "Model size class: the smallest class whose context window and output limit hold the model's. Not a measure of capability. Expansive was added in 5.0."
         },
         "modelClassSource": {
           "type": ["string", "null"],
           "enum": ["derived", "chosen", null],
-          "description": "Where modelClass came from (4.21+): derived from the model's limits, or chosen by the operator. null means unknown, or no class. A bundle that omits the key has its class judged on import from maxContext and maxTokens: a class those limits derive is re-derived and marked derived; any other is kept and marked chosen."
+          "description": "Where modelClass came from (5.0+): derived from the model's limits, or chosen by the operator. null means unknown, or no class. A bundle that omits the key has its class judged on import from maxContext and maxTokens: a class those limits derive is re-derived and marked derived; any other is kept and marked chosen."
         },
         "capability": {
           "type": ["string", "null"],
           "enum": ["light", "workhorse", "flagship", null],
-          "description": "How capable the model is (4.21+): light (small, fast, inexpensive), workhorse (capable general-purpose) or flagship (a maker's strongest line). null means not stated. Compared when a stand-in is drafted for a failed profile."
+          "description": "How capable the model is (5.0+): light (small, fast, inexpensive), workhorse (capable general-purpose) or flagship (a maker's strongest line). null means not stated. Compared when a stand-in is drafted for a failed profile."
         },
         "maxContext": {
           "type": ["integer", "null"],

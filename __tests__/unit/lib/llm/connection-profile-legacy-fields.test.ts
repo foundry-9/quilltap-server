@@ -149,7 +149,7 @@ describe('seedLegacyConnectionProfileFields', () => {
     })
   })
 
-  describe('capability and the class source (4.21)', () => {
+  describe('capability and the class source (5.0)', () => {
     it('seeds an unstated capability and judges a class from the limits beside it', () => {
       // Derived under the table before Expansive: re-derived.
       expect(seed({ provider: 'OPENAI', modelClass: 'Deep', maxContext: 262_144, maxTokens: 32_768 })).toMatchObject({
@@ -175,7 +175,7 @@ describe('seedLegacyConnectionProfileFields', () => {
       expect(seed({ provider: 'OPENAI' }).modelClassSource).toBeNull()
     })
 
-    it('never overrides what a 4.21 archive carries', () => {
+    it('never overrides what a 5.0 archive carries', () => {
       const seeded = seed({
         provider: 'OPENAI',
         modelClass: 'Deep',

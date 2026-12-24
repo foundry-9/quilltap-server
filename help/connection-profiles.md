@@ -163,7 +163,7 @@ Max Tokens and Top P are sent on every kind of reply, including the first reply 
   | Expansive | D | 400,000 | 128,000 |
   | Deep | E | 1,000,000 | 128,000 |
 
-  Expansive was added in version 4.21. When you upgrade, Quilltap checks each profile's class against the profile's own context and output limits. A class that matches those limits was measured by Auto-Configure, so it is measured again with the new table: a model with a window between 200,000 and 400,000 tokens moves from Deep to Expansive. A class that does not match the limits was chosen by hand and is left alone. A profile with no context or output limit saved keeps its class; run **Auto-Configure** on it, or choose the class yourself, to change it.
+  Expansive was added in version 5.0. When you upgrade, Quilltap checks each profile's class against the profile's own context and output limits. A class that matches those limits was measured by Auto-Configure, so it is measured again with the new table: a model with a window between 200,000 and 400,000 tokens moves from Deep to Expansive. A class that does not match the limits was chosen by hand and is left alone. A profile with no context or output limit saved keeps its class; run **Auto-Configure** on it, or choose the class yourself, to change it.
 - **Capability** says how strong the model is. The default is "(Not stated)". Quilltap uses it when it picks a stand-in from your other profiles (see "Fallback" below). The choices are:
 
   | Capability | What it means |

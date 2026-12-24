@@ -156,7 +156,7 @@ export const ConnectionProfileSchema = z.object({
   modelClass: z.string().nullable().optional(),
   /**
    * Where `modelClass` came from. `null`/absent means unknown: a class with no
-   * record of its origin (set before 4.21 on a profile whose limits are not
+   * record of its origin (set before 5.0 on a profile whose limits are not
    * stored), or no class at all. Written through `settleModelClassSource()`
    * (`lib/llm/model-classes.ts`); a profile with no class never has a source.
    */
