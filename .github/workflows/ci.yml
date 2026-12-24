@@ -611,7 +611,7 @@ jobs:
           row "Unit tests (all shards)" "$UNIT" "$suites_may_skip" >> "$GITHUB_STEP_SUMMARY"
           row "Integration tests" "$INTEGRATION" "$suites_may_skip" >> "$GITHUB_STEP_SUMMARY"
           row "Web (Angular)" "$WEB" "$suites_may_skip" >> "$GITHUB_STEP_SUMMARY"
-          row "End to end (both UIs)" "$E2E" "$suites_may_skip" >> "$GITHUB_STEP_SUMMARY"
+          row "End to end" "$E2E" "$suites_may_skip" >> "$GITHUB_STEP_SUMMARY"
           row "Coverage" "$COVERAGE" "$coverage_may_skip" >> "$GITHUB_STEP_SUMMARY"
           row "Sample plugin" "$SAMPLE" false >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"

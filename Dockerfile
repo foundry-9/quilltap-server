@@ -142,7 +142,7 @@ RUN addgroup -S -g 1001 nodejs \
 RUN mkdir -p /app/quilltap/data /app/quilltap/files /app/quilltap/logs /app/quilltap/plugins/npm && \
     chown -R nextjs:nodejs /app/quilltap
 
-# Copy the tree that ships: server.js, the server's bundle, both UIs, the
+# Copy the tree that ships: server.js, the server's bundle, the Angular app, the
 # bundled plugins, themes and help. It holds no native package but node-pty.
 COPY --from=builder --chown=nextjs:nodejs /app/dist/standalone ./
 

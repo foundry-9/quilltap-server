@@ -1,6 +1,6 @@
 # 5.0 spec 4 — Cutover
 
-**Status:** Proposed 2026-12-21, written against `HEAD` = 1d9cf53c1 (4.21.0-dev.15). C1 run and C2 landed 2026-12-23 (§9). Part of the [5.0 set](v5-0.md); run by [the runbook](v5-0-runbook.md). Needs [spec 1](v5-0-server.md), [spec 2](v5-0-angular.md) and every lane of [spec 3](v5-0-surfaces.md).
+**Status:** Proposed 2026-12-21, written against `HEAD` = 1d9cf53c1 (4.21.0-dev.15). C1 run, C2 landed and C3 made 2026-12-23 (§9). Part of the [5.0 set](v5-0.md); run by [the runbook](v5-0-runbook.md). Needs [spec 1](v5-0-server.md), [spec 2](v5-0-angular.md) and every lane of [spec 3](v5-0-surfaces.md).
 
 The Angular app becomes the only front end. React, Next.js and everything that existed for them are deleted in one change, the package takes its final shape, the rules are rewritten for the code as it now is, and 5.0.0 is released.
 
@@ -158,6 +158,20 @@ In each phase's entry. The gate after C3 is `npm run lint`, `npx tsc`, `npm run 
 - **The package** held no Angular build, so the tarball and both images would not have started. `scripts/stage-standalone.mjs` copies `dist/web/` in as `web/`, its final place in §5.4; the portability check requires it; the start check opens the Angular app on its first start and React on its second.
 
 **What §5.4 (C4) still has to do for the package:** drop `.next/`, `next` and Next's traced packages, the `QUILLTAP_UI=react` leg of the start check, `BUILT_FILES.pages` and the checks of Next's output; stop shipping `public/` beside `web/`, which holds a second copy of it, once `lib/validation/qtap-schema-validator.ts` no longer reads `public/schemas/` from the working directory; rename the images' `nextjs` user; and the owner's run in the desktop shell.
+
+**C3, the deletion (2026-12-23).** React, Next.js, `QUILLTAP_UI` and everything that chose between two UIs are gone, in the order of §5.3. What differs from the spec, or was decided on the way:
+
+- **Styles.** `app/globals.css` was folded into `web/src/styles.css`, which already imported the same parts. `postcss.config.js` and `tailwind.config.ts` went; the Angular build has `web/.postcssrc.json`. `public/` stayed where it is.
+- **A fault fixed because a gate could not pass without it.** The Angular CSS build dropped `--font-serif` and `--font-chat-user`, which only installed themes read, so Earl Grey, Old School and Rains had lost those fonts. The tokens are now `@theme inline static`.
+- **`@next/env` stays.** `server/load-env.ts` and the dev supervisor read `.env*` files with it; it is a small package of its own and brings in nothing of Next's.
+- **The editor's pins stay as fixtures** (`lexical-pin.json`, `lexical-actions.json`), without their recorder: a change to the editor's output is now made to them by hand.
+- **`/gallery` stays.** The component specs and the axe audits run on it.
+- **The old addresses** the app still redirects are a hand-kept list, `web/src/app/workspace/old-route-paths.ts`; nothing is left to generate it from.
+- **A tab kind without a view** fails `web/src/app/workspace/views.spec.ts`. The notices for unported parts went with the pane.
+- **Gates.** Each was shown failing on an offender planted in `web/src`. Several had never read `web/src`; the copies they found there are listed with a reason or in a baseline that only shrinks (`utility-chokepoints.test.ts`: three private JSON parses, three maps of promises). `check-modal-shell.mjs` was retired for `web/scripts/check-modal-shell.ts`, and `client-server-only-modules.test.ts` for the browser-safe import walk in `source-gates.test.ts`.
+- **Packaging.** The parts of §5.4 that name Next are done: `npm run build` is the plugins, the server and the Angular app, and the tree, the tarball, the images, CI and the release hold nothing of Next's.
+
+**What C4 still has to do:** not ship `public/` beside `web/`, which holds a second copy of it; rename the images' `nextjs` user; re-read the two shell contract documents; and the owner's run in the desktop shell.
 
 ### The combined divergence list
 
