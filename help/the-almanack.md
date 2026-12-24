@@ -35,11 +35,20 @@ You can close the card or leave the Settings page while it runs. Come back and t
 
 ### The premises
 
-The Quilltap version, Node version, operating system and architecture, memory, how Quilltap is running (Docker, the desktop app, or plain Node), uptime, time zone and data directory. It also lists the three databases and their sizes: the main database, the LLM logs database, and the mount index, which holds character content, wardrobe, photographs, mail and every document. For each it says whether the database is protected by a passphrase, the state of its physical backups, and how many data migrations the installation has applied.
+The Quilltap version, Node version, operating system and architecture, memory, how Quilltap is running (Docker, the desktop app, or plain Node), uptime, time zone and data directory.
+
+It also describes the Quilltap server itself:
+
+- **Listening On**: the address and port the server answers on, and whether only this machine can reach it or other machines on your network can. Quilltap has no login, so this line tells you who can open your instance. See [Reaching Quilltap from Another Machine](network-access.md).
+- **Background Job Process**: Quilltap runs background work (memory extraction, embeddings, generated pictures) in a second process. This line says whether it is running and how many jobs it has in hand. If it says the process stopped after repeated crashes, restart Quilltap.
+- **Open Browser Connections**: how many browser tabs are connected for live updates right now.
+- **SQLite Library**: the version of the database engine.
+
+The section then lists the three databases and their sizes: the main database, the LLM logs database, and the mount index, which holds character content, wardrobe, photographs, mail and every document. For each it says whether the database is protected by a passphrase, the state of its physical backups, and how many data migrations the installation has applied.
 
 ### The machinery
 
-Every installed plugin, enabled or not, and what each can do. Then the LLM providers and their capabilities, the models each offers, and how recently the model list was refreshed. A model list that has not changed in months can mean the provider's model lookup is silently broken. API keys are counted per provider, with never-used keys called out. Keys themselves are never printed. The section also covers your background-work settings (cheap LLM, image prompt LLM, embedding provider), image and embedding providers, the web search plugins (which are ready to use, and which one a search would run on), MCP servers by name only, and themes, including how many icon overrides each theme has and how many of those point at an icon that does not exist.
+Every installed plugin, enabled or not, and what each can do. If Quilltap found a plugin and could not load it, the plugin is listed under **Refused Plugins** with the reason, for example that it was built for an older version of the plugin interface. These are the plugins the Plugins settings card shows with a **Not loaded** badge (see [Plugins](plugins.md)). Then the LLM providers and their capabilities, the models each offers, and how recently the model list was refreshed. A model list that has not changed in months can mean the provider's model lookup is silently broken. API keys are counted per provider, with never-used keys called out. Keys themselves are never printed. The section also covers your background-work settings (cheap LLM, image prompt LLM, embedding provider), image and embedding providers, the web search plugins (which are ready to use, and which one a search would run on), MCP servers by name only, and themes, including how many icon overrides each theme has and how many of those point at an icon that does not exist.
 
 ### The ledgers
 
@@ -47,11 +56,12 @@ A count of what is in the main database (characters, chats, memories, tags, proj
 
 - Chats by kind (Salon, help, autonomous, Brahma, Calliope), by Concierge mode (Moderated, Unmoderated, Locked) and by turn order (including Storyteller mode), with a histogram of cast sizes. It also counts paused chats, chats in a project, chats started from a scenario, chats in Document Mode, chats with an outfit or Inventory objects equipped, chats with tools switched off, and chats with chat state or a story clock.
 - Salon records: Storyteller rounds, Informs, annotations, outfit history, how often wardrobe items have been worn, and avatar and disguise changes.
+- Running histories and scene closes: how many histories you keep and how many are swept daily, when the last sweep ran, how many entries were filed and how many still wait for your review, how many standing-fact proposals wait for review, and how many scenes were filed or dismissed. Only counts are printed, never the text of an entry. See [Running Histories](histories.md) and [Closing a Scene](scene-closing.md).
 - Autonomous rooms by run state, how many are scheduled and how many are overdue, and which budgets are set.
 - The Commonplace Book (character memory) by kind, source and context, and how many memories have an event time, extracted entities or an embedding. It also counts memories folded into a digest (the cold tier), the digests themselves, and keystones.
 - Characters: vault-linked or not (a vault is the document store Quilltap keeps for a character), archived, non-player characters, characters you play (some apps call these personas), and which characters may answer Carina questions.
 - Every feature setting and its current value, including how background work picks its model, the composer options and the defaults for autonomous rooms.
-- Instance settings, including the stale-chat retention window and how many chats the next maintenance sweep would touch (see [Data Retention](data-retention.md)), the memory consolidation and maintenance settings, and how many taboo phrases you have set. The phrases themselves are not printed.
+- Instance settings, including the stale-chat retention window and how many chats the next maintenance sweep would touch (see [Data Retention](data-retention.md)), the memory consolidation and maintenance settings, the running history settings, how many calls a chat and the character generators make at once, the search provider chosen for the whole instance, how long the Log keeps its lines, and how many taboo phrases you have set. The phrases themselves are not printed.
 - Background jobs by status and type, with failures and their latest errors.
 - The embedding pipeline: what is indexed, what failed, and whether the stored vectors match the width the current embedding profile expects. A mismatch is flagged because recall against mismatched vectors is wrong.
 - Terminal sessions (Ariel).
@@ -113,6 +123,7 @@ The Almanack is built to be safe to share, but read it first. It includes counts
 - Your database passphrase
 - Your email address
 - Message, document, memory and letter contents
+- The text of history entries, standing facts and scene-close records (only how many there are)
 - Photograph file names, captions and titles
 - Taboo phrases (only how many there are)
 - The names and contents of Inventory objects, Atlas entries and disguises (only how many there are)
@@ -121,6 +132,8 @@ The Almanack is built to be safe to share, but read it first. It includes counts
 **Included:**
 
 - Version, platform and configuration
+- The address and port the server listens on
+- The names of refused plugins and the reason each was refused, which can include a folder path on your computer
 - Database sizes, backup status and migration state
 - Provider settings and capabilities
 - Every feature setting and its value
@@ -142,6 +155,9 @@ Sections for features you have not set up are naturally short. The wire records 
 **Compile the Almanack is greyed out.**
 A report is already being compiled. Wait for the bar to finish.
 
+**Listening On says "reachable from the network" and you did not expect it.**
+Quilltap was started with `QUILLTAP_HOST` (or `HOSTNAME`) set to an address other than this machine's own. The line names which setting chose the address. Anyone who can reach that address can use your instance. See [Reaching Quilltap from Another Machine](network-access.md) to change it.
+
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
@@ -154,4 +170,6 @@ Characters with help tools enabled can navigate directly to this page:
 - [LLM Logs](system-llm-logs.md) — the logs the wire records section reads
 - [Connection Profiles](connection-profiles.md) — configuring providers
 - [Plugins](plugins.md) — installing and managing plugins
+- [Reaching Quilltap from Another Machine](network-access.md) — the address the server listens on
+- [Running Histories](histories.md) — the histories the ledgers count
 - [Capabilities Report](system-capabilities-report.md) — the old name for this page

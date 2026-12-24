@@ -39,6 +39,7 @@ import {
   emptyDatabaseSecurity,
   emptyMigrationState,
 } from './phase1-premises';
+import { collectServerInfo, emptyServerInfo } from './phase1-server';
 import {
   collectApiKeyTypes,
   collectApiKeyUsage,
@@ -68,6 +69,7 @@ import {
   collectDatabaseStats,
   collectEmbeddingPipeline,
   collectFeatureConfig,
+  collectHistoryRecords,
   collectInstanceSettings,
   collectMemoryBreakdown,
   collectSalonRecords,
@@ -82,6 +84,7 @@ import {
   emptyChatStats,
   emptyDatabaseStats,
   emptyEmbeddingPipeline,
+  emptyHistoryRecords,
   emptyMemoryResult,
   emptySalonRecords,
   emptyStorageStats,
@@ -130,7 +133,8 @@ export async function generateAlmanackData(
   // `collectRuntimeEnvironment` is synchronous and reads only `os`/`process`,
   // so it needs no fallback shape of its own.
   const runtimeEnvironment = collectRuntimeEnvironment();
-  const [databaseSecurity, backupStatus, migrationState] = await Promise.all([
+  const [server, databaseSecurity, backupStatus, migrationState] = await Promise.all([
+    collect('server', emptyServerInfo(), () => collectServerInfo()),
     collect('databaseSecurity', emptyDatabaseSecurity(), () => collectDatabaseSecurity()),
     collect('backupStatus', [], () => collectBackupStatus()),
     collect('migrationState', emptyMigrationState(), () => collectMigrationState()),
@@ -177,6 +181,7 @@ export async function generateAlmanackData(
     chatStats,
     chatBreakdown,
     salonRecords,
+    historyRecords,
     autonomousRooms,
     memoryResult,
     characterBreakdown,
@@ -191,6 +196,7 @@ export async function generateAlmanackData(
     collect('chatStats', emptyChatStats(), () => collectChatStats(userId)),
     collect('chatBreakdown', emptyChatBreakdown(), () => collectChatBreakdown(userId)),
     collect('salonRecords', emptySalonRecords(), () => collectSalonRecords()),
+    collect('historyRecords', emptyHistoryRecords(), () => collectHistoryRecords()),
     collect('autonomousRooms', emptyAutonomousRooms(), () => collectAutonomousRooms(userId)),
     collect('memoryBreakdown', emptyMemoryResult(), () => collectMemoryBreakdown()),
     collect('characterBreakdown', emptyCharacterBreakdown(), () =>
@@ -233,6 +239,7 @@ export async function generateAlmanackData(
     generatedAt: new Date().toISOString(),
 
     runtimeEnvironment,
+    server,
     databaseSecurity,
     backupStatus,
     migrationState,
@@ -256,6 +263,7 @@ export async function generateAlmanackData(
     chatStats,
     chatBreakdown,
     salonRecords,
+    historyRecords,
     autonomousRooms,
     memoryBreakdown: memoryResult.breakdown,
     characterBreakdown,

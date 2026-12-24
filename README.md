@@ -8,7 +8,7 @@ No subscriptions. No data harvested. No forgetting between sessions. No landlord
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Latest Stable](https://img.shields.io/github/v/release/foundry-9/quilltap-server?logo=github&label=stable&sort=semver&filter=!*dev*)](https://github.com/foundry-9/quilltap-server/releases/latest)
-[![This Version](https://img.shields.io/badge/version-5.0.0--dev.611-yellow.svg?logo=github)](package.json)
+[![This Version](https://img.shields.io/badge/version-5.0.0--dev.613-yellow.svg?logo=github)](package.json)
 [![Docker Hub](https://img.shields.io/docker/v/foundry9/quilltap?logo=docker&label=docker&sort=semver)](https://hub.docker.com/r/foundry9/quilltap)
 [![npm](https://img.shields.io/npm/v/quilltap?logo=npm)](https://www.npmjs.com/package/quilltap)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/fnTPEZDE4)
@@ -239,7 +239,9 @@ Themes are `.qtap-theme` bundles — JSON design tokens, CSS, fonts, and images;
 
 Quilltap was built to be extended. Plugins are npm packages built against [`@quilltap/plugin-sdk`](packages/plugin-sdk/README.md) (plugin contract 1), and they can provide **LLM providers**, **image providers**, **embedding providers**, **moderation providers**, **tools** the AI can use mid-conversation, **search providers**, **system prompt templates** and **API routes**. The `quilltap plugins create`, `validate` and `link` commands scaffold, check and load one while you work on it. (Themes are bundles, not plugins.)
 
-Quilltap is a single application: its own Node server (built with Vite) answers the API and serves the UI, an Angular app. It uses TypeScript, Tailwind CSS 4 with a semantic `qt-*` class system for full theme overrideability, TanStack Query, Lexical, and the SVAR file manager on the front; web-standard API route handlers, encrypted SQLite (`better-sqlite3-multiple-ciphers`), and Zod on the back; GitHub Actions building multi-arch Docker images and the npm package from a single tag push.
+Quilltap is a single application, and one Node process runs the whole of it. Quilltap's own HTTP server answers the API under `/api/v1`, serves the interface (an Angular app) to the browser, and carries the WebSockets that keep every open tab current and feed the terminals; it forks one child process to run background jobs, so a long embedding run never holds up a reply. Vite builds the server and the Angular CLI builds the interface.
+
+It is TypeScript throughout. On the server: web-standard `Request`/`Response` route handlers, encrypted SQLite (`better-sqlite3-multiple-ciphers`), and Zod. In the browser: Angular standalone components and signals, TanStack Query, Lexical, and Tailwind CSS 4 under a semantic `qt-*` class system, so that a theme may override anything. GitHub Actions builds multi-arch Docker images and the npm package from a single tag push.
 
 - [Development Guide](docs/developer/DEVELOPMENT.md) — local setup, testing, building
 - [API Reference](docs/developer/API.md)
@@ -292,19 +294,23 @@ Copyright © 2025, 2026 Foundry-9 LLC
 
 Quilltap stands on the shoulders of these excellent open source projects, and is grateful for the view:
 
-**Core:** Angular, TypeScript, better-sqlite3-multiple-ciphers, Zod
+**Core:** Node.js, Angular, RxJS, TypeScript, better-sqlite3-multiple-ciphers (SQLite3 Multiple Ciphers), Zod, Ajv, @hono/node-server
 
 **AI & LLM:** OpenAI SDK, Anthropic SDK, Model Context Protocol SDK
 
-**UI:** Tailwind CSS, TanStack Query, Lexical, unified (remark and rehype), Prism, KaTeX, PDF.js, sharp
+**Interface:** Tailwind CSS, TanStack Query, TanStack Virtual, Lexical, ProseMirror, unified (remark and rehype), Prism, KaTeX, PDF.js
+
+**Documents & Media:** mammoth, sharp, fontkit, wawoff2, yaml, jsonrepair, tar, yauzl
 
 **Diagrams:** Mermaid (with its hand-drawn plugin), Graphviz (@hpcc-js/wasm-graphviz), svg2roughjs, DOMPurify
 
-**Infrastructure:** Docker
+**Terminals & Realtime:** xterm.js, node-pty, ws, croner
 
-**Testing:** Jest, Vitest, Playwright
+**Infrastructure:** Docker, Electron
 
-**Build & Tooling:** tsx, cross-env
+**Testing:** Jest, Vitest, Playwright, axe-core
+
+**Build & Tooling:** Vite, Angular CLI, esbuild, tsup, tsx, SWC, cross-env
 
 Special thanks to [SillyTavern](https://github.com/SillyTavern/SillyTavern) for pioneering this space and inspiring character format compatibility. One does not forget those who blazed the trail.
 

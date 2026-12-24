@@ -146,7 +146,7 @@ export function copyrightYears(currentYear: number): string {
           </li>
           <li class="flex items-start gap-2">
             <span class="qt-text-brand mt-1">&#8226;</span>
-            <span><strong>The Salon &ndash; Chat</strong> &ndash; chat interface with tool palette, agent mode, server-side rendering, embedded tool messages, Inform notes from the wings, Deus Ex Machina established facts that every character knows, an editable past with a word on what each edit disturbs, Turns mode for one round at a time, an opening narrated by the Green Room as the cast dress and pack, portraits fixed to the moment each line was written, the Scenario Builder, and indexed message search that looks in the open conversation first</span>
+            <span><strong>The Salon &ndash; Chat</strong> &ndash; chat interface with tool palette, agent mode, messages rendered on the server, embedded tool messages, Inform notes from the wings, Deus Ex Machina established facts that every character knows, an editable past with a word on what each edit disturbs, Turns mode for one round at a time, an opening narrated by the Green Room as the cast dress and pack, portraits fixed to the moment each line was written, the Scenario Builder, and indexed message search that looks in the open conversation first</span>
           </li>
           <li class="flex items-start gap-2">
             <span class="qt-text-brand mt-1">&#8226;</span>
@@ -238,7 +238,7 @@ export function copyrightYears(currentYear: number): string {
           </li>
           <li class="flex items-start gap-2">
             <span class="qt-text-brand mt-1">&#8226;</span>
-            <span><strong>Secure by design</strong> &ndash; AES-256-GCM encrypted API keys, all data stays on your infrastructure, no external dependencies</span>
+            <span><strong>Secure by design</strong> &ndash; API keys kept inside the encrypted database, all data stays on your infrastructure, no external dependencies</span>
           </li>
         </ul>
       </div>
@@ -246,15 +246,23 @@ export function copyrightYears(currentYear: number): string {
       <!-- Tech Stack -->
       <div class="qt-card p-6 mb-6">
         <h2 class="qt-heading-3 mb-4">The Machinery Behind the Curtain</h2>
+        <p class="qt-text-primary mb-4">
+          One Node process keeps the whole house. Its own server answers the API and hands the interface
+          to your browser, a socket keeps every open tab abreast of events, and a second process below
+          stairs sees to the errands that would otherwise keep a reply waiting.
+        </p>
         <div class="grid grid-cols-2 md:grid-cols-3 gap-4 qt-text-primary">
           <div>
             <span class="font-medium">Runtime:</span> Node.js 24+
           </div>
           <div>
-            <span class="font-medium">Framework:</span> Angular 22+
+            <span class="font-medium">Server:</span>&ngsp;<qt-brand-name />&apos;s own, on Node&apos;s HTTP
           </div>
           <div>
-            <span class="font-medium">Build:</span> Vite 8+
+            <span class="font-medium">Interface:</span> Angular 22+
+          </div>
+          <div>
+            <span class="font-medium">Build:</span> Vite 8+ and the Angular CLI
           </div>
           <div>
             <span class="font-medium">Language:</span> TypeScript 6+
@@ -263,19 +271,25 @@ export function copyrightYears(currentYear: number): string {
             <span class="font-medium">Database:</span> SQLite + SQLite3 Multiple Ciphers
           </div>
           <div>
+            <span class="font-medium">Background Work:</span> a forked Node process
+          </div>
+          <div>
+            <span class="font-medium">Live Updates:</span> WebSockets
+          </div>
+          <div>
             <span class="font-medium">Editor:</span> Lexical
           </div>
           <div>
             <span class="font-medium">Data Fetching:</span> TanStack Query
           </div>
           <div>
-            <span class="font-medium">Desktop:</span> Electron
-          </div>
-          <div>
             <span class="font-medium">Styling:</span> Tailwind CSS 4+
           </div>
           <div>
             <span class="font-medium">Validation:</span> Zod
+          </div>
+          <div>
+            <span class="font-medium">Desktop:</span> Electron
           </div>
           <div>
             <span class="font-medium">Containers:</span> Docker
@@ -370,14 +384,15 @@ export function copyrightYears(currentYear: number): string {
         </p>
         <div class="qt-text-primary space-y-2 text-sm">
           <p><span class="font-medium">Core:</span> Angular, RxJS, Vite, TypeScript, better-sqlite3-multiple-ciphers (SQLite3 Multiple Ciphers, ChaCha20-Poly1305), Zod, Ajv, &#64;hono/node-server, &#64;tanstack/angular-query</p>
-          <p><span class="font-medium">Editor:</span> Lexical (and the &#64;lexical family &mdash; rich-text, markdown, list, code, table, link, history, selection, clipboard), ProseMirror, Prism</p>
+          <p><span class="font-medium">Editor:</span> Lexical (and the &#64;lexical family &mdash; rich-text, markdown, list, code, table, link, history, selection, text, dragon), ProseMirror, Prism</p>
           <p><span class="font-medium">AI &amp; LLM:</span> OpenAI SDK, Anthropic SDK, Model Context Protocol SDK</p>
-          <p><span class="font-medium">Markdown &amp; Documents:</span> unified, remark-parse, remark-gfm, remark-math, remark-rehype, rehype-stringify, rehype-highlight, rehype-katex, remark-breaks, remark-smartypants, KaTeX, mammoth, PDF.js, yaml, jsonrepair</p>
+          <p><span class="font-medium">Markdown &amp; Documents:</span> unified, remark-parse, remark-gfm, remark-math, remark-rehype, rehype-stringify, rehype-highlight, rehype-katex, remark-breaks, remark-smartypants, KaTeX, mammoth, PDF.js, yaml, jsonrepair, fontkit, wawoff2</p>
           <p><span class="font-medium">Diagrams:</span> Mermaid (with its hand-drawn plugin, &#64;mermaid-js/plugin-hand-drawn), Graphviz (&#64;hpcc-js/wasm-graphviz), svg2roughjs, DOMPurify</p>
           <p><span class="font-medium">UI &amp; Interaction:</span> Tailwind CSS, &#64;tanstack/virtual-core, sharp</p>
           <p><span class="font-medium">Terminals &amp; Realtime:</span> xterm.js, node-pty, ws, croner</p>
           <p><span class="font-medium">Filesystem &amp; Archives:</span> tar, yauzl, semver</p>
           <p><span class="font-medium">Desktop &amp; Infrastructure:</span> Electron, Docker</p>
+          <p><span class="font-medium">Build &amp; Tooling:</span> Angular CLI, esbuild, tsup, tsx, SWC, PostCSS, ESLint</p>
           <p><span class="font-medium">Testing:</span> Jest, Vitest, Playwright, axe-core</p>
         </div>
         <p class="qt-text-muted text-sm mt-4">

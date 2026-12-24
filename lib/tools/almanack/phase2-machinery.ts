@@ -10,7 +10,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { logger } from '@/lib/logger';
-import { getAllPlugins } from '@/lib/plugins/registry';
+import { CONTRACT_VERSION, SDK_VERSION } from '@quilltap/plugin-sdk';
+import { getAllPlugins, pluginRegistry } from '@/lib/plugins/registry';
 import {
   deriveProviderCapabilities,
   getAllProviders,
@@ -71,12 +72,23 @@ export function emptyPluginBreakdown(): PluginBreakdown {
     bundled: 0,
     pluginConfigRows: 0,
     characterPluginDataRows: 0,
+    hostContract: CONTRACT_VERSION,
+    sdkVersion: SDK_VERSION,
+    refused: [],
   };
 }
+
+/** How much of a refusal reason the report prints: enough to name the cause. */
+const REFUSAL_REASON_LIMIT = 200;
 
 /**
  * Collect plugin information, broken down by capability kind and by where the
  * plugin came from (npm-installed into the data dir vs shipped in the bundle).
+ *
+ * Also lists the plugins the last scan refused. A refused plugin is in neither
+ * the enabled nor the disabled list, so without this it is absent from the
+ * report altogether, and "my plugin does not appear" is the very thing a
+ * report is asked to explain.
  */
 export async function collectPluginInfo(userId: string): Promise<PluginBreakdown> {
   moduleLogger.debug('Collecting plugin information');
@@ -122,6 +134,15 @@ export async function collectPluginInfo(userId: string): Promise<PluginBreakdown
 
   void userId; // plugin rows are instance-global in the single-user model
 
+  const refused = pluginRegistry
+    .getErrors()
+    .map(entry => ({ plugin: entry.plugin, reason: entry.error.slice(0, REFUSAL_REASON_LIMIT) }))
+    .sort((a, b) => a.plugin.localeCompare(b.plugin));
+  moduleLogger.debug('Collected plugin information', {
+    plugins: allPlugins.length,
+    refused: refused.length,
+  });
+
   return {
     enabled,
     disabled,
@@ -132,6 +153,9 @@ export async function collectPluginInfo(userId: string): Promise<PluginBreakdown
     bundled: [...enabled, ...disabled].filter(p => !p.installedFromNpm).length,
     pluginConfigRows,
     characterPluginDataRows,
+    hostContract: CONTRACT_VERSION,
+    sdkVersion: SDK_VERSION,
+    refused,
   };
 }
 

@@ -31,6 +31,27 @@ export interface RuntimeEnvironmentInfo {
   timezone: string;
 }
 
+/**
+ * The server process itself: where it listens, whether its job child is up,
+ * and the SQLite library it was built against.
+ */
+export interface ServerInfo {
+  /** The address the HTTP server binds, as `resolveBindAddress` decided it. */
+  bindAddress: string;
+  /** Which setting chose the address. */
+  bindSource: 'QUILLTAP_HOST' | 'HOSTNAME' | 'default';
+  /** True when only this machine can reach the server. */
+  loopbackOnly: boolean;
+  /** Null when `PORT` is set to something that is not a port. */
+  port: number | null;
+  /** The forked process that runs background jobs. */
+  jobChild: { running: boolean; crashed: boolean; inFlight: number };
+  /** Browser tabs holding the live-update socket open right now. */
+  liveConnections: number;
+  /** `sqlite_version()` of the encrypted driver; null when it could not be asked. */
+  sqliteVersion: string | null;
+}
+
 /** One database's on-disk footprint. */
 export interface DatabaseSizeInfo {
   label: string;
@@ -84,6 +105,11 @@ export interface PluginBreakdown {
   bundled: number;
   pluginConfigRows: number;
   characterPluginDataRows: number;
+  /** The plugin contract this build loads, and the SDK version that defines it. */
+  hostContract: number;
+  sdkVersion: string;
+  /** Plugins the last scan found and would not load, with the reason (truncated). */
+  refused: Array<{ plugin: string; reason: string }>;
 }
 
 export interface ProviderInfo {
@@ -248,6 +274,32 @@ export interface SalonRecordsInfo {
   disguiseTimeline: { entries: number; chats: number };
   heldMail: number;
   extractionCursors: number;
+}
+
+/** Running histories and scene closes (4.19): what was filed, and what awaits review. */
+export interface HistoryRecordsInfo {
+  histories: {
+    total: number;
+    byOwnerKind: Array<{ ownerKind: string; count: number }>;
+    /** Histories whose daily sweep is switched on. */
+    sweepEnabled: number;
+    /** The most recent sweep of any history. */
+    lastSweptAt: string | null;
+  };
+  /** Dated entries filed into a history, by the sweep or by a scene close. */
+  entries: {
+    total: number;
+    fromSweeps: number;
+    fromCloses: number;
+    unreviewed: number;
+    discarded: number;
+  };
+  /** Proposed rewrites of a history's standing facts. */
+  standingProposals: { total: number; pending: number };
+  sweepCursors: number;
+  sceneCloses: { filed: number; dismissed: number; chats: number };
+  /** Memories a scene close wrote to its witnesses. */
+  memoriesFromSceneCloses: number;
 }
 
 export interface AutonomousRoomInfo {
@@ -432,6 +484,16 @@ export interface InstanceSettingsInfo {
   memoryExtractionMode: { otherPass: string };
   brahmaConsole: { maxAgentTurns: number; inlineProfileSet: boolean };
   calliope: { maxAgentTurns: number; profilePinned: boolean };
+  /** The running history's instance-wide settings; `recentEntries` 0 = the recap list is off. */
+  history: { profilePinned: boolean; standingFactsCapWords: number; recentEntries: number };
+  /** Model calls the character generators make at once. */
+  characterGenerationParallelCalls: number;
+  /** Calls a chat makes at once where they do not read one another's answers. */
+  chatParallelCalls: number;
+  /** The instance-wide search provider; null = automatic (the first ready one). */
+  webSearchProvider: string | null;
+  /** Days a line of the Log is kept; 0 = every line is kept. */
+  characterLogRetentionDays: number;
   /** A count only — the phrases themselves are never printed. */
   tabooPhrases: number;
   lastMaintenanceSweepAt: string | null;
@@ -771,6 +833,7 @@ export interface AlmanackReportData {
 
   // Phase 1
   runtimeEnvironment: RuntimeEnvironmentInfo;
+  server: ServerInfo;
   databaseSecurity: DatabaseSecurityInfo;
   backupStatus: BackupInfo[];
   migrationState: MigrationStateInfo;
@@ -796,6 +859,7 @@ export interface AlmanackReportData {
   chatStats: ChatStatsInfo;
   chatBreakdown: ChatBreakdownInfo;
   salonRecords: SalonRecordsInfo;
+  historyRecords: HistoryRecordsInfo;
   autonomousRooms: AutonomousRoomInfo;
   memoryBreakdown: MemoryBreakdownInfo;
   characterBreakdown: CharacterBreakdownInfo;

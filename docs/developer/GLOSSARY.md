@@ -7,14 +7,14 @@ The house names for Quilltap's features, with their routes, settings links and c
 | Name | What it is |
 |---|---|
 | **The Salon** | chat interface — `/salon` |
-| **Aurora** | characters UI (`/aurora`) + roleplay templates (`/settings?tab=templates`) |
-| **Prospero** | agentic / tool-use systems — `/prospero`; `/settings?tab=system` |
+| **Aurora** | characters UI (`/aurora`) + roleplay templates (`/settings?section=roleplay-templates`) |
+| **Prospero** | agentic / tool-use systems — `/prospero`; `/settings?persona=prospero` |
 | **The Scriptorium** | the screen that lists document stores, folder-backed and database-backed — `/scriptorium` (API stays `/api/v1/mount-points`). In help and UI the name means that screen and nothing else: conversation recording and search is "conversation records and search" (`help/scriptorium.md`, which keeps its file name), and the chat card's badge tooltip reads "Search index:". Code names keep the word (`lib/scriptorium/`, `searchScriptoriumToolDefinition`, `ScriptoriumStatus`) |
 | **The Foundry** | the Settings page (`/settings`: ten groups, search, persona lenses — registry `lib/settings/registry.ts`) + architecture, plugins, packages; personas from `lib/foundry/subsystem-defaults.ts` |
 | **Calliope** | UX/UI + themes — `/settings?section=appearance`; the Atelier (theme editor, `/calliope`); and **Calliope herself**, the Atelier's assistant — a console persona (`chatType: 'calliope'`, one conversation per theme draft via `chats.themeDraftId`) who reads a draft and *proposes* changes the author tries, keeps or discards. Not a Carina answerer: she takes no inline calls. Code in `lib/services/calliope/`, `lib/calliope/`, `lib/themes/assist/`, `web/src/app/surfaces/theme-editor/calliope/`; API `/api/v1/calliope`; settings `/settings?section=calliope` |
-| **The Commonplace Book** | character memory (self-managed RAG) — `/settings?tab=memory` |
-| **The Lantern** | story-background / image subsystem — `/settings?tab=images` |
-| **The Concierge** | refusal failover to the uncensored desk, per-chat Moderated / Unmoderated / Locked, opt-in pre-screen — `/settings?tab=concierge` |
+| **The Commonplace Book** | character memory (self-managed RAG) — `/settings?persona=commonplace-book` |
+| **The Lantern** | story-background / image subsystem — `/settings?persona=lantern` |
+| **The Concierge** | refusal failover to the uncensored desk, per-chat Moderated / Unmoderated / Locked, opt-in pre-screen — `/settings?persona=concierge` |
 | **Pascal the Croupier** | RNG / game-state — `/settings?persona=pascal`; custom-tool editor **Pascal's Workbench** — `/custom-tools`; the **Inventory** (objects characters carry, per-tier `Inventory/` JSON files, per-chat equipped set; the eight `inventory_*` tools gated by `canManageInventory`; custom tools' `inventory` / `inventoryCount` subjects, `{{inventory.*}}`, `$inventory` and `inventory` effects) — code in `lib/inventory/` |
 | **Saquel Ytzama** | encryption / secrets / API keys — `/settings?persona=saquel` |
 | **The Librarian** | synthetic author for Document-Mode events + character `doc_*` calls |
@@ -26,7 +26,7 @@ The house names for Quilltap's features, with their routes, settings links and c
 | **Brahma** | the Console — a character-less, memory-free generic-LLM surface (plain model chat, read-only SQL and the `lookup_*` / `read_messages` shortcuts), also the `@Brahma` answerer (engine via `resolveInlineBrahmaConnectionProfile`: project → global → default). A conversation may open in **Writing Assistant** mode (`chats.consoleMode = 'writing'`, fixed at creation): read-only tools under `effectCeiling: 'read'`, a manifest of named sources (`consoleContext`, resolved only by `lib/brahma-console/writing-context.ts`), each answer a `systemKind: 'writing-output'` piece. Attachments (both modes) live at `Brahma/` in Quilltap General and go only through `lib/brahma-console/attachments.ts`; they leave with the conversation. Code in `lib/brahma-console/`, API `/api/v1/brahma-console`; settings lens `/settings?persona=brahma` |
 | **The Atlas** | named things that are not characters — per-tier `Atlas/` Markdown entries (name, aliases, graphic prompt, knowledge); told to characters when named, chipped for the operator, handed to image prompt crafters; no persona, no tools — rail row **Atlas** (Objects menu); code in `lib/atlas/` |
 | **Disguises** | a face a character can wear in one chat — per-tier `Disguises/` Markdown files (another person's outward facts); put on, changed and taken off by the operator from the Salon's mask button or at arrival; recorded in the chat's ledger (`chat_disguise_timeline`); closed to every character; code in `lib/disguises/`, the outward door in `lib/characters/outward/` |
-| **The Almanack** | the system report (formerly "capabilities report") — `/settings?tab=providers&section=capabilities-report`; code in `lib/tools/almanack/`. API actions stay `capabilities-report-*` |
+| **The Almanack** | the system report (formerly "capabilities report") — `/settings?section=capabilities-report`; code in `lib/tools/almanack/`. API actions stay `capabilities-report-*` |
 
 Old UI routes (`/foundry/*`, `/chats`, `/characters`, `/projects`) redirect to their current equivalents.
 

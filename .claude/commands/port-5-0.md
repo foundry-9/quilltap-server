@@ -4,7 +4,7 @@ If you have not already done so, read [CLAUDE.md](../../CLAUDE.md) for how to wo
 
 You are the **coordinator** of the move to Quilltap 5.0: a Vite-built Node server and an Angular front end. The set is four specs under [docs/developer/features/](../../docs/developer/features/v5-0.md). [The runbook](../../docs/developer/features/v5-0-runbook.md) puts their 54 phases and lanes in one queue and is the ledger of what has landed. The order lives in the runbook and nowhere else. How to run it lives in this file and nowhere else.
 
-**What is left is the end of stage 5:** C4 (the final package), C5 (the documents) and C6 (the release, which is the human's), by [spec 4](../../docs/developer/features/v5-0-cutover.md). React, Next.js and the port's scaffolding (the census, the lane list, the drift list, the `react` test projects) were deleted at C3, so the rules for the lanes are gone from this file too; what they produced is in the specs' §9 and the runbook's log.
+**What is left is the last row of stage 5:** C6 (the release, which is the human's), by [spec 4](../../docs/developer/features/v5-0-cutover.md). C4 (the final package) and C5 (the documents) merged on 2026-12-24. React, Next.js and the port's scaffolding (the census, the lane list, the drift list, the `react` test projects) were deleted at C3, so the rules for the lanes are gone from this file too; what they produced is in the specs' §9 and the runbook's log.
 
 You take a row, hand it to a subagent, check what comes back, stop for the human where this file says to, and keep the records.
 

@@ -422,7 +422,7 @@ Generated images are saved to your private database and are backed by your user 
 
 Generate images using your configured LLM providers.
 
-**Authentication**: Requires valid session cookie (automatically included in browser requests).
+**Access**: Quilltap is single-user and has no login, so there is no session or cookie to send. The server answers a request whose `Host` it recognizes (loopback, an IP address, `BASE_URL` or a name in `QUILLTAP_ALLOWED_HOSTS`), and a browser request must come from Quilltap's own pages. A client that sends no `Origin`, such as `curl` or the CLI, is answered. See [Network Access](../../help/network-access.md).
 
 **Request Body**:
 
@@ -483,13 +483,14 @@ Generate images using your configured LLM providers.
 
 **Response: Error Cases**:
 
-### 401 Unauthorized
+### 403 Forbidden
 ```json
 {
-  "error": "Unauthorized"
+  "error": "Forbidden",
+  "message": "host not allowed (example.com); add it to QUILLTAP_ALLOWED_HOSTS"
 }
 ```
-No authenticated user. Check NextAuth session.
+The request-origin gate refused the request: its `Host` is not one the server answers to, or a browser sent it from another site. The `message` says which.
 
 ### 400 Bad Request - Validation Error
 ```json
@@ -537,7 +538,7 @@ An error occurred during image generation or file saving.
 
 ### List Profiles: GET `/api/v1/image-profiles`
 
-List all image profiles for the current user.
+List all image profiles.
 
 **Query Parameters**:
 - `sortByCharacter` (optional): Character ID for tag-based sorting
@@ -545,8 +546,7 @@ List all image profiles for the current user.
 **Response**: Array of image profiles
 
 ```bash
-curl http://localhost:3000/api/v1/image-profiles \
-  -H "Cookie: __Secure-next-auth.session-token=..."
+curl http://localhost:3000/api/v1/image-profiles
 ```
 
 ---
@@ -586,7 +586,6 @@ Create a new image profile.
 ```bash
 curl -X POST http://localhost:3000/api/v1/image-profiles \
   -H "Content-Type: application/json" \
-  -H "Cookie: __Secure-next-auth.session-token=..." \
   -d '{
     "name": "DALL-E 3",
     "provider": "OPENAI",
@@ -609,8 +608,7 @@ Get a specific profile by ID.
 **Response**: Profile object with full details
 
 ```bash
-curl http://localhost:3000/api/v1/image-profiles/abc123 \
-  -H "Cookie: __Secure-next-auth.session-token=..."
+curl http://localhost:3000/api/v1/image-profiles/abc123
 ```
 
 ---
@@ -639,7 +637,6 @@ Update a profile.
 ```bash
 curl -X PUT http://localhost:3000/api/v1/image-profiles/abc123 \
   -H "Content-Type: application/json" \
-  -H "Cookie: __Secure-next-auth.session-token=..." \
   -d '{"parameters": {"quality": "hd"}}'
 ```
 
@@ -655,8 +652,7 @@ Delete a profile.
 **Response**: Success message (200)
 
 ```bash
-curl -X DELETE http://localhost:3000/api/v1/image-profiles/abc123 \
-  -H "Cookie: __Secure-next-auth.session-token=..."
+curl -X DELETE http://localhost:3000/api/v1/image-profiles/abc123
 ```
 
 ---
@@ -680,12 +676,10 @@ Get available models for a provider.
 
 ```bash
 # Without API key (returns defaults)
-curl "http://localhost:3000/api/v1/image-profiles?action=list-models&provider=OPENAI" \
-  -H "Cookie: __Secure-next-auth.session-token=..."
+curl "http://localhost:3000/api/v1/image-profiles?action=list-models&provider=OPENAI"
 
 # With API key (validates and returns actual models)
-curl "http://localhost:3000/api/v1/image-profiles?action=list-models&provider=OPENAI&apiKeyId=abc123" \
-  -H "Cookie: __Secure-next-auth.session-token=..."
+curl "http://localhost:3000/api/v1/image-profiles?action=list-models&provider=OPENAI&apiKeyId=abc123"
 ```
 
 ---
@@ -717,7 +711,6 @@ A key the provider rejects answers `200` with `{ "valid": false, "message": "…
 # Validate stored key
 curl -X POST http://localhost:3000/api/v1/image-profiles?action=validate-key \
   -H "Content-Type: application/json" \
-  -H "Cookie: __Secure-next-auth.session-token=..." \
   -d '{"provider": "OPENAI", "apiKeyId": "abc123"}'
 ```
 
@@ -783,7 +776,7 @@ result.images.forEach((img) => {
 
 | Error | Cause | Solution |
 |-------|-------|----------|
-| "Unauthorized" | No session | Ensure user is logged in |
+| "Forbidden" | The request-origin gate refused the `Host`, or the request came from another site | Use the address Quilltap is served at, or add the host name to `QUILLTAP_ALLOWED_HOSTS` |
 | "Validation error" | Invalid input | Check prompt (1-4000 chars), profileId is valid UUID |
 | "Image profile not found" / "is a connection profile, not an image profile" | Wrong profileId | Use an image profile's UUID |
 | "Provider does not support" | Wrong provider | Use an image-capable provider (OpenAI, Google, Grok) |
@@ -991,12 +984,10 @@ Generated images are stored using the centralized file storage manager (`lib/fil
 
 ### Security Features
 
-✅ **User Isolation** - All data filtered by userId
-✅ **API Key Encryption** - AES-256-GCM encryption for stored keys
-✅ **Access Control** - Ownership verification on all operations
+✅ **One user, no login** - An instance belongs to one person; the request-origin gate keeps other sites' pages out of the API
+✅ **Encrypted at rest** - API keys and image profiles live in the encrypted database; generated images in the encrypted mount index
 ✅ **Input Validation** - All inputs validated before processing
-✅ **Private Images** - Generated images visible only to user
-✅ **Audit Logging** - Comprehensive error and usage logging
+✅ **Logging** - Errors and usage are logged
 
 ---
 
