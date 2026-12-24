@@ -1,4 +1,5 @@
 import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import type { QueryClient } from '@tanstack/angular-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,6 +11,7 @@ import { clearBody, mount, pressKey, settle } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient, jsonResponse, routedFetch, type RouteAnswer } from '../../testing/query-harness';
 import { ThemeService } from '../../theme/theme.service';
 import { DialogService } from '../../ui/dialog.service';
+import { ToastService } from '../../ui/toast.service';
 import { SearchReplaceView } from './search-replace-view';
 
 const API = '/api/v1/search-replace?action=';
@@ -129,7 +131,8 @@ function open(routes: Record<string, RouteAnswer> = {}, special?: (url: string, 
     await until(() => expect(element.textContent).toContain('12 messages · 31 occurrences'));
   };
   const asked = (action: string) => requests.filter((request) => request.url.includes(action));
-  return { fixture, element, requests, button, labelled, type, press, until, search, asked };
+  const toasts = () => TestBed.inject(ToastService).toasts().map((toast) => toast.message);
+  return { fixture, element, requests, button, labelled, type, press, until, search, asked, toasts };
 }
 
 describe('the Search & Replace tab', () => {
@@ -357,6 +360,43 @@ describe('the Search & Replace tab', () => {
     expect(labelled('Whole words only').checked).toBe(false);
   });
 
+  it('claims to follow nothing when the lock is held by one chat’s or character’s replace (#798)', async () => {
+    const words = 'A search and replace in one chat or character is still running. Wait for it to finish, then search again.';
+    const { element, button, press, search, until, asked, fixture } = open({
+      [`GET ${API}global-status`]: { ...IDLE, scopedRuns: 1 },
+      [`POST ${API}global-execute`]: () => jsonResponse({ error: words }, 409),
+    });
+    await search();
+    press('Replace…');
+    await until(() => expect(asked('global-status')).toHaveLength(2));
+    await settle(fixture);
+    expect(element.querySelector('[role="alert"]')!.textContent).toBe(words);
+    expect(button('Stop')).toBeUndefined();
+  });
+
+  it('does not let a late word of another run speak for its own (#798)', async () => {
+    let answerStatus!: (response: Response) => void;
+    let finish!: (response: Response) => void;
+    const { element, button, labelled, press, search, until, fixture } = open({}, (url) => {
+      if (url.includes('global-status')) return new Promise((resolve) => (answerStatus = resolve));
+      if (url.includes('global-execute')) return new Promise((resolve) => (finish = resolve));
+      return undefined;
+    });
+    await search();
+    press('Replace…');
+    await until(() => expect(button('Stop')).toBeDefined());
+    answerStatus(jsonResponse({ ...IDLE, running: run }));
+    // Not `settle`: the replace is still out, so the page is not stable.
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    fixture.detectChanges();
+    expect(element.textContent).not.toContain('This replacement was already under way');
+    expect(labelled('Find').value).toBe('Bob');
+    await until(() => expect(finish).toBeDefined());
+    finish(jsonResponse(result));
+    await until(() => expect(element.textContent).toContain('The Ledger'));
+    expect(element.querySelector('[role="alert"]')).toBeNull();
+  });
+
   describe('a replace already running when the page opens', () => {
     it('is shown with its terms, followed, and its ledger drawn when it ends', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -397,6 +437,22 @@ describe('the Search & Replace tab', () => {
       expect(button('Stopping…')!.disabled).toBe(true);
       expect(element.textContent).toContain('The replacement will stop after the record it is on.');
       expect(asked('global-stop')).toHaveLength(1);
+    });
+
+    it.each([
+      [500, 'The order to halt never reached the presses'],
+      [409, 'The presses report nothing to halt'],
+    ])('says so when a Stop is not taken (%i), and lets it be pressed again (#798)', async (status, words) => {
+      const { button, press, until, asked, toasts } = open({
+        [`GET ${API}global-status`]: { ...IDLE, running: run },
+        [`POST ${API}global-stop`]: () => jsonResponse({ error: 'No.' }, status),
+      });
+      await until(() => expect(button('Stop')).toBeDefined());
+      press('Stop');
+      await until(() => expect(button('Stop')?.disabled).toBe(false));
+      expect(toasts()).toEqual([expect.stringContaining(words)]);
+      press('Stop');
+      await until(() => expect(asked('global-stop')).toHaveLength(2));
     });
 
     it('is no longer asked after once the page closes', async () => {

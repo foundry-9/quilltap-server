@@ -15,9 +15,11 @@ import {
   ALL_CHECKED,
   ALREADY_RUNNING_NOTICE,
   IDLE_PROGRESS,
+  NOTHING_TO_STOP,
   PARTIAL_RUN_WARNING,
   REATTACH_POLL_MS,
   REWRITTEN_NAMESPACES,
+  STOP_FAILED,
   summarizeChecked,
   type RunProgress,
 } from '@/lib/ui/search-replace/global-replace';
@@ -25,6 +27,7 @@ import { readReplaceProgress } from '@/lib/ui/search-replace/progress-stream';
 import { clientUuid } from '@/lib/utils/client-uuid';
 
 import { DialogService } from '../../ui/dialog.service';
+import { ToastService } from '../../ui/toast.service';
 
 const STATUS_URL = '/api/v1/search-replace?action=global-status';
 
@@ -52,6 +55,7 @@ interface Attachment {
 export class GlobalSearchReplace {
   private readonly queryClient = inject(QueryClient);
   private readonly dialogs = inject(DialogService);
+  private readonly toasts = inject(ToastService);
 
   private readonly searchTextState = signal('');
   private readonly replaceTextState = signal('');
@@ -226,7 +230,13 @@ export class GlobalSearchReplace {
       confirmLabel: 'Replace all',
       tone: 'danger',
     });
-    if (!confirmed) return;
+    if (!confirmed || this.destroyed) return;
+
+    // From here the page speaks for its own run: a watcher of another's, or a
+    // first look at what is running that has yet to answer, would end it (#798).
+    this.detach();
+    this.reattachedState.set(false);
+    this.stoppingState.set(false);
 
     const progressId = clientUuid();
     const controller = new AbortController();
@@ -244,10 +254,11 @@ export class GlobalSearchReplace {
     } catch (err) {
       if (err instanceof ApiFetchError && err.status === 409) {
         // Refused before it began: another replace holds the run lock. Nothing
-        // of ours was written; follow the one that is running instead.
-        console.debug('[GlobalSearchReplace] Replace refused: another is running; attaching to it');
-        this.runErrorState.set(ALREADY_RUNNING_NOTICE);
-        this.attachToRunning({ keepNotice: true });
+        // of ours was written. The server says which kind it is; if it is one
+        // this page can follow, attaching puts its own notice up instead.
+        console.debug('[GlobalSearchReplace] Replace refused: another is running');
+        this.runErrorState.set(apiErrorMessage(err, 'Another search and replace is still running. Wait for it to finish, then search again.'));
+        this.attachToRunning(ALREADY_RUNNING_NOTICE);
       } else {
         // No transaction spans the classes, so a run that failed part-way (or
         // whose answer was lost in transit) may already have rewritten some.
@@ -267,8 +278,13 @@ export class GlobalSearchReplace {
     try {
       await apiFetch<{ stopRequested: boolean }>('/api/v1/search-replace?action=global-stop', { method: 'POST' });
     } catch (err) {
-      // 409: it ended on its own between the click and the request.
       console.debug('[GlobalSearchReplace] Stop request not taken', { error: apiErrorMessage(err, 'unknown') });
+      // Ended while we asked: the page already shows how.
+      if (this.destroyed || !this.running()) return;
+      this.stoppingState.set(false);
+      // 409: the run had ended on its own, or our POST had yet to claim the lock.
+      if (err instanceof ApiFetchError && err.status === 409) this.toasts.info(NOTHING_TO_STOP);
+      else this.toasts.error(STOP_FAILED);
     }
   }
 
@@ -347,18 +363,18 @@ export class GlobalSearchReplace {
    * Ask what is running and, if a replace is, show it, follow its progress and
    * read its result when it ends. Runs when the page opens (a run started in
    * another tab, or before a reload) and again when our own replace is refused
-   * with 409 because one is already running. `keepNotice` leaves the page's
-   * current message up while it attaches.
+   * with 409 because one is already running. `notice` is what the page says
+   * once it has found a run to follow.
    */
-  private attachToRunning({ keepNotice = false }: { keepNotice?: boolean } = {}): void {
+  private attachToRunning(notice: string | null = null): void {
     this.detach();
     if (this.destroyed) return;
     const attachment: Attachment = { controller: new AbortController(), pollTimer: null };
     this.attachment = attachment;
-    void this.follow(attachment, keepNotice);
+    void this.follow(attachment, notice);
   }
 
-  private async follow(attachment: Attachment, keepNotice: boolean): Promise<void> {
+  private async follow(attachment: Attachment, notice: string | null): Promise<void> {
     const { signal: aborted } = attachment.controller;
     const readStatus = () => apiFetch<GlobalReplaceStatus>(STATUS_URL, { signal: aborted });
 
@@ -379,7 +395,7 @@ export class GlobalSearchReplace {
       this.wholeWordState.set(run.wholeWord);
     });
     this.resultState.set(null);
-    if (!keepNotice) this.runErrorState.set(null);
+    this.runErrorState.set(notice);
     this.runningState.set(true);
     this.reattachedState.set(true);
     this.stoppingState.set(run.stopRequested);
@@ -396,6 +412,7 @@ export class GlobalSearchReplace {
       if (aborted.aborted) return;
       try {
         const next = await readStatus();
+        if (aborted.aborted) return;
         if (next.running && next.running.progressId === run.progressId) {
           this.stoppingState.set(next.running.stopRequested);
           pollLater();

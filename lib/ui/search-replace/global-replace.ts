@@ -22,12 +22,21 @@ export const REATTACH_POLL_MS = 2000
 export const PARTIAL_RUN_WARNING = 'Some records may already have been rewritten; search again to see what remains.'
 
 /**
- * A replace refused with 409 because another was already running: nothing of
- * ours was written, so no partial-run warning. The page follows that run.
+ * A replace refused with 409 because another of the Library's was already
+ * running: nothing of ours was written, so no partial-run warning. The page
+ * follows that run, so this is said only once it has found it; a replace in
+ * one chat or character cannot be followed, and the server's words stand (#798).
  */
 export const ALREADY_RUNNING_NOTICE =
   'Another replacement was already under way, so yours was not started and nothing of it was written. ' +
   'The page now follows the one that is running; search again once it has finished.'
+
+/** A Stop that did not reach the run, which goes on; the button can be pressed again. */
+export const STOP_FAILED = 'The order to halt never reached the presses, and the replacement rolls on. Do press Stop again.'
+
+/** A Stop refused with 409: the server knew of no run at that moment. */
+export const NOTHING_TO_STOP =
+  'The presses report nothing to halt: the replacement had either just finished or not yet begun. If it is still going, press Stop again.'
 
 export interface RunProgress {
   targetId: ReplaceTargetId | null

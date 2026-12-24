@@ -56,7 +56,7 @@ A progress bar shows which kind of record is being rewritten and how far along i
 
 ### Stop a replace
 
-Click **Stop** under the progress bar. The replace finishes the record it is working on and then stops. Records it already rewrote stay rewritten, and the rest are left as they were. The Ledger then says the replace was stopped. A kind of record it never reached shows "Not started", and one it stopped part-way through shows "Stopped part-way". To finish the job later, search again: only the records that still match are found.
+Click **Stop** under the progress bar. The replace finishes the record it is working on and then stops. Records it already rewrote stay rewritten, and the rest are left as they were. The Ledger then says the replace was stopped. If the request to stop does not get through, a message says so and you can click **Stop** again. A kind of record it never reached shows "Not started", and one it stopped part-way through shows "Stopped part-way". To finish the job later, search again: only the records that still match are found.
 
 ### If you close or reload the page
 
