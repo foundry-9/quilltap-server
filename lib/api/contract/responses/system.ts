@@ -69,6 +69,9 @@ export interface AutonomousRoomRow {
   currentRunId: string | null;
   runStartedAt: string | null;
   runEndedAt: string | null;
+  /** When the pause under way began; cleared by a resume or a new run. */
+  runPausedAt: string | null;
+  /** Earlier pauses of this run, all told; the one under way is not in it. */
   runPausedAccumMs: number;
   runTurnsConsumed: number;
   runTokensConsumed: number;

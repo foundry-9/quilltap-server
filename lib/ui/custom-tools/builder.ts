@@ -68,13 +68,16 @@ export function newDraftParameter(): DraftParameter {
 
 /**
  * What changing a parameter's type changes: the default is re-seated in the
- * new type's widget. One drawn from state or an object leaves its fallback.
+ * new type's widget. One drawn from state or an object leaves its fallback, and
+ * one that is no number (a word, a yes/no) starts a numeric parameter at 0.
  */
 export function parameterOfType(param: DraftParameter, type: DraftParameter['type']): Partial<DraftParameter> {
   const held = param.defaultValue
+  const text = String((typeof held === 'object' ? held.fallback : held) ?? '')
+  const numeric = type === 'number' || type === 'integer'
   return {
     type,
-    defaultValue: type === 'boolean' ? false : String((typeof held === 'object' ? held.fallback : held) ?? ''),
+    defaultValue: type === 'boolean' ? false : numeric && !Number.isFinite(parseNumberText(text)) ? '0' : text,
     ...(type === 'string' || type === 'boolean' ? { min: '', max: '' } : {}),
   }
 }
@@ -98,7 +101,7 @@ export function describeRollRange(r: DraftRollRange): string {
   const multiplier = part(r.multiplier, '1')
   if (multiplier !== '1') pieces.push(`then ×${multiplier}`)
   const offset = part(r.offset, '0')
-  if (offset !== '0') pieces.push(`then +${offset}`)
+  if (offset !== '0') pieces.push(offset.startsWith('-') ? `then −${offset.slice(1)}` : `then +${offset.replace(/^\+/, '')}`)
   if (r.round) pieces.push('then rounds')
 
   const sentence = `${pieces.join(', ')}.`

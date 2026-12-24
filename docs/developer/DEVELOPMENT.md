@@ -254,7 +254,7 @@ npm run test:e2e
 # Check for TypeScript errors (faster than full build)
 npx tsc
 
-# Type-check __tests__/ and scripts/ against scripts/typecheck-tests.baseline.json,
+# Type-check __tests__/, scripts/, web/e2e/ and web/scripts/ against scripts/typecheck-tests.baseline.json,
 # which may only shrink. It is empty as of 4.18, so any test type error fails.
 npm run typecheck:tests
 

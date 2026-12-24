@@ -197,6 +197,7 @@ async function handleStatus(
     runStateMessage: c.runStateMessage ?? null,
     runStartedAt: c.runStartedAt ?? null,
     runEndedAt: c.runEndedAt ?? null,
+    runPausedAt: c.runPausedAt ?? null,
     runPausedAccumMs: c.runPausedAccumMs ?? 0,
     runTurnsConsumed: c.runTurnsConsumed ?? 0,
     runTokensConsumed: c.runTokensConsumed ?? 0,

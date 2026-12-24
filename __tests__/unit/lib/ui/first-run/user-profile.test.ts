@@ -8,6 +8,9 @@ import { ARCHETYPES, DEFAULT_ARCHETYPE_ID, createUserProfile, hasUserCharacter }
 const realFetch = global.fetch
 let fetchMock: jest.Mock
 
+/** A body that is a page of HTML, say, though the status is fine. */
+const NOT_JSON = Symbol('not JSON')
+
 type Answer = { ok?: boolean; body?: unknown } | Error
 
 function serve(answers: Record<string, Answer>) {
@@ -19,6 +22,7 @@ function serve(answers: Record<string, Answer>) {
       status: answer.ok === false ? 500 : 200,
       json: async () => {
         if (answer.body === undefined && answer.ok === false) throw new SyntaxError('not json')
+        if (answer.body === NOT_JSON) throw new SyntaxError('not json')
         return answer.body
       },
     }
@@ -103,6 +107,7 @@ describe('createUserProfile', () => {
     ['unreachable', new Error('down')],
     ['refused', { ok: false, body: { characters: [{ id: 'c1' }] } }],
     ['empty', { body: {} }],
+    ['not JSON', { body: NOT_JSON }],
   ])('partners nobody when the character list is %s', async (_how, answer) => {
     serve({ ...HAPPY, [LLM]: answer as Answer })
     await expect(createUserProfile('Ada', resident)).resolves.toBeUndefined()

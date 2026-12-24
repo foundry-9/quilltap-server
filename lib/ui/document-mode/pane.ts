@@ -53,7 +53,7 @@ function parseLooseFrontmatterData(yamlContent: string): Record<string, unknown>
  * says. A block YAML cannot read is shown line by line.
  */
 export function extractFrontmatter(content: string): ExtractedFrontmatter {
-  const match = content.match(/^---\n([\s\S]*?)\n---(?:\n|$)/)
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
   if (!match) {
     return {
       rawBlock: null,

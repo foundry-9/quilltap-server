@@ -36,7 +36,7 @@ describe('lorebook words', () => {
     const lines = lossLines({ secondaryKeys: 2, regexKeys: 3, droppedKeys: 4, renamed: 5 })
     expect(lines).toHaveLength(4)
     expect(lines[0]).toMatch(/^2 entries had secondary keys/)
-    expect(lines[1]).toBe('3 regular-expression keys cannot be an alias and are left behind.')
+    expect(lines[1]).toBe('3 regular-expression keys cannot be aliases and are left behind.')
     expect(lines[2]).toMatch(/^4 keys past .* are left behind\.$/)
     expect(lines[3]).toMatch(/^5 entries shared a name .* were given a number/)
   })

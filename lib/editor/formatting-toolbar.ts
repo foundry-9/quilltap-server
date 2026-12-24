@@ -21,7 +21,7 @@ import {
 } from 'lexical'
 
 import { delimiterToPrefixSuffix, type MarkdownFormatConfig } from '@/lib/chat/annotations'
-import { insertTagPrefix, toggleLinePrefix, toggleWrap, type TextResult, type TextState } from '@/lib/chat/text-transforms'
+import { insertTagPrefix, lineStartAt, toggleLinePrefix, toggleWrap, type TextResult, type TextState } from '@/lib/chat/text-transforms'
 import type { NarrationDelimiters, TemplateDelimiter } from '@/lib/schemas/template.types'
 
 import { detectListIndentUnit, indentSourceLines, outdentSourceLines } from './lexical/list-indentation'
@@ -46,14 +46,15 @@ export interface RoleplayTemplateWithDelimiters {
 
 /**
  * Accessible name for a Markdown button: the tooltip's plain words ("Bold"),
- * keeping the visible glyph when the words don't already contain it
- * ("Heading 4 (H4)") so a voice-control user can say what they see (2.5.3).
+ * followed by the letters and digits a person can see when the words don't
+ * already contain them ("Heading 4, H4"; "Ordered List, 1"), so a
+ * voice-control user can say what they see (2.5.3). Never in parentheses:
+ * words in parentheses do not count as part of the name for that rule.
  */
 export function markdownButtonName(format: { label: string; tooltip: string }): string {
   const { label, tooltip } = format
-  return /^[A-Za-z0-9]+$/.test(label) && !tooltip.toLowerCase().includes(label.toLowerCase())
-    ? `${tooltip} (${label})`
-    : tooltip
+  const shown = label.replace(/[^A-Za-z0-9]+/g, ' ').trim()
+  return shown && !tooltip.toLowerCase().includes(shown.toLowerCase()) ? `${tooltip}, ${shown}` : tooltip
 }
 
 /**
@@ -116,7 +117,7 @@ export function sourceState(textarea: HTMLTextAreaElement): TextState {
 /** Prefix each line in the selection (or the current line) with a string. */
 function prefixLines({ value, start, end }: TextState, linePrefix: string): TextResult {
   // Expand selection to full lines
-  const lineStart = value.lastIndexOf('\n', start - 1) + 1
+  const lineStart = lineStartAt(value, start)
   const lineEnd = value.indexOf('\n', end)
   const actualEnd = lineEnd === -1 ? value.length : lineEnd
 

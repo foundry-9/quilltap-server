@@ -51,7 +51,7 @@ export function parseFrontmatter(content: string): ParsedFrontmatter {
     // Handle arrays (simple inline format: [a, b, c])
     else if ((value as string).startsWith('[') && (value as string).endsWith(']')) {
       const arrayContent = (value as string).slice(1, -1)
-      value = arrayContent.split(',').map(item => item.trim().replace(/^['"]|['"]$/g, ''))
+      value = arrayContent.split(',').map(item => item.trim()).filter(Boolean).map(item => item.replace(/^['"]|['"]$/g, ''))
     }
     // Handle booleans
     else if (value === 'true') {
@@ -125,25 +125,16 @@ export function processWikilinks(content: string): string {
 }
 
 /**
- * Find a file by name (case-insensitive, with or without extension)
+ * Find a file by name (case-insensitive, with or without a Markdown
+ * extension). The name as given comes first, then the same letters in another
+ * case, then the name with an extension added.
  */
 export function findFileByName(files: FileInfo[], targetName: string): FileInfo | null {
-  const normalizedTarget = targetName.toLowerCase()
-
-  // Try exact match first (with extension)
-  let found = files.find(f =>
-    f.originalFilename.toLowerCase() === normalizedTarget ||
-    f.originalFilename.toLowerCase() === `${normalizedTarget}.md` ||
-    f.originalFilename.toLowerCase() === `${normalizedTarget}.markdown`
-  )
-
-  if (found) return found
-
-  // Try matching without extension
-  found = files.find(f => {
-    const nameWithoutExt = f.originalFilename.replace(/\.(md|markdown)$/i, '').toLowerCase()
-    return nameWithoutExt === normalizedTarget
-  })
-
-  return found || null
+  for (const name of [targetName, `${targetName}.md`, `${targetName}.markdown`]) {
+    const found =
+      files.find((f) => f.originalFilename === name) ??
+      files.find((f) => f.originalFilename.toLowerCase() === name.toLowerCase())
+    if (found) return found
+  }
+  return null
 }

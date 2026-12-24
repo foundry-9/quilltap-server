@@ -25,6 +25,14 @@ describe('normalizeGeneratedScenarios', () => {
     ])
   })
 
+  it('leaves out an entry with no words, and titles one that has none', () => {
+    const list = [{ title: 'Empty' }, 'a stray line', null, { content: 'Fog.' }, SCENARIOS[0]]
+    const read = [{ title: 'Generated', content: 'Fog.' }, SCENARIOS[0]]
+    expect(normalizeGeneratedScenarios(JSON.stringify(list))).toEqual(read)
+    // The wizard service hands over whatever list it could parse, unchecked.
+    expect(normalizeGeneratedScenarios(list as unknown as typeof SCENARIOS)).toEqual(read)
+  })
+
   it('gives none for readable JSON that is not a list', () => {
     expect(normalizeGeneratedScenarios('{"title":"At the docks"}')).toEqual([])
   })

@@ -30,6 +30,15 @@ describe('extractFrontmatter', () => {
     expect(out.rawBlock! + out.body).toBe('---\ntitle: Tide\ntags:\n  - sea\n---\n# Body\n')
   })
 
+  it('cuts a block with CRLF line endings, kept as written', () => {
+    const out = extractFrontmatter('---\r\ntitle: Tide\r\ntags: [sea]\r\n---\r\n# Body\r\n')
+    expect(out).toEqual({
+      rawBlock: '---\r\ntitle: Tide\r\ntags: [sea]\r\n---\r\n',
+      body: '# Body\r\n',
+      data: { title: 'Tide', tags: ['sea'] },
+    })
+  })
+
   it('takes a block that ends the file', () => {
     expect(extractFrontmatter('---\na: 1\n---')).toEqual({ rawBlock: '---\na: 1\n---', body: '', data: { a: 1 } })
   })

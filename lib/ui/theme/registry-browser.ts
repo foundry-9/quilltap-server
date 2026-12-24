@@ -31,15 +31,13 @@ export interface RegistrySource {
 
 /** The themes whose name, description, tags or author hold the search; all of them for an empty one. */
 export function filterRegistryThemes(themes: RegistryTheme[], searchQuery: string): RegistryTheme[] {
-  return searchQuery.trim()
-    ? themes.filter((theme) => {
-        const query = searchQuery.toLowerCase()
-        return (
-          theme.name.toLowerCase().includes(query) ||
-          (theme.description?.toLowerCase().includes(query) ?? false) ||
-          (theme.tags?.some((tag) => tag.toLowerCase().includes(query)) ?? false) ||
-          (theme.author?.toLowerCase().includes(query) ?? false)
-        )
-      })
-    : themes
+  const query = searchQuery.trim().toLowerCase()
+  if (!query) return themes
+  return themes.filter(
+    (theme) =>
+      theme.name.toLowerCase().includes(query) ||
+      (theme.description?.toLowerCase().includes(query) ?? false) ||
+      (theme.tags?.some((tag) => tag.toLowerCase().includes(query)) ?? false) ||
+      (theme.author?.toLowerCase().includes(query) ?? false)
+  )
 }

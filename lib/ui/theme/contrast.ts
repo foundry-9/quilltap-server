@@ -16,6 +16,7 @@ export function getLuminance(color: string): number {
   let r: number, g: number, b: number
 
   const hsl = color.match(/hsla?\(\s*([\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%/)
+  const rgb = color.match(/rgba?\(\s*([\d.]+)(%?)[\s,]+([\d.]+)(%?)[\s,]+([\d.]+)(%?)/)
   if (hsl) {
     // Convert HSL to sRGB so the luminance is the real WCAG figure, not the
     // HSL lightness (which calls a saturated yellow and a saturated blue of
@@ -31,9 +32,15 @@ export function getLuminance(color: string): number {
     r = channel(0)
     g = channel(8)
     b = channel(4)
-  } else if (color.startsWith('#')) {
+  } else if (rgb) {
+    const channel = (value: string, percent: string) => Math.min(1, parseFloat(value) / (percent ? 100 : 255))
+    r = channel(rgb[1], rgb[2])
+    g = channel(rgb[3], rgb[4])
+    b = channel(rgb[5], rgb[6])
+  } else if (/^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(color)) {
+    // The alpha digits of #rgba and #rrggbbaa are left out.
     const hex = color.slice(1)
-    if (hex.length === 3) {
+    if (hex.length <= 4) {
       r = parseInt(hex[0] + hex[0], 16) / 255
       g = parseInt(hex[1] + hex[1], 16) / 255
       b = parseInt(hex[2] + hex[2], 16) / 255

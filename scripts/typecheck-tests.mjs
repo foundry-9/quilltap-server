@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 /**
- * Type-checks __tests__/ and scripts/ through tsconfig.tests.json and compares
- * the errors with a baseline that may only shrink
- * (scripts/typecheck-tests.baseline.json).
+ * Type-checks everything tsconfig.tests.json reads (__tests__/, scripts/,
+ * web/e2e/, web/scripts/ and what they import) and compares the errors with a
+ * baseline that may only shrink (scripts/typecheck-tests.baseline.json).
  *
  *   npm run typecheck:tests                 pass only when the errors equal the baseline
  *   npm run typecheck:tests -- --update     lower the baseline after fixing errors
  *
  * The baseline counts errors per file and per error code, with no line numbers
- * (they drift). Only files under __tests__/ and scripts/ are counted: lib/ and
- * the rest of the app are `npx tsc`'s job, and plugin sources are checked by
- * `npm run build:plugins`. Diagnostics elsewhere are printed as "not counted".
+ * (they drift). An error in any file the check reads counts, wherever the file
+ * is. The compiler is called through its API, not the `tsc` command: `tsc`
+ * stops at the syntax errors when there are any, which hides every type error.
  *
  * The check fails when any count rises (a new error: fix it) and when any count
  * falls (a stale baseline: run --update and commit it), so a stale higher count
@@ -23,20 +23,19 @@
  * the command runs only when this file is executed directly.
  */
 
-import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import ts from 'typescript';
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const BASELINE_FILE = 'scripts/typecheck-tests.baseline.json';
-const COUNTED_ROOTS = ['__tests__/', 'scripts/'];
 
 const DIAGNOSTIC = /^(.+?)\((\d+),(\d+)\): error (TS\d+): (.*)$/;
-const GLOBAL_DIAGNOSTIC = /^error (TS\d+): (.*)$/;
 
 /**
- * Parse `tsc --pretty false` output. Each diagnostic is one
+ * Parse diagnostics as `tsc --pretty false` prints them. Each diagnostic is one
  * `file(line,col): error TSnnnn: message` line, followed by indented
  * continuation lines that belong to its message. Errors with no file (a broken
  * config) and lines that fit neither shape are returned in `unparsed`.
@@ -67,18 +66,6 @@ export function parseTscOutput(text, root = ROOT) {
 function normalizeFile(file, root) {
   const absolute = path.isAbsolute(file) ? file : path.resolve(root, file);
   return path.relative(root, absolute).split(path.sep).join('/');
-}
-
-export function isCounted(file) {
-  return COUNTED_ROOTS.some((prefix) => file.startsWith(prefix));
-}
-
-/** Split diagnostics into the counted ones and the rest. */
-export function partition(diagnostics) {
-  const counted = [];
-  const notCounted = [];
-  for (const d of diagnostics) (isCounted(d.file) ? counted : notCounted).push(d);
-  return { counted, notCounted };
 }
 
 /** `{ file: { code: count } }`, keys sorted at both levels. */
@@ -141,16 +128,9 @@ export function evaluate({ tscOutput, baseline, update = false, root = ROOT }) {
     return { exitCode: 1, lines, write: null };
   }
 
-  const { counted, notCounted } = partition(diagnostics);
-  if (notCounted.length > 0) {
-    lines.push(`Not counted (${notCounted.length}, outside __tests__/ and scripts/; they do not fail this check):`);
-    for (const d of notCounted) lines.push(`  ${d.text.split('\n')[0]}`);
-    lines.push('');
-  }
-
-  const counts = countByFileAndCode(counted);
+  const counts = countByFileAndCode(diagnostics);
   const { rises, falls } = compareCounts(counts, baseline);
-  const total = counted.length;
+  const total = diagnostics.length;
   const files = Object.keys(counts).length;
 
   if (update) {
@@ -175,10 +155,10 @@ export function evaluate({ tscOutput, baseline, update = false, root = ROOT }) {
   }
 
   if (rises.length > 0) {
-    lines.push('typecheck:tests: new type errors in __tests__/ or scripts/:', '');
+    lines.push('typecheck:tests: new type errors:', '');
     for (const r of rises) {
       lines.push(`${r.file} ${r.code}: baseline ${r.baseline}, now ${r.now}`);
-      for (const d of counted) {
+      for (const d of diagnostics) {
         if (d.file === r.file && d.code === r.code) lines.push(...d.text.split('\n').map((l) => `  ${l}`));
       }
       lines.push('');
@@ -196,21 +176,42 @@ export function evaluate({ tscOutput, baseline, update = false, root = ROOT }) {
   return { exitCode: 1, lines, write: null };
 }
 
-function runTsc() {
-  const result = spawnSync(
-    process.execPath,
-    [path.join(ROOT, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.tests.json', '--pretty', 'false'],
-    { cwd: ROOT, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }
-  );
-  if (result.error) throw result.error;
-  // tsc exits non-zero whenever it reports a diagnostic; a non-zero exit with
-  // nothing on stdout means it failed some other way.
-  if (result.status !== 0 && result.stdout.trim() === '') {
-    process.stderr.write(result.stderr);
-    console.error(`typecheck:tests: tsc exited ${result.status} without printing a diagnostic.`);
-    process.exit(1);
-  }
-  return result.stdout;
+/**
+ * Type-check a project and answer its diagnostics as `tsc --pretty false`
+ * prints them: a broken config alone, else every syntax error and every type
+ * error together. An incremental project's build info is written, as `tsc` does.
+ */
+export function checkProject(configPath) {
+  const directory = path.dirname(configPath);
+  const print = (diagnostics) =>
+    ts.formatDiagnostics(ts.sortAndDeduplicateDiagnostics(diagnostics), {
+      getCurrentDirectory: () => directory,
+      getCanonicalFileName: (file) => file,
+      getNewLine: () => '\n',
+    });
+
+  const broken = [];
+  const config = ts.getParsedCommandLineOfConfigFile(configPath, undefined, {
+    ...ts.sys,
+    onUnRecoverableConfigFileDiagnostic: (diagnostic) => broken.push(diagnostic),
+  });
+  const configErrors = [...broken, ...(config?.errors ?? [])];
+  if (configErrors.length > 0) return print(configErrors);
+
+  const program = ts.createIncrementalProgram({
+    rootNames: config.fileNames,
+    options: config.options,
+    projectReferences: config.projectReferences,
+  });
+  const diagnostics = [
+    ...program.getOptionsDiagnostics(),
+    ...program.getGlobalDiagnostics(),
+    ...program.getSyntacticDiagnostics(),
+    ...program.getSemanticDiagnostics(),
+  ];
+  // With `noEmit` this writes the build info and nothing else.
+  const emitted = program.emit();
+  return print([...diagnostics, ...emitted.diagnostics]);
 }
 
 function main() {
@@ -221,7 +222,7 @@ function main() {
     process.exit(1);
   }
   const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
-  const { exitCode, lines, write } = evaluate({ tscOutput: runTsc(), baseline, update });
+  const { exitCode, lines, write } = evaluate({ tscOutput: checkProject(path.join(ROOT, 'tsconfig.tests.json')), baseline, update });
   for (const line of lines) (exitCode === 0 ? console.log : console.error)(line);
   if (write !== null) writeFileSync(baselinePath, write);
   process.exit(exitCode);

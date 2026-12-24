@@ -65,6 +65,15 @@ describe('toggleLinePrefix', () => {
   })
 })
 
+describe('the caret at the start of a text that begins with a newline', () => {
+  const state = { value: '\nabc', start: 0, end: 0 }
+
+  it('marks the empty first line', () => {
+    expect(toggleLinePrefix(state, '// ')).toEqual({ value: '// \nabc', cursor: 3 })
+    expect(insertTagPrefix(state, '[', ']')).toEqual({ value: '[]\nabc', cursor: 1 })
+  })
+})
+
 describe('insertTagPrefix', () => {
   it('inserts open+close at the line start with the cursor between the brackets', () => {
     const r = insertTagPrefix({ value: 'all hands on deck', start: 5, end: 5 }, '[', ']')

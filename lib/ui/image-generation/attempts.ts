@@ -169,9 +169,10 @@ export function chosenPictureGroups(
 /** "4.2 s", "1 min 12 s". */
 export function formatDuration(ms: number): string {
   const seconds = Math.max(0, ms) / 1000
-  if (seconds < 60) return `${seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)} s`
-  const minutes = Math.floor(seconds / 60)
-  return `${minutes} min ${Math.round(seconds - minutes * 60)} s`
+  if (seconds < 10) return `${seconds.toFixed(1)} s`
+  // Rounded before it is split, so 119.6 s is "2 min 0 s" and not "1 min 60 s".
+  const whole = Math.round(seconds)
+  return whole < 60 ? `${whole} s` : `${Math.floor(whole / 60)} min ${whole % 60} s`
 }
 
 /** One changed option's value, as its badge shows it. */

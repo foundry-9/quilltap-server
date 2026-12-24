@@ -27,6 +27,13 @@ describe('getAvatarSrc', () => {
     )
   })
 
+  it('leaves an absolute address as it stands', () => {
+    for (const url of ['https://example.test/a.png', 'data:image/png;base64,AAAA', 'blob:http://localhost/1', '//cdn.example.test/a.png']) {
+      expect(getAvatarSrc(url)).toBe(url)
+      expect(getAvatarSrc({ defaultImage: { filepath: 'files/a.webp', url } })).toBe(url)
+    }
+  })
+
   it('is null when there is no picture', () => {
     for (const src of [null, undefined, '', {}, { avatarUrl: '' }]) {
       expect(getAvatarSrc(src)).toBeNull()

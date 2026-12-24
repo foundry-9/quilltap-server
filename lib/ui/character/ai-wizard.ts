@@ -78,6 +78,15 @@ export interface GeneratedCharacterData {
   wardrobeItems?: GeneratedWardrobeItem[]
 }
 
+/** The scenarios of a list the model wrote: an entry with no words is left out, and one with no title gets one. */
+function readScenarioList(list: readonly unknown[]): Array<{ title: string; content: string }> {
+  return list.flatMap((entry) => {
+    const { title, content } = (entry ?? {}) as { title?: unknown; content?: unknown }
+    if (typeof content !== 'string' || !content.trim()) return []
+    return [{ title: typeof title === 'string' && title.trim() ? title : 'Generated', content }]
+  })
+}
+
 /**
  * Normalize scenarios from GeneratedCharacterData — handles both parsed arrays
  * and raw strings (returned when LLM JSON parsing fails in the wizard service).
@@ -86,11 +95,11 @@ export function normalizeGeneratedScenarios(
   scenarios: GeneratedCharacterData['scenarios']
 ): Array<{ title: string; content: string }> {
   if (!scenarios) return []
-  if (Array.isArray(scenarios)) return scenarios
+  if (Array.isArray(scenarios)) return readScenarioList(scenarios)
   // Try to parse raw string
   try {
     const parsed = parseLLMJson<unknown>(scenarios)
-    if (Array.isArray(parsed)) return parsed
+    if (Array.isArray(parsed)) return readScenarioList(parsed)
   } catch {
     // Return as a single "Generated" scenario with the raw text as content
     return [{ title: 'Generated', content: scenarios }]

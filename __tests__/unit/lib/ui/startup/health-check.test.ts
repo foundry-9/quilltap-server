@@ -119,6 +119,25 @@ describe('the health check', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
+  it('counts a reader that leaves twice once', async () => {
+    fetchMock.mockResolvedValue(conflict({ lockConflict: LOCK }))
+    const leave = subscribeHealth(() => {})
+    subscribe()
+    await tick()
+    leave()
+    leave()
+    await tick(5000)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not start polling when the last reader left before the answer came', async () => {
+    fetchMock.mockResolvedValue(conflict({ lockConflict: LOCK }))
+    const leave = subscribe()
+    leave()
+    await tick(20_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('stops polling when the last reader leaves, and asks afresh for the next', async () => {
     fetchMock.mockResolvedValue(conflict({ lockConflict: LOCK }))
     const leave = subscribe()

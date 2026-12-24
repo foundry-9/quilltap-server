@@ -21,22 +21,19 @@ export function trimZero(s: string): string {
   return s.replace(/\.0$/, '')
 }
 
+const TOKEN_UNITS = ['K', 'M', 'B']
+
 export function formatTokens(n: number): string {
   n = Math.max(0, Math.floor(n))
-  const K = 1024
-  const M = K * K
-  const G = M * K
-  if (n < K) return String(n)
-  if (n < M) {
-    const v = n / K
-    return `${v < 10 ? trimZero(v.toFixed(1)) : Math.round(v)}K`
+  if (n < 1024) return String(n)
+  let v = n / 1024
+  let unit = 0
+  // By the rounded figure, so the top of a unit reads "1M" and not "1024K".
+  while (Math.round(v) >= 1024 && unit < TOKEN_UNITS.length - 1) {
+    v /= 1024
+    unit++
   }
-  if (n < G) {
-    const v = n / M
-    return `${v < 10 ? trimZero(v.toFixed(1)) : Math.round(v)}M`
-  }
-  const v = n / G
-  return `${v < 10 ? trimZero(v.toFixed(1)) : Math.round(v)}B`
+  return `${v < 10 ? trimZero(v.toFixed(1)) : Math.round(v)}${TOKEN_UNITS[unit]}`
 }
 
 export function formatTime(ms: number): string {
@@ -46,21 +43,26 @@ export function formatTime(ms: number): string {
   return `${mm}:${ss.toString().padStart(2, '0')}`
 }
 
+/**
+ * How long the room's run has been going, or null before a readable start.
+ * The clock runs only while the room does: a paused run stopped spending when
+ * it was paused (the pause under way is folded into `runPausedAccumMs` only on
+ * resume), an ended one when it ended. Paused time is left out, so the figure
+ * matches the budget check.
+ */
+function runElapsedMs(room: AutonomousRoomRow, nowMs: number): number | null {
+  const start = room.runStartedAt ? Date.parse(room.runStartedAt) : NaN
+  if (Number.isNaN(start)) return null
+  const stoppedAt = room.runState === 'running' ? null : room.runPausedAt ?? room.runEndedAt
+  const stopped = stoppedAt ? Date.parse(stoppedAt) : NaN
+  const end = Number.isNaN(stopped) ? nowMs : stopped
+  return Math.max(0, end - start - (room.runPausedAccumMs ?? 0))
+}
+
 export function timeRemainingMs(room: AutonomousRoomRow, nowMs: number): number {
   const max = room.budgetMaxWallClockMs
   if (!max) return 0
-  if (!room.runStartedAt) return max
-  const start = Date.parse(room.runStartedAt)
-  if (Number.isNaN(start)) return max
-  const end =
-    room.runState === 'running'
-      ? nowMs
-      : room.runEndedAt
-      ? Date.parse(room.runEndedAt)
-      : nowMs
-  // Exclude accumulated paused time so the countdown matches the budget check.
-  const elapsed = (Number.isNaN(end) ? nowMs : end) - start - (room.runPausedAccumMs ?? 0)
-  return Math.max(0, max - Math.max(0, elapsed))
+  return Math.max(0, max - (runElapsedMs(room, nowMs) ?? 0))
 }
 
 export type BudgetReadout =
@@ -153,10 +155,11 @@ export function badgeClass(state: AutonomousRoomRow['runState']): string {
   }
 }
 
-/** A run's time as the card shows it. */
+/** A run's time as the card shows it; one that cannot be read is shown as it stands. */
 export function formatTimestamp(iso: string | null): string {
   if (!iso) return '—'
-  try { return new Date(iso).toLocaleString() } catch { return iso }
+  const time = new Date(iso)
+  return Number.isNaN(time.getTime()) ? iso : time.toLocaleString()
 }
 
 /** What a room has spent of its budgets, on one line. */
@@ -166,10 +169,9 @@ export function summarizeBudget(room: AutonomousRoomRow): string {
   else parts.push(`${room.runTurnsConsumed} turns`)
   if (room.budgetMaxTokens != null) parts.push(`${room.runTokensConsumed.toLocaleString()}/${room.budgetMaxTokens.toLocaleString()} tokens`)
   else parts.push(`${room.runTokensConsumed.toLocaleString()} tokens`)
-  if (room.budgetMaxWallClockMs != null && room.runStartedAt) {
-    // Exclude accumulated paused time so the readout matches the budget check.
-    const elapsedMs = (room.runEndedAt ? Date.parse(room.runEndedAt) : Date.now()) - Date.parse(room.runStartedAt) - (room.runPausedAccumMs ?? 0)
-    parts.push(`${Math.round(Math.max(0, elapsedMs) / 60000)}/${Math.round(room.budgetMaxWallClockMs / 60000)} min`)
+  const elapsedMs = runElapsedMs(room, Date.now())
+  if (room.budgetMaxWallClockMs != null && elapsedMs !== null) {
+    parts.push(`${Math.round(elapsedMs / 60000)}/${Math.round(room.budgetMaxWallClockMs / 60000)} min`)
   }
   if (room.budgetEstimatedSpendCapUSD != null) {
     const spent = (room.runSpendUSD ?? 0).toFixed(2)
