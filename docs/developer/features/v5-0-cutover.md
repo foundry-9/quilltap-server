@@ -1,6 +1,6 @@
 # 5.0 spec 4 — Cutover
 
-**Status:** Proposed 2026-12-21, written against `HEAD` = 1d9cf53c1 (4.21.0-dev.15). C1 run, C2 landed and C3 made 2026-12-23 (§9). Part of the [5.0 set](v5-0.md); run by [the runbook](v5-0-runbook.md). Needs [spec 1](v5-0-server.md), [spec 2](v5-0-angular.md) and every lane of [spec 3](v5-0-surfaces.md).
+**Status:** Proposed 2026-12-21, written against `HEAD` = 1d9cf53c1 (4.21.0-dev.15). C1 run, C2 landed and C3 made 2026-12-23; C4 made 2026-12-24 (§9). Part of the [5.0 set](v5-0.md); run by [the runbook](v5-0-runbook.md). Needs [spec 1](v5-0-server.md), [spec 2](v5-0-angular.md) and every lane of [spec 3](v5-0-surfaces.md).
 
 The Angular app becomes the only front end. React, Next.js and everything that existed for them are deleted in one change, the package takes its final shape, the rules are rewritten for the code as it now is, and 5.0.0 is released.
 
@@ -172,6 +172,17 @@ In each phase's entry. The gate after C3 is `npm run lint`, `npx tsc`, `npm run 
 - **Packaging.** The parts of §5.4 that name Next are done: `npm run build` is the plugins, the server and the Angular app, and the tree, the tarball, the images, CI and the release hold nothing of Next's.
 
 **What C4 still has to do:** not ship `public/` beside `web/`, which holds a second copy of it; rename the images' `nextjs` user; re-read the two shell contract documents; and the owner's run in the desktop shell.
+
+**C4, the final package (2026-12-24).** The tree is what §5.4 draws, with `package.json` and two parts of `docs/` (the changelog and the release notes, which the `self_inventory` tool reads) beside it. `.version` is written by whoever extracts it.
+
+- **`public/` ships once, inside `web/`.** `lib/validation/qtap-schema-validator.ts` imports the export schema, so it is in the server's bundle, as the custom-tool schema already was. `public` left `APP_FILES`, and the portability check refuses a tree that holds one. The start check now asks for a published schema at `/schemas/`. The tarball is 61.8 MB; the CLI's README, the main README and the release text said 150 to 250 MB and now say about 60.
+- **The images' user is `quilltap`**, uid and gid still 1001 and the group still `nodejs`, so a volume's files keep their owner. A person's own Dockerfile that ends with `USER nextjs`, as `docs/DEPLOYMENT.md` used to show, must be changed; the changelog says so.
+- **A fault in the `Dockerfile`'s development target.** It built and started, but the server listened on the container's own loopback, so a published port answered nothing. It now sets `QUILLTAP_HOST=0.0.0.0`, as the production images do.
+- **`release.yml` and `ci.yml`** were read against the new build. Their steps, paths and artifacts match it. `SKIP_ENV_VALIDATION` (and `BASE_URL` in `ci.yml`) went from the build steps and the `Dockerfile`: no part of `npm run build` reads them now that no build runs the application's code. The variable itself is still read by `lib/env.ts` and the start-up phases.
+- **The shell contracts.** Nothing a shell relies on changed: `server.js`, the working directory, `node_modules/`, `.version`, the bridge. Two file names were corrected: the CLI's marking and pruning is in `packages/quilltap/lib/start-command.js`, and the page's share buttons use `ShareService` (`web/src/app/ui/share.ts`).
+- **Proof.** The start check passed on the tarball (macOS), started by the CLI. The production image, `Dockerfile.ci` (from the same tree, unpacked into `prebuild/standalone/`) and the development target were built on arm64 and started on empty data folders: each served the app, the API and a published schema. The two production images also set a passphrase, imported the sample characters, ran the job child and came back locked after a restart. No amd64 image was built, and `release.yml` itself runs only on a tag.
+
+**Still to do for C4:** the owner's run of the tarball in the desktop shell.
 
 ### The combined divergence list
 

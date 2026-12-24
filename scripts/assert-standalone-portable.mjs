@@ -19,6 +19,7 @@
  *   - a native binary anywhere but in node-pty, which ships its own prebuilds
  *     for macOS and Windows (and, built on Linux, that machine's build);
  *   - a symbolic link, a source map, or a `.env` file;
+ *   - a `public/` folder, which would be a second copy of what `web/` holds;
  *   - a file that names the build machine's folders;
  *   - a missing part: the entry files, the server's chunks, what the server
  *     reads from its working directory (APP_FILES), a file the Angular app
@@ -133,6 +134,8 @@ export function findProblems(root) {
     const named = needles.find((needle) => bytes.includes(needle));
     if (named !== undefined) problems.push(`${path} names a folder of the build machine (${named})`);
   }
+
+  if (has('public')) problems.push(`public/ is in the tree; its files ship once, inside ${ANGULAR_APP.shipped}/`);
 
   // --- What must be there -----------------------------------------------------
   for (const path of ['server.js', 'package.json', ...SERVER_BUNDLE]) {

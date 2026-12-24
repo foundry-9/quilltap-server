@@ -97,7 +97,6 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/logging/transports/file.ts',
   'lib/help/help-doc-sync.ts',
   'lib/embedding/reapply-profile.ts',
-  'lib/validation/qtap-schema-validator.ts',
   'server/routes/v1/chats/[id]/qtap-target/route.ts',
   'server/routes/v1/system/directories/handler.ts',
 

@@ -462,7 +462,7 @@ patching the base:
 FROM foundry9/quilltap:latest
 USER root
 RUN apk add --no-cache curl
-USER nextjs
+USER quilltap
 ```
 
 Be aware that you are reintroducing that package's vulnerabilities, and that
@@ -495,7 +495,7 @@ docker ps --filter name=quilltap
 # If SQLite database isn't writable, check ownership
 ls -la /path/to/data/data/
 
-# The container runs as uid 1001 (nextjs user)
+# The container runs as uid 1001 (user quilltap)
 # Ensure your data directory is writable by uid 1001
 sudo chown -R 1001:1001 /path/to/data/
 ```

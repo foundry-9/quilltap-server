@@ -112,10 +112,10 @@ describe('copyAppFiles', () => {
   it('leaves source maps behind', () => {
     const { APP_FILES } = run<{ APP_FILES: Array<{ path: string }> }>('({ APP_FILES: tree.APP_FILES })')
     for (const { path: at } of APP_FILES) write(at.endsWith('.md') ? `from/${at}` : `from/${at}/1.0.0.md`)
-    write('from/public/lib.js')
-    write('from/public/lib.js.map')
+    write('from/plugins/dist/lib.js')
+    write('from/plugins/dist/lib.js.map')
     run(`tree.copyAppFiles(${JSON.stringify(path.join(work, 'to'))}, ${JSON.stringify(path.join(work, 'from'))}) ?? null`)
-    expect(['lib.js', 'lib.js.map'].map((file) => fs.existsSync(path.join(work, 'to/public', file)))).toEqual([true, false])
+    expect(['lib.js', 'lib.js.map'].map((file) => fs.existsSync(path.join(work, 'to/plugins/dist', file)))).toEqual([true, false])
   })
 })
 
@@ -191,6 +191,7 @@ describe('assert-standalone-portable', () => {
     ['a symbolic link', () => fs.symlinkSync('/tmp', path.join(work, 'node_modules', 'linked')), 'node_modules/linked is a symbolic link'],
     ["a source map in the server's bundle", () => write('dist/server/chunks/a.mjs.map', '{}'), 'dist/server/chunks/a.mjs.map is a source map'],
     ["a source map in the Angular app", () => write('web/main-AB12CD34.js.map', '{}'), 'web/main-AB12CD34.js.map is a source map'],
+    ["a second copy of the Angular app's files", () => write('public/icon.svg'), 'public/ is in the tree'],
     ['an environment file', () => write('.env.local'), '.env.local is an environment file'],
     ["the build machine's folder in the server's bundle", () => write('dist/server/chunks/a.mjs', `const at = "${REPO_ROOT}/lib/a.ts"`), 'dist/server/chunks/a.mjs names a folder of the build machine'],
     ['a file URL of the build machine', () => write('dist/server/chunks/b.mjs', `createRequire("${pathToFileURL(REPO_ROOT).href}/node_modules/pdfjs-dist/a.mjs")`), 'dist/server/chunks/b.mjs names a folder of the build machine'],

@@ -117,7 +117,7 @@ If you have Node.js installed and want to skip installers entirely:
 npx quilltap
 ```
 
-First run downloads application files (~150–250 MB) and caches them locally. Subsequent launches start instantly. Supports `--port`, `--data-dir`, and `--update` flags. Or install globally with `npm install -g quilltap` and run `quilltap`.
+First run downloads application files (about 60 MB) and caches them locally. Subsequent launches start instantly. Supports `--port`, `--data-dir`, and `--update` flags. Or install globally with `npm install -g quilltap` and run `quilltap`.
 
 > **A word of caution:** Running Quilltap directly on Node.js — whether via `npx` or a global install — runs with your user permissions and provides no sandbox. Excellent for kicking the tires. Less excellent for leaving the AI unsupervised with your filesystem. If you start here and decide to stay, consider graduating to one of the sandboxed options.
 

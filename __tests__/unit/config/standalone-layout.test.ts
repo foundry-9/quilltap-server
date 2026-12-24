@@ -58,7 +58,6 @@ const READERS: Record<string, Reader> = {
   },
   'lib/tools/handlers/self-inventory/builders.ts': { uses: 2, reads: ['docs/releases', 'docs/CHANGELOG.md'] },
   'lib/utils/node-require.ts': { uses: 1, reads: ['node_modules', 'package.json'] },
-  'lib/validation/qtap-schema-validator.ts': { uses: 1, reads: ['public/schemas/qtap-export.schema.json'] },
   'migrations/scripts/migrate-site-plugins-to-data-dir.ts': {
     uses: 1,
     notShipped: 'folders of plugins an old instance kept beside the app, moved when they are there',

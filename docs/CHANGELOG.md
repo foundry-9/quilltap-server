@@ -93,6 +93,8 @@
 
 #### Changes
 
+- The release tarball and the Docker images carry one copy of the app's static files, inside `web/`, not a second in `public/` (17 MB less unpacked). The first run of `npx quilltap` downloads about 60 MB. (5.0 cutover, C4)
+- The user inside the Docker images is named `quilltap` (it was `nextjs`). Its uid and gid are still 1001, so existing volumes stay writable. A Dockerfile of your own that builds on the image and ends with `USER nextjs` must say `USER quilltap`.
 - React and Next.js are gone (5.0 cutover, C3). The Angular app is the only UI, and the `QUILLTAP_UI` setting no longer exists: a value left in the environment or a `.env` file is ignored. 21 packages leave `package.json`. If you update an existing checkout, delete `.next/` and `next-env.d.ts`; a leftover `next-env.d.ts` breaks `npx tsc`.
 - `npm run build` builds the plugins, the server and the Angular app. `build:next`, `dev:next` and `generate:old-routes` are removed. The release tarball and the Docker images carry one UI.
 - Pages are served under a stricter content security policy: no `'unsafe-eval'` and no inline scripts.
@@ -143,6 +145,7 @@
 
 #### Fixes
 
+- A container of the `Dockerfile`'s development target can be reached through its published port. The server had been listening only on the container's own loopback.
 - The browser keeps the Angular app's scripts instead of asking the server about each one on every visit. The server recognized only 8 of the build's 648 script names as permanent.
 - The release check fails when the shipped app is missing a file it loads by a fixed address, such as the PDF worker, a font or an icon.
 - In the Angular app, themes that set a serif or a chat font (Earl Grey, Old School and Rains) show it. The CSS build had dropped the variables those fonts are read from.
