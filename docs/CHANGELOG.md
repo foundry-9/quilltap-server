@@ -6,6 +6,7 @@
 
 #### Features
 
+- Help: the Database Protection and Ariel pages now say that a program detached from its terminal (`nohup`, `setsid`) is not ended by a lock. The API rules record that limit and that a plugin route's own stream is not stopped by a lock.
 - `npm run dev` says which address to open. The Angular dev server's own "Local: http://…:4200/" line is replaced by Quilltap's address and a note that the other port has no API, since a page opened there stayed on "Loading…" for good.
 - Fixed: in a chat, the portrait of a speaker who has no picture lay over the first column of composer buttons. It now takes the same width a picture does.
 - The theme-hook check in `npm run lint` now fails when a catalogued hook is missing from the Angular app (5.0 cutover, the audit). A class the Angular app takes from a shared helper under `lib/ui/` counts as written.
