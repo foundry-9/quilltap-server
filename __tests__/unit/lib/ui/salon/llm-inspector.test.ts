@@ -42,7 +42,7 @@ describe('LLM inspector', () => {
   it('has a badge and label for every log type', () => {
     for (const type of LLMLogTypeEnum.options) {
       expect(LOG_TYPE_LABELS[type]).toBeTruthy()
-      expect(LOG_TYPE_BADGE_CLASSES[type]).toMatch(/^qt-bg-/)
+      expect(LOG_TYPE_BADGE_CLASSES[type]).toMatch(/-bg-[a-z]+\/\d+ .+-text-[a-z]+$/)
     }
     expect(LOG_FILTER_LABELS.storyteller).toBe('Storyteller Rounds')
   })
