@@ -1,11 +1,11 @@
 /**
  * What answers a request that is not under `/api/`, chosen once at start by
- * `QUILLTAP_UI` (`resolveUi`, called by `server/main.ts`; 5.0 port, spec 2
- * §5.2):
+ * `QUILLTAP_UI` (`resolveUi` in `server/ui-choice.ts`, called by
+ * `server/main.ts`; 5.0 port, spec 2 §5.2):
  *
- * - **`react`** (the default until the cutover, spec 4 C2): Next's page
- *   renderer, as below.
- * - **`angular`, production**: the Angular build as static files
+ * - **`react`**: Next's page renderer, as below, until React is deleted
+ *   (spec 4 C3).
+ * - **`angular`** (the default since spec 4 C2), **production**: the Angular build as static files
  *   (`server/http/static.ts`). Next is never loaded.
  * - **`angular`, development**: the Angular dev server, `ng serve`, behind
  *   this server (`server/http/dev-proxy.ts`). Next is never loaded.
@@ -45,8 +45,9 @@ import type { Duplex } from 'node:stream';
 
 import { toError } from '@/lib/error-utils';
 import { logger } from '@/lib/logger';
+import { NG_DEV_PID_VARIABLE, NG_DEV_PROBLEM_VARIABLE, resolveNgDevUrl } from '@/server/ui-choice';
 
-import { createDevProxyHandler, createDevProxyUpgrade, resolveNgDevUrl } from './dev-proxy';
+import { createDevProxyHandler, createDevProxyUpgrade } from './dev-proxy';
 import { alreadySent, type NodeBindings } from './node-bridge';
 import { SECURITY_HEADERS } from './security-headers';
 import {
@@ -90,16 +91,7 @@ export function createPagesHandler(nextHandle: NextRequestHandler): NodePagesHan
   };
 }
 
-/** The two UIs one server can serve until the cutover. */
-export type QuilltapUi = 'react' | 'angular';
-
-/** The UI `QUILLTAP_UI` names: `react` when unset or empty; throws on any value but `react` and `angular`. */
-export function resolveUi(value: string | undefined): QuilltapUi {
-  const ui = value?.trim().toLowerCase() ?? '';
-  if (ui === '' || ui === 'react') return 'react';
-  if (ui === 'angular') return 'angular';
-  throw new Error(`QUILLTAP_UI must be "react" or "angular", not "${value}"`);
-}
+export { resolveUi, type QuilltapUi } from '@/server/ui-choice';
 
 /**
  * What the pages are served from. `server/main.ts` makes one at start and
@@ -110,21 +102,21 @@ export function resolveUi(value: string | undefined): QuilltapUi {
  */
 export type PagesSource =
   | { ui: 'react'; nextHandle: NextRequestHandler }
-  /** Development: the Angular dev server the pages are relayed to. */
-  | { ui: 'angular'; devTarget: URL }
+  /** Development: the Angular dev server the pages are relayed to; its process id when `npm run dev` started it, or why it could not. */
+  | { ui: 'angular'; devTarget: URL; devServerPid?: number; devServerProblem?: string }
   /** Production: the Angular build's files, listed at start. */
   | { ui: 'angular'; files: StaticFiles };
 
 /** The pages handler over a {@link PagesSource}. */
 export function createPagesHandlerFor(source: PagesSource): NodePagesHandler {
   if (source.ui === 'react') return createPagesHandler(source.nextHandle);
-  const serve = 'devTarget' in source ? createDevProxyHandler(source.devTarget) : createStaticHandler(source.files);
+  const serve = 'devTarget' in source ? createDevProxyHandler(source.devTarget, { ownPid: source.devServerPid, problem: source.devServerProblem }) : createStaticHandler(source.files);
   return (request) => serve(request);
 }
 
 export interface AngularPagesOptions {
   dev: boolean;
-  /** Read once, here: `QUILLTAP_NG_DEV_URL`. */
+  /** Read once, here: `QUILLTAP_NG_DEV_URL` and `PORT`, and what `npm run dev` passes on. */
   env?: Record<string, string | undefined>;
   /** Where the Angular build is looked for. */
   cwd?: string;
@@ -139,16 +131,15 @@ export interface AngularPagesOptions {
 export async function prepareAngularPages(options: AngularPagesOptions): Promise<PagesSource> {
   const env = options.env ?? process.env;
   if (options.dev) {
-    const devTarget = resolveNgDevUrl(env.QUILLTAP_NG_DEV_URL);
-    log.info('Serving the Angular app from its dev server; run `npm run dev:web` beside this server', {
-      target: devTarget.origin,
-    });
-    return { ui: 'angular', devTarget };
+    const devTarget = resolveNgDevUrl(env);
+    const devServerPid = Number(env[NG_DEV_PID_VARIABLE]) || undefined;
+    log.info('Serving the Angular app from its dev server', { target: devTarget.origin, startedByNpmRunDev: devServerPid !== undefined });
+    return { ui: 'angular', devTarget, devServerPid, devServerProblem: env[NG_DEV_PROBLEM_VARIABLE] || undefined };
   }
   const root = await findStaticRoot(options.cwd);
   if (!root) {
     throw new Error(
-      `QUILLTAP_UI=angular, but there is no Angular build (an index.html under ${STATIC_ROOT_CANDIDATES.join(' or ')}). Run \`npm run build:web\` first.`,
+      `There is no Angular build to serve (an index.html under ${STATIC_ROOT_CANDIDATES.join(' or ')}). Run \`npm run build\` first (or \`npm run build:web\` for the Angular app alone).`,
     );
   }
   const files = await scanStaticRoot(root);

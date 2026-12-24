@@ -20,7 +20,8 @@
  *      TrueType font (fontkit, and wawoff2's encoder);
  *   3. stops it with SIGTERM: a clean exit, the instance lock released, no
  *      process left;
- *   4. starts it again: locked, 423, then unlocked through the API, start-up
+ *   4. starts it again, now with `QUILLTAP_UI=react` (the first start sets no
+ *      UI and must serve the Angular app): locked, 423, then unlocked through the API, start-up
  *      finished, the queue going on, and stopped again;
  *   5. reads the log of both runs for errors and for the two warnings that
  *      mean a half-working package, and every file the run left for the
@@ -192,13 +193,13 @@ function freePort() {
   });
 }
 
-/** `quilltap -d <data> -p <port>`: the launcher links the natives and forks `node server.js`. */
-async function start() {
+/** `quilltap -d <data> -p <port>`: the launcher links the natives and forks `node server.js`. `env` adds to what it sees. */
+async function start(env = {}) {
   const port = await freePort();
   // Its own process group, so that whatever is left of it can be found and stopped.
   const child = spawn(process.execPath, [launcherBin, '-d', dataDir, '-p', String(port)], {
     cwd: work,
-    env: cleanEnv,
+    env: { ...cleanEnv, ...env },
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -406,12 +407,19 @@ async function pluginsLoadedInBoth(runs) {
   return `${counts[0].total} plugins in each`;
 }
 
-async function pageRenders(path) {
+/** How a page of each UI names its script. */
+const PAGE_SCRIPT = {
+  angular: /<script src="([^":]+\.js)" type="module">/,
+  react: /(\/_next\/static\/chunks\/[^"'\\ ]+\.js)/,
+};
+
+async function pageRenders(path, ui) {
   const { text, type } = await expectStatus(200, path);
   check(type.startsWith('text/html'), `${path} is ${type}`);
-  const script = /\/_next\/static\/chunks\/[^"'\\ ]+\.js/.exec(text)?.[0];
-  check(script, `${path} names no script`);
-  await expectStatus(200, script);
+  const script = PAGE_SCRIPT[ui].exec(text)?.[1];
+  check(script, `${path} names no script of the ${ui} app`);
+  const answer = await expectStatus(200, new URL(script, `${running.base}/`).pathname);
+  check(answer.type.includes('javascript'), `${script} is ${answer.type}`);
 }
 
 /** Open a WebSocket, then resolve with it, or reject. */
@@ -618,7 +626,7 @@ async function main() {
     check(json.themes.some(({ id }) => id === 'art-deco'), 'Art Deco is missing');
     return `${json.themes.length} themes`;
   });
-  await step('a page renders, with its script', () => pageRenders('/workspace?open=home'));
+  await step('a page of the Angular app, the default UI, is served with its script', () => pageRenders('/workspace?open=home', 'angular'));
   await step('a job goes to the job child in dist/server/ and back', () => jobRoundTrip(tree));
   await step('the bundled plugins loaded in the server and in the job child', () => pluginsLoadedInBoth(1));
   await step('a plugin route answers, with the lent SDK and zod', pluginRouteAnswers);
@@ -628,14 +636,14 @@ async function main() {
   await step('a theme installs with its font as WOFF2 (fontkit, wawoff2)', () => themeFontConverted(tree));
   await step('SIGTERM stops it cleanly and releases the lock', stop);
 
-  console.log('Second start, same data folder, passphrase set');
+  console.log('Second start, same data folder, passphrase set, QUILLTAP_UI=react');
   const restartedAt = Date.now();
-  await start();
-  await step('it comes up locked: 423', async () => {
+  await start({ QUILLTAP_UI: 'react' });
+  await step('it comes up locked: 423, and the React app renders', async () => {
     await until('a locked /api/health', async () => (await request('/api/health')).status === 423, START_TIMEOUT_MS);
     await expectStatus(423, '/api/v1/characters');
     await expectStatus(423, '/api/plugin-routes/start-check');
-    await pageRenders('/unlock');
+    await pageRenders('/unlock', 'react');
   });
   await step('a wrong passphrase is refused', () => expectStatus(401, '/api/v1/system/unlock?action=unlock', { method: 'POST', body: { passphrase: 'not it' } }).then(() => ''));
   await step('the passphrase unlocks it and start-up finishes', async () => {

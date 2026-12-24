@@ -197,8 +197,8 @@ The application will be available at [http://localhost:3000](http://localhost:30
 - **A change to a file `server/dev-restart.ts` lists** (`server/main.ts`, `server/dev.mts`, `vite.config.mts`, `server/externals.json`, and the `server/` files `main.ts` imports) restarts the process: the supervisor stops it with SIGTERM (an ordinary graceful shutdown) and starts it again. If the restarted server fails within ten seconds, the supervisor waits for the next change to a listed file; a fix in any other file does not wake it, so save a listed file (or stop and start `npm run dev`).
 - **Some running things keep the code of the copy that created them until a restart**, because they are made once per process and a re-run module does not replace them: start-up code under `lib/startup/` (held by `main.ts`, takes effect at the next start); the run function of each interval scheduler (`createIntervalScheduler`, until the scheduler is stopped and started again); the job dispatcher's claim-loop and stuck-sweep timers (until the dispatcher is restarted, which a job-child restart for a code change does); the PTY manager instance (`lib/terminal/pty-manager.ts`) and the terminals it holds; the document-event bridge the Scriptorium watcher subscribes once (`lib/mount-index/watcher.ts`), and each store's filesystem watcher.
 - **The job child** runs its own copy of the code from TypeScript (`node --import tsx`). A change under `lib/` or `migrations/` that the child can load (everything outside the layer map's `ui` layer, `server/dev-job-child-source.ts`) restarts it: the claim loop stops, the restart waits for the jobs it is running to finish, however long they take, and then forks a new child. A restart for a code change never fails a job or spends one of its attempts.
-- Next.js still serves the pages and reloads them as you edit, as before.
-- Ctrl-C, SIGTERM to the supervisor, or closing the terminal (SIGHUP) stops both processes, even in the middle of a restart. With a page open in a browser, Next's reload socket holds the HTTP drain open, so a stop or a restart waits about five seconds.
+- **The pages come from the Angular dev server**, `ng serve`, which the supervisor starts itself (`server/dev-angular.ts`) on 127.0.0.1, 1,200 above Quilltap's own port (4200 for 3000, 4205 for 3005), and the server relays to; its lines are marked `[ng]`. A save under `web/src` reaches the open page. A restart of the server leaves it running. While it makes its first build, a page says so and tries again by itself. If something already answers at that address, `npm run dev` uses it and starts none. Two servers running at once each have their own, as long as each has its own `PORT` (and data directory). A change to `angular.json` or the supervisor's own files needs `npm run dev` stopped and started. With `QUILLTAP_UI=react`, no Angular process is started, and Next.js serves the pages and reloads them as you edit.
+- Ctrl-C, SIGTERM to the supervisor, or closing the terminal (SIGHUP) stops every process, even in the middle of a restart. With a page of the React app open in a browser, Next's reload socket holds the HTTP drain open, so a stop or a restart waits about five seconds.
 
 The server binds `127.0.0.1` unless `QUILLTAP_HOST` / `--host` says otherwise (the Docker image sets `QUILLTAP_HOST=0.0.0.0`, and `HOSTNAME` beside it). `HOSTNAME` alone counts only when it holds an IP address or `localhost`, so a shell that exports the machine's name does not move the bind (`lib/net/bind-address.ts`). Every API request and WebSocket upgrade passes one origin gate (`checkRequestOrigin`, `lib/api/request-origin.ts`): an unknown `Host` is refused, so testing from another device or a custom host name means adding it to `QUILLTAP_ALLOWED_HOSTS` (or `BASE_URL`). There are no CORS headers. See [help/network-access.md](../../help/network-access.md).
 
@@ -234,21 +234,26 @@ nested-path drops, skipped non-existent paths, and the Windows refusal).
 
 #### The Angular app (5.0 port)
 
-The Angular app that replaces the React UI at 5.0 lives in `web/` (`angular.json` is at the repository root; there is one `package.json`). Until the cutover the React app is the default, and `QUILLTAP_UI` chooses which one the server answers pages with. The browser always talks to the Node server, never to the Angular dev server, so there is one origin and nothing to configure on the Angular side.
+The Angular app that replaces the React UI at 5.0 lives in `web/` (`angular.json` is at the repository root; there is one `package.json`). It has been the default since the 5.0 cutover's second step; `QUILLTAP_UI=react` still serves the React app until that is deleted. The browser always talks to the Node server, never to the Angular dev server, so there is one origin and nothing to configure on the Angular side.
 
 ```bash
-# Development: two processes. The Angular dev server (ng serve, 127.0.0.1:4200)...
+# Development: Quilltap and, as its child, the Angular dev server (ng serve,
+# 127.0.0.1:4200, or 1,200 above PORT). Every non-API request and the reload socket are relayed to it.
+npm run dev
+
+# The React app instead (Next.js; no Angular process)
+QUILLTAP_UI=react npm run dev
+
+# The Angular dev server by itself, on 4200; a later `npm run dev` on port 3000 uses it
 npm run dev:web
 
-# ...and Quilltap, which proxies every non-API request and the reload socket to it
-QUILLTAP_UI=angular npm run dev
-
-# Production: build the app to dist/web and the server to dist/server (either
-# order; neither build removes the other's output), then serve the build as
-# static files. `npm run build` does not run build:web yet.
-npm run build:web
+# Production: npm run build makes the React pages, the server (dist/server) and
+# the Angular app (dist/web), which the server answers with as static files
 npm run build
-QUILLTAP_UI=angular npm start
+npm start
+
+# The Angular app alone; neither build removes the other's output
+npm run build:web
 
 # The app's unit specs (Vitest through ng test); web/**/*.spec.ts beside each file
 npm run test:web
@@ -256,15 +261,16 @@ npm run test:web
 
 | Variable | Meaning |
 |---|---|
-| `QUILLTAP_UI` | `react` (the default; Next renders the pages) or `angular`. Any other value stops the server at start. Read once, at start (`resolveUi` in `server/http/pages.ts`, called by `server/main.ts`). |
-| `QUILLTAP_NG_DEV_URL` | Where `ng serve` listens, for `QUILLTAP_UI=angular` in development. Default `http://127.0.0.1:4200`. |
+| `QUILLTAP_UI` | `angular` (the default) or `react` (Next renders the pages; goes when React is deleted). Any other value stops the server at start. Read once, at start (`resolveUi` in `server/ui-choice.ts`, called by `server/main.ts`, and by `npm run dev` to know whether to start `ng serve`). May be set in a `.env` file. |
+| `QUILLTAP_NG_DEV_URL` | Where `ng serve` listens, in development. Default: 127.0.0.1, 1,200 above `PORT` (`http://127.0.0.1:4200` for 3000; `defaultNgDevUrl` in `server/ui-choice.ts`). `npm run dev` starts it there when the address is `http:` on this machine; for any other address it expects one to be running. |
 
-- With `QUILLTAP_UI=angular` and `NODE_ENV=production`, the server looks for the build's `index.html` in `web/` (the release package's layout) and then `dist/web/` (a checkout, where `ng build` writes it), and will not start without one. The files are listed once at start, so run `npm run build:web` before starting, and restart after a rebuild.
-- If the dev server is not running, a page request answers 502 and says how to start it.
+- In production with the Angular app, the server looks for the build's `index.html` in `web/` (the release package's layout) and then `dist/web/` (a checkout, where `ng build` writes it), and will not start without one. The files are listed once at start, so build before starting, and restart after a rebuild.
+- In development a page request answers 503 while the dev server `npm run dev` started is still building, and 502 when it has stopped or none is running; the text says what to do.
+- The Angular CLI refuses a Node below the floor given above. `npm run dev` then starts no Angular dev server: the API answers, and the terminal and every page say which Node is running, which is needed and how to switch.
 - The two UIs cannot run against one instance from two servers at once: the instance lock refuses the second. Stop one server before starting the other, or give each its own `QUILLTAP_DATA_DIR`.
 - `ng build` type-checks the app and its templates (`strictTemplates`); `npx tsc` and Jest leave `web/` alone, and `npm run lint` lints it with `angular-eslint`. The rules are in [rules/frontend.md](rules/frontend.md#the-angular-app-50-port).
 
-The local preview entry for the Angular app on the V4test scratch instance goes in `.claude/launch.json` (untracked, so each machine adds it). Copy the existing `quilltap-v4test` entry (port 3005), which already points at V4test, and change the name, the port and the UI; the instance, and however that entry names it, stay as they are. Start `npm run dev:web` first, and stop `quilltap-v4test` before starting this one (one server per instance).
+A local preview entry for the Angular app on the V4test scratch instance goes in `.claude/launch.json` (untracked, so each machine adds it). Copy the existing `quilltap-v4test` entry (port 3005), which already points at V4test, and change the name and the port; the instance, and however that entry names it, stay as they are. Stop `quilltap-v4test` before starting this one (one server per instance).
 
 ```json
 {
@@ -273,7 +279,6 @@ The local preview entry for the Angular app on the V4test scratch instance goes 
   "runtimeArgs": ["run", "dev"],
   "port": 3006,
   "env": {
-    "QUILLTAP_UI": "angular",
     "PORT": "3006",
     "QUILLTAP_DATA_DIR": "<V4test's directory, as the quilltap-v4test entry gives it>"
   }
@@ -287,7 +292,7 @@ The Quilltap desktop app (Electron shell) lives in a separate repository. This r
 
 **The workspace shell.** With the Angular app served, `/workspace` is the shell (`web/src/app/workspace/`): the rail, the page toolbar, the tabs and the footer. A tab whose surface no lane has ported yet shows a pane that says so. Every other address the app still answers redirects into it (`app.routes.ts`; the list of kept addresses is `web/src/app/workspace/old-routes.generated.ts`, written by `npm run generate:old-routes` from `web/port/lanes.json` and checked by `npm run lint`). `npx playwright test --project=a11y-angular shell` (or `a11y-react`) runs axe-core over the shell in a real browser, at rest and with its menus, the shortcut dialog, a split and the narrow drawer open (`web/e2e/foundation/shell.a11y.ts`), against an instance the harness starts for itself.
 
-**The end-to-end harness.** `web/e2e/` holds browser specs (Playwright) that run against the built server on a fresh data folder, the same files once with `QUILLTAP_UI=react` and once with `QUILLTAP_UI=angular`, and axe audits of the same pages. Build first (`npm run build` and `npm run build:web`), install the browser once (`npx playwright install chromium`), then `npx playwright test --project=angular` (or `react`, `a11y-angular`, `a11y-react`; `npm run test:e2e` runs all four). The guide for writing a spec is [web/e2e/README.md](../../web/e2e/README.md).
+**The end-to-end harness.** `web/e2e/` holds browser specs (Playwright) that run against the built server on a fresh data folder, the same files once with `QUILLTAP_UI=react` and once with `QUILLTAP_UI=angular`, and axe audits of the same pages. Build first (`npm run build`), install the browser once (`npx playwright install chromium`), then `npx playwright test --project=angular` (or `react`, `a11y-angular`, `a11y-react`; `npm run test:e2e` runs all four). The guide for writing a spec is [web/e2e/README.md](../../web/e2e/README.md).
 
 ### Testing
 
@@ -311,7 +316,7 @@ npm run test:coverage
 npm run test:web
 
 # Run the end-to-end specs and axe audits against both UIs (web/e2e/, Playwright;
-# needs `npm run build`, `npm run build:web` and `npx playwright install chromium`)
+# needs `npm run build` and `npx playwright install chromium`)
 npm run test:e2e
 ```
 
@@ -328,8 +333,9 @@ npm run typecheck:tests
 # After fixing test type errors, lower the baseline and commit it
 npm run typecheck:tests -- --update
 
-# Full build including plugins: the pages (next build --webpack), then the server
-# (npm run build:server, which is vite build --app, into dist/server/)
+# Full build including plugins: the React pages (next build --webpack), the server
+# (npm run build:server, which is vite build --app, into dist/server/), then the
+# Angular app (npm run build:web, which is ng build, into dist/web/)
 npm run build
 
 # Run the built server (node dist/server/main.mjs with NODE_ENV=production)
@@ -349,7 +355,7 @@ node scripts/check-standalone-start.mjs
 
 `npm run build` and `npm run build:standalone` run `next build`, which replaces `.next/`: stop `npm run dev` in this checkout first, and delete `.next/` before starting it again.
 
-One tree ships everywhere. `scripts/stage-standalone.mjs` assembles it in `dist/standalone/`: Next's standalone output for the pages, `dist/server/`, a `server.js` that imports `dist/server/main.mjs` (`scripts/standalone-server-bootstrap.js`), the packages of `server/externals.json` from a production install made in a temporary folder, and what the server reads from its working directory (the plugins, `help/`, the bundled themes, `first-startup/`, `public/`, the changelog and release notes). The tarball is that tree; both Dockerfiles copy it and add the image's own native packages. It holds no `better-sqlite3` and no `sharp` or canvas binaries: the launcher and the desktop shell supply their own. It holds no source maps either: `npm run build` writes them to `dist/server/`, and the staging leaves them behind. Rules: [The shipped tree](rules/platform.md#the-shipped-tree).
+One tree ships everywhere. `scripts/stage-standalone.mjs` assembles it in `dist/standalone/`: Next's standalone output for the React pages, the Angular app (`dist/web/`, as `web/`), `dist/server/`, a `server.js` that imports `dist/server/main.mjs` (`scripts/standalone-server-bootstrap.js`), the packages of `server/externals.json` from a production install made in a temporary folder, and what the server reads from its working directory (the plugins, `help/`, the bundled themes, `first-startup/`, `public/`, the changelog and release notes). The tarball is that tree; both Dockerfiles copy it and add the image's own native packages. It holds no `better-sqlite3` and no `sharp` or canvas binaries: the launcher and the desktop shell supply their own. It holds no source maps either: `npm run build` writes them to `dist/server/`, and the staging leaves them behind. Rules: [The shipped tree](rules/platform.md#the-shipped-tree).
 
 The start check runs on macOS and Linux and needs npm, the network and the `zip` command. It works in a temporary folder with a home of its own, on a free port of 127.0.0.1, never touches your instances, and removes what it made; `--keep` leaves the folder, logs included. CI runs it on every push and pull request (the **Start check** job). The release workflow runs it on the very tarball it is about to ship, and nothing is published (Docker Hub, the GitHub release, npm) until it has passed.
 

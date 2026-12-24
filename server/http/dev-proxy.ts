@@ -1,9 +1,9 @@
 /**
- * The Angular dev server behind the Node server (`QUILLTAP_UI=angular` in
+ * The Angular dev server behind the Node server (the Angular UI in
  * development; 5.0 port, spec 2 §5.2).
  *
- * `ng serve` listens on `QUILLTAP_NG_DEV_URL` (default
- * `http://127.0.0.1:4200`) and the browser never talks to it: every request
+ * `npm run dev` starts `ng serve` (`server/dev-angular.ts`). It listens on `QUILLTAP_NG_DEV_URL` (by
+ * default 1,200 above Quilltap's own port: 4200 for 3000) and the browser never talks to it: every request
  * that is not under `/api/`, and the dev server's reload socket, is sent on
  * from here. The browser's address is always the Node server's, so the origin
  * gate sees one origin and the Angular side needs no proxy configuration.
@@ -25,15 +25,13 @@ import type { Duplex } from 'node:stream';
 
 import { checkRequestOrigin } from '@/lib/api/request-origin';
 import { requestUrl } from '@/lib/api/request-url';
+import { isPidAlive } from '@/lib/database/backends/sqlite/instance-lock-core';
 import { getErrorMessage } from '@/lib/error-utils';
 import { logger } from '@/lib/logger';
 
 import { ANGULAR_PAGE_CONTENT_SECURITY_POLICY } from './security-headers';
 
 const log = logger.child({ module: 'server-http-dev-proxy' });
-
-/** Where `ng serve` listens unless `QUILLTAP_NG_DEV_URL` says otherwise. */
-export const DEFAULT_NG_DEV_URL = 'http://127.0.0.1:4200';
 
 /** Headers that belong to one connection and are never passed on. */
 const HOP_BY_HOP = new Set([
@@ -47,41 +45,64 @@ const HOP_BY_HOP = new Set([
   'upgrade',
 ]);
 
-/** The dev server's address from `QUILLTAP_NG_DEV_URL`; throws when it is not an `http:` or `https:` URL. */
-export function resolveNgDevUrl(value: string | undefined): URL {
-  const raw = value?.trim() || DEFAULT_NG_DEV_URL;
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new Error(`QUILLTAP_NG_DEV_URL is not a URL: ${raw}`);
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error(`QUILLTAP_NG_DEV_URL must be an http: or https: URL: ${raw}`);
-  }
-  return url;
+/** What stands in for a page while the dev server does not answer. */
+function standIn(status: number, text: string, extra: Record<string, string> = {}): Response {
+  return new Response(text, {
+    status,
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Content-Security-Policy': ANGULAR_PAGE_CONTENT_SECURITY_POLICY,
+      ...extra,
+    },
+  });
 }
 
-function unreachable(target: URL, error: unknown): Response {
-  log.warn('The Angular dev server did not answer', { target: target.origin, error: getErrorMessage(error) });
-  return new Response(
+/**
+ * The answer when the dev server cannot be reached. `ng serve` opens its port
+ * only after its first successful build, so one that `npm run dev` started and
+ * that is still running is compiling, or waiting for an error to be fixed.
+ */
+function unreachable(target: URL, error: unknown, { ownPid, problem }: DevProxyOptions): Response {
+  const context = { target: target.origin, error: getErrorMessage(error) };
+  if (ownPid !== undefined && isPidAlive(ownPid)) {
+    log.debug('The Angular dev server is still starting', context);
+    return standIn(
+      503,
+      'The Angular app is being built, which takes a moment the first time.\n' +
+        'This page tries again by itself every two seconds.\n\n' +
+        'If it does not go away, look for an error in the terminal that runs `npm run dev`, on the lines marked [ng].\n',
+      { Refresh: '2', 'Retry-After': '2' },
+    );
+  }
+  log.warn('The Angular dev server did not answer', context);
+  if (problem !== undefined) return standIn(502, `The Angular app is not running.\n${problem}\n`);
+  if (ownPid !== undefined) {
+    return standIn(
+      502,
+      'The Angular dev server has stopped.\n' +
+        'Its last output is in the terminal that runs `npm run dev`, on the lines marked [ng]. Stop `npm run dev` and start it again.\n',
+    );
+  }
+  return standIn(
+    502,
     `The Angular dev server is not answering at ${target.origin}.\n` +
-      'Start it with `npm run dev:web`, or set QUILLTAP_NG_DEV_URL to where it listens.\n',
-    {
-      status: 502,
-      headers: {
-        'Content-Type': 'text/plain; charset=utf-8',
-        'Cache-Control': 'no-store',
-        'Content-Security-Policy': ANGULAR_PAGE_CONTENT_SECURITY_POLICY,
-      },
-    },
+      'Start it with `npm run dev:web`, or set QUILLTAP_NG_DEV_URL to where it listens. `npm run dev` starts one itself when nothing answers there as it starts.\n',
   );
+}
+
+export interface DevProxyOptions {
+  /** The dev server's process id, when `npm run dev` started it. */
+  ownPid?: number;
+  /** Why `npm run dev` could not start one, and the cure. */
+  problem?: string;
+  fetchImpl?: typeof fetch;
 }
 
 /** Answers a request that is not under `/api/` with the dev server's answer. */
 export function createDevProxyHandler(
   target: URL,
-  fetchImpl: typeof fetch = fetch,
+  { ownPid, problem, fetchImpl = fetch }: DevProxyOptions = {},
 ): (request: Request) => Promise<Response> {
   return async (request) => {
     const { pathname, search } = requestUrl(request);
@@ -109,7 +130,7 @@ export function createDevProxyHandler(
       } as RequestInit);
     } catch (error) {
       if (request.signal.aborted) throw error;
-      return unreachable(target, error);
+      return unreachable(target, error, { ownPid, problem });
     }
 
     const answer = new Headers();

@@ -6,6 +6,7 @@ npm-debug.log
 README.md
 .next
 dist
+.angular
 quilltap-standalone-*.tar.gz
 .git
 .gitignore

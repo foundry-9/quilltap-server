@@ -51,7 +51,7 @@ This spec builds the Angular app's foundation: the project, its gates, its data 
 
 ### 5.2 Serving, and choosing the UI
 
-`QUILLTAP_UI` is `react` (the default until [spec 4](v5-0-cutover.md) C2) or `angular`. `server/http/pages.ts` reads it once at start.
+`QUILLTAP_UI` is `react` (the default until [spec 4](v5-0-cutover.md) C2; `angular` is the default since) or `angular`. `server/http/pages.ts` reads it once at start.
 
 - **`react`**: Next renders pages, as spec 1 leaves it.
 - **`angular`, production**: `server/http/static.ts` serves files from `<cwd>/web/` with an `ETag`; hashed bundles get `Cache-Control: public, max-age=31536000, immutable`, `index.html` gets `no-cache`. A `GET` for a path that is not `/api/**` and names no file answers `index.html` (the history fallback). Next is never loaded.

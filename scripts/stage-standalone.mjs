@@ -12,8 +12,10 @@
  *
  * Where each part comes from:
  *   - .next/, package.json and Next's own packages: `next build --webpack`'s
- *     standalone output, which renders the pages until the 5.0 cutover;
+ *     standalone output, which renders the React pages (`QUILLTAP_UI=react`)
+ *     until React is deleted (5.0 cutover, C3);
  *   - .next/static/: the same build's browser files;
+ *   - web/: `ng build`'s dist/web/, the Angular app, which is the default UI;
  *   - dist/server/: `vite build --app`, the server and the job child;
  *   - server.js: scripts/standalone-server-bootstrap.js;
  *   - the packages of server/externals.json and everything they need: a
@@ -36,9 +38,10 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 
 import {
+  ANGULAR_APP,
   APP_FILES,
   BUILT_FILES,
   INSTALL_DIR_PREFIX,
@@ -116,7 +119,7 @@ const installFlag = process.argv.indexOf('--install');
 const givenInstall = installFlag === -1 ? null : process.argv[installFlag + 1];
 if (installFlag !== -1 && !givenInstall) fail('--install needs a folder');
 
-for (const file of [...BUILT_FILES.serverBundle, ...BUILT_FILES.pages, '.next/standalone', ...APP_FILES.map(({ path }) => path)]) {
+for (const file of [...BUILT_FILES.serverBundle, ...BUILT_FILES.pages, '.next/standalone', `${ANGULAR_APP.built}/index.html`, ...APP_FILES.map(({ path }) => path)]) {
   if (!existsSync(join(PROJECT_ROOT, file))) {
     fail(`${file} not found. Run npm run build first.`);
   }
@@ -133,7 +136,13 @@ for (const entry of ['.next', 'node_modules', 'package.json']) {
   });
 }
 cpSync(join(PROJECT_ROOT, '.next', 'static'), join(STANDALONE_DIR, '.next', 'static'), { recursive: true, filter: (from) => !isSourceMap(from) });
-console.log("==> Copied the pages: Next's standalone output and .next/static");
+console.log("==> Copied the React pages: Next's standalone output and .next/static");
+
+cpSync(join(PROJECT_ROOT, ANGULAR_APP.built), join(STANDALONE_DIR, ANGULAR_APP.shipped), {
+  recursive: true,
+  filter: (from) => !isSourceMap(from) && basename(from) !== '.DS_Store',
+});
+console.log(`==> Copied the Angular app: ${ANGULAR_APP.built}/ as ${ANGULAR_APP.shipped}/`);
 
 cpSync(join(PROJECT_ROOT, 'dist', 'server'), join(STANDALONE_DIR, 'dist', 'server'), { recursive: true, filter: (from) => !isSourceMap(from) });
 copyFileSync(join(PROJECT_ROOT, 'scripts', 'standalone-server-bootstrap.js'), join(STANDALONE_DIR, 'server.js'));

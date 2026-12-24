@@ -2,7 +2,7 @@
 /**
  * Build Quilltap Standalone Tarball
  *
- * Builds the plugins, the pages (Next.js) and the server (Vite), assembles
+ * Builds the plugins, both UIs and the server (`npm run build`), assembles
  * them into dist/standalone/ (scripts/stage-standalone.mjs, which says what
  * the tree holds and where each part comes from), checks the tree
  * (scripts/assert-standalone-portable.mjs) and packs it as
@@ -60,10 +60,10 @@ console.log('');
 if (skipBuild) {
   console.log('==> Step 1/4: Skipping the build (--skip-build)');
 } else {
-  // The one build command: the plugins, the pages and the server, as a person
-  // runs it. The pages build is webpack's (`build:next` in package.json, and
+  // The one build command: the plugins, both UIs and the server, as a person
+  // runs it. The React pages' build is webpack's (`build:next` in package.json, and
   // why: docs/developer/rules/platform.md, "The server's build").
-  console.log('==> Step 1/4: Building the plugins, the pages and the server');
+  console.log('==> Step 1/4: Building the plugins, the React pages, the server and the Angular app');
   run('npm run build', 'npm run build');
 }
 

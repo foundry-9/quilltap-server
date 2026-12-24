@@ -23,7 +23,7 @@ import { REPO_ROOT, readSourceFiles, stripComments } from '../../helpers/source-
 const ROOTS = ['lib', 'server', 'first-startup', 'migrations', 'app', 'components', 'hooks']
 
 /** In the tree without being in APP_FILES: the builds put them there. */
-const FROM_THE_BUILDS = ['package.json', '.next', 'dist/server', 'node_modules']
+const FROM_THE_BUILDS = ['package.json', '.next', 'dist/server', 'web', 'node_modules']
 
 interface Reader {
   /** How many times the file's code names the working directory. */
@@ -70,8 +70,8 @@ const READERS: Record<string, Reader> = {
   'migrations/state.ts': { uses: 1, reads: ['package.json'] },
   'server/http/static.ts': {
     uses: 1,
-    notShipped:
-      'web and dist/web: the Angular build, read only when QUILLTAP_UI=angular; the tree holds it from the cutover (v5-0-cutover.md §5.4, C4), and until then that start stops with a message',
+    reads: ['web'],
+    notShipped: 'dist/web: where `ng build` leaves the Angular app in a checkout; the tree holds it as web/',
   },
   'server/load-env.ts': { uses: 1, notShipped: "the operator's own .env files, if any; the tree must hold none" },
   'server/main.ts': { uses: 1, reads: ['.next/required-server-files.json'] },

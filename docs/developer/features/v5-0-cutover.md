@@ -1,6 +1,6 @@
 # 5.0 spec 4 — Cutover
 
-**Status:** Proposed 2026-12-21, written against `HEAD` = 1d9cf53c1 (4.21.0-dev.15). Not started. Part of the [5.0 set](v5-0.md); run by [the runbook](v5-0-runbook.md). Needs [spec 1](v5-0-server.md), [spec 2](v5-0-angular.md) and every lane of [spec 3](v5-0-surfaces.md).
+**Status:** Proposed 2026-12-21, written against `HEAD` = 1d9cf53c1 (4.21.0-dev.15). C1 run and C2 landed 2026-12-23 (§9). Part of the [5.0 set](v5-0.md); run by [the runbook](v5-0-runbook.md). Needs [spec 1](v5-0-server.md), [spec 2](v5-0-angular.md) and every lane of [spec 3](v5-0-surfaces.md).
 
 The Angular app becomes the only front end. React, Next.js and everything that existed for them are deleted in one change, the package takes its final shape, the rules are rewritten for the code as it now is, and 5.0.0 is released.
 
@@ -150,6 +150,14 @@ In each phase's entry. The gate after C3 is `npm run lint`, `npx tsc`, `npm run 
 7. **A real instance.** Not run: the owner's.
 8. **A saved layout.** Not run on a real instance. On V4test a layout of some twenty tabs saved by the Angular app opened again with the same tabs.
 9. **The shell.** Not run: the owner's.
+
+**C2, the switch (2026-12-23).** `QUILLTAP_UI` unset or empty is `angular`; `react` serves React as before. §6 calls this one line. It was not, because three things assumed the Angular app was the exception:
+
+- **Development.** The Angular UI needed `npm run dev:web` in a second terminal. `npm run dev` now starts `ng serve` itself (`server/dev-angular.ts`, owned by `server/dev-supervisor.ts`), once, and stops it on every way out; a restart of the server does not touch it, and one that already answers is used. The choice moved to `server/ui-choice.ts`, which imports nothing, so the supervisor and the server decide with the same code, over the same `.env*` files. A page asked for during the first build answers 503, says the app is being built and tries again by itself. `ng serve` is started without `PORT`, which it would prefer to its own `--port`, on a port 1,200 above the server's own, so two servers never share one. On a Node the Angular CLI refuses, none is started, and the terminal and the pages say which is needed.
+- **`npm run build`** did not build the Angular app, and a production start without it throws. It now runs `build:next`, `build:server`, `build:web`.
+- **The package** held no Angular build, so the tarball and both images would not have started. `scripts/stage-standalone.mjs` copies `dist/web/` in as `web/`, its final place in §5.4; the portability check requires it; the start check opens the Angular app on its first start and React on its second.
+
+**What §5.4 (C4) still has to do for the package:** drop `.next/`, `next` and Next's traced packages, the `QUILLTAP_UI=react` leg of the start check, `BUILT_FILES.pages` and the checks of Next's output; stop shipping `public/` beside `web/`, which holds a second copy of it, once `lib/validation/qtap-schema-validator.ts` no longer reads `public/schemas/` from the working directory; rename the images' `nextjs` user; and the owner's run in the desktop shell.
 
 
 ## 10. Follow-ups after 5.0

@@ -5,7 +5,7 @@
  *
  * Every HTTP request goes through the Node bridge (`server/http/node-bridge.ts`)
  * to `handleRequest` (`server/app.ts`): the origin gate, then our router for
- * `/api/**` and Next's page renderer (`server/http/pages.ts`) for everything
+ * `/api/**` and the UI's pages (`server/http/pages.ts`) for everything
  * else, then the security headers and compression. Start-up
  * (`runServerStartup()`, `lib/startup/run-phases.ts`) runs after Next has
  * prepared and before the listener opens, in the order `server/start.ts`
@@ -119,8 +119,8 @@ async function main(): Promise<void> {
   registerInstanceDiskRoots();
 
   // Every request: the bridge turns it into a `Request` for handleRequest,
-  // whose pages handler hands non-API paths to the UI QUILLTAP_UI names (Next,
-  // on the Node response, unless it says `angular`). What the pages are served
+  // whose pages handler hands non-API paths to the UI QUILLTAP_UI names (the
+  // Angular app, unless it says `react`: then Next, on the Node response). What the pages are served
   // from exists only once the UI is prepared below; no request arrives
   // before `listen`, which comes after it and after start-up.
   let pagesSource: PagesSource | null = null;
