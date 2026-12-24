@@ -96,7 +96,8 @@ function markedTree(root: Element): { tree: MarkedNode; texts: MarkedNode[] } {
   selector: 'qt-message-body',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [MarkdownView],
-  host: { class: 'contents' },
+  // Words are drawn a moment after their row is; until then its height says nothing.
+  host: { class: 'contents', '[attr.data-undrawn]': "drawn() ? null : ''" },
   template: `
     <qt-markdown-view
       [class]="

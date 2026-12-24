@@ -51,14 +51,20 @@ const PASSES: readonly Pass[] = [
   { state: 'a destructive confirmation open', open: press('Destructive confirmation'), shown: alertDialog, close: escape },
   { state: 'a prompt open', open: press('Prompt'), shown: (page) => dialog(page).getByRole('textbox'), close: escape },
   {
-    state: 'four toasts showing',
+    state: 'three toasts showing',
     open: async (page) => {
-      for (const name of ['Success', 'Information', 'Warning', 'Error with an action']) await press(name)(page);
+      for (const name of ['Success', 'Information', 'Warning']) await press(name)(page);
     },
     // A toast has no hook of its own in the catalogue; each has one Dismiss button.
-    shown: (page) => page.getByRole('button', { name: 'Dismiss' }).nth(3),
+    shown: (page) => page.getByRole('button', { name: 'Dismiss' }).nth(2),
     // Pressed in the page, all at once: a toast that times out between being found and being pressed would stall a press from here.
     close: (page) => page.getByRole('button', { name: 'Dismiss' }).evaluateAll((buttons) => buttons.forEach((button) => (button as HTMLElement).click())),
+  },
+  {
+    state: 'an error toast with an action showing',
+    open: press('Error with an action'),
+    shown: (page) => page.getByRole('button', { name: 'Dismiss' }),
+    close: (page) => page.getByRole('button', { name: 'Dismiss' }).click(),
   },
   {
     state: 'the typeahead menu open',

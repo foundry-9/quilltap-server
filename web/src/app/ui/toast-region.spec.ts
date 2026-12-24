@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 
 import { clearBody, mount } from '../testing/dom';
+import { ToastClearance, ToastsClear } from './toast-clearance';
 import { ToastRegion } from './toast-region';
 import { DEFAULT_TOAST_DURATIONS, MAX_VISIBLE_TOASTS, ToastService, toastIdFor } from './toast.service';
 
@@ -113,6 +114,59 @@ describe('ToastRegion', () => {
     });
   });
 
+  describe('what it stands clear of', () => {
+    @Component({
+      changeDetection: ChangeDetectionStrategy.OnPush,
+      imports: [ToastRegion, ToastsClear],
+      template: `@if (present()) { <div data-testid="composer" qtToastsClear></div> } <qt-toast-region />`,
+    })
+    class Chat {
+      readonly present = signal(true);
+    }
+    const bottom = () => region().style.bottom;
+
+    it('rises above marked controls beneath it, and comes down when they go', () => {
+      clearBody();
+      TestBed.resetTestingModule();
+      const chat = mount(Chat).fixture;
+      const service = TestBed.inject(ToastService);
+      const { innerWidth, innerHeight } = window;
+      let place = { top: innerHeight - 180, left: 0, right: innerWidth, width: innerWidth, height: 180 };
+      vi.spyOn(document.querySelector('[data-testid="composer"]')!, 'getBoundingClientRect').mockImplementation(() => place as DOMRect);
+
+      service.info('one', { duration: 'sticky' });
+      chat.detectChanges();
+      expect(bottom()).toBe('200px');
+
+      // It grows, or the window changes.
+      place = { ...place, top: innerHeight - 260, height: 260 };
+      window.dispatchEvent(new Event('resize'));
+      chat.detectChanges();
+      expect(bottom()).toBe('280px');
+
+      // In the left pane, the stack has nothing of it beneath.
+      place = { ...place, right: innerWidth - 420, width: innerWidth - 420 };
+      service.info('two', { duration: 'sticky' });
+      chat.detectChanges();
+      expect(bottom()).toBe('20px');
+
+      // Behind another tab it has no size.
+      place = { top: 0, left: 0, right: 0, width: 0, height: 0 };
+      TestBed.inject(ToastClearance).measure();
+      chat.detectChanges();
+      expect(bottom()).toBe('20px');
+
+      place = { top: innerHeight - 180, left: 0, right: innerWidth, width: innerWidth, height: 180 };
+      TestBed.inject(ToastClearance).measure();
+      chat.detectChanges();
+      expect(bottom()).toBe('200px');
+      chat.componentInstance.present.set(false);
+      chat.detectChanges();
+      chat.detectChanges();
+      expect(bottom()).toBe('20px');
+    });
+  });
+
   describe('a toast', () => {
     it('is drawn as React draws it', () => {
       const id = show(() => toasts.success('Saved'));
@@ -137,12 +191,12 @@ describe('ToastRegion', () => {
     });
 
     it('takes the theme status colours of its type', () => {
+      const has = (id: string, names: string) => names.split(' ').every((name) => toastEl(id).classList.contains(name));
       const ok = show(() => toasts.success('one'));
+      expect(has(ok, 'qt-bg-success qt-text-success-foreground qt-border-success')).toBe(true);
       const bad = show(() => toasts.error('two'));
       const warn = show(() => toasts.warning('three'));
       const info = show(() => toasts.info('four'));
-      const has = (id: string, names: string) => names.split(' ').every((name) => toastEl(id).classList.contains(name));
-      expect(has(ok, 'qt-bg-success qt-text-success-foreground qt-border-success')).toBe(true);
       expect(has(bad, 'qt-bg-destructive qt-text-destructive-foreground qt-border-destructive')).toBe(true);
       expect(has(warn, 'qt-bg-warning qt-text-warning-foreground qt-border-warning')).toBe(true);
       expect(has(info, 'qt-bg-info qt-text-info-foreground qt-border-info')).toBe(true);
@@ -157,8 +211,7 @@ describe('ToastRegion', () => {
       show(() => toasts.success('Saved'));
       show(() => toasts.info('For your information'));
       show(() => toasts.warning('Mind the gap'));
-      show(() => toasts.error('It broke'));
-      expect(texts()).toEqual(['Saved', 'For your information', 'Mind the gap', 'It broke']);
+      expect(texts()).toEqual(['Saved', 'For your information', 'Mind the gap']);
 
       advance(3999);
       expect(texts()).toContain('Saved');
@@ -169,9 +222,10 @@ describe('ToastRegion', () => {
       expect(texts()).not.toContain('For your information');
 
       advance(3000);
-      expect(texts()).toEqual(['It broke']);
+      expect(texts()).toEqual([]);
 
       // An error stays until it is dismissed.
+      show(() => toasts.error('It broke'));
       advance(10 * 60 * 1000);
       expect(texts()).toEqual(['It broke']);
     });
@@ -265,22 +319,22 @@ describe('ToastRegion', () => {
       expect(texts().filter((t) => t === 'Done')).toHaveLength(2);
     });
 
-    it('shows at most five, dropping the oldest timed toast first', () => {
-      expect(MAX_VISIBLE_TOASTS).toBe(5);
+    it('shows at most three, dropping the oldest timed toast first', () => {
+      expect(MAX_VISIBLE_TOASTS).toBe(3);
       show(() => toasts.error('error one'));
       show(() => toasts.success('success one'));
       show(() => toasts.error('error two'));
       show(() => toasts.success('success two'));
-      show(() => toasts.error('error three'));
-      show(() => toasts.error('error four'));
+      expect(texts()).toEqual(['error one', 'error two', 'success two']);
 
-      expect(texts()).toEqual(['error one', 'error two', 'success two', 'error three', 'error four']);
+      show(() => toasts.error('error three'));
+      expect(texts()).toEqual(['error one', 'error two', 'error three']);
     });
 
     it('drops the oldest when every toast showing is sticky', () => {
-      for (const n of [1, 2, 3, 4, 5, 6]) show(() => toasts.error(`sticky ${n}`));
+      for (const n of [1, 2, 3, 4]) show(() => toasts.error(`sticky ${n}`));
 
-      expect(texts()).toEqual(['sticky 2', 'sticky 3', 'sticky 4', 'sticky 5', 'sticky 6']);
+      expect(texts()).toEqual(['sticky 2', 'sticky 3', 'sticky 4']);
     });
 
     it('runs an action, then dismisses the toast', () => {

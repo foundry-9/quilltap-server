@@ -13,6 +13,7 @@ import {
 import { renderItemMessageIds } from '@/lib/ui/salon/announcement-render-items';
 
 import { Icon } from '../../ui/icon';
+import { ToastsClear } from '../../ui/toast-clearance';
 import { CallBoardCell, CallBoardHeader } from '../salon-staff/call-board';
 import { CallBoard } from '../salon-staff/call-board-state';
 import { AutoScroll } from './auto-scroll';
@@ -35,7 +36,7 @@ import { rowTransform, rowVirtualizer } from './transcript-virtualizer';
 @Component({
   selector: 'qt-transcript',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CallBoardCell, CallBoardHeader, Icon, MessageRow, SalonSlot, StreamingMessage],
+  imports: [CallBoardCell, CallBoardHeader, Icon, MessageRow, SalonSlot, StreamingMessage, ToastsClear],
   host: { class: 'contents' },
   template: `
     <div #viewport class="qt-chat-messages-viewport">
@@ -121,6 +122,7 @@ import { rowTransform, rowVirtualizer } from './transcript-virtualizer';
       @if (scroll.settled() && !scroll.atBottom()) {
         <button
           type="button"
+          qtToastsClear
           class="qt-chat-scroll-to-bottom"
           aria-label="Jump to latest message"
           title="Jump to latest message"
@@ -184,6 +186,12 @@ export class Transcript {
       },
       messageCount: () => this.session.renderMessages().length,
       newestOwn: () => this.session.renderMessages().filter((message) => message.role === 'USER' && !message.systemSender).at(-1)?.id,
+      drawn: () =>
+        !this.scroller().nativeElement.querySelector('[data-undrawn]') &&
+        this.rowElements().every(({ nativeElement: row }) => {
+          const placed = this.virtualizer.rowAt(Number(row.dataset['index']));
+          return !placed || Math.abs(placed.size - row.offsetHeight) <= 1;
+        }),
       newestIsNote: () => !!this.session.renderMessages().at(-1)?.systemSender,
       loading: this.session.data.loading,
       responding: this.streams.responding,

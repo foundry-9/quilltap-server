@@ -15,6 +15,8 @@ export interface RowVirtualizer {
   readonly totalSize: Signal<number>;
   /** Where a row is, drawn or not. */
   rowOf: (key: string) => { start: number; size: number } | undefined;
+  /** The row at an index, drawn or not. */
+  rowAt: (index: number) => { start: number; size: number } | undefined;
   /** The rows between two heights, drawn or not, and a few before them. */
   rowsBetween: (from: number, to: number) => VirtualItem[];
   scrollToIndex: (index: number, options?: { align?: 'start' | 'center' | 'end' | 'auto' }) => void;
@@ -122,6 +124,7 @@ export function rowVirtualizer(source: {
     rows: rows.asReadonly(),
     totalSize: totalSize.asReadonly(),
     rowOf: (key) => virtualizer.measurementsCache[untracked(source.keys).indexOf(key)],
+    rowAt: (index) => virtualizer.measurementsCache[index],
     rowsBetween: (from, to) => {
       const found: VirtualItem[] = [];
       const first = virtualizer.getVirtualItemForOffset(Math.max(0, from));

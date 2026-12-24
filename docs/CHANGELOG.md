@@ -151,6 +151,9 @@
 
 #### Fixes
 
+- Toasts no longer cover the composer: the stack rises above the composer and the "Jump to latest message" button, and at most three show at once, also while the pointer rests on one (#849).
+- The Salon: with replies not chased, the view no longer jumps to the end when a finished reply's words are drawn after its row was measured (#860).
+- The edit warning on your own chat bubble is readable (#807).
 - The composer's `#` document list holds Enter and Tab until the list answers the text now typed, as the command list does, so a quick Enter cannot pick from the previous list (#846). Document Mode's list does the same.
 - Search & Replace (#798): a failed Stop request clears "Stopping…" and says so, so Stop can be pressed again; the 409 notice claims to follow a running replace only once one is found; and a watcher left on an earlier run can no longer mark a new run unreadable.
 - Character generators (#811): closing the New Character tab asks before a filled form is discarded; wardrobe items that fail to save after the AI Wizard are reported; a wizard or optimizer stream that ends early says so; in Summon From Lore one failed upload no longer drops the others; going Back from speaker mapping in the chat import keeps the choices; and closing the finished chat import with × refreshes the chat list.
