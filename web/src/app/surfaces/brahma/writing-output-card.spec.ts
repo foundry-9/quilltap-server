@@ -78,7 +78,10 @@ describe('a finished piece', () => {
     expect(buttonNamed('Save').disabled).toBe(true);
 
     // Another folder: what was said of the last one is not said of this.
-    [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((option) => words(option) === 'drafts')!.click();
+    // The folders come by their own request, which a slow run answers after the save's.
+    const drafts = () => [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((option) => words(option) === 'drafts');
+    await seen(() => expect(drafts()).toBeDefined());
+    drafts()!.click();
     await settle(fixture);
     expect(offered()).toBe(false);
     await saveHere();
