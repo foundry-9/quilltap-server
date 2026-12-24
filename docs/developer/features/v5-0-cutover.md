@@ -147,7 +147,7 @@ In each phase's entry. The gate after C3 is `npm run lint`, `npx tsc`, `npm run 
 4. **Playwright.** The `react`, `angular` and both axe projects passed on pull request 848's last run (the last lane, head db8ebb04d). The run on `main` after the merge had not finished when this was written.
 5. **The theme contract.** `check-theme-hooks.ts --require-web-hooks` is on in `npm run lint`. It counts a class the Angular app takes from a shared helper under `lib/ui/` (the Call Board's pip, the Storyteller's card) as written. The specimen coverage tests pass (`__tests__/unit/components/theme-specimens/`, and `specimen-coverage.spec.ts` on the Angular specimens). Each bundled theme (Art Deco, Earl Grey, The Great Estate, Madman's Box, Rains) was put on in the Angular app on V4test and a chat with its sidebar looked at. **Not done:** the surface-by-surface comparison with React on the same instance; the axe projects and the lanes' own checks stand in for it.
 6. **The drift list is empty**: every row is marked carried, or as a same-code move with nothing to carry.
-7. **A real instance.** Not run: the owner's.
+7. **A real instance.** Run by the owner on 2026-12-23 on their copy of a long-lived instance; they reported it tested, with no fault named.
 8. **A saved layout.** Not run on a real instance. On V4test a layout of some twenty tabs saved by the Angular app opened again with the same tabs.
 9. **The shell.** Run by the owner on 2026-12-23 with the 5.0.0-dev.536 tarball in shell 4.2.13, on V4test: it starts, serves the Angular app, the native menu navigates, share works, a terminal opens. The share menu opened away from its button, which is the shell's placing (the page sends the same anchor in both UIs).
 
