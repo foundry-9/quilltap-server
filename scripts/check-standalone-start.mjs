@@ -621,6 +621,10 @@ async function main() {
     return `${json.themes.length} themes`;
   });
   await step('a page is served with its script', () => pageRenders('/workspace?open=home'));
+  await step('a published schema is served from the Angular app', async () => {
+    const { json } = await expectStatus(200, '/schemas/qtap-export.schema.json');
+    check(json?.$schema, '/schemas/qtap-export.schema.json is not a JSON Schema');
+  });
   await step('a job goes to the job child in dist/server/ and back', () => jobRoundTrip(tree));
   await step('the bundled plugins loaded in the server and in the job child', () => pluginsLoadedInBoth(1));
   await step('a plugin route answers, with the lent SDK and zod', pluginRouteAnswers);

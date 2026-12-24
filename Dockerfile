@@ -74,6 +74,12 @@ COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
 EXPOSE 3000
+
+# Without it the server listens on the container's own loopback, where a
+# published port cannot reach it. The Angular dev server stays on loopback: the
+# server relays to it.
+ENV QUILLTAP_HOST="0.0.0.0"
+
 ENTRYPOINT ["entrypoint.sh"]
 CMD ["npm", "run", "dev"]
 
@@ -86,9 +92,8 @@ COPY . .
 
 # Build the plugins, the server with the job child (Vite -> dist/server/) and
 # the Angular app (ng build -> dist/web/).
-# SKIP_ENV_VALIDATION=true skips runtime env var validation during build
 # NODE_OPTIONS caps V8 heap to prevent OOM-kills in memory-constrained containers
-RUN SKIP_ENV_VALIDATION=true NODE_OPTIONS="--max-old-space-size=3072" npm run build
+RUN NODE_OPTIONS="--max-old-space-size=3072" npm run build
 
 # Assemble the tree that ships, dist/standalone/, and check it. The release
 # tarball and the published images hold the same tree: scripts/stage-standalone.mjs
@@ -136,15 +141,15 @@ ENV DOCKER_CONTAINER=true
 # Create non-root user (busybox addgroup/adduser). UID/GID 1001 is kept from the
 # Debian image so existing volumes stay writable.
 RUN addgroup -S -g 1001 nodejs \
-    && adduser -S -D -H -u 1001 -G nodejs -s /sbin/nologin nextjs
+    && adduser -S -D -H -u 1001 -G nodejs -s /sbin/nologin quilltap
 
 # Create data directories (data, files, logs, plugins/npm)
 RUN mkdir -p /app/quilltap/data /app/quilltap/files /app/quilltap/logs /app/quilltap/plugins/npm && \
-    chown -R nextjs:nodejs /app/quilltap
+    chown -R quilltap:nodejs /app/quilltap
 
 # Copy the tree that ships: server.js, the server's bundle, the Angular app, the
 # bundled plugins, themes and help. It holds no native package but node-pty.
-COPY --from=builder --chown=nextjs:nodejs /app/dist/standalone ./
+COPY --from=builder --chown=quilltap:nodejs /app/dist/standalone ./
 
 # Lay this platform's own packages over it (node-pty already compiled)
 COPY --from=deps-prod /ship/node_modules ./node_modules
@@ -161,7 +166,7 @@ RUN node -e "const fs=require('fs'),p=require('path');const d='node_modules/bett
 # runtime deps (better-sqlite3-multiple-ciphers, sharp, tar, yauzl) all live
 # in the root /app/node_modules above, so Node's module resolution walking
 # up from /app/packages/quilltap/bin reuses them — no duplicate install.
-COPY --from=builder --chown=nextjs:nodejs /app/packages/quilltap ./packages/quilltap
+COPY --from=builder --chown=quilltap:nodejs /app/packages/quilltap ./packages/quilltap
 RUN ln -s /app/packages/quilltap/bin/quilltap.js /usr/local/bin/quilltap
 
 # Copy entrypoint script
@@ -174,7 +179,7 @@ RUN chmod +x /usr/local/bin/entrypoint.sh
 # lib/plugins/registry-client.ts, which downloads and extracts registry tarballs
 # over HTTP rather than shelling out to the npm CLI.
 
-USER nextjs
+USER quilltap
 
 EXPOSE 3000
 

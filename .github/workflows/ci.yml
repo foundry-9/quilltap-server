@@ -18,8 +18,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Not a real secret — the build and the test suite only require *a* pepper of
-  # the right shape to exist.
+  # Not a real secret — the test suite only requires *a* pepper of the right
+  # shape to exist.
   ENCRYPTION_MASTER_PEPPER: 'test-pepper-for-ci-environment-32chars!'
 
 jobs:
@@ -73,10 +73,6 @@ jobs:
       # the server and the job child with Vite, the Angular app), then the tree that ships, its portability check and the release tarball.
       - name: Build what ships
         run: npm run build:standalone
-        env:
-          # Runtime vars aren't needed to prove the app compiles.
-          SKIP_ENV_VALIDATION: 'true'
-          BASE_URL: 'http://localhost:3000'
 
       # For the Start check job. One day: nothing else reads it.
       - name: Upload the tarball

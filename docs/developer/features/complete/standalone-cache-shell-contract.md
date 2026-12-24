@@ -20,7 +20,7 @@ The npm CLI and the desktop shell both cached the server in one folder (`~/Libra
 
 ## The CLI's implementation
 
-`packages/quilltap/lib/download-manager.js`: `getCacheRoot`, `versionDir`, `isVersionComplete`, `ensureStandalone` (rules 3 and 7), `markInUse` / `clearInUse` / `livePidsInUse` (rule 4) and `pruneCache` (rule 5). `packages/quilltap/bin/quilltap.js` marks the version with the launcher's own PID as soon as the version is ready, replaces that with the server's PID once the server is forked, prunes, and removes its markers when it exits. Pruning renames a version aside to `.stale-<version>-<pid>` before deleting it, so no other process sees a half-deleted version. The tests are `packages/quilltap/lib/__tests__/download-manager-cache.test.js`.
+`packages/quilltap/lib/download-manager.js`: `getCacheRoot`, `versionDir`, `isVersionComplete`, `ensureStandalone` (rules 3 and 7), `markInUse` / `clearInUse` / `livePidsInUse` (rule 4) and `pruneCache` (rule 5). `packages/quilltap/lib/start-command.js` marks the version with the launcher's own PID as soon as the version is ready, replaces that with the server's PID once the server is forked, prunes, and removes its markers when it exits. Pruning renames a version aside to `.stale-<version>-<pid>` before deleting it, so no other process sees a half-deleted version. The tests are `packages/quilltap/lib/__tests__/download-manager-cache.test.js`.
 
 ## The shell's implementation
 

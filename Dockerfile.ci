@@ -59,14 +59,14 @@ ENV DOCKER_CONTAINER=true
 # Create non-root user (busybox addgroup/adduser); UID/GID 1001 kept from the
 # Debian image so existing volumes stay writable.
 RUN addgroup -S -g 1001 nodejs \
-    && adduser -S -D -H -u 1001 -G nodejs -s /sbin/nologin nextjs
+    && adduser -S -D -H -u 1001 -G nodejs -s /sbin/nologin quilltap
 
 # Create data directories (data, files, logs, plugins/npm)
 RUN mkdir -p /app/quilltap/data /app/quilltap/files /app/quilltap/logs /app/quilltap/plugins/npm && \
-    chown -R nextjs:nodejs /app/quilltap
+    chown -R quilltap:nodejs /app/quilltap
 
 # Copy the tree that ships, from the CI build-app job
-COPY --chown=nextjs:nodejs prebuild/standalone/ ./
+COPY --chown=quilltap:nodejs prebuild/standalone/ ./
 
 # Lay this platform's own packages over it (node-pty already compiled)
 COPY --from=deps-prod /ship/node_modules ./node_modules
@@ -81,7 +81,7 @@ RUN node -e "const fs=require('fs'),p=require('path');const d='node_modules/bett
 # Bundle the quilltap CLI for in-container debugging. CLI deps resolve via
 # Node's module resolution up to /app/node_modules — see Dockerfile for the
 # matching block in the regular build pipeline.
-COPY --chown=nextjs:nodejs packages/quilltap ./packages/quilltap
+COPY --chown=quilltap:nodejs packages/quilltap ./packages/quilltap
 RUN ln -s /app/packages/quilltap/bin/quilltap.js /usr/local/bin/quilltap
 
 # Copy entrypoint script
@@ -90,7 +90,7 @@ RUN chmod +x /usr/local/bin/entrypoint.sh
 
 # No npm / npx / corepack / yarn and no perl in this image — see Dockerfile.
 
-USER nextjs
+USER quilltap
 
 EXPOSE 3000
 

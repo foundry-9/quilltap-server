@@ -210,6 +210,6 @@ For reference only; the shell needs none of these files.
 |---|---|
 | Bridge declaration | `types/quilltap-bridge.d.ts` |
 | The one door for sharing (shell, then the browser's Web Share API, then nothing) | `lib/share-utils.ts` |
-| The hook the buttons use | `hooks/useShare.ts` |
+| The service the buttons use | `ShareService` in `web/src/app/ui/share.ts` |
 | The rule that nothing else calls `navigator.share` or `quilltap.share` | `__tests__/unit/lib/share-chokepoint.test.ts`, [frontend.md](../../rules/frontend.md) |
 | The bytes a share downloads | `lib/api/serve-stored-bytes.ts` (the same routes Download uses) |

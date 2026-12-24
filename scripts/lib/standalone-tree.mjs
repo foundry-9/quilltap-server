@@ -69,11 +69,6 @@ export const APP_FILES = [
     requires: ['imports/lorian-and-riya.qtap', 'avatars/Lorian.webp', 'avatars/Riya.webp'],
   },
   {
-    path: 'public',
-    readBy: 'the export schema (lib/validation/qtap-schema-validator.ts)',
-    requires: ['schemas/qtap-export.schema.json'],
-  },
-  {
     path: 'docs/CHANGELOG.md',
     readBy: 'the self_inventory tool (lib/tools/handlers/self-inventory/builders.ts)',
   },
@@ -89,6 +84,7 @@ export const APP_FILES = [
  * tree holds it (`findStaticRoot`, server/http/static.ts, looks in both).
  * `requires` names the files the app asks for by a fixed address and cannot do
  * its work without; `namedAssets` finds every other one in the build itself.
+ * It holds everything in `public/`, which the tree does not carry beside it.
  */
 export const ANGULAR_APP = {
   built: 'dist/web',
