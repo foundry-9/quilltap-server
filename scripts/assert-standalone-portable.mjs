@@ -21,8 +21,9 @@
  *   - a symbolic link, a source map, or a `.env` file;
  *   - a file that names the build machine's folders;
  *   - a missing part: the entry files, the server's chunks, what the server
- *     reads from its working directory (APP_FILES), a bundled plugin's main
- *     file, an external of server/externals.json, anything one needs, or a
+ *     reads from its working directory (APP_FILES), a file the Angular app
+ *     loads by a fixed address (the PDF worker, a picture, a font), a bundled
+ *     plugin's main file, an external of server/externals.json, anything one needs, or a
  *     file one opens for itself (`locates`);
  *   - a package that the server's bundle imports and server/externals.json
  *     does not name.
@@ -50,6 +51,7 @@ import {
   installedClosure,
   isSourceMap,
   launcherSupplied,
+  namedAssets,
   readExternals,
 } from './lib/standalone-tree.mjs';
 
@@ -140,8 +142,22 @@ export function findProblems(root) {
   if (!has(angularIndex)) missing(angularIndex, 'the Angular app; the server does not start without it');
   else {
     const page = readFileSync(join(root, angularIndex), 'utf8');
-    for (const [, file] of page.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^":]+\.(?:js|css))"/g)) {
+    for (const [, file] of page.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^":]+\.\w+)"/g)) {
       if (!has(`${ANGULAR_APP.shipped}/${file}`)) missing(`${ANGULAR_APP.shipped}/${file}`, `named by ${angularIndex}`);
+    }
+    const reported = new Set();
+    for (const { file, readBy } of ANGULAR_APP.requires) {
+      if (has(`${ANGULAR_APP.shipped}/${file}`)) continue;
+      reported.add(file);
+      missing(`${ANGULAR_APP.shipped}/${file}`, `loaded by ${readBy}`);
+    }
+    const built = new RegExp(`^${ANGULAR_APP.shipped}/[^/]+\\.(?:js|css)$`);
+    for (const { path } of entries.filter((entry) => built.test(entry.path))) {
+      for (const file of namedAssets(readFileSync(join(root, path), 'utf8'))) {
+        if (reported.has(file) || has(`${ANGULAR_APP.shipped}/${file}`)) continue;
+        reported.add(file);
+        missing(`${ANGULAR_APP.shipped}/${file}`, `named by ${path}`);
+      }
     }
   }
   for (const { path, readBy, requires = [] } of APP_FILES) {

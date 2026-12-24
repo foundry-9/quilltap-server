@@ -119,6 +119,32 @@ describe('copyAppFiles', () => {
   })
 })
 
+describe('namedAssets', () => {
+  const named = (source: string): string[] => run(`tree.namedAssets(${JSON.stringify(source)})`)
+
+  it('finds a quoted or url() address from the root that ends in an extension, once', () => {
+    expect(named('a="/pdf.worker.mjs";b=`/images/icons/x-y.svg`;c=\'/emoji/i.v2.json\';d="/pdf.worker.mjs";.e{src:url(/fonts/A.woff2)}')).toEqual([
+      'pdf.worker.mjs',
+      'images/icons/x-y.svg',
+      'emoji/i.v2.json',
+      'fonts/A.woff2',
+    ])
+  })
+
+  it('leaves alone a route, a relative module and another site', () => {
+    expect(named('a="/api/v1/chats";b="./chunk-AB12CD34.js";c="https://example.com/a.png";d="/workspace"')).toEqual([])
+  })
+
+  it('names the files the source asks for by a fixed address', () => {
+    const source = ['web/src/app/surfaces/library/file-preview-pdf.ts', 'lib/char-insert/profiles/emoji.ts', 'lib/char-insert/profiles/unicode.ts']
+      .map((file) => fs.readFileSync(path.join(REPO_ROOT, file), 'utf8'))
+      .join('\n')
+    const required = run<{ file: string }[]>('tree.ANGULAR_APP.requires').map(({ file }) => file)
+    expect(named(source)).toEqual(expect.arrayContaining(required))
+    for (const file of required) expect(fs.existsSync(path.join(REPO_ROOT, 'public', file))).toBe(true)
+  })
+})
+
 describe('assert-standalone-portable', () => {
   const problems = (): string[] => run(`assertion.findProblems(${JSON.stringify(work)})`)
 
@@ -129,6 +155,7 @@ describe('assert-standalone-portable', () => {
       return {
         files: [
           ...tree.SERVER_BUNDLE,
+          ...tree.ANGULAR_APP.requires.map(({ file }) => tree.ANGULAR_APP.shipped + '/' + file),
           ...tree.APP_FILES.flatMap(({ path, requires }) => requires ? requires.map((file) => path + '/' + file) : [path.endsWith('.md') ? path : path + '/1.0.0.md']),
         ],
         packages: [
@@ -142,9 +169,12 @@ describe('assert-standalone-portable', () => {
     for (const file of layout.locates) write(`node_modules/${file}`)
     write('server.js')
     write('package.json', '{}')
-    write('web/index.html', '<link rel="stylesheet" href="styles-AB12CD34.css"><script src="main-AB12CD34.js" type="module"></script>')
-    write('web/styles-AB12CD34.css')
-    write('web/main-AB12CD34.js')
+    write('web/index.html', '<link rel="icon" href="icon.svg"/><link rel="stylesheet" href="styles-AB12CD34.css"><script src="main-AB12CD34.js" type="module"></script>')
+    write('web/icon.svg')
+    write('web/styles-AB12CD34.css', '@font-face{src:url(/fonts/a.woff2) format("woff2")}')
+    write('web/fonts/a.woff2')
+    write('web/main-AB12CD34.js', 'const picture="/images/a.webp",api="/api/v1/chats",worker="/pdf.worker.mjs";')
+    write('web/images/a.webp')
     write('plugins/dist/qtap-plugin-x/manifest.json', JSON.stringify({ main: 'index.js' }))
     write('plugins/dist/qtap-plugin-x/index.js')
   })
@@ -169,6 +199,12 @@ describe('assert-standalone-portable', () => {
     ['a package outside server/externals.json', () => write('dist/server/main.mjs', 'import fs from "node:fs";\nimport { z } from "zod";\nimport x from "left-pad";\n'), 'dist/server/main.mjs imports left-pad'],
     ['no Angular app', () => fs.rmSync(path.join(work, 'web'), { recursive: true }), 'web/index.html is missing: the Angular app'],
     ['an Angular page without its script', () => fs.rmSync(path.join(work, 'web/main-AB12CD34.js')), 'web/main-AB12CD34.js is missing: named by web/index.html'],
+    ['a page without its icon', () => fs.rmSync(path.join(work, 'web/icon.svg')), 'web/icon.svg is missing: named by web/index.html'],
+    ['no PDF worker', () => fs.rmSync(path.join(work, 'web/pdf.worker.mjs')), 'web/pdf.worker.mjs is missing: loaded by the PDF preview'],
+    ['no emoji index', () => fs.rmSync(path.join(work, 'web/emoji'), { recursive: true }), 'web/emoji/emoji-index.v2.json is missing'],
+    ['no Unicode index', () => fs.rmSync(path.join(work, 'web/unicode'), { recursive: true }), 'web/unicode/unicode-index.v1.json is missing'],
+    ['a font the style sheet names', () => fs.rmSync(path.join(work, 'web/fonts/a.woff2')), 'web/fonts/a.woff2 is missing: named by web/styles-AB12CD34.css'],
+    ['a picture a script names', () => fs.rmSync(path.join(work, 'web/images/a.webp')), 'web/images/a.webp is missing: named by web/main-AB12CD34.js'],
     ['no help pages', () => fs.rmSync(path.join(work, 'help'), { recursive: true }), 'help is missing'],
     ["a plugin without its main file", () => fs.rmSync(path.join(work, 'plugins/dist/qtap-plugin-x/index.js')), 'plugins/dist/qtap-plugin-x/index.js is missing'],
     ['an external that is not there', () => fs.rmSync(path.join(work, 'node_modules/fontkit'), { recursive: true }), 'node_modules/fontkit is missing'],

@@ -87,8 +87,28 @@ export const APP_FILES = [
 /**
  * The Angular app: where `ng build` leaves it in the repository, and where the
  * tree holds it (`findStaticRoot`, server/http/static.ts, looks in both).
+ * `requires` names the files the app asks for by a fixed address and cannot do
+ * its work without; `namedAssets` finds every other one in the build itself.
  */
-export const ANGULAR_APP = { built: 'dist/web', shipped: 'web' };
+export const ANGULAR_APP = {
+  built: 'dist/web',
+  shipped: 'web',
+  requires: [
+    { file: 'pdf.worker.mjs', readBy: 'the PDF preview (web/src/app/surfaces/library/file-preview-pdf.ts)' },
+    { file: 'emoji/emoji-index.v2.json', readBy: 'the emoji picker (lib/char-insert/profiles/emoji.ts)' },
+    { file: 'unicode/unicode-index.v1.json', readBy: 'the character picker (lib/char-insert/profiles/unicode.ts)' },
+  ],
+};
+
+/**
+ * The files a built script or style sheet names by an address from the site's
+ * root (`"/pdf.worker.mjs"`, `url(/fonts/Inter-Bold.woff2)`), without the
+ * leading slash: pictures, icons, fonts and data copied from `public/`, which
+ * the build does not rename and so does not check.
+ */
+export function namedAssets(source) {
+  return [...new Set([...source.matchAll(/["'`(]\/((?:[\w.-]+\/)*[\w.-]+\.[a-z][a-z0-9]{1,4})["'`)]/g)].map((match) => match[1]))];
+}
 
 /** The server and the job child, as `vite build --app` leaves them; at the same paths in the tree. */
 export const SERVER_BUNDLE = ['dist/server/main.mjs', 'dist/server/child-entry.mjs'];
