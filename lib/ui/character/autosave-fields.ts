@@ -1,8 +1,6 @@
 /**
  * The pure half of the character page's save model: the draft keys, their
- * labels, what may be sent, and how drafts become one PUT body. Moved as it
- * was from `components/characters/hooks/useCharacterAutosave.ts` (5.0 port,
- * L11), which re-exports it; shared by both UIs.
+ * labels, what may be sent, and how drafts become one PUT body.
  *
  * Draft keys are the PUT's own field names, except the physical description's
  * text fields, which are `physicalDescription.<field>`: that record is sent

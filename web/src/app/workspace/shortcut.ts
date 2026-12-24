@@ -14,12 +14,10 @@ export type { ShortcutHandler, ShortcutOptions } from '@/lib/keyboard/shortcut-l
 
 /**
  * Answer a document-level keyboard shortcut from the registry
- * (`lib/keyboard/shortcuts.ts`): the port of `useShortcut`
- * (`lib/keyboard/use-shortcut.ts`). The listener is `listenForShortcut`,
- * shared with React, so the rules are the same: `enabled` is asked at key
- * time, a key typed into a field is skipped unless the entry is `inFields`, a
- * key from inside a dialog is the dialog's, and `preventDefault` is called
- * unless the handler returns `false`.
+ * (`lib/keyboard/shortcuts.ts`). The listener is `listenForShortcut`, so the
+ * rules are the same: `enabled` is asked at key time, a key typed into a field
+ * is skipped unless the entry is `inFields`, a key from inside a dialog is the
+ * dialog's, and `preventDefault` is called unless the handler returns `false`.
  *
  * Call it in an injection context; the listener goes with the injector. A key
  * an element handles itself (the tab strip) calls `matchShortcut(event, id)`

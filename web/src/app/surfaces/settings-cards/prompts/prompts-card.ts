@@ -21,8 +21,7 @@ function formOf(template: PromptTemplate): PromptForm {
 
 /**
  * The Prompts card: the sample system prompts, and the operator's own to write,
- * copy and delete. The port of `PromptsTab`, `PromptList`, `PromptCard` and
- * `usePrompts` (`components/settings/prompts/`).
+ * copy and delete.
  */
 @Component({
   selector: 'qt-prompts-card',

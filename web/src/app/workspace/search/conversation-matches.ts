@@ -10,11 +10,9 @@ export { formatWhen };
 
 /**
  * The "This conversation" group of the search bar: matches inside the open
- * Salon chat, newest first. The port of `ConversationMatches`
- * (`components/search/conversation-matches.tsx`). Picking one scrolls the
- * transcript to it; it does not navigate, so these are not links. Each is an
- * option of the search box's listbox, reached with the arrow keys like any
- * other result.
+ * Salon chat, newest first. Picking one scrolls the transcript to it; it does
+ * not navigate, so these are not links. Each is an option of the search box's
+ * listbox, reached with the arrow keys like any other result.
  */
 @Component({
   selector: 'qt-conversation-matches',

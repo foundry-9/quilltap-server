@@ -2,7 +2,6 @@
  * Server-side Markdown Renderer Service
  *
  * Pre-renders markdown content to HTML on the server for simple messages.
- * Mirrors the client-side MessageContent.tsx logic to ensure visual consistency.
  *
  * Features:
  * - Markdown to HTML conversion with GFM support
@@ -47,7 +46,6 @@ export type { MarkdownRenderOptions };
 
 /**
  * Render markdown content to HTML with roleplay pattern support.
- * This mirrors the client-side MessageContent.tsx behavior.
  *
  * @param content - Raw markdown content
  * @param options - Rendering options including patterns and dialogue detection

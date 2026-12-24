@@ -1,7 +1,7 @@
 /**
- * URL protocol allowlist for rendered Markdown, shared by the server-side
- * HTML pipeline. Mirrors react-markdown's `defaultUrlTransform` (the client
- * rule) and additionally keeps `qtap://` document URIs, as the client does.
+ * URL protocol allowlist for rendered Markdown, shared by the server-side HTML
+ * pipeline. The rule is react-markdown's `defaultUrlTransform`, which the old
+ * UI drew with, and it additionally keeps `qtap://` document URIs.
  * Dependency-free so it loads under Jest.
  *
  * @module markdown/safe-urls
@@ -28,7 +28,7 @@ export function defaultUrlRule(value: string): string {
   return '';
 }
 
-/** The client's transform: `qtap://` URIs pass, everything else takes the default rule. */
+/** `qtap://` URIs pass, everything else takes the default rule. */
 export function safeUrl(value: string): string {
   return value.toLowerCase().startsWith('qtap://') ? value : defaultUrlRule(value);
 }

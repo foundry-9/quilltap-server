@@ -1,7 +1,6 @@
 /**
- * The passphrase rule both forms of the first-run key screen enforce:
- * optional, but confirmed and 8+ characters when given. Shared by React's
- * `/setup` page and the Angular app's (5.0 port).
+ * The passphrase rule both forms of the first-run key screen enforce: optional,
+ * but confirmed and 8+ characters when given.
  *
  * @module lib/ui/first-run/passphrase
  */

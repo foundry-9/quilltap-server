@@ -32,10 +32,10 @@ import { sanitizeClassName } from '@/lib/utils/css-class';
  * Splits HTML by tags and only applies patterns to text content (avoiding
  * corruption of HTML attributes that contain quotes), and skips content inside
  * <code>/<pre> blocks and KaTeX-rendered math. The actual match-walk is the
- * shared `tokenizeInline` core, so client and server can't diverge.
+ * shared `tokenizeInline` core.
  */
 export function applyRoleplayPatterns(html: string, compiledRules: CompiledRule[]): string {
-  // The template's unmarked-text class, applied (as on the client) only to text
+  // The template's unmarked-text class, applied only to text
   // sitting directly in a block element — never inside a span or other inline
   // element. Blocks a line rule claims shed it in applyLineScopedClasses.
   const unmarkedClassName = unmarkedClassFor(compiledRules);
@@ -99,7 +99,7 @@ export function applyRoleplayPatterns(html: string, compiledRules: CompiledRule[
   return processedParts.join('');
 }
 
-/** Blocks whose direct text the client styles as unmarked (see MessageContent). */
+/** Blocks whose direct text is styled as unmarked. */
 const UNMARKED_BLOCK_TAGS = new Set(['p', 'li', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 
 /** HTML void elements — they never close, so they never enter the stack. */
@@ -215,11 +215,10 @@ export function applyLineScopedClasses(html: string, compiledRules: CompiledRule
 /**
  * Wrap whole-block hidden WRAP delimiters in a styled inline span.
  *
- * The server counterpart of the client's wrap-block path in
- * `MessageContent.renderLineBlock`: if a block element's plain text is entirely a
- * single hidden-delimiter wrap (e.g. a `<p>` that is wholly `+narration+`), strip
- * the opening/closing delimiters from the block's inner HTML and wrap what's left
- * in `<span class="…">`. The markdown inside the wrap is already real HTML by now
+ * If a block element's plain text is entirely a single hidden-delimiter wrap
+ * (e.g. a `<p>` that is wholly `+narration+`), strip the opening/closing
+ * delimiters from the block's inner HTML and wrap what's left in
+ * `<span class="…">`. The markdown inside the wrap is already real HTML by now
  * (`+a <em>b</em> c+`), so wrapping preserves it — the inline tokenizer can't,
  * since it walks text runs between tags. The class lands on an inline span, never
  * the block, because the chat classes are `display: inline`. No-op when no

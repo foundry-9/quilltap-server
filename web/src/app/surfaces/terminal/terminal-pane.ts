@@ -11,10 +11,9 @@ import { injectTerminalSession } from './terminal-session';
 const CONFIRM_KILL_MS = 4_000;
 
 /**
- * Terminal Mode's pane: a header with maximize, hide and kill over the live
- * terminal. The port of `TerminalPane` (`app/salon/[id]/components/TerminalPane.tsx`).
- * The Salon draws it into the chat's terminal tab. Kill asks for a second
- * click; hiding leaves the shell running.
+ * Terminal Mode's pane: a header with maximize, hide and kill over the live terminal.
+ * The Salon draws it into the chat's terminal tab. Kill asks for a second click;
+ * hiding leaves the shell running.
  */
 @Component({
   selector: 'qt-terminal-pane',

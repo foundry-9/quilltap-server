@@ -5,7 +5,7 @@ import { InjectionToken, type Type } from '@angular/core';
  * each a chunk of its own. The component is created with the inputs named here
  * and is listened to for the outputs named here, and no others.
  *
- * | Part | React | Inputs | Outputs |
+ * | Part | The old React component | Inputs | Outputs |
  * |---|---|---|---|
  * | `stateEditor` | `StateEditorModal` | `entityType` (`'general'`) | `closed` |
  * | `enclaveEditor` | `EditEnclaveModal` | `chatId`, `currentTitle` | `closed`, `saved` |

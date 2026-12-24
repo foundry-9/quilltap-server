@@ -22,8 +22,7 @@ import { injectReachablePools } from './wearing-data';
 /**
  * One arriving character's row of "Arrives as": how it arrives, folded; and
  * unfolded, as themself, as before, or in a disguise within reach, with "The
- * company knows who it is". The port of `CharacterDisguiseRow`
- * (`components/disguises/disguise-selector.tsx`).
+ * company knows who it is".
  */
 @Component({
   selector: 'qt-disguise-selector-row',
@@ -153,9 +152,8 @@ export class DisguiseSelectorRow {
 }
 
 /**
- * "Arrives as": one row per arriving character, directly under Starting
- * Outfit in New Chat, Add Character and Merge From. The port of
- * `DisguiseSelector` (`components/disguises/disguise-selector.tsx`).
+ * "Arrives as": one row per arriving character, directly under Starting Outfit
+ * in New Chat, Add Character and Merge From.
  *
  * Each row opens on the server's mode (`defaultModes`): as themself, or, for a
  * continuation, a merge or a returning seat, as before, in the disguise the

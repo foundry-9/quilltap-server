@@ -4,8 +4,7 @@ import type { OutfitPreviewSlots } from '@/lib/chat/opening/narrator';
 import { WARDROBE_SLOT_META, WARDROBE_SLOT_TYPES } from '@/lib/schemas/wardrobe.types';
 
 /**
- * A decided outfit, slot by slot and read-only, for the Salon's Green Room:
- * the port of `OutfitSlotsPreview` (`components/wardrobe/OutfitSlotsPreview.tsx`).
+ * A decided outfit, slot by slot and read-only, for the Salon's Green Room.
  */
 @Component({
   selector: 'qt-outfit-slots-preview',

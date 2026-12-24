@@ -54,9 +54,7 @@ const CHARACTER_SAVE_FAILURE = 'The character could not be saved.';
 
 /**
  * The character page's save model: a control saves itself, a modal has a Save
- * button, nothing else does. The port of `useCharacterAutosave`
- * (`components/characters/hooks/useCharacterAutosave.ts`) over the same engine
- * (`lib/autosave/autosave-engine.ts`).
+ * button, nothing else does.
  *
  * One engine per page holds the drafts of the text and prose fields and sends
  * them as partial `PUT /api/v1/characters/[id]` bodies; the immediate controls

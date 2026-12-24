@@ -2,8 +2,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
 /**
  * A warning badge for something that requires an API key but has none
- * configured. The port of `MissingApiKeyBadge`
- * (`components/ui/MissingApiKeyBadge.tsx`).
+ * configured.
  *
  * Uses `qt-badge-warning` for the usual amber warning look. The host element
  * is the badge itself, so a class the caller writes on it (`class="ml-2"`)

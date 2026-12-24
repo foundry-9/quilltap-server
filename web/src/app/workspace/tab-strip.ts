@@ -17,8 +17,7 @@ import { Icon, type IconName } from '../ui/icon';
 /**
  * A pane's tab bar: tabs to click (the active one marked), a close cross, and
  * HTML5 drag to reorder within the strip or to bring a tab over from the other
- * pane. The port of `TabStrip` (`components/workspace/TabStrip.tsx`).
- * Splitting and joining by the centre drop zone is the host's.
+ * pane. Splitting and joining by the centre drop zone is the host's.
  *
  * Keyboard (the WAI-ARIA tabs pattern): only the active tab is a Tab stop;
  * arrows, Home and End move focus and select; `tab-strip.close` (Delete, or

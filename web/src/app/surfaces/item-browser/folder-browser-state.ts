@@ -1,10 +1,9 @@
 /**
  * The state every folder-of-items browser keeps (the wardrobe's, the
- * Inventory's, the Library's), stated once: where in the tree the browser is
- * (a tier, meaning the container's own items or one borrowed tier, and a
- * folder within it), select mode and its selection, the inline new-folder
- * draft, and what the view shows there (`lib/folder-browser/view`). The port
- * of `components/item-browser/useFolderBrowserState.ts`.
+ * Inventory's, the Library's), stated once: where in the tree the browser is (a
+ * tier, meaning the container's own items or one borrowed tier, and a folder
+ * within it), select mode and its selection, the inline new-folder draft, and
+ * what the view shows there (`lib/folder-browser/view`).
  *
  * Each piece of view state remembers the container (or view) it was set in
  * and reads as its starting value anywhere else, so a new container opens at
@@ -229,7 +228,7 @@ export interface ItemFolderHandlers {
   deleteFolder: (path: string) => Promise<void>;
 }
 
-/** New folder / Rename / Delete: the port of `useItemFolderHandlers`. Call it in an injection context. */
+/** New folder / Rename / Delete. Call it in an injection context. */
 export function itemFolderHandlers<T extends BrowserItem>(options: ItemFolderHandlersOptions<T>): ItemFolderHandlers {
   const { state, wording, confirm, describeError } = options;
   const toasts = inject(ToastService);

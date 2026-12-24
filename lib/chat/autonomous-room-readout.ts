@@ -2,9 +2,7 @@
  * What an autonomous room's toolbar badge reads: its abbreviated label, the
  * one budget-remaining readout and the tooltip.
  *
- * Moved from `components/layout/autonomous-room-badges.tsx` (5.0 port, A6), so
- * the React badges and the Angular ones (`web/src/app/workspace/autonomous-room-badges.ts`)
- * run the same code. Client-safe: imports nothing but a type.
+ * Client-safe: imports nothing but a type.
  *
  * @module lib/chat/autonomous-room-readout
  */

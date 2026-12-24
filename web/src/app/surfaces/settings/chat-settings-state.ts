@@ -16,11 +16,10 @@ export interface SettingsProfileRow {
 
 /**
  * What the page and its cards read of the chat-settings row and the three
- * profile lists: the reading half of React's `ChatSettingsProvider` and
- * `useChatSettings` (`components/settings/chat-settings/`), provided once by
- * the Settings page. The setters belong to the cards (lane L23), which write
- * through `injectChatSettingsMutation`; every reader sees a write at once,
- * because all of this is the shared cache.
+ * profile lists: the reading half, provided once by the Settings page. The
+ * setters belong to the cards (lane L23), which write through
+ * `injectChatSettingsMutation`; every reader sees a write at once, because all
+ * of this is the shared cache.
  *
  * A card that shows the row draws itself inside `qt-with-chat-settings`,
  * which holds the loading and failed branches.

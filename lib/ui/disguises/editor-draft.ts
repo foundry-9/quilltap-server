@@ -1,7 +1,6 @@
 /**
  * The disguise editor's draft: the fields as they are typed, the checks a save
- * makes, and the body it sends. Shared by the React and the Angular Disguises.
- * Client-safe: pure.
+ * makes, and the body it sends. Client-safe: pure.
  *
  * @module lib/ui/disguises/editor-draft
  */

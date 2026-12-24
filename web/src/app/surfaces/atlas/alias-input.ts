@@ -5,12 +5,11 @@ import { ATLAS_MAX_ALIASES } from '@/lib/schemas/atlas.types';
 
 /**
  * The alias field, a token input. Typing a word and pressing Enter or a comma
- * adds it as an alias; Backspace in an empty field takes the last one off;
- * each alias carries its own remove button. Pasting `lander, car` adds both.
- * A word already present (any case) is not added twice, and neither is the
- * entry's own name. Leaving the field adds what was typed, so nothing is lost
- * to a click on Save. The port of `AtlasAliasInput`
- * (`components/atlas/atlas-alias-input.tsx`).
+ * adds it as an alias; Backspace in an empty field takes the last one off; each
+ * alias carries its own remove button. Pasting `lander, car` adds both. A word
+ * already present (any case) is not added twice, and neither is the entry's own
+ * name. Leaving the field adds what was typed, so nothing is lost to a click on
+ * Save.
  *
  * The disguise editor (L16) uses it too, with its own hint, placeholder and
  * limit.

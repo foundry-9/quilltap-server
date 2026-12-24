@@ -1,8 +1,7 @@
 /**
  * The tool settings dialogs' model: the tools a chat or a project may switch
  * off, in their groups, the patterns that switch a whole group off, and why a
- * tool that is on was left out of the last turn. Pure; both UIs' dialogs draw
- * from it (5.0 port).
+ * tool that is on was left out of the last turn. Pure.
  *
  * @module lib/ui/tool-settings
  */

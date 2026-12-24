@@ -1,8 +1,8 @@
 import { Directive, ElementRef, type OnDestroy, afterEveryRender, afterRenderEffect, booleanAttribute, inject, input, output, signal } from '@angular/core';
 
 /**
- * Fields that show what is stored, not what was last pressed: React's
- * controlled inputs, for the settings cards.
+ * Fields that show what is stored, not what was last pressed, for the settings
+ * cards.
  *
  * A setting is saved the moment its control changes, and a save the server
  * refuses is rolled back. The browser moves the control without Angular's
@@ -33,9 +33,9 @@ export class CheckedInput {
 }
 
 /**
- * A text field, a number field, a textarea or a select:
- * `<input type="text" [qtValue]="draft()" (qtValueChange)="draft.set($event)" />`.
- * A select whose value is none of its options shows its first, as React's does.
+ * A text field, a number field, a textarea or a select: `<input type="text"
+ * [qtValue]="draft()" (qtValueChange)="draft.set($event)" />`. A select whose
+ * value is none of its options shows its first.
  */
 @Directive({
   selector: 'input[qtValue], textarea[qtValue], select[qtValue]',

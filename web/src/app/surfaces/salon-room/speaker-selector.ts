@@ -8,7 +8,7 @@ import { Icon } from '../../ui/icon';
 import { SalonSession } from '../salon/salon-session';
 import { RoomSeats } from './room-seats';
 
-/** Which of the operator's characters the next line is spoken by, over the composer when they play several. The port of `SpeakerSelector`. */
+/** Which of the operator's characters the next line is spoken by, over the composer when they play several. */
 @Component({
   selector: 'qt-speaker-selector',
   changeDetection: ChangeDetectionStrategy.OnPush,

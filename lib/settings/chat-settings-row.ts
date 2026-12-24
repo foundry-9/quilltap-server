@@ -1,9 +1,7 @@
 /**
  * The chat-settings row (`/api/v1/settings/chat`): its shape, its one request
- * and its cache read, shared by React's `useChatSettingsQuery` /
- * `useChatSettingsMutation` (`hooks/`) and the Angular app's
- * `injectChatSettings` / `injectChatSettingsMutation`
- * (`web/src/app/data/chat-settings.ts`).
+ * and its cache read, used by the app's `injectChatSettings` /
+ * `injectChatSettingsMutation` (`web/src/app/data/chat-settings.ts`).
  *
  * The nested shapes are the server's (`lib/schemas/settings.types.ts`), so the
  * client cannot drift from what the server stores. Nested objects are sent

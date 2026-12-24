@@ -6,9 +6,8 @@ import { SystemPromptsEditor } from '../prompts/system-prompts-editor';
 import { SubpromptsSection } from '../subprompts/subprompts-section';
 
 /**
- * Prompts, *What are they told, and what stage are they on?*: the named
- * system prompts, the subprompts and the scenarios. The port of
- * `PromptsSection` (`app/aurora/[id]/sections/PromptsSection.tsx`).
+ * Prompts, *What are they told, and what stage are they on?*: the named system
+ * prompts, the subprompts and the scenarios.
  */
 @Component({
   selector: 'qt-character-prompts-section',

@@ -5,8 +5,8 @@
  * - `API` is every resource's routes merged; `API['/api/v1/tags/[id]'].PUT` is
  *   the verb's entry. The dispatch primitives (`lib/api/middleware/actions.ts`)
  *   take it, so a handler table that disagrees with it does not compile.
- * - `matchRoute(pathname)` finds the route a URL belongs to, in Next.js's order
- *   (a static segment before `[param]` before `[...rest]`).
+ * - `matchRoute(pathname)` finds the route a URL belongs to, the most specific
+ *   first (a static segment before `[param]` before `[...rest]`).
  * - `checkDeclaredAction` (`./check.ts`, imported from there) is the 400 the request wrappers give an
  *   undeclared action, before any handler runs.
  *

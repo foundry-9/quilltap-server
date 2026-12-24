@@ -4,10 +4,9 @@ import { atlasOriginLabel } from '@/lib/atlas/container';
 import type { AtlasOverlap } from '@/lib/schemas/atlas.types';
 
 /**
- * The overlap notices for the terms on the page: a term another reachable
- * entry also answers to, and a term that is a character's name or alias. The
- * port of `OverlapNotices` (`components/atlas/atlas-entry-editor.tsx`). Leave
- * it out of the template when there are none.
+ * The overlap notices for the terms on the page: a term another reachable entry
+ * also answers to, and a term that is a character's name or alias. Leave it out
+ * of the template when there are none.
  */
 @Component({
   selector: 'qt-atlas-overlap-notices',

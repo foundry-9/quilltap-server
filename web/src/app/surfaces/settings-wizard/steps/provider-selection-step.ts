@@ -17,8 +17,7 @@ const CAPABILITY_LABELS: ReadonlyArray<readonly [keyof ProviderInfo['capabilitie
 ];
 
 /**
- * Step 1: one card per provider, any number of them ticked. The port of
- * `components/setup-wizard/steps/ProviderSelectionStep.tsx`.
+ * Step 1: one card per provider, any number of them ticked.
  */
 @Component({
   selector: 'qt-provider-selection-step',

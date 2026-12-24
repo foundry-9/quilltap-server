@@ -5,8 +5,7 @@ import { failureCopy, kindCopy } from '@/lib/ui/profiles/lora-copy';
 
 /**
  * The read-out for a queried LoRA source: what HuggingFace declares about a
- * repository, with no judgement on whether it will work here. The port of
- * `LoraQueryResult` (`components/image-profiles/LoraQueryResult.tsx`).
+ * repository, with no judgement on whether it will work here.
  *
  * The one thing it offers to do is fill in the trigger phrase, since
  * `instance_prompt` is exactly that field. It never touches the Source field.

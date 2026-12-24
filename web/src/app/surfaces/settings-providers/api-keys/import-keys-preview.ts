@@ -4,8 +4,7 @@ import type { ImportKeyPreview } from '@/lib/ui/api-keys';
 
 /**
  * The keys an export file holds, by label, provider and masked preview, before
- * they are imported: the port of `ImportKeysPreview`
- * (`components/settings/api-keys/ImportKeysPreview.tsx`).
+ * they are imported.
  */
 @Component({
   selector: 'qt-import-keys-preview',

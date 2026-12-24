@@ -6,8 +6,7 @@ import { windowContainer } from '../ui/dialog-layer';
 const KEY_STEP = 0.02;
 
 /**
- * The draggable divider between the two panes: the port of `WorkspaceDivider`
- * (`components/workspace/WorkspaceDivider.tsx`). Dragging sets the left pane's
+ * The draggable divider between the two panes. Dragging sets the left pane's
  * share of the width; arrow keys nudge it; a double click, Enter or Home asks
  * for an even split. The reducer clamps the ratio (`SET_SPLIT_RATIO`).
  */
@@ -35,7 +34,7 @@ export class WorkspaceDivider {
   readonly ratio = input.required<number>();
   readonly ratioChange = output<number>();
   // The even split, asked for by a double click, Enter or Home.
-  // eslint-disable-next-line @angular-eslint/no-output-native -- React's `onReset`; this host is no form
+  // eslint-disable-next-line @angular-eslint/no-output-native -- this host is no form
   readonly reset = output<void>();
 
   protected readonly percent = computed(() => Math.round(this.ratio() * 100));

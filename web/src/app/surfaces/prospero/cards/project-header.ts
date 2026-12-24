@@ -8,8 +8,7 @@ import { Icon } from '../../../ui/icon';
 
 /**
  * The head of a project's page: the way back, the glyph, the name and the
- * description, New Chat, and the form that edits them. The port of
- * `ProjectDetailHeader` (`app/prospero/[id]/components/ProjectDetailHeader.tsx`).
+ * description, New Chat, and the form that edits them.
  */
 @Component({
   selector: 'qt-project-header',

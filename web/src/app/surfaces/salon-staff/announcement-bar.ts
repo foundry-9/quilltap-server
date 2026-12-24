@@ -19,7 +19,7 @@ import { SalonSession } from '../salon/salon-session';
 /**
  * What every bar of a Staff announcement says, folded or open: a dot for its
  * weight (or a roll's outcome), who sends it, its kind, whom it is whispered
- * to, and when. The port of `AnnouncementBarContents`.
+ * to, and when.
  */
 @Component({
   selector: 'qt-announcement-bar-contents',

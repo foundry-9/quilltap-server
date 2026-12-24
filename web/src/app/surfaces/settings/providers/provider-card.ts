@@ -41,8 +41,7 @@ export type SettingsProviderGroup = ProviderGroup<ApiKeyListRow, ProviderProfile
 export type ProviderProfileEntry = SettingsProviderGroup['profiles'][number];
 
 /**
- * One provider: its keys, and every profile that uses it. The port of
- * `ProviderCard` (`components/settings/cards/providers-by-provider.tsx`).
+ * One provider: its keys, and every profile that uses it.
  *
  * Folded until it is opened or `focused` (an attention chip's target), which
  * also scrolls to it. A key's own card and the Add menu are handed in

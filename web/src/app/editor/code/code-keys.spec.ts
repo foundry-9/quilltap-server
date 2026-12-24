@@ -1,10 +1,9 @@
 /**
- * Brace indentation (Calliope Live Spec I, decision 1): what Enter inserts
- * and when a typed closing brace steps out, in JSON and CSS, with tabs and
- * with spaces. Which braces are structure is read from the highlighter's own
- * tokens, so these run against real Prism through the Angular tokenizer: the
- * cases of React's `__tests__/unit/components/code-editor/brace-indent.test.ts`,
- * with the same answers.
+ * Brace indentation (Calliope Live Spec I, decision 1): what Enter inserts and
+ * when a typed closing brace steps out, in JSON and CSS, with tabs and with
+ * spaces. Which braces are structure is read from the highlighter's own tokens,
+ * so these run against real Prism through the editor's tokenizer: the cases of
+ * the old React editor's test, with the same answers.
  */
 
 import { applyEdits, planCloseBracket, planEnter, type TokenTypeAt } from '@/lib/editor/code-text'

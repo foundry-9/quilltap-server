@@ -6,10 +6,8 @@ import { MarkdownField } from '../../../ui/markdown-field';
 import { StateEditor } from '../../salon-tools/state-editor';
 
 /**
- * The project's standing instructions, saved with a button, and the way to
- * its state: the port of `SettingsCard`
- * (`app/prospero/[id]/components/SettingsCard.tsx`). It spans the grid, so the
- * editor has room.
+ * The project's standing instructions, saved with a button, and the way to its
+ * state. It spans the grid, so the editor has room.
  */
 @Component({
   selector: 'qt-project-settings-card',

@@ -20,19 +20,16 @@ import { interceptWorkspaceLinks } from './workspace-link-interceptor';
 import { WorkspaceService } from './workspace.service';
 
 /**
- * The app's shell at `/workspace`: the rail, the page toolbar, the two-pane
- * tab host and the footer. The port of `AppLayout`
- * (`components/layout/app-layout.tsx`) with the workspace page
- * (`app/workspace/page.tsx`) and its providers
- * (`components/workspace/WorkspaceProviders.tsx`) folded in: the Angular app
- * has one page, so the layout and the page are one component.
+ * The app's shell at `/workspace`: the rail, the page toolbar, the two-pane tab
+ * host and the footer. The app has one page, so the layout and the page are one
+ * component.
  *
- * What React mounts as providers above the workspace is mounted here: the
- * rail's state and the drawer (provided), the address's reader and writer,
- * the link interceptor, dead-tab closing, the app-height keeper, the content
- * width and the desktop shell's dictionary feed. What belongs to
- * the surfaces (the New Chat dialog, the help chat, Brahma, the document
- * picker) arrives through the doors in `doors.ts`.
+ * What the whole workspace needs is mounted here: the rail's state and the
+ * drawer (provided), the address's reader and writer, the link interceptor,
+ * dead-tab closing, the app-height keeper, the content width and the desktop
+ * shell's dictionary feed. What belongs to the surfaces (the New Chat dialog,
+ * the help chat, Brahma, the document picker) arrives through the doors in
+ * `doors.ts`.
  *
  * The start-up gate (`qt-startup-gate`, phase A5's) stands outside the
  * router's outlet at the app's root, so this component is not created until

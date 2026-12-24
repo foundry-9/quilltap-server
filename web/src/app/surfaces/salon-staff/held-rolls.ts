@@ -9,10 +9,9 @@ import { SalonSession } from '../salon/salon-session';
 import { HeldRollDialog } from './held-roll-dialog';
 
 /**
- * The rolls Pascal holds for the operator's word, one at a time and the
- * oldest first: the port of `CustomToolInterventionDialog`. A hold is the
- * server's and not the stream's, so a reload, or a second window, finds it
- * waiting still.
+ * The rolls Pascal holds for the operator's word, one at a time and the oldest
+ * first. A hold is the server's and not the stream's, so a reload, or a second
+ * window, finds it waiting still.
  */
 @Component({
   selector: 'qt-held-rolls',

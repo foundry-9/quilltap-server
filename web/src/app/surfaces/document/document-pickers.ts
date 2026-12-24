@@ -11,9 +11,8 @@ class DocumentPickerDialog extends ItemDialog<DocumentPickerRequest> {
 }
 
 /**
- * The rail's Open Document: the chat-less picker, over every store
- * (`StandaloneDocumentPicker`, `components/layout/left-sidebar/sidebar-footer.tsx`).
- * It is the shell's `DocumentPickerDoor`; `app.config.ts` provides it as that.
+ * The rail's Open Document: the chat-less picker, over every store. It is the
+ * shell's `DocumentPickerDoor`; `app.config.ts` provides it as that.
  */
 @Injectable({ providedIn: 'root' })
 export class DocumentPickers implements DocumentPickerDoor {

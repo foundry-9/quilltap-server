@@ -19,7 +19,7 @@ const ROLES = [
   { value: 'both', label: 'All messages' },
 ] as const;
 
-/** Gives one participant's lines to another, all at once; the memories taken from them go. The port of `BulkCharacterReplaceModal`. */
+/** Gives one participant's lines to another, all at once; the memories taken from them go. */
 @Component({
   selector: 'qt-bulk-replace-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,

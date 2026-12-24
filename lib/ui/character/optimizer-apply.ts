@@ -1,8 +1,5 @@
 /**
- * Writing the refinements an operator accepted to the character. Moved from
- * `applyChanges` in
- * `components/characters/optimizer/hooks/useCharacterOptimizer.ts` (5.0 port,
- * L12); shared by both UIs.
+ * Writing the refinements an operator accepted to the character.
  */
 
 import { applyCharacterFieldUpdates } from '@/lib/ui/character/apply-field-updates';

@@ -2,9 +2,9 @@ import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, TemplateRef, contentChild, input, signal } from '@angular/core';
 
 /**
- * Flagged words, blurred or folded away until a person asks for them: the
- * port of `DangerContentWrapper`. The words are its `<ng-template>`: in the page
- * but unreadable while blurred, and not drawn at all while folded.
+ * Flagged words, blurred or folded away until a person asks for them. The words
+ * are its `<ng-template>`: in the page but unreadable while blurred, and not
+ * drawn at all while folded.
  */
 @Component({
   selector: 'qt-danger-cover',

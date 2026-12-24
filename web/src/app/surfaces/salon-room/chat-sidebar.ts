@@ -45,8 +45,8 @@ function clampWidth(width: number): number {
 }
 
 /**
- * The drawer at the chat's side: the port of `ChatSidebar`. One of its sections
- * is open at a time. Folded, it is a strip of faces ({@link SeatStrip}).
+ * The drawer at the chat's side. One of its sections is open at a time. Folded,
+ * it is a strip of faces ({@link SeatStrip}).
  *
  * In a narrow pane it would starve the chat, so it starts folded and opens
  * over the chat, until a press outside or Escape. In a narrow window it has no

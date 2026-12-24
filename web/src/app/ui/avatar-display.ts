@@ -7,9 +7,7 @@ import { injectChatSettings, injectChatSettingsMutation } from '../data/chat-set
 import { injectInstanceReady } from '../data/instance-ready';
 
 /**
- * The avatar display style (circular or rectangular) for the whole app: the
- * port of `AvatarDisplayProvider` (`components/providers/avatar-display-provider.tsx`)
- * and `useAvatarDisplay` (`hooks/useAvatarDisplay.ts`).
+ * The avatar display style (circular or rectangular) for the whole app.
  *
  * The style is read off the shared chat-settings row (`injectChatSettings`)
  * and written through `injectChatSettingsMutation`. Because it lives in the
@@ -17,8 +15,7 @@ import { injectInstanceReady } from '../data/instance-ready';
  * settings card) redraws every avatar at once; there is no private copy to
  * keep in step.
  *
- * One for the app, as React mounts one provider at the root. Read it with
- * {@link injectAvatarDisplay}.
+ * One for the app. Read it with {@link injectAvatarDisplay}.
  */
 @Injectable({ providedIn: 'root' })
 export class AvatarDisplay {

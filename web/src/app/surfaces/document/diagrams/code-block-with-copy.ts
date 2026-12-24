@@ -6,10 +6,8 @@ import { copyToClipboard } from '../../../ui/copy-to-clipboard';
 import type { ColouredPiece } from '../../library/highlight-source';
 
 /**
- * A fenced block as code, coloured, with a copy button: the port of
- * `CodeBlockWithCopy` (`components/chat/CodeBlockWithCopy.tsx`). The colours
- * and the box are One Dark's, whatever the theme, as React's highlighter
- * writes them inline.
+ * A fenced block as code, coloured, with a copy button. The colours and the box
+ * are One Dark's, whatever the theme, written inline.
  *
  * The grammars are fetched the first time a block needs them; the plain text
  * stands until then.

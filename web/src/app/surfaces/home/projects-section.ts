@@ -5,10 +5,9 @@ import type { HomepageProject } from '@/lib/services/home-data.types';
 import { ProjectItem } from './project-item';
 
 /**
- * The projects shelf: one tile per project, as many rows as it takes. The port
- * of `ProjectsSection` (`components/homepage/ProjectsSection.tsx`). A
- * household with no projects gets no shelf at all rather than an empty one:
- * New Project lives among the quick actions.
+ * The projects shelf: one tile per project, as many rows as it takes. A
+ * household with no projects gets no shelf at all rather than an empty one: New
+ * Project lives among the quick actions.
  */
 @Component({
   selector: 'qt-home-projects',

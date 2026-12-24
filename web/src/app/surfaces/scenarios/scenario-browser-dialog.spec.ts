@@ -97,7 +97,7 @@ describe('ScenarioBrowserDialog', () => {
     await show();
     rows()[1].click();
     await until(fixture, () => expect(preview()?.querySelector('strong')?.textContent).toBe('round'));
-    // As a bare <ReactMarkdown> draws it: raw HTML is text, and speech is not coloured.
+    // As plain Markdown is drawn: raw HTML is text, and speech is not coloured.
     expect(preview()!.textContent).toContain('"Hush," <b>said</b> nobody.');
     expect(preview()!.querySelector('span, b')).toBeNull();
     expect(rows()[1].getAttribute('aria-selected')).toBe('true');

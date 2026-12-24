@@ -3,10 +3,9 @@ import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, injec
 import { DIAGRAM_FILE_DRAWER } from './doors';
 
 /**
- * A diagram file (`.svg`, `.mmd`, `.dot`) read-only: the port of
- * `DiagramFileView` (`components/files/FilePreview/DiagramFileView.tsx`). The
- * drawing is `DIAGRAM_FILE_DRAWER`'s (`surfaces/document/diagrams/`), in the
- * Clean style: a file has no authoring character to take a style from.
+ * A diagram file (`.svg`, `.mmd`, `.dot`) read-only. The drawing is
+ * `DIAGRAM_FILE_DRAWER`'s (`surfaces/document/diagrams/`), in the Clean style:
+ * a file has no authoring character to take a style from.
  */
 @Component({
   selector: 'qt-diagram-file-view',

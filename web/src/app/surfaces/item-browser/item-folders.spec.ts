@@ -8,7 +8,6 @@ import { queryKeys } from '@/lib/query/keys';
 import { configureQueryTestBed, createTestQueryClient, inContext, jsonResponse, routedFetch, type RouteAnswer } from '../../testing/query-harness';
 import { injectItemFolderMutations, injectItemFolders } from './item-folders';
 
-// Mirrors `__tests__/unit/lib/hooks/use-item-folders.test.tsx`.
 
 const GENERAL = { scope: 'general', id: null } as const;
 let queryClient: QueryClient;

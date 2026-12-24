@@ -14,8 +14,7 @@ import { LOG_TABS, LogDetails, type LogTab } from './log-details';
 
 /**
  * One model call in the Inspector: a line that opens to its request, response
- * and usage. The port of `LLMInspectorEntry`
- * (`components/chat/LLMInspectorEntry.tsx`).
+ * and usage.
  */
 @Component({
   selector: 'qt-llm-inspector-entry',

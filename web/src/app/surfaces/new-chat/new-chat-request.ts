@@ -4,7 +4,7 @@ import type { ConciergeState } from '@/lib/concierge/chat-override';
 import type { TimestampConfig } from '@/lib/schemas/settings.types';
 import type { NewChatOptions as NewChatFormOptions } from '@/lib/ui/new-chat/new-chat-form';
 
-/** What the New Chat dialog may be opened with: React's `NewChatModalOptions` (`components/providers/new-chat-provider.tsx`). */
+/** What the New Chat dialog may be opened with. */
 export interface NewChatDialogOptions {
   /** The character to start with. */
   characterId?: string;

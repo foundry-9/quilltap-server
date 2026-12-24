@@ -37,12 +37,10 @@ export interface ProjectDetailState {
 }
 
 /**
- * One project's record, the page's two drafts of it, and its writes: the port
- * of `useProjectDetail` (`app/prospero/[id]/hooks/useProjectDetail.ts`). The
- * header and the instructions are separate drafts and each saves only its own
- * fields; a refetch (a switch back to the tab, a roster change, a realtime
- * hint) never overwrites a draft that was edited (#170). Every write says how
- * it went.
+ * One project's record, the page's two drafts of it, and its writes. The header
+ * and the instructions are separate drafts and each saves only its own fields;
+ * a refetch (a switch back to the tab, a roster change, a realtime hint) never
+ * overwrites a draft that was edited (#170). Every write says how it went.
  */
 export function injectProjectDetail(projectId: () => string): ProjectDetailState {
   const queryClient = inject(QueryClient);

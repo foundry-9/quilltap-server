@@ -41,7 +41,7 @@ describe('qt-version-guard-gate', () => {
     expect(text).toContain(
       'This edition of Quilltap (v5.0.0) finds itself rather outpaced by progress. The database has already been attended to by a more advanced version (v5.2.1), and permitting this older model to tinker with the works would be, to put it delicately, catastrophic.',
     );
-    // The warning sign React writes as the entities `&#x26A0;&#xFE0F;`.
+    // The warning sign, `&#x26A0;&#xFE0F;`.
     expect(text).toContain('\u26A0\uFE0F');
     expect(text).toContain('Running version: 5.0.0');
     expect(text).toContain('Database version: 5.2.1');

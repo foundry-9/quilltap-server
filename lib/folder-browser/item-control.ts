@@ -1,7 +1,7 @@
 /**
- * The words of the tiered control dialogs (the Wardrobe's, the Inventory's,
- * the Atlas's, Disguises') and the display name of the container one is
- * browsing. Shared by the React and the Angular dialogs. Client-safe: pure.
+ * The words of the tiered control dialogs (the Wardrobe's, the Inventory's, the
+ * Atlas's, Disguises') and the display name of the container one is browsing.
+ * Client-safe: pure.
  *
  * @module lib/folder-browser/item-control
  */

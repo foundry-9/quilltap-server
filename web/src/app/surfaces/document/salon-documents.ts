@@ -24,10 +24,10 @@ const DOCUMENT_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Document Mode in a chat: what `SalonView` does with `useDocumentMode`. The
- * Salon's view provides `ChatDocuments` and mounts this once its chat is read.
- * It ties the documents to the chat, follows what a character does to them,
- * answers their keys, and draws them in their tabs.
+ * Document Mode in a chat, as the Salon uses it. The Salon's view provides
+ * `ChatDocuments` and mounts this once its chat is read. It ties the documents
+ * to the chat, follows what a character does to them, answers their keys, and
+ * draws them in their tabs.
  */
 @Component({
   selector: 'qt-salon-documents',

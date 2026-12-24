@@ -10,11 +10,11 @@ import { ConsoleEngines } from './console-engines';
 import { FloatingConsoleState } from './floating-console-state';
 
 /**
- * The floating Console and its button, on the window: what `AppLayout` mounts
- * beside the workspace (`components/layout/app-layout.tsx`). It is the shell's
- * `BrahmaConsoleDoor` (`app.config.ts`), made when the shell first asks for
- * the door, so the button comes with the workspace and never stands on the
- * unlock or set-up pages. The dialog's code is fetched the first time it opens.
+ * The floating Console and its button, on the window, beside the workspace. It
+ * is the shell's `BrahmaConsoleDoor` (`app.config.ts`), made when the shell
+ * first asks for the door, so the button comes with the workspace and never
+ * stands on the unlock or set-up pages. The dialog's code is fetched the first
+ * time it opens.
  */
 @Injectable({ providedIn: 'root' })
 export class FloatingConsole implements BrahmaConsoleDoor {

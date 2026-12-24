@@ -17,19 +17,16 @@ const COMMISSIONED_MS = 1500;
 
 /**
  * "Refine from Memories & Instructions": the character optimizer, from
- * preflight through progress and review to applying what was accepted. The
- * port of `CharacterOptimizerModal`
- * (`components/characters/optimizer/CharacterOptimizerModal.tsx`). Nothing
+ * preflight through progress and review to applying what was accepted. Nothing
  * reaches the character until the operator has accepted it and pressed Apply.
  *
  * `applied` says something may have been written, so the page reads itself
  * again: after a full success, and also when the dialog is closed after a try
  * that landed only in part.
  *
- * What differs from React on purpose is in `v5-0-cutover.md` §9, L12:
- * closing asks before it throws away instructions or a review; a failed run
- * offers the way back to them; and a dossier written to the vault is
- * announced, where React goes on to the review.
+ * Closing asks before it throws away instructions or a review; a failed run
+ * offers the way back to them; and a dossier written to the vault is announced
+ * (`v5-0-cutover.md` §9, L12).
  */
 @Component({
   selector: 'qt-character-optimizer-modal',

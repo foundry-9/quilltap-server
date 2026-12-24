@@ -22,9 +22,8 @@ import { WordSelect } from './word-select';
 const SAMPLE_LINE = 'The butler, unflappable, set down the quill and tapped twice.';
 
 /**
- * An ordered list of families, chosen from the draft's fonts, the system
- * stacks or typed in, with a sample. The port of `FontFamilyControl`
- * (`components/theme-editor/controls.tsx`).
+ * An ordered list of families, chosen from the draft's fonts, the system stacks
+ * or typed in, with a sample.
  */
 @Component({
   selector: 'qt-font-family-control',
@@ -136,8 +135,8 @@ const WEIGHT_NAMES: Readonly<Record<number, string>> = {
 };
 
 /**
- * A select of the named and numeric weights, marking those the draft's font
- * in force declares. The port of `FontWeightControl`.
+ * A select of the named and numeric weights, marking those the draft's font in
+ * force declares.
  */
 @Component({
   selector: 'qt-font-weight-control',

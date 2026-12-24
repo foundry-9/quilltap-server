@@ -1,4 +1,4 @@
-/** The toolbar's buttons over the source view. The counterpart of `FormattingToolbar.test.tsx`; over the rich editor, `markdown-field.spec.ts`. */
+/** The toolbar's buttons over the source view. Over the rich editor, `markdown-field.spec.ts`. */
 
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';

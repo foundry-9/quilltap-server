@@ -13,9 +13,8 @@ import { ToolSettingsDialog } from './tool-settings-dialog';
 
 /**
  * Which tools this chat offers its characters, opened by name:
- * `SalonDialogs.open('tool-settings')`. The port of `ChatToolSettingsModal`
- * (`components/chat/ChatToolSettingsModal.tsx`). A tool the last turn's model
- * had no room for says so.
+ * `SalonDialogs.open('tool-settings')`. A tool the last turn's model had no
+ * room for says so.
  */
 @Component({
   selector: 'qt-chat-tool-settings',

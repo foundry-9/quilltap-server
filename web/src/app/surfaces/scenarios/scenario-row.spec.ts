@@ -5,7 +5,7 @@ import { clearBody, mount, settle } from '../../testing/dom';
 import { ScenarioRow } from './scenario-row';
 import { button, scenario } from './testing';
 
-// Mirrors `components/scenarios/__tests__/ScenarioRow.test.tsx`; the menu's own keys are `item-action-menu.spec.ts`'s.
+// The menu's own keys are `item-action-menu.spec.ts`'s.
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,

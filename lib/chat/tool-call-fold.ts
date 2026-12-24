@@ -1,8 +1,8 @@
 /**
  * Folding tool-call frames into a list of tool calls — the one rule for what a
  * `toolsDetected` / `toolResult` pair means, shared by every reader of an agent
- * frame stream: the browser hooks (`components/agent-stream/`) and the server's
- * agent-run registry (`lib/agent-runs/registry.ts`).
+ * frame stream: the browser hooks and the server's agent-run registry
+ * (`lib/agent-runs/registry.ts`).
  *
  * Pure and client-safe: types and one function.
  *

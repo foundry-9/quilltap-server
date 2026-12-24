@@ -13,9 +13,8 @@ import {
  * A confirmation popover for a delete, hung from the caller's relatively
  * positioned parent: the inline form of a destructive confirmation (the dialog
  * form is the dialog service's `confirm` with `tone: 'danger'`, or
- * `qt-destructive-actions`). The port of `DeleteConfirmPopover`
- * (`components/ui/DeleteConfirmPopover.tsx`). A quiet toggle opens it, and its
- * red button names what goes ("Delete profile").
+ * `qt-destructive-actions`). A quiet toggle opens it, and its red button names
+ * what goes ("Delete profile").
  *
  * A small alert dialog: Cancel takes focus on open, Escape closes it, and
  * focus returns to whatever held it before (the toggle).

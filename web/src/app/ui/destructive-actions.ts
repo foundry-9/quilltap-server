@@ -1,13 +1,11 @@
 import { ChangeDetectionStrategy, Component, ElementRef, afterNextRender, input, output, viewChild } from '@angular/core';
 
 /**
- * The footer of every destructive confirmation: Cancel, focused when the
- * dialog opens, and a red button that names what it does ("Delete chat",
- * "Discard changes"). The port of `DestructiveActions`
- * (`components/ui/DestructiveActions.tsx`). The alert dialog draws it for a
- * confirmation with `tone: 'danger'`, and the bespoke delete dialogs draw it
- * in their own `qt-modal` footers, so every "this click deletes" looks and
- * behaves alike.
+ * The footer of every destructive confirmation: Cancel, focused when the dialog
+ * opens, and a red button that names what it does ("Delete chat", "Discard
+ * changes"). The alert dialog draws it for a confirmation with
+ * `tone: 'danger'`, and the bespoke delete dialogs draw it in their own
+ * `qt-modal` footers, so every "this click deletes" looks and behaves alike.
  *
  * The verb is plain; the dialog's body text carries the house voice.
  */
@@ -67,7 +65,7 @@ export class DestructiveActions {
   private readonly cancel = viewChild<ElementRef<HTMLButtonElement>>('cancel');
 
   constructor() {
-    // React's autoFocus: once, when the footer is first drawn. A footer that
+    // Takes the focus once, when the footer is first drawn. A footer that
     // arrives in a dialog already open (a second step) takes focus here; one
     // drawn before its dialog is in the document is found by data-autofocus.
     afterNextRender(() => {

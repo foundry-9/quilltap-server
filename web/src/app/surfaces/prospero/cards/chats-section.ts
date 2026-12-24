@@ -18,8 +18,7 @@ import type { ProjectChats } from '../project-chats-data';
 
 /**
  * A project's chats, read a page at a time as the foot of the list comes into
- * view: the port of `ChatsSection`
- * (`app/prospero/[id]/components/ChatsSection.tsx`).
+ * view.
  *
  * The cards stand in two columns on a wide screen while the wide layout is on.
  * Quick-hide leaves out what `QuickHideState` hides.

@@ -21,9 +21,8 @@ function outcomeMessage(outcome: StrayFileOutcome): string {
 /**
  * The Files page's word about files found loose in the instance's `files/`
  * directory, in no store: file them into Quilltap Uploads under `recovered/`,
- * or discard them. The port of `StrayFilesNotice`
- * (`app/files/StrayFilesNotice.tsx`). It draws nothing when there are none,
- * nor while the start-up filing is still moving older files into stores.
+ * or discard them. It draws nothing when there are none, nor while the start-up
+ * filing is still moving older files into stores.
  */
 @Component({
   selector: 'qt-stray-files-notice',

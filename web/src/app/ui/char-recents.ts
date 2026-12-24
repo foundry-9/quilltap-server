@@ -12,14 +12,12 @@ const RECENTS_CODEC: PersistentStateCodec<string[]> = {
 };
 
 /**
- * Recently used characters, the storage side: the port of
- * `components/chat/char-insert/recents-storage.ts`.
+ * Recently used characters, the storage side.
  *
  * The list arithmetic is `lib/char-insert/recents.ts` and the key is the
- * profile's (`recentsStorageKey`); the key and the stored text are the same
- * as React's, so both apps on one origin keep one list per dataset. The
- * storage itself is `persistentState`, which never throws: with storage
- * blocked or full the pick still happened, and only the memory of it is lost.
+ * profile's (`recentsStorageKey`); the browser keeps one list per dataset. The
+ * storage itself is `persistentState`, which never throws: with storage blocked
+ * or full the pick still happened, and only the memory of it is lost.
  *
  * One for the app, so each key has one signal in the page.
  */

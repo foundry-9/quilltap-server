@@ -22,8 +22,7 @@ export type { ConfirmFn, ConfirmOptions, ConfirmTone } from '@/lib/ui/confirm';
 export const IMPERATIVE_DIALOG_ATTR = 'data-qt-imperative-dialog';
 
 /**
- * The one door for a confirmation, a prompt and an alert: the port of
- * `showConfirmation`, `showPrompt` and `showAlert` (`lib/alert.tsx`). Never
+ * The one door for a confirmation, a prompt and an alert. Never
  * `window.confirm`, and never a dialog of a surface's own for these.
  *
  * Each call mounts one dialog and resolves with what it closes with. The

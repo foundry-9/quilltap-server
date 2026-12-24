@@ -12,11 +12,11 @@ import { applyTextEdits, codeText, insertTextAt, selectOffsets, selectionOffsets
 import { CodeEditor, type CodeEditorLanguage, type CodeEditorMarker } from './code-editor';
 
 /**
- * The code editor against a real ProseMirror view: the cases of React's
- * `__tests__/unit/components/code-editor/CodeEditor.test.tsx`, held to the
- * same answers. Fidelity (every bundled theme file, tabs, CRLF, no final
- * newline and an empty file come back byte for byte, and mounting alone emits
- * nothing), the external-value rule, the keyboard, the handle and the markup.
+ * The code editor against a real ProseMirror view: the cases of the old React
+ * editor's test, held to the same answers. Fidelity (every bundled theme file,
+ * tabs, CRLF, no final newline and an empty file come back byte for byte, and
+ * mounting alone emits nothing), the external-value rule, the keyboard, the
+ * handle and the markup.
  */
 
 let seed: ((host: Host) => void) | null = null;
@@ -75,7 +75,7 @@ interface Mounted {
 }
 
 function mount(value: string, language: CodeEditorLanguage = 'css', extra: (host: Host) => void = () => {}): Mounted {
-  // The inputs are set before the first render, as React's props are.
+  // The inputs are set before the first render.
   seed = (host) => {
     host.value.set(value);
     host.language.set(language);
@@ -219,9 +219,8 @@ describe('fidelity', () => {
     m.unmount();
   });
 
-  // What React's editor emits for each of these with nothing typed, recorded
-  // from it (`components/code-editor/CodeEditor.tsx`, Lexical): a bug there,
-  // ported as it behaves.
+  // What the old React editor emitted for each of these with nothing typed,
+  // recorded from it: a bug there, ported as it behaved.
   it.each([
     ['a stray CR before each CRLF', 'a {\r\r\n  color: red;\r\r\n}\r\n', 'a {\n  color: red;\n}\n', 'a {\r\n  color: red;\r\n}\r\n'],
     ['mixed endings, a tie', 'a\r\nb\rc\n', 'a\nb\rc\n', 'a\nb\rc\n'],

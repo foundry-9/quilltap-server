@@ -11,8 +11,7 @@ import { ThemeSelector } from './theme-selector';
 
 /**
  * The Appearance card: colour mode, the theme worn, and the theme registries.
- * The port of `AppearanceTab` (`components/settings/appearance/index.tsx`) and
- * `useAppearanceSettings`, over the app's one `ThemeService`.
+ * Over the app's one `ThemeService`.
  */
 @Component({
   selector: 'qt-appearance-card',

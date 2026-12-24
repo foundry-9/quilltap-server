@@ -24,12 +24,11 @@ import { injectWorkspaceTabId } from '../../workspace/workspace-tab';
 import { NewChatRequest, toFormOptions, type NewChatDialogOptions } from './new-chat-request';
 
 /**
- * Opens the New Chat dialog over the workspace: the port of `NewChatProvider`
- * (`components/providers/new-chat-provider.tsx`), and the shell's
- * `NewChatDoor` (provided in `app.config.ts`). `open` is the only way the
- * dialog appears: a `/salon/new` link, the rail, the address and the views
- * that start a chat all come here. Closing it unmounts it, so the operator
- * stays wherever they opened it.
+ * Opens the New Chat dialog over the workspace, and the shell's `NewChatDoor`
+ * (provided in `app.config.ts`). `open` is the only way the dialog appears: a
+ * `/salon/new` link, the rail, the address and the views that start a chat all
+ * come here. Closing it unmounts it, so the operator stays wherever they opened
+ * it.
  *
  * The dialog covers the workspace pane that asked for it (#645). Called from
  * inside a tab, through {@link injectNewChatDialog}, it follows that tab;
@@ -37,7 +36,7 @@ import { NewChatRequest, toFormOptions, type NewChatDialogOptions } from './new-
  * the focused pane, read at the moment it opens.
  *
  * Asked again while it is open, it keeps its form and takes the new request's
- * project and pane, as React's does.
+ * project and pane.
  *
  * The dialog itself is its own chunk, fetched the first time it is asked for.
  */
@@ -116,8 +115,7 @@ class NewChatDialogHost {
 
 /**
  * The dialog's opener for a view inside a workspace tab: the dialog follows
- * that tab. The port of `useNewChatModalOptional`. Call it in an injection
- * context.
+ * that tab. Call it in an injection context.
  */
 export function injectNewChatDialog(): (options?: NewChatDialogOptions) => void {
   const dialogs = inject(NewChatDialogs);

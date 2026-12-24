@@ -64,7 +64,7 @@ export class TooltipContent {
 
 /**
  * A tooltip that Quilltap draws itself, rather than deferring to the native
- * `title` attribute: the port of `Tooltip` (`components/ui/Tooltip.tsx`).
+ * `title` attribute.
  *
  * Native tooltips are an OS/Chromium widget: they demand a second of perfectly
  * still hovering, evaporate at the smallest twitch of the pointer, refuse to

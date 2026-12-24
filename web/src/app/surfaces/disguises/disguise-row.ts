@@ -17,11 +17,10 @@ const DISGUISE_ROW: NamedItemRowFamily = {
 };
 
 /**
- * One disguise in the Disguises browser: the shared `qt-named-item-row`,
- * bound to a disguise. The detail line is the identity; the portrait's
- * placeholder is the mask; the tier is "another shelf"; and a disguise with
- * no body to draw says so in a chip. The port of `DisguiseRow`
- * (`components/disguises/disguise-row.tsx`).
+ * One disguise in the Disguises browser: the shared `qt-named-item-row`, bound
+ * to a disguise. The detail line is the identity; the portrait's placeholder is
+ * the mask; the tier is "another shelf"; and a disguise with no body to draw
+ * says so in a chip.
  */
 @Component({
   selector: 'qt-disguise-row',

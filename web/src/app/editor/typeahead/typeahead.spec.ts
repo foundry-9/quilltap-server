@@ -416,8 +416,8 @@ describe('registerTypeahead', () => {
   })
 
   it('highlights nothing after an arrow on an empty menu, until an arrow or a new query', async () => {
-    // React's behaviour, reproduced on purpose: `LexicalMenu` answers an arrow
-    // on an empty list by remembering index -1, and the remembered index is
+    // Lexical's own React menu did this, and it is reproduced on purpose: an
+    // arrow on an empty list remembers index -1, and the remembered index is
     // only ever held to the list's length from above. So when options arrive
     // afterwards nothing is highlighted, and Enter and Tab pick nothing.
     const editor = mount()

@@ -1,8 +1,6 @@
 /**
- * The notice that the preferred theme could not be worn and the default
- * stands in: its words, and the rule that it is said once per browser, per
- * theme. Shared by React's theme provider and the Angular app's theme service
- * (5.0 port).
+ * The notice that the preferred theme could not be worn and the default stands
+ * in: its words, and the rule that it is said once per browser, per theme.
  *
  * @module lib/ui/theme/fallback-notice
  */
@@ -32,9 +30,9 @@ export const FALLBACK_NOTICE_KEY = 'quilltap.themeFallbackNoticed';
  * worn: returns the notice to show, or null when it has been shown before.
  * Storage may be unavailable; then the notice simply shows each load.
  *
- * The provider only holds the notice; `ThemeFallbackNotice`, mounted inside
- * the workspace, shows it, because its "Open settings" action must open the
- * Settings tab in place, and this provider sits above the workspace.
+ * The theme service only holds the notice; the app shows it
+ * (`web/src/app/theme/theme-fallback-notifier.ts`), because its "Open settings"
+ * action must open the Settings tab in place.
  */
 export function fallbackNoticeOnce(themeId: string, refused: RefusedTheme | undefined): string | null {
   let seen: string[] = [];

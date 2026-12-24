@@ -6,9 +6,9 @@ import type { PersistentStateCodec } from '@/lib/ui/persistent-state';
 export { booleanCodec, type PersistentStateCodec } from '@/lib/ui/persistent-state';
 
 /**
- * A signal mirrored to one `localStorage` key and kept in step with other
- * browser tabs: the port of `usePersistentState` (`hooks/usePersistentState.ts`),
- * and the only file in the app that touches `localStorage` (a gate holds it).
+ * A signal mirrored to one `localStorage` key and kept in step with other browser
+ * tabs, and the only file in the app that touches `localStorage` (a gate holds
+ * it).
  *
  * - It starts from the stored value when there is one the codec accepts,
  *   else from `initial`.

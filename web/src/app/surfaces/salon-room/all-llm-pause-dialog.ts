@@ -11,7 +11,7 @@ import { RoomTurns } from './room-turns';
 
 /**
  * A room of models alone has been paused by the server at a threshold: go on,
- * stop, or take one of them over. The port of `AllLLMPauseModal`.
+ * stop, or take one of them over.
  */
 @Component({
   selector: 'qt-all-llm-pause-dialog',

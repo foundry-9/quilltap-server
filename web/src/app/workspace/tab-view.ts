@@ -35,9 +35,7 @@ export const WORKSPACE_VIEW_MAP = new InjectionToken<WorkspaceViewMap>('qt works
 });
 
 /**
- * One tab's cell in the workspace grid, and the view in it. The port of
- * `TabView` (`components/workspace/TabView.tsx`) together with the
- * `qt-tab-pane` cell `WorkspaceHost` draws around it.
+ * One tab's cell in the workspace grid, and the view in it.
  *
  * Lazy, then kept alive: a tab's view is not created until the tab first
  * comes to the front, and once created it is never destroyed by a tab switch
@@ -131,7 +129,7 @@ export class TabView implements WorkspaceTabRef, DialogPaneScopeSource {
     });
 
     // Coming back to the tab (hidden to visible, never the first showing).
-    // Counted from when the view exists, as React's invalidator mounts with it.
+    // Counted from when the view exists.
     let previous: boolean | null = null;
     effect(() => {
       if (!this.everActive()) return;

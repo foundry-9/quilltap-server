@@ -679,7 +679,7 @@ const IMAGE_EXTENSIONS = new Set(['.webp', '.png', '.jpg', '.jpeg', '.gif', '.av
  *
  * Absolute `/api/v1/files/<uuid>` and `/api/v1/mount-points/<id>/blobs/<path>`
  * URLs are taken as written. A relative path is resolved against the author's
- * own vault mount, mirroring what `MessageContent.tsx` does at render time.
+ * own vault mount, as the Salon does when it draws the message.
  *
  * A resolvable reference becomes a real entry carrying a real id — the id
  * from the URL (a link id, or a `files.id` in older prose, resolved through

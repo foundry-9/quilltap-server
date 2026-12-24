@@ -1,9 +1,8 @@
 /**
- * The Atlas's client data: one tier's entries and folders, the overlap
- * notices the editor shows, a card's lorebook and the profile Brahma drafts
- * with, each a query under `queryKeys.atlas`, with the writes as mutations.
- * The port of `lib/hooks/use-atlas.ts`. (An entry's pictures are read by the
- * shared pictures section.)
+ * The Atlas's client data: one tier's entries and folders, the overlap notices
+ * the editor shows, a card's lorebook and the profile Brahma drafts with, each
+ * a query under `queryKeys.atlas`, with the writes as mutations. (An entry's
+ * pictures are read by the shared pictures section.)
  *
  * No polling: the lists, folders and overlaps refetch on the `atlas` realtime
  * topic, which every entry or folder write publishes. A write refreshes what

@@ -49,10 +49,10 @@ export interface ItemControlState {
 }
 
 /**
- * Which container a tiered control dialog browses, and its confirmations: the
- * port of `useItemControlState`. With nothing chosen, the opener's (`initial`,
- * read as a signal so an input can give it), else the first character, or
- * General on a characterless instance, once the character list has settled.
+ * Which container a tiered control dialog browses, and its confirmations. With
+ * nothing chosen, the opener's (`initial`, read as a signal so an input can
+ * give it), else the first character, or General on a characterless instance,
+ * once the character list has settled.
  *
  * Every confirmation and alert goes through `requestConfirmation` and
  * `requestAlert`, so the dialog can hold itself open while one is up. Call it
@@ -106,12 +106,10 @@ export class ItemControlOverlays {}
 export const ITEM_CONTROL_SLOTS = [ItemControlAdornment, ItemControlOverlays] as const;
 
 /**
- * The frame the tiered control dialogs share (the Wardrobe's, the
- * Inventory's, the Atlas's, Disguises'): the container select with the
- * "shared with every character who can reach this …" note, and the
- * modal-or-tab shell, a floating modal with a Done footer or bare in a
- * scrolling workspace tab. The port of `ItemControlDialogShell`
- * (`components/item-browser/ItemControlDialogShell.tsx`).
+ * The frame the tiered control dialogs share (the Wardrobe's, the Inventory's,
+ * the Atlas's, Disguises'): the container select with the "shared with every
+ * character who can reach this …" note, and the modal-or-tab shell, a floating
+ * modal with a Done footer or bare in a scrolling workspace tab.
  *
  * The body is the content; what sits before the select is marked
  * `qtItemControlAdornment`, and editors and pickers `qtItemControlOverlays`.

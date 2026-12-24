@@ -1,10 +1,9 @@
 /**
  * Contrast & badge helpers for theme previews
  *
- * Computes accessible foreground colors from a theme's own background color,
- * so headers/chips painted over theme-derived colors stay legible (the
- * "Option B" banner-contrast approach). The theme card and the theme preview
- * share it, in React and in the Angular app (5.0 port).
+ * Computes accessible foreground colors from a theme's own background color, so
+ * headers/chips painted over theme-derived colors stay legible (the "Option B"
+ * banner-contrast approach). The theme card and the theme preview share it.
  *
  * @module lib/ui/theme/contrast
  */

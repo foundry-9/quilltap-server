@@ -1,8 +1,8 @@
 /**
  * An image provider's options for a model: the request
  * (`GET /api/v1/image-profiles?action=options-schema`), its answer, and the
- * lookup of one option in it. For both UIs: from `lib/plugins/` it imports the
- * pure `fieldAppliesToModel` only.
+ * lookup of one option in it. From `lib/plugins/` it imports the pure
+ * `fieldAppliesToModel` only.
  *
  * @module lib/ui/image-generation/options-schema
  */

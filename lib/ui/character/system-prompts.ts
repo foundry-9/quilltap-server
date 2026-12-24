@@ -1,7 +1,5 @@
 /**
- * The named system prompts editor's types and its blank form. Moved as they
- * were from `components/characters/system-prompts-editor/types.ts` (5.0 port,
- * L11), which re-exports them; shared by both UIs.
+ * The named system prompts editor's types and its blank form.
  *
  * @module lib/ui/character/system-prompts
  */

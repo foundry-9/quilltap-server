@@ -1,5 +1,5 @@
 /**
- * Theme hooks — the Salon (`app/salon/[id]/`, `components/chat/`).
+ * Theme hooks — the Salon.
  *
  * No speaker, character or chat id is exposed on any element: a theme styles
  * kinds of message, never particular people.

@@ -33,8 +33,7 @@ const PROSE = ['identity', 'description', 'manifesto', 'personality', 'scenario'
 
 /**
  * Step 4: read what was made, then import it, save it to a file, add to the
- * material or start over. The port of `ReviewStep` in `AIImportWizard.tsx`.
- * An import that failed is said here; React says nothing.
+ * material or start over. An import that failed is said here.
  */
 @Component({
   selector: 'qt-summon-review-step',

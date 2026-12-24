@@ -1,6 +1,6 @@
 /**
  * A chat's scene closes as the Salon draws them, and what the close dialog
- * edits and files. Shared by React's `scene-close/` and the Angular app's.
+ * edits and files.
  *
  * Client-safe.
  *

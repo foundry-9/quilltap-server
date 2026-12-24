@@ -49,12 +49,10 @@ function stillWaiting(sent: readonly SentQuestion[], stored: readonly ConsoleMes
 }
 
 /**
- * One place at the Brahma Console: which conversation it is on, the engine,
- * the Writing Assistant's switch and sources, what is being asked and what is
- * being answered. The tab and the floating dialog each have their own, so they
- * can be on different conversations. The state of `BrahmaConsolePanel` and
- * `useBrahmaConsoleSession` (`components/brahma-console/`), apart from the
- * drawing.
+ * One place at the Brahma Console: which conversation it is on, the engine, the
+ * Writing Assistant's switch and sources, what is being asked and what is being
+ * answered. The tab and the floating dialog each have their own, so they can be
+ * on different conversations. Its state, apart from the drawing.
  */
 export class ConsoleSeat {
   private readonly queryClient = inject(QueryClient);

@@ -1,6 +1,5 @@
 /**
- * Theme hooks — app shell (`components/layout/app-layout.tsx`,
- * `components/layout/page-toolbar.tsx`).
+ * Theme hooks — app shell.
  *
  * @module lib/themes/hooks/app-shell
  */

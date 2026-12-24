@@ -1,6 +1,6 @@
 /**
- * The item editor's component picker: what may be bundled, and the slot
- * groups it is listed under. Pure; shared by both UIs.
+ * The item editor's component picker: what may be bundled, and the slot groups
+ * it is listed under. Pure.
  *
  * @module lib/ui/wardrobe/component-candidates
  */

@@ -1,8 +1,8 @@
 /**
- * The change-of-face dialog's name check, made before anything is sent: a
- * seat present who answers to the disguise's name (the server refuses it),
- * else characters elsewhere in the instance who do (the wearer becomes an
- * impostor). Shared by the React and the Angular dialogs. Client-safe: pure.
+ * The change-of-face dialog's name check, made before anything is sent: a seat
+ * present who answers to the disguise's name (the server refuses it), else
+ * characters elsewhere in the instance who do (the wearer becomes an impostor).
+ * Client-safe: pure.
  *
  * @module lib/ui/disguises/name-check
  */

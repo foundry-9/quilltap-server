@@ -21,9 +21,8 @@ export interface MemorySettingsDocument<T> {
 /**
  * One memory settings document (`/api/v1/memories?action=<name>-config`), read
  * through the query cache and saved a patch at a time: the server merges each
- * over what it has (bug 244), so a control sends only what it changed. The
- * port of `useMemorySettingsDocument` (`components/tools/hooks/`). Call it in
- * an injection context.
+ * over what it has (bug 244), so a control sends only what it changed. Call it
+ * in an injection context.
  *
  * `noun` is what the toasts and errors call it: "recall settings".
  */

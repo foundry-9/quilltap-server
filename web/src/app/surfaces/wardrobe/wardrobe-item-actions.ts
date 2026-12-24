@@ -1,7 +1,6 @@
 /**
  * Row actions for a wardrobe list (star, archive, draw a picture, delete,
- * duplicate, pronoun guidance), and the overlays they open. The port of
- * `components/wardrobe/hooks/useWardrobeItemActions.ts`.
+ * duplicate, pronoun guidance), and the overlays they open.
  *
  * In a character's merged view every item is addressed through the wardrobe
  * its origin names, so a borrowed one is never written through General;

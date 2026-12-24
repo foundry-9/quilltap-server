@@ -6,7 +6,6 @@ import { SpecimenElement, SpecimenGroup, SpecimenTemplate } from '../specimen';
 
 /**
  * Specimens: the app shell, the workspace, the home page and the left rail.
- * The port of `components/theme-specimens/specimens/shell.tsx`.
  *
  * Markup throughout: every one of these is drawn by a component that reads
  * the workspace, the router or the server. The structure follows the real

@@ -6,8 +6,7 @@ import type { QueueData } from './types';
 
 /**
  * The Tasks Queue's controls: Refresh, Start Queue, Stop Queue, the
- * fallback-poll switch and the processor's state. The port of `TaskFilters`
- * (`components/tools/tasks-queue/TaskFilters.tsx`).
+ * fallback-poll switch and the processor's state.
  *
  * @example
  * <qt-task-filters

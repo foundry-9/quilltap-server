@@ -24,9 +24,8 @@ import { ToolReferencePanel } from './tool-reference-panel';
 const WOULD_NOT_RUN = 'The tool could not be run.';
 
 /**
- * Pascal's table: the operator chooses a custom tool, sets it and runs it. The
- * port of `CustomToolRunDialog` (`components/chat/CustomToolRunDialog.tsx`),
- * opened by name with `SalonDialogs.open('custom-tool', { tool })`: onto that
+ * Pascal's table: the operator chooses a custom tool, sets it and runs it.
+ * Opened by name with `SalonDialogs.open('custom-tool', { tool })`: onto that
  * tool's form, or onto the last one used.
  *
  * What was set on each tool is kept while the chat's tab is open

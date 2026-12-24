@@ -1,8 +1,7 @@
 /**
  * How an Inventory object is shown: its display name and label, the letters
- * that stand for one with no glyph, and whether a Workbench effect may name
- * it. Shared by the server, the React and the Angular Inventory. Client-safe:
- * pure, and it reads the object's schema as types only.
+ * that stand for one with no glyph, and whether a Workbench effect may name it.
+ * Client-safe: pure, and it reads the object's schema as types only.
  *
  * @module lib/inventory/display
  */

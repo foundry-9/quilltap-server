@@ -10,11 +10,9 @@ import { RealtimeService } from '../../data/realtime.service';
 const PASSIVE_POLL_INTERVAL_MS = 30_000;
 
 /**
- * The picture a project's own display mode gives it, or null: a project's half
- * of `useStoryBackground` (`hooks/useStoryBackground.ts`), which the page uses
- * without its watch for a new picture. A finished background publishes
- * `projects`, which reads this again; `watching` keeps a slow poll for when
- * the socket is down.
+ * The picture a project's own display mode gives it, or null: read without a
+ * watch for a new picture. A finished background publishes `projects`, which
+ * reads this again; `watching` keeps a slow poll for when the socket is down.
  */
 export function injectProjectBackground(projectId: () => string, watching: () => boolean): Signal<string | null> {
   const realtime = inject(RealtimeService);

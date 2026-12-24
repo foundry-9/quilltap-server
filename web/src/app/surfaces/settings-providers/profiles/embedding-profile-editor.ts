@@ -34,8 +34,7 @@ import { injectSaveProfile } from './save-profile';
 const NO_MODELS: EmbeddingModel[] = [];
 
 /**
- * The embedding profile editor: the shell over an embedding draft. The port of
- * `EmbeddingProfileEditor` (`components/profiles/EmbeddingProfileEditor.tsx`).
+ * The embedding profile editor: the shell over an embedding draft.
  *
  * The model field lists the plugin's declared models for the chosen provider,
  * and a provider with its own server (Ollama, llama.cpp) can be asked for the

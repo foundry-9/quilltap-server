@@ -15,8 +15,7 @@ import { injectQuery } from '@tanstack/angular-query';
 
 /**
  * The LLM Logs card: the twenty newest calls, each opening in the log viewer,
- * L7's `qt-llm-log-viewer-modal`. The port of `LLMLogsCard`
- * (`components/tools/llm-logs-card.tsx`).
+ * L7's `qt-llm-log-viewer-modal`.
  */
 @Component({
   selector: 'qt-llm-logs-card',

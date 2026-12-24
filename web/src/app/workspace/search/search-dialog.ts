@@ -38,9 +38,8 @@ const EMPTY_COUNTS: CountsByType = {};
 const NO_GROUPS: SearchGroup[] = [];
 
 /**
- * The search palette: the port of `SearchDialog`
- * (`components/search/search-dialog.tsx`). A narrow window's search, and
- * where "See all results" and a group's "Show all N" lead.
+ * The search palette. A narrow window's search, and where "See all results" and
+ * a group's "Show all N" lead.
  *
  * It sits near the top of the screen rather than centred, and keeps its
  * popover surface; the shell supplies the placement, focus, Escape and the
@@ -48,8 +47,8 @@ const NO_GROUPS: SearchGroup[] = [];
  * type alone is paged as the list is scrolled. "This conversation" is a
  * filter of its own beside the global types, drawn while a Salon is in front.
  *
- * The dialog stays mounted, as React's does: it adopts `initialQuery` and
- * `initialTypes` each time it opens, and forgets its term when it closes.
+ * The dialog stays mounted: it adopts `initialQuery` and `initialTypes` each
+ * time it opens, and forgets its term when it closes.
  */
 @Component({
   selector: 'qt-search-dialog',

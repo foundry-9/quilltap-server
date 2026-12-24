@@ -8,8 +8,7 @@ import { RealtimeService } from '../../data/realtime.service';
 import { readChatMemoryCount, readSalonChat, readTranscript } from '../../data/salon-turn';
 
 /**
- * A chat and its transcript, as one Salon tab holds them: the port of
- * `useChatData` (`app/salon/[id]/hooks/useChatData.ts`). The chat is read
+ * A chat and its transcript, as one Salon tab holds them. The chat is read
  * whole once and after each turn; every realtime hint re-reads the transcript
  * alone, conditionally, and is folded in by `reconcileTranscript`, so a reply
  * whose stream was dropped, or a line written by a background job, still lands.

@@ -4,7 +4,6 @@ import type { ProviderOptionField, ProviderOptionsSchema } from '@quilltap/plugi
 import { clearBody, mount, settle } from '../testing/dom';
 import { ProviderOptionsPanel, type ProviderOptionChange } from './provider-options-panel';
 
-// Mirrors `__tests__/unit/components/settings/provider-options-panel.test.tsx`.
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,

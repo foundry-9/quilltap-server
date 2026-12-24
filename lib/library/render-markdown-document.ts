@@ -1,9 +1,8 @@
 /**
- * A Markdown document to HTML for reading, as React's `MarkdownDocumentView`
- * draws it with react-markdown: GFM, math, the URL allowlist (`qtap://` kept)
- * and raw HTML shown as the text it is. No roleplay patterns, no hard breaks
- * and no code highlighting: a document is not a chat message, so this is not
- * `renderMarkdownHtml` (`lib/services/markdown-render-html.ts`).
+ * A Markdown document to HTML for reading: GFM, math, the URL allowlist
+ * (`qtap://` kept) and raw HTML shown as the text it is. No roleplay patterns,
+ * no hard breaks and no code highlighting: a document is not a chat message, so
+ * this is not `renderMarkdownHtml` (`lib/services/markdown-render-html.ts`).
  *
  * The HTML still goes through the caller's sanitising door before it reaches
  * the page.

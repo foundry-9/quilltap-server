@@ -15,8 +15,7 @@ const ROWS_SHOWN = 100;
 
 /**
  * Renames a character wherever they are named, and any aliases with them,
- * behind a preview of every change. The port of `RenameReplaceTab`
- * (`components/characters/RenameReplaceTab.tsx`).
+ * behind a preview of every change.
  *
  * The preview is kept with the request it was made from (#240): it is shown,
  * and may be carried out, only while the fields still make that request.

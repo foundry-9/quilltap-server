@@ -1,7 +1,6 @@
 /**
  * The words of a maintenance run asked for by hand: what each phase does, and
- * why one did not run. Shared by React's `MaintenanceDialog` /
- * `maintenance-report.tsx` and the Angular app's.
+ * why one did not run.
  *
  * Client-safe.
  *

@@ -10,7 +10,6 @@ import { ToastService } from '../../ui/toast.service';
 import { AvatarGenerationPane } from './avatar-generation-pane';
 import { WORN, button, field, person, wardrobeFetch } from './wardrobe-fixtures';
 
-// Mirrors `__tests__/unit/components/wardrobe/avatar-generation-pane.*.test.tsx`.
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,

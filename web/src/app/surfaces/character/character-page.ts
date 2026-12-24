@@ -517,7 +517,6 @@ export class LoadedCharacterPage {
  * The one character page (`/aurora/<id>`): what a character is, editable where
  * it sits, in six sections under a sticky header with the one save status.
  * Every control saves itself; a dialog is the only place with a Save button.
- * The port of `CharacterPage` (`app/aurora/[id]/CharacterPage.tsx`).
  *
  * The Characters tab draws it in place of the shelf; the `character` tab kind
  * draws it alone (`character-tab-view.ts`). A vault that cannot be read

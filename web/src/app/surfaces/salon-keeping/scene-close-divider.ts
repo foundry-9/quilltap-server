@@ -8,8 +8,7 @@ import { SceneCloses } from './scene-closes';
 
 /**
  * The divider a close leaves in the transcript. Pressing it opens the close's
- * record, with Remove when it is the latest. The port of `SceneCloseDivider`
- * (`components/chat/scene-close/SceneCloseDivider.tsx`).
+ * record, with Remove when it is the latest.
  */
 @Component({
   selector: 'qt-scene-close-divider',

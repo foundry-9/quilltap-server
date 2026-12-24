@@ -22,7 +22,7 @@ export interface ChatMentions {
   byMessage: Signal<ReadonlyMap<string, MentionChipData[]>>;
 }
 
-/** A chat's name chips: the port of `useChatMentions`, one read of each kind for the whole chat. Called in an injection context. */
+/** A chat's name chips, one read of each kind for the whole chat. Called in an injection context. */
 export function injectChatMentions(chatId: () => string): ChatMentions {
   const realtime = inject(RealtimeService);
   const read = <Row>(key: (id: string) => readonly unknown[], action: 'absent-mentions' | 'atlas-mentions') =>

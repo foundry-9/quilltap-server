@@ -11,9 +11,8 @@ export interface SectionJumpOption {
 let nextId = 0;
 
 /**
- * The compact form of a page's section navigation: one select that moves to
- * the chosen section and returns to its prompt. The port of `SectionJump`
- * (`components/ui/SectionJump.tsx`).
+ * The compact form of a page's section navigation: one select that moves to the
+ * chosen section and returns to its prompt.
  *
  * A long list of section buttons beside a page body is the wide form; where
  * the container is too narrow for the two side by side, the list would sit

@@ -30,8 +30,7 @@ let nextGlyphEditorId = 0;
 
 /**
  * The one control for editing a thing's glyph, on every surface that has one
- * (tags, groups, projects, Atlas entries, Inventory objects): the port of
- * `GlyphEditor` (`components/ui/glyph-editor.tsx`).
+ * (tags, groups, projects, Atlas entries, Inventory objects).
  *
  * - **Emoji**: a `qt-emoji-field`, so `:shortcode:` entry works here as in
  *   the composer.
@@ -126,7 +125,7 @@ let nextGlyphEditorId = 0;
             {{ meter() }} / {{ maxKb }} KB
           </span>
           <!-- Hidden from everyone and worked by the button beside it. It
-               borrows the button's words as its name, which React's has not:
+               borrows the button's words as its name, because
                the accessible-names gate takes no unnamed input. -->
           <input
             #file

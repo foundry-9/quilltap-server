@@ -36,15 +36,14 @@ import { OutfitSelector, type OutfitSelectorCharacter } from '../wardrobe/outfit
 import { AutonomousRoomCard } from './autonomous-room-card';
 import { NewChatStore } from './new-chat-store';
 
-/** Whether **More options** was left open, remembered per browser (React's key). */
+/** Whether **More options** was left open, remembered per browser. */
 const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
 
 /**
- * The New Chat form: the port of `NewChatForm`
- * (`components/new-chat/NewChatForm.tsx`). Every value it shows and every
- * change it makes goes through {@link NewChatStore}: what it shows is the
- * server's casting defaults with the operator's overrides laid over them, and
- * each control writes an override, never a default.
+ * The New Chat form. Every value it shows and every change it makes goes
+ * through {@link NewChatStore}: what it shows is the server's casting defaults
+ * with the operator's overrides laid over them, and each control writes an
+ * override, never a default.
  */
 @Component({
   selector: 'qt-new-chat-form',

@@ -10,9 +10,7 @@ import { ToastService } from '../../ui/toast.service';
 import { PROJECT, SHIRT, garment, shared, wardrobeFetch } from './wardrobe-fixtures';
 import { wardrobeItemActions } from './wardrobe-item-actions';
 
-// Mirrors the write half of
-// `__tests__/unit/components/wardrobe/wardrobe-pronoun-guidance-menu.test.tsx`;
-// the menu itself is `wardrobe-item-row.spec.ts`.
+// The menu itself is `wardrobe-item-row.spec.ts`.
 
 const HERS: WardrobeContainer = { scope: 'character', id: 'c1' };
 const OVERALLS = garment('overalls', 'Denim Overalls');

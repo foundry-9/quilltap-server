@@ -5,10 +5,9 @@ import { QuillAnimation } from './quill-animation';
 
 /**
  * The second half of "say it in the character's own voice": the heading, the
- * wait, and the proposal, which can be edited. The port of
- * `VoiceRewriteReviewPanel` (`components/chat/VoiceRewriteReviewPanel.tsx`),
- * for an announcement by an off-scene character and for a line spoken as a
- * seat. When it shows, and what becomes of the text, is the dialog's business.
+ * wait, and the proposal, which can be edited. For an announcement by an
+ * off-scene character and for a line spoken as a seat. When it shows, and what
+ * becomes of the text, is the dialog's business.
  */
 @Component({
   selector: 'qt-voice-rewrite-review-panel',

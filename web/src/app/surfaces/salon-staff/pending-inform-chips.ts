@@ -20,7 +20,7 @@ const firstLine = (markdown: string): string => (markdown.split('\n').find((line
 /**
  * The notes still waiting on somebody's turn, over the composer: a chip each,
  * with whom it is for, the passage's first line, and a way to withdraw it. The
- * port of `PendingInformChips`. The `chats` realtime topic keeps it fresh.
+ * `chats` realtime topic keeps it fresh.
  */
 @Component({
   selector: 'qt-pending-inform-chips',

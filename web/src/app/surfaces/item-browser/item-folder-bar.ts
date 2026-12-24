@@ -7,8 +7,7 @@ import { Autofocus } from '../../ui/autofocus';
 /**
  * The folder bar of a folder-of-items browser: the breadcrumb (root, the
  * borrowed tier when inside one, then each folder), and, where folders are
- * managed, New folder and Select. While searching it says so instead. The
- * port of `ItemFolderBar` (`components/item-browser/ItemFolderBar.tsx`).
+ * managed, New folder and Select. While searching it says so instead.
  */
 @Component({
   selector: 'qt-item-folder-bar',
@@ -102,7 +101,7 @@ export class ItemFolderBar {
   );
 }
 
-/** The inline "new folder" name input under the folder bar: the port of `NewFolderInput`. */
+/** The inline "new folder" name input under the folder bar. */
 @Component({
   selector: 'qt-new-folder-input',
   changeDetection: ChangeDetectionStrategy.OnPush,

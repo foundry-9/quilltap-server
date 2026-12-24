@@ -49,8 +49,7 @@ const DISGUISE_PICTURES: ItemPicturesSpec = {
 let nextEditorId = 0;
 
 /**
- * The disguise editor: make or alter one disguise. The port of
- * `DisguiseEditor` (`components/disguises/disguise-editor.tsx`).
+ * The disguise editor: make or alter one disguise.
  *
  * A disguise replaces every outward fact of whoever wears it: a field left
  * empty here is empty for the room. So the form is the whole of what others

@@ -9,11 +9,10 @@ import type { HelpChatDoor } from '../../workspace/doors';
 import { HelpState } from './help-state';
 
 /**
- * Opens Help, from anywhere in the app: the port of `HelpChatProvider`'s two
- * openers (`components/providers/help-chat-provider.tsx`). It is both of the
- * app's doors to Help, provided in `app.config.ts`: `HelpChatDoor` for the
- * rail, and `HelpTopics` for every help button. {@link openHelpTopic} is the
- * one way to open Help at a page.
+ * Opens Help, from anywhere in the app. It is both of the app's doors to Help,
+ * provided in `app.config.ts`: `HelpChatDoor` for the rail, and `HelpTopics`
+ * for every help button. {@link openHelpTopic} is the one way to open Help at a
+ * page.
  *
  * The dialog's code is fetched the first time Help is asked for.
  */

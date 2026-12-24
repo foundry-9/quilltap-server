@@ -61,7 +61,7 @@ test('a store is made, its files are read, and it is renamed', async ({ page, in
     await viewer.getByRole('button', { name: 'Next page' }).click();
     await expect(viewer.getByText('2 / 2')).toBeVisible();
     await expect(viewer.getByRole('button', { name: 'Next page' })).toBeDisabled();
-    // Not Escape: the button that held focus is now off, so focus is nowhere, and neither UI answers Escape (divergences.md).
+    // Not Escape: the button that held focus is now off, so focus is nowhere, and nothing answers Escape (divergences.md).
     await viewer.getByRole('button', exact('Close')).last().click();
     await expect(viewer).toBeHidden();
   });

@@ -23,7 +23,7 @@ const STATUS_TEXT: Record<StylesStatus, string> = {
 /** Quiet before the editor hands its text up; the draft editor's queue adds its own pause. */
 const EMIT_DELAY_MS = 300;
 
-/** What the stylesheet may say, stated once. The port of `Rules`. */
+/** What the stylesheet may say, stated once. */
 @Component({
   selector: 'qt-styles-rules',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -40,8 +40,7 @@ const EMIT_DELAY_MS = 300;
 export class StylesRules {}
 
 /**
- * The Custom CSS section. The port of
- * `components/theme-editor/assets/StylesSection.tsx`.
+ * The Custom CSS section.
  *
  * The draft's stylesheet in the shared code editor, the rules stated once,
  * the engine's errors and warnings on their lines, and the reference panel

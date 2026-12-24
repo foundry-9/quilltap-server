@@ -5,13 +5,11 @@ import { Modal, ModalFooter } from '../../ui/modal';
 import { injectItemDialog } from '../item-browser/item-dialog';
 
 /**
- * Names a new project and makes it: the port of `CreateProjectDialog`
- * (`components/projects/CreateProjectDialog.tsx`) and of what its callers do
- * with the answer. Opened through `NewProjectDialog`.
+ * Names a new project and makes it. Opened through `NewProjectDialog`.
  *
- * The fields are the form's own, as React's are, so the dialog only notes that
- * something was typed: a stray click must not throw it away (#516). Each
- * opening draws new ones, and starts clean.
+ * The fields are the form's own, so the dialog only notes that something was
+ * typed: a stray click must not throw it away (#516). Each opening draws new
+ * ones, and starts clean.
  */
 @Component({
   selector: 'qt-create-project-dialog',

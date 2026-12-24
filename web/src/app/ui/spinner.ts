@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
 /**
  * The app's drawn loading spinner: a faint ring with a bright quarter-arc,
- * turning. The port of `Spinner` (`components/ui/Spinner.tsx`).
+ * turning.
  *
  * It takes the colour of the text around it (`currentColor`), so a caller
  * sets the colour with one of the theme's text-colour classes and the size

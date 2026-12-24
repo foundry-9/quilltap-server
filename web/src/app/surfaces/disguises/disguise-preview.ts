@@ -6,9 +6,8 @@ import { disguisePortraitUrl, pronounsLabel } from '@/lib/ui/disguises/preview';
 import { Icon } from '../../ui/icon';
 
 /**
- * A disguise's portrait, or the mask placeholder when there is none. The mask
- * scales with the box (`.qt-disguise-placeholder`), so every size draws it one
- * way. The port of `DisguisePortrait` (`components/disguises/disguise-preview.tsx`).
+ * A disguise's portrait, or the mask placeholder when there is none. The mask scales
+ * with the box (`.qt-disguise-placeholder`), so every size draws it one way.
  */
 @Component({
   selector: 'qt-disguise-portrait',
@@ -54,8 +53,7 @@ export class DisguisePortrait {
 /**
  * The Salon's message-column avatar for a disguise with no portrait yet: the
  * mask at chat-avatar size with the name beneath, never the wearer's face.
- * Shared by a desktop message row and the streaming message. The port of
- * `app/salon/[id]/components/DisguisePlaceholderAvatar.tsx`.
+ * Shared by a desktop message row and the streaming message.
  */
 @Component({
   selector: 'qt-disguise-placeholder-avatar',
@@ -80,9 +78,8 @@ type PreviewSource = Pick<
 
 /**
  * What the room will meet: the portrait, name, aliases, pronouns, age, the
- * three texts, the outfit it comes with, and the letters waiting for it.
- * Shared by the Salon's change-of-face dialog and the "Arrives as" rows. The
- * port of `DisguisePreview` (`components/disguises/disguise-preview.tsx`).
+ * three texts, the outfit it comes with, and the letters waiting for it. Shared
+ * by the Salon's change-of-face dialog and the "Arrives as" rows.
  */
 @Component({
   selector: 'qt-disguise-preview',

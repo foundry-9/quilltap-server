@@ -1,9 +1,7 @@
 /**
- * The remark (Markdown-side) plugins every message render runs, in order: the
- * Salon's client renderer (`components/chat/MessageContent.tsx`) and the
- * server's pre-render (`lib/services/markdown-renderer.service.ts`). One list,
- * because a message whose two pipelines disagree changes appearance the moment
- * it stops streaming.
+ * The remark (Markdown-side) plugins every message render runs, in order
+ * (`lib/services/markdown-render-html.ts`, which the server and the browser both
+ * run).
  *
  * - remark-gfm: tables, strikethrough, task lists, autolinks.
  * - remark-math: `$$…$$` math only (see ./math.ts); rehype-katex draws it.
@@ -12,8 +10,8 @@
  *   ./typography.ts). It sits after remark-breaks and before remark-rehype so
  *   it works on mdast text nodes, which keeps it out of code, math and URLs.
  *
- * The rehype half is not shared: the server adds URL hardening and syntax
- * highlighting, the client mention chips; both run rehype-katex.
+ * The rehype half (rehype-katex, URL hardening, syntax highlighting) is the
+ * renderer's own.
  *
  * @module markdown/remark-plugins
  */

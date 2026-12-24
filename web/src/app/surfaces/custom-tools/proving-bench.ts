@@ -60,7 +60,6 @@ const isBlankSheet = (text: string): boolean => text.replace(/\s/g, '') === '{}'
  * it is dealt against, the audit of ten thousand, and the file as it would be
  * saved. Every roll is the server's (`?action=preview` and `?action=audit`),
  * dealt by the code a chat uses; the bench posts nothing and writes nothing.
- * The port of `ProvingBench`.
  */
 @Component({
   selector: 'qt-proving-bench',

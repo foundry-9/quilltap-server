@@ -31,13 +31,10 @@ export interface SystemPrompts {
 }
 
 /**
- * A character's named system prompts and their writes: the port of
- * `useSystemPrompts`
- * (`components/characters/system-prompts-editor/hooks/useSystemPrompts.ts`),
- * without the dialogs' own state, which the editor component keeps. Each
- * write goes to the prompt's own route, which settles which one is the
- * default; the list is read again and `onUpdate` lets the page re-read the
- * row. Call it in an injection context.
+ * A character's named system prompts and their writes, without the dialogs' own
+ * state, which the editor component keeps. Each write goes to the prompt's own
+ * route, which settles which one is the default; the list is read again and
+ * `onUpdate` lets the page re-read the row. Call it in an injection context.
  */
 export function injectSystemPrompts(characterId: () => string, onUpdate: () => void): SystemPrompts {
   const queryClient = inject(QueryClient);

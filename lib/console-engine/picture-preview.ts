@@ -1,7 +1,7 @@
 /**
- * The thumbnail of a picture waiting in a console's composer, for both UIs.
- * It is a data URL, because the page's content security policy admits no
- * `blob:` pictures (#844). Client-safe.
+ * The thumbnail of a picture waiting in a console's composer. It is a data URL,
+ * because the page's content security policy admits no `blob:` pictures (#844).
+ * Client-safe.
  *
  * @module lib/console-engine/picture-preview
  */

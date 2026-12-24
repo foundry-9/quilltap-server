@@ -2,9 +2,8 @@ import { ChangeDetectionStrategy, Component, booleanAttribute, computed, input, 
 
 /**
  * Previous / Next paging for a list that fetches one page at a time: the
- * replacement for an infinite scroller that grows without end as you reach
- * the bottom. Renders nothing for a single page. The port of `ListPager`
- * (`components/ui/ListPager.tsx`).
+ * replacement for an infinite scroller that grows without end as you reach the
+ * bottom. Renders nothing for a single page.
  *
  * `page` is two-way: bind `[(page)]`, or `[page]` with `(pageChange)` where
  * the caller keeps the page itself.

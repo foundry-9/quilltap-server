@@ -39,8 +39,7 @@ const ATLAS_PICTURES: ItemPicturesSpec = {
 let nextEditorId = 0;
 
 /**
- * The Atlas entry editor: create or edit one entry. The port of
- * `AtlasEntryEditor` (`components/atlas/atlas-entry-editor.tsx`).
+ * The Atlas entry editor: create or edit one entry.
  *
  * The canonical name; the aliases (a token input); the graphic prompt (what
  * the thing looks like, for the painters) with a live count and a warning,

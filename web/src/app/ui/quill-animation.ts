@@ -3,8 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import { Icon } from './icon';
 
 /**
- * The "something is happening" quill: the port of `QuillAnimation`
- * (`components/chat/QuillAnimation.tsx`).
+ * The "something is happening" quill.
  *
  * Shown while a reply is awaited, while tokens stream in, and while a tool
  * call is still outstanding. Both halves are theme-replaceable and

@@ -9,9 +9,8 @@ import { Modal, ModalFooter } from '../../ui/modal';
 export type { ConflictResolution, FileConflictInfo } from '@/lib/ui/file-conflict';
 
 /**
- * A file attached to a project's chat that the project already has: replace
- * it, keep both, or skip the upload. The port of `FileConflictDialog`
- * (`components/chat/FileConflictDialog.tsx`); the Salon's composer opens it.
+ * A file attached to a project's chat that the project already has: replace it,
+ * keep both, or skip the upload. The Salon's composer opens it.
  *
  * @example
  * @if (conflict(); as clash) {

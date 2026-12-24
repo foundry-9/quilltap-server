@@ -49,8 +49,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// The arithmetic is `lib/ui/fixed-menu.ts`, shared with React; these cases
-// hold that the function this file hands on is that one.
+// The arithmetic is `lib/ui/fixed-menu.ts`; these cases hold that the function
+// this file hands on is that one.
 describe('fixedMenuPlacement', () => {
   it('opens downward, right-aligned, when there is room below', () => {
     expect(fixedMenuPlacement(anchorAt(100, 124))).toEqual({

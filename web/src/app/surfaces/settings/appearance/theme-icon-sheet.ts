@@ -6,8 +6,7 @@ import { ThemeScope } from './theme-scope';
 /**
  * A theme's icon overrides, each in four states, inside an element that wears
  * the theme, so the CSS the preview panel put on the page resolves them to the
- * theme's own shapes and colours. The port of `ThemeIconSheet`
- * (`components/settings/appearance/components/ThemePreviewModal.tsx`).
+ * theme's own shapes and colours.
  */
 @Component({
   selector: 'qt-theme-icon-sheet',

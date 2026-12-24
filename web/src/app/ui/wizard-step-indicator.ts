@@ -9,9 +9,8 @@ export interface WizardIndicatorStep {
 
 /**
  * Numbered step indicator shared by the wizards (the provider setup wizard,
- * Search & Replace, the SillyTavern import): circular step numbers with
- * labels, the current step ringed and earlier steps ticked. The port of
- * `WizardStepIndicator` (`components/ui/WizardStepIndicator.tsx`).
+ * Search & Replace, the SillyTavern import): circular step numbers with labels,
+ * the current step ringed and earlier steps ticked.
  *
  * @example
  * <qt-wizard-step-indicator [steps]="steps" [current]="stepIndex()" />

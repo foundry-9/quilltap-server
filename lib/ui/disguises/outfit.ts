@@ -1,7 +1,6 @@
 /**
  * A disguise's outfit: the wardrobe references it carries, and the pieces the
- * picker offers. Shared by the React and the Angular Disguises. Client-safe:
- * pure.
+ * picker offers. Client-safe: pure.
  *
  * @module lib/ui/disguises/outfit
  */

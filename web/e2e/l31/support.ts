@@ -26,7 +26,7 @@ export async function openHelp(page: Page): Promise<void> {
 /** Opens Help without leaving the page. */
 export async function openHelpHere(page: Page): Promise<void> {
   const rail = page.getByRole('complementary', { name: 'Main navigation' });
-  // Until the page knows who can answer, both UIs take the click and do nothing with it.
+  // Until the page knows who can answer, it takes the click and does nothing with it.
   await expect(async () => {
     await rail.getByRole('button', { name: 'Help', exact: true }).click();
     await expect(help(page)).toBeVisible({ timeout: 1000 });

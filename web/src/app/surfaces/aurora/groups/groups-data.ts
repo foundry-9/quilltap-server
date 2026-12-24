@@ -20,8 +20,7 @@ export interface AuroraGroups {
 
 /**
  * The shelf's groups (the shared read, with the member count lifted out of
- * `_count`) and their create and delete: the port of `useGroups`
- * (`app/aurora/hooks/useGroups.ts`). Each write invalidates the `groups`
+ * `_count`) and their create and delete. Each write invalidates the `groups`
  * prefix, so the list, the pickers and an open group page read again together.
  */
 export function injectAuroraGroups(): AuroraGroups {

@@ -26,9 +26,8 @@ interface TagRow {
 }
 
 /**
- * What quick-hide hides: the port of `QuickHideProvider`
- * (`components/providers/quick-hide-provider.tsx`), with its keys in the
- * browser, so either UI finds the choices the other left.
+ * What quick-hide hides, with its keys in the browser, so the choices outlive a
+ * reload.
  *
  * There is one for the whole app. `app.config.ts` provides it for each door
  * that asks for a part of it: {@link QuickHideState} (Home, a project's page,

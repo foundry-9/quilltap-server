@@ -28,7 +28,6 @@ function asEntry({ characterId, lastRun, lastSummary, lastDemotion }: LedgerStat
 /**
  * The maintenance ledger: per character, when each phase last ran and why, and
  * what the last run did. The `memories` realtime topic refreshes it after a run.
- * The port of `MemoryMaintenanceLedger`.
  */
 @Component({
   selector: 'qt-memory-maintenance-ledger',

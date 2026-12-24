@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, input, linkedSignal } from '@angula
 
 import type { FileInfo } from '@/lib/library/preview-file';
 
-/** A picture in the file viewer: the port of `FilePreviewImage` (`components/files/FilePreview/FilePreviewImage.tsx`). */
+/** A picture in the file viewer. */
 @Component({
   selector: 'qt-file-preview-image',
   changeDetection: ChangeDetectionStrategy.OnPush,

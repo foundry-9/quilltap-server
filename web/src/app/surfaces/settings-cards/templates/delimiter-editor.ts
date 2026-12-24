@@ -9,9 +9,8 @@ import { AddOnsEditor } from './add-ons-editor';
 
 /**
  * One formatting delimiter of a roleplay template: what marks it, what it is
- * called in the toolbar, and how it looks. The port of the delimiter row in
- * `components/settings/roleplay-templates/index.tsx`. `field` is one text field
- * (the form keeps the closing mark in step); `patched` is the rest.
+ * called in the toolbar, and how it looks. `field` is one text field (the form
+ * keeps the closing mark in step); `patched` is the rest.
  */
 @Component({
   selector: 'qt-delimiter-editor',

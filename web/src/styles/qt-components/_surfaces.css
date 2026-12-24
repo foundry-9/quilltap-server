@@ -1641,7 +1641,7 @@
     right: 0;
   }
 
-  /* The anchor an emoji field (`EmojiField`, components/ui/emoji-field.tsx)
+  /* The anchor an emoji field (`qt-emoji-field`, web/src/app/ui/emoji-field.ts)
      puts on <body> over its input, for the same menu. It passes the pointer
      through to the input under it; the menu takes it back. */
   .qt-emoji-field-anchor {
@@ -1739,7 +1739,7 @@
   /**
    * Tooltip bubble.
    *
-   * Drawn by `components/ui/Tooltip.tsx` into a portal on `document.body` and
+   * Drawn by `web/src/app/ui/tooltip.ts` on `document.body` and
    * positioned from script, so it escapes every stacking context (including the
    * Workspace's `isolation: isolate`) and sits above dialogs (z-60).
    */

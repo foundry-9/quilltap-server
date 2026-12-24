@@ -1,9 +1,9 @@
 /**
  * Which store a Library view's `StoreRef` names, found through the existing
- * reads: the port of `components/library/store-ids.ts`. Quilltap Uploads is
- * found by its flag on the store list (never by name), a project's own store
- * by `officialMountPointId` or the store the start-up heal would pick, and a
- * character's vault by the id on the character's record.
+ * reads. Quilltap Uploads is found by its flag on the store list (never by
+ * name), a project's own store by `officialMountPointId` or the store the
+ * start-up heal would pick, and a character's vault by the id on the
+ * character's record.
  */
 
 import { computed, type Signal } from '@angular/core';

@@ -4,8 +4,7 @@
  * description its tooltip carries.
  *
  * Lives in `lib/` because the home payload is built here and `lib/` may not
- * import from `components/`; `components/characters/types.ts` re-exports it.
- * Pure and client-safe.
+ * import from the app. Pure and client-safe.
  *
  * @module lib/groups/group-badge.types
  */

@@ -9,7 +9,7 @@ import { SalonSession } from '../salon/salon-session';
 /**
  * Where the operator's raised hand stands, over the message box: up, being
  * weighed by a speaker, or how it was answered, until it is put away or the
- * operator speaks again. The port of `RaisedHandChip`.
+ * operator speaks again.
  */
 @Component({
   selector: 'qt-raised-hand-chip',

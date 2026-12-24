@@ -6,7 +6,6 @@ import { configureQueryTestBed, createTestQueryClient, routedFetch } from '../..
 import { ToastService } from '../../ui/toast.service';
 import { FilingChoice, ItemFolderPickerDialog, type FileableItem, type ItemFolderPickerWording } from './item-folder-picker-dialog';
 
-// Mirrors the picker half of `__tests__/unit/components/item-browser/item-control-shared.test.tsx`.
 
 const WORDING: ItemFolderPickerWording = {
   rootLabel: 'Inventory (top level)',

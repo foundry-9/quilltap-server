@@ -30,10 +30,9 @@ const topLevel = (path: string): string => path.split(/[[.]/)[0];
 let nextRunToolId = 0;
 
 /**
- * Run Tool: the operator runs one of the tools a character has. The port of
- * `RunToolModal` (`components/chat/RunToolModal.tsx`), opened by name with
- * `SalonDialogs.open('run-tool', { toolId })`: straight onto that tool's form,
- * or onto the list when there is no `toolId`.
+ * Run Tool: the operator runs one of the tools a character has. Opened by name
+ * with `SalonDialogs.open('run-tool', { toolId })`: straight onto that tool's
+ * form, or onto the list when there is no `toolId`.
  *
  * Where the house knows what a built-in tool's field may be, the server
  * resolves the list for the character the tool runs as
@@ -309,7 +308,7 @@ export class RunToolDialog {
       else if (tool.available === false) this.toasts.error(tool.unavailableReason || `"${tool.name}" is not available in this chat`);
       else this.choose(tool);
     } catch (error) {
-      // A refusal that answered in JSON leaves an empty list and no toast, as in React.
+      // A refusal that answered in JSON leaves an empty list and no toast.
       if (error instanceof ApiFetchError && error.info !== undefined) return;
       this.toasts.error('Failed to load available tools');
     } finally {

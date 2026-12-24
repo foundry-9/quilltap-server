@@ -1,7 +1,6 @@
 /**
- * How a character the operator plays is named on screen: the port of
- * `useUserCharacterDisplayName` (`hooks/usePersonaDisplayName.ts`). The rule
- * is `lib/ui/user-character-names.ts`, shared with React.
+ * How a character the operator plays is named on screen. The rule is
+ * `lib/ui/user-character-names.ts`.
  */
 
 import { computeDuplicateNames, userCharacterName, type UserCharacterBasic } from '@/lib/ui/user-character-names';

@@ -15,10 +15,9 @@ import { RenameReplace } from '../rename-replace';
 import { SECTION_CARD } from '../section-card';
 
 /**
- * History, *What has happened to them?*: conversations and memories, each
- * shut until opened, the two tools that rewrite what has been said, and the
- * model logs. The port of `HistorySection`
- * (`app/aurora/[id]/sections/HistorySection.tsx`).
+ * History, *What has happened to them?*: conversations and memories, each shut
+ * until opened, the two tools that rewrite what has been said, and the model
+ * logs.
  */
 @Component({
   selector: 'qt-character-history-section',
@@ -74,7 +73,7 @@ import { SECTION_CARD } from '../section-card';
       />
     }
     @if (renaming()) {
-      <!-- Not guarded against a stray click: React's dialog is not either. -->
+      <!-- Not guarded against a stray click. -->
       <qt-modal [title]="'Rename / Replace — ' + name" maxWidth="3xl" [showCloseButton]="true" [dirty]="false" (closed)="renaming.set(false)">
         <qt-rename-replace [characterId]="page.characterId()" [characterName]="name" (renamed)="onRenamed()" />
       </qt-modal>

@@ -18,8 +18,7 @@ export { typeaheadOptionId } from '@/lib/ui/typeahead';
 export type { TypeaheadRow } from '@/lib/ui/typeahead';
 
 /**
- * The shared typeahead menu surface: the port of `MenuPortal`
- * (`components/chat/lexical/typeahead/MenuPortal.tsx`).
+ * The shared typeahead menu surface.
  *
  * It draws the option list inside the anchor element its owner positions (the
  * editor's caret anchor, the emoji field's box over its input), and owns the

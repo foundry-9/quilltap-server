@@ -1,7 +1,6 @@
 /**
- * The restore wizard's state and steps, shared by the React dialog
- * (`components/tools/restore/`) and the Angular one
- * (`web/src/app/surfaces/settings-data/`).
+ * The restore wizard's state and steps, used by
+ * `web/src/app/surfaces/settings-data/`.
  */
 
 import type { RestoreSummary } from '@/lib/backup/types'

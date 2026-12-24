@@ -1,9 +1,7 @@
 /**
  * The start-up status the progress screen and the start-up gate read from
- * `GET /api/v1/system/startup-status`: its shape, how often it is polled,
- * when the gate stops polling, and the words for each phase. Shared by React's
- * `StartupProgress` (`components/loading/StartupProgress.tsx`) and the Angular
- * app's start-up gate (5.0 port).
+ * `GET /api/v1/system/startup-status`: its shape, how often it is polled, when
+ * the gate stops polling, and the words for each phase.
  *
  * @module lib/ui/startup/startup-status
  */

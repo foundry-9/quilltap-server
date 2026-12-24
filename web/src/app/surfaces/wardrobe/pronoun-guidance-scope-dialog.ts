@@ -8,10 +8,8 @@ import type { PronounGuidancePrompt } from './wardrobe-item-actions';
 
 /**
  * "And the pieces?": asked when the row menu changes an outfit's pronoun
- * guidance and at least one of its pieces would change with it. The port of
- * `PronounGuidanceScopeDialog`
- * (`components/wardrobe/PronounGuidanceScopeDialog.tsx`). Three answers: the
- * outfit and its pieces, only the outfit, or (Cancel, Escape, an outside
+ * guidance and at least one of its pieces would change with it. Three answers:
+ * the outfit and its pieces, only the outfit, or (Cancel, Escape, an outside
  * click) nothing at all; a yes/no confirmation could not tell the last two
  * apart.
  */

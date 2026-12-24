@@ -57,13 +57,12 @@ function hasMoved(error: unknown): boolean {
 
 /**
  * One definition on the Workbench: the form, or its file as text, beside the
- * proving bench. The port of `WorkbenchEditor`
- * (`components/custom-tools/WorkbenchEditor.tsx`).
+ * proving bench.
  *
- * Nothing invalid is written, but for a file that was already broken, which
- * may be saved broken again when the person says so. A save takes the
- * definition as it stood when Save was pressed, and what is typed meanwhile
- * stays unsaved: the fields are not shut for it, as React's are.
+ * Nothing invalid is written, but for a file that was already broken, which may
+ * be saved broken again when the person says so. A save takes the definition as
+ * it stood when Save was pressed, and what is typed meanwhile stays unsaved:
+ * the fields are not shut for it.
  */
 @Component({
   selector: 'qt-workbench-editor',
@@ -246,8 +245,8 @@ export class WorkbenchEditor {
   /**
    * Read once, for the file as it is now: another tab may have left an older
    * copy in the cache. Not read again after, when a save says the tools have
-   * changed: React's editor asks for a file it has itself just renamed, and
-   * puts "not found" where the form was.
+   * changed: the editor would ask for a file it has itself just renamed, and
+   * put "not found" where the form was.
    */
   protected readonly file = injectQuery(() => {
     const source = this.source() ?? null;

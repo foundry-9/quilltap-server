@@ -1,7 +1,7 @@
 /**
  * A Writing Assistant conversation's sources as the item route answers with
- * them, as types only (`./writing-context.ts` resolves them; both UIs draw
- * them as chips).
+ * them, as types only (`./writing-context.ts` resolves them; the Writing
+ * Assistant draws them as chips).
  *
  * @module lib/brahma-console/writing-context.types
  */

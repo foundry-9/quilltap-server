@@ -113,8 +113,7 @@ let nextCodeEditorId = 0;
 
 /**
  * A plain-text ProseMirror editor for one JSON or CSS file, with Prism
- * highlighting, line numbers, problem markers and keyboard indentation: the
- * port of `CodeEditor` (`components/code-editor/CodeEditor.tsx`).
+ * highlighting, line numbers, problem markers and keyboard indentation.
  *
  * Decisions of record (docs/developer/features/complete/calliope-live-spec-g-custom-css.md):
  *
@@ -123,17 +122,17 @@ let nextCodeEditorId = 0;
  *   brings back what it last emitted, emits nothing. Line endings are
  *   handled in `@/lib/editor/code-text`.
  *
- *   **Two kinds of file are the exception, ported from React as it behaves
- *   (a bug there, reported in the row's pull request, not fixed here).** A
- *   pause (`debounceMs`) after mounting, and after every `value` that
- *   replaces the document, the editor compares the text it holds, in the
- *   file's line ending, with the value it was given, and emits it when they
- *   differ, with nothing typed. They differ for a file that mixes `\r\n`
- *   and `\n` (emitted in the ending it used more; a tie goes to `\n`) and
- *   for a file with a `\r` before a `\r\n` (that `\r` is dropped:
- *   `heldText`). For every other file they are equal and nothing is emitted;
- *   the guard is the one every emission passes (`emit`: the text against
- *   what was last emitted or given), as in React.
+ *   **Two kinds of file are the exception, carried over from the old React
+ *   editor as it behaved (a bug there, reported in the row's pull request, not
+ *   fixed here).** A pause (`debounceMs`) after mounting, and after every
+ *   `value` that replaces the document, the editor compares the text it holds,
+ *   in the file's line ending, with the value it was given, and emits it when
+ *   they differ, with nothing typed. They differ for a file that mixes `\r\n`
+ *   and `\n` (emitted in the ending it used more; a tie goes to `\n`) and for a
+ *   file with a `\r` before a `\r\n` (that `\r` is dropped: `heldText`). For
+ *   every other file they are equal and nothing is emitted; the guard is the
+ *   one every emission passes (`emit`: the text against what was last emitted
+ *   or given).
  * - **It owns its text.** The parent hears about edits through a debounced
  *   `changed` (and may `flush()` it); no signal follows the keystrokes. A new
  *   `value` replaces the document only when it differs from what the editor
@@ -147,9 +146,9 @@ let nextCodeEditorId = 0;
  *   are `planEnter` / `planCloseBracket` in `@/lib/editor/code-text`; which
  *   braces are structure is the highlighter's say (`./highlight.ts`).
  *
- * The host element is React's root `div.qt-code-editor`, so a caller's
- * `class` on it is React's `className`. One of `ariaLabel` / `ariaLabelledBy`
- * is required. React's `CodeEditorHandle` is this class's public methods.
+ * The host element is the root `div.qt-code-editor`, so a caller's `class`
+ * lands on it. One of `ariaLabel` / `ariaLabelledBy` is required. The editor's
+ * handle is this class's public methods.
  *
  * @example
  * <qt-code-editor [value]="css()" language="css" ariaLabel="Custom CSS" (changed)="save($event)" />
@@ -321,7 +320,7 @@ export class CodeEditor implements OnInit, OnDestroy {
     });
 
     // The wait changed: what was typed in the last pause reaches the parent
-    // now, as it does in React (whose listener is registered again).
+    // now.
     effect(() => {
       const debounceMs = this.debounceMs();
       untracked(() => {
@@ -437,9 +436,9 @@ export class CodeEditor implements OnInit, OnDestroy {
     else this.pending = state;
     this.lineCount.set(countLines(held));
 
-    // As in React, where the first highlighting of a document counts as a
-    // change: after the usual pause the held text is compared with the value
-    // given, and handed back if it differs (see the class comment).
+    // Where the first highlighting of a document counts as a change: after the
+    // usual pause the held text is compared with the value given, and handed
+    // back if it differs (see the class comment).
     this.timer = setTimeout(() => this.emit(), this.debounceMs());
   }
 

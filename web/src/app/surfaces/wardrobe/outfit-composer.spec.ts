@@ -10,8 +10,6 @@ import { OutfitComposer } from './outfit-composer';
 import { OutfitSlotsPreview } from './outfit-slots-preview';
 import { BARE, BOOTS, HAT, PROJECT, RAMBLER, SHIRT, button, buttons, garment, person, shared } from './wardrobe-fixtures';
 
-// Mirrors `components/wardrobe/__tests__/wardrobe-picker-rows.test.tsx` and the
-// picker thumbnails of `wardrobe-item-images-ui.test.tsx`.
 
 const LONG = 'A Travelling Cloak of Boiled Wool, Much Mended at the Hem';
 const CLOAK = shared('cloak', LONG, PROJECT, { types: ['top', 'accessories'], imageFileId: 'f1' });

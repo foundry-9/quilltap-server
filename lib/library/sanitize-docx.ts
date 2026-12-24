@@ -1,6 +1,6 @@
 /**
  * The door for a `.docx` rendered to HTML by the server: nothing of it reaches
- * the page unsanitised. One copy for both UIs.
+ * the page unsanitised.
  *
  * @module lib/library/sanitize-docx
  */

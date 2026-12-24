@@ -14,17 +14,16 @@ import { WorkspaceSession } from './session';
  *
  * What the workspace shell asks of it:
  *
- * - {@link onNavigate}: the shell's native menu sends a navigation item id;
- *   the rail runs the same activator a click would
- *   (`components/layout/left-sidebar/nav-rail-context.tsx`).
+ * - {@link onNavigate}: the shell's native menu sends a navigation item id; the
+ *   rail runs the same activator a click would.
  * - {@link openPath}: the footer's data-directory path opens in the file
- *   browser (`components/footer-wrapper.tsx`).
+ *   browser.
  * - {@link feedDictionary}: the characters' names go to the shell's
  *   spell-checker, again whenever the list changes
- *   (`lib/spellcheck/useDictionaryFeed.ts`).
+ *   (`lib/spellcheck/tokenize-names.ts`).
  *
- * Sharing, saving a file and copying an image go through their own `lib/`
- * doors (`share-utils.ts`, `clipboard-utils.ts`), which both UIs call.
+ * Sharing, saving a file and copying an image go through their own `lib/` doors
+ * (`share-utils.ts`, `clipboard-utils.ts`).
  */
 @Injectable({ providedIn: 'root' })
 export class ShellBridgeService {

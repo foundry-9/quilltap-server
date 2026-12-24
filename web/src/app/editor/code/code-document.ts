@@ -1,6 +1,5 @@
 /**
- * The code editor's document, and the bridge between it and plain text
- * offsets: the counterpart of React's `components/code-editor/lexical-text.ts`.
+ * The code editor's document, and the bridge between it and plain text offsets.
  *
  * The document is one block of plain text. A line break is a `\n` character
  * and a tab a `\t` character in that text, nothing more, so the text the
@@ -28,9 +27,8 @@ import type { TextEdit } from '@/lib/editor/code-text';
 
 /**
  * `doc` holds exactly one `code` block, which holds text (and the carriage
- * returns the file keeps, each a `carriage_return`) and no marks. The
- * block is drawn as React's editor draws its own: `code.qt-code-editor-code`
- * with the language it was opened as.
+ * returns the file keeps, each a `carriage_return`) and no marks. The block is
+ * `code.qt-code-editor-code` with the language it was opened as.
  */
 export const codeSchema = new Schema({
   nodes: {
@@ -68,12 +66,12 @@ export const codeSchema = new Schema({
 });
 
 /**
- * A text as the editor takes it in, from the parent or from `insertAtCursor`:
- * a `\r` that still stands before a `\n` is dropped. React's editor reads
+ * A text as the editor takes it in, from the parent or from `insertAtCursor`: a
+ * `\r` that still stands before a `\n` is dropped. The old React editor read
  * raw text through Lexical, which takes `\r\n` as one line break, so of a
- * file's `\r\r\n` (which `toEditorText` leaves as `\r\n`) it keeps only the
- * line break. This editor holds what React's holds, so both hand back the
- * same bytes. A `\r` anywhere else is kept.
+ * file's `\r\r\n` (which `toEditorText` leaves as `\r\n`) it kept only the line
+ * break. This editor holds what that one held, so it hands back the same bytes.
+ * A `\r` anywhere else is kept.
  */
 export function heldText(text: string): string {
   return text.includes('\r\n') ? text.replace(/\r\n/g, '\n') : text;

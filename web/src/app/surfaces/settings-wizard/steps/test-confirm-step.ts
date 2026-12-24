@@ -14,7 +14,7 @@ import { ProviderWizardState } from '../provider-wizard-state';
 /** The parts Test All can test, in the order it tests them. */
 type TestedPart = 'chat' | 'cheap' | 'embedding';
 
-/** How one part's test stands. The port of `TestStatusIndicator` in the same React file. */
+/** How one part's test stands. */
 @Component({
   selector: 'qt-test-status-indicator',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -48,8 +48,7 @@ export class TestStatusIndicator {
 }
 
 /**
- * Step 6: the choices in one table, Test All, and Save & Complete. The port
- * of `components/setup-wizard/steps/TestConfirmStep.tsx`.
+ * Step 6: the choices in one table, Test All, and Save & Complete.
  *
  * Chat, a Manual background model and embeddings are tested with a real call.
  * Images are not: a test would draw, and bill, a picture, so the row says so

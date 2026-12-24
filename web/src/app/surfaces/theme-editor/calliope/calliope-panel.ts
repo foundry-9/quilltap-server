@@ -50,12 +50,10 @@ function toolProfiles(rows: Record<string, unknown>[]): ConsoleModelChoice[] {
 }
 
 /**
- * Calliope's panel in the theme editor: her conversations about this draft,
- * the model picker, the messages with a card for each proposal, and a
- * composer with attachments. Try and Keep are the editor's (they touch the
- * preview and the edit path), passed in; Discard and the conversation itself
- * are the panel's. The port of `CalliopePanel`
- * (`components/theme-editor/calliope/CalliopePanel.tsx`).
+ * Calliope's panel in the theme editor: her conversations about this draft, the
+ * model picker, the messages with a card for each proposal, and a composer with
+ * attachments. Try and Keep are the editor's (they touch the preview and the
+ * edit path), passed in; Discard and the conversation itself are the panel's.
  *
  * A picture her model cannot read (#657): the composer shows, beside it, the
  * describer the server would send it to; Send echoes what was shown, and a

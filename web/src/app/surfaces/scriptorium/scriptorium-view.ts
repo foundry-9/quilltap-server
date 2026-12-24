@@ -23,8 +23,7 @@ import { StoreDetail } from './store-detail';
 
 /**
  * The Scriptorium tab: every document store as a card, and what is done to
- * them. The port of `ScriptoriumView` (`app/scriptorium/ScriptoriumView.tsx`)
- * and of the grid it draws (`components/DocumentStoresGrid.tsx`).
+ * them.
  *
  * A store opens in place, over the list, and the tab's payload may ask for one
  * (`/scriptorium/<id>`).

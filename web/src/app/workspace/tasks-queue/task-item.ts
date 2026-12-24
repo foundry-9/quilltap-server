@@ -12,9 +12,8 @@ import type { JobDetail } from './types';
 
 /**
  * One row of the Tasks Queue: the job's type, lane, character, attempts, when
- * it is due (or what it waits for), its last error, its token estimate, and
- * the Pause / Resume, View Details and Delete buttons. The port of `TaskItem`
- * (`components/tools/tasks-queue/TaskItem.tsx`).
+ * it is due (or what it waits for), its last error, its token estimate, and the
+ * Pause / Resume, View Details and Delete buttons.
  *
  * The element is the row's card itself, so a list's spacing reaches it.
  *

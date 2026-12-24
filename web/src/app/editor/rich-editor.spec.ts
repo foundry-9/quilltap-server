@@ -450,7 +450,7 @@ describe('RichEditor', () => {
 
     it('the composer starts on, and clears to, an empty root, as React\'s does', async () => {
       const { fixture, host, editor } = await start('', 'chat')
-      // `ComposerSyncPlugin`'s first sync clears the root too.
+      // The composer's first load clears the root too.
       expect(paragraphs(editor)).toBe(0)
       host.value.set('sent')
       await settle(fixture)

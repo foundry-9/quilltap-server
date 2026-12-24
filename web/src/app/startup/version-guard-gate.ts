@@ -3,9 +3,8 @@ import { ChangeDetectionStrategy, Component, computed } from '@angular/core';
 import { injectHealth } from './health';
 
 /**
- * The full-screen notice shown when the running Quilltap is older than the
- * one that last touched the database: the port of `VersionGuardGate`
- * (`components/startup/version-guard-gate.tsx`).
+ * The full-screen notice shown when the running Quilltap is older than the one
+ * that last touched the database.
  *
  * It is a blocked state of the whole window, not a dialog: there is nothing
  * to dismiss and nothing behind it to return to.

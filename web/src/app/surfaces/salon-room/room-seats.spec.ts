@@ -9,7 +9,6 @@ import { openRoom } from './testing';
 
 const act = (action: string, method = 'POST') => `${method} /api/v1/chats/${CHAT_ID}?action=${action}`;
 
-// Mirrors `__tests__/unit/app/salon/hooks/useImpersonation.test.ts`.
 
 const TAKE = act('impersonate');
 const STOP = act('stop-impersonate', 'DELETE');

@@ -1,8 +1,7 @@
 /**
  * How the home page's wall of portraits is laid out: how many stand abreast,
- * how many are shown, and which row is the last. Shared by the React
- * `CharactersSection` (`components/homepage/`) and the Angular one
- * (`web/src/app/surfaces/home/characters-section.ts`).
+ * how many are shown, and which row is the last. Used by
+ * `web/src/app/surfaces/home/characters-section.ts`.
  *
  * @module lib/ui/home/character-wall
  */

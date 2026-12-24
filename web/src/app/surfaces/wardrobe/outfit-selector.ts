@@ -257,8 +257,7 @@ export class CharacterOutfitSection {
 
 /**
  * The outfit each seat starts in, for the cast of a new chat, a joining
- * character or a merge: the port of `OutfitSelector`
- * (`components/wardrobe/outfit-selector.tsx`).
+ * character or a merge.
  *
  * Each seat opens on the server's mode (`defaultModes`) and only the seats
  * the operator changed are reported: an untouched one is left out, so the

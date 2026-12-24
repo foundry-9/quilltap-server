@@ -128,8 +128,7 @@ export class ConsolidationReportView {
 }
 
 /**
- * What a maintenance run would do for one character, phase by phase: the port
- * of `MaintenanceReportView` (`components/memory/maintenance-report.tsx`).
+ * What a maintenance run would do for one character, phase by phase.
  */
 @Component({
   selector: 'qt-maintenance-report',

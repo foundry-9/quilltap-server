@@ -2,11 +2,10 @@
  * Composer slash commands — types (pure logic).
  *
  * ⚠ PORTABILITY: every file in `lib/slash-commands/` imports only from
- * `lib/char-insert/` (by relative path) and its own siblings — no React, no
- * Lexical, no Next, no TanStack, no `@/lib/*` helper. quilltap-v5 copies this
- * directory the way it copies `lib/char-insert/`, and an ESLint
+ * `lib/char-insert/` (by relative path) and its own siblings — no UI framework,
+ * no Lexical, no TanStack, no `@/lib/*` helper. An ESLint
  * `no-restricted-imports` override enforces it. The Lexical adapter lives in
- * `components/chat/lexical/plugins/SlashCommandPlugin.tsx`.
+ * `web/src/app/editor/slash/slash-command-plugin.ts`.
  *
  * Design of record: `docs/developer/features/complete/composer-slash-commands.md`.
  *

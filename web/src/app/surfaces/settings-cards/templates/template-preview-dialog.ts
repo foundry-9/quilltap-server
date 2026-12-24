@@ -14,8 +14,7 @@ function marksOf(delimiter: TemplateDelimiter): string {
 }
 
 /**
- * A roleplay template, to read: its delimiters and its words for the model. The
- * port of the Preview modal in `components/settings/roleplay-templates/index.tsx`.
+ * A roleplay template, to read: its delimiters and its words for the model.
  */
 @Component({
   selector: 'qt-template-preview-dialog',

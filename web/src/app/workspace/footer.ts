@@ -26,11 +26,9 @@ function backendModeOf(data: FooterDataDirInfo): BackendMode {
 }
 
 /**
- * The footer under the workspace: the version, how the server is run, the
- * data directory (which opens in the file browser under the desktop shell,
- * and is copied elsewhere) and the copyright line. The port of
- * `FooterWrapper` (`components/footer-wrapper.tsx`). React hides it on the
- * old `/salon/<id>` page; that page is a redirect, so the footer always shows.
+ * The footer under the workspace: the version, how the server is run, the data
+ * directory (which opens in the file browser under the desktop shell, and is
+ * copied elsewhere) and the copyright line. The footer always shows.
  */
 @Component({
   selector: 'qt-footer',

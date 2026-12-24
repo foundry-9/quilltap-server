@@ -403,9 +403,7 @@ export class WardrobeItemPictures {
 
 /**
  * The item editor's Picture section, directly under the title. A new item has
- * no id to hang a picture on, so for one it only says so. The port of
- * `WardrobeItemImageSection`
- * (`components/wardrobe/wardrobe-item-editor/WardrobeItemImageSection.tsx`).
+ * no id to hang a picture on, so for one it only says so.
  */
 @Component({
   selector: 'qt-wardrobe-item-image-section',

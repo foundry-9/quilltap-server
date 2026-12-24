@@ -11,7 +11,7 @@ const GROUPS = REPLACE_TARGET_GROUPS.map((group) => ({
   targets: REPLACE_TARGETS.filter((target) => target.group === group.id),
 }));
 
-/** The classes of record a replace may rewrite, and what the search found in each. The port of `ClassesCard`. */
+/** The classes of record a replace may rewrite, and what the search found in each. */
 @Component({
   selector: 'qt-search-replace-classes',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -372,8 +372,8 @@ describe('ModelSelector', () => {
       expect(document.activeElement).toBe(box);
       expect(box.value).toBe('');
       expect(fixture.componentInstance.picks()).toEqual([]);
-      // As in React, the box opens its list whenever it takes focus, so the
-      // list is showing again (unfiltered); Escape in the box then closes it.
+      // The box opens its list whenever it takes focus, so the list is showing
+      // again (unfiltered); Escape in the box then closes it.
       expect(options()).toHaveLength(11);
       pressKey('Escape', box);
       await settle(fixture);

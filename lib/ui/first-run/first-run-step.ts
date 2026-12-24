@@ -1,8 +1,7 @@
 /**
  * The count behind the "Step N of 3" line of the first-run screens: the
  * recovery key (`/setup`), the profile (`/setup/profile`) and the AI setup
- * (`/setup/providers`, or `/setup/quick` in its place). Shared by React's
- * `FirstRunStep` and the Angular app's (5.0 port).
+ * (`/setup/providers`, or `/setup/quick` in its place).
  *
  * @module lib/ui/first-run/first-run-step
  */

@@ -1,7 +1,6 @@
 /**
  * Where a source line of a Markdown document sits in Document Mode's rich
- * editor. Shared by the React and the Angular pane, each of which passes the
- * nodes and importer its editor uses.
+ * editor.
  *
  * @module lib/editor/markdown-source-lines
  */

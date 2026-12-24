@@ -19,8 +19,7 @@ export interface FieldChange {
 }
 
 /**
- * A Run Tool parameter chosen from a list rather than typed: the port of
- * `ChoiceField` (`components/chat/run-tool/ChoiceField.tsx`). A short closed
+ * A Run Tool parameter chosen from a list rather than typed. A short closed
  * list of one choice is a select. Anything else is a filter over radio buttons
  * or checkboxes, where the field allows it with what was typed as a choice of
  * its own.

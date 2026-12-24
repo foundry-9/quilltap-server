@@ -11,16 +11,14 @@ import type { NewChatAutonomousState } from '@/lib/ui/new-chat/types';
 
 /**
  * An autonomous room's schedule, budget, visibility and destructive-tool
- * policy: the port of `AutonomousRoomCard`
- * (`components/new-chat/AutonomousRoomCard.tsx`). Shared by the New Chat form
- * and the Edit Enclave dialog (`qt-edit-enclave-modal`).
+ * policy. Shared by the New Chat form and the Edit Enclave dialog
+ * (`qt-edit-enclave-modal`).
  *
  * It holds nothing: it draws `value`, in hours and minutes, and says what to
  * change with `changed`. Whoever saves converts the units.
  *
- * The number fields write back what they understood, as React's controlled
- * inputs do: letters vanish as they are typed, and so does a decimal point
- * with nothing after it.
+ * The number fields write back what they understood: letters vanish as they are
+ * typed, and so does a decimal point with nothing after it.
  */
 @Component({
   selector: 'qt-autonomous-room-card',

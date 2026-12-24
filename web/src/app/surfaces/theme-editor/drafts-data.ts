@@ -1,6 +1,5 @@
 /**
- * Calliope's Atelier: the drafts as the app reads and writes them. The port
- * of the hooks in `components/theme-editor/use-theme-drafts.ts`, over the
+ * Calliope's Atelier: the drafts as the app reads and writes them. Over the
  * requests in `lib/ui/theme-editor/drafts-client.ts`. The realtime `themes`
  * topic invalidates the `themeDrafts` keys, so a draft written elsewhere
  * refreshes here. Every function is called in an injection context.

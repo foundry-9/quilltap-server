@@ -1,6 +1,5 @@
 /**
- * The Wardrobe browser's filters and its words for folders. Pure; shared by
- * both UIs.
+ * The Wardrobe browser's filters and its words for folders. Pure.
  *
  * @module lib/ui/wardrobe/browse
  */

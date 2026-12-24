@@ -15,8 +15,7 @@ export interface ImageOptionsOf {
 
 /**
  * The browser's one read of an image provider's options for a model:
- * `GET /api/v1/image-profiles?action=options-schema`. The port of
- * `useImageOptionsSchema` (`lib/hooks/use-image-options-schema.ts`).
+ * `GET /api/v1/image-profiles?action=options-schema`.
  *
  * The answer is the plugin's own: which options the model takes, under which
  * stored keys, with which choices and defaults, and whether it takes LoRA

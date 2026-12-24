@@ -28,11 +28,9 @@ import { GroupScenariosCard } from './group-scenarios-card';
 let nextGroupDetailId = 0;
 
 /**
- * A group's page: its form, saved with a button, and the cards for what
- * belongs to it. The port of `GroupDetailView`
- * (`app/aurora/groups/[id]/GroupDetailView.tsx`), drawn in place in the Aurora
- * tab. The parent makes a new one for each group, so no draft is carried from
- * one to the next.
+ * A group's page: its form, saved with a button, and the cards for what belongs
+ * to it. Drawn in place in the Aurora tab. The parent makes a new one for each
+ * group, so no draft is carried from one to the next.
  */
 @Component({
   selector: 'qt-group-detail',
@@ -212,7 +210,7 @@ export class GroupDetail {
 
   /**
    * What the editor starts from: the instructions as first loaded. It owns its
-   * text from then on, as React's does; the draft follows it.
+   * text from then on; the draft follows it.
    */
   protected readonly instructionsAtLoad = linkedSignal<Group | null, string | null>({
     source: this.detail.group,

@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 
 import { GlobalSearchReplace } from './global-search-replace';
 
-/** The tally of what would change, and the button that changes it. The port of `ActionBar`. */
+/** The tally of what would change, and the button that changes it. */
 @Component({
   selector: 'qt-search-replace-action-bar',
   changeDetection: ChangeDetectionStrategy.OnPush,

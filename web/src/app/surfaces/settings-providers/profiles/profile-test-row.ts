@@ -16,8 +16,7 @@ export interface ShellTest {
 }
 
 /**
- * The profile editor's Test button and what the provider answered: the port of
- * `ProfileTestRow` (`components/profiles/ProfileEditorShell.tsx`).
+ * The profile editor's Test button and what the provider answered.
  */
 @Component({
   selector: 'qt-profile-test-row',

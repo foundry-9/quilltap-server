@@ -1,9 +1,8 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 
 /**
- * The select-mode bar of a folder-of-items browser: how many are selected,
- * the filing buttons the browser supplies (the projected content), and
- * Cancel. The port of `ItemSelectBar` (`components/item-browser/ItemSelectBar.tsx`).
+ * The select-mode bar of a folder-of-items browser: how many are selected, the
+ * filing buttons the browser supplies (the projected content), and Cancel.
  */
 @Component({
   selector: 'qt-item-select-bar',

@@ -7,9 +7,6 @@
  * the option shapes, the `<option value>` tokens, and the selection type live
  * here rather than in either surface's own module.
  *
- * Shared by both UIs; moved whole from `components/scenario/types.ts` (5.0
- * port, L2), which re-exports it.
- *
  * @module lib/ui/scenario/scenario-selection
  */
 

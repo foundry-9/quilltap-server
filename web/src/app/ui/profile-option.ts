@@ -18,8 +18,7 @@ export interface ProfileOptionProfile {
  * "⚠️ No API Key" warning when, and only when, the profile has no key and its
  * provider requires one (`providerRequiresApiKey`, the same rule the profile
  * cards use). A provider the list does not know (not loaded yet, or a plugin
- * gone) is treated as requiring one. The port of `ProfileOption`
- * (`components/ui/ProfileOption.tsx`).
+ * gone) is treated as requiring one.
  *
  * A `<select>` takes only `<option>` children, so this is a directive on the
  * option itself rather than an element of its own: it writes the option's

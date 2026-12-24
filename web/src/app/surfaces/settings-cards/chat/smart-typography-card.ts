@@ -11,8 +11,7 @@ import { SettingsToggleRow } from '../shared/settings-toggle-row';
 /**
  * The Smart Typography card, as the two things it is: quotes curled only on
  * screen, and dashes and an ellipsis written into the text as it is typed. The
- * "Try it" box runs the editor's own engine. The port of
- * `SmartTypographySettings`.
+ * "Try it" box runs the editor's own engine.
  */
 @Component({
   selector: 'qt-smart-typography-card',

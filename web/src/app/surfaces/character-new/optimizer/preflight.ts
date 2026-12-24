@@ -34,10 +34,8 @@ export const FIRST_CHOICES: OptimizerChoices = {
 let nextFormId = 0;
 
 /**
- * What a refinement run works from: the model, the operator's instructions,
- * the memories and how they are chosen, and where the proposals go. The
- * preflight part of `CharacterOptimizerModal`
- * (`components/characters/optimizer/CharacterOptimizerModal.tsx`).
+ * What a refinement run works from: the model, the operator's instructions, the
+ * memories and how they are chosen, and where the proposals go.
  */
 @Component({
   selector: 'qt-optimizer-preflight',

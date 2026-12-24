@@ -18,8 +18,8 @@ interface ProfileCard {
 }
 
 /**
- * The review of a line typed as a seat the operator has taken over: the port
- * of `ImpersonationVoiceDialog`. What it holds is {@link VoiceRehearsal}'s.
+ * The review of a line typed as a seat the operator has taken over. What it
+ * holds is {@link VoiceRehearsal}'s.
  *
  * It opens on the draft, where the operator is presumed to speak for the
  * character and *Send as written* is the first choice; or, once a restatement

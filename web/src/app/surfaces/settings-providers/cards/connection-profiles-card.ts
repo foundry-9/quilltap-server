@@ -28,10 +28,8 @@ const JSON_POST = { method: 'POST', headers: { 'Content-Type': 'application/json
 
 /**
  * The Connection Profiles card ("By kind"): the list in its own order, dragged
- * by a handle, and its operations. The port of `ConnectionProfilesTab`,
- * `ProfileList` and `useConnectionProfiles`
- * (`components/settings/connection-profiles/`). A profile opens in the shared
- * profile editor.
+ * by a handle, and its operations. A profile opens in the shared profile
+ * editor.
  *
  * Reads are the shared lists, so a profile created, deleted or reordered here
  * shows in every picker on the page and in the By provider view at once.

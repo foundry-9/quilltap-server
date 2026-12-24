@@ -7,9 +7,8 @@ import { MarkdownField } from '../../ui/markdown-field';
 import { Modal, ModalFooter } from '../../ui/modal';
 
 /**
- * Writes or edits one scenario file: the port of `ScenarioEditorModal`
- * (`components/scenarios/ScenarioEditorModal.tsx`). Mount it while it is wanted
- * (`@if`), one for each scenario: it reads `scenario` when it opens.
+ * Writes or edits one scenario file. Mount it while it is wanted (`@if`), one
+ * for each scenario: it reads `scenario` when it opens.
  *
  * `save` files what was written and answers with how that went; the dialog
  * shows a refusal and stays, and closes on success.

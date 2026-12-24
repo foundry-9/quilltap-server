@@ -1,7 +1,6 @@
 /**
  * The Edit Enclave form's unit conversions: the room's settings arrive and
- * leave in milliseconds, and the card speaks hours and minutes. Shared by both
- * UIs; moved from `components/new-chat/EditEnclaveModal.tsx` (5.0 port, L2).
+ * leave in milliseconds, and the card speaks hours and minutes.
  *
  * Pure and client-safe.
  *

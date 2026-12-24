@@ -9,7 +9,6 @@ import { SeatlessNotice } from './seatless-notice';
 import { SpeakerSelector } from './speaker-selector';
 import { choose, openRoom } from './testing';
 
-// Mirrors `SeatlessComposerNotice.test.tsx`, `AutonomousRoomComposerNotice.test.tsx` and `RaisedHandChip.test.tsx`.
 
 const PERCIVAL = seat('seat-percival', 'Percival Quoin');
 const MABEL = seat('seat-mabel', 'Mabel Thrush');

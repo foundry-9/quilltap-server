@@ -9,8 +9,8 @@
  * `{ error }` body — callers keep their own rollback and toast policy.
  *
  * CLIENT-SAFE: no runtime imports beyond the fetcher (the schema imports are
- * type-only). In a component, use `usePatchChat` (`lib/hooks/use-patch-chat.ts`), which
- * adds the cache refresh and the toasts.
+ * type-only). In a component, use `injectPatchChat`
+ * (`web/src/app/data/patch-chat.ts`), which adds the cache refresh and the toasts.
  *
  * @module lib/chat/patch-chat
  */

@@ -9,9 +9,8 @@ import { injectDynamicBackground } from './dynamic-background';
 import { HomeView, type HomeData } from './home-view';
 
 /**
- * The workspace's `home` tab: fetches the home payload
- * (`/api/v1/system/home`) and draws `HomeView`. The port of
- * `HomeViewContainer` (`components/homepage/HomeViewContainer.tsx`).
+ * The workspace's `home` tab: fetches the home payload (`/api/v1/system/home`)
+ * and draws `HomeView`.
  */
 @Component({
   selector: 'qt-home-tab',

@@ -30,8 +30,7 @@ import { resultListHasOptions } from '@/lib/ui/search';
 const NO_GROUPS: SearchGroup[] = [];
 
 /**
- * The page toolbar's search: the port of `SearchBar`
- * (`components/search/search-bar.tsx`).
+ * The page toolbar's search.
  *
  * A wide window shows the box with its results in a dropdown beneath; a
  * narrow one shows a button that opens the search dialog, which is also where

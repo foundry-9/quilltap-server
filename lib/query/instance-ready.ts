@@ -1,6 +1,5 @@
 /**
- * Is the instance ready for API calls? The rule, shared by React's
- * `useInstanceReady` (`lib/hooks/use-instance-ready.ts`) and the Angular app's
+ * Is the instance ready for API calls? The rule, used by the app's
  * `injectInstanceReady` (`web/src/app/data/instance-ready.ts`).
  *
  * Every `/api/v1/` route with a request context passes the readiness gate,

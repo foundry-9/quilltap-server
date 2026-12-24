@@ -19,7 +19,7 @@ const LENGTHS: ReadonlyArray<{ key: 'x' | 'y' | 'blur' | 'spread'; name: string;
   { key: 'spread', name: 'Spread' },
 ];
 
-/** One layer of a shadow: its four lengths, its colour, and whether it is inset. The port of `ShadowLayerFields`. */
+/** One layer of a shadow: its four lengths, its colour, and whether it is inset. */
 @Component({
   selector: 'qt-value-shadow-layer',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -72,7 +72,7 @@ export class ShadowLayerFields {
   }
 }
 
-/** A list of shadow layers, or none. The port of `ShadowControl` (`components/theme-editor/controls.tsx`). */
+/** A list of shadow layers, or none. */
 @Component({
   selector: 'qt-value-shadow',
   changeDetection: ChangeDetectionStrategy.OnPush,

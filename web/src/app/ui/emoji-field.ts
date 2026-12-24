@@ -31,9 +31,8 @@ let nextEmojiFieldId = 0;
 
 /**
  * A plain text input that expects an emoji (a tag's emoji, a group's or
- * project's icon, an Inventory object's or Atlas entry's emoji), with the
- * Salon composer's `:shortcode:` typeahead attached: the port of `EmojiField`
- * (`components/ui/emoji-field.tsx`).
+ * project's icon, an Inventory object's or Atlas entry's emoji), with the Salon
+ * composer's `:shortcode:` typeahead attached.
  *
  * This is an adapter over the character-insertion engine (`lib/char-insert/`).
  * Every decision (where a trigger starts, which entries match, in what order,

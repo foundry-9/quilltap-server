@@ -1,7 +1,6 @@
 /**
  * Where a menu fixed to the viewport sits beside its button. The arithmetic
- * behind React's `useFixedMenu` and the Angular app's `fixedMenu`
- * (`web/src/app/ui/fixed-menu.ts`, 5.0 port, phase A4): one copy.
+ * behind `fixedMenu` (`web/src/app/ui/fixed-menu.ts`).
  *
  * A menu positioned `absolute` inside a scrolling list is clipped by that list
  * and painted under whatever sits below it. Fixing it to the viewport lets it

@@ -31,11 +31,10 @@ function failure(err: unknown): string {
 }
 
 /**
- * "Save as scenario…": files the Host's scene in Quilltap General, a project,
- * a group, or one character's own scenarios. The port of `SaveScenarioDialog`
- * (`components/scenario-builder/SaveScenarioDialog.tsx`). It sends to that
- * home's own create route; a taken name is refused there and the dialog stays
- * open for another. Mount it while it is wanted (`@if`).
+ * "Save as scenario…": files the Host's scene in Quilltap General, a project, a
+ * group, or one character's own scenarios. It sends to that home's own create
+ * route; a taken name is refused there and the dialog stays open for another.
+ * Mount it while it is wanted (`@if`).
  *
  * Which homes are offered depends on where the builder was opened. Beside a
  * chat's scenario box (`targets: 'cast'`) they are the ones that chat could

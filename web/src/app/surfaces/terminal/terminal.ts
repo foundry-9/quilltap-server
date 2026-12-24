@@ -34,10 +34,10 @@ function quietly(action: () => void): void {
 }
 
 /**
- * A live terminal: xterm.js on a session's socket. The port of `Terminal`
- * (`components/terminal/Terminal.tsx`). It fills its parent, takes its colours
- * from the `--qt-terminal-*` variables as they are when it is drawn, keeps the
- * shell told of its size, and takes the caret once it is connected.
+ * A live terminal: xterm.js on a session's socket. It fills its parent, takes
+ * its colours from the `--qt-terminal-*` variables as they are when it is
+ * drawn, keeps the shell told of its size, and takes the caret once it is
+ * connected.
  *
  * Mount it only while it is to be seen (`@if`): each one is a connection to a
  * shell, and closing it leaves the shell running.

@@ -9,8 +9,7 @@ import { RealtimeService } from '../../../data/realtime.service';
  * The status of a fan-out of background jobs: a regeneration, an embedding
  * backfill, a re-mirroring. Every enqueue, claim and completion moves the
  * `jobs` realtime topic, so it is read again the moment something changes; the
- * timer stands in only while the socket is down. The port of
- * `useJobFanOutStatus` (`components/tools/hooks/`). Call it in an injection
+ * timer stands in only while the socket is down. Call it in an injection
  * context.
  *
  * With `inFlightOf`, both happen only while it is above zero: an idle card has

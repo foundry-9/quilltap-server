@@ -28,9 +28,7 @@ const MODES: readonly { value: ImpersonationVoiceMode; label: string; descriptio
 
 /**
  * The Composer card: spellcheck, the two typeaheads, and what becomes of a line
- * typed in a character's seat. The port of `ComposerSpellcheckSettings`,
- * `ComposerEmojiSettings`, `ComposerUnicodeSettings` and
- * `ImpersonationVoiceSettings`.
+ * typed in a character's seat.
  */
 @Component({
   selector: 'qt-composer-card',

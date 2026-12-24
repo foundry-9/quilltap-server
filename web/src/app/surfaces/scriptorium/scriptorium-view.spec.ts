@@ -209,7 +209,7 @@ describe('qt-scriptorium-view', () => {
     expect(requests.find((r) => r.url.endsWith('deconvert'))!.body).toEqual({ targetPath: '/papers/out' });
     await until(() => expect(document.querySelector('[title="That directory is not empty."]')).toBeTruthy());
 
-    // The folder typed is still there at the next opening, as in React.
+    // The folder typed is still there at the next opening.
     button('Deconvert').click();
     await until(() => expect(document.querySelector<HTMLInputElement>('[aria-label="Directory path"]')!.value).toBe(' /papers/out '));
   });

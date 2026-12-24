@@ -16,7 +16,7 @@ function formatWhen(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
 }
 
-/** Calliope's Atelier: the list of theme drafts. The port of `components/theme-editor/DraftList.tsx`. */
+/** Calliope's Atelier: the list of theme drafts. */
 @Component({
   selector: 'qt-draft-list',
   changeDetection: ChangeDetectionStrategy.OnPush,

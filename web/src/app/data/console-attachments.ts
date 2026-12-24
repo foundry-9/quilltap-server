@@ -1,7 +1,5 @@
 /**
- * A console composer's pending attachments: the port of
- * `useConsoleAttachments`
- * (`components/brahma-console/hooks/useConsoleAttachments.ts`).
+ * A console composer's pending attachments.
  *
  * Files picked, pasted or dropped are uploaded at once (`?action=upload` on
  * the console's collection route) and shown as chips; removing a chip

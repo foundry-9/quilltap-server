@@ -88,9 +88,8 @@ export class FloatingDialogFocus extends DialogFocus {
 }
 
 /**
- * A floating, draggable, resizable dialog placed on the window: the port of
- * `FloatingDialog` (`components/ui/FloatingDialog.tsx`). Used for the help
- * chat dialog and the Brahma Console. Persists position and size to
+ * A floating, draggable, resizable dialog placed on the window. Used for the
+ * help chat dialog and the Brahma Console. Persists position and size to
  * localStorage, under `storageKey`.
  *
  * By default it sits in the panel layer, beneath modals. `topmost` lifts it

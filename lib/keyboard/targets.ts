@@ -20,7 +20,7 @@ const EDITABLE_HOST = '[contenteditable=""],[contenteditable="true"],[contentedi
 
 /**
  * True when the key event came from inside an open dialog. A dialog owns its
- * keys: `BaseModal` closes on a bubbling `document` Escape too, so a shortcut
+ * keys: a modal closes on a bubbling `document` Escape too, so a shortcut
  * answering the same Escape would act behind it (#304).
  */
 export function isFromDialog(event: Pick<Event, 'target'>): boolean {

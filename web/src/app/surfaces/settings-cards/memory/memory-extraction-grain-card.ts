@@ -31,8 +31,7 @@ const OTHER_PASSES: readonly { value: MemoryExtractionModeSettings['otherPass'];
 
 /**
  * The Extraction Grain card: how often a character's observations of others are
- * taken down, and how quickly it may take notes at all. The port of
- * `MemoryExtractionGrainCard`.
+ * taken down, and how quickly it may take notes at all.
  */
 @Component({
   selector: 'qt-memory-extraction-grain-card',

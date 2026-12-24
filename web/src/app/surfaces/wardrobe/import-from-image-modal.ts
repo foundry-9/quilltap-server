@@ -55,8 +55,7 @@ function readAsDataUrl(file: File): Promise<string> {
 
 /**
  * Import from Image: a reference photograph, read by a vision model, becomes
- * wardrobe items. The port of `ImportFromImageModal`
- * (`components/wardrobe/import-from-image-modal.tsx`).
+ * wardrobe items.
  *
  * Choose the picture (and the model, and hints), wait while it is read, then
  * review: edit or drop each piece, and bundle them into an outfit. Unless

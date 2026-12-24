@@ -19,10 +19,8 @@ export class ReferencePickerHeader {}
 
 /**
  * Choose an Inventory object to NAME, not to carry, for Pascal's Workbench:
- * browse what a vantage can reach, each object with its picture, where it
- * lives and whether it is an archetype or a kit, and click one to pick it.
- * The port of `InventoryReferencePicker`
- * (`components/inventory/inventory-reference-picker.tsx`).
+ * browse what a vantage can reach, each object with its picture, where it lives
+ * and whether it is an archetype or a kit, and click one to pick it.
  *
  * `pick_up` names archetypes, so only archetypes are pickable for it; `equip`
  * and `unequip` grey archetypes out. The picker knows nothing about drafts:

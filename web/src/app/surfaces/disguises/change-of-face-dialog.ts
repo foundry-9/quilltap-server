@@ -32,9 +32,8 @@ function withMember(set: ReadonlySet<string>, id: string, present: boolean): Rea
 }
 
 /**
- * "A Change of Face", the Salon's door to a seat's disguise: the port of
- * `DisguiseDialog` (`components/disguises/DisguiseDialog.tsx`). The Salon
- * mounts it, with `@if`, from the mask button on a participant card.
+ * "A Change of Face", the Salon's door to a seat's disguise. The Salon mounts
+ * it, with `@if`, from the mask button on a participant card.
  *
  * It shows what the seat wears now and the seat's earlier wearings in this
  * chat, the disguises its character can reach (grouped by shelf, with search

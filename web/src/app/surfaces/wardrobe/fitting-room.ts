@@ -1,7 +1,6 @@
 /**
  * The Outfit Builder's fitting room: a transient composition used as the
- * avatar's source, a Save-as-outfit seed and, in a chat, a Try on. The port
- * of `components/wardrobe/hooks/useFittingRoom.ts`.
+ * avatar's source, a Save-as-outfit seed and, in a chat, a Try on.
  *
  * It is not the chat's stored outfit: nothing here reaches the equip route
  * until Try on. It is seeded once per character from what they wear (in a

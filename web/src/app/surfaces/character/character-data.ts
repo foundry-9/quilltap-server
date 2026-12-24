@@ -1,8 +1,6 @@
 /**
- * The character page's reads besides the row itself (`data/character.ts`).
- * The port of `useCharacterStats` and `useCharacterPageSupport`
- * (`components/characters/hooks/useCharacter.ts`). Each is called in an
- * injection context.
+ * The character page's reads besides the row itself (`data/character.ts`). Each
+ * is called in an injection context.
  */
 
 import { computed, inject, type Signal } from '@angular/core';

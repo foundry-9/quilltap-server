@@ -2,19 +2,18 @@
  * The Markdown codec: Markdown to an editor's tree and a tree to Markdown
  * again, with no view.
  *
- * Both editors are Lexical (React's, and the one the Angular app mounts
- * without React), and both convert through
- * `lib/editor/lexical/markdown-bridge.ts` on their own mounted editor. This is
- * the same conversion for code that has a document and no editor on screen:
- * it runs in a Lexical editor that has no root element. `load` imports
- * Markdown and hands back Lexical's tree as plain JSON; `save` takes a tree of
- * the same shape and exports it. It writes, byte for byte, what the editors
- * write (`__tests__/unit/lib/editor/markdown-codec.test.ts` holds it to the
- * editor pin).
+ * The app's editor is Lexical, and it converts through
+ * `lib/editor/lexical/markdown-bridge.ts` on its own mounted editor. This is
+ * the same conversion for code that has a document and no editor on screen: it
+ * runs in a Lexical editor that has no root element. `load` imports Markdown
+ * and hands back Lexical's tree as plain JSON; `save` takes a tree of the same
+ * shape and exports it. It writes, byte for byte, what the editors write
+ * (`__tests__/unit/lib/editor/markdown-codec.test.ts` holds it to the editor
+ * pin).
  *
  * A codec belongs to one open document. It remembers the list indentation the
- * document was loaded with, as React's editor does, so a save re-indents
- * sub-lists to the document's own unit.
+ * document was loaded with, so a save re-indents sub-lists to the document's
+ * own unit.
  *
  * @module lib/editor/markdown-codec
  */
@@ -90,7 +89,7 @@ export class MarkdownCodec {
     return tree.root.children.length > 0 ? tree : emptyTree()
   }
 
-  /** Tree to Markdown, with the four characters every React host preserves. */
+  /** Tree to Markdown, with the four characters every rich editor preserves. */
   save(tree: CodecTree): string {
     const state = this.editor.parseEditorState(tree as unknown as SerializedEditorState)
     return state.read(() =>

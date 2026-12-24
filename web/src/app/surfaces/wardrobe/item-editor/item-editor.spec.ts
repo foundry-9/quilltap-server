@@ -12,8 +12,6 @@ import { ToastService } from '../../../ui/toast.service';
 import { BOOTS, GENERAL, HAT, PROJECT, RAMBLER, SHIRT, button, buttons, field, garment, person, shared, wardrobeFetch } from '../wardrobe-fixtures';
 import { WardrobeItemEditor, type WardrobeEditorMode } from './item-editor';
 
-// Mirrors `__tests__/unit/components/wardrobe/wardrobe-item-editor-dirty.test.tsx`
-// and the component picker's half of `wardrobe-picker-rows.test.tsx`.
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,

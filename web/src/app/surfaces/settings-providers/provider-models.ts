@@ -1,9 +1,7 @@
 /**
- * The browser's door to the provider door: a provider's model list and a
- * probe, for any kind of profile. The port of
- * `lib/hooks/use-provider-models.ts`; the two requests are
- * `lib/ui/provider-models.ts`, which both UIs call. Each function is called in
- * an injection context.
+ * The browser's door to the provider door: a provider's model list and a probe,
+ * for any kind of profile. The two requests are `lib/ui/provider-models.ts`.
+ * Each function is called in an injection context.
  *
  * A list is asked with a stored key (`apiKeyId`) or none; only a probe takes
  * an unsaved key (`apiKey`), which never enters a query key or the cache.

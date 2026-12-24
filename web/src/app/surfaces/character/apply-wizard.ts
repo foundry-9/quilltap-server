@@ -35,15 +35,15 @@ export function overwrittenFields(data: GeneratedCharacterData, character: Chara
 }
 
 /**
- * Write what the AI Wizard made to the character whose page this is: the port
- * of `applyWizard` in `app/aurora/[id]/CharacterPage.tsx`. The text fields and
- * the properties go in one PUT, a system prompt becomes a new named prompt
- * beside the others (#146), then the physical description, the wardrobe and
- * the scenarios through their own routes; the page reads itself again after.
+ * Write what the AI Wizard made to the character whose page this is. The text
+ * fields and the properties go in one PUT, a system prompt becomes a new named
+ * prompt beside the others (#146), then the physical description, the wardrobe
+ * and the scenarios through their own routes; the page reads itself again
+ * after.
  *
- * Unlike React's it asks before writing over anything the character already
- * holds: the physical description may be asked for whatever is there, and a
- * field that was empty when the wizard opened may have been filled since.
+ * It asks before writing over anything the character already holds: the
+ * physical description may be asked for whatever is there, and a field that was
+ * empty when the wizard opened may have been filled since.
  *
  * Call it in an injection context, inside the character page.
  */

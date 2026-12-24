@@ -4,7 +4,7 @@ import { Icon } from '../../ui/icon';
 import { ExportDialog } from './export-dialog';
 import { ImportDialog } from './import-dialog';
 
-/** The Import / Export card: the port of `ImportExportCard` (`components/tools/import-export-card.tsx`). */
+/** The Import / Export card. */
 @Component({
   selector: 'qt-import-export-card',
   changeDetection: ChangeDetectionStrategy.OnPush,

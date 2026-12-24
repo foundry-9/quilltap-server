@@ -1,8 +1,7 @@
 /**
  * The `#` document typeahead's search, apart from any editor: what a document
  * is as the server lists it, and when one search term is the same query as
- * another, still being typed. Shared by React's `DocReferenceTypeaheadPlugin`
- * and the Angular editor's `docRefTypeaheadPlugin`.
+ * another, still being typed. Used by the editor's `docRefTypeaheadPlugin`.
  *
  * @module lib/doc-references/search
  */

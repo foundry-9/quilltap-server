@@ -33,9 +33,8 @@ import { injectSaveProfile } from './save-profile';
 
 /**
  * The connection profile editor: the shell over a connection draft, with its
- * probes, its own fields and the plugin's options. The port of
- * `ConnectionProfileEditor` (`components/profiles/ConnectionProfileEditor.tsx`).
- * Mounted by the editor host per opening, so every opening starts clean (#294).
+ * probes, its own fields and the plugin's options. Mounted by the editor host
+ * per opening, so every opening starts clean (#294).
  */
 @Component({
   selector: 'qt-connection-profile-editor',

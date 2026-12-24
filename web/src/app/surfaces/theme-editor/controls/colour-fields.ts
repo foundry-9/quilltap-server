@@ -14,8 +14,7 @@ function inlineColourProblem(text: string): string | null {
 
 /**
  * The colour picker beside a colour's text. What it picks keeps the alpha of
- * `value`, the colour it replaces. The port of `ColourPicker`
- * (`components/theme-editor/controls.tsx`).
+ * `value`, the colour it replaces.
  */
 @Component({
   selector: 'qt-colour-picker',
@@ -44,7 +43,7 @@ export class ColourPicker {
   }
 }
 
-/** A colour inside a larger value (a shadow layer's): a picker and the text. The port of `InlineColour`. */
+/** A colour inside a larger value (a shadow layer's): a picker and the text. */
 @Component({
   selector: 'qt-inline-colour',
   changeDetection: ChangeDetectionStrategy.OnPush,

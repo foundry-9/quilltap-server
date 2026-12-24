@@ -10,11 +10,10 @@ import { EquippedSlotRow } from './equipped-slot-row';
 import { OutfitQuickPick } from './outfit-quick-pick';
 
 /**
- * An outfit, worn or staged, to be changed slot by slot: the outfit
- * pull-down, a card for each outfit still worn as its own id, then a row for
- * each slot. The port of `OutfitComposer`
- * (`components/wardrobe/outfit-composer.tsx`), used by the wardrobe dialog's
- * Live outfit and Outfit Builder tabs and by the outfit a chat starts in.
+ * An outfit, worn or staged, to be changed slot by slot: the outfit pull-down,
+ * a card for each outfit still worn as its own id, then a row for each slot.
+ * Used by the wardrobe dialog's Live outfit and Outfit Builder tabs and by the
+ * outfit a chat starts in.
  *
  * It holds no outfit: the parent owns the slots, and every change goes
  * through its `composerHandlers`.

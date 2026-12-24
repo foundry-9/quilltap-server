@@ -31,8 +31,7 @@ const INITIAL_STATE: ImportState = {
 
 /**
  * The import wizard: choose a `.qtap` file, tick what to bring in, say what
- * happens to what is here already, import it. The port of `ImportDialog` and
- * `useImportData` (`components/tools/import-dialog.tsx`).
+ * happens to what is here already, import it.
  *
  * An import can overwrite, so it is sent only by a press of the Import button
  * itself (the wizard's `guarded` action), and only for the file whose contents

@@ -1,6 +1,6 @@
 /**
- * The New Chat dialog's shapes, shared by both UIs: the roster and reference
- * rows it reads, a seat, what the form shows and what the operator changed.
+ * The New Chat dialog's shapes: the roster and reference rows it reads, a seat,
+ * what the form shows and what the operator changed.
  *
  * @module lib/ui/new-chat/types
  */

@@ -11,8 +11,7 @@
  * The caller asks its own first question ("Delete this file?"); this one is
  * the second, asked only when there is something to say.
  *
- * One copy for the React UI and the Angular app: each hands in its own
- * confirmation dialog.
+ * Used by the app: each hands in its own confirmation dialog.
  *
  * @module lib/library/stored-file-delete
  */

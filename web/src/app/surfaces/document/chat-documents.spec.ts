@@ -1,4 +1,4 @@
-/** The save machine's host for a chat's documents. The counterpart of `document-mode-save.test.tsx`, and the holds React lacks. */
+/** The save machine's host for a chat's documents. */
 
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';

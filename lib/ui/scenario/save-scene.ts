@@ -1,7 +1,6 @@
 /**
  * Filing a scene the Host set: the homes it may go to, the request each home
- * takes, and what the save answers a surface with. Shared by the React and
- * Angular Save dialogs.
+ * takes, and what the save answers a surface with.
  *
  * Pure and client-safe.
  *

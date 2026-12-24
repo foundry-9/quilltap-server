@@ -6,8 +6,7 @@ import { ErrorBox } from './error-box';
 
 /**
  * How a backup comes back: beside what is here, or in its place, which needs
- * its own box ticked. The port of `renderModeSelection` in `RestoreDialog`
- * (`components/tools/restore/RestoreDialog.tsx`).
+ * its own box ticked.
  */
 @Component({
   selector: 'qt-restore-mode-step',

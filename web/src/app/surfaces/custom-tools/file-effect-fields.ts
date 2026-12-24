@@ -6,7 +6,7 @@ import { FILE_STORES, type FileEffectField } from '@/lib/ui/custom-tools/effects
 
 import { takenChoice } from '../../ui/taken-choice';
 
-/** A filing: which store, a folder in it, and templates for the title and the content. The port of `FileEffectFields`. */
+/** A filing: which store, a folder in it, and templates for the title and the content. */
 @Component({
   selector: 'qt-file-effect-fields',
   changeDetection: ChangeDetectionStrategy.OnPush,

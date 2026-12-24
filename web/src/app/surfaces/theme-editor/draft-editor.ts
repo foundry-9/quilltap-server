@@ -121,8 +121,7 @@ function installedText(result: DraftInstallResult): string {
 }
 
 /**
- * Editing one draft. The port of `DraftEditor`
- * (`components/theme-editor/DraftEditor.tsx`).
+ * Editing one draft.
  *
  * Holds the draft's tokens (`DraftEditing`), previews them app-wide through
  * the theme service's preview slot (the worn theme and the stored preference

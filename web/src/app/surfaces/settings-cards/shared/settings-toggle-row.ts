@@ -3,9 +3,8 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
 import { CheckedInput } from './controlled';
 
 /**
- * The one checkbox-plus-copy row the toggles share: the heading beside the
- * box, the description (the projected content) underneath. The port of
- * `SettingsToggleRow` (`components/settings/chat-settings/components/`).
+ * The one checkbox-plus-copy row the toggles share: the heading beside the box,
+ * the description (the projected content) underneath.
  */
 @Component({
   selector: 'qt-settings-toggle-row',

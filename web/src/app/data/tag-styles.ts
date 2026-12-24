@@ -1,11 +1,9 @@
 /**
- * The tags' own styles (emoji, SVG, colours) for every tag badge in the app:
- * the port of `TagStyleProvider` and `useTagStyles`
- * (`components/providers/tag-style-provider.tsx`).
+ * The tags' own styles (emoji, SVG, colours) for every tag badge in the app.
  *
  * It reads the shared tag list (`injectTags`), so a style saved in the Tags
- * settings card redraws every badge at once. One for the app, as React mounts
- * one provider at the root; `qt-tag-badge` (`ui/tag-badge.ts`) reads it.
+ * settings card redraws every badge at once. One for the app; `qt-tag-badge`
+ * (`ui/tag-badge.ts`) reads it.
  */
 
 import { Injectable, computed, type Signal } from '@angular/core';

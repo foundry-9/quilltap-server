@@ -7,7 +7,7 @@ export interface FrameBuffer {
   reset(): void;
 }
 
-/** A {@link FrameBuffer} (the port of `useStreamingBuffers`, one per text). Called in an injection context. */
+/** A {@link FrameBuffer}, one per text. Called in an injection context. */
 export function frameBuffer(): FrameBuffer {
   const text = signal('');
   let latest = '';

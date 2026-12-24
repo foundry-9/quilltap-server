@@ -1,10 +1,10 @@
 /**
  * Shared math-rendering configuration for markdown pipelines.
  *
- * Both renderers — the client (`components/chat/MessageContent.tsx`, via
- * react-markdown) and the server (`lib/services/markdown-renderer.service.ts`,
- * via unified) — must produce identical output, so everything either side
- * needs beyond the `remark-math`/`rehype-katex` plugins themselves lives here.
+ * Two pipelines draw math: the message renderer
+ * (`lib/services/markdown-render-html.ts`, run by the server and the browser
+ * alike) and the document reader (`lib/library/render-markdown-document.ts`).
+ * They must agree, so everything they need beyond the `remark-math`/`rehype-katex` plugins themselves lives here.
  *
  * Supported delimiters:
  * - `$$...$$` inline and block math (remark-math native)

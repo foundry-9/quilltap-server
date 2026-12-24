@@ -10,9 +10,8 @@ const MAX_SCALE = 3.0;
 const SCALE_STEP = 0.25;
 
 /**
- * A PDF, a page at a time, drawn with pdf.js: the port of `FilePreviewPdf`
- * (`components/files/FilePreview/FilePreviewPdf.tsx`). It opens fitted to the
- * width, and steps and zooms from there.
+ * A PDF, a page at a time, drawn with pdf.js. It opens fitted to the width, and
+ * steps and zooms from there.
  */
 @Component({
   selector: 'qt-file-preview-pdf',

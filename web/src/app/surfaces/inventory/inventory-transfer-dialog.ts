@@ -10,11 +10,10 @@ import { describeInventoryRefusal } from './inventory-item-actions';
 
 /**
  * Move or copy one Inventory object to another tier: a character's vault, a
- * group's or project's store, or Quilltap General. A move keeps the object's
- * id (so every chat that carries it, and every kit that names it, still
- * does); a copy is a new object and is offered only when the object can be
- * copied. The folder path comes along. The port of `InventoryTransferDialog`
- * (`components/inventory/InventoryTransferDialog.tsx`).
+ * group's or project's store, or Quilltap General. A move keeps the object's id
+ * (so every chat that carries it, and every kit that names it, still does); a
+ * copy is a new object and is offered only when the object can be copied. The
+ * folder path comes along.
  */
 @Component({
   selector: 'qt-inventory-transfer-dialog',

@@ -4,8 +4,7 @@ import { Modal, ModalTitle } from '../../ui/modal';
 import { SummonWizard } from '../character-new/summon/summon-wizard';
 
 /**
- * The dialog the Summon From Lore wizard is drawn in: the port of that dialog
- * in `AuroraView` (`app/aurora/AuroraView.tsx`). Closing it asks before it
+ * The dialog the Summon From Lore wizard is drawn in. Closing it asks before it
  * throws away what the wizard holds.
  */
 @Component({

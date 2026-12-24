@@ -6,9 +6,8 @@ import { NewChatStore } from './new-chat-store';
 
 /**
  * The New Chat dialog's body: the continuation's project picker, the cast
- * picker (with the mode card) and the form. The port of `NewChatDialogBody`
- * (`components/new-chat/NewChatDialogBody.tsx`). Whether the chat can start is
- * the store's `blocker`.
+ * picker (with the mode card) and the form. Whether the chat can start is the
+ * store's `blocker`.
  */
 @Component({
   selector: 'qt-new-chat-dialog-body',

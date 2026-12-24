@@ -1,15 +1,12 @@
 /**
- * One turn of a console's conversation (Brahma, Calliope): the port of
- * `useBrahmaConsoleStreaming`
- * (`components/brahma-console/hooks/useBrahmaConsoleStreaming.ts`).
+ * One turn of a console's conversation (Brahma, Calliope).
  *
- * `send` posts a message to `${apiBase}/${chatId}/messages` and folds the
- * frame stream it answers with into signals: the reply as it is written, the
+ * `send` posts a message to `${apiBase}/${chatId}/messages` and folds the frame
+ * stream it answers with into signals: the reply as it is written, the
  * reasoning (DISPLAY ONLY, never fed back to a model), the tool calls of the
- * whole run, whether tools are at work, and the failure. When the turn
- * settles the live signals clear and the persisted transcript is read again
- * by the caller. Destroying the caller leaves the request to finish, as React
- * does; `stop` ends it.
+ * whole run, whether tools are at work, and the failure. When the turn settles
+ * the live signals clear and the persisted transcript is read again by the
+ * caller. Destroying the caller leaves the request to finish; `stop` ends it.
  */
 
 import { signal, type Signal } from '@angular/core';

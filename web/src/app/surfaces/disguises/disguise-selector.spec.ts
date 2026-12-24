@@ -9,7 +9,6 @@ import { configureQueryTestBed, createTestQueryClient } from '../../testing/quer
 import { MOUNT, ORLOV, disguisesFetch, reachable } from './disguise-fixtures';
 import { DisguiseSelector } from './disguise-selector';
 
-// Mirrors `__tests__/unit/components/disguises/disguise-selector.test.tsx`.
 
 const ADA = { id: 'ada', name: 'Ada' };
 const BERT = { id: 'bert', name: 'Bert' };

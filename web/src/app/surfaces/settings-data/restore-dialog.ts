@@ -14,8 +14,7 @@ import { RestoreProgress } from './restore-progress';
 
 /**
  * The restore wizard: choose a backup, see what it holds, choose how it comes
- * back, restore it. The port of `RestoreDialog` and `useRestoreData`
- * (`components/tools/restore/`).
+ * back, restore it.
  *
  * The replace mode deletes everything the instance holds, so:
  *

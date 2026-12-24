@@ -10,8 +10,7 @@
  *  4. a failed background task;
  *  5. a plugin that failed to load.
  *
- * React's strip (`components/settings/AttentionStrip.tsx`) and the Angular
- * app's read the same endpoints and call this (5.0 port). Pure and
+ * The Settings page's strip reads the endpoints and calls this. Pure and
  * client-safe.
  *
  * @module lib/settings/attention

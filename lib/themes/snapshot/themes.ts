@@ -2,10 +2,10 @@
  * The theme snapshot's inputs: which themes, which modes, and what CSS each
  * one puts on the page after the app's own stylesheet.
  *
- * A theme's injected CSS is what the engine compiled for it, in injector
- * order (`theme-style-injector.tsx`); font faces are left out, since they
- * declare no custom property on the root element. The default theme injects
- * nothing: the app's generated defaults are its values.
+ * A theme's injected CSS is what the engine compiled for it, in injector order;
+ * font faces are left out, since they declare no custom property on the root
+ * element. The default theme injects nothing: the app's generated defaults are
+ * its values.
  *
  * @module themes/snapshot/themes
  */
@@ -64,7 +64,8 @@ export interface ThemeSnapshot {
   errors: string[];
 }
 
-/** The state `<html>` is in for a theme and mode (see app/layout.tsx and applyThemeToDom). */
+/** The state `<html>` is in for a theme and mode (see web/src/index.html and
+ * applyThemeToDom). */
 export function rootStateFor(themeId: string, mode: SnapshotMode): RootElementState {
   return {
     attributes: {

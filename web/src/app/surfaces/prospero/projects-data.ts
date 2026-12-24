@@ -21,10 +21,8 @@ export interface ProsperoProjects {
 }
 
 /**
- * Prospero's list (the shared read, with the counts lifted out of `_count`)
- * and its delete: the port of `useProjects`
- * (`app/prospero/hooks/useProjects.ts`). A project is made through
- * `NewProjectDialog`.
+ * Prospero's list (the shared read, with the counts lifted out of `_count`) and
+ * its delete. A project is made through `NewProjectDialog`.
  */
 export function injectProsperoProjects(): ProsperoProjects {
   const queryClient = inject(QueryClient);

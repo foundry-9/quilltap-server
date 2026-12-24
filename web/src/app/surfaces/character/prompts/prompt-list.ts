@@ -7,10 +7,9 @@ import { DeleteConfirmPopover } from '../../../ui/delete-confirm-popover';
 import { Icon } from '../../../ui/icon';
 
 /**
- * The named system prompts, or an invitation to make the first. The star is
- * the one control for the default. The port of `PromptList`
- * (`components/characters/system-prompts-editor/PromptList.tsx`). The caller
- * closes the delete's popover with `closeDelete()` once the prompt is gone.
+ * The named system prompts, or an invitation to make the first. The star is the
+ * one control for the default. The caller closes the delete's popover with
+ * `closeDelete()` once the prompt is gone.
  */
 @Component({
   selector: 'qt-system-prompt-list',

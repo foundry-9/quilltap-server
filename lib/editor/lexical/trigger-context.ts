@@ -6,10 +6,6 @@
  * cursor, and is the trigger glued to the previous inline run — so they share
  * one answer rather than keeping copies that drift.
  *
- * Moved here from `components/chat/lexical/typeahead/trigger-context.ts`
- * (5.0 port, A7): the Angular editor is the same Lexical editor and asks the
- * same questions.
- *
  * @module lib/editor/lexical/trigger-context
  */
 

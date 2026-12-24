@@ -6,7 +6,7 @@ import type { Message } from '@/lib/ui/salon/types';
 import { SalonSession } from '../salon/salon-session';
 import { AnnouncementBarContents, FoldedMentions } from './announcement-bar';
 
-/** A folded announcement: a chip as wide as its words, which opens it. The port of `AnnouncementChip`. */
+/** A folded announcement: a chip as wide as its words, which opens it. */
 @Component({
   selector: 'qt-announcement-chip',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -38,7 +38,7 @@ export class AnnouncementChip {
   protected readonly mentioned = computed(() => this.session.mentions.byMessage().has(this.message().id));
 }
 
-/** A run of folded announcements, packed into one wrapping row: the port of `AnnouncementGroup`. */
+/** A run of folded announcements, packed into one wrapping row. */
 @Component({
   selector: 'qt-announcement-group',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -15,8 +15,8 @@ export interface NumberSpec {
 /**
  * One number of a memory settings document: typed here, checked against its
  * bounds and saved on blur. What is out of bounds goes back, and the document's
- * error line says what was wanted. The field React's memory cards each write out
- * (`MemoryConsolidationParticulars`, `MemoryExtractionLimitsSection`).
+ * error line says what was wanted. The field the memory cards draw for each
+ * number.
  */
 @Component({
   selector: 'qt-number-spec-field',

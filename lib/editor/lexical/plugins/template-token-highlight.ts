@@ -1,9 +1,8 @@
 /**
  * Tints `{{char}}` / `{{user}}` template tokens inside a Lexical editor: after
  * every editor update it walks the editable root's text nodes and paints the
- * matches through `lib/editor/template-token-highlight.ts`. Framework-free:
- * React's `TemplateTokenHighlightPlugin` and the Angular editor both register
- * through {@link registerTemplateTokenHighlight} (5.0 port, A7).
+ * matches through `lib/editor/template-token-highlight.ts`. Framework-free: the
+ * editor registers through {@link registerTemplateTokenHighlight}.
  *
  * @module lib/editor/lexical/plugins/template-token-highlight
  */

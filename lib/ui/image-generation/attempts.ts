@@ -1,7 +1,7 @@
 /**
- * The attempts of a generating session (#593, #595): what one press of
- * Generate asked for, how it went, and the steps from one to the other. Pure:
- * the React and Angular sessions hold the list and call these.
+ * The attempts of a generating session (#593, #595): what one press of Generate
+ * asked for, how it went, and the steps from one to the other. Pure: the
+ * session holds the list and calls these.
  *
  * @module lib/ui/image-generation/attempts
  */

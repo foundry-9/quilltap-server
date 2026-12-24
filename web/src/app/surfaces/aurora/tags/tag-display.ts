@@ -3,8 +3,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { TagBadge } from '../../../ui/tag-badge';
 
 /**
- * A row of tag badges, or nothing when there are none: the port of
- * `TagDisplay` (`components/tags/tag-display.tsx`).
+ * A row of tag badges, or nothing when there are none.
  */
 @Component({
   selector: 'qt-tag-display',

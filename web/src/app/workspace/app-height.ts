@@ -8,8 +8,7 @@ export const APP_HEIGHT_PROPERTY = '--qt-app-height';
 /**
  * Keeps `--qt-app-height` on `<html>` equal to `visualViewport.height` while
  * the viewport is narrow, for browsers that leave an on-screen keyboard over
- * the page; removes the property when the viewport is wide. The port of
- * `NarrowLayoutProvider` (`hooks/useNarrowLayout.ts`).
+ * the page; removes the property when the viewport is wide.
  *
  * Call it once, in an injection context (the workspace shell does).
  */

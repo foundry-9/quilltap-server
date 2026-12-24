@@ -34,9 +34,8 @@ const NO_CHECK_FAILURES: PluginUpdateCheckFailure[] = [];
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 /**
- * The Plugins card: what is installed and its switches, newer versions, and
- * npm to install from. The port of `PluginsTab`
- * (`components/settings/plugins-tab.tsx`).
+ * The Plugins card: what is installed and its switches, newer versions, and npm
+ * to install from.
  *
  * The registry and the update check are cached reads. Installing, upgrading
  * and uninstalling refresh every plugin list (`queryKeys.plugins.all`), the

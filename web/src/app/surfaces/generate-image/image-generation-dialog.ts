@@ -33,8 +33,7 @@ interface Picker {
 
 /**
  * The quick Generate Image dialog behind "Generate with AI" (an avatar, a
- * gallery's upload): the port of `ImageGenerationDialog`
- * (`components/images/image-generation-dialog.tsx`).
+ * gallery's upload).
  *
  * It generates with one of the user's image profiles, starting on the default
  * one. The route takes that image profile's id; a connection profile names a
@@ -51,7 +50,7 @@ interface Picker {
   imports: [Modal, ProfileOption],
   host: { class: 'contents' },
   template: `
-    <!-- A typed prompt is not guarded: React's dialog does not guard it either. -->
+    <!-- A typed prompt is not guarded. -->
     <qt-modal
       title="Generate Image"
       maxWidth="2xl"

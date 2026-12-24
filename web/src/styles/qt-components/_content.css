@@ -67,7 +67,7 @@
   /* ==========================================================================
      ABOUT PAGE — staged intro for the text layer over the background image
      The content stays hidden until the theme has finished applying (the
-     container gains [data-theme-ready] once useTheme().isLoading is false),
+     container gains [data-theme-ready] once ThemeService.isLoading() is false),
      so the pre-theme flash is never seen. The intro then holds hidden for
      ~1s, fades to full strength, blinks out, then fades back in and settles.
      The ::before background layer is untouched (only direct children animate).
@@ -566,7 +566,7 @@
   /* ==========================================================================
      GLYPH
      ==========================================================================
-     The small mark that stands for a thing (`<Glyph>`, components/ui/glyph.tsx):
+     The small mark that stands for a thing (`<qt-glyph>`, web/src/app/ui/glyph.ts):
      an SVG, else an emoji, else the surface's fallback. A monochrome SVG is a
      mask filled with the text colour, so it follows the surrounding `color`
      (a tag's foreground, the theme's text on a card); any other SVG is an
@@ -754,7 +754,7 @@
 
   /* ==========================================================================
      CODE EDITOR
-     components/code-editor/CodeEditor.tsx — one JSON or CSS file, highlighted,
+     web/src/app/editor/code/code-editor.ts — one JSON or CSS file, highlighted,
      with line numbers and problem markers. Gutter and text share one line
      height, so a marker at line n sits at (n - 1) line heights.
      ========================================================================== */
@@ -994,7 +994,7 @@
   /* ==========================================================================
      DIAGRAMS
      Closed ```mermaid / ```dot / ```graphviz / ```svg fences drawn in the
-     Salon (components/chat/diagrams/DiagramBlock.tsx).
+     Salon (web/src/app/surfaces/document/diagrams/diagram-block.ts).
      ========================================================================== */
 
   /* The frame around one drawn diagram. */
@@ -1125,7 +1125,7 @@
   }
 
   /* The lightbox: one diagram, full-window, to zoom into and copy as PNG
-     (components/chat/diagrams/DiagramLightbox.tsx). */
+     (web/src/app/surfaces/document/diagrams/diagram-lightbox.ts). */
   .qt-diagram-lightbox {
     position: fixed;
     inset: 0;
@@ -2373,7 +2373,7 @@
   }
 
   /* ==========================================================================
-     PROVIDER MARKS (components/providers/ProviderIcon.tsx)
+     PROVIDER MARKS (web/src/app/ui/provider-icon.ts)
      ========================================================================== */
 
   /**

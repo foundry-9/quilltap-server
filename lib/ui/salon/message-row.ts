@@ -1,5 +1,5 @@
 /**
- * Shared helpers for a message row, in both UIs.
+ * Shared helpers for a message row.
  *
  * @module lib/ui/salon/message-row
  */

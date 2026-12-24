@@ -1,6 +1,6 @@
 /**
- * How a roll Pascal holds is worded and its pins are kept, shared by both UIs
- * (5.0 port). The run itself is only ever worked out by the server.
+ * How a roll Pascal holds is worded and its pins are kept. The run itself is
+ * only ever worked out by the server.
  *
  * @module lib/ui/custom-tools/intervention
  */

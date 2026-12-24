@@ -29,7 +29,7 @@ const CHIP_LABEL_HINT =
 /**
  * Everything in the form's column but the side effects and the outcome table:
  * what the tool is, who may reach for it, its parameters, its roll and its
- * oracle. The port of `BuilderForm`.
+ * oracle.
  */
 @Component({
   selector: 'qt-builder-form',

@@ -16,8 +16,6 @@ export type { DestinationMode } from '@/lib/folder-browser/destination';
  * "Move to…" / "Copy to…" / "Hard link to…" for any folder-of-items browser
  * (the wardrobe's and the Inventory's tiers, the Library's stores): pick the
  * folder, and where the caller offers one the container, something goes to.
- * The port of `DestinationPickerDialog`
- * (`components/item-browser/DestinationPickerDialog.tsx`).
  *
  * The container's folder tree is an indented list, top level first; for a
  * move, the folder the items already share is shown but can't be chosen (a
@@ -25,9 +23,9 @@ export type { DestinationMode } from '@/lib/folder-browser/destination';
  * input under the highlighted folder, creates it there through
  * `createFolder`, then highlights it.
  *
- * React's `container` is content marked `qtDestinationContainer`, drawn above
- * the tree (changing `containerKey` clears the highlight); its `children` is
- * the rest of the content, drawn under the list.
+ * Content marked `qtDestinationContainer` is drawn above the tree (changing
+ * `containerKey` clears the highlight); the rest of the content is drawn under
+ * the list.
  *
  * @example
  * <qt-destination-picker-dialog mode="move" subject="3 files" [folders]="folders()" [loading]="loading()"

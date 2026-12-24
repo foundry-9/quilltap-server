@@ -18,10 +18,9 @@ export interface SubpromptSaved {
 
 /**
  * Creates or edits one subprompt: a title, a Markdown body and the reminder
- * that it is written to the character. The port of `SubpromptEditorModal`
- * (`components/subprompts/SubpromptEditorModal.tsx`). It keeps its own form,
- * so any list can open it with a character id alone. Mount it with `@if`:
- * each opening is a fresh form.
+ * that it is written to the character. It keeps its own form, so any list can
+ * open it with a character id alone. Mount it with `@if`: each opening is a
+ * fresh form.
  *
  * @example
  * @if (adding()) {

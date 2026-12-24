@@ -13,9 +13,9 @@ import { getPresentCharacterSeats } from './utils';
 import { parseCycleOrder } from './cycle-order';
 
 /**
- * Creates a fresh turn state (e.g., for a new chat or after reset)
- * NOTE: This function may be called during React render (e.g., in useState initializer),
- * so it MUST NOT contain any side effects like logging that could trigger state updates.
+ * Creates a fresh turn state (e.g., for a new chat or after reset) NOTE: This is
+ * exported to the browser as well (`client.ts`), so it MUST NOT contain any side effects
+ * like logging.
  */
 export function createInitialTurnState(): TurnState {
   return {

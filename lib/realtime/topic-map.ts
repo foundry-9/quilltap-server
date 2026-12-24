@@ -184,11 +184,11 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
 
     case 'inventory':
       // An object file was written — through any Inventory location (the
-      // operator's dialog, a character's inventory_* tool, a Pascal effect),
-      // or by a job child's buffered write; an open dialog's lists, folders
-      // and archetype pickers re-read, and so does every Carrying-now pane,
-      // which shows the objects resolved. The dialog leaves its own writes'
-      // refresh to this (`lib/hooks/use-inventory.ts`).
+      // operator's dialog, a character's inventory_* tool, a Pascal effect), or
+      // by a job child's buffered write; an open dialog's lists, folders and
+      // archetype pickers re-read, and so does every Carrying-now pane, which
+      // shows the objects resolved. The dialog leaves its own writes' refresh
+      // to this.
       return [
         queryKeys.inventory.lists,
         queryKeys.inventory.folderLists,
@@ -221,7 +221,7 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
       // (the operator's dialog, a character's wardrobe_* tool, a Pascal
       // effect), or by a job child's buffered write; an open browser's lists
       // and folder trees re-read. The browser leaves its own folder writes'
-      // refresh to this (`lib/hooks/use-item-folders.ts`).
+      // refresh to this.
       return [queryKeys.wardrobe.lists, queryKeys.wardrobe.folderLists]
 
     case 'mountPoints':

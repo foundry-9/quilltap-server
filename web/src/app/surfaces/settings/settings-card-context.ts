@@ -1,9 +1,8 @@
 import type { Signal } from '@angular/core';
 
 /**
- * What the page tells a card's body: the props React's bodies take
- * (`SettingsCardBodyProps`, `components/settings/cards.tsx`), here injected, so
- * a body that needs none of it is a component with no inputs.
+ * What the page tells a card's body, injected, so a body that needs none of it
+ * is a component with no inputs.
  *
  *   private readonly card = inject(SettingsCardContext);
  */

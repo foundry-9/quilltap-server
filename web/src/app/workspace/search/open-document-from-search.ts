@@ -1,7 +1,6 @@
 /**
- * Click behaviour for a **Documents** result of the search: the port of
- * `lib/hooks/use-open-document-from-search.ts`. Where the document lands
- * depends on what the person is looking at:
+ * Click behaviour for a **Documents** result of the search. Where the document
+ * lands depends on what the person is looking at:
  *
  * - **A Salon is focused**: open it *in that chat*, as the composer's document
  *   picker would. The Librarian announces the open, and the chat sees later
@@ -33,7 +32,7 @@ import { WorkspaceService } from '../workspace.service';
 
 export { isModifiedClick };
 
-/** What an in-chat open is asked for (React's `OpenDocumentInChatParams`). */
+/** What an in-chat open is asked for. */
 export interface DocumentInChatParams {
   filePath: string;
   scope: 'document_store' | 'project' | 'general';
@@ -43,7 +42,7 @@ export interface DocumentInChatParams {
   mode?: 'split' | 'focus';
 }
 
-/** What an in-chat open is given to show the document (React's `OpenDocumentInChatDeps`). */
+/** What an in-chat open is given to show the document. */
 export interface DocumentInChatDeps {
   /** The workspace's `openTab`. */
   openTab?:
@@ -54,8 +53,7 @@ export interface DocumentInChatDeps {
 }
 
 /**
- * Opening a document inside a chat (`openDocumentInChat`,
- * `lib/hooks/open-document-in-chat.ts`): the chat's row, the Librarian's
+ * Opening a document inside a chat: the chat's row, the Librarian's
  * announcement, the document tab. Document Mode provides it. Rejects with the
  * server's sentence when the open fails.
  */

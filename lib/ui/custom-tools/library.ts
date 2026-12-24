@@ -1,6 +1,5 @@
 /**
  * Pascal's Workbench library and its list of stores, without their markup.
- * Shared by both UIs (5.0 port).
  *
  * @module lib/ui/custom-tools/library
  */

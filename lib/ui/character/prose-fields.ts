@@ -1,9 +1,6 @@
 /**
  * The character page's prose fields: the Dossier's six, the physical
- * description's prompts, and the placeholder an empty one shows. Moved as it
- * was from `components/characters/fields/` and
- * `app/aurora/[id]/cards/PhysicalDescriptionCard.tsx` (5.0 port, L11), which
- * import it; shared by both UIs.
+ * description's prompts, and the placeholder an empty one shows.
  *
  * @module lib/ui/character/prose-fields
  */

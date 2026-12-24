@@ -1,6 +1,5 @@
 /**
- * A tool definition as the Workbench's JSON editor holds it. Shared by both
- * UIs (5.0 port).
+ * A tool definition as the Workbench's JSON editor holds it.
  *
  * @module lib/ui/custom-tools/definition-text
  */

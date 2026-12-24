@@ -7,7 +7,6 @@ import { ToastService } from '../../ui/toast.service';
 import { ImportFromInstructionsModal } from './import-from-instructions-modal';
 import { button, buttons, field, person, wardrobeFetch } from './wardrobe-fixtures';
 
-// Mirrors `__tests__/unit/components/wardrobe/import-from-instructions-modal.test.tsx`.
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,

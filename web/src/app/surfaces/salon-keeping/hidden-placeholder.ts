@@ -3,8 +3,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { Icon } from '../../ui/icon';
 
 /**
- * What stands in for something quick-hide hides: the port of
- * `HiddenPlaceholder` (`components/quick-hide/hidden-placeholder.tsx`).
+ * What stands in for something quick-hide hides.
  */
 @Component({
   selector: 'qt-hidden-placeholder',

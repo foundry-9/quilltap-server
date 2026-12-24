@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 
 import { frontmatterValueToText, toChipValues } from '@/lib/ui/document-mode/pane';
 
-/** A document's frontmatter, read-only, above its text: the port of `FrontmatterTable` (`components/chat/DocumentPane.tsx`). */
+/** A document's frontmatter, read-only, above its text. */
 @Component({
   selector: 'qt-frontmatter-table',
   changeDetection: ChangeDetectionStrategy.OnPush,

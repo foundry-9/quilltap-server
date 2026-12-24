@@ -9,9 +9,8 @@ import { toolSettingsDraft } from './tool-settings-draft';
 import { ToolSettingsDialog } from './tool-settings-dialog';
 
 /**
- * Which tools a new chat in a project starts with: the port of
- * `ProjectToolSettingsModal` (`components/tools/tool-settings/`). Mounted
- * while it is open; the project is read again when it is saved.
+ * Which tools a new chat in a project starts with. Mounted while it is open;
+ * the project is read again when it is saved.
  */
 @Component({
   selector: 'qt-project-tool-settings',

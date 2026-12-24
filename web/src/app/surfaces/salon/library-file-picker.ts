@@ -51,11 +51,11 @@ interface Source {
 }
 
 /**
- * Attaches a file from anywhere the operator keeps files: the port of
- * `LibraryFilePickerModal`. First a source is chosen (Quilltap Uploads, the
- * photos of whoever the operator plays, a group's stores, a project, a store),
- * then a file in it. The Librarian's announcement pins it to the chat, so
- * nothing goes in the composer: `attached` asks for the chat to be read again.
+ * Attaches a file from anywhere the operator keeps files. First a source is
+ * chosen (Quilltap Uploads, the photos of whoever the operator plays, a group's
+ * stores, a project, a store), then a file in it. The Librarian's announcement
+ * pins it to the chat, so nothing goes in the composer: `attached` asks for the
+ * chat to be read again.
  *
  * Mount it with `@if`: each opening starts at the sources.
  */

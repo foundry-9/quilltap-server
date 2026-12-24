@@ -23,9 +23,9 @@ import { StreamingMessage } from './streaming-message';
 import { rowTransform, rowVirtualizer } from './transcript-virtualizer';
 
 /**
- * The transcript: the port of `VirtualizedMessageList`. Only the rows near the
- * view are in the page. The reply still arriving is drawn after them, outside
- * the virtual list, so its growth never re-measures a row.
+ * The transcript. Only the rows near the view are in the page. The reply still
+ * arriving is drawn after them, outside the virtual list, so its growth never
+ * re-measures a row.
  *
  * The Call Board (L5) lays announcements beside the lines they precede when
  * the chat is 960 pixels wide or more: each row then has the board's cell

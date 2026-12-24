@@ -19,7 +19,7 @@ import type { Submission } from '../salon/turn-streams';
 /**
  * In Their Own Words: a line typed as a seat the operator has taken over is
  * looked at before it is sent, and may be said again by the character's own
- * model. The port of `useImpersonationVoice`; the dialog is `voice-dialog.ts`.
+ * model. The dialog is `voice-dialog.ts`.
  *
  * Nothing reaches the chat until the operator says so. Under `ask` no model is
  * called until they ask for a restatement; under `always` one starts at once.

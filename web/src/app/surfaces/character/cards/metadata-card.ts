@@ -18,8 +18,7 @@ const SAVE_FAILURE = 'metadata.json could not be saved.';
 /**
  * The Metadata card: the character's freeform fact sheet, the vault's
  * `metadata.json`. The card lists its keys; *Edit metadata.json…* opens the
- * JSON in a dialog. The port of `MetadataCard`
- * (`app/aurora/[id]/cards/MetadataCard.tsx`).
+ * JSON in a dialog.
  *
  * The reserved `progressions` key is the Progressions card's, so it is kept
  * out of the editor, and a save sends a key-level patch
@@ -58,7 +57,7 @@ const SAVE_FAILURE = 'metadata.json could not be saved.';
       }
     </qt-section-card>
 
-    <!-- Not guarded against a stray click: React's dialog is not either. -->
+    <!-- Not guarded against a stray click. -->
     <qt-modal
       [open]="open()"
       [title]="'metadata.json — ' + page.name()"

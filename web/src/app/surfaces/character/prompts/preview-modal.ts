@@ -6,9 +6,7 @@ import { Modal, ModalFooter } from '../../../ui/modal';
 import { PlainMarkdown } from '../../settings-cards/shared/plain-markdown';
 
 /**
- * A system prompt, drawn for reading, with a way to edit it. The port of
- * `PreviewModal`
- * (`components/characters/system-prompts-editor/PreviewModal.tsx`).
+ * A system prompt, drawn for reading, with a way to edit it.
  */
 @Component({
   selector: 'qt-prompt-preview-modal',

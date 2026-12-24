@@ -5,8 +5,7 @@ import { PlainMarkdown } from '../shared/plain-markdown';
 import { type PromptTemplate } from './prompt-template';
 
 /**
- * A prompt template, drawn as Markdown to read. The port of `PreviewModal`
- * (`components/settings/prompts/PreviewModal.tsx`).
+ * A prompt template, drawn as Markdown to read.
  */
 @Component({
   selector: 'qt-prompt-preview-dialog',

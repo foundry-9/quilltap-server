@@ -1,6 +1,5 @@
 /**
- * `injectPatchChat(chatId)`: the component-side way to write a chat row. The
- * port of `lib/hooks/use-patch-chat.ts`.
+ * `injectPatchChat(chatId)`: the component-side way to write a chat row.
  *
  * Wraps `putChatUpdate` (`lib/chat/patch-chat.ts`) in one mutation: on success
  * it reports (when given a line) and runs `onSaved`; on failure it reports the

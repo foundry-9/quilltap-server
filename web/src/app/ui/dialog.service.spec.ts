@@ -94,7 +94,7 @@ describe('DialogService', () => {
       expect(mounts()).toHaveLength(1);
       expect(mounts()[0]!.getAttribute(IMPERATIVE_DIALOG_ATTR)).toBe('alert');
       expect(mounts()[0]!.parentElement).toBe(document.body);
-      // The deliberate departure from React: no invalid ARIA role on the mount.
+      // No invalid ARIA role on the mount.
       expect(mounts()[0]!.hasAttribute('role')).toBe(false);
       expect(document.querySelectorAll('.qt-dialog-overlay')).toHaveLength(1);
       expect(nameOf(box)).toBe('Test message');

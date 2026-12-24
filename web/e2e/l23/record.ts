@@ -2,7 +2,8 @@
  * What the settings cards show, on record (5.0 port, lane L23).
  * `cards-record.json` holds the accessible outline of each card, and of each of
  * its dialogs and unfolded states, so every word, control, name and state is
- * compared at once. It was taken from the React UI; the Angular one matched it.
+ * compared at once. It was taken from the old React UI; the Angular one matched
+ * it.
  *
  * To take the record again after a change to a card (read the difference):
  *   L23_RECORD=1 npx playwright test web/e2e/l23 --project=angular

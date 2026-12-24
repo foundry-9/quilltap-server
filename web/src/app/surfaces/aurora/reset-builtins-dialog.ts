@@ -3,8 +3,7 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
 import { Modal, ModalTitle } from '../../ui/modal';
 
 /**
- * Asks before the built-in characters are put back as they first came: the
- * port of the reset dialog in `AuroraView` (`app/aurora/AuroraView.tsx`).
+ * Asks before the built-in characters are put back as they first came.
  */
 @Component({
   selector: 'qt-reset-builtins-dialog',

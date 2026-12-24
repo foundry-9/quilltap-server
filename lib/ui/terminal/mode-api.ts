@@ -1,7 +1,7 @@
 /**
  * Thin wrapper around the Terminals + Chats APIs for the salon Terminal Mode,
- * shared by the React and the Angular app.
- * A refusal throws an `ApiFetchError`; read it with `apiErrorMessage`.
+ * used by the app. A refusal throws an `ApiFetchError`; read it with
+ * `apiErrorMessage`.
  *
  * @module lib/ui/terminal/mode-api
  */

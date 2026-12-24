@@ -27,7 +27,7 @@ const SCOPE_POLICIES: readonly { value: MemoryRecallSettings['scopePolicy']; lab
 /**
  * The Recall card: what becomes of a memory tied to another project, whether
  * related memories come along, and whether past conversations are consulted every
- * turn. The port of `MemoryRecallCard`.
+ * turn.
  */
 @Component({
   selector: 'qt-memory-recall-card',

@@ -1,7 +1,6 @@
 /**
  * A help page's Markdown as a person reads it: without its frontmatter and
- * without the sections written for the help characters. Shared by the React
- * and Angular help readers.
+ * without the sections written for the help characters.
  *
  * @module lib/help-guide/topic-content
  */

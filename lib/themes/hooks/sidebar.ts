@@ -1,5 +1,5 @@
 /**
- * Theme hooks — the left rail (`components/layout/left-sidebar/`).
+ * Theme hooks — the left rail.
  *
  * The `data-nav` values are derived from the navigation registry
  * (`lib/navigation/registry.ts`), never hand-listed.
@@ -10,13 +10,13 @@
 import { NAV_GROUP_IDS, NAV_GROUPS, NAV_PINNED, NAV_PROFILE, NAV_TOP } from '@/lib/navigation/registry'
 import type { HookDef } from './types'
 
-/** The rail's top buttons (Home, Characters) and its four group buttons, as written in `data-nav` (`collapsed-nav.tsx`). */
+/** The rail's top buttons (Home, Characters) and its four group buttons, as written in `data-nav`. */
 export const SIDEBAR_NAV_IDS: readonly string[] = [...NAV_TOP.map((item) => item.id), ...NAV_GROUP_IDS]
 
-/** The rail footer's pinned buttons, as written in `data-nav` (`sidebar-footer.tsx`). */
+/** The rail footer's pinned buttons, as written in `data-nav`. */
 export const SIDEBAR_ACTION_IDS: readonly string[] = NAV_PINNED.map((item) => item.id)
 
-/** Every navigation item, as written in `data-nav` on its flyout row (`nav-flyout.tsx`). */
+/** Every navigation item, as written in `data-nav` on its flyout row. */
 export const SIDEBAR_MENU_ITEM_IDS: readonly string[] = [...NAV_GROUPS.flatMap((group) => group.items.map((item) => item.id)), ...NAV_PROFILE.items.map((item) => item.id)]
 
 /** Every flyout, as written in `data-nav-menu`: the four groups, the profile menu and the two panels. */

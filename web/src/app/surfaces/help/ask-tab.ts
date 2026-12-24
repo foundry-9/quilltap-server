@@ -14,8 +14,7 @@ import { HelpMessageList } from './message-list';
 
 /**
  * Help's Ask tab: the launcher (who answers, past conversations, the question)
- * and a conversation. The port of that half of `HelpChatDialog`
- * (`components/help-chat/HelpChatDialog.tsx`).
+ * and a conversation.
  */
 @Component({
   selector: 'qt-help-ask-tab',

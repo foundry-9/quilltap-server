@@ -1,8 +1,7 @@
 /**
  * The character optimizer ("Refine from Memories & Instructions"): what a run
  * is asked for, what it proposes, and the label and badge of each field a
- * suggestion may touch. Moved from `components/characters/optimizer/types.ts`
- * and `field-meta.ts` (5.0 port, L12); shared by both UIs.
+ * suggestion may touch.
  */
 
 export interface OptimizerConnectionProfile {

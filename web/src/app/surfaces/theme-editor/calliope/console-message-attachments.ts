@@ -14,11 +14,9 @@ interface Viewed {
 
 /**
  * The attachments on a message to a console: image thumbnails that open the
- * full-screen viewer, and name chips for other files that open the stored
- * file. A file that is gone shows as a struck-through chip. Bytes are served
- * by the mount-point blob route. The port of `ConsoleMessageAttachments`
- * (`components/brahma-console/ConsoleMessageAttachments.tsx`); the Brahma
- * Console draws it too.
+ * full-screen viewer, and name chips for other files that open the stored file.
+ * A file that is gone shows as a struck-through chip. Bytes are served by the
+ * mount-point blob route. The Brahma Console draws it too.
  */
 @Component({
   selector: 'qt-console-message-attachments',

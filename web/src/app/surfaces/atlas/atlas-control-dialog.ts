@@ -22,8 +22,7 @@ import { AtlasTransferDialog } from './atlas-transfer-dialog';
 /**
  * The Atlas, the operator's register of the named things of a story that are
  * not characters, whatever frames it: the window-level dialog, the workspace
- * tab or a card pinned to one tier. The port of `AtlasControlDialogInner`
- * (`components/atlas/atlas-control-dialog.tsx`).
+ * tab or a card pinned to one tier.
  *
  * A container select covers every tier an entry can live in; below it is the
  * Atlas browser for that tier. It is browse-and-edit only: nothing here is
@@ -162,8 +161,7 @@ export class AtlasControl {
 
 /**
  * The window-level dialog: draws the Atlas only while `AtlasDialog` is open,
- * afresh for each thing it is opened on. The port of `AtlasControlDialog`.
- * The service mounts it.
+ * afresh for each thing it is opened on. The service mounts it.
  */
 @Component({
   selector: 'qt-atlas-control-dialog',
@@ -187,7 +185,7 @@ export class AtlasControlDialog {
   });
 }
 
-/** The Atlas as a workspace tab: browse and edit. The port of `AtlasView`. */
+/** The Atlas as a workspace tab: browse and edit. */
 @Component({
   selector: 'qt-atlas-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -196,13 +194,13 @@ export class AtlasControlDialog {
   template: `<qt-atlas-control [asTab]="true" [initialContainer]="initialContainer" />`,
 })
 export class AtlasView {
-  // Read once: like React's view, it opens on what the tab was opened with.
+  // Read once: it opens on what the tab was opened with.
   protected readonly initialContainer = itemContainerForContext(
     inject(WorkspaceTabRef).tab().payload as AtlasTabPayload | undefined,
   );
 }
 
-/** The Atlas pinned to one tier, for a card (Prospero's project page). The port of `AtlasPanel`. */
+/** The Atlas pinned to one tier, for a card (Prospero's project page). */
 @Component({
   selector: 'qt-atlas-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,

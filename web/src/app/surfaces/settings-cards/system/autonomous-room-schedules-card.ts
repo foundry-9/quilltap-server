@@ -34,8 +34,7 @@ function asRow(room: AutonomousRoomRow) {
 /**
  * The Autonomous Room Schedules card: every scheduled room, and every other one
  * that is idle, running or paused, with its budget and its Start, Stop and Edit.
- * The editor is lane L2's (`EditEnclaveModal`). The port of `AutonomousRoomsCard`
- * (`components/tools/autonomous-rooms-card.tsx`).
+ * The editor is lane L2's (`EditEnclaveModal`).
  */
 @Component({
   selector: 'qt-autonomous-room-schedules-card',

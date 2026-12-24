@@ -27,11 +27,9 @@ interface LockConfig {
 }
 
 /**
- * The auto-lock: the port of `AutoLockProvider`
- * (`components/providers/auto-lock-provider.tsx`). It watches for activity
- * and locks the instance after the idle time the user set. It does nothing
- * unless the user has a passphrase and has turned auto-lock on, and it is
- * inactive on the set-up and unlock pages.
+ * The auto-lock. It watches for activity and locks the instance after the idle
+ * time the user set. It does nothing unless the user has a passphrase and has
+ * turned auto-lock on, and it is inactive on the set-up and unlock pages.
  *
  * 1. Reads the lock settings from `GET /api/v1/system/unlock`
  *    (`queryKeys.system.unlock`, the entry the Auto-Lock settings card

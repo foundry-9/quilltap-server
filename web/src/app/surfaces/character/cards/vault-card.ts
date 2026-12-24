@@ -5,9 +5,8 @@ import { SECTION_CARD } from '../section-card';
 
 /**
  * The Vault card: names the character's document store (a link into the
- * Scriptorium), counts its folders and says which managed files are missing.
- * It writes nothing. The port of `VaultCard`
- * (`app/aurora/[id]/cards/VaultCard.tsx`).
+ * Scriptorium), counts its folders and says which managed files are missing. It
+ * writes nothing.
  */
 @Component({
   selector: 'qt-character-vault-card',

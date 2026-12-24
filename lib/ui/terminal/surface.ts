@@ -1,7 +1,6 @@
 /**
  * The parts of the terminal surface that draw nothing: the xterm theme read
  * from the `--qt-terminal-*` variables, the F6 way out, and the closing line.
- * Shared by the React and the Angular terminal.
  *
  * @module lib/ui/terminal/surface
  */

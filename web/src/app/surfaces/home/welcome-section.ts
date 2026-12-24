@@ -2,8 +2,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
 /**
  * The greeting at the head of the home page: one line, beside the quick
- * actions. The port of `WelcomeSection`
- * (`components/homepage/WelcomeSection.tsx`).
+ * actions.
  */
 @Component({
   selector: 'qt-home-welcome',

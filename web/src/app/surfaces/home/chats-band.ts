@@ -10,10 +10,8 @@ import { ResumeCard } from './resume-card';
 
 /**
  * The home page's first band: the conversation last touched, as a resume card,
- * beside the ones before it. The port of `ChatsBand`
- * (`components/homepage/ChatsBand.tsx`). Quick-hide is applied here, once, so
- * the resume card is always the newest chat the operator is willing to have on
- * screen.
+ * beside the ones before it. Quick-hide is applied here, once, so the resume
+ * card is always the newest chat the operator is willing to have on screen.
  */
 @Component({
   selector: 'qt-home-chats-band',

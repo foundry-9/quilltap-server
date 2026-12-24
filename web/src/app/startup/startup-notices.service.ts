@@ -22,10 +22,9 @@ import {
 import { ToastService } from '../ui/toast.service';
 
 /**
- * What the page does once, headless, when it loads: the port of
- * `PluginInitializer`, `PluginUpgradeNotifier` and `MigrationWarningNotifier`
- * (`components/startup/`). The requests, their timings, their once-per-page
- * guards and the notices' words are `lib/ui/startup/`, shared with React.
+ * What the page does once, headless, when it loads. The requests, their
+ * timings, their once-per-page guards and the notices' words are
+ * `lib/ui/startup/`.
  *
  * - Asks the server to initialise its plugins.
  * - A second after, reads whether plugin updates are waiting (asking again

@@ -1,7 +1,6 @@
 /**
  * What a folder-of-items browser is given to change folders with, and how it
- * words doing so — shared by the React and the Angular browser. Client-safe:
- * pure.
+ * words doing so. Client-safe: pure.
  *
  * @module lib/folder-browser/folder-ops
  */

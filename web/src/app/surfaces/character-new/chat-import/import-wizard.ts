@@ -33,11 +33,11 @@ const STEP_INDEX: Record<ImportStep, number> = { 'file-select': 0, analyzing: 0,
 
 /**
  * Bring in a SillyTavern chat: choose the file, say who each speaker is, and
- * import. The port of `ImportWizard` (`components/import/import-wizard.tsx`).
- * The file is read in the browser; nothing is written before Import Chat.
+ * import. The file is read in the browser; nothing is written before Import
+ * Chat.
  *
  * Mount it with `@if`. A mapping that was changed by hand asks before closing
- * throws it away, which React's does not.
+ * throws it away.
  *
  * @example
  * <qt-chat-import-wizard [characters]="characters()" [profiles]="profiles()"

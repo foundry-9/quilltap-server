@@ -98,10 +98,9 @@ export class ScenarioEditorModal implements OnInit {
 }
 
 /**
- * The Scenarios card: a row for each, with its archived badge, the star that
- * is the one control for the default, a pencil and a bin; *Add Scenario* and
- * the pencil open one editor. The port of `ScenariosCard`
- * (`app/aurora/[id]/cards/ScenariosCard.tsx`).
+ * The Scenarios card: a row for each, with its archived badge, the star that is
+ * the one control for the default, a pencil and a bin; *Add Scenario* and the
+ * pencil open one editor.
  *
  * Every row writes through its own route
  * (`/api/v1/characters/[id]/scenarios?scenarioId=`), never by sending the
@@ -242,7 +241,7 @@ export class ScenariosCard {
     const query = scenario ? `?scenarioId=${encodeURIComponent(scenario.id)}` : '';
     const url = `/api/v1/characters/${this.page.characterId()}/scenarios${query}`;
     const written = await this.page.autosave.run(
-      // A refusal with no words of its own is told in the same ones whatever was asked, as in React.
+      // A refusal with no words of its own is told in the same ones whatever was asked.
       () => characterRequest(url, request, 'The scenario could not be saved.').then(() => true),
       failure,
     );

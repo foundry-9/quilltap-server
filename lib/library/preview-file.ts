@@ -1,7 +1,6 @@
 /**
- * A stored file as the preview components take it, and what they say of it:
- * its icon, its type's label, its date, and the request that shares it. One
- * copy for both UIs.
+ * A stored file as the preview components take it, and what they say of it: its
+ * icon, its type's label, its date, and the request that shares it.
  *
  * @module lib/library/preview-file
  */
@@ -113,7 +112,7 @@ export function fileInfoOf(entry: ViewableEntry): FileInfo {
 /** What sharing a store file takes: the bytes Download fetches, under the file's own name. */
 export type ShareableEntry = Pick<ViewableEntry, 'mountPointId' | 'relativePath' | 'fileName' | 'originalMimeType'>
 
-/** The `useShare().shareFile` request for a store file. */
+/** The share service's request for a store file. */
 export function documentShareRequest(entry: ShareableEntry) {
   return {
     url: buildMountFileRawUrl(entry.mountPointId, entry.relativePath),

@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input, output } from '@an
 
 import type { RunProgress } from '@/lib/ui/search-replace/global-replace';
 
-/** A replace under way: the class it is on, how far through, and Stop. The port of `ProgressPanel`. */
+/** A replace under way: the class it is on, how far through, and Stop. */
 @Component({
   selector: 'qt-search-replace-progress',
   changeDetection: ChangeDetectionStrategy.OnPush,

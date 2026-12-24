@@ -1,9 +1,7 @@
 /**
  * The roleplay-template editor's form: its shape, its defaults, its option
- * tables, and the way between a stored template and what is being edited.
- * Shared by React's Roleplay Templates card
- * (`components/settings/roleplay-templates/`) and the Angular app's
- * (`web/src/app/surfaces/settings-cards/roleplay-templates/`).
+ * tables, and the way between a stored template and what is being edited. Used
+ * by `web/src/app/surfaces/settings-cards/roleplay-templates/`.
  *
  * Client-safe.
  *

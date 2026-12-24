@@ -12,7 +12,7 @@ const MARKS: Record<StepStatus, { sign: string; look: string }> = {
   skipped: { sign: '○', look: 'qt-text-muted' },
 };
 
-/** Step 3, the run, step by step. The port of `GenerationProgressStep` in `AIImportWizard.tsx`. */
+/** Step 3, the run, step by step. */
 @Component({
   selector: 'qt-summon-progress-step',
   changeDetection: ChangeDetectionStrategy.OnPush,

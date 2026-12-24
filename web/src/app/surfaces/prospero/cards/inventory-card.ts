@@ -9,7 +9,6 @@ import { injectInventoryList } from '../../inventory/inventory-data';
 
 /**
  * A project's Inventory shelf: the shared Inventory on this project's store.
- * The port of `InventoryCard` (`app/prospero/[id]/components/InventoryCard.tsx`).
  */
 @Component({
   selector: 'qt-project-inventory-card',

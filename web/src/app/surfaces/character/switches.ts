@@ -5,8 +5,7 @@ import { elementId } from './element-id';
 /**
  * A per-character tri-state (inherit, on, off) as a labelled select that saves
  * on change and says what *Inherit* comes to now. The description is the
- * content. The port of `TriStateSelect`
- * (`app/aurora/[id]/components/TriStateSelect.tsx`).
+ * content.
  */
 @Component({
   selector: 'qt-tri-state-select',
@@ -49,7 +48,6 @@ export class TriStateSelect {
 
 /**
  * A labelled checkbox that saves on change; the description is the content.
- * The port of `ToggleRow` (the same React file).
  */
 @Component({
   selector: 'qt-toggle-row',

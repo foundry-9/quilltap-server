@@ -1188,12 +1188,12 @@ async function handleDeleteByChatId(
   const { retired: deleted, spared } = await retireChatMemories(chatId);
 
   // No publish here. This path runs through `retireMemories`, which already
-  // announces `memories` collection-wide
-  // — which a chat-scoped subscriber takes, since `useRealtimeTopic`'s id filter
-  // only discards an event that names a *different* id. A second, chat-scoped
-  // hint would cost every subscriber a duplicate refetch, and would fire on the
-  // one case where the gate correctly stays silent: a chat with no memories,
-  // where nothing was deleted and nothing changed.
+  // announces `memories` collection-wide — which a chat-scoped subscriber takes,
+  // since the realtime service's id filter only discards an event that names a
+  // *different* id. A second, chat-scoped hint would cost every subscriber a
+  // duplicate refetch, and would fire on the one case where the gate correctly
+  // stays silent: a chat with no memories, where nothing was deleted and nothing
+  // changed.
   logger.debug('[Memories API] Wiped a chat\'s extracted memories', { chatId, deleted, spared });
 
   return Response.json({

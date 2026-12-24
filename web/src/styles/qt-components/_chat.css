@@ -1003,8 +1003,8 @@
      MARKDOWN ELEMENT SPACING
      Since @tailwindcss/typography is not installed in v4, we define all
      typography spacing manually for .qt-chat-message-content to ensure
-     consistent rendering between client-side ReactMarkdown components
-     and server-side pre-rendered HTML.
+     the same look whether the server or the browser rendered the
+     Markdown.
      ========================================================================== */
 
   /* Paragraph spacing */
@@ -1015,7 +1015,7 @@
     @apply mb-0;
   }
 
-  /* Heading spacing - matches MessageContent.tsx custom components */
+  /* Heading spacing */
   .qt-chat-message-content h1 {
     @apply text-2xl font-bold mb-2 mt-4;
   }
@@ -2940,7 +2940,7 @@
   /* ==========================================================================
      THE CALL BOARD - Staff announcements in a column beside a wide chat
      ==========================================================================
-     Board mode (app/salon/[id]/hooks/useCallBoard.ts) is decided in code from
+     Board mode (web/src/app/surfaces/salon-staff/call-board-state.ts) is decided in code from
      the messages viewport's width (CALL_BOARD_MIN_WIDTH). There is one
      scroller: every virtual row is a two-cell grid, the chat cell and the
      board cell, so an announcement stays level with the message it precedes.
@@ -4315,7 +4315,7 @@
   /* ==========================================================================
      THINKING INDICATOR
      The quill that rocks while a response is awaited, streaming, or a tool is
-     still running (see components/chat/QuillAnimation.tsx). The GLYPH is the
+     still running (see web/src/app/ui/quill-animation.ts). The GLYPH is the
      themeable `thinking` icon; this class owns only the MOTION, so a theme can
      retune the two independently:
 
@@ -4469,7 +4469,7 @@
    *   qt-agent-run-log-strip  — a band across the Salon, above the composer
    *   qt-agent-run-log-header — sits above a dialog's content
    *
-   * Component: components/agent-stream/AgentRunLog.tsx
+   * Component: web/src/app/surfaces/salon-tools/agent-run-log.ts
    */
   .qt-agent-run-log {
     display: flex;

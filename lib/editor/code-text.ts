@@ -1,15 +1,15 @@
 /**
  * Pure text helpers for the code editor: line endings, indentation and the
- * arithmetic of lines and offsets. No Lexical, no React — the editor's
+ * arithmetic of lines and offsets. No Lexical, no framework — the editor's
  * fidelity rests on these, so they are tested on their own.
  *
  * The editor holds its text with `\n` line breaks (Lexical turns a `\r\n` into
  * a line break and does not keep the `\r`). A file whose every line ends in
  * `\r\n` is therefore opened as `\n` and handed back as `\r\n`. A file that
  * mixes the two cannot be held exactly: the editor hands it back with every
- * line break in the ending the file used more (ties go to `\n`), and it does
- * so a moment after opening it, with nothing typed, as React's editor does.
- * For a file in one ending an editor nobody has typed in hands nothing back.
+ * line break in the ending the file used more (ties go to `\n`), and it does so
+ * a moment after opening it, with nothing typed. For a file in one ending an
+ * editor nobody has typed in hands nothing back.
  *
  * @module lib/editor/code-text
  */

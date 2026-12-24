@@ -18,12 +18,10 @@ import { draftOf, jsonEqual, type Draft } from '../../data/draft';
 export type TokenChange = (snapshot: EditorSnapshot) => ThemeTokensDocument;
 
 /**
- * The editing state around an open draft's tokens: the snapshot rows read,
- * the one `edit` every row calls, and undo and redo. The port of `useEditing`
- * (`components/theme-editor/use-editing.ts`) and of the store its rows
- * subscribed to (`editor-store.ts`): a signal is that store, so a row that
- * computes its own view from `snapshot` is drawn again only when that view
- * changes.
+ * The editing state around an open draft's tokens: the snapshot rows read, the
+ * one `edit` every row calls, and undo and redo. A signal holds what is being
+ * edited, so a row that computes its own view from `snapshot` is drawn again
+ * only when that view changes.
  *
  * An edit is recorded in the history (successive edits of one key, a colour
  * drag, as one step) and becomes the draft. The draft editor provides one and

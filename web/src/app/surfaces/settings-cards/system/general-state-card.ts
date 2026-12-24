@@ -5,7 +5,7 @@ import { SettingsCardPart } from '../shared/settings-card-part';
 /**
  * The General State card: the way into the bottom tier of the state cascade, which
  * every chat sees unless a nearer tier sets the same key. The editor is lane L6's
- * (`StateEditorModal`). The port of `GeneralStateSettings`.
+ * (`StateEditorModal`).
  */
 @Component({
   selector: 'qt-general-state-card',

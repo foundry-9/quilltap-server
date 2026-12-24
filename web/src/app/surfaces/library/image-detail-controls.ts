@@ -7,8 +7,7 @@ const ARROW_BUTTON =
   'absolute top-1/2 -translate-y-1/2 p-3 qt-bg-overlay-btn hover:qt-bg-overlay-btn rounded-full qt-text-overlay transition-colors z-10';
 
 /**
- * The picture detail viewer's arrows and round buttons: the port of
- * `ImageActions` (`components/images/image-detail/ImageActions.tsx`).
+ * The picture detail viewer's arrows and round buttons.
  */
 @Component({
   selector: 'qt-image-detail-controls',

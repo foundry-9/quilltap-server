@@ -145,7 +145,7 @@ export class GateChip {
 
 /**
  * Who may reach for the tool at all, tested before there is a roll: anyone,
- * only those whose sheet passes, or all but those. The port of `GateSection`.
+ * only those whose sheet passes, or all but those.
  */
 @Component({
   selector: 'qt-gate-section',

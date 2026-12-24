@@ -1,8 +1,6 @@
 /**
- * The pronoun picker's choices: the standard sets, *Not set* and *Custom*,
- * and which one a set of pronouns is. Moved as it was from
- * `components/characters/fields/PronounsField.tsx` (5.0 port, L11), which
- * re-exports it; shared by both UIs.
+ * The pronoun picker's choices: the standard sets, *Not set* and *Custom*, and
+ * which one a set of pronouns is.
  *
  * @module lib/ui/character/pronoun-picker
  */

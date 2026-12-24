@@ -28,10 +28,10 @@ import { SalonSlot } from './salon-slot';
 const NO_MENTIONS: readonly MentionChipData[] = [];
 
 /**
- * One message in the transcript: the port of `MessageRow`. It draws a
- * character's line, the operator's, an established fact's band, an open Staff
- * announcement and a Courier placeholder. `qt-transcript` draws a tool
- * call that stands alone, and the folded announcements.
+ * One message in the transcript. It draws a character's line, the operator's,
+ * an established fact's band, an open Staff announcement and a Courier
+ * placeholder. `qt-transcript` draws a tool call that stands alone, and the
+ * folded announcements.
  *
  * What it knows beyond its message it reads from {@link SalonSession}, so a row
  * is redrawn only by what it shows. Reasoning is display only: it is drawn

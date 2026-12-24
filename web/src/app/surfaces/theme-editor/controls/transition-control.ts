@@ -16,7 +16,7 @@ const NO_DELAY: Quantity = { number: 0, unit: 'ms' };
 const propertyProblem = (text: string): string | null =>
   /^-?[A-Za-z_][\w-]*$/.test(text) ? null : `“${text}” is not a property name. It will not be applied.`;
 
-/** One transition: its property, duration, easing and delay. The port of `TransitionLayerFields`. */
+/** One transition: its property, duration, easing and delay. */
 @Component({
   selector: 'qt-transition-layer-fields',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -67,7 +67,7 @@ export class TransitionLayerFields {
   }
 }
 
-/** A list of transitions. The port of `TransitionControl` (`components/theme-editor/controls.tsx`). */
+/** A list of transitions. */
 @Component({
   selector: 'qt-transition-control',
   changeDetection: ChangeDetectionStrategy.OnPush,

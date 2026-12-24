@@ -47,10 +47,9 @@ interface Scene {
 }
 
 /**
- * The scene a chat runs on, and the picker that changes it: the port of
- * `ChatScenarioControl`, made of the scenario surface's parts (L20). The
- * drawer's Chat section (L4) mounts it, with `enabled` once the section has
- * been opened.
+ * The scene a chat runs on, and the picker that changes it, made of the
+ * scenario surface's parts (L20). The drawer's Chat section (L4) mounts it,
+ * with `enabled` once the section has been opened.
  *
  * What it shows is derived from the chat until a person picks something: the
  * recorded source is the authority; without one, a preset whose words are the

@@ -1,6 +1,6 @@
 /**
  * `injectCharactersList(filters)`: the one read of the character list
- * (`GET /api/v1/characters`). The port of `lib/hooks/use-characters-list.ts`.
+ * (`GET /api/v1/characters`).
  *
  * The filters are the endpoint's own query parameters and are folded into
  * `queryKeys.characters.list(filters)`, so each server-side filter caches

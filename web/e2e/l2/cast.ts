@@ -69,9 +69,8 @@ export async function subpromptsOf(instance: Instance, chatId: string, name: str
 }
 
 /**
- * The New Chat dialog, by any title it takes. Never just "a dialog": React's
- * Salon, which the new chat opens in, keeps a shut inspector panel that has
- * the role too.
+ * The New Chat dialog, by any title it takes. Never just "a dialog": the old
+ * React Salon kept a shut inspector panel that had the role too.
  */
 export const dialog = (page: Page): Locator =>
   page.getByRole('dialog', { name: /^(Start Chat|New Autonomous Room)/ });

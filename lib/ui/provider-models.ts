@@ -3,11 +3,6 @@
  * model list (`POST /api/v1/models`) and a probe
  * (`POST /api/v1/models?action=probe`), with their types.
  *
- * Shared by React's hooks (`lib/hooks/use-provider-models.ts`), the setup
- * wizard's requests (`lib/ui/first-run/wizard-api.ts`) and the Angular app
- * (5.0 port); nothing else in the browser asks a provider for its models or
- * probes it.
- *
  * A list is asked with a stored key (`apiKeyId`) or none; only a probe takes
  * an unsaved key (`apiKey`), which never enters a query key or the cache.
  *

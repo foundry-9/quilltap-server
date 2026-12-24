@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
 import type { ExportEntityType } from '@/lib/export/types';
 import { ENTITY_TYPE_LABELS, EXPORTABLE_TYPES } from '@/lib/ui/import-export/types';
 
-/** What kind of thing to export: the port of `ExportTypeStep`. */
+/** What kind of thing to export. */
 @Component({
   selector: 'qt-export-type-step',
   changeDetection: ChangeDetectionStrategy.OnPush,

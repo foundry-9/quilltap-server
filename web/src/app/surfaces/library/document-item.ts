@@ -31,9 +31,8 @@ export interface DocumentItem {
 }
 
 /**
- * What a listed file's row and its picture tile share: the port of
- * `useDocumentItem` (`components/library/document-item.tsx`). The words and
- * icons are `lib/library/document-item.ts`.
+ * What a listed file's row and its picture tile share. The words and icons are
+ * `lib/library/document-item.ts`.
  */
 export function documentItem(options: {
   entry: () => LibraryEntry;
@@ -50,8 +49,8 @@ export function documentItem(options: {
     renaming: renaming.asReadonly(),
     name,
     submit: async () => {
-      // Taking the box away blurs it, and React hears no blur from an element
-      // it is removing: without this a finished rename would be sent again.
+      // Taking the box away blurs it: without this a finished rename would be
+      // sent again.
       if (!renaming()) return;
       const next = name().trim();
       if (!next || next === entry().fileName) {
@@ -82,7 +81,7 @@ export function documentItem(options: {
   };
 }
 
-/** The in-place rename box: the port of `DocumentRenameInput`. */
+/** The in-place rename box. */
 @Component({
   selector: 'qt-document-rename-input',
   changeDetection: ChangeDetectionStrategy.OnPush,

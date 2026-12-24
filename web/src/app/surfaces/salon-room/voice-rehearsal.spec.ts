@@ -10,7 +10,6 @@ import { VoiceRehearsal } from './voice-rehearsal';
 
 const act = (action: string, method = 'POST') => `${method} /api/v1/chats/${CHAT_ID}?action=${action}`;
 
-// Mirrors `__tests__/unit/app/salon/hooks/useImpersonationVoice.test.ts` and `ImpersonationVoiceDialog.test.tsx`.
 
 const PREVIEW = act('impersonation-voice-preview');
 const line = (text: string): Submission => ({ text, attachedFiles: [], pendingToolResults: [] }) as unknown as Submission;

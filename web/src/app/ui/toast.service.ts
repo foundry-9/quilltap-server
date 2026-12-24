@@ -21,10 +21,8 @@ export {
 } from '@/lib/ui/toast-store';
 
 /**
- * The one door for a toast: the port of `lib/toast.tsx` (`showToast`,
- * `show{Success,Info,Warning,Error}Toast`, `dismissToast`). The list and its
- * rules are `lib/ui/toast-store.ts`, shared with React; `qt-toast-region`,
- * mounted once by the app shell, draws it.
+ * The one door for a toast. The list and its rules are `lib/ui/toast-store.ts`;
+ * `qt-toast-region`, mounted once by the app shell, draws it.
  *
  * Success lasts 4 s, information 5 s, a warning 8 s, and an error stays until
  * dismissed; pass a number only when a toast must outlast its kind, and never

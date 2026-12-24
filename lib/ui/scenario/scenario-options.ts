@@ -1,8 +1,8 @@
 /**
- * How the scenario dropdown lists its tiers, shared by the React and Angular
- * selects. Every optgroup is in title order (`lib/scenarios/sort.ts`): the
- * server already sends them sorted, and sorting here too keeps an entry a
- * surface appended locally (a fresh save) in its proper place.
+ * How the scenario dropdown lists its tiers. Every optgroup is in title order
+ * (`lib/scenarios/sort.ts`): the server already sends them sorted, and sorting
+ * here too keeps an entry a surface appended locally (a fresh save) in its
+ * proper place.
  *
  * Pure and client-safe.
  *

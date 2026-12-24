@@ -1,7 +1,6 @@
 /**
  * Calliope's Atelier — the requests a theme draft is read and changed by
- * (`/api/v1/theme-drafts`). Shared by the React and Angular apps, which own
- * the caching.
+ * (`/api/v1/theme-drafts`).
  *
  * @module lib/ui/theme-editor/drafts-client
  */

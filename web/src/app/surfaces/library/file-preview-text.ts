@@ -12,8 +12,7 @@ const NO_FILES: readonly FileInfo[] = [];
 
 /**
  * A text file read-only: Markdown drawn, a code file coloured with its lines
- * numbered, anything else as it is. The port of `FilePreviewText`
- * (`components/files/FilePreview/FilePreviewText.tsx`).
+ * numbered, anything else as it is.
  */
 @Component({
   selector: 'qt-file-preview-text',

@@ -17,11 +17,10 @@ export interface ProfileSave<T> {
 
 /**
  * The one save for every profile kind: `POST <apiPath>` for a new profile,
- * `PUT <apiPath>/<id>` for an existing one, with the path from the kind's
- * entry in `PROFILE_KIND_INFO`. The refusal shown is the server's sentence:
- * the 409 for a taken name, the 400 for a key saved for another provider, the
- * 404 for a key that does not exist. The port of `useSaveProfile`
- * (`components/profiles/use-save-profile.ts`).
+ * `PUT <apiPath>/<id>` for an existing one, with the path from the kind's entry
+ * in `PROFILE_KIND_INFO`. The refusal shown is the server's sentence: the 409
+ * for a taken name, the 400 for a key saved for another provider, the 404 for a
+ * key that does not exist.
  *
  * Refreshing the lists afterwards is the editor host's. Call it in an
  * injection context.

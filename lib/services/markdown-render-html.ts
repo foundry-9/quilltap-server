@@ -77,16 +77,14 @@ export interface MarkdownRenderOptions {
  * This is cached to avoid recreating the processor for each message.
  */
 function createMarkdownProcessor(curlQuotes: boolean) {
-  // The remark half is the one ordered list the client renderer also runs
-  // (lib/markdown/remark-plugins.ts), so the two cannot drift.
+  // The remark half is the one ordered list in lib/markdown/remark-plugins.ts.
   const processor = unified()
     .use(remarkParse)
     .use(remarkPluginsFor(curlQuotes));
 
   return processor
     .use(remarkRehype)
-    // URL protocol allowlist + link hardening: the same rule the client applies
-    // through react-markdown's urlTransform (lib/markdown/safe-urls.ts).
+    // URL protocol allowlist + link hardening (lib/markdown/safe-urls.ts).
     .use(rehypeSafeUrls)
     .use(rehypeKatex)
     .use(rehypeHighlight, {
@@ -121,7 +119,6 @@ function getProcessor(curlQuotes: boolean) {
 
 /**
  * Render markdown content to HTML with roleplay pattern support.
- * This mirrors the client-side MessageContent.tsx behavior.
  *
  * It rejects when the pipeline throws; the caller decides how to say so and
  * shows {@link markdownFallbackHtml} instead.
@@ -152,17 +149,15 @@ export async function renderMarkdownHtml(
   // indented code block rule, rendering the whole message as preformatted text
   const trimmedContent = content.trim();
 
-  // Step 2.5: Normalize `\(...\)`/`\[...\]` math delimiters to `$$` form.
-  // Must run before bracket escaping (which would otherwise claim `\[...\]`)
-  // and mirrors the client's preprocessing chain in MessageContent.tsx.
+  // Step 2.5: Normalize `\(...\)`/`\[...\]` math delimiters to `$$` form. Must
+  // run before bracket escaping (which would otherwise claim `\[...\]`).
   const mathNormalizedContent = normalizeMathDelimiters(trimmedContent);
 
   // Step 3: Escape markdown inside roleplay brackets
   const escapedContent = escapeMarkdownInBrackets(mathNormalizedContent, patterns);
 
   // Step 3.5: Upgrade any surfaced bare qtap:// URI to markdown-link form.
-  // This keeps server pre-rendered HTML aligned with the client renderer,
-  // so Librarian/Lantern/Aurora announcement bodies stay clickable.
+  // So Librarian/Lantern/Aurora announcement bodies stay clickable.
   const linkifiedContent = linkifyBareQtapUris(escapedContent);
 
   // Step 4: Convert markdown to HTML. The typographer, when on, runs inside

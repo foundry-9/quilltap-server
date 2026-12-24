@@ -4,7 +4,6 @@ import type { ComponentFixture } from '@angular/core/testing';
 import { clearBody, mount, pressKey, pressMouse, settle } from '../../testing/dom';
 import { ItemActionMenu, type MenuEntryLike, type MenuTrigger } from './item-action-menu';
 
-// Mirrors `__tests__/unit/components/item-browser/item-action-menu.test.tsx`.
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,

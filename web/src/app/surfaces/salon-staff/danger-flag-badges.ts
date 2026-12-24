@@ -15,8 +15,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 /**
  * What the Concierge flagged a line for, where it was sent instead, and the
- * button that lifts the flags; they stay, struck through, as the record. The
- * port of `DangerFlagBadge`.
+ * button that lifts the flags; they stay, struck through, as the record.
  */
 @Component({
   selector: 'qt-danger-flag-badges',

@@ -24,7 +24,7 @@ let nextId = 0;
 /**
  * One seat in the drawer: who sits there and as whom they go, whether it is
  * their turn, who plays them and with what instructions, and what can be asked
- * of them. The port of `ParticipantCard`.
+ * of them.
  *
  * Two questions that sound alike: the operator's *own* seat (`own`) has Skip
  * and none of a model's settings; a seat the operator *plays* (`played`, their

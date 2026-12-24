@@ -15,8 +15,7 @@ import { ToastService, toastIdFor } from '../../ui/toast.service';
 const NO_PROFILES: ImageProfileOption[] = [];
 
 /**
- * A portrait in the Outfit Builder's composition: the port of
- * `AvatarGenerationPane` (`components/wardrobe/AvatarGenerationPane.tsx`).
+ * A portrait in the Outfit Builder's composition.
  *
  * In a chat it queues a new avatar there in this outfit, once; what the
  * character wears is untouched. Out of one it draws a portrait to look at,

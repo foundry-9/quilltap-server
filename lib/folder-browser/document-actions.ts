@@ -1,7 +1,7 @@
 /**
  * What a document-store browser offers on each row, decided once from the
  * store's capabilities and the row itself. A row renders the actions it is
- * handed and nothing else, so the gating lives here rather than in JSX.
+ * handed and nothing else, so the gating lives here rather than in a template.
  *
  * `BrowserAction` is the shared vocabulary; the Wardrobe and Inventory rows
  * keep their own richer menus (outfits, kits, equipping) and do not use it.
@@ -95,11 +95,11 @@ export function hasDescription(file: BrowserFile): boolean {
 }
 
 /**
- * The actions a file row offers. `linkTargets` says whether any store
- * (this one included) can take a hard link of it. `share` says whether this
- * page can hand the file to the system's share sheet (`useShare`): that is a
- * fact about the shell or browser, not about the store, so the caller passes
- * it in.
+ * The actions a file row offers. `linkTargets` says whether any store (this one
+ * included) can take a hard link of it. `share` says whether this page can hand
+ * the file to the system's share sheet (`web/src/app/ui/share.ts`): that is a
+ * fact about the shell or browser, not about the store, so the caller passes it
+ * in.
  */
 export function documentFileActions(
   store: BrowserStore,

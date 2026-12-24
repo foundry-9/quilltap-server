@@ -13,9 +13,7 @@ import { PastConsoleConversations } from './past-conversations';
 /**
  * The Brahma Console below its title bar: past conversations or the one that is
  * open, and one composer beneath either, so words not yet sent stay where they
- * are when the page above changes. The `body` of `BrahmaConsolePanel`
- * (`components/brahma-console/BrahmaConsolePanel.tsx`), for the tab and the
- * floating dialog alike.
+ * are when the page above changes. For the tab and the floating dialog alike.
  */
 @Component({
   selector: 'qt-console-body',

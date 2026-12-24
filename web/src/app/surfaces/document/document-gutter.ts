@@ -3,9 +3,8 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import type { LinePosition } from '@/lib/editor/lexical/plugins/document-change-tracker';
 
 /**
- * The margin of the Document Mode editor: a bar beside each block changed
- * since the last save, and an eye where a character's `doc_focus` last
- * pointed. The port of `DocumentGutter` (`components/chat/DocumentGutter.tsx`).
+ * The margin of the Document Mode editor: a bar beside each block changed since
+ * the last save, and an eye where a character's `doc_focus` last pointed.
  */
 @Component({
   selector: 'qt-document-gutter',

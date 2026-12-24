@@ -14,7 +14,7 @@ const INDICATOR_STEPS = WIZARD_STEPS.slice(0, 3).map(({ id, title }) => ({ key: 
 
 /**
  * Which text is looked in: the chat it was opened from, or every chat of one
- * character. The port of `ScopeSelectionStep`.
+ * character.
  */
 @Component({
   selector: 'qt-search-replace-scope',
@@ -89,10 +89,9 @@ export class SearchReplaceScopeStep {
 }
 
 /**
- * Search & Replace in one chat, or in every chat and memory of one character:
- * the port of `SearchReplaceModal` and its steps
- * (`components/tools/search-replace/`). The Library's page, which goes over
- * everything, is `surfaces/search-replace/` and cannot be held to one chat.
+ * Search & Replace in one chat, or in every chat and memory of one character.
+ * The Library's page, which goes over everything, is `surfaces/search-replace/`
+ * and cannot be held to one chat.
  *
  * Mount it with `@if`: each opening starts over. With a `scope` the first
  * step is passed by, and Back leads to it.
@@ -105,7 +104,7 @@ export class SearchReplaceScopeStep {
   host: { class: 'contents' },
   template: `
     @let state = wizard.current();
-    <!-- A search is not work worth guarding: React's does not ask either. -->
+    <!-- A search is not work worth guarding. -->
     <qt-wizard-modal
       title="Search & Replace"
       maxWidth="xl"

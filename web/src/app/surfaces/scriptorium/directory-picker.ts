@@ -15,7 +15,6 @@ interface BrowseResult {
 
 /**
  * A folder on the server's machine: typed, or found by walking its folders.
- * The port of `DirectoryPicker` (`app/scriptorium/components/DirectoryPicker.tsx`).
  *
  * @example
  * <qt-directory-picker [(value)]="basePath" required placeholder="/path/to/documents" />

@@ -26,10 +26,9 @@ export function isPlainClick(event: MouseEvent): boolean {
 
 /**
  * The top of the rail, drawn from the navigation registry: the plain buttons
- * (Home, Characters) and the four group buttons, each opening its flyout.
- * Each button carries a `qt-collapsed-nav-label` with its registry label,
- * shown only when the rail is the narrow layout's drawer. The port of
- * `CollapsedNav` (`components/layout/left-sidebar/collapsed-nav.tsx`).
+ * (Home, Characters) and the four group buttons, each opening its flyout. Each
+ * button carries a `qt-collapsed-nav-label` with its registry label, shown only
+ * when the rail is the narrow layout's drawer.
  */
 @Component({
   selector: 'qt-collapsed-nav',
@@ -114,9 +113,8 @@ export class CollapsedNav {
 }
 
 /**
- * The profile button at the foot of the rail. Its menu (Profile, About) is
- * the registry's `NAV_PROFILE`, drawn by the rail's flyout like any group.
- * The port of `ProfileMenu` (`components/layout/left-sidebar/profile-menu.tsx`).
+ * The profile button at the foot of the rail. Its menu (Profile, About) is the
+ * registry's `NAV_PROFILE`, drawn by the rail's flyout like any group.
  */
 @Component({
   selector: 'qt-profile-menu',
@@ -178,9 +176,8 @@ export class ProfileMenu {
  * The bottom of the rail, drawn from the registry's pinned items (Help,
  * Quick-hide, Settings) plus the profile button. Each stays one click away:
  * Help and Settings are what a lost operator looks for, and Quick-hide is a
- * privacy control a menu would defeat. The port of `SidebarFooter`
- * (`components/layout/left-sidebar/sidebar-footer.tsx`); the document picker
- * it mounted is asked for through the rail service's door.
+ * privacy control a menu would defeat. The document picker it mounted is asked
+ * for through the rail service's door.
  */
 @Component({
   selector: 'qt-sidebar-footer',
@@ -263,9 +260,8 @@ export class SidebarFooter {
 
 /**
  * The rail, drawn from the navigation registry (`lib/navigation/registry.ts`):
- * Home and Characters, the four group menus, then the pinned Help,
- * Quick-hide, Settings and profile buttons. The port of `LeftSidebar`
- * (`components/layout/left-sidebar/index.tsx`).
+ * Home and Characters, the four group menus, then the pinned Help, Quick-hide,
+ * Settings and profile buttons.
  *
  * On a narrow viewport the rail is a drawer (`narrow-drawer.ts`): off-canvas
  * (`data-drawer="closed"`, and `inert` so nothing in it takes focus) until the

@@ -1,6 +1,6 @@
 /**
- * A form's draft of a server value that a refetch must not overwrite. The
- * port of `useDraft` (`lib/hooks/use-draft.ts`), built on `linkedSignal`.
+ * A form's draft of a server value that a refetch must not overwrite. Built on
+ * `linkedSignal`.
  *
  * Server state lives in the query cache and is refreshed whenever a topic or
  * a sibling write says so. A form seeded from a query by an effect, or by a

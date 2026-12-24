@@ -293,9 +293,7 @@ export function findStandaloneDocumentTab(
 }
 
 // ---------------------------------------------------------------------------
-// What the address's one reader and writer asks of the window (moved from
-// `components/workspace/WorkspaceAddress.tsx` so the Angular workspace's
-// address binding shares it: 5.0 port, A6)
+// What the address's one reader and writer asks of the window
 // ---------------------------------------------------------------------------
 
 /** How long a Back/Forward mark waits for the router to commit its URL. */

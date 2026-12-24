@@ -1,11 +1,10 @@
 import { ChangeDetectionStrategy, Component, booleanAttribute, input, output } from '@angular/core';
 
 /**
- * An error alert with an optional retry button. The port of `ErrorAlert`
- * (`components/ui/ErrorAlert.tsx`).
+ * An error alert with an optional retry button.
  *
- * React draws the Retry button when it is given a retry handler; here the
- * caller says so with `retryable`, and the click is the `retried` output.
+ * The caller says with `retryable` that there is a Retry button, and the click
+ * is the `retried` output.
  *
  * @example
  * <qt-error-alert [message]="error()" rootClass="mb-4" retryable (retried)="reload()" />

@@ -18,11 +18,9 @@ const KIND_OPTIONS: ReadonlyArray<{ value: CharacterKind; label: string; hint: s
 let nextPickerId = 0;
 
 /**
- * How a character is performed: a person inside a story (roleplay, the
- * default) or an aide who does work (assistant). The port of
- * `CharacterKindPicker` (`components/characters/CharacterKindPicker.tsx`).
- * Presentational: the owner keeps the value. The character page's Facts card
- * and the New Character form draw it.
+ * How a character is performed: a person inside a story (roleplay, the default)
+ * or an aide who does work (assistant). Presentational: the owner keeps the
+ * value. The character page's Facts card and the New Character form draw it.
  *
  * @example
  * <qt-character-kind-picker [kind]="kind()" (changed)="kind.set($event)" />

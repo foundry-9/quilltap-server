@@ -1,9 +1,8 @@
 /**
- * Copy a piece of text to the clipboard: the Clipboard API first, then a
- * hidden textarea and `document.execCommand` for a browser (or a page served
- * over plain HTTP) without it. Answers whether the text was copied. One copy
- * for React's `useCopyToClipboard` and the Angular app's
- * `copyToClipboard` (`web/src/app/ui/copy-to-clipboard.ts`, 5.0 port, phase A4).
+ * Copy a piece of text to the clipboard: the Clipboard API first, then a hidden
+ * textarea and `document.execCommand` for a browser (or a page served over plain
+ * HTTP) without it. Answers whether the text was copied. Used by the app's
+ * `copyToClipboard` (`web/src/app/ui/copy-to-clipboard.ts`).
  *
  * @module lib/ui/copy-text
  */

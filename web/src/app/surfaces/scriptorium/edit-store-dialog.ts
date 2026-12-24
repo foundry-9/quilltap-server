@@ -9,10 +9,9 @@ import { formText } from './form-text';
 let nextId = 0;
 
 /**
- * Edits a document store: the port of `EditDocumentStoreDialog`
- * (`app/scriptorium/components/EditDocumentStoreDialog.tsx`). It takes its
- * values from `store` once, when it is made, so mount it with `@if` for the
- * store being edited. What is emitted is only what changed (#169).
+ * Edits a document store. It takes its values from `store` once, when it is
+ * made, so mount it with `@if` for the store being edited. What is emitted is
+ * only what changed (#169).
  *
  * A folder-backed store may be relabelled between Filesystem and Obsidian.
  * Whether the documents live in a folder or in the database is not a setting:
@@ -24,7 +23,7 @@ let nextId = 0;
   imports: [DirectoryPicker, Modal, ModalTitle],
   host: { class: 'contents' },
   template: `
-    <!-- React does not guard this dialog's words: Escape closes it unasked. -->
+    <!-- The words are not guarded: Escape closes the dialog unasked. -->
     <qt-modal
       dialogClass="p-6"
       bodyClass="overflow-y-auto"

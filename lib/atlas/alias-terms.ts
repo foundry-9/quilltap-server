@@ -1,7 +1,6 @@
 /**
  * What the alias field adds when a person types or pastes words into it.
- * Shared by the React and the Angular alias fields (the Atlas's and the
- * disguise editor's). Client-safe: pure.
+ * Client-safe: pure.
  *
  * @module lib/atlas/alias-terms
  */

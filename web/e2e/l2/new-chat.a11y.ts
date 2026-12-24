@@ -9,8 +9,8 @@ import { expect, test } from '../support/harness';
 import { ODILE, TOBIAS, cards, dialog, inRoster, makeCompany, openChatList } from './cast';
 
 /**
- * All of these are the chat card's own markup: React's card
- * is frozen (decision D16), so they are recorded and reported, not fixed.
+ * All of these are the chat card's own markup, carried over from the old React
+ * UI, so they are recorded and reported, not fixed.
  */
 const KNOWN: readonly KnownFinding[] = [
   {

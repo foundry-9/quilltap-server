@@ -38,8 +38,7 @@ import { ChatVisibility } from './chat-visibility';
 const HIGHLIGHT_MS = 2500;
 
 /**
- * The chat list: the `salon-list` workspace tab. The port of
- * `app/salon/SalonListView.tsx`.
+ * The chat list: the `salon-list` workspace tab.
  *
  * New Chat and New Autonomous Room are plain links to `/salon/new`, which the
  * workspace's link interceptor turns into the New Chat dialog.
@@ -152,7 +151,7 @@ export class SalonListView {
         }),
     };
   });
-  // The import wizard's two lists, which the page waits for as React's does.
+  // The import wizard's two lists, which the page waits for.
   private readonly charactersQuery = injectCharactersList<CharacterListRow>();
   private readonly profilesQuery = injectConnectionProfiles<MappableProfile>();
   protected readonly characters = computed(() => this.charactersQuery.data() ?? []);

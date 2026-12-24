@@ -78,7 +78,7 @@ export class ProviderNumberOption {
   host: { class: 'block' },
   template: `
     @let option = field();
-    <!-- React writes this caption as a label that names no control; each box is named by its own. -->
+    <!-- The caption is not a label, which would name no control; each box is named by its own. -->
     <span class="block qt-text-label">{{ option.label }}</span>
     <div class="space-y-1 max-h-32 overflow-y-auto border qt-border-default rounded p-2 qt-bg-default mt-1">
       @for (choice of choices(); track choice.value) {
@@ -125,9 +125,7 @@ export class ProviderMultiOption {
 }
 
 /**
- * A provider plugin's options, drawn from the schema the plugin declares: the
- * port of `ProviderOptionsPanel`
- * (`components/settings/connection-profiles/ProviderOptionsPanel.tsx`), for
+ * A provider plugin's options, drawn from the schema the plugin declares, for
  * the connection and image profile editors and the image generator.
  *
  * It reads each value from the flat `parameters` record (the JSON a profile

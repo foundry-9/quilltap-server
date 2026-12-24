@@ -1,11 +1,10 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
 /**
- * A centred spinner with an optional message beneath it. The port of
- * `LoadingState` (`components/ui/LoadingState.tsx`).
+ * A centred spinner with an optional message beneath it.
  *
- * The host element is the container (`qt-loading-state` centres it), so a
- * class the caller writes on it lands where React's `className` did.
+ * The host element is the container (`qt-loading-state` centres it), so a class
+ * the caller writes on it lands there.
  *
  * @example
  * <qt-loading-state message="Loading characters..." />

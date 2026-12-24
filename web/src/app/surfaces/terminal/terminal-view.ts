@@ -6,9 +6,8 @@ import { WorkspaceTabRef } from '../../workspace/workspace-tab';
 import { TabPortalHost } from './tab-portal-host';
 
 /**
- * The terminal workspace tab: the port of `TerminalView`
- * (`components/workspace/TerminalDocumentViews.tsx`). It belongs to a chat's
- * tab, whose Salon draws its Terminal Mode pane here.
+ * The terminal workspace tab. It belongs to a chat's tab, whose Salon draws its
+ * Terminal Mode pane here.
  */
 @Component({
   selector: 'qt-terminal-view',

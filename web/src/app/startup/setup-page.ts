@@ -16,7 +16,7 @@ type DbKeyState = UnlockStateResponse['state'] | 'loading';
 let nextFieldId = 0;
 
 /**
- * `/setup`: the database key. The port of `app/setup/page.tsx`.
+ * `/setup`: the database key.
  *
  * It asks what state the key is in and shows the form for it:
  *

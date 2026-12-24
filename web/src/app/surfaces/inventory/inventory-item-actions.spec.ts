@@ -6,7 +6,6 @@ import { BOW, LAMP, inventoryFetch, refusal, thing } from './inventory-fixtures'
 import { describeInventoryRefusal, inventoryItemActions } from './inventory-item-actions';
 import { InventoryRequestError } from '@/lib/inventory/request';
 
-// Mirrors the warnings half of `__tests__/unit/components/inventory/inventory-ui.test.tsx`.
 
 const toasts = { success: vi.fn(), error: vi.fn() };
 const confirm = vi.fn(async (_options: { body: string; confirmLabel: string; tone?: string }) => true);

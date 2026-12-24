@@ -35,8 +35,7 @@ const FIELDS: readonly (NumberSpec & { key: NumericKey })[] = [
 
 /**
  * The consolidation phase's particulars, folded away on the Maintenance card:
- * which model does it, and how alike notes must be to share a digest. The port of
- * `MemoryConsolidationParticulars`.
+ * which model does it, and how alike notes must be to share a digest.
  */
 @Component({
   selector: 'qt-memory-consolidation-particulars',

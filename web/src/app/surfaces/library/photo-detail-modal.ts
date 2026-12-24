@@ -15,7 +15,6 @@ import { UncensoredBadge } from './uncensored-badge';
 /**
  * My Photos' detail card: a picture opened from the roll-up with its caption,
  * original prompt, tags, every place its content is linked and its identity.
- * The port of `PhotoDetailModal` (`components/library/PhotoDetailModal.tsx`).
  * Its Delete is the Library's own, offered only where the store allows it.
  */
 @Component({

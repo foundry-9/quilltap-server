@@ -22,7 +22,7 @@ const enginesOf = (rows: Record<string, unknown>[]): ConsoleEngine[] =>
       isDefault: row['isDefault'] === true,
     }));
 
-/** The engines every Console chooses from: what `BrahmaConsoleProvider` shares (`components/providers/brahma-console-provider.tsx`). */
+/** The engines every Console chooses from. */
 @Injectable({ providedIn: 'root' })
 export class ConsoleEngines {
   private readonly profiles = injectConnectionProfiles<Record<string, unknown>, ConsoleEngine[]>({ select: enginesOf, staleTime: Infinity });

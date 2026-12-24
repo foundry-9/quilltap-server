@@ -74,9 +74,9 @@ describe('ToastRegion', () => {
   }
 
   describe('the live region (WCAG 4.1.3)', () => {
-    // React makes its region with the first toast, so that toast waits 100 ms
-    // for the empty region to register. Here the region is in the document
-    // from app start, so the first toast needs no wait.
+    // The old React UI made its region with the first toast, so that toast
+    // waited 100 ms for the empty region to register. Here the region is in the
+    // document from app start, so the first toast needs no wait.
     it('is in the document, empty, before the first toast, and draws every toast at once', () => {
       expect(region().getAttribute('aria-live')).toBe('polite');
       expect(region().textContent?.trim()).toBe('');
@@ -103,9 +103,8 @@ describe('ToastRegion', () => {
   });
 
   describe('stacking order', () => {
-    // Jest's toast-stacking test reads every z-index the React UI declares;
-    // here the dialog layers' highest (z-[101]) and the start-up gates' (9999)
-    // are named, since a spec cannot read the source tree.
+    // The dialog layers' highest z-index (z-[101]) and the start-up gates'
+    // (9999) are named here, since a spec cannot read the source tree.
     it('puts the region above every dialog layer and below the start-up gates', () => {
       show(() => toasts.error('Saving failed', 60_000));
       const toastZ = Number(region().style.zIndex);

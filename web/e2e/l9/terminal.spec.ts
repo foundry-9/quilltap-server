@@ -40,7 +40,8 @@ test('a hidden terminal keeps running, and opening it again is the same shell', 
 });
 
 test.describe('when the shell ends', () => {
-  // On React the line is sometimes missing: the socket's close can hide the exit.
+  // On the old React UI the line was sometimes missing: the socket's close can
+  // hide the exit.
   test('a terminal says when its shell has ended and takes no more typing', async ({ page, instance }) => {
     const title = 'Curtain down';
     const chatId = await makeChat(instance, title);

@@ -94,7 +94,7 @@ export const COMMON_HOOKS: readonly HookDef[] = [
   // Diagrams
   family('qt-diagram', 'Diagram', 'A rendered diagram in a message or document, with its toolbar.'),
 
-  // Avatars (components/ui/Avatar.tsx)
+  // Avatars (web/src/app/ui/avatar.ts)
   family('qt-avatar-image', 'Avatar picture box', 'The framed box holding an avatar picture or its initial.'),
   family('qt-avatar-labels', 'Avatar caption', 'Name and title beneath an avatar.'),
   { ...family('qt-avatar-name', 'Avatar name'), within: ['qt-avatar-labels'] },

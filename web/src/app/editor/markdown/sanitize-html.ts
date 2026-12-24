@@ -20,10 +20,10 @@
  *    `title` on images, `id`, `data-*` and `aria-*`.
  *
  * What it removes, and why:
- *  - `<script>`, every `on*` handler, `javascript:` and every other URL
- *    scheme the renderer's own allowlist refuses (`lib/markdown/safe-urls.ts`)
- *    — script execution. `data:` URLs go too, images included: the renderer
- *    never writes one, as React's does not.
+ *  - `<script>`, every `on*` handler, `javascript:` and every other URL scheme
+ *    the renderer's own allowlist refuses (`lib/markdown/safe-urls.ts`) —
+ *    script execution. `data:` URLs go too, images included: the renderer never
+ *    writes one.
  *  - `<style>`, `<link>`, `<iframe>`, `<object>`, `<embed>`, forms and their
  *    controls, media elements and every other element not listed below. A
  *    removed element's text stays, as the renderer leaves the text of raw
@@ -73,8 +73,8 @@ const ATTRIBUTES: readonly string[] = [
 ];
 
 /**
- * The URL schemes of `lib/markdown/safe-urls.ts` (the renderer's rule, which
- * is react-markdown's plus `qtap://`), and relative URLs.
+ * The URL schemes of `lib/markdown/safe-urls.ts` (the renderer's rule), and
+ * relative URLs.
  */
 const ALLOWED_URI = /^(?:(?:https?|ircs?|mailto|xmpp):|qtap:\/\/|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i;
 

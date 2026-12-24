@@ -17,10 +17,9 @@ import { Modal, ModalFooter } from '../../../ui/modal';
 let nextDialogId = 0;
 
 /**
- * Exports every API key to a file encrypted with a passphrase: the port of
- * `ExportKeysDialog` and `useExportKeys` (`components/settings/api-keys/`).
- * The file holds ciphertext only, and is saved without being shown. The
- * caller mounts it per opening.
+ * Exports every API key to a file encrypted with a passphrase. The file holds
+ * ciphertext only, and is saved without being shown. The caller mounts it per
+ * opening.
  */
 @Component({
   selector: 'qt-export-keys-dialog',
@@ -29,7 +28,7 @@ let nextDialogId = 0;
   host: { class: 'contents' },
   template: `
     @let now = state();
-    <!-- React does not guard the passphrase: a stray click closes the dialog unasked. -->
+    <!-- The passphrase is not guarded: a stray click closes the dialog unasked. -->
     <qt-modal
       title="Export API Keys"
       [dirty]="false"

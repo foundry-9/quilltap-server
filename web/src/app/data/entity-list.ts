@@ -21,8 +21,7 @@ export interface EnvelopeListSpec<E, P, R> {
 }
 
 /**
- * The one shape of an entity list read, the port of `useEnvelopeListQuery`
- * (`lib/hooks/use-profiles.ts`): `GET url`, cached under `queryKey`, the
+ * The one shape of an entity list read: `GET url`, cached under `queryKey`, the
  * envelope unwrapped by `unwrap`, then the caller's `select`. Every list
  * function in `data/` is a binding of this; a new list endpoint is another
  * binding, never another `injectQuery` body.

@@ -11,8 +11,7 @@ import { ScenariosManager } from './scenarios-manager';
 
 /**
  * The Scenarios tab: the instance-wide `Scenarios/` folder in the "Quilltap
- * General" store, offered in every New Chat dialog. The port of
- * `ScenariosView` (`app/scenarios/ScenariosView.tsx`).
+ * General" store, offered in every New Chat dialog.
  */
 @Component({
   selector: 'qt-scenarios-view',

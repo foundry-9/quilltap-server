@@ -1,8 +1,6 @@
 /**
  * How a character the operator plays is named: the plain name, with the title
- * added only when two of them share it. Shared by React's
- * `useUserCharacterDisplayName` (`hooks/usePersonaDisplayName.ts`, where this
- * came from) and the Angular `injectUserCharacterNames`
+ * added only when two of them share it. Used by `injectUserCharacterNames`
  * (`web/src/app/data/user-character-names.ts`).
  *
  * Pure and client-safe.

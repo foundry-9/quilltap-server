@@ -1,7 +1,7 @@
 /**
  * The Inventory object editor's draft: what its fields hold, which of them an
- * instance inherits from its archetype, and the body a save sends. Shared by
- * the React and the Angular editors. Client-safe: pure.
+ * instance inherits from its archetype, and the body a save sends. Client-safe:
+ * pure.
  *
  * @module lib/inventory/item-draft
  */

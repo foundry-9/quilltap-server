@@ -16,10 +16,9 @@ const TEST_ID = {
 
 /**
  * An Inventory object's glyph, which every row, chip and pane shows: its SVG,
- * else its emoji, else a default glyph (or, where asked, an abbreviation of
- * its name). **Never the picture**: that is for choosing, and only
- * `qt-inventory-picture` shows it. The port of `InventoryGlyph`
- * (`components/inventory/inventory-glyph.tsx`).
+ * else its emoji, else a default glyph (or, where asked, an abbreviation of its
+ * name). **Never the picture**: that is for choosing, and only
+ * `qt-inventory-picture` shows it.
  */
 @Component({
   selector: 'qt-inventory-glyph',
@@ -63,7 +62,7 @@ export class InventoryGlyph {
   protected readonly abbreviation = computed(() => inventoryAbbreviation(this.item().title || this.item().name));
 }
 
-/** The object's current picture, for choosing, or its glyph when it has none. The port of `InventoryPicture`. */
+/** The object's current picture, for choosing, or its glyph when it has none. */
 @Component({
   selector: 'qt-inventory-picture',
   changeDetection: ChangeDetectionStrategy.OnPush,

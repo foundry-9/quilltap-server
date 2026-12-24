@@ -71,8 +71,7 @@ export class PhysicalVariantField implements OnInit {
 
 /**
  * The physical description: the Humanoid flag, the head-and-shoulders avatar
- * prompt, four lengths of prompt and a full description. The port of
- * `PhysicalDescriptionCard` (`app/aurora/[id]/cards/PhysicalDescriptionCard.tsx`).
+ * prompt, four lengths of prompt and a full description.
  *
  * Each text saves itself like the Dossier's. The record is sent whole, laid
  * over the stored one, because the write replaces the vault's two files

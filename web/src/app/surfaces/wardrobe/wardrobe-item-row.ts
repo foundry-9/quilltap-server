@@ -50,8 +50,7 @@ export interface WardrobeRowWear {
 const NO_IDS: ReadonlySet<string> = new Set();
 
 /**
- * One line in the wardrobe list: the port of `WardrobeItemRow`
- * (`components/wardrobe/wardrobe-item-row.tsx`).
+ * One line in the wardrobe list.
  *
  * The picture, the title (two lines at most), its slots, and three controls:
  * the wear button, a "+" that adds it to one slot (a menu when it covers

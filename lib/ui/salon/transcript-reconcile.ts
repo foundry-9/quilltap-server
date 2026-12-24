@@ -19,11 +19,11 @@
  *      appends a variant (or a delete that removes one) doesn't yank the view
  *      onto a different reply.
  *   3. **Unchanged rows keep their object identity.** A refetch that changes
- *      nothing returns the very array it was given, so React bails out of the
- *      render and the virtualizer never remeasures — which is what keeps the
- *      scroll position still under a hint storm.
+ *      nothing returns the very array it was given, so nothing is drawn again
+ *      and the virtualizer never remeasures — which is what keeps the scroll
+ *      position still under a hint storm.
  *
- * Pure and synchronous: no fetching, no React. See
+ * Pure and synchronous: no fetching, no framework. See
  * `docs/developer/features/complete/salon-realtime-transcript.md`.
  *
  * @module lib/ui/salon/transcript-reconcile
@@ -247,7 +247,7 @@ export function reconcileTranscript(
   const authoritative = sortForDisplay(display, serverOrder)
 
   // Reuse the previous object for any row that hasn't actually changed, so the
-  // virtualizer keeps its measurements and React skips the subtree.
+  // virtualizer keeps its measurements and the row is not drawn again.
   const byId = new Map(previous.map((m) => [m.id, m] as const))
   let identical = authoritative.length === previous.length
   const merged = authoritative.map((row, index) => {

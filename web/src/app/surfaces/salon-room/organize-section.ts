@@ -8,7 +8,7 @@ import { SalonSession } from '../salon/salon-session';
 import { ChatUpkeep } from '../salon-keeping/chat-upkeep';
 import { CopyChatIdButton } from '../salon-keeping/copy-chat-id-button';
 
-/** The drawer's Organize: naming, moving, merging, exporting. The port of `OrganizeSection`. */
+/** The drawer's Organize: naming, moving, merging, exporting. */
 @Component({
   selector: 'qt-organize-section',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -77,7 +77,7 @@ export class OrganizeSection {
   protected readonly gallery = injectChatGallery(() => this.session.chatId());
 }
 
-/** The drawer's Edit Content: what rewrites the chat's lines and its memories. The port of `EditContentSection`. */
+/** The drawer's Edit Content: what rewrites the chat's lines and its memories. */
 @Component({
   selector: 'qt-edit-content-section',
   changeDetection: ChangeDetectionStrategy.OnPush,

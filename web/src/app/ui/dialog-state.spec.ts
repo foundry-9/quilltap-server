@@ -175,7 +175,7 @@ describe('dialogState', () => {
       const onReset = vi.fn();
       const isOpen = signal(false);
       const { state, setField } = make({ isOpen, initialState: { step: 'start' }, onReset });
-      // A dialog that starts closed is reset once, as React's first effect does.
+      // A dialog that starts closed is reset once.
       expect(onReset).toHaveBeenCalledTimes(1);
       setField('step', 'processing');
       TestBed.tick();

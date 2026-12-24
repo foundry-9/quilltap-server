@@ -5,9 +5,8 @@ import { PROVIDERS_VIEW_STORAGE_KEY, type ProvidersView } from '@/lib/settings/p
 import { persistentState } from '../../../ui/persistent-state';
 
 /**
- * The arrangement of the Providers card this browser last chose: one signal
- * for the app, so two open copies of the card agree (React's `useStoredView`,
- * `components/settings/cards/providers-card.tsx`). Anything but `kind` in the
+ * The arrangement of the Providers card this browser last chose: one signal for
+ * the app, so two open copies of the card agree. Anything but `kind` in the
  * store is *By provider*.
  */
 @Injectable({ providedIn: 'root' })

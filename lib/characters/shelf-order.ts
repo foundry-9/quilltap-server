@@ -1,8 +1,7 @@
 /**
  * The order the Aurora shelf shows its characters in.
  *
- * Moved from `app/aurora/AuroraView.tsx` (5.0 port, L10), where it was the
- * comparator of the list's sort. Browser-safe.
+ * Browser-safe.
  *
  * @module lib/characters/shelf-order
  */

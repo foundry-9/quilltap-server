@@ -1,28 +1,22 @@
 /**
- * Reading a server-sent event reply: the one reader for both UIs.
+ * Reading a server-sent event reply: the one reader.
  *
  * Every client that watches a tool-using agent stream (the help chat, the
  * Brahma console and Calliope, the Scenario Builder, Atlas lore, the wardrobe
  * designer) reads stream frames through these functions. Pure and client-safe,
- * no React and no Angular: `splitSseBuffer` handles partial lines across
- * reads, and `readFramesWith` reads a response body and hands each `data:`
- * line's frame to the caller. Tool-call frames are folded by
- * `applyToolCallFrame` (`lib/chat/tool-call-fold.ts`). Callers keep the rest
- * (content, reasoning, done, agentResult, error), since what those mean
- * differs per surface.
+ * no framework: `splitSseBuffer` handles partial lines across reads, and
+ * `readFramesWith` reads a response body and hands each `data:` line's frame to
+ * the caller. Tool-call frames are folded by `applyToolCallFrame`
+ * (`lib/chat/tool-call-fold.ts`). Callers keep the rest (content, reasoning,
+ * done, agentResult, error), since what those mean differs per surface.
  *
- * The parser is the caller's: React passes `parseFrame`
- * (`lib/chat/stream-frames.ts`, which reports through the server logger its
- * bundle stubs), the Angular app a `parseFrameWith` of its own reporter
- * (`lib/chat/stream-frame-schema.ts`). Each UI binds it once, as
- * `readFrameStream`: `components/agent-stream/parse-agent-stream.ts` and
- * `web/src/app/data/frame-stream.ts`.
+ * The parser is the caller's: the app passes a `parseFrameWith` of its own
+ * reporter (`lib/chat/stream-frame-schema.ts`), since `parseFrame`
+ * (`lib/chat/stream-frames.ts`) reports through the server logger. The app
+ * binds it once, as `readFrameStream` (`web/src/app/data/frame-stream.ts`).
  *
  * `parseAgentSseLine` is the untyped line parser for the small protocols that
  * are not frames (the character optimizer, the AI character wizard).
- *
- * Moved here from `components/agent-stream/parse-agent-stream.ts` for the 5.0
- * port (spec 2 §5.4).
  *
  * @module lib/chat/frame-stream
  */

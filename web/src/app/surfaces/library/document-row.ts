@@ -16,9 +16,7 @@ import { UncensoredBadge } from './uncensored-badge';
 /**
  * One file in the Library's list: a thumbnail or the glyph for its kind, the
  * name (press to open), size and modified date, chips for a hard link and a
- * conversion that is pending or failed, and the ⋮ menu. The port of
- * `DocumentRow` (`components/library/DocumentRow.tsx`); the picture view's
- * counterpart is `qt-document-tile`.
+ * conversion that is pending or failed, and the ⋮ menu.
  */
 @Component({
   selector: 'qt-document-row',

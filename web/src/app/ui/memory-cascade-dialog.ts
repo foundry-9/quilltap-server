@@ -16,8 +16,7 @@ export interface MemoryCascadeChoice {
 }
 
 /**
- * Memory cascade confirmation dialog: the port of `MemoryCascadeDialog`
- * (`components/ui/MemoryCascadeDialog.tsx`).
+ * Memory cascade confirmation dialog.
  *
  * Shown when deleting a message that has associated memories. The person
  * chooses what becomes of the memories (delete, keep, or regenerate) and may
@@ -127,8 +126,8 @@ export class MemoryCascadeDialog {
   /** The person confirmed, with their chosen action. */
   readonly confirmed = output<MemoryCascadeChoice>();
 
-  // Both outlive a close, as React's state does while the dialog stays
-  // mounted: reopened, it shows the last choice.
+  // Both outlive a close while the dialog stays mounted: reopened, it shows the
+  // last choice.
   protected readonly rememberChoice = signal(false);
   protected readonly selectedAction = signal<MemoryCascadeAction>('DELETE_MEMORIES');
 

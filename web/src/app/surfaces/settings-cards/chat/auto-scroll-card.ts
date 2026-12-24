@@ -7,7 +7,6 @@ import { SettingsToggleRow } from '../shared/settings-toggle-row';
 
 /**
  * The Auto-Scroll card: whether the Salon follows a finished reply to its end.
- * The port of `AutoScrollSettings`.
  */
 @Component({
   selector: 'qt-auto-scroll-card',

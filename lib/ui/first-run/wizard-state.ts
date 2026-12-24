@@ -1,8 +1,7 @@
 /**
  * The provider setup wizard's state: its steps and their words, the reducer
  * every edit goes through, what an existing setup preloads, when a step may be
- * left, and what Save writes. Shared by the React wizard
- * (`components/setup-wizard/`) and the Angular one (5.0 port, spec 2 §5.4).
+ * left, and what Save writes.
  *
  * @module lib/ui/first-run/wizard-state
  */

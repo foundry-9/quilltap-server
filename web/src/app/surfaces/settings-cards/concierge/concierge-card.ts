@@ -6,9 +6,7 @@ import { ChatSettingsCard } from '../shared/chat-settings-card';
 
 /**
  * What the five Moderation cards share: the Concierge's settings with every
- * default filled in, and one way to save a change to them
- * (`edits.concierge`). The port of `WithConcierge`
- * (`components/settings/cards/moderation-cards.tsx`).
+ * default filled in, and one way to save a change to them (`edits.concierge`).
  */
 @Directive()
 export abstract class ConciergeCard extends ChatSettingsCard {

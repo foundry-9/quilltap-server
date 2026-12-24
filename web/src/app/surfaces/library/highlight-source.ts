@@ -1,7 +1,6 @@
 /**
- * A code file's text as coloured pieces, a line at a time: what React's file
- * preview gets from `react-syntax-highlighter`'s Prism build in its One Dark
- * style. Loaded only when a code file is previewed, with its grammars.
+ * A code file's text as coloured pieces, a line at a time, by Prism, in the One
+ * Dark style. Loaded only when a code file is previewed, with its grammars.
  *
  * Prism comes through the code editor's door (`editor/code/prism.ts`), which
  * loads it in manual mode; the grammars below only add to it. Their order is

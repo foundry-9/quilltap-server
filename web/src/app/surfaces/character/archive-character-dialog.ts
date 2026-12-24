@@ -5,9 +5,7 @@ import { Modal, ModalFooter, ModalTitle } from '../../ui/modal';
 
 /**
  * Asks before a character is archived, saying what is packed away and what
- * stays. The port of `ArchiveCharacterDialog`
- * (`app/aurora/[id]/components/ArchiveCharacterDialog.tsx`). `archive` runs
- * the deed; the dialog is busy until it settles.
+ * stays. `archive` runs the deed; the dialog is busy until it settles.
  */
 @Component({
   selector: 'qt-archive-character-dialog',

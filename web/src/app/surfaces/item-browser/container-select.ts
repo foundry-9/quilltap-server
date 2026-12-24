@@ -5,10 +5,9 @@ import { containerOptionGroups, type ContainerCatalogue } from '@/lib/folder-bro
 /**
  * The container `<select>` of a tiered browser and of its Move / Copy to
  * another tier dialogs: Characters, General, Projects, Groups, each an
- * `<optgroup>`, every option's value the container's encoded key
- * (`scope:id`). Containers named in `exclude` (an item's own home, in a
- * transfer) are left out; an empty group is dropped. The port of
- * `ContainerSelect` (`components/item-browser/ContainerSelect.tsx`).
+ * `<optgroup>`, every option's value the container's encoded key (`scope:id`).
+ * Containers named in `exclude` (an item's own home, in a transfer) are left
+ * out; an empty group is dropped.
  *
  * It is named by a `<label>` whose `for` is `selectId`.
  */

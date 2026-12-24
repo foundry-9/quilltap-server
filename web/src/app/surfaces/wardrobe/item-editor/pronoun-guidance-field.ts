@@ -5,12 +5,10 @@ import type { PronounGuidance } from '@/lib/schemas/wardrobe.types';
 import { normalizePronounGuidance } from '@/lib/wardrobe/pronoun-guidance';
 
 /**
- * The item editor's Pronoun Guidance field: a checkbox for each standard
- * pronoun set. None ticked offers the piece to everyone; ticking some offers
- * it only to characters with those pronouns, where a list is pronoun-aware.
- * It never stops anyone wearing it by name. The port of
- * `WardrobePronounGuidanceField`
- * (`components/wardrobe/wardrobe-item-editor/WardrobePronounGuidanceField.tsx`).
+ * The item editor's Pronoun Guidance field: a checkbox for each standard pronoun
+ * set. None ticked offers the piece to everyone; ticking some offers it only to
+ * characters with those pronouns, where a list is pronoun-aware. It never stops
+ * anyone wearing it by name.
  */
 @Component({
   selector: 'qt-wardrobe-pronoun-guidance-field',

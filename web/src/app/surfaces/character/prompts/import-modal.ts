@@ -7,8 +7,7 @@ import { Modal } from '../../../ui/modal';
 
 /**
  * Picks a prompt template to start a system prompt from: the built-in samples,
- * then the operator's own. The port of `ImportModal`
- * (`components/characters/system-prompts-editor/ImportModal.tsx`).
+ * then the operator's own.
  */
 @Component({
   selector: 'qt-prompt-import-modal',

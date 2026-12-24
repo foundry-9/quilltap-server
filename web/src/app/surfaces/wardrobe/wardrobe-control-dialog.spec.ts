@@ -15,9 +15,8 @@ import { WardrobeView } from './wardrobe-control-dialog';
 import { WardrobeDialog } from './wardrobe-dialog';
 import { BOOTS, HAT, RAMBLER, SHIRT, WORN, button, buttons, garment, person, wardrobeFetch } from './wardrobe-fixtures';
 
-// Mirrors `__tests__/unit/components/wardrobe/wardrobe-control-dialog.*.test.tsx`
-// and holds the whole of the in-chat Wardrobe, which no Angular surface opens
-// until the Salon's participant card does (`web/e2e/l13/in-a-chat.spec.ts`).
+// Holds the whole of the in-chat Wardrobe; the browser run of it is
+// `web/e2e/l13/in-a-chat.spec.ts`.
 
 const CHAT = '/api/v1/chats/chat1';
 const RETIRED = garment('old', 'Old Shawl', { archivedAt: '2026-01-01' });

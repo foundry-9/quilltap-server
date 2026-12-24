@@ -1,7 +1,6 @@
 /**
  * The Disguises' words for a refusal the server answered with a code, and for
- * the question a delete asks. Shared by the React and the Angular Disguises.
- * Client-safe: pure.
+ * the question a delete asks. Client-safe: pure.
  *
  * @module lib/ui/disguises/refusal
  */

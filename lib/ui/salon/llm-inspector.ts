@@ -1,7 +1,6 @@
 /**
  * How the LLM Inspector names, colours, filters and times the log of model
- * calls. Shared by React's `LLMInspectorEntry` / `LLMInspectorPanel` and the
- * Angular app's.
+ * calls.
  *
  * Client-safe.
  *

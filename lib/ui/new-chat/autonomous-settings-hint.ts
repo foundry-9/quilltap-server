@@ -1,11 +1,10 @@
 /**
  * The user-level autonomous-room defaults, shaped for the New Room form.
  *
- * `chat_settings.autonomousRoomSettings` speaks milliseconds; the
- * {@link AutonomousRoomCard} speaks hours and only wants three fields. Every
- * surface that seeds the card from the settings row — the New Chat modal, the
- * standalone `/salon/new` page, the Edit Enclave modal, and `useNewChat`'s
- * seed — reads through this one projection.
+ * `chat_settings.autonomousRoomSettings` speaks milliseconds; the {@link
+ * AutonomousRoomCard} speaks hours and only wants three fields. Every surface
+ * that seeds the card from the settings row — the New Chat dialog and the Edit
+ * Enclave dialog — reads through this one projection.
  *
  * @module lib/ui/new-chat/autonomous-settings-hint
  */

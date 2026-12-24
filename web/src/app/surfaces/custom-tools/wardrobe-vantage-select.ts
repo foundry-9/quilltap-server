@@ -22,8 +22,8 @@ import { takenChoice } from '../../ui/taken-choice';
 
 /**
  * Whose wardrobe (or inventory) the Workbench is looking at: a character, or
- * one shared store, and a line saying what that means for a file any
- * character may one day roll. The port of `WardrobeVantageSelect`.
+ * one shared store, and a line saying what that means for a file any character
+ * may one day roll.
  */
 @Component({
   selector: 'qt-wardrobe-vantage-select',

@@ -1,7 +1,6 @@
 /**
  * What the Profile page reads: the operator's profile and the data directory.
- * Shared by the React page (`components/profile/`) and the Angular one
- * (`web/src/app/surfaces/profile/`).
+ * Used by `web/src/app/surfaces/profile/`.
  *
  * @module lib/ui/profile
  */

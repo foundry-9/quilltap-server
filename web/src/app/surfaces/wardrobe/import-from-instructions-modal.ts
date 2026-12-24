@@ -51,8 +51,7 @@ const NO_PROFILES: DesignProfile[] = [];
 
 /**
  * Import from Instructions: Aurora designs wardrobe pieces from a written
- * brief. The port of `ImportFromInstructionsModal`
- * (`components/wardrobe/ImportFromInstructionsModal.tsx`).
+ * brief.
  *
  * Three panes: the brief (whether she may read the stores, whether she may
  * consult the web, the model), her enquiries while she works, and the design,

@@ -17,8 +17,7 @@ export interface CharacterCount {
 }
 
 /**
- * The cap on extracted notes, and a character's own where it has one. The port of
- * `CapSettings` (`components/tools/memory-maintenance-card.tsx`).
+ * The cap on extracted notes, and a character's own where it has one.
  */
 @Component({
   selector: 'qt-memory-cap-settings',

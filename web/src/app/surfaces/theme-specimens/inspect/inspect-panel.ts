@@ -14,8 +14,7 @@ import { Icon } from '../../../ui/icon';
 let nextId = 0;
 
 /**
- * Calliope's inspector: the panel for the selected element. The port of
- * `components/theme-inspect/InspectPanel.tsx`.
+ * Calliope's inspector: the panel for the selected element.
  *
  * It shows and links; it does not edit. The hook, its variants and states;
  * the tokens that style the element, grouped by what they set, with the value
@@ -26,9 +25,9 @@ let nextId = 0;
  * a stylesheet first when there is none.
  *
  * `qt-inspect-layer` draws one per selection, inside an element wearing the
- * house default and marked `data-inspect-ignore`. The selector to write is
- * read from the report once, when the panel is created, as in React. It reads
- * classes, attributes and styles, never the text of what it inspects.
+ * house default and marked `data-inspect-ignore`. The selector to write is read
+ * from the report once, when the panel is created. It reads classes, attributes
+ * and styles, never the text of what it inspects.
  */
 @Component({
   selector: 'qt-inspect-panel',

@@ -16,7 +16,6 @@ import { EditContentSection, OrganizeSection } from './organize-section';
 import { RoomDrawer } from './room-drawer';
 import { openRoom, write } from './testing';
 
-// Mirrors `__tests__/unit/components/chat/chat-sidebar*.test.tsx` and `ChatConceptsNamed.test.tsx`.
 
 const lines = () => [message('m-1', 'ASSISTANT', 'Good evening.')];
 

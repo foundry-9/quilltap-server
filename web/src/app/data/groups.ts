@@ -1,6 +1,5 @@
 /**
- * `injectGroups`: the one read of the group list (`GET /api/v1/groups`). The
- * port of `lib/hooks/use-groups.ts`.
+ * `injectGroups`: the one read of the group list (`GET /api/v1/groups`).
  *
  * Keyed `groups.list()`, under the `groups` prefix every group write
  * invalidates, so the Aurora list, the container catalogue and the Save

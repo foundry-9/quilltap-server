@@ -12,8 +12,7 @@ import { DeskSelect } from './desk-select';
 /**
  * The Uncensored Desk card: whom the Concierge asks when the usual providers
  * refuse, and which model writes image prompts for them. Always shown, on duty or
- * off, so an Unmoderated chat can always name its profile. The port of
- * `UncensoredDeskCard` (`components/settings/concierge-settings/`).
+ * off, so an Unmoderated chat can always name its profile.
  */
 @Component({
   selector: 'qt-uncensored-desk-card',

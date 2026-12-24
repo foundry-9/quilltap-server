@@ -33,8 +33,7 @@ export class FilingChoice {}
 /**
  * "Move to folder…" / "Copy to folder…" for a tiered item browser: pick where
  * in the items' own tier to file them (or copies of them), file them, and say
- * where they went. The port of `ItemFolderPickerDialog`
- * (`components/item-browser/ItemFolderPickerDialog.tsx`).
+ * where they went.
  *
  * The folders are read and made for `kind`; the filing call is `file`, and
  * the words the kind's `wording`. A kind with one more question draws it as

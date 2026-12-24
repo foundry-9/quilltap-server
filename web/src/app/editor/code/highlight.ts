@@ -1,18 +1,17 @@
 /**
- * The code editor's highlighting: Prism's tokens over the whole text, drawn
- * as ProseMirror inline decorations in the `qt-code-token-*` classes React's
- * editor gives the same tokens (`CODE_TOKEN_CLASSES`).
+ * The code editor's highlighting: Prism's tokens over the whole text, drawn as
+ * ProseMirror inline decorations in the `qt-code-token-*` classes
+ * (`CODE_TOKEN_CLASSES`).
  *
- * The pieces a text tokenizes to are the ones React's `tokenizeToPieces`
- * (`components/code-editor/tokenizer.ts`) makes Lexical nodes of: a string
- * splits on line breaks and tabs, which carry no type; a token's string
- * content takes the token's type; nested content takes the outer token's type
- * unless the inner token has its own. The brace indentation asks these pieces
- * which braces are structure (`tokenTypeLookup`), so both editors answer alike.
+ * How a text is cut into pieces: a string splits on line breaks and tabs, which
+ * carry no type; a token's string content takes the token's type; nested
+ * content takes the outer token's type unless the inner token has its own. The
+ * brace indentation asks these pieces which braces are structure
+ * (`tokenTypeLookup`), so both editors answer alike.
  *
- * Prism runs over the whole text on every change, as it does in React. What
- * is kept from one change to the next is the decorations: the ones before and
- * after the stretch whose tokens changed are mapped, not rebuilt.
+ * Prism runs over the whole text on every change. What is kept from one change
+ * to the next is the decorations: the ones before and after the stretch whose
+ * tokens changed are mapped, not rebuilt.
  */
 
 import type { Node as PMNode } from 'prosemirror-model';

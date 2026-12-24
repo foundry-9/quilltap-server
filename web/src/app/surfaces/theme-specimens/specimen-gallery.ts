@@ -16,9 +16,7 @@ export const surfaceDomId = (prefix: string, surface: string): string => `${pref
 
 /**
  * Calliope's specimen gallery: every catalogued hook, in each of its variants
- * and states, wearing the theme being shown. The port of
- * `components/theme-specimens/SpecimenGallery.tsx` and of the table in
- * `registry.ts`.
+ * and states, wearing the theme being shown.
  *
  * Each instance is drawn on a stage: an element carrying `data-theme` for the
  * shown theme (the draft being edited, or the theme worn) and the mode's

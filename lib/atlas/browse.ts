@@ -1,6 +1,6 @@
 /**
- * The Atlas browser's search and its folder picker's wording. Shared by the
- * React and the Angular Atlas. Client-safe: pure.
+ * The Atlas browser's search and its folder picker's wording. Client-safe:
+ * pure.
  *
  * @module lib/atlas/browse
  */

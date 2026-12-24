@@ -3,9 +3,8 @@ import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core
 import { IMAGES_HIDDEN } from './avatar';
 
 /**
- * A seat's round thumbnail in a picker of seats: the port of `SeatThumb`
- * (`components/chat/SeatThumb.tsx`). With no picture, or with pictures hidden,
- * it is a plain disc of the same size.
+ * A seat's round thumbnail in a picker of seats. With no picture, or with
+ * pictures hidden, it is a plain disc of the same size.
  */
 @Component({
   selector: 'qt-seat-thumb',

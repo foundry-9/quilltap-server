@@ -1,7 +1,6 @@
 /**
- * The web search settings' address and answer (`GET` and `PUT
- * /api/v1/settings/web-search`), shared by React's hooks
- * (`lib/hooks/use-web-search-settings.ts`) and the Angular app (5.0 port).
+ * The web search settings' address and answer (`GET` and
+ * `PUT /api/v1/settings/web-search`), used by the app.
  *
  * @module lib/ui/web-search-settings
  */

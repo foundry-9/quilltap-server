@@ -23,7 +23,7 @@ describe('CharRecents', () => {
     const recents = TestBed.inject(CharRecents);
     expect(recents.record(EMOJI_PROFILE, '😄')).toEqual(['😄']);
     TestBed.tick();
-    // The stored text is the JSON array React writes.
+    // The stored text is a JSON array.
     expect(window.localStorage.getItem(KEY)).toBe('["😄"]');
   });
 

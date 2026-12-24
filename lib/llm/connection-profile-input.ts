@@ -13,8 +13,7 @@
  * descriptor (`lib/profiles/routes/descriptors.ts`) runs for both.
  *
  * Where the copies disagreed, the stricter behaviour won. The profile editor
- * (`components/settings/connection-profiles/hooks/useProfileForm.ts`) and the
- * setup wizard send only values this accepts.
+ * and the setup wizard send only values this accepts.
  *
  * @module llm/connection-profile-input
  */

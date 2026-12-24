@@ -1,4 +1,4 @@
-/** One document and its editors. The counterparts of `document-pane-code-editor.test.tsx` and `document-pane-reading-view.test.tsx`. */
+/** One document and its editors. */
 
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { By } from '@angular/platform-browser';

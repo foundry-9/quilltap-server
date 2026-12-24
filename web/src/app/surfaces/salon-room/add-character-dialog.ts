@@ -43,9 +43,9 @@ interface ProfileRow {
 }
 
 /**
- * Brings another character into the chat: the port of `AddCharacterDialog`.
- * Who, who plays them, what they may know of what was said, how they came, what
- * they wear and as whom they arrive. The arrival is told in the Green Room.
+ * Brings another character into the chat. Who, who plays them, what they may
+ * know of what was said, how they came, what they wear and as whom they arrive.
+ * The arrival is told in the Green Room.
  *
  * Opened with `{ asOperator: true }`, a character is the operator's to play
  * unless they say otherwise (the seatless chat's notice).

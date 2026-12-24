@@ -1,7 +1,6 @@
 /**
- * The New Chat cast picker's list: who it shows, in what order, and how tall
- * it is. Shared by both UIs; moved from
- * `components/new-chat/CharacterPickerPanel.tsx` (5.0 port, L2).
+ * The New Chat cast picker's list: who it shows, in what order, and how tall it
+ * is.
  *
  * Pure and client-safe.
  *

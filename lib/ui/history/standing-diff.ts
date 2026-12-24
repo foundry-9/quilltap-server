@@ -1,7 +1,6 @@
 /**
  * A proposed change to a history's standing facts, line by line against the
- * file as it stands, frontmatter aside. Shared by React's `StandingFactsDiff`
- * and the Angular app's.
+ * file as it stands, frontmatter aside.
  *
  * Client-safe.
  *

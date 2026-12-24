@@ -1,13 +1,11 @@
 import { ChangeDetectionStrategy, Component, booleanAttribute, computed, input, output } from '@angular/core';
 
 /**
- * A standard form actions footer with cancel and submit buttons. The port of
- * `FormActions` (`components/ui/FormActions.tsx`).
+ * A standard form actions footer with cancel and submit buttons.
  *
- * React draws the submit button when it is given a submit handler or when
- * `type` is `submit`. An Angular component cannot tell whether anyone listens
- * to an output, so the caller says it with `submittable`; it is on unless
- * turned off, because a footer with only Cancel is the rare case.
+ * An Angular component cannot tell whether anyone listens to an output, so the
+ * caller says it with `submittable`; it is on unless turned off, because a
+ * footer with only Cancel is the rare case.
  *
  * @example
  * <qt-form-actions submitLabel="Create" [loading]="saving()" (cancelled)="close()" (submitted)="save()" />

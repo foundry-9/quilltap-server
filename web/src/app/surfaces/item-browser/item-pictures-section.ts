@@ -48,10 +48,9 @@ const NO_PICTURES: ItemPicture[] = [];
 
 /**
  * The Pictures section of an Inventory object's, an Atlas entry's or a
- * disguise's editor: upload, generate, choose the current one, delete, and
- * view full screen (Previous / Next walk the pictures). Everything that
- * differs between the kinds is the kind's {@link ItemPicturesSpec}. The port
- * of `ItemPicturesSection` (`components/item-browser/ItemPicturesSection.tsx`).
+ * disguise's editor: upload, generate, choose the current one, delete, and view
+ * full screen (Previous / Next walk the pictures). Everything that differs
+ * between the kinds is the kind's {@link ItemPicturesSpec}.
  *
  * The wardrobe keeps its own, richer section.
  */

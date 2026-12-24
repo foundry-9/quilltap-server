@@ -1,15 +1,14 @@
 /**
  * Painting punctuation warnings with the CSS Custom Highlight API.
  *
- * The half of the composer's punctuation lint that knows the DOM but no
- * editor: the `::highlight()` names the stylesheet paints, the registry that
- * lets several composers share one `Highlight` per name, the clipping that
- * keeps the out-of-character paint off selected text, and the caret lookup a
- * hover explains itself with. One copy for the Lexical plugin
- * (`components/chat/lexical/plugins/PunctuationLintPlugin.tsx`) and the
- * Angular editor's (`web/src/app/editor/punctuation-lint-plugin.ts`); each
- * turns its own editor into the engine's input and the engine's offsets into
- * DOM ranges, then paints through here.
+ * The half of the composer's punctuation lint that knows the DOM but no editor:
+ * the `::highlight()` names the stylesheet paints, the registry that lets
+ * several composers share one `Highlight` per name, the clipping that keeps the
+ * out-of-character paint off selected text, and the caret lookup a hover
+ * explains itself with. One copy for the Lexical plugin and the Angular
+ * editor's (`web/src/app/editor/punctuation-lint-plugin.ts`); each turns its
+ * own editor into the engine's input and the engine's offsets into DOM ranges,
+ * then paints through here.
  *
  * @module lib/punctuation-lint/highlight-paint
  */

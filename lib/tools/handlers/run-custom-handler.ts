@@ -209,10 +209,10 @@ export async function executeRunCustomTool(
       private: isPrivate,
       characterId: context.characterId ?? null,
       metadata,
-      // A private roll is whispered to the rolling character alone: every
-      // other participant's context excludes it. The human operator sees it
+      // A private roll is whispered to the rolling character alone: every other
+      // participant's context excludes it. The human operator sees it
       // regardless — Pascal is one of the operator-facing senders the Salon's
-      // whisper filter exempts (see app/salon/[id]/whisper-visibility.ts).
+      // whisper filter exempts (see lib/ui/salon/whisper-visibility.ts).
       whisperTargetIds: context.callerParticipantId ? [context.callerParticipantId] : null,
       invokedBy: 'llm',
       mayHold: true,

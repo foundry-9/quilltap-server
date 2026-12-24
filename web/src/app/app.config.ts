@@ -37,7 +37,8 @@ export const appConfig: ApplicationConfig = {
     // change, so the router may be asked for the address it thinks it is
     // already on: it must run that navigation, not skip it.
     provideRouter(routes, withRouterConfig({ onSameUrlNavigation: 'reload' })),
-    // The one query cache, with the defaults both UIs share (spec 2 §5.4).
+    // The one query cache, with the defaults of `makeQueryClient` (spec 2
+    // §5.4).
     provideQueryClient(),
     // The realtime socket, tied to that cache.
     provideRealtime(),

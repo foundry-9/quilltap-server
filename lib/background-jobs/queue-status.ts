@@ -2,9 +2,7 @@
  * The toolbar queue chips' pure logic: reading the activity snapshot, the
  * fallback poll cadence, the same-tab kick and what a chip says.
  *
- * Moved from `components/layout/queue-status-badges.tsx` (5.0 port, A6), so
- * the React chips and the Angular ones (`web/src/app/workspace/queue-status-badges.ts`)
- * run the same code. Client-safe: imports nothing but `activity-kinds`.
+ * Client-safe: imports nothing but `activity-kinds`.
  *
  * @module lib/background-jobs/queue-status
  */

@@ -1,7 +1,6 @@
 /**
- * The modes of the "Move to… / Copy to… / Hard link to…" destination picker
- * and the words each is offered in — shared by the React and the Angular
- * picker. Client-safe: pure.
+ * The modes of the "Move to… / Copy to… / Hard link to…" destination picker and
+ * the words each is offered in. Client-safe: pure.
  *
  * @module lib/folder-browser/destination
  */

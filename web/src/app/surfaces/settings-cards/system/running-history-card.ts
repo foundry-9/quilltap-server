@@ -19,8 +19,7 @@ interface ProfileRow {
 /**
  * The Running History card: the engine that drafts sweeps, scene closes and
  * standing facts; the soft cap on each history's standing facts; and how many
- * entries an opening recap carries. Each control sends its own field only. The
- * port of `HistorySettings` (`components/settings/history/`).
+ * entries an opening recap carries. Each control sends its own field only.
  */
 @Component({
   selector: 'qt-running-history-card',

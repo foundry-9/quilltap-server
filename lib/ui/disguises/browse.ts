@@ -1,6 +1,6 @@
 /**
- * The Disguises browser's search and its folder picker's wording. Shared by
- * the React and the Angular Disguises. Client-safe: pure.
+ * The Disguises browser's search and its folder picker's wording. Client-safe:
+ * pure.
  *
  * @module lib/ui/disguises/browse
  */

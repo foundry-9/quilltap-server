@@ -24,8 +24,7 @@ interface CharacterRow {
 
 /**
  * A maintenance run asked for by hand: whose memories, which phases, a
- * rehearsal that writes nothing, or the real thing in the background. The port
- * of `MaintenanceDialog` (`components/memory/maintenance-dialog.tsx`). A
+ * rehearsal that writes nothing, or the real thing in the background. A
  * character's page fixes it to that character; the Maintenance settings card
  * gives none, and it offers them all. Mount it with `@if`.
  */

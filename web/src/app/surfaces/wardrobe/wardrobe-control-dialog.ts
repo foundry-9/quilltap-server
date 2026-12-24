@@ -33,8 +33,7 @@ type RightTab = 'live' | 'builder' | 'history';
 
 /**
  * The Wardrobe, whatever frames it: the window-level dialog or the workspace
- * tab. The port of `WardrobeControlDialogInner`
- * (`components/wardrobe/wardrobe-control-dialog.tsx`).
+ * tab.
  *
  * The left column browses any wardrobe: a character's, Quilltap General's, a
  * project's or a group's. With a character chosen the right one is the Outfit
@@ -398,8 +397,8 @@ export class WardrobeControl {
 
 /**
  * The window-level dialog: draws the Wardrobe only while `WardrobeDialog` is
- * open, afresh for each character and chat it is opened on. The port of
- * `WardrobeControlDialog`. The service mounts it.
+ * open, afresh for each character and chat it is opened on. The service mounts
+ * it.
  */
 @Component({
   selector: 'qt-wardrobe-control-dialog',
@@ -426,7 +425,7 @@ export class WardrobeControlDialog {
   });
 }
 
-/** The Wardrobe as a workspace tab: browse, edit and compose, no chat. The port of `WardrobeView`. */
+/** The Wardrobe as a workspace tab: browse, edit and compose, no chat. */
 @Component({
   selector: 'qt-wardrobe-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -435,7 +434,7 @@ export class WardrobeControlDialog {
   template: `<qt-wardrobe-control [asTab]="true" [initialCharacterId]="characterId" />`,
 })
 export class WardrobeView {
-  // Read once: like React's view, it opens on what the tab was opened with.
+  // Read once: it opens on what the tab was opened with.
   protected readonly characterId =
     (inject(WorkspaceTabRef).tab().payload as WardrobeTabPayload | undefined)?.characterId ?? null;
 }

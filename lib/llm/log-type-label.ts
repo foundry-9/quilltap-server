@@ -1,6 +1,5 @@
 /**
- * What the LLM Logs card calls each kind of logged call. Shared by React's
- * card (`components/tools/llm-logs-card.tsx`) and the Angular app's.
+ * What the LLM Logs card calls each kind of logged call.
  *
  * Client-safe.
  *

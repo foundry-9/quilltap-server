@@ -10,8 +10,7 @@ const INDICATOR_STEPS = WIZARD_STEPS.map((step) => ({ key: step, label: STEP_LAB
 
 /**
  * The provider setup wizard's centred card: the step indicator, the step's
- * title, its content, and the footer (`[wizardFooter]`). The port of
- * `WizardLayout` (`components/setup-wizard/WizardLayout.tsx`).
+ * title, its content, and the footer (`[wizardFooter]`).
  */
 @Component({
   selector: 'qt-wizard-layout',
@@ -49,7 +48,7 @@ export class WizardLayout {
   protected readonly current = computed(() => WIZARD_STEPS.indexOf(this.currentStep()));
 }
 
-/** The footer's Back, Skip and Next. The port of `WizardNav` in the same React file. */
+/** The footer's Back, Skip and Next. */
 @Component({
   selector: 'qt-wizard-nav',
   changeDetection: ChangeDetectionStrategy.OnPush,

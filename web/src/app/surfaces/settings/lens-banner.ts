@@ -6,8 +6,7 @@ import { injectSubsystemInfo } from '../../theme/subsystem-info';
 import { PersonaBadge } from './persona-badge';
 
 /**
- * Whose settings alone are showing, with the way back to all of them: the
- * port of `LensBanner` (`app/settings/SettingsView.tsx`).
+ * Whose settings alone are showing, with the way back to all of them.
  */
 @Component({
   selector: 'qt-settings-lens',

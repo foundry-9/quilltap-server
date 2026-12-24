@@ -17,9 +17,7 @@ export interface EmbeddingWorkState {
 
 /**
  * One embedding profile in the By kind list, with its vectors' size, its
- * progress and, on the default profile, the re-embedding actions. The card
- * `ProfileList` draws per profile
- * (`components/settings/embedding-profiles/ProfileList.tsx`).
+ * progress and, on the default profile, the re-embedding actions.
  */
 @Component({
   selector: 'qt-embedding-profile-card',

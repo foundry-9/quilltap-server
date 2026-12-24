@@ -36,14 +36,13 @@ export function applyStateEdit(own: State, shown: State, edited: State): Record<
 }
 
 /**
- * The state of a chat, a project, a group or the whole instance, as JSON: the
- * port of `StateEditorModal` (`components/state/StateEditorModal.tsx`). A
+ * The state of a chat, a project, a group or the whole instance, as JSON. A
  * chat's shows what it inherits too. Mounted while it is open.
  *
- * Only what was changed is saved ({@link applyStateEdit}). React saves the
- * whole text it shows: in a chat that copies every inherited key into the
- * chat, where it hides the project's from then on, and in any tier it undoes
- * what a character wrote meanwhile.
+ * Only what was changed is saved ({@link applyStateEdit}). Saving the whole
+ * text on show would, in a chat, copy every inherited key into the chat, where
+ * it would hide the project's from then on, and in any tier undo what a
+ * character wrote meanwhile.
  */
 @Component({
   selector: 'qt-state-editor',

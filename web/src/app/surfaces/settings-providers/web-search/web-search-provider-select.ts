@@ -6,12 +6,10 @@ import { injectWebSearchSettings, type WebSearchProviderOption } from './web-sea
 const NO_PROVIDERS: WebSearchProviderOption[] = [];
 
 /**
- * A native select of the installed search providers that can run (an active
- * API key, or none needed), for choosing which one the `search_web` tool uses:
- * the port of `WebSearchProviderSelect`
- * (`components/web-search/WebSearchProviderSelect.tsx`). Used at all three
- * levels (#433): the global setting (Settings, Games & Tools, Web Search
- * Provider), the project page and the chat sidebar.
+ * A native select of the installed search providers that can run (an active API
+ * key, or none needed), for choosing which one the `search_web` tool uses. Used
+ * at all three levels (#433): the global setting (Settings, Games & Tools, Web
+ * Search Provider), the project page and the chat sidebar.
  *
  * The empty value means "inherit" or "automatic"; the caller names it with
  * `inheritLabel`, which may be a function of the providers' display names (the

@@ -8,8 +8,8 @@
  * Roleplay delimiters are inserted as literal text (not Lexical formatting)
  * because they must survive the markdown roundtrip as plain text markers.
  *
- * Framework-free: React's `FormattingCommandPlugin` and the Angular editor
- * both register through {@link registerFormattingCommands} (5.0 port, A7).
+ * Framework-free: the editor registers through {@link
+ * registerFormattingCommands}.
  *
  * @module lib/editor/lexical/plugins/formatting-commands
  */

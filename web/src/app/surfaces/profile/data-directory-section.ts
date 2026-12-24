@@ -11,8 +11,7 @@ import { Icon } from '../../ui/icon';
 
 /**
  * Where this instance keeps its data, with a button that opens the folder on
- * the host (under Docker, a note in its place). The port of
- * `components/profile/DataDirectorySection.tsx`.
+ * the host (under Docker, a note in its place).
  */
 @Component({
   selector: 'qt-data-directory-section',
@@ -108,7 +107,7 @@ export class DataDirectorySection {
   });
   protected readonly opening = signal(false);
   protected readonly clipboard = copyToClipboard();
-  /** Read once, as React reads it: a load that fails after this draws the "Unable to load" line. */
+  /** Read once: a load that fails after this draws the "Unable to load" line. */
   protected readonly error = signal<string | null>(
     this.query.error() ? getErrorMessage(this.query.error(), 'Failed to load data directory info') : null,
   );

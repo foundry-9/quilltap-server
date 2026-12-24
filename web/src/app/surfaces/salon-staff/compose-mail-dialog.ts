@@ -23,7 +23,7 @@ const DISGUISE_PREFIX = 'disguise:';
 /**
  * A letter from a character the operator plays here to any character in the
  * house, or to a disguise worn in this chat, answering one from the sender's
- * own mailbox if they like. The port of `ComposeMailDialog`.
+ * own mailbox if they like.
  */
 @Component({
   selector: 'qt-compose-mail-dialog',

@@ -1,7 +1,6 @@
 /**
  * What the LoRA list says: which sources a model takes, why a HuggingFace
- * lookup failed, and what a repository says it is. Pure; shared by the React
- * and Angular image profile editors (5.0 port).
+ * lookup failed, and what a repository says it is. Pure.
  *
  * @module lib/ui/profiles/lora-copy
  */

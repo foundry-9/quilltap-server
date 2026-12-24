@@ -2,8 +2,7 @@
  * Calliope's conversations about a draft, as the editor asks for them
  * (`/api/v1/calliope`, Calliope Live, Spec J Stage 3): the shapes her routes
  * answer with, the reads, and the actions on a conversation and a proposal.
- * Keep and Try return what the editor needs; neither writes the draft. Shared
- * by the React and Angular apps, which own the caching.
+ * Keep and Try return what the editor needs; neither writes the draft.
  *
  * @module lib/ui/theme-editor/calliope-client
  */

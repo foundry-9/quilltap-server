@@ -1,8 +1,6 @@
 /**
- * The Metadata card's text: which keys of `metadata.json` it edits, reading
- * the JSON a person typed, and the key-level patch a save sends. Moved as it
- * was from `app/aurora/[id]/cards/MetadataCard.tsx` (5.0 port, L11), which
- * re-exports it; shared by both UIs.
+ * The Metadata card's text: which keys of `metadata.json` it edits, reading the
+ * JSON a person typed, and the key-level patch a save sends.
  *
  * @module lib/ui/character/metadata-draft
  */

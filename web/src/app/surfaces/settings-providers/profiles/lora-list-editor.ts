@@ -17,8 +17,7 @@ interface RowQuery {
 
 /**
  * The LoRA list of an image profile, shown only where the provider and model
- * take adapters (the host resolves that server-side). The port of
- * `LoraListEditor` (`components/image-profiles/LoraListEditor.tsx`).
+ * take adapters (the host resolves that server-side).
  *
  * Rows write straight into `parameters.loras` in the canonical
  * `{ source, scale, triggerPhrase }` shape. Over-cap rows (a profile saved

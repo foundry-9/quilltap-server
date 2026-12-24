@@ -8,11 +8,10 @@ import { Tooltip, TooltipContent } from '../../ui/tooltip';
 
 /**
  * The one badge for a character's membership in a group: a pill with the
- * group's glyph on a swatch of its colour, then its name. The port of
- * `GroupMembershipBadge` (`components/characters/GroupMembershipBadge.tsx`).
- * Its tooltip carries the name, an excerpt of the description and an optional
- * note; it never sets a native `title`. The character page's header and
- * Home's portrait card embed it.
+ * group's glyph on a swatch of its colour, then its name. Its tooltip carries
+ * the name, an excerpt of the description and an optional note; it never sets a
+ * native `title`. The character page's header and Home's portrait card embed
+ * it.
  *
  * @example
  * <qt-group-membership-badge [group]="group" [href]="'/aurora/groups/' + group.id" />

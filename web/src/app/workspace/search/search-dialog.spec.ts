@@ -460,9 +460,8 @@ describe('qt-search-dialog', () => {
     expect(host.closes()).toBe(1);
   });
 
-  // React's behaviour, carried as it is: the opening search runs whenever no
-  // search is on screen, so clearing the box brings the opening term's
-  // results back.
+  // The opening search runs whenever no search is on screen, so clearing the
+  // box brings the opening term's results back.
   it('searches the opening term again once the box is cleared, as React does', async () => {
     await start({ [`GET /api/v1/ui/search?q=lamp&types=${ALL}&perType=5`]: PREVIEW }, (h) => {
       h.initialQuery.set('lamp');

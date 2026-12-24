@@ -8,8 +8,7 @@ import { QuillAnimation } from '../../../ui/quill-animation';
 import { SpecimenElement, SpecimenGroup, SpecimenTemplate } from '../specimen';
 
 /**
- * Specimens: the Salon. The port of
- * `components/theme-specimens/specimens/salon.tsx`.
+ * Specimens: the Salon.
  *
  * Markup, following the Salon's own components: each of those reads the chat,
  * its participants or the server. The thinking mark is the real

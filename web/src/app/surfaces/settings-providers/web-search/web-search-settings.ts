@@ -1,7 +1,6 @@
 /**
- * The instance-wide web search settings and the installed search providers,
- * and the one writer of the global choice: the port of
- * `lib/hooks/use-web-search-settings.ts`. The Settings card (L23), the project
+ * The instance-wide web search settings and the installed search providers, and
+ * the one writer of the global choice. The Settings card (L23), the project
  * page (L17) and the chat sidebar (L7) all read the provider list from here
  * (#433). Each function is called in an injection context.
  */

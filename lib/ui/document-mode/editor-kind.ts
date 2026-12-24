@@ -3,13 +3,12 @@
  * Stage 3).
  *
  * Markdown goes to the rich Lexical editor. A diagram file (`.svg`, `.mmd`,
- * `.dot`, …; `isDiagramFilePath`) goes to the diagram editor: its drawing
- * above a textarea of its source (#768). JSON and CSS go to the code
- * editor (`components/code-editor/`), which highlights them and hands back
- * exactly the bytes it was given. Everything else — and a JSON or CSS file
- * too large to highlight comfortably — stays in the plain `<textarea>`, which
- * holds the file as it is until the first edit; a `<textarea>` keeps only LF, so
- * an edit writes a CRLF file back with LF.
+ * `.dot`, …; `isDiagramFilePath`) goes to the diagram editor: its drawing above
+ * a textarea of its source (#768). JSON and CSS go to the code editor, which
+ * highlights them and hands back exactly the bytes it was given. Everything else
+ * — and a JSON or CSS file too large to highlight comfortably — stays in the
+ * plain `<textarea>`, which holds the file as it is until the first edit; a
+ * `<textarea>` keeps only LF, so an edit writes a CRLF file back with LF.
  *
  * @module lib/ui/document-mode/editor-kind
  */

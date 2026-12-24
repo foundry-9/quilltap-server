@@ -17,13 +17,9 @@ import { NewChatStore } from './new-chat-store';
 let nextId = 0;
 
 /**
- * The New Chat dialog's cast picker: the roster with its search on the left
- * and the mode card beneath it, the chosen cast with each seat's profile and
- * prompt on the right. The port of `CharacterPickerPanel`
- * (`components/new-chat/CharacterPickerPanel.tsx`).
- *
- * React can focus the search box on mount for a page that no longer exists
- * (`/salon/new` is the dialog now), so that choice is not here.
+ * The New Chat dialog's cast picker: the roster with its search on the left and
+ * the mode card beneath it, the chosen cast with each seat's profile and prompt
+ * on the right.
  */
 @Component({
   selector: 'qt-character-picker-panel',

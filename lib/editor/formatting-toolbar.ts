@@ -1,9 +1,8 @@
 /**
  * What the formatting toolbar's buttons do, on both of its surfaces: the rich
- * editor (Lexical) and the source view (a plain textarea). Shared by the React
- * toolbar (`components/chat/FormattingToolbar.tsx`) and the Angular one; no
- * framework. A source function takes the textarea's text and selection and
- * answers the new text and caret; the caller writes them back.
+ * editor (Lexical) and the source view (a plain textarea). A source function
+ * takes the textarea's text and selection and answers the new text and caret;
+ * the caller writes them back.
  *
  * @module lib/editor/formatting-toolbar
  */

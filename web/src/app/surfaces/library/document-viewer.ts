@@ -35,8 +35,7 @@ export class DocumentDownload {
 }
 
 /**
- * A document-store file read-only, in whichever viewer its kind takes: the
- * port of `DocumentViewer` (`components/library/DocumentViewer.tsx`). The body
+ * A document-store file read-only, in whichever viewer its kind takes. The body
  * alone, so the Salon's Document pane can host it; `qt-document-viewer-modal`
  * puts it in a dialog.
  */
@@ -122,9 +121,8 @@ export class DocumentViewer {
 }
 
 /**
- * The viewer in a dialog, with Download and Share: the port of
- * `DocumentViewerModal`. Mount it while a file is open:
- * `@if (viewing(); as entry) { <qt-document-viewer-modal [entry]="entry" (closed)="viewing.set(null)" /> }`.
+ * The viewer in a dialog, with Download and Share. Mount it while a file is open: `@if (viewing(); as entry)
+ * { <qt-document-viewer-modal [entry]="entry" (closed)="viewing.set(null)" /> }`.
  */
 @Component({
   selector: 'qt-document-viewer-modal',

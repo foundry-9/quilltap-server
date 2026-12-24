@@ -9,7 +9,7 @@ import { ChatSettingsCard, WITH_CHAT_SETTINGS } from '../shared/chat-settings-ca
 /**
  * The Automation card: dice read out of what is typed, custom tools run by their
  * trigger phrases, and rolls held for the operator. The two that need Custom
- * Tools are dead while it is off. The port of `AutomationSettings`.
+ * Tools are dead while it is off.
  */
 @Component({
   selector: 'qt-automation-card',

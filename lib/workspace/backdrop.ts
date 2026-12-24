@@ -1,7 +1,6 @@
 /**
- * Which background the workspace paints: the rule of `WorkspaceBackdrop`
- * (React, `components/workspace/workspace-backdrop.tsx`; Angular,
- * `web/src/app/workspace/workspace-backdrop.ts`), shared by both.
+ * Which background the workspace paints: the rule of
+ * `web/src/app/workspace/workspace-backdrop.ts`.
  *
  *  - A **conversation with a background image wins** → it fills the screen.
  *  - Otherwise, **no split** → the single active tab's background fills the screen.

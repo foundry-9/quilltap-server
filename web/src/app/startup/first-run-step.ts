@@ -3,9 +3,8 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import { firstRunStepLine, type FirstRunStepNumber } from '@/lib/ui/first-run/first-run-step';
 
 /**
- * The "Step N of 3" line of the first-run screens: the port of
- * `components/setup-wizard/FirstRunStep.tsx`. The count and the line are
- * `lib/ui/first-run/first-run-step.ts`, shared with React.
+ * The "Step N of 3" line of the first-run screens. The count and the line are
+ * `lib/ui/first-run/first-run-step.ts`.
  */
 @Component({
   selector: 'qt-first-run-step',

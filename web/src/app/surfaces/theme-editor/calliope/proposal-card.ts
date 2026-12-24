@@ -16,13 +16,12 @@ const STATE_LABEL: Record<ProposalView['state'], string> = {
 const ratio = (value?: number): string => (value === undefined ? 'unchecked' : `${value}:1`);
 
 /**
- * One of Calliope's proposals, as the author decides it: its title and
- * reason, each operation in words, what it brings in and mends, and three
- * actions: Try (the live preview wears its result; the draft is untouched),
- * Keep (the editor applies it through its own edit path, one undo step) and
- * Discard. A stale proposal says why and offers to ask her again; a decided
- * one shows its decision. The port of `ProposalCard`
- * (`components/theme-editor/calliope/ProposalCard.tsx`).
+ * One of Calliope's proposals, as the author decides it: its title and reason,
+ * each operation in words, what it brings in and mends, and three actions: Try
+ * (the live preview wears its result; the draft is untouched), Keep (the editor
+ * applies it through its own edit path, one undo step) and Discard. A stale
+ * proposal says why and offers to ask her again; a decided one shows its
+ * decision.
  */
 @Component({
   selector: 'qt-proposal-card',

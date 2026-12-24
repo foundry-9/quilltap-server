@@ -8,8 +8,7 @@ import { DOCUMENT_EMBEDS, type DocumentEmbed } from '../library/doors';
 import { QtapLinks } from './qtap-links';
 
 /**
- * Bring the `qtap://` links of a drawn document to life: the port of
- * `QtapLink` (`components/qtap/QtapLink.tsx`) for HTML already in the page.
+ * Bring the `qtap://` links of a drawn document to life.
  *
  * The renderer leaves each as an inert mark (`.qt-qtap-doc--inert`, with the
  * address in `data-href`); one whose target is there becomes a link that opens

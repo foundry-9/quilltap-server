@@ -15,9 +15,7 @@ import { QueryClient, injectMutation } from '@tanstack/angular-query';
 
 /**
  * The Roleplay Templates card: which template a new chat starts with, the
- * built-in ones to copy, and the operator's own to write. The port of
- * `RoleplayTemplatesTab` and `useRoleplayTemplates`
- * (`components/settings/roleplay-templates/`).
+ * built-in ones to copy, and the operator's own to write.
  */
 @Component({
   selector: 'qt-roleplay-templates-card',

@@ -1,7 +1,6 @@
 /**
  * Pure parsing/formatting helpers for the Brahma Console's run_sql tool cards,
- * shared by the React card (`components/brahma-console/BrahmaToolCall.tsx`) and
- * the Angular one (`web/src/app/surfaces/brahma/sql-card.ts`).
+ * used by `web/src/app/surfaces/brahma/sql-card.ts`.
  *
  * Client-safe.
  *

@@ -10,8 +10,7 @@ import type { ApiKeyActions } from './api-key-actions';
  * One API key as the settings lists show it: label, provider and preview, a
  * Test button, delete-with-confirm, last-used date and the latest test result.
  * Shared by the API Keys card and the per-provider cards, so the two rows can
- * never drift apart. The port of `ApiKeyCard`
- * (`components/settings/api-keys/ApiKeyCard.tsx`).
+ * never drift apart.
  *
  * `badged` draws Saquel's persona badge in the header, as the per-provider
  * view does.

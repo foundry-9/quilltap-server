@@ -4,7 +4,7 @@ import { formatBytes } from '@/lib/utils/format-bytes';
 
 import { ActivateOnKey } from '../../ui/activate-on-key';
 
-/** Choose the `.qtap` file, from the browse dialog or a drop: the port of `ImportFileStep`. */
+/** Choose the `.qtap` file, from the browse dialog or a drop. */
 @Component({
   selector: 'qt-import-file-step',
   changeDetection: ChangeDetectionStrategy.OnPush,

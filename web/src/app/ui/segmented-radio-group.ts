@@ -15,15 +15,12 @@ const PREVIOUS_KEYS = new Set(['ArrowLeft', 'ArrowUp']);
 /**
  * A row of buttons of which exactly one is chosen, drawn as the caller likes
  * and behaving as the WAI-ARIA radio group pattern asks: one tab stop (the
- * chosen option, or the first that can be chosen), and the arrow keys, Home
- * and End move to another option and choose it. Clicking an option chooses
- * it. The port of `SegmentedRadioGroup`
- * (`components/ui/SegmentedRadioGroup.tsx`).
+ * chosen option, or the first that can be chosen), and the arrow keys, Home and
+ * End move to another option and choose it. Clicking an option chooses it.
  *
- * The host element is the group itself, so the classes that lay the options
- * out go on it directly (React's `className`). `segmentedButtonClass`
- * (`@/lib/ui/segmented`) gives
- * the usual look of an option.
+ * The host element is the group itself, so the classes that lay the options out
+ * go on it directly. `segmentedButtonClass` (`@/lib/ui/segmented`) gives the
+ * usual look of an option.
  *
  * @example
  * <qt-segmented-radio-group

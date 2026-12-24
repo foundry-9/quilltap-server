@@ -13,8 +13,7 @@ export interface ConsoleModelChoice {
 /**
  * A small dropdown for a console's connection profile (its model), in the
  * console's header, so the operator can switch engines without leaving the
- * conversation. The port of `ModelPicker`
- * (`components/brahma-console/ModelPicker.tsx`).
+ * conversation.
  */
 @Component({
   selector: 'qt-console-model-picker',

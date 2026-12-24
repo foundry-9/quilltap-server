@@ -12,9 +12,9 @@ import { expect, test } from '../support/harness';
 import { WEARER, choose, hang, openWardrobe, row, slot, wearerId } from './support';
 
 /**
- * Markup React has too, ported as it is (spec 3 §2) and reported by L13:
- * the "Wear an outfit…" pull-down is an unnamed listbox that also holds its
- * search box, and wraps each option in an <li>.
+ * Markup carried over from the old React UI as it was (spec 3 §2) and reported
+ * by L13: the "Wear an outfit…" pull-down is an unnamed listbox that also holds
+ * its search box, and wraps each option in an <li>.
  */
 const OUTFIT_LISTBOX = {
   state: 'choosing an outfit',
@@ -50,7 +50,7 @@ const KNOWN: readonly KnownFinding[] = [
 
 let stocked = false;
 
-// Tall enough that a row's menu is not drawn under the page's footer, which React has too (reported by L13).
+// Tall enough that a row's menu is not drawn under the page's footer (reported by L13).
 test.use({ viewport: { width: 1280, height: 1000 } });
 
 test.beforeEach(async ({ page, instance }) => {

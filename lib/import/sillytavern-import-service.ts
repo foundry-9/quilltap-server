@@ -2,7 +2,6 @@
  * SillyTavern Import Service
  *
  * Handles importing of SillyTavern chat format files.
- * Extracted from app/api/chats/import/route.ts for reusability.
  */
 
 import { importSTChat, type STChat } from '@/lib/sillytavern/chat'

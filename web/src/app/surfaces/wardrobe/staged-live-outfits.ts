@@ -1,6 +1,5 @@
 /**
- * Staged Live-outfit edits: the port of
- * `components/wardrobe/hooks/useStagedLiveOutfits.ts`.
+ * Staged Live-outfit edits.
  *
  * Every Live-tab gesture stages here, keyed by character, and on Done each
  * character whose staged slots differ from their baseline gets one `set_all`:

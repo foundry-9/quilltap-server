@@ -9,8 +9,7 @@ import { StrayFilesNotice } from './stray-files-notice';
 
 /**
  * The Files tab: Quilltap Uploads, the store where everything filed outside a
- * project lives, in the Library browser. The port of `FilesView`
- * (`app/files/FilesView.tsx`).
+ * project lives, in the Library browser.
  */
 @Component({
   selector: 'qt-files-view',

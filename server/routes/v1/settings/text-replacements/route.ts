@@ -6,7 +6,7 @@
  * POST /api/v1/settings/text-replacements?action=bulk-replace - Replace the full list
  *
  * Rules are global (no userId scoping). Pure literal-string, word-boundary
- * replacements applied by the Lexical TextReplacementPlugin on typed input.
+ * replacements applied by the editor's text-replacement plugin on typed input.
  */
 
 import { createContextHandler } from '@/lib/api/middleware';

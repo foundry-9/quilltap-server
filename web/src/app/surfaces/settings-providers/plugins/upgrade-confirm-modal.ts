@@ -7,8 +7,7 @@ import { Modal, ModalFooter } from '../../../ui/modal';
 
 /**
  * Confirms a breaking plugin upgrade, a major version, with links to the
- * changelog and repository to read first: the port of `UpgradeConfirmModal`
- * (`components/settings/plugins/UpgradeConfirmModal.tsx`).
+ * changelog and repository to read first.
  */
 @Component({
   selector: 'qt-upgrade-confirm-modal',

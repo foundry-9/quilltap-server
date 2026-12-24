@@ -14,8 +14,7 @@ type Document = Record<string, unknown>;
 /**
  * One numeric dial on an instance-wide setting: a GET that answers
  * `{ [field]: number }` and a PUT that takes the same shape and echoes what it
- * stored. The port of `BoundedNumberInstanceSetting`
- * (`components/settings/chat-settings/components/`).
+ * stored.
  *
  * It commits on blur or Enter. An entry out of bounds or not a number goes
  * back without comment (the bounds are in the copy); an unchanged one is

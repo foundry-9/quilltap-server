@@ -15,8 +15,7 @@ const CHECKER_STYLE = {
 
 /**
  * One of a theme's bundled pictures; it hides itself if the picture fails to
- * load. The port of `GalleryCell`
- * (`components/settings/appearance/components/ThemePreviewModal.tsx`).
+ * load.
  */
 @Component({
   selector: 'qt-theme-gallery-cell',

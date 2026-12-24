@@ -1,8 +1,6 @@
 /**
  * What a character field block shows and what it calls, and the bindings that
- * tie one to the page's autosave engine. The port of
- * `components/characters/fields/types.ts` and
- * `app/aurora/[id]/components/autosave-bindings.ts`.
+ * tie one to the page's autosave engine.
  *
  * The blocks in `fields/` are presentational: the character page binds them
  * to its engine with the functions here; the New Character form (L12) and the

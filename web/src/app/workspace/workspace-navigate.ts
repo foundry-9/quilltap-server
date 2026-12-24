@@ -8,12 +8,10 @@ import { isAppRoutePath } from './old-routes';
 import { WorkspaceService } from './workspace.service';
 
 /**
- * "Go to this href" from code: the port of `useWorkspaceNavigate`
- * (`components/workspace/useWorkspaceNavigate.ts`). If the href maps to a tab
- * it opens or focuses that tab in place, with nothing remounted; otherwise it
- * is handed to the router, which redirects a kept address into the workspace.
- * A link in a template needs none of this: the link interceptor catches the
- * click.
+ * "Go to this href" from code. If the href maps to a tab it opens or focuses
+ * that tab in place, with nothing remounted; otherwise it is handed to the
+ * router, which redirects a kept address into the workspace. A link in a
+ * template needs none of this: the link interceptor catches the click.
  *
  * Call it in an injection context.
  *

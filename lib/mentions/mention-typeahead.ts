@@ -16,7 +16,7 @@
  * {@link classifyLineStartMention}.
  *
  * Framework-free: the trigger rule comes from `lib/char-insert/trigger.ts` and
- * nothing here touches React or Lexical.
+ * nothing here touches Lexical.
  *
  * @module lib/mentions/mention-typeahead
  */

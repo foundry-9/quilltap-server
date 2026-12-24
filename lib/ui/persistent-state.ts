@@ -1,7 +1,6 @@
 /**
- * How a setting kept in `localStorage` is turned to text and back. One copy
- * for React's `usePersistentState` and the Angular app's `persistentState`
- * (`web/src/app/ui/persistent-state.ts`, 5.0 port, phase A4).
+ * How a setting kept in `localStorage` is turned to text and back. Used by the
+ * app's `persistentState` (`web/src/app/ui/persistent-state.ts`).
  *
  * `parse` turns the stored text into a value, or `undefined` to ignore it
  * (malformed, or the wrong shape) and keep what is there.

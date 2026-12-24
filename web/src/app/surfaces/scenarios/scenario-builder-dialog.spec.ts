@@ -9,8 +9,7 @@ import { ToastService } from '../../ui/toast.service';
 import { ScenarioBuilderDialog } from './scenario-builder-dialog';
 import { button, choose, dialogNamed, labelled, sceneFrame, sees, stubServer, type, until } from './testing';
 
-// Mirrors `components/scenario-builder/__tests__/ScenarioBuilderDialog.test.tsx`
-// (`describeHostActivity` is tested there: both UIs call the one in lib/).
+// `describeHostActivity` is tested in `lib/`.
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,

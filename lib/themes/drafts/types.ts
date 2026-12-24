@@ -1,7 +1,7 @@
 /**
  * A theme draft as the API answers with it, as types only: the shapes
- * `./service.ts` and `./operations.ts` build, and the editor (React and
- * Angular) reads. Nothing here reaches the server.
+ * `./service.ts` and `./operations.ts` build, and the editor reads. Nothing
+ * here reaches the server.
  *
  * @module lib/themes/drafts/types
  */

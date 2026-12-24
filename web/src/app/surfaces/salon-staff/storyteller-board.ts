@@ -23,7 +23,7 @@ const FALLBACK_POLL_MS = 60_000;
  * asked, filled in as it answers. The operator ticks those who go ahead and
  * runs them in order or all at once, or lets the round lie. Cards dragged into
  * an order speak in it; left alone, the room's rotation decides. A round that
- * is over folds to a line. The port of `StorytellerBoard`.
+ * is over folds to a line.
  *
  * A bid to destroy goes ahead alone, and "Select all" leaves it out.
  */

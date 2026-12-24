@@ -29,11 +29,10 @@ const ARROW_BUTTON =
   'absolute top-1/2 -translate-y-1/2 p-3 qt-bg-overlay-btn hover:qt-bg-overlay-btn rounded-full qt-text-overlay transition-colors z-10 cursor-pointer';
 
 /**
- * The frame every "look at this picture properly" view shares: the port of
- * `FullScreenImageViewer` (`components/images/FullScreenImageViewer.tsx`). A
- * blurred overlay over the whole window, the picture as large as it will go,
- * round buttons top-right, optional previous and next arrows, a caption at
- * the foot, and an optional button bottom-right.
+ * The frame every "look at this picture properly" view shares. A blurred
+ * overlay over the whole window, the picture as large as it will go, round
+ * buttons top-right, optional previous and next arrows, a caption at the foot,
+ * and an optional button bottom-right.
  *
  * The frame knows nothing of where a picture came from. The caller supplies
  * the buttons (Save, Download, Copy) and the caption; the frame supplies

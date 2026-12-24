@@ -1,7 +1,7 @@
 /**
  * The rules of a Run Tool parameter chosen from a list: how long a list may be
  * before it is filtered, what a filter matches, and how options group under
- * their headings. Pure; both UIs' choice fields draw from it (5.0 port).
+ * their headings. Pure.
  *
  * @module lib/ui/salon/choice-list
  */

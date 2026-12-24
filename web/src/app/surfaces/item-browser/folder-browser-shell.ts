@@ -44,8 +44,8 @@ export interface BrowserFolderFiling<T> {
 }
 
 /**
- * How one item is drawn: React's `renderItem`. Given the browser's state, so
- * the template's variable has the item's type.
+ * How one item is drawn. Given the browser's state, so the template's variable
+ * has the item's type.
  *
  * The list spaces its direct children, so a row's component is a block
  * (`host: { class: 'block' }`), never `contents`.
@@ -97,19 +97,18 @@ export const BROWSER_SLOTS = [
 ] as const;
 
 /**
- * The layout every folder-of-items browser shares: the browser's own filter
- * strip, the folder bar (breadcrumb, New folder, Select) and the inline
- * new-folder input, then the list (folder rows, a character's borrowed tier
- * rows, the empty and no-match states, the item rows), the select bar with
- * the browser's filing buttons, and the sticky footer of create buttons. The
- * port of `FolderBrowserShell` (`components/item-browser/FolderBrowserShell.tsx`).
+ * The layout every folder-of-items browser shares: the browser's own filter strip,
+ * the folder bar (breadcrumb, New folder, Select) and the inline new-folder input,
+ * then the list (folder rows, a character's borrowed tier rows, the empty and
+ * no-match states, the item rows), the select bar with the browser's filing
+ * buttons, and the sticky footer of create buttons.
  *
  * The state is `folderBrowserState`'s and the folder writes
- * `itemFolderHandlers`'; this component only lays them out. React's node
- * props are slots: `<ng-container qtBrowserFilters>`,
- * `qtBrowserTogglesBefore`, `qtBrowserTogglesAfter`, `qtBrowserSelectActions`
- * and `qtBrowserFooter`; `renderItem` is `<ng-template [qtBrowserItem]="state"
- * let-item>`; anything else (the dialogs a browser mounts) is the content.
+ * `itemFolderHandlers`'; this component only lays them out. The slots:
+ * `<ng-container qtBrowserFilters>`, `qtBrowserTogglesBefore`,
+ * `qtBrowserTogglesAfter`, `qtBrowserSelectActions` and `qtBrowserFooter`; an
+ * item is `<ng-template [qtBrowserItem]="state" let-item>`; anything else (the
+ * dialogs a browser mounts) is the content.
  *
  * @example
  * <qt-folder-browser-shell [state]="state" [hasContainer]="true" [loading]="loading()" testIdPrefix="documents"

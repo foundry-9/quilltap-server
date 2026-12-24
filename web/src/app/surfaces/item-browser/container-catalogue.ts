@@ -18,9 +18,8 @@ export type { CatalogueCharacter, CatalogueEntry, ContainerCatalogue } from '@/l
 /**
  * Every container a tiered item can live in (the characters, projects and
  * groups lists, sorted by name), for the container selects and the transfer
- * dialogs. (Quilltap General is always there and needs no read.) The port of
- * `useContainerCatalogue` (`lib/hooks/use-container-catalogue.ts`). Call it in
- * an injection context.
+ * dialogs. (Quilltap General is always there and needs no read.) Call it in an
+ * injection context.
  */
 export function injectContainerCatalogue(): Signal<ContainerCatalogue> {
   const characters = injectCharactersList<CatalogueCharacter>();

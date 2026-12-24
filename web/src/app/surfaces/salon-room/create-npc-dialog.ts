@@ -29,8 +29,8 @@ const postJson = (body: unknown): RequestInit => ({
 });
 
 /**
- * A character made on the spot, over Add Character: the port of
- * `CreateNPCDialog`. Mount it with `@if`; `created` carries their id.
+ * A character made on the spot, over Add Character. Mount it with `@if`;
+ * `created` carries their id.
  */
 @Component({
   selector: 'qt-create-npc-dialog',

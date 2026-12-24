@@ -1,7 +1,6 @@
 /**
  * What a page asks of the dynamic backgrounds, whatever draws it: the scopes,
- * the answer's shape, the window's orientation and the address. Shared by
- * React's `useDynamicBackground` (`hooks/`) and the Angular
+ * the answer's shape, the window's orientation and the address. Used by
  * `injectDynamicBackground` (`web/src/app/surfaces/home/dynamic-background.ts`).
  *
  * @module lib/ui/dynamic-background

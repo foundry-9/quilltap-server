@@ -4,7 +4,7 @@ import type { AvailableEntity } from '@/lib/ui/import-export/types';
 
 import { Spinner } from '../../ui/spinner';
 
-/** All of a kind, or the ones ticked: the port of `ExportSelectStep`. */
+/** All of a kind, or the ones ticked. */
 @Component({
   selector: 'qt-export-select-step',
   changeDetection: ChangeDetectionStrategy.OnPush,

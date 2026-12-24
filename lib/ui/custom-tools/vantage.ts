@@ -1,6 +1,6 @@
 /**
  * Whose wardrobe or inventory Pascal's Workbench is looking at, as a select
- * holds it and as the screen names it. Shared by both UIs (5.0 port).
+ * holds it and as the screen names it.
  *
  * @module lib/ui/custom-tools/vantage
  */

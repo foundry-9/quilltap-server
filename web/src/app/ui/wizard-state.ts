@@ -43,8 +43,7 @@ export interface WizardState<TStep extends string> {
 }
 
 /**
- * The navigation of a wizard, a dialog in several steps: the port of
- * `useWizardState` (`hooks/useWizardState.ts`). It handles linear and
+ * The navigation of a wizard, a dialog in several steps. It handles linear and
  * branching flows, previous and next, and terminal steps (complete, error).
  *
  * The step itself is kept by the caller, usually as a field of a

@@ -9,12 +9,10 @@ import { InventoryGlyph, InventoryPicture } from './inventory-glyph';
 
 /**
  * *Carrying now*: what one cast member carries in this chat, beside the
- * Inventory browser when the dialog is opened from a chat. Each object with
- * its glyph and an Unequip button, the kits within reach with their all /
- * some / none state (Equip / Unequip the whole kit), *Take up…* (a picker
- * over everything the character can reach, pictures shown) and *Reset to
- * defaults*. The port of `CarryingNowPane`
- * (`components/inventory/CarryingNowPane.tsx`).
+ * Inventory browser when the dialog is opened from a chat. Each object with its
+ * glyph and an Unequip button, the kits within reach with their all / some /
+ * none state (Equip / Unequip the whole kit), *Take up…* (a picker over
+ * everything the character can reach, pictures shown) and *Reset to defaults*.
  */
 @Component({
   selector: 'qt-carrying-now-pane',

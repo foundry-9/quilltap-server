@@ -7,8 +7,7 @@ import { ConsoleSeat } from './console-seat';
 
 /**
  * The Brahma Console as a workspace tab. Its conversation is its own, apart
- * from the floating Console's. The port of `BrahmaConsoleView`
- * (`components/brahma-console/BrahmaConsoleView.tsx`).
+ * from the floating Console's.
  */
 @Component({
   selector: 'qt-brahma-console-view',

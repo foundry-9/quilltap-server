@@ -1,6 +1,6 @@
 /**
  * `openHrefInWorkspace` — the one place an in-app href becomes a workspace tab,
- * shared by the link interceptor and `useWorkspaceNavigate`.
+ * shared by the link interceptor and the workspace's own navigation.
  */
 
 import { openHrefInWorkspace } from '@/lib/ui/workspace-navigation'

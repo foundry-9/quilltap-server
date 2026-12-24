@@ -12,8 +12,8 @@ import { SalonSession } from './salon-session';
 import { SalonSlot } from './salon-slot';
 
 /**
- * A reply being awaited or arriving: the port of `StreamingMessage`. The tool
- * calls sit in the prose where each was made; the thinking leads.
+ * A reply being awaited or arriving. The tool calls sit in the prose where each
+ * was made; the thinking leads.
  */
 @Component({
   selector: 'qt-streaming-message',

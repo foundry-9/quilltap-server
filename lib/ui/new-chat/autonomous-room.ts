@@ -1,8 +1,7 @@
 /**
  * What the autonomous-room card works out from what is typed: when a cron
  * expression next fires, a number field's value, and the words for the
- * operator's default visibility. Shared by both UIs; moved from
- * `components/new-chat/AutonomousRoomCard.tsx` (5.0 port, L2).
+ * operator's default visibility.
  *
  * Pure and client-safe.
  *

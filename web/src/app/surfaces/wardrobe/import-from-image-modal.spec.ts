@@ -7,7 +7,6 @@ import { ToastService } from '../../ui/toast.service';
 import { ImportFromImageModal } from './import-from-image-modal';
 import { button, buttons, field, person, wardrobeFetch } from './wardrobe-fixtures';
 
-// Mirrors `__tests__/unit/components/wardrobe/import-from-image-modal.outfit.test.tsx`.
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -91,7 +90,7 @@ describe('Import from Image', () => {
     await give(huge);
     expect(toasts.error).toHaveBeenLastCalledWith('Image is too large. Maximum file size is 10 MB.');
     expect(button('Analyze Image').disabled).toBe(true);
-    // The placeholder's quotation marks are plain ones, as React's `&quot;` draws them.
+    // The placeholder's quotation marks are plain ones.
     expect(document.querySelector<HTMLTextAreaElement>('#wardrobe-image-guidance')!.placeholder).toBe(
       'Anything specific to focus on or avoid? e.g., "the woman on the left", "ignore the background", "this is a medieval setting"',
     );

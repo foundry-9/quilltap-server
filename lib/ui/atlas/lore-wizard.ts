@@ -1,6 +1,6 @@
 /**
  * The lore wizard's reading of Brahma's answer and its words for a run.
- * Shared by the React and the Angular wizards. Client-safe: pure.
+ * Client-safe: pure.
  *
  * @module lib/ui/atlas/lore-wizard
  */

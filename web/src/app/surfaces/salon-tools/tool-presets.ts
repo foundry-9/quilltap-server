@@ -15,12 +15,11 @@ import { ToastService } from '../../ui/toast.service';
 type Preset = ToolPresetPoolResponse['presets'][number];
 
 /**
- * Values of a custom tool's form set aside in the stores the tool is found
- * in, and dealt back: the port of `ToolPresetsSection`
- * (`components/chat/CustomToolRunDialog.tsx`). The nearest preset of a name
- * wins; a new one goes to the character's own vault unless another store is
- * chosen. Loading is loose: a value lands only where the tool still has a
- * parameter of that name, and the others keep theirs.
+ * Values of a custom tool's form set aside in the stores the tool is found in,
+ * and dealt back. The nearest preset of a name wins; a new one goes to the
+ * character's own vault unless another store is chosen. Loading is loose: a
+ * value lands only where the tool still has a parameter of that name, and the
+ * others keep theirs.
  */
 @Component({
   selector: 'qt-tool-presets',

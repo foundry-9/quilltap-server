@@ -1,8 +1,7 @@
 /**
- * The Run Tool form's model — what a JSON Schema property is to the form
- * (which control draws it), whether a value satisfies it, and what is sent.
- * Pure functions; both UIs' forms draw from them and nothing else decides
- * these rules.
+ * The Run Tool form's model — what a JSON Schema property is to the form (which
+ * control draws it), whether a value satisfies it, and what is sent. Pure
+ * functions.
  *
  * The subset of JSON Schema understood is what `zodToOpenAISchema` emits for
  * the built-in tools and what plugin tools commonly declare: scalars, enums,

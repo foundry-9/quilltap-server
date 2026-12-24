@@ -1,7 +1,6 @@
 /**
- * What a confirmation is asked with. One copy for the React helpers
- * (`lib/alert.tsx`) and the Angular dialog service
- * (`web/src/app/ui/dialog.service.ts`, 5.0 port, phase A4).
+ * What a confirmation is asked with. Used by the dialog service
+ * (`web/src/app/ui/dialog.service.ts`).
  *
  * @module lib/ui/confirm
  */

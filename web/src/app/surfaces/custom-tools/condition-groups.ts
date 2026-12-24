@@ -11,9 +11,8 @@ interface Joined {
 
 /**
  * A chip list drawn as its lines: the chips of a line must all hold, an OR
- * starts the next, and a switch before every chip but the first splits or
- * folds them. The chip is the caller's `<ng-template #chip let-condition>`.
- * The port of `ConditionGroups`.
+ * starts the next, and a switch before every chip but the first splits or folds
+ * them. The chip is the caller's `<ng-template #chip let-condition>`.
  */
 @Component({
   selector: 'qt-condition-groups',
@@ -60,7 +59,7 @@ export type ChipEdit<C> = (chip: C) => C;
 /**
  * A chip list and the rule that a line tests each thing once: a choice that
  * would repeat a test of its line is refused, and `notice` says why. A key is
- * let through as it is typed. The port of `useLineSlotGuard`.
+ * let through as it is typed.
  */
 export class ChipList<C extends Joined> {
   readonly notice = signal<string | null>(null);

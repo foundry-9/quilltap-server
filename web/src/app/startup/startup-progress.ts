@@ -8,8 +8,7 @@ import { now } from '../ui/now';
 import { injectStartupStatus } from './startup-status';
 
 /**
- * The start-up screen: the port of `StartupProgress`
- * (`components/loading/StartupProgress.tsx`).
+ * The start-up screen.
  *
  * It asks the start-up status every second and shows what the server is
  * working on: the phase in words, the step in hand, its counts ("3/4

@@ -1,7 +1,6 @@
 /**
  * The slot handlers a `qt-outfit-composer` takes, built once from the pure
- * gestures in `lib/wardrobe/staged-live-outfits.ts`: the port of
- * `components/wardrobe/hooks/useComposerHandlers.ts`. Every staging surface
+ * gestures in `lib/wardrobe/staged-live-outfits.ts`. Every staging surface
  * passes its own `apply` (where a gesture lands) and shares the rest, so
  * wearing, layering and removing behave the same everywhere.
  */

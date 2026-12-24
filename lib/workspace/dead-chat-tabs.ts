@@ -1,6 +1,6 @@
 /**
  * Which restored tabs belong to a chat that no longer exists (#663): the pure
- * half of `WorkspaceDeadChatTabs` (React) and `DeadChatTabs` (Angular).
+ * half of `DeadChatTabs`.
  *
  * @module lib/workspace/dead-chat-tabs
  */

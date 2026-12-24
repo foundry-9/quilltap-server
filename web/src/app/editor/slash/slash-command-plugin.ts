@@ -1,8 +1,5 @@
 /**
- * The `/` command menu: `SlashCommandPlugin`
- * (`components/chat/lexical/plugins/SlashCommandPlugin.tsx`) on the Lexical
- * editor Angular mounts. The trigger, the options and the pick are React's,
- * line for line; the menu is drawn by `../typeahead/typeahead.ts`.
+ * The `/` command menu. The menu is drawn by `../typeahead/typeahead.ts`.
  *
  * Type `/` at the start of a word and a menu of commands opens beneath the
  * cursor: the composer's own actions (attach, library, image, announce, mail,
@@ -80,12 +77,11 @@ export interface SlashToolList<T> {
 }
 
 /**
- * What the composer hands the menu. React's plugin takes the
- * `SlashCommandContext` and fetches the two lists itself; an editor plugin is
- * not in an injection context, so the composer supplies them:
- * Prospero's tools for the chat (`GET /api/v1/tools?chatId=…&includeSchemas=true`,
- * good for a minute) and Pascal's roster (`GET /api/v1/chats/:id/custom-tools`,
- * asked afresh at every open, and only while `context.customToolsAvailable`).
+ * What the composer hands the menu. An editor plugin is not in an injection
+ * context, so the composer supplies the two lists: Prospero's tools for the chat
+ * (`GET /api/v1/tools?chatId=…&includeSchemas=true`, good for a minute) and
+ * Pascal's roster (`GET /api/v1/chats/:id/custom-tools`, asked afresh at every
+ * open, and only while `context.customToolsAvailable`).
  */
 export interface SlashCommandHost {
   /** The composer's handlers. Read at the moment a command is picked. */
@@ -93,9 +89,9 @@ export interface SlashCommandHost {
   builtInTools: SlashToolList<SlashBuiltInToolSource>
   customTools: SlashToolList<SlashCustomToolSource>
   /**
-   * The menu opened, or closed: React's `menuOpen`, which is whether there is
-   * a query at the caret. Both lists are fetched only while it is open, so a
-   * composer that never sees a `/` never asks.
+   * The menu opened, or closed: whether there is a query at the caret. Both
+   * lists are fetched only while it is open, so a composer that never sees a
+   * `/` never asks.
    */
   setMenuOpen(open: boolean): void
 }
@@ -104,7 +100,7 @@ export interface SlashCommandOptions {
   /**
    * The composer's side, read live. Null wherever there is no `/` menu
    * (Document Mode, or the `composerSlashCommands` chat setting off): the
-   * plugin is inert, as React's is unmounted.
+   * plugin is inert.
    */
   host: () => SlashCommandHost | null
   /** The injector the menu is drawn in. */
@@ -116,8 +112,8 @@ export function slashCommandPlugin(options: SlashCommandOptions): EditorPlugin {
 
   return (editor: LexicalEditor) => {
     /**
-     * `menuOpen` of React's menu (`query !== null`), as the host whose lists it
-     * opens was last told. React's two queries are enabled by it.
+     * Whether the menu is open (`query !== null`), as the host whose lists it
+     * opens was last told. The host's two queries are enabled by it.
      */
     let told: SlashCommandHost | null = null
     const setMenuOpen = (open: boolean): void => {
@@ -131,7 +127,7 @@ export function slashCommandPlugin(options: SlashCommandOptions): EditorPlugin {
       }
     }
 
-    /** React unmounts the menu while the setting is off, and its query goes with it. */
+    /** While the setting is off there is no menu, and its query goes with it. */
     const enabled = (): boolean => {
       const mounted = options.host() !== null
       if (!mounted) setMenuOpen(false)
@@ -215,9 +211,8 @@ export function slashCommandPlugin(options: SlashCommandOptions): EditorPlugin {
      * `/self_inv` + Enter typed before the tools arrive does not send the draft.
      * Escape closes the menu and releases both keys.
      *
-     * React mounts these two handlers from its menu's render, so they exist only
-     * while the menu is on screen, loading, with no rows; here they are
-     * registered once and ask the same three things of the menu at each key.
+     * These two handlers matter only while the menu is on screen, loading, with
+     * no rows; they are registered once and ask all three things at each key.
      */
     const hold = (event: KeyboardEvent | null): boolean => {
       const menu = typeahead.menu()

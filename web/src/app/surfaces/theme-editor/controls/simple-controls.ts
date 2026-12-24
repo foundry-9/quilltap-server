@@ -30,8 +30,7 @@ import { QuantityFields } from './quantity-fields';
 import { TypedFrame, typedValue } from './typed-value';
 import { WordSelect } from './word-select';
 
-// The controls with one or two fields each, all ports of the control of the
-// same name in `components/theme-editor/controls.tsx`.
+// The controls with one or two fields each.
 
 /** A select of the words a keyword (or font style) may be. */
 @Component({

@@ -1,7 +1,7 @@
 /**
  * The Search & Replace wizard for one chat or one character: its steps, its
- * state, and when it may go on or back. Shared by React's `useSearchReplace`
- * and the Angular app's. The Library-wide page is `global-replace.ts`.
+ * state, and when it may go on or back. The Library-wide page is
+ * `global-replace.ts`.
  *
  * Client-safe.
  *

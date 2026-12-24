@@ -23,7 +23,6 @@ interface ChangeAnswer {
  * The Encryption Passphrase card: change, set or remove the passphrase round the
  * key file. Archived characters' bundles are sealed under it too, so a change
  * rewrites each: the card says how many before, and names any left behind after.
- * The port of `ChangePassphraseCard`.
  */
 @Component({
   selector: 'qt-encryption-passphrase-card',

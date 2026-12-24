@@ -6,8 +6,8 @@
  * buttons.
  *
  * The request (trimmed prompt, the route, the error sentence) is decided here
- * once, for both UIs; `ImageGenerator` (`qt-image-generator` in Angular) is the
- * surface both the home page and the Salon's dialog draw.
+ * once; `ImageGenerator` (`qt-image-generator` in Angular) is the surface both
+ * the home page and the Salon's dialog draw.
  *
  * @module lib/ui/image-generation/requests
  */

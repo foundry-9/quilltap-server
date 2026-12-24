@@ -10,9 +10,8 @@ export interface NewGroup {
 let nextCreateGroupId = 0;
 
 /**
- * Names a new group: the port of the Create Group dialog in `AuroraView`
- * (`app/aurora/AuroraView.tsx`). The shelf mounts it with `@if`, so each
- * opening starts empty.
+ * Names a new group. The shelf mounts it with `@if`, so each opening starts
+ * empty.
  */
 @Component({
   selector: 'qt-create-group-dialog',
@@ -20,7 +19,7 @@ let nextCreateGroupId = 0;
   imports: [Modal, ModalTitle],
   host: { class: 'contents' },
   template: `
-    <!-- React does not guard this dialog's words: Escape closes it unasked. -->
+    <!-- The words are not guarded: Escape closes the dialog unasked. -->
     <qt-modal
       maxWidth="md"
       dialogClass="rounded-2xl border qt-border-default qt-bg-card shadow-2xl"

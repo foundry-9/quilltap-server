@@ -8,9 +8,8 @@ import { DocumentDownload, DocumentViewer, documentShareRequest, type ViewableEn
 
 /**
  * An open document that Document Mode only shows: an image, a PDF, a `.docx`,
- * any other store file that is not text. The port of `DocumentViewerPane`
- * (`components/chat/DocumentViewerPane.tsx`). The header matches the editor's,
- * a ribbon says it is read-only, and the body is the Library's viewer, which
+ * any other store file that is not text. The header matches the editor's, a
+ * ribbon says it is read-only, and the body is the Library's viewer, which
  * reads the bytes from the store itself. Nothing here writes.
  */
 @Component({

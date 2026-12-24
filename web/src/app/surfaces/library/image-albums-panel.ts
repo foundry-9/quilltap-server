@@ -6,9 +6,8 @@ import { compareTitles } from '@/lib/utils/title-sort';
 import { mintDialogId } from '../../ui/dialog-focus';
 
 /**
- * Under a picture in the detail viewer: the characters whose photo albums
- * hold it, and a list to save it to another's. The port of `ImageMetadata`
- * (`components/images/image-detail/ImageMetadata.tsx`).
+ * Under a picture in the detail viewer: the characters whose photo albums hold
+ * it, and a list to save it to another's.
  */
 @Component({
   selector: 'qt-image-albums-panel',

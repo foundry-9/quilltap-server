@@ -9,8 +9,7 @@ import { QuillAnimation } from '../../ui/quill-animation';
 
 /**
  * The tool calls of a reply still arriving, folded into one line that opens
- * while any is under way: the port of `PendingToolCalls`
- * (`app/salon/[id]/components/PendingToolCalls.tsx`).
+ * while any is under way.
  */
 @Component({
   selector: 'qt-pending-tool-calls',

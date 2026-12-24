@@ -15,9 +15,8 @@ interface BackgroundRoute {
 
 /**
  * The Parallel Calls card: how many calls a chat makes at once where none reads
- * another's answer. More than one to a background model on this machine is
- * warned of, never refused (#435): a server with several slots can take them. The
- * port of `ChatParallelCallsSettings`.
+ * another's answer. More than one to a background model on this machine is warned
+ * of, never refused (#435): a server with several slots can take them.
  */
 @Component({
   selector: 'qt-chat-parallel-calls-card',

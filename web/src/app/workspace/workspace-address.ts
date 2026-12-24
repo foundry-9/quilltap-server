@@ -16,8 +16,7 @@ import { injectOpenNewChat } from './workspace-navigate';
 import { WorkspaceService } from './workspace.service';
 
 /**
- * The one reader and writer of the workspace's address: the port of
- * `WorkspaceAddress` (`components/workspace/WorkspaceAddress.tsx`).
+ * The one reader and writer of the workspace's address.
  *
  * The address bar names the tab in front: `/workspace?open=<kind>&…`
  * (`workspaceAddressFor`). This service:

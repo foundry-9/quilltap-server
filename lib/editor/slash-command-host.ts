@@ -1,9 +1,6 @@
 /**
- * What the composer hands the `/` command menu, and what a picked command
- * does with it, apart from any editor. Shared by React's `SlashCommandPlugin`
- * (`components/chat/lexical/plugins/SlashCommandPlugin.tsx`, whose
- * `slash-commands/context.ts` re-exports the types) and the Angular editor's
- * `slashCommandPlugin`.
+ * What the composer hands the `/` command menu, and what a picked command does
+ * with it, apart from any editor. Used by the editor's `slashCommandPlugin`.
  *
  * The decisions (which commands exist, how they rank) live in
  * `lib/slash-commands/`; this is the composer's side of the contract — the

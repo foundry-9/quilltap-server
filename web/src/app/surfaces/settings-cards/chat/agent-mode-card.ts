@@ -20,7 +20,7 @@ const MAX_TURNS_OPTIONS = [
 ];
 
 /**
- * The Agent Mode card. The port of `AgentModeSettings`.
+ * The Agent Mode card.
  */
 @Component({
   selector: 'qt-agent-mode-card',

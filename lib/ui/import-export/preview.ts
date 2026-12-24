@@ -1,5 +1,5 @@
 /**
- * Reading an import preview, shared by both UIs' import wizards.
+ * Reading an import preview, for the import wizard.
  */
 
 import type { ExportEntityType } from '@/lib/export/types'

@@ -17,8 +17,7 @@ const NO_LOGS: LLMLog[] = [];
 
 /**
  * The model calls made about this character, behind a toggle of its own; read
- * once it is opened. The port of `LLMLogsSection`
- * (`components/characters/LLMLogsSection.tsx`).
+ * once it is opened.
  *
  * A log opens in `qt-llm-log-viewer-modal` (L7).
  */

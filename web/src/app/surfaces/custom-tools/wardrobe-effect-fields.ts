@@ -30,7 +30,7 @@ import { REFERENCE_FORM_HINT } from '../wardrobe/wardrobe-reference-picker';
 import { ReferenceRows, type ReferenceChip } from './reference-rows';
 import { WorkbenchDraft } from './workbench-draft';
 
-/** A change of outfit: what is done, to which pieces, and the mode and slot where the action wants them. The port of `WardrobeFields` in `SideEffectsSection`. */
+/** A change of outfit: what is done, to which pieces, and the mode and slot where the action wants them. */
 @Component({
   selector: 'qt-wardrobe-effect-fields',
   changeDetection: ChangeDetectionStrategy.OnPush,

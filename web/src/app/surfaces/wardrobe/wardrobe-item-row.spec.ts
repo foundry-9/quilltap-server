@@ -8,9 +8,6 @@ import { clearBody, mount, settle } from '../../testing/dom';
 import { BOOTS, GENERAL, HAT, PROJECT, RAMBLER, SHIRT, button, buttons, garment, person, shared } from './wardrobe-fixtures';
 import { WardrobeItemRow, type WardrobeRowActions, type WardrobeRowWear } from './wardrobe-item-row';
 
-// Mirrors `components/wardrobe/__tests__/wardrobe-item-row-*.test.tsx`, the row
-// parts of `wardrobe-item-images-ui.test.tsx`, `wardrobe-wear-ledger-ui.test.tsx`
-// and `wardrobe-pronoun-guidance-menu.test.tsx`.
 
 const ownOnly = (item: WardrobeItem) => Boolean(item.characterId);
 

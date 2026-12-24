@@ -10,8 +10,7 @@ const NEW_FOLDER = '\u0000new';
  * An item editor's Folder field: the root, every folder in the destination
  * tier, and "New folder…", which shows an input for a path to file the item
  * under (created on save). Filing only: a folder never changes what the item
- * does. The port of `ItemFolderField`
- * (`components/item-browser/ItemFolderField.tsx`).
+ * does.
  */
 @Component({
   selector: 'qt-item-folder-field',

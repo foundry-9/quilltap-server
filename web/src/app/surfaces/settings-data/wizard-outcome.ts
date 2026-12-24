@@ -5,7 +5,7 @@ import type { IconName } from '@/lib/icons/registry';
 import { Icon } from '../../ui/icon';
 import { ErrorBox } from './error-box';
 
-/** A wizard's round mark and heading: it finished, or it failed and why. The port of `WizardErrorStep` and the head of `ImportCompleteStep`. */
+/** A wizard's round mark and heading: it finished, or it failed and why. */
 @Component({
   selector: 'qt-data-wizard-outcome',
   changeDetection: ChangeDetectionStrategy.OnPush,

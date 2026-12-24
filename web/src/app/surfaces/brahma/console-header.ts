@@ -8,8 +8,7 @@ import type { ConsoleSeat } from './console-seat';
 /**
  * What a Console's title bar holds: the Writing Assistant's switch (a badge
  * once a conversation is open, for its mode is settled then), the engine, and
- * the ways back to past conversations and to a new one. The `headerActions` of
- * `BrahmaConsolePanel` (`components/brahma-console/BrahmaConsolePanel.tsx`).
+ * the ways back to past conversations and to a new one.
  */
 @Component({
   selector: 'qt-console-header',

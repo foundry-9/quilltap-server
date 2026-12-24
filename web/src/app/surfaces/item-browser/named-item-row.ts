@@ -51,8 +51,7 @@ export class NamedItemGlyph {}
 
 /**
  * One entry in a browser of named things with aliases and a picture: the
- * Atlas's entries and the Disguises' false faces. The port of `NamedItemRow`
- * (`components/item-browser/NamedItemRow.tsx`).
+ * Atlas's entries and the Disguises' false faces.
  *
  * The current picture as a thumbnail (the family's icon, or the item's glyph,
  * when there is none), a button that opens it full screen; the name, its

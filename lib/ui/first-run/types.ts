@@ -1,9 +1,6 @@
 /**
- * The setup wizard's and Quick Setup's shared shapes: a provider as the
- * wizard lists it, the parts of an AI stack, and what an existing setup
- * already holds. Shared by the React wizard
- * (`components/setup-wizard/useProviderWizardState.ts`) and the Angular app's
- * first-run screens (5.0 port).
+ * The setup wizard's and Quick Setup's shared shapes: a provider as the wizard
+ * lists it, the parts of an AI stack, and what an existing setup already holds.
  *
  * @module lib/ui/first-run/types
  */

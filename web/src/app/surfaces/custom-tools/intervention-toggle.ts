@@ -6,7 +6,7 @@ import { isToolFieldShown, withToolFieldShown } from '@/lib/ui/custom-tools/buil
 import { Icon } from '../../ui/icon';
 import { WorkbenchDraft } from './workbench-draft';
 
-/** The small raised hand beside a field's label: pressed, the field is shown in the hold dialog. The port of `InterventionToggle`. */
+/** The small raised hand beside a field's label: pressed, the field is shown in the hold dialog. */
 @Component({
   selector: 'qt-intervention-toggle',
   changeDetection: ChangeDetectionStrategy.OnPush,

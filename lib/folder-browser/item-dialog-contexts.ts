@@ -1,8 +1,7 @@
 /**
  * What each window-level item dialog (the Wardrobe's, the Inventory's, the
  * Atlas's, Disguises') may be opened with, and the tier an opener names.
- * Shared by the React providers and the Angular dialog services. Client-safe:
- * pure.
+ * Client-safe: pure.
  *
  * @module lib/folder-browser/item-dialog-contexts
  */

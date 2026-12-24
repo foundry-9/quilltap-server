@@ -28,12 +28,11 @@ const RENDERERS: Record<
 };
 
 /**
- * A closed diagram fence, drawn: the port of `DiagramBlock`
- * (`components/chat/diagrams/DiagramBlock.tsx`). It picks the renderer for the
- * engine, shows a fixed-height placeholder while it works, swaps in the SVG
- * and adds the toolbar (view source, enlarge, copy source, copy SVG, download
- * SVG). Clicking the drawing opens it in the lightbox. A fence that cannot be
- * drawn degrades to the ordinary code block under a one-line note.
+ * A closed diagram fence, drawn. It picks the renderer for the engine, shows a
+ * fixed-height placeholder while it works, swaps in the SVG and adds the
+ * toolbar (view source, enlarge, copy source, copy SVG, download SVG). Clicking
+ * the drawing opens it in the lightbox. A fence that cannot be drawn degrades
+ * to the ordinary code block under a one-line note.
  *
  * Drawn only through the door, `diagram-fence.ts`.
  */

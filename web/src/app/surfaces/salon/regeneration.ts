@@ -22,9 +22,9 @@ export interface RegenerationState {
 }
 
 /**
- * The live re-roll of a line already spoken: the port of `useRegeneration`. It
- * holds the composer shut, narrates on the row and on the strip above the
- * composer, and shows the new variant when the transcript carries it.
+ * The live re-roll of a line already spoken. It holds the composer shut,
+ * narrates on the row and on the strip above the composer, and shows the new
+ * variant when the transcript carries it.
  */
 @Injectable()
 export class Regeneration {

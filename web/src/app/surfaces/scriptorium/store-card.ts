@@ -14,9 +14,7 @@ const MOUNT_BADGES: Record<DocumentStore['mountType'], { look: string; label: st
 
 /**
  * One document store: what it is and where, how its scan and its embedding
- * stand, what it holds, and what may be done to it. The port of
- * `DocumentStoreCard` (`app/scriptorium/components/DocumentStoreCard.tsx`),
- * with the press on the card `DocumentStoresGrid` answers.
+ * stand, what it holds, and what may be done to it.
  */
 @Component({
   selector: 'qt-store-card',
@@ -24,7 +22,7 @@ const MOUNT_BADGES: Record<DocumentStore['mountType'], { look: string; label: st
   imports: [ActivateOnKey, Icon],
   host: { class: 'contents' },
   template: `
-    <!-- A pointer's shortcut to what the store's name does from the keyboard, as in React. -->
+    <!-- A pointer's shortcut to what the store's name does from the keyboard. -->
     <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
     <div
       class="qt-entity-card cursor-pointer hover:qt-border-primary/50 transition-colors"

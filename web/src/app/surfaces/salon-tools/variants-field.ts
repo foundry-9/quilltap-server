@@ -14,7 +14,7 @@ function variantOf(variants: readonly SchemaProperty[], value: unknown): number 
   return at >= 0 ? at : 0;
 }
 
-/** A field that takes one of several shapes (a number of sides, or a named kind of roll): the shape, then the value (`VariantsField` in React's `JsonSchemaForm`). */
+/** A field that takes one of several shapes (a number of sides, or a named kind of roll): the shape, then the value. */
 @Component({
   selector: 'qt-variants-field',
   changeDetection: ChangeDetectionStrategy.OnPush,

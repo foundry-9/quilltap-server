@@ -6,9 +6,8 @@ import { MarkdownView } from '../editor/markdown/markdown-view';
 import { Icon } from './icon';
 
 /**
- * A collapsible, dimmed, italic block showing a thinking model's reasoning:
- * the port of `ThinkingBlock` (`components/chat/ThinkingBlock.tsx`). It draws
- * nothing for empty reasoning. DISPLAY ONLY: never fed back to any model.
+ * A collapsible, dimmed, italic block showing a thinking model's reasoning. It
+ * draws nothing for empty reasoning. DISPLAY ONLY: never fed back to any model.
  *
  * The body is drawn by `qt-markdown-view`, which is without what the Salon's
  * message renderer adds to a message (the copy button on a code block, name

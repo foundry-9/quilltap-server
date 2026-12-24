@@ -44,8 +44,8 @@ const NO_CHARACTERS: CharacterListRow[] = [];
 const WITH_ARCHIVED: CharactersListFilters = { archived: 'include' };
 
 /**
- * The Characters tab: the groups, every character as a card, and what is done
- * to them from the shelf. The port of `AuroraView` (`app/aurora/AuroraView.tsx`).
+ * The Characters tab: the groups, every character as a card, and what is done to
+ * them from the shelf.
  *
  * A character or a group opens in place of the list, and Back returns to it.
  * The tab's payload may ask for a group (`/aurora/groups/<id>`); a character's

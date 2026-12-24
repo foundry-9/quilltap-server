@@ -3,10 +3,8 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 /**
  * One row of a console transcript in the shared `qt-help-*` chat-bubble style:
  * the speaker's avatar (assistant side only), the bubble's tail, then whatever
- * the bubble holds. The port of `ConsoleBubble`
- * (`components/help-chat/ConsoleBubble.tsx`), for the help chat and the Brahma
- * Console. The avatar is the content marked `qtConsoleAvatar`; the user's side
- * is given none.
+ * the bubble holds. For the help chat and the Brahma Console. The avatar is the
+ * content marked `qtConsoleAvatar`; the user's side is given none.
  *
  * @example
  * <qt-console-bubble side="assistant">

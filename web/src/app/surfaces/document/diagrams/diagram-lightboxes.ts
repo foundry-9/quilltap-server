@@ -13,11 +13,10 @@ export interface DiagramLightboxOptions {
 }
 
 /**
- * Opens and closes the diagram lightbox: the port of
- * `components/chat/diagrams/diagram-lightbox-host.tsx`. The lightbox stands on
- * the window by itself, not in the diagram's row, because a virtualized
- * transcript may take the row away while its diagram is being examined. One
- * lightbox at a time: opening another closes the first.
+ * Opens and closes the diagram lightbox. The lightbox stands on the window by
+ * itself, not in the diagram's row, because a virtualized transcript may take
+ * the row away while its diagram is being examined. One lightbox at a time:
+ * opening another closes the first.
  */
 @Injectable({ providedIn: 'root' })
 export class DiagramLightboxes {

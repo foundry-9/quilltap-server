@@ -15,18 +15,17 @@ import { DestinationPickerDialog } from '../item-browser/destination-picker-dial
 
 export type { DocumentDestination, StoreSummary } from '@/lib/library/destination';
 
-/** The stores a destination may be chosen from, with their capabilities derived (`useStoreCatalogue`). */
+/** The stores a destination may be chosen from, with their capabilities derived. */
 export function injectStoreCatalogue() {
   return injectDocumentStores<DocMountPoint, StoreSummary[]>({ select: summarizeStores });
 }
 
 /**
- * Move, copy or hard link a store's files or a folder to a folder in this
- * store or another, or save something new there: the destination picker with a
- * store chooser above the folders. The port of `DocumentDestinationDialog`
- * (`components/library/DocumentDestinationDialog.tsx`). The stores offered are
- * those that can take what is sent. Mount it while something is being sent;
- * its content (a save's filename) is drawn under the folder list.
+ * Move, copy or hard link a store's files or a folder to a folder in this store
+ * or another, or save something new there: the destination picker with a store
+ * chooser above the folders. The stores offered are those that can take what is
+ * sent. Mount it while something is being sent; its content (a save's filename)
+ * is drawn under the folder list.
  */
 @Component({
   selector: 'qt-document-destination-dialog',

@@ -1,6 +1,5 @@
 /**
- * The export and import wizards' state, steps and labels, shared by the React
- * dialogs (`components/tools/import-export/`) and the Angular ones
+ * The export and import wizards' state, steps and labels, used by the ones
  * (`web/src/app/surfaces/settings-data/`).
  */
 

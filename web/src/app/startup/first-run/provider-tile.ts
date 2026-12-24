@@ -5,8 +5,8 @@ import { ProviderIcon } from '../../ui/provider-icon';
 /**
  * The tile beside a provider's name in first run: the provider's mark
  * (`qt-provider-icon`: the plugin's icon, or its abbreviation) on a neutral
- * badge. The port of `components/setup-wizard/ProviderTile.tsx`. The name is
- * written beside it, so the tile is hidden from assistive technology.
+ * badge. The name is written beside it, so the tile is hidden from assistive
+ * technology.
  *
  * `large` is for a provider-selection card; `small` everywhere else.
  */

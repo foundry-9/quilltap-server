@@ -28,8 +28,7 @@ function anchorOf(source: ShareSource): ShareAnchor | undefined {
 }
 
 /**
- * Share controls for a component: whether to show one, and what it does. The
- * port of `useShare` (`hooks/useShare.ts`).
+ * Share controls for a component: whether to show one, and what it does.
  *
  * The route (the Electron shell, the browser's Web Share API, or none) is
  * chosen by `lib/share-utils.ts`, the one door to the system share sheet; this

@@ -8,8 +8,7 @@ import { injectSubsystemInfo } from '../../theme/subsystem-info';
  * The persona badge a settings card wears: the responsible member of staff's
  * thumbnail, named in `alt` and described in the tooltip. It reads the
  * theme-resolved subsystem, so a theme that renames or re-images a persona
- * changes every badge. The port of `PersonaBadge`
- * (`components/settings/PersonaBadge.tsx`).
+ * changes every badge.
  */
 @Component({
   selector: 'qt-persona-badge',

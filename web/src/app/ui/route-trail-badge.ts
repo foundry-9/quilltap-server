@@ -12,8 +12,7 @@ import { ProviderModelBadge } from './provider-model-badge';
 
 /**
  * The call sheet under an assistant avatar: every connection profile tried for
- * the turn, first asked at the top, the one that answered at the bottom. The
- * port of `RouteTrailBadge` (`components/ui/RouteTrailBadge.tsx`).
+ * the turn, first asked at the top, the one that answered at the bottom.
  *
  * A row that fell over on its own is struck through and marked ❌; one that
  * declined on content grounds is struck through and marked 🚫. The row that

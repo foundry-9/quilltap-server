@@ -20,8 +20,8 @@ interface ProfileRow {
 }
 
 /**
- * Which model takes a seat the operator gives up that has none of its own: the
- * port of `SelectLLMProfileDialog`. Opened with `{ participantId }`.
+ * Which model takes a seat the operator gives up that has none of its own.
+ * Opened with `{ participantId }`.
  */
 @Component({
   selector: 'qt-select-llm-profile-dialog',

@@ -11,10 +11,8 @@ import { ToastService } from './toast.service';
 /**
  * The two confirmed writes a chat's card offers, wherever the card is (the
  * Salon list, a character's conversations, a project's chats) and in the
- * Salon's own sidebar: the ports of `confirmAndDeleteChat` and
- * `confirmAndReextractChatMemories` (`lib/chat-utils.ts`). Each asks, does it,
- * says how it went, and answers whether it was done; the caller refreshes what
- * it shows.
+ * Salon's own sidebar. Each asks, does it, says how it went, and answers
+ * whether it was done; the caller refreshes what it shows.
  */
 @Injectable({ providedIn: 'root' })
 export class ChatActions {
@@ -33,7 +31,7 @@ export class ChatActions {
       await apiFetch(`/api/v1/chats/${chatId}`, { method: 'DELETE' });
       return true;
     } catch (err) {
-      // A refusal is worded the same whatever the server says, as in React.
+      // A refusal is worded the same whatever the server says.
       this.toasts.error(
         err instanceof ApiFetchError ? 'Failed to delete chat' : getErrorMessage(err, 'Failed to delete chat'),
       );

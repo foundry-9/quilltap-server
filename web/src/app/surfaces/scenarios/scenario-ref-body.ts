@@ -11,10 +11,9 @@ export interface ScenarioFileRef {
 
 /**
  * One scenario's body by ref (`GET /api/v1/scenarios?action=read`), cached per
- * ref: the port of `useScenarioRefBody`
- * (`components/scenario/ScenarioBrowserDialog.tsx`). The one reader behind the
- * browser's preview and the pickers' preview of a `store` selection. A null
- * ref reads nothing. Call it in an injection context.
+ * ref. The one reader behind the browser's preview and the pickers' preview of
+ * a `store` selection. A null ref reads nothing. Call it in an injection
+ * context.
  *
  * @example
  * private readonly preview = injectScenarioRefBody(() => {

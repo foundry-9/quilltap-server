@@ -8,10 +8,7 @@ import { Icon } from '../../ui/icon';
 
 /**
  * "Other Characters...": a button that opens a searchable list of every
- * character, to insert one by name. The port of `EntitySearchDropdown` and
- * `useEntitySearch` (`components/chat/EntitySearchDropdown.tsx`,
- * `components/chat/useEntitySearch.ts`), one component here because the list
- * has no other reader.
+ * character, to insert one by name.
  */
 @Component({
   selector: 'qt-character-search',

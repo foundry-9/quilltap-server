@@ -1,6 +1,6 @@
 /**
- * The setup wizard's rules that both UIs share (5.0 port, L25): what an
- * existing setup preloads, when a step may be left, and what Save writes.
+ * The setup wizard's rules: what an existing setup preloads, when a step may be
+ * left, and what Save writes.
  */
 
 import { EXISTING_KEY_MASK, type ProviderInfo } from '@/lib/ui/first-run/types'

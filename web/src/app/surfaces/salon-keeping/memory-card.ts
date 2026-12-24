@@ -23,9 +23,8 @@ const SOURCES = {
 const FOLDED_LENGTH = 150;
 
 /**
- * One memory: its summary, its text, and what is known of it. The port of
- * `MemoryCard` (`components/memory/memory-card.tsx`). With `editable` it
- * offers Edit and Delete, and the way to the digest that took its place;
+ * One memory: its summary, its text, and what is known of it. With `editable`
+ * it offers Edit and Delete, and the way to the digest that took its place;
  * without, it is only read.
  */
 @Component({

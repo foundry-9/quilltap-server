@@ -8,8 +8,8 @@ import { SalonDialogRef } from '../salon/salon-dialogs';
 import { SalonSession } from '../salon/salon-session';
 
 /**
- * A word to one seat that only the two of them hear: the port of
- * `WhisperDialog`, opened by name: `SalonDialogs.open('whisper', { participantId })`.
+ * A word to one seat that only the two of them hear, opened by name:
+ * `SalonDialogs.open('whisper', { participantId })`.
  */
 @Component({
   selector: 'qt-whisper-dialog',

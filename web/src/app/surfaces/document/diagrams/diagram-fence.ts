@@ -1,11 +1,10 @@
 /**
  * The one door for "is this fenced block a diagram?" in the Angular app, and
- * for drawing a diagram file's source: the port of
- * `components/chat/diagrams/DiagramFence.tsx`. A Markdown surface draws its
- * HTML through `qt-markdown-view` and hands the element here
- * ({@link drawDiagramFences}, {@link drawDiagramLinks}); a diagram file's
- * source goes to `qt-diagram-file` or, from outside a template,
- * {@link drawDiagramFile}. Only this module mounts `qt-diagram-block`.
+ * for drawing a diagram file's source. A Markdown surface draws its HTML
+ * through `qt-markdown-view` and hands the element here ({@link
+ * drawDiagramFences}, {@link drawDiagramLinks}); a diagram file's source goes
+ * to `qt-diagram-file` or, from outside a template, {@link drawDiagramFile}.
+ * Only this module mounts `qt-diagram-block`.
  *
  * Loaded lazily (`provide-diagrams.ts`), so a surface with no diagram on it
  * never fetches the drawing code.
@@ -39,8 +38,7 @@ export interface DiagramFenceOptions {
 
 /**
  * A diagram file's source, drawn by the engine its name names (never guessed
- * from its text). Nothing when the name is not a diagram file's. The port of
- * `DiagramFile`.
+ * from its text). Nothing when the name is not a diagram file's.
  */
 @Component({
   selector: 'qt-diagram-file',
@@ -67,8 +65,7 @@ export class DiagramFile {
 const DIAGRAM_LINK_STALE_MS = 60_000;
 
 /**
- * A Markdown image whose target is a diagram file, drawn as the diagram: the
- * port of `DiagramLink` (`components/chat/diagrams/DiagramLink.tsx`). The
+ * A Markdown image whose target is a diagram file, drawn as the diagram. The
  * server reads the target (`read-diagram-source`); the browser never fetches
  * it. A relative target is read against the document that holds it, and stays
  * its label without one. While the source is on its way, and when it cannot be

@@ -7,9 +7,9 @@ import { ToastService } from '../../ui/toast.service';
 import { SalonSession } from '../salon/salon-session';
 
 /**
- * Who is asked to speak next: nudge, queue, the next round and Skip. The port
- * of `useTurnManagement`. The server decides; what is shown at once is laid
- * over the turn on screen and put back when the server refuses.
+ * Who is asked to speak next: nudge, queue, the next round and Skip. The server
+ * decides; what is shown at once is laid over the turn on screen and put back
+ * when the server refuses.
  */
 @Injectable()
 export class RoomTurns {

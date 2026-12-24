@@ -1,11 +1,9 @@
 /**
  * The New Chat dialog's rules, without a framework: how a character takes a
- * seat, how the cast is seeded and re-seated, what the form shows (the
- * server's casting defaults with the operator's overrides laid over them) and
- * what the create request carries (the cast plus the overrides alone). Shared
- * by React's `useNewChat` (`components/new-chat/hooks/useNewChat.ts`, where
- * this came from) and the Angular `NewChatStore`
- * (`web/src/app/surfaces/new-chat/new-chat-store.ts`).
+ * seat, how the cast is seeded and re-seated, what the form shows (the server's
+ * casting defaults with the operator's overrides laid over them) and what the
+ * create request carries (the cast plus the overrides alone). Used by
+ * `NewChatStore` (`web/src/app/surfaces/new-chat/new-chat-store.ts`).
  *
  * Client-safe.
  *

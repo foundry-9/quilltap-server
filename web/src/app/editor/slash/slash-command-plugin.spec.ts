@@ -8,9 +8,8 @@ import { mountTypeaheadEditor, type TypeaheadHarness } from '../typeahead/spec-h
 import { SLASH_COMMAND_TAG, slashCommandPlugin, type SlashCommandHost } from './slash-command-plugin'
 
 /**
- * The composer's `/` command menu, against a REAL Lexical editor: React's
- * cases (`SlashCommandPlugin.test.tsx`), same tools, same keystrokes, same
- * expected text.
+ * The composer's `/` command menu, against a REAL Lexical editor: the old React
+ * editor's cases, same tools, same keystrokes, same expected text.
  *
  * Trigger, ranking and registry rules are pinned in `lib/slash-commands/__tests__`;
  * this suite is about the wiring — that the menu opens and narrows, that a pick

@@ -1,9 +1,8 @@
 /**
  * One item container's folders (the Wardrobe's, the Inventory's, the Atlas's,
- * Disguises'), read and changed through the query cache, stated once for
- * every kind. The port of `lib/hooks/use-item-folders.ts`; what differs
- * between the kinds is `ITEM_FOLDER_KINDS`
- * (`lib/folder-browser/item-folder-requests.ts`), shared with React.
+ * Disguises'), read and changed through the query cache, stated once for every
+ * kind. What differs between the kinds is `ITEM_FOLDER_KINDS`
+ * (`lib/folder-browser/item-folder-requests.ts`).
  *
  * No polling, and no refresh of its own while the realtime socket is up:
  * every one of these writes publishes the kind's topic, which refreshes the

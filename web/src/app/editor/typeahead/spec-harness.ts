@@ -1,9 +1,8 @@
 /**
  * For the typeaheads' specs: the Lexical editor `qt-rich-editor` mounts
  * (`lexical-mount.ts`), in the document, with the plugins under test and the
- * injector their menus are drawn in. The counterpart of React's
- * `__tests__/helpers/lexicalPluginHarness.tsx`, whose seeds and key presses
- * these are.
+ * injector their menus are drawn in. The seeds and key presses the editor's
+ * typeahead specs share.
  *
  * Text is seeded literally, never parsed as Markdown: half the cases are about
  * backslashes and colons, and a parse would eat them before a plugin saw them.

@@ -1,6 +1,6 @@
 /**
- * The words for a refusal the Atlas's routes answered with a code. Shared by
- * the React and the Angular Atlas. Client-safe: pure.
+ * The words for a refusal the Atlas's routes answered with a code. Client-safe:
+ * pure.
  *
  * @module lib/atlas/refusal
  */

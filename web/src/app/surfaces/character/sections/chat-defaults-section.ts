@@ -20,9 +20,8 @@ const PARTNER_FAILURE = 'The default partner could not be saved.';
 
 /**
  * Chat Defaults, *How does a new chat with them begin?*: what the New Chat
- * dialog fills in from the character, each saved on change. The default
- * system prompt and scenario are the stars on their own lists. The port of
- * `ChatDefaultsSection` (`app/aurora/[id]/sections/ChatDefaultsSection.tsx`).
+ * dialog fills in from the character, each saved on change. The default system
+ * prompt and scenario are the stars on their own lists.
  */
 @Component({
   selector: 'qt-character-chat-defaults-section',

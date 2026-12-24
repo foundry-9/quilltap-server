@@ -7,7 +7,6 @@ import { SettingsToggleRow } from '../shared/settings-toggle-row';
 
 /**
  * The Document References card: whether `#` opens the document menu.
- * The port of `ComposerDocReferencesSettings`.
  */
 @Component({
   selector: 'qt-doc-references-card',

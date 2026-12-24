@@ -1,6 +1,5 @@
 /**
- * What a navigation item does when chosen, mapped by item id: the port of
- * `components/layout/left-sidebar/activators.ts`.
+ * What a navigation item does when chosen, mapped by item id.
  *
  * The registry (`lib/navigation/registry.ts`) says what the items are; this
  * file says what choosing one does. A rail click, a flyout row and a native
@@ -9,11 +8,8 @@
  *
  * - Every action has an activator (`ACTION_ACTIVATORS` is a full record, so
  *   the compiler refuses a missing one).
- * - A destination opens its tab in the workspace. In the Angular app the rail
- *   is drawn only with the workspace, so React's other branch (load the
- *   `href`; open the Wardrobe, Inventory or Atlas dialog against the Salon
- *   chat on show) has nothing to port: those routes redirect to the workspace
- *   in React too.
+ * - A destination opens its tab in the workspace. The rail is drawn only with
+ *   the workspace, so every item opens in it.
  */
 
 import type { Signal } from '@angular/core';

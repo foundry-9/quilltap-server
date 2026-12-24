@@ -20,8 +20,7 @@ const MAX_PHRASES = 500;
 /**
  * The Taboo card: the phrases no character may say. Every add and remove sends
  * the whole list; the server tidies it (trims, drops the empty and the repeated,
- * keeps the order) and its answer is what the card shows. The port of
- * `TabooSettings`.
+ * keeps the order) and its answer is what the card shows.
  */
 @Component({
   selector: 'qt-taboo-card',

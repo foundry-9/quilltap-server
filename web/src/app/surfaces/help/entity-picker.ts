@@ -14,8 +14,7 @@ type Row = Record<string, unknown>;
 /**
  * Which one? A help link may name a kind of page (`/aurora/:id?section=prompts`);
  * this lists the characters, chats or projects it could mean, and answers the
- * address of the one chosen. The port of `HelpEntityPicker`
- * (`components/help-chat/HelpEntityPicker.tsx`).
+ * address of the one chosen.
  */
 @Component({
   selector: 'qt-help-entity-picker',

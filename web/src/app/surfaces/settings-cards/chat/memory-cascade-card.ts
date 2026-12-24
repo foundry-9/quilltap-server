@@ -9,7 +9,7 @@ import { fieldId } from '../shared/field-id';
 
 /**
  * The Memory Cascade card: what becomes of a message's memories when it is
- * deleted or regenerated. The port of `MemoryCascadeSettings`.
+ * deleted or regenerated.
  */
 @Component({
   selector: 'qt-memory-cascade-card',

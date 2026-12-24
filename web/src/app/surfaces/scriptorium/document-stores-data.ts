@@ -41,10 +41,9 @@ export interface ScriptoriumStores {
 }
 
 /**
- * The port of `useDocumentStores` (`app/scriptorium/hooks/useDocumentStores.ts`).
- * The list is the shared read, so the `mountPoints` realtime topic refreshes
- * it; the writes edit the cached entry for their optimistic status, then
- * invalidate it. Call it in an injection context.
+ * The list is the shared read, so the `mountPoints` realtime topic refreshes it;
+ * the writes edit the cached entry for their optimistic status, then invalidate
+ * it. Call it in an injection context.
  */
 export function injectScriptoriumStores(): ScriptoriumStores {
   const queryClient = inject(QueryClient);
@@ -181,11 +180,9 @@ export interface DocumentStoreDetailState {
 }
 
 /**
- * One store's record, its edit and its scan: the port of
- * `useDocumentStoreDetail` (`app/scriptorium/[id]/hooks/useDocumentStoreDetail.ts`).
- * The record is the query the store's file browser reads too, so the
- * `mountPoints` realtime topic keeps the page's counts current as files come
- * and go. Call it in an injection context.
+ * One store's record, its edit and its scan. The record is the query the store's
+ * file browser reads too, so the `mountPoints` realtime topic keeps the page's
+ * counts current as files come and go. Call it in an injection context.
  */
 export function injectDocumentStoreDetail(storeId: () => string): DocumentStoreDetailState {
   const queryClient = inject(QueryClient);

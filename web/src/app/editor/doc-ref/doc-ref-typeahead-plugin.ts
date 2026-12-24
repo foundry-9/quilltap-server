@@ -1,8 +1,6 @@
 /**
- * The `#` document-reference typeahead: `DocReferenceTypeaheadPlugin`
- * (`components/chat/lexical/plugins/DocReferenceTypeaheadPlugin.tsx`) on the
- * Lexical editor Angular mounts. The trigger, the debounce and the pick are
- * React's, line for line; the menu is drawn by `../typeahead/typeahead.ts`.
+ * The `#` document-reference typeahead. The menu is drawn by
+ * `../typeahead/typeahead.ts`.
  *
  * Type `#` and part of a file name, and a menu of Scriptorium documents opens
  * beneath the cursor, narrowing as you type. Enter, Tab or a click takes the
@@ -61,11 +59,11 @@ const ERROR_LABEL = 'The catalogue could not be reached'
 export type { DocReferenceCandidate }
 
 /**
- * Where the menu gets its documents. React's plugin runs the search query
- * itself (`queryKeys.mountPoints.fileSearch(term, limit)`, good for fifteen
- * seconds); an editor plugin is not in an injection context, so the editor's
- * owner supplies it. The four readers are read reactively (a signal, or a
- * function that reads signals).
+ * Where the menu gets its documents. The search query is
+ * `queryKeys.mountPoints.fileSearch(term, limit)`, good for fifteen seconds; an
+ * editor plugin is not in an injection context, so the editor's owner supplies
+ * it. The four readers are read reactively (a signal, or a function that reads
+ * signals).
  *
  * The source should keep the last list up while the next one loads, but only
  * a list for the same query still being typed (`isSameQueryInProgress`,
@@ -89,8 +87,8 @@ export interface DocReferenceSource {
 export interface DocRefTypeaheadOptions {
   /**
    * Where the documents come from, read live. Null wherever the typed trigger
-   * is off (the `composerDocReferences` chat setting): the plugin is inert, as
-   * React's is unmounted. A reference already in the text is still a chip.
+   * is off (the `composerDocReferences` chat setting): the plugin is inert. A
+   * reference already in the text is still a chip.
    */
   source: () => DocReferenceSource | null
   /** The injector the menu is drawn in. */
@@ -101,7 +99,7 @@ export function docRefTypeaheadPlugin(options: DocRefTypeaheadOptions): EditorPl
   const { injector } = options
 
   return (editor: LexicalEditor) => {
-    /** `query` of React's menu: what `onQueryChange` last reported. */
+    /** The menu's query, as last reported. */
     let query: string | null = null
 
     /**
@@ -126,14 +124,14 @@ export function docRefTypeaheadPlugin(options: DocRefTypeaheadOptions): EditorPl
       timer = setTimeout(
         () => {
           debounced.set(value)
-          // React's search is keyed by the settled term; the source is told it.
+          // The search is keyed by the settled term; the source is told it.
           options.source()?.search(value?.trim() ?? '', MENU_LIMIT)
         },
         value === null ? 0 : SEARCH_DEBOUNCE_MS,
       )
     }
 
-    /** React unmounts the menu while the setting is off, and its state goes with it. */
+    /** While the setting is off there is no menu, and its state goes with it. */
     const enabled = (): boolean => {
       const mounted = options.source() !== null
       if (!mounted && (query !== null || debounced() !== null)) {
@@ -226,9 +224,8 @@ export function docRefTypeaheadPlugin(options: DocRefTypeaheadOptions): EditorPl
      * Enter typed before the catalogue answers does not send the draft with the
      * fragment in it. Escape closes the menu and releases both keys.
      *
-     * React mounts these two handlers from its menu's render, so they exist only
-     * while the menu is on screen and loading; here they are registered once and
-     * ask the same two things at each key.
+     * These two handlers matter only while the menu is on screen and loading;
+     * they are registered once and ask both things at each key.
      */
     const hold = (event: KeyboardEvent | null): boolean => {
       if (!typeahead.isOpen() || !loading()) return false

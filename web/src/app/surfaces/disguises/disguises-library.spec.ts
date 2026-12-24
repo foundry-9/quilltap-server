@@ -9,7 +9,6 @@ import { DisguisesPanel } from './disguises-control-dialog';
 import { DisguisesDialog } from './disguises-dialog';
 import { ORLOV, PROJECT, disguise, disguisesFetch, refusal } from './disguise-fixtures';
 
-// Mirrors `__tests__/unit/components/disguises/disguises-library.test.tsx`.
 
 const COUNT = disguise('d1', { ...ORLOV, imageFileId: 'f1' });
 const VOICE = disguise('d2', { name: 'The Voice in the Pipes', humanoid: false });

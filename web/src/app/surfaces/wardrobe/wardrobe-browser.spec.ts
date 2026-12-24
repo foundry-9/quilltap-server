@@ -13,8 +13,6 @@ import type { PronounGuidanceFilter, WardrobeListData } from './wardrobe-data';
 import { PROJECT, button, buttons, field, garment, person, shared, wardrobeFetch } from './wardrobe-fixtures';
 import { wardrobeItemActions } from './wardrobe-item-actions';
 
-// Mirrors `__tests__/unit/components/wardrobe/wardrobe-browser.folders.test.tsx`
-// and the browser's half of `wardrobe-pronoun-guidance-menu.test.tsx`.
 
 const COAT = garment('coat', 'Greatcoat');
 const GOWN = garment('gown', 'Evening Gown', { folder: 'Formal/Evening' });

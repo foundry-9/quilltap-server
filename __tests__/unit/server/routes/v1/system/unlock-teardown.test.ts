@@ -557,8 +557,8 @@ describe('bug 64 — unlock route teardown wiring', () => {
         lockedPhase();
         jest.mocked(resumeDatabase).mockResolvedValue(null as never);
         jest.mocked(startupState.isReady).mockReturnValue(false);
-        // As in the server's process: only Next's bundles define NEXT_RUNTIME,
-        // so nothing on this path may depend on it.
+        // As in the server's process: NEXT_RUNTIME is not defined there, so
+        // nothing on this path may depend on it.
         expect(process.env.NEXT_RUNTIME).toBeUndefined();
 
         const res = await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));

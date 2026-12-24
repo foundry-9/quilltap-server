@@ -9,8 +9,7 @@ import { ThinkingBlock } from './thinking-block';
 /**
  * What an agent run shows while it is under way: who is at work, one line per
  * tool call (pending, failed or done) and the reasoning as it streams. Each
- * surface supplies its own wording. The port of `AgentRunProgress`
- * (`components/agent-stream/AgentRunProgress.tsx`).
+ * surface supplies its own wording.
  *
  * @example
  * <qt-agent-run-progress label="Brahma is drafting…" listLabel="Brahma's searches"

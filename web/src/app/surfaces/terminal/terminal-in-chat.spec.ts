@@ -1,7 +1,6 @@
 /**
  * The components a Salon shows a terminal with: the embed, the Call Board's
- * launcher, the pane, the picker and the tab's portal host. The counterpart of
- * `TerminalDialogLauncher.test.tsx` and `useTerminalEmbedControls.test.tsx`.
+ * launcher, the pane, the picker and the tab's portal host.
  */
 
 import { ChangeDetectionStrategy, Component, signal, type Provider } from '@angular/core';

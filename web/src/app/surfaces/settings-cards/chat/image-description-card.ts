@@ -10,8 +10,7 @@ import { fieldId } from '../shared/field-id';
 
 /**
  * The Image Description card: which profile puts an attached picture into words.
- * The uncensored stand-in for a refusal is the Concierge's vision profile. The
- * port of `ImageDescriptionSettings`.
+ * The uncensored stand-in for a refusal is the Concierge's vision profile.
  */
 @Component({
   selector: 'qt-image-description-card',

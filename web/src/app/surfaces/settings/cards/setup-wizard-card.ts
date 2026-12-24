@@ -4,7 +4,6 @@ import { Icon } from '../../../ui/icon';
 
 /**
  * The AI Stack Setup Wizard card: a link to the wizard's own tab (lane L25).
- * The port of `SetupWizardCard` (`components/settings/cards/connections-cards.tsx`).
  */
 @Component({
   selector: 'qt-setup-wizard-card',

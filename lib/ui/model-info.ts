@@ -1,7 +1,6 @@
 /**
  * What the model selector knows about one model, as the model-list routes send
- * it. Shared by the React selector (`components/settings/model-selector.tsx`)
- * and the Angular one (`web/src/app/ui/model-selector.ts`).
+ * it. Used by `web/src/app/ui/model-selector.ts`.
  */
 
 // Model warning types (matching server-side types)

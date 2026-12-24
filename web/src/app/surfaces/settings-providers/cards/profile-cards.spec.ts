@@ -218,7 +218,7 @@ describe('qt-embedding-profiles-card', () => {
     });
     button('Refit Vocabulary').click();
     await until(() => expect(words()).toContain('Nothing to read'));
-    // As in React, Retry here puts the message away and asks nothing.
+    // Retry here puts the message away and asks nothing.
     button('Retry').click();
     await until(() => expect(words()).not.toContain('Nothing to read'));
     refused = false;

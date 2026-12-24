@@ -14,7 +14,7 @@ export class CustomToolMemory {
 
 const memories = new WeakMap<SalonSession, CustomToolMemory>();
 
-/** The memory of one open chat. It goes with the chat's tab, as React's does. */
+/** The memory of one open chat. It goes with the chat's tab. */
 export function customToolMemory(session: SalonSession): CustomToolMemory {
   let memory = memories.get(session);
   if (!memory) memories.set(session, (memory = new CustomToolMemory()));

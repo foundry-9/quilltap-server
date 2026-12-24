@@ -13,8 +13,7 @@ import { LoraListEditor } from './lora-list-editor';
  * The image profile's own fields: the model's options (the plugin's schema
  * through the shared `qt-provider-options-panel`; a plugin that declares none
  * shows none), the LoRA adapters a model takes, and the Concierge's uncensored
- * flag. The port of `ImageProfileFields`
- * (`components/profiles/ImageProfileFields.tsx`).
+ * flag.
  *
  * The schema is the plugin's answer for this model, so it is read again
  * whenever the provider or model changes, and once more when a live model list

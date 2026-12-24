@@ -1,6 +1,5 @@
 /**
  * `WORKSPACE_VIEWS`: the view each workspace tab kind draws, loaded by kind.
- * The counterpart of React's `WORKSPACE_VIEWS` (`app/workspace/views.tsx`).
  *
  * `qt-tab-view` loads `WORKSPACE_VIEWS[tab.kind]` the first time a tab of that
  * kind comes to the front and keeps the component alive after. The view is a

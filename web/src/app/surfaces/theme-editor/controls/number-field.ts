@@ -5,9 +5,8 @@ import { formatNumber } from '@/lib/themes/engine/client';
 import { valueOf } from '../dom';
 
 /**
- * A number to type in. It commits each number it can read inside the bounds,
- * and keeps what is being typed ("1.") until the value it shows changes
- * elsewhere. The port of `NumberField` (`components/theme-editor/controls.tsx`).
+ * A number to type in. It commits each number it can read inside the bounds, and
+ * keeps what is being typed ("1.") until the value it shows changes elsewhere.
  */
 @Component({
   selector: 'qt-number-field',

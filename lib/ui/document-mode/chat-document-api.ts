@@ -1,7 +1,6 @@
 /**
  * A chat's document actions (`/api/v1/chats/[id]?action=…`): opening, reading,
  * writing, renaming, closing and deleting the documents open beside a chat.
- * Shared by the React and the Angular app.
  *
  * @module lib/ui/document-mode/chat-document-api
  */

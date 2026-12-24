@@ -58,9 +58,7 @@ export type FooterActions = TemplateRef<{ $implicit: string }>;
 
 
 /**
- * One resolved source, browsed through its view: the port of
- * `LibraryListing`, the inner half of `LibraryBrowser`
- * (`components/library/LibraryBrowser.tsx`). Drawn only by
+ * One resolved source, browsed through its view. Drawn only by
  * `qt-library-browser`, which makes a new one for each store.
  */
 @Component({

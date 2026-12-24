@@ -13,8 +13,7 @@ import { Tooltip, TooltipContent } from '../../ui/tooltip';
 /**
  * One progression under way on a portrait card: name, slim meter, progress
  * line; the summary in its tooltip. An open-ended one has nothing to fill, so
- * no meter: just the time since it began. The port of `ProgressionRow`
- * (`components/homepage/CharacterCard.tsx`).
+ * no meter: just the time since it began.
  *
  * It is the list item itself, because a list holds only list items.
  */

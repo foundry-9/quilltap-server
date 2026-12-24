@@ -26,10 +26,9 @@ class ShellHost {}
 const NOT_IN_JSDOM: Record<string, { enabled: false }> = { 'color-contrast': { enabled: false } };
 
 /**
- * Violations that are real and left in place: each is React's own markup,
- * which the port keeps, and the same finding comes from the React app (the
- * browser run of `web/e2e/foundation/shell.a11y.ts` against each UI). A pass fails
- * on any violation that is not here, and on a row here it no longer finds.
+ * Violations that are real and left in place: each is markup carried over from the
+ * old React UI (the browser run is `web/e2e/foundation/shell.a11y.ts`). A pass
+ * fails on any violation that is not here, and on a row here it no longer finds.
  */
 const KNOWN: readonly { rule: string; target: RegExp; passes?: readonly string[]; except?: readonly string[]; reason: string }[] = [
   {

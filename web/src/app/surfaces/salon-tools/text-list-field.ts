@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input, output, signal } f
 
 import { normalizeProperty, type NormalizedProperty } from '@/lib/ui/salon/run-tool-schema';
 
-/** A list of plain values: chips, and a box to add another with Enter or a comma (`TextListField` in React's `JsonSchemaForm`). */
+/** A list of plain values: chips, and a box to add another with Enter or a comma. */
 @Component({
   selector: 'qt-chip-list-field',
   changeDetection: ChangeDetectionStrategy.OnPush,

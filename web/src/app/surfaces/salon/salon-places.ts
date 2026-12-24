@@ -20,9 +20,9 @@ export interface SalonPieceInputs {
   'speaker-selector': Record<string, never>;
   /** The portrait beside the composer, with the established-fact toggle (`SpeakingAsAvatar`). */
   'speaking-as': { factArmed: boolean; disabled: boolean; toggleFact: () => void };
-  /** In place of the composer, in an autonomous room (`AutonomousRoomComposerNotice`). */
+  /** In place of the composer, in an autonomous room. */
   'autonomous-notice': Record<string, never>;
-  /** In place of the composer, where the operator plays nobody (`SeatlessComposerNotice`). */
+  /** In place of the composer, where the operator plays nobody. */
   'seatless-notice': Record<string, never>;
   /** The raised hand's chip (`RaisedHandChip`). */
   'raised-hand': Record<string, never>;
@@ -32,13 +32,13 @@ export interface SalonPieceInputs {
   'announcement-bar': { message: import('@/lib/ui/salon/types').Message };
   /** A turn carried by hand to another client (`CourierBubble`). */
   courier: { message: import('@/lib/ui/salon/types').Message; characterName: string };
-  /** The chips of a flagged line (`DangerFlagBadge`). */
+  /** The chips of a flagged line. */
   'danger-flags': { message: import('@/lib/ui/salon/types').Message };
   /** The notes waiting on a seat's next turn (`PendingInformChips`). */
   'pending-informs': Record<string, never>;
   /** The Storyteller's round (`StorytellerBoard`). */
   'storyteller-board': Record<string, never>;
-  /** The rolls Pascal holds for the operator's word, in a dialog (`CustomToolInterventionDialog`). */
+  /** The rolls Pascal holds for the operator's word, in a dialog. */
   'held-rolls': Record<string, never>;
   /** The Concierge's state in the header (`ConciergeMark`'s tooltip and badge). */
   'concierge-badge': Record<string, never>;
@@ -48,7 +48,7 @@ export interface SalonPieceInputs {
   'pending-tool-calls': { calls: import('@/lib/ui/salon/stream-helpers').PendingToolCall[]; beforeProse: boolean };
   /** What an answerer or a researcher is doing while the chat waits (`AgentRunLog`): `strip` above the composer, unless said. */
   'agent-run-log': { variant?: 'strip' | 'inline' };
-  /** The dice in the composer's gutter (`RngDropdown`). */
+  /** The dice in the composer's gutter. */
   dice: { disabled: boolean; chosen: () => void };
   /** The wand that opens Pascal's custom tools, where the chat has any (`CustomToolsButton`). */
   'custom-tools-button': { disabled: boolean; chosen: () => void };

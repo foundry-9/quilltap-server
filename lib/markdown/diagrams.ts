@@ -4,8 +4,8 @@
  * A diagram lives in one of two forms, and both keep only its source text:
  *
  *   - a fenced code block in one of the languages below, inside Markdown (a
- *     Salon message, a document), which renders as a diagram instead of as
- *     code (see `components/chat/diagrams/`);
+ *     Salon message, a document), which renders as a diagram instead of as code
+ *     (see `web/src/app/surfaces/document/diagrams/`);
  *   - a file of its own in a document store (`flow.mmd`, `graph.dot`,
  *     `logo.svg`), a text document like any other, which the doc tools read
  *     and edit and Document Mode renders (#768).
@@ -149,7 +149,7 @@ export function hasDiagramImageLink(markdown: string): boolean {
 /**
  * An opening fence: three or more backticks or tildes, then the info string.
  * Leading whitespace and blockquote markers are allowed generously — saying
- * "yes" to a fence react-markdown would not render as one only costs a full
+ * "yes" to a fence the renderer would not treat as one only costs a full
  * render, while saying "no" to one it would loses the diagram to the
  * pre-rendered fast path. A backtick fence's info string may not contain a
  * backtick (CommonMark), which is also what keeps an inline ``` ```x``` ```

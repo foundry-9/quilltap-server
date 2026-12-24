@@ -8,9 +8,9 @@ import type { ChatParticipantBase, MessageEvent } from '@/lib/schemas/types';
 import type { DiagramStyle } from '@/lib/markdown/diagrams';
 
 /**
- * Turn state tracking for multi-character chat sessions.
- * This state is session-only (stored in React state on frontend).
- * On page reload, it's recalculated from message history.
+ * Turn state tracking for multi-character chat sessions. This state is
+ * session-only (the app keeps it in memory; it is never stored). On page
+ * reload, it's recalculated from message history.
  */
 export interface TurnState {
   /** Participants who have spoken since the user last spoke */

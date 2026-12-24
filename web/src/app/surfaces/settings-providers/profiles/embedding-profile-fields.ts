@@ -4,9 +4,8 @@ let nextFieldId = 0;
 
 /**
  * The embedding profile's own field, the vector size the model should answer
- * with: the port of `EmbeddingProfileFields`
- * (`components/profiles/EmbeddingProfileFields.tsx`). Truncation and L2
- * normalisation are set through the API; the editor has never offered them.
+ * with. Truncation and L2 normalisation are set through the API; the editor has
+ * never offered them.
  */
 @Component({
   selector: 'qt-embedding-profile-fields',

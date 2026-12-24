@@ -62,7 +62,8 @@ describe('WorkspaceService', () => {
     expect(localStorage.getItem(layoutKey())).toBeNull();
     vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS);
 
-    // Read it the way React's provider does (`readScopedLayout`, then `hydrateWorkspaceState`).
+    // Read it the way the workspace service does (`readScopedLayout`, then
+    // `hydrateWorkspaceState`).
     const raw = readScopedLayout(localStorage, layoutKey(), TEST_INSTANCE_ID);
     expect(raw).toBe(serializeWorkspaceState(service.state()));
     const reopened = hydrateWorkspaceState(raw!, {}, 'fallback-home');

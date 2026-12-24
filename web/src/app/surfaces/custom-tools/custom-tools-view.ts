@@ -21,9 +21,8 @@ function pageOf(payload: CustomToolsTabPayload | undefined): Page {
 
 /**
  * Pascal's Workbench, tab `custom-tools`: the library of definitions, and the
- * editor of one, drawn in the library's place. The tab's payload says which
- * it opens with. The port of `CustomToolsView`
- * (`app/custom-tools/CustomToolsView.tsx`).
+ * editor of one, drawn in the library's place. The tab's payload says which it
+ * opens with.
  */
 @Component({
   selector: 'qt-custom-tools-view',

@@ -3,8 +3,7 @@ import { Directive, ElementRef, TemplateRef, computed, effect, inject, input, ty
 import type { HookElementProps, SpecimenInstance } from '@/lib/ui/theme/specimen-instances';
 
 /**
- * Calliope's specimen gallery: what a specimen is. The port of
- * `components/theme-specimens/types.ts`.
+ * Calliope's specimen gallery: what a specimen is.
  *
  * A specimen draws one catalogued hook: the real component where it renders
  * from inputs alone, with no request and no app context; hand-written markup
@@ -51,9 +50,9 @@ export abstract class SpecimenGroup {
 }
 
 /**
- * Puts a hook instance on an element: its class, the instance's own classes
- * and its attributes (a variant value, an ARIA state). Angular's form of
- * React's `{...el}`.
+ * Puts a hook instance on an element: its class, the instance's own classes and
+ * its attributes (a variant value, an ARIA state). Spreads an element's
+ * attributes, whose names a template cannot know.
  *
  * The element writes the hook's class itself, so the markup reads as the
  * app's does; nothing changes on an element handed no instance (another part

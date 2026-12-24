@@ -6,10 +6,9 @@ import { Modal } from '../../ui/modal';
 import { LOG_TABS, LogDetails, type LogTab } from './log-details';
 
 /**
- * Logged model calls in a dialog, one at a time: the port of
- * `LLMLogViewerModal` (`components/chat/LLMLogViewerModal.tsx`). A
- * character's page and the LLM Logs settings card open it. Mount it with
- * `@if`, or give it no logs and it draws nothing.
+ * Logged model calls in a dialog, one at a time. A character's page and the LLM
+ * Logs settings card open it. Mount it with `@if`, or give it no logs and it
+ * draws nothing.
  */
 @Component({
   selector: 'qt-llm-log-viewer-modal',

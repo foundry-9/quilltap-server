@@ -3,7 +3,7 @@
 // compares the two version strings on setup and throws
 // `The API version "x" does not match the Worker version "y"`.
 //
-// components/files/FilePreview/FilePreviewPdf.tsx loads the worker from
+// web/src/app/surfaces/library/file-preview-pdf.ts loads the worker from
 // /pdf.worker.mjs, so public/pdf.worker.mjs has to track whatever pdfjs-dist
 // version is installed. It used to be hand-copied, which meant every pdfjs-dist
 // bump silently broke PDF preview: the throw lands in the component's catch and

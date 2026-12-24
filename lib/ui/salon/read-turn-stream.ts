@@ -5,8 +5,8 @@
  * Every Salon stream (a send, a continue, an opening, a storyteller round)
  * carries `StreamFrame`s. This reads them off a `ReadableStreamDefaultReader`,
  * dispatches each with an exhaustive `switch (frame.kind)`, and writes what it
- * learns through the handler object it is given. Being React-free, it can be
- * driven in a test with a fake reader and a handler object of `jest.fn()`s.
+ * learns through the handler object it is given. Being framework-free, it can
+ * be driven in a test with a fake reader and a handler object of `jest.fn()`s.
  *
  * Returns the prose streamed by the last turn. Throws `SalonSendError` on an
  * error frame and `StreamClosedEarlyError` when the stream ends with its turn
@@ -101,11 +101,9 @@ export async function readTurnStreamWith(
   let fullContent = ''
   let inChain = false
   // Tracks whether the "streaming started" flags have been flipped for the
-  // current turn. The flags are idempotent after the first content chunk,
-  // so re-firing them on every chunk just pressures the reconciler — in
-  // long multi-character chains, that pressure has tipped React past its
-  // update-depth limit. Reset on turnStart so each chained turn transitions
-  // cleanly.
+  // current turn. The flags are idempotent after the first content chunk, so
+  // re-firing them on every chunk is work for nothing. Reset on turnStart so
+  // each chained turn transitions cleanly.
   let hasStartedStreaming = false
   // Whether the turn has been closed by a terminal event. `done` and
   // `chainComplete` close it; a chained `turnStart` reopens it, because a
@@ -113,9 +111,10 @@ export async function readTurnStreamWith(
   // truncated as one lost before the first.
   let turnClosed = false
   // Each concurrent seat's prose so far, kept here as well as in
-  // `concurrentStreams`: the seat's `done` needs the finished text now, and
-  // React need not run a state updater before the next line executes, so
-  // reading it back out of one left the reply bubble empty.
+  // `concurrentStreams`: the seat's `done` needs the finished text now, and the
+  // handler that writes `concurrentStreams` need not have applied it before the
+  // next line executes, so reading it back out of there could leave the reply
+  // bubble empty.
   const seatText = new Map<string, string>()
 
   /** The raised hand and the Storyteller board: the same whoever's seat sent them. */

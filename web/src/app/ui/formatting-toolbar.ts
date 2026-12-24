@@ -87,16 +87,15 @@ export class CharPickerButton {
 }
 
 /**
- * The formatting toolbar over a Markdown editor: the port of
- * `FormattingToolbar` (`components/chat/FormattingToolbar.tsx`). Markdown
- * buttons, list indentation, the code button, the roleplay template's
- * delimiters, the emoji and symbol pickers, and, where the host offers them,
- * the source and reading views.
+ * The formatting toolbar over a Markdown editor. Markdown buttons, list
+ * indentation, the code button, the roleplay template's delimiters, the emoji
+ * and symbol pickers, and, where the host offers them, the source and reading
+ * views.
  *
  * It works on whichever surface the host shows. Over the rich editor each
  * button updates `editor`; in the source view it edits the `sourceTextarea`'s
- * text and hands the whole of it up through `sourceChanged`. What a button
- * does is `lib/editor/formatting-toolbar.ts`, one copy for both UIs.
+ * text and hands the whole of it up through `sourceChanged`. What a button does
+ * is `lib/editor/formatting-toolbar.ts`.
  *
  * The host puts it in its own bar (`qt-doc-toolbar`, the composer's).
  *

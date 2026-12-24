@@ -4,7 +4,7 @@ import { Icon } from '../../ui/icon';
 import { BackupDialog } from './backup-dialog';
 import { RestoreDialog } from './restore-dialog';
 
-/** The Backup & Restore card: the port of `BackupRestoreCard` (`components/tools/backup-restore-card.tsx`). */
+/** The Backup & Restore card. */
 @Component({
   selector: 'qt-backup-restore-card',
   changeDetection: ChangeDetectionStrategy.OnPush,

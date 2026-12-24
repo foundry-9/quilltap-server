@@ -23,7 +23,7 @@ const POLL_INTERVAL_MS = 5000;
 
 /**
  * The Regenerate Memories card: forget every memory a chat gave and draw them
- * again, in the background. The port of `MemoryRegenerateCard`.
+ * again, in the background.
  */
 @Component({
   selector: 'qt-memory-regenerate-card',

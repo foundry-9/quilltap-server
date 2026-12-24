@@ -8,12 +8,10 @@
 /*
  * Toast entry animation
  *
- * lib/toast.tsx applies `animation: slideInUp 0.3s ease-out` inline, but the
- * keyframes lived nowhere (and the `animate-in …` classes it also named belong
- * to tailwindcss-animate, which this app doesn't load), so toasts appeared
- * instantly. Define the keyframes here as a plain app-level rule, not a qt-*
- * class. Combines the intended fade with
- * a short slide up from below (slide-in-from-bottom-3 ≈ 0.75rem).
+ * The toast region (`web/src/app/ui/toast-region.ts`) applies
+ * `animation: slideInUp 0.3s ease-out` inline; the keyframes are defined here
+ * as a plain app-level rule, not a qt-* class: a fade with a short slide up
+ * from below (0.75rem).
  */
 @keyframes slideInUp {
   from {
@@ -36,8 +34,8 @@
  * In-conversation search highlight
  *
  * The header search bar paints its query across the open Salon transcript
- * through the CSS Custom Highlight API (app/salon/[id]/hooks/useSearchHighlight.ts),
- * so no markup is injected into React-owned message DOM. Same tokens as the
+ * through the CSS Custom Highlight API (lib/ui/salon/search-highlight.ts),
+ * so no markup is injected into the message's own DOM. Same tokens as the
  * search results' <mark class="qt-highlight">; a named highlight, not a qt-*
  * class.
  */
@@ -75,7 +73,7 @@
  * Template-token highlighting inside the character page's Markdown editors.
  *
  * Painted with the CSS Custom Highlight API (`CSS.highlights`) by
- * components/markdown-editor/TemplateTokenHighlightPlugin.tsx, so the editor's
+ * lib/editor/lexical/plugins/template-token-highlight.ts, so the editor's
  * document is never touched: `{{char}}` / `{{user}}` tokens, and the names that
  * could become them, are tinted where they sit. Browsers without the API show
  * plain text.

@@ -42,7 +42,7 @@ const TYPE_LABELS: Readonly<Record<PrimitiveType, string>> = {
 
 const usersCount = (view: PrimitiveRowView): number => view.users.tokens.length + view.users.primitives.length;
 
-/** What follows a primitive: the tokens, then the other primitives. The port of `UsersList`. */
+/** What follows a primitive: the tokens, then the other primitives. */
 @Component({
   selector: 'qt-primitive-users',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -62,7 +62,7 @@ export class PrimitiveUsers {
   readonly view = input.required<PrimitiveRowView>();
 }
 
-/** The rename field: commits a valid, free name on Enter or blur; Escape puts the old one back. The port of `RenameField`. */
+/** The rename field: commits a valid, free name on Enter or blur; Escape puts the old one back. */
 @Component({
   selector: 'qt-primitive-rename',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -114,8 +114,7 @@ export class PrimitiveRename {
 
 /**
  * One primitive's row: its name, its type, its value in each mode and what
- * follows it. The port of `PrimitiveRow`
- * (`components/theme-editor/PrimitivesPanel.tsx`).
+ * follows it.
  */
 @Component({
   selector: 'qt-primitive-row',
@@ -227,7 +226,7 @@ export class PrimitiveRow {
   }
 }
 
-/** The form that adds a primitive: a name, a type, and a starting value for that type. The port of `AddPrimitiveForm`. */
+/** The form that adds a primitive: a name, a type, and a starting value for that type. */
 @Component({
   selector: 'qt-add-primitive-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -309,8 +308,7 @@ export class AddPrimitiveForm {
 }
 
 /**
- * The primitives panel. The port of `PrimitivesPanel`
- * (`components/theme-editor/PrimitivesPanel.tsx`).
+ * The primitives panel.
  *
  * A primitive is one of the theme's own named values (`--p-<name>`). Each row
  * edits its value with the control for its type, gives it a dark value apart

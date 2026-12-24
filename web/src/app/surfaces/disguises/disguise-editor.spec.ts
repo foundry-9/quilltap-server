@@ -12,7 +12,6 @@ import { ToastService } from '../../ui/toast.service';
 import { DisguiseEditor } from './disguise-editor';
 import { AT, ORLOV, PROJECT, disguise, disguisesFetch } from './disguise-fixtures';
 
-// Mirrors `__tests__/unit/components/disguises/disguise-editor.test.tsx`.
 
 const COUNT = disguise('d1', { ...ORLOV, outfit: [], origin: PROJECT });
 const WARDROBES = {

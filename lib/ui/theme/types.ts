@@ -1,8 +1,6 @@
 /**
  * What the theme routes answer with, as the browser reads it: a theme's entry
  * in the list, and a theme's compiled CSS with its choices and features.
- * Shared by React's theme provider (`components/providers/theme/`) and the
- * Angular app's theme service (5.0 port).
  *
  * @module lib/ui/theme/types
  */

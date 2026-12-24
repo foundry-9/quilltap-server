@@ -8,7 +8,7 @@ import { SummonStore } from './summon-store';
 const READABLE_TYPES = ['text/plain', 'text/markdown', 'application/pdf'];
 const READABLE_ENDINGS = ['.txt', '.md', '.pdf'];
 
-/** Step 1, the source material: files and pasted text. The port of `SourceMaterialStep` in `AIImportWizard.tsx`. */
+/** Step 1, the source material: files and pasted text. */
 @Component({
   selector: 'qt-summon-material-step',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -6,7 +6,7 @@ import { IMAGES_HIDDEN } from '../../ui/avatar';
 import { HiddenImageTile } from '../../ui/hidden-image-tile';
 import { Icon } from '../../ui/icon';
 
-/** A tool result's picture as an 80-pixel thumbnail that opens the viewer (`ToolThumbnail` in React). */
+/** A tool result's picture as an 80-pixel thumbnail that opens the viewer. */
 @Component({
   selector: 'qt-tool-thumbnail',
   changeDetection: ChangeDetectionStrategy.OnPush,

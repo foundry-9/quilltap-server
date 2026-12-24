@@ -7,13 +7,11 @@ import { Terminal } from './terminal';
 import { TerminalEmbedActions, injectTerminalEmbedControls } from './terminal-embed-controls';
 
 /**
- * An Ariel terminal announced on the Call Board: the port of
- * `TerminalDialogLauncher` (`app/salon/[id]/components/TerminalDialogLauncher.tsx`)
- * with the wide dialog it opens (`CallBoardDialog`). The column is too narrow
- * for a terminal, so the entry says how the session stands and has a button
- * that opens it in the dialog. The terminal is mounted only while the dialog
- * is open, and closing it leaves the session running. When the Salon's
- * Terminal Mode pane already shows the session, the button goes there instead.
+ * An Ariel terminal announced on the Call Board. The column is too narrow for a
+ * terminal, so the entry says how the session stands and has a button that opens it
+ * in the dialog. The terminal is mounted only while the dialog is open, and closing
+ * it leaves the session running. When the Salon's Terminal Mode pane already shows
+ * the session, the button goes there instead.
  */
 @Component({
   selector: 'qt-terminal-dialog-launcher',

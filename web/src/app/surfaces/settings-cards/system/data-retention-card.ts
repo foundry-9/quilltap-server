@@ -8,7 +8,6 @@ import { InstanceNumberSetting } from '../shared/instance-number-setting';
 /**
  * The Data Retention card: how long a quiet chat keeps its working data, which
  * the nightly maintenance reads. Instance-wide; a chat has no dial of its own.
- * The port of `DataRetentionSettings`.
  */
 @Component({
   selector: 'qt-data-retention-card',

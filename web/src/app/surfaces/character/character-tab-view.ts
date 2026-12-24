@@ -7,11 +7,10 @@ import { WorkspaceTabRef, injectCloseSelfTab } from '../../workspace/workspace-t
 import { CharacterPage } from './character-page';
 
 /**
- * The `character` tab: the character page on its own, which is what an
- * address or a link to `/aurora/<id>` opens. The port of `CharacterTab`
- * (`app/workspace/views.tsx`). Its Back closes the tab, and focus returns to
- * the one it was opened from. The Characters tab draws the same page in place
- * of its shelf instead.
+ * The `character` tab: the character page on its own, which is what an address
+ * or a link to `/aurora/<id>` opens. Its Back closes the tab, and focus returns
+ * to the one it was opened from. The Characters tab draws the same page in
+ * place of its shelf instead.
  */
 @Component({
   selector: 'qt-character-tab-view',

@@ -1,7 +1,6 @@
 /**
- * The side-effect rows of Pascal's Workbench without their markup: the
- * choices each select offers, and what a choice makes of the row. Shared by
- * both UIs (5.0 port).
+ * The side-effect rows of Pascal's Workbench without their markup: the choices
+ * each select offers, and what a choice makes of the row.
  *
  * @module lib/ui/custom-tools/effects
  */

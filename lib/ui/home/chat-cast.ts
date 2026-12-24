@@ -1,8 +1,7 @@
 /**
  * Who is in a chat, as the home page shows it.
  *
- * Shared by the React home page (`components/homepage/`) and the Angular one
- * (`web/src/app/surfaces/home/`).
+ * Used by `web/src/app/surfaces/home/`.
  *
  * @module lib/ui/home/chat-cast
  */

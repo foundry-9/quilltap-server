@@ -206,7 +206,7 @@ export function getRealtimeStatus(): RealtimeStatus {
   return status
 }
 
-/** Subscribe to connection-status changes (for `useSyncExternalStore`). */
+/** Subscribe to connection-status changes. */
 export function subscribeRealtimeStatus(listener: () => void): () => void {
   statusListeners.add(listener)
   return () => {

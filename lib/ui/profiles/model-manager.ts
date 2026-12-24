@@ -1,7 +1,6 @@
 /**
  * What the model manager shows of a provider's own server: how often it is
- * asked, each status's word and badge, and a model's details. Pure; shared by
- * the React dialog (`ModelManagerModal.tsx`) and the Angular one (5.0 port).
+ * asked, each status's word and badge, and a model's details. Pure.
  *
  * @module lib/ui/profiles/model-manager
  */

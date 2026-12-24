@@ -49,11 +49,10 @@ function rowsOf(entries: CharEntry[], start: number): CharCell[][] {
 }
 
 /**
- * The browsable half of character insertion, shared by both profiles: the
- * port of `CharPickerPanel` (`components/chat/char-insert/CharPickerPanel.tsx`).
- * A search field over the engine the inline typeahead uses, a Recently used
- * row, and a grid grouped by the dataset's own categories (emoji groups, or
- * Unicode blocks). Nothing here knows which profile it has.
+ * The browsable half of character insertion, shared by both profiles. A search
+ * field over the engine the inline typeahead uses, a Recently used row, and a
+ * grid grouped by the dataset's own categories (emoji groups, or Unicode
+ * blocks). Nothing here knows which profile it has.
  *
  * The toolbar button that opens it supplies the profile and mounts this only
  * while open (`@if`), inside a positioned element: the panel hangs above it. A

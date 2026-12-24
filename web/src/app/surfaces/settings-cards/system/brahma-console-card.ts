@@ -11,7 +11,7 @@ import { injectInstanceSetting } from '../shared/instance-setting';
 /**
  * The Brahma Console card: how many turns the Console may take on a question, and
  * which engine answers `@Brahma` in the Salon. Each control sends its own field
- * only; the server keeps the other. The port of `BrahmaConsoleSettings`.
+ * only; the server keeps the other.
  */
 @Component({
   selector: 'qt-brahma-console-card',

@@ -13,8 +13,7 @@ const DETAIL: Record<Exclude<GenerationModeration, 'moderated'>, string> = {
 };
 
 /**
- * The mark on a picture an uncensored profile drew: the port of
- * `UncensoredBadge` (`components/images/UncensoredBadge.tsx`).
+ * The mark on a picture an uncensored profile drew.
  *
  * Every gallery draws this one component from the entry's
  * `generationModeration`, which the server fills in by content hash. It draws

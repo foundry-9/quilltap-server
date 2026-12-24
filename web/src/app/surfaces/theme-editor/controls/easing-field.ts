@@ -7,8 +7,7 @@ import { mintId } from '../dom';
 import { CommitText } from './commit-text';
 
 /**
- * A timing function as text, with the easing keywords offered. The port of
- * `EasingField` (`components/theme-editor/controls.tsx`).
+ * A timing function as text, with the easing keywords offered.
  */
 @Component({
   selector: 'qt-easing-field',

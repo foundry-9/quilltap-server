@@ -1,12 +1,11 @@
 /**
  * Reading a server-sent event reply (spec 2 §5.4).
  *
- * A stream comes back on the response of the request that starts it. The
- * frames are read by `readFramesWith` (`lib/chat/frame-stream.ts`) and parsed
- * against the frame schema by `parseFrameWith`
- * (`lib/chat/stream-frame-schema.ts`): the code the React app reads them with.
- * This file binds the two for the browser and adds the request, so a refusal
- * is one kind of error everywhere.
+ * A stream comes back on the response of the request that starts it. The frames
+ * are read by `readFramesWith` (`lib/chat/frame-stream.ts`) and parsed against
+ * the frame schema by `parseFrameWith` (`lib/chat/stream-frame-schema.ts`).
+ * This file binds the two for the browser and adds the request, so a refusal is
+ * one kind of error everywhere.
  *
  * `lib/chat/stream-frames.ts` itself is not imported: it holds the server's
  * encoder and the server logger, which the bundle cannot take.

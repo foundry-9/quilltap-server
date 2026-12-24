@@ -70,9 +70,7 @@ function fieldsRead(font: UploadedFontReading): Partial<PendingFont> {
 
 /**
  * Adds one or several fonts: each read, corrected if need be, under one
- * licence. The port of `AddFontForm`
- * (`components/theme-editor/assets/FontsSection.tsx`). Mounted afresh for
- * each batch of files chosen.
+ * licence. Mounted afresh for each batch of files chosen.
  */
 @Component({
   selector: 'qt-add-font-dialog',
@@ -275,7 +273,7 @@ export class AddFontDialog implements OnInit {
 
 const NO_FILE = '';
 
-/** Changes what the manifest says of one face. The port of `EditFontForm`. Mounted afresh for each face. */
+/** Changes what the manifest says of one face. Mounted afresh for each face. */
 @Component({
   selector: 'qt-edit-font-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,

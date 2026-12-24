@@ -3,8 +3,7 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
 import { CONTROLLED } from '../shared/controlled';
 
 /**
- * A maintenance phase's checkbox, its name and a hint under it. The port of
- * `Switch` (`components/tools/memory-maintenance-card.tsx`).
+ * A maintenance phase's checkbox, its name and a hint under it.
  */
 @Component({
   selector: 'qt-hinted-switch',

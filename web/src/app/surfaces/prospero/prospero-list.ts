@@ -9,9 +9,7 @@ import { NewProjectDialog } from './new-project-dialog';
 import { ProjectCard } from './project-card';
 
 /**
- * The list of projects and its page: the ports of `ProsperoListShell`
- * (`app/prospero/ProsperoView.tsx`) and `ProjectsGrid`
- * (`app/prospero/components/ProjectsGrid.tsx`).
+ * The list of projects and its page.
  *
  * A component of its own because it reports Prospero's picture to the
  * workspace's backdrop, which keeps one picture for each tab: it must be gone

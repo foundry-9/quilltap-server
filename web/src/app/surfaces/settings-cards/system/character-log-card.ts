@@ -8,8 +8,7 @@ import { InstanceNumberSetting } from '../shared/instance-number-setting';
 /**
  * The Log card: how many days the characters' ledger keeps its lines. The nightly
  * housekeeping reads it on its own, whether or not LLM logs are kept; 0 keeps
- * every line. The port of `CharacterLogCard`
- * (`components/settings/cards/context-memory-cards.tsx`).
+ * every line.
  */
 @Component({
   selector: 'qt-character-log-card',

@@ -1,15 +1,13 @@
 /**
  * Where an editor typeahead draws its menu: `qt-typeahead-menu`
- * (`../../ui/typeahead-menu`, the port of `MenuPortal`) inside an anchor this
- * file keeps over the trigger's text.
+ * (`../../ui/typeahead-menu`) inside an anchor this file keeps over the
+ * trigger's text.
  *
- * React is handed its anchor by `LexicalTypeaheadMenuPlugin`, which puts a box
- * on the window over the trigger and keeps it there. Without React there is
- * no such thing, so this is that half: one fixed box on the window's own container,
- * placed from the trigger's coordinates, holding the one Angular menu
- * component. The menu is created when it opens and destroyed when it closes,
- * so the ARIA it writes on the editable (`aria-activedescendant`,
- * `aria-controls`, `aria-expanded`) goes with it.
+ * The anchor is one fixed box on the window's own container, placed from the
+ * trigger's coordinates, holding the one Angular menu component. The menu is
+ * created when it opens and destroyed when it closes, so the ARIA it writes on the
+ * editable (`aria-activedescendant`, `aria-controls`, `aria-expanded`) goes with
+ * it.
  *
  * An editor plugin is not a component, so the menu is made with
  * `createComponent` in the injector the editor hands over, and rendered at
@@ -26,8 +24,8 @@ import { TypeaheadMenu, type TypeaheadRow } from '../../ui/typeahead-menu';
 /** One row of an editor typeahead's menu. */
 export interface TypeaheadMenuRow extends TypeaheadRow {
   /**
-   * A leading icon instead of a text glyph, as React's `/` and `#` menus draw
-   * (`<Icon name=… className="w-4 h-4" />`). Wins over `glyph`.
+   * A leading icon instead of a text glyph, as the `/` and `#` menus draw. Wins
+   * over `glyph`.
    */
   icon?: IconName;
 }

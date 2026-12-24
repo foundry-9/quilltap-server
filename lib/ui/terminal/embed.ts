@@ -1,7 +1,7 @@
 /**
  * The words and the page-wide actions of a terminal shown in a chat: its
  * titles, how it stands, telling the Salon that it ended, and going to the
- * Terminal Mode pane. Shared by the React and the Angular app.
+ * Terminal Mode pane.
  *
  * @module lib/ui/terminal/embed
  */

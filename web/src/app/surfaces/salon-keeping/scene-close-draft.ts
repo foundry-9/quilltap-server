@@ -24,13 +24,12 @@ const isHalfWritten = ({ lead, text, worldChangeOn, worldChange }: EditableItem)
 /**
  * A stretch of a chat being closed by hand: what the record-keeper drafts of
  * it, slice by slice, what the operator makes of that, and the close itself.
- * The state of React's `SceneCloseDialog`; the dialog provides one for each
- * opening, so a run left behind has nowhere to write.
+ * The state of the close-a-scene dialog, which provides one for each opening,
+ * so a run left behind has nowhere to write.
  *
- * Three things React loses are kept (`v5-0-cutover.md` §9, L7): an item
- * half written is asked about before it is left out, standing facts edited
- * here survive a step back, and a world change taken back takes its standing
- * facts with it.
+ * Three things are kept (`v5-0-cutover.md` §9, L7): an item half written is
+ * asked about before it is left out, standing facts edited here survive a step
+ * back, and a world change taken back takes its standing facts with it.
  */
 @Injectable()
 export class SceneCloseDraft {

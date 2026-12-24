@@ -11,8 +11,7 @@ import { HelpTopicButton } from './help-topic-button';
 export class PageTitleLeading {}
 
 /**
- * A destination's page heading, read from the label table: the port of
- * `PageTitle` (`components/layout/PageTitle.tsx`).
+ * A destination's page heading, read from the label table.
  *
  * The heading says what the rail row and the tab say: the plain label, then,
  * where the destination is a house feature, its house name in a quieter span

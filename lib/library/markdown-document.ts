@@ -1,6 +1,6 @@
 /**
  * A Markdown file read for display: its frontmatter, its wikilinks turned to
- * links, and the file a link names. One copy for both UIs.
+ * links, and the file a link names.
  *
  * @module lib/library/markdown-document
  */

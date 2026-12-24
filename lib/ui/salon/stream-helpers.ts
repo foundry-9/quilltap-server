@@ -1,9 +1,9 @@
 /**
  * Pure helpers and shared types for the Salon's turn streams.
  *
- * No React here: everything is a plain function or a type, so the stream
- * reader (`read-turn-stream.ts`), the streaming hooks and their tests can share
- * it without rendering anything.
+ * No framework here: everything is a plain function or a type, so the stream
+ * reader (`read-turn-stream.ts`), the app's stream store and their tests can
+ * share it without rendering anything.
  */
 
 import type { Message } from './types'

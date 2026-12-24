@@ -13,9 +13,8 @@ import { HelpState } from './help-state';
 import { HelpConversation } from './help-conversation';
 
 /**
- * The Help dialog: the Guide, and Ask. The port of `HelpChatDialog`
- * (`components/help-chat/HelpChatDialog.tsx`). `HelpChat` draws it once and
- * keeps it; what is inside is drawn afresh each time Help opens.
+ * The Help dialog: the Guide, and Ask. `HelpChat` draws it once and keeps it;
+ * what is inside is drawn afresh each time Help opens.
  */
 @Component({
   selector: 'qt-help-dialog',

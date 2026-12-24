@@ -12,8 +12,7 @@ const LENGTH_KEYWORD_LIST = [...LENGTH_KEYWORDS];
 
 /**
  * One length: a number with its unit, or one of the length keywords the type
- * check allows. A part that is a `var()` reference is shown as text. The port
- * of `LengthPartField` (`components/theme-editor/controls.tsx`).
+ * check allows. A part that is a `var()` reference is shown as text.
  */
 @Component({
   selector: 'qt-length-part-field',

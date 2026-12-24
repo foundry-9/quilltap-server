@@ -5,7 +5,7 @@ import { formatBytes } from '@/lib/utils/format-bytes';
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** Whether memories go too, and what the vaults weigh: the port of `ExportOptionsStep`. */
+/** Whether memories go too, and what the vaults weigh. */
 @Component({
   selector: 'qt-export-options-step',
   changeDetection: ChangeDetectionStrategy.OnPush,

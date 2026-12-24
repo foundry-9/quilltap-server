@@ -8,13 +8,12 @@ import { Glyph } from './glyph';
 import { Icon } from './icon';
 
 /**
- * A tag, drawn in its own colours with its own glyph: the port of `TagBadge`
- * (`components/tags/tag-badge.tsx`). The style is the tag's own
- * ({@link TagStyles}) unless `styleOverride` is given, as the Tags settings
+ * A tag, drawn in its own colours with its own glyph. The style is the tag's
+ * own ({@link TagStyles}) unless `styleOverride` is given, as the Tags settings
  * card does for its preview.
  *
- * React draws the remove button when it is given a handler; here the caller
- * says so with `removable`, and the click is the `removed` output.
+ * The caller says with `removable` that there is a remove button, and the click
+ * is the `removed` output.
  *
  * @example
  * <qt-tag-badge [tag]="tag" size="sm" removable (removed)="drop(tag.id)" />

@@ -448,11 +448,10 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
 
     // Run start-up again, asynchronously: the boot run halted at the
     // passphrase. This route runs in the same copy of `lib/` as the boot run
-    // (`server/main.ts`); start-up's state (startupState, startupProgress,
-    // the plugin registries) is process-wide besides, so the pages' copy in
-    // Next's bundles sees the run too.
-    // A run that must finish: a lock now would close the databases under the
-    // migrations. It is registered here, before this answer lets a lock in.
+    // (`server/main.ts`); start-up's state (startupState, startupProgress, the
+    // plugin registries) is process-wide besides. A run that must finish: a
+    // lock now would close the databases under the migrations. It is registered
+    // here, before this answer lets a lock in.
     void runStoppable('start-up', async () => {
       await new Promise<void>((resolve) => setImmediate(resolve));
       try {

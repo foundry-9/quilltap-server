@@ -24,9 +24,8 @@ import { OutfitSelector } from '../wardrobe/outfit-selector';
 /**
  * Merge In: another conversation's characters, and a recap of where it left
  * off, folded into this one. First which conversation, then who comes, in what
- * clothes and under what face. The port of `MergeConversationModal`
- * (`components/chat/MergeConversationModal.tsx`). Whoever is here already is
- * left out, as the server leaves them out.
+ * clothes and under what face. Whoever is here already is left out, as the
+ * server leaves them out.
  */
 @Component({
   selector: 'qt-merge-dialog',

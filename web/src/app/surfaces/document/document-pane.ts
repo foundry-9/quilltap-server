@@ -61,26 +61,23 @@ function withFrontmatter(rawBlock: string | null, body: string): string {
 }
 
 /**
- * One open document and its editor: the port of `DocumentPane`
- * (`components/chat/DocumentPane.tsx`). Markdown gets the rich editor with
- * its toolbar, its source view and its reading view; a diagram its drawing
- * above its source; JSON and CSS the code editor; anything else a plain text
- * area (`documentEditorKind`).
+ * One open document and its editor. Markdown gets the rich editor with its
+ * toolbar, its source view and its reading view; a diagram its drawing above
+ * its source; JSON and CSS the code editor; anything else a plain text area
+ * (`documentEditorKind`).
  *
  * The pane holds no text of its own: `document().content` is the document, and
  * every edit goes up through `edited` with the whole file, frontmatter
- * included. The host saves (`DocumentSaver`) and says when a different text
- * has been loaded by raising `contentVersion`, which makes a new rich editor,
- * as React's does: the caret, the focus and the undo history of the old text
- * go with it.
+ * included. The host saves (`DocumentSaver`) and says when a different text has
+ * been loaded by raising `contentVersion`, which makes a new rich editor: the
+ * caret, the focus and the undo history of the old text go with it.
  *
  * **What is opened is not changed by being opened.** The rich editor reports
  * only edits, and while it still holds what it was given the file's own bytes
  * are the text ({@link OpenedMarkdown}); so a host never "absorbs" a first
  * change, and passes `absorbNext: false` to its saver.
  *
- * React's Maximize button is not here: it shows only outside the workspace,
- * and every chat is in the workspace.
+ * There is no Maximize button: every chat is in the workspace.
  */
 @Component({
   selector: 'qt-document-pane',

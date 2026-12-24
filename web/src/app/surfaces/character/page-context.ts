@@ -17,11 +17,10 @@ export interface CharacterPageSource {
 }
 
 /**
- * What every section of the character page shares: the row, the save model,
- * the reference data and the page's own commands. The port of
- * `CharacterPageContext` (`app/aurora/[id]/CharacterPageContext.tsx`).
- * Provided by the loaded page, so a section (or a card another lane draws in
- * one) takes it with `inject(CharacterPageContext)`.
+ * What every section of the character page shares: the row, the save model, the
+ * reference data and the page's own commands. Provided by the loaded page, so a
+ * section (or a card another lane draws in one) takes it with
+ * `inject(CharacterPageContext)`.
  */
 @Injectable()
 export class CharacterPageContext {

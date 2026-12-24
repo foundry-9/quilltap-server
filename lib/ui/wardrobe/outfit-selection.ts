@@ -1,7 +1,6 @@
 /**
  * The outfit selector's shapes that the forms around it hold: one seat's
- * choice, and what a source chat's cast was wearing. Shared by both UIs;
- * moved from `components/wardrobe/outfit-selector.tsx` (5.0 port, L2).
+ * choice, and what a source chat's cast was wearing.
  *
  * @module lib/ui/wardrobe/outfit-selection
  */

@@ -12,9 +12,9 @@ import { VoiceRehearsal } from './voice-rehearsal';
 
 /**
  * The character whose voice a typed line will carry, beside the message box:
- * bright while the operator may type, near dark while a reply is on its way.
- * In its corner, the toggle that posts the next line as established fact (Deus
- * Ex Machina), which stays legible in the dark. The port of `SpeakingAsAvatar`.
+ * bright while the operator may type, near dark while a reply is on its way. In
+ * its corner, the toggle that posts the next line as established fact (Deus Ex
+ * Machina), which stays legible in the dark.
  */
 @Component({
   selector: 'qt-speaking-portrait',

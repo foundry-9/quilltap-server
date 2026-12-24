@@ -18,10 +18,8 @@ import { UncensoredBadge } from '../library/uncensored-badge';
 
 /**
  * One picture of the chat's gallery, enlarged: where it came from, the line it
- * hangs beneath, and what may be done with it. The port of
- * `ChatGalleryImageViewModal` (`components/chat/ChatGalleryImageViewModal.tsx`),
- * for the gallery's `pictureView`. Delete is offered only where the chat
- * itself owns the picture.
+ * hangs beneath, and what may be done with it. For the gallery's `pictureView`.
+ * Delete is offered only where the chat itself owns the picture.
  */
 @Component({
   selector: 'qt-gallery-picture',

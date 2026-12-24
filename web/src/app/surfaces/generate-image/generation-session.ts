@@ -21,9 +21,8 @@ import {
 import { clientUuid } from '@/lib/utils/client-uuid';
 
 /**
- * A generating session (#593, #595): every press of Generate becomes an
- * attempt, kept for as long as the surface is open, newest first. The port of
- * `useGenerationSession` (`components/images/generator/use-generation-session.ts`).
+ * A generating session (#593, #595): every press of Generate becomes an attempt,
+ * kept for as long as the surface is open, newest first.
  *
  * An attempt records what was asked, its live stage while it runs (from the
  * progress side channel), and how it ended: the pictures and the prompt

@@ -5,8 +5,8 @@ import { expect, test } from '../support/harness';
 import { characterWithAlbum, chooseAction, openAlbum, picture, pictureViewer, textFile, uploadHere } from './library';
 
 /**
- * Every row is React's own markup or palette, found by
- * these audits and reported to the port's coordinator for a fix in both.
+ * Every row is markup or palette carried over from the old React UI, found by
+ * these audits and reported to the port's coordinator.
  */
 const KNOWN: readonly KnownFinding[] = [
   {

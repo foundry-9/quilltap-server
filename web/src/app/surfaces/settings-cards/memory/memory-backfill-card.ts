@@ -14,7 +14,7 @@ const POLL_INTERVAL_MS = 4_000;
 
 /**
  * The Embedding Backfill card: how many memories carry no embedding, and a batch
- * of jobs to give them one. The port of `MemoryBackfillCard`.
+ * of jobs to give them one.
  */
 @Component({
   selector: 'qt-memory-backfill-card',

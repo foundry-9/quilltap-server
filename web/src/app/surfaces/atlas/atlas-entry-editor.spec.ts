@@ -14,7 +14,6 @@ import { ToastService } from '../../ui/toast.service';
 import { AtlasEntryEditor } from './atlas-entry-editor';
 import { CONVERTIBLE, PROJECT, atlasFetch } from './atlas-fixtures';
 
-// Mirrors `__tests__/unit/components/atlas/atlas-entry-editor.test.tsx`.
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,

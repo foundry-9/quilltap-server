@@ -1,7 +1,6 @@
 /**
  * Calliope's Atelier — what came of an operation on a draft: the shapes, the
  * words for a failure, and which refusal means the draft changed under it.
- * Shared by the React and Angular apps.
  *
  * @module lib/ui/theme-editor/operations
  */

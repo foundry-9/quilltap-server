@@ -1,7 +1,5 @@
 /**
- * The browser's one-time ask that the server initialise its plugins. Shared
- * by React's `PluginInitializer` (`components/startup/plugin-initializer.tsx`)
- * and the Angular app's start-up gate (5.0 port).
+ * The browser's one-time ask that the server initialise its plugins.
  *
  * @module lib/ui/startup/plugin-initializer
  */

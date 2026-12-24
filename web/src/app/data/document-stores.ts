@@ -1,6 +1,6 @@
 /**
  * `injectDocumentStores`: the one read of the document-store list
- * (`GET /api/v1/mount-points`). The port of `lib/hooks/use-document-stores.ts`.
+ * (`GET /api/v1/mount-points`).
  *
  * Keyed by `queryKeys.mountPoints.list()`, under the `mountPoints.lists`
  * prefix the `mountPoints` realtime topic invalidates, so a scan, embedding

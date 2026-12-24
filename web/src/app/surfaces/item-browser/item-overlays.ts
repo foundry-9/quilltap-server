@@ -43,8 +43,7 @@ export interface ItemOverlays<T, E> {
 /**
  * The overlays a tiered item browser's row actions open: the item editor, the
  * move/copy-to-folder picker, the cross-tier transfer and a row's picture full
- * screen. The port of `useItemOverlays`
- * (`components/item-browser/useItemOverlays.ts`).
+ * screen.
  *
  * Every overlay lives here so `overlayOpen` sees it: the hosting dialog would
  * otherwise take a click inside one for a click outside the dialog and close

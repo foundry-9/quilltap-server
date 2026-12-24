@@ -15,11 +15,9 @@ import type { ToolSettingsDraft } from './tool-settings-draft';
 import { ToolGroupBox, ToolToggle } from './tool-toggle';
 
 /**
- * The tools in their groups, each with a switch: the port of
- * `ToolSettingsContent` (`components/tools/tool-settings/`), the body of a
- * chat's and of a project's tool settings. A plugin's group is switched off by
- * a pattern, so tools it gains later are off too; a built-in group is its
- * tools, one by one.
+ * The tools in their groups, each with a switch, the body of a chat's and of a
+ * project's tool settings. A plugin's group is switched off by a pattern, so
+ * tools it gains later are off too; a built-in group is its tools, one by one.
  */
 @Component({
   selector: 'qt-tool-settings-content',

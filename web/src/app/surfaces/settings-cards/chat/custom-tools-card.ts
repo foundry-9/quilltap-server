@@ -9,7 +9,7 @@ import { SettingsToggleRow } from '../shared/settings-toggle-row';
 
 /**
  * The Custom Tools card: whether Pascal's own tools are offered to models, and
- * the way to his Workbench. The port of `CustomToolsSettings`.
+ * the way to his Workbench.
  */
 @Component({
   selector: 'qt-custom-tools-card',

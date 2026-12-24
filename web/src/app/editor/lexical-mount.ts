@@ -1,15 +1,14 @@
 /**
- * Lexical, mounted without React: what `LexicalComposer` and the wrappers of
- * `@lexical/react` do for React's three editors (`LexicalComposerWrapper`,
- * `DocumentPane`, `MarkdownLexicalEditor`), done here in the same order with
- * the same options. No framework is imported, so the pins and the
- * differential test (`__tests__/unit/editor-pin/`) mount exactly what
- * `qt-rich-editor` mounts.
+ * Lexical, mounted without a framework binding, for the app's three editors
+ * (the Salon composer, Document Mode, the Markdown field), with the same
+ * options for each. No framework is imported, so the pins and the differential
+ * test (`__tests__/unit/editor-pin/`) mount exactly what `qt-rich-editor`
+ * mounts.
  *
  * Each wrapper is a few lines over a framework-free `register…` function; this
  * calls those functions directly:
  *
- * | React | here |
+ * | `@lexical/react` | here |
  * |---|---|
  * | `LexicalComposer` | `createEditor` with the namespace, nodes, theme and `editable`; the root seeded with one empty paragraph in an update tagged `history-merge`; `setEditable` once mounted |
  * | `ContentEditable` | `editor.setRootElement(element)` (the element's attributes are the component's) |
@@ -20,8 +19,8 @@
  * | `TablePlugin` | `registerTablePlugin` (nested tables off) and `registerTableSelectionObserver` with the Tab handler; cell merge and background colour stay on, which register nothing; horizontal scroll off |
  * | `MarkdownShortcutPlugin` | `registerMarkdownShortcuts` with the editor's transformers |
  *
- * React mounts `TablePlugin` in Document Mode and the Markdown field and not
- * in the Salon composer, so it is an option here.
+ * `TablePlugin`'s behaviour is wanted in Document Mode and the Markdown field
+ * and not in the Salon composer, so it is an option here.
  *
  * The host's own plugins are registered after these, in the order given.
  */
@@ -55,8 +54,8 @@ import { composerTheme } from '@/lib/editor/lexical/theme'
 
 /**
  * The editor's nodes: the ten every Quilltap editor registers and the `#`
- * document reference. React's reference node draws its chip as a React
- * element; here the node carries the data alone and `doc-ref-chip.ts` draws.
+ * document reference. The document reference's node carries the data alone and
+ * `doc-ref-chip.ts` draws it.
  */
 export const EDITOR_NODES: ReadonlyArray<Klass<LexicalNode>> = CODEC_NODES
 
@@ -158,22 +157,19 @@ export function mountLexical(element: HTMLElement, options: LexicalMountOptions)
 export type EditorHost = 'document' | 'composer'
 
 /**
- * Put `markdown` into a mounted editor as its host's React counterpart does.
- * `first` is the load at mount; after it, a load is a new `value` from the
- * host.
+ * Put `markdown` into a mounted editor as its host needs. `first` is the load
+ * at mount; after it, a load is a new `value` from the host.
  *
- * **A document** (`MarkdownBridgePlugin`'s first load, in an editor React
- * makes anew for each document by `key`). Empty Markdown at mount imports
- * nothing, so the paragraph the mount seeded stays: Enter, and a block button
- * on the empty document, have a block to work on. A later load stands in for
- * React's new editor: no selection (so the load does not pull the keyboard's
- * focus into the editor, as Lexical's import would with one), the remembered
- * list indentation forgotten, an empty document one empty paragraph, and the
- * undo history cleared.
+ * **A document**, on its first load. Empty Markdown at mount imports nothing,
+ * so the paragraph the mount seeded stays: Enter, and a block button on the
+ * empty document, have a block to work on. A later load stands in for a new
+ * editor: no selection (so the load does not pull the keyboard's focus into the
+ * editor, as Lexical's import would with one), the remembered list indentation
+ * forgotten, an empty document one empty paragraph, and the undo history
+ * cleared.
  *
- * **The composer** (`ComposerSyncPlugin`, one editor for the chat's life):
- * the root is cleared and the Markdown imported, an empty value leaving an
- * empty root, as React's does.
+ * **The composer** (one editor for the chat's life): the root is cleared and
+ * the Markdown imported, an empty value leaving an empty root.
  *
  * Tagged `external-sync`, which every listener that reports an edit skips.
  */

@@ -5,7 +5,7 @@ import type { Quantity } from '@/lib/themes/engine/client';
 import { NumberField } from './number-field';
 import { WordSelect } from './word-select';
 
-/** A number and its unit. The port of `QuantityFields` (`components/theme-editor/controls.tsx`). */
+/** A number and its unit. */
 @Component({
   selector: 'qt-quantity-fields',
   changeDetection: ChangeDetectionStrategy.OnPush,

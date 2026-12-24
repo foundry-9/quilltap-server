@@ -1,7 +1,6 @@
 /**
  * An imported SillyTavern chat as the import wizard reads it: who sat in it and
- * how many turns there are to analyse for memories. Moved from
- * `components/import/` (5.0 port, L12); shared by both UIs.
+ * how many turns there are to analyse for memories.
  */
 
 /** The imported chat the dialog analyses: the fields it reads. */

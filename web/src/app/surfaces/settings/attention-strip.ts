@@ -19,12 +19,11 @@ import { Icon } from '../../ui/icon';
 import { ChatSettingsState } from './chat-settings-state';
 
 /**
- * The lit chips and whether every question behind them has been answered: the
- * port of `useAttentionChips` (`components/settings/AttentionStrip.tsx`).
- * Which condition lights which chip is `lib/settings/attention.ts`, shared
- * with React. The queries are the cards' own (the same keys and addresses), so
- * the cache is shared with them. Call it where it may inject and where
- * {@link ChatSettingsState} is provided.
+ * The lit chips and whether every question behind them has been answered. Which
+ * condition lights which chip is `lib/settings/attention.ts`. The queries are
+ * the cards' own (the same keys and addresses), so the cache is shared with
+ * them. Call it where it may inject and where {@link ChatSettingsState} is
+ * provided.
  */
 export function injectAttentionChips(): { chips: Signal<AttentionChip[]>; ready: Signal<boolean> } {
   const state = inject(ChatSettingsState);
@@ -71,9 +70,8 @@ export function injectAttentionChips(): { chips: Signal<AttentionChip[]>; ready:
 
 /**
  * The attention strip: a row of chips above the Settings rail, one per
- * condition the page can already know. The port of `AttentionStrip`. Each chip
- * names the condition and links to the card that fixes it. Nothing lit,
- * nothing rendered.
+ * condition the page can already know. Each chip names the condition and links
+ * to the card that fixes it. Nothing lit, nothing rendered.
  */
 @Component({
   selector: 'qt-attention-strip',

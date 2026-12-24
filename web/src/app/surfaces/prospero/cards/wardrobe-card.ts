@@ -14,8 +14,7 @@ import { WardrobeItemOverlays } from '../../wardrobe/wardrobe-item-overlays';
 
 /**
  * A project's Wardrobe: the shared wardrobe browser on this project's store,
- * whose garments every character may wear in its chats. The port of
- * `WardrobeCard` (`app/prospero/[id]/components/WardrobeCard.tsx`).
+ * whose garments every character may wear in its chats.
  */
 @Component({
   selector: 'qt-project-wardrobe-card',

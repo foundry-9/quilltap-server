@@ -34,7 +34,7 @@ let nextCardId = 0;
 
 /**
  * The Tags card: how each tag's badge looks, and every tag with its use and a
- * Delete. The port of `TagsTab` (`components/settings/tags-tab.tsx`).
+ * Delete.
  *
  * The list is the shared one (`injectTags`): the badges' styles and the
  * quick-hide menu read the same cache entry, so an edit patched into it here

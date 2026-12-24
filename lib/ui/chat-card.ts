@@ -1,9 +1,7 @@
 /**
  * The chat list card, without a framework: what a card shows, the transforms
- * from the two chat shapes the API sends, and the words of what a card asks
- * and says. Shared by React's `ChatCard` (`components/chat/ChatCard.tsx`) and
- * `lib/chat-utils.ts`, and by the Angular card
- * (`web/src/app/surfaces/salon-list/chat-card.ts`).
+ * from the two chat shapes the API sends, and the words of what a card asks and
+ * says. Used by the card (`web/src/app/surfaces/salon-list/chat-card.ts`).
  *
  * The Salon list and a character's Conversations receive different chat shapes
  * and need different fields in the card: two named transforms, so each call

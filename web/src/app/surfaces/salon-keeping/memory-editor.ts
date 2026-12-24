@@ -30,9 +30,8 @@ function formOf(memory: MemoryWithTagDetails | null): MemoryForm {
 }
 
 /**
- * Writes a memory by hand, or corrects one: the port of `MemoryEditor`
- * (`components/memory/memory-editor.tsx`). Mount it with `@if`. Unlike
- * React's, it asks before Escape or the close button drops what was written.
+ * Writes a memory by hand, or corrects one. Mount it with `@if`. It asks before
+ * Escape or the close button drops what was written.
  */
 @Component({
   selector: 'qt-memory-editor',

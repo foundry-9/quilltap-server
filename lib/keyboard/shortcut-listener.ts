@@ -1,8 +1,7 @@
 /**
  * The one document-level listener behind a registry shortcut, without a
- * framework: React's `useShortcut` (`lib/keyboard/use-shortcut.ts`) and the
- * Angular `shortcut()` binding (`web/src/app/workspace/shortcut.ts`) both call
- * {@link listenForShortcut}, so the two answer a key by the same rules.
+ * framework: the `shortcut()` binding (`web/src/app/workspace/shortcut.ts`)
+ * calls {@link listenForShortcut}.
  *
  * Before the handler runs the listener:
  *

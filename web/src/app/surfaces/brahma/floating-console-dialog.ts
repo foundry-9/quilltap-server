@@ -9,8 +9,7 @@ import { FloatingConsoleState } from './floating-console-state';
 /**
  * The Brahma Console over everything, dialogs included, so the engine can be
  * consulted in the middle of filling out a form. It is drawn once and kept, so
- * a reply still arriving survives its being hidden. The port of
- * `BrahmaConsoleDialog` (`components/brahma-console/BrahmaConsoleDialog.tsx`).
+ * a reply still arriving survives its being hidden.
  */
 @Component({
   selector: 'qt-floating-console-dialog',

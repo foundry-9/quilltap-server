@@ -22,17 +22,14 @@ import { FormattingToolbar } from './formatting-toolbar';
 import { OpenedMarkdown } from './opened-markdown';
 
 /**
- * The Markdown field of a form: the port of `MarkdownLexicalEditor`
- * (`components/markdown-editor/MarkdownLexicalEditor.tsx`). A framed rich
- * editor under its formatting toolbar, with the source view ("Edit markdown
- * source") and the `:` emoji and `\` symbol typeaheads. The value is Markdown
- * in and Markdown out.
+ * The Markdown field of a form. A framed rich editor under its formatting
+ * toolbar, with the source view ("Edit markdown source") and the `:` emoji and
+ * `\` symbol typeaheads. The value is Markdown in and Markdown out.
  *
- * The editor owns the live text, and `changed` answers each edit with the
- * whole document, so a form binds `[value]="draft()"` and writes back what it
- * is given. The field's own text coming round again does not move the caret;
- * any other value (a load, another file) replaces the document. React needs a
- * `remountKey` for that; this does not.
+ * The editor owns the live text, and `changed` answers each edit with the whole
+ * document, so a form binds `[value]="draft()"` and writes back what it is
+ * given. The field's own text coming round again does not move the caret; any
+ * other value (a load, another file) replaces the document.
  *
  * Opening a value never changes it: until something is typed nothing is
  * emitted, and text put back as it was is given back as it was

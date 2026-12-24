@@ -1,7 +1,6 @@
 /**
  * "Arrives as", one choice per arriving character: what a row says, what it
- * sends, and which rows the room will refuse. Shared by the React and the
- * Angular Disguises. Client-safe: pure.
+ * sends, and which rows the room will refuse. Client-safe: pure.
  *
  * @module lib/ui/disguises/arrives-as
  */

@@ -7,12 +7,11 @@ import { providersWithCapability } from '@/lib/ui/first-run/wizard-state';
 import { ProviderTile } from '../../../startup/first-run/provider-tile';
 import { ProviderWizardState } from '../provider-wizard-state';
 
-/** Each instance's own ids for its labels (React's `useId`). */
+/** Each instance's own ids for its labels. */
 let instances = 0;
 
 /**
- * Step 5, optional: what paints the Lantern's pictures. The port of
- * `components/setup-wizard/steps/ImageProviderStep.tsx`.
+ * Step 5, optional: what paints the Lantern's pictures.
  */
 @Component({
   selector: 'qt-image-provider-step',

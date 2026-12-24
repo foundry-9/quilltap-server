@@ -3,11 +3,7 @@
  * of each result type, an option's DOM id, a match's date, the dialog's
  * request URL and the modified-click test.
  *
- * Moved from `components/search/types.ts`, `components/search/use-result-navigation.ts`,
- * `components/search/conversation-matches.tsx`, `components/search/search-dialog.tsx`
- * and `lib/hooks/use-open-document-from-search.ts` (5.0 port, A6), so the
- * React search and the Angular one (`web/src/app/workspace/search/`) run the
- * same code. Framework-free and client-safe.
+ * Framework-free and client-safe.
  *
  * @module lib/ui/search
  */

@@ -15,10 +15,9 @@ export interface ToolSettingsDraft {
 }
 
 /**
- * The two lists a chat or a project keeps of what is switched off, as a draft
- * a re-read never overwrites: the port of `useToolSettingsDraft`. A tool
- * switched off under a former name shows as off, and is saved under its name
- * of today.
+ * The two lists a chat or a project keeps of what is switched off, as a draft a
+ * re-read never overwrites. A tool switched off under a former name shows as
+ * off, and is saved under its name of today.
  */
 export function toolSettingsDraft(storedTools: () => readonly string[], storedGroups: () => readonly string[]): ToolSettingsDraft {
   const tools = draftOf(() => sortedUnique(currentToolNames(storedTools())));

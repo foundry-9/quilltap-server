@@ -22,7 +22,7 @@ const KIND_LABELS: Record<DraftDetail['files'][number]['kind'], string> = {
 const percent = (n: number, of: number): number => (of > 0 ? Math.min(100, Math.round((n / of) * 100)) : 0);
 
 /**
- * The Files panel. The port of `components/theme-editor/assets/FilesPanel.tsx`.
+ * The Files panel.
  *
  * Every file in the draft with its size and what uses it, the totals against
  * the bundle's limits, "remove" for each unused one, and a link to the

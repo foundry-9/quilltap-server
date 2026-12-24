@@ -1,7 +1,6 @@
 /**
- * The rule behind a form's draft of a server value (#170), shared by React's
- * `useDraft` (`lib/hooks/use-draft.ts`) and the Angular app's `draftOf`
- * (`web/src/app/data/draft.ts`).
+ * The rule behind a form's draft of a server value (#170), used by the app's
+ * `draftOf` (`web/src/app/data/draft.ts`).
  *
  * A draft holds the server value it was last adopted from (`base`) and what
  * the form shows (`draft`). A new server value is adopted only when doing so

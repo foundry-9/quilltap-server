@@ -12,11 +12,9 @@ const PARTS = [
 ] as const;
 
 /**
- * The pronoun picker: a select over the standard sets, *Not set*, and
- * *Custom*, which opens three free fields. A preset commits at once; a custom
- * part commits as it is left. The port of `PronounsField`
- * (`components/characters/fields/PronounsField.tsx`), shared with the disguise
- * editor (L16).
+ * The pronoun picker: a select over the standard sets, *Not set*, and *Custom*,
+ * which opens three free fields. A preset commits at once; a custom part
+ * commits as it is left.
  *
  * @example
  * <qt-pronouns-field fieldId="facts-pronouns" [pronouns]="pronouns" description="How they are spoken of." />

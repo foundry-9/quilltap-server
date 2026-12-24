@@ -1,8 +1,7 @@
 /**
  * The proving bench of Pascal's Workbench without its markup: what it sends,
  * what it can say of a sheet before anything is dealt, and how a dry run is
- * worded. The roll itself is only ever dealt by the server. Shared by both
- * UIs (5.0 port).
+ * worded. The roll itself is only ever dealt by the server.
  *
  * @module lib/ui/custom-tools/bench
  */

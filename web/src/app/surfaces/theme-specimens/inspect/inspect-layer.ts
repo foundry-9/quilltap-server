@@ -13,8 +13,7 @@ export interface InspectHover {
 
 /**
  * What the inspector draws over the window: the outlines, the line that says
- * inspect mode is on, and the panel. The port of what `InspectProvider`
- * portals to the body (`components/theme-inspect/InspectProvider.tsx`).
+ * inspect mode is on, and the panel.
  *
  * It wears the house default, so no draft can restyle or hide it, and is
  * marked `data-inspect-ignore`. {@link InspectService} mounts it on the window

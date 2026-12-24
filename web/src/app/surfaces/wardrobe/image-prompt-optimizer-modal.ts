@@ -17,8 +17,7 @@ import { ToastService } from '../../ui/toast.service';
 type Stage = 'intro' | 'reviewing' | 'decide' | 'choose';
 
 /**
- * The wardrobe's portrait-cue wizard: the port of `ImagePromptOptimizerModal`
- * (`components/wardrobe/image-prompt-optimizer-modal.tsx`).
+ * The wardrobe's portrait-cue wizard.
  *
  * It says what will be reviewed (the browsed wardrobe's own garments), has
  * the cheap model check each cue against its description, and shows what it

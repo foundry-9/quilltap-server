@@ -10,14 +10,13 @@ const NOTHING_REUSED: readonly ReusedPiece[] = [];
 /**
  * The review pane both wardrobe wizards show before anything is made: an
  * editable card for each proposed piece, and one that offers to bundle the
- * chosen pieces into an outfit. The port of `ProposalReview`
- * (`components/wardrobe/proposal-review/ProposalReview.tsx`). It holds
- * nothing: the wizard owns the proposal and is handed each change.
+ * chosen pieces into an outfit. It holds nothing: the wizard owns the proposal
+ * and is handed each change.
  */
 @Component({
   selector: 'qt-proposal-review',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  // A block that spaces its two parts as React's fragment is spaced by the dialog.
+  // A block that spaces its two parts is spaced by the dialog.
   host: { class: 'block space-y-4' },
   template: `
     @let look = outfit();

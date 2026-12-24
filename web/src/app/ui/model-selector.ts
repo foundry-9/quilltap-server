@@ -21,8 +21,7 @@ export type { ModelInfo, ModelWarning };
 let nextListId = 0;
 
 /**
- * The model picker of a profile form: the port of `ModelSelector`
- * (`components/settings/model-selector.tsx`).
+ * The model picker of a profile form.
  *
  * Ten models or fewer are a plain `<select>`. More than ten are a search box
  * (a combobox) over a list of option buttons: typing narrows the list, Down

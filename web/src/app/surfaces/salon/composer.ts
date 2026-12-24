@@ -38,10 +38,10 @@ const ACCEPTED_FILES =
   'image/jpeg,image/png,image/gif,image/webp,application/pdf,text/plain,text/markdown,text/csv';
 
 /**
- * The composer: the port of `ChatComposer`, with its gutter tools and the
- * Tools sheet a narrow chat has in their place (`_narrow.css` chooses which is
- * drawn). The words are the editor's; what they are kept in while the composer
- * is away is {@link ComposerState}, which belongs to the chat.
+ * The composer, with its gutter tools and the Tools sheet a narrow chat has in
+ * their place (`_narrow.css` chooses which is drawn). The words are the
+ * editor's; what they are kept in while the composer is away is {@link
+ * ComposerState}, which belongs to the chat.
  */
 @Component({
   selector: 'qt-chat-composer',
@@ -471,7 +471,7 @@ export class ChatComposer {
   private readonly mentionSource = injectMentionCharacterSource();
   private readonly docReferences = injectDocReferenceSource();
   private readonly replacements = injectTextReplacementRules();
-  /** React's composer plugins, in React's order (`hostPlugins`); every option is read as a person types. */
+  /** The composer's plugins, in order (`hostPlugins`); every option is read as a person types. */
   protected readonly plugins = hostPlugins({
     injector: inject(EnvironmentInjector),
     emoji: () => this.session.settings()?.composerEmoji ?? true,

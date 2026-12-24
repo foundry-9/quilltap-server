@@ -31,9 +31,7 @@ export interface CharacterProgressions {
 }
 
 /**
- * A character's progressions and their two writes: the port of
- * `useCharacterProgressions`
- * (`components/characters/progressions/useCharacterProgressions.ts`).
+ * A character's progressions and their two writes.
  *
  * They live under one reserved key of the vault's `metadata.json`, read off
  * the character's own row. A write sets (or unsets) that one key through

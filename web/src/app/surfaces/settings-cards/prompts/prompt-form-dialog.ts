@@ -10,9 +10,8 @@ import { fieldId } from '../shared/field-id';
 import { EMPTY_PROMPT, type PromptForm } from './prompt-template';
 
 /**
- * The prompt template editor. The port of `PromptModal`
- * (`components/settings/prompts/PromptModal.tsx`). Made afresh each time it opens;
- * what was typed is guarded against a stray click (#516).
+ * The prompt template editor. Made afresh each time it opens; what was typed is
+ * guarded against a stray click (#516).
  */
 @Component({
   selector: 'qt-prompt-form-dialog',

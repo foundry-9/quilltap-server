@@ -111,8 +111,9 @@ export async function enrichWithTags(
 }
 
 /**
- * A tag as `components/tags/tag-editor.tsx` reads it — flat, not the
- * `{ tagId, tag }` envelope `EnrichedTag` uses for entity payloads.
+ * A tag as the tag editor (`web/src/app/surfaces/aurora/tags/tag-editor.ts`)
+ * reads it — flat, not the `{ tagId, tag }` envelope `EnrichedTag` uses for
+ * entity payloads.
  *
  * `TagBadge` styles from `getStyleForTag(tag.id)`, so `id` and `name` are the
  * load-bearing fields; `visualStyle` rides along for callers rendering a tag

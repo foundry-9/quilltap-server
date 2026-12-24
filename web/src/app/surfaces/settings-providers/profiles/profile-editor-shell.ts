@@ -31,8 +31,7 @@ let nextShellId = 0;
 /**
  * The one profile editor: the frame and every field the three kinds share
  * (name, provider, API key, base URL, model, the default box and a Test
- * button), with the kind's own fields as its content. The port of
- * `ProfileEditorShell` (`components/profiles/ProfileEditorShell.tsx`).
+ * button), with the kind's own fields as its content.
  *
  * It is driven by the kind's editor (`qt-connection-profile-editor`,
  * `qt-image-profile-editor`, `qt-embedding-profile-editor`), which holds the

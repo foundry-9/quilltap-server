@@ -6,9 +6,9 @@
  * button (or `composer.send-composition`) sends. The rule holds while the
  * primary pointer is coarse (`(pointer: coarse)`) and the browser's setting is
  * `'newline'`, the default. The setting belongs to the device, not the
- * instance: it is kept in this browser's `localStorage` (through
- * `usePersistentState`, by `TouchReturnProvider`) and never reaches the
- * database, an export or a backup.
+ * instance: it is kept in this browser's `localStorage` (by
+ * `web/src/app/editor/touch-return.ts`) and never reaches the database, an
+ * export or a backup.
  *
  * The pointer is asked when the key is pressed, never once at mount: a tablet
  * can gain or lose a keyboard and trackpad while a chat is open.

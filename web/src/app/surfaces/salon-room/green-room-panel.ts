@@ -11,7 +11,7 @@ const LOG_COLOR = { info: 'qt-text-secondary', warn: 'qt-text-warning', error: '
 
 /**
  * The Green Room: a chat's opening, or a character's arrival, told as it
- * happens. The port of `GreenRoomPanel`.
+ * happens.
  *
  * It is pinned above the transcript while it runs, and folds to a line when the
  * curtain is up. Closed, it is docked: a card at the head of its part of the

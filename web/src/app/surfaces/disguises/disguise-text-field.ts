@@ -5,9 +5,8 @@ import type { PromptFieldHint } from '@/lib/ui/prompt-fields/field-hints';
 import { PromptFieldLabel } from '../../ui/prompt-field-label';
 
 /**
- * A labelled textarea under a prompt-field header: one of the disguise
- * editor's four texts. The port of `TextField` in
- * `components/disguises/disguise-editor.tsx`.
+ * A labelled textarea under a prompt-field header: one of the disguise editor's
+ * four texts.
  */
 @Component({
   selector: 'qt-disguise-text-field',

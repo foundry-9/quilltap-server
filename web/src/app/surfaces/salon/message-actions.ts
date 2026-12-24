@@ -43,14 +43,13 @@ function withoutDeleted(messages: Message[], messageId: string): Message[] {
 }
 
 /**
- * What a person does to a line already in the transcript: edit, delete,
- * resend, copy, view its source. The port of `useMessageActions`.
+ * What a person does to a line already in the transcript: edit, delete, resend,
+ * copy, view its source.
  *
- * It departs from React in four places where React loses or doubles what a
- * person has typed (`v5-0-cutover.md` §9, L3): opening another line's editor
- * over unsaved words asks first; words typed while a save is in flight stay in
- * the editor; Resend keeps what was already in the composer, and deletes the old
- * line even when memories hang on it.
+ * Nothing a person has typed is lost or doubled (`v5-0-cutover.md` §9, L3):
+ * opening another line's editor over unsaved words asks first; words typed while
+ * a save is in flight stay in the editor; Resend keeps what was already in the
+ * composer, and deletes the old line even when memories hang on it.
  */
 @Injectable()
 export class MessageActions {
@@ -203,8 +202,7 @@ export class MessageActions {
     }
     try {
       const { ok, result } = await askDeleteMessage(message.id);
-      // Memories hang on the line, so the server has deleted nothing yet: they
-      // stay, and the line goes (React takes this answer for a delete, and the line is then in the chat twice).
+      // Memories hang on the line, so the server has deleted nothing yet: they stay, and the line goes.
       if (result.requiresConfirmation) await deleteMessageWithMemories(message.id, 'KEEP_MEMORIES');
       else if (!ok) throw new Error('Failed to delete original message');
     } catch (err) {

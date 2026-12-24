@@ -13,10 +13,9 @@ const layoutCodec: PersistentStateCodec<LibraryLayout | null> = {
 
 /**
  * The person's list-or-tiles choice for a Library view, kept under the view's
- * `layoutKey`: the port of `components/library/layout-memory.ts`. One signal
- * per key for the whole page, so every open browser on the key follows a
- * change made in any of them. Null until a layout is chosen: the view's
- * default then stands.
+ * `layoutKey`. One signal per key for the whole page, so every open browser on
+ * the key follows a change made in any of them. Null until a layout is chosen:
+ * the view's default then stands.
  */
 @Injectable({ providedIn: 'root' })
 export class LayoutMemory {

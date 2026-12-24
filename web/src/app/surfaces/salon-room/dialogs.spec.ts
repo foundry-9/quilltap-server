@@ -16,8 +16,6 @@ import { PROFILES, choose, openRoom, write, writeRich } from './testing';
 
 const act = (action: string, method = 'POST') => `${method} /api/v1/chats/${CHAT_ID}?action=${action}`;
 
-// Mirrors the React dialogs' own tests: `AddCharacterDialog*.test.tsx`, `CreateNPCDialog.test.tsx`,
-// `BulkCharacterReplaceModal.test.tsx`, `SelectLLMProfileDialog.test.tsx` and `all-llm-pause-modal.test.tsx`.
 
 const ADD = act('add-participant');
 const CHARACTERS = [
@@ -35,7 +33,7 @@ const dialog = (name?: string) =>
 const row = (name: string) => [...dialog()!.querySelectorAll('button')].find((one) => one.textContent?.includes(name));
 
 const rich = (name: string) => dialog()!.querySelector<HTMLElement>(`[contenteditable][aria-label="${name}"]`)!;
-/** Longer than React waits before it takes the focus back. */
+/** Longer than the old React dialog waited before it took the focus back. */
 const aMomentLater = () => new Promise((resolve) => setTimeout(resolve, 150));
 
 afterEach(() => {

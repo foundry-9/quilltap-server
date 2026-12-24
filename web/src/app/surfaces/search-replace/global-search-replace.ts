@@ -35,9 +35,8 @@ interface Attachment {
 }
 
 /**
- * State and actions of the Library's global Search & Replace page: the port of
- * `useGlobalSearchReplace` (`components/tools/global-search-replace/`). The
- * page provides one; its cards inject it.
+ * State and actions of the Library's global Search & Replace page. The page
+ * provides one; its cards inject it.
  *
  * One preview (searched across every class) is kept until an input that
  * describes it changes; the class checkboxes only choose which classes the

@@ -1,6 +1,6 @@
 /**
- * What a listed file's row and tile say, for both UIs: the glyph for its
- * kind, the ⋮ labels, the Avatar Rolls note and the modified-date format.
+ * What a listed file's row and tile say: the glyph for its kind, the ⋮ labels,
+ * the Avatar Rolls note and the modified-date format.
  *
  * @module lib/library/document-item
  */

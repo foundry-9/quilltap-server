@@ -21,8 +21,7 @@ const ROOMS_POLL_INTERVAL_MS = 5_000;
  * operator (#670): the run's controls, which are the toolbar badge's and the
  * Settings card's own; a note to the cast, an announcement, a picture; the
  * room's settings; and stepping onto the stage, which makes the room an
- * ordinary chat. The port of `AutonomousRoomComposerNotice` and
- * `useRoomRunControls`.
+ * ordinary chat.
  */
 @Component({
   selector: 'qt-autonomous-notice',

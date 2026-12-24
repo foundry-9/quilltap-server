@@ -1,8 +1,6 @@
 /**
  * Summon From Lore (the AI character import): its steps, their names, a run's
- * state and the small sums over its answers. Moved from
- * `components/settings/ai-import/types.ts` and `hooks/useAIImport.ts` (5.0
- * port, L12); shared by both UIs.
+ * state and the small sums over its answers.
  */
 
 import type { QuilltapExport } from '@/lib/export/types';

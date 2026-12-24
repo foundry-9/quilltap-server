@@ -17,7 +17,7 @@
  * Plain CSS (no @apply).
  * Every colour reads a --qt-green-room-* hook with a token fallback.
  *
- * Component: app/salon/[id]/components/GreenRoomPanel.tsx
+ * Component: web/src/app/surfaces/salon-room/green-room-panel.ts
  */
 
 @layer components {

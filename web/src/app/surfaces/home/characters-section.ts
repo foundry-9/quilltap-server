@@ -21,9 +21,8 @@ import { CharacterCard } from './character-card';
 /**
  * The company: a wall of portraits, favourites first and then the most
  * called-upon, two rows deep. The width decides how many fit; the last place
- * goes to a tile for everyone else. The port of `CharactersSection`
- * (`components/homepage/CharactersSection.tsx`); the wall's arithmetic is
- * `lib/ui/home/character-wall.ts`, shared with React.
+ * goes to a tile for everyone else. The wall's arithmetic is
+ * `lib/ui/home/character-wall.ts`.
  */
 @Component({
   selector: 'qt-home-characters',

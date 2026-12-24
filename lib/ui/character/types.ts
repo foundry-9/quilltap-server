@@ -1,6 +1,5 @@
 /**
- * Types for the one character page (`/aurora/[id]`), shared by both UIs.
- * Moved whole from `components/characters/types.ts` (5.0 port, L11).
+ * Types for the one character page (`/aurora/[id]`).
  *
  * The client's view of a character row, as `GET /api/v1/characters/[id]`
  * returns it, plus the header's stats read.

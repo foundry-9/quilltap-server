@@ -19,9 +19,8 @@ export const TOOL_STATUS_DISMISS_MS = 6000;
 export type ToolResultListener = (name: string, success: boolean, result: unknown) => void;
 
 /**
- * The tool calls of the turn being streamed, batched by where in the prose
- * each fired, and the notice above the composer. The ports of
- * `useStreamingToolBatches` and `useToolExecutionStatus`.
+ * The tool calls of the turn being streamed, batched by where in the prose each
+ * fired, and the notice above the composer.
  */
 @Injectable()
 export class LiveTools {

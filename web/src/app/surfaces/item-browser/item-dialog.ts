@@ -13,17 +13,15 @@ import { windowContainer } from '../../ui/dialog-layer';
 import { ToastService } from '../../ui/toast.service';
 
 /**
- * The open / close state behind a window-level item dialog (the Wardrobe's,
- * the Inventory's, the Atlas's, Disguises'), which any surface summons with
- * `inject(InventoryDialog).open({ characterId, chatId })`. The port of
- * `ItemDialogProvider` (`components/providers/item-dialog-provider.tsx`).
+ * The open / close state behind a window-level item dialog (the Wardrobe's, the
+ * Inventory's, the Atlas's, Disguises'), which any surface summons with
+ * `inject(InventoryDialog).open({ characterId, chatId })`.
  *
- * A kind extends it with a root service and says how its dialog is loaded.
- * React mounts each dialog in its layout; here the service mounts it on the
- * window the first time it is opened, so the shell needs no line for it and
- * the dialog's code is fetched only when it is wanted. The dialog is a
- * `qt-modal`, which places itself over the pane it was asked from; its
- * component reads this service with `injectItemDialog()`.
+ * A kind extends it with a root service and says how its dialog is loaded. The
+ * service mounts the dialog on the window the first time it is opened, so the
+ * shell needs no line for it and the dialog's code is fetched only when it is
+ * wanted. The dialog is a `qt-modal`, which places itself over the pane it was
+ * asked from; its component reads this service with `injectItemDialog()`.
  *
  * @example
  * @Injectable({ providedIn: 'root' })

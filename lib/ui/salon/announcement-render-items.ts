@@ -144,7 +144,7 @@ export function isNotice(message: Message): boolean {
  * Notices that nothing follows yet become the one `notice-tail` item. A
  * notice's `messageIndex` is still its index in the flat list.
  *
- * Pure transform: no React, no side effects.
+ * Pure transform: no framework, no side effects.
  */
 export function buildBoardRenderItems(messages: Message[]): RenderItem[] {
   const items: RenderItem[] = []
@@ -179,7 +179,7 @@ export function buildBoardRenderItems(messages: Message[]): RenderItem[] {
  * styling lives in exactly one place. Group ids are prefixed with `group:` so
  * they never collide with a raw message id used as a `message` item's id.
  *
- * Pure transform: no React, no side effects.
+ * Pure transform: no framework, no side effects.
  */
 export function buildRenderItems(
   messages: Message[],
@@ -222,7 +222,7 @@ export function buildRenderItems(
  * after a message that arrived after the room. Rooms keep their session order,
  * so two docked at one point stay in order.
  *
- * Pure transform: no React, no side effects.
+ * Pure transform: no framework, no side effects.
  */
 export function insertGreenRoomItems(items: RenderItem[], rooms: GreenRoomState[]): RenderItem[] {
   if (rooms.length === 0) return items

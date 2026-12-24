@@ -11,7 +11,7 @@ import type { CustomToolsTabPayload } from '@/lib/workspace/types';
 
 import { Icon } from '../../ui/icon';
 
-/** Pascal's roster, to choose from, with the definitions that would not read (`ToolPicker` in React's `CustomToolRunDialog`). */
+/** Pascal's roster, to choose from, with the definitions that would not read. */
 @Component({
   selector: 'qt-custom-tool-picker',
   changeDetection: ChangeDetectionStrategy.OnPush,

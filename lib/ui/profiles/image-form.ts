@@ -1,8 +1,6 @@
 /**
  * The image profile's form: its draft, what it opens with, the plugin's
- * built-in models and the options map a change writes. Pure; shared by the
- * React editor (`components/profiles/ImageProfileEditor.tsx`) and the Angular
- * one (5.0 port).
+ * built-in models and the options map a change writes. Pure.
  *
  * @module lib/ui/profiles/image-form
  */

@@ -2,7 +2,7 @@ import { isQtapUri, parseQtapUri } from '@/lib/doc-edit/qtap-uri';
 
 /**
  * Puts the inert mark in the place of a `qtap://` link in HTML already in the
- * page (`QtapLink` before its target is found): nothing the browser does with
+ * page (as it stands before its target is found): nothing the browser does with
  * a link can happen to it, and `dressQtapLinks` brings it to life. An address
  * that cannot be read leaves only its words. Answers whether the link was one.
  */

@@ -9,10 +9,9 @@ import { ProviderOptionsPanel, type ProviderOptionChange } from '../../ui/provid
 import { injectImageOptionsSchema } from './image-options-schema';
 
 /**
- * The options for one picture (#592): every option the selected profile's
- * provider declares for its model, drawn by the renderer the image profile
- * editor uses and filled from the profile's saved values. The port of
- * `GenerationOptionsPanel` (`components/images/generator/GenerationOptionsPanel.tsx`).
+ * The options for one picture (#592): every option the selected profile's provider
+ * declares for its model, drawn by the renderer the image profile editor uses and
+ * filled from the profile's saved values.
  *
  * A change applies to the next generation only; the profile is never written.
  * The caller holds the overrides, and drops them when the profile changes.

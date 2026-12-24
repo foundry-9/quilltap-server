@@ -7,9 +7,7 @@ import { Modal, ModalTitle } from '../../ui/modal';
 import { PlainMarkdown } from '../settings-cards/shared/plain-markdown';
 
 /**
- * Shows the prompt that was written, to copy or download. The port of
- * `ExternalPromptResultDialog`
- * (`app/aurora/[id]/components/ExternalPromptResultDialog.tsx`).
+ * Shows the prompt that was written, to copy or download.
  */
 @Component({
   selector: 'qt-external-prompt-result-dialog',

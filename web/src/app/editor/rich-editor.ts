@@ -66,45 +66,38 @@ const keepFocusInDialog: EditorPlugin = (editor) =>
   )
 
 /**
- * `qt-rich-editor`: the Quilltap rich-text editor, Lexical over Markdown. It
- * is React's editor, not a port of it: the same Lexical packages, mounted
- * without React (`lexical-mount.ts`), with the repo's own plugins called from
- * the one copy both UIs share (`lib/editor/lexical/plugins/`). The Salon
- * composer (`LexicalComposerWrapper`), Document Mode (`DocumentPane`) and the
- * Markdown field (`MarkdownLexicalEditor`) are this one component with
- * different inputs.
+ * `qt-rich-editor`: the Quilltap rich-text editor, Lexical over Markdown.
+ * Lexical, mounted without a framework binding (`lexical-mount.ts`), with the
+ * repo's own plugins (`lib/editor/lexical/plugins/`). The Salon composer,
+ * Document Mode and the Markdown field are this one component with different
+ * inputs.
  *
- * **Markdown in, Markdown out, by React's own conversion.** The document is
- * read and written by the functions React's editors call
- * (`setEditorMarkdown`, `getEditorMarkdown`), so a document opened and saved
- * untouched comes back as React saves it (`pin/lexical-pin.spec.ts`).
+ * **Markdown in, Markdown out, by one conversion.** The document is read and
+ * written by `setEditorMarkdown` and `getEditorMarkdown`;
+ * `pin/lexical-pin.spec.ts` pins what a document opened and saved untouched
+ * comes back as.
  *
- * The editor owns the live text. `value` replaces it only when it changes
- * from outside (a draft restored, a document loaded, a send clearing it);
- * read it with `getMarkdown()`. `changed` fires on every edit and does not
- * carry the Markdown: converting on each keystroke is the cost React's
- * composer avoids by debouncing, and the host debounces here the same way.
+ * The editor owns the live text. `value` replaces it only when it changes from
+ * outside (a draft restored, a document loaded, a send clearing it); read it
+ * with `getMarkdown()`. `changed` fires on every edit and does not carry the
+ * Markdown: converting on each keystroke is costly, so the host debounces.
  *
- * What React mounts differs by host, and so does this, by `enterMode`:
+ * What is mounted differs by host, by `enterMode`:
  *
- * - `document` (Document Mode, the Markdown field): `TablePlugin` is mounted,
- *   and a new `value` starts the undo history afresh, as React's remount of
- *   the editor for a new document does. One thing differs from that remount: a
- *   new document loaded while the editor has the focus keeps the focus, where
- *   React's new editor starts without it.
- * - `chat` and `composition` (the Salon composer): no `TablePlugin`;
- *   `KeyboardPlugin` reads Enter, and `ImagePastePlugin` hands a pasted image
- *   to the host.
+ * - `document` (Document Mode, the Markdown field): `TablePlugin`'s behaviour
+ *   is mounted, and a new `value` starts the undo history afresh. A new
+ *   document loaded while the editor has the focus keeps the focus.
+ * - `chat` and `composition` (the Salon composer): no `TablePlugin` behaviour;
+ *   the keyboard plugin reads Enter, and the image-paste plugin hands a pasted
+ *   image to the host.
  *
- * After those come `FormattingCommandPlugin` and then the host's `plugins`
+ * After those come the formatting commands and then the host's `plugins`
  * (typeaheads, smart typography and the like, in the order `plugin-sets.ts`
  * gives them), each a function that registers on the Lexical editor.
  *
- * The editable element carries the attributes `LexicalContentEditable`
- * writes and the classes React's hosts give it, and each node draws with the
- * `qt-lexical-*` class of the shared theme (`lib/editor/lexical/theme.ts`),
- * so the shared sheets and every theme style this editor as they style
- * React's.
+ * The editable element carries the attributes and the classes the shared sheets
+ * expect, and each node draws with the `qt-lexical-*` class of the shared theme
+ * (`lib/editor/lexical/theme.ts`), so every theme styles it.
  *
  * @example
  * <qt-rich-editor
@@ -150,7 +143,7 @@ export class RichEditor {
   readonly value = input('')
   readonly placeholder = input('')
   readonly disabled = input(false)
-  /** The editable area's accessible name. React's default, for the Markdown field. */
+  /** The editable area's accessible name. The default, for the Markdown field. */
   readonly ariaLabel = input('Markdown editor')
   /** The browser's spell check on the editable area. */
   readonly spellcheck = input(true)
@@ -158,7 +151,7 @@ export class RichEditor {
   readonly surfaceClass = input('qt-doc-editor-area')
   /** The class of the placeholder drawn over an empty editor. */
   readonly placeholderClass = input('qt-lexical-placeholder')
-  /** The editable area's line height, as React sets it inline: 1.5 in the composer, 1.6 in a document. */
+  /** The editable area's line height, set inline: 1.5 in the composer, 1.6 in a document. */
   readonly lineHeight = input('1.5')
   /** The editable area's least height, where the host gives one. */
   readonly minHeight = input<string | null>(null)
@@ -182,7 +175,7 @@ export class RichEditor {
   readonly inListItem = signal(false)
 
   private readonly element = viewChild.required<ElementRef<HTMLDivElement>>('root')
-  /** `isEditable` of `LexicalContentEditable`: the editor's own word on it. */
+  /** Whether the editor is editable, by its own word. */
   protected readonly editable = signal(true)
   private readonly canShowPlaceholder = signal(true)
   protected readonly placeholderShown = computed(() => this.canShowPlaceholder() && this.placeholder() !== '')
@@ -209,14 +202,14 @@ export class RichEditor {
       untracked(() => this.replaceDocument(incoming))
     })
 
-    // `EditableSync`.
+    // Keeps the editor's editable state in step with the input.
     effect(() => {
       const disabled = this.disabled()
       this.mounted()?.setEditable(!disabled)
     })
 
-    // `KeyboardPlugin` registers again when one of its props changes, and is
-    // not mounted at all in a document.
+    // The keyboard plugin registers again when one of its options changes, and
+    // is not mounted at all in a document.
     effect(() => {
       const mode = this.enterMode()
       const touchReturn = this.touchReturn()
@@ -245,7 +238,7 @@ export class RichEditor {
     })
   }
 
-  // --- the handle (React's `ComposerEditorHandle`) ---------------------------
+  // --- the handle ---------------------------
 
   focus(options?: FocusOptions): void {
     if (this.mount) focusEditor(this.mount.editor, options)
@@ -340,7 +333,7 @@ export class RichEditor {
     const { editor } = mount
     this.mount = mount
 
-    // `ContentEditable` and its placeholder follow the editor.
+    // The editable element and its placeholder follow the editor.
     this.editable.set(editor.isEditable())
     const readPlaceholder = () =>
       this.canShowPlaceholder.set(editor.read('latest', $canShowPlaceholderCurry(editor.isComposing())))
@@ -353,7 +346,7 @@ export class RichEditor {
       (e) => e.registerUpdateListener(readPlaceholder),
     ])
 
-    // The document, as `ComposerSyncPlugin` and `MarkdownBridgePlugin` first load it.
+    // The document's first load.
     const markdown = untracked(this.value)
     this.lastValue = markdown
     loadMarkdown(editor, markdown, composer ? 'composer' : 'document', true)
@@ -409,7 +402,7 @@ export class RichEditor {
     this.lastValue = markdown
     const editor = this.mount?.editor
     if (!editor) return
-    // React makes a new editor for a new document; the composer keeps its own.
+    // A new document starts afresh; the composer keeps its history.
     loadMarkdown(editor, markdown, untracked(this.enterMode) === 'document' ? 'document' : 'composer', false)
   }
 }

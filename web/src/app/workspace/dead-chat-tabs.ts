@@ -9,8 +9,7 @@ import type { WorkspaceTab } from '@/lib/workspace/types';
 import { WorkspaceService } from './workspace.service';
 
 /**
- * Drops restored tabs whose chat no longer exists (#663): the port of
- * `WorkspaceDeadChatTabs` (`components/workspace/WorkspaceDeadChatTabs.tsx`).
+ * Drops restored tabs whose chat no longer exists (#663).
  *
  * The saved layout is read before the browser knows which chats this instance
  * holds, so a Salon, terminal or document tab can come back for a chat that

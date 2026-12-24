@@ -15,8 +15,7 @@ const POLL_INTERVAL_MS = 5000;
 
 /**
  * The Conversation Summaries card: write every summarised chat into its
- * participants' vaults again, in the background. The port of
- * `ConversationSummaryRegenerateCard`.
+ * participants' vaults again, in the background.
  */
 @Component({
   selector: 'qt-conversation-summary-regenerate-card',

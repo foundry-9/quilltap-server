@@ -12,10 +12,9 @@ const OPTIONAL_INLINE_LIMIT = 4;
 let nextFormId = 0;
 
 /**
- * A tool's parameters as a form, drawn from its JSON Schema: the port of
- * `JsonSchemaForm` (`components/chat/JsonSchemaForm.tsx`). Required fields come
- * first; an optional one left empty is not sent. The caller holds the values,
- * and asks `isObjectValid` and `buildArguments`
+ * A tool's parameters as a form, drawn from its JSON Schema. Required fields
+ * come first; an optional one left empty is not sent. The caller holds the
+ * values, and asks `isObjectValid` and `buildArguments`
  * (`lib/ui/salon/run-tool-schema.ts`) whether they will do and what they send.
  */
 @Component({

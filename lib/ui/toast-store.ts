@@ -1,8 +1,8 @@
 /**
- * The toast list and its rules, with no renderer: which toasts show, how long
- * each stays, what holds their timers, what replaces what, and the cap. The
- * React UI (`lib/toast.tsx`) and the Angular app (`web/src/app/ui/toast.service.ts`,
- * 5.0 port, phase A4) each draw the list; this is the one copy of the rules.
+ * The toast list and its rules, with no renderer: which toasts show, how long each
+ * stays, what holds their timers, what replaces what, and the cap. The app
+ * (`web/src/app/ui/toast.service.ts`) draws the list; this is the one copy of the
+ * rules.
  *
  * - Durations come from {@link DEFAULT_TOAST_DURATIONS} unless the caller
  *   names one; an error stays until dismissed.

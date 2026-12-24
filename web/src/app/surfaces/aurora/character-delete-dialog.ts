@@ -10,9 +10,8 @@ import { Modal, ModalTitle } from '../../ui/modal';
 
 /**
  * Asks before a character is deleted, showing what goes with it and offering
- * its own chats and images as well. The port of `CharacterDeleteDialog`
- * (`components/character-delete-dialog.tsx`). The shelf and the character
- * page mount it with `@if` while a character is to be deleted.
+ * its own chats and images as well. The shelf and the character page mount it
+ * with `@if` while a character is to be deleted.
  *
  * `deleteWith` runs the delete and returns its promise: both buttons stay
  * disabled until it settles, so a second click cannot send a second DELETE

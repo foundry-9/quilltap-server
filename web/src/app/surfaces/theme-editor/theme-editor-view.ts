@@ -10,7 +10,7 @@ import { DraftEditor } from './draft-editor';
 import { DraftList } from './draft-list';
 import { injectThemeDraft } from './drafts-data';
 
-/** One draft, read and then edited. The port of `OpenDraft` (`app/calliope/ThemeEditorView.tsx`). */
+/** One draft, read and then edited. */
 @Component({
   selector: 'qt-open-draft',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -40,8 +40,7 @@ export class OpenDraft {
 }
 
 /**
- * Calliope's Atelier: the theme-editor workspace tab. The port of
- * `app/calliope/ThemeEditorView.tsx`.
+ * Calliope's Atelier: the theme-editor workspace tab.
  *
  * The list of drafts, or one draft open for editing. The panel wears the
  * house default theme (`data-theme="default"`) and its own light or dark

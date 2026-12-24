@@ -1,7 +1,6 @@
 /**
- * The one place a picker's character enters a document: React's
- * `components/chat/char-insert/insert-char.ts`, with the pick remembered in
- * the app's `CharRecents` instead of React's storage module.
+ * The one place a picker's character enters a document, with the pick
+ * remembered in the app's `CharRecents`.
  */
 
 import { $getSelection, $isRangeSelection, type LexicalEditor } from 'lexical'

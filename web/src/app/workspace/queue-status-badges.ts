@@ -24,7 +24,7 @@ import { Icon } from '../ui/icon';
 import { Tooltip, TooltipContent } from '../ui/tooltip';
 import { WorkspaceService } from './workspace.service';
 
-// The chips' pure logic is `lib/background-jobs/queue-status`, shared with React.
+// The chips' pure logic is `lib/background-jobs/queue-status`.
 export { chipSummary, notifyQueueChange };
 
 /** One chip as the template draws it. */
@@ -42,8 +42,7 @@ interface ChipView {
 /**
  * The compact chip group in the page toolbar ("Mem", "Emb", "Sum", "Dgr",
  * "Img"), reporting how much work of each kind is in flight right now, and
- * whether any of its jobs failed and waits to be retried: the port of
- * `QueueStatusBadges` (`components/layout/queue-status-badges.tsx`).
+ * whether any of its jobs failed and waits to be retried.
  *
  * Each chip is a button. Its visible text is the short label and the count;
  * its tooltip (which also opens on keyboard focus) uses the plain name from

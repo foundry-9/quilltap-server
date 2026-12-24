@@ -44,8 +44,7 @@ interface ProfileRow {
 }
 
 /**
- * The Scenario Builder, "The Host sets the scene": the port of
- * `ScenarioBuilderDialog` (`components/scenario-builder/ScenarioBuilderDialog.tsx`).
+ * The Scenario Builder, "The Host sets the scene".
  *
  * Three panes: Inputs (real or in-world, location, time, details, model),
  * Running (the Host's enquiries, live) and Review (a draft to amend, a Revise

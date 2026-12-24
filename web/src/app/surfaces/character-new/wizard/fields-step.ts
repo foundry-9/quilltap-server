@@ -25,9 +25,7 @@ const ALL_FIELDS: readonly GeneratableField[] = [
 let nextStepId = 0;
 
 /**
- * Step 3: the background, and which fields to write. The port of
- * `FieldSelectionStep`
- * (`components/characters/ai-wizard/steps/FieldSelectionStep.tsx`).
+ * Step 3: the background, and which fields to write.
  */
 @Component({
   selector: 'qt-ai-wizard-fields-step',

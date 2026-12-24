@@ -16,10 +16,8 @@ import { mountTypeaheadEditor, type TypeaheadHarness } from '../typeahead/spec-h
 import { registerDocReferenceChips } from './doc-ref-chip'
 
 /**
- * The chip a `#` document reference draws, against a real Lexical editor: the
- * markup React's `DocumentReferenceChip` renders outside the link service
- * (`components/chat/lexical/nodes/DocumentReferenceNode.tsx`), and the two
- * things the keyboard and the pointer do to it.
+ * The chip a `#` document reference draws, against a real Lexical editor: its
+ * markup, and the two things the keyboard and the pointer do to it.
  */
 
 describe('registerDocReferenceChips', () => {

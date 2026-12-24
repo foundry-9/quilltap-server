@@ -11,14 +11,12 @@ const STEP_LABELS = ['Source Material', 'Configuration', 'Generation', 'Review']
 
 /**
  * Summon From Lore: a character drawn by a model from whatever text there is
- * about them. The port of `AIImportWizard`
- * (`components/settings/ai-import/AIImportWizard.tsx`): source material,
- * settings, the run, then a review. Nothing is made before the operator
- * presses Import Character.
+ * about them. Source material, settings, the run, then a review. Nothing is
+ * made before the operator presses Import Character.
  *
  * It draws the wizard only; the dialog around it is its caller's, which binds
- * the shell's `dirty` and `busy` to this component's. Start Over asks before
- * it sweeps away what has not been imported, which React's does not.
+ * the shell's `dirty` and `busy` to this component's. Start Over asks before it
+ * sweeps away what has not been imported.
  *
  * @example
  * <qt-modal [dirty]="wizard.dirty()" [busy]="wizard.busy()" …>

@@ -1,6 +1,6 @@
 /**
  * The per-picture choices the quick Generate Image dialog offers, from the
- * provider plugin's options for the profile's model. Pure, for both UIs.
+ * provider plugin's options for the profile's model. Pure.
  *
  * @module lib/ui/image-generation/picture-choices
  */

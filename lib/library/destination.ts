@@ -1,6 +1,6 @@
 /**
  * The stores a file or folder may be sent to, and what the destination dialog
- * says of each way of sending it. One copy for both UIs.
+ * says of each way of sending it.
  *
  * @module lib/library/destination
  */

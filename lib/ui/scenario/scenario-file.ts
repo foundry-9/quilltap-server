@@ -1,8 +1,8 @@
 /**
  * One scenario file as a scenarios shelf lists it, and what the shelf sends to
- * change it. Shared by the React and Angular shelves (General's page, a
- * project's card, a group's card): the on-disk shape is the same in every
- * scope, only the store behind the `Scenarios/` folder differs.
+ * change it. Shared by every scenario shelf (General's page, a project's card,
+ * a group's card): the on-disk shape is the same in every scope, only the store
+ * behind the `Scenarios/` folder differs.
  *
  * Pure and client-safe.
  *

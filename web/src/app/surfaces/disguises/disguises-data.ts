@@ -1,9 +1,8 @@
 /**
  * The Disguises' client data: one shelf's disguises and folders, and the
  * letters waiting for one, each a query under `queryKeys.disguises`, with the
- * writes as mutations. The port of `lib/hooks/use-disguises.ts`. (A
- * disguise's portraits are read by the shared pictures section; what the
- * Salon reads is in `wearing-data.ts`.)
+ * writes as mutations. (A disguise's portraits are read by the shared pictures
+ * section; what the Salon reads is in `wearing-data.ts`.)
  *
  * No polling: the lists and folders refetch on the `disguises` realtime
  * topic, which every disguise or folder write publishes. A write refreshes

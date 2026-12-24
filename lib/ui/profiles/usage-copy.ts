@@ -1,6 +1,5 @@
 /**
- * How a connection profile's two usage ledgers are worded. Pure; shared by
- * the React and Angular profile cards (5.0 port).
+ * How a connection profile's two usage ledgers are worded. Pure.
  *
  * @module lib/ui/profiles/usage-copy
  */

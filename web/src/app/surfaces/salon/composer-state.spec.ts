@@ -87,7 +87,8 @@ describe('the words in the composer', () => {
     expect(localStorage.getItem(DRAFT)).toBe('Unfinished');
   });
 
-  // React keeps no draft of the Markdown source, and a reload loses it.
+  // The old React composer kept no draft of the Markdown source, and a reload
+  // lost it.
   it('are saved from the source view too, and carried between the two', async () => {
     new SalonServer();
     const { host } = await openSalon(SeatedSalon);

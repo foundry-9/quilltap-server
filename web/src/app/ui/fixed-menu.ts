@@ -2,8 +2,7 @@ import { computed, effect, ElementRef, signal, untracked, type Signal } from '@a
 
 import { fixedMenuPlacement, type FixedMenuAlign, type FixedMenuStyle } from '@/lib/ui/fixed-menu';
 
-// The placement arithmetic lives in `lib/ui/fixed-menu.ts`, shared with the
-// React UI.
+// The placement arithmetic lives in `lib/ui/fixed-menu.ts`.
 export { fixedMenuPlacement, type FixedMenuAlign, type FixedMenuStyle };
 
 const DEFAULT_ROOM = 340;
@@ -51,8 +50,7 @@ function elementOf(source: ElementSource): HTMLElement | null {
 const px = (value: number): string => `${value}px`;
 
 /**
- * A ⋮-style menu fixed to the viewport beside its button: the port of
- * `useFixedMenu` (`hooks/useFixedMenu.ts`).
+ * A ⋮-style menu fixed to the viewport beside its button.
  *
  * A menu positioned `absolute` inside a scrolling list is clipped by that list
  * and painted under whatever sits below it (a dialog footer, the next row).
@@ -115,8 +113,7 @@ export function fixedMenu(options: FixedMenuOptions): FixedMenu {
     });
   });
 
-  // React writes a number in an inline style as pixels; a `[style]` binding
-  // takes text, so the unit is added here.
+  // A `[style]` binding takes text, so the unit is added here.
   const style = computed<Record<string, string> | null>(() => {
     const placed = menuStyle();
     if (!placed) return null;

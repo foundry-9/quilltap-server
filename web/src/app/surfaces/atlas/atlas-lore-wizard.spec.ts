@@ -9,7 +9,6 @@ import { configureQueryTestBed, createTestQueryClient } from '../../testing/quer
 import { atlasFetch } from './atlas-fixtures';
 import { AtlasLoreWizard } from './atlas-lore-wizard';
 
-// Mirrors `components/atlas/__tests__/AtlasLoreWizard.test.tsx`.
 
 const DRAFT: AtlasLoreDraft = { name: 'The Convertible', aliases: ['the roadster'], graphicPrompt: 'A cream roadster.', knowledge: 'Won at cards.' };
 const PROFILES = [

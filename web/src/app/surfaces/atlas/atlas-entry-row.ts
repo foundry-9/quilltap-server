@@ -19,10 +19,9 @@ const ATLAS_ROW: NamedItemRowFamily = {
 
 /**
  * One entry in the Atlas browser: the shared `qt-named-item-row`, bound to an
- * entry. The detail line is the graphic prompt, led by "Always on" for an
- * entry told every turn; the picture leads, and with none the entry's glyph
- * stands in, else the `atlas` icon; the tier is "another atlas". The port of
- * `AtlasEntryRow` (`components/atlas/atlas-entry-row.tsx`).
+ * entry. The detail line is the graphic prompt, led by "Always on" for an entry
+ * told every turn; the picture leads, and with none the entry's glyph stands
+ * in, else the `atlas` icon; the tier is "another atlas".
  */
 @Component({
   selector: 'qt-atlas-entry-row',

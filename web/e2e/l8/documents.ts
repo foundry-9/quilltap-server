@@ -69,10 +69,10 @@ export async function openFile(page: Page, store: Store, filePath: string, shows
 
 /**
  * A person's pause: between a click and the first key, and between the last key
- * and leaving. React's editor reports a frame late. The first thing it reports
- * is taken as the document read back, not as an edit, so text typed in the
- * same frame as the click is shown and not saved; and a save made in the same
- * frame as a key misses it until the next one.
+ * and leaving. The old React editor reported a frame late. The first thing it
+ * reports is taken as the document read back, not as an edit, so text typed in
+ * the same frame as the click is shown and not saved; and a save made in the
+ * same frame as a key misses it until the next one.
  */
 export async function takeABreath(page: Page): Promise<void> {
   await page.evaluate(async () => {

@@ -16,11 +16,10 @@ const VARIANT_CLASS = {
 
 /**
  * The tool loops under way in a scope that have no stream of their own (a
- * Carina answerer, Brahma consulted inline, a custom tool's researcher): who
- * is at work, a line per tool call, the reasoning as it arrives. The port of
- * `AgentRunLog` (`components/agent-stream/AgentRunLog.tsx`). It draws nothing
- * while nothing is running. Mount it wherever such a run can be started from;
- * a dialog mounts it only while its own request is out.
+ * Carina answerer, Brahma consulted inline, a custom tool's researcher): who is
+ * at work, a line per tool call, the reasoning as it arrives. It draws nothing
+ * while nothing is running. Mount it wherever such a run can be started from; a
+ * dialog mounts it only while its own request is out.
  *
  * @example
  * <qt-agent-run-log [scope]="chatId()" variant="strip" />

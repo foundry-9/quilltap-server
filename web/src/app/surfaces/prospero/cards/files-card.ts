@@ -9,9 +9,8 @@ import { LibraryBrowser } from '../../library/library-browser';
 import { injectLibrarySource } from '../../library/library-source';
 
 /**
- * A project's own store as a compact Library list, with *Browse All Files*
- * for the same view in a dialog with room to work: the port of `FilesCard`
- * (`app/prospero/[id]/components/FilesCard.tsx`).
+ * A project's own store as a compact Library list, with *Browse All Files* for
+ * the same view in a dialog with room to work.
  */
 @Component({
   selector: 'qt-project-files-card',

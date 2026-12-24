@@ -56,7 +56,7 @@ describe('qt-autonomous-room-card', () => {
     expect(host.value().budgetMaxWallClockMinutes).toBeNull();
     await type('autonomous-budget-spend', '1.5');
     expect(host.value().budgetEstimatedSpendCapUSD).toBe(1.5);
-    // As React's controlled field: a point with nothing after it does not stay.
+    // A point with nothing after it does not stay.
     await type('autonomous-budget-spend', '2.');
     expect(box('autonomous-budget-spend').value).toBe('2');
     await type('autonomous-freshness', '');

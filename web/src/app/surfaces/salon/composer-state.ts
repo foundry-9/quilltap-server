@@ -29,16 +29,15 @@ type UploadAnswer =
   | { error: string };
 
 /**
- * What the composer holds: the words, the attachments, the tool results
- * waiting to go with them, and the saved draft. The ports of
- * `useDraftPersistence`, `useFileAttachments` and the page's composer state.
+ * What the composer holds: the words, the attachments, the tool results waiting
+ * to go with them, and the saved draft.
  *
  * **The editor owns the live words.** Nothing here changes as a person types
  * but {@link hasContent}, with the first letter and the last, so a keystroke
- * redraws nothing. It waits for no timer, as React's does: a click on Send in
- * the 100 ms after the first letters would fall on a dimmed button. The
- * words are read from the editor when they are sent or saved. In source view
- * the text area owns them ({@link sourceText}).
+ * redraws nothing. It waits for no timer: a click on Send in the 100 ms after
+ * the first letters would fall on a dimmed button. The words are read from the
+ * editor when they are sent or saved. In source view the text area owns them
+ * ({@link sourceText}).
  *
  * **The words outlive the composer.** The composer is taken away while the
  * chat stays open when the operator's last seat is released (#671). This
@@ -107,7 +106,7 @@ export class ComposerState {
     this.scheduleDraft();
   }
 
-  /** The source text area was edited. (React keeps no draft of this view, and a reload loses the words.) */
+  /** The source text area was edited. */
   sourceEdited(text: string): void {
     this.sourceText.set(text);
     this.scheduleDraft();

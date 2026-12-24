@@ -1,7 +1,6 @@
 /**
- * The chat-settings cards' types, defaults and option tables, shared by
- * React's cards (`components/settings/chat-settings/types.ts` re-exports this
- * file) and the Angular app's (`web/src/app/surfaces/settings-cards/`).
+ * The chat-settings cards' types, defaults and option tables, used by
+ * `web/src/app/surfaces/settings-cards/`.
  *
  * Client-safe.
  *

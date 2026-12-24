@@ -2,9 +2,8 @@
  * External control
  *
  * The imperative operations a page performs on a Lexical editor from outside:
- * focus management, scroll behavior, and text insertion. Framework-free:
- * React's `ExternalControlPlugin` exposes them through a ref, and the Angular
- * editor calls them directly (5.0 port, A7).
+ * focus management, scroll behavior, and text insertion. Framework-free: the
+ * editor calls them directly.
  *
  * @module lib/editor/lexical/plugins/external-control
  */

@@ -10,8 +10,7 @@ import { fittingRoom } from './fitting-room';
 import { stagedLiveOutfits } from './staged-live-outfits';
 import { HAT, RAMBLER, SHIRT, WORN as SHIRT_ON, garment, wardrobeFetch } from './wardrobe-fixtures';
 
-// Mirrors `components/wardrobe/__tests__/use-staged-live-outfits-discard.test.tsx`,
-// and pins the fitting room (`hooks/useFittingRoom.ts`).
+// Pins the fitting room.
 
 const WORN: EquippedSlots = { ...makeEmptyEquippedSlots(), top: ['dress'] };
 const ROLLED_BACK: EquippedSlots = { ...makeEmptyEquippedSlots(), footwear: ['boots'] };

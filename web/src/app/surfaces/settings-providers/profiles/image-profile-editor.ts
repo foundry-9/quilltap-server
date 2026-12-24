@@ -16,8 +16,7 @@ import type { ShellTest } from './profile-test-row';
 import { injectSaveProfile } from './save-profile';
 
 /**
- * The image profile editor: the shell over an image draft. The port of
- * `ImageProfileEditor` (`components/profiles/ImageProfileEditor.tsx`).
+ * The image profile editor: the shell over an image draft.
  *
  * The model field lists what the provider answers (with the key, or with none
  * for a provider that needs none), falling back to the plugin's built-in

@@ -1,8 +1,7 @@
 /**
  * The Plugins card's rows and rules: what the registry and the update check
- * answer, which offered version this Quilltap can install, and the words for
- * an install that would step backwards. Pure; shared by the React card
- * (`components/settings/plugins-tab.tsx`) and the Angular one (5.0 port).
+ * answer, which offered version this Quilltap can install, and the words for an
+ * install that would step backwards. Pure.
  *
  * @module lib/ui/plugins
  */

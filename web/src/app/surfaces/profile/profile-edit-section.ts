@@ -16,8 +16,7 @@ function profileOf(answer: ProfileAnswer): UserProfile {
 }
 
 /**
- * The operator's name, email and picture. The port of
- * `components/profile/ProfileEditSection.tsx`.
+ * The operator's name, email and picture.
  *
  * The picture is chosen in the avatar picker, which shows All photos here: the
  * operator has no album of their own.

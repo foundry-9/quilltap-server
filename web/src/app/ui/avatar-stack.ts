@@ -7,9 +7,8 @@ import { injectAvatarDisplay } from './avatar-display';
 export type { AvatarStackEntity, AvatarStackSize } from '@/lib/ui/avatar';
 
 /**
- * A stack of overlapping avatars for a context with several characters: the
- * port of `AvatarStack` (`components/ui/AvatarStack.tsx`). Used in chat lists
- * and recent chats to show all participants.
+ * A stack of overlapping avatars for a context with several characters. Used in
+ * chat lists and recent chats to show all participants.
  *
  * - One entity: a single avatar.
  * - Several: overlapping avatars, the first on top (four shown by default; the

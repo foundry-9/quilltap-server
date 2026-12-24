@@ -4,7 +4,7 @@ import { Icon } from '../../ui/icon';
 import { Tooltip } from '../../ui/tooltip';
 import { SalonDialogs } from '../salon/salon-dialogs';
 
-/** The wand in the composer's gutter, which opens Pascal's table: the port of `CustomToolsButton` (`components/chat/CustomToolsButton.tsx`) as the gutter mounts it. */
+/** The wand in the composer's gutter, which opens Pascal's table. */
 @Component({
   selector: 'qt-custom-tools-button',
   changeDetection: ChangeDetectionStrategy.OnPush,

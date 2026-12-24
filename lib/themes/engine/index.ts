@@ -1,7 +1,7 @@
 /**
  * Theme engine — the theme document.
  *
- * Pure functions: validate, resolve, emit, scope, compile. No React and no
+ * Pure functions: validate, resolve, emit, scope, compile. No framework and no
  * file access — the bundle loader reads files and passes strings and the
  * bundle's file list in. Server-side (scoping uses PostCSS).
  *

@@ -2,10 +2,9 @@
  * Deleting a character: the one client request (`DELETE /api/v1/characters/[id]`
  * with the cascade choices from the delete dialog), the preview the dialog reads
  * first, the red button's words and the toast text that reports what went with
- * it. Shared by the Aurora shelf and the character page, in both UIs.
+ * it. Shared by the Aurora shelf and the character page.
  *
- * Moved from `components/characters/delete-character.ts` and
- * `components/character-delete-dialog.tsx` (5.0 port, L10). Browser-safe.
+ * Browser-safe.
  *
  * @module lib/characters/delete-character
  */

@@ -40,9 +40,7 @@ interface ChatPage {
 const NO_CHATS: CharacterChatShape[] = [];
 
 /**
- * A character's conversations, a page at a time, searched on the server: the
- * port of `CharacterConversationsTab`
- * (`components/character/character-conversations-tab.tsx`).
+ * A character's conversations, a page at a time, searched on the server.
  *
  * Asking for a chat (or the whole archive) to be transcribed again starts a
  * watch: the list is read on every `jobs` hint, or on a timer while the socket

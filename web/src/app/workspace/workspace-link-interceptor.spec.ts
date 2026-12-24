@@ -145,8 +145,8 @@ describe('interceptWorkspaceLinks and injectWorkspaceNavigate', () => {
       kind: 'scriptorium',
       payload: { storeId: 'store-4' },
     });
-    // As in React, /salon/new from code goes by its address: the route
-    // redirects it to open=new-chat, which the address reader answers.
+    // /salon/new from code goes by its address: the route redirects it to
+    // open=new-chat, which the address reader answers.
     host.navigate('/salon/new?projectId=project-3');
     host.navigate('/foundry/lantern');
     expect(routed).toEqual(['/salon/new?projectId=project-3', '/foundry/lantern']);

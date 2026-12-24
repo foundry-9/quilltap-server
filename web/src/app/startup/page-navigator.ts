@@ -5,12 +5,11 @@ import { Injectable } from '@angular/core';
  * row A5): the gate, set-up, unlock and first run.
  *
  * Those screens are chosen by the address the page was loaded with, read once,
- * and every move between them is a full page load. React makes most of these
- * moves with a full load already (a just-unlocked database needs a fresh
- * session and empty caches; a lock must discard what is in memory); the few it
- * makes with the Next.js router land on a screen that starts from nothing, so
- * a full load shows the same thing. The workspace's router (row A6) is not
- * involved: none of these addresses is a workspace tab.
+ * and every move between them is a full page load. A just-unlocked database
+ * needs a fresh session and empty caches, and a lock must discard what is in
+ * memory; the other moves land on a screen that starts from nothing, so a full
+ * load serves them too. The workspace's router (row A6) is not involved: none
+ * of these addresses is a workspace tab.
  *
  * A service so a spec can stand in for the window's `location`.
  */
@@ -34,7 +33,7 @@ export class PageNavigator {
   }
 }
 
-/** Whether `path` is one of first run's pages (`/setup` and below). React's layout tests `startsWith('/setup')`. */
+/** Whether `path` is one of first run's pages (`/setup` and below). */
 export function isSetupPath(path: string): boolean {
   return path.startsWith('/setup');
 }

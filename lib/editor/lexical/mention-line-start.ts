@@ -3,9 +3,7 @@
  * `@Name` starts a line a Carina query can live on, and how the `@` is taken
  * off again once the verdict is `strip`.
  *
- * Moved here from `components/chat/lexical/plugins/MentionTypeaheadPlugin.tsx`
- * (5.0 port, A7), which keeps the React plugin. The Angular editor's `@`
- * typeahead calls the same functions.
+ * The Angular editor's `@` typeahead calls the same functions.
  *
  * @module lib/editor/lexical/mention-line-start
  */

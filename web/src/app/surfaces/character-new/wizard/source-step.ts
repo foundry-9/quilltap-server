@@ -44,9 +44,7 @@ const SOURCE_OPTIONS: ReadonlyArray<{ value: DescriptionSourceType; label: strin
 let nextStepId = 0;
 
 /**
- * Step 2: what the physical description is drawn from. The port of
- * `DescriptionSourceStep`
- * (`components/characters/ai-wizard/steps/DescriptionSourceStep.tsx`).
+ * Step 2: what the physical description is drawn from.
  */
 @Component({
   selector: 'qt-ai-wizard-source-step',

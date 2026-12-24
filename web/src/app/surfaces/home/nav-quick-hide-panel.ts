@@ -10,8 +10,7 @@ function itemClass(active: boolean): string {
 
 /**
  * The contents of the rail's Quick-hide panel: the tags marked for quick-hide,
- * then the content filters. The port of `NavUserMenuQuickHideContent`
- * (`components/dashboard/nav-user-menu-quick-hide.tsx`).
+ * then the content filters.
  *
  * What is hidden is `QuickHideState`.
  */

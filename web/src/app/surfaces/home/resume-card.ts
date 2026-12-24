@@ -12,7 +12,7 @@ import { ConciergeMark } from '../salon-staff/concierge-mark';
 /**
  * The conversation last touched, given room: its story background at size, its
  * title in full, who is in it, a line on where things stand, and one button to
- * step back in. The port of `ResumeCard` (`components/homepage/ResumeCard.tsx`).
+ * step back in.
  */
 @Component({
   selector: 'qt-home-resume-card',

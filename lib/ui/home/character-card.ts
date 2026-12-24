@@ -1,8 +1,7 @@
 /**
- * The framework-free half of the home page's portrait card: its limits, what
- * it lists, and where an open card sits. Shared by the React `CharacterCard`
- * (`components/homepage/`) and the Angular one
- * (`web/src/app/surfaces/home/character-card.ts`).
+ * The framework-free half of the home page's portrait card: its limits, what it
+ * lists, and where an open card sits. Used by
+ * `web/src/app/surfaces/home/character-card.ts`.
  *
  * @module lib/ui/home/character-card
  */

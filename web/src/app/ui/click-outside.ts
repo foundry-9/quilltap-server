@@ -22,10 +22,9 @@ export interface ClickOutsideOptions {
 }
 
 /**
- * Presses outside an element, and Escape: the port of `useClickOutside`
- * (`hooks/useClickOutside.ts`). Listens at the document only while enabled,
- * and never answers a press or Escape inside the topmost floating layer (the
- * always-on Console is not part of whatever is open beneath it).
+ * Presses outside an element, and Escape. Listens at the document only while
+ * enabled, and never answers a press or Escape inside the topmost floating
+ * layer (the always-on Console is not part of whatever is open beneath it).
  *
  * Call it in an injection context; the listeners go with the injector.
  */

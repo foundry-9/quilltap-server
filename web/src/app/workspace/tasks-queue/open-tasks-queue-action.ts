@@ -1,7 +1,5 @@
 /**
- * The "Open Tasks Queue" action a toast carries when it says work was queued:
- * the port of `useOpenTasksQueueAction`
- * (`components/tools/tasks-queue/hooks/useOpenTasksQueueAction.ts`).
+ * The "Open Tasks Queue" action a toast carries when it says work was queued.
  *
  * Opens the Settings tab at the Tasks Queue card in the workspace, so a
  * streaming Salon in another tab is never torn down. The caller names the job

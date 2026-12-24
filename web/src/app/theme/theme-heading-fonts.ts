@@ -6,11 +6,9 @@ import type { ThemeSummary } from '@/lib/ui/theme/types';
 
 /**
  * Loads each listed theme's heading font (when it is a bundle font) so a theme
- * picker can set the theme's name in its own face: the port of
- * `useThemeHeadingFonts` (`components/providers/theme/use-theme-heading-fonts.ts`).
- * One shared style element; the faces are only declared, so the browser
- * fetches a font only when a name is drawn in it. The rules and the element's
- * id are `lib/ui/theme/heading-fonts.ts`, shared with React.
+ * picker can set the theme's name in its own face. One shared style element; the
+ * faces are only declared, so the browser fetches a font only when a name is drawn
+ * in it. The rules and the element's id are `lib/ui/theme/heading-fonts.ts`.
  *
  * Call it where it may inject; the fonts stay while the caller lives.
  */

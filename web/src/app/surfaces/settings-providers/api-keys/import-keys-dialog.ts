@@ -29,10 +29,9 @@ let nextDialogId = 0;
 
 /**
  * Imports API keys from an export file, in steps: choose the file, give its
- * passphrase, review the keys and choose what becomes of duplicates, import.
- * The port of `ImportKeysDialog` and `useImportKeys`
- * (`components/settings/api-keys/`). It refreshes the key list itself and
- * announces the profiles the server linked. The caller mounts it per opening.
+ * passphrase, review the keys and choose what becomes of duplicates, import. It
+ * refreshes the key list itself and announces the profiles the server linked.
+ * The caller mounts it per opening.
  *
  * The file is sent to the server as it was read; the keys it holds are
  * decrypted there, and only their labels and masked previews come back.
@@ -44,7 +43,7 @@ let nextDialogId = 0;
   host: { class: 'contents' },
   template: `
     @let now = state();
-    <!-- React does not guard the passphrase: a stray click closes the dialog unasked. -->
+    <!-- The passphrase is not guarded: a stray click closes the dialog unasked. -->
     <qt-modal
       [title]="title()"
       [busy]="now.step === 'importing'"

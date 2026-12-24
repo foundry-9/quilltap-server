@@ -20,9 +20,9 @@
  * appears below, it is in the wrong file.
  *
  * Behavior:
- * - Registered at COMMAND_PRIORITY_NORMAL, above TextReplacementPlugin's LOW,
- *   so `.` resolves as typography before it resolves as a word boundary — see
- *   "Interaction with Layer 1.5" below.
+ * - Registered at COMMAND_PRIORITY_NORMAL, above the text-replacement plugin's
+ *   LOW, so `.` resolves as typography before it resolves as a word boundary —
+ *   see "Interaction with Layer 1.5" below.
  * - Code is never rewritten: fenced blocks and inline `code` runs both bail via
  *   the shared `$isInCodeContext()` guard (bug 63).
  * - IME composition skips the plugin.
@@ -50,8 +50,7 @@
  * Correct in both features, which is the point of fixing the order rather than
  * leaving it to registration accident.
  *
- * Framework-free: React's `SmartTypographyPlugin` and the Angular editor both
- * register through {@link registerSmartTypography} (5.0 port, A7).
+ * Framework-free: the editor registers through {@link registerSmartTypography}.
  *
  * @module lib/editor/lexical/plugins/smart-typography
  */
@@ -112,13 +111,13 @@ export function registerSmartTypography(
    * cleared the memo.
    *
    * ⚠ The decision is made in a `read()` and the commit follows. It cannot be
-   * made *inside* `editor.update()`: this runs inside a command listener,
-   * which is already inside an update, so a nested `editor.update()` is QUEUED
-   * rather than run inline. A flag assigned in that callback is still false
-   * when the handler returns, and the handler would report "I did nothing" to
-   * Lexical after having already called `preventDefault()` — handing the
-   * keystroke to the next listener down. `TextReplacementPlugin` has the same
-   * shape for the same reason.
+   * made *inside* `editor.update()`: this runs inside a command listener, which
+   * is already inside an update, so a nested `editor.update()` is QUEUED rather
+   * than run inline. A flag assigned in that callback is still false when the
+   * handler returns, and the handler would report "I did nothing" to Lexical
+   * after having already called `preventDefault()` — handing the keystroke to
+   * the next listener down. The text-replacement plugin has the same shape for
+   * the same reason.
    */
   const handleBackspace = (): boolean => {
     const memo = memoRef.current
@@ -209,8 +208,8 @@ export function registerSmartTypography(
       const selection = $getSelection()
       if (!$isRangeSelection(selection) || !selection.isCollapsed()) return null
 
-      // Never rewrite code as it is typed — bug 63. Shared with
-      // TextReplacementPlugin and CharTypeaheadPlugin so the bail lists
+      // Never rewrite code as it is typed — bug 63. Shared with the
+      // text-replacement plugin and the character typeahead so the bail lists
       // cannot drift.
       if ($isInCodeContext(selection)) return null
 
