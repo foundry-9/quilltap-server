@@ -41,6 +41,8 @@ describe('tabActivationQueryKeys', () => {
       queryKeys.characters.subprompts('c9'),
       queryKeys.characters.photos('c9'),
       queryKeys.characters.stats('c9'),
+      // A row hint reaches the character lists too (#786).
+      queryKeys.characters.lists,
     ])
     expect(tabActivationQueryKeys(tab('character'))).toEqual([])
   })
