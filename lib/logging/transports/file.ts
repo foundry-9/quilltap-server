@@ -20,11 +20,24 @@
  * order they were logged. Only the server process writes these files; the
  * job child sends its records to the parent instead.
  *
+ * The queue is asynchronous, so a line logged in the same turn as
+ * `process.exit` would never reach the disk. The ways out of the process
+ * (`lib/process-lifecycle.ts`) call {@link flushFileTransportsSync} last, which
+ * writes everything still queued before it returns (#943).
+ *
  * This module never logs through the logger (it is the logger's sink); its
  * own failures go to `console.error`.
  */
 
-import { promises as fs } from 'fs';
+import {
+  appendFileSync,
+  closeSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  promises as fs,
+  readSync,
+} from 'fs';
 import path, { join } from 'path';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { LogLevel } from '@/lib/logging/level';
@@ -33,6 +46,15 @@ import { getErrorMessage } from '@/lib/error-utils';
 
 const STEMS = ['combined', 'error'] as const;
 type Stem = (typeof STEMS)[number];
+
+/** One queued line, until it is on disk. */
+interface PendingLine {
+  line: string;
+  /** Its asynchronous append has begun, so it may already be in the file. */
+  appending: boolean;
+  /** A synchronous flush wrote it: its queued step has nothing left to do. */
+  flushed: boolean;
+}
 
 function activeLogName(stem: Stem): string {
   return `${stem}.log`;
@@ -59,6 +81,24 @@ function belongsToStemFamily(entry: string): boolean {
   return false;
 }
 
+/** True when the file at `filePath` ends with exactly `line`; false when it cannot be read. */
+function fileEndsWith(filePath: string, line: string): boolean {
+  const expected = Buffer.from(line, 'utf-8');
+  let fd: number | undefined;
+  try {
+    fd = openSync(filePath, 'r');
+    const { size } = fstatSync(fd);
+    if (size < expected.length) return false;
+    const tail = Buffer.alloc(expected.length);
+    const read = readSync(fd, tail, 0, tail.length, size - tail.length);
+    return read === expected.length && tail.equals(expected);
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
 export class FileTransport implements LogTransport {
   private logDir: string;
   private maxFileSize: number;
@@ -67,6 +107,8 @@ export class FileTransport implements LogTransport {
   private initPromise: Promise<void>;
   /** The tail of each stem's write queue; every append and rotation waits on it. */
   private queues: Map<Stem, Promise<void>> = new Map();
+  /** Each stem's lines not yet known to be on disk, oldest first. */
+  private pending: Map<Stem, PendingLine[]> = new Map();
   /** Stems rotated with nothing appended since: a rotation request for one does nothing. */
   private justRotated: Set<Stem> = new Set();
 
@@ -154,14 +196,65 @@ export class FileTransport implements LogTransport {
 
   /** Append `line` to a stem after everything queued for it before. */
   private enqueue(stem: Stem, line: string): Promise<void> {
+    const entry: PendingLine = { line, appending: false, flushed: false };
+    const waiting = this.pending.get(stem);
+    if (waiting) waiting.push(entry);
+    else this.pending.set(stem, [entry]);
+
     const previous = this.queues.get(stem) ?? this.initPromise;
     // writeToFile never rejects, so one failed write cannot stall the queue.
-    const next = previous.then(() => this.writeToFile(stem, line));
+    const next = previous.then(async () => {
+      if (entry.flushed) return;
+      await this.writeToFile(stem, entry);
+      // The queue is serial, so the entry is the oldest unless a flush
+      // emptied the list while it was being written.
+      const current = this.pending.get(stem);
+      if (current?.[0] === entry) current.shift();
+    });
     this.queues.set(stem, next);
     return next;
   }
 
-  private async writeToFile(stem: Stem, content: string): Promise<void> {
+  /**
+   * Write every queued line now, in order, before returning. For the way out
+   * of the process, where no asynchronous append can finish. Never throws. It
+   * does not rotate: a file may go over its limit once, and the next line
+   * after a restart rotates it.
+   */
+  flushSync(): void {
+    for (const stem of STEMS) {
+      const waiting = this.pending.get(stem);
+      if (!waiting || waiting.length === 0) continue;
+      try {
+        // The constructor's own asynchronous mkdir may not have run yet.
+        mkdirSync(this.logDir, { recursive: true });
+        const filePath = join(this.logDir, activeLogName(stem));
+        // Only the oldest line can have an append under way. If that append
+        // has already landed the line is the file's tail; if it lands later the
+        // line appears twice, which is better than not at all.
+        const landed = waiting[0].appending && fileEndsWith(filePath, waiting[0].line);
+        const content = waiting.slice(landed ? 1 : 0).map((entry) => entry.line).join('');
+        if (content) {
+          appendFileSync(filePath, content, 'utf-8');
+          this.justRotated.delete(stem);
+          this.fileSizes.set(
+            stem,
+            (this.fileSizes.get(stem) ?? 0) + Buffer.byteLength(content, 'utf-8')
+          );
+        }
+        for (const entry of waiting) entry.flushed = true;
+        this.pending.set(stem, []);
+      } catch (error) {
+        console.error(
+          `Failed to flush ${activeLogName(stem)}:`,
+          getErrorMessage(error)
+        );
+      }
+    }
+  }
+
+  private async writeToFile(stem: Stem, entry: PendingLine): Promise<void> {
+    const content = entry.line;
     try {
       const filePath = join(this.logDir, activeLogName(stem));
       const contentSize = Buffer.byteLength(content, 'utf-8');
@@ -178,6 +271,9 @@ export class FileTransport implements LogTransport {
         }
       }
 
+      // A flush may have run while the checks above were awaited.
+      if (entry.flushed) return;
+      entry.appending = true;
       await fs.appendFile(filePath, content, 'utf-8');
       this.justRotated.delete(stem);
       this.fileSizes.set(stem, (this.fileSizes.get(stem) ?? 0) + contentSize);
@@ -259,8 +355,25 @@ export function getFileTransport(
   maxFileSize?: number,
   maxFiles?: number
 ): FileTransport {
-  return processSingleton(
+  const transport = processSingleton(
     'logging.fileTransport:' + path.resolve(logDir),
     () => new FileTransport(logDir, maxFileSize, maxFiles)
   );
+  liveFileTransports().add(transport);
+  return transport;
+}
+
+/** Every transport {@link getFileTransport} has handed out in this process. */
+function liveFileTransports(): Set<FileTransport> {
+  return processSingleton('logging.fileTransports', () => new Set<FileTransport>());
+}
+
+/**
+ * Write every line still queued in the process's file transports, before
+ * returning. The last step before `process.exit` (`lib/process-lifecycle.ts`):
+ * a line logged after it may be lost. Never throws. Does nothing in the job
+ * child, which has no file transport.
+ */
+export function flushFileTransportsSync(): void {
+  for (const transport of liveFileTransports()) transport.flushSync();
 }

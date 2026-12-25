@@ -33,6 +33,11 @@ jest.mock('@/lib/logger', () => {
   return { logger: { ...log, child: jest.fn(() => log) } };
 });
 
+const mockFlushLogs = jest.fn();
+jest.mock('@/lib/logging/transports/file', () => ({
+  flushFileTransportsSync: () => mockFlushLogs(),
+}));
+
 /** The child logger the module took at load (every child is the same mock here). */
 const log = jest.mocked(logger.child({ module: 'process-lifecycle' }));
 
@@ -336,6 +341,38 @@ describe('tearDownAndExit (every way out with no drain)', () => {
     tearDownAndExit('migrations failed');
 
     expect(events).toEqual(['exit:1']);
+  });
+});
+
+// #943: the file log appends asynchronously, so the last lines have to be
+// written out after everything that logs and before the exit.
+describe('the log flush', () => {
+  beforeEach(() => {
+    mockFlushLogs.mockImplementation(() => { events.push('flush'); });
+    log.debug.mockImplementation(() => { events.push('log'); });
+  });
+
+  afterEach(() => {
+    mockFlushLogs.mockReset();
+    log.debug.mockReset();
+  });
+
+  it('is the last thing before the exit on the graceful way out', async () => {
+    registerRecordingTeardown();
+
+    await shutDownGracefully('SIGTERM');
+
+    expect(events.slice(-4)).toEqual(['teardown:SIGTERM', 'log', 'flush', 'exit:0']);
+    expect(mockFlushLogs).toHaveBeenCalledTimes(1);
+  });
+
+  it('is the last thing before the exit on the immediate way out', () => {
+    registerRecordingTeardown();
+
+    tearDownAndExit('server failed to start');
+
+    expect(events.slice(-3)).toEqual(['teardown:server failed to start', 'flush', 'exit:1']);
+    expect(mockFlushLogs).toHaveBeenCalledTimes(1);
   });
 });
 
