@@ -27,11 +27,14 @@ const pluginLogger = createPluginLogger('mcp-plugin');
 /**
  * Parse plugin configuration from tool config
  */
-function parseConfig(toolConfig: Record<string, unknown>): Partial<MCPPluginConfig> {
+function parseConfig(toolConfig: Record<string, unknown>): MCPPluginConfig {
   return {
     servers: typeof toolConfig.servers === 'string' ? toolConfig.servers : '[]',
-    discoveryTimeout:
-      typeof toolConfig.discoveryTimeout === 'number' ? toolConfig.discoveryTimeout : 30,
+    // Held to the range the manifest gives
+    discoveryTimeout: Math.max(
+      5,
+      Math.min(120, typeof toolConfig.discoveryTimeout === 'number' ? toolConfig.discoveryTimeout : 30)
+    ),
     autoReconnect: toolConfig.autoReconnect !== false,
     maxReconnectAttempts:
       typeof toolConfig.maxReconnectAttempts === 'number' ? toolConfig.maxReconnectAttempts : 3,
@@ -50,47 +53,55 @@ function hasValidConfiguration(toolConfig: Record<string, unknown>): boolean {
   return enabledServers.length > 0;
 }
 
-/**
- * Initialize the connection manager on first use
- *
- * Returns a promise that resolves to true if initialization succeeded
- */
-let initialized = false;
-let lastConfigHash = '';
+/** The configuration the connections were last set up from, or null before the first use. */
+let appliedConfig: string | null = null;
 
-function getConfigHash(config: Partial<MCPPluginConfig>): string {
-  return JSON.stringify(config.servers || '[]');
+/**
+ * The setup under way, if any. Everyone else waits for it, so a server is never
+ * connected twice. Wait with `while (setup) await setup.catch(...)` written out
+ * where it is needed: behind an async helper, two waiters would both see no
+ * setup and then both start one. A failure belongs to whoever started it.
+ */
+let setup: Promise<void> | null = null;
+
+/** Set the connections up from `config`. Call only while no other setup is under way. */
+function startSetup(config: MCPPluginConfig, serialized: string): Promise<void> {
+  setup = connectionManager
+    .initialize(config)
+    .then(() => {
+      appliedConfig = serialized;
+    })
+    .finally(() => {
+      setup = null;
+    });
+  return setup;
 }
 
-async function ensureInitialized(toolConfig: Record<string, unknown>): Promise<boolean> {
+/**
+ * Bring the connections in line with the configuration: set them up on first
+ * use or after any setting changed, otherwise retry the servers that are down.
+ */
+async function ensureInitialized(toolConfig: Record<string, unknown>): Promise<void> {
   const config = parseConfig(toolConfig);
-  const configHash = getConfigHash(config);
-
-  // If config changed, re-initialize
-  if (initialized && configHash !== lastConfigHash) {
-    pluginLogger.info('MCP config changed, re-initializing connections');
-    initialized = false;
-  }
-
-  if (initialized) return true;
-
-  // Don't initialize if no servers configured
-  if (!config.servers || config.servers === '[]') {
-    return false;
-  }
+  const serialized = JSON.stringify(config);
 
   try {
-    pluginLogger.debug('Initializing MCP plugin', { configHash });
-    await connectionManager.initialize(config);
-    initialized = true;
-    lastConfigHash = configHash;
+    while (setup) await setup.catch(() => undefined);
 
-    return true;
+    if (appliedConfig === serialized) {
+      await connectionManager.reconnectDisconnected();
+      return;
+    }
+
+    // Nothing to connect, and nothing to disconnect either
+    if (appliedConfig === null && config.servers === '[]') return;
+
+    pluginLogger.debug('Setting up MCP connections', { firstUse: appliedConfig === null });
+    await startSetup(config, serialized);
   } catch (error) {
     pluginLogger.error('Failed to initialize MCP plugin', {
       error: error instanceof Error ? error.message : String(error),
     });
-    return false;
   }
 }
 
@@ -123,7 +134,7 @@ export const plugin: ToolPlugin = {
    * @param config User configuration for this plugin
    */
   async getToolDefinitions(config: Record<string, unknown>): Promise<UniversalTool[]> {
-    // Ensure plugin is initialized before returning tools
+    // Set up on first use; retry servers that are down
     await ensureInitialized(config);
 
     const tools = connectionManager.getAllToolDefinitions();
@@ -150,7 +161,7 @@ export const plugin: ToolPlugin = {
     input: Record<string, unknown>,
     context: ToolExecutionContext
   ): Promise<ToolExecutionResult> {
-    // Ensure plugin is initialized
+    // Set up on first use; retry servers that are down
     await ensureInitialized(context.toolConfig);
 
     const result = await connectionManager.executeTool(toolName, input);
@@ -254,15 +265,15 @@ export const plugin: ToolPlugin = {
   /**
    * Handle configuration changes
    *
-   * Reconfigures server connections when user settings change.
+   * Reconfigures server connections when user settings change. A server that
+   * is down is tried again even if its own entry did not change.
    */
   async onConfigurationChange(config: Record<string, unknown>): Promise<void> {
     const parsedConfig = parseConfig(config);
 
     try {
-      await connectionManager.reconfigure(parsedConfig.servers || '[]');
-
-      // Update other settings
+      while (setup) await setup.catch(() => undefined);
+      await startSetup(parsedConfig, JSON.stringify(parsedConfig));
     } catch (error) {
       pluginLogger.error('Reconfiguration failed', {
         error: error instanceof Error ? error.message : String(error),
@@ -277,7 +288,7 @@ export const plugin: ToolPlugin = {
    * allowing the UI to display tools grouped by server.
    */
   async getToolHierarchy(config: Record<string, unknown>): Promise<ToolHierarchyInfo[]> {
-    // Ensure plugin is initialized before returning hierarchy
+    // Set up on first use; retry servers that are down
     await ensureInitialized(config);
     return connectionManager.getToolHierarchy();
   },
@@ -300,8 +311,12 @@ export const plugin: ToolPlugin = {
   async dispose(): Promise<void> {
     pluginLogger.debug('Disposing MCP plugin: closing server connections');
     await connectionManager.disconnectAll();
-    initialized = false;
-    lastConfigHash = '';
+    // A setup that was under way has just been cut off; close whatever it still opened
+    while (setup) {
+      await setup.catch(() => undefined);
+      await connectionManager.disconnectAll();
+    }
+    appliedConfig = null;
   },
 };
 

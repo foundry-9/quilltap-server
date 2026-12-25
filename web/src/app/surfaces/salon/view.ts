@@ -332,10 +332,18 @@ export class SalonView {
   /** Keep the terminal's tab in step with Terminal Mode, both ways: closing the tab hides the pane. */
   private keepTerminalTab(): void {
     let opened: string | null = null;
+    // Named only when the name or the tab changes: the workspace can learn of a
+    // rename before this view does (`keepChatTabTitles`), and the old name must
+    // not go back over it whenever any tab changes.
+    let named: { tabId: string; name: string } | null = null;
+    const terminalTitle = computed(() => {
+      const chat = this.session.chat();
+      return chat ? entityTabTitle('terminal', chat.title) : null;
+    });
     effect(() => {
       const active = !!this.terminal.activeTerminalSessionId() && this.terminal.terminalMode() !== 'normal';
       const tabs = this.workspace.tabs();
-      const title = this.session.chat()?.title;
+      const name = terminalTitle();
       untracked(() => {
         if (!active) {
           if (opened && tabs[opened]) this.workspace.closeTab(opened);
@@ -350,8 +358,9 @@ export class SalonView {
         // A tab the restored layout already holds is adopted where it is.
         opened ??=
           this.terminalTabId() ?? this.workspace.openTab('terminal', { chatId: this.chatId }, { parentTabId: this.tab.id });
-        const name = entityTabTitle('terminal', title);
-        if (name) this.workspace.setTabTitle(opened, name);
+        if (!name || (named?.tabId === opened && named.name === name)) return;
+        named = { tabId: opened, name };
+        this.workspace.setTabTitle(opened, name);
       });
     });
   }

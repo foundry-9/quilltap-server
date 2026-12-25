@@ -45,7 +45,7 @@ import { Icon } from '../../../ui/icon';
             </span>
           } @else {
             <span
-              class="qt-badge inline-flex items-center gap-0.5 text-xs opacity-60"
+              class="qt-badge inline-flex items-center gap-0.5 text-xs"
               title="Unverified - not cryptographically signed"
             >
               <qt-icon name="alert-triangle" class="w-3 h-3" />
@@ -54,7 +54,7 @@ import { Icon } from '../../../ui/icon';
           }
 
           @if (!theme().compatible) {
-            <span class="qt-badge inline-flex items-center gap-0.5 text-xs opacity-60" title="May not be compatible with this version">
+            <span class="qt-badge inline-flex items-center gap-0.5 text-xs" title="May not be compatible with this version">
               <qt-icon name="alert-circle" class="w-3 h-3" />
               Incompatible
             </span>

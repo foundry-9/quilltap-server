@@ -10,6 +10,7 @@ import { createMockCharacter, createMockChat } from '@/__tests__/unit/lib/fixtur
 import { getRepositories } from '@/lib/repositories/factory'
 import { applyContextCompression } from '@/lib/chat/context/compression'
 import { buildMessageContext } from '@/lib/services/chat-message/context-builder.service'
+import { buildSummaryContent, buildSummaryOpaqueContent } from '@/lib/services/librarian-notifications/writer'
 import { getCachedCompression } from '@/lib/services/chat-message/compression-cache.service'
 import { runPreContextPreCompute } from '@/lib/services/chat-message/pre-compute.service'
 
@@ -74,7 +75,7 @@ const emptyRepo = () => new Proxy({}, {
 })
 
 
-async function build(rows: object[], mara: object = {}, options: object = {}) {
+async function build(rows: object[], mara: object = {}, options: object = {}, chat: object = {}) {
   const character = createMockCharacter({ id: 'char-a', name: 'Mara' })
   const all = new Map<string, unknown>([
     ['char-a', character],
@@ -95,7 +96,7 @@ async function build(rows: object[], mara: object = {}, options: object = {}) {
   const participants = [seat(MARA, 'char-a', 'llm', mara), seat(OLIN, 'char-b', 'llm'), seat(PELL, 'char-u', 'user')]
   return buildMessageContext({
     repos, userId: 'u', character, characterParticipant: participants[0],
-    chat: createMockChat({ id: id(50), participants: participants as never, contextSummary: null, messageCount: rows.length }),
+    chat: createMockChat({ id: id(50), participants: participants as never, contextSummary: null, messageCount: rows.length, ...chat }),
     connectionProfile: { id: 'p', provider: 'OPENAI', modelName: 'gpt-4o', maxContext: 6000, parameters: { max_tokens: 1000 } },
     userCharacter: { name: 'Pell', description: '' }, isMultiCharacter: true, participantCharacters: all,
     roleplayTemplate: null, chatSettings: null, isContinueMode: true,
@@ -108,9 +109,9 @@ async function build(rows: object[], mara: object = {}, options: object = {}) {
 const textOf = (messages: ReadonlyArray<{ content: string }>) => messages.map(m => m.content).join('\n')
 
 /** The count and the scope the turn looks a stored summary up by. */
-async function lookedUpBy(rows: object[], mara: object = {}) {
+async function lookedUpBy(rows: object[], mara: object = {}, chat: object = {}) {
   await runPreContextPreCompute({
-    chatId: id(50), userId: 'u', chat: {}, character: { id: 'char-a', name: 'Mara' },
+    chatId: id(50), userId: 'u', chat, character: { id: 'char-a', name: 'Mara' },
     characterParticipant: seat(MARA, 'char-a', 'llm', mara), isMultiCharacter: true, isContinueMode: true, content: '',
     existingMessages: rows, compressionEnabled: true, bypassCompression: false, cheapLLMSelection: null,
     allProfiles: [], controller: { enqueue: jest.fn() }, encoder: new TextEncoder(),
@@ -182,5 +183,73 @@ describe('the pass made on the spot', () => {
     const given = textOf(jest.mocked(applyContextCompression).mock.calls[0][0])
     for (const line of [...BEFORE_JOINING, 'LATER-0']) expect(given).toContain(line)
     for (const hidden of HIDDEN) expect(given).not.toContain(hidden)
+  })
+})
+
+/**
+ * The Librarian posts the running summary to the whole room, after the join,
+ * so its own time says nothing of what it tells (#958). It is fold-newer than
+ * every anchored row here.
+ */
+describe('the running summary', () => {
+  const folded = [id(1), id(7), id(21), id(22), id(23)]
+  const precis = row(40, 'ASSISTANT', '', null, {
+    content: buildSummaryContent('PRECIS-OF-IT-ALL'), opaqueContent: buildSummaryOpaqueContent('PRECIS-OF-IT-ALL'),
+    systemSender: 'librarian', systemKind: 'summary', summaryAnchor: { compactionGeneration: 1 },
+  })
+  const rows = [...ROWS, precis, row(41, 'USER', 'AFTER-THE-FOLD', PELL)]
+  const roomy = {
+    contextCompressionSettings: null,
+    connectionProfile: { id: 'p', provider: 'OPENAI', modelName: 'gpt-4o', maxContext: 60000, parameters: { max_tokens: 1000 } },
+  }
+  const read = async (mara: object, anchors: string[] = folded, all: object[] = rows) => {
+    const built = await build(all, mara, roomy, { summaryAnchorMessageIds: anchors })
+    return { sent: textOf(built.formattedMessages), given: textOf(built.seatConversation.messages) }
+  }
+  const EARLIER = ['PRECIS-OF-IT-ALL', 'EARLY-1', 'EARLY-2']
+
+  it('is withheld from a newcomer, who keeps every folded line it heard', async () => {
+    const { sent, given } = await read(newcomer)
+    for (const text of [sent, given]) {
+      for (const earlier of EARLIER) expect(text).not.toContain(earlier)
+      for (const heard of ['LATER-0', 'LATER-1', 'LATER-2', 'LATER-9', 'AFTER-THE-FOLD']) expect(text).toContain(heard)
+    }
+  })
+
+  it('is withheld as well from one who joined after the fold', async () => {
+    const { sent } = await read({ hasHistoryAccess: false, createdAt: at(41) }, folded, [...ROWS, { ...precis, createdAt: at(42) }, { ...rows.at(-1)!, createdAt: at(43) }])
+    for (const earlier of [...EARLIER, 'LATER-9']) expect(sent).not.toContain(earlier)
+    expect(sent).toContain('AFTER-THE-FOLD')
+  })
+
+  it('is withheld from a seat that left and came back', async () => {
+    const moved = (n: number, toStatus: string) =>
+      row(n, 'ASSISTANT', `MARA-${toStatus}`, null, { systemSender: 'host', systemKind: 'status-change', hostEvent: { participantId: MARA, toStatus } })
+    const { sent } = await read(
+      { hasHistoryAccess: false },
+      folded,
+      [...ROWS.slice(0, 7), moved(8, 'removed'), moved(19, 'active'), ...ROWS.slice(7), ...rows.slice(-2)],
+    )
+    for (const earlier of EARLIER) expect(sent).not.toContain(earlier)
+    for (const heard of ['LATER-0', 'LATER-2', 'AFTER-THE-FOLD']) expect(sent).toContain(heard)
+  })
+
+  it('stands in for the folded lines for a seat that reads everything', async () => {
+    const { sent } = await read({})
+    expect(sent).toContain('PRECIS-OF-IT-ALL')
+    for (const folded of ['EARLY-1', 'EARLY-2', 'LATER-0', 'LATER-2']) expect(sent).not.toContain(folded)
+    expect(sent).toContain('LATER-3')
+  })
+
+  it('is given to a newcomer when it covers only what the newcomer heard', async () => {
+    const { sent } = await read(newcomer, [id(21), id(22), id(23)])
+    expect(sent).toContain('PRECIS-OF-IT-ALL')
+    expect(sent).not.toContain('LATER-0')
+  })
+
+  it('is counted the same way when a stored compression is looked up', async () => {
+    const chat = { summaryAnchorMessageIds: folded }
+    const { seatConversation } = await build(rows, newcomer, {}, chat)
+    expect(await lookedUpBy(rows, newcomer, chat)).toEqual({ count: seatConversation.messages.length, scope: seatConversation.scope })
   })
 })

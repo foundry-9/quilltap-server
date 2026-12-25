@@ -26,22 +26,13 @@ import { createHash } from 'crypto';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { openForReencode } from '@/lib/files/reencode-source';
 import { getErrorMessage } from '@/lib/error-utils';
+import { TRANSCODABLE_MIME_TYPES } from './stored-blob-path';
+
+// The names a blob is stored under live in a pure module the CLI bundles too;
+// server code keeps importing them from here.
+export { normaliseBlobRelativePath, possibleStoredBlobPaths } from './stored-blob-path';
 
 const logger = createServiceLogger('MountIndex:BlobTranscode');
-
-// MIME types that sharp can reliably decode and we want to transcode to WebP.
-// image/webp is deliberately absent — it is handled separately, because only
-// the LOSSLESS variant is worth re-encoding (see the module doc).
-const TRANSCODABLE_MIME_TYPES = new Set([
-  'image/png',
-  'image/jpeg',
-  'image/jpg',
-  'image/gif',
-  'image/heic',
-  'image/heif',
-  'image/tiff',
-  'image/avif',
-]);
 
 /**
  * Lossless WebP inputs at or above this many bytes are re-encoded to lossy
@@ -149,48 +140,4 @@ export async function transcodeToWebP(
       sha256: createHash('sha256').update(input).digest('hex'),
     };
   }
-}
-
-/**
- * Rewrite a blob's relativePath so the extension matches the storedMimeType.
- * Callers pass the user-chosen path (e.g. images/portrait.png); if we
- * transcode to WebP we rename the stored relativePath to images/portrait.webp
- * so Markdown references resolve predictably.
- */
-export function normaliseBlobRelativePath(
-  relativePath: string,
-  storedMimeType: string
-): string {
-  if (storedMimeType !== 'image/webp') return relativePath;
-  if (relativePath.toLowerCase().endsWith('.webp')) return relativePath;
-  const lastDot = relativePath.lastIndexOf('.');
-  if (lastDot === -1 || lastDot < relativePath.lastIndexOf('/')) {
-    return `${relativePath}.webp`;
-  }
-  return `${relativePath.slice(0, lastDot)}.webp`;
-}
-
-/**
- * Every path a blob handed over at `relativePath` with this MIME type may end
- * up stored under, without transcoding anything: the path as given, the
- * `.webp` rename, or both.
- *
- * A writer that must pass a gate on the stored path *before* the bytes reach
- * the pipeline (`doc_write_blob`) cannot know which it will be: a bitmap is
- * renamed when the transcode succeeds and kept under its own name when sharp
- * cannot decode it (or the path is a theme draft's). Such a writer checks
- * every path returned here, and the pipeline remains the only transcoder.
- *
- * - not an image the pipeline converts: the path as given;
- * - exactly `image/webp`: always the `.webp` name (`normaliseBlobRelativePath`
- *   renames on the stored type, converted or not);
- * - a convertible bitmap (or a WebP type spelled with parameters or capitals):
- *   both.
- */
-export function possibleStoredBlobPaths(relativePath: string, mimeType: string): string[] {
-  const mime = mimeType.trim().toLowerCase().split(';')[0];
-  if (mime !== 'image/webp' && !TRANSCODABLE_MIME_TYPES.has(mime)) return [relativePath];
-  const renamed = normaliseBlobRelativePath(relativePath, 'image/webp');
-  if (mimeType === 'image/webp' || renamed === relativePath) return [renamed];
-  return [renamed, relativePath];
 }

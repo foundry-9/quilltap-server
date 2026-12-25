@@ -33,7 +33,7 @@ function isDone(key: string, current: string | null): boolean {
       @for (row of rows(); track row.key) {
         <div
           class="flex items-center gap-3 py-2 px-3 rounded-md transition-colors"
-          [class]="row.active ? 'qt-bg-primary/10' : row.done ? 'opacity-60' : 'opacity-40'"
+          [class]="row.active ? 'qt-bg-primary/10' : ''"
         >
           <div class="w-6 h-6 flex-shrink-0 flex items-center justify-center">
             @if (row.active) {

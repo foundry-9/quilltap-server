@@ -67,8 +67,7 @@ const NO_PROFILES: DesignProfile[] = [];
     <qt-modal
       title="Import from Instructions"
       maxWidth="wide"
-      [dirty]="false"
-      [closeOnClickOutside]="false"
+      [dirty]="dirty()"
       [closeOnEscape]="!running() && !importing()"
       [busy]="importing()"
       bodyClass="qt-dialog-body-default space-y-4 flex-1 overflow-y-auto"
@@ -334,6 +333,8 @@ export class ImportFromInstructionsModal {
 
   protected readonly review = signal<DesignReview | null>(null);
   protected readonly revision = signal('');
+  /** A brief is written, or a design is waiting to be used. */
+  protected readonly dirty = computed(() => this.instructions().trim() !== '' || this.review() !== null);
   protected readonly running = computed(() => this.runner.phase() === 'running');
   protected readonly view = computed(() => (this.running() ? 'running' : this.review() ? 'review' : 'inputs'));
   protected readonly runError = computed(() => (this.runner.phase() === 'error' ? this.runner.error() : null));

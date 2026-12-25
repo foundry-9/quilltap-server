@@ -55,16 +55,16 @@ export async function GET(
       return errorResponse('Invalid font path', 400);
     }
 
-    // First segment is "bundle:<themeId>" (URL encoding may split it), rest is the font path
+    // First segment is "bundle:<themeId>", rest is the font path. The router has
+    // already percent-decoded each segment. "bundle/<themeId>/…" is also accepted.
     let pluginName: string;
     let fontPathSegments: string[];
 
-    // Handle "bundle:" prefix - URL encoding may split it across segments
     if (pathSegments[0] === 'bundle' && pathSegments.length >= 3) {
       pluginName = `bundle:${pathSegments[1]}`;
       fontPathSegments = pathSegments.slice(2);
-    } else if (pathSegments[0].startsWith('bundle:') || pathSegments[0].startsWith('bundle%3A')) {
-      pluginName = decodeURIComponent(pathSegments[0]);
+    } else if (pathSegments[0].startsWith('bundle:')) {
+      pluginName = pathSegments[0];
       fontPathSegments = pathSegments.slice(1);
     } else {
       logger.debug('Theme font request outside a bundle', { context: 'GET /api/themes/fonts', first: pathSegments[0] });

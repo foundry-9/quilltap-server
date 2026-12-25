@@ -40,36 +40,51 @@ export const COMMON_THUMBNAIL_SIZES = [120, 150, 300];
 export const THUMBNAIL_KEY_PREFIX = '_thumbnails';
 
 /**
+ * The part of a content's sha256 a thumbnail key carries (its first 16 hex
+ * digits), or null when there is no usable hash. The one place it is cut, so
+ * the key builder and the orphan sweep agree.
+ */
+export function thumbnailContentHash(sha256: string | null | undefined): string | null {
+  return /^[0-9a-f]{16}/.exec(sha256?.toLowerCase() ?? '')?.[0] ?? null;
+}
+
+/**
  * Build the canonical storage key for a cached thumbnail.
  *
- * Format: `_thumbnails/{id}_{size}.webp`, where `id` is the id the thumbnail
- * was cached under: a stored file's link id.
+ * Format: `_thumbnails/{id}_{size}_{hash}.webp`, where `id` is a stored file's
+ * link id and `hash` is {@link thumbnailContentHash} of its bytes. A link's
+ * bytes can change in place (an overwriting upload, a sync, an edit on disk),
+ * so the hash is what keeps an old picture's thumbnail from being served for
+ * the new one. Null without a usable hash: such a thumbnail is not cached.
  *
  * This MUST be the single source of truth for thumbnail cache keys.
  * Both cache reads and cache writes must use this function.
  *
  * @param id - The stored file's link id
  * @param size - Thumbnail size in pixels
+ * @param sha256 - The sha256 of the bytes the thumbnail is made from
  */
-export function buildThumbnailStorageKey(id: string, size: number): string {
-  return `${THUMBNAIL_KEY_PREFIX}/${id}_${size}.webp`;
+export function buildThumbnailStorageKey(id: string, size: number, sha256: string): string | null {
+  const hash = thumbnailContentHash(sha256);
+  return hash ? `${THUMBNAIL_KEY_PREFIX}/${id}_${size}_${hash}.webp` : null;
 }
 
 /**
- * Inverse of {@link buildThumbnailStorageKey}: pull the link id back out of a
- * thumbnail storage key. Returns null for anything that doesn't match the
- * canonical `_thumbnails/{uuid}_{size}.webp` shape, so the orphan sweep can skip
- * (rather than blindly delete) unexpected entries. The UUID carries hyphens but
- * never underscores, so the last underscore reliably separates it from the size.
+ * Inverse of {@link buildThumbnailStorageKey}: pull the link id, size and
+ * content hash back out of a thumbnail storage key. A key written before 5.0.1
+ * (`_thumbnails/{uuid}_{size}.webp`) carries no hash and answers
+ * `contentHash: null`; nothing reads those any more, and the sweep clears them.
+ * Returns null for anything of neither shape, so the orphan sweep can skip
+ * (rather than blindly delete) unexpected entries.
  */
 export function parseThumbnailStorageKey(
   storageKey: string,
-): { linkId: string; size: number } | null {
-  const match = /^_thumbnails\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})_(\d+)\.webp$/.exec(
+): { linkId: string; size: number; contentHash: string | null } | null {
+  const match = /^_thumbnails\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})_(\d+)(?:_([0-9a-f]{16}))?\.webp$/.exec(
     storageKey,
   );
   if (!match) return null;
-  return { linkId: match[1], size: Number(match[2]) };
+  return { linkId: match[1], size: Number(match[2]), contentHash: match[3] ?? null };
 }
 
 // ============================================================================
@@ -95,11 +110,14 @@ export interface ThumbnailResult {
 }
 
 /**
- * What a thumbnail is made from: the id it is cached under (the stored
- * file's link id), and how to read the full-size bytes on a cache miss.
+ * What a thumbnail is made from: the stored file's link id and the sha256 of
+ * its bytes, which together it is cached under, and how to read the full-size
+ * bytes on a cache miss.
  */
 export interface ThumbnailSource {
   id: string;
+  /** Empty when unknown: the thumbnail is then made afresh and not cached. */
+  sha256: string;
   read(): Promise<Buffer>;
 }
 
@@ -107,12 +125,13 @@ export interface ThumbnailSource {
  * Generate a thumbnail, using cache when available.
  *
  * 1. Checks if a cached thumbnail exists at the canonical storage key
- *    (`_thumbnails/<id>_<size>.webp`)
+ *    (`_thumbnails/<id>_<size>_<hash>.webp`), so a file whose bytes changed
+ *    under the same id is a cache miss
  * 2. If cached, returns it immediately
  * 3. If not, reads the original, generates a thumbnail via Sharp,
  *    caches it at the canonical key, and returns it
  *
- * @param source - The id to cache under and the original's reader
+ * @param source - The id and content hash to cache under and the original's reader
  * @param size - Desired thumbnail size in pixels (width & height, cover fit)
  * @returns The thumbnail buffer and cache status
  * @throws If the original cannot be read or Sharp processing fails
@@ -122,10 +141,10 @@ export async function generateThumbnail(
   size: number = DEFAULT_THUMBNAIL_SIZE
 ): Promise<ThumbnailResult> {
   const clampedSize = Math.min(size, MAX_THUMBNAIL_SIZE);
-  const thumbnailKey = buildThumbnailStorageKey(source.id, clampedSize);
+  const thumbnailKey = buildThumbnailStorageKey(source.id, clampedSize, source.sha256);
 
   // Check cache
-  const cached = await fileStorageManager.readRaw(thumbnailKey);
+  const cached = thumbnailKey ? await fileStorageManager.readRaw(thumbnailKey) : null;
   if (cached) {
     logger.debug('Thumbnail served from cache', { id: source.id, size: clampedSize });
     return { buffer: cached, fromCache: true };
@@ -144,18 +163,20 @@ export async function generateThumbnail(
     .toBuffer();
 
   // Cache the thumbnail at the canonical key (fire-and-forget)
-  fileStorageManager.uploadRaw({
-    storageKey: thumbnailKey,
-    content: thumbnailBuffer,
-    contentType: 'image/webp',
-  }).catch((cacheError) => {
-    logger.warn('Failed to cache thumbnail', {
-      id: source.id,
-      error: getErrorMessage(cacheError),
+  if (thumbnailKey) {
+    fileStorageManager.uploadRaw({
+      storageKey: thumbnailKey,
+      content: thumbnailBuffer,
+      contentType: 'image/webp',
+    }).catch((cacheError) => {
+      logger.warn('Failed to cache thumbnail', {
+        id: source.id,
+        error: getErrorMessage(cacheError),
+      });
     });
-  });
+  }
 
-  logger.debug('Thumbnail generated', { id: source.id, size: clampedSize });
+  logger.debug('Thumbnail generated', { id: source.id, size: clampedSize, thumbnailKey });
   return { buffer: thumbnailBuffer, fromCache: false };
 }
 
@@ -164,15 +185,21 @@ export async function generateThumbnail(
 // ============================================================================
 
 /**
- * Delete a stored file's cached thumbnails, by its link id, across all common
- * sizes.
+ * Delete a stored file's cached thumbnails, by its link id and the sha256 of
+ * its bytes, across all common sizes. Thumbnails left from bytes the link held
+ * earlier are not looked for (that would list the whole cache on every
+ * delete); the daily sweep takes them.
  *
  * Called during file deletion to clean up thumbnail cache entries. A size
  * never cached is no failure; a real failure is logged and does not throw.
  */
-export async function cleanupThumbnails(linkId: string): Promise<void> {
+export async function cleanupThumbnails(linkId: string, sha256: string): Promise<void> {
   for (const size of COMMON_THUMBNAIL_SIZES) {
-    const key = buildThumbnailStorageKey(linkId, size);
+    const key = buildThumbnailStorageKey(linkId, size, sha256);
+    if (!key) {
+      logger.debug('No content hash, so no cached thumbnails to clean up', { linkId });
+      return;
+    }
     try {
       await fileStorageManager.deleteRaw(key);
     } catch (error) {

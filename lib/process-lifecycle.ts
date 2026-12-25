@@ -20,7 +20,9 @@
  *      connection, release the lock: `lib/startup/startup-teardown.ts`); the
  *      SQLite backend replaces it when it connects. It runs once and never
  *      throws.
- *   3. **Exit.** Code 0 when every drain finished in time, 1 otherwise.
+ *   3. **Flush and exit.** The lines still queued for the log files are
+ *      written synchronously ({@link exitProcess}), then the process exits:
+ *      code 0 when every drain finished in time, 1 otherwise.
  *
  * A server that cannot have its port leaves the same way, with code 1
  * (`server/main.ts`).
@@ -41,15 +43,17 @@
  * The forked job child never installs these handlers: the parent tells it when
  * to stop, over IPC.
  *
- * Light on purpose — it imports only the logger — because `server/main.ts` imports
- * it and holds that copy for the life of the process, while the development
- * server re-runs a changed module for everyone else: two instances in one
- * process, so every piece of state lives on `globalThis`.
+ * Light on purpose — it imports only the logger and its file transport —
+ * because `server/main.ts` imports it and holds that copy for the life of the
+ * process, while the development server re-runs a changed module for everyone
+ * else: two instances in one process, so every piece of state lives on
+ * `globalThis`.
  *
  * @module process-lifecycle
  */
 
 import { logger } from '@/lib/logger';
+import { flushFileTransportsSync } from '@/lib/logging/transports/file';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isJobChild } from '@/lib/process/runtime';
 
@@ -228,6 +232,17 @@ async function runDrains(timeoutMs: number): Promise<boolean> {
 }
 
 /**
+ * The last step of every way out. The file log appends asynchronously, so
+ * whatever was logged in this turn (the reason for a fatal exit, above all) is
+ * lost unless it is written before `process.exit` (#943). Log nothing between
+ * the two. Synchronous, so nothing else runs in a process that must stop.
+ */
+function exitProcess(code: number): void {
+  flushFileTransportsSync();
+  process.exit(code);
+}
+
+/**
  * The graceful way out: drain, tear down, exit. What a stop signal runs.
  * A second call while the first is draining forces the exit at once, except:
  *
@@ -263,7 +278,7 @@ export async function shutDownGracefully(reason: string, { exitCode = 0 }: { exi
   runProcessTeardown(reason);
   const code = drained ? exitCode : 1;
   log.debug('Exiting after shutdown', { reason, exitCode: code });
-  process.exit(code);
+  exitProcess(code);
 }
 
 /**
@@ -275,7 +290,7 @@ export async function shutDownGracefully(reason: string, { exitCode = 0 }: { exi
 export function tearDownAndExit(reason: string): void {
   log.debug('Tearing down and exiting at once', { reason, exitCode: 1 });
   runProcessTeardown(reason);
-  process.exit(1);
+  exitProcess(1);
 }
 
 // ============================================================================

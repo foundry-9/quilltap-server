@@ -7,7 +7,7 @@ import {
   exportSTCharacter,
   STCharacterV2,
 } from '@/lib/sillytavern/character'
-import { importSTChat, exportSTChat, exportSTChatAsJSONL } from '@/lib/sillytavern/chat'
+import { chosenSwipeIndex, importSTChat, exportSTChat, exportSTChatAsJSONL } from '@/lib/sillytavern/chat'
 import { parseSTFile } from '@/lib/sillytavern/multi-char-parser'
 
 describe('SillyTavern Character Import/Export', () => {
@@ -233,6 +233,32 @@ describe('SillyTavern Chat Import/Export', () => {
       )
       expect(swipeMessages.length).toBeGreaterThan(0)
     })
+
+    // The highest swipeIndex is the variant that stands (#912).
+    it.each([
+      ['the first swipe', 0, 'One.', ['Two.', 'Three.', 'One.']],
+      ['a middle swipe', 1, 'Two.', ['One.', 'Three.', 'Two.']],
+      ['the last swipe', 2, 'Three.', ['One.', 'Two.', 'Three.']],
+      ['no swipe_id, by the text shown', undefined, 'Two.', ['One.', 'Three.', 'Two.']],
+      ['a swipe_id out of range, by the text shown', 7, 'One.', ['Two.', 'Three.', 'One.']],
+      ['nothing that matches, the last swipe', -1, 'Other.', ['One.', 'Two.', 'Three.']],
+    ])('gives the chosen swipe the highest index: %s', (_label, swipeId, mes, expected) => {
+      const result = importSTChat(
+        {
+          messages: [
+            { name: 'Ada', is_user: false, is_name: true, send_date: 1, mes, swipes: ['One.', 'Two.', 'Three.'], swipe_id: swipeId },
+          ],
+        },
+        'char-789',
+      )
+      const byIndex = [...result.messages].sort((a: any, b: any) => a.swipeIndex - b.swipeIndex)
+      expect(byIndex.map((m: any) => m.swipeIndex)).toEqual([0, 1, 2])
+      expect(byIndex.map((m: any) => m.content)).toEqual(expected)
+    })
+
+    it('does not choose a swipe the file left empty', () => {
+      expect(chosenSwipeIndex({ mes: 'Two.', swipes: [null as unknown as string, 'Two.', 'Three.'], swipe_id: 0 })).toBe(1)
+    })
   })
 
   describe('exportSTChat', () => {
@@ -255,6 +281,54 @@ describe('SillyTavern Chat Import/Export', () => {
         expect(messageWithSwipes.swipes).toBeDefined()
         expect(messageWithSwipes.swipes!.length).toBeGreaterThan(1)
       }
+    })
+
+    describe('a regenerated reply (#912)', () => {
+      const variant = (id: string, swipeIndex: number, content: string, reasoningContent: string) => ({
+        id,
+        role: 'ASSISTANT',
+        content,
+        swipeGroupId: 'group-1',
+        swipeIndex,
+        createdAt: new Date(1000 * (swipeIndex + 1)),
+        rawResponse: null,
+        reasoningContent,
+      })
+      const older = variant('v-old', 0, 'Rejected.', 'Old thought.')
+      const newer = variant('v-new', 1, 'Kept.', 'New thought.')
+
+      it.each([
+        ['oldest first', [older, newer]],
+        ['newest first', [newer, older]],
+      ])('is written once, with the newest variant chosen, stored %s', (_label, stored) => {
+        const after = { ...older, id: 'after', swipeGroupId: null, swipeIndex: null, content: 'Next.' }
+        const result = exportSTChat(mockInternalChat, [...stored, after], 'Character', 'User')
+
+        expect(result.messages.map((m) => m.mes)).toEqual(['Kept.', 'Next.'])
+        expect(result.messages[0]).toMatchObject({
+          swipes: ['Rejected.', 'Kept.'],
+          swipe_id: 1,
+          send_date: 2000,
+          extra: { reasoning: 'New thought.' },
+        })
+        expect(result.messages[0].swipe_info!.map((i) => i.send_date)).toEqual([1000, 2000])
+      })
+
+      it('keeps the standing text through an import and an export', () => {
+        const imported = importSTChat(
+          {
+            messages: [
+              { name: 'Ada', is_user: false, is_name: true, send_date: 1, mes: 'One.', swipes: ['One.', 'Two.', 'Three.'], swipe_id: 0 },
+            ],
+          },
+          'char-789',
+        )
+        const stored = imported.messages.map((m: any, i: number) => ({ ...m, id: `m-${i}` }))
+        const result = exportSTChat(mockInternalChat, stored, 'Ada', 'User')
+
+        expect(result.messages).toHaveLength(1)
+        expect(result.messages[0]).toMatchObject({ mes: 'One.', swipes: ['Two.', 'Three.', 'One.'], swipe_id: 2 })
+      })
     })
 
     it('should not include system messages', () => {

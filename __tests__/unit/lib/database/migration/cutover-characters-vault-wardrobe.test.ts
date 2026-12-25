@@ -63,6 +63,7 @@ jest.mock('../../../../../lib/repositories/factory', () => ({
   getRepositories: () => ({
     docMountPoints: { findById: async (id: string) => ({ id }) },
     docMountFileLinks: {
+      findByMountPointAndPath: async (_mountPointId: string, p: string) => (store.has(p) ? { relativePath: p } : null),
       findByMountPointId: async () => [
         ...REQUIRED.map((p) => ({ relativePath: p, fileId: p })),
         ...[...store.keys()].map((p) => ({ relativePath: p, fileId: p })),

@@ -236,6 +236,36 @@ describe('CharacterOptimizerModal', () => {
     expect(partly.toasts()).toEqual([expect.stringContaining('The refinement broke off')]);
   });
 
+  const CUT_OFF = [{ label: 'System prompt: Default', error: 'The model ran out of room.' }];
+
+  it('does not call a run finished when some passes failed and none proposed anything (#916)', async () => {
+    const bed = await open({ [STREAM]: streamed({ type: 'done', suggestions: [], failedPasses: CUT_OFF }) });
+    type(amending(), 'Soften her temper.');
+    await bed.press('Commence Refinement');
+    await bed.until(() => expect(words()).toContain('System prompt: Default: The model ran out of room.'));
+    expect(words()).not.toContain('splendidly rendered');
+    await bed.press('Back');
+    expect(amending().value).toBe('Soften her temper.');
+  });
+
+  it('reviews what the other passes proposed, and names the ones that failed (#916)', async () => {
+    const bed = await open({ [STREAM]: streamed({ type: 'done', suggestions: TWO, failedPasses: CUT_OFF }) });
+    await bed.review();
+    expect(bed.toasts()).toEqual([expect.stringContaining('System prompt: Default')]);
+    // The toast goes; the reason stays with the review.
+    expect(words()).toContain('System prompt: Default: The model ran out of room.');
+  });
+
+  it('lists the failed passes beside a dossier (#916)', async () => {
+    const bed = await open({
+      [STREAM]: streamed({ type: 'done', suggestions: TWO, suggestionsFilePath: 'Suggestions/refinement-1.md', failedPasses: CUT_OFF }),
+    });
+    tick('Save as suggestions in the vault').click();
+    await bed.press('Commence Refinement');
+    await bed.until(() => expect(words()).toContain('Suggestions Inscribed'));
+    expect(words()).toContain('System prompt: Default: The model ran out of room.');
+  });
+
   it('gives the instructions back when a run fails', async () => {
     const bed = await open({ [STREAM]: () => jsonResponse({ error: 'The model is out.' }, 502) });
     type(amending(), 'Soften her temper.');

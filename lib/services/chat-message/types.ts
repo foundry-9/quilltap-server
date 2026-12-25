@@ -187,6 +187,14 @@ export interface ToolMessage {
    * legacy rows, in which case the renderer falls back to array order.
    */
   seq?: number
+  /**
+   * The pictures this one call made or attached. Its saved row carries these,
+   * and only these, as attachments, and each picture is filed under that row.
+   * Absent when the call brought none. `saveToolMessages` has no other way to
+   * tell whose a picture is, so whoever builds a picture call's message must
+   * set it.
+   */
+  imageIds?: string[]
   metadata?: {
     provider?: string
     model?: string

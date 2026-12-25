@@ -10,6 +10,7 @@ import { providerRegistry } from '@/lib/plugins/provider-registry'
 import { toolRegistry } from '@/lib/plugins/tool-registry'
 import { loadSavedToolConfigs } from '@/lib/plugins/tool-configs'
 import { getRepositories } from '@/lib/repositories/factory'
+import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names'
 import type { ToolExecutionContext as PluginToolContext } from '@quilltap/plugin-sdk'
 import type { MessageEvent } from '@/lib/schemas/types'
 import {
@@ -968,26 +969,18 @@ async function runToolCall(
 
     // Handle upsert_annotation (Scriptorium)
     if (toolCall.name === 'upsert_annotation') {
-      // Resolve character name from calling participant
-      let characterName = 'Unknown';
-      if (context.callingParticipantId) {
-        const repos = getRepositories();
-        const chat = await repos.chats.findById(chatId);
-        if (chat) {
-          const participant = chat.participants.find(p => p.id === context.callingParticipantId);
-          if (participant?.characterId) {
-            const character = await repos.characters.findById(participant.characterId);
-            if (character) {
-              characterName = character.name;
-            }
-          }
-        }
-      }
+      // A new note is signed with the name its seat goes by now: other
+      // characters read it, so a disguised writer signs as the disguise.
+      const seatId = context.callingParticipantId;
+      const chat = seatId ? await getRepositories().chats.findById(chatId) : null;
+      const names = chat ? await loadSpeakerNames(chat) : null;
+      const seatName = names ? nameInForce(names, seatId) : undefined;
 
       const annotationContext: UpsertAnnotationToolContext = {
         userId,
         chatId,
-        characterName,
+        characterName: seatName ?? 'Unknown',
+        ...(seatId && names && seatName ? { seat: { participantId: seatId, names } } : {}),
       };
 
       const result = await executeUpsertAnnotationTool(toolCall.arguments, annotationContext);

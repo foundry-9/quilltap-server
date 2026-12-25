@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const {
   printDefaultInstanceHint,
   loadDbKey,
+  openMainDb,
   openMountIndexDb,
   findStore,
   cliCore,
@@ -114,7 +115,7 @@ async function openDb(flags) {
   const pepper = await loadDbKey(dataDir, passphrase);
   const db = openMountIndexDb(dataDir, pepper, { readonly: true });
   assertDocsSchema(db, dataDir);
-  return { db, dataDir };
+  return { db, dataDir, pepper };
 }
 
 // Every docs subcommand assumes the post-link-table mount-index schema
@@ -1652,24 +1653,35 @@ async function handleWrite(flags, positional) {
   const data = await readWriteSource(filename, flags.content);
   const sourceSha = sha256OfBuffer(data);
 
-  const { db } = await openDb(flags);
+  const { db, dataDir, pepper } = await openDb(flags);
   let mount;
-  let target = null;
+  let planned = null;
   try {
     mount = requireMount(db, mountSpec);
-    if (wantsGuard(flags)) target = previewPath(db, mount, relativePath);
+    if (wantsGuard(flags)) planned = previewWrite(db, { dataDir, pepper }, mount, relativePath, flags);
   } finally {
     db.close();
   }
 
-  if (target) {
-    const preview = { action: 'write', target, sourceBytes: data.length, sourceSha256: sourceSha, force: Boolean(force) };
-    const line = target.kind === 'file'
-      ? (force
-        ? `Would overwrite ${describeTarget(target)} with ${formatBytes(data.length)}.`
-        : `${describeTarget(target)} exists; without --force the write would be refused.`)
-      : `Would write ${target.store}:${target.path} (${formatBytes(data.length)}).`;
-    if (!(await confirmPreview(flags, preview, [line]))) return flags.ctx.dryRun(preview);
+  if (planned) {
+    const { target, requestedPath, refused, inTheWay, nameIsCertain } = planned;
+    const preview = {
+      action: 'write',
+      target,
+      ...(requestedPath ? { requestedPath } : {}),
+      sourceBytes: data.length,
+      sourceSha256: sourceSha,
+      force: Boolean(force),
+      refused,
+    };
+    const lines = [];
+    if (requestedPath) {
+      lines.push(`${requestedPath} would be stored as ${target.path}${nameIsCertain ? '' : ' (if the server can convert the picture; otherwise it keeps its name)'}.`);
+    }
+    if (refused) lines.push(`${describeTarget(inTheWay)} exists; without --force the write would be refused.`);
+    else if (target.kind === 'file') lines.push(`Would overwrite ${describeTarget(target)} with ${formatBytes(data.length)}.`);
+    else lines.push(`Would write ${target.store}:${target.path} (${formatBytes(data.length)}).`);
+    if (!(await confirmPreview(flags, preview, lines))) return flags.ctx.dryRun(preview);
   }
 
   // --base64 uses the item-route PUT, which reports the stored path as
@@ -1726,6 +1738,61 @@ function previewPath(db, mount, relativePath) {
     return { ...base, kind: 'folder', files, folders };
   }
   return { ...base, kind: 'none' };
+}
+
+/**
+ * The paths a store may keep a file under when it is written to
+ * `relativePath`, the likely one first: the server's own naming rule, from the
+ * core bundle. A folder keeps the name given. A database-backed store keeps a
+ * picture as WebP under a `.webp` name, or under its own name when the server
+ * cannot convert it, which cannot be told from here. A theme draft (`Themes/`
+ * in Quilltap General) keeps its originals.
+ */
+function possibleStoredPaths(instance, mount, relativePath) {
+  if (mount.mountType !== 'database') return [relativePath];
+  const { isUnderThemeDraftsFolder, mimeForExtension, possibleStoredBlobPaths } = cliCore();
+  const paths = possibleStoredBlobPaths(relativePath, mimeForExtension(relativePath));
+  if (paths[0] !== relativePath && isUnderThemeDraftsFolder(relativePath) && isGeneralStore(instance, mount.id)) {
+    return [relativePath];
+  }
+  return paths;
+}
+
+/** Whether a store is Quilltap General, by the instance's own settings. */
+function isGeneralStore({ dataDir, pepper }, mountId) {
+  const mainDb = openMainDb(dataDir, pepper, { readonly: true });
+  try {
+    const row = mainDb.prepare(`SELECT "value" FROM "instance_settings" WHERE "key" = 'generalMountPointId'`).get();
+    return Boolean(row) && row.value === mountId;
+  } finally {
+    mainDb.close();
+  }
+}
+
+/**
+ * What a `write` would do, offline: `target` (previewPath's answer at the path
+ * the file would be stored under), `requestedPath` when that is another name
+ * than the one asked for, and `refused`, whether the server would turn the
+ * write down for a file already there (`inTheWay`). Without --base64 the
+ * server also refuses a file at the path asked for.
+ */
+function previewWrite(db, instance, mount, relativePath, flags) {
+  const asked = normalizeLsPath(relativePath);
+  const paths = possibleStoredPaths(instance, mount, asked);
+  const target = previewPath(db, mount, paths[0]);
+  const renamed = target.path !== asked;
+  let inTheWay = null;
+  if (!flags.force) {
+    const looked = renamed && !flags.base64 ? [target, previewPath(db, mount, asked)] : [target];
+    inTheWay = looked.find((t) => t.kind === 'file') || null;
+  }
+  return {
+    target,
+    requestedPath: renamed ? asked : null,
+    refused: Boolean(inTheWay),
+    inTheWay,
+    nameIsCertain: paths.length === 1,
+  };
 }
 
 /** `Notes:today.md (1.2 KB)`, for a preview line. */

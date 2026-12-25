@@ -68,6 +68,7 @@ export const inventoryItemImages = createItemImages<InventoryRecord, ResolvedInv
   noProfileMessage: 'No image profile is configured. Set one in Settings → Images before generating pictures of objects.',
   errorNames: { noProfile: 'NoInventoryImageProfileError', generation: 'InventoryImageGenerationError' },
   parentOf: (item) => item.parentId,
+  inheritPicture: (location, itemId) => location.update(itemId, {}, ['imageFileId']),
   resolveLocation: (scope, containerId, repos) => resolveInventoryLocation(scope, containerId, repos),
   find: (location, itemId) => location.findItem(itemId),
   resolveItem: async (repos, location, record) => (await loadPoolForLocation(repos, location)).resolve(record),

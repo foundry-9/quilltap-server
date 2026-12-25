@@ -16,6 +16,7 @@ import {
   resolveProfileTimeoutMs,
   resolveRequestTimeoutMs,
 } from '@quilltap/plugin-sdk/runtime';
+import { listInstalledModels } from './model-catalog';
 import { ThinkTagStreamParser, extractThinkBlocks } from './think-parser';
 import {
   applyOllamaProfileParameters,
@@ -33,6 +34,21 @@ const logger = createPluginLogger('qtap-plugin-ollama');
  */
 function isThinkRejection(errorText: string): boolean {
   return /think/i.test(errorText);
+}
+
+/**
+ * The finish reason of a reply, in the OpenAI words the host reads. Ollama
+ * says why it stopped in `done_reason`; `length` means the reply reached its
+ * output limit, and it wins over a tool call because the host must not run
+ * calls from a reply that was cut off.
+ */
+export function ollamaFinishReason(
+  data: { done?: unknown; done_reason?: unknown },
+  hasToolCalls: boolean
+): 'length' | 'tool_calls' | 'stop' {
+  if (data.done_reason === 'length') return 'length';
+  if (hasToolCalls) return 'tool_calls';
+  return data.done ? 'stop' : 'length';
 }
 
 /**
@@ -267,9 +283,18 @@ export class OllamaProvider implements TextProvider {
           inlineChars: inlineReasoning.length,
         });
       }
+      const hasToolCalls = Array.isArray(data.message?.tool_calls) && data.message.tool_calls.length > 0;
+      const finishReason = ollamaFinishReason(data, hasToolCalls);
+      logger.debug('Ollama response finished', {
+        context: 'OllamaProvider.sendMessage',
+        model: params.model,
+        finishReason,
+        doneReason: data.done_reason,
+        hasToolCalls,
+      });
       return {
         content,
-        finishReason: data.done ? 'stop' : 'length',
+        finishReason,
         usage: {
           promptTokens: data.prompt_eval_count ?? 0,
           completionTokens: data.eval_count ?? 0,
@@ -464,8 +489,18 @@ export class OllamaProvider implements TextProvider {
 
                 // Build rawResponse object in OpenAI format for tool detection
                 // This allows the tool-executor to parse tool calls
+                const finishReason = ollamaFinishReason(data, toolCalls.length > 0);
+                logger.debug('Ollama stream finished', {
+                  context: 'OllamaProvider.streamMessage',
+                  model: lastModel,
+                  finishReason,
+                  doneReason: data.done_reason,
+                  toolCallCount: toolCalls.length,
+                });
                 const rawResponse: any = {
                   model: lastModel,
+                  // Where the host's finish-reason reader looks.
+                  choices: [{ finish_reason: finishReason }],
                   message: {
                     role: 'assistant',
                     content: totalContent,
@@ -574,25 +609,10 @@ export class OllamaProvider implements TextProvider {
     }
   }
 
+  /** The installed models that can chat; an embedding-only model is left out (#992). */
   async getAvailableModels(apiKey: string): Promise<string[]> {
     try {
-      const response = await fetch(`${this.baseUrl}/api/tags`, {
-        method: 'GET',
-        headers: {
-          'User-Agent': getQuilltapUserAgent(),
-        },
-        signal: callSignal('modelList'),
-      });
-
-      if (!response.ok) {
-        logger.error('Failed to fetch Ollama models', { context: 'OllamaProvider.getAvailableModels', status: response.status });
-        throw new Error(`Failed to fetch models: ${response.status}`);
-      }
-
-      const data = await response.json();
-      const models = data.models?.map((m: any) => m.name) ?? [];
-      logger.debug('Listed Ollama models', { context: 'OllamaProvider.getAvailableModels', baseUrl: this.baseUrl, count: models.length });
-      return models;
+      return await listInstalledModels(this.baseUrl, 'chat');
     } catch (error) {
       logger.error('Failed to fetch Ollama models', { context: 'OllamaProvider.getAvailableModels', baseUrl: this.baseUrl }, error instanceof Error ? error : undefined);
       return [];

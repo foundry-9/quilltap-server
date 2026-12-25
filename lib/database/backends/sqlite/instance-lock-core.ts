@@ -61,6 +61,13 @@ export interface LockFileContent {
    * Absent in locks written by older versions and by the CLI's own claims.
    */
   port?: number;
+  /**
+   * The address the server is bound to, as `resolveBindAddress` decided it
+   * (`127.0.0.1`, `0.0.0.0`, `192.168.1.20`, `::1`). Lets the CLI reach a
+   * server that listens on one network address and not on `localhost`.
+   * Absent in locks written by older versions and by the CLI's own claims.
+   */
+  host?: string;
   history: LockHistoryEntry[];
 }
 
@@ -189,6 +196,7 @@ export function buildLockRecord({
   processTitle,
   processArgv0,
   port,
+  host,
   now,
 }: {
   pid: number;
@@ -197,6 +205,7 @@ export function buildLockRecord({
   processTitle: string;
   processArgv0: string;
   port?: number;
+  host?: string;
   now: string;
 }): LockFileContent {
   return {
@@ -208,6 +217,7 @@ export function buildLockRecord({
     processTitle,
     processArgv0,
     ...(port !== undefined ? { port } : {}),
+    ...(host !== undefined ? { host } : {}),
     history: [],
   };
 }

@@ -7,6 +7,6 @@ import { makeChat } from './support';
 test('an empty terminal tab passes axe', async ({ page, instance }) => {
   const chatId = await makeChat(instance, 'A quiet hour');
   await page.goto(`/workspace?open=terminal&chatId=${chatId}`);
-  await expect(page.getByRole('tab', { name: 'Terminal', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Terminal: A quiet hour', exact: true })).toHaveAttribute('aria-selected', 'true');
   await audit(page, 'an empty terminal tab', []);
 });

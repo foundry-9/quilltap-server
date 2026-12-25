@@ -14,6 +14,7 @@
 
 import { renderAlmanackMarkdown } from '@/lib/tools/almanack/render'
 import { ALMANACK_PHASES, ALMANACK_TITLE } from '@/lib/tools/almanack/phases'
+import { emptyWireRecords } from '@/lib/tools/almanack/phase6-wire-records'
 import { makeAlmanackFixture } from '@/__tests__/helpers/almanack/fixture'
 
 // The date stamps below go through `toLocaleString()`, which formats in the
@@ -89,6 +90,38 @@ describe('renderAlmanackMarkdown', () => {
     const md = renderAlmanackMarkdown(makeAlmanackFixture())
     expect(md).toContain('- **Unmoderated**: 62')
     expect(md).toContain('- **Storyteller**: 25')
+  })
+
+  it('lists a plugin that failed to load, with the reason, and only then', () => {
+    const base = makeAlmanackFixture()
+    const md = renderAlmanackMarkdown(base)
+    expect(md).toContain('- **Failed to load**: 1')
+    expect(md).toContain('#### Plugins That Failed to Load')
+    expect(md).toContain('| qtap-plugin-anthropic | Failed to load plugin module: the mainspring \\| is wound too tight |')
+
+    const sound = renderAlmanackMarkdown(makeAlmanackFixture({ plugins: { ...base.plugins, failedToLoad: [] } }))
+    expect(sound).toContain('- **Failed to load**: 0')
+    expect(sound).not.toContain('Plugins That Failed to Load')
+  })
+
+  describe('when the LLM logs database could not be read', () => {
+    const unreadable = (lifetime = makeAlmanackFixture().wireRecords.connectionProfileLifetime) =>
+      renderAlmanackMarkdown(
+        makeAlmanackFixture({ wireRecords: { ...emptyWireRecords(), connectionProfileLifetime: lifetime } }),
+      )
+
+    it('says so, and prints neither a zero nor the pre-4.9 note as fact', () => {
+      const section = unreadable().split('## The Wire Records')[1]
+      expect(section).toContain('The LLM-logs database could not be read')
+      for (const claim of ['predates', '**Log entries**', '**Lines in the Log**', 'No logged', 'No cache data', 'No per-profile']) {
+        expect(section).not.toContain(claim)
+      }
+    })
+
+    it('keeps the lifetime counters, which the main database holds', () => {
+      expect(unreadable()).toContain('### Connection Profiles — Lifetime Counters')
+      expect(unreadable([])).not.toContain('Lifetime Counters')
+    })
   })
 
   it('counts taboo phrases without printing them', () => {

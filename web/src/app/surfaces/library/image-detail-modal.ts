@@ -173,15 +173,20 @@ export class ImageDetailModal {
   }
 
   protected async addToAlbum(characterId: string): Promise<void> {
+    const imageId = this.linkId();
     this.busyWith.update((set) => withMember(set, characterId, true));
     try {
       const saved = await apiFetch<CharacterPhotoSavedResponse>(`/api/v1/characters/${characterId}/photos`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ linkId: this.linkId() }),
+        body: JSON.stringify({ linkId: imageId }),
       });
       const name = this.characters().find((character) => character.id === characterId)?.name;
-      this.links.update((links) => [...links, { characterId, characterName: name ?? 'Character', linkId: saved.linkId }]);
+      // The viewer may have been paged on meanwhile: the copy belongs to the picture that was
+      // saved, never to the one now shown (#883).
+      if (this.linkId() === imageId) {
+        this.links.update((links) => [...links, { characterId, characterName: name ?? 'Character', linkId: saved.linkId }]);
+      }
       this.toasts.success(`Saved to ${name ?? 'character'}'s photo album`);
     } catch (error) {
       const message = apiErrorMessage(error, 'Failed to save to photo album');
@@ -201,7 +206,8 @@ export class ImageDetailModal {
       // in a confirmation before it goes.
       const outcome = await this.deletes.request(`/api/v1/characters/${characterId}/photos/${link.linkId}`, this.image().filename);
       if (outcome === 'kept') return;
-      this.links.update((links) => links.filter((candidate) => candidate.characterId !== characterId));
+      // By link, not by character: the picture shown by now may be in the same album (#883).
+      this.links.update((links) => links.filter((candidate) => candidate.linkId !== link.linkId));
       this.toasts.success(`Removed from ${link.characterName}'s photo album`);
     } catch (error) {
       const message = getErrorMessage(error, 'Failed to remove from photo album');

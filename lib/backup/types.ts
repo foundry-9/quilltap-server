@@ -15,7 +15,7 @@ import type {
   ImageProfile,
   EmbeddingProfile,
   Memory,
-  MessageEvent,
+  ChatEvent,
   PromptTemplate,
   RoleplayTemplate,
   ProviderModel,
@@ -173,6 +173,34 @@ export interface SerializedDocMountChunk {
 // BACKUP MANIFEST
 // ============================================================================
 
+/** What kind of thing a backup could not read. */
+export type BackupUnreadKind =
+  /** The whole document-store database. */
+  | 'mount-index'
+  /** One table. */
+  | 'table'
+  /** The document stores of some characters, projects or groups. */
+  | 'owner-store'
+  /** Rows of a table that no longer validate. */
+  | 'rows'
+  /** Archived-character bundles. */
+  | 'archive-bundles'
+  /** Files in a project's own folder. */
+  | 'project-files'
+  /** Bytes of stored pictures and other files. */
+  | 'stored-files';
+
+/** One part of the instance a backup could not read, and so does not hold. */
+export interface BackupUnreadPart {
+  kind: BackupUnreadKind;
+  /** The table, or the kind of owner or row. */
+  name?: string;
+  /** How many, when they can be counted. */
+  count?: number;
+  /** What is missing, as a phrase that stands in a list or a sentence. */
+  contents: string;
+}
+
 /**
  * Metadata about a backup
  *
@@ -226,6 +254,15 @@ export interface BackupManifest {
    * its memories (#202). Absent when there is nothing to say.
    */
   warnings?: string[];
+  /**
+   * The parts of the instance the backup could not read, in a form restore
+   * can act on (5.0.1 on): a replace-mode restore would delete each of them
+   * with nothing to put in its place, so it is refused until the operator
+   * accepts the loss (`lib/backup/unread-parts.ts`). `warnings` says the same
+   * in words, and may say more. Absent when everything was read, and from
+   * older backups. Read it with `unreadPartsOf`, never directly.
+   */
+  unread?: BackupUnreadPart[];
 
   /** Counts of all backed-up entities for validation and progress tracking */
   counts: {
@@ -615,12 +652,14 @@ export interface BackupData {
 /**
  * Chat metadata extended with message history
  *
- * This combines the ChatMetadata with an array of all MessageEvent objects
- * that belong to the chat. Used primarily during backup/restore operations.
+ * This combines the ChatMetadata with every row of the chat's transcript: its
+ * messages, and its system events (what each background task spent). Used
+ * primarily during backup/restore operations. A count of messages counts the
+ * rows of type `message` only (`countChatMessages`, `lib/backup/chat-rows.ts`).
  */
 export interface ChatWithMessages extends ChatMetadata, BundleCursorFields {
-  /** Array of message events for this chat in chronological order */
-  messages: MessageEvent[];
+  /** Every event of this chat, messages and system events, in chronological order */
+  messages: ChatEvent[];
 }
 
 // ============================================================================
@@ -649,6 +688,14 @@ export interface RestoreOptions {
    * others. Pass `false` to wipe them with everything else.
    */
   keepArchivedCharacterBundles?: boolean;
+
+  /**
+   * Replace mode only: go ahead although the backup says it could not read
+   * part of the instance it came from, which this one then loses for good.
+   * Without it such a restore is refused before anything is deleted
+   * (`IncompleteBackupError`, `lib/backup/unread-parts.ts`).
+   */
+  acceptMissingData?: boolean;
 }
 
 // ============================================================================
@@ -872,6 +919,12 @@ export interface RestoreSummary {
    * Warnings do not prevent successful restoration
    */
   warnings: string[];
+
+  /**
+   * Preview only: the parts the backup could not read. Not empty means a
+   * replace-mode restore needs `acceptMissingData`.
+   */
+  unread?: BackupUnreadPart[];
 }
 
 // ============================================================================

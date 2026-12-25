@@ -20,8 +20,9 @@ export interface SystemPrompts {
   prompts: Signal<CharacterSystemPrompt[]>;
   loading: Signal<boolean>;
   saving: Signal<boolean>;
-  /** The last failure, until the next write. */
+  /** The last failure, until the next write or `clearError`. */
   error: Signal<string | null>;
+  clearError: () => void;
   /** The last success, for a moment. */
   success: Signal<string | null>;
   /** Save the form over `editing`, or as a new prompt; `onSaved` runs as it lands. Never rejects. */
@@ -80,6 +81,7 @@ export function injectSystemPrompts(characterId: () => string, onUpdate: () => v
     loading: query.isLoading,
     saving: saving.asReadonly(),
     error: error.asReadonly(),
+    clearError: () => error.set(null),
     success: success.asReadonly(),
     save: async (form, editing, onSaved) => {
       await write(

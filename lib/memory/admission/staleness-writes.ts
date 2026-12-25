@@ -26,11 +26,11 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import { publishRealtime } from '@/lib/realtime/bus'
 import { memoryIndex } from '../index-store'
+import { dropChildMemoryIndex } from '../index-store/child-cache'
 import { invalidateFrozenArchive } from '../recall/archive'
 import { withAdmissionLock } from './admit'
 import { linkBothWays } from './links'
 import { isJobChild } from '@/lib/process/runtime'
-import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:admission:staleness' })
 
@@ -147,15 +147,7 @@ export async function supersedeStaleMemoriesOnHost(request: SupersedeStaleReques
     // The archive may hold the stale row; the next turn rebuilds it.
     invalidateFrozenArchive(characterId)
     publishRealtime('memories')
-    try {
-      const { notifyChild } = await import('@/lib/background-jobs/host/processor-host')
-      notifyChild('vectorStore', characterId)
-    } catch (error) {
-      log.debug('Could not tell the job child to drop its memory index cache', {
-        characterId,
-        error: getErrorMessage(error),
-      })
-    }
+    dropChildMemoryIndex(characterId)
   }
   return result
 }

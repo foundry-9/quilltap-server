@@ -4,8 +4,9 @@
  * Measures each registry contrast pair (`lib/themes/registry/contrast.ts`) in
  * light and dark against a resolved theme: the WCAG ratio, the threshold for
  * its kind, and pass or fail. A translucent foreground is composited over
- * its background; a translucent background over the mode's page background
- * (`--theme-background`). A value that does not come down to one colour this
+ * its background; a translucent background over the surface the pair names
+ * (`over`), or over the mode's page background (`--theme-background`) when it
+ * names none. A value that does not come down to one colour this
  * engine can evaluate — a gradient, an image, an unsupported colour function
  * — is reported as `unchecked`, never as a pass.
  *
@@ -16,7 +17,7 @@
  */
 
 import { contrastRatio, parseColor, type Rgba } from '../color';
-import { CONTRAST_PAIRS, CONTRAST_THRESHOLDS, type ContrastPair } from '../registry/contrast';
+import { CONTRAST_PAIRS, CONTRAST_THRESHOLDS, contrastPairText, type ContrastPair } from '../registry/contrast';
 import { resolveLiteral } from './literal';
 import type { ResolvedTheme, ResolvedValue } from './resolve';
 
@@ -66,7 +67,16 @@ export function checkContrast(resolved: ResolvedTheme, pairs: readonly ContrastP
         findings.push({ ...base, reason: fg.reason ?? bg.reason });
         continue;
       }
-      const ratio = Math.round(contrastRatio(fg.colour, bg.colour, backdrop) * 100) / 100;
+      let under = backdrop;
+      if (pair.over && bg.colour.a < 1) {
+        const surface = colourOf(values, pair.over);
+        if (!surface.colour) {
+          findings.push({ ...base, reason: surface.reason });
+          continue;
+        }
+        under = flatten(surface.colour, backdrop);
+      }
+      const ratio = Math.round(contrastRatio(fg.colour, bg.colour, under) * 100) / 100;
       findings.push({ ...base, status: ratio >= threshold ? 'pass' : 'fail', ratio });
     }
   }
@@ -83,7 +93,7 @@ export function contrastWarnings(findings: readonly ContrastFinding[]): string[]
     .filter((f) => f.status !== 'pass')
     .map((f) =>
       f.status === 'fail'
-        ? `contrast (${f.mode}): ${f.pair.foreground} on ${f.pair.background} is ${f.ratio}:1; ${f.pair.kind} needs ${f.threshold}:1`
-        : `contrast (${f.mode}): ${f.pair.foreground} on ${f.pair.background} not checked: ${f.reason}`
+        ? `contrast (${f.mode}): ${contrastPairText(f.pair)} is ${f.ratio}:1; ${f.pair.kind} needs ${f.threshold}:1`
+        : `contrast (${f.mode}): ${contrastPairText(f.pair)} not checked: ${f.reason}`
     );
 }

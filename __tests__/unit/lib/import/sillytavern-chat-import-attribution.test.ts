@@ -22,13 +22,20 @@ jest.mock('@/lib/instance-settings', () => ({ getInstanceSettings: jest.fn(async
 function fakeRepos() {
   const added: Array<Record<string, any>> = []
   let createdChat: Record<string, any> | null = null
-  const characters: Record<string, { id: string; name: string; tags: string[]; defaultImageId: null }> = {
+  const characters: Record<string, Record<string, any>> = {
     'char-ada': { id: 'char-ada', name: 'Ada', tags: [], defaultImageId: null },
     'char-bram': { id: 'char-bram', name: 'Bram', tags: [], defaultImageId: null },
     'char-player': { id: 'char-player', name: 'Wren', tags: [], defaultImageId: null },
   }
   const repos = {
-    characters: { findById: jest.fn(async (id: string) => characters[id] ?? null) },
+    characters: {
+      findById: jest.fn(async (id: string) => characters[id] ?? null),
+      create: jest.fn(async (data: Record<string, any>) => {
+        const row = { ...data, id: `new-${data.name}` }
+        characters[row.id] = row
+        return row
+      }),
+    },
     connections: { findById: jest.fn(async () => ({ id: 'profile-1', tags: [] })) },
     roleplayTemplates: { findById: jest.fn(async () => null) },
     tags: { findAll: jest.fn(async () => []) },
@@ -44,7 +51,7 @@ function fakeRepos() {
       getMessages: jest.fn(async () => added),
     },
   }
-  return { repos: repos as unknown as RepositoryContainer, added, chat: () => createdChat }
+  return { repos: repos as unknown as RepositoryContainer, added, characters, chat: () => createdChat }
 }
 
 describe('importMultiCharacterChat attribution', () => {
@@ -88,8 +95,72 @@ describe('importMultiCharacterChat attribution', () => {
       seat('char-ada'),
     ])
     expect(added[1]).toMatchObject({ reasoningContent: 'Be polite.', modelName: 'some-model' })
-    expect(added[2]).toMatchObject({ swipeIndex: 0, reasoningContent: 'First swipe.' })
+    // The swipe chosen in SillyTavern is the one that stands: the highest index.
+    expect(added[2]).toMatchObject({ content: 'Evening.', swipeIndex: 1, reasoningContent: 'First swipe.' })
+    expect(added[3]).toMatchObject({ content: 'Hm.', swipeIndex: 0 })
     expect(added[3].reasoningContent).toBeUndefined()
+  })
+
+  it("puts the line's own extra on the chosen swipe when the file has no swipe_info", async () => {
+    const { repos, added } = fakeRepos()
+    await importMultiCharacterChat(
+      'user-1',
+      {
+        chatData: {
+          messages: [
+            { name: 'Ada', is_user: false, is_name: true, send_date: 1, mes: 'Two.', swipes: ['One.', 'Two.', 'Three.'], extra: { reasoning: 'For two.' } },
+          ],
+        },
+        mappings: [{ speakerName: 'Ada', isUser: false, mappingType: 'existing_character', entityId: 'char-ada', controlledBy: 'llm' }],
+        defaultConnectionProfileId: 'profile-1',
+      },
+      repos,
+    )
+    expect(added.map((m) => [m.content, m.swipeIndex, m.reasoningContent])).toEqual([
+      ['One.', 0, undefined],
+      ['Two.', 2, 'For two.'],
+      ['Three.', 1, undefined],
+    ])
+  })
+})
+
+describe('importMultiCharacterChat control of new characters (#915)', () => {
+  const messages = [
+    { name: 'Wren', is_user: true, is_name: true, send_date: 1, mes: 'Hello.' },
+    { name: 'Ada', is_user: false, is_name: true, send_date: 2, mes: 'Hello, Wren.' },
+  ]
+  type Mappings = Parameters<typeof importMultiCharacterChat>[1]['mappings']
+
+  async function run(mappings: Mappings) {
+    const fake = fakeRepos()
+    await importMultiCharacterChat(
+      'user-1',
+      { chatData: { messages }, mappings, defaultConnectionProfileId: 'profile-1' },
+      fake.repos,
+    )
+    const seats = fake.chat()!.participants as Array<Record<string, any>>
+    return { characters: fake.characters, seat: (id: string) => seats.find((s) => s.characterId === id) }
+  }
+
+  it('saves each new character under the control its speaker was given', async () => {
+    const { characters, seat } = await run([
+      { speakerName: 'Wren', isUser: true, mappingType: 'create_character', controlledBy: 'user' },
+      { speakerName: 'Ada', isUser: false, mappingType: 'create_character', controlledBy: 'llm' },
+    ])
+    expect(characters['new-Wren']).toMatchObject({ controlledBy: 'user', defaultConnectionProfileId: null })
+    expect(seat('new-Wren')).toMatchObject({ controlledBy: 'user', connectionProfileId: null })
+    expect(characters['new-Ada']).toMatchObject({ controlledBy: 'llm', defaultConnectionProfileId: 'profile-1' })
+    expect(seat('new-Ada')).toMatchObject({ controlledBy: 'llm', connectionProfileId: 'profile-1' })
+  })
+
+  it('treats a persona mapping that names no controller as the user, row and seat', async () => {
+    const ada = { speakerName: 'Ada', isUser: false, mappingType: 'existing_character', entityId: 'char-ada', controlledBy: 'llm' } as const
+    const created = await run([{ speakerName: 'Wren', isUser: true, mappingType: 'create_persona' }, ada])
+    expect(created.characters['new-Wren'].controlledBy).toBe('user')
+    expect(created.seat('new-Wren')).toMatchObject({ controlledBy: 'user', connectionProfileId: null })
+
+    const existing = await run([{ speakerName: 'Wren', isUser: true, mappingType: 'existing_persona', entityId: 'char-player' }, ada])
+    expect(existing.seat('char-player')).toMatchObject({ controlledBy: 'user', connectionProfileId: null })
   })
 })
 

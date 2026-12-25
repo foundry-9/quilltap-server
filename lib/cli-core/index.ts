@@ -40,6 +40,12 @@ export {
 export { matchStoreRef } from '@/lib/mount-index/store-ref';
 export { foldStoreName } from '@/lib/mount-index/store-names';
 
+// The name a database-backed store keeps a file under (a picture becomes a
+// `.webp`), and the theme-draft folder that is exempt, for the preview of
+// `stores write`.
+export { mimeForExtension, possibleStoredBlobPaths } from '@/lib/mount-index/stored-blob-path';
+export { isUnderThemeDraftsFolder } from '@/lib/themes/drafts/folder';
+
 // Retention windows, and the stale-chat window from its settings row.
 export {
   CLOSED_TERMINAL_RETENTION_DAYS,

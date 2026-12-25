@@ -7,7 +7,8 @@ import '../../../editor/spec-harness';
 import { RichEditor } from '../../../editor/rich-editor';
 import { clearBody, settle } from '../../../testing/dom';
 import { jsonResponse, type RouteAnswer } from '../../../testing/query-harness';
-import { button, buttons, character, field, mountAurora, text, type } from '../spec-harness';
+import { WorkspaceService, type TabCloseGuard } from '../../../workspace/workspace.service';
+import { button, buttons, character, dialog, field, mountAurora, text, type } from '../spec-harness';
 import { GroupDetail } from './group-detail';
 
 const STORE: DocumentStore = { id: 's1', name: 'Almanacs', mountType: 'database', fileCount: 1, totalSizeBytes: 2048, enabled: false };
@@ -71,7 +72,77 @@ describe('qt-group-detail', () => {
     bed.fixture.componentInstance.closed.subscribe(closes);
     expect(text(bed.element)).toContain('Error: Group not found');
     button('Back to groups').click();
+    await bed.until(() => expect(closes).toHaveBeenCalledTimes(1));
+    expect(dialog()).toBeNull();
+  });
+
+  it('asks before going back with unsaved edits, and only then (#875)', async () => {
+    const bed = await show(server().routes);
+    const closes = vi.fn();
+    bed.fixture.componentInstance.closed.subscribe(closes);
+    button('Go back').click();
+    await bed.until(() => expect(closes).toHaveBeenCalledTimes(1));
+    expect(dialog()).toBeNull();
+
+    type(nameField(), 'Typed, unsaved');
+    button('Go back').click();
+    await bed.until(() => button('Keep editing', dialog()!).click());
+    await bed.until(() => expect(dialog()).toBeNull());
     expect(closes).toHaveBeenCalledTimes(1);
+    expect(nameField().value).toBe('Typed, unsaved');
+
+    button('Go back').click();
+    await bed.until(() => button('Discard changes', dialog()!).click());
+    await bed.until(() => expect(closes).toHaveBeenCalledTimes(2));
+  });
+
+  it('asks before its tab closes over unsaved edits (#875)', async () => {
+    let guard!: TabCloseGuard;
+    const register = vi.spyOn(WorkspaceService.prototype, 'registerCloseGuard').mockImplementation((_tabId, asked) => {
+      guard = asked;
+      return () => undefined;
+    });
+    const bed = await show(server().routes);
+    expect(register).toHaveBeenCalledWith('tab-aurora', expect.any(Function));
+    register.mockRestore();
+    expect(await guard()).toBe(true);
+
+    type(nameField(), 'Typed, unsaved');
+    const answer = guard();
+    await bed.until(() => button('Keep editing', dialog()!).click());
+    expect(await answer).toBe(false);
+  });
+
+  it('has nothing unsaved after a save, though the server kept a cleaned SVG (#875)', async () => {
+    const cleaned = '<svg xmlns="http://www.w3.org/2000/svg"></svg>';
+    const { routes, group } = server();
+    const bed = await show({ ...routes, 'PUT /api/v1/groups/g1': () => ({ group: { ...group(), name: 'The Rowing Set', iconSvg: cleaned } }) });
+    const closes = vi.fn();
+    bed.fixture.componentInstance.closed.subscribe(closes);
+    type(nameField(), 'The Rowing Set ');
+    button('Save Changes').click();
+    await bed.until(() => expect(bed.toasts()).toEqual(['Group updated successfully!']));
+    await bed.until(() => expect(nameField().value).toBe('The Rowing Set'));
+    button('Go back').click();
+    await bed.until(() => expect(closes).toHaveBeenCalledTimes(1));
+    expect(dialog()).toBeNull();
+  });
+
+  it('still has what was typed while a save was on its way, as unsaved (#875)', async () => {
+    let answer!: () => void;
+    const { routes, group } = server();
+    const held = new Promise<unknown>((resolve) => (answer = () => resolve({ group: { ...group(), name: 'Sent' } })));
+    const bed = await show({ ...routes, 'PUT /api/v1/groups/g1': () => held });
+    type(nameField(), 'Sent');
+    button('Save Changes').click();
+    await bed.until(() => expect(puts(bed)).toHaveLength(1));
+    type(nameField(), 'Typed since');
+    answer();
+    await bed.until(() => expect(bed.toasts()).toEqual(['Group updated successfully!']));
+    await settle(bed.fixture);
+    expect(nameField().value).toBe('Typed since');
+    button('Go back').click();
+    await bed.until(() => expect(dialog()).not.toBeNull());
   });
 
   it('keeps the page and what is typed in it when the group cannot be refreshed', async () => {

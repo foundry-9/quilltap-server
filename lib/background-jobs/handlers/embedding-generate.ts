@@ -11,7 +11,7 @@ import { EMBEDDING_MAX_CHARS, averageEmbeddings, generateEmbeddingForUser } from
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { requireMountIndexDb } from '@/lib/database/backends/sqlite/mount-index-guard';
 import { buildHelpDocChunks, helpChunkEmbeddingText } from '@/lib/help/help-doc-chunking';
-import { embeddedTextHash } from '@/lib/embedding/embedded-text-hash';
+import { embeddedMemoryHash, embeddedTextHash } from '@/lib/database/embedded-text-hash';
 import { conversationChunkEmbeddingText } from '@/lib/scriptorium/chunk-embedding-text';
 import { isEmbeddingProfileReady } from '@/lib/embedding/profile-readiness';
 import { logger } from '@/lib/logger';
@@ -221,8 +221,16 @@ export async function handleEmbeddingGenerate(job: BackgroundJob): Promise<void>
     // Row and index through the one writer. In the job child the row write
     // buffers and the parent drops its cache for the character on commit; a
     // store nobody has loaded is not loaded just to take one vector.
+    // Conditional on the memory being unchanged since it was read: an edit or a
+    // reinforcement during the provider call (or before the parent's replay)
+    // writes the vector of its own text, which this one must not replace (#907).
     await memoryIndex.upsert(memory.characterId, [
-      { id: memory.id, embedding: embeddingResult.embedding, tier: memory.tier === 'cold' ? 'cold' : 'hot' },
+      {
+        id: memory.id,
+        embedding: embeddingResult.embedding,
+        tier: memory.tier === 'cold' ? 'cold' : 'hot',
+        expectedTextHash: embeddedMemoryHash(memory),
+      },
     ]);
 
     // Mark status as embedded

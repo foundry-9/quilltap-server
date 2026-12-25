@@ -4,7 +4,7 @@
  * Handles importing of SillyTavern chat format files.
  */
 
-import { importSTChat, type STChat } from '@/lib/sillytavern/chat'
+import { chosenSwipeIndex, importedSwipeIndexes, importSTChat, type STChat } from '@/lib/sillytavern/chat'
 import { logger } from '@/lib/logger'
 import { generateContextSummaryAsync } from '@/lib/chat/context-summary'
 import { enqueueMemoryExtractionBatch, ensureProcessorRunning } from '@/lib/background-jobs'
@@ -228,7 +228,9 @@ export async function importMultiCharacterChat(
 
     let entityId: string
     let connectionProfileId: string | undefined
-    const controlledBy = mapping.controlledBy || 'llm'
+    // A persona is always the user's, whatever the mapping says or leaves out.
+    const isPersona = mapping.mappingType === 'existing_persona' || mapping.mappingType === 'create_persona'
+    const controlledBy = isPersona ? 'user' : (mapping.controlledBy || 'llm')
 
     if (mapping.mappingType === 'existing_character') {
       const character = await repos.characters.findById(mapping.entityId!)
@@ -255,6 +257,7 @@ export async function importMultiCharacterChat(
         personality: null,
         firstMessage: null,
         exampleDialogues: null,
+        controlledBy,
         defaultConnectionProfileId:
           controlledBy === 'llm' ? (mapping.connectionProfileId || defaultConnectionProfileId) : null,
         isFavorite: false,
@@ -299,6 +302,7 @@ export async function importMultiCharacterChat(
         personality: null,
         firstMessage: null,
         exampleDialogues: null,
+        controlledBy,
         defaultConnectionProfileId: null, // User-controlled characters don't need a connection profile
         isFavorite: false,
         tags: [] as string[],
@@ -313,7 +317,7 @@ export async function importMultiCharacterChat(
       importLogger.info('Created user-controlled character (legacy persona)', {
         characterId: character.id,
         name: character.name,
-        controlledBy: 'user',
+        controlledBy,
       })
     } else {
       continue
@@ -413,6 +417,14 @@ export async function importMultiCharacterChat(
     const swipeGroupId = hasSwipes ? `swipe-${index}` : null
 
     if (hasSwipes) {
+      const chosenSwipe = chosenSwipeIndex(msg)
+      const swipeIndexes = importedSwipeIndexes(msg)
+      importLogger.debug('Importing a line with swipes', {
+        chatId: chat.id,
+        line: index,
+        swipeCount: msg.swipes!.length,
+        chosenSwipe,
+      })
       for (let swipeIdx = 0; swipeIdx < msg.swipes!.length; swipeIdx++) {
         const swipeContent = msg.swipes![swipeIdx]
         if (!swipeContent && swipeContent !== '') continue
@@ -424,9 +436,9 @@ export async function importMultiCharacterChat(
           role,
           content: swipeContent,
           swipeGroupId,
-          swipeIndex: swipeIdx,
+          swipeIndex: swipeIndexes[swipeIdx],
           participantId: entityInfo.participantId,
-          ...stMessageExtras(swipeInfo?.extra ?? (swipeIdx === (msg.swipe_id ?? 0) ? msg.extra : undefined)),
+          ...stMessageExtras(swipeInfo?.extra ?? (swipeIdx === chosenSwipe ? msg.extra : undefined)),
           rawResponse: {
             speakerName,
             ...msg.extra,

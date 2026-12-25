@@ -49,6 +49,8 @@ Click **Cancel turn** instead to drop the turn without any reply from the charac
 
 While the message waits, the chat is paused. Quilltap does not start the next character's turn until you submit or cancel.
 
+If the bundle carried a one-time [inform](inform.md) or announced a [letter](post-office.md), that is counted as delivered when you click **Submit reply**. After **Cancel turn**, both stay waiting and go out again with the character's next turn.
+
 ## What is in the bundle
 
 The bundle is the same request Quilltap would send to a provider, written as Markdown. It contains:
@@ -69,7 +71,7 @@ Token usage is not recorded for Courier turns, because Quilltap has no usage num
 
 ## Delta mode
 
-By default a Courier profile uses delta mode. The first time a character takes a Courier turn in a chat, you get the full bundle. From the second turn on, you get only what is new since the last reply: the new message and any fresh scene updates or memory recall. The system prompt is left out, because the outside LLM already has it in its own conversation. This makes later bundles much shorter, which helps in long chats.
+By default a Courier profile uses delta mode. The first time a character takes a Courier turn in a chat, you get the full bundle. From the second turn on, you get only what is new since the last reply: the new message, any fresh scene updates or memory recall, and any [inform](inform.md) waiting for the character. The system prompt is left out, because the outside LLM already has it in its own conversation. This makes later bundles much shorter, which helps in long chats.
 
 If the outside LLM loses the thread, for example you opened a new conversation, restarted the app or switched to another model, click **Use full context** at the top of the waiting message (it appears only on a delta bundle). It swaps the shown bundle for the full one. Copy that and paste it so the LLM is fully briefed again. A button then offers **Use delta** to switch back.
 

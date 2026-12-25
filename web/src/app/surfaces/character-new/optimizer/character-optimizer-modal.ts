@@ -75,6 +75,16 @@ const COMMISSIONED_MS = 1500;
       </div>
 
       <div class="flex-1 overflow-y-auto px-6 pt-5 pb-8 flex flex-col gap-5">
+        @if (run.failedPasses().length > 0 && (phase === 'review' || phase === 'suggestions-file-written')) {
+          <div class="qt-card p-3 flex flex-col gap-1">
+            <p class="qt-body-sm">Some passes came to grief, and these proposals are the poorer for want of them:</p>
+            <ul class="qt-caption list-disc pl-5">
+              @for (failed of run.failedPasses(); track $index) {
+                <li>{{ failed.label }}: {{ failed.error }}</li>
+              }
+            </ul>
+          </div>
+        }
         @switch (phase) {
           @case ('preflight') {
             <qt-optimizer-preflight [(choices)]="choices" [profiles]="profiles()" [profileId]="profileId()" [vaultAvailable]="vaultAvailable()" />

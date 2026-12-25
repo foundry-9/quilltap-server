@@ -206,8 +206,8 @@ export const AVATAR_STYLES = [
   },
   {
     value: 'RECTANGULAR' as const,
-    label: 'Rectangular (5:4)',
-    description: 'Display avatars as rectangles with 5:4 aspect ratio',
+    label: 'Rectangular (4:5)',
+    description: 'Display avatars as rectangles with 4:5 aspect ratio',
     preview: '▭',
   },
 ] as const
@@ -349,11 +349,6 @@ export const TOKEN_DISPLAY_OPTIONS = [
     key: 'showChatTotals' as const,
     label: 'Show Chat Token Totals',
     description: 'Display aggregate token counts and cost at the top of the chat',
-  },
-  {
-    key: 'showSystemEvents' as const,
-    label: 'Show System Events in Chat',
-    description: 'Display background LLM operations (memory extraction, summarization, etc.) in the chat timeline',
   },
 ] as const
 

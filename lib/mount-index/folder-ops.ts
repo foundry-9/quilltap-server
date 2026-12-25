@@ -14,7 +14,9 @@
  * and call the per-file operations (`file-ops.ts`) — no storage code of their
  * own — so every file keeps the sha-verified, strategy-picking behaviour of a
  * single-file move or copy. A copy or cross-store move that fails part-way is
- * undone before the error is rethrown.
+ * undone before the error is rethrown. A recursive delete removes its files
+ * through the one stored-file delete door (`deleteStoredFiles`), so a folder
+ * holding a file in use is refused unless the caller says to `dissociate`.
  *
  * The four published operations (`createFolder`, `deleteFolder`, `moveFolder`,
  * `copyFolder`) ask the writers' guard before they read or change anything
@@ -31,6 +33,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { FileOpError } from './file-op-error';
+import { FolderInUseError } from './folder-in-use-error';
 import { normaliseRelativePath } from './path-utils';
 import { copyFile, deleteFile, moveFile, resolveFsAbsolute } from './file-ops';
 import { createDatabaseFolder, deleteDatabaseFolder, moveDatabaseFolder } from './database-store';
@@ -271,6 +274,8 @@ interface FolderTree {
   exists: boolean;
   /** Every indexed file under the folder, at any depth. */
   files: string[];
+  /** The link id of each of those files. */
+  linkIds: string[];
   /** Every subfolder under the folder, at any depth (not the folder itself). */
   folders: string[];
 }
@@ -282,8 +287,8 @@ const depthOf = (rel: string): number => rel.split('/').length;
 
 async function readFolderTree(mp: DocMountPoint, rel: string): Promise<FolderTree> {
   const repos = getRepositories();
-  const links = await repos.docMountFileLinks.findByMountPointId(mp.id);
-  const files = links.map((l) => l.relativePath).filter((p) => under(p, rel));
+  const links = (await repos.docMountFileLinks.findByMountPointId(mp.id)).filter((l) => under(l.relativePath, rel));
+  const files = links.map((l) => l.relativePath);
   let folders: string[];
   let folderItself: boolean;
   if (isFilesystemMount(mp)) {
@@ -294,7 +299,7 @@ async function readFolderTree(mp: DocMountPoint, rel: string): Promise<FolderTre
     folders = rows.map((r) => r.path).filter((p): p is string => typeof p === 'string' && under(p, rel));
     folderItself = (await repos.docMountFolders.findByMountPointAndPath(mp.id, rel)) !== null;
   }
-  return { exists: folderItself || files.length > 0, files, folders };
+  return { exists: folderItself || files.length > 0, files, linkIds: links.map((l) => l.id), folders };
 }
 
 async function createFolderAt(mp: DocMountPoint, rel: string): Promise<void> {
@@ -354,15 +359,18 @@ export async function createFolder(input: { mountPointId: string; relativePath: 
 
 /**
  * Delete a folder. Without `recursive` it must be empty. With it, every
- * indexed file under it goes through the per-file delete (so shared content
- * is reclaimed only with its last link), then its folders, deepest first. A
- * filesystem folder holding files the store does not index is refused before
- * anything is deleted.
+ * indexed file under it goes through the stored-file delete door
+ * (`deleteStoredFiles`, so shared content is reclaimed only with its last
+ * link), then its folders, deepest first. Two things refuse it before anything
+ * is deleted: a filesystem folder holding files the store does not index, and
+ * a file something still uses (`FolderInUseError`, which names the uses).
+ * `dissociate` takes the files out of those uses and goes ahead.
  */
 export async function deleteFolder(input: {
   mountPointId: string;
   relativePath: string;
   recursive?: boolean;
+  dissociate?: boolean;
 }): Promise<FolderOpResult & { deletedFiles: number }> {
   const mp = await loadMount(input.mountPointId);
   const rel = normaliseRelativePath(input.relativePath);
@@ -383,13 +391,23 @@ export async function deleteFolder(input: {
       );
     }
   }
-  for (const file of tree.files) {
-    await deleteFile({ mountPointId: mp.id, relativePath: file });
+  // Loaded when needed: it brings the image library along, and only this path deletes files.
+  const { deleteStoredFiles } = await import('@/lib/files/delete-stored-file');
+  const outcome = await deleteStoredFiles(tree.linkIds, { dissociate: input.dissociate });
+  if (outcome.status === 'in-use') {
+    logger.debug('Refused to delete a folder holding files in use', {
+      mountPointId: mp.id,
+      path: rel,
+      files: tree.files.length,
+      characters: outcome.associations.characters.length,
+      messages: outcome.associations.messages.length,
+    });
+    throw new FolderInUseError(rel, outcome.associations);
   }
   await removeEmptyFolders(mp, rel, tree.folders);
   publishMountChange(mp.id);
-  logger.info('Deleted folder recursively', { mountPointId: mp.id, path: rel, files: tree.files.length, folders: tree.folders.length });
-  return { mountPointId: mp.id, path: rel, deletedFiles: tree.files.length };
+  logger.info('Deleted folder recursively', { mountPointId: mp.id, path: rel, files: outcome.deleted, folders: tree.folders.length, dissociated: outcome.dissociated });
+  return { mountPointId: mp.id, path: rel, deletedFiles: outcome.deleted };
 }
 
 export interface FolderTransferResult {

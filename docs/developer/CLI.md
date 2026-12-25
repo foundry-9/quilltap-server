@@ -285,10 +285,13 @@ and `download-manager.js` fetch from the internet, not from a Quilltap server, a
 handler asks `ctx.server({ need, why })`, which calls `connect(globals, ctx.instance(), …)` once per
 run and caches the client.
 
-- **Lookup** (`locateServer`, pure): `--server-url`, else `QUILLTAP_URL`, else `--port`
-  (`localBaseUrl(port)`, the one place the CLI spells a local URL), else the resolved instance's lock
-  when `getLockStatus` calls it `active` and it records a port. Otherwise there is no server and no
-  port is guessed: 3000 is only `start`'s default listen port (the literal-3000 chokepoint allows
+- **Lookup** (`locateServer`, pure): `--server-url`, else `QUILLTAP_URL`, else `--port`, else the
+  resolved instance's lock when `getLockStatus` calls it `active` and it records a port. Both go
+  through `localBaseUrl(port, bindAddress)`, the one place the CLI spells a local URL: `bindAddress`
+  is the lock's `host` (for `--port`, only when a live lock records that same port) or, in
+  `start-command.js`, the address given to the server. Loopback, every-interface, missing and unusable
+  addresses become `localhost`; anything else is called by its own address, IPv6 bracketed (#950).
+  Otherwise there is no server and no port is guessed: 3000 is only `start`'s default listen port (the literal-3000 chokepoint allows
   `start-command.js`, its help text and nothing else). The lookup carries the instance's lock status
   whatever the source, for the identity check.
 - **Identity** (`findServer`): `GET /api/v1/system/status` with a five-second limit, then
@@ -454,17 +457,17 @@ answers `{ root, dataDir, source, instance, unusableDefault? }`. Order: both fla
 outside Docker (`expandHome`d); with `fallbacks: 'all'` the registered default, unless its lookup
 throws or its folder is gone; then `/app/quilltap` in Docker or `platformAppDir`. The server takes
 `platformAppDir` and `expandHome` from the same file (`lib/paths.ts`) and keeps its own
-`isDockerEnvironment`, which also counts an existing `/app`; the CLI's Docker test
-(`isDockerContainer` in `db-helpers.js`) is `DOCKER_CONTAINER` or `/.dockerenv` only. The CLI's one
-door is `resolveDataDirAndPassphrase` (`db-helpers.js`), and only the dispatcher calls it
-(`ctx.instance()` in `lib/cli/dispatch.js`), with the fallbacks the command's catalogue entry names:
-every subcommand, `themes` included, uses `fallbacks: 'all'`; `start` uses
-`'no-registered-default'`, and `serverStartTarget` hands the child `QUILLTAP_DATA_DIR` only when a
-flag named the instance; `instances restore-key` (`dbkey-restore.js` `resolveTarget`, given
-`ctx.instance`) uses `'explicit-only'`. An
-unusable default prints one stderr warning per process and falls through. The registry's own folder
-(`instances.js` `getAppDir`) is `platformAppDir`, not Docker-aware. Nothing else in the CLI reads
-`QUILLTAP_DATA_DIR` or spells an OS folder.
+`isDockerEnvironment`; the CLI's Docker test (`isDockerContainer` in `db-helpers.js`) is the same
+one: `DOCKER_CONTAINER=true` or `/.dockerenv`. An `/app` folder is not a marker, because an ordinary
+host may have one (#944). The CLI's one door is `resolveDataDirAndPassphrase` (`db-helpers.js`), and
+only the dispatcher calls it (`ctx.instance()` in `lib/cli/dispatch.js`), with the fallbacks the
+command's catalogue entry names: every subcommand, `themes` included, uses `fallbacks: 'all'`;
+`start` uses `'no-registered-default'`, and `serverStartTarget` hands the child `QUILLTAP_DATA_DIR`
+only when a flag named the instance; `instances restore-key` (`dbkey-restore.js` `resolveTarget`,
+given `ctx.instance`) uses `'explicit-only'`. An unusable default prints one stderr warning per
+process and falls through. The registry's own folder (`instances.js` `getAppDir`) is
+`platformAppDir`, not Docker-aware. Nothing else in the CLI reads `QUILLTAP_DATA_DIR` or spells an
+OS folder.
 
 And it carries the instance lock's shared half: `lib/database/backends/sqlite/instance-lock-core.ts`,
 the server's own records, constants, verdict (`decideLockClaim`), file primitives (`readLockFile`,
@@ -516,6 +519,12 @@ hand-set `*_RETENTION_DAYS`, an `'Application Support'` literal, a read of
 `process.env.QUILLTAP_DATA_DIR`, a hand-set `HEARTBEAT_FRESH_MS` or `CLAIM_MUTEX_*_MS`, a
 `QUILLTAP_PROCESS_PATTERN`, a `function linkFileIntoPlace`, a `pbkdf2Sync(`, `createCipheriv(` or
 `createDecipheriv(` call, the `__quilltap_no_passphrase__` sentinel).
+
+`stores write`'s preview (`previewWrite`, `docs-commands.js`) names the path the server will store
+under, offline: `possibleStoredBlobPaths` and `mimeForExtension`
+(`lib/mount-index/stored-blob-path.ts`), with the theme-draft exemption from
+`isUnderThemeDraftsFolder` (`lib/themes/drafts/folder.ts`) and the `generalMountPointId` setting. Its
+JSON carries `refused`, and `requestedPath` when the stored name differs.
 
 Never edit the generated file. After any change to a file in `inputs.json`, run
 `npm run build:cli-core`; `npm run lint` runs it with `--check` and fails while the file is stale.

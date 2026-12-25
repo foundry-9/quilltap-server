@@ -1,6 +1,7 @@
 /**
- * The class each Prism token type is drawn with in the code editor. The
- * colours are the `--qt-code-token-*` tokens
+ * The class each Prism token type is drawn with, in the code editor and in
+ * source shown read-only (code blocks, the code file preview). The colours are
+ * the `--qt-code-token-*` tokens
  * (lib/themes/registry/groups/code-block.ts), applied by the matching
  * `qt-code-token-*` classes in web/src/styles/qt-components/_content.css.
  *
@@ -31,21 +32,26 @@ export const CODE_TOKEN_CLASSES: Readonly<Record<string, string>> = {
   boolean: KEYWORD,
   null: KEYWORD,
   constant: KEYWORD,
+  deleted: KEYWORD,
   string: STRING,
   url: STRING,
   char: STRING,
   regex: STRING,
   'attr-value': STRING,
+  inserted: STRING,
   number: NUMBER,
   hexcode: NUMBER,
   unit: NUMBER,
   property: PROPERTY,
   variable: PROPERTY,
   'attr-name': PROPERTY,
+  symbol: PROPERTY,
   selector: SELECTOR,
   tag: SELECTOR,
   function: FUNCTION,
   builtin: FUNCTION,
+  'class-name': FUNCTION,
   punctuation: PUNCTUATION,
   operator: PUNCTUATION,
+  entity: PUNCTUATION,
 }

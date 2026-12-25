@@ -100,7 +100,7 @@ The same pause is available as a Pause/Resume button in the collapsed chat sideb
 
 ### When a turn fails
 
-If a character's turn fails completely (its connection profile errors, and every fallback in its chain fails too), Quilltap pauses the chat instead of trying the same failing connection again and again. A notice says so. Fix the connection profile (or pick another on the character's card), then choose **Normal** to continue, or nudge someone for a single turn.
+If a character's turn fails completely (its connection profile errors, and every fallback in its chain fails too), Quilltap pauses the chat instead of trying the same failing connection again and again. A notice names the character and gives the reason the provider sent, such as a usage limit that has been reached. Fix the connection profile (or pick another on the character's card), then choose **Normal** to continue, or nudge someone for a single turn.
 
 ## Characters you control
 
@@ -135,7 +135,7 @@ Each character's card shows a position badge:
 - **Amber.** A character you control, whose turn it is.
 - **Dimmed.** Already spoken this cycle.
 
-Silent characters have a "Silent" overlay and muted styling, and their messages have a dotted border. Absent characters are dimmed and have no badge. The sidebar sorts characters by turn position.
+Silent characters have a "Silent" overlay and muted styling, and their messages have a dotted border. Absent characters have a dimmed picture and no badge. The sidebar sorts characters by turn position.
 
 The sidebar header says what is happening: "Your turn to speak", "All characters have spoken - your turn", "Generating response...", "Waiting for next turn...", or "No characters available".
 

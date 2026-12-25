@@ -109,6 +109,16 @@ function toResponseFormat(params: LLMParams): Record<string, unknown> | undefine
   return { type: 'json_object' };
 }
 
+/**
+ * The finish reason of a reply. Tool calls read as `tool_calls`, except when
+ * the server says the reply reached its output limit: the last call was cut
+ * off then, and the host must know that before it runs any of them.
+ */
+function resolveFinishReason(reported: string | null | undefined, hasToolCalls: boolean): string {
+  if (reported === 'length') return 'length';
+  return hasToolCalls ? 'tool_calls' : (reported ?? 'stop');
+}
+
 // `params.cacheKey` is ignored: llama-server keeps its own per-slot KV cache
 // and picks the slot with the longest matching prefix by itself.
 export class LlamaCppProvider implements TextProvider {
@@ -278,7 +288,7 @@ export class LlamaCppProvider implements TextProvider {
 
       return {
         content,
-        finishReason: toolCalls ? 'tool_calls' : (choice?.finish_reason ?? 'stop'),
+        finishReason: resolveFinishReason(choice?.finish_reason, !!toolCalls),
         usage: normalized.usage,
         raw: data,
         attachmentResults,
@@ -440,7 +450,7 @@ export class LlamaCppProvider implements TextProvider {
       }
 
       const finalToolCalls = toolCalls.filter(Boolean);
-      const finalFinishReason = finalToolCalls.length > 0 ? 'tool_calls' : (finishReason ?? 'stop');
+      const finalFinishReason = resolveFinishReason(finishReason, finalToolCalls.length > 0);
       const normalized = normalizeLlamaCppUsage(wireUsage, timings);
       this.logTimings(context, lastModel, timings);
       logger.debug('llama.cpp stream finished', {

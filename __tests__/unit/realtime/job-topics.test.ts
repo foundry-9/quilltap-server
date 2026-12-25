@@ -3,6 +3,8 @@
  */
 
 import { topicsForCompletedJob, topicsForWriteBatch } from '@/lib/realtime/job-topics';
+import { queryKeysForTopic } from '@/lib/realtime/topic-map';
+import { queryKeys } from '@/lib/query/keys';
 
 describe('topicsForCompletedJob', () => {
   it('announces both the room list and the chat for an autonomous turn', () => {
@@ -80,6 +82,48 @@ describe('topicsForWriteBatch', () => {
     expect(
       topicsForWriteBatch([{ method: 'docMountFiles.create', args: [{ mountPointId: 'mp-1' }] }]),
     ).toEqual([{ topic: 'mountPoints', id: 'mp-1' }]);
+  });
+
+  /**
+   * #927. A link's, folder's or file's own id was published as if it were the
+   * store's, so a view of the store never heard about the move or delete.
+   */
+  describe('document-store content writes', () => {
+    /** Whether refreshing the hints' query keys refreshes `key` (prefix match). */
+    const covers = (hints: ReturnType<typeof topicsForWriteBatch>, key: readonly unknown[]) =>
+      hints
+        .flatMap((hint) => queryKeysForTopic(hint.topic, hint.id))
+        .some((prefix) => prefix.every((part, i) => part === key[i]));
+
+    it.each([
+      ['docMountFileLinks.deleteWithGC', ['link-1']],
+      ['docMountFileLinks.delete', ['link-1']],
+      ['docMountFileLinks.update', ['link-1', { mountPointId: 'mp-1' }]],
+      ['docMountFileLinks.moveLink', ['link-1', { mountPointId: 'mp-2', relativePath: 'b.md', fileName: 'b.md' }]],
+      ['docMountFolders.delete', ['folder-1']],
+      ['docMountFolders.update', ['folder-1', { path: 'Letters' }]],
+      ['docMountDocuments.delete', ['doc-1']],
+      ['docMountFiles.update', ['file-1', {}]],
+      ['docMountFiles.create', [{ id: 'file-1' }]],
+    ])('%s announces every store rather than the row\'s own id', (method, args) => {
+      const hints = topicsForWriteBatch([{ method, args }]);
+      expect(hints).toEqual([{ topic: 'mountPoints' }]);
+      expect(covers(hints, queryKeys.mountPoints.store('mp-1'))).toBe(true);
+    });
+
+    it('stays scoped when an object names the store', () => {
+      const hints = topicsForWriteBatch([
+        { method: 'docMountFileLinks.linkDocumentContent', args: [{ id: 'link-1', mountPointId: 'mp-1', relativePath: 'a.md' }] },
+      ]);
+      expect(hints).toEqual([{ topic: 'mountPoints', id: 'mp-1' }]);
+      expect(covers(hints, queryKeys.mountPoints.store('mp-1'))).toBe(true);
+    });
+
+    it('keeps the positional id of a write to the store row itself', () => {
+      expect(topicsForWriteBatch([{ method: 'docMountPoints.update', args: ['mp-1', {}] }])).toEqual([
+        { topic: 'mountPoints', id: 'mp-1' },
+      ]);
+    });
   });
 
   it('falls back to a collection-wide hint when no id is readable', () => {

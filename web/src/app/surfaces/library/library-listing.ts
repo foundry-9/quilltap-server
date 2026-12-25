@@ -325,13 +325,16 @@ export class LibraryListing {
     create: (path) => this.source().ops().createFolder(this.toStorePath(path)),
     rename: (path, name) => this.source().ops().renameFolder(this.toStorePath(path), name),
     remove: async (path) => {
-      await this.source().ops().deleteFolder(this.toStorePath(path));
-      return { movedItems: 0 };
+      const ops = this.source().ops();
+      const gone = await this.deletes.requestFolder((opts) => ops.deleteFolder(this.toStorePath(path), opts), folderName(path));
+      return gone === 'deleted' ? { movedItems: 0 } : null;
     },
   };
   protected readonly folderHandlers = itemFolderHandlers({
     state: this.state,
     ops: () => (this.store() && !this.flat() ? this.folderOps : null),
+    // A pictures-only view lists some of a folder's files; the delete takes them all.
+    itemsIn: (path) => this.source().entries().filter((entry) => isUnderFolder(entry.folder, path)).length,
     wording: {
       noun: 'file',
       rootPhrase: 'the top of the store',

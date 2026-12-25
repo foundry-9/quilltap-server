@@ -22,7 +22,8 @@ jest.mock('@/lib/mount-index/database-store', () => ({ listDatabaseFiles: jest.f
 jest.mock('@/lib/mount-index/folder-ops', () => ({ deleteFolder: jest.fn() }));
 jest.mock('@/lib/documents/core', () => ({ readDocument: jest.fn(), readDocumentBytes: jest.fn(), writeDocument: jest.fn() }));
 
-import { resolveDraftFile } from '@/lib/themes/drafts/store';
+import { deleteFolder } from '@/lib/mount-index/folder-ops';
+import { deleteDraftFolder, resolveDraftFile } from '@/lib/themes/drafts/store';
 import { registryAnswers } from '@/lib/themes/drafts/serve';
 
 const store = { mountPointId: 'general', name: 'Quilltap General' };
@@ -53,6 +54,19 @@ describe('resolveDraftFile', () => {
       expect(mockResolveOperatorDocPath).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('deleteDraftFolder', () => {
+  it('is never refused for a file in use: it has asked its question already', async () => {
+    jest.mocked(deleteFolder).mockResolvedValue({ mountPointId: 'general', path: 'Themes/my-theme', deletedFiles: 3 });
+    await expect(deleteDraftFolder(store, 'my-theme')).resolves.toBe(3);
+    expect(deleteFolder).toHaveBeenCalledWith({
+      mountPointId: 'general',
+      relativePath: 'Themes/my-theme',
+      recursive: true,
+      dissociate: true,
+    });
+  });
 });
 
 describe('registryAnswers', () => {

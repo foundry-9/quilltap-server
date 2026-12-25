@@ -33,6 +33,7 @@ import { occasionsAreDistinct } from '../admission/decide'
 import { foldInto, FOLD_CAPS } from '../admission/fold'
 import { applyFold } from '../admission/apply'
 import { withAdmissionLock } from '../admission/admit'
+import { dropChildMemoryIndex } from '../index-store/child-cache'
 import { policyProtectionOf } from '../policy-protection'
 import { retireMemories } from '../retire'
 import { calculateReinforcedImportance, protection } from '../scoring'
@@ -232,15 +233,7 @@ export async function applyNearDuplicateFolds(
 
   if (result.retiredIds.length > 0) {
     // The job child's cache still holds the folded rows; it reloads on next use.
-    try {
-      const { notifyChild } = await import('@/lib/background-jobs/host/processor-host')
-      notifyChild('vectorStore', characterId)
-    } catch (error) {
-      log.debug('Could not tell the job child to drop its memory index cache', {
-        characterId,
-        error: getErrorMessage(error),
-      })
-    }
+    dropChildMemoryIndex(characterId)
   }
   log.debug('Near-duplicate folds applied', {
     characterId,

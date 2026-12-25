@@ -80,6 +80,10 @@ EXPOSE 3000
 # server relays to it.
 ENV QUILLTAP_HOST="0.0.0.0"
 
+# How the server knows it is in a container where the runtime leaves no
+# /.dockerenv (Podman, containerd). An /app folder does not count (#944).
+ENV DOCKER_CONTAINER=true
+
 ENTRYPOINT ["entrypoint.sh"]
 # What `npm run dev` runs, without npm in front. As the container's first
 # process npm ends on `docker stop` without passing the signal on: the

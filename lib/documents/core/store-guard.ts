@@ -24,6 +24,17 @@ export interface DocumentWriteOptions {
    * Never set from a request body or a tool's input.
    */
   allowDisabledStore?: boolean;
+  /**
+   * For an edit made with an `expectedMtime`: the text the edit was made from.
+   * In this process a stale mtime is refused at once and this is not read. In
+   * the job child a database store's write is only buffered, and the document
+   * can change before the parent applies it; the parent then puts the edit
+   * onto the changed text by a merge from this base, or leaves the document
+   * alone and says so in the job's chat (#869). `null` is a write that must
+   * not be merged (a whole-file replacement) and whose refusal is still to be
+   * told. Left out, a refused buffered write is only logged.
+   */
+  mergeBase?: string | null;
 }
 
 /** Refuse `verb` on the store a resolved path is in, when it has one. */

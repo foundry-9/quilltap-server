@@ -25,12 +25,16 @@
  *     re-embedded. Its count grows by the new members' counts (`countDelta`),
  *     `consolidatedFrom` by them (`addMembers`), `lastReinforcedAt` moves
  *     forward to now (`reinforcedAt`); `projected` is what those deltas leave
- *     on the row as read, for the corpus and the dry-run report.
+ *     on the row as read, for the corpus and the dry-run report. When the
+ *     model says no note belongs with it (`revisesExisting: false`, #905) it
+ *     is left alone and every digest is new.
  *   - **Members** go cold with `supersededById` = their digest and
  *     `consolidatedAt` = now.
  *   - **Contradictions**: the older row goes cold, superseded by the digest
  *     carrying the newer fact (or by the newer row itself when that row stands
- *     alone).
+ *     alone). A contradiction whose newer row stands alone and is already
+ *     cold, or that is part of a cycle, is dropped: the older row stays hot,
+ *     so a fact always keeps a hot row (#906).
  *   - **Inbound links**: any surviving row that pointed at a superseded row now
  *     points at its digest, de-duplicated.
  *   - **Standalones** stay hot and only get `consolidatedAt`.
@@ -62,6 +66,11 @@ export interface ResolvedClusterOutcome {
   clusterKind: 'semantic' | 'episodic'
   /** The digest the cluster formed around, if any. */
   existingDigest: Memory | null
+  /**
+   * False when the model said its first digest does not revise
+   * {@link existingDigest}: that row is then left as it is. Absent means true.
+   */
+  revisesExisting?: boolean
   /** Non-digest members, as loaded. */
   members: Memory[]
   /** Model digests, `memberIds` already mapped to memory ids. */
@@ -125,6 +134,15 @@ export interface PlannedDigestUpdate extends PlannedDigest {
   projected: Pick<Memory, 'reinforcementCount' | 'reinforcedImportance' | 'lastReinforcedAt' | 'relatedMemoryIds' | 'consolidatedFrom'>
 }
 
+/** A contradiction the planner did not act on, and why (#906). */
+export interface DroppedContradiction {
+  clusterIndex: number
+  olderId: string
+  newerId: string
+  /** The newer row stands alone and is cold, or the contradictions lead back to the older row. */
+  reason: 'superseder-cold' | 'cycle'
+}
+
 export interface ConsolidationWritePlan {
   creates: PlannedDigestCreate[]
   updates: PlannedDigestUpdate[]
@@ -146,6 +164,8 @@ export interface ConsolidationWritePlan {
   resolvedMarks: Array<{ id: string; keywords: string[]; clusterIndex: number }>
   /** Every superseded row → the row that supersedes it. */
   supersededBy: Map<string, string>
+  /** Contradictions left alone because acting on them would leave the fact with no hot row. */
+  droppedContradictions: DroppedContradiction[]
   /** Planned digests per input cluster, in cluster order (for the report). */
   digestsByCluster: PlannedDigest[][]
 }
@@ -271,6 +291,23 @@ function union(lists: ReadonlyArray<readonly string[] | null | undefined>, cap?:
   return out
 }
 
+/**
+ * Follow a supersession map to the row that finally stands. The planner leaves
+ * no cycle in the map; the visited set only bounds a map that has one.
+ */
+export function supersessionResolver(supersededBy: ReadonlyMap<string, string>): (id: string) => string {
+  return (id) => {
+    const visited = new Set<string>([id])
+    let current = id
+    for (;;) {
+      const next = supersededBy.get(current)
+      if (!next || visited.has(next)) return current
+      visited.add(next)
+      current = next
+    }
+  }
+}
+
 // ============================================================================
 // The planner
 // ============================================================================
@@ -288,10 +325,12 @@ export function planConsolidationWrites(input: PlanInput): ConsolidationWritePla
   const digestOfMember = new Map<string, string>()
   const plannedDigestIds = new Set<string>()
   const clusterOfSuperseded = new Map<string, number>()
+  // The digest each cluster's first answer revises, if it revises one (#905).
+  const revisedDigests = clusters.map((cluster) =>
+    cluster.revisesExisting === false ? null : cluster.existingDigest,
+  )
   clusters.forEach((cluster, c) => {
-    const ids = cluster.digests.map((_, k) =>
-      k === 0 && cluster.existingDigest ? cluster.existingDigest.id : newId(),
-    )
+    const ids = cluster.digests.map((_, k) => (k === 0 ? revisedDigests[c]?.id : undefined) ?? newId())
     digestIds[c] = ids
     cluster.digests.forEach((digest, k) => {
       plannedDigestIds.add(ids[k])
@@ -303,25 +342,47 @@ export function planConsolidationWrites(input: PlanInput): ConsolidationWritePla
     })
   })
 
-  // Contradictions: the older row goes cold under whatever carries the newer fact.
-  clusters.forEach((cluster, c) => {
+  // Contradictions: the older row goes cold under whatever carries the newer
+  // fact, provided that chain ends in a hot row (#906). A planned digest is hot
+  // and ends every chain; a newer row standing alone must itself be hot, and an
+  // answer that leads back to the older row says nothing about which is newer.
+  const droppedContradictions: DroppedContradiction[] = []
+  const contradictedBy = new Map<string, { target: string; clusterIndex: number }>()
+  const hotEdges: Array<Omit<DroppedContradiction, 'reason'>> = []
+  clusters.forEach((cluster, clusterIndex) => {
+    const coldIds = new Set(cluster.members.filter((m) => m.tier === 'cold').map((m) => m.id))
     for (const { olderId, newerId } of cluster.contradictions) {
-      const target = digestOfMember.get(newerId) ?? newerId
-      if (target === olderId) continue
-      supersededBy.set(olderId, target)
-      clusterOfSuperseded.set(olderId, c)
+      const digestId = digestOfMember.get(newerId)
+      if (!digestId && coldIds.has(newerId)) {
+        droppedContradictions.push({ clusterIndex, olderId, newerId, reason: 'superseder-cold' })
+        continue
+      }
+      contradictedBy.set(olderId, { target: digestId ?? newerId, clusterIndex })
+      hotEdges.push({ clusterIndex, olderId, newerId })
     }
   })
-
-  const remap = (id: string): string => {
-    let current = id
-    for (let hop = 0; hop < 5; hop++) {
-      const next = supersededBy.get(current)
-      if (!next || next === current) break
-      current = next
+  const leadsBack = (olderId: string): boolean => {
+    const visited = new Set<string>()
+    let current = contradictedBy.get(olderId)?.target
+    while (current !== undefined && !visited.has(current)) {
+      if (current === olderId) return true
+      visited.add(current)
+      current = contradictedBy.get(current)?.target
     }
-    return current
+    return false
   }
+  const cyclic = new Set(Array.from(contradictedBy.keys()).filter(leadsBack))
+  for (const edge of hotEdges) {
+    if (cyclic.has(edge.olderId)) droppedContradictions.push({ ...edge, reason: 'cycle' })
+  }
+  for (const [olderId, { target, clusterIndex }] of contradictedBy) {
+    // A dropped row keeps the digest that took it in, if one did.
+    if (cyclic.has(olderId)) continue
+    supersededBy.set(olderId, target)
+    clusterOfSuperseded.set(olderId, clusterIndex)
+  }
+
+  const remap = supersessionResolver(supersededBy)
 
   const linkTargetExists = (id: string): boolean => rowIndex.has(id) || plannedDigestIds.has(id)
 
@@ -336,8 +397,8 @@ export function planConsolidationWrites(input: PlanInput): ConsolidationWritePla
 
     cluster.digests.forEach((digest, k) => {
       const id = digestIds[c][k]
-      const isUpdate = k === 0 && cluster.existingDigest !== null
-      const existing = isUpdate ? cluster.existingDigest : null
+      const existing = k === 0 ? revisedDigests[c] : null
+      const isUpdate = existing !== null
       const memberRows = digest.memberIds
         .map((mid) => membersById.get(mid))
         .filter((m): m is Memory => m !== undefined)
@@ -510,6 +571,7 @@ export function planConsolidationWrites(input: PlanInput): ConsolidationWritePla
     linkRewrites,
     resolvedMarks,
     supersededBy,
+    droppedContradictions,
     digestsByCluster,
   }
 }

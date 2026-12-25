@@ -86,14 +86,28 @@ export function heldValue<T>(state: () => AutosaveFieldState, stored: () => T, d
   return computed(() => shown().value);
 }
 
+/**
+ * One field's draft over the page's engine.
+ *
+ * A value typed back to what is stored needs no save, so its draft is given
+ * up, unless a save has overtaken `stored`: one is in flight for this field, or
+ * one has landed and its row has not reached the page yet (there is no draft
+ * left, but the field still shows the text that was sent). Then the old value
+ * is an edit like any other, and is sent.
+ */
 function draftBinding<T>(autosave: CharacterAutosave, key: string, stored: () => T, idle: boolean) {
   const state = computed(() => autosave.field(key));
   const discarded = signal(0);
+  const shown = heldValue(state, stored, discarded);
+  const storedIsCurrent = (): boolean => {
+    if (autosave.engine.isSending(key)) return false;
+    return autosave.engine.hasDraft(key) || sameValue(untracked(shown), untracked(stored));
+  };
   return {
     state,
-    value: heldValue(state, stored, discarded),
+    value: shown,
     change: (value: T) => {
-      if (sameValue(value, untracked(stored))) {
+      if (sameValue(value, untracked(stored)) && storedIsCurrent()) {
         discarded.update((n) => n + 1);
         autosave.engine.discard(key);
       } else {

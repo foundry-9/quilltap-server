@@ -46,6 +46,7 @@ import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { truncateText } from '@/lib/utils/truncate-text'
 import { resolveLoraSupport } from '@/lib/image-gen/lora-support'
 import { generateEmbedding } from '@/lib/embedding/embedding-service'
+import { withoutLatestTag } from '@/lib/llm/model-entry'
 import { profileNeedsKey } from '@/lib/profiles/usability'
 import { providerRegistry } from './provider-registry'
 import { providerConfigRequirements } from './provider-catalogue'
@@ -370,10 +371,18 @@ async function listEmbeddingModels(repos: DoorRepos, input: ListProviderModelsIn
     return { ok: true, list: { ...(await declaredEmbeddingList(repos, provider)), fetchError } }
   }
 
-  // The declared details where the plugin has them, else bare ids.
+  // A server that is down, or has nothing installed that embeds.
+  if (modelIds.length === 0 && source === 'auto') {
+    logger.debug('[ProviderDoor] Provider listed no embedding models; giving the declared list', { provider })
+    return { ok: true, list: await declaredEmbeddingList(repos, provider) }
+  }
+
+  // The declared details where the plugin has them, else bare ids. Only the
+  // default tag is overlooked (`x:latest` is `x`): another tag, or another
+  // publisher's model of the same name, may make vectors of another size.
   const declared = getEmbeddingModels(provider)
   const modelsWithInfo: ProviderModelInfo[] = modelIds.map((id) => {
-    const staticInfo = declared.find((m) => m.id === id)
+    const staticInfo = declared.find((m) => withoutLatestTag(m.id) === withoutLatestTag(id))
     return {
       id,
       name: staticInfo?.name || id,

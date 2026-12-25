@@ -452,6 +452,47 @@ describe('qt-search-dialog', () => {
     expect(requests).toHaveLength(1);
   });
 
+  describe('closed before the pause after typing is up', () => {
+    const LANTERN = `/api/v1/ui/search?q=lantern&types=${ALL}&perType=5`;
+    const HARBOR = `/api/v1/ui/search?q=harbor&types=${ALL}&perType=5`;
+
+    /** Type "lantern", close 100 ms later and stay closed past the pause. */
+    const typeAndClose = async () => {
+      await start({ [`GET ${LANTERN}`]: PREVIEW, [`GET ${HARBOR}`]: PREVIEW }, (h) => h.open.set(true));
+      await type('lantern', 100);
+      host.open.set(false);
+      await advance(400);
+      expect(dialog()).toBeNull();
+    };
+
+    it('drops the abandoned term', async () => {
+      await typeAndClose();
+      host.open.set(true);
+      await advance(400);
+      expect(input().value).toBe('');
+      expect(byText('Type at least 2 characters to search')).toBeTruthy();
+      expect(requests).toHaveLength(0);
+    });
+
+    it('searches only for the term it is next opened with', async () => {
+      await typeAndClose();
+      host.initialQuery.set('harbor');
+      host.open.set(true);
+      await advance(400);
+      expect(input().value).toBe('harbor');
+      expect(urls()).toEqual([HARBOR]);
+    });
+
+    it('searches only for the term typed next', async () => {
+      await typeAndClose();
+      host.open.set(true);
+      await advance(0);
+      await type('harbor');
+      expect(input().value).toBe('harbor');
+      expect(urls()).toEqual([HARBOR]);
+    });
+  });
+
   it('asks to close on Escape, through the shell', async () => {
     await start({}, (h) => h.open.set(true));
     await advance(100);

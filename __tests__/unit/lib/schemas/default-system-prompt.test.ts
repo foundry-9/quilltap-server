@@ -11,7 +11,7 @@ import { describe, expect, it } from '@jest/globals'
 import {
   resolveDefaultSystemPrompt,
   resolveDefaultSystemPromptId,
-} from '@/lib/characters/default-system-prompt'
+} from '@/lib/schemas/default-system-prompt'
 
 const main = { id: 'main', isDefault: true, content: 'the everyday voice' }
 const frontLine = { id: 'front-line', isDefault: false, content: 'the fighting has started' }

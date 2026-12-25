@@ -15,9 +15,10 @@
  *   0. The consult (when the definition declares one, and something in the run
  *      will read its answer) is posed inside `executeCustomTool`, through the
  *      invoker built here. A researched consult blocks the run while it reads.
- *   1. The state cascade is read ONCE, whole (the effect applier needs the
- *      per-tier objects). Fail-soft: every `$state` ref carries a fallback, so
- *      a run is always dealable; state effects then skip. Beside it, the
+ *   1. The state cascade is read once for the whole computation (the effect
+ *      applier needs the per-tier objects). Fail-soft: every `$state` ref
+ *      carries a fallback, so a run is always dealable; state effects then
+ *      skip. Beside it, the
  *      rolling character's Inventory context is loaded once — only when the
  *      definition reads or changes the bag — and handed to the core and the
  *      inventory applier; unreadable, it is null (inventory tests decline,
@@ -34,9 +35,14 @@
  *      veto returns `{ ok: 'vetoed' }` before any effect or post. Holds open
  *      only in the parent, never in the job child or an autonomous room
  *      (`lib/pascal/intervention/`).
+ *   5. The stores are written whole, and a hold or a consult can last long
+ *      enough for someone else to change them. So in the parent the state and
+ *      the fact sheet are read again right before the effects apply
+ *      (`freshEffectBases`, #929), as the bases the run's own keys are set on.
+ *      What the run was computed from never changes.
  *
  * Job-child safe: reads pass through, the writes go through the buffered
- * `getRepositories()` proxy, and nothing here reads back what it wrote.
+ * `getRepositories()` proxy, and the re-read in 5 is skipped there.
  */
 
 import { turnContainersOf, type WardrobeTurnContainers } from '@/lib/wardrobe/turn-containers';
@@ -46,6 +52,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { nameOfSeatNow, seatIdForCharacter } from '@/lib/chat/speaker-names';
 import {
   executeCustomTool,
+  isApplicableWriteEffect,
   CustomToolRunError,
   type CustomToolRunResult,
   type DiscoveredCustomTool,
@@ -56,7 +63,7 @@ import { displayTitle } from '@/lib/pascal/custom-tool.types';
 import { flattenProgressions } from '@/lib/progressions/engine';
 import { collectToolVocabulary } from '@/lib/pascal/tool-vocabulary';
 import { loadInventoryContext, type LoadedInventoryContext } from '@/lib/inventory/context';
-import { resolveStateCascade, type StateCascadeResult } from '@/lib/state/state-cascade';
+import { resolveStateCascade, type GroupScope, type StateCascadeResult } from '@/lib/state/state-cascade';
 import { buildPascalResultContent, postPascalResult, type PascalMeta } from '@/lib/services/pascal/writer';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/chat.types';
 import { currentTurnKeepAlive, currentTurnStopSignal } from '@/lib/chat/turn-control';
@@ -91,7 +98,7 @@ export interface RunCustomToolParams {
   private: boolean | undefined;
   /** The rolling character, or null for a run nobody made (metadata/progress effects then skip). */
   characterId: string | null;
-  /** The rolling character's hydrated fact sheet ({} for a run nobody made). */
+  /** The rolling character's hydrated fact sheet ({} for a run nobody made): what the run is computed from. */
   metadata: Record<string, unknown>;
   /** Handed the fact sheet this run wrote, when it wrote one (see `applyCustomToolEffects`). */
   onMetadataWritten?: (sheet: Record<string, unknown>) => void;
@@ -157,7 +164,7 @@ export async function runCustomTool(params: RunCustomToolParams): Promise<RunCus
     if (chat) {
       cascade = await resolveStateCascade({
         chat,
-        groupScope: characterId ? { kind: 'character', characterId } : { kind: 'none' },
+        groupScope: groupScopeOf(characterId),
       });
     }
   } catch (error) {
@@ -245,9 +252,8 @@ export async function runCustomTool(params: RunCustomToolParams): Promise<RunCus
         chatId,
         toolName: result.tool,
         effects: result.effects,
-        cascade,
+        ...(await freshEffectBases(params, result, { cascade, metadataSnapshot: metadata })),
         characterId,
-        metadataSnapshot: metadata,
         ...(params.onMetadataWritten ? { onMetadataWritten: params.onMetadataWritten } : {}),
         nowMs,
         inventory,
@@ -323,6 +329,74 @@ export async function runCustomTool(params: RunCustomToolParams): Promise<RunCus
   });
 
   return { ok: true, result, posted, appliedEffects };
+}
+
+/** The group tier a run reads: the rolling character's own groups, or none for a run nobody made. */
+function groupScopeOf(characterId: string | null): GroupScope {
+  return characterId ? { kind: 'character', characterId } : { kind: 'none' };
+}
+
+/** The objects the effect applier sets the run's own keys on, then writes whole. */
+interface EffectBases {
+  cascade: StateCascadeResult | null;
+  metadataSnapshot: Record<string, unknown>;
+}
+
+/**
+ * The write bases as the stores hold them now, so what was edited while the
+ * run was held or consulting is not overwritten (#929). Reads only what the
+ * run's effects write to, and nothing in the job child. Never throws: a base
+ * that cannot be read again stays the one from the start of the run.
+ *
+ * A cascade that was unreadable at the start stays null and its effects skip:
+ * the values were computed from the fallbacks, and writing those over real
+ * state would lose it.
+ */
+async function freshEffectBases(
+  params: RunCustomToolParams,
+  result: CustomToolRunResult,
+  start: EffectBases,
+): Promise<EffectBases> {
+  const { chatId, characterId } = params;
+  if (isJobChild()) return start;
+
+  const kinds = new Set((result.effects ?? []).filter(isApplicableWriteEffect).map((effect) => effect.target.kind));
+  const refresh = async <T>(base: 'state' | 'metadata', current: T, read: () => Promise<T | null>): Promise<T> => {
+    let reason = 'not found';
+    try {
+      const fresh = await read();
+      if (fresh) {
+        logger.debug('Custom tool run: write base read again', { context: CONTEXT, chatId, tool: result.tool, base });
+        return fresh;
+      }
+    } catch (error) {
+      reason = getErrorMessage(error);
+    }
+    logger.warn('Custom tool run: write base could not be read again; using the one from the start of the run', {
+      context: CONTEXT,
+      chatId,
+      tool: result.tool,
+      base,
+      error: reason,
+    });
+    return current;
+  };
+
+  const metadataSnapshot =
+    characterId && (kinds.has('metadata') || kinds.has('progress'))
+      ? await refresh('metadata', start.metadataSnapshot, async () => {
+          const character = await getRepositories().characters.findById(characterId);
+          return character ? (character.metadata ?? {}) : null;
+        })
+      : start.metadataSnapshot;
+  const cascade =
+    start.cascade && kinds.has('state')
+      ? await refresh('state', start.cascade, async () => {
+          const chat = await getRepositories().chats.findById(chatId);
+          return chat ? resolveStateCascade({ chat, groupScope: groupScopeOf(characterId) }) : null;
+        })
+      : start.cascade;
+  return { cascade, metadataSnapshot };
 }
 
 /**

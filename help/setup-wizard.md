@@ -65,7 +65,7 @@ When you reopen the wizard from Settings, a key you already have shows as dots. 
 
 This step has two parts.
 
-**Primary Chat Model.** Each chat-capable provider you selected has its own list of models. Choose one model. This is the model your characters talk through by default. A long list has a search box: type to narrow it, use the arrow keys to move through it, press **Enter** to choose, and press **Escape** to close it. If a list fails to load, click **Retry**. If it is empty, the usual cause is a key that lacks permission.
+**Primary Chat Model.** Each chat-capable provider you selected has its own list of models. Choose one model in all, even if you selected several chat providers. This is the model your characters talk through by default. A long list has a search box: type to narrow it, use the arrow keys to move through it, press **Enter** to choose, and press **Escape** to close it. If a list fails to load, click **Retry**. If it is empty, the usual cause is a key that lacks permission.
 
 **Background Model (Cheap LLM).** Quilltap uses a smaller, cheaper model for background chores such as chat summaries, memory extraction and classification. Choose how it is picked:
 
@@ -74,11 +74,13 @@ This step has two parts.
 
 If you already chose **Local First** on the Cheap LLM card, the wizard lists that as a third choice and keeps it.
 
-[Chat Settings: AI Services](chat-settings-ai-services.md) explains the cheap LLM in full. For Ollama, the model list shows only models you have already downloaded. To add one, run `ollama pull <model-name>` in a terminal and reload the wizard.
+[Chat Settings: AI Services](chat-settings-ai-services.md) explains the cheap LLM in full. For Ollama, the model list shows only models you have already downloaded, and leaves out models that can only compute embeddings, since those cannot chat. (An old version of Ollama that does not report what each model can do still shows them all.) To add one, run `ollama pull <model-name>` in a terminal and reload the wizard.
 
 ## Step 4: Embeddings (Optional)
 
 Embeddings are what let a character find the right memory in the Commonplace Book (a character's long-term memory). Choose an embedding provider and a model, or choose **Built-in (TF-IDF)**, which is free and needs no key. The Built-in option matches by shared words rather than by meaning, so it is less precise. The wizard shows the number of dimensions of the model you choose. This is only a size, and you do not need to act on it.
+
+For a provider you reach at an address, such as Ollama or llama.cpp, the wizard asks the server which embedding models it has and lists those. (llama.cpp lists the model it was started with, whether or not that model can compute embeddings, and an old version of Ollama lists your chat models too.) If the server does not answer or has no embedding model, the wizard lists the common models Quilltap knows for that provider, if there are any. For Ollama, download one of those with `ollama pull <model-name>` before you use it. When you choose a model whose size Quilltap does not know, the wizard has the model embed one short line of text to find out. If that fails, a red notice gives the reason. You can still save the choice, but memory search will not work until the model does.
 
 Choosing **Built-in (TF-IDF)** makes the built-in embedding profile your default. On first run Quilltap already creates that profile, named **Built-in TF-IDF**, and makes it the default, so the wizard then has nothing to change. If your default is another embedding profile, choosing Built-in here switches back to the built-in one, and Quilltap redoes its memory-search data in the background. If you choose a model from a real provider instead, the wizard creates a profile for it and makes it the default. Embedding calls to a real provider are paid, but they are small.
 
@@ -91,6 +93,8 @@ If a selected provider can generate images, you can pick one and choose an image
 ## Step 6: Confirm and Save
 
 The last step shows a summary table of the chat model, background model, embeddings and images you chose.
+
+If you set up a chat provider and did not choose it for anything, a note under the table names it. The wizard does not make a connection profile for that provider. See "A provider I set up has no connection profile" below.
 
 1. Click **Test All** to check your choices. This makes a few tiny paid calls, which cost a negligible amount. Quilltap sends a short message to your chat model and, if you picked a Manual background model, to that one too. It asks your embedding model to process one short line. Each row shows a check mark or a cross, and the note beside the button says what was tested.
 2. Click **Save & Complete**. Quilltap creates or updates all the profiles together.
@@ -121,6 +125,17 @@ The provider may be down, or your key may not be allowed to list models. Click *
 ### The wizard saved but chat does not work
 
 Open the **Providers** card in **Settings**, open the provider, and check that the connection profile points at the right key. The attention strip at the top of Settings also lights up when a profile is missing its key.
+
+### A provider I set up has no connection profile
+
+The wizard makes a connection profile only for the chat model you choose, and for the background model if you chose **Manual**. If you set up a second chat provider and do not choose it for anything, the last step names it in a note under the summary table. Quilltap keeps an API key you validated, but it does not keep an address, such as the one for Ollama, unless a profile uses it.
+
+To use that provider, do one of these:
+
+- Before you save, click **Back** and choose the provider as the chat model or as a **Manual** background model.
+- After you save, open **Settings**, go to the **Connections** group, and add a connection profile on the **Providers** card. [Connection Profiles](connection-profiles.md) gives the steps.
+
+The note does not appear for a provider that already has a connection profile.
 
 ### Can I run the wizard again?
 

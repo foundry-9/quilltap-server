@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import type { ComponentFixture } from '@angular/core/testing';
 
-import { clearBody, mount, settle } from '../../testing/dom';
+import { clearBody, mount, pressKey, pressMouse, settle } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient, jsonResponse, type RecordedRequest } from '../../testing/query-harness';
 import { ToastService } from '../../ui/toast.service';
 import { ImportFromImageModal } from './import-from-image-modal';
@@ -70,6 +70,18 @@ async function analyze() {
   await click(button('Analyze Image'));
   await vi.waitFor(() => expect(document.body.textContent).toContain('2 items identified'));
   await settle(fixture);
+}
+const modals = () => document.querySelectorAll<HTMLElement>('[data-qt-modal]');
+/** A press outside does nothing, and Escape asks; the answer is to keep editing. */
+async function expectGuarded() {
+  pressMouse(modals()[0].parentElement!);
+  await settle(fixture);
+  expect(fixture.componentInstance.closed).not.toHaveBeenCalled();
+  pressKey('Escape', modals()[0]);
+  await vi.waitFor(() => expect(buttons('Discard changes')).toHaveLength(1));
+  await click(button('Keep editing'));
+  await vi.waitFor(() => expect(modals()).toHaveLength(1));
+  expect(fixture.componentInstance.closed).not.toHaveBeenCalled();
 }
 
 afterEach(() => {
@@ -204,5 +216,44 @@ describe('Import from Image', () => {
     await vi.waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toBe('The model is blind'));
     await settle(fixture);
     expect(button('Analyze Image').disabled).toBe(false);
+  });
+
+  it('closes on Escape while untouched, and asks once there is a hint, a picture or a review to lose (#970)', async () => {
+    await show();
+    pressKey('Escape', modals()[0]);
+    expect(fixture.componentInstance.closed).toHaveBeenCalledTimes(1);
+    fixture.componentInstance.closed.mockClear();
+
+    await type(field('Hints for the AI (optional)'), 'the hat');
+    await expectGuarded();
+    expect(field('Hints for the AI (optional)').value).toBe('the hat');
+
+    await type(field('Hints for the AI (optional)'), '');
+    await give(new File(['png-bytes'], 'look.png', { type: 'image/png' }));
+    await expectGuarded();
+    expect(button('Analyze Image').disabled).toBe(false);
+
+    await analyze();
+    await expectGuarded();
+    expect(document.body.textContent).toContain('2 items identified');
+    pressKey('Escape', modals()[0]);
+    await vi.waitFor(() => expect(buttons('Discard changes')).toHaveLength(1));
+    await click(button('Discard changes'));
+    await vi.waitFor(() => expect(fixture.componentInstance.closed).toHaveBeenCalledTimes(1));
+  });
+
+  it('stays put on Escape while the pieces are being made', async () => {
+    await show({ 'POST /api/v1/characters/c1/wardrobe': () => new Promise(() => {}) });
+    await analyze();
+    await click(button('Import 2 Items + Outfit'));
+    await vi.waitFor(() => expect(creates()).toHaveLength(1));
+    await settle(fixture);
+    expect(modals()[0].getAttribute('aria-busy')).toBe('true');
+    pressKey('Escape', modals()[0]);
+    // The question is reached by a lazy import, so give it time to be asked.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle(fixture);
+    expect(modals()).toHaveLength(1);
+    expect(fixture.componentInstance.closed).not.toHaveBeenCalled();
   });
 });

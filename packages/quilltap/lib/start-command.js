@@ -282,7 +282,7 @@ async function start(input, ctx) {
     .filter(Boolean)
     .join(path.delimiter);
 
-  const url = localBaseUrl(opts.port);
+  const url = localBaseUrl(opts.port, bindHost);
 
   out().line('');
   out().line(`  Quilltap v${version}`);

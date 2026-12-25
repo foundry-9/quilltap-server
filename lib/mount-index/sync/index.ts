@@ -234,7 +234,7 @@ async function runSync(
     if (options.useManifest) {
       await writeManifest(
         targetPath,
-        await buildManifest(mountPoint, targetPath, manifest, held, plan)
+        await buildManifest(mountPoint, targetPath, manifest, held)
       );
     }
     if (!birthtimeIsSettable() && plan.some(a => a.side === 'disk' && a.createdAt)) {
@@ -345,15 +345,21 @@ async function bytesFor(
  * So does a path the two sides still disagree about (a conflict, an edit that
  * `--direction` left alone, an action that failed), and its caption on its own:
  * the record is what makes the next run report the conflict again instead of
- * letting the newer clock win. For a file only one side has, that holds when
- * the run reported it as a conflict, and for the folders it lies in.
+ * letting the newer clock win.
+ *
+ * And so does a path only one side has. With a record it is a deletion the run
+ * did not carry over (`--no-delete`, `--direction`, a removal that failed, a
+ * conflict), and without the record the next run would take the file for a new
+ * one and copy it back. A file that really is new on one side has no record to
+ * keep. The exception is what lies beneath a folder that is a file on the other
+ * side: it was displaced, not deleted, and its record is dropped so that
+ * clearing the clash brings it back.
  */
 async function buildManifest(
   mountPoint: DocMountPoint,
   targetPath: string,
   previous: SyncManifest | null,
-  heldBefore: string[],
-  plan: SyncAction[]
+  heldBefore: string[]
 ): Promise<SyncManifest> {
   const storeWalk = await walkStore(mountPoint);
   const diskWalk = await walkDisk(targetPath, mountPoint.excludePatterns ?? []);
@@ -364,21 +370,28 @@ async function buildManifest(
   for (const [relativePath, entry] of Object.entries(previous?.entries ?? {})) {
     if (held.covers(relativePath)) entries[relativePath] = entry;
   }
-  const conflicts = new Set(plan.filter(a => a.kind === 'conflict').map(a => a.relativePath.toLowerCase()));
-  const aroundConflicts = new HeldPaths(conflicts);
+  const clashes = new HeldPaths(
+    [...storeWalk.entries.keys()].filter(key => {
+      const disk = diskWalk.entries.get(key);
+      return disk !== undefined && disk.kind !== storeWalk.entries.get(key)?.kind;
+    })
+  );
+  let oneSided = 0;
   const keepRecord = (key: string, relativePath: string) => {
     const last = base.get(key);
     if (last) entries[relativePath] = last;
   };
-  const keepIfConflict = (key: string, relativePath: string) => {
-    if (conflicts.has(key) || aroundConflicts.isWithin(key)) keepRecord(key, relativePath);
+  const keepOneSided = (key: string, relativePath: string) => {
+    if (!base.has(key) || clashes.covers(key)) return;
+    keepRecord(key, relativePath);
+    oneSided++;
   };
   for (const [key, store] of storeWalk.entries) {
     if (held.covers(key)) continue;
     const disk = diskWalk.entries.get(key);
-    // Only what both sides agree on becomes the base. An entry present on one
-    // side alone is genuinely "new there" next time, unless it is a conflict.
-    if (!disk) { keepIfConflict(key, store.relativePath); continue; }
+    // Only what both sides agree on enters the base. An entry present on one
+    // side alone keeps the record it had, or stays "new there" with none.
+    if (!disk) { keepOneSided(key, store.relativePath); continue; }
     // A folder here and a file there: a conflict for as long as both exist, and
     // with no record, removing either one brings the other across.
     if (disk.kind !== store.kind) continue;
@@ -405,12 +418,12 @@ async function buildManifest(
     };
   }
   for (const [key, disk] of diskWalk.entries) {
-    if (!storeWalk.entries.has(key) && !held.covers(key)) keepIfConflict(key, disk.relativePath);
+    if (!storeWalk.entries.has(key) && !held.covers(key)) keepOneSided(key, disk.relativePath);
   }
   logger.debug('[Sync] Recorded what the run left', {
     mountPointId: mountPoint.id,
     entries: Object.keys(entries).length,
-    conflicts: conflicts.size,
+    oneSidedKept: oneSided,
   });
 
   return {

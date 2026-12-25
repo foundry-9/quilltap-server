@@ -35,7 +35,7 @@ import {
   type VaultContext,
 } from './layout';
 import { hasLinkedVault } from './parsers';
-import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-prompt';
+import { resolveDefaultSystemPromptId } from '@/lib/schemas/default-system-prompt';
 
 /** The loaded vault files for a set of mount points. */
 interface VaultFileMaps {

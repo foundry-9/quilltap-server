@@ -2,6 +2,9 @@
  * SillyTavern Chat Import/Export
  */
 
+import { liveSwipeVariantIds } from '@/lib/chat/swipe-variants'
+import { logger } from '@/lib/logger'
+
 export interface STMessage {
   name: string
   is_user: boolean
@@ -68,6 +71,33 @@ function parseSendDate(sendDate: number | string): Date {
 }
 
 /**
+ * The file position of the swipe SillyTavern was showing: `swipe_id` when it
+ * names a swipe that is there, else the swipe whose text is the line's `mes`,
+ * else the last one.
+ */
+export function chosenSwipeIndex(msg: Pick<STMessage, 'mes' | 'swipes' | 'swipe_id'>): number {
+  const swipes = msg.swipes ?? []
+  if (typeof msg.swipe_id === 'number' && typeof swipes[msg.swipe_id] === 'string') return msg.swipe_id
+  const shown = swipes.lastIndexOf(msg.mes)
+  return shown >= 0 ? shown : Math.max(swipes.length - 1, 0)
+}
+
+/**
+ * The `swipeIndex` each swipe of a line is stored under, by file position. In
+ * Quilltap the highest index is the variant that stands
+ * (`lib/chat/swipe-variants.ts`), so the chosen swipe gets it; the others keep
+ * their order below.
+ */
+export function importedSwipeIndexes(msg: Pick<STMessage, 'mes' | 'swipes' | 'swipe_id'>): number[] {
+  const swipes = msg.swipes ?? []
+  const chosen = chosenSwipeIndex(msg)
+  return swipes.map((_, position) => {
+    if (position === chosen) return swipes.length - 1
+    return position < chosen ? position : position - 1
+  })
+}
+
+/**
  * Import SillyTavern chat to internal format
  */
 export function importSTChat(
@@ -87,11 +117,12 @@ export function importSTChat(
 
     if (msg.swipes && msg.swipes.length > 1) {
       // Create a message for each swipe
+      const swipeIndexes = importedSwipeIndexes(msg)
       msg.swipes.forEach((swipe, swipeIdx) => {
         allMessages.push({
           ...baseMessage,
           content: swipe,
-          swipeIndex: swipeIdx,
+          swipeIndex: swipeIndexes[swipeIdx],
         })
       })
     } else {
@@ -158,75 +189,70 @@ export function exportSTChat(
     return msg.role === 'USER' ? userName : characterName
   }
 
+  const exported = messages.filter((m) => m.role !== 'SYSTEM')
+
   // Group messages by swipeGroupId
   const messageGroups = new Map<string, any[]>()
-  const nonSwipeMessages: any[] = []
-
-  messages
-    .filter((m) => m.role !== 'SYSTEM')
-    .forEach((msg) => {
-      if (msg.swipeGroupId) {
-        if (!messageGroups.has(msg.swipeGroupId)) {
-          messageGroups.set(msg.swipeGroupId, [])
-        }
-        messageGroups.get(msg.swipeGroupId)!.push(msg)
-      } else {
-        nonSwipeMessages.push(msg)
-      }
-    })
+  for (const msg of exported) {
+    if (!msg.swipeGroupId) continue
+    const group = messageGroups.get(msg.swipeGroupId)
+    if (group) group.push(msg)
+    else messageGroups.set(msg.swipeGroupId, [msg])
+  }
+  const standingIds = liveSwipeVariantIds(exported)
 
   // Convert to ST format
   const stMessages: STMessage[] = []
+  const writtenGroups = new Set<string>()
 
-  // Process non-swipe messages and swipe groups in order
-  let currentMessageIndex = 0
+  exported.forEach((msg) => {
+    if (msg.swipeGroupId) {
+      // One line per group, where its first stored variant sits
+      if (writtenGroups.has(msg.swipeGroupId)) return
+      writtenGroups.add(msg.swipeGroupId)
 
-  messages
-    .filter((m) => m.role !== 'SYSTEM')
-    .forEach((msg) => {
-      // Skip if this message is part of a swipe group we already processed
-      if (msg.swipeGroupId) {
-        const groupMessages = messageGroups.get(msg.swipeGroupId)!
-        // Only process if this is the first message in the group we encounter
-        if (groupMessages[0].id === msg.id) {
-          // Sort by swipeIndex
-          groupMessages.sort((a, b) => a.swipeIndex - b.swipeIndex)
+      const variants = [...messageGroups.get(msg.swipeGroupId)!].sort(
+        (a, b) => (a.swipeIndex ?? 0) - (b.swipeIndex ?? 0)
+      )
+      const standingId = standingIds.get(msg.swipeGroupId)
+      const swipeId = variants.findIndex((m) => m.id === standingId)
+      const standing = variants[swipeId]
 
-          const swipes = groupMessages.map((m) => m.content)
-          const currentSwipeIndex = groupMessages.findIndex(
-            (m) => m.swipeIndex === msg.swipeIndex
-          )
+      stMessages.push({
+        name: resolveName(standing),
+        is_user: standing.role === 'USER',
+        is_name: true,
+        send_date: standing.createdAt.getTime(),
+        mes: standing.content,
+        swipes: variants.map((m) => m.content),
+        swipe_id: swipeId,
+        swipe_info: variants.map((m) => ({
+          send_date: m.createdAt.getTime(),
+          gen_started: m.createdAt.getTime(),
+          gen_finished: m.createdAt.getTime(),
+          extra: exportExtra(m) ?? {},
+        })),
+        extra: exportExtra(standing),
+      })
+    } else {
+      // Regular message without swipes
+      stMessages.push({
+        name: resolveName(msg),
+        is_user: msg.role === 'USER',
+        is_name: true,
+        send_date: msg.createdAt.getTime(),
+        mes: msg.content,
+        extra: exportExtra(msg),
+      })
+    }
+  })
 
-          stMessages.push({
-            name: resolveName(msg),
-            is_user: msg.role === 'USER',
-            is_name: true,
-            send_date: msg.createdAt.getTime(),
-            mes: groupMessages[currentSwipeIndex >= 0 ? currentSwipeIndex : 0]
-              .content,
-            swipes,
-            swipe_id: currentSwipeIndex >= 0 ? currentSwipeIndex : 0,
-            swipe_info: groupMessages.map((m) => ({
-              send_date: m.createdAt.getTime(),
-              gen_started: m.createdAt.getTime(),
-              gen_finished: m.createdAt.getTime(),
-              extra: exportExtra(m) ?? {},
-            })),
-            extra: exportExtra(msg),
-          })
-        }
-      } else {
-        // Regular message without swipes
-        stMessages.push({
-          name: resolveName(msg),
-          is_user: msg.role === 'USER',
-          is_name: true,
-          send_date: msg.createdAt.getTime(),
-          mes: msg.content,
-          extra: exportExtra(msg),
-        })
-      }
-    })
+  logger.debug('Built a SillyTavern chat export', {
+    context: 'sillytavern-chat',
+    chatId: chat.id,
+    messageCount: stMessages.length,
+    swipeGroupCount: writtenGroups.size,
+  })
 
   return {
     messages: stMessages,

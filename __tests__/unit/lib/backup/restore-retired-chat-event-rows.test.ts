@@ -77,6 +77,7 @@ const CHAT_ID = '61111111-1111-4111-8111-111111111111';
 const USER_MSG = '62222222-2222-4222-8222-222222222221';
 const SUMMARY_ROW = '62222222-2222-4222-8222-222222222222';
 const REPLY = '62222222-2222-4222-8222-222222222223';
+const SPENT = '62222222-2222-4222-8222-222222222224';
 
 function methodStub(overrides: Record<string, unknown> = {}) {
   const cache = new Map<string, unknown>();
@@ -175,5 +176,38 @@ describe('restore — a backup carrying a retired context-summary row', () => {
       'Skipping retired chat event rows in the backup',
       { chatId: CHAT_ID, skipped: 1 },
     );
+  });
+
+  it('replays a system event beside the messages, and does not count it as one (#989)', async () => {
+    const data = backupData();
+    const [chat] = data.chats as Array<{ messages: unknown[] }>;
+    const event = {
+      type: 'system', id: SPENT, systemEventType: 'SCENE_STATE_TRACKING', description: 'Scene state updated',
+      promptTokens: 900, completionTokens: 40, totalTokens: 940, provider: 'TEST', modelName: 'm', estimatedCostUSD: 0.002,
+      createdAt: '2026-05-10T20:00:03.000Z',
+    };
+    chat.messages.push(event);
+    (parseBackupZip as jest.Mock).mockResolvedValue({ data, extractDir: '/tmp/qt-retired-rows-test-extract', rootFolder: '' });
+
+    const result = await restore('/tmp/qt-retired-rows-test.zip', { mode: 'replace' } as never);
+
+    expect(inserted.map((m) => m.id)).toEqual([USER_MSG, REPLY, SPENT]);
+    expect(inserted[2]).toEqual(event);
+    expect(result.messages).toBe(2);
+    expect(result.warnings.filter((w: string) => /message/i.test(w))).toEqual([]);
+  });
+
+  it('gives a system event a new id in a restore as new data', async () => {
+    const data = backupData();
+    (data.chats as Array<{ messages: unknown[] }>)[0].messages.push({
+      type: 'system', id: SPENT, systemEventType: 'TITLE_GENERATION', description: 'Title generated', createdAt: '2026-05-10T20:00:03.000Z',
+    });
+    (parseBackupZip as jest.Mock).mockResolvedValue({ data, extractDir: '/tmp/qt-retired-rows-test-extract', rootFolder: '' });
+
+    await restore('/tmp/qt-retired-rows-test.zip', { mode: 'new-account' } as never);
+
+    const [event] = inserted.filter((m) => m.type === 'system');
+    expect(event.description).toBe('Title generated');
+    expect(event.id).not.toBe(SPENT);
   });
 });

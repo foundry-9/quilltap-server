@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 
 import { getAvatarClasses } from '@/lib/avatar-styles';
 import { characterAvatarSrc } from '@/lib/characters/avatar-src';
-import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-prompt';
+import { resolveDefaultSystemPromptId } from '@/lib/schemas/default-system-prompt';
 import { pickerCharacters, pickerListHeightPx } from '@/lib/ui/new-chat/character-picker';
 import type { Character, ConnectionProfile, SelectedCharacter } from '@/lib/ui/new-chat/types';
 

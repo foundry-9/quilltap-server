@@ -51,7 +51,7 @@ Scope: changes since `rel/4.20.0`, working tree included. knip 6 with the reposi
 
 - `lib/editor/markdown-codec.ts` and `sanitizeSvg` (tests only) and the `[qtShortcut]` directive (no template uses it): `docs/developer/rules/frontend.md` names all three.
 - devDependencies: `@tailwindcss/postcss` (`web/.postcssrc.json`), `autoprefixer` (required by a script), `html-to-text` (`plugins/`), `tsup` (`packages/plugin-sdk`).
-- Unlisted: 38 `@quilltap/plugin-sdk/*` subpaths that Jest maps to source, and `jszip` (`web/e2e/l19/scriptorium.ts`), which resolves through mammoth. Listing `jszip` as a devDependency made npm change unrelated lockfile entries, so it was left.
+- Unlisted: 38 `@quilltap/plugin-sdk/*` subpaths that Jest maps to source. (`jszip`, which `web/e2e/l19/scriptorium.ts` used to import through mammoth, is gone: `web/e2e/l19/word-file.ts` writes its own archive, and `__tests__/unit/web-gates/e2e-packages.test.ts` fails if the end-to-end suite imports an unlisted package.)
 - About 157 `qt-*` classes no template uses, 14 of them since React went: a person's theme may style them.
 - About 300 older declarations with no production caller, from before this cycle.
 

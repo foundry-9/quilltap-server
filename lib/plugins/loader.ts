@@ -272,6 +272,14 @@ interface LoaderState {
    * development plugin's are kept only until the next load.
    */
   routeHandlers: Map<string, RouteHandlerEntry>;
+  /**
+   * The plugins (by module key) whose folder has been dropped from Node's
+   * require cache for the version now installed. A route handler of one of
+   * them shares the inner modules its main module loaded; the first load of
+   * any other drops the folder. A development plugin's entry is kept only
+   * until the next load.
+   */
+  clearedFolders?: Set<string>;
   /** Each capability export now held by a registry, with its plugin's name. */
   active: Map<object, string>;
   /**
@@ -299,6 +307,7 @@ const state = processSingleton<LoaderState>('plugins.loader.state', () => ({
   loadingKind: null,
   modules: new Map(),
   routeHandlers: new Map(),
+  clearedFolders: new Set(),
   active: new Map(),
   loadFailures: new Map(),
   listeners: new Map(),
@@ -312,11 +321,19 @@ function moduleCacheKey(plugin: LoadedPlugin): string {
   return `${plugin.pluginPath}@${plugin.packageVersion ?? plugin.manifest.version}`;
 }
 
+/** The plugins whose folder this version's load has dropped from the require cache. */
+function clearedFolders(): Set<string> {
+  // `??=`: a state object made by an older copy of this module (a
+  // dev server's hot reload keeps the process singleton) has no set yet.
+  return (state.clearedFolders ??= new Set());
+}
+
 /**
  * Require a plugin's main file: the one require of a plugin module.
  *
  * Every plugin gets the host's lent modules. A plugin outside the app (npm,
- * dev) is read afresh from disk; a bundled one goes through Node's cache.
+ * dev) is read afresh from disk, with every file of its folder that the main
+ * file requires (#951); a bundled one goes through Node's cache.
  * Modules are kept by plugin path and version, so a reload after a switch
  * re-uses the loaded module and an upgrade loads the new one. A development
  * plugin is never kept: its author rebuilds it under the same version.
@@ -341,8 +358,18 @@ export function loadPluginModule(plugin: LoadedPlugin): unknown {
     fresh,
   });
   warnIfLentModulesDiffer();
+  if (fresh) {
+    clearedFolders().add(key);
+    // A handler loaded before this (the main file failed at an earlier load)
+    // holds the inner modules about to be dropped: it loads again, to share
+    // the new ones.
+    for (const [handlerKey, entry] of state.routeHandlers ?? []) {
+      if (entry.pluginKey === key) state.routeHandlers.delete(handlerKey);
+    }
+  }
   const pluginModule = loadPluginModuleFile(modulePath, {
     fresh,
+    ...(fresh ? { pluginDir: plugin.pluginPath } : {}),
     hostFormat: hostLentModuleFormat(),
     log: (message, meta) => logger.debug(message, { context: CONTEXT, plugin: plugin.manifest.name, ...meta }),
   });
@@ -359,6 +386,10 @@ export function loadPluginModule(plugin: LoadedPlugin): unknown {
  * handler is kept until the next load, which drops it, as a reload reads its
  * main module afresh.
  *
+ * The handler shares the inner modules the plugin's main module has loaded.
+ * Only when nothing of this version was loaded before (a plugin with routes
+ * and no other capability) are the folder's cached modules dropped first.
+ *
  * @throws Whatever the require throws
  */
 export function loadPluginRouteHandler(plugin: LoadedPlugin, handlerPath: string): unknown {
@@ -374,16 +405,20 @@ export function loadPluginRouteHandler(plugin: LoadedPlugin, handlerPath: string
   }
 
   const fresh = plugin.source !== 'included';
+  const clearFolder = fresh && !clearedFolders().has(pluginKey);
   logger.debug('Loading plugin route handler', {
     context: CONTEXT,
     plugin: plugin.manifest.name,
     source: plugin.source,
     handlerPath,
     fresh,
+    clearFolder,
   });
   warnIfLentModulesDiffer();
+  if (clearFolder) clearedFolders().add(pluginKey);
   const handlerModule = loadPluginModuleFile(handlerPath, {
     fresh,
+    ...(clearFolder ? { pluginDir: plugin.pluginPath } : {}),
     hostFormat: hostLentModuleFormat(),
     log: (message, meta) => logger.debug(message, { context: CONTEXT, plugin: plugin.manifest.name, ...meta }),
   });
@@ -393,7 +428,8 @@ export function loadPluginRouteHandler(plugin: LoadedPlugin, handlerPath: string
 
 /**
  * Forget kept modules and route handlers whose plugin (at that version) the
- * scan no longer found, and every development plugin's route handlers.
+ * scan no longer found, and every development plugin's route handlers. The
+ * same plugins' folders count as not yet dropped from the require cache.
  */
 function pruneModuleCache(plugins: LoadedPlugin[]): void {
   const current = new Set(plugins.map(moduleCacheKey));
@@ -411,6 +447,10 @@ function pruneModuleCache(plugins: LoadedPlugin[]): void {
       key,
       reason: entry.linked ? 'development plugin' : 'no longer installed',
     });
+  }
+  const unchanged = new Set(plugins.filter((plugin) => plugin.source !== 'linked').map(moduleCacheKey));
+  for (const key of clearedFolders()) {
+    if (!unchanged.has(key)) clearedFolders().delete(key);
   }
 }
 
@@ -1016,6 +1056,7 @@ export function resetPluginSystem(): void {
   state.choicesReadFailedAt = null;
   state.modules.clear();
   state.routeHandlers = new Map();
+  state.clearedFolders = new Set();
   state.active.clear();
   state.loadFailures = new Map();
   pluginRegistry.reset();

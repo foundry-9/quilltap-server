@@ -54,7 +54,7 @@ On a folder it offers **Rename**, **Move to…**, **Copy to…** and **Delete**.
 
 Deleting is permanent. There is no trash. Deleting a folder deletes every file inside it, and the confirmation message says so before anything happens.
 
-When you delete a file that is still in use, for example a picture that is a character's portrait or an attachment on a chat message, Quilltap asks a second time and lists each use. Click **Cancel** to keep the file. If you confirm, the file is removed from each of those uses as well, and a message that carried it gets a note saying its attachment was deleted. A file hard-linked into another place stays there.
+When you delete a file that is still in use, for example a picture that is a character's portrait or an attachment on a chat message, Quilltap asks a second time and lists each use. Click **Cancel** to keep the file. If you confirm, the file is removed from each of those uses as well, and a message that carried it gets a note saying its attachment was deleted. A file hard-linked into another place stays there. Deleting a folder works the same way: if any file inside it is in use, Quilltap lists the uses and asks a second time before it deletes anything.
 
 ## Moving a File to a Project
 

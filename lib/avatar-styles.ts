@@ -1,7 +1,7 @@
 /**
  * Avatar Display Styles Utility
  * Provides consistent avatar styling across the entire application
- * Supports both circular and rectangular (5:4 aspect ratio) display modes
+ * Supports both circular and rectangular (4:5 aspect ratio) display modes
  */
 
 export type AvatarDisplayStyle = 'CIRCULAR' | 'RECTANGULAR'

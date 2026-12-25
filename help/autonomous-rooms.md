@@ -48,7 +48,7 @@ A run ends when the first of its limits is reached. These live in the **Budget c
 
 Type a whole number above zero for turns, tokens and minutes, with or without separators: `1000000` and `1,000,000` are the same. The spend cap can also have cents, such as `2.50`, with a point before the cents. Anything else, such as `100k` or `0`, is refused. A note appears under the field when you leave it, and **Create Autonomous Room** (or **Save Changes**, when you edit a room) stays greyed out until you correct the entry or clear it. The reason is shown beside the button.
 
-When a per-run limit is reached the room's state becomes **budgetExhausted**. A new run can be started later (see the section on pausing and starting below).
+When a per-run limit is reached the room's state becomes **Out of budget**. A new run can be started later (see the section on pausing and starting below).
 
 ### Count only the dear tokens
 
@@ -91,11 +91,11 @@ You can use these controls at any time (see the later section on where they are)
 - **Start** begins a brand-new run with counts reset to zero. Use it for a room that is idle, stopped or out of budget.
 - **Stop** ends the run. A stopped room can be started again later with **Start**, from the management list, if it is still listed there.
 
-If Quilltap shuts down or crashes during a run, the room is set to **paused** on the next startup, with its transcript and counts intact. Click **Resume** to carry on. The time Quilltap was down is not charged to any limit. A scheduled room left paused still begins a fresh run at its next scheduled time.
+If Quilltap shuts down or crashes during a run, the room is set to **Paused** on the next startup, with its transcript and counts intact. Click **Resume** to carry on. The time Quilltap was down is not charged to any limit. A scheduled room left paused still begins a fresh run at its next scheduled time.
 
-If a turn fails, for example because the provider rejects your API key, is unreachable or answers with nothing, the room stops at once and is set to **error**, with the reason beside its state. One failed turn is enough. Before a turn counts as failed, Quilltap has already tried again and called any fallback models you set up, so going on would only repeat the failure. Fix the cause, then click **Stop** and then **Start** to begin a new run.
+If a turn fails, for example because the provider rejects your API key, is unreachable or answers with nothing, the room stops at once and is set to **Error**, with the reason beside its state. One failed turn is enough. Before a turn counts as failed, Quilltap has already tried again and called any fallback models you set up, so going on would only repeat the failure. Fix the cause, then click **Stop** and then **Start** to begin a new run.
 
-If one turn cannot be saved, that turn is discarded whole and the room is set to **paused** with the reason in its status. Click **Resume** to try again.
+If one turn cannot be saved, that turn is discarded whole and the room is set to **Paused** with the reason in its status. Click **Resume** to try again.
 
 ## Schedule a room
 
@@ -150,7 +150,7 @@ There is no way to turn it back into an autonomous room in place. To have a room
 
 An autonomous room has no message box. Where the composer would be in an ordinary chat, the room shows a panel with its state (**Idle**, **Running**, **Paused**, **Stopped**, **Out of budget** or **Error**), the reason the room last stopped if there is one, and these buttons:
 
-- **Start**, **Pause** or **Resume**, and **Stop**. These work as described in "Pause, resume, start and stop" above. The first button reads **Pause** while the room runs, **Resume** when it is paused, and **Start** otherwise. It is greyed out in the **error** state. A room with no schedule that has stopped or run out of budget can be started again here, even after it has left the toolbar and the management list.
+- **Start**, **Pause** or **Resume**, and **Stop**. These work as described in "Pause, resume, start and stop" above. The first button reads **Pause** while the room runs, **Resume** when it is paused, and **Start** otherwise. It is greyed out in the **Error** state. A room with no schedule that has stopped or run out of budget can be started again here, even after it has left the toolbar and the management list.
 - **Edit Enclave** opens the room's settings, the same dialog as in the sidebar.
 - **Inform the cast** opens the Inform panel. In a room, what you write is a note to the characters you choose, not a line anyone speaks. See [Inform](inform.md).
 - **Insert announcement** and **Generate image** work as they do from the composer in an ordinary chat.
@@ -170,7 +170,7 @@ Green means running. Grey-blue means idle or paused. Hover over a badge for the 
 
 ### The management list
 
-Open **Settings**, go to the **Games & Tools** group and open the **Scheduled Autonomous Rooms** card. It lists your rooms with their state, last run, next run, turns and tokens used (and estimated spend against the cap, for a room that has one), plus **Pause**, **Resume**, **Start**, **Stop** and **Edit** buttons. The first button reads **Pause** while the room runs, **Resume** when it is paused, and **Start** otherwise (a room that is out of budget gets **Start**, which begins a new run). It is greyed out for a room in the **error** state.
+Open **Settings**, go to the **Games & Tools** group and open the **Scheduled Autonomous Rooms** card. It lists your rooms with their state, last run, next run, turns and tokens used (and estimated spend against the cap, for a room that has one), plus **Pause**, **Resume**, **Start**, **Stop** and **Edit** buttons. The first button reads **Pause** while the room runs, **Resume** when it is paused, and **Start** otherwise (a room that is out of budget gets **Start**, which begins a new run). It is greyed out for a room in the **Error** state.
 
 Scheduled rooms always appear. Rooms with no schedule appear only while idle, running or paused. Once such a room is stopped, out of budget or in error it drops off this list and the toolbar. You can still start it again from the panel inside the room's own chat (see "In the room itself" above). If you want a room you can restart from the toolbar or this list, give it a schedule (even one that rarely fires), or leave it paused rather than stopping it.
 
@@ -220,7 +220,7 @@ Characters form memories from autonomous rooms like any other chat. Every memory
 
 **The room did not start.** Check that it has at least two LLM-controlled characters and that each has a connection profile. A scheduled room waits for its first scheduled time; click **Start** to run it now.
 
-**The room stopped by itself.** Look at the state in the management list. **budgetExhausted** means a limit was reached; click **Start** to begin a new run, after raising the limit with **Edit** if you want it to go further. **paused** after a restart or failure means click **Resume**. **error** means a turn failed (for example, a provider error, a model that answered with nothing, or no character able to speak); the message under the room's name gives the reason. Fix the cause, then click **Stop** and then **Start**: **Start** is greyed out until you do. A scheduled room tries again by itself at its next scheduled time.
+**The room stopped by itself.** Look at the state in the management list. **Out of budget** means a limit was reached; click **Start** to begin a new run, after raising the limit with **Edit** if you want it to go further. **Paused** after a restart or failure means click **Resume**. **Error** means a turn failed (for example, a provider error, a model that answered with nothing, or no character able to speak); the message under the room's name gives the reason. Fix the cause, then click **Stop** and then **Start**: **Start** is greyed out until you do. A scheduled room tries again by itself at its next scheduled time.
 
 **All my rooms paused at once.** The daily token budget was reached. It counts the tokens all your rooms used that day together. Raise or clear the budget in **Settings**, then click **Resume**, or wait for the next day. Scheduled rooms start a new run at their next scheduled time.
 

@@ -206,7 +206,7 @@ describe('in a component with required inputs', () => {
 describe('itemFolderHandlers', () => {
   const toasts = { success: vi.fn(), error: vi.fn() };
 
-  function withHandlers(ops: ItemFolderOps | null, confirmed = true) {
+  function withHandlers(ops: ItemFolderOps | null, confirmed = true, itemsIn?: (path: string) => number) {
     toasts.success.mockClear();
     toasts.error.mockClear();
     TestBed.configureTestingModule({ providers: [{ provide: ToastService, useValue: toasts }] });
@@ -216,6 +216,7 @@ describe('itemFolderHandlers', () => {
       itemFolderHandlers({
         state,
         ops: () => ops,
+        itemsIn,
         wording: {
           noun: 'item',
           rootPhrase: 'the top of the wardrobe',
@@ -269,6 +270,25 @@ describe('itemFolderHandlers', () => {
     expect(o.remove).toHaveBeenCalledWith('Hats');
     expect(toasts.success).toHaveBeenCalledWith('2 items moved up');
     expect(state.currentFolder()).toBe('');
+  });
+
+  it('counts what the folder holds, not what is listed, when told how', async () => {
+    const itemsIn = vi.fn(() => 5);
+    const { handlers, confirm } = withHandlers(ops(), true, itemsIn);
+    await handlers.deleteFolder('Hats');
+    expect(itemsIn).toHaveBeenCalledWith('Hats');
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ body: expect.stringContaining('Send its 5 items up') }));
+  });
+
+  it('says nothing and stays put when the folder was kept after all', async () => {
+    const o = { ...ops(), remove: vi.fn(async (_path: string) => null) };
+    const { state, handlers } = withHandlers(o);
+    state.navigate(OWN_TIER, 'Hats');
+    await handlers.deleteFolder('Hats');
+    expect(o.remove).toHaveBeenCalledWith('Hats');
+    expect(toasts.success).not.toHaveBeenCalled();
+    expect(toasts.error).not.toHaveBeenCalled();
+    expect(state.currentFolder()).toBe('Hats');
   });
 
   it('does nothing when the delete is not confirmed', async () => {

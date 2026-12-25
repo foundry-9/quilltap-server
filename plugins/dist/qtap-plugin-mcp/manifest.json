@@ -3,7 +3,7 @@
   "name": "qtap-plugin-mcp",
   "title": "MCP Server Connector",
   "description": "Connect to MCP (Model Context Protocol) servers via SSE and expose their tools to LLMs. Supports multiple server connections with Bearer token and API key authentication.",
-  "version": "5.0.0",
+  "version": "5.0.1",
   "author": {
     "name": "Foundry-9 LLC",
     "url": "https://github.com/foundry-9"
@@ -45,7 +45,7 @@
       "key": "discoveryTimeout",
       "label": "Tool Discovery Timeout (seconds)",
       "type": "number",
-      "description": "Maximum time to wait when discovering tools from MCP servers",
+      "description": "How long a server gets to list its tools once connected. The time for connecting, and for each tool call, is the server's own \"timeout\" in the list above (5 to 120 seconds, 30 if you leave it out).",
       "default": 30,
       "min": 5,
       "max": 120
@@ -54,14 +54,14 @@
       "key": "autoReconnect",
       "label": "Auto-Reconnect",
       "type": "boolean",
-      "description": "Automatically reconnect to MCP servers if connection is lost",
+      "description": "Reconnect by itself to a server that was not running at first, was restarted, or lost its connection. When off, such a server stays disconnected until you change one of these settings or turn the plugin off and on.",
       "default": true
     },
     {
       "key": "maxReconnectAttempts",
       "label": "Max Reconnect Attempts",
       "type": "number",
-      "description": "Maximum number of reconnection attempts before giving up (0 = unlimited)",
+      "description": "After this many failed attempts in a row, a server is tried only every 5 minutes instead of every 5 to 60 seconds (0 = never slow down). It is never given up on.",
       "default": 3,
       "min": 0,
       "max": 10
@@ -78,5 +78,5 @@
     "directory": "plugins/dist/qtap-plugin-mcp"
   },
   "contract": 1,
-  "sdkVersion": "1.2.1"
+  "sdkVersion": "1.2.2"
 }

@@ -17,7 +17,7 @@ import { logger } from '@/lib/logger';
 import { badRequest, conflict, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { CharacterUpdatedResponse } from '@/lib/api/contract/responses/characters';
 import type { RequestContext } from '@/lib/api/middleware';
-import { writeStoreFile, DEPICTION_GUIDELINES_FILENAME } from '@/lib/image-gen/aesthetic';
+import { aestheticContentSchema, writeStoreFile, DEPICTION_GUIDELINES_FILENAME } from '@/lib/image-gen/aesthetic';
 import { readVaultFile } from '@/lib/characters/vault/readers';
 import { parseVaultPhysicalPrompts } from '@/lib/characters/vault/parsers';
 import { CHARACTER_PHYSICAL_PROMPTS_JSON_PATH, physicalDescriptionIdFor } from '@/lib/characters/vault/layout';
@@ -63,8 +63,9 @@ export async function handlePut(
         if (!mountId) {
           return badRequest('Character has no document vault to store depiction guidelines');
         }
-        const aestheticBody = await req.json().catch(() => ({}));
-        const content = typeof aestheticBody?.content === 'string' ? aestheticBody.content : '';
+        // Blank content deletes the file, so a body that isn't `{ content: string }`
+        // must throw (a 400 from the middleware), never read as blank (#920).
+        const { content } = aestheticContentSchema.parse(await req.json());
         await writeStoreFile(mountId, DEPICTION_GUIDELINES_FILENAME, content);
         logger.info('[Characters v1] Depiction guidelines updated', {
           characterId: id,

@@ -151,6 +151,27 @@ it('the Extraction Grain card refuses a floor out of range and rests what the pa
   await until(() => expect(posted(requests, 'extraction-mode-config')).toEqual([{ perTurnOtherFloor: 0.8 }]));
 });
 
+it('the Extraction Grain card takes a blank for no change, and a typed 0 for 0', async () => {
+  const { element, requests, until } = await mountSettings(MemoryExtractionGrainCard, {
+    providers: [SPOKEN],
+    routes: {
+      ...documentRoutes('extraction-mode-config', { otherPass: 'hybrid', perTurnOtherFloor: 0.6, foldCandidatesPerSubject: 4 }),
+      ...documentRoutes('extraction-limits', {}),
+    },
+  });
+  for (const [label, stored] of [['Per-turn importance floor', '0.6'], ['Fold candidates per subject', '4']] as const) {
+    await until(() => expect(control(label).value).toBe(stored));
+    type(control(label), '');
+    blur(control(label));
+    await until(() => expect(control(label).value).toBe(stored));
+  }
+  expect(posted(requests, 'extraction-mode-config')).toEqual([]);
+  expect(element.textContent).not.toContain('must be');
+  type(control('Per-turn importance floor'), '0');
+  blur(control('Per-turn importance floor'));
+  await until(() => expect(posted(requests, 'extraction-mode-config')).toEqual([{ perTurnOtherFloor: 0 }]));
+});
+
 describe('the background jobs', () => {
   it('backfill what lacks an embedding, or say there is nothing to do', async () => {
     let remaining = 12;

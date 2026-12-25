@@ -159,6 +159,13 @@ describe('the contrast check', () => {
     expect(mixed.ok).toBe(true)
   })
 
+  it('measures a badge on a card by its id, and names the surface (#979)', () => {
+    const pair = 'qt-badge-wardrobe-top-fg/qt-badge-wardrobe-top-bg@qt-card-bg'
+    const check = checkDraftContrast(assist, { pair })
+    expect(check).toMatchObject({ ok: true, registered: true, pair: { over: '--qt-card-bg' } })
+    expect(renderContrastCheck({ pair }, check)).toMatch(/^--qt-badge-wardrobe-top-fg on --qt-badge-wardrobe-top-bg over --qt-card-bg \(text, needs 4\.5:1\) — a registry pair/)
+  })
+
   it('refuses an unknown pair', () => {
     expect(checkDraftContrast(assist, { pair: 'nothing/here' })).toMatchObject({ ok: false, reason: expect.stringMatching(/No registry contrast pair/) })
   })

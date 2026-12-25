@@ -115,9 +115,9 @@ describe('Ollama', () => {
     expect(budgets).toEqual([15_000])
   })
 
-  it('lists models at 15 s', async () => {
+  it('lists models at 15 s per request: the list, then what each model can do', async () => {
     await expect(new OllamaProvider(OLLAMA).getAvailableModels('')).resolves.toEqual(['nomic-embed-text'])
-    expect(budgets).toEqual([15_000])
+    expect(budgets).toEqual([15_000, 15_000])
   })
 
   it('reads the model catalog at 15 s per request', async () => {
@@ -130,10 +130,10 @@ describe('Ollama', () => {
     expect(budgets).toEqual([15_000, 120_000])
   })
 
-  it('asks for embedding models and health at 15 s', async () => {
+  it('asks for embedding models and health at 15 s per request', async () => {
     const provider = new OllamaEmbeddingProvider(OLLAMA)
     await provider.getAvailableModels()
     await provider.isAvailable()
-    expect(budgets).toEqual([15_000, 15_000])
+    expect(budgets).toEqual([15_000, 15_000, 15_000])
   })
 })

@@ -17,7 +17,7 @@ import {
 import { AbstractBaseRepository } from './base.repository';
 import { TypedQueryFilter, DatabaseCollection } from '../interfaces';
 import { rawQuery, registerBlobColumns } from '../manager';
-import { embeddedTextHash } from '@/lib/embedding/embedded-text-hash';
+import { embeddedTextHash } from '@/lib/database/embedded-text-hash';
 import { logger } from '@/lib/logger';
 import { sqlInList } from '../backends/sqlite/in-list';
 

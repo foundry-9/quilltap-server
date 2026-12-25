@@ -18,7 +18,8 @@ import { logger } from '@/lib/logger';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { transcodeBlobForStore } from '@/lib/mount-index/normalize-blob-image';
 import { normaliseBlobRelativePath } from '@/lib/mount-index/blob-transcode';
-import { resolveUniqueRelativePath } from '@/lib/file-storage/bridge-path-helpers';
+import { reserveUniquePath } from '@/lib/mount-index/unique-path-reservation';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import type { getRepositories } from '@/lib/database/repositories';
 import { getPhotoLinkSummaryBySha256, type PhotoLinker } from './photo-link-summary';
 import { buildPhotosRelativePath, PHOTOS_FOLDER } from './photos-paths';
@@ -55,12 +56,34 @@ export async function albumPictureFor(mountPointId: string, data: Buffer, mimeTy
   };
 }
 
-/** A free path in the store's `photos/` folder, under the extension the stored picture has. */
-export async function freeAlbumPath(mountPointId: string, filename: string, picture: AlbumPicture): Promise<string> {
-  return resolveUniqueRelativePath(
+/**
+ * One save at a time per store, from the "already here?" check through the
+ * link write, so two simultaneous saves of one picture cannot both find the
+ * album without it. Not re-entrant: nothing inside may start another album
+ * save into the same store.
+ */
+export const runAlbumSave = createKeyedLock('photos.album-picture.saves');
+
+/**
+ * Run `write` with a free path in the store's `photos/` folder, under the
+ * extension the stored picture has. The path is claimed until `write` settles,
+ * so no other save or upload can pick it before the link exists.
+ */
+export async function withAlbumPath<T>(
+  mountPointId: string,
+  filename: string,
+  picture: AlbumPicture,
+  write: (relativePath: string) => Promise<T>
+): Promise<T> {
+  const { relativePath, release } = await reserveUniquePath(
     mountPointId,
     normaliseBlobRelativePath(buildPhotosRelativePath(filename), picture.storedMimeType)
   );
+  try {
+    return await write(relativePath);
+  } finally {
+    release();
+  }
 }
 
 /**

@@ -109,6 +109,22 @@ describe('the Salon', () => {
     await vi.waitFor(() => expect(reads()).toBe(before + 1));
   });
 
+  it('does not put an old name back on its terminal’s tab when another tab changes (#995)', async () => {
+    const terminal = { id: 'term-1', chatId: CHAT_ID, exitedAt: null };
+    const { until } = await open(
+      new SalonServer([], { terminalMode: 'split', activeTerminalSessionId: 'term-1' } as object, {
+        'GET /api/v1/terminals/term-1': { session: terminal },
+      }),
+    );
+    const workspace = TestBed.inject(WorkspaceService);
+    const tab = () => Object.values(workspace.tabs()).find((open) => open.kind === 'terminal');
+    await until(() => expect(tab()?.title).toBe('Terminal: Tea at Four'));
+    workspace.setTabTitle(tab()!.id, 'Terminal: Supper at Nine');
+    workspace.openTab('about');
+    TestBed.tick();
+    expect(tab()?.title).toBe('Terminal: Supper at Nine');
+  });
+
   it('never leaves the workspace', async () => {
     const { session } = await open(new SalonServer());
     const workspace = TestBed.inject(WorkspaceService);

@@ -90,6 +90,16 @@ describe('qt-appearance-card', () => {
     await bed.until(() => expect(active()).toEqual(['Ornate']));
   });
 
+  it('sets only the theme’s name in its heading font, the rest of the card in the app’s (#983)', async () => {
+    const headingFont = { family: 'Raincoat Serif', url: '/api/themes/ornate/fonts/raincoat-light.woff2' };
+    await render({}, (theme) => theme.availableThemes.set([{ ...ORNATE, headingFont }]));
+    const card = button('Select Ornate theme').parentElement!;
+    expect(card.textContent).toContain('Gilt on everything.');
+    const dressed = [card, ...card.querySelectorAll<HTMLElement>('*')].filter((one) => one.style?.fontFamily);
+    expect(dressed.map((one) => one.textContent?.trim())).toEqual(['Ornate']);
+    expect(dressed[0]!.style.fontFamily).toContain('Raincoat Serif');
+  });
+
   it('says how to come by themes when there are none', async () => {
     const bed = await render({}, (theme) => theme.availableThemes.set([]));
     expect(bed.element.textContent).toContain('Upload .qtap-theme bundles, or browse a registry below, to see more options here.');

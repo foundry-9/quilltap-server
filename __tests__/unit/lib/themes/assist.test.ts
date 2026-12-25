@@ -70,6 +70,16 @@ describe('styled-by table builder', () => {
     ])
   })
 
+  it("names an ancestor's state class, so a rule for an absent character's picture is not read as every picture's (#979)", () => {
+    const css = '.qt-avatar-image { width: 100%; } .qt-participant-card-inactive .qt-avatar-image { opacity: 0.5; }'
+    expect(buildStyledByTable([{ path: 'x.css', css }], HOOK_CATALOGUE).hooks['qt-avatar-image']).toEqual([
+      { when: '', properties: [{ property: 'width', vars: [], literal: true }] },
+      { when: 'inside .qt-participant-card-inactive', properties: [{ property: 'opacity', vars: [], literal: true }] },
+    ])
+    const base = styledBy('qt-avatar-image').find((row) => row.when === '')
+    expect(base?.properties.map((p) => p.property)).not.toContain('opacity')
+  })
+
   it('the committed table is for this catalogue and covers most hooks', () => {
     expect(STYLED_BY_TABLE.catalogueVersion).toBe(HOOK_CATALOGUE.version)
     const covered = HOOK_CATALOGUE.hooks.filter((h) => styledBy(h.className).length > 0).length
@@ -235,6 +245,21 @@ describe('judgeChangeSet', () => {
     const mended = judgeChangeSet(judgeInput({ tokens: broken }), { operations: [{ op: 'reset-token', token: '--theme-foreground' }] })
     if (mended.ok) expect(mended.contrastFixed.length).toBeGreaterThan(0)
     expect(mended.ok).toBe(true)
+  })
+
+  it('keeps a badge measured on the page apart from the same badge on a card (#979)', () => {
+    // Darkening only the card's surface breaks the badge there, and leaves it alone on the page.
+    const j = judgeChangeSet(judgeInput(), { operations: [{ op: 'set-token', token: '--qt-card-bg', value: '#555555' }] })
+    expect(j.ok).toBe(true)
+    if (!j.ok) return
+    const badge = j.contrastWorse.filter((c) => c.foreground === '--qt-badge-wardrobe-shared-fg' && c.mode === 'light')
+    expect(badge).toEqual([
+      expect.objectContaining({ over: '--qt-card-bg', before: expect.objectContaining({ status: 'pass' }), after: expect.objectContaining({ status: 'fail' }) }),
+    ])
+
+    // Broken on both surfaces, it is two findings.
+    const both = judgeChangeSet(judgeInput(), { operations: [{ op: 'set-token', token: '--qt-badge-wardrobe-shared-fg', value: '#ffffff' }] })
+    expect(both.ok && both.contrastWorse.filter((c) => c.foreground === '--qt-badge-wardrobe-shared-fg' && c.mode === 'light').map((c) => c.over)).toEqual([undefined, '--qt-card-bg'])
   })
 
   it('issue keys ignore line numbers', () => {

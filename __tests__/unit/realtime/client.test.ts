@@ -47,6 +47,12 @@ class FakeWebSocket {
     this.onopen?.();
   }
 
+  /** Test helper: complete the handshake, and have the server accept the socket. */
+  accept() {
+    this.open();
+    this.deliver({ type: 'ready' });
+  }
+
   /** Test helper: deliver a server frame. */
   deliver(payload: unknown) {
     this.onmessage?.({ data: JSON.stringify(payload) });
@@ -89,10 +95,12 @@ describe('realtime client', () => {
     expect(latest().url).toContain('/api/v1/system/realtime/stream');
   });
 
-  it('reports connected once the handshake completes', () => {
+  it('reports connected once the server accepts the socket, not at the handshake', () => {
     subscribeRealtime({ onEvent: jest.fn() });
     expect(getRealtimeStatus()).toBe('connecting');
     latest().open();
+    expect(getRealtimeStatus()).toBe('connecting');
+    latest().deliver({ type: 'ready' });
     expect(getRealtimeStatus()).toBe('connected');
   });
 
@@ -101,7 +109,7 @@ describe('realtime client', () => {
     const b = jest.fn();
     subscribeRealtime({ onEvent: a });
     subscribeRealtime({ onEvent: b });
-    latest().open();
+    latest().accept();
 
     latest().deliver({ v: 1, topic: 'jobs', at: 1 });
 
@@ -112,7 +120,7 @@ describe('realtime client', () => {
   it('ignores a malformed frame instead of tearing the socket down', () => {
     const onEvent = jest.fn();
     subscribeRealtime({ onEvent });
-    latest().open();
+    latest().accept();
 
     latest().deliver({ topic: 'jobs' }); // no version, no timestamp
     latest().onmessage?.({ data: 'not json at all' });
@@ -124,18 +132,18 @@ describe('realtime client', () => {
   it('fires onOpen for the catch-up sweep, on first connect and on reconnect', () => {
     const onOpen = jest.fn();
     subscribeRealtime({ onEvent: jest.fn(), onOpen });
-    latest().open();
+    latest().accept();
     expect(onOpen).toHaveBeenCalledTimes(1);
 
     latest().drop();
     jest.advanceTimersByTime(31_000);
-    latest().open();
+    latest().accept();
     expect(onOpen).toHaveBeenCalledTimes(2);
   });
 
   it('reconnects after a drop', () => {
     subscribeRealtime({ onEvent: jest.fn() });
-    latest().open();
+    latest().accept();
     expect(FakeWebSocket.instances).toHaveLength(1);
 
     latest().drop();
@@ -148,7 +156,7 @@ describe('realtime client', () => {
   it('sends a keepalive ping on the interval', () => {
     subscribeRealtime({ onEvent: jest.fn() });
     const socket = latest();
-    socket.open();
+    socket.accept();
 
     jest.advanceTimersByTime(30_000);
     expect(socket.sent).toEqual([JSON.stringify({ type: 'ping' })]);
@@ -158,7 +166,7 @@ describe('realtime client', () => {
     const first = subscribeRealtime({ onEvent: jest.fn() });
     const second = subscribeRealtime({ onEvent: jest.fn() });
     const socket = latest();
-    socket.open();
+    socket.accept();
 
     first();
     expect(socket.readyState).toBe(FakeWebSocket.OPEN);
@@ -170,11 +178,87 @@ describe('realtime client', () => {
 
   it('does not reconnect once every subscriber has gone', () => {
     const unsubscribe = subscribeRealtime({ onEvent: jest.fn() });
-    latest().open();
+    latest().accept();
     unsubscribe();
 
     const count = FakeWebSocket.instances.length;
     jest.advanceTimersByTime(120_000);
     expect(FakeWebSocket.instances).toHaveLength(count);
+  });
+
+  it('takes a hint as acceptance too, and still delivers it', () => {
+    const onEvent = jest.fn();
+    const onOpen = jest.fn();
+    subscribeRealtime({ onEvent, onOpen });
+    latest().open();
+
+    latest().deliver({ v: 1, topic: 'jobs', at: 1 });
+    latest().deliver({ type: 'ready' });
+
+    expect(getRealtimeStatus()).toBe('connected');
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not take a malformed frame as acceptance', () => {
+    const onOpen = jest.fn();
+    subscribeRealtime({ onEvent: jest.fn(), onOpen });
+    latest().open();
+
+    latest().deliver({ topic: 'jobs' });
+    latest().onmessage?.({ data: 'not json at all' });
+
+    expect(getRealtimeStatus()).toBe('connecting');
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  describe('when the server opens each socket and then refuses it', () => {
+    beforeEach(() => {
+      // The top of the jitter range, so each delay is the backoff ceiling.
+      jest.spyOn(Math, 'random').mockReturnValue(1);
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    /** How long the client waits before it dials again. */
+    function delayUntilNextSocket(): number {
+      const count = FakeWebSocket.instances.length;
+      const start = Date.now();
+      jest.advanceTimersToNextTimer();
+      expect(FakeWebSocket.instances).toHaveLength(count + 1);
+      return Date.now() - start;
+    }
+
+    it('backs off further each time and never runs the catch-up', () => {
+      const onOpen = jest.fn();
+      subscribeRealtime({ onEvent: jest.fn(), onOpen });
+
+      const delays: number[] = [];
+      for (let i = 0; i < 7; i++) {
+        latest().open();
+        latest().drop();
+        delays.push(delayUntilNextSocket());
+      }
+
+      expect(delays).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]);
+      expect(onOpen).not.toHaveBeenCalled();
+    });
+
+    it('starts the backoff over once a socket is accepted', () => {
+      const onOpen = jest.fn();
+      subscribeRealtime({ onEvent: jest.fn(), onOpen });
+      for (let i = 0; i < 4; i++) {
+        latest().open();
+        latest().drop();
+        delayUntilNextSocket();
+      }
+
+      latest().accept();
+      expect(onOpen).toHaveBeenCalledTimes(1);
+      latest().drop();
+      expect(delayUntilNextSocket()).toBe(1_000);
+    });
   });
 });

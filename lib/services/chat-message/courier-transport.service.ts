@@ -15,8 +15,10 @@
  * bubble can switch to.
  */
 
-import { ESTABLISHED_FACT_SPEAKER_LABEL, framedEstablishedFactBody, isEstablishedFactAnnouncement } from '@/lib/chat/established-fact'
+import { ESTABLISHED_FACT_SPEAKER_LABEL, framedEstablishedFactBody, isEstablishedFact, isEstablishedFactAnnouncement } from '@/lib/chat/established-fact'
 import { loadSpeakerNames, nameInForce, nameOfSeatNow } from '@/lib/chat/speaker-names'
+import { filterMessagesByHistoryAccess, historyCutFor } from '@/lib/chat/context/message-attribution'
+import { withoutSummaryPastCut } from '@/lib/chat/context/running-summary'
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import {
@@ -34,7 +36,8 @@ import {
 
 import type { LLMMessage } from '@quilltap/plugin-sdk'
 import type { getRepositories } from '@/lib/repositories/factory'
-import type { ChatMetadataBase, Character } from '@/lib/schemas/types'
+import type { MailAlertsOwed } from '@/lib/post-office/mailbox'
+import type { ChatMetadataBase, Character, MessageEvent } from '@/lib/schemas/types'
 import type { ProcessMessageResult, StreamingState } from './types'
 import { resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref'
 import { storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records'
@@ -64,6 +67,17 @@ export interface DispatchCourierTransportOptions {
   participantCharacters: Map<string, Character>
   resolvedIdentity: { name: string; description: string; characterId?: string | null }
   formattedMessages: unknown[]
+  /**
+   * What `buildContext` put in this turn that the Courier has to see delivered
+   * itself. The passage is already in `formattedMessages` (the full bundle);
+   * the delta is built from the chat's rows and is given it separately. The
+   * debts are parked on the placeholder and spent when its reply is saved.
+   */
+  delivery: {
+    informContent: string | null
+    informRowIds: string[]
+    mailAlertsOwed: MailAlertsOwed | null
+  }
   /** Read-only here; we only consult `effectiveProfile.{modelName, provider, courierDeltaMode}`. */
   streaming: StreamingState
   controller: ReadableStreamDefaultController<Uint8Array>
@@ -90,6 +104,7 @@ export async function dispatchCourierTransport(
     participantCharacters,
     resolvedIdentity,
     formattedMessages,
+    delivery,
     streaming,
     controller,
     encoder,
@@ -123,9 +138,11 @@ export async function dispatchCourierTransport(
         respondingCharacter: character,
         respondingParticipantId: characterParticipant.id,
         resolvedIdentityName: resolvedIdentity.name,
+        isMultiCharacter,
       })
       const rendered = renderCourierDeltaAsMarkdown({
         events: deltaEvents,
+        trailingSection: delivery.informContent,
         characterName: character.name,
         modelLabel: streaming.effectiveProfile.modelName || undefined,
       })
@@ -146,6 +163,13 @@ export async function dispatchCourierTransport(
     }
   }
 
+  const mailAlertsOwed = delivery.mailAlertsOwed && delivery.mailAlertsOwed.paths.length > 0
+    ? delivery.mailAlertsOwed
+    : null
+  const pendingExternalDelivery = delivery.informRowIds.length > 0 || mailAlertsOwed
+    ? { informRowIds: delivery.informRowIds, mailAlertsOwed }
+    : null
+
   const placeholderId = crypto.randomUUID()
   const nowIso = new Date().toISOString()
   const placeholderMessage = {
@@ -161,6 +185,7 @@ export async function dispatchCourierTransport(
     pendingExternalPrompt: primaryMarkdown,
     pendingExternalPromptFull: fullFallback,
     pendingExternalAttachments: unionAttachments,
+    pendingExternalDelivery,
   }
 
   await repos.chats.addMessage(chatId, placeholderMessage)
@@ -192,6 +217,8 @@ export async function dispatchCourierTransport(
     promptLength: primaryMarkdown.length,
     deltaMode: !!deltaMarkdown,
     checkpoint: checkpointForLog?.lastResolvedMessageId ?? null,
+    informsOwed: delivery.informRowIds.length,
+    mailAlertsOwed: mailAlertsOwed?.paths.length ?? 0,
   })
 
   return {
@@ -215,6 +242,8 @@ interface BuildCourierDeltaEventsInput {
    * normally see (its own, public, or addressed to it). */
   respondingParticipantId: string
   resolvedIdentityName: string
+  /** The history cut applies in a multi-character chat only, as in the full bundle. */
+  isMultiCharacter: boolean
 }
 
 /**
@@ -229,13 +258,29 @@ interface BuildCourierDeltaEventsInput {
 async function buildCourierDeltaEvents(
   input: BuildCourierDeltaEventsInput,
 ): Promise<CourierDeltaEvent[]> {
-  const { repos, chatId, checkpoint, chat, respondingParticipantId, resolvedIdentityName } = input
+  const { repos, chatId, checkpoint, chat, respondingParticipantId, resolvedIdentityName, isMultiCharacter } = input
 
   // Re-fetch messages so we pick up the user-message + tool-results that
   // were recorded earlier by recordOperatorPost but never pushed into the
   // existingMessages snapshot.
   // Of a regenerated reply, only the newest version is handed over.
   const freshMessages = withoutSupersededSwipes(await repos.chats.getMessages(chatId))
+
+  // The seat's history cut, as the full bundle applies it: a returned seat's
+  // checkpoint may be older than its return, and a running summary may tell of
+  // what was said before the seat's history begins.
+  const seat = isMultiCharacter ? chat.participants.find(p => p.id === respondingParticipantId) : undefined
+  const historyCut = seat ? historyCutFor(seat, freshMessages) ?? null : null
+  const { rows: withoutSummary } = withoutSummaryPastCut(
+    freshMessages.filter((event): event is MessageEvent => event.type === 'message'),
+    historyCut,
+    chat.summaryAnchorMessageIds,
+    { chatId, participantId: respondingParticipantId, via: 'courier-delta' },
+  )
+  const readable = filterMessagesByHistoryAccess(
+    withoutSummary.map(event => ({ event, createdAt: event.createdAt, isEstablishedFact: isEstablishedFact(event) })),
+    historyCut,
+  )
 
   // Every seat by the name it went by when it spoke — the shared resolver,
   // removed seats included.
@@ -271,8 +316,7 @@ async function buildCourierDeltaEvents(
 
   const deltaEvents: CourierDeltaEvent[] = []
   let framedFacts = 0
-  for (const event of freshMessages) {
-    if (event.type !== 'message') continue
+  for (const { event } of readable) {
     // Skip anything at-or-before the checkpoint.
     if ((event.createdAt as string) <= checkpoint.resolvedAt) continue
     // Skip the resolved Courier turn itself (defensive — its createdAt is

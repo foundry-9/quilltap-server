@@ -18,6 +18,7 @@ const IMAGE: ImageData = {
   size: 1024,
   createdAt: '2026-08-01T00:00:00.000Z',
 };
+const NEXT_IMAGE: ImageData = { ...IMAGE, id: 'img-2', linkId: 'link-2', filename: 'billiard-room.webp' };
 const CAST: { id: string; name: string; defaultImageId: string | null }[] = [
   { id: 'char-2', name: 'Wilhelmina', defaultImageId: null },
   { id: 'char-1', name: 'Bertram', defaultImageId: null },
@@ -85,6 +86,52 @@ describe('ImageDetailModal', () => {
     button('×').click();
     await vi.waitFor(() => expect(said()).toEqual(["Removed from Wilhelmina's photo album"]));
     expect(requests.at(-1)?.url).toContain('dissociate=true');
+  });
+
+  it('keeps a save answered after paging on off the next picture (#883)', async () => {
+    let release!: (answer: object) => void;
+    const { fixture, said, requests } = open({
+      'POST /api/v1/characters/char-1/photos': () => new Promise((resolve) => (release = resolve)),
+      'GET /api/v1/images/link-2': { data: {} },
+    });
+    await vi.waitFor(() => expect(dialog().querySelector('select')).not.toBeNull());
+    const select = dialog().querySelector('select')!;
+    select.value = 'char-1';
+    select.dispatchEvent(new Event('change'));
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    fixture.componentRef.setInput('image', NEXT_IMAGE);
+    await vi.waitFor(() => expect(requests.some((r) => r.url === '/api/v1/images/link-2')).toBe(true));
+    await vi.waitFor(() => expect(dialog().querySelector('select')).not.toBeNull());
+
+    release({ linkId: 'album-1' });
+    await vi.waitFor(() => expect(said()).toEqual(["Saved to Bertram's photo album"]));
+    await fixture.whenStable();
+    expect(dialog().textContent).not.toContain('In Photo Albums');
+    expect(button('×')).toBeUndefined();
+  });
+
+  it('leaves the next picture in the album when a removal is answered after paging on (#883)', async () => {
+    let release!: (answer: object) => void;
+    const inAlbum = (linkId: string) => ({ data: { characterGalleryLinks: [{ characterId: 'char-2', characterName: 'Wilhelmina', linkId }] } });
+    const { fixture, said, requests } = open({
+      'GET /api/v1/images/link-1': inAlbum('album-1'),
+      'GET /api/v1/images/link-2': inAlbum('album-2'),
+      'DELETE /api/v1/characters/char-2/photos/album-1': () => new Promise((resolve) => (release = resolve)),
+      'DELETE /api/v1/characters/char-2/photos/album-2': { success: true },
+    });
+    await vi.waitFor(() => expect(button('×')).toBeTruthy());
+    button('×').click();
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    fixture.componentRef.setInput('image', NEXT_IMAGE);
+    await vi.waitFor(() => expect(requests.some((r) => r.url === '/api/v1/images/link-2')).toBe(true));
+    await vi.waitFor(() => expect(dialog().textContent).toContain('In Photo Albums'));
+
+    release({ success: true });
+    await vi.waitFor(() => expect(said()).toEqual(["Removed from Wilhelmina's photo album"]));
+    await fixture.whenStable();
+    expect(dialog().textContent).toContain('In Photo Albums');
+    button('×').click();
+    await vi.waitFor(() => expect(requests.at(-1)?.url).toBe('/api/v1/characters/char-2/photos/album-2'));
   });
 
   it('sets the avatar by link and tells its caller, and the button becomes the mark (#853)', async () => {

@@ -18,6 +18,9 @@ import { buildCharacterCacheKey } from '@/lib/llm/cache-key';
 import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { sendLoggedLLMMessage } from '@/lib/llm/logged-send';
+import { isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason';
+import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom';
+import { estimateTokens } from '@/lib/tokens/token-counter';
 import { logger } from '@/lib/logger';
 import { sortBySalience } from '@/lib/memory/scoring';
 import { getCharacterGenerationSettings } from '@/lib/instance-settings';
@@ -49,7 +52,8 @@ import { throwIfRunStopped } from '@/lib/process/stoppable-runs';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { Character, CharacterScenario, CharacterSystemPrompt, ConnectionProfile, Memory } from '@/lib/schemas/types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 // ============================================================================
 // Types
@@ -123,6 +127,12 @@ export interface OptimizerSubStep {
   total: number;
 }
 
+/** A suggestion pass that did not finish, and why; the reason is fit to show the author. */
+export interface OptimizerFailedPass {
+  label: string;
+  error: string;
+}
+
 export type OptimizerOutputMode = 'apply' | 'suggestions-file';
 
 export interface OptimizerProgressEvent {
@@ -134,6 +144,10 @@ export interface OptimizerProgressEvent {
   partialSuggestions?: OptimizerSuggestion[];
   suggestionsFilePath?: string;
   error?: string;
+  /** On `substep_complete`: why the pass failed. Absent when it finished, with or without suggestions. */
+  failure?: string;
+  /** On `done`: the passes that failed, in the run's fixed order. Absent when every pass finished. */
+  failedPasses?: OptimizerFailedPass[];
   memoryCount?: number;
   filteredCount?: number;
 }
@@ -179,9 +193,42 @@ const MIN_REINFORCED_MEMORIES = 2;
 const MAX_MEMORIES_FOR_ANALYSIS = 30;
 const MIN_SIGNIFICANCE_THRESHOLD = 0.3;
 
+/** Room for the analysis: a summary and a list of patterns, whatever the length of the fields. */
+const ANALYSIS_ANSWER_TOKENS = 8000;
+/** The least room a suggestion pass is given for its answer. */
+const MIN_PASS_ANSWER_TOKENS = 6000;
+/** Room for a pass's rationales, excerpts and JSON framing, beside the text itself. */
+const PASS_FRAMING_TOKENS = 2000;
+/**
+ * A suggestion holds the current text and its complete replacement, so an
+ * answer runs to twice the text under review; the rest is for a replacement
+ * that grew and for JSON escaping.
+ */
+const REVIEWED_TEXT_FACTOR = 2.5;
+
 // ============================================================================
 // Helper Functions
 // ============================================================================
+
+/**
+ * The answer budget of a pass that may rewrite the whole of `reviewedText`.
+ *
+ * The token estimate counts characters at an English rate. Scripts whose
+ * letters take more bytes (Cyrillic, Chinese, Japanese) take more tokens each
+ * as well, so the estimate is scaled by the bytes per character.
+ */
+export function optimizerAnswerTokens(reviewedText: string): number {
+  const bytesPerCharacter = reviewedText ? Buffer.byteLength(reviewedText, 'utf8') / reviewedText.length : 1;
+  return Math.max(
+    MIN_PASS_ANSWER_TOKENS,
+    Math.ceil(estimateTokens(reviewedText) * bytesPerCharacter * REVIEWED_TEXT_FACTOR) + PASS_FRAMING_TOKENS,
+  );
+}
+
+/** The texts a pass may rewrite, as one, leaving out the empty ones. */
+function joinReviewed(texts: Array<string | null | undefined>): string {
+  return texts.filter(Boolean).join('\n');
+}
 
 /**
  * Defensively coerce any value into a renderable string. The LLM sometimes
@@ -784,6 +831,10 @@ interface OptimizerCallLog {
  *
  * The call is recorded in the LLM log (bodies elided, answer capped) as soon
  * as it returns, with the provider's raw usage beside the normalized figures.
+ *
+ * An answer cut off at the token limit is refused: the JSON parser closes the
+ * brackets of a truncated reply, so half a replacement would otherwise be
+ * offered as the whole of it (#916).
  */
 async function callOptimizerLLM(
   provider: LLMProvider,
@@ -794,7 +845,8 @@ async function callOptimizerLLM(
   instruction: string,
   options: {
     temperature: number;
-    maxTokens: number;
+    /** Room for the answer itself; headroom for reasoning is added to it. */
+    answerTokens: number;
   },
   log: OptimizerCallLog,
   characterId?: string,
@@ -806,12 +858,14 @@ async function callOptimizerLLM(
     { role: 'user' as const, content: instruction },
   ];
 
+  const maxTokens = withReasoningHeadroom(options.answerTokens);
+
   const { response, durationMs } = await sendLoggedLLMMessage(
     provider,
     {
       model: modelName,
       messages,
-      maxTokens: options.maxTokens,
+      maxTokens,
       temperature: options.temperature,
       cacheKey: buildCharacterCacheKey(characterId),
       profileParameters,
@@ -829,18 +883,29 @@ async function callOptimizerLLM(
     }
   );
 
-  if (!response?.content) {
-    throw new Error('No response from model');
-  }
-
+  const finishReason = response?.finishReason ?? null;
   logger.debug('[CharacterOptimizer] LLM call complete', {
     characterId,
     pass: log.instructionLabel,
     durationMs,
-    promptTokens: response.usage?.promptTokens,
-    cacheCreationInputTokens: response.cacheUsage?.cacheCreationInputTokens,
-    cacheReadInputTokens: response.cacheUsage?.cacheReadInputTokens,
+    maxTokens,
+    finishReason,
+    promptTokens: response?.usage?.promptTokens,
+    completionTokens: response?.usage?.completionTokens,
+    cacheCreationInputTokens: response?.cacheUsage?.cacheCreationInputTokens,
+    cacheReadInputTokens: response?.cacheUsage?.cacheReadInputTokens,
   });
+
+  if (isTruncatedFinishReason(finishReason)) {
+    throw new Error(
+      `The model ran out of room before finishing its answer for "${log.instructionLabel}" (finish reason: ${finishReason})`,
+    );
+  }
+  if (!response?.content) {
+    throw new Error(
+      finishReason ? `No response from model (finish reason: ${finishReason})` : 'No response from model',
+    );
+  }
 
   return response.content.trim();
 }
@@ -1068,7 +1133,7 @@ export async function runCharacterOptimizer(
       characterContext,
       sourceContext,
       getAnalysisPrompt(characterKind, sources),
-      { temperature: 0.5, maxTokens: 8000 },
+      { temperature: 0.5, answerTokens: ANALYSIS_ANSWER_TOKENS },
       { userId, profile, instructionLabel: 'analysis' },
       characterId,
       profileParams(profile)
@@ -1105,42 +1170,68 @@ export async function runCharacterOptimizer(
 
     // Every pass in the run's fixed order. The order decides each pass's
     // `index` and where its suggestions land in the final list; it does not
-    // decide when the pass runs.
-    const passes: Array<{ kind: OptimizerSubStepKind; label: string; instruction: string }> = [
+    // decide when the pass runs. `reviewedText` is what the pass may rewrite,
+    // which sets the room its answer is given.
+    const physical = character.physicalDescription;
+    const passes: Array<{ kind: OptimizerSubStepKind; label: string; instruction: string; reviewedText: string }> = [
       {
         kind: 'general',
         label: 'General fields',
         instruction: getGeneralFieldsSuggestionsPrompt(analysis),
+        reviewedText: joinReviewed([
+          character.identity,
+          character.description,
+          character.manifesto,
+          character.personality,
+          character.exampleDialogues,
+        ]),
       },
       ...existingScenarios.map((scenario) => ({
         kind: 'scenario' as OptimizerSubStepKind,
         label: `Scenario: ${scenario.title}`,
         instruction: getScenarioSuggestionPrompt(analysis, scenario),
+        reviewedText: scenario.content ?? '',
       })),
       ...existingPrompts.map((prompt) => ({
         kind: 'systemPrompt' as OptimizerSubStepKind,
         label: `System prompt: ${prompt.name}`,
         instruction: getSystemPromptSuggestionPrompt(analysis, prompt, characterKind),
+        reviewedText: prompt.content ?? '',
       })),
       {
         kind: 'physicalDescription',
         label: 'Physical description',
-        instruction: getPhysicalDescriptionSuggestionPrompt(analysis, character.physicalDescription ?? null),
+        instruction: getPhysicalDescriptionSuggestionPrompt(analysis, physical ?? null),
+        reviewedText: joinReviewed([
+          physical?.fullDescription,
+          physical?.headAndShouldersPrompt,
+          physical?.shortPrompt,
+          physical?.mediumPrompt,
+          physical?.longPrompt,
+          physical?.completePrompt,
+        ]),
       },
       {
         kind: 'wardrobe',
         label: 'Wardrobe',
         instruction: getWardrobeSuggestionPrompt(analysis, wardrobeItems),
+        reviewedText: joinReviewed(wardrobeItems.filter((item) => !item.archivedAt).map((item) => item.description)),
       },
       {
         kind: 'properties',
         label: 'Aliases',
         instruction: getPropertiesSuggestionPrompt(analysis, character),
+        reviewedText: '',
       },
       {
         kind: 'newSystemPrompts',
         label: 'Proposed new system prompts',
         instruction: getNewSystemPromptsSuggestionPrompt(analysis, characterKind),
+        // A new prompt runs to about the length of the existing ones.
+        reviewedText: existingPrompts.reduce(
+          (longest, { content }) => ((content ?? '').length > longest.length ? content : longest),
+          '',
+        ),
       },
     ];
     const totalSubSteps = passes.length;
@@ -1148,54 +1239,45 @@ export async function runCharacterOptimizer(
     const runSubStepCore = async (
       subStep: OptimizerSubStep,
       instruction: string,
+      reviewedText: string,
     ): Promise<OptimizerSuggestion[]> => {
       const { label } = subStep;
       onProgress({ type: 'substep_start', step: 'generating', subStep });
 
-      let raw: string;
-      try {
-        raw = await callOptimizerLLM(
-          provider,
-          apiKey,
-          profile.modelName,
-          characterContext,
-          sourceContext,
-          instruction,
-          { temperature: 0.7, maxTokens: 6000 },
-          { userId, profile, instructionLabel: label },
-          characterId,
-          profileParams(profile),
-        );
-      } catch (callError) {
-        logger.warn('[CharacterOptimizer] Sub-step LLM call failed; continuing', {
-          characterId,
-          subStep: label,
-          error: getErrorMessage(callError),
-        });
-        onProgress({ type: 'substep_complete', step: 'generating', subStep, partialSuggestions: [] });
-        return [];
-      }
+      const raw = await callOptimizerLLM(
+        provider,
+        apiKey,
+        profile.modelName,
+        characterContext,
+        sourceContext,
+        instruction,
+        { temperature: 0.7, answerTokens: optimizerAnswerTokens(reviewedText) },
+        { userId, profile, instructionLabel: label },
+        characterId,
+        profileParams(profile),
+      );
 
-      let parsed: OptimizerSuggestion[] = [];
+      let rawParsed: unknown;
       try {
-        const rawParsed = parseLLMJson<unknown>(raw);
-        parsed = coerceSuggestionArray(rawParsed);
-        if (!Array.isArray(rawParsed)) {
-          logger.warn('[CharacterOptimizer] Sub-step answered with a non-array; coerced', {
-            characterId,
-            subStep: label,
-            parsedType: Array.isArray(rawParsed) ? 'array' : typeof rawParsed,
-            recovered: parsed.length,
-          });
-        }
+        rawParsed = parseLLMJson<unknown>(raw);
       } catch (parseError) {
-        logger.warn('[CharacterOptimizer] Sub-step produced unparseable JSON; skipping', {
+        logger.debug('[CharacterOptimizer] Sub-step produced unparseable JSON', {
           characterId,
           subStep: label,
+          rawLength: raw.length,
           rawTail: raw.slice(-200),
           error: getErrorMessage(parseError),
         });
-        parsed = [];
+        throw new Error(`The model's answer for "${label}" could not be read as suggestions`, { cause: parseError });
+      }
+      const parsed = coerceSuggestionArray(rawParsed);
+      if (!Array.isArray(rawParsed)) {
+        logger.warn('[CharacterOptimizer] Sub-step answered with a non-array; coerced', {
+          characterId,
+          subStep: label,
+          parsedType: typeof rawParsed,
+          recovered: parsed.length,
+        });
       }
 
       const filtered = parsed
@@ -1236,25 +1318,28 @@ export async function runCharacterOptimizer(
 
     /**
      * One misbehaving sub-step must never cost the run. Every sub-step is a
-     * self-contained pass whose only output is its own suggestions, so an
-     * unexpected throw is logged and skipped rather than aborting the whole
-     * optimization and discarding the suggestions the other passes gathered
-     * (bug 119).
+     * self-contained pass whose only output is its own suggestions, so a throw
+     * is logged and the pass set down as failed, rather than aborting the
+     * whole optimization and discarding the suggestions the other passes
+     * gathered (bug 119). The failure travels with the pass: an empty answer
+     * alone would read as "nothing to suggest" (#916).
      */
     const runSubStep = async (
       subStep: OptimizerSubStep,
       instruction: string,
-    ): Promise<OptimizerSuggestion[]> => {
+      reviewedText: string,
+    ): Promise<{ suggestions: OptimizerSuggestion[]; failure?: string }> => {
       try {
-        return await runSubStepCore(subStep, instruction);
+        return { suggestions: await runSubStepCore(subStep, instruction, reviewedText) };
       } catch (subStepError) {
-        logger.error(
-          '[CharacterOptimizer] Sub-step failed unexpectedly; continuing',
-          { characterId, subStep: subStep.label },
-          toError(subStepError),
-        );
-        onProgress({ type: 'substep_complete', step: 'generating', subStep, partialSuggestions: [] });
-        return [];
+        logger.warn('[CharacterOptimizer] Sub-step failed; continuing without it', {
+          characterId,
+          subStep: subStep.label,
+          error: getErrorMessage(subStepError),
+        });
+        const failure = publicErrorMessage(subStepError, 'The pass failed');
+        onProgress({ type: 'substep_complete', step: 'generating', subStep, partialSuggestions: [], failure });
+        return { suggestions: [], failure };
       }
     };
 
@@ -1274,6 +1359,7 @@ export async function runCharacterOptimizer(
       runSubStep(
         { kind: pass.kind, label: pass.label, index: i + 1, total: totalSubSteps },
         pass.instruction,
+        pass.reviewedText,
       ),
     );
 
@@ -1281,7 +1367,14 @@ export async function runCharacterOptimizer(
     // the whole of what the memories suggest.
     throwIfRunStopped();
 
-    const suggestions = passResults.flat();
+    const failedPasses: OptimizerFailedPass[] = passResults.flatMap(({ failure }, i) =>
+      failure === undefined ? [] : [{ label: passes[i].label, error: failure }],
+    );
+    if (failedPasses.length === passes.length) {
+      throw new Error(`Not one of the refinement passes could be completed. ${failedPasses[0].error}`);
+    }
+
+    const suggestions = passResults.flatMap((result) => result.suggestions);
 
     onProgress({
       type: 'step_complete',
@@ -1303,6 +1396,7 @@ export async function runCharacterOptimizer(
         character,
         analysis,
         suggestions,
+        failedPasses,
         consultedMemories.length,
         profile.modelName,
         instructions,
@@ -1319,6 +1413,7 @@ export async function runCharacterOptimizer(
       characterName: character.name,
       patternCount: analysis.behavioralPatterns.length,
       suggestionCount: suggestions.length,
+      failedPassCount: failedPasses.length,
       outputMode,
       suggestionsFilePath,
     });
@@ -1328,6 +1423,7 @@ export async function runCharacterOptimizer(
       analysis,
       suggestions,
       suggestionsFilePath,
+      ...(failedPasses.length > 0 ? { failedPasses } : {}),
     });
   } catch (error) {
     const errorMessage = getErrorMessage(error, 'Character optimization failed');
@@ -1362,6 +1458,7 @@ async function writeSuggestionsFileToVault(
   character: Character,
   analysis: OptimizerAnalysis,
   suggestions: OptimizerSuggestion[],
+  failedPasses: OptimizerFailedPass[],
   memoryCount: number,
   modelName: string,
   instructions: string,
@@ -1375,6 +1472,7 @@ async function writeSuggestionsFileToVault(
     character,
     analysis,
     suggestions,
+    failedPasses,
     memoryCount,
     modelName,
     stampIso,
@@ -1397,6 +1495,7 @@ function renderSuggestionsMarkdown(
   character: Character,
   analysis: OptimizerAnalysis,
   suggestions: OptimizerSuggestion[],
+  failedPasses: OptimizerFailedPass[],
   memoryCount: number,
   modelName: string,
   generatedAt: string,
@@ -1454,7 +1553,11 @@ function renderSuggestionsMarkdown(
   lines.push('## Proposed Changes');
   lines.push('');
   if (suggestions.length === 0) {
-    lines.push('_No changes of sufficient significance were proposed._');
+    lines.push(
+      failedPasses.length > 0
+        ? '_The passes that finished proposed no changes of sufficient significance. The review is incomplete: see the passes that did not finish, below._'
+        : '_No changes of sufficient significance were proposed._',
+    );
     lines.push('');
   } else {
     const grouped = groupSuggestionsForReport(suggestions);
@@ -1487,6 +1590,17 @@ function renderSuggestionsMarkdown(
         }
       }
     }
+  }
+
+  if (failedPasses.length > 0) {
+    lines.push('## Passes That Did Not Finish');
+    lines.push('');
+    lines.push('These parts of the character were not reviewed. Run the refinement again to have them considered.');
+    lines.push('');
+    for (const { label, error } of failedPasses) {
+      lines.push(`- **${label}:** ${error.replace(/\s+/g, ' ').trim()}`);
+    }
+    lines.push('');
   }
 
   lines.push('---');

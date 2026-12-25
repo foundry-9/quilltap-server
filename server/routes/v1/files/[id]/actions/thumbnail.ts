@@ -19,6 +19,14 @@ import {
 import { toError } from '@/lib/error-utils';
 
 /**
+ * The `ETag` qualifier for one thumbnail edge. The `v2` retires the tags sent
+ * before 5.0.1: a file overwritten in place could have its old picture sent
+ * under the new content's tag (#902), and a browser holding that pair would
+ * otherwise be answered 304 and keep the old picture.
+ */
+const thumbnailETagQualifier = (size: number) => `t${size}v2`;
+
+/**
  * Serve a cached or freshly generated WebP thumbnail.
  *
  * A thumbnail follows its file's bytes, which can change under one id
@@ -45,8 +53,9 @@ export async function handleGetThumbnail(
 
     // The stored file the id names (a link id, or an old `files.id` through
     // its alias). Nothing else has a thumbnail: an archive bundle is not an
-    // image. The thumbnail is cached under the link's id, which the daily
-    // sweep (`sweep-orphaned-thumbnails.ts`) judges by (refactor 4.17 Phase 11).
+    // image. The thumbnail is cached under the link's id and its content's
+    // hash, both of which the daily sweep (`sweep-orphaned-thumbnails.ts`)
+    // judges by (refactor 4.17 Phase 11).
     const resolved = await resolveStoredFile(fileId, ctx.repos, { fromText: true });
     if (!resolved) {
       logger.debug('[Files v1] Thumbnail names no stored file', { fileId });
@@ -68,13 +77,13 @@ export async function handleGetThumbnail(
       return badRequest('File is not a resizable image');
     }
 
-    const etag = storedBytesETag(source.sha256, source.size, `t${size}`);
+    const etag = storedBytesETag(source.sha256, source.size, thumbnailETagQualifier(size));
     if (ifNoneMatchHits(request, etag)) {
       logger.debug('[Files v1] Thumbnail unchanged since the client cached it', { fileId, size, etag });
       return notModifiedResponse(etag!);
     }
 
-    const { buffer } = await generateThumbnail({ id: link.id, read: source.read }, size);
+    const { buffer } = await generateThumbnail({ id: link.id, sha256: source.sha256, read: source.read }, size);
 
     logger.debug('[Files v1] Serving thumbnail', { fileId, size, etag });
     return new Response(new Uint8Array(buffer), {

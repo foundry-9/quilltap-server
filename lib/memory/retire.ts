@@ -26,10 +26,11 @@
  *   4. deletes the rows, evicts their vectors through `memoryIndex.remove`,
  *      and deletes their `embedding_status` rows (#702) — callers never
  *      delete a retired memory's status rows themselves;
- *   5. in the parent, invalidates the holders' frozen archives, publishes
- *      `memories` and refreshes the Commonplace mirror of any digest it
- *      removed. In the job child every write above buffers, and the
- *      dispatcher's commit hook does these effects after the batch lands.
+ *   5. in the parent, invalidates the holders' frozen archives, tells the job
+ *      child to drop its copy of their indexes, publishes `memories` and
+ *      refreshes the Commonplace mirror of any digest it removed. In the job
+ *      child every write above buffers, and the dispatcher's commit hook does
+ *      these effects after the batch lands.
  *
  * Idempotent: ids already gone are scrubbed from links and otherwise ignored.
  *
@@ -43,6 +44,7 @@ import { chunkArray, SQLITE_VARIABLE_CHUNK_SIZE } from '@/lib/utils/chunk'
 import { logger } from '@/lib/logger'
 import { publishRealtime } from '@/lib/realtime/bus'
 import { memoryIndex } from './index-store'
+import { dropChildMemoryIndex } from './index-store/child-cache'
 import { policyProtectionOf, type PolicyProtection } from './policy-protection'
 import { invalidateFrozenArchive } from './recall/archive'
 import { isJobChild } from '@/lib/process/runtime'
@@ -363,7 +365,11 @@ async function announceRetirement(characterIds: Iterable<string>, digestRows: It
     log.debug('Retired in the job child; the dispatcher announces after commit')
     return
   }
-  for (const characterId of characterIds) invalidateFrozenArchive(characterId)
+  for (const characterId of characterIds) {
+    invalidateFrozenArchive(characterId)
+    // The job child's copy of the index still holds the retired rows.
+    dropChildMemoryIndex(characterId)
+  }
   publishRealtime('memories')
   const buckets = digestBucketsOf(digestRows)
   if (buckets.size === 0) return

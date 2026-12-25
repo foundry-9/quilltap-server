@@ -199,6 +199,13 @@ describe('readTurnStream — the stream’s own frames', () => {
     expect(h.onChainComplete).toHaveBeenCalledWith(expect.objectContaining({ reason: 'user_turn', paused: true, heldUserTurn: false }))
   })
 
+  it('passes on whose turn failed, and why, when a failure stops the chain', async () => {
+    const { h } = handlers()
+    const failure = { characterName: 'Bea', reason: 'Usage limit reached' }
+    await readTurnStream(readerOf([{ ...chainComplete, reason: 'error', paused: true, failure }]), h)
+    expect(h.onChainComplete).toHaveBeenCalledWith(expect.objectContaining({ reason: 'error', paused: true, failure }))
+  })
+
   it('passes the hand, the Storyteller board and the Green Room on', async () => {
     const { h } = handlers()
     await readTurnStream(readerOf([

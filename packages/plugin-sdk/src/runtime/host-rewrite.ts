@@ -22,7 +22,7 @@
  */
 
 import { createPluginLogger } from './logging/plugin-logger';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 
 // ============================================================================
 // Types
@@ -54,28 +54,20 @@ const rewriteLogger = createPluginLogger('host-rewrite');
  * Detects Docker by checking:
  * 1. DOCKER_CONTAINER environment variable
  * 2. Existence of /.dockerenv file
- * 3. Existence of /app directory (Quilltap Docker convention)
+ *
+ * An `/app` folder is not a marker: an ordinary Linux host may have one. The
+ * same test as the host's own (`lib/paths.ts`).
  */
 function isDockerEnvironment(): boolean {
   if (process.env.DOCKER_CONTAINER === 'true') {
     return true;
   }
 
-  // Check for Docker-specific markers
   try {
-    if (existsSync('/.dockerenv')) {
-      return true;
-    }
-    // Check for /app as a directory (Quilltap Docker convention)
-    const appStat = statSync('/app');
-    if (appStat.isDirectory()) {
-      return true;
-    }
+    return existsSync('/.dockerenv');
   } catch {
-    // Not in Docker
+    return false;
   }
-
-  return false;
 }
 
 // ============================================================================

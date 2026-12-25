@@ -7,6 +7,7 @@
  *   - a job that is not in flight is swept as before;
  *   - the completion or failure of a stale attempt (the row was swept and
  *     re-claimed meanwhile) changes nothing;
+ *   - a completion clears the error an earlier attempt left (#994);
  *   - a job returned to the queue for a development restart of the job child
  *     (`returnToQueue`) is PENDING again on the attempt count it had before
  *     the claim, never FAILED or DEAD.
@@ -143,6 +144,24 @@ describe('completion compares and sets on the claimed attempt', () => {
     expect(after?.lastError).toBe('Timed out after 10 minutes');
 
     expect((await repo.markCompleted(id, attempts + 1))?.status).toBe('COMPLETED');
+  });
+
+  it("a retry that succeeds clears the earlier attempt's error (#994)", async () => {
+    const { id, attempts } = await claimedJob();
+    await repo.markFailed(id, 'Quilltap shut down before the job finished', attempts);
+    mockDb.prepare('UPDATE background_jobs SET scheduledAt = ? WHERE id = ?').run(new Date(Date.now() - 1000).toISOString(), id);
+    const second = await repo.claimNextJob();
+    expect(second?.id).toBe(id);
+
+    // A stale attempt's completion leaves the error where it is.
+    expect(await repo.markCompleted(id, attempts)).toBeNull();
+    expect((await row(id))?.lastError).toBe('Quilltap shut down before the job finished');
+
+    const completed = await repo.markCompleted(id, second!.attempts);
+    expect(completed?.status).toBe('COMPLETED');
+    // A null column reads back as an absent field.
+    expect(completed?.lastError).toBeUndefined();
+    expect((await row(id))?.lastError).toBeUndefined();
   });
 
   it('refuses to complete or fail a row that is no longer PROCESSING', async () => {

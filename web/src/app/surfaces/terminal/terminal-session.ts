@@ -8,6 +8,8 @@ const PING_INTERVAL_MS = 30_000;
 /** Each try to connect again waits this much longer than the one before. */
 const RECONNECT_BACKOFF_MS = 2_000;
 const MAX_RECONNECTS = 3;
+/** RIS, the terminal's full reset: clears the screen and what has scrolled off it. */
+const TERMINAL_RESET = '\x1bc';
 
 /** One view of a terminal session: how it stands, and the way to and from its shell. */
 export interface TerminalSession {
@@ -19,7 +21,11 @@ export interface TerminalSession {
   send(data: string): void;
   /** Tells the shell its size. Dropped while the socket is not open. */
   resize(cols: number, rows: number): void;
-  /** Hears the shell's output, everything received so far first. Returns the way to stop. */
+  /**
+   * Hears the shell's output, everything received so far first. Returns the way
+   * to stop. A chunk that repeats what was heard before (the first one after a
+   * reconnect) begins with a terminal reset, so it takes the place of the old.
+   */
   onData(callback: (chunk: string) => void): () => void;
 }
 
@@ -48,10 +54,21 @@ export function injectTerminalSession(sessionId: () => string): TerminalSession 
   let replay = '';
   const subscribers = new Set<(chunk: string) => void>();
 
+  // Every socket's first output is the whole ring buffer, even an empty one. On
+  // any socket after the first to bring output it replaces what is held. That
+  // waits for the output itself: a session that is gone sends only its exit,
+  // and what is on the screen then stays.
+  let heardOutput = false;
+  let startOver = false;
+
   const receive = (message: WsServerMessage): void => {
     if (message.type === 'output') {
-      replay = appendReplay(replay, message.data);
-      for (const callback of subscribers) callback(message.data);
+      const reset = startOver;
+      startOver = false;
+      heardOutput = true;
+      replay = appendReplay(reset ? '' : replay, message.data);
+      const chunk = reset ? TERMINAL_RESET + message.data : message.data;
+      for (const callback of subscribers) callback(chunk);
     } else if (message.type === 'meta') {
       meta.set(message.meta);
     } else if (message.type === 'exit') {
@@ -66,6 +83,7 @@ export function injectTerminalSession(sessionId: () => string): TerminalSession 
 
   const connect = (id: string): void => {
     state.set('connecting');
+    startOver = heardOutput;
     const ws = new WebSocket(terminalStreamUrl(id));
     socket = ws;
 

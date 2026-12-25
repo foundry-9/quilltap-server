@@ -27,7 +27,7 @@ import type {
   SanitizedEmbeddingProfile,
   ExportedWardrobeItem,
 } from './types';
-import type { MessageEvent, Memory } from '@/lib/schemas/types';
+import type { Memory } from '@/lib/schemas/types';
 import type { WardrobeWearStatsRow } from '@/lib/schemas/wardrobe-wear.types';
 import type { HeldMailRow } from '@/lib/schemas/held-mail.types';
 import { isTextDocumentFileType, type DocMountLinkMeta } from '@/lib/schemas/mount-index.types';
@@ -362,14 +362,17 @@ async function* streamChats(
     yield { kind: 'chat', data: chatRecord };
     bump(counts, 'chats');
 
-    // Stream messages one at a time.
+    // Stream the transcript one row at a time: messages, and the system events
+    // among them (what each background task spent), which are not counted.
     try {
       const events = await repos.chats.getMessages(id);
+      let systemEvents = 0;
       for (const event of events) {
-        if (event.type !== 'message') continue;
-        yield { kind: 'chat_message', chatId: id, data: event as MessageEvent };
-        bump(counts, 'messages');
+        yield { kind: 'chat_message', chatId: id, data: event };
+        if (event.type === 'message') bump(counts, 'messages');
+        else systemEvents++;
       }
+      logger.debug('Exported chat transcript', { chatId: id, rows: events.length, systemEvents });
     } catch (error) {
       logger.warn('Failed to load chat messages for export', {
         chatId: id,

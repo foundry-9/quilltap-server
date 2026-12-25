@@ -156,6 +156,12 @@ describe('runCharacterOptimizer — parallel suggestion passes', () => {
     expect(done(events)?.suggestions).toHaveLength(PASS_LABELS.length);
   });
 
+  it('names no failed pass when every pass finished', async () => {
+    const events = await run(4);
+    expect(done(events)).not.toHaveProperty('failedPasses');
+    expect(events.some((e) => e.failure !== undefined)).toBe(false);
+  });
+
   it('runs strictly one at a time at a cap of 1', async () => {
     await run(1);
     expect(peak).toBe(1);
@@ -205,6 +211,9 @@ describe('runCharacterOptimizer — parallel suggestion passes', () => {
     );
     const failed = events.find((e) => e.type === 'substep_complete' && e.subStep?.index === 3);
     expect(failed?.partialSuggestions).toEqual([]);
+    expect(failed?.failure).toBe('rate limited');
+    expect(events.filter((e) => e.type === 'substep_complete' && e.failure !== undefined)).toHaveLength(1);
     expect(events.at(-1)?.type).toBe('done');
+    expect(done(events)?.failedPasses).toEqual([{ label: PASS_LABELS[2], error: 'rate limited' }]);
   });
 });

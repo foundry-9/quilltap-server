@@ -20,6 +20,7 @@ import { getRepositories } from '@/lib/repositories/locator';
 import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
+import { isPathLinked } from '@/lib/mount-index/vault-projection';
 import type { ResolvedPath } from '@/lib/doc-edit';
 import type { VaultContext, VaultFolderEntry } from './layout';
 
@@ -52,7 +53,11 @@ export async function listFolderItems<T extends { id: string }>(
   return parsed.map((p, i) => ({ ...p, item: normalized[i] }));
 }
 
-/** A free `<folder>/<name>.md`, suffixing `-1`, `-2`, … against every file in the folder. */
+/**
+ * A free `<folder>/<name>.md`, suffixing `-1`, `-2`, … against every file in
+ * the folder: the documents, and an upload kept as a blob, which the document
+ * listing does not show (#960).
+ */
 async function freePathFor(
   entry: VaultFolderEntry<{ id: string }>,
   ctx: VaultContext,
@@ -71,8 +76,15 @@ async function freePathFor(
   );
   const ext = path.extname(fileName);
   const base = fileName.slice(0, fileName.length - ext.length);
+  const isTaken = async (candidate: string): Promise<boolean> => {
+    const key = foldStorePath(candidate);
+    if (taken.has(key)) return true;
+    if (key === own || !(await isPathLinked(ctx.mountPointId, candidate))) return false;
+    logger.debug('[CharacterVault] Item name is held by a file that is not a document', { ...ctx, path: candidate });
+    return true;
+  };
   let candidate = `${entry.folder}/${fileName}`;
-  for (let n = 1; taken.has(foldStorePath(candidate)); n++) {
+  for (let n = 1; await isTaken(candidate); n++) {
     candidate = `${entry.folder}/${base}-${n}${ext}`;
   }
   return candidate;

@@ -11,9 +11,10 @@
 import { createContextHandler } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { restore, previewRestore } from '@/lib/backup/restore-service';
+import { IncompleteBackupError } from '@/lib/backup/unread-parts';
 import { consumeRestoreUpload, findRestoreUpload, receiveRestoreUpload } from '@/lib/backup/temporary-storage';
 import { logger } from '@/lib/logger';
-import { badRequest, serverError, type ApiResponse } from '@/lib/api/responses';
+import { badRequest, errorResponse, serverError, type ApiResponse } from '@/lib/api/responses';
 import { RestorePreviewSchema, RestoreSchema } from '@/lib/api/contract/schemas/system';
 import { API } from '@/lib/api/contract';
 import { toError } from '@/lib/error-utils';
@@ -78,26 +79,42 @@ async function handlePreview(req: Request): Promise<ApiResponse> {
 /**
  * POST /api/v1/system/restore (no action)
  *
- * Accepts JSON body: { uploadId, mode, keepArchivedCharacterBundles? }
+ * Accepts JSON body: { uploadId, mode, keepArchivedCharacterBundles?, acceptMissingData? }
  * Performs the restore and, once it succeeds, deletes the temp file.
+ *
+ * A replace with a backup that says it could not read part of its instance
+ * answers 409 `BACKUP_INCOMPLETE`, naming the parts in `details.unread`, with
+ * nothing deleted, unless `acceptMissingData` is true (#1001).
  */
 async function handleRestore(req: Request): Promise<ApiResponse> {
   // A malformed body is the middleware's 400. Replace mode spares
   // archived-character bundles unless the client explicitly opts out
   // (spec §4.7).
-  const { uploadId, mode, keepArchivedCharacterBundles } = RestoreSchema.parse(await req.json());
+  const { uploadId, mode, keepArchivedCharacterBundles, acceptMissingData } = RestoreSchema.parse(await req.json());
 
   logger.info('[System Restore v1] Starting restore', {
     uploadId,
     mode,
     keepArchivedCharacterBundles,
+    acceptMissingData,
   });
 
   // The upload is deleted once the restore succeeds; after a failure it is kept, so the same id can be tried again.
-  const restored = await runStoppable('restore', () => consumeRestoreUpload(uploadId, (zipPath) => restore(zipPath, {
-    mode,
-    keepArchivedCharacterBundles,
-  })), { mustFinish: 'a backup is being restored' });
+  let restored;
+  try {
+    restored = await runStoppable('restore', () => consumeRestoreUpload(uploadId, (zipPath) => restore(zipPath, {
+      mode,
+      keepArchivedCharacterBundles,
+      acceptMissingData,
+    })), { mustFinish: 'a backup is being restored' });
+  } catch (error) {
+    if (!(error instanceof IncompleteBackupError)) throw error;
+    logger.warn('[System Restore v1] Refused a replace: the backup is missing parts', {
+      uploadId,
+      unread: error.unread.map((part) => part.name ?? part.kind),
+    });
+    return errorResponse(error.message, 409, { code: error.code, details: { unread: error.unread } });
+  }
   if (!restored) {
     return badRequest('Upload not found or expired');
   }

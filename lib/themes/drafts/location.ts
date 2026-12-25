@@ -1,7 +1,8 @@
 /**
  * Where theme drafts live: `Themes/<id>/` at the root of Quilltap General.
  *
- * This is the one statement of that rule. The drafts module
+ * This is the one statement of that rule (its path half is `./folder.ts`, pure,
+ * so the CLI can bundle it). The drafts module
  * (`lib/themes/drafts/`) builds its paths from it, and two chokepoints below
  * the document layer ask it a question about a path they are already
  * handling:
@@ -19,10 +20,9 @@
  * @module lib/themes/drafts/location
  */
 
-import { foldStorePath } from '@/lib/mount-index/store-path-fold';
+import { THEME_DRAFTS_FOLDER, isUnderThemeDraftsFolder } from './folder';
 
-/** The folder at the root of Quilltap General that holds theme drafts. */
-export const THEME_DRAFTS_FOLDER = 'Themes';
+export { THEME_DRAFTS_FOLDER, isUnderThemeDraftsFolder };
 
 /**
  * A draft id is a theme id: lowercase letters, digits and hyphens, starting
@@ -40,17 +40,6 @@ export function isValidDraftId(id: string): boolean {
 export function draftFolderPath(id: string): string {
   if (!isValidDraftId(id)) throw new Error(`Not a valid theme draft id: ${JSON.stringify(id)}`);
   return `${THEME_DRAFTS_FOLDER}/${id}`;
-}
-
-/**
- * True when a store-relative path sits under `Themes/` (at any depth below
- * it), compared the way the database store compares paths.
- */
-export function isUnderThemeDraftsFolder(relativePath: string): boolean {
-  const normalised = relativePath.replace(/\\/g, '/').replace(/^\/+/, '');
-  const prefix = `${foldStorePath(THEME_DRAFTS_FOLDER)}/`;
-  const folded = foldStorePath(normalised);
-  return folded.startsWith(prefix) && folded.length > prefix.length;
 }
 
 /**

@@ -55,6 +55,8 @@ Within a category, the best matches come first:
 
 Results that match equally well are listed newest first.
 
+Chat and message results also name the characters in the chat, for example "with Alice, Bram". Characters who have been removed from the chat are not named.
+
 ## Use the full search dialog
 
 Choose **See all results →** at the bottom of the dropdown to open the full search dialog. It shows up to 5 results in each category, with the same **Show all** lines.
@@ -83,7 +85,7 @@ While your words are in the search bar, every visible occurrence in the transcri
 Details:
 
 - It searches only what you can see. Whispers hidden from you stay hidden, and a regenerated reply is searched in whichever version is showing.
-- It searches the text as written, not the formatting. `fine morning` finds "a **fine** morning". It matches any run of letters, so `walk` also finds "sidewalk" here.
+- It searches the text as written, not the formatting. `fine morning` finds "a **fine** morning". Underscores and asterisks that are part of the text, as in `config_path` or `2 * 3`, are found too. It matches any run of letters, so `walk` also finds "sidewalk" here.
 - Tool payloads are not searched.
 - If a phrase is split across formatting, such as half of it in bold, it is listed but the highlight may not show on screen.
 - In the full search dialog, **This conversation** is a chip of its own beside the categories. Turn it off to search only everywhere else.

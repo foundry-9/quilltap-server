@@ -1,5 +1,5 @@
 import '../../../editor/spec-harness';
-import { clearBody, pressMouse } from '../../../testing/dom';
+import { clearBody, pressKey, pressMouse } from '../../../testing/dom';
 import { jsonResponse, type RecordedRequest, type RouteAnswer } from '../../../testing/query-harness';
 import { button, type } from '../../settings/spec-harness';
 import { choose, control, mountChatCard, sent } from '../card-spec-harness';
@@ -65,6 +65,31 @@ describe('the Roleplay Templates card', () => {
     await until(() => expect(dialog().querySelector('input[aria-label="Delimiter"]')).toBeNull());
     button('Remove', dialog()).click();
     await until(() => expect(dialog().textContent).toContain('No delimiters defined.'));
+  });
+
+  it('closes an untouched form at once, and asks before throwing a changed one away (#970)', async () => {
+    const { until } = await card();
+    for (const opener of ['Create Template', 'Edit', 'Copy as New']) {
+      button(opener).click();
+      await until(() => expect(dialog()).not.toBeNull());
+      // The prompt's editor has loaded what it was given, which is not an edit.
+      if (opener !== 'Create Template') await until(() => expect(words()).toContain('Write plainly.'));
+      pressKey('Escape', dialog());
+      await until(() => expect(dialog(), opener).toBeNull());
+    }
+
+    button('Edit').click();
+    await until(() => expect(control('Name', dialog()).value).toBe('Radio play'));
+    type(control('Name', dialog()), 'Half written');
+    pressMouse(dialog().parentElement!);
+    await until(() => expect(control('Name', dialog()).value).toBe('Half written'));
+    pressKey('Escape', dialog());
+    await until(() => button('Keep editing').click());
+    await until(() => expect(document.querySelectorAll('[data-qt-modal]')).toHaveLength(1));
+    expect(control('Name', dialog()).value).toBe('Half written');
+    pressKey('Escape', dialog());
+    await until(() => button('Discard changes').click());
+    await until(() => expect(dialog()).toBeNull());
   });
 
   it('copies a built-in template as a new one', async () => {

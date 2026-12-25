@@ -99,6 +99,13 @@ The curl tool is an example worth knowing about. Its **Allowed URL Patterns** se
 
 The MCP connector (a plugin that connects to outside tool servers using the Model Context Protocol) offers each server's tools under their own names. If a server's tool has the same name as one of Quilltap's own tools, or as a tool on another of your servers, the connector puts the server's **name** from its configuration in front: a tool called `search` on a server named `notes` is offered as `notes_search`. If even that name belongs to one of Quilltap's own tools, the connector leaves the tool out. When you turn the MCP connector off, it closes its connections to your servers.
 
+Your MCP servers do not have to be running before Quilltap. These settings of the MCP connector control how it connects:
+
+- **Auto-Reconnect** (on by default): when a server was not running, was restarted or lost its connection, the connector tries it again as you use your chats, and its tools appear once it answers. If you turn this off, such a server can stay disconnected until you change one of the connector's settings or turn the plugin off and on.
+- **Max Reconnect Attempts** (3 by default): the connector waits between 5 and 60 seconds before it tries a server again. After this many failed attempts in a row, it waits 5 minutes between attempts. It never stops trying. Enter `0` to keep the shorter wait.
+- **Tool Discovery Timeout (seconds)** (30 by default): how long a connected server gets to list its tools.
+- `"timeout"` in a server's entry in the server list (30 by default, from 5 to 120): how many seconds that server gets to connect, and to finish each tool call. Raise it for a server with slow tools.
+
 ### Uninstall a plugin
 
 1. Click **Uninstall** on the plugin's card.
@@ -221,6 +228,10 @@ To write your own plugin, start with `quilltap plugins create`, which writes a w
 **The curl tool blocks every request.** **Allowed URL Patterns** is empty. Add the sites you want to allow in the plugin's **Settings**.
 
 **The curl tool says "Access to private/local addresses is blocked".** The address, or the address a site name points to, is private or local, such as a service on your own computer or home network. curl only reaches public addresses, whatever the patterns say. Use a public address for the service, or reach a local tool server through the MCP connector instead.
+
+**An MCP server's tools do not appear.** Check that the server is running and that its address in the server list is correct. If you started the server after Quilltap, send another message: with **Auto-Reconnect** on, its tools appear after the next attempt, which can take up to 5 minutes if several attempts have already failed. To try at once, turn the MCP connector off and on again.
+
+**A tool call says the connection to an MCP server was lost.** The connection broke while the tool was running. The tool may or may not have finished, so Quilltap did not run it again. Check the result on the server's side before you ask the model to repeat it. The connector reconnects the next time it is used.
 
 **An MCP server's tool has a different name in Quilltap.** The tool's name matched one of Quilltap's own tools or a tool on another of your servers, so the connector put the server's name in front of it. The model sees and calls the new name; the server still receives its own name.
 

@@ -121,6 +121,14 @@ describe('one profile that is both the default and the background one', () => {
   })
 })
 
+it('leaves the old default where it was when the chat moves to another provider, so that provider keeps a profile (#991)', async () => {
+  profiles = [row(P, 'House voice', 'big', { isDefault: true })]
+  cheap = { strategy: 'PROVIDER_CHEAPEST' }
+  await rerun({ type: 'SET_CHAT_CONFIG', config: { provider: 'ZENITH', model: 'zen-1' } })
+  expect(byId(P)).toMatchObject({ provider: 'ACME', modelName: 'big' })
+  expect(byId(NEW)).toMatchObject({ provider: 'ZENITH', modelName: 'zen-1', isDefault: true })
+})
+
 describe('the Cheap LLM settings', () => {
   const MAIN = () => row(P, 'Main', 'big', { isDefault: true })
   const THRIFTY = () => row(G, 'Thrifty', 'small', { isCheap: true })

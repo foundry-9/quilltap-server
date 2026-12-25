@@ -285,6 +285,40 @@ describe('syncMountPoint', () => {
     });
   });
 
+  describe('the record of a path only one side has', () => {
+    const entry = (sha256: string) => ({ kind: 'file' as const, sha256 });
+    const folder = (relativePath: string): SyncEntry => ({ relativePath, kind: 'folder', lastModified: 'LM', createdAt: null });
+    const recordedAfter = async (store: SyncEntry[], disk: SyncEntry[], previous: Record<string, unknown>) => {
+      const byKey = (list: SyncEntry[]) => new Map(list.map(e => [e.relativePath.toLowerCase(), e]));
+      walkStore.mockResolvedValue({ entries: byKey(store), warnings: [], reservedPaths: [] });
+      walkDisk.mockResolvedValue({ entries: byKey(disk), warnings: [], orphanSidecars: [], unreadable: [], collisions: [], notSynced: [] });
+      manifest.readManifest.mockResolvedValue({ version: 1, storeId: 'mp-1', storeName: 'Lore', lastSyncAt: 'T', entries: previous });
+      manifest.baseFromManifest.mockImplementation(jest.requireActual('@/lib/mount-index/sync/manifest').baseFromManifest);
+      await syncMountPoint(mp(), opts());
+      return manifest.writeManifest.mock.calls[0][1].entries;
+    };
+
+    it('is kept when there was one, and not made up when there was none', async () => {
+      const entries = await recordedAfter(
+        [file('Undeleted-in-store.md', 'h1'), file('new-in-store.md', 'h2')],
+        [file('undeleted-on-disk.md', 'h3'), file('new-on-disk.md', 'h4')],
+        { 'Undeleted-in-store.md': entry('h1'), 'undeleted-on-disk.md': entry('h3'), 'gone-from-both.md': entry('h5') },
+      );
+      expect(entries).toEqual({ 'Undeleted-in-store.md': entry('h1'), 'undeleted-on-disk.md': entry('h3') });
+    });
+
+    it.each(['store', 'disk'])('is dropped beneath a folder in the %s where the other side has a file', async (side) => {
+      const tree = [folder('maps'), file('maps/coast.md', 'h1')];
+      const clash = [file('maps', 'h2')];
+      const entries = await recordedAfter(
+        side === 'store' ? tree : clash,
+        side === 'store' ? clash : tree,
+        { maps: { kind: 'folder' }, 'maps/coast.md': entry('h1') },
+      );
+      expect(entries).toEqual({});
+    });
+  });
+
   describe('what the disk walk could not take', () => {
     it('reports two names that differ only by case as a conflict, and keeps their record', async () => {
       walkDisk.mockResolvedValue({ entries: new Map(), warnings: [], orphanSidecars: [], unreadable: [], collisions: ['notes.md'], notSynced: [] });

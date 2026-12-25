@@ -125,19 +125,24 @@ function postRequest(action: string, body: Record<string, unknown> = {}) {
 }
 
 describe('bug 64 — unlock route teardown wiring', () => {
+  /** The key's state, which a lock and an unlock change. */
+  let keyState: string;
+
   beforeEach(() => {
     jest.clearAllMocks();
     allowRunsAfterUnlock();
     process.env.ENCRYPTION_MASTER_PEPPER = 'dGVzdC1wZXBwZXItMzItYnl0ZXMtZm9yLXRlc3Rpbmch';
     jest.mocked(setupDbKey).mockReturnValue({ pepper: 'test-pepper-base64' } as never);
-    jest.mocked(getDbKeyState).mockReturnValue('resolved' as never);
+    keyState = 'resolved';
+    jest.mocked(getDbKeyState).mockImplementation(() => keyState as never);
+    jest.mocked(lockDbKey).mockImplementation(() => { keyState = 'needs-passphrase'; });
     jest.mocked(getHasUserPassphrase).mockReturnValue(true);
     jest.mocked(getDatabaseEncryptionState).mockReturnValue('plaintext' as never);
     jest.mocked(suspendDatabase).mockResolvedValue({ suspended: true, closeFailures: [] });
     jest.mocked(resumeDatabase).mockResolvedValue({} as never);
     jest.mocked(suspendProcessor).mockResolvedValue(undefined);
     jest.mocked(suspendIntervalSchedulers).mockResolvedValue(undefined);
-    jest.mocked(unlockDbKey).mockReturnValue(true as never);
+    jest.mocked(unlockDbKey).mockImplementation(() => { keyState = 'resolved'; return true; });
     jest.mocked(startupState.getPhase).mockReturnValue('complete');
     jest.mocked(startupState.isReady).mockReturnValue(true);
     jest.mocked(startupState.getStats).mockReturnValue({ error: null } as never);
@@ -389,6 +394,8 @@ describe('bug 64 — unlock route teardown wiring', () => {
   });
 
   describe('?action=unlock', () => {
+    beforeEach(() => { keyState = 'needs-passphrase'; });
+
     it('resumes the suspended database so no restart is needed', async () => {
       const res = await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
 
@@ -426,6 +433,7 @@ describe('bug 64 — unlock route teardown wiring', () => {
     });
 
     it('waits for a lock still draining the job child before it unlocks', async () => {
+      keyState = 'resolved';
       // Unlocking inside that window would restart the child just before the
       // lock clears the key.
       let childGone!: () => void;
@@ -519,6 +527,7 @@ describe('bug 64 — unlock route teardown wiring', () => {
       });
 
       it('runs start-up zero times across a lock and then an unlock', async () => {
+        keyState = 'resolved';
         let phase = 'complete';
         jest.mocked(startupState.getPhase).mockImplementation(() => phase as never);
         jest.mocked(startupState.setPhase).mockImplementation((next) => { phase = next; });
@@ -537,13 +546,14 @@ describe('bug 64 — unlock route teardown wiring', () => {
       });
 
       it('stays out of start-up over any number of locks and unlocks', async () => {
+        keyState = 'resolved';
         let phase = 'complete';
         jest.mocked(startupState.getPhase).mockImplementation(() => phase as never);
         jest.mocked(startupState.setPhase).mockImplementation((next) => { phase = next; });
 
         for (let round = 0; round < 3; round++) {
-          await POST(postRequest('lock'));
-          await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
+          expect((await POST(postRequest('lock'))).status).toBe(200);
+          expect((await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }))).status).toBe(200);
           await afterDeferredWork();
           expect(phase).toBe('complete');
         }

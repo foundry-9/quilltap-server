@@ -5,7 +5,7 @@ import { groupUpdateBody, toGroupForm, type Group, type GroupForm } from '@/lib/
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 
-import { draftOf, type Draft } from '../../../data/draft';
+import { draftOf, jsonEqual, type Draft } from '../../../data/draft';
 import { glyphSvgRefusal } from '../../../ui/glyph-editor';
 import { injectLoadFailure } from '../../../ui/load-failure';
 import { ToastService } from '../../../ui/toast.service';
@@ -53,14 +53,20 @@ export function injectGroupDetail(groupId: () => string): GroupDetailState {
     svgError: computed(() => glyphSvgRefusal(saveError())),
     save: async () => {
       const id = groupId();
+      const sent = form.value();
       saving.set(true);
       saveError.set(null);
       try {
         const data = await apiFetch<{ group: Group }>(`/api/v1/groups/${id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(groupUpdateBody(form.value())),
+          body: JSON.stringify(groupUpdateBody(sent)),
         });
+        // The server may keep something other than what was sent (a cleaned SVG).
+        // The form takes that up, or it would count as edited after its own save;
+        // but not over what was typed meanwhile. Before the cache, so that the
+        // draft agrees with the answer when it arrives and adopts it.
+        if (jsonEqual(form.value(), sent)) form.set(toGroupForm(data.group));
         queryClient.setQueryData(queryKeys.groups.detail(id), data);
         // Names, colours and icons appear in every group list and picker.
         await Promise.all([

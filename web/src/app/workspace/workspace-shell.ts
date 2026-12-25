@@ -4,6 +4,7 @@ import { hrefForTabIntent } from '@/lib/navigation/route-to-intent';
 import { focusedActiveTab } from '@/lib/workspace/workspace-reducer';
 
 import { keepAppHeight } from './app-height';
+import { keepChatTabTitles } from './chat-tab-titles';
 import { ContentWidth } from './content-width';
 import { closeDeadChatTabs } from './dead-chat-tabs';
 import { HelpChatDoor } from './doors';
@@ -26,7 +27,7 @@ import { WorkspaceService } from './workspace.service';
  *
  * What the whole workspace needs is mounted here: the rail's state and the
  * drawer (provided), the address's reader and writer, the link interceptor,
- * dead-tab closing, the app-height keeper, the content width and the desktop
+ * dead-tab closing, the chat tabs' titles, the app-height keeper, the content width and the desktop
  * shell's dictionary feed. What belongs to the surfaces (the New Chat dialog,
  * the help chat, Brahma, the document picker) arrives through the doors in
  * `doors.ts`.
@@ -73,6 +74,8 @@ export class WorkspaceShell {
     interceptWorkspaceLinks();
     // Restored tabs whose chat is gone are closed once the layout loads.
     closeDeadChatTabs();
+    // The rest follow their chats' titles, their views drawn or not.
+    keepChatTabTitles();
     // The narrow layout's height, and the content width's CSS variables.
     keepAppHeight();
     inject(ContentWidth);

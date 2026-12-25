@@ -192,6 +192,12 @@ export interface BuiltContext {
    */
   informRowIds: string[]
   /**
+   * The inform block as delivered, or null when there is none. It is already
+   * in `messages`; the Courier's delta, which is built from the chat's rows
+   * instead, places it itself.
+   */
+  informContent: string | null
+  /**
    * The letters Suparṇā announced this turn, owed an `alerted` flip. Null when
    * none were announced, and always null on a swipe. Like `informRowIds`, they
    * are marked only once the turn has delivered them — by the finalizer, the
@@ -307,6 +313,12 @@ export interface BuildContextOptions {
   messagesWithParticipants?: MessageWithParticipant[]
   /** Where the chat begins for the responder (`historyCutFor`); null when it reads everything (multi-character only) */
   historyCut?: string | null
+  /**
+   * The rows the running summary stands in for, when they are not the chat's
+   * own (`summaryAnchorMessageIds`). A seat the summary is withheld from
+   * (`withoutSummaryPastCut`) passes none, and keeps the folded turns it heard.
+   */
+  summaryAnchorIds?: readonly string[]
 
   /** Tool instructions injected into system prompt (native tool rules or text-block tool instructions) */
   toolInstructions?: string
@@ -990,7 +1002,7 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
     existingMessages,
     cast,
     windowStart: compression.windowStart,
-    summaryAnchorIds: chat.summaryAnchorMessageIds ?? [],
+    summaryAnchorIds: options.summaryAnchorIds ?? chat.summaryAnchorMessageIds ?? [],
   })
   const draftAnchor = narrationAnchorFor(historyRows)
   const outsideHistory = (trailing: ContextMessage | null): ContextMessage[] => [
@@ -1097,6 +1109,7 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
     // Consumed by the finalizer once this turn persists an assistant message —
     // never here. Empty on a swipe: a swipe re-applies, it never consumes.
     informRowIds: inform.rowIds,
+    informContent: inform.content || null,
     mailAlertsOwed: mail.owed,
     seatNames: outwardCast && respondingParticipant
       ? seatNameTerms(outwardCast, speakerNames, respondingParticipant.id)

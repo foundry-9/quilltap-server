@@ -21,6 +21,7 @@ jest.mock('@/lib/logger', () => {
 const findManyByMountPointsInFolderMock = jest.fn();
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
+    docMountFileLinks: { findByMountPointAndPath: async () => null },
     docMountDocuments: {
       findManyByMountPointsInFolder: (...args: unknown[]) =>
         findManyByMountPointsInFolderMock(...args),

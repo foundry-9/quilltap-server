@@ -23,6 +23,14 @@ import type { MatchExcerpt, TextMatcher } from './text-matcher';
 
 export type MessageReplaceClass = 'spoken' | 'staff';
 
+/**
+ * How many messages of one chat a pass reads or rewrites before it lets the
+ * event loop turn. Planning is pure work and every read and write is a
+ * synchronous SQLite call, so a pass that never yields inside a chat holds the
+ * whole server until a very large chat is done.
+ */
+export const MESSAGES_PER_TURN = 50;
+
 export const MESSAGE_REPLACE_CLASSES: readonly MessageReplaceClass[] = ['spoken', 'staff'];
 
 /** The class a row belongs to, or null when search and replace leaves it alone. */

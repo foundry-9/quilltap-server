@@ -645,8 +645,6 @@ export const TokenDisplaySettingsSchema = z.object({
   showPerMessageCost: z.boolean().default(false),
   /** Show chat-level token aggregation and cost */
   showChatTotals: z.boolean().default(false),
-  /** Show system events (cheap LLM operations) in chat */
-  showSystemEvents: z.boolean().default(false),
 });
 
 export type TokenDisplaySettings = z.infer<typeof TokenDisplaySettingsSchema>;
@@ -1031,7 +1029,6 @@ export const InstanceSettingsSchema = z.object({
     showPerMessageTokens: false,
     showPerMessageCost: false,
     showChatTotals: false,
-    showSystemEvents: false,
   }),
   /** Context compression settings for long conversations */
   contextCompressionSettings: ContextCompressionSettingsSchema.default({

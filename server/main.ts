@@ -47,6 +47,7 @@ import {
 
 import { resolveBindAddress } from '../lib/net/bind-address';
 import { raiseConnectAttemptTimeout } from '../lib/net/connect-attempt-timeout';
+import { resolveListeningPort } from '../lib/net/listening-port';
 import { registerInstanceDiskRoots } from '../lib/paths/disk-roots';
 import { runServerStartup } from '../lib/startup/run-phases';
 import type { NodeRequestListener } from './app';
@@ -76,7 +77,9 @@ const bind = resolveBindAddress({
   hostname: process.env.HOSTNAME,
 });
 const hostname = bind.address;
-const port = Number(process.env.PORT ?? 3000);
+// NaN when PORT is not a port number: `listen` refuses it, so `provePortFree`
+// ends the start and says why. `undefined` would listen on a random port.
+const port = resolveListeningPort(process.env.PORT) ?? Number.NaN;
 const listenAddress: ListenAddress = { port, hostname, portSetting: process.env.PORT };
 
 const moduleLogger = logger.child({ module: 'server' });

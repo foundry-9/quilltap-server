@@ -94,6 +94,7 @@ describe('the Wardrobe dialog', () => {
   it('opens on the first character, with the Outfit Builder and nothing of a chat’s', async () => {
     await open();
     expect(document.querySelector('.qt-dialog-title')!.textContent).toBe('Wardrobe');
+    expect(document.querySelector('h1')).toBeNull();
     expect(document.querySelector('select')!.value).toBe('character:c1');
     expect(document.querySelector('img[src="/avatar.webp"]')).toBeTruthy();
     expect(server.requests.some(({ url }) => url.startsWith('/api/v1/characters/c1/wardrobe?') && url.includes('shared=true'))).toBe(true);
@@ -117,6 +118,21 @@ describe('the Wardrobe dialog', () => {
     await settle(fixture);
     expect(dialog.isOpen()).toBe(true);
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+  });
+
+  it('starts the builder without a default outfit whose pieces are all archived', async () => {
+    const worn = { ...SHIRT, isDefault: true };
+    const outfit = { ...RAMBLER, isDefault: true };
+    const retired = [HAT, BOOTS].map((item) => ({ ...item, archivedAt: '2026-01-01' }));
+    await open(undefined, {
+      'GET /api/v1/characters/c1/wardrobe': ({ url }: { url: string }) => ({
+        wardrobeItems: url.includes('includeArchived=true') ? [worn, outfit, ...retired] : [worn, outfit],
+      }),
+    });
+    await vi.waitFor(() => expect(slot(0)).toContain('Linen Shirt'));
+    expect(slot(2)).toContain('Empty');
+    expect(slot(3)).toContain('Empty');
+    expect(document.querySelector('qt-outfit-composer qt-equipped-bundle-card')).toBeNull();
   });
 
   it("keeps to the pronouns the character's record gives", async () => {
@@ -260,6 +276,73 @@ describe('the Wardrobe dialog', () => {
       expect(equipped()[0][1]).toMatchObject({ slots: { ...WORN, accessories: ['hat'], footwear: ['boots'] }, wornBundleIds: ['rambler'] });
     });
 
+    describe('trying on with changes staged', () => {
+      const BOTH = {
+        'GET /api/v1/characters/c2/wardrobe': { wardrobeItems: ITEMS },
+        [`GET ${CHAT}?action=outfit`]: { equippedOutfit: { c1: WORN, c2: WORN } },
+      };
+      const tryOnBoots = async () => {
+        await click(button('Outfit Builder'));
+        await click(button('Try on', row('Walking Boots')));
+        await click(document.querySelector<HTMLElement>('[title^="Replace what the character is wearing"]')!);
+      };
+      /** A hat staged for Cosima, then the wardrobe turned to Percival. */
+      const stageThenTurn = async () => {
+        await click(button('Wear', row('Straw Hat')));
+        const select = document.querySelector('select')!;
+        select.value = 'character:c2';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        await vi.waitFor(() => expect(row('Walking Boots')).toBeTruthy());
+        await settle(fixture);
+        await vi.waitFor(() => expect(slot(0)).toContain('Linen Shirt'));
+      };
+
+      it('puts on what is staged for the others too', async () => {
+        await openInChat(BOTH);
+        await stageThenTurn();
+        await tryOnBoots();
+        await vi.waitFor(() => expect(dialog.isOpen()).toBe(false));
+        expect(equipped()).toEqual([
+          ['equip', { characterId: 'c2', mode: 'set_all', slots: { ...WORN, footwear: ['boots'] } }],
+          ['equip', { characterId: 'c1', mode: 'set_all', slots: { ...WORN, accessories: ['hat'] } }],
+        ]);
+      });
+
+      it('is not undone by what was staged for the same character', async () => {
+        await openInChat();
+        await click(button('Wear', row('Straw Hat')));
+        await tryOnBoots();
+        await vi.waitFor(() => expect(dialog.isOpen()).toBe(false));
+        expect(equipped()).toEqual([
+          ['equip', { characterId: 'c1', mode: 'set_all', slots: { ...WORN, footwear: ['boots'] } }],
+        ]);
+      });
+
+      it('stays open when another’s change is refused', async () => {
+        await openInChat({
+          ...BOTH,
+          [`POST ${CHAT}?action=equip`]: ({ body }: { body?: unknown }) =>
+            (body as { characterId: string }).characterId === 'c1'
+              ? new Response('{"error":"The dresser is locked"}', { status: 409 })
+              : { equippedSlots: WORN },
+        });
+        await stageThenTurn();
+        await tryOnBoots();
+        await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith('The dresser is locked'));
+        expect(dialog.isOpen()).toBe(true);
+      });
+
+      it('throws nothing away when the try-on itself is refused', async () => {
+        await openInChat({ [`POST ${CHAT}?action=equip`]: () => new Response('{"error":"The dresser is locked"}', { status: 409 }) });
+        await click(button('Wear', row('Straw Hat')));
+        await tryOnBoots();
+        await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith('The dresser is locked'));
+        expect(dialog.isOpen()).toBe(true);
+        await click(button('Live outfit · Cosima in this chat'));
+        expect(slot(3)).toContain('Straw Hat');
+      });
+    });
+
     it('resets the builder from its menu, asking first', async () => {
       await openInChat();
       await click(button('Outfit Builder'));
@@ -334,6 +417,7 @@ describe('the Wardrobe as a tab', () => {
     await settle(fixture);
     await vi.waitFor(() => expect(document.querySelector('select')?.value).toBe('character:c2'));
     expect(document.querySelector('.qt-wardrobe-tab')).toBeTruthy();
+    expect([...document.querySelectorAll('h1')].map((heading) => heading.textContent)).toEqual(['Wardrobe']);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
     visible.set(false);

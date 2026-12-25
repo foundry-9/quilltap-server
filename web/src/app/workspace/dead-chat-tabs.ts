@@ -3,7 +3,7 @@ import { injectQuery } from '@tanstack/angular-query';
 
 import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
-import { deadChatTabIds, existingChatsUrl, restoredChatIds } from '@/lib/workspace/dead-chat-tabs';
+import { deadChatTabIds, existingChatsUrl, restoredChatIds, type ExistingChatsAnswer } from '@/lib/workspace/dead-chat-tabs';
 import type { WorkspaceTab } from '@/lib/workspace/types';
 
 import { WorkspaceService } from './workspace.service';
@@ -34,19 +34,22 @@ export function closeDeadChatTabs(): void {
 
   const chatIds = computed(() => restoredChatIds(restored()));
 
+  // Once the answer has been acted on nothing more is asked here; the key is
+  // refreshed on every retitle for `keepChatTabTitles`, which shares it.
+  const pruned = signal(false);
+
   const existing = injectQuery(() => ({
     queryKey: queryKeys.chats.existing(chatIds()),
-    queryFn: () => apiFetch<{ ids: string[] }>(existingChatsUrl(chatIds())),
-    enabled: chatIds().length > 0,
+    queryFn: () => apiFetch<ExistingChatsAnswer>(existingChatsUrl(chatIds())),
+    enabled: chatIds().length > 0 && !pruned(),
     staleTime: Infinity,
     retry: false,
   }));
 
-  let pruned = false;
   effect(() => {
     const data = existing.data();
-    if (!data || pruned) return;
-    pruned = true;
+    if (!data || untracked(pruned)) return;
+    pruned.set(true);
     untracked(() => {
       for (const tabId of deadChatTabIds(restored(), data.ids)) workspace.closeTab(tabId);
     });

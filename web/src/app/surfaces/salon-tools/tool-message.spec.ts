@@ -175,6 +175,42 @@ describe('a painted picture', () => {
     await settled();
     expect(element.querySelector('img')).not.toBeNull();
   });
+
+  /** A generated picture's card with its response opened, where its thumbnail is. */
+  async function showGenerated() {
+    const shown = await show({ tool: 'generate_image', success: true, result: 'Painted.' }, { attachments: [PICTURE] });
+    [...shown.element.querySelectorAll('button')].find((one) => words(one).endsWith('Tool Response'))!.click();
+    await shown.settled();
+    return shown;
+  }
+
+  it('just generated, that only failed to load, can be tried again', async () => {
+    vi.stubGlobal('fetch', routedFetch({ 'HEAD /uploads/portrait.webp': {} }).fetchImpl);
+    const { element, settled } = await showGenerated();
+    element.querySelector('img')!.dispatchEvent(new Event('error'));
+    await vi.waitFor(() => expect(words(element)).toContain('Image Not Loaded'));
+    expect(element.querySelector('img')).toBeNull();
+    expect(words(element)).not.toContain('Remove');
+    press('Try again', element);
+    await settled();
+    expect(element.querySelector('img[alt="portrait.webp"]')).not.toBeNull();
+    expect(words(element)).not.toContain('Image Not Loaded');
+  });
+
+  it('just generated, whose file is gone, can be let go of, and the response stays', async () => {
+    const { fetchImpl, requests } = routedFetch({ 'DELETE /api/v1/images/file-1': {} });
+    vi.stubGlobal('fetch', fetchImpl);
+    const { element, host, settled } = await showGenerated();
+    element.querySelector('img')!.dispatchEvent(new Event('error'));
+    await vi.waitFor(() => expect(words(element)).toContain('Image Deleted'));
+    press('Remove', element);
+    await vi.waitFor(() => expect(host.said).toEqual(['file-1']));
+    expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual(['HEAD /uploads/portrait.webp', 'DELETE /api/v1/images/file-1']);
+    await settled();
+    expect(words(element)).not.toContain('Image Deleted');
+    expect(element.querySelector('img')).toBeNull();
+    expect(element.querySelector('pre')?.textContent).toBe('Painted.');
+  });
 });
 
 @Component({

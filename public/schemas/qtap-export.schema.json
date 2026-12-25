@@ -28,7 +28,8 @@
               "blobs": { "type": "array", "items": { "$ref": "#/$defs/ExportedDocumentStoreBlob" } },
               "linkMeta": { "type": "array", "items": { "$ref": "#/$defs/ExportedDocumentStoreLinkMeta" } },
               "wardrobeWear": { "type": "array", "items": { "$ref": "#/$defs/WardrobeWear" } },
-              "heldMail": { "type": "array", "items": { "$ref": "#/$defs/HeldMail" } }
+              "heldMail": { "type": "array", "items": { "$ref": "#/$defs/HeldMail" } },
+              "chats": { "type": "array", "description": "The example chat Summon From Lore writes for the character it made. No other characters export carries chats.", "items": { "$ref": "#/$defs/ExportedChat" } }
             },
             "additionalProperties": false,
             "description": "From 4.8 a characters export carries each character's vault as well: its mount point, folders, documents and blobs appear here exactly as they would in a document-stores export. That is what makes avatars, photographs and correspondence survive a cross-instance import. Project links never appear — a character vault has none. From 4.18 the vault's links carry their meta (linkMeta), and wardrobe items no longer carry _imageFiles."
@@ -562,7 +563,8 @@
         },
         "messages": {
           "type": "array",
-          "items": { "$ref": "#/$defs/MessageEvent" }
+          "description": "The chat's transcript in order: its messages and, from 5.0.1, its system events. Only messages are counted in manifest.counts.messages.",
+          "items": { "oneOf": [{ "$ref": "#/$defs/MessageEvent" }, { "$ref": "#/$defs/SystemEvent" }] }
         },
         "createdAt": { "$ref": "#/$defs/Timestamp" },
         "updatedAt": { "$ref": "#/$defs/Timestamp" },
@@ -936,6 +938,29 @@
           "maximum": 1.0,
           "description": "Per-chat talkativeness override (0.1–1.0). Null/omitted means inherit from the character record."
         }
+      }
+    },
+
+    "SystemEvent": {
+      "type": "object",
+      "description": "A record of what one background task for the chat spent, such as a title or a memory extraction. Not a message: no screen shows it, and it is not counted as one. Exported from 5.0.1.",
+      "required": ["type", "id", "systemEventType", "description", "createdAt"],
+      "additionalProperties": true,
+      "properties": {
+        "type": { "const": "system" },
+        "id": { "$ref": "#/$defs/UUID" },
+        "systemEventType": {
+          "enum": ["MEMORY_EXTRACTION", "SUMMARIZATION", "TITLE_GENERATION", "CONTEXT_SUMMARY", "IMAGE_PROMPT_CRAFTING", "CONTEXT_COMPRESSION", "DANGER_CLASSIFICATION", "SCENE_STATE_TRACKING", "STATUS_CHANGE"],
+          "description": "What the task was. Nothing writes STATUS_CHANGE any more; older chats hold some."
+        },
+        "description": { "type": "string" },
+        "promptTokens": { "type": ["number", "null"] },
+        "completionTokens": { "type": ["number", "null"] },
+        "totalTokens": { "type": ["number", "null"] },
+        "provider": { "type": ["string", "null"] },
+        "modelName": { "type": ["string", "null"] },
+        "estimatedCostUSD": { "type": ["number", "null"] },
+        "createdAt": { "$ref": "#/$defs/Timestamp" }
       }
     },
 

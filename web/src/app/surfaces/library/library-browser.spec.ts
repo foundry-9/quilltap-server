@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { characterAlbumView, filesView, photosView, storeView, type LibraryView } from '@/lib/library/views';
 
-import { clearBody, mount, pressKey } from '../../testing/dom';
+import { clearBody, mount, pressKey, pressMouse } from '../../testing/dom';
 import { createTestQueryClient, routedFetch, type RouteAnswer, type RecordedRequest } from '../../testing/query-harness';
 import { fakeSession } from '../../testing/workspace';
 import { DialogService } from '../../ui/dialog.service';
@@ -178,6 +178,76 @@ describe('LibraryBrowser', () => {
     expect(sent('DELETE').map((r) => r.url)).toEqual([url, `${url}?dissociate=true`]);
   });
 
+  describe('deleting a folder', () => {
+    const url = '/api/v1/mount-points/mp-shelf?action=delete-folder';
+    const bodies = () => confirm.mock.calls.map(([options]) => (options as { body: string }).body);
+    const remove = async (folder: string) => {
+      await press(`Folder actions for ${folder}`);
+      await press('Delete');
+    };
+    /** Refuses the delete, naming a use, until it says `dissociate`. */
+    const refuseInUse = () => {
+      const deletes: unknown[] = [];
+      const routed = globalThis.fetch;
+      vi.stubGlobal('fetch', async (to: string, init?: RequestInit) => {
+        if (String(to) !== url) return routed(to, init);
+        const body = JSON.parse(String(init?.body));
+        deletes.push(body);
+        if (body.dissociate) return new Response('{}');
+        const associations = { characters: [{ id: 'c', name: 'Bertram', usage: 'default' }], messages: [] };
+        return new Response(JSON.stringify({ error: 'In use', details: { code: 'FILE_HAS_ASSOCIATIONS', associations } }), { status: 400 });
+      });
+      return deletes;
+    };
+
+    it('counts every file in it, though the view shows only the pictures', async () => {
+      open(
+        { ...storeView('mp-shelf'), imagesOnly: true },
+        {
+          'GET /api/v1/mount-points/mp-shelf/files': {
+            files: [file('gown.webp'), file('drafts/letter.md'), file('drafts/hat.webp'), file('trip/one.md'), file('trip/far/two.md')],
+            folders: ['drafts', 'trip', 'trip/far'],
+          },
+          [`POST ${url}`]: { deletedFiles: 2 },
+        },
+      );
+      await vi.waitFor(() => expect(rows()).toEqual(['gown.webp']));
+      await remove('trip');
+      await vi.waitFor(() => expect(said()).toEqual(['Folder removed']));
+      await remove('drafts');
+      expect(bodies()).toEqual([
+        'Delete the folder "trip" and the 2 files inside it? They go for good.',
+        'Delete the folder "drafts" and the 2 files inside it? They go for good.',
+      ]);
+    });
+
+    it('lists the uses of the files inside, then deletes them from those uses', async () => {
+      open(storeView('mp-shelf'));
+      const deletes = refuseInUse();
+      await vi.waitFor(() => expect(rows()).toHaveLength(2));
+      await remove('drafts');
+      await vi.waitFor(() => expect(said()).toEqual(['Folder removed']));
+      expect(bodies()[1]).toContain('Files in the folder “drafts” are still in use:');
+      expect(bodies()[1]).toContain('• Bertram’s portrait');
+      expect(deletes).toEqual([
+        { path: 'drafts', recursive: true },
+        { path: 'drafts', recursive: true, dissociate: true },
+      ]);
+    });
+
+    it('keeps the folder when the second question is answered no', async () => {
+      open(storeView('mp-shelf'));
+      const deletes = refuseInUse();
+      confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      await vi.waitFor(() => expect(rows()).toHaveLength(2));
+      await remove('drafts');
+      await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+      await fixture.whenStable();
+      expect(deletes).toEqual([{ path: 'drafts', recursive: true }]);
+      expect(said()).toEqual([]);
+    });
+  });
+
   it('moves selected files to a folder of another store', async () => {
     open(storeView('mp-shelf'), { 'POST /api/v1/mount-points/mp-shelf?action=move-file': { success: true } });
     await vi.waitFor(() => expect(rows()).toHaveLength(2));
@@ -275,6 +345,55 @@ describe('LibraryBrowser', () => {
     await press('Save');
     await vi.waitFor(() => expect(page().querySelector('[role="dialog"]')).toBeNull());
     expect(sent('PATCH')[0].body).toEqual({ description: 'A green gown' });
+  });
+
+  it('closes an untouched description at once, and asks before throwing a typed one away (#970)', async () => {
+    open(storeView('mp-shelf'));
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    const dialog = () => page().querySelector<HTMLElement>('[role="dialog"]');
+    await menu('gown.webp', 'describe');
+    pressKey('Escape', dialog()!);
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(confirm).not.toHaveBeenCalled();
+
+    await menu('gown.webp', 'describe');
+    const field = page().querySelector('textarea')!;
+    field.value = 'A green gown';
+    field.dispatchEvent(new Event('input'));
+    pressMouse(dialog()!.parentElement!);
+    await fixture.whenStable();
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockResolvedValueOnce(false);
+    pressKey('Escape', field);
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(confirm.mock.calls[0][0]).toMatchObject({ confirmLabel: 'Discard changes', cancelLabel: 'Keep editing' });
+    await fixture.whenStable();
+    expect(page().querySelector('textarea')!.value).toBe('A green gown');
+    pressKey('Escape', field);
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('stays put on Escape while a description is being saved', async () => {
+    let answer!: (response: Response) => void;
+    open(storeView('mp-shelf'), {
+      'PATCH /api/v1/mount-points/mp-shelf/files/gown.webp': () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    await menu('gown.webp', 'describe');
+    const field = page().querySelector('textarea')!;
+    field.value = 'A green gown';
+    field.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    button('Save')!.click();
+    await vi.waitFor(() => expect(sent('PATCH')).toHaveLength(1));
+    pressKey('Escape', field);
+    // The question is reached by a lazy import, so give it time to be asked.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(page().querySelector('[role="dialog"]')).not.toBeNull();
+    answer(new Response(JSON.stringify({ success: true }), { status: 200 }));
+    await vi.waitFor(() => expect(page().querySelector('[role="dialog"]')).toBeNull());
   });
 
   it('says so while a store is being found and when there is none', async () => {

@@ -102,6 +102,28 @@ describe('gatherNeighbours', () => {
     expect(search).toHaveBeenCalledWith('char-1', EMBEDDING, expect.objectContaining({ hotOnly: false }))
   })
 
+  describe('excluded rows (#909)', () => {
+    it('are excluded by the search itself, so they never take a slot', async () => {
+      const retiring = Array.from({ length: 20 }, (_, i) => mem(`retiring-${i}`))
+      put(...retiring, mem('match'))
+      const all = [...retiring.map((m, i) => hit(m.id, 0.99 - i * 0.001)), hit('match', 0.88)]
+      search.mockImplementation(async (_c: string, _e: unknown, opts: { limit: number; exclude?: ReadonlySet<string> }) =>
+        all.filter((h) => !opts.exclude?.has(h.id)).slice(0, opts.limit),
+      )
+      const exclude = new Set(retiring.map((m) => m.id))
+      const { neighbours } = await gatherNeighbours('char-1', EMBEDDING, { exclude })
+      expect(search).toHaveBeenCalledWith('char-1', EMBEDDING, expect.objectContaining({ exclude }))
+      expect(neighbours.map((n) => n.memory.id)).toEqual(['match'])
+      expect(decide(neighbours)).toEqual({ kind: 'reinforce', into: 'match' })
+    })
+
+    it('asks for no exclusion when the caller gives none', async () => {
+      search.mockResolvedValue([])
+      await gatherNeighbours('char-1', EMBEDDING)
+      expect(search.mock.calls[0][2]).not.toHaveProperty('exclude')
+    })
+  })
+
   describe('orphan vectors (bug 200)', () => {
     it('drops an orphan at rank 1 so the live match behind it decides', async () => {
       put(mem('live'))

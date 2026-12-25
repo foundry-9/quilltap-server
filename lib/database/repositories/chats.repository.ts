@@ -299,15 +299,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   ): Promise<ChatMetadata> {
     return this.safeQuery(
       async () => {
-        // Ensure required defaults for ChatMetadata from ChatMetadataInput
-        const chatData = {
-          ...data,
-          tags: data.tags ?? [],
-          participants: data.participants ?? [],
-          impersonatingParticipantIds: data.impersonatingParticipantIds ?? [],
-        } as Omit<ChatMetadata, 'id' | 'createdAt' | 'updatedAt'>;
-
-        const chat = await this._create(chatData, options);
+        const chat = await this._create(this.withCreateDefaults(data), options);
 
         logger.info('Chat created successfully', {
           chatId: chat.id,
@@ -320,6 +312,44 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
       'Failed to create chat',
       {}
     );
+  }
+
+  /**
+   * Throw what {@link create} would throw for a chat its schema refuses, having
+   * written nothing. A caller that must clear an existing chat before creating
+   * (an overwriting import) asks this first.
+   */
+  assertCreatable(
+    data: Omit<ChatMetadataInput, 'id' | 'createdAt' | 'updatedAt'>,
+    options?: CreateOptions
+  ): void {
+    const now = this.getCurrentTimestamp();
+    try {
+      this.validate({
+        ...this.withCreateDefaults(data),
+        id: options?.id || this.generateId(),
+        createdAt: options?.createdAt || now,
+        updatedAt: options?.updatedAt || now,
+      });
+    } catch (error) {
+      logger.debug('Chat payload refused before anything was written', {
+        title: data.title,
+        error: getErrorMessage(error),
+      });
+      throw error;
+    }
+  }
+
+  /** The required defaults a new chat gets when its input leaves them out. */
+  private withCreateDefaults(
+    data: Omit<ChatMetadataInput, 'id' | 'createdAt' | 'updatedAt'>
+  ): Omit<ChatMetadata, 'id' | 'createdAt' | 'updatedAt'> {
+    return {
+      ...data,
+      tags: data.tags ?? [],
+      participants: data.participants ?? [],
+      impersonatingParticipantIds: data.impersonatingParticipantIds ?? [],
+    } as Omit<ChatMetadata, 'id' | 'createdAt' | 'updatedAt'>;
   }
 
   /**

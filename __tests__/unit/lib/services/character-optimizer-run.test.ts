@@ -6,10 +6,11 @@
  * on rather than stopping, and every LLM call carries the instructions.
  */
 
-import { runCharacterOptimizer } from '@/lib/services/character-optimizer.service';
+import { optimizerAnswerTokens, runCharacterOptimizer } from '@/lib/services/character-optimizer.service';
 import type { OptimizerProgressEvent } from '@/lib/services/character-optimizer.service';
 import { PHYSICAL_PROMPT_LIMITS } from '@/lib/characters/physical-description-limits';
 import { createLLMProvider } from '@/lib/llm';
+import { REASONING_HEADROOM_TOKENS } from '@/lib/llm/reasoning-headroom';
 import { isPluginSystemInitialized } from '@/lib/startup';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { logLLMCall } from '@/lib/services/llm-logging.service';
@@ -44,8 +45,8 @@ const ANALYSIS_JSON = JSON.stringify({
   summary: 'The author moves her to Bath.',
 });
 
-function makeRepos(memories = [] as ReturnType<typeof createMockMemory>[]) {
-  const character = createMockCharacter({ id: CHARACTER_ID, scenarios: [], systemPrompts: [] });
+function makeRepos(memories = [] as ReturnType<typeof createMockMemory>[], fields: Record<string, unknown> = {}) {
+  const character = createMockCharacter({ id: CHARACTER_ID, scenarios: [], systemPrompts: [], ...fields } as never);
   return {
     characters: { findById: jest.fn().mockResolvedValue(character) },
     memories: {
@@ -202,5 +203,127 @@ describe('runCharacterOptimizer — memories and instructions', () => {
       expect(proposed.get(key)).toMatch(/(short|eyes)$/);
     }
     expect(proposed.get('fullDescription')).toBe(long);
+  });
+
+  describe('answers that did not finish (#916)', () => {
+    const PROMPT = {
+      id: 'sp-1', name: 'Default', content: 'You keep the lamp lit. '.repeat(1500), isDefault: true,
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const PASS = 'System prompt: Default';
+    const OPTIONS = { useMemories: false, instructions: 'She now keeps a lighthouse.' };
+    const isPromptPass = (instruction: string) => instruction.includes('ID: sp-1');
+    // Every pass quotes the analysis; the analysis call itself does not.
+    const isAnalysis = (instruction: string) => !instruction.includes('=== Behavioural Analysis ===');
+
+    type Answer = { content: string; finishReason?: string };
+    function answerWhere(matches: (instruction: string) => boolean, answer: Answer) {
+      const usual = sendMessage.getMockImplementation()!;
+      sendMessage.mockImplementation(async (req: { messages: Array<{ content: string }> }) =>
+        matches(req.messages[2].content) ? { ...(await usual(req)), ...answer } : usual(req),
+      );
+    }
+    const repos = () => makeRepos([], { systemPrompts: [PROMPT], characterDocumentMountPointId: 'mp-1' });
+
+    beforeEach(() => jest.mocked(writeDatabaseDocument).mockClear());
+
+    // Cut inside the replacement; closing the brackets makes both parse.
+    const SIGNIFICANCE_FIRST = '[{"field":"systemPrompt","subId":"sp-1","significance":0.9,"rationale":"r","currentValue":"old","proposedValue":"You keep the la';
+    const SIGNIFICANCE_LAST = '[{"field":"systemPrompt","subId":"sp-1","currentValue":"old","proposedValue":"You keep the la';
+
+    it.each([
+      ['max_tokens', 'significance first', SIGNIFICANCE_FIRST],
+      ['length', 'significance first', SIGNIFICANCE_FIRST],
+      ['max_tokens', 'significance last', SIGNIFICANCE_LAST],
+    ])('offers nothing from a pass cut off by %s (%s) and reports it failed', async (finishReason, _order, content) => {
+      answerWhere(isPromptPass, { content, finishReason });
+      const events = await run(repos(), OPTIONS);
+
+      const done = events.at(-1);
+      expect(done?.type).toBe('done');
+      expect(done?.suggestions).toEqual([]);
+      expect(done?.failedPasses).toEqual([
+        { label: PASS, error: expect.stringContaining(`ran out of room before finishing its answer for "${PASS}" (finish reason: ${finishReason})`) },
+      ]);
+      const pass = events.find((e) => e.type === 'substep_complete' && e.subStep?.label === PASS);
+      expect(pass?.partialSuggestions).toEqual([]);
+      expect(pass?.failure).toContain('ran out of room');
+    });
+
+    it('reports a pass whose answer is not JSON as failed', async () => {
+      answerWhere(isPromptPass, { content: 'I would rather not.', finishReason: 'end_turn' });
+      const events = await run(repos(), OPTIONS);
+      expect(events.at(-1)?.failedPasses).toEqual([{ label: PASS, error: expect.stringContaining('could not be read') }]);
+    });
+
+    it('names no place on disk in a failure', async () => {
+      const usual = sendMessage.getMockImplementation()!;
+      sendMessage.mockImplementation(async (req: { messages: Array<{ content: string }> }) => {
+        if (isPromptPass(req.messages[2].content)) throw new Error("EACCES: permission denied, open '/Users/someone/quilltap/key'");
+        return usual(req);
+      });
+      const events = await run(repos(), OPTIONS);
+      expect(JSON.stringify(events)).not.toContain('/Users/someone');
+      expect(events.at(-1)?.failedPasses).toHaveLength(1);
+    });
+
+    it('ends in an error when the analysis is cut off', async () => {
+      answerWhere(isAnalysis, { content: ANALYSIS_JSON.slice(0, -20), finishReason: 'max_tokens' });
+      const events = await run(repos(), OPTIONS);
+      expect(events.at(-1)).toMatchObject({ type: 'error', error: expect.stringContaining('ran out of room') });
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('ends in an error, and files nothing, when every pass fails', async () => {
+      answerWhere((instruction) => !isAnalysis(instruction), { content: '[', finishReason: 'max_tokens' });
+      const events = await run(repos(), { ...OPTIONS, outputMode: 'suggestions-file' });
+      expect(events.at(-1)).toMatchObject({ type: 'error', error: expect.stringContaining('ran out of room') });
+      expect(events.some((e) => e.type === 'done')).toBe(false);
+      expect(writeDatabaseDocument).not.toHaveBeenCalled();
+    });
+
+    it('lists the failed passes in the suggestions file', async () => {
+      answerWhere(isPromptPass, { content: SIGNIFICANCE_FIRST, finishReason: 'max_tokens' });
+      await run(repos(), { ...OPTIONS, outputMode: 'suggestions-file' });
+      const written = jest.mocked(writeDatabaseDocument).mock.calls[0][2] as string;
+      expect(written).toContain('## Passes That Did Not Finish');
+      expect(written).toContain(`- **${PASS}:** The model ran out of room`);
+      expect(written).toContain('The review is incomplete');
+      expect(written).not.toContain('_No changes of sufficient significance were proposed._');
+    });
+
+    it('a file from a run that finished says nothing of failures', async () => {
+      await run(repos(), { ...OPTIONS, outputMode: 'suggestions-file' });
+      const written = jest.mocked(writeDatabaseDocument).mock.calls[0][2] as string;
+      expect(written).toContain('_No changes of sufficient significance were proposed._');
+      expect(written).not.toContain('Did Not Finish');
+    });
+
+    it('gives a pass room for twice the text it reviews, and reasoning on top', async () => {
+      await run(repos(), OPTIONS);
+      const sent = sendMessage.mock.calls.map(([req]) => ({ instruction: req.messages[2].content as string, maxTokens: req.maxTokens as number }));
+      expect(sent.find(({ instruction }) => isPromptPass(instruction))?.maxTokens).toBe(
+        optimizerAnswerTokens(PROMPT.content) + REASONING_HEADROOM_TOKENS,
+      );
+      expect(sent.find(({ instruction }) => instruction.includes("Focus solely on the character's ALIASES"))?.maxTokens).toBe(
+        6000 + REASONING_HEADROOM_TOKENS,
+      );
+      expect(sent[0].maxTokens).toBe(8000 + REASONING_HEADROOM_TOKENS);
+    });
+  });
+});
+
+describe('optimizerAnswerTokens', () => {
+  it('never goes below its floor, and grows with the text under review', () => {
+    expect(optimizerAnswerTokens('')).toBe(6000);
+    expect(optimizerAnswerTokens('Short.')).toBe(6000);
+    const long = 'x'.repeat(40_000);
+    expect(optimizerAnswerTokens(long)).toBeGreaterThan(20_000);
+    expect(optimizerAnswerTokens(long + long)).toBeGreaterThan(optimizerAnswerTokens(long) * 1.8);
+  });
+
+  it('allows for a script that takes about a token a character', () => {
+    // The current text and its replacement, each about 10,000 tokens.
+    expect(optimizerAnswerTokens('灯'.repeat(10_000))).toBeGreaterThan(20_000);
   });
 });

@@ -24,6 +24,7 @@ import {
   THEME_TOKENS,
   TOKEN_GROUPS,
   checkContrast,
+  contrastPairText,
   primitiveVar,
   resolveLiteral,
   resolveTheme,
@@ -192,7 +193,7 @@ export function renderDraft(draft: AssistDraft, options: { part?: 'all' | 'css' 
   out.push('', `## Contrast pairs that fail (${failing.length})`);
   if (failing.length === 0) out.push('None.');
   for (const f of failing.slice(0, RENDER_LIMITS.contrast)) {
-    out.push(`${f.mode}: ${f.pair.foreground} (${f.foreground}) on ${f.pair.background} (${f.background}) is ${f.ratio}:1; ${f.pair.kind} needs ${f.threshold}:1`);
+    out.push(`${f.mode}: ${f.pair.foreground} (${f.foreground}) on ${f.pair.background} (${f.background})${f.pair.over ? ` over ${f.pair.over}` : ''} is ${f.ratio}:1; ${f.pair.kind} needs ${f.threshold}:1`);
   }
   if (failing.length > RENDER_LIMITS.contrast) out.push(`…and ${failing.length - RENDER_LIMITS.contrast} more.`);
 
@@ -390,7 +391,7 @@ export function renderContrastCheck(query: ContrastQuery, check: ContrastCheck):
   const fg = contrastSideText(check.pair.foreground, query.foreground);
   const bg = contrastSideText(check.pair.background, query.background);
   const out = [
-    `${fg} on ${bg} (${check.pair.kind}, needs ${check.findings[0]?.threshold ?? ''}:1)${check.registered ? ' — a registry pair the editor checks' : ''}:`,
+    `${contrastPairText({ foreground: fg, background: bg, over: check.pair.over })} (${check.pair.kind}, needs ${check.findings[0]?.threshold ?? ''}:1)${check.registered ? ' — a registry pair the editor checks' : ''}:`,
   ];
   for (const f of check.findings) {
     const values = f.foreground && f.background ? ` (${clip(f.foreground, 60)} on ${clip(f.background, 60)})` : '';

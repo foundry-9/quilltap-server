@@ -527,6 +527,44 @@ export function normalizeGeneratedMemories(raw: unknown): GeneratedMemory[] {
   return memories;
 }
 
+/** The example chat as assembly takes it: at least one line, each spoken by one side or the other. */
+export type GeneratedChat = NonNullable<AIImportStepResults['chats']>;
+
+/**
+ * Bring the example-chat step's output to the shape assembly needs. A line is
+ * kept when its role is USER or ASSISTANT (in any letter case) and it says
+ * something; a missing title is made from the character's name. Null when no
+ * line is left, so a chat with nothing in it is never made, shown or counted.
+ */
+export function normalizeGeneratedChat(raw: unknown, characterName: string): GeneratedChat | null {
+  // Models return the bare list of lines, or wrap the chat in a list, as well as the object asked for.
+  const wrapped = Array.isArray(raw)
+    ? raw.find((entry) => Array.isArray((entry as { messages?: unknown } | null)?.messages)) ?? { messages: raw }
+    : raw;
+  const { title, messages: listed } = (wrapped ?? {}) as { title?: unknown; messages?: unknown };
+  const list = Array.isArray(listed) ? listed : [];
+
+  const messages: GeneratedChat['messages'] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== 'object') continue;
+    const { role: rawRole, content } = entry as Record<string, unknown>;
+    const role = typeof rawRole === 'string' ? rawRole.trim().toUpperCase() : '';
+    if ((role !== 'USER' && role !== 'ASSISTANT') || typeof content !== 'string' || !content.trim()) continue;
+    messages.push({ role, content });
+  }
+  if (messages.length !== list.length) {
+    logger.debug('[AIImport] Dropped example-chat lines with no speaker or no words', {
+      received: list.length,
+      kept: messages.length,
+    });
+  }
+  if (messages.length === 0) return null;
+  return {
+    title: typeof title === 'string' && title.trim() ? title.trim() : `Example chat with ${characterName}`,
+    messages,
+  };
+}
+
 // ============================================================================
 // Assembly
 // ============================================================================
@@ -579,7 +617,8 @@ export function assembleQtapExport(
   includeChats: boolean,
   appVersion: string
 ): QuilltapExport {
-  const now = new Date().toISOString();
+  const assembledAt = Date.now();
+  const now = new Date(assembledAt).toISOString();
   const characterId = crypto.randomUUID();
   const userId = crypto.randomUUID(); // Placeholder — remapped during import
 
@@ -687,22 +726,49 @@ export function assembleQtapExport(
 
   // Build chats array
   const chats: Record<string, unknown>[] = [];
-  if (includeChats && stepResults.chats) {
-    const chatId = crypto.randomUUID();
-    const chatMessages = stepResults.chats.messages.map((msg, idx) => ({
+  // Normalized here too: a result carried over from an earlier run may predate the step's own pass.
+  const exampleChat = includeChats && stepResults.chats
+    ? normalizeGeneratedChat(stepResults.chats, basics.name)
+    : null;
+  if (includeChats && stepResults.chats && !exampleChat) {
+    logger.warn('[AIImport] The example chat has no usable lines; leaving it out', { characterName: basics.name });
+  }
+  if (exampleChat) {
+    // The character's seat in the chat: its own id, never the character's.
+    const seatId = crypto.randomUUID();
+    const lineCount = exampleChat.messages.length;
+    const chatMessages = exampleChat.messages.map((msg, idx) => ({
       type: 'message',
       id: crypto.randomUUID(),
       role: msg.role,
       content: msg.content,
-      createdAt: new Date(Date.now() + idx * 1000).toISOString(),
-      participantId: msg.role === 'ASSISTANT' ? characterId : undefined,
+      attachments: [],
+      // A second apart, the last one now, so none is dated in the future.
+      createdAt: new Date(assembledAt - (lineCount - 1 - idx) * 1000).toISOString(),
+      // The other side of the talk is nobody's: the character's is the only seat.
+      ...(msg.role === 'ASSISTANT' && { participantId: seatId }),
     }));
 
     chats.push({
-      id: chatId,
-      userId,
-      title: stepResults.chats.title,
-      participants: [{ participantId: characterId, type: 'CHARACTER' }],
+      id: crypto.randomUUID(),
+      title: exampleChat.title,
+      participants: [{
+        id: seatId,
+        // The export schema names a seat's id this way too; the import drops it.
+        participantId: seatId,
+        type: 'CHARACTER',
+        characterId,
+        controlledBy: 'llm',
+        connectionProfileId: null,
+        imageProfileId: null,
+        displayOrder: 0,
+        isActive: true,
+        status: 'active',
+        hasHistoryAccess: false,
+        joinScenario: null,
+        createdAt: now,
+        updatedAt: now,
+      }],
       messages: chatMessages,
       contextSummary: null,
       sillyTavernMetadata: null,
@@ -727,7 +793,7 @@ export function assembleQtapExport(
       updatedAt: now,
       _participantInfo: [
         {
-          participantId: characterId,
+          participantId: seatId,
           characterName: basics.name,
           type: 'CHARACTER',
         },
@@ -750,8 +816,14 @@ export function assembleQtapExport(
     counts.memories = memories.length;
   }
 
-  // Note: Chats are included in the character export data when present
-  // The import system handles chats embedded in character exports
+  // The importer brings in `data.chats` whatever the export type is, and points
+  // each seat at the character it created.
+  if (chats.length > 0) {
+    data.chats = chats;
+    counts.chats = chats.length;
+    counts.messages = exampleChat?.messages.length ?? 0;
+  }
+  logger.debug('[AIImport] Assembled the export', { ...counts });
 
   const exportData: QuilltapExport = {
     manifest: {
@@ -790,7 +862,8 @@ function isNonEmptyTimestamp(value: unknown): value is string {
 /**
  * Re-apply the structural scaffolding — ids and createdAt/updatedAt — that the
  * assembler owns on the character's nested collections (systemPrompts,
- * scenarios, physicalDescription, wardrobeItems) and on memories.
+ * scenarios, physicalDescription, wardrobeItems), on memories, and on the
+ * example chat with its seat and lines.
  *
  * The LLM repair step rewrites whole `data` sections wholesale, and models
  * routinely drop these nested fields. The qtap export schema does not enforce
@@ -877,6 +950,49 @@ export function restampStructuralFields(data: QuilltapExport['data'], now: strin
     for (const rawMemory of memories) {
       if (rawMemory && typeof rawMemory === 'object') {
         ensureEntryScaffolding(rawMemory as Record<string, unknown>);
+      }
+    }
+  }
+
+  const chats = dataObj.chats;
+  if (Array.isArray(chats)) {
+    const firstCharacter = Array.isArray(characters) ? (characters[0] as { id?: unknown } | undefined) : undefined;
+    for (const rawChat of chats) {
+      if (!rawChat || typeof rawChat !== 'object') continue;
+      const chat = rawChat as Record<string, unknown>;
+      ensureEntryScaffolding(chat);
+
+      const seats = (Array.isArray(chat.participants) ? chat.participants : [])
+        .filter((seat): seat is Record<string, unknown> => !!seat && typeof seat === 'object');
+      for (const seat of seats) {
+        // The lines name the seat by the id the schema guards, so that one leads.
+        if (!isValidUuid(seat.id) && isValidUuid(seat.participantId)) {
+          seat.id = seat.participantId;
+          fixes++;
+        }
+        ensureEntryScaffolding(seat);
+        if (!isValidUuid(seat.characterId) && isValidUuid(firstCharacter?.id)) {
+          seat.characterId = firstCharacter.id;
+          fixes++;
+        }
+      }
+
+      const seatIds = new Set(seats.map((seat) => seat.id));
+      for (const rawLine of Array.isArray(chat.messages) ? chat.messages : []) {
+        if (!rawLine || typeof rawLine !== 'object') continue;
+        const line = rawLine as Record<string, unknown>;
+        if (!isValidUuid(line.id)) {
+          line.id = crypto.randomUUID();
+          fixes++;
+        }
+        if (!isNonEmptyTimestamp(line.createdAt)) {
+          line.createdAt = now;
+          fixes++;
+        }
+        if (line.role === 'ASSISTANT' && seats.length > 0 && !seatIds.has(line.participantId)) {
+          line.participantId = seats[0].id;
+          fixes++;
+        }
       }
     }
   }
@@ -1202,11 +1318,13 @@ export async function runAIImportStreaming(
           CHATS_PROMPT,
           { temperature: 0.8, answerTokens: 5000, what: 'example chat', ...llmOpts }
         );
-        stepResults.chats = parseLLMJson(raw);
+        const chat = normalizeGeneratedChat(parseLLMJson<unknown>(raw), charName);
+        if (!chat) throw new Error('The model wrote no usable lines for the example chat');
+        stepResults.chats = chat;
         onProgress({
           type: 'step_complete',
           step: 'chats',
-          snippet: stepResults.chats?.title || 'Chat generated',
+          snippet: chat.title,
         });
       } catch (error) {
         const msg = getErrorMessage(error, 'Chat generation failed');

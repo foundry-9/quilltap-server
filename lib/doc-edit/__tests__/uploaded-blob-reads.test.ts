@@ -205,7 +205,9 @@ describe('doc_str_replace edits an uploaded text blob (#134)', () => {
       PROJECT_STORE.id,
       'CHANGELOG.md',
       CHANGELOG.replace('drag ordering', 'keyboard ordering'),
-      undefined,
+      // The revision the edit was made from (#869).
+      1792771329442,
+      { mergeBase: CHANGELOG },
     );
   });
 });

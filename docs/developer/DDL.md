@@ -20,7 +20,7 @@ All three databases live in `<data-dir>/data/`. Alongside them:
 ├── quilltap.dbkey            # Encryption key file — one per instance, all three DBs
 ├── quilltap-llm-logs.db
 ├── quilltap-mount-index.db
-├── quilltap.lock             # Instance lock (prevents dual-instance corruption); JSON incl. pid, heartbeat and the server's HTTP `port`
+├── quilltap.lock             # Instance lock (prevents dual-instance corruption); JSON incl. pid, heartbeat and the server's HTTP `port` and bind address (`host`)
 └── backups/                  # Physical backups
 ```
 
@@ -540,6 +540,7 @@ CREATE TABLE "wardrobe_wear_stats" (
 CREATE UNIQUE INDEX "idx_wardrobe_wear_stats_item_wearer"
   ON "wardrobe_wear_stats" ("itemId", COALESCE("wearerCharacterId", ''));
 CREATE INDEX "idx_wardrobe_wear_stats_wearer" ON "wardrobe_wear_stats" ("wearerCharacterId");
+CREATE INDEX "idx_wardrobe_wear_stats_createdAt" ON "wardrobe_wear_stats" ("createdAt" DESC);
 ```
 
 The wardrobe **wear ledger** (added 4.10 by `add-wardrobe-wear-stats-table-v1`,
@@ -547,7 +548,9 @@ seeded once by `seed-wardrobe-wear-stats-v1` from every chat's current
 `equippedOutfit`, one wear per chat dated by the chat's `updatedAt`). One row per
 (item x wearer): how many times that character has put the item on, the first and
 last time, and the chat it was last worn in. An item's totals are sums over its
-rows. There is no per-event log.
+rows. There is no per-event log. `add-wardrobe-wear-stats-created-at-index-v1`
+(5.0.1) adds the `createdAt` index to a table created before that index joined
+the DDL module (`lib/database/backends/sqlite/wardrobe-wear-stats-ddl.ts`).
 
 **Why not frontmatter.** Wardrobe items are markdown files in a `Wardrobe/` folder,
 not rows (see `wardrobe_items` above). Every item write re-projects the *whole*
@@ -1016,8 +1019,10 @@ per-turn grain's: the last assistant message a committed turn extraction
 covered. It only moves forward. A live turn job reads past it, so a turn
 reopened by a skip, nudge or continue — or an autonomous room's next speaker —
 is not extracted again from its first line; a regenerate clears it with the
-rest and does not read it. It travels in bundles as
-`turnExtractionWatermarkMessageId`.
+rest and does not read it. When the cursor already stands in a later turn, a
+live job of an earlier turn reads past the `readThroughMessageId` that turn's
+last finished extraction job noted in its own `background_jobs.payload` (#956).
+The cursor travels in bundles as `turnExtractionWatermarkMessageId`.
 
 ### storyteller_rounds
 
@@ -1367,6 +1372,7 @@ CREATE TABLE "chat_messages" (
   "pendingExternalPrompt" TEXT DEFAULT NULL,
   "pendingExternalAttachments" TEXT DEFAULT NULL,  -- The Courier: JSON [{ fileId, filename, mimeType, sizeBytes, downloadUrl }]; fileId is a link id and downloadUrl `/api/v1/files/<fileId>` (both rewritten from a files.id in 4.17)
   "pendingExternalPromptFull" TEXT DEFAULT NULL,
+  "pendingExternalDelivery" TEXT DEFAULT NULL,  -- The Courier: JSON { informRowIds: string[], mailAlertsOwed: { vaultId, paths: string[] } | null }; what a parked bundle carried and has yet to be marked delivered. Spent and cleared by resolve-external-turn; deleted with the row by cancel-external-turn. NULL when nothing is owed. Added by add-courier-pending-delivery-field-v1 (5.0.1).
   "opaqueContent" TEXT DEFAULT NULL,
   "reasoningContent" TEXT DEFAULT NULL,
   "reasoningSegments" TEXT DEFAULT NULL,
@@ -2433,7 +2439,7 @@ CREATE INDEX idx_doc_mount_files_sha256 ON doc_mount_files (sha256);
 
 A `doc_mount_files` row is the **content identity** for a set of bytes — one row per file's bytes, regardless of how many mount points reference them. Per-mount metadata (relativePath, fileName, folderId, conversion lifecycle, extracted text) lives on `doc_mount_file_links`; bytes for database-backed files live in `doc_mount_documents` (text) or `doc_mount_blobs` (binary), keyed by `fileId`.
 
-`fileType` is one of `'pdf'`, `'docx'`, `'markdown'`, `'txt'`, `'json'`, `'jsonl'`, or `'blob'`. Which text type a file is stored as comes from its name, through the one list of text files (`lib/mount-index/text-file-types.ts`): `.md`/`.markdown` are `'markdown'`, `.json` is `'json'`, `.jsonl`/`.ndjson` are `'jsonl'`, and every other text kind — YAML, HTML, CSS, code, and the diagram files `.svg`, `.mmd`, `.mermaid`, `.dot`, `.gv` (#768) — is `'txt'`. A standalone `.svg` is stored as text only when it is UTF-8 XML of at most 1 MB; otherwise it is a `'blob'`, and so is one from before 5.0 whose link carries `extractedText` (a picture kept in an album, or one that was described), with its hard links: `convert-svg-blobs-to-documents-v1` leaves those as they are. `'blob'` is the catch-all for arbitrary binaries with no extracted text representation (images, audio, archives, etc.) — their bytes live in `doc_mount_blobs`. `source` is `'filesystem'` when the bytes are read from disk or `'database'` when they live in `doc_mount_documents` / `doc_mount_blobs`.
+`fileType` is one of `'pdf'`, `'docx'`, `'markdown'`, `'txt'`, `'json'`, `'jsonl'`, or `'blob'`. Which text type a file is stored as comes from its name, through the one list of text files (`lib/mount-index/text-file-types.ts`): `.md`/`.markdown` are `'markdown'`, `.json` is `'json'`, `.jsonl`/`.ndjson` are `'jsonl'`, and every other text kind — YAML, HTML, CSS, code, and the diagram files `.svg`, `.mmd`, `.mermaid`, `.dot`, `.gv` (#768) — is `'txt'`. A standalone `.svg` is stored as text only when it is UTF-8 XML of at most 1 MB; otherwise it is a `'blob'`, and so is one from before 5.0 whose link carries `extractedText` (a picture kept in an album, or one that was described), with its hard links: `convert-svg-blobs-to-documents-v1`, and the same conversion on restore and import (`lib/mount-index/svg-blob-conversion.ts`), leave those as they are. `'blob'` is the catch-all for arbitrary binaries with no extracted text representation (images, audio, archives, etc.) — their bytes live in `doc_mount_blobs`. `source` is `'filesystem'` when the bytes are read from disk or `'database'` when they live in `doc_mount_documents` / `doc_mount_blobs`.
 
 **A content row is the bytes, where they are kept, and their kind — nothing a location decides (#398).** Every writer finds its row by `(sha256, source, kind)` (`findContentRow` in `doc-mount-file-links.repository`): kind is text (`markdown`/`txt`/`json`/`jsonl`) or binary (`pdf`/`docx`/`blob`) (`contentKindTypes`, `lib/mount-index/path-utils.ts`), so a document and a blob of the same bytes never share a row, and bytes on disk never share one with bytes in the database. A row is never rewritten to suit one of its locations. What a location reports is derived when it is read, in the one projection (`doc-mount-link-projection.ts`): its `fileType` is the text type its own name says for a text row (`locationFileType` — `notes.md` and `notes.txt` holding the same text are a markdown file and a plain-text one, and a rename touches no shared row), and its `source` is `'database'` whenever the link sits in a database-backed store (`resolveLinkSources`), whatever an older row says. A folder-backed store's link reads its row's `source`: `'filesystem'` for a file on disk, `'database'` for a blob uploaded into the store through the blob route. Before 4.16 a filesystem→database conversion flipped a shared row's `source`, a rename rewrote a shared row's `fileType`, and restore refused a second filesystem link to one row — so two identical files in a folder store lost one on restore. The projection makes those older rows read correctly without a migration, and the next write to such a link moves it to a row of its own. Any number of links may share a row of either source. A filesystem link the scanner re-points at another row (`linkFilesystemFile`) collects the row it left when nothing else uses it.
 

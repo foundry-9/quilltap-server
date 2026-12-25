@@ -51,8 +51,8 @@ export function safeStoreFolder(folderPath: string | null | undefined): string {
  * suffix if everything in that range collides.
  *
  * `isReserved` marks paths another in-flight write has already claimed but
- * not yet written; they count as taken. This only checks — `storeMountFile`
- * is what reserves.
+ * not yet written; they count as taken. This only checks: a writer picks its
+ * path through `reserveUniquePath` (`lib/mount-index/unique-path-reservation.ts`).
  */
 export async function resolveUniqueRelativePath(
   mountPointId: string,

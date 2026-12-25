@@ -30,6 +30,7 @@ describe('the floating Console', () => {
       expect(field.disabled).toBe(false);
       return field;
     });
+    expect(document.querySelector('h1')).toBeNull();
     type(box, 'What opens the cabinet?');
     await seen(() => expect(buttonNamed('Send').disabled).toBe(false));
     buttonNamed('Send').click();

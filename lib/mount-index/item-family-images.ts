@@ -113,6 +113,11 @@ export interface ItemImagesConfig<R extends { id: string; imageFileId?: string |
   errorNames: { noProfile: string; generation: string };
   /** An item's parent whose pictures show through when it has none (the Inventory's archetype). */
   parentOf?(item: I): string | null | undefined;
+  /**
+   * Drop an item's stored `imageFileId`, so its parent's picture shows again (a
+   * stored `null` would override it). A family that binds `parentOf` binds this.
+   */
+  inheritPicture?(location: L, itemId: string): Promise<unknown>;
   /** Resolve a tier for a read (never provisions). */
   resolveLocation(scope: ItemImagesScope, containerId: string | null | undefined, repos: RepositoryContainer): Promise<L | null>;
   /** Find a record in a tier. */
@@ -255,7 +260,11 @@ export function createItemImages<
     return pictureId;
   }
 
-  /** Delete one of the item's pictures; the next-newest becomes current. */
+  /**
+   * Delete one of the item's pictures; the next-newest becomes current. When
+   * none is left, an item with a parent drops its `imageFileId` and shows its
+   * parent's picture again (a stored `null` would override it).
+   */
   async function remove(repos: RepositoryContainer, home: Home, fileId: string): Promise<string | null> {
     const images = await list(repos, home.record.id);
     const target = await findPictureByRef(repos, images, fileId);
@@ -263,7 +272,17 @@ export function createItemImages<
     await home.location.writableMountPointId();
     await removeImageFile(home.record.id, target, imagesFolder);
     const { current, changed } = await currentAfterRemoval(repos, images, target, home.record.imageFileId ?? null);
-    if (changed) await home.location.update(home.record.id, { imageFileId: current });
+    const parentId = config.parentOf?.(home.item);
+    if (changed && current === null && parentId && config.inheritPicture) {
+      await config.inheritPicture(home.location, home.record.id);
+      logger.debug(`${tags.images} Last own ${noun} picture deleted; the item shows its parent's again`, {
+        context: LOG_CONTEXT,
+        [idKey]: home.record.id,
+        parentId,
+      });
+    } else if (changed) {
+      await home.location.update(home.record.id, { imageFileId: current });
+    }
     logger.info(`${tags.images} Deleted ${noun} picture`, { context: LOG_CONTEXT, [idKey]: home.record.id, fileId, linkId: target.linkId, current });
     return current;
   }

@@ -572,7 +572,7 @@ describe('remapBackupData() - project FK remapping', () => {
     expect(JSON.parse(chat.turnQueue)).toEqual([seatB])
     expect(JSON.parse(chat.spokenThisCycleParticipantIds)).toEqual([seatA])
     expect(JSON.parse(chat.cycleOrderParticipantIds)).toEqual([seatB, seatA])
-    expect(result.chats[0].messages[0].targetParticipantIds).toEqual([seatB])
+    expect(result.chats[0].messages[0]).toMatchObject({ targetParticipantIds: [seatB] })
   })
 
   it('leaves a malformed or absent turn-rotation value as it found it', () => {

@@ -188,11 +188,18 @@ export async function deleteDraftFile(store: DraftsStore, id: string, file: stri
 
 /**
  * Delete a draft folder and everything in it, through the Scriptorium's own
- * recursive folder delete (`deleteFolder`), which removes each file through
- * the per-file delete, then the folders, and tells open store browsers.
+ * recursive folder delete (`deleteFolder`), which removes its files through
+ * the stored-file delete, then the folders, and tells open store browsers. It
+ * passes `dissociate`: discarding a draft asked its question already, and is
+ * never refused because something uses one of its files.
  */
 export async function deleteDraftFolder(store: DraftsStore, id: string): Promise<number> {
-  const result = await deleteFolder({ mountPointId: store.mountPointId, relativePath: draftFolderPath(id), recursive: true });
+  const result = await deleteFolder({
+    mountPointId: store.mountPointId,
+    relativePath: draftFolderPath(id),
+    recursive: true,
+    dissociate: true,
+  });
   logger.debug('Deleted theme draft folder', { draftId: id, deletedFiles: result.deletedFiles });
   return result.deletedFiles;
 }

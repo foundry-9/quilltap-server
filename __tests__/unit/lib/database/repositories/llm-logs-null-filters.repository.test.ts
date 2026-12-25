@@ -2,7 +2,7 @@
  * `LLMLogsRepository` against a real in-memory SQLite database standing in for
  * the LLM logs file, for the reads whose filters compare against null:
  * `findStandalone` (`$eq: null` on three columns) and the token-usage sums
- * (`$exists: true`). The sibling `llm-logs-repository.test.ts` mocks the
+ * (`$exists: true`), and for the per-profile medians. The sibling `llm-logs-repository.test.ts` mocks the
  * collection, which is how a filter that matched nothing in SQL survived (#196).
  */
 
@@ -119,12 +119,64 @@ describe('LLMLogsRepository null filters (real SQLite)', () => {
       await repo.getTotalTokenUsage();
       await repo.getAutonomousTokenUsageSince('2026-08-01T00:00:00.000Z');
       await repo.getTotalTokenUsageForRun(RUN);
-      expect(read).toEqual([1, 1, 1]);
+      await repo.getUsageByModelForRun(RUN);
+      expect(read).toEqual([1, 1, 1, 1]);
     });
 
     it('answers zero when the read fails', async () => {
       mockDb.exec('DROP TABLE llm_logs');
       await expect(repo.getTotalTokenUsage()).resolves.toEqual(NONE);
+      await expect(repo.getUsageByModelForRun(RUN)).resolves.toEqual([]);
+    });
+
+    it('covers one run by model, capping each row\'s cache writes at its own prompt', async () => {
+      const PRICED = '88888888-8888-4888-8888-888888888888';
+      const run = (overrides: Partial<NewLog>) => repo.create(log({ autonomousRunId: PRICED, ...overrides }));
+      // More written to the cache than the prompt count: 100 are writes, none are uncached.
+      await run({ usage: usage(100, 10), cacheUsage: { cacheCreationInputTokens: 500, cacheReadInputTokens: 7 } });
+      // The same model with room to spare. A cap on the totals would take this row's prompt too.
+      await run({ usage: usage(1000, 20), cacheUsage: { cacheCreationInputTokens: 200 } });
+      await run({ usage: usage(30, 3) });
+      await run({ usage: null });
+      await run({ provider: 'anthropic', modelName: 'claude-x', usage: usage(50, 5), cacheUsage: { cacheReadInputTokens: 40 } });
+
+      await expect(repo.getUsageByModelForRun(PRICED)).resolves.toEqual([
+        { provider: 'anthropic', modelName: 'claude-x', promptTokens: 50, completionTokens: 5, cacheReadTokens: 40, cacheWriteTokens: 0 },
+        { provider: 'openai', modelName: 'gpt-4o', promptTokens: 830, completionTokens: 33, cacheReadTokens: 7, cacheWriteTokens: 300 },
+      ]);
+      await expect(repo.getUsageByModelForRun(MESSAGE)).resolves.toEqual([]);
+    });
+  });
+
+  describe('median durations', () => {
+    const PROFILE = '99999999-9999-4999-8999-999999999999';
+    const timed = async (durations: Array<number | null>, overrides: Partial<NewLog> = {}) => {
+      for (const durationMs of durations) await repo.create(log({ connectionProfileId: PROFILE, durationMs, ...overrides }));
+    };
+
+    it('gives each model of one profile its own median', async () => {
+      await timed([1000, 1000], { modelName: 'old-model' });
+      await timed([9000, 9000, 9000], { modelName: 'new-model' });
+
+      const medians = await repo.getMedianDurationByProfile('connectionProfileId');
+      expect(medians).toHaveLength(2);
+      expect(medians).toEqual(expect.arrayContaining([
+        { key: PROFILE, provider: 'openai', modelName: 'old-model', medianDurationMs: 1000 },
+        { key: PROFILE, provider: 'openai', modelName: 'new-model', medianDurationMs: 9000 },
+      ]));
+    });
+
+    it('takes the middle of an even count, and leaves out calls that were not timed', async () => {
+      await timed([null, 0, 100, 200, 400, 9000]);
+      const [row] = await repo.getMedianDurationByProfile('connectionProfileId');
+      expect(row.medianDurationMs).toBe(300);
+    });
+
+    it('covers only the types it is given', async () => {
+      await timed([500], { type: 'IMAGE_GENERATION' });
+      await timed([8000, 8000]);
+      const [row] = await repo.getMedianDurationByProfile('providerModel', { type: ['IMAGE_GENERATION'] });
+      expect(row).toEqual({ key: 'openai/gpt-4o', provider: 'openai', modelName: 'gpt-4o', medianDurationMs: 500 });
     });
   });
 });

@@ -60,8 +60,15 @@ async function fireBoth(first: ReturnType<typeof tool>, second: ReturnType<typeo
   return update.mock.calls.map(([, patch]) => patch.metadata);
 }
 
-beforeEach(() => { jest.spyOn(Date, 'now').mockReturnValue(NOW); });
-afterEach(() => { jest.restoreAllMocks(); });
+// The job child, where a write is still buffered when the next tool reads.
+beforeEach(() => {
+  process.env.QUILLTAP_JOB_CHILD = '1';
+  jest.spyOn(Date, 'now').mockReturnValue(NOW);
+});
+afterEach(() => {
+  delete process.env.QUILLTAP_JOB_CHILD;
+  jest.restoreAllMocks();
+});
 
 it('keeps the first tool\'s fact-sheet change when the second writes', async () => {
   const written = await fireBoth(

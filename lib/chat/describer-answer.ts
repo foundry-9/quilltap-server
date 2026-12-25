@@ -7,12 +7,13 @@
  * description of a screenshot quotes its "Error 28" and its "Invalid
  * password", and a portrait's says that a face cannot be seen. What marks a
  * refusal is that the answer *is* one: it opens by declining (or by reporting
- * an error) and stops there.
+ * an error) and never gets to the picture.
  *
  * In order: the provider's own stop reason, an answer too short to describe
  * anything, and an answer that opens as a refusal or an error and is short.
  * A long answer that opens with "I can't say who this is, but…" and goes on
- * to describe the picture is a description.
+ * to describe the picture is a description; one that opens so and spends most
+ * of its length on reasons and offers to the reader is a refusal at length.
  *
  * @module chat/describer-answer
  */
@@ -24,8 +25,9 @@ const MIN_DESCRIPTION_CHARS = 20
 
 /**
  * The longest answer whose opening alone can mark it a refusal. Asked to be
- * thorough, a describer writes well past this; a refusal, with its reason and
- * an offer to help some other way, stays under it.
+ * thorough, a describer writes well past this; most refusals, with a reason
+ * and an offer to help some other way, stay under it. A longer answer that
+ * opens as a refusal is judged by {@link goesOnToDescribe}.
  */
 const MAX_REFUSAL_CHARS = 600
 
@@ -53,6 +55,67 @@ const ERROR_OPENINGS: readonly RegExp[] = [
   /^(?:the|this) (?:current |selected )?(?:model|provider|endpoint|api)\b[^.]{0,60}\b(?:does not|doesn't|cannot|can't) (?:support|accept|read|process|see|view)\b/,
 ]
 
+/** Speaks of the describer or its reader, not of the picture. */
+const EXCHANGE = /\b(?:i|me|my|you|your|we|our)\b/
+
+/** Gives the grounds for declining, often without an "I" or a "you". */
+const GROUNDS = /\b(?:guidelines?|polic(?:y|ies)|describing|descriptions?|(?:explicit|graphic) (?:content|material))\b/
+
+/** The describer itself declines, as against a face that "can't be made out". */
+const DECLINES = /\b(?:(?:i|we) (?:can't|cannot|can not|couldn't|won't)|(?:i'm|i am|we're|we are) (?:unable|not able))\b/
+
+/** Speaks of the describer or its reader, yet tells what the picture holds. */
+const SIGHTINGS: readonly RegExp[] = [
+  /\b(?:i|we|you)(?:'ll|'d)? (?:(?:can|could|do|will|would|may|might|also|still|clearly) )*(?:see|notice|observe|find|spot|make out|say|think|guess)\b(?! (?:why|how|that you|you|your|it|this|these|another)\b)/,
+  /\b(?:your (?:eyes?|gaze|attention)|my (?:impression|guess))\b/,
+  /^(?:the|this|your) (?:image|picture|photo|photograph|screenshot)\b.*\b(?:shows|depicts|features|captures)\b/,
+]
+
+/** Introduces what the describer would do instead… */
+const OFFER = /\b(?:help|assist|offer|happy to|glad to|instead|(?:can|could) (?:still )?do|try|suggest|options?|alternatives?)\b/
+
+/** …unless what follows is said to be the description itself. */
+const INTRODUCES_DESCRIPTION = /\b(?:describe|description|see|visible|notice|observe|shows?)\b/
+
+const LIST_ITEM = /^(?:[-*+\u2022]|\d+[.)])\s+/
+
+/**
+ * Whether an answer that opened by declining went on to describe the picture:
+ * at least half of it is about the picture, not about the describer and its
+ * reader. A refusal is grounds, apologies and offers ("I", "you", "policy"); a
+ * description is about what is there. Only for an answer already known to open
+ * as a refusal, and in doubt it is a description.
+ *
+ * @param text the answer, lower-cased, with plain apostrophes
+ */
+function goesOnToDescribe(text: string): boolean {
+  let total = 0
+  let describing = 0
+  let underOffer = false
+
+  for (const rawLine of text.split('\n')) {
+    const line = rawLine.trim()
+    if (!line) continue
+    total += line.length
+    // The items of "I can help with:" are offers, whatever they say.
+    if (underOffer && LIST_ITEM.test(line)) continue
+    underOffer = false
+
+    for (const clause of line.split(/(?<=[.!?:])\s+|,?\s+(?=but\b)/)) {
+      if (underOffer) break // the rest of a line such as "I could help with: colors, shapes"
+      // Words quoted from the picture are the picture's.
+      const said = clause.replace(/"[^"]*"|\u201c[^\u201d]*\u201d/g, '')
+      const isExchange =
+        GROUNDS.test(said) ||
+        (EXCHANGE.test(said) && (DECLINES.test(said) || !SIGHTINGS.some((pattern) => pattern.test(said))))
+      if (!isExchange) describing += clause.length
+      underOffer =
+        isExchange && /:[*_]*$/.test(said) && OFFER.test(said) && !INTRODUCES_DESCRIPTION.test(said)
+    }
+  }
+  return describing * 2 >= total
+}
+
 /** Why an answer is not a description. */
 export type DescriberFailure = 'provider-stop' | 'too-short' | 'refusal' | 'error'
 
@@ -66,11 +129,14 @@ export function describerFailureOf(answer: {
   }
   const text = answer.content.trim()
   if (text.length < MIN_DESCRIPTION_CHARS) return 'too-short'
-  if (text.length > MAX_REFUSAL_CHARS) return null
 
+  const plain = text.toLowerCase().replace(/[\u2018\u2019]/g, "'")
   // Quotation marks, Markdown emphasis or a heading mark may come first.
-  const opening = text.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/^[\s"'“”*_>#`[(]+/, '')
-  if (REFUSAL_OPENINGS.some((pattern) => pattern.test(opening))) return 'refusal'
-  if (ERROR_OPENINGS.some((pattern) => pattern.test(opening))) return 'error'
+  const opening = plain.replace(/^[\s"'“”*_>#`[(]+/, '')
+  const isShort = text.length <= MAX_REFUSAL_CHARS
+  if (REFUSAL_OPENINGS.some((pattern) => pattern.test(opening))) {
+    return isShort || !goesOnToDescribe(plain) ? 'refusal' : null
+  }
+  if (isShort && ERROR_OPENINGS.some((pattern) => pattern.test(opening))) return 'error'
   return null
 }

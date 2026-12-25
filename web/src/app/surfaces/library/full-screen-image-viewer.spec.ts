@@ -2,6 +2,8 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ApiFetchError } from '@/lib/query/fetcher';
+
 import { clearBody, mount, pressKey, settle } from '../../testing/dom';
 import { ToastService } from '../../ui/toast.service';
 import { DialogService } from '../../ui/dialog.service';
@@ -243,6 +245,44 @@ describe('DeletedImagePlaceholder', () => {
     await vi.waitFor(() => expect(dialogs.confirm).toHaveBeenCalledTimes(2));
     await settle(fixture);
     expect(sent).toEqual(['DELETE /api/v1/images/img-1']);
+    expect(gone).not.toHaveBeenCalled();
+  });
+
+  const refused = (status: number, error: string) => new Response(JSON.stringify({ error }), { status });
+
+  it.each([
+    ['at once', () => [refused(404, 'Image not found')]],
+    ['while its uses were being asked about', () => [inUse(), refused(404, 'Image not found')]],
+  ])('counts a reference the server no longer has as removed, when it went %s', async (_case, given) => {
+    answers = given();
+    const { fixture, element, toasts } = placeholder({});
+    const gone = vi.fn();
+    fixture.componentInstance.cleanedUp.subscribe(gone);
+    await press(element, 'Remove');
+    await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1));
+    expect(answers).toEqual([]);
+    expect(toasts.toasts()).toEqual([]);
+  });
+
+  it('says why any other refusal kept the reference', async () => {
+    answers = [refused(500, 'Failed to delete image')];
+    const { fixture, element, toasts } = placeholder({});
+    const gone = vi.fn();
+    fixture.componentInstance.cleanedUp.subscribe(gone);
+    await press(element, 'Remove');
+    await vi.waitFor(() => expect(toasts.toasts().map((toast) => toast.message)).toEqual(['Failed to delete image']));
+    expect(gone).not.toHaveBeenCalled();
+  });
+
+  it('does not take a 404 from the owner’s own removal for a reference that is gone', async () => {
+    const remove = vi.fn(async () => {
+      throw new ApiFetchError('Request failed: 404', 404, { error: 'Wardrobe item not found' });
+    });
+    const { fixture, element, toasts } = placeholder({ remove });
+    const gone = vi.fn();
+    fixture.componentInstance.cleanedUp.subscribe(gone);
+    await press(element, 'Remove');
+    await vi.waitFor(() => expect(toasts.toasts().map((toast) => toast.message)).toEqual(['Wardrobe item not found']));
     expect(gone).not.toHaveBeenCalled();
   });
 

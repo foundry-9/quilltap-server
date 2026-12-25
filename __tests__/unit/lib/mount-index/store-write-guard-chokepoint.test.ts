@@ -84,8 +84,8 @@ const MAY_WRITE_WHEN_DISABLED = [
   'lib/file-storage/user-uploads-bridge.ts',
   'lib/file-storage/wardrobe-image-bridge.ts',
   'lib/mount-index/database-store.ts',
-  // Re-stores the older .svg blobs as documents, disabled stores included (#768).
-  'migrations/scripts/convert-svg-blobs-to-documents-v1.ts',
+  // Re-stores the older .svg blobs as documents, disabled stores included (#768, #1002).
+  'lib/mount-index/svg-blob-conversion.ts',
 ]
 
 describe('the writers\' guard', () => {

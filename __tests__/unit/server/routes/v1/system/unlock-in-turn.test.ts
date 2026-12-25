@@ -4,9 +4,11 @@
  */
 
 import { POST } from '@/server/routes/v1/system/unlock/route'
-import { changePassphrase, getDbKeyState, getHasUserPassphrase, unlockDbKey } from '@/lib/startup/dbkey'
+import { changePassphrase, getDbKeyState, getHasUserPassphrase, lockDbKey, unlockDbKey } from '@/lib/startup/dbkey'
 import { FREE_ATTEMPTS, resetUnlockThrottle } from '@/lib/startup/unlock-throttle'
 import { suspendProcessor } from '@/lib/background-jobs'
+import { resumeDatabase } from '@/lib/database/manager'
+import { startupState } from '@/lib/startup/startup-state'
 import { allowRunsAfterUnlock } from '@/lib/process/stoppable-runs'
 
 jest.mock('@/lib/background-jobs', () => ({
@@ -53,6 +55,9 @@ beforeEach(() => {
   jest.spyOn(console, 'info').mockImplementation(() => undefined)
   resetUnlockThrottle()
   jest.mocked(getDbKeyState).mockReturnValue('resolved' as never)
+  jest.mocked(lockDbKey).mockReset().mockImplementation(() => {
+    jest.mocked(getDbKeyState).mockReturnValue('needs-passphrase' as never)
+  })
   jest.mocked(getHasUserPassphrase).mockReturnValue(true)
   jest.mocked(unlockDbKey).mockReset().mockReturnValue(false as never)
   jest.mocked(changePassphrase).mockReset().mockReturnValue({ success: false, error: 'Current passphrase is incorrect' })
@@ -86,6 +91,40 @@ it('counts unlock attempts one at a time', async () => {
   expect(statuses.filter((status) => status === 401)).toHaveLength(FREE_ATTEMPTS)
   expect(statuses.filter((status) => status === 429)).toHaveLength(7)
   expect(unlockDbKey).toHaveBeenCalledTimes(FREE_ATTEMPTS)
+})
+
+describe('an unlock of an instance another tab has unlocked', () => {
+  it.each([
+    ['resolved', 'the right one'],
+    ['resolved', 'not this one'],
+    ['needs-vault-storage', 'not this one'],
+  ])('is told so, and tests no passphrase (%s, %s)', async (state, passphrase) => {
+    jest.mocked(getDbKeyState).mockReturnValue(state as never)
+    // As the real one does with the key in hand.
+    jest.mocked(unlockDbKey).mockImplementation(() => { throw new Error(`Cannot unlock database key in state: ${state}`) })
+    jest.mocked(resumeDatabase).mockClear()
+    jest.mocked(startupState.setPhase).mockClear()
+
+    const response = await post('unlock', { passphrase })
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({ error: 'Quilltap is already unlocked.', code: 'ALREADY_UNLOCKED' })
+    expect(unlockDbKey).not.toHaveBeenCalled()
+    expect(resumeDatabase).not.toHaveBeenCalled()
+    expect(startupState.setPhase).not.toHaveBeenCalled()
+  })
+
+  it('neither adds to the count of wrong attempts nor clears it', async () => {
+    const attempt = async (state: string) => {
+      jest.mocked(getDbKeyState).mockReturnValue(state as never)
+      return (await post('unlock', { passphrase: 'not this one' })).status
+    }
+    for (let i = 1; i < FREE_ATTEMPTS; i++) expect(await attempt('needs-passphrase')).toBe(401)
+    for (let i = 0; i < 3; i++) expect(await attempt('resolved')).toBe(409)
+    // Not raised: the last free attempt is still there. Not cleared: it opens the wait.
+    expect(await attempt('needs-passphrase')).toBe(401)
+    expect(await attempt('needs-passphrase')).toBe(429)
+  })
 })
 
 describe('a passphrase change', () => {

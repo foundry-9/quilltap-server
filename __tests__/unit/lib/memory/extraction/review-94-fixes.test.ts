@@ -7,6 +7,8 @@
  *    limit off, and tells admission so its inserts do not count towards it.
  *  - `listExtractionTurns` keeps the greeting turn ahead of the first user
  *    message, as the live trigger extracts it.
+ *
+ * And #956: a turn's follow-up job reads only the lines its first job did not.
  */
 
 jest.mock('@/lib/memory/cheap-llm-tasks/core-execution', () => ({ executeCheapLLMTask: jest.fn() }))
@@ -17,7 +19,7 @@ jest.mock('@/lib/memory/admission', () => {
 
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
 import { admitCandidate } from '@/lib/memory/admission'
-import { runFoldPass, runTurnPasses } from '@/lib/memory/extraction'
+import { runFoldPass, runTurnExtraction, runTurnPasses } from '@/lib/memory/extraction'
 import { listExtractionTurns } from '@/lib/services/chat-message/turn-transcript'
 import type { MessageEvent } from '@/lib/schemas/types'
 import { makeExtractionContext, seatMessage, type TestSeat } from '../../../../helpers/extraction-context'
@@ -121,6 +123,54 @@ describe('backfill', () => {
     })
     expect(mockAdmit).toHaveBeenCalledTimes(1)
     expect(mockAdmit.mock.calls[0][2]).toMatchObject({ backfill: true })
+  })
+})
+
+describe('a follow-up job of a turn (#956)', () => {
+  const USER_SEAT: TestSeat = { characterId: 'dee', name: 'Dee', isUser: true }
+  const opener = seatMessage('u1', USER_SEAT, 'When do we sail?', '2026-07-14T08:59:00.000Z')
+  const locator = { turnOpenerMessageId: 'u1' }
+
+  it('extracts only the line spoken after the first job read the turn, and then nothing', async () => {
+    const messages = [opener, MESSAGES[0]]
+    const ctx = makeExtractionContext({ seats: [USER_SEAT, AMY, BOB], messages, mode: { otherPass: 'fold' } })
+    ctx.messages = async () => messages
+
+    await runTurnExtraction(ctx, locator)
+    expect(mockAdmit.mock.calls.map(c => c[0].subject.holderId)).toEqual(['dee', 'amy'])
+
+    mockAdmit.mockClear()
+    messages.push(MESSAGES[1])
+    const second = await runTurnExtraction(ctx, locator)
+    expect(second.hadContributions).toBe(true)
+    expect(mockAdmit.mock.calls.map(c => c[0].subject.holderId)).toEqual(['bob'])
+
+    mockAdmit.mockClear()
+    mockExecute.mockClear()
+    const third = await runTurnExtraction(ctx, locator)
+    expect(third.hadContributions).toBe(false)
+    expect(mockExecute).not.toHaveBeenCalled()
+  })
+
+  it('still reads only its new line when a later turn has moved the cursor first', async () => {
+    const messages = [
+      opener,
+      ...MESSAGES.slice(0, 2),
+      seatMessage('u2', USER_SEAT, 'And who steers?', '2026-07-14T09:30:00.000Z'),
+      seatMessage('later', AMY, 'I do.', '2026-07-14T09:31:00.000Z'),
+    ]
+    const ctx = makeExtractionContext({ seats: [USER_SEAT, AMY, BOB], messages, mode: { otherPass: 'fold' } })
+    await ctx.cursors.advance('turn', 'later')
+    const earlierReadThrough = jest.fn(async () => MESSAGES[0].id)
+
+    await runTurnExtraction(ctx, { ...locator, earlierReadThrough })
+    expect(mockAdmit.mock.calls.map(c => c[0].subject.holderId)).toEqual(['bob'])
+    expect((await ctx.cursors.read('turn')).afterMessageId).toBe('later')
+
+    // The later turn itself is read by the cursor: nobody is asked.
+    earlierReadThrough.mockClear()
+    await runTurnExtraction(ctx, { turnOpenerMessageId: 'u2', earlierReadThrough })
+    expect(earlierReadThrough).not.toHaveBeenCalled()
   })
 })
 

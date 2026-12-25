@@ -21,7 +21,7 @@ import {
 import { CheapLLMTaskLostError } from '@/lib/memory/cheap-llm-tasks';
 import { createMemoryExtractionEvent } from '@/lib/services/system-events.service';
 import { estimateMessageCost } from '@/lib/services/cost-estimation.service';
-import { enqueueMemoryExtraction } from '@/lib/background-jobs/queue-service';
+import { enqueueMemoryExtraction, recordTurnReadThrough, turnExtractionWaitUntil, turnReadThrough } from '@/lib/background-jobs/queue-service';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 jest.mock('@/lib/logger', () => {
@@ -73,6 +73,9 @@ jest.mock('@/lib/services/cost-estimation.service', () => ({
 jest.mock('@/lib/background-jobs/queue-service', () => ({
   ...jest.requireActual('@/lib/background-jobs/queue-service'),
   enqueueMemoryExtraction: jest.fn().mockResolvedValue('job-next'),
+  turnExtractionWaitUntil: jest.fn().mockResolvedValue(null),
+  turnReadThrough: jest.fn().mockResolvedValue('line-1'),
+  recordTurnReadThrough: jest.fn().mockResolvedValue(undefined),
 }));
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>;
@@ -152,8 +155,33 @@ describe('handleMemoryExtraction (per-turn)', () => {
       turnOpenerMessageId: 'user-msg-1',
       extractionAnchorMessageId: 'assistant-msg-1',
       extractAfterMessageId: null,
+      earlierReadThrough: expect.any(Function),
     });
     expect(mockRunFoldCatchup).not.toHaveBeenCalled();
+  });
+
+  it('gives way to another job of the turn: queues itself for later and reads nothing (#956)', async () => {
+    const scheduledAt = new Date(Date.now() + 15_000);
+    jest.mocked(turnExtractionWaitUntil).mockResolvedValueOnce(scheduledAt);
+    const job = { ...buildJob(), priority: 200 };
+
+    await handleMemoryExtraction(job as any);
+
+    expect(turnExtractionWaitUntil).toHaveBeenCalledWith(job);
+    expect(enqueueMemoryExtraction).toHaveBeenCalledWith(job.payload, { scheduledAt, lane: 'conversation' });
+    expect(mockBuildContext).not.toHaveBeenCalled();
+    expect(mockRunTurn).not.toHaveBeenCalled();
+  });
+
+  it('notes how far it read the turn, and lets the extraction ask how far an earlier job did (#956)', async () => {
+    mockRunTurn.mockResolvedValue(passResult({ sourceMessageId: 'line-2' }));
+    const job = buildJob();
+
+    await handleMemoryExtraction(job as any);
+
+    expect(recordTurnReadThrough).toHaveBeenCalledWith(job, 'line-2');
+    await expect(mockRunTurn.mock.calls[0][1].earlierReadThrough()).resolves.toBe('line-1');
+    expect(turnReadThrough).toHaveBeenCalledWith(job);
   });
 
   it('defaults a missing anchor to null', async () => {
@@ -162,6 +190,7 @@ describe('handleMemoryExtraction (per-turn)', () => {
       turnOpenerMessageId: 'user-msg-1',
       extractionAnchorMessageId: null,
       extractAfterMessageId: null,
+      earlierReadThrough: expect.any(Function),
     });
   });
 
@@ -205,6 +234,7 @@ describe('handleMemoryExtraction (per-turn)', () => {
 
     await expect(handleMemoryExtraction(buildJob() as any)).rejects.toBeInstanceOf(CheapLLMTaskLostError);
     // Nothing is reported as a clean finish over the hole.
+    expect(recordTurnReadThrough).not.toHaveBeenCalled();
     expect(repositories.chats.updateMessage).not.toHaveBeenCalled();
   });
 

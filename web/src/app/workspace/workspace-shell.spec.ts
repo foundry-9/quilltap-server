@@ -5,7 +5,7 @@ import { provideRouter, withRouterConfig } from '@angular/router';
 import axe from 'axe-core';
 
 import { clearBody, nextFrame, pressKey, settle } from '../testing/dom';
-import { configureQueryTestBed, createTestQueryClient, routedFetch } from '../testing/query-harness';
+import { configureQueryTestBed, createTestQueryClient, routedFetch, type RouteAnswer } from '../testing/query-harness';
 import { shellDoors } from '../testing/doors';
 import { fakeSession, layoutKey, SAVED_LAYOUT, type FakeSession } from '../testing/workspace';
 import { ToastRegion } from '../ui/toast-region';
@@ -52,7 +52,7 @@ describe('WorkspaceShell', () => {
   let narrow: boolean;
   let narrowListeners: (() => void)[];
 
-  async function render(options: { status?: Parameters<typeof fakeSession>[0]; providers?: unknown[]; saved?: string | null } = {}) {
+  async function render(options: { status?: Parameters<typeof fakeSession>[0]; providers?: unknown[]; saved?: string | null; routes?: Record<string, RouteAnswer> } = {}) {
     window.history.replaceState(null, '', '/workspace');
     localStorage.clear();
     if (options.saved) localStorage.setItem(layoutKey(), options.saved);
@@ -71,6 +71,7 @@ describe('WorkspaceShell', () => {
       'GET /api/v1/system/jobs': JOBS,
       'GET /api/v1/system/autonomous-rooms': { rooms: [] },
       'GET /api/v1/characters': { characters: [] },
+      ...options.routes,
     });
     vi.stubGlobal('fetch', fetchImpl);
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -144,6 +145,18 @@ describe('WorkspaceShell', () => {
       await render();
       expect(tabs()).toEqual(['Home*']);
       await vi.waitFor(() => expect(one('qt-tab-view qt-home-tab')).not.toBeNull());
+    });
+
+    it('names a restored chat tab for its chat before the tab is opened (#995)', async () => {
+      const saved = JSON.parse(SAVED_LAYOUT);
+      saved.tabs['tab-chat'] = { id: 'tab-chat', kind: 'salon', payload: { chatId: 'chat-1' }, title: 'New chat', icon: 'chat' };
+      saved.panes.left.order.push('tab-chat');
+      await render({
+        saved: JSON.stringify(saved),
+        routes: { 'GET /api/v1/chats?action=existing&ids=chat-1': { ids: ['chat-1'], titles: { 'chat-1': 'Tea at Four' } } },
+      });
+      await vi.waitFor(() => expect(tabs().at(-1)).toBe('Tea at Four'));
+      expect(tabs()).toContain('About*');
     });
 
     it('opens a layout saved by React, and names the tab in front in the address and the title', async () => {

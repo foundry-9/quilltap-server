@@ -22,7 +22,7 @@ import { toError } from '@/lib/error-utils'
 import { assemblePng, isPng, readCardFromPng, writeCardToPng } from './png-card-chunks'
 import { isZip, readCharX } from './charx'
 import { buildCharacterBookFromAtlas, type ExportableAtlasEntry } from './lorebook'
-import { resolveDefaultSystemPrompt } from '@/lib/characters/default-system-prompt'
+import { resolveDefaultSystemPrompt } from '@/lib/schemas/default-system-prompt'
 
 /** One entry in an embedded lorebook (`character_book.entries`). */
 export interface STCharacterBookEntry {

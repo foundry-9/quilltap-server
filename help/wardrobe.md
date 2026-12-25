@@ -219,7 +219,9 @@ If you dress the character before their current outfit has loaded, your changes 
 
 ### Outfit Builder tab
 
-This is a scratch area. Compose an outfit here without changing the chat. Buttons: **Save as outfit** saves it as a reusable outfit, **Try on** (in a chat) replaces what the character is wearing with it, and **Reset…** offers **Reset to worn**, **Reset to defaults** and **Clear all**. In the item list, the equivalent buttons are **Try on** and **+ Add**. Out of a chat, the builder starts from the character's default items.
+This is a scratch area. Compose an outfit here without changing the chat. Buttons: **Save as outfit** saves it as a reusable outfit, **Try on** (in a chat) replaces what the character is wearing with it and closes the dialog, and **Reset…** offers **Reset to worn**, **Reset to defaults** and **Clear all**. In the item list, the equivalent buttons are **Try on** and **+ Add**. Out of a chat, the builder starts from the character's default items.
+
+**Try on** discards any changes you staged for this character on the **Live outfit** tab, because the outfit you composed takes their place. Changes you staged for other characters are applied at the same time, as if you had clicked **Done**.
 
 The builder also has an **Image model** dropdown and a button for generating an avatar from the outfit you composed. In a chat the button is **Generate avatar**: it replaces the character's avatar in that chat only and leaves the connection profile's default alone. Out of a chat the button is **Preview**: it paints a portrait, files it in the character's photo album (you can download it), and does not change the avatar. The photo count on the character page goes up, and the portrait also appears in Avatar Rolls. To make it the avatar, choose it from the avatar menu with **Choose from photos…**. If generating fails, an error message stays in the corner until you close it or until the next try works. Generating an avatar calls an image model and costs whatever your image provider charges.
 
@@ -273,7 +275,7 @@ You then get the same review screen as the image import, plus Aurora's note abou
 
 When you create a chat, the **Starting Outfit** section asks, for each character, how to handle their clothes. The dialog proposes a sensible default for each character, and a badge on each collapsed panel shows the choice: **Defaults**, **Composed**, **Dress Themselves**, **Undressed** or **Same as Last**.
 
-- **Use defaults**: the character wears every item marked as a default, from all four wardrobes, layered. This includes shared defaults from Quilltap General, the project and the character's groups.
+- **Use defaults**: the character wears every item marked as a default, from all four wardrobes, layered. This includes shared defaults from Quilltap General, the project and the character's groups. Archived pieces of a default outfit are skipped, and an outfit whose pieces are all archived is not worn.
 - **Compose outfit**: you choose the items. The panel has the **Wear an outfit…** pull-down, the five slot rows, and **Clear all**.
 - **Let character choose**: before the chat begins, a model looks at the scenario and the character's wardrobe (less items meant for other pronouns) and chooses. It also chooses which [Inventory](inventory.md) items the character carries.
 - **Start undressed**: the character starts with nothing equipped.

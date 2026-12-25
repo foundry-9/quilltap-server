@@ -1,6 +1,6 @@
 /**
- * An Ollama profile that states no Max Context has the window its server gives
- * the model. Until the server has been asked that window is unknown, and
+ * An Ollama or llama.cpp profile that states no Max Context has the window its
+ * server gives the model. Until the server has been asked that window is unknown, and
  * nothing is refused on a guess: every gate asks first. This holds in a process
  * that has just started, and in the job child, which starts with nothing learned.
  */
@@ -10,12 +10,15 @@ jest.mock('@/lib/chat/tool-executor', () => ({ detectToolCalls: () => [] }))
 jest.mock('@/lib/services/api-key.service', () => ({ getApiKeyForCheapLLMSelection: jest.fn(async () => '') }))
 jest.mock('@/lib/background-jobs/activity-registry', () => ({ trackActivity: (_kind: string, fn: () => unknown) => fn() }))
 jest.mock('@/lib/memory/cheap-llm-tasks/fallback', () => ({ buildCheapFallbackSelections: jest.fn(async () => []) }))
-jest.mock('@/lib/llm/output-ceiling', () => ({ ...jest.requireActual('@/lib/llm/output-ceiling'), resolveLearnedContextWindow: async () => null }))
+jest.mock('@/lib/llm/output-ceiling', () => ({ ...jest.requireActual('@/lib/llm/output-ceiling'), resolveLearnedContextWindow: async (provider: string) => mockCatalogWindow(provider) }))
+
+/** The window a server's live catalog states; null when it states none or cannot be read. */
+const mockCatalogWindow = jest.fn((_provider: string): number | null => null)
 
 const sent = jest.fn()
 jest.mock('@/lib/llm', () => {
   // The provider with the real door in front, as `withOutputCeiling` puts it.
-  const door = (baseUrl: string, params: never) => jest.requireActual('@/lib/llm/ollama-window').fillOllamaNumCtx(baseUrl, params)
+  const door = (baseUrl: string, params: never) => baseUrl === LLAMA_URL ? params : jest.requireActual('@/lib/llm/ollama-window').fillOllamaNumCtx(baseUrl, params)
   return {
     createLLMProvider: async (_provider: string, baseUrl: string) => ({
       streamMessage: async function* (params: never) {
@@ -32,12 +35,16 @@ jest.mock('@/lib/llm', () => {
 
 import { selectionFromProfile } from '@/lib/llm/cheap-llm'
 import { isContextWindowKnown, learnContextWindow, resolveContextWindow } from '@/lib/llm/model-context-data'
+import { clearLocalServerWindowCache } from '@/lib/llm/local-server-window'
 import { clearOllamaWindowCache } from '@/lib/llm/ollama-window'
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
 import { streamMessage } from '@/lib/services/chat-message/streaming.service'
 import { ContextWindowExceededError, fitHistoryToWindow, measureTurnFit, requestBudgetFor } from '@/lib/services/chat-message/turn-fit'
+import { initializeProviderRegistry } from '@/lib/plugins/provider-registry'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import { scanBundledLocalProviders } from '../../../helpers/bundled-local-providers'
 
+const LLAMA_URL = 'http://127.0.0.1:59998'
 const profile = {
   id: 'p', name: 'Local', provider: 'OLLAMA', modelName: 'example-9b', baseUrl: 'http://127.0.0.1:59999', maxContext: null, parameters: {},
 } as unknown as ConnectionProfile
@@ -133,4 +140,38 @@ it('a Stop ends the waiting for a model that is slow to load', async () => {
   stop.abort()
   await waiting
   expect(known()).toBe(false)
+})
+
+describe('a llama.cpp server, which fixes its window at launch (#993)', () => {
+  const llama = { provider: 'LLAMA_CPP', baseUrl: LLAMA_URL } as Partial<ConnectionProfile>
+
+  beforeAll(async () => {
+    scanBundledLocalProviders()
+    await initializeProviderRegistry([{
+      metadata: { providerName: 'LLAMA_CPP', displayName: 'llama.cpp' },
+      config: { requiresApiKey: false, requiresBaseUrl: true },
+      text: { capabilities: {}, defaultContextWindow: 8192, getModelInfo: () => [], getModelCatalog: async () => [] },
+    } as never])
+  })
+  beforeEach(() => clearLocalServerWindowCache())
+  afterEach(() => mockCatalogWindow.mockReturnValue(null))
+  afterAll(() => initializeProviderRegistry([]))
+
+  it('a long first request is sent when the server holds more than 8,192', async () => {
+    mockCatalogWindow.mockReturnValue(131072)
+    await stream(llama)
+    expect(sent).toHaveBeenCalledTimes(1)
+    expect(requestBudgetFor({ ...profile, ...llama } as ConnectionProfile).totalLimit).toBe(131072)
+  })
+
+  it('a server that cannot be asked is never grounds to refuse', async () => {
+    await stream(llama)
+    expect(sent).toHaveBeenCalledTimes(1)
+  })
+
+  it('a server that states a small window is', async () => {
+    mockCatalogWindow.mockReturnValue(8192)
+    await expect(stream(llama)).rejects.toBeInstanceOf(ContextWindowExceededError)
+    expect(sent).not.toHaveBeenCalled()
+  })
 })

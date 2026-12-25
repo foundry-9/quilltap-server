@@ -77,7 +77,8 @@ export interface EnqueueJobOptions {
  * the job would just stale faster than the job drains). Dedup is keyed on
  * (chatId, turnOpenerMessageId, extractionAnchorMessageId, pass, cursor): the first
  * response of a turn enqueues the job; subsequent responses in the same
- * turn no-op against the existing pending job. The anchor field lets
+ * turn no-op against the job while it waits, and queue a follow-up for the
+ * new lines once it is running (#956). The anchor field lets
  * autonomous chats (no USER openers) key each character's turn distinctly
  * — without it, every autonomous trigger would dedupe to (chatId, null).
  */
@@ -108,6 +109,11 @@ export interface MemoryExtractionPayload {
    * anchor); a live job leaves it unset and reads the chat's `turn` cursor.
    */
   extractAfterMessageId?: string | null;
+  /**
+   * Written by the job on its own row as it completes, never by an enqueue:
+   * the last line of the turn it read ({@link recordTurnReadThrough}).
+   */
+  readThroughMessageId?: string;
   connectionProfileId: string;
   /**
    * The grain (memory refactor §3.7): `'turn'` (the default) runs the turn
@@ -345,7 +351,8 @@ export interface CharacterAvatarGenerationPayload {
    * with status `HELD` and released (moved to `PENDING`) by
    * {@link releaseHeldAvatarRefreshes} when a turn is triggered. Every later
    * wardrobe or Inventory change for the character collapses into the one held
-   * job (the handler reads the outfit when it runs).
+   * job (the handler reads the outfit when it runs; a changed image profile
+   * replaces the held payload).
    */
   awaitingTurn?: boolean;
 }
@@ -621,6 +628,14 @@ export interface DedupeRule<P> {
    * must imply it.
    */
   scope?: 'chatId' | 'entityId';
+  /**
+   * For a payload that carries more than its key says and that the handler
+   * reads from the payload rather than from live state: whether the incoming
+   * payload takes the place of the waiting job's (the latest request wins).
+   * Only for `'pending'` and `'held'`, whose absorbers have not started. A
+   * rule without it leaves the waiting payload as it is.
+   */
+  replaces?: (incoming: P, waiting: P) => boolean;
   /** Log prefix. */
   label: string;
 }
@@ -631,10 +646,43 @@ export interface DedupedEnqueueResult {
 }
 
 /**
+ * Put `payload` in the place of a waiting job's. False when the job was
+ * claimed, released or cancelled since it was read, or the write failed: the
+ * request then needs a job of its own. In the job child the write is buffered
+ * and answers `undefined`, which counts as done.
+ */
+async function replaceWaitingPayload(
+  waiting: BackgroundJob,
+  payload: Record<string, unknown>,
+  label: string,
+): Promise<boolean> {
+  if (waiting.status !== 'PENDING' && waiting.status !== 'HELD') return false;
+  const context = { context: 'background-jobs.queue', type: waiting.type, existingJobId: waiting.id };
+  try {
+    const replaced = await getRepositories().backgroundJobs.updateQueuedPayload(waiting.id, waiting.status, payload);
+    if (replaced === false) {
+      logger.debug(`[${label}] The waiting job is no longer waiting; queueing a new one`, context);
+      return false;
+    }
+    logger.debug(`[${label}] Replaced the waiting job's payload with the newer request`, context);
+    publishRealtime('jobs');
+    return true;
+  } catch (error) {
+    logger.warn(`[${label}] Failed to replace a waiting job's payload; queueing a new one`, {
+      ...context,
+      error: getErrorMessage(error),
+    });
+    return false;
+  }
+}
+
+/**
  * Enqueue a job unless one that absorbs it is already queued, by the rule's
- * key and absorption rule. `options.skipDedupCheck` skips the read (for a
- * caller that owns its own in-flight set). A failed read enqueues anyway: a
- * duplicate job is wasteful, a lost one is not recoverable.
+ * key and absorption rule. A rule with `replaces` may hand the waiting job the
+ * new payload; when that job can no longer take it, a new job is queued.
+ * `options.skipDedupCheck` skips the read (for a caller that owns its own
+ * in-flight set). A failed read enqueues anyway: a duplicate job is wasteful,
+ * a lost one is not recoverable.
  */
 export async function enqueueDeduped<P extends object>(
   type: BackgroundJobType,
@@ -651,7 +699,11 @@ export async function enqueueDeduped<P extends object>(
       });
       const wanted = rule.key(payload);
       const existing = candidates.find(job => rule.key(job.payload as unknown as P) === wanted);
-      if (existing) {
+      const superseded = !!existing && rule.replaces?.(payload, existing.payload as unknown as P) === true;
+      if (
+        existing
+        && (!superseded || await replaceWaitingPayload(existing, payload as unknown as Record<string, unknown>, rule.label))
+      ) {
         logger.debug(`[${rule.label}] Reusing a queued job`, {
           context: 'background-jobs.queue',
           type,
@@ -659,6 +711,7 @@ export async function enqueueDeduped<P extends object>(
           absorbs: rule.absorbs,
           existingJobId: existing.id,
           existingStatus: existing.status,
+          payloadReplaced: superseded,
         });
         return { jobId: existing.id, isNew: false };
       }
@@ -742,6 +795,147 @@ export async function enqueueJob(
   return job.id;
 }
 
+/** What makes two memory extraction jobs the same work. */
+function memoryExtractionKey(p: MemoryExtractionPayload): string {
+  return JSON.stringify([
+    p.chatId,
+    p.turnOpenerMessageId ?? null,
+    p.extractionAnchorMessageId ?? null,
+    memoryExtractionPassOf(p),
+    p.cursor ?? null,
+    p.sceneCloseId ?? null,
+    // A ranged episode job and each continuation of it are their own work.
+    p.episodeRange ? [p.episodeRange.afterMessageId, p.episodeRange.throughMessageId] : null,
+  ]);
+}
+
+/**
+ * Whether this is a live turn that can still grow: another line may be spoken
+ * in it after its extraction has started. An anchored turn ends at its anchor,
+ * and a backfill reads its turn whole.
+ */
+function isOpenEndedTurnExtraction(p: MemoryExtractionPayload): boolean {
+  return memoryExtractionPassOf(p) === 'turn'
+    && p.backfill !== true
+    && !p.extractionAnchorMessageId
+    && !p.extractAfterMessageId;
+}
+
+/** How long a live turn job waits for another job of its turn before it looks again. */
+const TURN_EXTRACTION_WAIT_MS = 15_000;
+
+/**
+ * When a live turn's job must wait because another job of the same turn is
+ * ahead of it, the time to try again; null when it may run now (#956).
+ *
+ * A live job reads past the chat's `turn` cursor, which a running job commits
+ * only as it completes. Two jobs of one turn side by side would both read the
+ * first lines and count their memories twice, so they run one at a time.
+ * Ahead is a PROCESSING job that started earlier (by start, not by creation,
+ * so that of two running jobs exactly one waits), or an older FAILED job that
+ * will be retried. A failed read answers null: a repeated memory is better
+ * than a lost one.
+ */
+export async function turnExtractionWaitUntil(job: BackgroundJob): Promise<Date | null> {
+  const payload = job.payload as unknown as MemoryExtractionPayload;
+  if (!isOpenEndedTurnExtraction(payload)) return null;
+  try {
+    const others = await getRepositories().backgroundJobs.findAbsorbers('MEMORY_EXTRACTION', ['PROCESSING', 'FAILED'], {
+      payloadField: 'chatId',
+      payloadValue: payload.chatId,
+    });
+    const key = memoryExtractionKey(payload);
+    const startOrder = (j: BackgroundJob) => `${j.startedAt ?? ''}|${j.createdAt}|${j.id}`;
+    const ahead = others.filter(other => {
+      if (other.id === job.id || memoryExtractionKey(other.payload as unknown as MemoryExtractionPayload) !== key) return false;
+      return other.status === 'PROCESSING'
+        ? startOrder(other) < startOrder(job)
+        : other.attempts < other.maxAttempts && other.createdAt < job.createdAt;
+    });
+    logger.debug('[MemoryExtraction] Checked for another job of the same turn', {
+      context: 'background-jobs.queue',
+      jobId: job.id,
+      chatId: payload.chatId,
+      turnOpenerMessageId: payload.turnOpenerMessageId,
+      aheadJobIds: ahead.map(other => other.id),
+    });
+    if (ahead.length === 0) return null;
+    // A job due for a retry is waited for until that retry, not polled.
+    const lookFrom = Math.max(
+      Date.now(),
+      ...ahead.filter(other => other.status === 'FAILED').map(other => Date.parse(other.scheduledAt)),
+    );
+    return new Date(lookFrom + TURN_EXTRACTION_WAIT_MS);
+  } catch (error) {
+    logger.warn('[MemoryExtraction] Could not check for another job of the same turn; running anyway', {
+      context: 'background-jobs.queue',
+      jobId: job.id,
+      chatId: payload.chatId,
+      error: getErrorMessage(error),
+    });
+    return null;
+  }
+}
+
+/**
+ * Note on a turn job's own row how far it read its turn, for a follow-up that
+ * runs after a later turn's job has moved the chat's `turn` cursor on
+ * ({@link turnReadThrough}). In the job child the write lands with the job's
+ * others, as it completes. An anchored turn has no follow-up and is not noted.
+ */
+export async function recordTurnReadThrough(job: BackgroundJob, messageId: string | null): Promise<void> {
+  const payload = job.payload as unknown as MemoryExtractionPayload;
+  if (!messageId || payload.extractionAnchorMessageId) return;
+  await getRepositories().backgroundJobs.update(job.id, {
+    payload: { ...job.payload, readThroughMessageId: messageId },
+  });
+  logger.debug('[MemoryExtraction] Noted how far the job read its turn', {
+    context: 'background-jobs.queue',
+    jobId: job.id,
+    chatId: payload.chatId,
+    readThroughMessageId: messageId,
+  });
+}
+
+/**
+ * How far the latest finished job of this job's turn read it; null when there
+ * is none on record. The chat has one `turn` cursor, so once a later turn has
+ * moved it, it no longer says which lines of this turn were read (#956).
+ */
+export async function turnReadThrough(job: BackgroundJob): Promise<string | null> {
+  const payload = job.payload as unknown as MemoryExtractionPayload;
+  try {
+    const finished = await getRepositories().backgroundJobs.findAbsorbers('MEMORY_EXTRACTION', ['COMPLETED'], {
+      payloadField: 'chatId',
+      payloadValue: payload.chatId,
+    });
+    const key = memoryExtractionKey(payload);
+    const latest = finished
+      .filter(other => {
+        const p = other.payload as unknown as MemoryExtractionPayload;
+        return !!p.readThroughMessageId && memoryExtractionKey(p) === key;
+      })
+      .sort((a, b) => ((a.completedAt ?? '') < (b.completedAt ?? '') ? 1 : -1))[0];
+    const readThrough = (latest?.payload as unknown as MemoryExtractionPayload | undefined)?.readThroughMessageId ?? null;
+    logger.debug('[MemoryExtraction] Looked up how far the turn was read', {
+      context: 'background-jobs.queue',
+      jobId: job.id,
+      chatId: payload.chatId,
+      earlierJobId: latest?.id ?? null,
+      readThroughMessageId: readThrough,
+    });
+    return readThrough;
+  } catch (error) {
+    logger.warn('[MemoryExtraction] Could not look up how far the turn was read; reading it whole', {
+      context: 'background-jobs.queue',
+      jobId: job.id,
+      chatId: payload.chatId,
+      error: getErrorMessage(error),
+    });
+    return null;
+  }
+}
+
 /**
  * Enqueue a per-turn memory extraction job.
  *
@@ -754,26 +948,25 @@ export async function enqueueJob(
  * chats set extractionAnchorMessageId per speaker so successive triggers
  * don't collapse to the same null/null key.
  *
- * Absorbs `'active'`: a second job for the same key would extract the same
- * turn again and count its memories twice (admission is keyed per job
- * attempt, not per turn), so a running job stands for the turn.
+ * A live turn absorbs `'pending'`: a running job may have read the transcript
+ * before the newest line was spoken, so that line needs a follow-up (#956).
+ * The follow-up waits for the running job ({@link turnExtractionWaitUntil})
+ * and then reads only the lines past the chat's `turn` cursor, or past what the
+ * earlier job noted ({@link turnReadThrough}) when a later turn has moved the
+ * cursor on, so nothing is counted twice.
+ *
+ * Everything else absorbs `'active'`: an anchored turn, a backfill, a fold and
+ * a scene close cover a fixed stretch, and a second job for the same key would
+ * extract it again and count its memories twice (admission is keyed per job
+ * attempt, not per turn).
  */
 export async function enqueueMemoryExtraction(
   payload: MemoryExtractionPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
   const { jobId } = await enqueueDeduped('MEMORY_EXTRACTION', payload, {
-    key: p => JSON.stringify([
-      p.chatId,
-      p.turnOpenerMessageId ?? null,
-      p.extractionAnchorMessageId ?? null,
-      memoryExtractionPassOf(p),
-      p.cursor ?? null,
-      p.sceneCloseId ?? null,
-      // A ranged episode job and each continuation of it are their own work.
-      p.episodeRange ? [p.episodeRange.afterMessageId, p.episodeRange.throughMessageId] : null,
-    ]),
-    absorbs: 'active',
+    key: memoryExtractionKey,
+    absorbs: isOpenEndedTurnExtraction(payload) ? 'pending' : 'active',
     scope: 'chatId',
     label: 'MemoryExtraction',
   }, options);
@@ -1066,13 +1259,25 @@ export async function enqueueRegenerateConversationSummaries(
 }
 
 /**
- * Enqueue a context summary job
+ * Enqueue a context summary job.
+ *
+ * Dedupe: keyed on the chat and on whether the summary is regenerated whole,
+ * so a full rebuild is never absorbed by an ordinary fold. The handler reads
+ * the chat when it runs, so a queued job absorbs the request and a running
+ * one does not (`'pending'`): "Rebuild summary" clears the summary before it
+ * enqueues, and a running job read the chat before that.
  */
 export async function enqueueContextSummary(
   payload: ContextSummaryPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  return enqueueJob('CONTEXT_SUMMARY', payload as unknown as Record<string, unknown>, options);
+  const { jobId } = await enqueueDeduped('CONTEXT_SUMMARY', payload, {
+    key: p => `${p.chatId}|${p.forceRegenerate === true ? 'whole' : 'fold'}`,
+    absorbs: 'pending',
+    scope: 'chatId',
+    label: 'ContextSummary',
+  }, options);
+  return jobId;
 }
 
 /**
@@ -1530,14 +1735,38 @@ export async function getPendingJobsForChat(chatId: string) {
   return repos.backgroundJobs.findPendingForChat(chatId);
 }
 
+/** A fitting-room outfit as a comparable string; null for "what the character wears". */
+function outfitOverrideKey(slots: EquippedSlots | null | undefined): string | null {
+  if (!slots) return null;
+  return JSON.stringify(Object.entries(slots).sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+/**
+ * Whether an avatar request takes the place of a waiting one: it asks for
+ * another image profile, another fitting-room outfit or a reroll. An
+ * automatic request never overwrites a waiting reroll the operator asked for.
+ */
+function avatarRequestReplaces(
+  incoming: CharacterAvatarGenerationPayload,
+  waiting: CharacterAvatarGenerationPayload,
+): boolean {
+  if (waiting.force === true && incoming.force !== true) return false;
+  return incoming.imageProfileId !== waiting.imageProfileId
+    || (incoming.force === true) !== (waiting.force === true)
+    || outfitOverrideKey(incoming.equippedSlotsOverride) !== outfitOverrideKey(waiting.equippedSlotsOverride);
+}
+
 /**
  * Enqueue a character avatar generation job.
  *
  * Collapses onto a still-PENDING avatar job for this chat+character
- * (`'pending'`). The handler reads the outfit and the carried objects when it
- * runs, so one queued job covers any later change. A PROCESSING job has
- * already built its prompt, so a change made after that point needs a fresh
- * job.
+ * (`'pending'`). The handler reads the worn outfit and the carried objects
+ * when it runs, so one queued job covers any later change to those. The image
+ * profile, the fitting-room outfit and `force` it reads from the payload, so a
+ * request that differs in one of them replaces the waiting job's payload
+ * (#901): the latest request wins, and one portrait is drawn. A PROCESSING job
+ * has already built its prompt, so a change made after that point needs a
+ * fresh job.
  *
  * An automatic refresh (`awaitingTurn`) is written HELD until the chat's next
  * turn and collapses only onto another HELD job (`'held'`); a manual
@@ -1555,6 +1784,7 @@ export async function enqueueCharacterAvatarGeneration(
     key: p => `${p.characterId}:${p.awaitingTurn === true ? 'held' : 'now'}`,
     absorbs: held ? 'held' : 'pending',
     scope: 'chatId',
+    replaces: avatarRequestReplaces,
     label: 'CharacterAvatar',
   }, held ? { ...options, held: true } : options);
   logger.info(result.isNew ? '[CharacterAvatar] Avatar generation job enqueued' : '[CharacterAvatar] Reusing existing pending job', {

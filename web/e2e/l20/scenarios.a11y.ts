@@ -11,12 +11,6 @@ import { builder, file, openScenarios, row, sendTheHost } from './shelf';
 
 const KNOWN: readonly KnownFinding[] = [
   {
-    rule: 'color-contrast',
-    target: /opacity-60/,
-    state: 'the scenario browser',
-    reason: 'An owner with nothing on their shelf is drawn in the secondary colour at 60% opacity; reported by L20.',
-  },
-  {
     rule: 'scrollable-region-focusable',
     target: /max-h-/,
     state: 'the scenario browser',

@@ -27,6 +27,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { retireMemories } from '@/lib/memory/retire'
 import { outlivesItsLine, regenerateEditedMessageMemories } from './message-edit-impact'
+import { triggerConversationRender } from './memory-trigger.service'
 import {
   resolveRespondingParticipant,
   loadAllParticipantData,
@@ -406,6 +407,10 @@ export async function regenerateMessageAsSwipe({
   // A running summary that covers the replaced line still tells it: clear it,
   // as an edit does, so the next fold reads the new version.
   await invalidateContextSummaryIfMessageCovered(chat.id, groupMembers.map((m) => m.id))
+
+  // The search chunks still hold the replaced line until the chat is rendered
+  // again. Never throws: the swipe is filed whether or not the job is queued.
+  await triggerConversationRender(repos, { chatId: chat.id, userId })
 
   // Memory cascade: the variant being replaced may have seeded memories, and
   // the new one has seeded none — no live turn ran for it. Retire the old

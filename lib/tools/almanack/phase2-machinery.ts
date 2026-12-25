@@ -12,6 +12,7 @@ import path from 'node:path';
 import { logger } from '@/lib/logger';
 import { CONTRACT_VERSION, SDK_VERSION } from '@quilltap/plugin-sdk';
 import { getAllPlugins, pluginRegistry } from '@/lib/plugins/registry';
+import { getPluginLoadFailures } from '@/lib/plugins/loader';
 import {
   deriveProviderCapabilities,
   getAllProviders,
@@ -25,6 +26,7 @@ import { isIconName } from '@/lib/icons/registry';
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveCheapLLMSelectionForUser } from '@/lib/llm/cheap-llm-user-selection';
 import { getErrorMessage } from '@/lib/error-utils';
+import { withoutDiskPaths } from '@/lib/public-error-text';
 import { readConciergeSettings } from '@/lib/concierge/resolver';
 import { describeWebSearchBackends } from '@/lib/tools/handlers/web-search-handler';
 import { getAllSearchProviders, hasSearchProvider } from '@/lib/plugins/search-provider-registry';
@@ -75,11 +77,12 @@ export function emptyPluginBreakdown(): PluginBreakdown {
     hostContract: CONTRACT_VERSION,
     sdkVersion: SDK_VERSION,
     refused: [],
+    failedToLoad: [],
   };
 }
 
-/** How much of a refusal reason the report prints: enough to name the cause. */
-const REFUSAL_REASON_LIMIT = 200;
+/** How much of the reason a plugin is not running the report prints: enough to name the cause. */
+const PLUGIN_REASON_LIMIT = 200;
 
 /**
  * Collect plugin information, broken down by capability kind and by where the
@@ -88,7 +91,9 @@ const REFUSAL_REASON_LIMIT = 200;
  * Also lists the plugins the last scan refused. A refused plugin is in neither
  * the enabled nor the disabled list, so without this it is absent from the
  * report altogether, and "my plugin does not appear" is the very thing a
- * report is asked to explain.
+ * report is asked to explain. A plugin that is switched on but whose module
+ * did not load is listed among the enabled ones, and again, with the reason,
+ * among those that failed to load.
  */
 export async function collectPluginInfo(userId: string): Promise<PluginBreakdown> {
   moduleLogger.debug('Collecting plugin information');
@@ -136,11 +141,18 @@ export async function collectPluginInfo(userId: string): Promise<PluginBreakdown
 
   const refused = pluginRegistry
     .getErrors()
-    .map(entry => ({ plugin: entry.plugin, reason: entry.error.slice(0, REFUSAL_REASON_LIMIT) }))
+    .map(entry => ({ plugin: entry.plugin, reason: entry.error.slice(0, PLUGIN_REASON_LIMIT) }))
+    .sort((a, b) => a.plugin.localeCompare(b.plugin));
+  const failedToLoad = [...getPluginLoadFailures()]
+    .map(([plugin, errors]) => ({
+      plugin,
+      reason: withoutDiskPaths(errors.join('; ')).slice(0, PLUGIN_REASON_LIMIT),
+    }))
     .sort((a, b) => a.plugin.localeCompare(b.plugin));
   moduleLogger.debug('Collected plugin information', {
     plugins: allPlugins.length,
     refused: refused.length,
+    failedToLoad: failedToLoad.length,
   });
 
   return {
@@ -156,6 +168,7 @@ export async function collectPluginInfo(userId: string): Promise<PluginBreakdown
     hostContract: CONTRACT_VERSION,
     sdkVersion: SDK_VERSION,
     refused,
+    failedToLoad,
   };
 }
 

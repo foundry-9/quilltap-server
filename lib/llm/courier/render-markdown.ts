@@ -191,6 +191,12 @@ export interface CourierDeltaEvent {
 
 export interface RenderCourierDeltaInput {
   events: CourierDeltaEvent[];
+  /**
+   * The operator's inform passages for this seat, already framed by
+   * `buildInformBlock`. They belong to no chat event, so they are placed
+   * verbatim after the events. Empty or absent: nothing is added.
+   */
+  trailingSection?: string | null;
   characterName: string;
   modelLabel?: string;
 }
@@ -230,6 +236,7 @@ function renderDeltaEventBlock(event: CourierDeltaEvent): string {
  */
 export function renderCourierDeltaAsMarkdown(input: RenderCourierDeltaInput): RenderCourierDeltaOutput {
   const { events, characterName, modelLabel } = input;
+  const trailingSection = input.trailingSection?.trim() || null;
   const aggregatedAttachments: CourierAttachmentDescriptor[] = [];
 
   const parts: string[] = [];
@@ -249,7 +256,7 @@ export function renderCourierDeltaAsMarkdown(input: RenderCourierDeltaInput): Re
 
   parts.push('# New since your last reply');
   parts.push('');
-  if (events.length === 0) {
+  if (events.length === 0 && !trailingSection) {
     parts.push('_(Nothing new — the operator nudged you to continue speaking.)_');
     parts.push('');
   } else {
@@ -262,6 +269,10 @@ export function renderCourierDeltaAsMarkdown(input: RenderCourierDeltaInput): Re
       }
       parts.push(renderDeltaEventBlock(e));
     }
+  }
+  if (trailingSection) {
+    parts.push(trailingSection);
+    parts.push('');
   }
 
   parts.push('# Your turn');

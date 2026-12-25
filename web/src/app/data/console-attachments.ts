@@ -43,7 +43,7 @@ export interface ConsoleAttachments {
   readonly readyIds: Signal<string[]>;
   /** Upload files (picked, pasted or dropped). */
   addFiles(files: readonly File[]): void;
-  /** Remove a chip, discarding its upload. */
+  /** Remove a chip, discarding its upload; one still under way is discarded when it lands. */
   remove(key: string): void;
   /** Clear after a send (the uploads now belong to the message). */
   clearAfterSend(): void;
@@ -57,6 +57,11 @@ export function injectConsoleAttachments(apiBase: string): ConsoleAttachments {
 
   const patch = (key: string, part: Partial<PendingConsoleAttachment>): void =>
     pending.update((chips) => chips.map((chip) => (chip.key === key ? { ...chip, ...part } : chip)));
+  /**
+   * Chips removed while their upload was under way. Kept apart from "the chip
+   * is gone", which is also true after a send: a sent file is never discarded.
+   */
+  const removedWhileUploading = new Set<string>();
   /** What lets each thumbnail's reading go, by chip. */
   const readings = new Map<string, () => void>();
   const releasePreviews = (): void => {
@@ -70,8 +75,13 @@ export function injectConsoleAttachments(apiBase: string): ConsoleAttachments {
       const form = new FormData();
       form.append('file', file, file.name);
       const stored = await apiFetch<UploadResponse>(`${apiBase}?action=upload`, { method: 'POST', body: form });
+      if (removedWhileUploading.delete(key)) {
+        void discard(stored.id);
+        return;
+      }
       patch(key, { status: 'ready', id: stored.id, filename: stored.filename, mimeType: stored.mimeType, size: stored.size });
     } catch (error) {
+      removedWhileUploading.delete(key);
       patch(key, { status: 'error', error: getErrorMessage(error, 'Upload failed') });
     }
   };
@@ -117,6 +127,7 @@ export function injectConsoleAttachments(apiBase: string): ConsoleAttachments {
       readings.get(key)?.();
       readings.delete(key);
       if (chip.id) void discard(chip.id);
+      else if (chip.status === 'uploading') removedWhileUploading.add(key);
       pending.update((chips) => chips.filter((candidate) => candidate.key !== key));
     },
     clearAfterSend: () => {

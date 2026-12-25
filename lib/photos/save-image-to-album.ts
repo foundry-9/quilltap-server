@@ -35,7 +35,7 @@ import {
   type KeptImageAttributionRole,
 } from './keep-image-markdown';
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
-import { albumPictureFor, freeAlbumPath } from './album-picture';
+import { albumPictureFor, runAlbumSave, withAlbumPath } from './album-picture';
 import { isPhotosRelativePath, PHOTOS_FOLDER } from './photos-paths';
 import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { findStoredFilesBySha256, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
@@ -221,15 +221,6 @@ export async function saveImageToAlbum(
   }
   const picture = await albumPictureFor(mountPointId, buffer, mimeType);
 
-  const collision = await findExistingPhotosLink(mountPointId, picture.knownHashes);
-  if (collision) {
-    throw new SaveImageToAlbumError(
-      'ALREADY_SAVED',
-      `Image already saved to ${mountPoint.name} on ${collision.createdAt} as ${collision.relativePath}`,
-      { existingRelativePath: collision.relativePath, existingCreatedAt: collision.createdAt }
-    );
-  }
-
   let parsedSceneState = null;
   let sceneStateMalformed = false;
   if (chatId) {
@@ -271,23 +262,35 @@ export async function saveImageToAlbum(
     mimeType,
     keptAt,
   });
-  const requestedPath = await freeAlbumPath(mountPointId, filename, picture);
-  const folderId = await ensureFolderPath(mountPointId, PHOTOS_FOLDER);
 
-  const { link } = await repos.docMountFileLinks.linkBlobContent({
-    mountPointId,
-    relativePath: requestedPath,
-    fileName: basenameOfRelativePath(requestedPath),
-    folderId,
-    originalFileName: storedFileNameOf(sourceLink),
-    originalMimeType: mimeType,
-    storedMimeType: picture.storedMimeType,
-    sha256: picture.sha256,
-    data: picture.data,
-    description: caption ?? '',
-    extractedText: markdown,
-    extractedTextSha256,
-    extractionStatus: 'converted',
+  const { link } = await runAlbumSave(mountPointId, async () => {
+    const collision = await findExistingPhotosLink(mountPointId, picture.knownHashes);
+    if (collision) {
+      throw new SaveImageToAlbumError(
+        'ALREADY_SAVED',
+        `Image already saved to ${mountPoint.name} on ${collision.createdAt} as ${collision.relativePath}`,
+        { existingRelativePath: collision.relativePath, existingCreatedAt: collision.createdAt }
+      );
+    }
+
+    return withAlbumPath(mountPointId, filename, picture, async (requestedPath) => {
+      const folderId = await ensureFolderPath(mountPointId, PHOTOS_FOLDER);
+      return repos.docMountFileLinks.linkBlobContent({
+        mountPointId,
+        relativePath: requestedPath,
+        fileName: basenameOfRelativePath(requestedPath),
+        folderId,
+        originalFileName: storedFileNameOf(sourceLink),
+        originalMimeType: mimeType,
+        storedMimeType: picture.storedMimeType,
+        sha256: picture.sha256,
+        data: picture.data,
+        description: caption ?? '',
+        extractedText: markdown,
+        extractedTextSha256,
+        extractionStatus: 'converted',
+      });
+    });
   });
   // Where the picture really is, and the hash of the bytes really stored.
   const { relativePath, sha256 } = link;

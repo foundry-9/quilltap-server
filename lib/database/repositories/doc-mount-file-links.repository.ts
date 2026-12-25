@@ -52,7 +52,7 @@ import { LIKE_ESCAPE_CHAR, escapeLikeLiteral, likeContainsPattern } from './like
 import { tableExists } from '../backends/sqlite/introspection';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { DOC_MOUNT_LINK_META_COPY_SQL } from '../backends/sqlite/doc-mount-link-meta-ddl';
-import { contentKindTypes, isExtractableBlobPath, locationFileType } from '@/lib/mount-index/path-utils';
+import { contentKindTypes, isExtractableBlobPath, locationFileType, mimeForExtension } from '@/lib/mount-index/path-utils';
 import {
   LINK_FILE_COLUMNS,
   LINK_FILE_COLUMNS_WITHOUT_TEXT,
@@ -591,6 +591,39 @@ function findLinkAtPath(
     { id: string; fileId: string; linkGroupId: string | null; sha256: string | null; lastModified: string | null } | undefined;
 }
 
+/** What a text write over a picture with a record needs to know of the link it lands on. */
+interface PictureRecordLink {
+  originalFileName: string | null;
+  originalMimeType: string | null;
+}
+
+/**
+ * The link at a store path when it is a picture whose record would be lost to
+ * a document write; null otherwise.
+ *
+ * A kept picture's album record (who kept it, its tags, the scene) lives in
+ * its link's `extractedText` and nowhere else (`lib/photos/keep-image-markdown.ts`).
+ * An `.svg` is the one kind of picture that is also a text file. Text on a
+ * link whose path the pipeline extracts nothing from (`isExtractableBlobPath`)
+ * cannot have been derived from the bytes, so there it is always a record. The
+ * record of any hard link in the file's group counts, since a write moves the
+ * whole group.
+ */
+function findPictureRecordLink(db: SyncDb, mountPointId: string, relativePath: string): PictureRecordLink | null {
+  if (isExtractableBlobPath(relativePath)) return null;
+  const link = db.prepare(
+    `SELECT id, linkGroupId, originalFileName, originalMimeType FROM doc_mount_file_links
+      WHERE mountPointId = ? AND ${pathEquals('relativePath')}`
+  ).get(mountPointId, relativePath) as (PictureRecordLink & { id: string; linkGroupId: string | null }) | undefined;
+  if (!link) return null;
+  const members = db.prepare(
+    `SELECT relativePath, extractedText FROM doc_mount_file_links
+      WHERE (id = ? OR linkGroupId = ?) AND extractedText IS NOT NULL`
+  ).all(link.id, link.linkGroupId) as { relativePath: string; extractedText: string }[];
+  const held = members.some(m => m.extractedText.trim() !== '' && !isExtractableBlobPath(m.relativePath));
+  return held ? { originalFileName: link.originalFileName, originalMimeType: link.originalMimeType } : null;
+}
+
 /**
  * Re-derive a link's policy flags after it changed path, when either path is
  * under `Disguises/` (`policyFor`): a file moved or copied in is closed; one
@@ -728,6 +761,15 @@ interface LinkBlobInput {
   linkId?: string;
 }
 
+/** What a blob write hands back. */
+interface LinkedBlob {
+  link: DocMountFileLinkWithContent;
+  file: DocMountFile;
+  blobId: string;
+  /** Hard-link group members repointed by this write. */
+  groupSiblings: GroupSibling[];
+}
+
 interface LinkDocumentInput {
   mountPointId: string;
   relativePath: string;
@@ -774,13 +816,21 @@ interface LinkDocumentInput {
    * (#443). A path that holds nothing is written.
    */
   expectedMtime?: number;
+  /**
+   * Not read here. It rides a write buffered in the job child to the parent,
+   * whose replay reads it when the document changed meanwhile (#869): see
+   * `DocumentWriteOptions.mergeBase` and `applyDocumentWrite` in the job
+   * dispatcher.
+   */
+  mergeBase?: string | null;
 }
 
 /** What a document write hands back. */
 interface LinkedDocument {
   link: DocMountFileLinkWithContent;
   file: DocMountFile;
-  documentId: string;
+  /** Null when the text was written into a picture that stays a blob ({@link findPictureRecordLink}). */
+  documentId: string | null;
   /** Hard-link group members repointed by this write; each needs re-chunking. */
   groupSiblings: GroupSibling[];
 }
@@ -792,11 +842,22 @@ interface LinkedDocument {
 class PathTakenRollback extends Error {}
 
 /**
- * Thrown inside `linkDocumentContent`'s transaction to roll it back when the
- * document at the path was changed since the writer read it
+ * Thrown inside a writer's transaction (`linkDocumentContent`,
+ * `linkBlobContent`) to roll it back when the file at the path was changed since the writer read it
  * (`expectedMtime`). Never leaves the method.
  */
 class MtimeConflictRollback extends Error {}
+
+/**
+ * The mtime precondition both writers check inside their transaction: a held
+ * path whose link has another `lastModified` than the writer read throws
+ * {@link MtimeConflictRollback}, carrying the current one.
+ */
+function assertExpectedMtime(existing: { lastModified: string | null } | undefined, expectedMtime: number | undefined): void {
+  if (!existing || expectedMtime === undefined) return;
+  const currentMtime = existing.lastModified ? new Date(existing.lastModified).getTime() : NaN;
+  if (currentMtime !== expectedMtime) throw new MtimeConflictRollback(String(currentMtime));
+}
 
 /** What a write that found the document changed under it is answered. */
 export interface MtimeConflict {
@@ -1723,13 +1784,21 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * caller hard-linking the same bytes into another mount gets a fresh
    * link row pointing at the same fileId.
    */
-  async linkBlobContent(rawInput: LinkBlobInput): Promise<{
-    link: DocMountFileLinkWithContent;
-    file: DocMountFile;
-    blobId: string;
-    /** Hard-link group members repointed by this write. */
-    groupSiblings: GroupSibling[];
-  }> {
+  async linkBlobContent(rawInput: LinkBlobInput): Promise<LinkedBlob> {
+    const written = await this.writeBlobLink(rawInput);
+    if ('mtimeConflict' in written) {
+      throw new Error(`A blob write with no expected mtime was refused for one: ${rawInput.relativePath}`);
+    }
+    return written;
+  }
+
+  /**
+   * {@link linkBlobContent}'s write. With `expectedMtime` (the text writer's,
+   * {@link writeTextIntoPicture}), a path whose link has changed since is
+   * answered `{ mtimeConflict: true }` with nothing written, checked inside
+   * the write's own transaction as {@link linkDocumentContent} checks it.
+   */
+  private async writeBlobLink(rawInput: LinkBlobInput, expectedMtime?: number): Promise<LinkedBlob | MtimeConflict> {
     const db = await this.ensureRawDb();
 
     // Normalize image bytes BEFORE the hash is computed, so the stored sha256
@@ -1834,6 +1903,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       // must agree with this lookup compares through `foldStorePath`
       // (`lib/mount-index/store-path-fold.ts`), never `toLowerCase()` (#224).
       const existingLink = findLinkAtPath(db, input.mountPointId, canonicalRel);
+      assertExpectedMtime(existingLink, expectedMtime);
 
       const description = input.description ?? '';
       const descriptionUpdatedAt = description ? now : null;
@@ -1945,7 +2015,22 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       return { fileRow: fileRow!, blobId, linkId, groupSiblings, derivedRetired, retiredSiblings };
     });
 
-    const { fileRow: finalFile, blobId, linkId, groupSiblings, derivedRetired, retiredSiblings } = tx();
+    let written: ReturnType<typeof tx>;
+    try {
+      written = tx();
+    } catch (error) {
+      if (error instanceof MtimeConflictRollback) {
+        logger.debug('linkBlobContent: the file changed since the writer read it; nothing written', {
+          mountPointId: input.mountPointId,
+          relativePath: input.relativePath,
+          expectedMtime,
+          currentMtime: error.message,
+        });
+        return { mtimeConflict: true, currentMtime: Number(error.message) };
+      }
+      throw error;
+    }
+    const { fileRow: finalFile, blobId, linkId, groupSiblings, derivedRetired, retiredSiblings } = written;
 
     if (derivedRetired || retiredSiblings.length > 0) {
       // Chunks went with the retired text, and they are cached per store (a
@@ -1989,12 +2074,20 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * insert. A held path is answered `{ pathTaken: true }` with nothing
    * written; it is an answer and not an error, so a create buffered in the
    * job child and applied here later cannot fail its batch.
+   *
+   * Text written over a picture whose link holds a record of it (an `.svg`
+   * kept in an album, {@link findPictureRecordLink}) changes the picture's
+   * bytes and leaves it a blob, with its record, caption and chunks: the
+   * record has no other home, and a document link has nowhere to keep it.
    */
   async linkDocumentContent(input: LinkDocumentInput & { createOnly: true }): Promise<LinkedDocument | { pathTaken: true }>;
   async linkDocumentContent(input: LinkDocumentInput & { expectedMtime: number }): Promise<LinkedDocument | MtimeConflict>;
   async linkDocumentContent(input: Omit<LinkDocumentInput, 'expectedMtime'>): Promise<LinkedDocument>;
   async linkDocumentContent(input: LinkDocumentInput & { createOnly?: boolean }): Promise<LinkedDocument | { pathTaken: true } | MtimeConflict> {
     const db = await this.ensureRawDb();
+
+    const picture = findPictureRecordLink(db, input.mountPointId, input.relativePath);
+    if (picture) return this.writeTextIntoPicture(input, picture);
 
     const now = new Date().toISOString();
 
@@ -2056,13 +2149,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         // Rolls back the content rows and folders made above.
         throw new PathTakenRollback();
       }
-      if (existingLink && input.expectedMtime !== undefined) {
-        const currentMtime = existingLink.lastModified ? new Date(existingLink.lastModified).getTime() : NaN;
-        if (currentMtime !== input.expectedMtime) {
-          // Rolls back the content rows and folders made above.
-          throw new MtimeConflictRollback(String(currentMtime));
-        }
-      }
+      // Rolls back the content rows and folders made above on a mismatch.
+      assertExpectedMtime(existingLink, input.expectedMtime);
 
       // Per-document policy (`policyFor`): closed under `Disguises/` whatever
       // the caller says; for markdown elsewhere, the frontmatter in `content`
@@ -2105,7 +2193,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
           dropChunksForLinks(db, [linkId]);
         }
         // A document link carries no derived text (its content is the text),
-        // so the extraction fields are always cleared. Without this, a write
+        // so the extraction fields are always cleared. Text that was never
+        // derived (a kept picture's record) does not reach this branch
+        // (`findPictureRecordLink`, above). Without this, a write
         // over an uploaded text blob at the same path kept the blob's
         // `extractedText` — read first by `docs grep` and the blob readers —
         // describing the old revision.
@@ -2221,6 +2311,42 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       throw new Error(`Link disappeared immediately after upsert: ${linkId}`);
     }
     return { link, file: finalFile, documentId, groupSiblings };
+  }
+
+  /**
+   * {@link linkDocumentContent} over a picture that holds a record: the text
+   * becomes the picture's new bytes, byte for byte. Nothing is said about the
+   * extracted text, so `linkBlobContent` keeps the record and its chunks on
+   * this link and on every hard link beside it (bug 155).
+   */
+  private async writeTextIntoPicture(
+    input: LinkDocumentInput & { createOnly?: boolean },
+    picture: PictureRecordLink,
+  ): Promise<LinkedDocument | { pathTaken: true } | MtimeConflict> {
+    const where = { mountPointId: input.mountPointId, relativePath: input.relativePath };
+    if (input.createOnly === true) {
+      logger.debug('linkDocumentContent: create-only write found the path held; nothing written', where);
+      return { pathTaken: true };
+    }
+    const mimeType = mimeForExtension(input.relativePath);
+    logger.debug('linkDocumentContent: the picture here has an album record; writing its bytes and keeping the record', where);
+    const written = await this.writeBlobLink({
+      ...where,
+      fileName: input.fileName,
+      folderId: input.folderId,
+      fileType: 'blob',
+      originalFileName: input.originalFileName ?? picture.originalFileName ?? input.fileName,
+      originalMimeType: input.originalMimeType ?? picture.originalMimeType ?? mimeType,
+      storedMimeType: mimeType,
+      sha256: input.contentSha256,
+      data: Buffer.from(input.content, 'utf-8'),
+      // The writer's text, exactly: it is read back as the document it edits.
+      normalizeImages: false,
+      ...(input.description !== undefined ? { description: input.description } : {}),
+      ...(input.lastModified !== undefined ? { lastModified: input.lastModified } : {}),
+    }, input.expectedMtime);
+    if ('mtimeConflict' in written) return written;
+    return { link: written.link, file: written.file, documentId: null, groupSiblings: written.groupSiblings };
   }
 
   /**

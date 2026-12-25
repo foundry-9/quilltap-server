@@ -32,6 +32,7 @@
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
+import { isPathLinked } from '@/lib/mount-index/vault-projection';
 import {
   listDatabaseFiles,
   readDatabaseDocument,
@@ -444,10 +445,18 @@ export async function createCharacterSubprompt(
     existing.add(s.id.toLowerCase());
     existing.add(subpromptFileId(s.path).toLowerCase());
   }
+  // The listing skips a file it cannot read as text, such as an upload kept
+  // whole as a blob; that file still holds its name (#960).
+  const isTaken = async (candidate: string): Promise<boolean> => {
+    if (existing.has(candidate.toLowerCase())) return true;
+    if (!(await isPathLinked(vaultId, subpromptPathForId(candidate)))) return false;
+    logger.debug('Subprompt name is held by a file the listing cannot read', { characterId, vaultId, subpromptId: candidate });
+    return true;
+  };
   const base = slugifySubpromptTitle(title);
   let id = base;
   let n = 2;
-  while (existing.has(id.toLowerCase())) {
+  while (await isTaken(id)) {
     id = `${base}-${n}`;
     n += 1;
   }

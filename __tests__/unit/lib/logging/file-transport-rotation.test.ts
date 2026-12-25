@@ -144,6 +144,98 @@ describe('file transport rotation', () => {
   });
 });
 
+// #943: the process exits in the same turn as its last log call, so whatever
+// is queued has to be on disk when the flush returns.
+describe('file transport synchronous flush', () => {
+  let root: string;
+  let consoleError: jest.SpyInstance;
+
+  const numbers = (file: string) => lines(file).map((l) => (JSON.parse(l) as LogData).context.n);
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-file-flush-'));
+    consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('writes every queued line once, in order, before the directory exists', async () => {
+    const dir = path.join(root, 'not', 'there', 'yet');
+    const mod = freshCopy<FileModule>('@/lib/logging/transports/file');
+    const transport = new mod.FileTransport(dir);
+    const queued = [0, 1, 2, 3].map((n) => transport.write(record(n, n === 2 ? 'error' : 'info')));
+
+    transport.flushSync();
+    expect(numbers(path.join(dir, 'combined.log'))).toEqual([0, 1, 2, 3]);
+    expect(numbers(path.join(dir, 'error.log'))).toEqual([2]);
+
+    // The queued steps still run if the process does not exit: no line twice.
+    await Promise.all(queued);
+    transport.flushSync();
+    await transport.write(record(4, 'info'));
+    expect(numbers(path.join(dir, 'combined.log'))).toEqual([0, 1, 2, 3, 4]);
+    expect(numbers(path.join(dir, 'error.log'))).toEqual([2]);
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['has landed', true, [0, 1, 2]],
+    ['has not landed', false, [0, 1, 2]],
+  ])('keeps the line whose append is under way when it %s', async (_name, landed, expected) => {
+    const dir = path.join(root, 'in-flight');
+    const mod = freshCopy<FileModule>('@/lib/logging/transports/file');
+    const transport = new mod.FileTransport(dir);
+    await transport.write(record(0, 'info'));
+
+    let finish!: () => void;
+    let begun!: () => void;
+    const started = new Promise<void>((resolve) => { begun = resolve; });
+    jest.spyOn(fs.promises, 'appendFile').mockImplementationOnce(async (file, data) => {
+      if (landed) fs.appendFileSync(file as string, data as string);
+      begun();
+      await new Promise<void>((resolve) => { finish = resolve; });
+    });
+    const queued = [transport.write(record(1, 'info')), transport.write(record(2, 'info'))];
+    await started;
+
+    transport.flushSync();
+    expect(numbers(path.join(dir, 'combined.log'))).toEqual(expected);
+
+    finish();
+    await Promise.all(queued);
+    await transport.write(record(3, 'info'));
+    expect(numbers(path.join(dir, 'combined.log'))).toEqual([...expected, 3]);
+  });
+
+  it('reports a directory it cannot write to, and does not throw', async () => {
+    const blocked = path.join(root, 'a-file');
+    fs.writeFileSync(blocked, '');
+    const mod = freshCopy<FileModule>('@/lib/logging/transports/file');
+    const transport = new mod.FileTransport(path.join(blocked, 'logs'));
+    const queued = transport.write(record(1, 'info'));
+
+    expect(() => transport.flushSync()).not.toThrow();
+    expect(consoleError).toHaveBeenCalledWith('Failed to flush combined.log:', expect.any(String));
+    await queued;
+  });
+
+  it('reaches a transport made through another copy of the module', async () => {
+    const dir = path.join(root, 'shared');
+    const routeCopy = freshCopy<FileModule>('@/lib/logging/transports/file');
+    const mainCopy = freshCopy<FileModule>('@/lib/logging/transports/file');
+    const queued = routeCopy.getFileTransport(dir).write(record(7, 'error'));
+
+    mainCopy.flushFileTransportsSync();
+
+    expect(numbers(path.join(dir, 'combined.log'))).toEqual([7]);
+    expect(numbers(path.join(dir, 'error.log'))).toEqual([7]);
+    await queued;
+  });
+});
+
 describe('logger transports in the job child', () => {
   const saved = { ...process.env };
   let root: string;

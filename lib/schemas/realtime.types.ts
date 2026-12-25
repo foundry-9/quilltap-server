@@ -144,6 +144,22 @@ export const RealtimeEventSchema = z.object({
 
 export type RealtimeEvent = z.infer<typeof RealtimeEventSchema>;
 
+/**
+ * The first server→client frame: the server has accepted this socket.
+ *
+ * The server can only refuse a socket after the WebSocket handshake (a locked
+ * instance, no session), so the browser's `open` event says nothing about
+ * acceptance. This frame does, and a refused socket never receives it.
+ */
+export const RealtimeReadySchema = z.object({
+  type: z.literal('ready'),
+});
+
+export type RealtimeReady = z.infer<typeof RealtimeReadySchema>;
+
+/** The ready frame as the server sends it. */
+export const REALTIME_READY_FRAME: RealtimeReady = { type: 'ready' };
+
 /** The only client→server message: a keepalive, answered with `pong`. */
 export const RealtimeClientMessageSchema = z.object({
   type: z.literal('ping'),

@@ -41,7 +41,7 @@ const TODAYS_DEFAULT_CHAT_SETTINGS = {
     visibilityDefault: 'owner_only',
     destructiveToolPolicy: 'opt_in_per_room',
   },
-  tokenDisplaySettings: { showPerMessageTokens: false, showPerMessageCost: false, showChatTotals: false, showSystemEvents: false },
+  tokenDisplaySettings: { showPerMessageTokens: false, showPerMessageCost: false, showChatTotals: false },
   contextCompressionSettings: {
     enabled: true,
     windowSize: 5,
@@ -173,6 +173,14 @@ describe('InstanceSettingsSchema', () => {
       const row = (LegacyChatSettingsRowSchema.shape as Record<string, unknown>)[field]
       expect({ field, same: own === row }).toEqual({ field, same: true })
     }
+  })
+})
+
+describe('a stored token display value from before 5.0.1', () => {
+  it('still parses, and loses the retired showSystemEvents switch', () => {
+    const stored = { showPerMessageTokens: true, showPerMessageCost: false, showChatTotals: true, showSystemEvents: true }
+    const parsed = InstanceSettingsSchema.shape.tokenDisplaySettings.parse(stored)
+    expect(parsed).toEqual({ showPerMessageTokens: true, showPerMessageCost: false, showChatTotals: true })
   })
 })
 

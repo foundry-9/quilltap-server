@@ -65,6 +65,7 @@ beforeEach(() => {
         id: CHARACTER_ID, name: 'Tess', characterDocumentMountPointId: MOUNT_POINT_ID,
       }),
     },
+    docMountFileLinks: { findByMountPointAndPath: jest.fn(async (_mp: string, p: string) => (vault.has(p) ? { relativePath: p } : null)) },
     docMountDocuments: {
       findManyByMountPointsInFolder: jest.fn(async (_ids: string[], folder: string) => docsIn(folder)),
     },

@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { standInForTheBrowser } from '../../editor/pin/lexical-driver';
 import type { RichEditor } from '../../editor/rich-editor';
 import { clearBody, pressKey, settle } from '../../testing/dom';
+import { jsonResponse } from '../../testing/query-harness';
 import { TerminalMode } from '../terminal/terminal-mode';
 import { ChatComposer } from './composer';
 import { SalonDialogs } from './salon-dialogs';
@@ -153,6 +154,35 @@ describe('the composer', () => {
     expect(sent()).toHaveLength(1);
     await finish();
     expect(button(element, 'Send as established fact').disabled).toBe(false);
+  });
+
+  // Issue 880: the line left without its picture, which joined the next one.
+  it('holds a send until the pasted picture has arrived, and sends them together', async () => {
+    let arrive!: (answer: Response) => void;
+    const server = new SalonServer([], {}, { [`POST /api/v1/chats/${CHAT_ID}/files`]: () => new Promise<Response>((answer) => (arrive = answer)) });
+    const { write, enter, element, editor, sent, until, session, toasts, finish } = await compose(server);
+    editor.imagePaste.emit(new File(['x'], 'map.png', { type: 'image/png' }));
+    await write('Is this the bridge?');
+    await until(() => expect(button(element, 'Attach file').disabled).toBe(true));
+    expect(button(element, 'Send message').disabled).toBe(true);
+    await enter();
+    expect(sent()).toEqual([]);
+    expect(toasts.info).toHaveBeenCalledWith('One moment — your attachment is still in transit. Send again once it arrives.');
+    expect(session.composer.text()).toBe('Is this the bridge?');
+    // The fact shortcut, refused, leaves the line armed as it does while the room is speaking.
+    await enter({ ctrlKey: true, shiftKey: true });
+    expect(sent()).toEqual([]);
+    expect(session.composer.factArmed()).toBe(true);
+    session.composer.factArmed.set(false);
+
+    arrive(jsonResponse({ file: { id: 'f-1', filename: 'map.png', filepath: 'files/map.png', mimeType: 'image/png', url: '/files/map.png' } }));
+    await until(() => expect(button(element, 'Send message').disabled).toBe(false));
+    expect(sent()).toEqual([]);
+    await enter();
+    await until(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].body).toMatchObject({ content: 'Is this the bridge?', linkIds: ['f-1'] });
+    expect(session.composer.attachedFiles()).toEqual([]);
+    await finish();
   });
 
   it('is shut in a chat with nobody in it', async () => {

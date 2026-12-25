@@ -81,6 +81,15 @@ function isCandidateName(fileName: string, name: string): boolean {
 }
 
 /**
+ * Whether any file is linked at a store path, whatever its content: a document,
+ * or an upload kept whole as a blob. A folder's document listing does not show
+ * a blob, so a writer picking a free item name asks here as well.
+ */
+export async function isPathLinked(mountPointId: string, relativePath: string): Promise<boolean> {
+  return !!(await getRepositories().docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath));
+}
+
+/**
  * Replace a vault folder's contents with a fresh projection of an array.
  * Files corresponding to items in `items` are written; any other files
  * currently in the folder are deleted, so the vault listing matches the
@@ -96,7 +105,9 @@ function isCandidateName(fileName: string, name: string): boolean {
  *
  * `opts.recursive` is off by default; the flat callers (prompts, scenarios)
  * see exactly the top-level behaviour they always have. `opts.ownsFile`
- * narrows the sweep and the writes to the files the caller owns.
+ * narrows the sweep and the writes to the files the caller owns. A file that
+ * is not a document (an upload kept as a blob) is never owned: it holds its
+ * name, and an item of that name gets a suffix.
  */
 export async function projectArrayIntoVaultFolder<T>(
   mountPointId: string,
@@ -200,12 +211,28 @@ export async function projectArrayIntoVaultFolder<T>(
       });
     }
   }
+  // The listing above holds documents only, so a name it does not know is
+  // looked up in the store before it is handed out: an upload kept as a blob
+  // may be there, and a write would replace it (#960).
+  const documentPaths = new Set(existing.map((d) => foldStorePath(d.relativePath)));
+  const heldByNonDocument = async (name: string): Promise<boolean> => {
+    const relativePath = `${folder}/${name}`;
+    if (documentPaths.has(foldStorePath(relativePath))) return false;
+    if (!(await isPathLinked(mountPointId, relativePath))) return false;
+    logger.debug('Vault projection leaving a file that is not a document alone', {
+      characterId,
+      mountPointId,
+      relativePath,
+    });
+    return true;
+  };
   for (let idx = 0; idx < mappedItems.length; idx++) {
     if (assigned[idx] !== null) continue;
     const fileName = mappedItems[idx].fileName;
     let candidate = fileName;
     let n = 1;
-    while (seen.has(foldStorePath(candidate))) {
+    while (seen.has(foldStorePath(candidate)) || (await heldByNonDocument(candidate))) {
+      seen.add(foldStorePath(candidate));
       candidate = suffixedName(fileName, n);
       n++;
     }

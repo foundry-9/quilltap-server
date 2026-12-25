@@ -4,6 +4,7 @@ import { clearBody, pressKey } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
 import { ConvertStoreDialog } from './convert-store-dialog';
 import { CreateStoreDialog } from './create-store-dialog';
+import { DeconvertStoreDialog } from './deconvert-store-dialog';
 import { DirectoryPicker } from './directory-picker';
 import { EditStoreDialog } from './edit-store-dialog';
 import { button, buttons, dialog, field, mountScriptorium, store, text, type } from './spec-harness';
@@ -122,6 +123,37 @@ describe('qt-convert-store-dialog', () => {
   it('sets the path off from the words with a space on each side (#853)', async () => {
     await mountScriptorium(ConvertStoreDialog, { inputs: { store: store({ basePath: '/papers/field-notes' }) } });
     expect(dialog()!.textContent).toContain('will be read from /papers/field-notes and stored inside');
+  });
+});
+
+describe('qt-deconvert-store-dialog', () => {
+  async function show() {
+    const bed = await mountScriptorium(DeconvertStoreDialog, { inputs: { store: store({ mountType: 'database', basePath: '' }) } });
+    const sent: string[] = [];
+    bed.fixture.componentInstance.confirmed.subscribe((target) => sent.push(target));
+    return { ...bed, sent };
+  }
+
+  it.each(['/x', 'C:\\Users\\me\\Export', 'c:/Export', '\\\\nas\\share\\Export'])(
+    'takes the absolute path %s, trimmed (#888)',
+    async (target) => {
+      const { sent, until } = await show();
+      expect(button('Deconvert').disabled).toBe(true);
+      type(path(), ` ${target} `);
+      await until(() => expect(button('Deconvert').disabled).toBe(false));
+      button('Deconvert').click();
+      expect(sent).toEqual([target]);
+    },
+  );
+
+  it.each(['Export', './Export', 'C:Export', 'C:', 'papers/Export', 'papers\\Export'])('does not take %s (#888)', async (target) => {
+    const { sent, until } = await show();
+    type(path(), '/x');
+    await until(() => expect(button('Deconvert').disabled).toBe(false));
+    type(path(), target);
+    await until(() => expect(button('Deconvert').disabled).toBe(true));
+    document.querySelector('form')!.requestSubmit();
+    expect(sent).toEqual([]);
   });
 });
 

@@ -10,7 +10,7 @@ import { ApiFetchError, apiErrorMessage } from '@/lib/query/fetcher'
 
 /** Said when a save or an operation finds the draft changed under it. */
 export const CHANGED_ELSEWHERE =
-  'This draft was changed elsewhere in the meantime — in Document Mode, perhaps, or by a character with a pen. The newer version is now before you; your last change was set aside.'
+  'This draft was changed elsewhere in the meantime — in Document Mode, perhaps, or by a character with a pen. The newer version is now before you; whatever had not been saved was set aside.'
 
 /** What an operation answered when it did not succeed. */
 export interface OperationFailure {

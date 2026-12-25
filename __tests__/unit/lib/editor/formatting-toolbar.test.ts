@@ -21,12 +21,16 @@ import {
   toggleEditorCode,
   toolbarDelimiters,
 } from '@/lib/editor/formatting-toolbar'
-import { registerFormattingCommands } from '@/lib/editor/lexical/plugins/formatting-commands'
+import { APPLY_DELIMITER_COMMAND, registerFormattingCommands } from '@/lib/editor/lexical/plugins/formatting-commands'
+import { setEditorMarkdown } from '@/lib/editor/lexical/plugins/markdown-bridge'
+import { DOC_REFERENCE_DATA_TRANSFORMER } from '@/lib/editor/lexical/doc-reference'
+import { composerTransformers } from '@/lib/editor/lexical/markdown-bridge'
 import type { TemplateDelimiter } from '@/lib/schemas/template.types'
 
-import { $getRoot, $isTextNode, $setSelection, type ElementNode } from 'lexical'
+import { $isListItemNode, $isListNode, type ListItemNode } from '@lexical/list'
+import { $getRoot, $isTextNode, $setSelection, type ElementNode, type LexicalNode } from 'lexical'
 
-import { mountPluginEditor, seedParagraph, seedCodeBlock, flush, type PluginHarness } from '../../../helpers/lexical-plugin-harness'
+import { mountPluginEditor, seedParagraph, seedCodeBlock, readCaretOffset, flush, type PluginHarness } from '../../../helpers/lexical-plugin-harness'
 
 const state = (value: string, start: number, end = start) => ({ value, start, end })
 
@@ -250,6 +254,75 @@ describe('rich editor buttons', () => {
     expect(blocks()).toEqual(['code word'])
     run(() => toggleEditorCode(harness.editor))
     expect(blocks()).toEqual(['paragraph word'])
+  })
+
+  describe("a template's prefix buttons", () => {
+    const note: TemplateDelimiter = { kind: 'linePrefix', name: 'Note', buttonName: 'N', marker: '// ', style: 's' }
+    const who: TemplateDelimiter = { kind: 'tagPrefix', name: 'Who', buttonName: 'W', open: '[', close: ']', style: 's' }
+    const press = (delimiter: TemplateDelimiter) =>
+      run(() => harness.editor.dispatchCommand(APPLY_DELIMITER_COMMAND, delimiter))
+
+    /** Every item with words of its own (not the wrapper round a sub-list), in order. */
+    const $items = (node: LexicalNode = $getRoot()): ListItemNode[] => {
+      const children = 'getChildren' in node ? (node as ElementNode).getChildren() : []
+      const own = $isListItemNode(node) && !children.some($isListNode) ? [node] : []
+      return [...own, ...children.flatMap((child) => $items(child))]
+    }
+    const items = () =>
+      harness.editor.getEditorState().read(() => $items().map((item) => `${item.getIndent()} ${item.getTextContent()}`))
+
+    /** Load a list and put the caret at the end of its `index`th item. */
+    const seedList = (markdown: string, index: number) => {
+      setEditorMarkdown(harness.editor, markdown, composerTransformers(DOC_REFERENCE_DATA_TRANSFORMER))
+      flush(harness.editor)
+      harness.editor.update(() => { $items()[index].selectEnd() }, { discrete: true })
+    }
+
+    it("a line prefix marks the caret's list item only, and a second press takes it off", () => {
+      seedList('- one\n- two\n- three', 1)
+      press(note)
+      expect(items()).toEqual(['0 one', '0 // two', '0 three'])
+      expect(blocks()).toHaveLength(1)
+      press(note)
+      expect(items()).toEqual(['0 one', '0 two', '0 three'])
+    })
+
+    it("a tag prefix opens the caret's list item only, with the caret inside the tag", () => {
+      seedList('1. one\n2. two\n3. three', 1)
+      press(who)
+      expect(items()).toEqual(['0 one', '0 []two', '0 three'])
+      expect(blocks()).toHaveLength(1)
+      expect(readCaretOffset(harness.editor)).toBe(1)
+    })
+
+    it.each([
+      [note, '// '],
+      [who, '[]'],
+    ])('reaches a nested item without touching its parent, and the parent without its sub-list', (delimiter, prefix) => {
+      const nested = '- one\n    - inner\n- two'
+      seedList(nested, 1)
+      press(delimiter)
+      expect(items()).toEqual(['0 one', `1 ${prefix}inner`, '0 two'])
+      seedList(nested, 0)
+      press(delimiter)
+      expect(items()).toEqual([`0 ${prefix}one`, '1 inner', '0 two'])
+    })
+
+    it('marks an empty item', () => {
+      seedList('- one\n- two', 1)
+      harness.editor.update(() => { $items()[1].clear().select() }, { discrete: true })
+      press(who)
+      expect(items()).toEqual(['0 one', '0 []'])
+    })
+
+    it('still marks a paragraph, and leaves a code block alone', () => {
+      seedParagraph(harness.editor, 'word')
+      press(note)
+      expect(blocks()).toEqual(['paragraph // word'])
+      seedCodeBlock(harness.editor, 'x = 1')
+      press(note)
+      expect(blocks()).toEqual(['code x = 1'])
+    })
   })
 
   it('reports whether the caret is in a code block, until unregistered', () => {

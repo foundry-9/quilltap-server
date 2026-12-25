@@ -78,7 +78,7 @@ A change made in the window shows in the card at once.
 
 Delete a file from its **⋮** menu, or tick several with **Select** and delete them together. Quilltap asks you to confirm first. If the file is in use somewhere else, for example as a character's portrait or as an attachment on a chat message, Quilltap asks a second time and lists those uses. If you confirm, the file is removed from each of them, and a message that carried it gets a note saying its attachment was deleted.
 
-Deletion is permanent. Quilltap has no trash to recover from. Deleting a folder deletes everything in it.
+Deletion is permanent. Quilltap has no trash to recover from. Deleting a folder deletes everything in it. If any file in the folder is in use, Quilltap lists the uses and asks a second time before it deletes anything.
 
 ## How Characters Use Project Files
 

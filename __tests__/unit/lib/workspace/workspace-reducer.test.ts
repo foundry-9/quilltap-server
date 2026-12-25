@@ -139,6 +139,24 @@ describe('OPEN_TAB', () => {
     expect(reduce(file, open('ignored', 'custom-tools', { payload: { mountPointId: 'm', path: 'p' } })).tabs.f).toBe(file.tabs.f)
   })
 
+  it.each([
+    ['prospero', { projectId: 'p-1' }],
+    ['scriptorium', { storeId: 's-1' }],
+    ['aurora', { groupId: 'g-1' }],
+  ] as const)('gives an open %s tab a second request for the same entry (#891)', (kind, payload) => {
+    const first = reduce(createInitialState('home'), open('a', kind, { payload }))
+    const second = reduce(first, open('ignored', kind, { payload: { ...payload } }))
+    // A new tab object, so the view answers the link again; the same tab otherwise.
+    expect(second.tabs.a).not.toBe(first.tabs.a)
+    expect(second.tabs.a).toEqual(first.tabs.a)
+    expect(second.panes.left.order).toEqual(['home', 'a'])
+
+    // Naming no entry asks for nothing: the tab only comes forward.
+    expect(reduce(second, open('ignored', kind)).tabs.a).toBe(second.tabs.a)
+    const list = reduce(createInitialState('home'), open('b', kind, { payload: {} }))
+    expect(reduce(list, open('ignored', kind, { payload: {} })).tabs.b).toBe(list.tabs.b)
+  })
+
   it('opening explicitly into the right pane creates the split', () => {
     const s = reduce(createInitialState('home'), open('a', 'aurora', { pane: 'right' }))
     expect(s.panes.right).not.toBeNull()

@@ -36,6 +36,7 @@ import {
   type ConcurrentStream,
   type RaisedHandStatus,
   type StorytellerStreamEvent,
+  type TurnFailure,
 } from './stream-helpers'
 
 /** Where the reader writes the stream's shared state — the hook's setters. */
@@ -79,7 +80,7 @@ export interface TurnStreamCallbacks {
   onIntermediateDone?: (fullContent: string, frame: DoneFrame) => void | Promise<void>
   onTurnStart?: (event: { participantId: string; characterName: string; chainDepth: number }) => void
   onTurnComplete?: (event: { participantId: string; messageId: string; chainDepth: number }) => void | Promise<void>
-  onChainComplete?: (event: { reason: string; nextSpeakerId: string | null; chainDepth: number; paused: boolean; heldUserTurn: boolean }) => void | Promise<void>
+  onChainComplete?: (event: { reason: string; nextSpeakerId: string | null; chainDepth: number; paused: boolean; heldUserTurn: boolean; failure?: TurnFailure }) => void | Promise<void>
 }
 
 export type TurnStreamHandlers = TurnStreamSinks & TurnStreamCallbacks
@@ -343,6 +344,7 @@ export async function readTurnStreamWith(
           chainDepth: frame.chainDepth,
           paused: frame.paused === true,
           heldUserTurn: frame.heldUserTurn === true,
+          failure: frame.failure,
         })
         return
 

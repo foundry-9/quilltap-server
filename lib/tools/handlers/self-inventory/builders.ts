@@ -23,7 +23,7 @@ import {
 import { resolveStandingInstructionsSection } from '@/lib/chat/context/standing-instructions';
 import { resolveStandingFactsSection } from '@/lib/chat/context/standing-facts';
 import { resolveConnectionProfile } from '@/lib/chat/connection-resolver';
-import { getModelContextLimit, resolveContextWindow } from '@/lib/llm/model-context-data';
+import { resolveContextWindow } from '@/lib/llm/model-context-data';
 import { isParticipantPresent } from '@/lib/schemas/chat.types';
 import type { Character, ChatParticipantBase } from '@/lib/schemas/types';
 import type { LoadedMemoriesContext } from '@/lib/chat/tool-executor';
@@ -697,8 +697,22 @@ export async function buildLastTurnSection(
 
     let contextWindow: number | null = null;
     try {
-      contextWindow = getModelContextLimit(provider, modelName);
+      // The window the turn was planned against is the profile's: its Max
+      // Context, or the one its local server gave (#993). A profile since moved
+      // to another model says nothing about the logged one.
+      const profile = lastLog.connectionProfileId
+        ? await repos.connections.findById(lastLog.connectionProfileId)
+        : null;
+      const sameModel = profile?.provider === provider && profile.modelName === modelName;
+      contextWindow = resolveContextWindow(provider, modelName, sameModel ? profile : null);
+      logger.debug('Self-inventory last turn window', { provider, modelName, contextWindow, fromProfile: sameModel });
     } catch (err) {
+      logger.warn('Self-inventory could not work out the last turn\'s context window', {
+        chatId: context.chatId,
+        provider,
+        modelName,
+        error: getErrorMessage(err),
+      });
     }
 
     const utilizationPercent =

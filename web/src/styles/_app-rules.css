@@ -1,6 +1,7 @@
 /*
  * The app's own rules that are not qt-* classes: the toast's entry animation,
- * the named highlights and the narrow-viewport overflow guard.
+ * the named highlights, the narrow-viewport overflow guard and the colour-mode
+ * switch.
  *
  * web/src/styles.css imports this file after the qt-* layer.
  */
@@ -28,6 +29,21 @@
   .app-toast {
     animation: none !important;
   }
+}
+
+/*
+ * No transitions while the colour mode changes
+ *
+ * `applyThemeToDom` (lib/ui/theme/theme-client.ts) puts the attribute on
+ * <html> for the moment it takes to compute the new colours. `color` is
+ * inherited, so nested elements that each transition it add their delays
+ * together and the text trails the backgrounds. Animations are left alone.
+ */
+[data-qt-theme-switching],
+[data-qt-theme-switching] *,
+[data-qt-theme-switching] *::before,
+[data-qt-theme-switching] *::after {
+  transition: none !important;
 }
 
 /*

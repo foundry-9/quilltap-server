@@ -64,6 +64,7 @@ jest.mock('@/lib/repositories/factory', () => ({
 import {
   getPluginCapabilityErrors,
   initializePlugins,
+  loadPluginRouteHandler,
   reloadPlugins,
   resetPluginSystem,
   setPluginReloadListener,
@@ -387,6 +388,95 @@ describe('the plugin loader (§5.5)', () => {
 
     expect(loadsOf('qtap-plugin-curl')).toHaveLength(2);
     expect(toolRegistry.getPluginNames()).toEqual(['curl']);
+  });
+});
+
+describe('which loads drop the plugin folder from the require cache (#951)', () => {
+  /** Whether each load of a file of the plugin asked for the whole folder, in order. */
+  function folderClears(name: string): Array<{ file: string; clears: boolean }> {
+    const dir = pluginDir(name);
+    return jest
+      .mocked(loadPluginModuleFile)
+      .mock.calls.filter(([modulePath]) => modulePath.startsWith(dir + path.sep))
+      .map(([modulePath, options]) => {
+        if (options.pluginDir !== undefined) expect(options).toMatchObject({ fresh: true, pluginDir: dir });
+        return { file: path.basename(modulePath), clears: options.pluginDir !== undefined };
+      });
+  }
+
+  /** Serve the plugin's route handler, as a request would after the last load. */
+  function serveHandler(name: string): unknown {
+    const handlerPath = path.join(pluginDir(name), 'handler.js');
+    fs.writeFileSync(handlerPath, 'module.exports = {};');
+    const plugin = scanResult().plugins.find((p) => p.manifest.name === name);
+    return loadPluginRouteHandler(plugin as LoadedPlugin, handlerPath);
+  }
+
+  function routesOnly(source: PluginSource, version = '1.0.0'): Fixture {
+    return { name: 'qtap-plugin-routes', source, capabilities: ['API_ROUTES'], version, body: 'module.exports = {};' };
+  }
+
+  it.each(['npm', 'linked'] as const)('the main file of a plugin (%s) does, and its handler then shares its modules', async (source) => {
+    install(tool('qtap-plugin-curl', source, 'curl'));
+    await initializePlugins();
+    serveHandler('qtap-plugin-curl');
+
+    install(tool('qtap-plugin-curl', source, 'curl', '1.1.0'));
+    await reloadPlugins();
+    serveHandler('qtap-plugin-curl');
+
+    expect(folderClears('qtap-plugin-curl')).toEqual([
+      { file: 'index.js', clears: true },
+      { file: 'handler.js', clears: false },
+      { file: 'index.js', clears: true },
+      { file: 'handler.js', clears: false },
+    ]);
+  });
+
+  it('the first handler of a plugin with routes only does, at each version and after a rollback', async () => {
+    for (const version of ['1.0.0', '1.1.0', '1.0.0']) {
+      install(routesOnly('npm', version));
+      await reloadPlugins();
+      serveHandler('qtap-plugin-routes');
+    }
+
+    expect(folderClears('qtap-plugin-routes')).toEqual(Array(3).fill({ file: 'handler.js', clears: true }));
+  });
+
+  it('the first handler of a development plugin with routes only does after every reload', async () => {
+    install(routesOnly('linked'));
+    await initializePlugins();
+    serveHandler('qtap-plugin-routes');
+    await reloadPlugins();
+    serveHandler('qtap-plugin-routes');
+
+    expect(folderClears('qtap-plugin-routes')).toEqual(Array(2).fill({ file: 'handler.js', clears: true }));
+  });
+
+  it('a main file that loads after its handler makes the handler load again, to share its modules', async () => {
+    install({ ...tool('qtap-plugin-curl', 'npm', 'curl'), body: `throw new Error('not yet');` });
+    await initializePlugins();
+    serveHandler('qtap-plugin-curl');
+    await reloadPlugins();
+    serveHandler('qtap-plugin-curl');
+
+    expect(folderClears('qtap-plugin-curl')).toEqual([
+      { file: 'index.js', clears: true },
+      { file: 'handler.js', clears: false },
+      { file: 'index.js', clears: true },
+      { file: 'handler.js', clears: false },
+    ]);
+  });
+
+  it('a bundled plugin never does', async () => {
+    install(tool('qtap-plugin-bundled', 'included', 'bundled_tool'));
+    await initializePlugins();
+    serveHandler('qtap-plugin-bundled');
+
+    expect(folderClears('qtap-plugin-bundled')).toEqual([
+      { file: 'index.js', clears: false },
+      { file: 'handler.js', clears: false },
+    ]);
   });
 });
 

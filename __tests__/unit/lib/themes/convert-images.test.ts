@@ -96,3 +96,45 @@ it('leaves an animated GIF alone and reports it', async () => {
   expect(result.converted['textures/spin.gif']).toBeUndefined();
   expect((await fs.readFile(path.join(dir, 'textures/spin.gif'))).equals(animated)).toBe(true);
 });
+
+describe('a photo that relies on its EXIF orientation', () => {
+  // Stored 16×8, left half red and right half blue, with orientation 6 (turn a
+  // quarter clockwise to view): upright it is 8×16, red above blue.
+  const turned = () => {
+    const raw = Buffer.alloc(16 * 8 * 3);
+    for (let i = 0; i < 16 * 8; i++) raw[i * 3 + (i % 16 < 8 ? 0 : 2)] = 255;
+    return sharp(raw, { raw: { width: 16, height: 8, channels: 3 } }).withMetadata({ orientation: 6 });
+  };
+
+  const expectUpright = async (rel: string) => {
+    const webp = await fs.readFile(path.join(dir, rel));
+    const meta = await sharp(webp).metadata();
+    expect(meta).toMatchObject({ format: 'webp', width: 8, height: 16 });
+    expect(meta.orientation ?? 1).toBe(1);
+    const { data, info } = await sharp(webp).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const [topRed, , topBlue] = data.subarray(0, 3);
+    const [bottomRed, , bottomBlue] = data.subarray(info.width * (info.height - 1) * info.channels);
+    expect(topRed).toBeGreaterThan(topBlue);
+    expect(bottomBlue).toBeGreaterThan(bottomRed);
+  };
+
+  it('is turned upright when it becomes a WebP', async () => {
+    const jpeg = await turned().jpeg().toBuffer();
+    expect(await sharp(jpeg).metadata()).toMatchObject({ width: 16, height: 8, orientation: 6 });
+    await fs.writeFile(path.join(dir, 'textures/photo.jpg'), jpeg);
+
+    const result = await convertThemeImages(dir);
+    expect(result.converted['textures/photo.jpg']).toBe('textures/photo.webp');
+    await expectUpright('textures/photo.webp');
+  });
+
+  it('is turned upright when a lossless WebP is re-encoded in place', async () => {
+    const lossless = await turned().webp({ lossless: true }).toBuffer();
+    expect(await sharp(lossless).metadata()).toMatchObject({ width: 16, height: 8, orientation: 6 });
+    await fs.writeFile(path.join(dir, 'textures/turned.webp'), lossless);
+
+    const result = await convertThemeImages(dir);
+    expect(result.reencoded).toContain('textures/turned.webp');
+    await expectUpright('textures/turned.webp');
+  });
+});

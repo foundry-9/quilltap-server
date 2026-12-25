@@ -5,6 +5,12 @@ import type { DocumentStore } from '@/lib/library/document-stores';
 import { Modal, ModalTitle } from '../../ui/modal';
 import { DirectoryPicker } from './directory-picker';
 
+/**
+ * A path either kind of server could call absolute: `/x`, `C:\x`, `C:/x`, `\\nas\x`. The page can't tell which
+ * system the server runs on, so this only holds back a relative path; `validateDeconvertTarget` has the last word.
+ */
+const ABSOLUTE_PATH = /^(?:[A-Za-z]:)?[\\/]/;
+
 /** Asks which folder a database-backed store is written out to. Mount it with `@if` for the store being written out. */
 @Component({
   selector: 'qt-deconvert-store-dialog',
@@ -63,7 +69,7 @@ export class DeconvertStoreDialog {
   readonly closed = output<void>();
 
   protected readonly targetPath = signal('');
-  protected readonly canSubmit = computed(() => this.targetPath().trim().startsWith('/'));
+  protected readonly canSubmit = computed(() => ABSOLUTE_PATH.test(this.targetPath().trim()));
 
   protected submit(event: Event): void {
     event.preventDefault();

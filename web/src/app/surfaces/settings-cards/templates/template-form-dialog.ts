@@ -4,6 +4,7 @@ import { EMPTY_DELIMITER, INITIAL_FORM_DATA, STYLE_OPTIONS, withDelimiterField, 
 import { type DelimiterAddOns } from '@/lib/schemas/template.types';
 import { PROMPT_FIELD_HINTS } from '@/lib/ui/prompt-fields/field-hints';
 
+import { jsonEqual } from '../../../data/draft';
 import { MarkdownField } from '../../../ui/markdown-field';
 import { Modal, ModalTitle } from '../../../ui/modal';
 import { PromptFieldLabel } from '../../../ui/prompt-field-label';
@@ -15,7 +16,8 @@ import { DelimiterEditor } from './delimiter-editor';
 /**
  * The roleplay template editor: its words for the model, how narration is
  * marked, how unmarked text looks, and the delimiters behind the composer's
- * buttons. The card saves; this holds the form, made afresh each time it opens.
+ * buttons. The card saves; this holds the form, made afresh each time it opens,
+ * and guards what was changed in it (#516).
  */
 @Component({
   selector: 'qt-template-form-dialog',
@@ -23,15 +25,13 @@ import { DelimiterEditor } from './delimiter-editor';
   imports: [AddOnsEditor, CONTROLLED, DelimiterEditor, MarkdownField, Modal, ModalTitle, PromptFieldLabel],
   host: { class: 'block' },
   template: `
-    <!-- This form is guarded only against the backdrop: Escape closes it unasked, so nothing here is "dirty". -->
     <qt-modal
       maxWidth="2xl"
       dialogClass="w-full mx-4"
       bodyClass="flex-1 overflow-y-auto"
       [headerless]="true"
       [busy]="saving()"
-      [dirty]="false"
-      [closeOnClickOutside]="false"
+      [dirty]="dirty()"
       (closed)="closed.emit()"
     >
       <div class="p-6">
@@ -279,6 +279,7 @@ export class TemplateFormDialog {
   ] as const;
 
   protected readonly form = linkedSignal(() => this.opening());
+  protected readonly dirty = computed(() => !jsonEqual(this.form(), this.opening()));
   /** There is something to draft formatting instructions from. */
   protected readonly hasMarks = computed(() => {
     const form = this.form();

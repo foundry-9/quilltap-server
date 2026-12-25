@@ -124,6 +124,7 @@ export class ItemFolderRow {
 
   protected readonly renaming = signal(false);
   protected readonly name = signal('');
+  private submitting = false;
   protected readonly count = computed(() => pluralize(this.row().itemCount, this.countNoun()));
   protected readonly menuLabel = computed(() => `Folder actions for ${this.row().name}`);
   protected readonly tileTrigger = computed<MenuTrigger>(() => ({
@@ -156,14 +157,19 @@ export class ItemFolderRow {
   }
 
   protected async submit(): Promise<void> {
-    // Taking the box away blurs it: without this, a finished rename would be
-    // sent again.
-    if (!this.renaming()) return;
+    // Enter and blur both submit. The box can lose focus while the answer is
+    // pending, and taking it away blurs it: either would send the rename again.
+    if (!this.renaming() || this.submitting) return;
     const next = this.name().trim();
     if (!next || next === this.row().name) {
       this.renaming.set(false);
       return;
     }
-    if (await this.rename()(next)) this.renaming.set(false);
+    this.submitting = true;
+    try {
+      if (await this.rename()(next)) this.renaming.set(false);
+    } finally {
+      this.submitting = false;
+    }
   }
 }

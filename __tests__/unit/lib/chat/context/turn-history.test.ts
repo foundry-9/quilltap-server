@@ -8,10 +8,14 @@ jest.mock('@/lib/logger', () => {
   return { logger }
 })
 
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { historyCutFor, type MessageWithParticipant } from '@/lib/chat/context/message-attribution'
 import {
   buildLeadingSystemBlocks,
   historyContextMessages,
   packTurnHistory,
+  seatHistory,
   turnHistoryRows,
   type HistoryCast,
 } from '@/lib/chat/context/turn-history'
@@ -91,6 +95,57 @@ describe('turnHistoryRows', () => {
   it('drops rows the running summary absorbed', () => {
     expect(turnHistoryRows({ ...base, cast, summaryAnchorIds: ['m1', 'm2'] }).map(m => m.id))
       .toEqual(['m3', 'm4', 'm5', 'm6'])
+  })
+})
+
+// #959: the help said an absent character sees a different history. Only the
+// history cut and whispers narrow what a seat reads; presence does not.
+describe('seatHistory and absence', () => {
+  const at = (minute: number) => `2026-10-01T12:${String(minute).padStart(2, '0')}:00.000Z`
+  const line = (id: string, minute: number, extra: Partial<MessageWithParticipant> = {}): MessageWithParticipant => ({
+    id,
+    role: 'USER',
+    content: `line ${id}`,
+    participantId: charlieSeat.id,
+    createdAt: at(minute),
+    ...extra,
+  })
+  const hostRow = (id: string, minute: number, toStatus: 'absent' | 'active') =>
+    line(id, minute, { participantId: null, hostEvent: { participantId: fridaySeat.id, toStatus } })
+
+  const messagesWithParticipants = [
+    line('before-joining', 0),
+    line('present', 11),
+    hostRow('goes-absent', 12, 'absent'),
+    line('said-while-away', 13),
+    line('whisper-to-another', 14, { targetParticipantIds: ['p-somebody-else'] }),
+    line('whisper-to-her', 15, { targetParticipantIds: [fridaySeat.id] }),
+    hostRow('comes-back', 16, 'active'),
+    line('after', 17),
+  ]
+  const readBy = (hasHistoryAccess: boolean) => {
+    const respondingParticipant = { ...fridaySeat, hasHistoryAccess, createdAt: at(10) }
+    return seatHistory({
+      ...cast,
+      respondingParticipant,
+      messagesWithParticipants,
+      historyCut: historyCutFor(respondingParticipant, messagesWithParticipants),
+    }).map(m => m.id)
+  }
+  const sinceJoining = ['present', 'goes-absent', 'said-while-away', 'whisper-to-her', 'comes-back', 'after']
+
+  it('gives a returning character what was said while it was absent, but not whispers to others', () => {
+    expect(readBy(true)).toEqual(['before-joining', ...sinceJoining])
+  })
+
+  it('keeps the history cut at the joining, not at the return from absence', () => {
+    expect(readBy(false)).toEqual(sinceJoining)
+  })
+
+  it('is what the help pages say', () => {
+    const help = (page: string) => readFileSync(join(process.cwd(), 'help', page), 'utf8')
+    expect(help('chat-settings-ai-services.md')).toContain('Setting a character to **Absent** does not change what they can read.')
+    expect(help('chat-participants.md')).toContain('Being absent does not hide the conversation from them')
   })
 })
 

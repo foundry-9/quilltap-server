@@ -93,6 +93,16 @@ interface JobScope {
   inventoryRemovals: Array<{ seq: number; chatId: string; characterId: string; itemId: string }>;
   inventorySeq: number;
   /**
+   * Read-your-writes overlay for persistent state (#967), keyed
+   * `repoKey:rowId` for chats, projects and groups. State is written whole, so
+   * each buffered `update(id, { state })` records the object it leaves behind
+   * and `findById` answers with it — otherwise two custom tools (or two
+   * `state` calls) in one job both start from the snapshot and the parent's
+   * replay keeps only the last. General state is a document, which the
+   * document overlay answers.
+   */
+  bufferedState: Map<string, Record<string, unknown>>;
+  /**
    * Read-your-writes overlay for database-backed documents, keyed
    * `mountPointId` + lower-cased path. A buffered
    * `docMountFileLinks.linkDocumentContent` records the content it writes and
@@ -200,6 +210,7 @@ export function runWithJobScope<T>(jobId: string, fn: () => Promise<T>, jobType?
     equippedInventory: new Map(),
     inventoryRemovals: [],
     inventorySeq: 0,
+    bufferedState: new Map(),
     documents: new Map(),
     removedDocLinkIds: new Map(),
     documentSeq: 0,
@@ -643,6 +654,43 @@ function applyInventoryOverlay(scope: JobScope, method: string, args: unknown[],
     return { ...row, equippedInventory: overlayEquippedInventory(scope, row.id, row.equippedInventory) };
   }
   return result;
+}
+
+// ============================================================================
+// Persistent-state read-your-writes overlay (#967)
+// ============================================================================
+
+/** The repositories whose rows carry a `state` object that is replaced whole. */
+const STATE_REPOS: ReadonlySet<string> = new Set(['chats', 'projects', 'groups']);
+
+/**
+ * Record the state a buffered `update` leaves on a chat, project or group (see
+ * {@link JobScope.bufferedState}). Cloned here and again on the way out: the
+ * callers change nested values in place, and the buffered write must keep what
+ * it was given.
+ */
+function recordBufferedStateWrite(scope: JobScope, repoKey: string, method: string, args: unknown[]): void {
+  if (method !== 'update' || !STATE_REPOS.has(repoKey)) return;
+  const [id, patch] = args;
+  if (typeof id !== 'string' || !patch || typeof patch !== 'object') return;
+  const state = (patch as { state?: unknown }).state;
+  if (!state || typeof state !== 'object' || Array.isArray(state)) return;
+  const key = `${repoKey}:${id}`;
+  scope.bufferedState.set(key, structuredClone(state) as Record<string, unknown>);
+  log.debug('Recorded buffered state write for in-job reads', { jobId: scope.jobId, key });
+}
+
+/** Whether a read of `repoKey.method` answers through the state overlay. */
+function hasStateOverlay(scope: JobScope | undefined, repoKey: string, method: string): scope is JobScope {
+  return !!scope && method === 'findById' && STATE_REPOS.has(repoKey) && scope.bufferedState.size > 0;
+}
+
+/** Patch a chat, project or group row with the state this job already wrote to it. */
+function applyStateOverlay(scope: JobScope, repoKey: string, result: unknown): unknown {
+  if (!result || typeof result !== 'object') return result;
+  const row = result as { id?: unknown };
+  const state = typeof row.id === 'string' ? scope.bufferedState.get(`${repoKey}:${row.id}`) : undefined;
+  return state ? { ...row, state: structuredClone(state) } : result;
 }
 
 // ============================================================================
@@ -1538,7 +1586,14 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
               }
             }
           }
-          const answered = (real as (...a: unknown[]) => unknown).apply(target, args);
+          let answered = (real as (...a: unknown[]) => unknown).apply(target, args);
+          // #967: a chat, project or group read sees the state this job wrote.
+          // Chained, not returned: the inventory overlay below may patch the
+          // same chat row.
+          if (hasStateOverlay(scope, repoKey, key)
+            && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
+            answered = (answered as Promise<unknown>).then((res) => applyStateOverlay(scope, repoKey, res));
+          }
           // #647: a deduped enqueue sees the jobs this job already enqueued.
           if (repoKey === 'backgroundJobs' && key === 'findAbsorbers' && scope && scope.createdJobs.length > 0
             && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
@@ -1575,6 +1630,7 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
           const scope = jobScopeStore.getStore();
           if (scope) recordBufferedOutfitWrite(scope, `${repoKey}.${key}`, args);
           if (scope && repoKey === 'chats') recordBufferedInventoryWrite(scope, `${repoKey}.${key}`, args);
+          if (scope) recordBufferedStateWrite(scope, repoKey, key, args);
           if (scope && repoKey === 'docMountFileLinks') recordBufferedDocumentWrite(scope, `${repoKey}.${key}`, args);
           if (scope && repoKey === 'memories') recordBufferedMemoryWrite(scope, key, args, result);
           if (scope && repoKey === 'backgroundJobs' && key === 'create') recordBufferedJobCreate(scope, result);

@@ -8,6 +8,7 @@ import {
   INITIAL_WIZARD_STATE,
   canLeaveStep,
   preloadedWizardState,
+  providersWithoutProfile,
   stackSaveInput,
   type WizardState,
 } from '@/lib/ui/first-run/wizard-state'
@@ -129,6 +130,64 @@ describe('canLeaveStep', () => {
     expect(canLeaveStep(at({ currentStep: 'models', chatConfig: { provider: 'KEYED', model: 'large' } }))).toBe(true)
     expect(canLeaveStep(at({ currentStep: 'embedding' }))).toBe(true)
     expect(canLeaveStep(at({ currentStep: 'image' }))).toBe(true)
+  })
+})
+
+describe('providersWithoutProfile (#991)', () => {
+  const entry = (validated = true) => ({ label: '', key: '', validated, apiKeyId: 'k' })
+  const names = (state: Partial<WizardState>) =>
+    providersWithoutProfile(
+      at({
+        availableProviders: [provider('KEYED', true), provider('SECOND', true), provider('LOCAL', false), provider('EASEL', true, false)],
+        selectedProviders: ['KEYED', 'SECOND'],
+        apiKeys: { KEYED: entry(), SECOND: entry(), EASEL: entry() },
+        chatConfig: { provider: 'KEYED', model: 'large' },
+        ...state,
+      }),
+    ).map((p) => p.id)
+
+  it('names a second chat provider that was chosen for nothing, and no lone one', () => {
+    expect(names({})).toEqual(['SECOND'])
+    expect(names({ selectedProviders: ['KEYED'] })).toEqual([])
+  })
+
+  it('leaves out a provider another part uses', () => {
+    expect(names({ cheapConfig: { strategy: 'USER_DEFINED', provider: 'SECOND', model: 'small' } })).toEqual([])
+    expect(names({ embeddingConfig: { provider: 'SECOND', model: 'embed' } })).toEqual([])
+    expect(names({ imageConfig: { provider: 'SECOND', model: 'draw' } })).toEqual([])
+  })
+
+  it('names one picked for Manual background work with no model, for which Save writes nothing', () => {
+    expect(names({ cheapConfig: { strategy: 'USER_DEFINED', provider: 'SECOND' } })).toEqual(['SECOND'])
+  })
+
+  it('leaves out a provider that cannot chat, and one not validated', () => {
+    expect(names({ selectedProviders: ['KEYED', 'EASEL'] })).toEqual([])
+    expect(names({ apiKeys: { KEYED: entry(), SECOND: entry(false) } })).toEqual([])
+  })
+
+  it('names a keyless provider once its address is proved, and one that needs neither', () => {
+    const local = { selectedProviders: ['KEYED', 'LOCAL'], apiKeys: { KEYED: entry(), LOCAL: { label: '', key: '', validated: true } } }
+    expect(names(local)).toEqual([])
+    expect(names({ ...local, baseUrls: { LOCAL: 'http://attic.local' } })).toEqual(['LOCAL'])
+    const free = { ...provider('FREE', false), configRequirements: { requiresApiKey: false, requiresBaseUrl: false } }
+    expect(names({ availableProviders: [provider('KEYED', true), free], selectedProviders: ['KEYED', 'FREE'] })).toEqual(['FREE'])
+  })
+
+  it('leaves out a provider found with a connection profile, default or not', () => {
+    const row = { apiKeyId: 'k', baseUrl: null, isCheap: false }
+    const found = preloadedWizardState({
+      ...EMPTY,
+      connectionProfiles: [
+        { ...row, id: 'p-1', name: 'Main', provider: 'KEYED', modelName: 'large', isDefault: true },
+        { ...row, id: 'p-2', name: 'Spare', provider: 'SECOND', modelName: 'm', isDefault: false },
+      ],
+    })
+    const { connectionProfileProviders } = found
+    expect(connectionProfileProviders).toEqual(['KEYED', 'SECOND'])
+    expect(names({ connectionProfileProviders })).toEqual([])
+    // The chat moved to the other provider: the old default is still there.
+    expect(names({ connectionProfileProviders: ['KEYED'], chatConfig: { provider: 'SECOND', model: 'm' } })).toEqual([])
   })
 })
 

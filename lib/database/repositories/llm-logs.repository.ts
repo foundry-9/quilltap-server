@@ -68,6 +68,14 @@ function profileKey(groupBy: ProfileGroupBy): { keyExpr: string; notNullClause: 
     : { keyExpr: `"${groupBy}"`, notNullClause: `AND "${groupBy}" IS NOT NULL` };
 }
 
+/** The WHERE fragment, with its parameters, that keeps one log type or several. */
+function typeFilter(type?: LLMLogType | readonly LLMLogType[]): { clause: string; params: unknown[] } {
+  const types: readonly LLMLogType[] = type === undefined ? [] : typeof type === 'string' ? [type] : type;
+  if (types.length === 0) return { clause: '', params: [] };
+  const list = sqlInList(types);
+  return { clause: `AND "type" IN ${list.sql}`, params: [...list.params] };
+}
+
 /**
  * The listings that page in SQL; `countByScope` totals the same rows.
  * `chat` is the logs written with that `chatId`; `character` those written
@@ -376,61 +384,40 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
    * Follows `accountLLMCall`'s convention: `usage.promptTokens` already has
    * cache reads stripped by the provider plugins, and cache writes are part of
    * it, so they are moved out of the uncached prompt count here.
+   *
+   * A row's cache writes are capped at that row's own prompt tokens before
+   * anything is added up. Capping the totals instead would let one row's
+   * excess eat another row's uncached prompt, so the cap sits in the subquery
+   * (the two-argument `MIN` / `MAX` are SQLite's scalar functions).
    */
-  async getUsageByModelForRun(
-    autonomousRunId: string,
-  ): Promise<Array<{
-    provider: string;
-    modelName: string;
-    promptTokens: number;
-    completionTokens: number;
-    cacheReadTokens: number;
-    cacheWriteTokens: number;
-  }>> {
-    return this.safeQuery(
-      async () => {
-        const filter: TypedQueryFilter<LLMLog> = {
-          autonomousRunId,
-          usage: { $exists: true },
-        };
-        const logs = await this.findByFilter(filter);
-
-        const byModel = new Map<string, {
-          provider: string;
-          modelName: string;
-          promptTokens: number;
-          completionTokens: number;
-          cacheReadTokens: number;
-          cacheWriteTokens: number;
-        }>();
-        for (const log of logs) {
-          if (!log.usage) continue;
-          const key = `${log.provider}\u0000${log.modelName}`;
-          let tally = byModel.get(key);
-          if (!tally) {
-            tally = {
-              provider: log.provider,
-              modelName: log.modelName,
-              promptTokens: 0,
-              completionTokens: 0,
-              cacheReadTokens: 0,
-              cacheWriteTokens: 0,
-            };
-            byModel.set(key, tally);
-          }
-          const reportedPrompt = Math.max(0, log.usage.promptTokens || 0);
-          const cacheWrite = Math.min(Math.max(0, log.cacheUsage?.cacheCreationInputTokens || 0), reportedPrompt);
-          tally.promptTokens += reportedPrompt - cacheWrite;
-          tally.completionTokens += Math.max(0, log.usage.completionTokens || 0);
-          tally.cacheReadTokens += Math.max(0, log.cacheUsage?.cacheReadInputTokens || 0);
-          tally.cacheWriteTokens += cacheWrite;
-        }
-        return [...byModel.values()];
-      },
-      'Error getting per-model usage for autonomous run',
-      { autonomousRunId },
-      []
+  async getUsageByModelForRun(autonomousRunId: string): Promise<LLMLogRunUsageRow[]> {
+    const context = 'llm-logs.getUsageByModelForRun';
+    const tokens = (column: 'usage' | 'cacheUsage', field: string) =>
+      `MAX(0, COALESCE(json_extract("${column}", '$.${field}'), 0))`;
+    const rows = await this.aggregate<LLMLogRunUsageRow>(
+      `SELECT provider, modelName,
+              SUM(prompt - MIN(cacheWrite, prompt)) AS promptTokens,
+              SUM(completion)                       AS completionTokens,
+              SUM(cacheRead)                        AS cacheReadTokens,
+              SUM(MIN(cacheWrite, prompt))          AS cacheWriteTokens
+       FROM (
+         SELECT "provider"  AS provider,
+                "modelName" AS modelName,
+                ${tokens('usage', 'promptTokens')}                  AS prompt,
+                ${tokens('usage', 'completionTokens')}              AS completion,
+                ${tokens('cacheUsage', 'cacheReadInputTokens')}     AS cacheRead,
+                ${tokens('cacheUsage', 'cacheCreationInputTokens')} AS cacheWrite
+         FROM "llm_logs"
+         WHERE "autonomousRunId" = ? AND "usage" IS NOT NULL
+       )
+       GROUP BY provider, modelName
+       ORDER BY provider, modelName`,
+      [autonomousRunId],
+      context,
+      [],
     );
+    logger.debug('[LLMLogs] Run usage summed by model', { context, autonomousRunId, models: rows.length });
+    return rows;
   }
 
   /**
@@ -619,12 +606,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   ): Promise<LLMLogProfileStatsRow[]> {
     const { keyExpr, notNullClause } = profileKey(groupBy);
     // One type or several (image spend is `IMAGE_SPEND_LOG_TYPES`, bug 196).
-    const types: readonly LLMLogType[] = options.type === undefined
-      ? []
-      : typeof options.type === 'string' ? [options.type] : options.type;
-    const typeList = types.length > 0 ? sqlInList(types) : null;
-    const typeClause = typeList ? `AND "type" IN ${typeList.sql}` : '';
-    const params: unknown[] = [...(typeList?.params ?? [])];
+    const { clause: typeClause, params } = typeFilter(options.type);
 
     return this.aggregate<LLMLogProfileStatsRow>(
       `SELECT
@@ -645,7 +627,10 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   }
 
   /**
-   * Median measured `durationMs` per attribution key.
+   * Median measured `durationMs` per attribution key, provider and model: one
+   * row for each {@link getStatsByProfile} row that has a measured request, so
+   * a profile whose model was changed gets a median for each model. Give both
+   * the same `options.type`, so average and median cover the same calls.
    *
    * SQLite has no percentile aggregate, so this walks the ordered rows with a
    * window function and picks the middle one. Kept separate from
@@ -653,25 +638,30 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
    */
   async getMedianDurationByProfile(
     groupBy: ProfileGroupBy,
-  ): Promise<Array<{ key: string; medianDurationMs: number }>> {
+    options: { type?: LLMLogType | readonly LLMLogType[] } = {},
+  ): Promise<LLMLogProfileMedianRow[]> {
     const { keyExpr, notNullClause } = profileKey(groupBy);
-    return this.aggregate<{ key: string; medianDurationMs: number }>(
+    const { clause: typeClause, params } = typeFilter(options.type);
+    const partition = `PARTITION BY ${keyExpr}, "provider", "modelName"`;
+    const rows = await this.aggregate<LLMLogProfileMedianRow>(
       `WITH measured AS (
-         SELECT ${keyExpr} AS key, "durationMs" AS d,
-                ROW_NUMBER() OVER (PARTITION BY ${keyExpr} ORDER BY "durationMs") AS rn,
-                COUNT(*)    OVER (PARTITION BY ${keyExpr})                        AS n
+         SELECT ${keyExpr} AS key, "provider" AS provider, "modelName" AS modelName, "durationMs" AS d,
+                ROW_NUMBER() OVER (${partition} ORDER BY "durationMs") AS rn,
+                COUNT(*)     OVER (${partition})                       AS n
          FROM "llm_logs"
-         WHERE "durationMs" IS NOT NULL AND "durationMs" > 0
+         WHERE "durationMs" IS NOT NULL AND "durationMs" > 0 ${typeClause}
            ${notNullClause}
        )
-       SELECT key, AVG(d) AS medianDurationMs
+       SELECT key, provider, modelName, AVG(d) AS medianDurationMs
        FROM measured
        WHERE rn IN ((n + 1) / 2, (n + 2) / 2)
-       GROUP BY key`,
-      [],
+       GROUP BY key, provider, modelName`,
+      params,
       `llm-logs.getMedianDurationByProfile:${groupBy}`,
       [],
     );
+    logger.debug('[LLMLogs] Median durations read', { groupBy, rows: rows.length });
+    return rows;
   }
 
   /**
@@ -741,6 +731,26 @@ export interface LLMLogProfileStatsRow {
   measuredRequests: number;
   avgDurationMs: number | null;
   failures: number;
+}
+
+/** One row of {@link LLMLogsRepository.getMedianDurationByProfile}. */
+export interface LLMLogProfileMedianRow {
+  /** Profile id, or `provider/model` when attributing approximately. */
+  key: string;
+  provider: string;
+  modelName: string;
+  medianDurationMs: number;
+}
+
+/** One provider and model's share of {@link LLMLogsRepository.getUsageByModelForRun}. */
+export interface LLMLogRunUsageRow {
+  provider: string;
+  modelName: string;
+  /** Uncached prompt tokens: cache reads and writes are not in it. */
+  promptTokens: number;
+  completionTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
 }
 
 /** One row of {@link LLMLogsRepository.getCacheStats}. */

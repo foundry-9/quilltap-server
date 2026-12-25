@@ -33,7 +33,11 @@ export class QtapLinks {
   private readonly documents = inject(ChatDocumentOpener);
   private readonly images = inject(ChatImageViewer);
 
-  /** One question per target and chat, for the life of the page. */
+  /**
+   * One question per target and chat. Only a target that was found is kept for
+   * the life of the page: one that was not there, or a check that failed, is
+   * asked about again by the next link drawn (#885).
+   */
   private readonly asked = new Map<string, Promise<QtapTargetResolution>>();
 
   /** Whether the target is there and what it is. A failure answers "not there". */
@@ -63,6 +67,9 @@ export class QtapLinks {
       .then(({ exists, kind, mountPointId }) => ({ exists, kind, mountPointId: mountPointId ?? null }))
       .catch(() => NOWHERE);
     this.asked.set(key, answer);
+    void answer.then(({ exists }) => {
+      if (!exists) this.asked.delete(key);
+    });
     return answer;
   }
 

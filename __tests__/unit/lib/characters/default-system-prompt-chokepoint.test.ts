@@ -1,6 +1,6 @@
 /**
  * One door for "which prompt does this character start with":
- * `resolveDefaultSystemPrompt` (`lib/characters/default-system-prompt.ts`).
+ * `resolveDefaultSystemPrompt` (`lib/schemas/default-system-prompt.ts`).
  * A server reader that picks `systemPrompts.find(p => p.isDefault)` by hand
  * skips the column and disagrees with every other reader whenever a
  * hand-edited Prompts/ folder flags a different file (#676).
@@ -13,7 +13,7 @@
 
 import { readSourceFiles } from '../../../helpers/source-tree'
 
-const DOOR = 'lib/characters/default-system-prompt.ts'
+const DOOR = 'lib/schemas/default-system-prompt.ts'
 const RAW_FLAG_READ = /systemPrompts\s*\??\.\s*find\(\s*\(?\s*\w+(\s*:[^)]*)?\)?\s*=>\s*\w+\.isDefault\s*\)/
 
 describe('default system prompt chokepoint', () => {

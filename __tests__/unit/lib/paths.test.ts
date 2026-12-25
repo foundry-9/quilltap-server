@@ -271,14 +271,51 @@ describe('lib/paths', () => {
       expect(isDockerEnvironment()).toBe(true);
     });
 
-    it('should return false when DOCKER_CONTAINER is not set', async () => {
-      delete process.env.DOCKER_CONTAINER;
+    /** A host where `/app` is a folder and `/.dockerenv` exists only if asked for. */
+    function mockHost({ dockerenv }: { dockerenv: boolean }) {
+      const realExists = fs.existsSync;
+      const realStat = fs.statSync;
+      jest.spyOn(fs, 'existsSync').mockImplementation((p) =>
+        p === '/.dockerenv' ? dockerenv : p === '/app' ? true : realExists(p)
+      );
+      jest.spyOn(fs, 'statSync').mockImplementation(((p: fs.PathLike, options?: fs.StatSyncOptions) =>
+        p === '/app' ? { isDirectory: () => true } : realStat(p, options)) as typeof fs.statSync);
+    }
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('does not take a host with an /app folder for a container (#944)', async () => {
+      mockHost({ dockerenv: false });
+
+      const { isDockerEnvironment, getPlatform } = await import('@/lib/paths');
+      expect(isDockerEnvironment()).toBe(false);
+      expect(getPlatform()).not.toBe('docker');
+    });
+
+    it('honors QUILLTAP_DATA_DIR on a host with an /app folder (#944)', async () => {
+      mockHost({ dockerenv: false });
+      process.env.QUILLTAP_DATA_DIR = '/srv/novel';
+
+      const { getBaseDataDirWithSource } = await import('@/lib/paths');
+      expect(getBaseDataDirWithSource()).toMatchObject({ path: '/srv/novel', source: 'environment' });
+    });
+
+    it('should return true when /.dockerenv exists', async () => {
+      mockHost({ dockerenv: true });
 
       const { isDockerEnvironment } = await import('@/lib/paths');
-      // Will return false unless /.dockerenv exists or /app is a directory
-      // In test environment, this should be false
-      const result = isDockerEnvironment();
-      expect(typeof result).toBe('boolean');
+      expect(isDockerEnvironment()).toBe(true);
+    });
+
+    it('should return false when /.dockerenv cannot be checked', async () => {
+      jest.spyOn(fs, 'existsSync').mockImplementation(() => {
+        throw new Error('EACCES');
+      });
+
+      const { isDockerEnvironment } = await import('@/lib/paths');
+      expect(isDockerEnvironment()).toBe(false);
     });
   });
 

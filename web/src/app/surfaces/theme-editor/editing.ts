@@ -31,7 +31,9 @@ export type TokenChange = (snapshot: EditorSnapshot) => ThemeTokensDocument;
 export class DraftEditing {
   private draft: Draft<ThemeTokensDocument> | null = null;
   private mode: Signal<EditorMode> = signal<EditorMode>('light');
-  private readonly history = signal<EditHistory>(EMPTY_HISTORY);
+  private edits: (tokens: ThemeTokensDocument) => void = () => {};
+  /** The steps, and the document they lead to. */
+  private readonly recorded = signal<{ steps: EditHistory; doc: ThemeTokensDocument | null }>({ steps: EMPTY_HISTORY, doc: null });
 
   /** The tokens as edited. */
   readonly tokens = computed(() => this.edited().value());
@@ -44,13 +46,23 @@ export class DraftEditing {
     findings: this.findings(),
     mode: this.mode(),
   }));
+  /** The steps that still lead to what is shown: none once a version from elsewhere was taken, which undoing would erase. */
+  private readonly history = computed(() => {
+    const { steps, doc } = this.recorded();
+    return doc && jsonEqual(doc, this.tokens()) ? steps : EMPTY_HISTORY;
+  });
   readonly canUndo = computed(() => this.history().past.length > 0);
   readonly canRedo = computed(() => this.history().future.length > 0);
 
-  /** Edit the tokens the server holds, in the mode shown. Called once, before anything is read. */
-  follow(serverTokens: () => ThemeTokensDocument, mode: Signal<EditorMode>): void {
+  /**
+   * Edit the tokens the server holds, in the mode shown. Called once, before anything is read.
+   * `edits` is handed the tokens of every edit, undo and redo as it is made: a save that lands
+   * before the next render must already find it there.
+   */
+  follow(serverTokens: () => ThemeTokensDocument, mode: Signal<EditorMode>, edits: (tokens: ThemeTokensDocument) => void = () => {}): void {
     this.draft = draftOf(serverTokens);
     this.mode = mode;
+    this.edits = edits;
   }
 
   /** Make an edit; `key` names what changed (edits of one key in quick succession undo as one). */
@@ -71,9 +83,10 @@ export class DraftEditing {
     if (step) this.apply(step.doc, step.history);
   }
 
-  /** Take a document from elsewhere in place of what was edited; there is nothing to undo to. */
-  replace(tokens: ThemeTokensDocument): void {
-    this.apply(tokens, EMPTY_HISTORY);
+  /** Take what the server holds in place of what was edited; there is nothing to undo to. */
+  reset(): void {
+    this.recorded.set({ steps: EMPTY_HISTORY, doc: null });
+    this.edited().reset();
   }
 
   private edited(): Draft<ThemeTokensDocument> {
@@ -82,7 +95,8 @@ export class DraftEditing {
   }
 
   private apply(tokens: ThemeTokensDocument, history: EditHistory): void {
-    this.history.set(history);
+    this.recorded.set({ steps: history, doc: tokens });
     this.edited().set(tokens);
+    this.edits(tokens);
   }
 }

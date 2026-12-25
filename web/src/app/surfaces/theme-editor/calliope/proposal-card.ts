@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
 import { changeLineText } from '@/lib/themes/assist/change-set';
+import { contrastPairText } from '@/lib/themes/engine/client';
 import type { ProposalView } from '@/lib/ui/theme-editor/calliope-client';
 
 import { Icon } from '../../../ui/icon';
@@ -57,8 +58,8 @@ const ratio = (value?: number): string => (value === undefined ? 'unchecked' : `
           <div class="qt-alert-warning qt-text-xs" role="note">
             <p class="qt-text-label-xs">Contrast it breaks</p>
             <ul class="list-disc pl-4">
-              @for (change of review.contrastWorse; track change.foreground + '|' + change.background + '|' + change.mode) {
-                <li>{{ change.foreground }} on {{ change.background }} ({{ change.mode }}): {{ ratio(change.before.ratio) }} → {{ ratio(change.after.ratio) }}, needs {{ change.threshold }}:1</li>
+              @for (change of review.contrastWorse; track change.foreground + '|' + change.background + '|' + change.over + '|' + change.mode) {
+                <li>{{ pairText(change) }} ({{ change.mode }}): {{ ratio(change.before.ratio) }} → {{ ratio(change.after.ratio) }}, needs {{ change.threshold }}:1</li>
               }
             </ul>
           </div>
@@ -127,6 +128,7 @@ export class ProposalCard {
   protected readonly STATE_LABEL = STATE_LABEL;
   protected readonly titleId = mintId('proposal');
   protected readonly changeLineText = changeLineText;
+  protected readonly pairText = contrastPairText;
   protected readonly ratio = ratio;
 
   /** What it mends, in words; empty when it mends nothing. */

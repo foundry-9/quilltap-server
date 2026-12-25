@@ -21,6 +21,7 @@ import { UNIT_MS } from '@/lib/progressions/engine'
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/mount-index/general-state', () => ({ writeGeneralState: jest.fn() }))
+jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }))
 jest.mock('@/lib/logger', () => {
   // `child` matters: modules loaded transitively by the applier build service
   // loggers off this one at import time, and a mock without it fails the whole
@@ -29,6 +30,7 @@ jest.mock('@/lib/logger', () => {
   return { logger: { ...base, child: jest.fn(() => ({ ...base, child: jest.fn() })) } }
 })
 
+import { publishRealtime } from '@/lib/realtime/bus'
 import { getRepositories } from '@/lib/repositories/factory'
 const { logger } = require('@/lib/logger') as { logger: Record<string, jest.Mock> }
 
@@ -149,6 +151,28 @@ describe('one character write', () => {
     })
     expect(applied).toEqual([])
     expect(db.characters.update).not.toHaveBeenCalled()
+  })
+})
+
+describe('telling open pages (#872)', () => {
+  it.each([
+    ['progress', progressEffect(0, 'cannon', 'endTime', NOW + 600_000)],
+    ['metadata', metadataEffect(0, 'lastFired', NOW)],
+  ])('a %s effect announces the character', async (_kind, effect) => {
+    await apply([effect], { metadataSnapshot: EXISTING })
+    expect(jest.mocked(publishRealtime).mock.calls).toEqual([['characters', 'char-1']])
+  })
+
+  it('a write that failed announces nothing', async () => {
+    db.characters.update.mockRejectedValue(new Error('vault gone'))
+    await apply([metadataEffect(0, 'lastFired', NOW)])
+    expect(publishRealtime).not.toHaveBeenCalled()
+  })
+
+  it('nor does a run that wrote only state', async () => {
+    await apply([{ index: 0, target: { kind: 'state', path: ['shots'], raw: 'state.shots' }, value: 1 }])
+    expect(db.chats.update).toHaveBeenCalled()
+    expect(publishRealtime).not.toHaveBeenCalled()
   })
 })
 

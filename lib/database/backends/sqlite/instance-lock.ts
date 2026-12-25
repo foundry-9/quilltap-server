@@ -46,7 +46,7 @@
  *   (`packages/quilltap/lib/lock-helpers.js`) runs from the generated core
  *   bundle (`lib/cli-core/index.ts`). This module keeps the server's
  *   lifecycle: who holds the lock, the heartbeat that shuts the server down
- *   on lock loss, the listening port and the refusal messages. The CLI's
+ *   on lock loss, the listening address and the refusal messages. The CLI's
  *   verdict is `decideLockClaim` behind its own wording, and both are run
  *   against one table of cases,
  *   `__tests__/unit/lib/database/instance-lock-verdicts.fixture.json`.
@@ -57,6 +57,8 @@
  * @module lib/database/backends/sqlite/instance-lock
  */
 
+import { resolveBindAddress } from '@/lib/net/bind-address';
+import { resolveListeningPort } from '@/lib/net/listening-port';
 import { childProcessEnv } from '@/lib/process/child-env';
 import fs from 'fs';
 import os from 'os';
@@ -496,31 +498,31 @@ export function stopLockHeartbeat(): void {
 // Lock records
 // ============================================================================
 
-/**
- * The HTTP port this process listens on, mirroring `server/main.ts`
- * (`Number(process.env.PORT ?? 3000)`). Undefined when `PORT` is set to
- * something that is not a valid port, rather than recording a wrong one.
- * Also what the Almanack prints as the server's port.
- */
-export function resolveListeningPort(): number | undefined {
-  const raw = process.env.PORT;
-  if (raw === undefined || raw === '') return 3000;
-  const n = Number(raw);
-  return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : undefined;
+// Re-exported for the Almanack, which prints the port the lock records.
+export { resolveListeningPort };
+
+/** The address this process's server binds, from the two settings `server/main.ts` reads. */
+function resolveListeningHost(): string {
+  return resolveBindAddress({
+    quilltapHost: process.env.QUILLTAP_HOST,
+    hostname: process.env.HOSTNAME,
+  }).address;
 }
 
 /**
- * Record this process's port on a lock being taken over, dropping any port the
- * previous holder left behind.
+ * Record this process's address and port on a lock being taken over, dropping
+ * whatever the previous holder left behind.
  */
-function applyListeningPort(content: LockFileContent): void {
+function applyListeningAddress(content: LockFileContent): void {
   const port = resolveListeningPort();
+  const host = resolveListeningHost();
   if (port !== undefined) {
     content.port = port;
   } else {
     delete content.port;
   }
-  moduleLogger.debug('Recorded listening port on instance lock', { port });
+  content.host = host;
+  moduleLogger.debug('Recorded listening address on instance lock', { host, port });
 }
 
 /**
@@ -529,7 +531,8 @@ function applyListeningPort(content: LockFileContent): void {
 function buildLockContent(): LockFileContent {
   const now = new Date().toISOString();
   const port = resolveListeningPort();
-  moduleLogger.debug('Building instance lock content', { pid: process.pid, port });
+  const host = resolveListeningHost();
+  moduleLogger.debug('Building instance lock content', { pid: process.pid, host, port });
   return buildLockRecord({
     pid: process.pid,
     hostname: os.hostname(),
@@ -537,6 +540,7 @@ function buildLockContent(): LockFileContent {
     processTitle: process.title,
     processArgv0: process.argv[0] || '',
     port,
+    host,
     now,
   });
 }
@@ -571,7 +575,7 @@ function claimStaleLock(lockPath: string, existing: LockFileContent, reason: str
   content.environment = detectEnvironmentType();
   content.processTitle = process.title;
   content.processArgv0 = process.argv[0] || '';
-  applyListeningPort(content);
+  applyListeningAddress(content);
   content = addHistoryEntry(content, 'stale-claimed', `Claimed by PID ${process.pid}`);
 
   // Still the record judged stale: same holder, same acquisition, and a
@@ -907,7 +911,7 @@ function acquireOverExistingLock(lockPath: string, existing: LockFileContent): C
  * Take our own lock again: HMR, the second acquisition every start-up makes
  * (migrations, then the backend), or a restarted container whose server was
  * given its predecessor's PID. Everything the record says about its holder is
- * rewritten as of now — the heartbeat and port included, which a restarted
+ * rewritten as of now — the heartbeat and address included, which a restarted
  * process would otherwise inherit from the dead one until its first tick.
  */
 function reenterOwnLock(lockPath: string, existing: LockFileContent, ownRecord: boolean): void {
@@ -924,7 +928,7 @@ function reenterOwnLock(lockPath: string, existing: LockFileContent, ownRecord: 
   updated.environment = detectEnvironmentType();
   updated.processTitle = process.title;
   updated.processArgv0 = process.argv[0] || '';
-  applyListeningPort(updated);
+  applyListeningAddress(updated);
   writeLockFile(lockPath, updated);
   rememberLockOwner(updated);
   setActiveLockPath(lockPath);

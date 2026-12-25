@@ -1,9 +1,11 @@
+import { ChangeDetectionStrategy, Component, signal, viewChild } from '@angular/core';
+
 import '../../../editor/spec-harness';
 import { clearBody } from '../../../testing/dom';
 import { jsonResponse, type RouteAnswer } from '../../../testing/query-harness';
-import { button, mountSettings } from '../../settings/spec-harness';
+import { button, hasButton, mountSettings } from '../../settings/spec-harness';
 import { sent } from '../card-spec-harness';
-import { AestheticEditorField } from './aesthetic-editor-field';
+import { AestheticEditorField, type AestheticAutosave } from './aesthetic-editor-field';
 import { DefaultAestheticsCard } from './default-aesthetics-card';
 
 const URL = '/api/v1/made-up/aesthetic';
@@ -14,6 +16,24 @@ const field = (inputs: Record<string, unknown> = {}, routes: Record<string, Rout
   });
 /** Change the words as the editor would report them. */
 const edit = (instance: AestheticEditorField, markdown: string) => (instance as unknown as { edit: (text: string) => void }).edit(markdown);
+const press = (instance: AestheticEditorField) => (instance as unknown as { save: () => Promise<void> }).save();
+const writes = (requests: { method: string }[]) => requests.filter((one) => one.method === 'PUT');
+
+const OTHER = '/api/v1/made-up/other-aesthetic';
+/** A page that can turn to another file, or close. */
+@Component({
+  selector: 'qt-aesthetic-spec-page',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [AestheticEditorField],
+  template: `@if (open()) {<qt-aesthetic-editor-field label="House style" [url]="url()" [autosave]="autosave()" />}`,
+})
+class SpecPage {
+  readonly open = signal(true);
+  readonly url = signal(URL);
+  readonly autosave = signal<AestheticAutosave | undefined>(undefined);
+  readonly field = viewChild(AestheticEditorField);
+}
+const resting: AestheticAutosave = { run: (write) => write(), idleMs: 60_000 };
 
 afterEach(() => {
   clearBody();
@@ -59,6 +79,79 @@ describe('the aesthetic field', () => {
     await until(() => expect(sent(requests, 'PUT', URL)).toEqual([{ content: 'Charcoal.' }]));
     expect(run).toHaveBeenCalledTimes(1);
     expect([...element.querySelectorAll('button')].filter((one) => one.textContent!.trim() === 'Save')).toEqual([]);
+  });
+
+  it.each([
+    ['with a Save button', undefined],
+    ['with autosave', { ...resting, idleMs: 0 }],
+  ])('offers Retry, and no way to write, over text it could not read (%s)', async (_name, autosave) => {
+    let broken = true;
+    const { element, instance, requests, until } = await mountSettings(SpecPage, {
+      routes: {
+        [`GET ${URL}`]: () => (broken ? jsonResponse({ error: 'Out of ink.' }, 500) : { content: 'Etched copper.' }),
+        [`PUT ${URL}`]: {},
+      },
+    });
+    instance.autosave.set(autosave);
+    await until(() => expect(element.textContent).toContain('Failed to load (500)'));
+    expect(element.querySelector('[contenteditable], textarea')).toBeNull();
+    expect(hasButton('Save')).toBe(false);
+
+    edit(instance.field()!, 'Watercolour.');
+    await press(instance.field()!);
+    await new Promise((done) => setTimeout(done, 20));
+    expect(writes(requests)).toEqual([]);
+
+    broken = false;
+    button('Retry').click();
+    await until(() => expect(element.querySelector('[contenteditable]')?.textContent).toBe('Etched copper.'));
+    expect(element.textContent).not.toContain('Failed to load');
+    edit(instance.field()!, 'Oils.');
+    await press(instance.field()!);
+    expect(sent(requests, 'PUT', URL)).toEqual([{ content: 'Oils.' }]);
+  });
+
+  it('sends nothing when it closes on a failed read', async () => {
+    const { element, instance, requests, until } = await mountSettings(SpecPage, {
+      routes: { [`GET ${URL}`]: () => jsonResponse({}, 500), [`PUT ${URL}`]: {} },
+    });
+    instance.autosave.set(resting);
+    await until(() => expect(element.textContent).toContain('Failed to load (500)'));
+    edit(instance.field()!, 'Watercolour.');
+    instance.open.set(false);
+    await until(() => expect(element.querySelector('qt-aesthetic-editor-field')).toBeNull());
+    expect(writes(requests)).toEqual([]);
+  });
+
+  it('opens an empty file for writing: that is not a failure', async () => {
+    const { element, until } = await field({}, { [`GET ${URL}`]: { content: '' } });
+    await until(() => expect(element.querySelector('[contenteditable]')).not.toBeNull());
+    expect(hasButton('Retry')).toBe(false);
+  });
+
+  it('sends a waiting edit to the file it was made in when the page turns to another', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { element, instance, requests, until } = await mountSettings(SpecPage, {
+      routes: {
+        [`GET ${URL}`]: { content: 'Etched copper.' },
+        [`PUT ${URL}`]: {},
+        [`GET ${OTHER}`]: () => new Promise<Response>((resolve) => (answer = resolve)),
+        [`PUT ${OTHER}`]: {},
+      },
+    });
+    instance.autosave.set(resting);
+    await until(() => expect(element.querySelector('[contenteditable]')).not.toBeNull());
+    edit(instance.field()!, 'Charcoal.');
+    instance.url.set(OTHER);
+    await until(() => expect(sent(requests, 'PUT', URL)).toEqual([{ content: 'Charcoal.' }]));
+    // The first file's words are not left editable while the second is read.
+    await until(() => expect(element.querySelector('[contenteditable]')).toBeNull());
+    await press(instance.field()!);
+    answer(jsonResponse({ content: 'Gouache.' }));
+    await until(() => expect(element.querySelector('[contenteditable]')?.textContent).toBe('Gouache.'));
+    instance.open.set(false);
+    await until(() => expect(element.querySelector('qt-aesthetic-editor-field')).toBeNull());
+    expect(sent(requests, 'PUT', OTHER)).toEqual([]);
   });
 
   it('stands twice on the Default Aesthetics card, for the scene and the figures', async () => {

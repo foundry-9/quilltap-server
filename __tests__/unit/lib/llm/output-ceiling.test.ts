@@ -25,6 +25,7 @@ import {
   roomForOutput,
   estimateInputTokens,
   FAILED_LOOKUP_RETRY_MS,
+  LOCAL_FAILED_LOOKUP_RETRY_MS,
   LEARNED_LIMITS_TTL_MS,
   LOCAL_LEARNED_LIMITS_TTL_MS,
   CATALOG_LOOKUP_TIMEOUT_MS,
@@ -99,6 +100,20 @@ describe('resolveOutputCeiling', () => {
     now.mockReturnValue(1_000_000 + FAILED_LOOKUP_RETRY_MS + 1);
     await expect(resolveOutputCeiling('NANOGPT', 'm', 'key')).resolves.toBe(8000);
     expect(mockLookupLiveModelEntry).toHaveBeenCalledTimes(2);
+    now.mockRestore();
+  });
+
+  // #993: a local server is often started after Quilltap.
+  it('retries a local server that did not answer sooner than a hosted provider', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    mockLookupLiveModelEntry.mockRejectedValue(new Error('connection refused'));
+    for (const provider of ['LLAMA_CPP', 'NANOGPT']) await resolveOutputCeiling(provider, 'm', '');
+    expect(mockLookupLiveModelEntry).toHaveBeenCalledTimes(2);
+
+    now.mockReturnValue(1_000_000 + LOCAL_FAILED_LOOKUP_RETRY_MS + 1);
+    for (const provider of ['LLAMA_CPP', 'NANOGPT']) await resolveOutputCeiling(provider, 'm', '');
+    expect(mockLookupLiveModelEntry).toHaveBeenCalledTimes(3);
+    expect(mockLookupLiveModelEntry.mock.calls[2][0].provider).toBe('LLAMA_CPP');
     now.mockRestore();
   });
 

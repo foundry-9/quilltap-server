@@ -13,8 +13,12 @@ import {
   DEFAULT_SPLIT_RATIO,
   MAX_SPLIT_RATIO,
   MIN_SPLIT_RATIO,
+  type AuroraTabPayload,
+  type CustomToolsTabPayload,
   type PaneId,
   type PaneState,
+  type ProsperoTabPayload,
+  type ScriptoriumTabPayload,
   type TabKind,
   type WorkspaceState,
   type WorkspaceTab,
@@ -283,12 +287,26 @@ function payloadEqual(a: unknown, b: unknown): boolean {
 }
 
 /**
- * Whether the payload asks for something new rather than naming a thing to
- * show. Asked twice, it is two requests: the open tab is given the second
- * payload too, though it reads the same, and its view answers it.
+ * Whether the payload is a request rather than only the name of what the tab
+ * shows. Asked twice, it is two requests: the open tab is given the second
+ * payload too, though it reads the same, and its view answers it. The Workbench
+ * is asked for a fresh draft; the list surfaces are asked to drill into an
+ * entry, which the person may since have stepped back from (or swapped for
+ * another) without the payload changing (#891).
  */
-function asksForNew(kind: TabKind, payload: unknown): boolean {
-  return kind === 'custom-tools' && (payload as { create?: boolean } | undefined)?.create === true
+function isRepeatableRequest(kind: TabKind, payload: unknown): boolean {
+  switch (kind) {
+    case 'custom-tools':
+      return (payload as CustomToolsTabPayload | undefined)?.create === true
+    case 'prospero':
+      return Boolean((payload as ProsperoTabPayload | undefined)?.projectId)
+    case 'scriptorium':
+      return Boolean((payload as ScriptoriumTabPayload | undefined)?.storeId)
+    case 'aurora':
+      return Boolean((payload as AuroraTabPayload | undefined)?.groupId)
+    default:
+      return false
+  }
 }
 
 /**
@@ -348,7 +366,7 @@ export function workspaceReducer(
         let tabs = state.tabs
         if (
           (action.payload !== undefined &&
-            (asksForNew(action.kind, action.payload) || !payloadEqual(existing.payload, action.payload))) ||
+            (isRepeatableRequest(action.kind, action.payload) || !payloadEqual(existing.payload, action.payload))) ||
           (derivedTitle !== undefined && derivedTitle !== existing.title)
         ) {
           tabs = {

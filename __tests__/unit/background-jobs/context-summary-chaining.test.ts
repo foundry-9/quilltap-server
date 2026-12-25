@@ -179,6 +179,40 @@ describe('Context Summary → Danger Classification Chaining', () => {
     expect(mockEnqueueDangerClassification).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['there are too few turns to fold', { success: false, wasGenerated: false, error: 'Not enough turns to fold' }],
+    ['the model declines', { success: true, wasGenerated: false }],
+  ])('chains, in the same lane, when no summary was made because %s (#924)', async (_label, result) => {
+    mockGenerateContextSummary.mockResolvedValue(result as never);
+
+    await handleContextSummary({ ...buildJob(), priority: 100 });
+
+    expect(mockEnqueueDangerClassification).toHaveBeenCalledTimes(1);
+    expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
+      { chatId: 'chat-1', connectionProfileId: 'profile-1' },
+      { lane: 'backfill' }
+    );
+  });
+
+  it('does not chain without a summary when the classifier is off', async () => {
+    mockGenerateContextSummary.mockResolvedValue({ success: false, wasGenerated: false } as never);
+    mockGetInstanceSettings.mockResolvedValue({
+      conciergeSettings: conciergeSettings({ summaryClassification: false }),
+    } as never);
+
+    await handleContextSummary(buildJob());
+
+    expect(mockEnqueueDangerClassification).not.toHaveBeenCalled();
+  });
+
+  it('a summary lost to a timeout fails the job for a retry and chains nothing', async () => {
+    mockGenerateContextSummary.mockResolvedValue({ success: false, wasGenerated: false, timedOut: true, error: 'timed out' } as never);
+
+    await expect(handleContextSummary(buildJob())).rejects.toThrow();
+
+    expect(mockEnqueueDangerClassification).not.toHaveBeenCalled();
+  });
+
   it('does not fail summary job if chaining throws', async () => {
     mockEnqueueDangerClassification.mockRejectedValue(new Error('Queue error'));
 

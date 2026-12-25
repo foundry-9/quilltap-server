@@ -518,3 +518,70 @@ describe('tag results', () => {
     expect(group(data, 'tags').results[0]).toMatchObject({ usageCount: 0 });
   });
 });
+
+// ============================================================================
+// Who is in the chat (#917)
+// ============================================================================
+
+describe('character names on chat and message results', () => {
+  const CHARACTERS = [
+    { id: 'char-odile', name: 'Odile Marchbanks' },
+    { id: 'char-bertram', name: 'Bertram Quill' },
+  ];
+
+  /** A seat: its own id is never its character's id. */
+  function seat(id: string, characterId: string, status = 'active') {
+    return { id, type: 'CHARACTER', characterId, status };
+  }
+
+  async function namesFor(participants: unknown[], type: 'chats' | 'messages') {
+    const { ctx } = makeCtx({
+      characters: { findAll: jest.fn(async () => CHARACTERS) },
+      chats: {
+        findAll: jest.fn(async () => [
+          { id: 'chat-1', title: 'The lighthouse', chatType: 'salon', participants },
+        ]),
+        searchMessagesGlobal: jest.fn(async () => [
+          {
+            chatId: 'chat-1',
+            messageId: 'm-1',
+            role: 'USER',
+            content: 'Meet me at the lighthouse.',
+            createdAt: '2026-08-01T00:00:00.000Z',
+          },
+        ]),
+      },
+    });
+    const data = await body(await GET(req({ q: 'lighthouse', types: type }), ctx));
+    const [result] = group(data, type).results;
+    return (result as { characterNames?: string[] }).characterNames;
+  }
+
+  it.each(['chats', 'messages'] as const)('names the seated characters on %s results, in seat order', async (type) => {
+    expect(
+      await namesFor([seat('seat-1', 'char-bertram'), seat('seat-2', 'char-odile')], type)
+    ).toEqual(['Bertram Quill', 'Odile Marchbanks']);
+  });
+
+  it('keeps absent and silent characters and leaves out removed ones', async () => {
+    expect(
+      await namesFor([seat('seat-1', 'char-odile', 'absent'), seat('seat-2', 'char-bertram', 'removed')], 'chats')
+    ).toEqual(['Odile Marchbanks']);
+    expect(await namesFor([seat('seat-1', 'char-odile', 'silent')], 'chats')).toEqual(['Odile Marchbanks']);
+  });
+
+  it('names a character once when they were removed and added again, or hold two seats', async () => {
+    expect(
+      await namesFor([seat('seat-1', 'char-odile', 'removed'), seat('seat-2', 'char-odile')], 'chats')
+    ).toEqual(['Odile Marchbanks']);
+    expect(
+      await namesFor([seat('seat-1', 'char-odile'), seat('seat-2', 'char-odile')], 'chats')
+    ).toEqual(['Odile Marchbanks']);
+  });
+
+  it('skips a seat whose character no longer exists', async () => {
+    expect(
+      await namesFor([seat('seat-1', 'char-gone'), seat('seat-2', 'char-odile')], 'chats')
+    ).toEqual(['Odile Marchbanks']);
+  });
+});

@@ -10,6 +10,7 @@
 import { getRepositories } from '@/lib/repositories/factory'
 import type { Memory } from '@/lib/schemas/types'
 import { generateEmbeddingForUser, getDefaultEmbeddingProfile } from '@/lib/embedding/embedding-service'
+import { embeddedMemoryHash } from '@/lib/database/embedded-text-hash'
 import { logger } from '@/lib/logger'
 import { memoryIndex } from './memory-index'
 import { embeddingTextFor, lexicalEmbeddingTextFor } from './embedding-text'
@@ -58,10 +59,25 @@ export async function generateMissingEmbeddings(
       )
 
       // Row and index in one call; the row's tier rides with the vector.
-      await memoryIndex.upsert(characterId, [
-        { id: memory.id, embedding: embeddingResult.embedding, tier: memory.tier === 'cold' ? 'cold' : 'hot' },
+      // Conditional: the list was read before the first provider call, and an
+      // edit since then wrote the vector of its own text.
+      const [row] = await memoryIndex.upsert(characterId, [
+        {
+          id: memory.id,
+          embedding: embeddingResult.embedding,
+          tier: memory.tier === 'cold' ? 'cold' : 'hot',
+          expectedTextHash: embeddedMemoryHash(memory),
+        },
       ])
-      processed++
+      if (row === null) {
+        logger.debug('[Memory] Backfill skipped a memory that changed or went while it was being embedded', {
+          characterId,
+          memoryId: memory.id,
+        })
+        skipped++
+      } else {
+        processed++
+      }
     } catch (error) {
       logger.warn(`[Memory] Failed to generate embedding for memory ${memory.id}`, { characterId, memoryId: memory.id, userId: options.userId, error: String(error) })
       failed++

@@ -84,3 +84,50 @@ describe('handleParticipantUpdate — controlledBy patch (Bug 23)', () => {
     expect(result.chat).toBe(finalChat)
   })
 })
+
+describe('handleParticipantUpdate — a status change (#1004)', () => {
+  const host = jest.requireMock('@/lib/services/host-notifications/writer') as Record<string, jest.Mock>
+  let repos: any
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    const chat = {
+      id: 'chat-1',
+      participants: [{ id: 'part-1', type: 'CHARACTER', characterId: 'char-1', controlledBy: 'llm', status: 'active', isActive: true }],
+      impersonatingParticipantIds: [],
+    }
+    repos = {
+      chats: {
+        findById: jest.fn<any>().mockResolvedValue(chat),
+        updateParticipant: jest.fn<any>().mockResolvedValue(chat),
+        update: jest.fn<any>().mockResolvedValue(chat),
+        addMessage: jest.fn(),
+      },
+      characters: {
+        findById: jest.fn<any>().mockResolvedValue({ id: 'char-1', name: 'Echo' }),
+        findByIdRaw: jest.fn<any>().mockResolvedValue({ id: 'char-1', name: 'Echo' }),
+      },
+    }
+  })
+
+  const change = (patch: object) => handleParticipantUpdate('chat-1', { participantId: 'part-1', ...patch } as any, repos)
+
+  it('is announced by the Host and writes no row of its own', async () => {
+    await change({ status: 'silent' })
+    expect(host.postHostStatusChangeAnnouncement).toHaveBeenCalledWith(expect.objectContaining({ oldStatus: 'active', newStatus: 'silent' }))
+    expect(host.postHostSilentModeAnnouncement).toHaveBeenCalledWith(expect.objectContaining({ transition: 'enter' }))
+    expect(repos.chats.addMessage).not.toHaveBeenCalled()
+  })
+
+  it('is so by the older isActive flag too', async () => {
+    await change({ isActive: false })
+    expect(host.postHostStatusChangeAnnouncement).toHaveBeenCalledWith(expect.objectContaining({ oldStatus: 'active', newStatus: 'absent' }))
+    expect(repos.chats.addMessage).not.toHaveBeenCalled()
+  })
+
+  it('is so for a removal', async () => {
+    await change({ status: 'removed' })
+    expect(host.postHostRemoveAnnouncement).toHaveBeenCalledTimes(1)
+    expect(repos.chats.addMessage).not.toHaveBeenCalled()
+  })
+})

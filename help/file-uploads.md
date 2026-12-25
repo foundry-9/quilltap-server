@@ -98,7 +98,7 @@ Text extraction and indexing take time after the upload finishes. The file is al
 
 ### The picture description is missing or wrong
 
-A missing description usually means no vision-capable model was available, or the describing model refused or timed out. Open **Settings**, go to the **Images** group and check the **Image Description** card, which must name a connection profile that accepts images (see [Chat Settings: AI Services](chat-settings-ai-services.md)). A picture uploaded straight to the Files page or another store is not described automatically. It gets a description when you attach it to a chat, or when you write one yourself. You can also write the description yourself with **Edit description…**.
+A missing description usually means no vision-capable model was available, or the describing model refused or timed out. Open **Settings**, go to the **Images** group and check the **Image Description** card, which must name a connection profile that accepts images (see [Chat Settings: AI Services](chat-settings-ai-services.md)). A picture uploaded straight to the Files page or another store is not described automatically. It gets a description when you attach it to a chat, or when you write one yourself with **Edit description…**. A picture Quilltap generated keeps an empty description when you attach it from a store, because the prompt that made it is used instead.
 
 ## In-Chat Navigation
 

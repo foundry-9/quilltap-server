@@ -84,3 +84,32 @@ export function everySpeakerName(names: SpeakerNames): string[] {
   return [...all]
 }
 
+/** Every name one seat has gone by: its own first, then each it went by for a time. Pure. */
+export function namesOfSeat(names: SpeakerNames, participantId: string): string[] {
+  const all = new Set<string>()
+  const add = (name: string | undefined) => { if (name) all.add(name) }
+  if (names instanceof SpeakerNameBook) {
+    add(names.ownNames.get(participantId))
+    for (const span of names.spans.get(participantId) ?? []) add(span.name)
+  }
+  add(names.get(participantId))
+  return [...all]
+}
+
+/**
+ * Whether something signed `name` at `at` is this seat's, when only the name
+ * was stored. Two seats can go by one name (a disguise passed from hand to
+ * hand), so the time decides. A time that does not place the seat under the
+ * name (an import restamps its rows; older rows were signed with the real name
+ * even in disguise) still answers yes when no other seat ever went by it. Pure.
+ */
+export function isSignedBySeat(
+  names: SpeakerNames,
+  participantId: string,
+  name: string,
+  at: string | null | undefined,
+): boolean {
+  if (nameInForce(names, participantId, at) === name) return true
+  if (!namesOfSeat(names, participantId).includes(name)) return false
+  return ![...names.keys()].some(id => id !== participantId && namesOfSeat(names, id).includes(name))
+}

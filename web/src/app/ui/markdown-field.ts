@@ -85,7 +85,7 @@ import { OpenedMarkdown } from './opened-markdown';
               [ariaLabel]="ariaLabel() || 'Markdown editor'"
               [minHeight]="minHeight()"
               [placeholder]="placeholder()"
-              placeholderClass="pointer-events-none absolute inset-0 select-none overflow-hidden qt-text-secondary opacity-70 px-6 py-4 leading-[1.6]"
+              placeholderClass="pointer-events-none absolute inset-0 select-none overflow-hidden qt-text-secondary px-6 py-4 leading-[1.6]"
               [plugins]="plugins"
               (changed)="onEdit()"
             />

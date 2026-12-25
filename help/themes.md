@@ -119,6 +119,7 @@ A theme only needs to state what it changes. Anything it leaves out keeps the De
 
 - **Colors** for light and dark: background, text, primary and secondary colors, accent, muted tones, the destructive (danger) color, and success, warning and info colors.
 - **Fonts** for headings, body text and code. A theme's fonts load automatically when you select it; until they load, a fallback font is used.
+- **Code colors**: the background, text and syntax colors of code. Diagram source shown in chats and documents, and code files previewed in the Library, follow the theme and the color mode, as the code editor does.
 - **Shape and spacing**: corner radii, shadows, padding, and a Density setting (compact or comfortable).
 - **Component styles** for buttons, cards, chat bubbles and so on, plus optional style rules of the author's own.
 - **Icons** and **page backgrounds** (below).

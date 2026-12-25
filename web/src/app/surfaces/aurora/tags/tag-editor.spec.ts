@@ -1,3 +1,6 @@
+import { queryKeys } from '@/lib/query/keys';
+
+import { RealtimeService } from '../../../data/realtime.service';
 import { clearBody, pressKey, pressMouse, settle } from '../../../testing/dom';
 import { jsonResponse, type RouteAnswer } from '../../../testing/query-harness';
 import { button, buttons, mountAurora, text, type } from '../spec-harness';
@@ -50,6 +53,67 @@ describe('qt-tag-editor', () => {
     await bed.until(() => expect(text(bed.element)).not.toContain('quick'));
     expect(bed.writes()).toEqual([[`${base}?action=remove-tag`, { tagId: 't1' }]]);
     expect(bed.heard.at(-1)).toEqual([]);
+  });
+
+  it.each([
+    ['character', true],
+    ['profile', false],
+  ] as const)('after a %s’s tags change, the character lists and page are read again: %s (#874)', async (entityType, expected) => {
+    const bed = await show(entityType);
+    const keys = [queryKeys.characters.list(), queryKeys.characters.list({ archived: 'include' }), queryKeys.characters.detail('e1')];
+    const fresh = () => {
+      for (const queryKey of keys) {
+        bed.client.setQueryDefaults(queryKey, { gcTime: Infinity });
+        bed.client.setQueryData(queryKey, {});
+      }
+    };
+    const stale = () => keys.map((key) => bed.client.getQueryState(key)!.isInvalidated);
+
+    fresh();
+    button('Remove quick tag').click();
+    await bed.until(() => expect(text(bed.element)).not.toContain('quick'));
+    expect(stale()).toEqual(keys.map(() => expected));
+
+    fresh();
+    await open(bed);
+    type(box(), 'nocturnal');
+    await settle(bed.fixture);
+    button('Create "nocturnal"').click();
+    await bed.until(() => expect(buttons('Remove nocturnal tag')).toHaveLength(1));
+    expect(stale()).toEqual(keys.map(() => expected));
+  });
+
+  it.each([
+    ['character', 2],
+    ['profile', 1],
+  ] as const)('reads a %s’s tags %i time(s) when another window changes a character (#874)', async (entityType, reads) => {
+    const onTopic = vi.spyOn(RealtimeService.prototype, 'onTopic').mockImplementation(() => undefined);
+    const bed = await show(entityType);
+    const [topic, onChange, id] = onTopic.mock.calls[0];
+    onTopic.mockRestore();
+    expect([topic, id?.()]).toEqual(['characters', entityType === 'character' ? 'e1' : null]);
+    onChange();
+    await settle(bed.fixture);
+    await bed.until(() => expect(bed.requests.filter((r) => r.url === `${bed.base}?action=get-tags`)).toHaveLength(reads));
+  });
+
+  it('shows a new tag once, though the tags were read again before the answer to adding it came (#874)', async () => {
+    const key = queryKeys.tags.ofEntity('/api/v1/characters/e1');
+    const both = { tags: [QUICK, { id: 't3', name: 'nocturnal' }] };
+    const bed = await show('character', {
+      // A `characters` hint can overtake the answer, and what it has read holds the tag.
+      'POST /api/v1/characters/e1?action=add-tag': () => {
+        bed.client.setQueryData(key, both);
+        return { success: true };
+      },
+    });
+    await open(bed);
+    type(box(), 'nocturnal');
+    await settle(bed.fixture);
+    button('Create "nocturnal"').click();
+    await bed.until(() => expect(document.querySelector('input[aria-label="Add a tag"]')).toBeNull());
+    expect(bed.client.getQueryData(key)).toEqual(both);
+    expect(buttons('Remove nocturnal tag')).toHaveLength(1);
   });
 
   it('suggests the tags not worn yet, and Enter takes the first', async () => {

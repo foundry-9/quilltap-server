@@ -23,7 +23,7 @@ const OTHER_TAG = '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b';
 
 const mockRepos = {
   tags: { findById: jest.fn(), delete: jest.fn(async () => true) },
-  characters: { findAll: jest.fn(async () => []), update: jest.fn() },
+  characters: { findAll: jest.fn(async () => []), update: jest.fn(), removeTagFromAll: jest.fn(async () => 2) },
   chats: { findAll: jest.fn(async () => []), update: jest.fn() },
   connections: { findAll: jest.fn(async () => []), update: jest.fn() },
   imageProfiles: { findAll: jest.fn(async () => []), update: jest.fn() },
@@ -75,6 +75,19 @@ describe('DELETE /api/v1/tags/[id] — link meta (refactor 4.17 Phase 8 part 2)'
     await call(DELETE);
 
     expect(mockRepos.docMountLinkMeta.removeTag).not.toHaveBeenCalled();
+  });
+});
+
+describe('DELETE /api/v1/tags/[id] — characters (#911)', () => {
+  it('takes the tag off every character through the one bulk door, then deletes the tag', async () => {
+    const res = await call(DELETE);
+
+    expect(res.status).toBe(200);
+    expect(mockRepos.characters.removeTagFromAll).toHaveBeenCalledTimes(1);
+    expect(mockRepos.characters.removeTagFromAll).toHaveBeenCalledWith(TAG_ID);
+    // `update` refuses an archived character, which stopped the delete half done.
+    expect(mockRepos.characters.update).not.toHaveBeenCalled();
+    expect(mockRepos.tags.delete).toHaveBeenCalledWith(TAG_ID);
   });
 });
 

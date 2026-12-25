@@ -16,6 +16,7 @@ jest.mock('@/lib/logger', () => {
 
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
 import { runFoldPass, runFoldCatchup, messagesPastCursor } from '@/lib/memory/extraction'
+import { FOLD_MEMORY_KEYWORD } from '@/lib/memory/recall/tags'
 import type { MessageEvent } from '@/lib/schemas/types'
 import { mockAdmitRow, admissionOutcome } from '../../../../helpers/admission-mock'
 import { makeExtractionContext, seatMessage, type TestContextOptions, type TestSeat } from '../../../../helpers/extraction-context'
@@ -97,6 +98,18 @@ describe("runFoldPass('other-fold')", () => {
     expect(r.createdIds).toHaveLength(6)
     expect(r.cursorAdvancedTo).toBe('m4')
     expect((await ctx.cursors.read('other-fold')).afterMessageId).toBe('m4')
+  })
+
+  it('marks every row as a fold memory, once, beside its own keywords (#975)', async () => {
+    model(() => ({
+      raw: JSON.stringify([draft('a', { keywords: ['pier'] }), draft('b', { keywords: [FOLD_MEMORY_KEYWORD] }), draft('c')]),
+    }))
+    await runFoldPass(ctxFor(allMessages), 'other-fold', { windowMessages: allMessages })
+    expect(rows()).toHaveLength(6)
+    for (const row of rows()) {
+      expect((row.keywords as string[]).filter(k => k === FOLD_MEMORY_KEYWORD)).toHaveLength(1)
+    }
+    expect(rows()[0].keywords).toEqual(expect.arrayContaining(['pier']))
   })
 
   it('honours a smaller configured cap', async () => {

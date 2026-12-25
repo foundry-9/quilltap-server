@@ -33,6 +33,7 @@ const KIND_DISPLAY_OVERRIDES: Record<string, string> = {
   'created-by-character': 'created by character',
   'edited-by-user': 'edited by user',
   'edited-by-character': 'edited by character',
+  'edit-refused': 'edit not saved',
   'moved-by-user': 'moved by user',
   'moved-by-character': 'moved by character',
   'copied-by-user': 'copied by user',
@@ -332,6 +333,8 @@ const IMPORTANCE_TABLE: Record<NonNullable<Message['systemSender']>, Record<stri
     edited: 'high',
     'edited-by-user': 'high',
     'edited-by-character': 'high',
+    // The note above it said the edit was made; this one says it was not.
+    'edit-refused': 'high',
     moved: 'high',
     'moved-by-user': 'high',
     'moved-by-character': 'high',

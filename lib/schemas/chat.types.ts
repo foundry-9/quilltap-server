@@ -681,6 +681,21 @@ export const MessageEventSchema = z.object({
     sizeBytes: z.number(),
     downloadUrl: z.string(),
   })).nullable().optional(),
+  /**
+   * The Courier: what the parked bundle carried that is spent only when the
+   * character is known to have had it. The placeholder's reply arrives later,
+   * on another request, so the debt waits here: resolving the turn marks the
+   * informs consumed and the letters alerted; cancelling it deletes the row,
+   * which leaves both pending. Null when nothing is owed. Never sent to the
+   * client.
+   */
+  pendingExternalDelivery: z.object({
+    informRowIds: z.array(UUIDSchema),
+    mailAlertsOwed: z.object({
+      vaultId: UUIDSchema,
+      paths: z.array(z.string()),
+    }).nullable(),
+  }).nullable().optional(),
 });
 
 export type MessageEvent = z.infer<typeof MessageEventSchema>;
@@ -721,6 +736,8 @@ export const SystemEventTypeEnum = z.enum([
   'CONTEXT_COMPRESSION',
   'DANGER_CLASSIFICATION',
   'SCENE_STATE_TRACKING',
+  // Nothing writes this any more: the Host's announcement tells the room of a
+  // status change. Kept so the rows older chats hold still parse.
   'STATUS_CHANGE',
 ]);
 

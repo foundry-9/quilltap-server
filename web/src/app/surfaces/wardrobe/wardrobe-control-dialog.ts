@@ -6,6 +6,7 @@ import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container';
 import { wearRefusal } from '@/lib/wardrobe/wearable';
 import type { WardrobeTabPayload } from '@/lib/workspace/types';
 
+import { PageTitle } from '../../ui/page-title';
 import { ToastService } from '../../ui/toast.service';
 import { WorkspaceTabRef, onTabActivated } from '../../workspace/workspace-tab';
 import { ItemActionMenu, type MenuEntryLike } from '../item-browser/item-action-menu';
@@ -22,7 +23,12 @@ import { OutfitComposer } from './outfit-composer';
 import { OutfitHistoryTab } from './outfit-history-tab';
 import { stagedLiveOutfits } from './staged-live-outfits';
 import { WardrobeBrowser } from './wardrobe-browser';
-import { injectChatOutfit, injectPronounGuidanceFilter, injectWardrobeListData } from './wardrobe-data';
+import {
+  injectCharacterWardrobe,
+  injectChatOutfit,
+  injectPronounGuidanceFilter,
+  injectWardrobeListData,
+} from './wardrobe-data';
 import type { WardrobeDialogContext } from './wardrobe-dialog';
 import { WardrobeInstructionsSection } from './wardrobe-instructions-section';
 import { wardrobeItemActions } from './wardrobe-item-actions';
@@ -278,6 +284,11 @@ export class WardrobeControl {
     includeArchived: this.showArchived(),
   }));
   protected readonly items = this.data.characterItems;
+  /** Archived garments too, whatever the switch says: the default outfit is picked out against them. */
+  private readonly reachable = injectCharacterWardrobe(this.characterId, () => ({
+    chatId: this.chatId(),
+    includeArchived: true,
+  }));
 
   // One switch for the list and both composers' pickers. Worn chips still
   // resolve against every item.
@@ -308,6 +319,8 @@ export class WardrobeControl {
     characterId: this.characterId,
     wornSlots: this.worn,
     items: this.items,
+    reachable: this.reachable.items,
+    reachableReady: this.reachable.fetched,
     requestConfirmation: this.state.requestConfirmation,
   });
 
@@ -357,7 +370,12 @@ export class WardrobeControl {
   });
   protected readonly resets = computed<MenuEntryLike[]>(() => [
     this.inChat() && { key: 'reset-worn', label: 'Reset to worn', onSelect: () => void this.fitting.resetToWorn() },
-    { key: 'reset-defaults', label: 'Reset to defaults', onSelect: () => void this.fitting.resetToDefaults() },
+    {
+      key: 'reset-defaults',
+      label: 'Reset to defaults',
+      disabled: !this.reachable.fetched(),
+      onSelect: () => void this.fitting.resetToDefaults(),
+    },
     { key: 'clear-all', label: 'Clear all', onSelect: () => void this.fitting.clearAll() },
   ]);
 
@@ -389,9 +407,16 @@ export class WardrobeControl {
     if (await this.live.flush()) this.closed.emit();
   }
 
-  /** Replace what the character wears with the composition, then close. */
+  /**
+   * Replace what the character wears with the composition, then close as Done
+   * does, so what is staged for anyone else goes on too. Their own staging is
+   * thrown away first: sent after the composition, it would undo it.
+   */
   protected async tryOn(): Promise<void> {
-    if (await this.fitting.wear()) this.closed.emit();
+    const id = this.characterId();
+    if (!(await this.fitting.wear())) return;
+    if (id) this.live.discard(id);
+    await this.requestClose();
   }
 }
 
@@ -429,9 +454,12 @@ export class WardrobeControlDialog {
 @Component({
   selector: 'qt-wardrobe-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [WardrobeControl],
+  imports: [PageTitle, WardrobeControl],
   host: { class: 'contents' },
-  template: `<qt-wardrobe-control [asTab]="true" [initialCharacterId]="characterId" />`,
+  template: `
+    <qt-page-title kind="wardrobe" visuallyHidden />
+    <qt-wardrobe-control [asTab]="true" [initialCharacterId]="characterId" />
+  `,
 })
 export class WardrobeView {
   // Read once: it opens on what the tab was opened with.

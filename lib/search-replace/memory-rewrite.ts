@@ -13,15 +13,22 @@
  * run: each attempt waits out a provider timeout, and thousands of them would
  * hold the run for hours.
  *
+ * The loop yields to the event loop before each memory (a keywords-only change,
+ * or an embedder that runs in this process, awaits nothing that would), and
+ * reads the memory again before rewriting it: a long run is planned from a list
+ * read at its start, and that text may have been edited since (#966).
+ *
  * @module search-replace/memory-rewrite
  */
 
 import { updateMemory } from '@/lib/memory/admission';
 import { logger } from '@/lib/logger';
+import { getRepositories } from '@/lib/repositories/factory';
 import type { Memory } from '@/lib/schemas/types';
 import { planMemoryRewrite, type MemoryRewrite } from './memory-plan';
 import type { TextMatcher } from './text-matcher';
 import { getErrorMessage } from '@/lib/error-utils';
+import { yieldToEventLoop } from '@/lib/utils/sleep';
 
 const log = logger.child({ module: 'search-replace:memory-rewrite' });
 
@@ -33,7 +40,7 @@ export type MemoryRewriteEvent =
   | { kind: 'changed'; memory: Memory; plan: MemoryRewrite; reembedded: boolean }
   /** Left as it was: its new text could not be embedded. */
   | { kind: 'embedding-failed'; memory: Memory; message: string }
-  /** Retired while the replace ran: nothing left to rewrite. */
+  /** Retired, or edited so the term is no longer in it, while the replace ran: nothing left to rewrite. */
   | { kind: 'gone'; memory: Memory }
   /** Left as it was: `updateMemory` refused the edit. */
   | { kind: 'refused'; memory: Memory; reason: string }
@@ -62,21 +69,26 @@ export async function rewriteMemories(
   onEvent: (event: MemoryRewriteEvent, position: number, planned: number) => void,
   stopRequested: () => boolean = () => false,
 ): Promise<MemoryRewriteRun> {
-  const planned = memories
-    .map((memory) => ({ memory, plan: planMemoryRewrite(memory, matcher) }))
-    .filter((entry): entry is { memory: Memory; plan: MemoryRewrite } => entry.plan !== null);
+  const planned = memories.filter((memory) => planMemoryRewrite(memory, matcher) !== null);
 
   let embeddingFailuresInARow = 0;
   for (let i = 0; i < planned.length; i++) {
+    // Before the stop check, so a Stop request has a way in.
+    await yieldToEventLoop();
     if (stopRequested()) {
       log.info('Stopped replacing in memories on request', { attempted: i, remaining: planned.length - i });
       return { planned: planned.length, attempted: i, stoppedForEmbedding: false };
     }
-    const { memory, plan } = planned[i];
+    const memory = planned[i];
     let event: MemoryRewriteEvent;
     try {
-      const outcome = await updateMemory(memory.characterId, memory.id, plan.patch, { userId });
-      if (outcome.ok) {
+      const current = await getRepositories().memories.findByIdForCharacter(memory.characterId, memory.id);
+      const plan = current ? planMemoryRewrite(current, matcher) : null;
+      const outcome = plan ? await updateMemory(memory.characterId, memory.id, plan.patch, { userId }) : null;
+      if (!plan || !outcome) {
+        event = { kind: 'gone', memory };
+        log.debug('Memory no longer has anything to rewrite', { memoryId: memory.id, found: !!current });
+      } else if (outcome.ok) {
         const reembedded = plan.patch.content !== undefined || plan.patch.summary !== undefined;
         event = { kind: 'changed', memory, plan, reembedded };
         log.debug('Replaced text in a memory', {

@@ -116,7 +116,7 @@ let nextFieldId = 0;
               <button
                 type="button"
                 (click)="navigateAfterSetup()"
-                class="qt-button qt-button-secondary flex-1 py-2 opacity-60"
+                class="qt-button qt-button-secondary flex-1 py-2"
               >
                 Skip for Now
               </button>

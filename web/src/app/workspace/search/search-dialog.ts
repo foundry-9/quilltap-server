@@ -336,7 +336,9 @@ export class SearchDialog {
           }
           setTimeout(() => this.input()?.nativeElement.focus(), 100);
         } else {
-          // Reset when closing.
+          // Reset when closing. The dialog stays mounted, so a search still
+          // waiting out its pause would otherwise submit the old term.
+          this.cancelDebounce();
           this.query.set('');
           this.submitted.set(null);
           this.selectedTypes.set(ALL_TYPES);

@@ -1,11 +1,14 @@
 /**
  * Unit tests for the memory index backfill (`lib/memory/index-store/backfill.ts`)
- * Tests the vector-index rebuild. (Creation moved to `lib/memory/admission`,
+ * Tests the vector-index rebuild and the conditional write of the inline
+ * backfill (#907). (Creation moved to `lib/memory/admission`,
  * tested in admission-admit.test.ts; deletion to `lib/memory/retire.ts`; the
  * hand edit to `updateMemory`, tested in update-memory.test.ts.)
  */
 
 import { describe, it, expect, beforeEach, jest, afterEach } from '@jest/globals'
+
+import { embeddedMemoryHash } from '@/lib/database/embedded-text-hash'
 
 // Mock dependencies before imports
 jest.mock('@/lib/repositories/factory', () => ({
@@ -97,6 +100,7 @@ describe('Memory index backfill', () => {
 
   // Import the module functions after mocks are set up
   let rebuildVectorIndex: typeof import('@/lib/memory/index-store/backfill').rebuildVectorIndex
+  let generateMissingEmbeddings: typeof import('@/lib/memory/index-store/backfill').generateMissingEmbeddings
 
   beforeEach(() => {
     jest.clearAllMocks()
@@ -130,6 +134,7 @@ describe('Memory index backfill', () => {
     jest.isolateModules(() => {
       const serviceModule = require('@/lib/memory/index-store/backfill')
       rebuildVectorIndex = serviceModule.rebuildVectorIndex
+      generateMissingEmbeddings = serviceModule.generateMissingEmbeddings
     })
   })
 
@@ -162,6 +167,25 @@ describe('Memory index backfill', () => {
       expect(mockIndex.upsert).not.toHaveBeenCalled()
       expect(mockIndex.indexInserted).not.toHaveBeenCalled()
       expect(result).toEqual({ indexed: 3, failed: 1 })
+    })
+  })
+
+  describe('generateMissingEmbeddings', () => {
+    it('writes each vector only onto the text it was made from, and counts a changed memory as skipped (#907)', async () => {
+      const kept = { id: 'kept', characterId: 'char-1', summary: 'Kept', content: 'As it was.', tier: 'hot' }
+      const edited = { id: 'edited', characterId: 'char-1', summary: 'Edited', content: 'Old wording.', tier: 'hot' }
+      mockMemoriesRepo.findByCharacterId.mockResolvedValue([kept, edited] as never)
+      mockGenerateEmbedding.mockResolvedValue({ embedding: new Float32Array([1, 0]) } as never)
+      // The repository answers null for a row that no longer matches the hash.
+      mockIndex.upsert.mockImplementation(async (_c: string, [entry]: Array<{ id: string }>) =>
+        [entry.id === 'edited' ? null : kept])
+
+      const result = await generateMissingEmbeddings('char-1', { userId: 'user-1' })
+
+      expect(mockIndex.upsert).toHaveBeenCalledWith('char-1', [
+        expect.objectContaining({ id: 'edited', expectedTextHash: embeddedMemoryHash(edited) }),
+      ])
+      expect(result).toEqual({ processed: 1, failed: 0, skipped: 1 })
     })
   })
 })

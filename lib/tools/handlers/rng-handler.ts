@@ -17,6 +17,7 @@ import {
 import { secureRandomInt, rollDice, flipCoin } from '@/lib/pascal/dice';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import { toError } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 
@@ -44,32 +45,33 @@ export class RngError extends Error {
 }
 
 /**
- * Get all active participants from a chat for spin the bottle
- * Includes both AI-controlled and user-controlled characters
+ * The names of every active participant in a chat, for spin the bottle: both
+ * AI-controlled and user-controlled characters. The result is public, so each
+ * seat goes by the name the room knows it by — a disguised one by its
+ * disguise. A seat whose character cannot be read is left out rather than
+ * failing the spin.
  */
 async function getChatParticipants(chatId: string): Promise<string[]> {
-  const repos = getRepositories();
-  const chat = await repos.chats.findById(chatId);
+  const chat = await getRepositories().chats.findById(chatId);
 
   if (!chat) {
     return [];
   }
 
-  const participants: string[] = [];
+  const active = chat.participants.filter(p => p.isActive);
+  const cast = await loadOutwardCast(chat, ROOM_VIEWER);
+  const names = active
+    .map(p => cast.seat(p.id)?.outward.name)
+    .filter((name): name is string => !!name);
 
-  for (const p of chat.participants) {
-    if (!p.isActive) continue;
+  logger.debug('RNG spin the bottle gathered the room', {
+    context: 'rng-handler',
+    chatId,
+    seats: names.length,
+    leftOut: active.length - names.length,
+  });
 
-    // All participants are type 'CHARACTER' - look up character name
-    if (p.characterId) {
-      const character = await repos.characters.findById(p.characterId);
-      if (character) {
-        participants.push(character.name);
-      }
-    }
-  }
-
-  return participants;
+  return names;
 }
 
 /**

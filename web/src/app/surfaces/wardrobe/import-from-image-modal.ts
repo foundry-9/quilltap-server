@@ -73,7 +73,8 @@ function readAsDataUrl(file: File): Promise<string> {
       title="Import from Image"
       [showCloseButton]="true"
       maxWidth="wide"
-      [dirty]="false"
+      [dirty]="dirty()"
+      [busy]="importing()"
       bodyClass="qt-dialog-body-default space-y-4 flex-1 overflow-y-auto"
       footerClass="qt-dialog-footer-default flex-shrink-0"
       (closed)="closed.emit()"
@@ -258,6 +259,8 @@ export class ImportFromImageModal {
   /** Which model read the photograph. */
   protected readonly analyzedBy = signal<string | null>(null);
   protected readonly importing = signal(false);
+  /** A picture or a hint was given. A review always has its picture, so it is covered too. */
+  protected readonly dirty = computed(() => this.file() !== null || this.guidance().trim() !== '');
 
   protected readonly vision = injectQuery(() => ({
     queryKey: queryKeys.wardrobe.visionProfiles,
