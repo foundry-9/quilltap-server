@@ -214,7 +214,8 @@ export class ThemeService {
     style.id = THEME_STYLE_ELEMENT_ID;
     style.setAttribute('data-theme-id', themeId ?? 'default');
     style.setAttribute('data-color-mode', mode);
-    style.textContent = css;
+    // The CSS holds both colour modes: a mode change must not make the browser parse it (and its fonts) again.
+    if (style.textContent !== css) style.textContent = css;
     if (!existing) this.document.head.appendChild(style);
   }
 

@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Switching between light and dark mode now changes every surface at once. Before, text and backgrounds faded separately, so for a moment some text had its new color on the old background.
 - The theme cards in the Appearance settings drew all their text in the theme's heading font, which made Art Deco's description thin and faint. Now only the theme's name uses its heading font, and the rest of the card uses the app's regular font.
 - When the image description model declined to describe a picture at length (more than 600 characters), the refusal was saved as the picture's description. A long refusal is now treated as a failed description, while a long answer that opens with a disclaimer and then describes the picture is still kept.
 - Search & Replace, and a character's Rename / Replace, no longer hold up the server for the whole time they are rewriting a chat with a very large number of messages. Other requests are answered during the rewrite, and a message edited while it runs keeps the edit, with the term replaced in the new text.
