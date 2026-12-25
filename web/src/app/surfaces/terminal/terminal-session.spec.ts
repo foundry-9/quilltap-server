@@ -95,6 +95,55 @@ describe('injectTerminalSession', () => {
     expect(session.state()).toBe('error');
   });
 
+  it('starts the output over after each reconnect, so that nothing is heard twice', () => {
+    const { session } = start();
+    const heard: string[] = [];
+    session.onData((chunk) => heard.push(chunk));
+    FakeWebSocket.last.open();
+    FakeWebSocket.last.receive({ type: 'output', data: 'one ' });
+
+    for (const ring of ['one two ', 'one two three ']) {
+      heard.length = 0;
+      closeWith(FakeWebSocket.last, 1006);
+      vi.advanceTimersByTime(2_000);
+      FakeWebSocket.last.open();
+      expect(heard).toEqual([]);
+      FakeWebSocket.last.receive({ type: 'output', data: ring });
+      FakeWebSocket.last.receive({ type: 'output', data: 'more' });
+      expect(heard).toEqual([`\x1bc${ring}`, 'more']);
+
+      const late: string[] = [];
+      session.onData((chunk) => late.push(chunk))();
+      expect(late).toEqual([`${ring}more`]);
+    }
+  });
+
+  it('starts over even when the first output after a reconnect is empty', () => {
+    const { session } = start();
+    const heard: string[] = [];
+    session.onData((chunk) => heard.push(chunk));
+    FakeWebSocket.last.receive({ type: 'output', data: '' });
+    closeWith(FakeWebSocket.last, 1011);
+    vi.advanceTimersByTime(2_000);
+    FakeWebSocket.last.receive({ type: 'output', data: '' });
+    FakeWebSocket.last.receive({ type: 'output', data: '$ ' });
+    expect(heard).toEqual(['', '\x1bc', '$ ']);
+  });
+
+  it('keeps what was heard when a reconnect finds the session gone', () => {
+    const { session } = start();
+    const heard: string[] = [];
+    session.onData((chunk) => heard.push(chunk));
+    FakeWebSocket.last.receive({ type: 'output', data: 'one ' });
+    closeWith(FakeWebSocket.last, 1006);
+    vi.advanceTimersByTime(2_000);
+    FakeWebSocket.last.receive({ type: 'exit', code: -1, signal: 'session_not_found' });
+    expect(heard).toEqual(['one ']);
+    const late: string[] = [];
+    session.onData((chunk) => late.push(chunk));
+    expect(late).toEqual(['one ']);
+  });
+
   it('does not connect again when the server refuses it', () => {
     const { session } = start();
     closeWith(FakeWebSocket.last, 1008);
@@ -116,10 +165,15 @@ describe('injectTerminalSession', () => {
   it('moves to another session, and lets go when it is destroyed', () => {
     const { fixture, host } = start();
     const first = FakeWebSocket.last;
+    const heard: string[] = [];
+    host.session.onData((chunk) => heard.push(chunk));
+    first.receive({ type: 'output', data: 'first' });
     host.id.set('pty-2');
     fixture.detectChanges();
     expect(first.readyState).toBe(FakeWebSocket.CLOSED);
     expect(FakeWebSocket.last.url).toContain('/pty-2/');
+    FakeWebSocket.last.receive({ type: 'output', data: 'second' });
+    expect(heard).toEqual(['first', '\x1bcsecond']);
     fixture.destroy();
     expect(FakeWebSocket.last.readyState).toBe(FakeWebSocket.CLOSED);
     vi.advanceTimersByTime(60_000);
