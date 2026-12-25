@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Closing the search dialog right after typing no longer leaves the old search waiting. Before, reopening the dialog could search for the earlier term, even when it opened with a different one. It now starts fresh and searches only for the text in the box.
 - A roleplay template's line-prefix and tag-prefix formatting buttons now work inside a list. Before, pressing one with the cursor in a list item did nothing; now it adds the prefix to that item only, and pressing a line-prefix button again removes it.
 - The Deconvert dialog accepts Windows paths. Its button stayed disabled for a target such as `C:\Users\me\Export` or `\\server\share\Export`, so on a server running natively on Windows you could not enter a normal Windows folder. The button now turns on for any absolute path, and the server makes the final check.
 - Renaming a file or folder in the Library, or a folder in the other item browsers, could send the rename twice if you pressed Enter and clicked elsewhere before the server answered, which could show an error after a rename that had worked. The rename is now sent once.
