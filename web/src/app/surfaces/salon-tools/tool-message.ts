@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 
 import { copyImageToClipboard } from '@/lib/clipboard-utils';
@@ -52,9 +53,21 @@ export interface ToolMessageAuthor extends AvatarImageSource {
 @Component({
   selector: 'qt-tool-message',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DeletedImagePlaceholder, Icon, RouteTrailBadge, ToolThumbnail],
+  imports: [DeletedImagePlaceholder, Icon, NgTemplateOutlet, RouteTrailBadge, ToolThumbnail],
   host: { class: 'contents' },
   template: `
+    <!-- A picture that would not load, in either strip: tried again if the server still has it, let go of if not. -->
+    <ng-template #lostPicture let-picture>
+      <qt-deleted-image-placeholder
+        [imageId]="picture.id"
+        [filename]="picture.filename"
+        [src]="address(picture.filepath)"
+        placeholderClass="w-20 h-20 !p-2"
+        (cleanedUp)="letGo(picture.id)"
+        (retried)="unmark(picture.id)"
+      />
+    </ng-template>
+
     <!-- A run another message shows (Pascal's own bubble) keeps its row for the model's thread, and draws nothing. -->
     @if (!tool().delegatedDisplay) {
       <div [class]="embedded() ? 'qt-chat-tool-embedded' : 'qt-chat-message-row-tool'" [attr.data-role]="embedded() ? null : 'tool'">
@@ -182,9 +195,7 @@ export interface ToolMessageAuthor extends AvatarImageSource {
                         @for (picture of pictures(); track picture.id) {
                           <div class="relative group/thumb overflow-hidden rounded border qt-border-default hover:qt-border-primary/50 transition-colors">
                             @if (missing().has(picture.id)) {
-                              <div class="w-20 h-20 flex items-center justify-center qt-bg-muted">
-                                <qt-icon name="image" class="w-8 h-8 qt-text-secondary" />
-                              </div>
+                              <ng-container [ngTemplateOutlet]="lostPicture" [ngTemplateOutletContext]="{ $implicit: picture }" />
                             } @else {
                               <div class="relative">
                                 <qt-tool-thumbnail [picture]="picture" (opened)="pictureOpened.emit($event)" (lost)="mark($event)" />
@@ -215,14 +226,7 @@ export interface ToolMessageAuthor extends AvatarImageSource {
                 @for (picture of pictures(); track picture.id) {
                   <div class="relative group/thumb overflow-hidden rounded border qt-border-default hover:qt-border-primary/50 transition-colors">
                     @if (missing().has(picture.id)) {
-                      <qt-deleted-image-placeholder
-                        [imageId]="picture.id"
-                        [filename]="picture.filename"
-                        [src]="address(picture.filepath)"
-                        placeholderClass="w-20 h-20 !p-2"
-                        (cleanedUp)="letGo(picture.id)"
-                        (retried)="unmark(picture.id)"
-                      />
+                      <ng-container [ngTemplateOutlet]="lostPicture" [ngTemplateOutletContext]="{ $implicit: picture }" />
                     } @else {
                       <qt-tool-thumbnail [picture]="picture" (opened)="pictureOpened.emit($event)" (lost)="mark($event)" />
                     }

@@ -75,6 +75,8 @@ Try: "What connection profiles do I have?", "Show me my chat settings", "Give me
 
 **A tool call failed.** Unfold its panel and read the error. Then run the same tool from [Run Tool](run-tool.md) to see the problem on its own, such as a bad file path or a missing key.
 
+**A picture in a tool panel says "Image Not Loaded" or "Image Deleted".** "Image Not Loaded" means the picture could not be fetched this time, and nothing has been deleted. Click **Try again**. "Image Deleted" means the picture's file is gone. Click **Remove** to clear the leftover reference to it.
+
 **I want the character to stop using a tool for the rest of the chat.** Untick the tool in **Tools…** and click **Save**. It takes effect on the next message.
 
 ## In-Chat Navigation

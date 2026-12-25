@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- A generated picture that failed to load in a tool card became a bare picture icon with nothing to click. The card now offers Try again, or Remove if the picture's file is gone.
 - Clicking Remove on an "Image Deleted" placeholder no longer shows an error and leaves the placeholder in place when the picture's record is already gone. The placeholder is now cleared, both in the photo gallery and in the full-screen picture view of a chat.
 - If your browser lost and regained its network connection while the server restarted, the open page could be replaced by the start-up screen and then reloaded, losing any unsaved text. The open page now stays in place while the server finishes starting.
 - Renaming a character that has many chats or memories no longer keeps Quilltap from answering anything else until the preview or the rename is done. Search & Replace over characters, projects, groups and memories also lets other work through between records, so a Stop request takes effect before the next record. Each record is read again just before it is rewritten, so an edit made earlier in the run is not overwritten with older text.
