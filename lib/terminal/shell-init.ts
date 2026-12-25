@@ -113,6 +113,13 @@ unset __qt_server_ver __qt_repo_cli
  * would look for `.zshrc` in the wrong place — it only sources the user's original `.zshenv`.
  * `.zshrc` restores ZDOTDIR to the original, sources the user's real `.zshrc`, then adds the
  * `quilltap` alias (#2 only — prompt/completion are bash-only per the chosen scope).
+ *
+ * The folder is deleted when the session ends, so shell history must not live in it. macOS's
+ * `/etc/zshrc` runs between the two files, while ZDOTDIR still points here, and derives two
+ * things from it: `HISTFILE`, which `.zshrc` points back at the user's own history file before
+ * their config loads (so a HISTFILE they set still wins), and Terminal.app's per-session
+ * history (`/etc/zshrc_Apple_Terminal`, reached when the server was itself started from
+ * Terminal.app), which `.zshenv` switches off with Apple's own `SHELL_SESSIONS_DISABLE`.
  */
 export function buildZshInitFiles(opts: {
   serverVersion: string;
@@ -121,11 +128,22 @@ export function buildZshInitFiles(opts: {
 }): { zshenv: string; zshrc: string } {
   const zshenv = `# Quilltap terminal bootstrap (zsh .zshenv) — generated per session, do not edit
 [ -f "\${QT_ORIG_ZDOTDIR:-$HOME}/.zshenv" ] && source "\${QT_ORIG_ZDOTDIR:-$HOME}/.zshenv"
+# This is not a Terminal.app window, even when the server was started from one: keep macOS from
+# saving its per-session history in this folder, which is deleted on exit.
+SHELL_SESSIONS_DISABLE=1
 `;
 
   const zshrc = `# Quilltap terminal bootstrap (zsh .zshrc) — generated per session, do not edit
 # Restore ZDOTDIR before loading the user's config so subshells/user scripts behave normally.
+__qt_zdotdir="$ZDOTDIR"
 export ZDOTDIR="\${QT_ORIG_ZDOTDIR:-$HOME}"
+# macOS's /etc/zshrc put HISTFILE in the per-session folder, which is deleted on exit.
+if [ -n "$__qt_zdotdir" ]; then
+  case "\${HISTFILE:-}" in
+    "$__qt_zdotdir"/*) HISTFILE="$ZDOTDIR/.zsh_history" ;;
+  esac
+fi
+unset __qt_zdotdir
 [ -f "$ZDOTDIR/.zshrc" ] && source "$ZDOTDIR/.zshrc"
 
 # (#1) Pin QUILLTAP_DATA_DIR to the instance this server runs, AFTER the user's config —
