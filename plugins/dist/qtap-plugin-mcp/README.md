@@ -7,7 +7,7 @@ Connect to MCP (Model Context Protocol) servers via SSE and expose their tools t
 - **Dynamic Tool Discovery**: Automatically discovers tools from connected MCP servers
 - **Multiple Servers**: Connect to multiple MCP servers simultaneously
 - **Flexible Authentication**: Supports Bearer tokens, API keys, and custom headers
-- **Auto-Reconnection**: Automatically reconnects on connection loss
+- **Auto-Reconnection**: Reconnects to a server that was not running at first, was restarted or lost its connection
 - **Collision-aware naming**: Tools keep their own names; a name shared with another server, or with one of Quilltap's own tools, gets the server's name as a prefix
 
 ## Configuration
@@ -59,16 +59,16 @@ The `servers` field accepts a JSON array of server configurations:
 | `apiKey` | string | For api-key | API key value |
 | `apiKeyHeader` | string | For api-key | Header name (default: `X-API-Key`) |
 | `customHeaders` | string | For custom-header | JSON object of custom headers |
-| `timeout` | number | No | Connection timeout in seconds (default: 30) |
+| `timeout` | number | No | Seconds allowed for connecting, and for each tool call (5 to 120, default: 30) |
 | `enabled` | boolean | No | Whether this server is active (default: true) |
 
 ### Plugin Settings
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| Discovery Timeout | 30 | Seconds to wait for tool discovery |
-| Auto-Reconnect | true | Reconnect automatically on connection loss |
-| Max Reconnect Attempts | 3 | Maximum retry attempts (0 = unlimited) |
+| Discovery Timeout | 30 | Seconds a connected server gets to list its tools (5 to 120) |
+| Auto-Reconnect | true | Reconnect automatically (see below) |
+| Max Reconnect Attempts | 3 | Failed attempts in a row before a server is tried only every 5 minutes (0 = never slow down) |
 
 ## How It Works
 
@@ -76,6 +76,18 @@ The `servers` field accepts a JSON array of server configurations:
 2. **Discovery**: Sends `tools/list` JSON-RPC request to discover available tools
 3. **Registration**: Each discovered tool is offered to Quilltap under its own name, or `{servername}_{toolname}` on a collision (see below)
 4. **Execution**: When an LLM calls a tool, the plugin routes it to the appropriate server via `tools/call`
+
+## Reconnecting
+
+With Auto-Reconnect on:
+
+- Each use of the plugin retries the servers that are down. After a failure a server is left alone for 5 seconds, then 10, 20 and so on up to 60; after Max Reconnect Attempts failures in a row, for 5 minutes. It is never given up on. A use waits at most 5 seconds for a retry; the attempt goes on in the background and the tools appear at a later use.
+- A tool call that finds its session gone (the server was restarted) or the server unreachable reconnects and is sent once more, since the tool did not run.
+- A call whose connection breaks midway is not sent again, because the tool may have run. Neither is one that takes longer than the server's `timeout`. A broken connection is replaced at the next use.
+
+With Auto-Reconnect off, none of this happens. A server without sessions still works after a restart; one with sessions does not.
+
+Changing any setting retries every server that is down, at once. Turning the plugin off and on connects them all afresh.
 
 ## Tool Naming Convention
 
@@ -113,19 +125,21 @@ This plugin implements the [Model Context Protocol](https://modelcontextprotocol
 2. Verify server URL is accessible
 3. Check server status in logs (`logs/combined.log`)
 4. Ensure at least one server has `enabled: true`
+5. If the server was started after Quilltap, its tools appear at a later message (up to 5 minutes after several failed attempts); see Reconnecting
 
 ### Connection Errors
 
 1. Verify the MCP server is running
 2. Check authentication credentials
 3. Review server logs for errors
-4. Try increasing the timeout value
+4. Try increasing the server's `timeout`
 
 ### Tool Execution Failures
 
 1. Check tool input matches expected schema
 2. Verify server is still connected
 3. Review MCP server logs for errors
+4. If a slow tool times out, raise the server's `timeout` (up to 120 seconds)
 
 ## Development
 
@@ -141,8 +155,9 @@ npm run build:plugins
 
 - `index.ts` - Main plugin export
 - `types.ts` - TypeScript type definitions
-- `mcp-client.ts` - SSE client for single server
-- `connection-manager.ts` - Multi-server management
+- `mcp-client.ts` - Client for a single server (Streamable HTTP, then SSE)
+- `connection-manager.ts` - Multi-server management and reconnecting
+- `call-failure.ts` - Why a tool call failed, and whether it may be repeated
 - `tool-generator.ts` - Tool definition conversion and collision-aware naming
 - `security.ts` - Server URL and header checks, config parsing
 - `security.ts` - URL validation and sanitization

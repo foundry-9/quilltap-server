@@ -7,6 +7,7 @@
 
 import { createPluginLogger, isReservedToolName } from '@quilltap/plugin-sdk/runtime';
 import type { ToolEffect, UniversalTool } from '@quilltap/plugin-sdk';
+import { classifyCallFailure } from './call-failure';
 import { MCPClient } from './mcp-client';
 import { parseServerConfigs } from './security';
 import { convertToolsWithCollisionHandling } from './tool-generator';
@@ -20,6 +21,37 @@ import type {
 
 const managerLogger = createPluginLogger('mcp-connection-manager');
 
+/** Wait after a first failed connection; it doubles with each further failure in a row. */
+const FIRST_RETRY_DELAY_MS = 5_000;
+/** The longest that wait grows while failures stay under `maxReconnectAttempts`. */
+const MAX_RETRY_DELAY_MS = 60_000;
+/** The wait once a server has failed `maxReconnectAttempts` times in a row. */
+const SLOW_RETRY_DELAY_MS = 5 * 60_000;
+/**
+ * How long a use of the plugin waits for a server being retried. The attempt
+ * goes on after that, and its tools appear at a later use; a server that is
+ * away does not hold up every message.
+ */
+const RETRY_WAIT_MS = 5_000;
+
+/** How long to leave a server alone after its last failed connection. */
+function retryDelayMs(failuresInARow: number, maxReconnectAttempts: number): number {
+  if (failuresInARow === 0) return 0;
+  if (maxReconnectAttempts > 0 && failuresInARow >= maxReconnectAttempts) return SLOW_RETRY_DELAY_MS;
+  return Math.min(FIRST_RETRY_DELAY_MS * 2 ** (failuresInARow - 1), MAX_RETRY_DELAY_MS);
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** A connection attempt under way for one client. */
+interface ConnectAttempt {
+  startedAt: number;
+  /** Resolves true when the server ended up ready; never rejects */
+  done: Promise<boolean>;
+}
+
 /**
  * Connection Manager for multiple MCP servers
  *
@@ -27,10 +59,11 @@ const managerLogger = createPluginLogger('mcp-connection-manager');
  * - Multi-server connection management
  * - Unified tool discovery across all servers
  * - Tool execution routing to appropriate server
- * - Auto-reconnection with backoff
+ * - Reconnection of servers that were down, restarted or lost, with back-off
  */
 export class MCPConnectionManager {
   private clients: Map<string, MCPClient> = new Map();
+  private attempts: Map<MCPClient, ConnectAttempt> = new Map();
   private toolIndex: Map<string, ToolMapping> = new Map();
   private allTools: UniversalTool[] = [];
   private config: MCPPluginConfig = {
@@ -42,7 +75,8 @@ export class MCPConnectionManager {
   private initialized = false;
 
   /**
-   * Initialize the connection manager with configuration
+   * Set the connections up from a configuration, on first use or after any
+   * setting changed
    */
   async initialize(config: Partial<MCPPluginConfig>): Promise<void> {
     this.config = { ...this.config, ...config };
@@ -50,94 +84,149 @@ export class MCPConnectionManager {
     managerLogger.info('Initializing MCP connection manager', {
       discoveryTimeout: this.config.discoveryTimeout,
       autoReconnect: this.config.autoReconnect,
+      maxReconnectAttempts: this.config.maxReconnectAttempts,
     });
 
-    await this.reconfigure(this.config.servers);
+    await this.reconfigure();
     this.initialized = true;
   }
 
   /**
-   * Reconfigure with new server settings
+   * Bring the connections in line with the current configuration
    *
-   * Disconnects from removed servers, connects to new servers,
-   * and rediscovers tools.
+   * Disconnects from removed servers, connects to new and changed ones, and
+   * tries again any that is down: changing a setting is a request to retry.
+   * Servers connect side by side, so one that is away does not add its
+   * timeout to the others'.
    */
-  async reconfigure(serversJson: string): Promise<void> {
+  private async reconfigure(): Promise<void> {
     managerLogger.info('Reconfiguring MCP servers');
 
     // Parse server configurations
-    const { servers, errors } = parseServerConfigs(serversJson);
+    const { servers, errors } = parseServerConfigs(this.config.servers);
 
     if (errors.length > 0) {
       managerLogger.warn('Server configuration errors', { errors });
     }
 
-    // Get list of enabled servers
-    const enabledServers = servers.filter((s) => s.enabled);
-    const newServerIds = new Set(enabledServers.map((s) => s.name));
+    // Enabled servers by name; of two entries with one name the last counts
+    const enabledServers = new Map<string, MCPServerConfig>();
+    for (const server of servers) {
+      if (!server.enabled) continue;
+      if (enabledServers.has(server.name)) {
+        managerLogger.warn('Two MCP servers share a name; the later entry is used', { serverId: server.name });
+      }
+      enabledServers.set(server.name, server);
+    }
+
+    const discoveryTimeoutMs = this.config.discoveryTimeout * 1000;
+    const work: Promise<unknown>[] = [];
 
     // Disconnect from servers that are no longer configured
-    for (const [serverId, client] of this.clients) {
-      if (!newServerIds.has(serverId)) {
+    for (const [serverId, client] of [...this.clients]) {
+      if (!enabledServers.has(serverId)) {
         managerLogger.info('Disconnecting removed server', { serverId });
-        await client.disconnect();
         this.clients.delete(serverId);
+        work.push(client.disconnect());
       }
     }
 
-    // Connect to new servers and reconnect to existing with changed config
-    for (const serverConfig of enabledServers) {
-      const existingClient = this.clients.get(serverConfig.name);
+    // Connect to new and changed servers, and to unchanged ones that are down
+    for (const [serverId, serverConfig] of enabledServers) {
+      const existing = this.clients.get(serverId);
 
-      if (existingClient) {
-        // Check if config changed
-        const existingConfig = existingClient.getConfig();
-        if (JSON.stringify(existingConfig) !== JSON.stringify(serverConfig)) {
-          managerLogger.info('Server config changed, reconnecting', {
-            serverId: serverConfig.name,
-          });
-          await existingClient.disconnect();
-          this.clients.delete(serverConfig.name);
-          await this.connectServer(serverConfig);
+      if (existing && JSON.stringify(existing.getConfig()) === JSON.stringify(serverConfig)) {
+        existing.setDiscoveryTimeout(discoveryTimeoutMs);
+        if (!existing.isReady() || existing.needsReconnect()) {
+          existing.resetAttempts();
+          work.push(this.connectClient(existing));
         }
-      } else {
-        await this.connectServer(serverConfig);
+        continue;
       }
+
+      if (existing) {
+        managerLogger.info('Server config changed, reconnecting', { serverId });
+        work.push(existing.disconnect());
+      }
+      const client = new MCPClient(serverConfig, { discoveryTimeoutMs });
+      this.clients.set(serverId, client);
+      work.push(this.connectClient(client));
     }
+
+    await Promise.all(work);
 
     // Rebuild tool index
     await this.rebuildToolIndex();
   }
 
   /**
-   * Connect to a single MCP server
+   * Connect a client on a new session and take up its tools; the only place
+   * one is connected. Whoever asks while an attempt is under way shares it.
    */
-  private async connectServer(config: MCPServerConfig): Promise<void> {
+  private connectClient(client: MCPClient): Promise<boolean> {
+    const underWay = this.attempts.get(client);
+    if (underWay) return underWay.done;
+
+    const { serverId, status, reconnectAttempts } = client.getState();
     managerLogger.debug('Connecting to MCP server', {
-      serverId: config.name,
-      url: config.url,
-      authType: config.authType,
+      serverId,
+      previousStatus: status,
+      failuresInARow: reconnectAttempts,
     });
-    const client = new MCPClient(config);
 
-    try {
-      await client.connect();
-      await client.discoverTools();
-      this.clients.set(config.name, client);
+    const run = async (): Promise<boolean> => {
+      try {
+        await client.reconnect();
+        managerLogger.info('Server connected and tools discovered', {
+          serverId,
+          toolCount: client.getTools().length,
+        });
+      } catch (error) {
+        managerLogger.warn('Failed to connect to server', { serverId, error: errorText(error) });
+      } finally {
+        this.attempts.delete(client);
+      }
+      await this.rebuildToolIndex();
+      return client.isReady();
+    };
 
-      managerLogger.info('Server connected and tools discovered', {
-        serverId: config.name,
-        toolCount: client.getTools().length,
-      });
-    } catch (error) {
-      managerLogger.error('Failed to connect to server', {
-        serverId: config.name,
-        error: error instanceof Error ? error.message : String(error),
-      });
+    const attempt: ConnectAttempt = { startedAt: Date.now(), done: run() };
+    this.attempts.set(client, attempt);
+    return attempt.done;
+  }
 
-      // Store client anyway for state tracking
-      this.clients.set(config.name, client);
+  /** Whether a client that is down may be tried again now. */
+  private isRetryDue(client: MCPClient): boolean {
+    const { reconnectAttempts, lastFailureAt } = client.getState();
+    return Date.now() - (lastFailureAt ?? 0) >= retryDelayMs(reconnectAttempts, this.config.maxReconnectAttempts);
+  }
+
+  /**
+   * Retry the servers that are down and due
+   *
+   * Runs at every use of the plugin, so failures back off, and the wait here
+   * is short (see `RETRY_WAIT_MS`). Does nothing when Auto-Reconnect is off.
+   */
+  async reconnectDisconnected(): Promise<void> {
+    if (!this.config.autoReconnect) return;
+
+    for (const client of this.clients.values()) {
+      if (!this.attempts.has(client) && client.needsReconnect() && this.isRetryDue(client)) {
+        void this.connectClient(client);
+      }
     }
+
+    const underWay = [...this.attempts.values()];
+    if (underWay.length === 0) return;
+
+    // Counted from the attempt's start, so several uses in one turn share the wait
+    const waitUntil = Math.max(...underWay.map((attempt) => attempt.startedAt)) + RETRY_WAIT_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waitedLongEnough = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, Math.max(0, waitUntil - Date.now()));
+    });
+    await Promise.race([Promise.all(underWay.map((attempt) => attempt.done)), waitedLongEnough]);
+    clearTimeout(timer);
   }
 
   /**
@@ -151,11 +240,12 @@ export class MCPConnectionManager {
     this.allTools = [];
     this.toolIndex.clear();
 
-    // Collect tools from all ready servers
+    // Collect tools from all ready servers. One that is just being reconnected
+    // keeps the tools it had until the attempt is over.
     const serverTools = new Map<string, { displayName: string; tools: import('./types').MCPToolDefinition[] }>();
 
     for (const [serverId, client] of this.clients) {
-      if (!client.isReady()) continue;
+      if (!client.isReady() && !this.attempts.has(client)) continue;
 
       const config = client.getConfig();
       serverTools.set(serverId, {
@@ -212,6 +302,12 @@ export class MCPConnectionManager {
    * Execute a tool by its Quilltap name
    *
    * Looks up the tool in the index to get the server and original MCP name.
+   *
+   * With Auto-Reconnect on, a call the server certainly did not run (its
+   * session was gone, or it could not be reached) is sent once more after
+   * reconnecting. A call that broke off midway is not: the server may have
+   * run it. With Auto-Reconnect off the connection is left as it is, since a
+   * server without sessions carries on after a restart.
    */
   async executeTool(
     quilltapToolName: string,
@@ -229,9 +325,12 @@ export class MCPConnectionManager {
     // Look up tool in index
     const mapping = this.toolIndex.get(quilltapToolName);
     if (!mapping) {
+      const down = [...this.clients].filter(([, client]) => !client.isReady()).map(([id]) => id);
       return {
         success: false,
-        error: `Unknown MCP tool: ${quilltapToolName}`,
+        error:
+          `Unknown MCP tool: ${quilltapToolName}` +
+          (down.length > 0 ? ` (MCP servers not connected right now: ${down.join(', ')})` : ''),
         serverId: '',
         originalToolName: '',
         executionTimeMs: Date.now() - startTime,
@@ -239,101 +338,96 @@ export class MCPConnectionManager {
     }
 
     const { serverId, mcpName } = mapping;
+    const failed = (error: string) => ({
+      success: false,
+      error,
+      serverId,
+      originalToolName: mcpName,
+      executionTimeMs: Date.now() - startTime,
+    });
 
     // Get the client for this server
     const client = this.clients.get(serverId);
     if (!client) {
-      return {
-        success: false,
-        error: `MCP server not found: ${serverId}`,
-        serverId,
-        originalToolName: mcpName,
-        executionTimeMs: Date.now() - startTime,
-      };
+      return failed(`MCP server not found: ${serverId}`);
     }
 
-    if (!client.isReady()) {
-      return {
-        success: false,
-        error: `MCP server not ready: ${serverId} (status: ${client.getState().status})`,
-        serverId,
-        originalToolName: mcpName,
-        executionTimeMs: Date.now() - startTime,
-      };
+    const { autoReconnect } = this.config;
+
+    if (!client.isReady() || (autoReconnect && client.needsReconnect())) {
+      if (autoReconnect && (this.attempts.has(client) || this.isRetryDue(client))) {
+        await this.connectClient(client);
+      }
+      if (!client.isReady()) {
+        const { status, lastError } = client.getState();
+        return failed(`MCP server not ready: ${serverId} (status: ${status}${lastError ? `, ${lastError}` : ''})`);
+      }
     }
 
-    try {
-      // Execute the tool using the original MCP name
-      const result = await client.callTool(mcpName, args);
-
-      // Format content from response
-      const content = this.formatMCPContent(result);
-
-      return {
-        success: !result.isError,
-        content,
-        error: result.isError ? content : undefined,
-        serverId,
-        originalToolName: mcpName,
-        executionTimeMs: Date.now() - startTime,
-      };
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-
-      // Detect stale session errors from Streamable HTTP (server restarted,
-      // session expired, etc.) and automatically reconnect + retry once
-      if (errorMessage.includes('Server not initialized') || errorMessage.includes('server not initialized')) {
-        managerLogger.info('MCP server session stale, attempting reconnect and retry', {
-          serverId,
-          toolName: mcpName,
-          error: errorMessage,
-        });
-
-        try {
-          await client.reconnect();
-          await this.rebuildToolIndex();
-
-          // Retry the tool call after reconnection
-          const retryResult = await client.callTool(mcpName, args);
-          const retryContent = this.formatMCPContent(retryResult);
-
-          managerLogger.info('Tool call succeeded after reconnect', {
-            serverId,
-            toolName: mcpName,
-          });
-
-          return {
-            success: !retryResult.isError,
-            content: retryContent,
-            error: retryResult.isError ? retryContent : undefined,
-            serverId,
-            originalToolName: mcpName,
-            executionTimeMs: Date.now() - startTime,
-          };
-        } catch (reconnectError) {
-          managerLogger.error('Reconnect and retry failed', {
-            serverId,
-            toolName: mcpName,
-            error: reconnectError instanceof Error ? reconnectError.message : String(reconnectError),
-          });
-
-          return {
-            success: false,
-            error: `Reconnect failed after stale session: ${reconnectError instanceof Error ? reconnectError.message : String(reconnectError)}`,
-            serverId,
-            originalToolName: mcpName,
-            executionTimeMs: Date.now() - startTime,
-          };
-        }
+    for (let retried = false; ; retried = true) {
+      if (!client.getTools().some((tool) => tool.name === mcpName)) {
+        return failed(`MCP server ${serverId} no longer offers the tool ${mcpName}`);
       }
 
-      return {
-        success: false,
-        error: errorMessage,
-        serverId,
-        originalToolName: mcpName,
-        executionTimeMs: Date.now() - startTime,
-      };
+      const connectionId = client.getConnectionId();
+      try {
+        // Execute the tool using the original MCP name
+        const result = await client.callTool(mcpName, args);
+
+        // Format content from response
+        const content = this.formatMCPContent(result);
+
+        if (retried) {
+          managerLogger.info('Tool call succeeded after reconnect', { serverId, toolName: mcpName });
+        }
+
+        return {
+          success: !result.isError,
+          content,
+          error: result.isError ? content : undefined,
+          serverId,
+          originalToolName: mcpName,
+          executionTimeMs: Date.now() - startTime,
+        };
+      } catch (error) {
+        const failure = classifyCallFailure(error);
+        managerLogger.warn('MCP tool call failed', {
+          serverId,
+          toolName: mcpName,
+          failure,
+          retried,
+          error: errorText(error),
+        });
+
+        if (failure === 'other') {
+          return failed(errorText(error));
+        }
+
+        if (!autoReconnect) {
+          return failed(
+            failure === 'lost'
+              ? `The connection to MCP server ${serverId} was lost during the call, so the tool may or may not have run (${errorText(error)})`
+              : `${errorText(error)} (Auto-Reconnect is off in the MCP connector's settings, so Quilltap did not reconnect to ${serverId})`
+          );
+        }
+
+        if (failure === 'lost' || retried) {
+          await client.markDisconnected(error, connectionId);
+          return failed(
+            failure === 'lost'
+              ? `The connection to MCP server ${serverId} was lost during the call. The tool may or may not have run, so the call was not repeated (${errorText(error)})`
+              : errorText(error)
+          );
+        }
+
+        // Another call may have reconnected while this one was failing
+        const alreadyReplaced = client.isReady() && client.getConnectionId() !== connectionId;
+        if (!alreadyReplaced && !(await this.connectClient(client))) {
+          return failed(
+            `Could not reconnect to MCP server ${serverId}: ${client.getState().lastError ?? errorText(error)}`
+          );
+        }
+      }
     }
   }
 
@@ -476,41 +570,6 @@ export class MCPConnectionManager {
       effects[quilltapName] = config?.effect ?? 'write';
     }
     return effects;
-  }
-
-  /**
-   * Attempt to reconnect disconnected servers
-   */
-  async reconnectDisconnected(): Promise<void> {
-    for (const [serverId, client] of this.clients) {
-      const state = client.getState();
-
-      if (
-        state.status === 'error' ||
-        state.status === 'disconnected'
-      ) {
-        if (
-          this.config.maxReconnectAttempts === 0 ||
-          state.reconnectAttempts < this.config.maxReconnectAttempts
-        ) {
-          managerLogger.info('Attempting reconnection', {
-            serverId,
-            attempt: state.reconnectAttempts + 1,
-          });
-
-          try {
-            await client.connect();
-            await client.discoverTools();
-            await this.rebuildToolIndex();
-          } catch (error) {
-            managerLogger.warn('Reconnection failed', {
-              serverId,
-              error: error instanceof Error ? error.message : String(error),
-            });
-          }
-        }
-      }
-    }
   }
 }
 
