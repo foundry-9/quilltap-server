@@ -50,7 +50,7 @@ Open a Group from its card. The page is titled **Edit Group**.
 - **Color**: pick a color or type a hex value such as `#808080`.
 - **Icon**: an **Emoji** and, if you like, an **SVG** drawing shown in its place on the Group's card and on the Group badges of its members' pages. See "The Group's icon" below.
 
-Click **Save Changes** to save. The **Group State** button next to it opens the Group's shared state for editing.
+Click **Save Changes** to save. If you go back to the list, open another Group in the same tab or close the tab with unsaved changes, Quilltap asks first: **Keep editing** stays on the page and **Discard changes** leaves without saving. The **Group State** button next to it opens the Group's shared state for editing.
 
 ### The Group's icon
 

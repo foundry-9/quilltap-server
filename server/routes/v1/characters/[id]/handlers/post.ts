@@ -143,23 +143,34 @@ async function handleOptimizeStream(
   });
 }
 
-/** The POST actions that act on the hydrated character. */
-const HYDRATED_ACTIONS = [
-  'favorite',
-  'avatar',
-  'add-tag',
-  'remove-tag',
-  'toggle-controlled-by',
-  'toggle-carina',
-  'set-default-partner',
-  'optimize-stream',
-  'generate-external-prompt',
-  'refresh-archive',
-  'archive',
-  'rehydrate',
-  'rename',
-] as const;
-type HydratedAction = (typeof HYDRATED_ACTIONS)[number];
+/**
+ * The POST actions that act on the hydrated character, and whether a success
+ * changes what the character's lists and page show, which is announced on the
+ * `characters` topic (#874). An action added here has to say which it is.
+ */
+const HYDRATED_ACTIONS = {
+  favorite: true,
+  avatar: true,
+  'add-tag': true,
+  'remove-tag': true,
+  'toggle-controlled-by': true,
+  'toggle-carina': true,
+  'set-default-partner': true,
+  archive: true,
+  rehydrate: true,
+  // Announces for itself: a dry run answers 200 and writes nothing.
+  rename: false,
+  'optimize-stream': false,
+  'generate-external-prompt': false,
+  'refresh-archive': false,
+} as const satisfies Record<string, boolean>;
+type HydratedAction = keyof typeof HYDRATED_ACTIONS;
+
+/** Tell every open window to read this character, and the lists that hold it, again. */
+function announceCharacterChange(characterId: string, action: HydratedAction): void {
+  logger.debug('[Characters v1] Announcing a character change', { characterId, action });
+  publishRealtime('characters', characterId);
+}
 
 export async function handlePost(
   req: Request,
@@ -178,11 +189,13 @@ export async function handlePost(
   const viaHydrated = (action: HydratedAction) => async (): Promise<ApiResponse> => {
     const character = await repos.characters.findById(id);
     if (!exists(character)) return notFound('Character');
-    return hydratedPostHandlers(req, ctx, id, character)[action]();
+    const response = await hydratedPostHandlers(req, ctx, id, character)[action]();
+    if (HYDRATED_ACTIONS[action] && response.ok) announceCharacterChange(id, action);
+    return response;
   };
 
   return dispatchAction(req, API['/api/v1/characters/[id]'].POST, {
-    ...(Object.fromEntries(HYDRATED_ACTIONS.map((a) => [a, viaHydrated(a)])) as Record<HydratedAction, () => Promise<ApiResponse>>),
+    ...(Object.fromEntries((Object.keys(HYDRATED_ACTIONS) as HydratedAction[]).map((a) => [a, viaHydrated(a)])) as Record<HydratedAction, () => Promise<ApiResponse>>),
     // Seed an absent properties.json / metadata.json (or scaffold a missing
     // vault) and nothing else — never a present file (D1, D10).
     'repair-vault': async () => {
@@ -491,6 +504,7 @@ function hydratedPostHandlers(
           user.id,
           repos
         );
+        if (!dryRun && result.summary.total > 0) announceCharacterChange(id, 'rename');
         return Response.json(result);
       } catch (error) {
         if (error instanceof ReplaceInProgressError) {
@@ -498,6 +512,8 @@ function hydratedPostHandlers(
           return conflict(error.message);
         }
         logger.error('[Characters v1] Error processing rename', { characterId: id }, toError(error));
+        // The character's fields are written first, so a run that failed later may have renamed it.
+        if (!dryRun) announceCharacterChange(id, 'rename');
         return serverError('Failed to process rename request');
       }
     },

@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  inject,
   input,
   linkedSignal,
   output,
@@ -12,10 +13,12 @@ import type { DocumentStore, Group, GroupForm } from '@/lib/groups/group-page';
 import { PROMPT_FIELD_HINTS } from '@/lib/ui/prompt-fields/field-hints';
 
 import { injectOwnerStoreLinks } from '../../../data/owner-store-links';
+import { DialogService } from '../../../ui/dialog.service';
 import { GlyphEditor, type GlyphEditorChange } from '../../../ui/glyph-editor';
 import { Icon } from '../../../ui/icon';
 import { MarkdownField } from '../../../ui/markdown-field';
 import { PromptFieldLabel } from '../../../ui/prompt-field-label';
+import { tabCloseGuard } from '../../../workspace/workspace-tab';
 import { HistoryCard } from '../../salon-keeping/history-card';
 import { StateEditor } from '../../salon-tools/state-editor';
 import { injectGroupDetail } from './group-detail-data';
@@ -29,7 +32,8 @@ let nextGroupDetailId = 0;
 /**
  * A group's page: its form, saved with a button, and the cards for what belongs
  * to it. Drawn in place in the Aurora tab. The parent makes a new one for each
- * group, so no draft is carried from one to the next.
+ * group, so no draft is carried from one to the next, and asks {@link GroupDetail.mayLeave}
+ * before it puts one group's page in place of another's.
  */
 @Component({
   selector: 'qt-group-detail',
@@ -45,7 +49,7 @@ let nextGroupDetailId = 0;
       <div class="flex min-h-screen items-center justify-center">
         <div class="text-center">
           <p class="text-lg qt-text-destructive mb-4">Error: {{ message }}</p>
-          <button type="button" class="qt-text-primary hover:qt-text-brand/80" (click)="closed.emit()">Back to groups</button>
+          <button type="button" class="qt-text-primary hover:qt-text-brand/80" (click)="leave()">Back to groups</button>
         </div>
       </div>
     } @else {
@@ -57,7 +61,7 @@ let nextGroupDetailId = 0;
             class="inline-flex items-center justify-center rounded-lg border qt-border-default qt-bg-muted/70 p-2 qt-shadow-sm transition hover:qt-bg-muted"
             title="Go back"
             aria-label="Go back"
-            (click)="closed.emit()"
+            (click)="leave()"
           >
             <qt-icon name="chevron-left" class="w-5 h-5" />
           </button>
@@ -194,6 +198,7 @@ export class GroupDetail {
   /** The person asked to go back to the shelf. */
   readonly closed = output<void>();
 
+  private readonly dialogs = inject(DialogService);
   protected readonly id = `qt-group-detail-${++nextGroupDetailId}`;
   protected readonly instructionsHint = PROMPT_FIELD_HINTS.groupInstructions;
   protected readonly editingState = signal(false);
@@ -215,6 +220,29 @@ export class GroupDetail {
     source: this.detail.group,
     computation: (group, previous) => previous?.value ?? (group ? (group.instructions ?? '') : null),
   });
+
+  /** The question while it stands: whoever else asks to leave shares its answer. */
+  private leaving: Promise<boolean> | null = null;
+
+  constructor() {
+    tabCloseGuard(() => this.mayLeave());
+  }
+
+  /** Whether the page may be left: asked of the person when the form is not saved (#875). */
+  async mayLeave(): Promise<boolean> {
+    if (!this.detail.form.dirty()) return true;
+    this.leaving ??= this.dialogs.confirm({
+      body: 'Your alterations to this group have not been saved, and will not survive your departure. Leave all the same?',
+      confirmLabel: 'Discard changes',
+      cancelLabel: 'Keep editing',
+      tone: 'danger',
+    }).finally(() => (this.leaving = null));
+    return this.leaving;
+  }
+
+  protected async leave(): Promise<void> {
+    if (await this.mayLeave()) this.closed.emit();
+  }
 
   protected edit(patch: Partial<GroupForm>): void {
     this.detail.form.update((form) => ({ ...form, ...patch }));

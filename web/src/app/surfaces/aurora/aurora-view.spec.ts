@@ -120,6 +120,25 @@ describe('qt-aurora-view', () => {
     expect(bed.requests.filter((r) => r.url === '/api/v1/characters')).toHaveLength(1);
   });
 
+  it('has the other lists, and the character’s own page, read again after a switch (#874)', async () => {
+    const bed = await show({
+      routes: { 'POST /api/v1/characters/c1?action=toggle-controlled-by': { character: { ...ADA, controlledBy: 'user' } } },
+    });
+    const stale = (key: readonly unknown[]) => bed.client.getQueryState(key)!.isInvalidated;
+    const partners = queryKeys.characters.list({ controlledBy: 'user' });
+    const others = [partners, queryKeys.characters.detail('c1')];
+    // Kept though nothing reads them: the test client drops an unread answer at once.
+    for (const queryKey of [...others, queryKeys.characters.detail('c2')]) {
+      bed.client.setQueryDefaults(queryKey, { gcTime: Infinity });
+      bed.client.setQueryData(queryKey, {});
+    }
+    button('You play Ada').click();
+    await bed.until(() => expect(others.map(stale)).toEqual([true, true]));
+    expect(stale(queryKeys.characters.detail('c2'))).toBe(false);
+    expect(stale(queryKeys.characters.list())).toBe(false);
+    expect(bed.requests.filter((r) => r.url === '/api/v1/characters')).toHaveLength(1);
+  });
+
   it('says so in its own words when a switch will not turn', async () => {
     const bed = await show({ routes: { 'POST /api/v1/characters/c1?action=favorite': jsonResponse({ error: 'Some reason' }, 500) } });
     button('Favorite Ada').click();
@@ -198,8 +217,7 @@ describe('qt-aurora-view', () => {
     expect(bed.requests.find((r) => r.method === 'POST')!.body).toEqual({ name: 'The Night Post', description: null });
 
     button('Go back').click();
-    await settle(bed.fixture);
-    expect(text(bed.element)).toContain('The Night Post 0 members');
+    await bed.until(() => expect(text(bed.element)).toContain('The Night Post 0 members'));
   });
 
   it('follows a deep link into a group, and into another with none of the first one’s draft', async () => {
@@ -209,9 +227,75 @@ describe('qt-aurora-view', () => {
     });
     const name = () => field<HTMLInputElement>('Group Name *');
     await bed.until(() => expect(name().value).toBe('First'));
-    type(name(), 'First, edited');
+    // Nothing is unsaved, so nothing is asked.
     bed.payload.set({ groupId: 'g2' });
     await bed.until(() => expect(name().value).toBe('Second'));
+    expect(dialog()).toBeNull();
+
+    type(name(), 'Second, edited');
+    bed.payload.set({ groupId: 'g1' });
+    await bed.until(() => button('Discard changes', dialog()!).click());
+    await bed.until(() => expect(name().value).toBe('First'));
+  });
+
+  it('keeps an edited group when the person will not leave it for the one a link asks for (#875)', async () => {
+    const bed = await show({
+      payload: { groupId: 'g1' },
+      routes: {
+        'GET /api/v1/groups/g1': { group: group('g1', 'First') },
+        'GET /api/v1/groups/g2': { group: group('g2', 'Second') },
+        'GET /api/v1/groups/g3': { group: group('g3', 'Third') },
+      },
+    });
+    const name = () => field<HTMLInputElement>('Group Name *');
+    await bed.until(() => expect(name().value).toBe('First'));
+    type(name(), 'First, edited');
+    bed.payload.set({ groupId: 'g2' });
+    await bed.until(() => expect(dialog()).not.toBeNull());
+    // Another link while the question stands does not ask a second one.
+    bed.payload.set({ groupId: 'g3' });
+    await settle(bed.fixture);
+    expect(document.querySelectorAll('[data-qt-modal]')).toHaveLength(1);
+    button('Keep editing', dialog()!).click();
+    await bed.until(() => expect(dialog()).toBeNull());
+    await settle(bed.fixture);
+    expect(name().value).toBe('First, edited');
+
+    // Asked again, the link asks again, and goes to the group it names.
+    bed.payload.set({ groupId: 'g2' });
+    await bed.until(() => button('Discard changes', dialog()!).click());
+    await bed.until(() => expect(name().value).toBe('Second'));
+  });
+
+  it('asks one question when a link arrives while Back is being asked about, and goes where the link says (#875)', async () => {
+    const bed = await show({
+      payload: { groupId: 'g1' },
+      routes: {
+        'GET /api/v1/groups/g1': { group: group('g1', 'First') },
+        'GET /api/v1/groups/g2': { group: group('g2', 'Second') },
+      },
+    });
+    const name = () => field<HTMLInputElement>('Group Name *');
+    await bed.until(() => expect(name().value).toBe('First'));
+    type(name(), 'First, edited');
+    button('Go back').click();
+    await bed.until(() => expect(dialog()).not.toBeNull());
+    bed.payload.set({ groupId: 'g2' });
+    await settle(bed.fixture);
+    expect(document.querySelectorAll('[data-qt-modal]')).toHaveLength(1);
+    button('Discard changes', dialog()!).click();
+    await bed.until(() => expect(name().value).toBe('Second'));
+    expect(dialog()).toBeNull();
+  });
+
+  it('asks once before going back from an edited group to the shelf (#875)', async () => {
+    const bed = await show({ payload: { groupId: 'g1' }, routes: { 'GET /api/v1/groups/g1': { group: group('g1', 'First') } } });
+    await bed.until(() => type(field<HTMLInputElement>('Group Name *'), 'First, edited'));
+    button('Go back').click();
+    await bed.until(() => button('Discard changes', dialog()!).click());
+    await bed.until(() => expect(shelf()).toContain('Ada'));
+    await settle(bed.fixture);
+    expect(dialog()).toBeNull();
   });
 
   it('asks before a group goes, naming it (#272)', async () => {
@@ -250,6 +334,30 @@ describe('qt-aurora-view', () => {
       expect(bed.toasts()).toEqual(["Failed to import character. Make sure it's a valid SillyTavern PNG or JSON file."]),
     );
     expect(dialog()).not.toBeNull();
+    // It can be tried again.
+    await bed.until(() => expect(button('Import', dialog()!).disabled).toBe(false));
+  });
+
+  it('sends a card once, however often Import is pressed while it is on its way (#877)', async () => {
+    let answer!: (response: Response) => void;
+    const held = new Promise<Response>((resolve) => (answer = resolve));
+    const bed = await show({ routes: { 'POST /api/v1/characters?action=import': () => held } });
+    const imports = () => bed.requests.filter((r) => r.method === 'POST');
+    const press = () => dialog()!.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    button('Import from SillyTavern').click();
+    await settle(bed.fixture);
+    press();
+    press();
+    await bed.until(() => expect(button('Importing...', dialog()!).disabled).toBe(true));
+    expect(button('Cancel', dialog()!).disabled).toBe(true);
+    press();
+    await settle(bed.fixture);
+    expect(imports()).toHaveLength(1);
+
+    answer(jsonResponse({ character: ADA }));
+    await bed.until(() => expect(dialog()).toBeNull());
+    expect(bed.toasts()).toEqual(['Character imported successfully!']);
+    expect(imports()).toHaveLength(1);
   });
 
   it('opens the Disguises library, on Quilltap General’s shelf', async () => {

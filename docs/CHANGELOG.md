@@ -6,6 +6,9 @@
 
 #### Fixes
 
+- Character lists now follow every change to a character. After you added or removed a tag and went back, the Characters page still showed the old tags, and quick-hide ignored the change. The switches on a character's card updated only the list on screen, and changes made with Rename, favorite, avatar, archive or rehydrate did not reach other open windows. All of these now update every list and any open page of that character.
+- A group's page no longer discards unsaved edits without asking. Going back to the list, opening another group in the same tab, or closing the tab with unsaved changes now asks first, and you can choose to keep editing.
+- Importing a SillyTavern character can no longer be submitted twice. Nothing in the dialog changed while the card uploaded, so a second press of Import created a second character. The buttons are now disabled and Import reads "Importing..." until the import finishes.
 - An instance upgraded from an earlier release could lack an index on the wardrobe wear table that a new instance has. A migration now adds it. Nothing visible changes.
 - The help pages said a character set to **Absent** sees a different chat history. That was wrong, and the pages now say what happens: absence only skips the character's turns, and when you set it back to **Active** it can read what was said while it was away, except whispers meant for others.
 - The Almanack no longer reports a damaged LLM logs database as an empty, old one. The wire records section now says the database could not be read and leaves out the figures that depend on it. Each connection profile's lifetime usage is still shown.

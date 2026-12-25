@@ -1,5 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { QueryClient } from '@tanstack/angular-query';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { QueryClient, hashKey } from '@tanstack/angular-query';
 
 import type { CharacterListResponse, CharacterListRow } from '@/lib/api/contract/responses/characters';
 import { deleteCharacter, deletionSummary, type CharacterDeleteOptions } from '@/lib/characters/delete-character';
@@ -80,11 +80,11 @@ const WITH_ARCHIVED: CharactersListFilters = { archived: 'include' };
           <p class="qt-text-muted p-8 text-center">Loading character…</p>
         }
       }
-    } @else if (drilldown.selectedId()) {
+    } @else if (openGroup()) {
       <!-- Tracked by its id, so a deep link to another group makes a new page and carries no draft across. -->
-      @for (groupId of [drilldown.selectedId()]; track groupId) {
+      @for (groupId of [openGroup()]; track groupId) {
         @defer (on immediate) {
-          <qt-group-detail [groupId]="groupId ?? ''" (closed)="drilldown.selectedId.set(null)" />
+          <qt-group-detail #groupPage [groupId]="groupId ?? ''" (closed)="closeGroup()" />
         } @placeholder {
           <p class="qt-text-muted p-8 text-center">Loading group…</p>
         }
@@ -159,7 +159,7 @@ const WITH_ARCHIVED: CharactersListFilters = { archived: 'include' };
             [groups]="groups.groups()"
             (createAsked)="openDialog.set('group')"
             (deleteAsked)="deleteGroup($event)"
-            (opened)="drilldown.selectedId.set($event)"
+            (opened)="showGroup($event)"
           />
         </div>
 
@@ -185,7 +185,11 @@ const WITH_ARCHIVED: CharactersListFilters = { archived: 'include' };
 
         @switch (openDialog()) {
           @case ('import') {
-            <qt-character-import-dialog (submitted)="importCharacter($event)" (closed)="openDialog.set(null)" />
+            <qt-character-import-dialog
+              [importing]="importing()"
+              (submitted)="importCharacter($event)"
+              (closed)="openDialog.set(null)"
+            />
           }
           @case ('reset') {
             <qt-reset-builtins-dialog
@@ -226,7 +230,12 @@ export class AuroraView {
   protected readonly disguises = inject(DisguisesDialog);
   protected readonly backgroundStyle = injectSubsystemBackgroundStyle('aurora');
 
-  protected readonly drilldown = inTabDrilldown(() => (this.tab?.tab().payload as AuroraTabPayload | undefined)?.groupId);
+  private readonly drilldown = inTabDrilldown(() => (this.tab?.tab().payload as AuroraTabPayload | undefined)?.groupId);
+  /** The group drawn. It follows the drill-down, once the page it would replace has been asked. */
+  protected readonly openGroup = signal(this.drilldown.selectedId());
+  /** By its name in the template: by its class, the page would be loaded with the shelf. */
+  private readonly groupPage = viewChild<GroupDetail>('groupPage');
+  private askingGroupPage = false;
   /** The character shown in place of the shelf, and whether New Chat opens over it. */
   protected readonly openCharacter = signal<{ id: string; chat: boolean } | null>(null);
   protected readonly groups = injectAuroraGroups();
@@ -235,6 +244,7 @@ export class AuroraView {
   protected readonly deleting = signal<CharacterListRow | null>(null);
   protected readonly resetting = signal(false);
   protected readonly creatingGroup = signal(false);
+  protected readonly importing = signal(false);
 
   // The list leaves archived characters out unless asked; each answer is
   // cached under its own key.
@@ -248,6 +258,40 @@ export class AuroraView {
 
   private readonly profiles = injectConnectionProfiles<CardProfile & { id: string }>({ staleTime: Infinity });
 
+  constructor() {
+    // A deep link has asked this tab for another group.
+    effect(() => {
+      const asked = this.drilldown.selectedId();
+      untracked(() => {
+        if (asked !== this.openGroup()) void this.followDrilldown();
+      });
+    });
+  }
+
+  /** Opens a group in place of the shelf, or the shelf again with null. */
+  protected showGroup(id: string | null): void {
+    this.drilldown.selectedId.set(id);
+    this.openGroup.set(id);
+  }
+
+  /** Back to the shelf, unless a link asked for another group while the question stood: that is where the page goes. */
+  protected closeGroup(): void {
+    if (!this.askingGroupPage) this.showGroup(null);
+  }
+
+  /** Turns to the group asked for, unless the one drawn has unsaved edits the person will not part with (#875). */
+  private async followDrilldown(): Promise<void> {
+    // One question at a time: its answer goes for whichever group was asked for last.
+    if (this.askingGroupPage) return;
+    this.askingGroupPage = true;
+    try {
+      const mayTurn = (await this.groupPage()?.mayLeave()) ?? true;
+      this.showGroup(mayTurn ? this.drilldown.selectedId() : this.openGroup());
+    } finally {
+      this.askingGroupPage = false;
+    }
+  }
+
   protected profileOf(character: CharacterListRow): CardProfile | null {
     const id = character.defaultConnectionProfileId;
     return id ? (this.profiles.data()?.find((profile) => profile.id === id) ?? null) : null;
@@ -258,7 +302,11 @@ export class AuroraView {
     return this.queryClient.invalidateQueries({ queryKey: queryKeys.characters.all });
   }
 
-  /** A switch on a card: the server answers with the row, whose one field goes into the cached list. */
+  /**
+   * A switch on a card: the server answers with the row, whose one field goes
+   * into the list shown. The other lists (the archived filter's, the partner
+   * picker's) and the character's own page read theirs again (#874).
+   */
   protected async flip(id: string, action: CharacterSwitch): Promise<void> {
     const { field, failure } = SWITCHES[action];
     const listKey = queryKeys.characters.list(this.filters());
@@ -274,6 +322,12 @@ export class AuroraView {
             characters: previous.characters.map((row) => (row.id === id ? { ...row, [field]: character[field] } : row)),
           },
       );
+      const shown = hashKey(listKey);
+      void this.queryClient.invalidateQueries({
+        queryKey: queryKeys.characters.lists,
+        predicate: (query) => query.queryHash !== shown,
+      });
+      void this.queryClient.invalidateQueries({ queryKey: queryKeys.characters.detail(id) });
     } catch (err) {
       this.toasts.error(refusalMessage(err, failure));
     }
@@ -299,7 +353,7 @@ export class AuroraView {
       const group = await this.groups.createGroup(name, description);
       if (!group) return;
       this.openDialog.set(null);
-      this.drilldown.selectedId.set(group.id);
+      this.showGroup(group.id);
     } finally {
       this.creatingGroup.set(false);
     }
@@ -316,6 +370,9 @@ export class AuroraView {
   }
 
   protected async importCharacter(form: FormData): Promise<void> {
+    // A second press while the first is on its way would make a second character (#877).
+    if (this.importing()) return;
+    this.importing.set(true);
     try {
       await apiFetch('/api/v1/characters?action=import', { method: 'POST', body: form });
       await this.refresh();
@@ -324,6 +381,8 @@ export class AuroraView {
     } catch (err) {
       this.toasts.error("Failed to import character. Make sure it's a valid SillyTavern PNG or JSON file.");
       console.error('Failed to import character', { error: getErrorMessage(err) });
+    } finally {
+      this.importing.set(false);
     }
   }
 
