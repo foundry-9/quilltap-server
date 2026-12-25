@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- A file created or moved in a folder-backed document store while the store was being scanned could disappear from the store's listing and search until the file changed or the store was scanned again. The scan now checks the disk again before it removes a file from the index, so the file stays listed.
 - Writing a text file without `force` (`quilltap stores write`, or the file API) over an uploaded text file in a database store replaced the upload. It is now refused because the destination already exists, as the dry run says.
 - Two pictures saved to the same album at the same moment under the same file name could end up as one, dropping the other from the album. Both are now kept, and the second gets a numbered name.
 - Running the same storyteller round from two windows at nearly the same moment could, in rare cases, play the round twice or reopen a round that had just been closed. A round now runs only if it is still open; otherwise the request is refused and no character speaks. "Let it lie" can no longer close a round that has just started running.

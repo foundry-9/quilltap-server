@@ -8,7 +8,9 @@
  *   - one directory could not be read: its files were deleted;
  *   - a file was re-cased on disk (`notes.md` → `Notes.md`): the old spelling
  *     was "missing" and the file was deleted, chunks and embeddings with it;
- *   - a file lost all its text: its old chunks stayed in search for good.
+ *   - a file lost all its text: its old chunks stayed in search for good;
+ *   - a file was written and indexed after the walk had passed: it was not in
+ *     the walk, and was deleted (#941).
  *
  * And one thing a scan never deleted that it should: the folder row of a
  * directory that has left the disk, which the browser went on listing.
@@ -33,6 +35,7 @@ jest.mock('@/lib/mount-index/converters', () => ({
 
 import { getRepositories } from '@/lib/repositories/factory';
 import { processMountFile, scanMountPoint } from '@/lib/mount-index/scanner';
+import { withIndexPathLock } from '@/lib/mount-index/index-path-lock';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -329,6 +332,156 @@ describe('scanMountPoint — a directory that has left the disk', () => {
 
     expect(result.foldersPruned).toBeUndefined();
     expect(index.folders).toHaveLength(3);
+  });
+});
+
+describe('scanMountPoint — a file that arrives while the scan is running', () => {
+  /** Run `change` after the walk and before the scan reads the index. */
+  function betweenWalkAndListing(index: ReturnType<typeof makeIndex>, change: () => Promise<void>) {
+    const { findByMountPointId } = index.repos.docMountFiles;
+    const list = findByMountPointId.getMockImplementation()!;
+    findByMountPointId.mockImplementationOnce(async () => {
+      await change();
+      return list();
+    });
+  }
+
+  it('keeps the entry of a file written and indexed after the walk', async () => {
+    const index = makeIndex([{ relativePath: 'old.md', content: 'old' }]);
+    await put('old.md', 'old');
+    const late = path.join('Letters', 'late.md');
+    let lateId: string | undefined;
+    betweenWalkAndListing(index, async () => {
+      await put(late, 'just written');
+      await processMountFile(store(root), path.join(root, late), late);
+      lateId = index.links.find(l => l.relativePath === late)?.id;
+    });
+
+    const result = await scanMountPoint(store(root));
+
+    expect(lateId).toBeDefined();
+    expect(result.filesDeleted).toBe(0);
+    expect(result.errors).toEqual([]);
+    expect(index.links.map(l => l.id)).toContain(lateId);
+    expect(index.chunksByLink.get(lateId!)).toBeGreaterThan(0);
+  });
+
+  it('keeps the entry of a file the store holds but does not convert', async () => {
+    const index = makeIndex([]);
+    const everything = { ...store(root), includePatterns: [] };
+    betweenWalkAndListing(index, async () => {
+      await put('map.png', 'pixels');
+      await index.repos.docMountFileLinks.linkFilesystemFile({ relativePath: 'map.png', sha256: sha('pixels') });
+    });
+
+    const result = await scanMountPoint(everything);
+
+    expect(result.filesDeleted).toBe(0);
+    expect(index.links.map(l => l.relativePath)).toEqual(['map.png']);
+  });
+
+  it('removes a file that was indexed after the walk and has gone again', async () => {
+    const index = makeIndex([]);
+    betweenWalkAndListing(index, async () => {
+      await put('brief.md', 'brief');
+      await processMountFile(store(root), path.join(root, 'brief.md'), 'brief.md');
+      await fs.rm(path.join(root, 'brief.md'));
+    });
+
+    const result = await scanMountPoint(store(root));
+
+    expect(result.filesDeleted).toBe(1);
+    expect(index.links).toHaveLength(0);
+  });
+
+  it('waits for an indexer of the same path before it looks', async () => {
+    // The entry's file is missing at the listing; an indexer already holds the
+    // path and puts the file back before it lets go.
+    const index = makeIndex([{ relativePath: 'swap.md', content: 'first' }]);
+    const [link] = index.links;
+    let indexer: Promise<void> | undefined;
+    betweenWalkAndListing(index, async () => {
+      indexer = withIndexPathLock('mp-1', 'swap.md', async () => {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        await put('swap.md', 'second');
+      });
+    });
+
+    const result = await scanMountPoint(store(root));
+    await indexer;
+
+    expect(result.filesDeleted).toBe(0);
+    expect(index.links.map(l => l.id)).toEqual([link.id]);
+  });
+
+  it('keeps the entry when the disk will not say whether the file is there', async () => {
+    const index = makeIndex([{ relativePath: 'unsure.md', content: 'unsure' }]);
+    const lstat = jest.spyOn(fs, 'lstat').mockRejectedValue(Object.assign(new Error('denied'), { code: 'EACCES' }));
+    try {
+      const result = await scanMountPoint(store(root));
+
+      expect(result.filesDeleted).toBe(0);
+      expect(index.links).toHaveLength(1);
+    } finally {
+      lstat.mockRestore();
+    }
+  });
+
+  it('keeps the entry when the whole store folder has gone since the walk', async () => {
+    const index = makeIndex([{ relativePath: 'unwalked.md', content: 'unwalked' }]);
+    betweenWalkAndListing(index, () => fs.rm(root, { recursive: true, force: true }));
+
+    const result = await scanMountPoint(store(root));
+
+    expect(result.filesDeleted).toBe(0);
+    expect(index.links).toHaveLength(1);
+  });
+});
+
+describe('scanMountPoint — a file still on disk that the store no longer indexes', () => {
+  it('removes a file its patterns no longer admit', async () => {
+    const index = makeIndex([
+      { relativePath: path.join('drafts', 'a.md'), content: 'A' },
+      { relativePath: 'data.csv', content: 'C' },
+      { relativePath: 'kept.md', content: 'K' },
+    ]);
+    await put(path.join('drafts', 'a.md'), 'A');
+    await put('data.csv', 'C');
+    await put('kept.md', 'K');
+
+    const result = await scanMountPoint({ ...store(root), excludePatterns: ['drafts'] });
+
+    expect(result.filesDeleted).toBe(2);
+    expect(index.links.map(l => l.relativePath)).toEqual(['kept.md']);
+  });
+
+  it('removes a file whose path is now a symlink, or runs through one', async () => {
+    const index = makeIndex([
+      { relativePath: 'link.md', content: 'T' },
+      { relativePath: path.join('linked', 'target.md'), content: 'T' },
+      { relativePath: path.join('real', 'target.md'), content: 'T' },
+    ]);
+    await put(path.join('real', 'target.md'), 'T');
+    await fs.symlink(path.join(root, 'real', 'target.md'), path.join(root, 'link.md'));
+    await fs.symlink(path.join(root, 'real'), path.join(root, 'linked'));
+
+    const result = await scanMountPoint(store(root));
+
+    expect(result.filesDeleted).toBe(2);
+    expect(index.links.map(l => l.relativePath)).toEqual([path.join('real', 'target.md')]);
+  });
+
+  it('leaves one entry for a file the disk now spells another way', async () => {
+    // Composed in the index, decomposed on disk. A disk that ignores
+    // normalization still answers a stat for the composed spelling.
+    const composed = 'caf\u00e9.md';
+    const decomposed = 'cafe\u0301.md';
+    const index = makeIndex([{ relativePath: composed, content: 'menu' }]);
+    await put(decomposed, 'menu');
+
+    await scanMountPoint(store(root));
+
+    expect(index.links.map(l => l.relativePath)).toEqual([decomposed]);
   });
 });
 
