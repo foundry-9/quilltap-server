@@ -52,7 +52,7 @@ import { zeroProfileUsageCounters } from '@/lib/llm/profile-usage';
 import { DEFAULT_MULTI_CHARACTER_PREFILL } from '@/lib/llm/multi-character-prefill';
 import { createImageProvider } from '@/lib/llm/plugin-factory';
 import { autoConfigureProfile, profileUpdateFromAutoConfigure } from '@/lib/services/auto-configure.service';
-import { describeContextWindow } from '@/lib/llm/model-context-data';
+import { describeContextWindow, learnContextWindow } from '@/lib/llm/model-context-data';
 import { settleModelClassSource } from '@/lib/llm/model-classes';
 import { ensureOllamaWindow } from '@/lib/llm/ollama-window';
 import type { ConnectionProfileContextWindowResponse } from '@/lib/api/contract/responses/profiles';
@@ -332,12 +332,15 @@ type ConnectionItem = Api['/api/v1/connection-profiles/[id]'];
 /**
  * The window in force for a profile, for the form (#778). An Ollama profile
  * that states none is looked up on its server first, without loading the
- * model: a Modelfile figure or an already loaded model is enough to say.
+ * model: a Modelfile figure or an already loaded model is enough to say. A
+ * llama.cpp server is asked for its catalog (#993), which loads nothing.
  */
 const handleContextWindow: ProfileLoadedItemAction<ConnectionProfile> = async (_req, _ctx, profile) => {
   const statesWindow = (profile.maxContext != null && profile.maxContext > 0)
     || typeof (profile.parameters as Record<string, unknown> | null | undefined)?.num_ctx === 'number'
-  if (profile.provider === 'OLLAMA' && !statesWindow) {
+  if (profile.provider !== 'OLLAMA') {
+    await learnContextWindow(profile.provider, profile.modelName, profile)
+  } else if (!statesWindow) {
     await ensureOllamaWindow(profile.baseUrl, profile.modelName, { load: false })
   }
   const inForce = describeContextWindow(profile.provider, profile.modelName, profile)

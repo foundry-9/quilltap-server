@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- A llama.cpp profile with no Max Context now uses the context size its server reports. Before, Quilltap always planned around 8,192 tokens, so long conversations and tools were cut to fit even when the server had room for far more. If the server cannot be asked, Quilltap still plans around 8,192 tokens but no longer refuses a request for being larger than that. A server that was down is asked again after about a minute, and the line under Max Context on a saved profile shows the figure the server reported. When a character checks its own last turn, the context window it sees is now the one its connection profile uses, including Max Context.
 - Switching between light and dark mode now changes every surface at once. Before, text and backgrounds faded separately, so for a moment some text had its new color on the old background.
 - The theme cards in the Appearance settings drew all their text in the theme's heading font, which made Art Deco's description thin and faint. Now only the theme's name uses its heading font, and the rest of the card uses the app's regular font.
 - When the image description model declined to describe a picture at length (more than 600 characters), the refusal was saved as the picture's description. A long refusal is now treated as a failed description, while a long answer that opens with a disclaimer and then describes the picture is still kept.

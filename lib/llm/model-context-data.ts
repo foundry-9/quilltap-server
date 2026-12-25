@@ -13,7 +13,8 @@
  * last a hard default. Model-specific beats provider-wide; within a level the
  * plugin beats the host. This file is the synchronous reader of that order
  * for the context window (it skips the asynchronous sources: observed, live
- * catalog, OpenRouter public), and it holds the host's tables, which
+ * catalog, OpenRouter public; a local server's own figure is read from what
+ * {@link learnContextWindow} last learned), and it holds the host's tables, which
  * `lookupModelFacts` (`model-catalog.ts`) also reads through
  * {@link findHostModelFacts}. A model is found in every table by
  * `findModelEntry` (`model-entry.ts`): no substring matching.
@@ -21,6 +22,7 @@
 
 import type { ContextWindowInForce, ContextWindowInForceSource } from '@/lib/api/contract/responses/profiles'
 import { OLLAMA_UNSTATED_CONTEXT_WINDOW, ensureOllamaWindow, ollamaUnstatedWindow, peekLearnedOllamaWindow } from './ollama-window'
+import { ensureLocalServerWindow, peekLocalServerWindow, windowIsInServerCatalog } from './local-server-window'
 import { Provider } from '@/lib/schemas/types'
 import { FALLBACK_PRICING } from './pricing'
 import { getDeclaredContextWindow, getStaticModelInfo } from '@/lib/plugins/provider-registry'
@@ -174,8 +176,10 @@ export interface ContextWindowSource {
   maxContext?: number | null
   /** The profile's provider parameters; for Ollama an explicit `num_ctx` here is the window. */
   parameters?: unknown
-  /** The profile's server; for an Ollama profile that states no window, the one whose own figure is used. */
+  /** The profile's server; for a local profile that states no window, the one whose own figure is used. */
   baseUrl?: string | null
+  /** The profile's stored key, for asking a local server that wants one. */
+  apiKeyId?: string | null
 }
 
 export { OLLAMA_UNSTATED_CONTEXT_WINDOW }
@@ -211,6 +215,11 @@ function explicitNumCtx(parameters: unknown): number | undefined {
  * door), and until that is known the looked-up figure capped at
  * {@link OLLAMA_UNSTATED_CONTEXT_WINDOW}.
  *
+ * **Another local server with a live catalog (llama.cpp) fixes its window at
+ * launch**, so with no Max Context the figure learned from it (#993,
+ * `lib/llm/local-server-window.ts`) outranks every table; the lookup answers
+ * only until one is learned.
+ *
  * @param provider The LLM provider
  * @param modelName The model name/identifier
  * @param profile Connection profile whose `maxContext` overrides the lookup
@@ -232,23 +241,32 @@ export function resolveContextWindow(
     return profile.maxContext
   }
 
+  if (windowIsInServerCatalog(provider)) {
+    const learned = peekLocalServerWindow({ provider, modelName, baseUrl: profile?.baseUrl })
+    if (learned !== null) return learned
+  }
+
   const looked = getModelContextLimit(provider, modelName)
   // With nothing stated, Ollama is given the window its server would load
   // (learned at the provider door), and a modest one until that is known.
   return provider === 'OLLAMA' ? ollamaUnstatedWindow(profile?.baseUrl, modelName, looked) : looked
 }
 
-/** Does the profile leave its window to an Ollama server? */
-function windowIsTheServers(provider: Provider, profile?: ContextWindowSource | null): boolean {
-  return provider === 'OLLAMA'
-    && explicitNumCtx(profile?.parameters) === undefined
-    && !(profile?.maxContext != null && profile.maxContext > 0)
+/**
+ * Which asking settles the window of a profile that leaves it to its server:
+ * Ollama's own, or a local server's live catalog. Null when the profile states
+ * a window, or its provider has no server to ask.
+ */
+function serverThatSetsWindow(provider: Provider, profile?: ContextWindowSource | null): 'ollama' | 'catalog' | null {
+  if (profile?.maxContext != null && profile.maxContext > 0) return null
+  if (provider === 'OLLAMA') return explicitNumCtx(profile?.parameters) === undefined ? 'ollama' : null
+  return windowIsInServerCatalog(provider) ? 'catalog' : null
 }
 
 /**
  * Is {@link resolveContextWindow}'s answer the window, or only a guess to plan
- * with? It is a guess for an Ollama profile that states none, until its server
- * has been asked. A request may be trimmed to a guess, and never refused on
+ * with? It is a guess for an Ollama or llama.cpp profile that states none,
+ * until its server has said. A request may be trimmed to a guess, and never refused on
  * one: the server may hold far more.
  */
 export function isContextWindowKnown(
@@ -256,14 +274,22 @@ export function isContextWindowKnown(
   modelName: string,
   profile?: ContextWindowSource | null,
 ): boolean {
-  return !windowIsTheServers(provider, profile) || peekLearnedOllamaWindow(profile?.baseUrl, modelName) !== null
+  switch (serverThatSetsWindow(provider, profile)) {
+    case 'ollama':
+      return peekLearnedOllamaWindow(profile?.baseUrl, modelName) !== null
+    case 'catalog':
+      return peekLocalServerWindow({ provider, modelName, baseUrl: profile?.baseUrl }) !== null
+    default:
+      return true
+  }
 }
 
 /**
  * Ask for a window that is not known yet, before a request is planned or
  * measured against it (#778's asking, `ensureOllamaWindow`, which the provider
- * door would make in any case before it sends). Nothing to do for a window the
- * profile states or a table gives. Never throws: a server that cannot be asked
+ * door would make in any case before it sends; or a local server's catalog,
+ * #993, `ensureLocalServerWindow`). Nothing to do for a window the profile
+ * states, or for a provider whose window only a table gives. Never throws: a server that cannot be asked
  * leaves the window unknown. `signal` gives up the waiting, not the asking.
  */
 export async function learnContextWindow(
@@ -272,8 +298,11 @@ export async function learnContextWindow(
   profile?: ContextWindowSource | null,
   signal?: AbortSignal,
 ): Promise<void> {
-  if (!windowIsTheServers(provider, profile) || signal?.aborted) return
-  const asked = ensureOllamaWindow(profile?.baseUrl, modelName)
+  const server = serverThatSetsWindow(provider, profile)
+  if (!server || signal?.aborted) return
+  const asked = server === 'ollama'
+    ? ensureOllamaWindow(profile?.baseUrl, modelName)
+    : ensureLocalServerWindow({ provider, modelName, baseUrl: profile?.baseUrl, apiKeyId: profile?.apiKeyId })
   if (!signal) {
     await asked
     return
@@ -321,6 +350,11 @@ export function describeContextWindow(
     }
     const said = learned.serverFigure ? ` The server's own figure was ${learned.serverFigure.toLocaleString('en-US')}.` : ''
     return answer('server-floor', `Window in force: ${size}, the least Quilltap asks Ollama for.${said}`)
+  }
+  if (serverThatSetsWindow(provider, profile) === 'catalog') {
+    return peekLocalServerWindow({ provider, modelName, baseUrl: profile?.baseUrl }) !== null
+      ? answer('server-reported', `Window in force: ${size}, reported by the server.`)
+      : answer('server-unasked', `Window in force: ${size} until the server says what it runs this model with. If this does not change, check that the server is running and has the model loaded.`)
   }
   const looked = lookupModelContextLimit(provider, modelName)
   return looked.source === 'plugin-table' || looked.source === 'host-table'
