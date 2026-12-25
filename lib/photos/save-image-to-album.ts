@@ -41,6 +41,7 @@ import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-
 import { findStoredFilesBySha256, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import type { DocMountLinkMeta } from '@/lib/schemas/mount-index.types';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isJobChild } from '@/lib/process/runtime';
 
 /**
  * The request body both Salon save-image routes accept — the message-scoped
@@ -164,6 +165,9 @@ async function findAlbumSaveProvenance(
 /**
  * Save an image into the `photos/` folder of any mount point.
  *
+ * Parent only: a caller the job child can reach (`keep_image`) goes through
+ * `saveImageToAlbumInParent` (`lib/background-jobs/album-save-bridge.ts`).
+ *
  * Throws `SaveImageToAlbumError` for the expected failure modes
  * (missing image, missing mount, dedup collision, empty bytes). The
  * caller decides whether to surface those as user-facing errors.
@@ -171,6 +175,11 @@ async function findAlbumSaveProvenance(
 export async function saveImageToAlbum(
   input: SaveImageToAlbumInput
 ): Promise<SaveImageToAlbumOutput> {
+  // Refused before anything is buffered: the child would file the picture and
+  // then fail for want of its link.
+  if (isJobChild()) {
+    throw new Error('saveImageToAlbum runs in the parent; the job child goes through saveImageToAlbumInParent');
+  }
   const { mountPointId, fileId, caption = null, tags = [], chatId = null, attribution } = input;
 
   // `fileId` is a stored file's link id (what every writer binds from 4.17,

@@ -18,6 +18,9 @@
  *   - `writeDocToolBlob` — `doc_write_blob` called by a character in an
  *     autonomous room's turn; the ingest pipeline (transcode, text extraction,
  *     chunks) is parent-only, and the tool reports the path and size stored
+ *   - `saveImageToAlbum` — `keep_image` called by a character in an autonomous
+ *     room's turn; the tool reports the new link, and the duplicate check and
+ *     the album's lock must also cover the parent's own saves (#1072)
  *
  * `startScheduledAutonomousRun` is here for a different reason: ORDERING. The
  * scheduled run-start must commit `currentRunId`/`runState` on the RW connection
@@ -137,6 +140,15 @@ async function runMethod(
       // Structured clone delivers a Buffer as a plain Uint8Array; the pipeline
       // hashes, converts and stores it, so hand it a real Buffer.
       return writeDocToolBlob({ ...params, content: Buffer.from(params.content) });
+    }
+    case 'saveImageToAlbum': {
+      const { saveImageToAlbumOnHost } = await import('../album-save-bridge');
+      const input = args[0] as Parameters<typeof saveImageToAlbumOnHost>[0];
+      log.debug('Host RPC: saving a picture to an album', {
+        mountPointId: input.mountPointId,
+        fileId: input.fileId,
+      });
+      return saveImageToAlbumOnHost(input);
     }
     case 'writeConversationSummaryToVaults': {
       const { writeConversationSummaryToVaults } = await import(

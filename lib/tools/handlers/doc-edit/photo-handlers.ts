@@ -25,7 +25,8 @@ import {
   basenameOfRelativePath,
 } from '@/lib/photos/keep-image-markdown';
 import { isPhotosRelativePath, PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
-import { saveImageToAlbum, SaveImageToAlbumError } from '@/lib/photos/save-image-to-album';
+import { SaveImageToAlbumError } from '@/lib/photos/save-image-to-album';
+import { saveImageToAlbumInParent } from '@/lib/background-jobs/album-save-bridge';
 import { resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { findStoredFilesByLinkIds, findStoredFilesBySha256, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { storedFileCaption } from '@/lib/files/stored-file-caption';
@@ -149,7 +150,8 @@ export async function handleKeepImage(
   }
 
   try {
-    const saved = await saveImageToAlbum({
+    // An autonomous room's turn calls this in the job child.
+    const saved = await saveImageToAlbumInParent({
       mountPointId: vault.mountPointId,
       fileId: input.uuid,
       idFromText: true,

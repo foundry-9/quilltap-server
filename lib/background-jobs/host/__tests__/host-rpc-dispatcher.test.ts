@@ -14,10 +14,12 @@ import { fileStorageManager } from '@/lib/file-storage/manager';
 import { writeCharacterAvatarToVault } from '@/lib/file-storage/character-vault-bridge';
 import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge';
 import { writeDocToolBlob } from '@/lib/file-storage/doc-tool-blob-bridge';
+import { saveImageToAlbumOnHost } from '../../album-save-bridge';
 import type { ChildHostRpcRequestMessage } from '../../ipc-types';
 
 // Not among the bridges jest.setup.ts mocks.
 jest.mock('@/lib/file-storage/doc-tool-blob-bridge', () => ({ writeDocToolBlob: jest.fn() }));
+jest.mock('../../album-save-bridge', () => ({ saveImageToAlbumOnHost: jest.fn() }));
 
 const mockUpload = jest.mocked(fileStorageManager.uploadFile);
 const mockVault = jest.mocked(writeCharacterAvatarToVault);
@@ -117,6 +119,21 @@ describe('dispatchHostRpc', () => {
     expect(passed.description).toBeUndefined();
     expect(res.ok).toBe(true);
     expect(res.result).toEqual(stored);
+  });
+
+  it('routes saveImageToAlbum to the album save, a refusal arriving as a result', async () => {
+    const refusal = {
+      ok: false as const, code: 'ALREADY_SAVED' as const, message: 'Image already saved',
+      existingRelativePath: 'photos/kettle.webp', existingCreatedAt: '2026-03-04T05:06:07.008Z',
+    };
+    jest.mocked(saveImageToAlbumOnHost).mockResolvedValueOnce(refusal);
+    const input = { mountPointId: 'mp-1', fileId: 'link-1', attribution: { name: 'Olive', id: 'c1', role: 'character' } };
+
+    const res = await dispatchHostRpc(req('saveImageToAlbum', input));
+
+    expect(saveImageToAlbumOnHost).toHaveBeenCalledWith(input);
+    expect(res.ok).toBe(true);
+    expect(res.result).toEqual(refusal);
   });
 
   it('returns a failure envelope for an unknown method', async () => {

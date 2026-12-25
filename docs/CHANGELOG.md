@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- In an autonomous room, `keep_image` no longer reports an error for a picture it saved. The picture's text is searchable, and a second try in the same turn answers that the picture is already kept instead of filing it again
 - The setup wizard's last step no longer says a provider's address is not kept when a saved embedding or image profile still holds it
 - The embedding profile editor no longer lists the same Ollama model twice (`name` and `name:latest`) after Fetch Installed Models, and a saved profile keeps the model name it was saved under, so saving it does not start a needless re-embedding.
 - With `LOG_OUTPUT=file` or `both`, key provisioning, database encryption conversion and migration lines are now written to `combined.log` and `error.log`, including the reason the server stops on a wrong `ENCRYPTION_MASTER_PEPPER`. They used to go only to the console; with `LOG_OUTPUT=file` they no longer appear there unless the log folder cannot be written.

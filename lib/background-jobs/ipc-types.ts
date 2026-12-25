@@ -166,6 +166,9 @@ export interface ChildShutdownAckMessage {
  *   - `writeDocToolBlob` — `doc_write_blob`'s write (`writeDocToolBlob`): the
  *     byte pipeline transcodes, extracts text and chunks on real rows, and
  *     the tool reports the path and size of what was stored (#427)
+ *   - `saveImageToAlbum` — a character's `keep_image` (`saveImageToAlbumOnHost`):
+ *     the duplicate check, the album's lock and the link write run on real
+ *     rows in one process; a refusal comes back as data (#1072)
  *   - `writeConversationSummaryToVaults` — mirror a context summary into every
  *     participant character's vault
  *   - `removeConversationSummariesFromVaults` — sweep a deleted conversation's
@@ -215,6 +218,7 @@ export interface ChildHostRpcRequestMessage {
     | 'writeLanternBackgroundToMountStore'
     | 'writeWardrobeItemImage'
     | 'writeDocToolBlob'
+    | 'saveImageToAlbum'
     | 'writeConversationSummaryToVaults'
     | 'removeConversationSummariesFromVaults'
     | 'startScheduledAutonomousRun'

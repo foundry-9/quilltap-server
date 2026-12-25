@@ -136,6 +136,8 @@ jest.mock('@/lib/files/stored-file-ref', () => ({
   readStoredFileBytes: jest.fn(),
 }));
 
+jest.mock('@/lib/background-jobs/child/host-rpc-client', () => ({ callHost: jest.fn() }));
+
 jest.mock('@/lib/photos/chunk-extracted-text', () => ({
   chunkAndInsertExtractedText: jest.fn().mockResolvedValue({ chunksCreated: 2, plainTextLength: 1000 }),
 }));
@@ -253,6 +255,7 @@ jest.mock('@/lib/repositories/factory', () => ({
 
 import { executeDocEditTool, DOC_EDIT_TOOL_NAMES } from '@/lib/tools/handlers/doc-edit-handler';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
+import { callHost } from '@/lib/background-jobs/child/host-rpc-client';
 import { autoDescribeChatImageAttachment } from '@/lib/photos/auto-describe-attachment';
 import { readSourceFiles, stripComments } from '../../../../helpers/source-tree';
 import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text';
@@ -418,6 +421,42 @@ describe('photo album handlers', () => {
       expect(out.relative_path).toMatch(/^photos\//);
       // The provenance came from the link's meta; no files row read or written.
       expect(linkArgs.extractedText).toContain('A glass-roofed sunroom at dusk');
+    });
+
+    describe('in the job child (an autonomous room, #1072)', () => {
+      beforeEach(() => {
+        process.env.QUILLTAP_JOB_CHILD = '1';
+        mockGetImageById.mockResolvedValue(buildFileEntry());
+      });
+      afterEach(() => {
+        delete process.env.QUILLTAP_JOB_CHILD;
+        expect(mockRepos.docMountFileLinks.linkBlobContent).not.toHaveBeenCalled();
+      });
+
+      it('reports the link the parent made', async () => {
+        jest.mocked(callHost).mockResolvedValueOnce({
+          ok: true,
+          saved: {
+            mountPointName: "Friday's Vault", relativePath: 'photos/sunroom.webp', linkId: 'real-link',
+            keptAt: '2026-03-04T05:06:07.008Z', fileId: 'img-uuid-1', sha256: IMAGE_BYTES_SHA,
+          },
+        });
+        const result = await executeDocEditTool('keep_image', { uuid: 'img-uuid-1' }, baseContext);
+        expect(callHost).toHaveBeenCalledWith('saveImageToAlbum', expect.objectContaining({ mountPointId: 'mp-friday', fileId: 'img-uuid-1' }));
+        expect(result).toMatchObject({ success: true, result: { link_id: 'real-link', relative_path: 'photos/sunroom.webp' } });
+      });
+
+      it('says the picture is already kept when the parent answers so', async () => {
+        jest.mocked(callHost).mockResolvedValueOnce({
+          ok: false, code: 'ALREADY_SAVED', message: 'Image already saved',
+          existingRelativePath: 'photos/old.webp', existingCreatedAt: '2026-03-01T00:00:00.000Z',
+        });
+        const result = await executeDocEditTool('keep_image', { uuid: 'img-uuid-1' }, baseContext);
+        expect(result).toMatchObject({
+          success: false,
+          error: 'Image already kept by Friday on 2026-03-01T00:00:00.000Z as photos/old.webp',
+        });
+      });
     });
 
     it('rejects when image is not found', async () => {
