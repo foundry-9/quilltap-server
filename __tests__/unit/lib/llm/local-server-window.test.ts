@@ -44,9 +44,9 @@ const mockFetch = jest.fn()
 
 interface Served { props: object; models: object[] }
 /** A llama-server started with one model and this `--ctx-size`; the model was trained for far more. */
-const single = (nCtx: number): Served => ({
+const single = (nCtx: number, id = MODEL): Served => ({
   props: { default_generation_settings: { n_ctx: nCtx } },
-  models: [{ id: MODEL, meta: { n_ctx_train: 1048576 } }],
+  models: [{ id, meta: { n_ctx_train: 1048576 } }],
 })
 /** A router; `nCtx` is absent while it has the model unloaded. */
 const router = (nCtx?: number): Served => ({
@@ -211,6 +211,47 @@ describe('a server that does not say', () => {
     stop.abort()
     await waiting
     expect(known()).toBe(false)
+  })
+})
+
+// #1079: a restart can bring another model, and the profile goes on naming the old one.
+describe('a server that no longer lists the model', () => {
+  beforeEach(async () => {
+    serve(single(131072))
+    await learn()
+    expect(resolve()).toBe(131072)
+    wait(LOCAL_LEARNED_LIMITS_TTL_MS)
+  })
+
+  it('is budgeted at the window of the model a single-model server was restarted with', async () => {
+    serve(single(16384, 'other-4b'))
+    await learn()
+    expect(resolve()).toBe(16384)
+    expect(source()).toBe('server-reported')
+
+    // The new figure is the one that stands through an outage.
+    serve(null)
+    wait(LOCAL_LEARNED_LIMITS_TTL_MS)
+    await learn()
+    expect(resolve()).toBe(16384)
+  })
+
+  it('has the old window forgotten when the loaded model states none', async () => {
+    serve({ props: {}, models: [{ id: 'other-4b' }] })
+    await learn()
+    expect(known()).toBe(false)
+    expect(resolve()).toBe(8192)
+  })
+
+  it('has the old window forgotten when a router lists only other models', async () => {
+    serve({
+      props: { role: 'router' },
+      models: [{ id: 'other-4b', meta: { n_ctx: 16384 } }, { id: 'other-7b', meta: { n_ctx: 32768 } }],
+    })
+    await learn()
+    expect(known()).toBe(false)
+    expect(resolve()).toBe(8192)
+    expect(source()).toBe('server-unasked')
   })
 })
 

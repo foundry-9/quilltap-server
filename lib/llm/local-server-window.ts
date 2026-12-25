@@ -13,12 +13,16 @@
  * ({@link windowIsInServerCatalog}), except Ollama: Ollama loads a model with
  * the window a request names, and has its own asking (`ollama-window.ts`).
  *
- * The asking is `resolveLearnedContextWindow` (`output-ceiling.ts`), the same
+ * The asking is `resolveLearnedWindow` (`output-ceiling.ts`), the same
  * entry the provider door reads before it sends, so it brings the timeout,
  * the two-minute life of an answer, the pause after a failure and the sharing
  * of one asking between callers. What this module adds is memory: the last
  * figure a server gave stands while the server cannot be asked, or while a
- * router has the model unloaded and so states none.
+ * router has the model unloaded and so states none. It does not outlive the
+ * model: a server restarted with another one is running every request on that,
+ * so its window takes the place of the old one, and a server whose catalog no
+ * longer lists the model, with no single loaded model to go by, has the figure
+ * forgotten (#1079).
  *
  * @module llm/local-server-window
  */
@@ -30,7 +34,7 @@ import { hasModelCatalog } from '@/lib/plugins/provider-registry'
 import { getRepositories } from '@/lib/repositories/factory'
 import { createCache } from '@/lib/utils/cache'
 import { isLocalProvider } from './local-providers'
-import { resolveLearnedContextWindow } from './output-ceiling'
+import { resolveLearnedWindow } from './output-ceiling'
 
 /** The last window each server gave for each model. */
 const standingWindows = createCache<number>('llm.localServerWindow', { maxEntries: 200 })
@@ -74,7 +78,8 @@ export function clearLocalServerWindowCache(): void {
 /**
  * Ask the server what window it runs this model with, and remember the
  * answer. Never throws: a server that cannot be asked, or that does not say,
- * leaves what was learned before standing (null when nothing was).
+ * leaves what was learned before standing (null when nothing was). A server
+ * that answers without listing the model has that figure forgotten.
  */
 export async function ensureLocalServerWindow(target: LocalServerModel): Promise<number | null> {
   const { provider, modelName, apiKeyId } = target
@@ -85,7 +90,16 @@ export async function ensureLocalServerWindow(target: LocalServerModel): Promise
     const apiKey = apiKeyId
       ? (await getRepositories().connections.findApiKeyById(apiKeyId))?.key_value ?? ''
       : ''
-    const window = await resolveLearnedContextWindow(provider, modelName, apiKey, serverUrl(target.baseUrl))
+    const { contextWindow: window, modelListed } = await resolveLearnedWindow(provider, modelName, apiKey, serverUrl(target.baseUrl))
+    if (window === null && modelListed === false) {
+      standingWindows.delete(key)
+      if (known !== null) {
+        logger.info('[LocalServerWindow] The server no longer lists the model; forgetting its window', { ...where, was: known })
+      } else {
+        logger.debug('[LocalServerWindow] The server does not list the model', where)
+      }
+      return null
+    }
     if (window === null) {
       logger.debug('[LocalServerWindow] The server gave no window for the model; keeping what is known', { ...where, known })
       return known

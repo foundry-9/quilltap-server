@@ -10,7 +10,7 @@ jest.mock('@/lib/chat/tool-executor', () => ({ detectToolCalls: () => [] }))
 jest.mock('@/lib/services/api-key.service', () => ({ getApiKeyForCheapLLMSelection: jest.fn(async () => '') }))
 jest.mock('@/lib/background-jobs/activity-registry', () => ({ trackActivity: (_kind: string, fn: () => unknown) => fn() }))
 jest.mock('@/lib/memory/cheap-llm-tasks/fallback', () => ({ buildCheapFallbackSelections: jest.fn(async () => []) }))
-jest.mock('@/lib/llm/output-ceiling', () => ({ ...jest.requireActual('@/lib/llm/output-ceiling'), resolveLearnedContextWindow: async (provider: string) => mockCatalogWindow(provider) }))
+jest.mock('@/lib/llm/output-ceiling', () => ({ ...jest.requireActual('@/lib/llm/output-ceiling'), resolveLearnedWindow: async (provider: string) => ({ contextWindow: await mockCatalogWindow(provider), modelListed: null }) }))
 
 /** The window a server's live catalog states; null when it states none or cannot be read. */
 const mockCatalogWindow = jest.fn((_provider: string): number | null => null)

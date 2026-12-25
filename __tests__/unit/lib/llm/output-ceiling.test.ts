@@ -14,12 +14,16 @@ jest.mock('@/lib/plugins/registry', () => ({
 }));
 
 const mockLookupLiveModelEntry = jest.fn();
+const mockReadProviderModelCatalog = jest.fn();
 jest.mock('@/lib/llm/model-catalog', () => ({
   lookupLiveModelEntry: (...args: unknown[]) => mockLookupLiveModelEntry(...args),
+  readProviderModelCatalog: (...args: unknown[]) => mockReadProviderModelCatalog(...args),
 }));
 
 import {
   clearOutputCeilingCache,
+  resolveLearnedContextWindow,
+  resolveLearnedWindow,
   resolveOutputCeiling,
   withOutputCeiling,
   roomForOutput,
@@ -62,6 +66,8 @@ beforeEach(() => {
   mockPlugins.length = 0;
   mockLookupLiveModelEntry.mockReset();
   mockLookupLiveModelEntry.mockResolvedValue(null);
+  mockReadProviderModelCatalog.mockReset();
+  mockReadProviderModelCatalog.mockResolvedValue(null);
 });
 
 describe('resolveOutputCeiling', () => {
@@ -228,9 +234,40 @@ describe('withOutputCeiling', () => {
     expect(sendMessage.mock.calls[0][0].maxTokens).toBe(400000);
   });
 
+  // #1079: a single-model server answers any name with the model it has loaded.
+  it('caps to the window of the one model a local server has loaded, whatever the request names', async () => {
+    mockReadProviderModelCatalog.mockResolvedValue([{ id: 'other', name: 'other', contextWindow: 16384, maxOutputTokens: 100 }]);
+    const { provider, sendMessage } = fakeProvider();
+    await withOutputCeiling('LLAMA_CPP', undefined, provider).sendMessage(params(100000), '');
+    expect(sendMessage.mock.calls[0][0].maxTokens).toBe(roomForOutput(16384, params(100000)));
+  });
+
   it('passes every other member through', async () => {
     const { provider } = fakeProvider();
     const wrapped = withOutputCeiling('Z_AI', undefined, provider);
     await expect(wrapped.getAvailableModels('key')).resolves.toEqual(['glm-5.3-flash']);
+  });
+});
+
+describe('resolveLearnedWindow', () => {
+  const other = { id: 'other', name: 'other', contextWindow: 16384 };
+
+  it('tells a model the server does not list from one listed without a window, and from no answer', async () => {
+    mockReadProviderModelCatalog.mockResolvedValue([other, { ...other, id: 'third' }]);
+    await expect(resolveLearnedWindow('LLAMA_CPP', 'gone', '')).resolves.toEqual({ contextWindow: null, modelListed: false });
+
+    mockLookupLiveModelEntry.mockResolvedValueOnce({ id: 'unloaded', name: 'unloaded' });
+    await expect(resolveLearnedWindow('LLAMA_CPP', 'unloaded', '')).resolves.toEqual({ contextWindow: null, modelListed: true });
+
+    mockLookupLiveModelEntry.mockRejectedValueOnce(new Error('connection refused'));
+    await expect(resolveLearnedWindow('LLAMA_CPP', 'down', '')).resolves.toEqual({ contextWindow: null, modelListed: null });
+  });
+
+  it('never takes another model\'s window for a hosted provider or for Ollama', async () => {
+    mockReadProviderModelCatalog.mockResolvedValue([other]);
+    for (const provider of ['NANOGPT', 'OLLAMA']) {
+      await expect(resolveLearnedContextWindow(provider, 'gone', '')).resolves.toBeNull();
+    }
+    await expect(resolveLearnedContextWindow('LLAMA_CPP', 'gone', '')).resolves.toBe(16384);
   });
 });

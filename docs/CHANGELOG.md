@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- A llama.cpp profile with no Max Context no longer keeps the old context window after the server is restarted with a different model. Quilltap uses the window of the model the server has loaded, or forgets the old figure when the server no longer lists the model.
 - `quilltap stores sync` no longer fails on every run when a deleted folder still holds a file the sync ignores (such as `.DS_Store`, or a `.description.md` file with no partner). The report shows a `skip` line that names the file, on either side, and the folder is removed once the file is gone.
 - A character's Depiction guidelines edit still waiting when you leave the section is now saved through the page's save status, so a failed save shows an error, and it is also sent when the browser page is hidden or closed
 - In a storyteller chat, a post with no text (only an attached file or staged tool results) now opens a round that keeps its bids and can be run or let lie. Rounds left open by this bug are closed by the next post.
