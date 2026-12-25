@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Ticking **Use automatic naming** in a chat's Rename dialog could produce a title that gave away what was said in a whisper, because whispers were sent to the model that writes the title. Whispers are now left out, as they already were when Quilltap checks a title on its own.
 - `quilltap dev recall-replay` read every stored version of a regenerated reply, so its result could differ from what the live turn would recall. It now reads only the newest version, as a live turn does. In an autonomous room, replaying a turn whose line was regenerated also no longer counts that turn's own recalled memories as recently used.
 - Upgrading or reloading a plugin made of more than one file now loads all of its new files. Before, the new main file ran with the old version's inner files until Quilltap restarted, which could make the plugin misbehave or make a good upgrade fail and roll back.
 - The reason for a fatal exit now reaches the log files. With `LOG_OUTPUT` set to `file` or `both`, an uncaught exception or a failed start-up stopped the server before its last lines were written, so `combined.log` and `error.log` did not say why it stopped, and with `file` nothing was printed either. The last lines of an ordinary shutdown could be lost the same way. The server now writes the waiting log lines before it exits in these cases.

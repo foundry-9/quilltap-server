@@ -7,7 +7,7 @@
 import { logger } from '@/lib/logger';
 import { badRequest, serverError, type ApiResponse } from '@/lib/api/responses';
 import { getCheapLLMProvider } from '@/lib/llm/cheap-llm';
-import { titleChat, titleHelpChat, extractVisibleConversation } from '@/lib/memory/cheap-llm-tasks';
+import { titleChat, titleHelpChat, extractRoomConversation } from '@/lib/memory/cheap-llm-tasks';
 import type { RequestContext } from '@/lib/api/middleware';
 import { isHelpLikeChatType, type ChatMetadata } from '@/lib/schemas/types';
 import { applyAutoTitle } from '@/lib/chat/auto-title';
@@ -61,9 +61,11 @@ export async function handleRegenerateTitle(
     }
 
     const allMessages = await repos.chats.getMessages(chatId);
-    const conversationMessages = extractVisibleConversation(allMessages);
+    // Everyone sees the title, so it is made from what the whole room heard: no whispers.
+    const conversationMessages = extractRoomConversation(allMessages);
 
     if (conversationMessages.length === 0) {
+      logger.debug('[Chats v1] Nothing the whole room heard to title from', { chatId, rows: allMessages.length });
       return badRequest('No messages in chat to generate title from');
     }
 
