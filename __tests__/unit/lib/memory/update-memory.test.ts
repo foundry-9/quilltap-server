@@ -42,6 +42,7 @@ import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service'
 import { invalidateFrozenArchive } from '@/lib/memory/recall/archive'
 import { publishRealtime } from '@/lib/realtime/bus'
 import { writeCommonplaceDigestsToVault } from '@/lib/file-storage/commonplace-digest-vault-bridge'
+import { outlivesItsLine } from '@/lib/memory/origin-keywords'
 import { calculateReinforcedImportance } from '@/lib/memory/scoring/reinforced-importance'
 
 type Row = Record<string, any>
@@ -282,6 +283,42 @@ describe('updateMemory (bug 203)', () => {
     expect(byId.get('n1')!.relatedMemoryIds).toEqual([])
     expect(invalidateFrozenArchive).not.toHaveBeenCalled()
     expect(publishRealtime).not.toHaveBeenCalled()
+  })
+
+  describe('the markers of origin among the keywords (#1021)', () => {
+    const FOLD = 'from a stretch'
+    const EPISODE = 'automatic episode'
+    const edit = async (keywords: string[], sent: string[], more: Row = {}) => {
+      const { byId } = setup([{ ...base, id: 'm1', keywords, sourceMessageId: 'a1', ...more }])
+      expect((await updateMemory('holder', 'm1', { keywords: sent }, { userId: 'u1' })).ok).toBe(true)
+      return byId.get('m1')!
+    }
+
+    it('keeps a fold memory\'s marker, so it still outlives its line', async () => {
+      const row = await edit(['harbor', 'lantern', FOLD], ['harbor', 'lamp'])
+      expect(row.keywords).toEqual(['harbor', 'lamp', FOLD])
+      expect(outlivesItsLine(row as never)).toBe(true)
+    })
+
+    it('keeps an automatic episode\'s marker', async () => {
+      const row = await edit(['harbor', EPISODE], [], { kind: 'episodic' })
+      expect(row.keywords).toEqual([EPISODE])
+      expect(outlivesItsLine(row as never)).toBe(true)
+    })
+
+    it('does not let an edit mark a turn\'s own memory', async () => {
+      const row = await edit(['harbor'], ['harbor', FOLD, ' Automatic Episode '])
+      expect(row.keywords).toEqual(['harbor'])
+      expect(outlivesItsLine(row as never)).toBe(false)
+    })
+
+    it('keeps it when the text is edited too, and leaves the list alone when no keywords are sent', async () => {
+      const { byId } = setup([{ ...base, id: 'm1', keywords: ['harbor', FOLD] }])
+      await updateMemory('holder', 'm1', { content: 'new text' }, { userId: 'u1' })
+      expect(byId.get('m1')!.keywords).toEqual(['harbor', FOLD])
+      await updateMemory('holder', 'm1', { content: 'newer text', keywords: ['pier'] }, { userId: 'u1' })
+      expect(byId.get('m1')).toMatchObject({ content: 'newer text', keywords: ['pier', FOLD] })
+    })
   })
 
   it('returns not-found for a memory of another character', async () => {

@@ -8,6 +8,7 @@
 import { executeSearchReplace, getSearchReplacePreview, planMemoryReplacement } from '@/lib/search-replace/search-replace-service';
 import { updateMemory } from '@/lib/memory/admission';
 import { getRepositories } from '@/lib/repositories/factory';
+import { planMemoryRewrite } from '@/lib/search-replace/memory-plan';
 import { rewriteMemories } from '@/lib/search-replace/memory-rewrite';
 import { createTextMatcher } from '@/lib/search-replace/text-matcher';
 
@@ -64,6 +65,18 @@ describe('planMemoryReplacement', () => {
     expect(planMemoryReplacement(other, 'Laura', 'Lauren')).toEqual({
       content: 'The tide came in at Lauren Bay.',
     });
+  });
+
+  it('neither changes nor counts a marker of origin among the keywords (#1021)', () => {
+    const plan = (row: { keywords: string[]; content?: string }) =>
+      planMemoryRewrite({ content: '', summary: '', ...row }, createTextMatcher('stretch', 'span'), 3);
+    expect(plan({ keywords: ['from a stretch', 'home stretch'] })).toMatchObject({
+      patch: { keywords: ['from a stretch', 'home span'] },
+      occurrences: 1,
+      excerpts: [{ field: 'keywords' }],
+    });
+    expect(plan({ keywords: ['harbor', 'from a stretch'] })).toBeNull();
+    expect(plan({ content: 'A stretch of road.', keywords: ['from a stretch'] })!.patch).toEqual({ content: 'A span of road.' });
   });
 
   it('returns null when nothing matches or the search text is empty', () => {

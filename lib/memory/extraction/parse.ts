@@ -18,6 +18,7 @@ import { truncateText } from '@/lib/utils/truncate-text'
 import { parseLLMJson } from '@/lib/llm/llm-json'
 import { llmJsonDebug } from '@/lib/llm/llm-json-log'
 import { coerceImportance, normaliseTargeting, type TargetingTags } from '../candidate'
+import { AUTOMATIC_EPISODE_KEYWORD } from '../origin-keywords'
 import type { MemoryDraft } from '../cheap-llm-tasks/types'
 
 /**
@@ -190,15 +191,7 @@ export function parseOtherDraftsBySubject(
   return result
 }
 
-/**
- * The reserved keyword every automatic episode (the `episode-fold` pass) is
- * stored with. Nothing else on the row tells an episode from a per-turn EVENT
- * memory — both are `kind: 'episodic'`, `source: 'AUTO'` — and a scene close
- * retires the episodes inside its stretch, never the events
- * (`episodesInsideStretch`, `lib/scene-close/pass.ts`). A keyword, like the
- * targeting tags, so no column is needed.
- */
-export const AUTOMATIC_EPISODE_KEYWORD = 'automatic episode'
+export { AUTOMATIC_EPISODE_KEYWORD }
 
 /** The targeting every episode carries: a past, narrow piece of history. */
 export const EPISODE_TARGETING: TargetingTags = Object.freeze({ temporal: 'past', scope: 'narrow', context: 'history' })

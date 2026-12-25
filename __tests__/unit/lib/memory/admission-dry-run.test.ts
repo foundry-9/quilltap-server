@@ -181,6 +181,20 @@ describe('the dry-run book: deciding as a regenerate would (review of PR 94)', (
     expect(store.writes).toEqual([])
     expect(store.rows.size).toBe(0)
   })
+
+  it('keeps a turn\'s would-be insert and a stretch\'s apart, whichever comes first (#1022)', async () => {
+    vectors.set('Odalys will repair the clock', LEDGER)
+    vectors.set('Odalys needs a brass spring', NEAR_LEDGER)
+    const own = candidate('Odalys will repair the clock')
+    const turn = { ...own, provenance: { ...own.provenance, sourceMessageId: 'msg-1' } }
+    const stretch = candidate('Odalys needs a brass spring', { keywords: ['from a stretch'] })
+    for (const order of [[turn, stretch], [stretch, turn]]) {
+      const dry = { ...OPTS, dryRun: true, dryRunBook: createDryRunBook() }
+      await admitCandidate(order[0], NO_TIME, dry)
+      const second = await admitCandidate(order[1], NO_TIME, dry)
+      expect(second.action).toEqual({ kind: 'insert-linked', linkTo: ['dry-run:char-1:1'], reason: 'mismatch' })
+    }
+  })
 })
 
 describe('the admission rate ledger', () => {

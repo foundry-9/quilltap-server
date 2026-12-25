@@ -35,7 +35,7 @@ import { admitCandidate, admissionInserted } from '@/lib/memory/admission'
 import { MemoryCandidateSchema } from '@/lib/memory/candidate'
 import { retireMemories } from '@/lib/memory/retire'
 import { linkFragments } from '@/lib/memory/extraction/fragments'
-import { AUTOMATIC_EPISODE_KEYWORD } from '@/lib/memory/extraction/parse'
+import { isAutomaticEpisode } from '@/lib/memory/origin-keywords'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import type { Memory } from '@/lib/schemas/types'
 import { logger } from '@/lib/logger'
@@ -60,11 +60,7 @@ export interface SceneClosePassResult {
   skippedReason?: string
 }
 
-/** Whether a row is an automatic episode (the `episode-fold` pass), not a per-turn EVENT memory. */
-export function isAutomaticEpisode(memory: Pick<Memory, 'kind' | 'source' | 'sceneCloseId' | 'keywords'>): boolean {
-  return memory.kind === 'episodic' && memory.source === 'AUTO' && !memory.sceneCloseId
-    && (memory.keywords ?? []).includes(AUTOMATIC_EPISODE_KEYWORD)
-}
+export { isAutomaticEpisode }
 
 /** The automatic episodes a close replaces: inside the stretch, not straddling its start. */
 export function episodesInsideStretch(

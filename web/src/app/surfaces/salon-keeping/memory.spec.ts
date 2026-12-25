@@ -130,6 +130,14 @@ describe('a character’s memories', () => {
     expect(toasts()).toEqual(expect.arrayContaining(['Memory updated', 'There are five keystones already.']));
   });
 
+  it('leaves the markers Quilltap set out of the keywords box (#1021)', async () => {
+    const marked = memory('a', { keywords: ['tea', 'from a stretch', 'automatic episode'] });
+    const { until } = await open({ [listUrl()]: { memories: [marked], totalCount: 1 } });
+    button('Edit').click();
+    await until(() => expect(words(dialog())).toContain('Edit Memory'));
+    expect(document.querySelector<HTMLInputElement>('#memory-keywords')!.value).toBe('tea');
+  });
+
   it('asks before Escape drops one half written, where React loses it', async () => {
     const { until } = await open({ [listUrl()]: { memories: [], totalCount: 0 } });
     button('Add Memory').click();

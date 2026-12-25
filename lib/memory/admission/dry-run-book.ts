@@ -49,6 +49,8 @@ export function recordBookInsert(book: DryRunBook, row: AdmissionRow, embedding:
     aboutCharacterId: row.aboutCharacterId ?? null,
     chatId: row.chatId ?? null,
     projectId: row.projectId ?? null,
+    sourceMessageId: row.sourceMessageId ?? null,
+    sceneCloseId: row.sceneCloseId ?? null,
     content: row.content,
     summary: row.summary,
     keywords: row.keywords ?? [],

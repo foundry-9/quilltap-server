@@ -313,6 +313,27 @@ describe('fold-near-duplicates', () => {
   })
 })
 
+describe('fold-near-duplicates: memories drawn from a stretch (#1022)', () => {
+  it('fold with their like, never with a turn memory', async () => {
+    const v = new Float32Array([1, 0, 0])
+    const marked = { embedding: v, keywords: ['from a stretch'] }
+    const plan = await planNearDuplicateFolds(
+      [
+        mem('turn', { embedding: v, importance: 0.9, reinforcedImportance: 0.9 }),
+        mem('turn-twin', { embedding: v }),
+        mem('fold', { ...marked, importance: 0.8, reinforcedImportance: 0.8 }),
+        mem('fold-twin', marked),
+      ],
+      { nearDuplicate: 0.9, dateGuardDays: 7 },
+      NOW.getTime(),
+    )
+    expect(plan.groups.map((g) => [g.survivorId, g.absorbedIds])).toEqual([
+      ['turn', ['turn-twin']],
+      ['fold', ['fold-twin']],
+    ])
+  })
+})
+
 describe('fold-near-duplicates: the profile\'s scale', () => {
   // cos ≈ 0.85: under the neural near-duplicate bar (0.90), over the TF-IDF one (0.80).
   const a = new Float32Array([1, 0])

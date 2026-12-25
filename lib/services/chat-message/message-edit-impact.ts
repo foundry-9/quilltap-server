@@ -44,9 +44,8 @@ import { isAutonomousTurnAnchor, listExtractionTurns, type ExtractionTurnLocator
 import { liveSwipeVariantIds, withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import { logger } from '@/lib/logger'
 import type { RetireReason } from '@/lib/memory/retire'
-import type { ChatMetadata, Memory, MessageEvent } from '@/lib/schemas/types'
-import { isAutomaticEpisode } from '@/lib/scene-close/pass'
-import { FOLD_MEMORY_KEYWORD } from '@/lib/memory/recall/tags'
+import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
+import { outlivesItsLine } from '@/lib/memory/origin-keywords'
 import type { LLMLogType } from '@/lib/schemas/llm-log.types'
 import type { MessageEditImpact } from '@/lib/schemas/message-edit-impact.types'
 
@@ -155,26 +154,7 @@ function memorySourceIds(source: EditedMessageMemorySource): string[] {
   return source.kind === 'turn' ? source.sourceMessageIds : [source.messageId]
 }
 
-/** Whether a row was formed by the `other-fold` pass and carries its marker (rows older than 5.0.1 do not). */
-function isFoldMemory(memory: Pick<Memory, 'source' | 'keywords'>): boolean {
-  return memory.source === 'AUTO' && (memory.keywords ?? []).includes(FOLD_MEMORY_KEYWORD)
-}
-
-/**
- * Whether a memory stamped with a line stays when that line is rewritten.
- * Extracting the turn again forms none of these anew, so retiring one would
- * lose it for good:
- *  - what a person settled: a keystone, or a memory of a closed scene (the
- *    operator confirmed its text, and it is stamped with the scene's last line);
- *  - an automatic episode, written from a whole stretch and only stamped with
- *    its last line;
- *  - a fold memory of another character, drawn from a stretch in the same way.
- */
-export function outlivesItsLine(
-  memory: Pick<Memory, 'kind' | 'source' | 'sceneCloseId' | 'keywords'> & Partial<Pick<Memory, 'keystone'>>,
-): boolean {
-  return memory.keystone === true || !!memory.sceneCloseId || isAutomaticEpisode(memory) || isFoldMemory(memory)
-}
+export { outlivesItsLine }
 
 /** The memories a regenerate would retire. */
 async function findSourcedMemoryIds(source: EditedMessageMemorySource): Promise<string[]> {

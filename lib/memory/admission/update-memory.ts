@@ -13,6 +13,9 @@
  *     edited text first and writes text and vector in one row update through
  *     `memoryIndex.upsert` (anchor line included, tier kept); a failed embed
  *     writes nothing; the job child is told to drop its copy of the index;
+ *   - a marker of origin in `keywords` (`../origin-keywords.ts`) is kept if the
+ *     row has it and refused if it does not, whatever list the edit sends
+ *     (#1021);
  *   - an importance change recomputes `reinforcedImportance` from the row's
  *     reinforcement count;
  *   - `relatedMemoryIds` must name existing memories of the same character, and
@@ -36,6 +39,7 @@ import { logger } from '@/lib/logger'
 import { publishRealtime } from '@/lib/realtime/bus'
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service'
 import { calculateReinforcedImportance } from '../scoring'
+import { keepOriginKeywords } from '../origin-keywords'
 import { invalidateFrozenArchive } from '../recall/archive'
 import { mirrorCommonplaceForSubjects } from '../commonplace-mirror'
 import { refreshMemoryTimeZone } from '../time/calendar-refresh'
@@ -124,6 +128,19 @@ export async function updateMemory(
   if (refusal) {
     log.debug('Refusing memory edit: keystone rule', { characterId, memoryId, reason: refusal })
     return { ok: false, reason: 'keystone-refused', message: refusal }
+  }
+
+  // --- keywords: the row keeps its own marker of origin ----------------------
+  if (patch.keywords !== undefined) {
+    update.keywords = keepOriginKeywords(existing.keywords, patch.keywords)
+    if (JSON.stringify(update.keywords) !== JSON.stringify(patch.keywords)) {
+      log.debug('Kept the memory\'s markers of origin as they were', {
+        characterId,
+        memoryId,
+        sent: patch.keywords.length,
+        stored: update.keywords.length,
+      })
+    }
   }
 
   // --- importance → reinforcedImportance -------------------------------------

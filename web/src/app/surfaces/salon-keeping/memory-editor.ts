@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSign
 
 import type { MemoryWithTagDetails } from '@/lib/api/contract/responses/memories';
 import { fetchJson } from '@/lib/fetch-helpers';
+import { withoutOriginKeywords } from '@/lib/memory/origin-keywords';
 import { importanceBand } from '@/lib/memory/scoring/importance';
 
 import { FormActions } from '../../ui/form-actions';
@@ -19,11 +20,12 @@ interface MemoryForm {
 
 const BAND_LABELS = { high: 'High', medium: 'Medium', low: 'Low' } as const;
 
+/** The markers of origin stay out of the box; the server keeps the memory's own on every save. */
 function formOf(memory: MemoryWithTagDetails | null): MemoryForm {
   return {
     summary: memory?.summary ?? '',
     content: memory?.content ?? '',
-    keywords: memory?.keywords?.join(', ') ?? '',
+    keywords: withoutOriginKeywords(memory?.keywords).join(', '),
     importance: memory?.importance ?? 0.5,
     keystone: memory?.keystone ?? false,
   };

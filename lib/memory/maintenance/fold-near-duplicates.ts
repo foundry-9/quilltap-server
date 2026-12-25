@@ -7,6 +7,10 @@
  * least `nearDuplicate` (0.90) apart by cosine. MANUAL rows, digests and cold
  * rows are never touched (bug 201, decision 4).
  *
+ * A memory drawn from a longer stretch (`FOLD_MEMORY_KEYWORD`) folds only with
+ * its like: a turn memory is retired when its line is rewritten, and would take
+ * the stretch's details with it (#1022).
+ *
  * Grouping is survivor-first rather than transitive: rows are visited by
  * `protection` (the worth-of-keeping score) descending, and each unclaimed row
  * claims every later unclaimed row that is a near-duplicate *of it*. A chain
@@ -37,6 +41,7 @@ import { dropChildMemoryIndex } from '../index-store/child-cache'
 import { policyProtectionOf } from '../policy-protection'
 import { retireMemories } from '../retire'
 import { calculateReinforcedImportance, protection } from '../scoring'
+import { isFoldMemory } from '../origin-keywords'
 import type { AdmissionThresholds } from '../settings-defaults'
 import type { MaintenanceCorpus } from './corpus'
 import type { NearDuplicateGroup } from './types'
@@ -67,7 +72,7 @@ export function isFoldEligible(memory: Memory): memory is Memory & { embedding: 
 
 function bucketKey(memory: Memory & { embedding: Float32Array }): string {
   const subject = memory.aboutCharacterId || memory.characterId
-  return `${subject}|${memory.kind ?? 'semantic'}|${memory.embedding.length}`
+  return `${subject}|${memory.kind ?? 'semantic'}|${memory.embedding.length}|${isFoldMemory(memory) ? 'stretch' : 'line'}`
 }
 
 /**

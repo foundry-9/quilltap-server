@@ -35,7 +35,7 @@ Every row in **The Shelves** has a checkbox, and all of them start ticked. Untic
 | **Staff announcements** | System messages in chats, such as the Host's arrivals and departures and the Librarian's summaries. |
 | **Conversation titles** | The titles of your chats. |
 | **Running summaries** | The summary Quilltap keeps of each long chat, and the copy of it in each participant's vault (a character's own document store). |
-| **Memories** | Every character's Commonplace Book (long-term memory): each memory's text, its summary and its keywords. |
+| **Memories** | Every character's Commonplace Book (long-term memory): each memory's text, its summary and its keywords. The markers Quilltap adds to keywords, `from a stretch` and `automatic episode`, are never changed or counted. |
 | **Characters** | Names, aliases, titles, identity, description, manifesto, personality, first message, example dialogues, physical description, system prompts and scenarios. |
 | **Groups** | Group names, descriptions and instructions. |
 | **Projects** | Project names, descriptions and instructions. |
