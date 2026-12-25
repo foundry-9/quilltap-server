@@ -333,6 +333,7 @@
 
 #### Docs
 
+- The 5.0.0 release notes are revised for the release checklist's work and approved: two new sections (a reply that finishes on the server; harder to lose things), the bug hunt under Repairs, the `.svg` conversion's exception and what happens to drawings from an older backup, more Upgrading items, and the date, 25 December 2026.
 - The diagrams help page and the 5.0.0 release notes say that an `.svg` arriving in a backup, a `.qtap` file or a character archive made before 5.0 stays a picture, and that uploading the same file to the same place again makes it an editable diagram file. In the changelog itself, the entries of the release checklist's fixes moved from Features to Fixes.
 - Docs follow the 5.0 server and interface. The README's developer section describes one Node process (Quilltap's own HTTP server, the Angular app, the WebSockets, the forked job child) and which tool builds each half, and no longer names the SVAR file manager, removed in 4.12. Its acknowledgments, and the About page's, list what the tree uses now. The About page's "The Machinery Behind the Curtain" says how the process is arranged and adds the server, the build tools, background work and live updates.
 - `docs/developer/IMAGE_GENERATION.md` no longer tells API callers to send a login cookie or expect a 401. There has been no login since the single-user change; the page now describes the request-origin gate and its 403. The glossary's settings links use the current `?section=` and `?persona=` addresses in place of the old `?tab=` ones.
