@@ -12,6 +12,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import type { ChatEvent, ChatParticipantBase } from '@/lib/schemas/types'
 import type { InterchangeInfo, RenderedConversation, ConversationMetadata } from '@/lib/schemas/scriptorium.types'
 import { nameInForce } from '@/lib/chat/speaker-names'
+import { liveSwipeVariantIds } from '@/lib/chat/swipe-variants'
 import { chunkMeasure, CHUNK_CHAR_BUDGET } from './chunk-measure'
 
 const logger = createServiceLogger('ScriptoriumRenderer')
@@ -212,6 +213,11 @@ function formatDateTime(iso: string): string {
  * tool artifacts are stripped from assistant messages, and the result is organized
  * into interchanges (a new interchange starts at each USER message).
  *
+ * Of a regenerated reply only the newest version is rendered
+ * (`lib/chat/swipe-variants.ts`). The versions it replaced still take their
+ * numbers, as a hidden message does: annotations are stored by number, so no
+ * line's number may depend on which rows are shown.
+ *
  * @param messages - Raw chat events from the conversation
  * @param participants - Chat participant metadata
  * @param characterNames - Map of participantId to display name
@@ -245,6 +251,8 @@ export function renderConversationMarkdown(
     index: number
   }> = []
 
+  const liveVariants = liveSwipeVariantIds(messages.filter((m) => m.type === 'message'))
+  let superseded = 0
   let numbered = 0
   for (const m of messages) {
     if (m.type !== 'message') continue
@@ -255,6 +263,10 @@ export function renderConversationMarkdown(
     const content = role === 'ASSISTANT' ? stripToolArtifacts(m.content) : m.content
     if (!content) continue
     const index = numbered++
+    if (m.swipeGroupId && liveVariants.get(m.swipeGroupId) !== m.id) {
+      superseded++
+      continue
+    }
     if (options.hiddenMessageIds?.has(m.id)) continue
     visibleMessages.push({
       id: m.id,
@@ -263,6 +275,13 @@ export function renderConversationMarkdown(
       participantId: m.participantId,
       createdAt: m.createdAt,
       index,
+    })
+  }
+
+  if (superseded > 0) {
+    logger.debug('Left replaced reply versions out of the render', {
+      conversationId: metadata?.conversationId,
+      superseded,
     })
   }
 

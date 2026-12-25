@@ -13,14 +13,6 @@ const envSchema = z
     // Base URL for the application (used for OAuth callbacks, etc.)
     BASE_URL: z.string().url().optional().default('http://localhost:3000'),
 
-    // OAuth Providers (all optional - configured via auth plugins)
-    GOOGLE_CLIENT_ID: z.string().optional(),
-    GOOGLE_CLIENT_SECRET: z.string().optional(),
-    APPLE_ID: z.string().optional(),
-    APPLE_SECRET: z.string().optional(),
-    GITHUB_ID: z.string().optional(),
-    GITHUB_SECRET: z.string().optional(),
-
     // NOTE: ENCRYPTION_MASTER_PEPPER is NOT in the schema.
     // It is managed by the pepper vault (lib/startup/pepper-vault.ts) and
     // read directly from process.env at runtime by lib/encryption.ts.

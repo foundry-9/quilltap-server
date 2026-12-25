@@ -256,6 +256,20 @@ describe('closing, renaming and deleting', () => {
     expect(shelf.files.has('a.md')).toBe(false);
   });
 
+  // Nobody else has written the file, so a rename there and back is no conflict: the pane must
+  // hold the newest text by itself (`document-pane.spec.ts`), for no save would stop an older one.
+  it('saves without a conflict after a rename to another type and back', async () => {
+    const { docs, id } = await opened();
+    await docs.renameDocument(id, 'a.txt');
+    type(docs, 'a.txt', 'one two');
+    await docs.renameDocument(id, 'a.md');
+    expect(entryOf(docs, 'a.md')).toMatchObject({ contentVersion: 1, isDirty: false, document: { content: 'one two' } });
+    type(docs, 'a.md', 'one two three');
+    await docs.saveDocument(id);
+    expect(entryOf(docs, 'a.md')).toMatchObject({ inConflict: false, isDirty: false });
+    expect(shelf.files.get('a.md')!.content).toBe('one two three');
+  });
+
   it('deletes without writing, and brings a neighbour forward', async () => {
     const { docs, id } = await opened();
     shelf.put('b.md', 'bee');

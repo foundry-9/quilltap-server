@@ -107,13 +107,13 @@ export interface GallerySaveContext {
               @for (entry of entries(); track entry.id) {
                 @if (missing().has(entry.id)) {
                   <div class="relative rounded overflow-hidden" [style.width.px]="size()" [style.height.px]="size()">
-                    <qt-deleted-image-placeholder [imageId]="entry.id" [filename]="entry.filename" placeholderClass="w-full h-full absolute inset-0 !p-2" (cleanedUp)="gallery.invalidate()" />
+                    <qt-deleted-image-placeholder [imageId]="entry.id" [filename]="entry.filename" [src]="entry.url" placeholderClass="w-full h-full absolute inset-0 !p-2" (cleanedUp)="gallery.invalidate()" (retried)="unmarkMissing(entry.id)" />
                   </div>
                 } @else {
                   <div class="relative group rounded overflow-hidden" [style.width.px]="size()" [style.height.px]="size()">
                     <button
                       type="button"
-                      class="relative w-full h-full overflow-hidden rounded hover:ring-2 hover:ring-ring focus:ring-2 qt-focus-ring focus:outline-none transition-all"
+                      class="relative w-full h-full overflow-hidden rounded hover:ring-2 hover:qt-focus-ring focus:ring-2 qt-focus-ring focus:outline-none transition-all"
                       [attr.title]="entry.filename"
                       (click)="selectedIndex.set($index)"
                     >
@@ -176,8 +176,8 @@ export class PhotoGalleryModal {
   protected readonly largest = THUMBNAIL_SIZES.length - 1;
   protected readonly sizeIndex = signal(DEFAULT_THUMBNAIL_INDEX);
   protected readonly size = computed(() => THUMBNAIL_SIZES[this.sizeIndex()]);
-  protected readonly missing = signal<ReadonlySet<string>>(new Set());
-  // Each opening starts at rest.
+  // Each opening starts at rest, and tries every picture again.
+  protected readonly missing = linkedSignal<boolean, ReadonlySet<string>>({ source: this.open, computation: () => new Set() });
   protected readonly selectedIndex = linkedSignal<boolean, number>({ source: this.open, computation: () => -1 });
   protected readonly filter = linkedSignal<boolean, ChatGallerySource | 'all'>({ source: this.open, computation: () => 'all' });
   protected readonly savingId = linkedSignal<boolean, string | null>({ source: this.open, computation: () => null });
@@ -245,6 +245,10 @@ export class PhotoGalleryModal {
 
   protected markMissing(id: string): void {
     this.missing.update((ids) => new Set(ids).add(id));
+  }
+
+  protected unmarkMissing(id: string): void {
+    this.missing.update((ids) => new Set([...ids].filter((other) => other !== id)));
   }
 
   protected async download(entry: ChatGalleryEntry): Promise<void> {

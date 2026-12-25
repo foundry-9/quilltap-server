@@ -121,6 +121,20 @@ describe('qt-unlock-page', () => {
     expect(sessionStorage.getItem(RETURN_KEY)).toBeNull();
   });
 
+  it('returns to the address of a page that was found locked, without blaming the idle timer', async () => {
+    sessionStorage.setItem('quilltap-locked-return', '/workspace?open=home');
+    const { fixture, element, form } = render({ [STATE]: LOCKED, [UNLOCK]: { success: true } });
+    type(await form(), 'copper-kettle');
+    fixture.detectChanges();
+    expect(element.querySelector('h1')?.textContent?.trim()).toBe('Quilltap Awaits Your Credentials');
+    expect(element.textContent).not.toContain('auto-lock idle timer');
+
+    byText('Unlock', element).click();
+
+    await vi.waitFor(() => expect(go).toHaveBeenCalledWith('/workspace?open=home'));
+    expect(sessionStorage.getItem('quilltap-locked-return')).toBeNull();
+  });
+
   it('submits on Enter', async () => {
     const { fixture, form, posts } = render({ [STATE]: LOCKED, [UNLOCK]: { success: true } });
     const field = await form();

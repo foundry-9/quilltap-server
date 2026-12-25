@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { DEFAULT_SUBSYSTEM_DEFINITIONS } from '@/lib/foundry/subsystem-defaults';
 import type { ProjectSummaryRow } from '@/lib/projects/project-page';
+import { queryKeys } from '@/lib/query/keys';
 
 import '../../editor/spec-harness';
 import { clearBody, settle } from '../../testing/dom';
@@ -55,6 +56,35 @@ describe('qt-prospero-view', () => {
   it('says why the list cannot be read', async () => {
     const bed = await mountProspero(ProsperoView, { routes: { 'GET /api/v1/projects': jsonResponse({ error: 'The ledger is out' }, 500) } });
     await bed.until(() => expect(text(bed.element)).toBe('Error: The ledger is out'));
+  });
+
+  it('keeps an open project, and what is typed in it, when neither read can be refreshed', async () => {
+    const server = projectServer();
+    let down = false;
+    const unless = (route: string) => (request: never) => (down ? jsonResponse({ error: 'Starting' }, 503) : (server.routes[route] as (r: never) => unknown)(request));
+    const bed = await mountProspero(ProsperoView, {
+      routes: { ...server.routes, 'GET /api/v1/projects': unless('GET /api/v1/projects'), 'GET /api/v1/projects/p1': unless('GET /api/v1/projects/p1') },
+      payload: { projectId: 'p1' },
+    });
+    await bed.until(() => button('Edit'));
+    button('Edit').click();
+    await settle(bed.fixture);
+    const name = document.querySelector<HTMLInputElement>('input[aria-label="Project name"]')!;
+    type(name, 'Typed, unsaved');
+    const refreshed = () => bed.client.invalidateQueries({ queryKey: queryKeys.projects.all });
+
+    down = true;
+    await refreshed();
+    await bed.until(() => expect(bed.toasts()).toHaveLength(2));
+    expect(bed.toasts().join()).toContain('The project could not be refreshed just now; what you see is the last copy in hand. (Starting)');
+    const kept = document.querySelector<HTMLInputElement>('input[aria-label="Project name"]');
+    expect(kept).toBe(name);
+    expect(kept!.value).toBe('Typed, unsaved');
+
+    down = false;
+    await refreshed();
+    await bed.until(() => expect(bed.toasts()).toEqual([]));
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Project name"]')!.value).toBe('Typed, unsaved');
   });
 
   it('invites a first project, makes it, and closes the dialog', async () => {

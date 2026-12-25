@@ -59,7 +59,7 @@ import { injectProjectDetail } from './project-detail-data';
       <div class="flex min-h-screen items-center justify-center">
         <p class="text-lg qt-text">Loading project...</p>
       </div>
-    } @else if (!detail.error() && detail.project(); as project) {
+    } @else if (detail.project(); as project) {
       @let open = cards.open();
       <div class="qt-page-container qt-text" [style.--story-background-url]="backgroundStyle()">
         <qt-project-header

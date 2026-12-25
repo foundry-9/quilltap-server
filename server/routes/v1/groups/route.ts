@@ -40,7 +40,8 @@ async function handleListGroups(req: Request, { repos }: RequestContext) {
     const requested = rawCharacterIds.split(',').map((s) => s.trim()).filter(Boolean);
     const memberGroupIds = new Set<string>();
     for (const characterId of requested) {
-      const character = await repos.characters.findById(characterId);
+      // The row is enough: an unreadable vault must not fail the whole list.
+      const character = await repos.characters.findByIdRaw(characterId);
       if (!character) continue;
       const memberships = await repos.groupCharacterMembers.findByCharacterId(characterId);
       for (const m of memberships) memberGroupIds.add(m.groupId);

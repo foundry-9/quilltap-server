@@ -19,6 +19,7 @@ import {
   databaseDocumentExists,
   databaseFolderExists,
 } from '@/lib/mount-index/database-store';
+import { DocumentEncodingError } from './errors';
 
 /** What {@link readDocument} found, and where the text came from. */
 export interface DocumentRead {
@@ -33,6 +34,12 @@ export interface DocumentRead {
   source: 'document' | 'blob-bytes' | 'blob-text';
   /** The blob's stored MIME type, for `blob-text`. */
   storedMimeType?: string;
+  /**
+   * The file's bytes are not valid UTF-8: `content` has a replacement
+   * character for whatever did not decode. It may be shown, and never written
+   * back ({@link readDocumentForEdit}, and `writeDocument` refuses it).
+   */
+  notUtf8?: true;
 }
 
 /**
@@ -61,8 +68,42 @@ export async function readDocument(resolved: ResolvedPath): Promise<DocumentRead
       size: blob.size,
       source: blob.source,
       ...(blob.storedMimeType ? { storedMimeType: blob.storedMimeType } : {}),
+      ...(blob.notUtf8 ? { notUtf8: true as const } : {}),
     };
   }
+}
+
+/**
+ * {@link readDocument} for a caller about to change the text and write it
+ * back: a file that is not valid UTF-8 is a {@link DocumentEncodingError}.
+ */
+export async function readDocumentForEdit(resolved: ResolvedPath): Promise<DocumentRead> {
+  const read = await readDocument(resolved);
+  if (read.notUtf8) throw encodingRefusal(resolved, 'readDocumentForEdit');
+  return read;
+}
+
+/**
+ * Whether the file at the path is there and is not valid UTF-8, so that no
+ * text read from it can be written over it. False when nothing is there.
+ */
+export async function heldInAnotherEncoding(resolved: ResolvedPath): Promise<boolean> {
+  try {
+    return (await readDocument(resolved)).notUtf8 === true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    throw error;
+  }
+}
+
+/** The refusal, logged. */
+export function encodingRefusal(resolved: ResolvedPath, door: string): DocumentEncodingError {
+  logger.info(`${door}: refused to edit a file that is not valid UTF-8`, {
+    mountPointId: resolved.mountPointId,
+    relativePath: resolved.relativePath,
+  });
+  return new DocumentEncodingError(resolved.relativePath);
 }
 
 /** What {@link readDocumentBytes} found. */

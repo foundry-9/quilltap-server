@@ -136,4 +136,33 @@ describe('cmdBackup round trip', () => {
     const wrongKey = randomBytes(32).toString('base64');
     expect(() => readMarker(snapPath, wrongKey)).toThrow();
   });
+
+  // SQLITE_WAL_MODE=true: a commit is in the write-ahead log until it is merged.
+  it.each(['wal', 'truncate'])('holds every commit, one just made beside an open writer included (journal_mode=%s)', async (mode) => {
+    makeEncryptedDb(dataDir, pepper, 'quilltap.db');
+    const Database = loadDriver();
+    const writer = new Database(path.join(dataDir, 'quilltap.db'));
+    writer.pragma(`key = "x'${Buffer.from(pepper, 'base64').toString('hex')}'"`);
+    expect(writer.pragma(`journal_mode = ${mode}`, { simple: true })).toBe(mode);
+    if (mode === 'wal') writer.pragma('wal_checkpoint(TRUNCATE)');
+    writer.prepare('UPDATE marker SET label = ? WHERE id = 1').run('just now');
+    if (mode === 'wal') expect(fs.statSync(path.join(dataDir, 'quilltap.db-wal')).size).toBeGreaterThan(0);
+
+    const { runVerb, makeCtx } = require(path.join(QUILLTAP_PKG, 'lib', 'db-commands'));
+    const { parse } = require(path.join(QUILLTAP_PKG, 'lib', '__tests__', 'helpers', 'invoke'));
+    const outDir = path.join(dataDir, "snap'shot"); // a quote in the path, too
+    const written = jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const logged = jest.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await runBackup(runVerb, parse, outDir, makeCtx(dataDir, pepper));
+    } finally {
+      written.mockRestore();
+      logged.mockRestore();
+      writer.close();
+    }
+
+    const snapPath = path.join(outDir, 'quilltap.db');
+    expect(readMarker(snapPath, pepper)).toBe('just now');
+    expect(() => readMarker(snapPath, randomBytes(32).toString('base64'))).toThrow();
+  });
 });

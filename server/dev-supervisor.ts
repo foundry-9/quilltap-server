@@ -14,8 +14,8 @@
  *   again. A file counts as changed only when its contents differ, so an
  *   editor that saves the same bytes restarts nothing.
  * - **Stopping**: Ctrl-C reaches both processes; SIGINT or SIGTERM sent to
- *   this one alone is passed on, and SIGHUP (the terminal closed) is passed
- *   on as SIGTERM. Either way this process exits with the server's exit code
+ *   this one alone is passed on. Closing the terminal sends SIGHUP to both
+ *   processes too; it is passed on as SIGTERM besides. Either way this process exits with the server's exit code
  *   once it has gone. A stop that arrives while a restart is draining the old
  *   server ends there: no new server is started (`decideOnServerExit`).
  * - **A server that exits on its own** ends `npm run dev` with its code,
@@ -107,7 +107,9 @@ function angularCliNodeRange(): string | undefined {
 
 /** Starts `ng serve` when nothing answers at its address yet. */
 async function startAngular(): Promise<void> {
-  const plan = planAngularDev(serverEnvironment());
+  // Read once: the `.env*` loader hands its files over on its first call only.
+  const environment = serverEnvironment();
+  const plan = planAngularDev(environment);
   if (plan.kind === 'none') return;
   if (plan.kind === 'elsewhere') {
     say(`Using the Angular dev server at ${plan.url.origin} (QUILLTAP_NG_DEV_URL); not starting one`);
@@ -123,7 +125,7 @@ async function startAngular(): Promise<void> {
     return;
   }
   if (stopping) return;
-  const quilltap = quilltapDevUrl(serverEnvironment().PORT);
+  const quilltap = quilltapDevUrl(environment.PORT);
   say(`Open Quilltap at ${quilltap}. Starting the Angular dev server beside it (port ${plan.url.port}; its output is marked [ng]); that port serves no API, so do not open it`);
   const colour = process.stdout.isTTY && !process.env.NO_COLOR ? { FORCE_COLOR: '1' } : {};
   angular = startAngularDevServer({
@@ -231,8 +233,12 @@ function passOn(signal: NodeJS.Signals): void {
 
 process.on('SIGINT', () => passOn('SIGINT'));
 process.on('SIGTERM', () => passOn('SIGTERM'));
-// The terminal closed: stop the server gracefully rather than leave it holding
-// the port and the instance lock.
+// The terminal closed. The server is in the same process group, so it has had
+// this SIGHUP itself and is already shutting down gracefully; the SIGTERM is
+// for a SIGHUP sent to this process alone. The server takes the two for one
+// stop (`shutDownGracefully`, lib/process-lifecycle.ts). What this handler is
+// for is to stay: without it this process would die at once and leave the
+// server to finish with nobody waiting for it.
 process.on('SIGHUP', () => passOn('SIGTERM'));
 
 // Whatever ends this process, an error of its own included, `ng serve` goes too.

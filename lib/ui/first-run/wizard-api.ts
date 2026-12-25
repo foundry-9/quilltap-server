@@ -6,6 +6,7 @@
  */
 
 import type { ProviderInfo } from './types'
+import type { CheapLLMSettings } from '@/lib/schemas/settings.types'
 import { putChatSettings, type ChatSettingsPatch } from '@/lib/settings/chat-settings-row'
 import { ApiFetchError, apiErrorMessage } from '@/lib/query/fetcher'
 import { requestProviderModels, requestProviderProbe } from '@/lib/ui/provider-models'
@@ -371,13 +372,10 @@ export async function startBuiltinEmbeddingJobs(profileId: string): Promise<void
 }
 
 /**
- * Update chat settings (cheap LLM configuration).
+ * Write the Cheap LLM settings. The server replaces the object whole, so an
+ * instance that has settings already is sent all of them.
  */
-export async function updateChatSettings(cheapLLMSettings: {
-  strategy: string
-  /** The connection profile a USER_DEFINED strategy uses. */
-  userDefinedProfileId?: string
-}): Promise<void> {
+export async function updateChatSettings(cheapLLMSettings: Partial<CheapLLMSettings>): Promise<void> {
   // The one settings request (`putChatSettings`); the wizard runs before any
   // settings view has cached the row, so there is no cache entry to update.
   try {
@@ -471,7 +469,7 @@ export async function loadExistingConfig(): Promise<{
     modelName: string
     isDefault: boolean
   }>
-  chatSettings: { cheapLLMSettings?: { strategy?: string; userDefinedProfileId?: string | null } }
+  chatSettings: { cheapLLMSettings?: Partial<CheapLLMSettings> }
 }> {
   const [keysRes, connRes, embRes, imgRes, settingsRes] = await Promise.all([
     fetch('/api/v1/api-keys'),
@@ -481,12 +479,15 @@ export async function loadExistingConfig(): Promise<{
     fetch('/api/v1/settings/chat'),
   ])
 
+  // The Cheap LLM settings are written back whole, so they must not be guessed at.
+  if (!settingsRes.ok) throw new Error('The present settings could not be read')
+
   const [keysData, connData, embData, imgData, settingsData] = await Promise.all([
     keysRes.ok ? (keysRes.json() as Promise<ApiKeyListResponse>) : { apiKeys: [] },
     connRes.ok ? connRes.json() : { profiles: [] },
     embRes.ok ? embRes.json() : { profiles: [] },
     imgRes.ok ? imgRes.json() : { profiles: [] },
-    settingsRes.ok ? settingsRes.json() : {},
+    settingsRes.json(),
   ])
 
   return {

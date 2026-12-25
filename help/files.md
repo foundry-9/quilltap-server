@@ -48,7 +48,7 @@ The page uses the same file browser as every other document store.
 
 Every file and folder has a **⋮** menu.
 
-On a file it can offer **Open**, **Rename**, **Move to…**, **Copy to…**, **Hard link to…**, **Edit description…**, **Download** and **Delete**. Where your system can share files, **Share…** appears after **Download**; see [Sharing a File or Picture](sharing.md). Files that are hard-linked also offer **Where else this appears…** and **Unlink from its twins**. **Edit description…** appears only for images, PDFs, Word documents and other binary files. A custom tool definition (a `.tool.json` file in the store's `tools/` folder) also offers **Open in Pascal's Workbench**.
+On a file it can offer **Open**, **Rename**, **Move to…**, **Copy to…**, **Hard link to…**, **Edit description…**, **Download** and **Delete**. Where your system can share files, **Share…** appears after **Download**; see [Sharing a File or Picture](sharing.md). Files that are hard-linked also offer **Where else this appears…** and **Unlink from its twins**. **Edit description…** appears only for images (`.svg` drawings included), PDFs, Word documents and other binary files. A custom tool definition (a `.tool.json` file in the store's `tools/` folder) also offers **Open in Pascal's Workbench**.
 
 On a folder it offers **Rename**, **Move to…**, **Copy to…** and **Delete**.
 
@@ -108,7 +108,7 @@ It is in the folder you were looking at when you clicked **Upload here**. Use **
 
 ### Why did my PNG become a WebP?
 
-Quilltap converts bitmap images (PNG, JPEG, GIF, HEIC, TIFF and AVIF) to WebP when it stores them. This saves space. The conversion is lossy (quality 85), so the stored picture is not byte-for-byte the original, though it looks the same at normal sizes. The file name ends in `.webp`. SVG and BMP files are kept as they are, and a WebP that is already compressed is left alone.
+Quilltap converts bitmap images (PNG, JPEG, GIF, HEIC, TIFF and AVIF) to WebP when it stores them. This saves space. The conversion is lossy (quality 85), so the stored picture is not byte-for-byte the original, though it looks the same at normal sizes. The file name ends in `.webp`. SVG and BMP files are kept as they are, and a WebP that is already compressed is left alone. An animated GIF becomes an animated WebP.
 
 ### The page says Quilltap Uploads has not been built
 

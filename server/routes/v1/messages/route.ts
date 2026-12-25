@@ -25,6 +25,9 @@ import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { scrubUserAgent } from '@/lib/utils/user-agent';
 import { refuseSeatlessOperatorPost } from '@/lib/api/operator-seat';
+import { isRunOpen } from '@/lib/chat/turn-control';
+import { refuseSecondRun } from '@/lib/api/second-run';
+import { isOperatorWhisperSend } from '@/lib/services/chat-message/whisper-send';
 import { API } from '@/lib/api/contract';
 import { toError } from '@/lib/error-utils';
 
@@ -99,6 +102,10 @@ async function handleTranscript(req: Request, { repos }: RequestContext): Promis
       return notFound('Chat');
     }
 
+    // Whether a reply is being written now; read first, so a run said to be
+    // over has all its lines in the version read next.
+    const runOpen = isRunOpen(chatId);
+
     // Read the counter *before* projecting. The pairing the caller stores must
     // never claim a version newer than the rows beside it: a version read after
     // the projection could have moved on, and the tab would then be answered
@@ -110,7 +117,7 @@ async function handleTranscript(req: Request, { repos }: RequestContext): Promis
 
     if (knownVersion !== null && Number.isInteger(knownVersion) && knownVersion === version) {
       logger.debug('[Messages API v1] Transcript unchanged', { chatId, version });
-      return successResponse({ unchanged: true, version });
+      return successResponse({ unchanged: true, version, runOpen });
     }
 
     const { messages, offSceneCharacters } = await projectChatTranscript(
@@ -129,6 +136,7 @@ async function handleTranscript(req: Request, { repos }: RequestContext): Promis
     return successResponse({
       unchanged: false,
       version,
+      runOpen,
       messages,
       offSceneCharacters,
       count: messages.length,
@@ -196,6 +204,11 @@ export const POST = createContextHandler(async (req, { user, repos }) => {
     if (!check.ok) return check.response;
   }
 
+  // A whisper waits for the runs before it, and an opening joins the one that runs.
+  if (!isOperatorWhisperSend(options) && !options.opening) {
+    const refusal = refuseSecondRun(chatId);
+    if (refusal) return refusal;
+  }
   const stream = await handleSendMessage(repos, chatId, user.id, options);
   return sseStreamResponse(stream);
 });

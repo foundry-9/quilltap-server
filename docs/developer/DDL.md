@@ -466,11 +466,10 @@ overwriting it. It is an ordinary document-store document, so it rides in
 
 Reads flow through the vault overlay (`getOverlaidWardrobeItems` /
 `WardrobeRepository`); writes go through the vault-first writers
-(`createVaultWardrobeItem` / `updateVaultWardrobeItem` / `deleteVaultWardrobeItem`
-in `lib/database/repositories/vault-overlay/wardrobe-writes.ts`, which re-project
-the `Wardrobe/` folder via `projectVaultWardrobe`). File shape is produced by
+(`createInMount` / `updateInMount` / `updateManyInMount` / `deleteInMount` in
+`lib/wardrobe/vault-writes.ts`). File shape is produced by
 `buildWardrobeItemFile` (`lib/mount-index/character-vault.ts`) and parsed by
-`parseWardrobeItemFile` (`lib/database/repositories/vault-overlay/parsers.ts`).
+`parseWardrobeItemFile` (`lib/wardrobe/vault-parsers.ts`).
 
 The historical table shape (for reference; no longer present):
 
@@ -495,7 +494,7 @@ CREATE TABLE "wardrobe_items" (
 CREATE INDEX "idx_wardrobe_items_character" ON "wardrobe_items"("characterId");
 ```
 
-`componentItemIds` is a JSON array of other wardrobe item ids. An empty array (or NULL, treated identically) means a leaf item; a populated array means a composite — equipping the item stores its own id but at read time `expandComposites` resolves the components transitively (cycle-tolerant, depth-capped). Cycles are rejected at save time by the vault writers (`wardrobe-writes.ts`).
+`componentItemIds` is a JSON array of other wardrobe item ids. An empty array (or NULL, treated identically) means a leaf item; a populated array means a composite — equipping the item stores its own id but at read time `expandComposites` resolves the components transitively (cycle-tolerant, depth-capped). Cycles are rejected at save time by the vault writers (`lib/wardrobe/vault-writes.ts`).
 
 #### Wardrobe/images/<itemId>/ (picture blobs)
 
@@ -1812,7 +1811,7 @@ Instances born on 2.x declared `"embedding" TEXT`, which holds the same BLOBs. `
 
 `aboutCharacterId` semantics: the character the memory is *about*. Three buckets are valid:
 
-- `aboutCharacterId === characterId` — self-referential memory (the holder's own knowledge of themselves; produced by the character-extraction pass in `lib/memory/memory-processor.ts`).
+- `aboutCharacterId === characterId` — self-referential memory (the holder's own knowledge of themselves; produced by the `self-turn` extraction pass, `lib/memory/extraction/passes/self-turn.ts`).
 - `aboutCharacterId !== characterId` — inter-character memory (the holder remembers something about another character — including a user-controlled persona, in which case `characters.controlledBy === 'user'` for the about-target).
 - `aboutCharacterId IS NULL` — legacy / ambiguous. New auto-extracted memories should not produce nulls; the `align-about-character-id-v1` migration (v4.4.0) backfilled existing nulls per the name-presence rule.
 
@@ -2138,6 +2137,7 @@ CREATE TABLE "instance_settings" (
 Known keys (others may be present from migrations / startup hooks):
 - `highest_app_version` — startup version guard (string).
 - `wardrobe_folder_migrated_v1`, `wardrobe_json_refreshed_v1` — one-shot startup migration flags ("true").
+- `commonplace_mirrors_rewritten_v1` — "true" once every `Commonplace/` vault file has been rewritten from the saved digests, at start-up or after a restore, which clears it unless the backup carries it (`lib/startup/rewrite-commonplace-mirrors.ts`).
 - `wardrobe_folder_projected_characters_v1` (4.20+) — JSON array of character ids whose legacy `wardrobe_items` rows the vault wardrobe projection put in their vault. Written by `lib/startup/refresh-vault-wardrobe.ts` (the first pass, then the catch-up pass for a character given its vault later); read by `drop-wardrobe-items-table-v1` and `remove-wardrobe-items-snapshot-v1` through `migrations/lib/wardrobe-projection-evidence.ts` (#761). Absent on a database projected before 4.20, where the vault's own garment files are the proof.
 - `maxConcurrentJobs` (4.7+) — integer 1–32, default 4. Global cap on how many background jobs of any type the dispatcher runs at once. Read fresh each claim cycle by `lib/background-jobs/host/job-dispatcher.ts` (`getMaxConcurrentJobs`), so a change applies within ~2 s without a restart; updated by `POST /api/v1/system/tools?action=job-concurrency` (surfaced as the "Simultaneous Labours" slider in the Tasks Queue card). Accessors in `lib/instance-settings/index.ts`.
 - `memoryMaintenance` (4.10+) — JSON: `{enabled: boolean, perCharacterCap: number, perCharacterCapOverrides: Record<characterId, number>, phases: {foldNearDuplicates: boolean, demote: boolean, retire: boolean}}` (caps 100–100,000; defaults off, 2000, `{}`, every phase on). Memory maintenance: whether the watermark and the daily sweep run `MEMORY_MAINTENANCE` jobs, the per-character cap on demotable memories and its per-character overrides, and which of the job's own phases a scheduled or watermark request may run (a phase asked for by hand runs regardless; consolidation has its own switch in `memoryConsolidation`). A value stored before `phases` existed reads with every phase on. Read through `resolveMemorySettings()` (`lib/memory/settings.ts`), whose `maintenance.capFor(characterId)` is the one cap resolver; updated by `POST /api/v1/memories?action=maintenance-config` (the Commonplace Book tab's Maintenance card). Moved here from `chat_settings.autoHousekeepingSettings` (for SINGLE_USER_ID) by `move-memory-maintenance-settings-v1`, which dropped the retired `mergeSimilar` / `autoMergeSimilarThreshold` on the way; a restore of an older backup derives it the same way. Schema: `MemoryMaintenanceSettingsSchema` in `lib/schemas/settings.types.ts`.
@@ -2433,7 +2433,7 @@ CREATE INDEX idx_doc_mount_files_sha256 ON doc_mount_files (sha256);
 
 A `doc_mount_files` row is the **content identity** for a set of bytes — one row per file's bytes, regardless of how many mount points reference them. Per-mount metadata (relativePath, fileName, folderId, conversion lifecycle, extracted text) lives on `doc_mount_file_links`; bytes for database-backed files live in `doc_mount_documents` (text) or `doc_mount_blobs` (binary), keyed by `fileId`.
 
-`fileType` is one of `'pdf'`, `'docx'`, `'markdown'`, `'txt'`, `'json'`, `'jsonl'`, or `'blob'`. Which text type a file is stored as comes from its name, through the one list of text files (`lib/mount-index/text-file-types.ts`): `.md`/`.markdown` are `'markdown'`, `.json` is `'json'`, `.jsonl`/`.ndjson` are `'jsonl'`, and every other text kind — YAML, HTML, CSS, code, and the diagram files `.svg`, `.mmd`, `.mermaid`, `.dot`, `.gv` (#768) — is `'txt'`. A standalone `.svg` is stored as text only when it is UTF-8 XML of at most 1 MB; otherwise it is a `'blob'`. `'blob'` is the catch-all for arbitrary binaries with no extracted text representation (images, audio, archives, etc.) — their bytes live in `doc_mount_blobs`. `source` is `'filesystem'` when the bytes are read from disk or `'database'` when they live in `doc_mount_documents` / `doc_mount_blobs`.
+`fileType` is one of `'pdf'`, `'docx'`, `'markdown'`, `'txt'`, `'json'`, `'jsonl'`, or `'blob'`. Which text type a file is stored as comes from its name, through the one list of text files (`lib/mount-index/text-file-types.ts`): `.md`/`.markdown` are `'markdown'`, `.json` is `'json'`, `.jsonl`/`.ndjson` are `'jsonl'`, and every other text kind — YAML, HTML, CSS, code, and the diagram files `.svg`, `.mmd`, `.mermaid`, `.dot`, `.gv` (#768) — is `'txt'`. A standalone `.svg` is stored as text only when it is UTF-8 XML of at most 1 MB; otherwise it is a `'blob'`, and so is one from before 5.0 whose link carries `extractedText` (a picture kept in an album, or one that was described), with its hard links: `convert-svg-blobs-to-documents-v1` leaves those as they are. `'blob'` is the catch-all for arbitrary binaries with no extracted text representation (images, audio, archives, etc.) — their bytes live in `doc_mount_blobs`. `source` is `'filesystem'` when the bytes are read from disk or `'database'` when they live in `doc_mount_documents` / `doc_mount_blobs`.
 
 **A content row is the bytes, where they are kept, and their kind — nothing a location decides (#398).** Every writer finds its row by `(sha256, source, kind)` (`findContentRow` in `doc-mount-file-links.repository`): kind is text (`markdown`/`txt`/`json`/`jsonl`) or binary (`pdf`/`docx`/`blob`) (`contentKindTypes`, `lib/mount-index/path-utils.ts`), so a document and a blob of the same bytes never share a row, and bytes on disk never share one with bytes in the database. A row is never rewritten to suit one of its locations. What a location reports is derived when it is read, in the one projection (`doc-mount-link-projection.ts`): its `fileType` is the text type its own name says for a text row (`locationFileType` — `notes.md` and `notes.txt` holding the same text are a markdown file and a plain-text one, and a rename touches no shared row), and its `source` is `'database'` whenever the link sits in a database-backed store (`resolveLinkSources`), whatever an older row says. A folder-backed store's link reads its row's `source`: `'filesystem'` for a file on disk, `'database'` for a blob uploaded into the store through the blob route. Before 4.16 a filesystem→database conversion flipped a shared row's `source`, a rename rewrote a shared row's `fileType`, and restore refused a second filesystem link to one row — so two identical files in a folder store lost one on restore. The projection makes those older rows read correctly without a migration, and the next write to such a link moves it to a row of its own. Any number of links may share a row of either source. A filesystem link the scanner re-points at another row (`linkFilesystemFile`) collects the row it left when nothing else uses it.
 

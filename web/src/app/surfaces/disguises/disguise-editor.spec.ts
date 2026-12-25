@@ -5,7 +5,7 @@ import type { DisguiseContainer } from '@/lib/disguises/container';
 import { DisguiseRequestError } from '@/lib/disguises/request';
 import type { DisguiseWithOrigin } from '@/lib/schemas/disguise.types';
 
-import { byText, clearBody, mount, pressKey, settle } from '../../testing/dom';
+import { byText, clearBody, mount, pressKey, pressMouse, settle } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient } from '../../testing/query-harness';
 import { DialogService } from '../../ui/dialog.service';
 import { ToastService } from '../../ui/toast.service';
@@ -149,6 +149,19 @@ describe('a new disguise', () => {
       'Each is looked for in the wearer’s own reach when the disguise is put on; one that cannot be found is quietly left on the hanger.',
     );
     expect(document.body.textContent).toContain('0 / 350 characters');
+  });
+
+  it('closes at once while untouched, and asks once there are words to lose', async () => {
+    dialogs.confirm.mockResolvedValueOnce(false);
+    await show();
+    const shown = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    pressKey('Escape', shown);
+    expect(host.calls).toEqual(['closed']);
+    await type(labelled('Name'), 'Count Orlov');
+    pressMouse(shown.closest('.qt-dialog-overlay')!);
+    pressKey('Escape', shown);
+    await vi.waitFor(() => expect(dialogs.confirm).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Discard changes' })));
+    expect(host.calls).toEqual(['closed']);
   });
 
   it('needs a name, and a whole number for an age', async () => {

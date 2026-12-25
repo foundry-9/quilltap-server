@@ -1538,7 +1538,7 @@ function renderWireRecords(push: Push, data: AlmanackReportData): void {
   push(`- **Total tokens**: ${data.wireRecords.tokenUsage.totalTokens.toLocaleString()}`);
   push(
     `- **Lines in the Log**: ${data.wireRecords.logEntries.toLocaleString()} ` +
-      '_(kept in this database and pruned on the same retention window)_',
+      '_(kept in this database, on a retention window of their own: see Log retention)_',
     '',
   );
 

@@ -4,6 +4,7 @@ import type { RestoreSummary } from '@/lib/backup/types';
 import type { RestorePreview } from '@/lib/ui/restore/types';
 
 import { Spinner } from '../../ui/spinner';
+import { WarningList } from './warning-list';
 
 interface Count {
   label: string;
@@ -16,7 +17,7 @@ interface Count {
 @Component({
   selector: 'qt-restore-progress',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Spinner],
+  imports: [Spinner, WarningList],
   host: { class: 'contents' },
   template: `
     @if (restoring()) {
@@ -54,27 +55,22 @@ interface Count {
             </div>
           }
           @if (done.warnings?.length) {
-            <div class="qt-bg-warning/20 border qt-border-warning/30 rounded-lg p-4">
-              <p class="qt-label qt-text-warning mb-2">Warnings ({{ done.warnings.length }}):</p>
-              <ul class="text-sm qt-text-warning space-y-1 max-h-40 overflow-y-auto">
-                @for (warning of done.warnings; track $index) {
-                  <li class="flex gap-2">
-                    <span class="flex-shrink-0">•</span>
-                    <span class="break-words">{{ warning }}</span>
-                  </li>
-                }
-              </ul>
-            </div>
+            <qt-data-warning-list [warnings]="done.warnings" />
           }
-        } @else if (preview()?.npmPluginNames; as names) {
-          @if (names.length > 0) {
-            <div class="qt-bg-muted p-4 rounded-lg">
-              <p class="qt-label qt-text">Plugins left at the door</p>
-              <p class="qt-text-xs mt-1">
-                This backup carries the following plugins. A restore installs no code, so you must reinstall any you wish to keep from the Foundry:
-              </p>
-              <p class="qt-text-small mt-2 break-words">{{ names.join(', ') }}</p>
-            </div>
+        } @else if (preview(); as held) {
+          @if (held.warnings?.length) {
+            <qt-data-warning-list heading="What was left out when this backup was packed" [warnings]="held.warnings!" />
+          }
+          @if (held.npmPluginNames; as names) {
+            @if (names.length > 0) {
+              <div class="qt-bg-muted p-4 rounded-lg">
+                <p class="qt-label qt-text">Plugins left at the door</p>
+                <p class="qt-text-xs mt-1">
+                  This backup carries the following plugins. A restore installs no code, so you must reinstall any you wish to keep from the Foundry:
+                </p>
+                <p class="qt-text-small mt-2 break-words">{{ names.join(', ') }}</p>
+              </div>
+            }
           }
         }
       </div>

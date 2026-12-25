@@ -42,11 +42,3 @@ export async function describeRetryFailure(res: Response, fallback: string): Pro
 export function isLanternBackgroundRefusal(message: Pick<Message, 'systemSender' | 'systemKind'>): boolean {
   return message.systemSender === 'lantern' && message.systemKind === 'background-refused'
 }
-
-/** The retry callbacks the transcript offers; absent on a Locked chat. */
-export interface ConciergeRetryHandlers {
-  onRetryTurn: (messageId: string) => void
-  onRetryPicture: (toolMessageId: string) => void
-  /** `refusalMessageId` is the Lantern's refusal bubble; its trail's painters are not asked again. */
-  onRetryBackground: (refusalMessageId: string) => void
-}

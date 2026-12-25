@@ -85,10 +85,13 @@ export async function executeUpsertAnnotationTool(
     // Message indices are the renderer's numbering, so count them from a live
     // render rather than a stored copy.
     const rendered = await renderChatConversation(chat);
-    const messageMatches = rendered?.markdown.match(/^### Message \d+/gm);
-    const messageCount = messageMatches ? messageMatches.length : 0;
+    // The numbers have gaps where a regenerated reply's older versions are left
+    // out, so the index is looked up, never compared with a count.
+    const messageNumbers = new Set(
+      [...(rendered?.markdown.matchAll(/^### Message (\d+)/gm) ?? [])].map((match) => Number(match[1])),
+    );
 
-    if (messageCount === 0) {
+    if (messageNumbers.size === 0) {
       return {
         success: false,
         message_index,
@@ -96,17 +99,21 @@ export async function executeUpsertAnnotationTool(
       };
     }
 
-    if (message_index >= messageCount) {
+    if (!messageNumbers.has(message_index)) {
+      const lastIndex = Math.max(...messageNumbers);
       logger.warn('Upsert annotation tool: message_index out of range', {
         context: 'upsert-annotation-handler',
         chatId: context.chatId,
         messageIndex: message_index,
-        messageCount,
+        messageCount: messageNumbers.size,
+        lastIndex,
       });
       return {
         success: false,
         message_index,
-        error: `Message index ${message_index} is out of range. The conversation has ${messageCount} messages (0-${messageCount - 1}).`,
+        error: message_index > lastIndex
+          ? `Message index ${message_index} is out of range. The conversation's messages are numbered 0-${lastIndex}.`
+          : `There is no message ${message_index}: it was replaced by a newer version of the same reply. Use the number shown in the conversation.`,
       };
     }
 

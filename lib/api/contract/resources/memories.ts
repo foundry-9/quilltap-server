@@ -61,7 +61,7 @@ export const memories = defineResource({
           'consolidation-config': write('Update the consolidation settings', { input: consolidationConfigSchema }),
           'extraction-mode-config': write('Update the extraction grain settings', { input: extractionModeConfigSchema }),
           'backfill-embeddings': write('Enqueue embedding jobs for a batch of memories missing an embedding', { input: backfillStartSchema }),
-          'regenerate-all': destructive('Cancel any regenerate sweep in flight and enqueue a fresh one that wipes and re-extracts every chat-linked memory'),
+          'regenerate-all': destructive("Cancel any regenerate sweep in flight (a scene close's own extraction jobs are left) and enqueue a fresh one that wipes and re-extracts each chat's extracted memories; manual, keystone, cold and scene-close memories and digests with surviving members are kept"),
           'anchor-gate-probe': read("Measure whether the episodic anchor line suppresses gate reinforcement on a character's recent memories; calls the embedding provider", { input: anchorGateProbeSchema }),
         },
       },
@@ -71,7 +71,7 @@ export const memories = defineResource({
         },
       },
       DELETE: {
-        default: destructive("Delete a chat's extracted memories; manual and cold memories and digests with surviving members are kept", { query: deleteChatMemoriesQuery }),
+        default: destructive("Delete a chat's extracted memories; manual, keystone, cold and scene-close memories and digests with surviving members are kept", { query: deleteChatMemoriesQuery }),
       },
     },
     '/api/v1/memories/[id]': {

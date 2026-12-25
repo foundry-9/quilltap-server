@@ -18,3 +18,18 @@ export class DocumentMissingError extends Error {}
 
 /** Thrown when an editor write targets a file Document Mode only views. */
 export class DocumentReadOnlyError extends Error {}
+
+/**
+ * Thrown for a text file whose bytes are not valid UTF-8. Quilltap can show
+ * what does decode, but writing that back would put a replacement character in
+ * place of everything that did not, over the whole file. A read-only file, so
+ * the operator's routes answer it as they answer any other.
+ */
+export class DocumentEncodingError extends DocumentReadOnlyError {
+  constructor(relativePath: string) {
+    super(
+      `${relativePath} is not saved as UTF-8 text, so it cannot be edited here: saving it would damage every character that could not be read. ` +
+      'Nothing was changed. Save the file as UTF-8 in the program it came from, then try again.',
+    );
+  }
+}

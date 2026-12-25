@@ -145,13 +145,6 @@ export interface AIWizardRequest {
   characterId?: string
 }
 
-export interface AIWizardResponse {
-  success: boolean
-  generated: GeneratedCharacterData
-  errors?: Record<string, string>
-}
-
-
 export const FIELD_LABELS: Record<GeneratableField, string> = {
   name: 'Name',
   title: 'Title',

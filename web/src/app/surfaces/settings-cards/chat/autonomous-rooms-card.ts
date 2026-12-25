@@ -1,6 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, linkedSignal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, linkedSignal, signal } from '@angular/core';
 
 import { DEFAULT_AUTONOMOUS_ROOM_SETTINGS } from '@/lib/ui/settings/chat-settings-options';
+import { parseWholeNumber } from '@/lib/ui/typed-numbers';
 
 import { ChatSettingsCard, WITH_CHAT_SETTINGS } from '../shared/chat-settings-card';
 import { CONTROLLED } from '../shared/controlled';
@@ -30,7 +31,6 @@ const HOUR_MS = 60 * 60 * 1000;
                 #budgetField
                 type="text"
                 inputmode="numeric"
-                pattern="[0-9]*"
                 class="qt-input w-48"
                 aria-label="Daily token budget"
                 placeholder="(no cap)"
@@ -42,6 +42,9 @@ const HOUR_MS = 60 * 60 * 1000;
               />
               <span class="qt-text-small">tokens / day</span>
             </div>
+            @if (refused() === 'budget') {
+              <span class="block mt-1 qt-text-small qt-text-destructive" role="alert">A budget wants a plain whole number, such as 1,000,000, or nothing at all. The one on file stands.</span>
+            }
           </label>
 
           <label class="block">
@@ -54,7 +57,6 @@ const HOUR_MS = 60 * 60 * 1000;
                 #hoursField
                 type="text"
                 inputmode="numeric"
-                pattern="[0-9]*"
                 class="qt-input w-24"
                 aria-label="Freshness window in hours"
                 [disabled]="saving()"
@@ -65,6 +67,9 @@ const HOUR_MS = 60 * 60 * 1000;
               />
               <span class="qt-text-small">hours</span>
             </div>
+            @if (refused() === 'hours') {
+              <span class="block mt-1 qt-text-small qt-text-destructive" role="alert">The hours want a plain whole number, such as 12. The figure on file stands.</span>
+            }
           </label>
 
           <label class="block">
@@ -115,22 +120,29 @@ export class AutonomousRoomsCard extends ChatSettingsCard {
   protected readonly budget = linkedSignal(() => this.savedBudget());
   protected readonly hours = linkedSignal(() => this.savedHours());
 
+  /** The field whose last entry was no number, and was put back. */
+  protected readonly refused = signal<'budget' | 'hours' | null>(null);
+
   protected commitBudget(): void {
     const typed = this.budget().trim();
-    const dailyTokenBudget = typed === '' ? null : Number.parseInt(typed, 10);
-    if (dailyTokenBudget !== null && !(dailyTokenBudget > 0)) {
+    const dailyTokenBudget = typed === '' ? null : parseWholeNumber(typed);
+    if (typed !== '' && !dailyTokenBudget) {
+      this.refused.set('budget');
       this.budget.set(this.savedBudget());
       return;
     }
+    this.refused.set(null);
     void this.edits.merge('autonomousRoomSettings', { dailyTokenBudget });
   }
 
   protected commitHours(): void {
-    const hours = Number.parseInt(this.hours().trim(), 10);
-    if (!(hours > 0)) {
+    const hours = parseWholeNumber(this.hours());
+    if (!hours) {
+      this.refused.set('hours');
       this.hours.set(this.savedHours());
       return;
     }
+    this.refused.set(null);
     void this.edits.merge('autonomousRoomSettings', { defaultFreshnessWindowMs: hours * HOUR_MS });
   }
 }

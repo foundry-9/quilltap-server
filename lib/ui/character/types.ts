@@ -10,28 +10,10 @@ import type { DiagramStyle } from '@/lib/markdown/diagrams'
 import type { CharacterKind } from '@/lib/characters/kind'
 import type { CharacterScenario } from '@/lib/schemas/character.types'
 
-export interface Tag {
-  id: string
-  name: string
-}
-
-export interface ConnectionProfile {
-  id: string
-  name: string
-}
-
 export interface UserControlledCharacter {
   id: string
   name: string
   title: string | null
-}
-
-export interface ImageProfile {
-  id: string
-  name: string
-  provider: string
-  modelName: string
-  isDefault: boolean
 }
 
 export interface CharacterSystemPrompt {
@@ -116,12 +98,6 @@ export interface Character {
     url?: string | null
   } | null
   tags?: string[]
-}
-
-export interface TemplateCounts {
-  charCount: number
-  userCount: number
-  fieldCounts: Record<string, { char: number; user: number }>
 }
 
 /** Aggregate per-character counts shown in the header card. */

@@ -303,7 +303,7 @@ async function cleanupWithCheapLLM(
   userId: string
 ): Promise<EstimatedSettings> {
   logger.info('[Auto-Configure] Primary parse failed, attempting cheap LLM cleanup', {
-    responsePreview: rawResponse.substring(0, 200),
+    responseLength: rawResponse.length,
   })
 
   const cheapSelection = getCheapLLMProvider(currentProfile, undefined, allProfiles)

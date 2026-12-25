@@ -90,6 +90,13 @@ export interface CalculateTurnStateOptions {
    * `'[]'` when omitted, which selection reads as "draw one".
    */
   cycleOrderParticipantIds?: string;
+
+  /**
+   * Persisted JSON-encoded queue — who the operator asked to speak next, in
+   * order. Comes from `chat.turnQueue`. Omitted by a reader that takes the
+   * queue itself or must not follow it.
+   */
+  turnQueue?: string;
 }
 
 /**

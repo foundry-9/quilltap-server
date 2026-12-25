@@ -1,5 +1,8 @@
 import { TestBed } from '@angular/core/testing';
+import { QueryClient } from '@tanstack/angular-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { queryKeysForTopic } from '@/lib/realtime/topic-map';
 
 import { settle } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
@@ -142,6 +145,75 @@ describe('a conversation', () => {
     expect(document.querySelectorAll('.qt-help-msg-user')).toHaveLength(1);
     expect(document.querySelectorAll('.qt-help-msg-assistant')).toHaveLength(1);
     await seen(() => expect(document.activeElement).toBe(box()));
+  });
+
+  it('stops the answer on the server, in the place of Send, and shows what was kept', async () => {
+    const held = heldReply();
+    const stored: object[] = [];
+    const { to } = await openTab(
+      {
+        ...conversation('c1', () => ({ messages: stored })),
+        [`POST ${API}/c1/messages`]: () => held.response,
+        [`POST ${API}/c1?action=stop-turn`]: { stopped: 1, settled: true },
+      },
+      'c1',
+    );
+    await ask('How many?');
+    held.frame({ kind: 'content', text: 'Some doz' });
+    const stop = await seen(() => buttonNamed('Stop'));
+    expect(document.querySelector('button[aria-label="Send"]')).toBeNull();
+    stop.click();
+    await seen(() => expect(to(`POST ${API}/c1?action=stop-turn`)).toHaveLength(1));
+    await seen(() => expect(buttonNamed('Stop').disabled).toBe(true));
+    stored.push(said('u', 'USER', 'How many?'), said('a', 'ASSISTANT', 'Some doz'));
+    held.frame(done('a'));
+    held.close();
+    await ready();
+    buttonNamed('Send');
+    expect(words(document.querySelector('.qt-help-msg-assistant'))).toBe('Some doz');
+  });
+
+  it('shows a reply being written when the page is read again mid-run, stops it, and takes a question again', async () => {
+    const stored = [said('u', 'USER', 'How many?')];
+    const detail = { runOpen: true };
+    const { to } = await openTab(
+      {
+        ...conversation('c1', () => ({ messages: stored })),
+        [`GET ${API}/c1`]: () => ({ chat: { id: 'c1', title: 'The Lamp', consoleConnectionProfileId: 'e1', consoleMode: null, contextRefs: null, context: null, ...detail } }),
+        [`POST ${API}/c1?action=stop-turn`]: () => {
+          detail.runOpen = false;
+          stored.push(said('a', 'ASSISTANT', 'Some doz'));
+          return { stopped: 1, settled: true };
+        },
+      },
+      'c1',
+    );
+    const stop = await seen(() => buttonNamed('Stop'));
+    expect(box().disabled).toBe(true);
+    expect(text()).toContain('Still at work on the answer…');
+    stop.click();
+    await seen(() => expect(to(`POST ${API}/c1?action=stop-turn`)).toHaveLength(1));
+    await ready();
+    buttonNamed('Send');
+    expect(words(document.querySelector('.qt-help-msg-assistant'))).toBe('Some doz');
+  });
+
+  it('shows the reply of a run it found open when the server says the run has ended', async () => {
+    const stored = [said('u', 'USER', 'How many?')];
+    const detail = { runOpen: true };
+    await openTab(
+      {
+        ...conversation('c1', () => ({ messages: stored })),
+        [`GET ${API}/c1`]: () => ({ chat: { id: 'c1', title: 'The Lamp', consoleConnectionProfileId: 'e1', consoleMode: null, contextRefs: null, context: null, ...detail } }),
+      },
+      'c1',
+    );
+    await seen(() => buttonNamed('Stop'));
+    detail.runOpen = false;
+    stored.push(said('a', 'ASSISTANT', 'Some dozen.'));
+    for (const queryKey of queryKeysForTopic('chatRuns', 'c1')) void TestBed.inject(QueryClient).invalidateQueries({ queryKey });
+    await ready();
+    await seen(() => expect(words(document.querySelector('.qt-help-msg-assistant'))).toBe('Some dozen.'));
   });
 
   it('gives a question back when the server would not take it', async () => {

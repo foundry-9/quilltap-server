@@ -16,6 +16,7 @@
  * @module lib/folder-browser/document-actions
  */
 
+import { carriesCaption } from '@/lib/mount-index/text-file-types'
 import { previewKindOf } from './preview-kind'
 
 export type BrowserAction =
@@ -89,9 +90,9 @@ export function isCustomToolDefinition(relativePath: string): boolean {
   return /^tools\/[^/]+\.tool\.json$/i.test(relativePath)
 }
 
-/** Stored as a blob, with an editable description (database stores only). */
+/** Kept in the database, with an editable description: a blob, or an SVG (`carriesCaption`). */
 export function hasDescription(file: BrowserFile): boolean {
-  return file.source === 'database' && ['blob', 'pdf', 'docx'].includes(file.fileType)
+  return file.source === 'database' && carriesCaption(file)
 }
 
 /**

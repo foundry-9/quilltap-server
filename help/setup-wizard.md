@@ -14,7 +14,7 @@ A few terms first. A **provider** is a company or program that runs AI models, s
 
 **On first run.** After you set up encryption and your profile, the wizard opens automatically. Its first step has no **Back** button, and you need a working chat connection to finish.
 
-On first run there is also a shorter route. **Take the Express Route** on the **Set Up Your Profile** screen opens Quick Setup, one page that takes a name, your keys and a chat model and creates the basic profiles for you. It skips this wizard. [Getting Started with Quilltap](startup-wizard.md) describes it.
+On first run there is also a shorter route. **Take the Express Route** on the **Set Up Your Profile** screen opens Quick Setup, one page that takes a name, your keys and a chat model and creates the basic profiles for you. It skips this wizard. Quick Setup lists only providers that use an API key, so if you run models on your own computer with Ollama or llama.cpp, use this wizard instead. [Getting Started with Quilltap](startup-wizard.md) describes it.
 
 **Later, from Settings.** Open **Settings**, stay in the **Connections** group, and click the **AI Stack Setup Wizard** card. The Providers card also has an **Open the Setup Wizard** button. When you open it this way, the wizard fills in your current setup so you do not start from scratch. Every provider you have a key for or already use is selected, including local servers such as Ollama, with the address you saved.
 
@@ -24,6 +24,8 @@ When you save from Settings, Quilltap changes only what you changed:
 - A profile whose model you changed is updated in place, not duplicated.
 - If you validate a new key or a new address for a provider, the profiles the wizard shows for that provider switch to it, even if you keep the same models.
 - A provider that had no profile gets a new one.
+- If one profile is both your default and your background model, and you choose a different model for one of the two, that profile stays with the chat model and the background model gets a profile of its own.
+- The other settings on the **Cheap LLM** card, such as the Green Room model and the fallback choices, stay as they are. If you choose a different background model in the wizard, it also clears the global default cheap profile, because that would override your new choice.
 
 On the first step, **Back** returns you to Settings. If you leave without saving, nothing changes.
 
@@ -69,6 +71,8 @@ This step has two parts.
 
 - **Auto (Recommended)** uses the cheapest suitable model from your primary chat provider. For Anthropic that is the newest Haiku model that Anthropic reports.
 - **Manual** lets you pick a provider and a model. The wizard saves a separate connection profile for it and marks it as your **User Defined** cheap LLM.
+
+If you already chose **Local First** on the Cheap LLM card, the wizard lists that as a third choice and keeps it.
 
 [Chat Settings: AI Services](chat-settings-ai-services.md) explains the cheap LLM in full. For Ollama, the model list shows only models you have already downloaded. To add one, run `ollama pull <model-name>` in a terminal and reload the wizard.
 

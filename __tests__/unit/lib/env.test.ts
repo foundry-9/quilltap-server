@@ -14,8 +14,6 @@ describe('Environment Validation', () => {
     // Set up minimum required environment variables
     (process.env as Record<string, string | undefined>).NODE_ENV = 'test';
     process.env.BASE_URL = 'http://localhost:3000';
-    process.env.GOOGLE_CLIENT_ID = 'test-client-id';
-    process.env.GOOGLE_CLIENT_SECRET = 'test-client-secret';
   });
 
   afterEach(() => {
@@ -36,16 +34,6 @@ describe('Environment Validation', () => {
     delete process.env.DATABASE_URL;
 
     // We need to re-import after changing env
-    jest.resetModules();
-
-    const { validateEnv } = await import('@/lib/env');
-    expect(() => validateEnv()).not.toThrow();
-  });
-
-  it('should succeed without Google OAuth credentials (plugin-based auth)', async () => {
-    delete process.env.GOOGLE_CLIENT_ID;
-    delete process.env.GOOGLE_CLIENT_SECRET;
-
     jest.resetModules();
 
     const { validateEnv } = await import('@/lib/env');
@@ -95,4 +83,3 @@ describe('Environment Validation', () => {
     expect(env.LOG_LEVEL).toBe('info');
   });
 });
-

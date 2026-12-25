@@ -1,9 +1,9 @@
 /**
- * The dice request: the preview that becomes a pending chip, the direct roll,
- * and the sentence a refusal gives.
+ * The dice request: the preview that becomes a pending chip, and the
+ * sentence a refusal gives.
  */
 
-import { requestRngDirect, requestRngPendingResult } from '@/lib/ui/salon/rng-request'
+import { requestRngPendingResult } from '@/lib/ui/salon/rng-request'
 
 const realFetch = global.fetch
 let fetchMock: jest.Mock
@@ -65,13 +65,5 @@ describe('requestRngPendingResult', () => {
     await expect(requestRngPendingResult('c-1', { type: 6, rolls: 1 })).rejects.toMatchObject({ status: 400 })
     fetchMock.mockRejectedValue(new Error('offline'))
     await expect(requestRngPendingResult('c-1', { type: 6, rolls: 1 })).rejects.toThrow('offline')
-  })
-})
-
-describe('requestRngDirect', () => {
-  it('has the server post the roll', async () => {
-    answer({ result: { formattedText: 'Tails' } })
-    await expect(requestRngDirect('c-1', { type: 'flip_coin', rolls: 1 })).resolves.toEqual({ formattedText: 'Tails' })
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ type: 'flip_coin', rolls: 1, preview: false })
   })
 })

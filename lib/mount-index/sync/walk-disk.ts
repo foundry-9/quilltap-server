@@ -17,6 +17,9 @@
  *     A `.md` that is not valid UTF-8 cannot be held verbatim by a database
  *     store and is reported rather than mangled.
  *
+ * What is on disk and is in no entry is named (`unreadable`, `collisions`,
+ * `notSynced`), because the planner reads a missing entry as a deletion.
+ *
  * @module mount-index/sync/walk-disk
  */
 
@@ -37,8 +40,23 @@ export interface DiskWalkResult {
   warnings: string[];
   /** Disk paths whose own name ends in the sidecar suffix but match nothing. */
   orphanSidecars: string[];
-  /** Disk paths that could not be read, or that a database store cannot hold. */
-  unreadable: string[];
+  /**
+   * Disk paths that could not be read, or that a database store cannot hold;
+   * `.` is the target directory itself. A path here is not absent: the planner
+   * leaves it, and everything beneath it, as it is on both sides.
+   */
+  unreadable: UnreadablePath[];
+  /** Disk paths another path differs from only by case: on disk, and in no entry. */
+  collisions: string[];
+  /** Disk paths that are left out on purpose (excluded, a symbolic link, a device): on disk, and in no entry. */
+  notSynced: string[];
+}
+
+export interface UnreadablePath {
+  relativePath: string;
+  kind: 'file' | 'folder';
+  /** Why, for the report. */
+  reason: string;
 }
 
 interface PendingSidecar {
@@ -55,10 +73,17 @@ export async function walkDisk(
   const entries: SyncEntryMap = new Map();
   const warnings: string[] = [];
   const orphanSidecars: string[] = [];
-  const unreadable: string[] = [];
+  const unreadable: UnreadablePath[] = [];
+  const collisions: string[] = [];
+  const notSynced: string[] = [];
   const sidecars: PendingSidecar[] = [];
   /** Lower-cased key → the casing already claimed, so a collision is detectable. */
   const claimed = new Map<string, string>();
+
+  const noteUnreadable = (relativePath: string, kind: 'file' | 'folder', reason = 'the file system would not describe it') => {
+    unreadable.push({ relativePath, kind, reason });
+    warnings.push(`Could not read ${relativePath === '.' ? 'the target directory' : relativePath}: ${reason}`);
+  };
 
   await walkTree(
     targetPath,
@@ -68,13 +93,17 @@ export async function walkDisk(
       // A previous run's interrupted write, not a document.
       if (name.endsWith(DISK_TEMP_SUFFIX)) return false;
 
-      if (excludePatterns.some(pattern => matchesPattern(relativePath, pattern))) return false;
+      if (excludePatterns.some(pattern => matchesPattern(relativePath, pattern))) {
+        notSynced.push(relativePath);
+        return false;
+      }
 
       // A symlink is neither followed nor copied: resolving it would let a
       // link inside the target pull bytes from anywhere on the host into the
       // store, and copying it would put the wrong thing on the other side.
       if (dirent.isSymbolicLink()) {
         warnings.push(`${relativePath} is a symbolic link and is skipped`);
+        notSynced.push(relativePath);
         return false;
       }
 
@@ -82,8 +111,8 @@ export async function walkDisk(
 
       if (dirent.isDirectory()) {
         const stat = await statOrNull(absolutePath);
-        if (!stat) { unreadable.push(relativePath); return false; }
-        if (noteCollision(claimed, key, relativePath, entries, warnings)) return false;
+        if (!stat) { noteUnreadable(relativePath, 'folder'); return false; }
+        if (noteCollision(claimed, key, relativePath, entries, warnings)) { collisions.push(relativePath); return false; }
         entries.set(key, {
           relativePath,
           kind: 'folder',
@@ -93,24 +122,26 @@ export async function walkDisk(
         return true;
       }
 
-      if (!dirent.isFile()) return false;
+      if (!dirent.isFile()) { notSynced.push(relativePath); return false; }
 
       const stat = await statOrNull(absolutePath);
-      if (!stat) { unreadable.push(relativePath); return false; }
+      if (!stat) { noteUnreadable(relativePath, 'file'); return false; }
 
       let bytes: Buffer;
       try {
         bytes = await fs.readFile(absolutePath);
       } catch (err) {
-        unreadable.push(relativePath);
         logger.warn('[Sync] Could not read a file', { relativePath, error: getErrorMessage(err) });
-        warnings.push(
-          `Could not read ${relativePath}: ${publicErrorMessage(err)}`
-        );
+        noteUnreadable(relativePath, 'file', publicErrorMessage(err));
         return false;
       }
 
       if (isSidecarPath(relativePath)) {
+        // Read as text it would put replacement characters in the caption.
+        if (!isValidUtf8(bytes)) {
+          noteUnreadable(relativePath, 'file', 'it is not valid UTF-8');
+          return false;
+        }
         const partner = partnerPathFor(relativePath);
         if (partner) {
           sidecars.push({
@@ -128,14 +159,13 @@ export async function walkDisk(
       // is not byte-preserving never converges.
       // (A standalone SVG is the exception: one that is not text is a blob.)
       if (textNameRequiresText(relativePath) && !isValidUtf8(bytes)) {
-        unreadable.push(relativePath);
-        warnings.push(
-          `${relativePath} has a text extension but is not valid UTF-8; a database store cannot hold it verbatim`
-        );
+        const reason = 'it has a text extension but is not valid UTF-8; a database store cannot hold it verbatim';
+        unreadable.push({ relativePath, kind: 'file', reason });
+        warnings.push(`${relativePath} cannot be synced: ${reason}`);
         return false;
       }
 
-      if (noteCollision(claimed, key, relativePath, entries, warnings)) return false;
+      if (noteCollision(claimed, key, relativePath, entries, warnings)) { collisions.push(relativePath); return false; }
 
       entries.set(key, {
         relativePath,
@@ -154,19 +184,20 @@ export async function walkDisk(
         // side, which is exactly what `--dry-run` against a new path should see.
         // (A real run has already created it by this point.)
         if (relativeDir === '' && err.code === 'ENOENT') return;
-        unreadable.push(relativeDir || '.');
         logger.warn('[Sync] Could not read a folder', { relativeDir, error: getErrorMessage(err) });
-        warnings.push(
-          `Could not read ${relativeDir || 'the target directory'}: ${publicErrorMessage(err)}`
-        );
+        noteUnreadable(relativeDir || '.', 'folder', publicErrorMessage(err));
       },
     },
   );
 
   // Attach every sidecar to its partner. One that matches nothing is reported
   // rather than deleted — it may belong to a file the operator is about to add.
+  const seenElsewhere = new Set(
+    [...unreadable.map(u => u.relativePath), ...collisions, ...notSynced].map(p => p.toLowerCase())
+  );
   for (const sidecar of sidecars) {
     const partner = entries.get(sidecar.partnerKey);
+    if (!partner && seenElsewhere.has(sidecar.partnerKey)) continue; // it is here; its own line says why it is left
     if (!partner) {
       orphanSidecars.push(sidecar.relativePath);
       warnings.push(`${sidecar.relativePath} describes a file that is not here`);
@@ -182,9 +213,11 @@ export async function walkDisk(
     sidecars: sidecars.length,
     orphanSidecars: orphanSidecars.length,
     unreadable: unreadable.length,
+    collisions: collisions.length,
+    notSynced: notSynced.length,
   });
 
-  return { entries, warnings, orphanSidecars, unreadable };
+  return { entries, warnings, orphanSidecars, unreadable, collisions, notSynced };
 }
 
 // ============================================================================

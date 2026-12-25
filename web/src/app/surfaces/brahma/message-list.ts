@@ -162,6 +162,8 @@ export class ConsoleMessageList {
   readonly messages = input.required<readonly ConsoleMessage[]>();
   /** The conversation's own stream, once something has been asked here. */
   readonly stream = input.required<ConsoleStream | null>();
+  /** The server is writing a reply that no stream here carries. */
+  readonly found = input(false);
   readonly writing = input(false);
   readonly title = input<string | null>(null);
   /** The transcript has been read, so an empty one is empty. */
@@ -173,7 +175,7 @@ export class ConsoleMessageList {
   private readonly end = viewChild.required<ElementRef<HTMLElement>>('end');
 
   protected readonly rows = computed(() => transcriptRows(this.messages(), { writing: this.writing(), title: this.title() }));
-  protected readonly streaming = computed(() => this.stream()?.isStreaming() ?? false);
+  protected readonly streaming = computed(() => this.found() || (this.stream()?.isStreaming() ?? false));
   protected readonly arriving = computed(() => this.stream()?.content() ?? '');
   protected readonly nextFilename = computed(() => writingOutputFilename(this.title(), this.rows().filter((row) => row.kind === 'output').length + 1));
 
@@ -189,6 +191,7 @@ export class ConsoleMessageList {
   });
   /** What is going on, where nothing else on screen says so: a query's card tells its own. */
   protected readonly status = computed(() => {
+    if (this.found()) return 'Still at work on the answer…';
     const stream = this.stream();
     if (!stream || this.live().some((part) => part.kind === 'sql')) return '';
     if (stream.isExecutingTools()) return 'Consulting the stacks…';

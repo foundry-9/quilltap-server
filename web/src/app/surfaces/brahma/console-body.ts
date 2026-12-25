@@ -31,7 +31,7 @@ import { PastConsoleConversations } from './past-conversations';
           }
         }
         @if (at.chatId(); as chatId) {
-          @if (at.stream()?.error(); as error) {
+          @if (at.runError(); as error) {
             <div class="qt-help-error" role="alert">{{ error }}</div>
           }
           @if (unreadable(); as message) {
@@ -41,6 +41,7 @@ import { PastConsoleConversations } from './past-conversations';
             [chatId]="chatId"
             [messages]="known() ? at.transcript() : asked()"
             [stream]="at.stream()"
+            [found]="at.found()"
             [writing]="at.writing()"
             [title]="at.detail.data()?.title ?? null"
             [ready]="known()"
@@ -52,7 +53,15 @@ import { PastConsoleConversations } from './past-conversations';
             <div class="qt-help-error" role="alert">{{ at.openError() }}</div>
           }
         }
-        <qt-help-chat-composer [send]="at.send" [disabled]="disabled()" [placeholder]="placeholder()" [attachments]="at.attachments" />
+        <qt-help-chat-composer
+          [send]="at.send"
+          [disabled]="disabled()"
+          [placeholder]="placeholder()"
+          [attachments]="at.attachments"
+          [running]="at.running()"
+          [stopping]="at.stopping()"
+          (stopped)="at.stop()"
+        />
       </div>
     </div>
   `,

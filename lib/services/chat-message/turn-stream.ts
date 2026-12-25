@@ -41,6 +41,9 @@ export function newSubmissionLedger(): SubmissionLedger {
  * stream is closed when it returns, and an error frame is emitted (and the
  * stream closed) if it throws. A lock ends it as the operator's Stop does; one
  * that begins while the instance is locking gets the error frame at once.
+ *
+ * A client that goes away does not end it: the body runs to its end, and its
+ * frames are dropped (`safeEnqueue`).
  */
 export function openTurnStream(
   chatId: string,
@@ -48,7 +51,8 @@ export function openTurnStream(
     controller: ReadableStreamDefaultController<Uint8Array>,
     encoder: TextEncoder,
     ledger: SubmissionLedger
-  ) => Promise<void>
+  ) => Promise<void>,
+  options: { opening?: boolean } = {}
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder()
   const ledger = newSubmissionLedger()
@@ -68,10 +72,14 @@ export function openTurnStream(
         }, {
           keepAlive: () => safeEnqueue(controller, encodeKeepAlive(encoder)),
           close: () => safeClose(controller),
+          opening: options.opening,
         })
       } catch (error) {
         handleStreamError(error, controller, encoder, { chatId, ledger })
       }
+    },
+    cancel() {
+      logger.debug('[TurnStream] The client went away; the turn goes on without it', { chatId })
     },
   })
 }

@@ -7,9 +7,10 @@
  * to `handleRequest` (`server/app.ts`): the origin gate, then our router for
  * `/api/**` and the Angular app (`server/http/pages.ts`) for everything
  * else, then the security headers and compression. Start-up
- * (`runServerStartup()`, `lib/startup/run-phases.ts`) runs after the pages are
- * prepared and before the listener opens, in the order `server/start.ts`
- * holds; the unlock route runs it again after a locked start.
+ * (`runServerStartup()`, `lib/startup/run-phases.ts`) runs after the port has
+ * been proved free and the pages are prepared, and before the listener opens,
+ * in the order `server/start.ts` holds; the unlock route runs it again after a
+ * locked start. The listener's own parts are in `server/listener.ts`.
  *
  * **Evaluated once per process.** In development `server/dev.mts` imports this
  * file through Vite's module runner, once; in production it is the bundle's
@@ -31,8 +32,8 @@
 
 // First, before anything imports lib/: the .env files (server/load-env.ts).
 import { loadedEnvFiles } from './load-env';
-import { createServer, type IncomingMessage } from 'node:http';
-import { WebSocketServer, type WebSocket } from 'ws';
+import type { IncomingMessage } from 'node:http';
+import { WebSocketServer } from 'ws';
 import type { Duplex } from 'node:stream';
 import { logger } from '../lib/logger';
 // The turn manager's warnings go to the server's log, whatever is loaded first.
@@ -40,6 +41,7 @@ import '../lib/chat/turn-manager/server-logger';
 import {
   installProcessLifecycleHandlers,
   registerShutdownDrain,
+  shutDownGracefully,
   tearDownAndExit,
 } from '../lib/process-lifecycle';
 
@@ -49,6 +51,16 @@ import { registerInstanceDiskRoots } from '../lib/paths/disk-roots';
 import { runServerStartup } from '../lib/startup/run-phases';
 import type { NodeRequestListener } from './app';
 import type { PagesSource } from './http/pages';
+import {
+  createHttpServer,
+  dispatchUpgrade,
+  drainListener,
+  ListenError,
+  openListener,
+  provePortFree,
+  RelayedSockets,
+  type ListenAddress,
+} from './listener';
 import { claimOncePerProcess } from './once';
 import { startServer } from './start';
 
@@ -65,6 +77,7 @@ const bind = resolveBindAddress({
 });
 const hostname = bind.address;
 const port = Number(process.env.PORT ?? 3000);
+const listenAddress: ListenAddress = { port, hostname, portSetting: process.env.PORT };
 
 const moduleLogger = logger.child({ module: 'server' });
 
@@ -90,6 +103,8 @@ function logBindAddress(): void {
 }
 
 const wss = new WebSocketServer({ noServer: true });
+/** The reload sockets relayed to the Angular dev server; none in production. */
+const relayedSockets = new RelayedSockets();
 
 /**
  * `server/app.ts`, imported again for every request: the one way this file
@@ -132,7 +147,7 @@ async function main(): Promise<void> {
     await appListener(req, res);
   };
 
-  const server = createServer((req, res) => {
+  const server = createHttpServer((req, res) => {
     listener(req, res).catch((err) => {
       moduleLogger.error('Request handler error', { url: req.url }, err as Error);
       if (!res.headersSent) {
@@ -142,92 +157,14 @@ async function main(): Promise<void> {
     });
   });
 
-  // The HTTP part of the shutdown drain: close the WebSockets, stop
-  // accepting, and let in-flight requests finish. The databases stay open
-  // until this (and the job child's drain) is done or the drain window ends.
-  registerShutdownDrain('http server', () => new Promise<void>((resolve) => {
-    for (const ws of wss.clients) {
-      try { ws.close(1001, 'server shutting down'); } catch { /* ignore */ }
-    }
-    wss.close();
+  // In-flight requests and open sockets (server/listener.ts).
+  registerShutdownDrain('http server', () => drainListener(server, wss, relayedSockets));
 
-    // `close` drops the connections idle at this moment; one whose request is
-    // still running goes idle (keep-alive) when it finishes and would hold
-    // the server open until its keep-alive timeout. Sweep those as they come.
-    const sweep = setInterval(() => server.closeIdleConnections(), 250);
-    sweep.unref();
-
-    server.close((err) => {
-      clearInterval(sweep);
-      if (err) {
-        // ERR_SERVER_NOT_RUNNING: a stop before `listen` — nothing to drain.
-        moduleLogger.debug('HTTP server was not listening at shutdown', { error: err.message });
-      } else {
-        moduleLogger.info('HTTP server closed');
-      }
-      resolve();
-    });
-  }));
-
-  // The Angular dev server or build (server/http/pages.ts), made ready at
-  // start-up's first step. `server/http/pages.ts` is reached dynamically, as
+  // The Angular dev server or build (server/http/pages.ts), made ready before
+  // start-up runs. `server/http/pages.ts` is reached dynamically, as
   // the request path is, so this file holds no copy of it.
   const preparePages = async (): Promise<void> => {
     pagesSource = await (await import('./http/pages')).preparePages({ dev });
-  };
-
-  // Dispatch one upgrade to a lazily-loaded handler module.
-  //
-  // The handlers are imported on each upgrade, as `server/app.ts` is on each
-  // request, so a development save reaches them too. The bus and the PTY
-  // manager keep their state process-wide (`processSingleton` and
-  // `globalThis`), so a socket opened through one copy of a handler still
-  // hears what a route publishes through another. Never imported at start:
-  // the terminal handler reaches the PTY manager and the repositories, which
-  // nothing before start-up may load.
-  const dispatchUpgrade = (
-    label: string,
-    req: IncomingMessage,
-    socket: Duplex,
-    head: Buffer,
-    load: () => Promise<(ws: WebSocket, req: IncomingMessage) => Promise<void>>,
-  ): void => {
-    const url = req.url ?? '';
-    // Nothing owns this socket until `wss.handleUpgrade` runs, and the handler
-    // module loads asynchronously first. A client that goes away in that window
-    // (a page reload, a closed tab) resets the socket, and the request then
-    // emits `error: aborted` (ECONNRESET). Unheard, that is an
-    // uncaughtException and it takes the whole server down. Listen from the
-    // first moment; `ws` attaches its own handlers once it takes the socket.
-    const onEarlyError = (err: Error): void => {
-      moduleLogger.debug(`${label} WS upgrade aborted before handshake`, {
-        url,
-        error: err.message,
-      });
-    };
-    req.on('error', onEarlyError);
-    socket.on('error', onEarlyError);
-    load()
-      .then((handle) => {
-        if (socket.destroyed) {
-          moduleLogger.debug(`${label} WS client left before handshake; skipping`, { url });
-          return;
-        }
-        wss.handleUpgrade(req, socket, head, (ws: WebSocket) => {
-          handle(ws, req).catch((err) => {
-            moduleLogger.error(`${label} WS upgrade error`, { url }, err as Error);
-            try {
-              ws.close(1011, 'internal error');
-            } catch {
-              // ignore
-            }
-          });
-        });
-      })
-      .catch((err) => {
-        moduleLogger.error(`Failed to load ${label} WS handler`, { url }, err as Error);
-        socket.destroy();
-      });
   };
 
   // Claim the two WebSocket paths; every other upgrade goes to the pages.
@@ -236,14 +173,14 @@ async function main(): Promise<void> {
       const url = req.url ?? '';
       // Terminal WebSocket: /api/v1/terminals/[id]/stream
       if (/^\/api\/v1\/terminals\/[^/]+\/stream(\?|$)/.test(url)) {
-        dispatchUpgrade('Terminal', req, socket, head, () =>
+        dispatchUpgrade(wss, 'Terminal', req, socket, head, () =>
           import('../lib/terminal/ws').then((m) => m.handleTerminalUpgrade),
         );
         return;
       }
       // Realtime invalidation WebSocket: /api/v1/system/realtime/stream
       if (/^\/api\/v1\/system\/realtime\/stream(\?|$)/.test(url)) {
-        dispatchUpgrade('Realtime', req, socket, head, () =>
+        dispatchUpgrade(wss, 'Realtime', req, socket, head, () =>
           import('../lib/realtime/ws').then((m) => m.handleRealtimeUpgrade),
         );
         return;
@@ -253,6 +190,7 @@ async function main(): Promise<void> {
       socket.on('error', (err: Error) => {
         moduleLogger.debug('Page WS upgrade socket error', { url, error: err.message });
       });
+      relayedSockets.add(socket);
       import('./http/pages')
         .then((m) => m.handlePageUpgrade(pagesSource, req, socket, head))
         .catch((err) => {
@@ -262,22 +200,31 @@ async function main(): Promise<void> {
     });
   };
 
-  // Prepare the pages, run start-up, claim the upgrades, listen: server/start.ts.
-  // A start-up that must not serve exits from inside its phase or rejects
-  // here, and the listener never opens.
+  // Prove the port free, prepare the pages, run start-up, claim the upgrades,
+  // listen: server/start.ts. A start-up that must not serve exits from inside
+  // its phase or rejects here, and the listener never opens.
   await startServer({
+    provePortFree: () => provePortFree(listenAddress),
     preparePages,
     runStartup: runServerStartup,
     attachUpgrades,
-    listen: () => {
-      server.listen(port, hostname, () => {
-        moduleLogger.info('Quilltap server listening', { port, hostname, dev });
-      });
+    listen: async () => {
+      await openListener(server, listenAddress);
+      moduleLogger.info('Quilltap server listening', { port, hostname, dev });
     },
   });
 }
 
 main().catch((err) => {
+  if (err instanceof ListenError) {
+    // Nothing is wrong with this process, so it leaves the graceful way: the
+    // jobs start-up claimed go back to the queue. The sentence goes to the
+    // terminal as it is, whatever the log is written to.
+    process.stderr.write(`${err.message}\n`);
+    moduleLogger.error('The server could not listen', { port, hostname, code: err.code });
+    void shutDownGracefully('the server could not listen', { exitCode: 1 });
+    return;
+  }
   moduleLogger.error('Server failed to start', {}, err as Error);
   // Whatever start-up opened (the databases, the instance lock) closes first.
   tearDownAndExit('server failed to start');

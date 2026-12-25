@@ -1,9 +1,7 @@
 import { clearBody } from '../../../testing/dom';
-import { configureQueryTestBed, createTestQueryClient, inContext, routedFetch } from '../../../testing/query-harness';
 import { WEB_SEARCH_SETTINGS_URL } from '@/lib/ui/web-search-settings';
 import { mountSettings } from '../../settings/spec-harness';
 import { WebSearchProviderSelect } from './web-search-provider-select';
-import { injectSaveWebSearchSettings, injectWebSearchSettings } from './web-search-settings';
 
 const SETTINGS = {
   providerName: null,
@@ -55,16 +53,5 @@ describe('qt-web-search-provider-select', () => {
     const { options, select } = await open({ inheritLabel: (nameOf: (name: string) => string) => `Inherit (${nameOf('WIRE')})`, disabled: true, labelledBy: 'heading' });
     expect(options()[0]).toBe('Inherit (The Wire)');
     expect(select().getAttribute('aria-labelledby')).toBe('heading');
-  });
-
-  it('the save replaces the cached settings with the answer', async () => {
-    const { fetchImpl, requests } = routedFetch({ [`GET ${WEB_SEARCH_SETTINGS_URL}`]: SETTINGS, [`PUT ${WEB_SEARCH_SETTINGS_URL}`]: { ...SETTINGS, providerName: 'WIRE' } });
-    vi.stubGlobal('fetch', fetchImpl);
-    configureQueryTestBed(createTestQueryClient());
-    const { settings, save } = inContext(() => ({ settings: injectWebSearchSettings(), save: injectSaveWebSearchSettings() }));
-    await vi.waitFor(() => expect(settings.data()?.providers).toHaveLength(3));
-    await save.mutateAsync('WIRE');
-    await vi.waitFor(() => expect(settings.data()?.providerName).toBe('WIRE'));
-    expect(requests.at(-1)).toMatchObject({ method: 'PUT', body: { providerName: 'WIRE' } });
   });
 });

@@ -4,6 +4,7 @@ import type { AutonomousRoomListResponse, AutonomousRoomRow } from '@/lib/api/co
 import { ROOM_VERB_LABEL, badgeClass, formatTimestamp, primaryRoomVerb, summarizeBudget } from '@/lib/chat/autonomous-room-readout';
 import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
+import { describeRunStateMessage } from '@/lib/ui/salon/room-run-state';
 
 import { RealtimeService } from '../../../data/realtime.service';
 import { injectAutonomousRoomAction } from '../../../workspace/autonomous-room-badges';
@@ -28,6 +29,7 @@ function asRow(room: AutonomousRoomRow) {
     verbLabel: ROOM_VERB_LABEL[verb ?? 'start'],
     badge: badgeClass(state),
     budget: summarizeBudget(room),
+    reason: describeRunStateMessage(room.runStateMessage),
   };
 }
 
@@ -74,8 +76,8 @@ function asRow(room: AutonomousRoomRow) {
                   <span>Next run: {{ timeOf(room.scheduleNextRunAt) }}</span>
                 </div>
                 <div class="qt-text-small">{{ row.budget }}</div>
-                @if (room.runStateMessage) {
-                  <div class="qt-text-small qt-text-muted italic mt-1">{{ room.runStateMessage }}</div>
+                @if (row.reason; as reason) {
+                  <div class="qt-text-small qt-text-muted italic mt-1">{{ reason }}</div>
                 }
               </div>
 

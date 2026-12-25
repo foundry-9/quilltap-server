@@ -63,6 +63,31 @@ describe('PhotoGalleryModal', () => {
   const route = { 'GET /api/v1/chats/chat-1?action=gallery': GALLERY };
   const shown = () => [...document.querySelectorAll<HTMLImageElement>('[role="dialog"] img')].map((img) => img.alt);
 
+  it('does not call a picture deleted for one failed load, and tries it again on a retry or the next opening', async () => {
+    let answer = 503;
+    const requests = configure({ ...route, 'HEAD /p/cat.webp': () => new Response(null, { status: answer }) });
+    const { fixture } = mount(GalleryHost);
+    await vi.waitFor(() => expect(shown()).toContain('cat.webp'));
+    const lose = async () => {
+      document.querySelector('[role="dialog"] img[alt="cat.webp"]')!.dispatchEvent(new Event('error'));
+      await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Image Not Loaded'));
+      expect(shown()).not.toContain('cat.webp');
+    };
+    await lose();
+    expect(control('Remove')).toBeUndefined();
+    control('Try again')!.click();
+    await fixture.whenStable();
+    expect(shown()).toContain('cat.webp');
+
+    answer = 200;
+    await lose();
+    fixture.componentInstance.open.set(false);
+    await fixture.whenStable();
+    fixture.componentInstance.open.set(true);
+    await vi.waitFor(() => expect(shown()).toContain('cat.webp'));
+    expect(requests.some((r) => r.method === 'DELETE')).toBe(false);
+  });
+
   it('shows every picture and narrows by where it came from', async () => {
     configure(route);
     const { fixture } = mount(GalleryHost);

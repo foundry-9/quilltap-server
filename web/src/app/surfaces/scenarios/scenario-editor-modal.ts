@@ -23,8 +23,8 @@ import { Modal, ModalFooter } from '../../ui/modal';
       [title]="scenario() ? 'Edit scenario — ' + scenario()?.name : 'New scenario'"
       maxWidth="3xl"
       [showCloseButton]="true"
-      [closeOnClickOutside]="false"
-      [dirty]="false"
+      [busy]="saving()"
+      [dirty]="dirty()"
       (closed)="closed.emit()"
     >
       <div class="space-y-4">
@@ -134,6 +134,17 @@ export class ScenarioEditorModal implements OnInit {
   protected readonly body = signal('');
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
+
+  protected readonly dirty = computed(() => {
+    const opened = this.scenario();
+    return (
+      this.filename() !== (opened?.filename ?? '') ||
+      this.name() !== (opened?.name ?? '') ||
+      this.description() !== (opened?.description ?? '') ||
+      this.isDefault() !== (opened?.isDefault ?? false) ||
+      this.body() !== (opened?.body ?? '')
+    );
+  });
 
   ngOnInit(): void {
     const scenario = this.scenario();

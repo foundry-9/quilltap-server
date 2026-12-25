@@ -19,6 +19,7 @@ import {
   addToQueue,
   removeFromQueue,
   getQueuePosition,
+  parseTurnQueue,
   loadRoomCharacters,
   findUserParticipant,
   getSelectionExplanation,
@@ -34,6 +35,7 @@ import {
 import { postHostTurnPassAnnouncement } from '@/lib/services/host-notifications/writer';
 import { turnActionSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
+import type { TurnState } from '@/lib/chat/turn-manager';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
 import { isParticipantPresent } from '@/lib/schemas/chat.types';
 import { resolveChatSetting } from '@/lib/settings/chat-ladder';
@@ -96,6 +98,10 @@ export async function handleTurnAction(
     cycleOrderParticipantIds: chat.cycleOrderParticipantIds,
   });
 
+  // What this action does to the queue. Applied to the queue as the row holds
+  // it when the answer is written, below, not to the one read here.
+  let changeQueue = (state: TurnState): TurnState => state;
+
   // Pre-computed cycle updates for skipUserTurn — written below alongside
   // the turn queue.
   let skipCycleUpdate: string | null | undefined = undefined;
@@ -110,13 +116,13 @@ export async function handleTurnAction(
 
   switch (turnAction) {
     case 'nudge':
-      turnState = nudgeParticipant(turnState, participantId!);
+      changeQueue = (state) => nudgeParticipant(state, participantId!);
       break;
     case 'queue':
-      turnState = addToQueue(turnState, participantId!);
+      changeQueue = (state) => addToQueue(state, participantId!);
       break;
     case 'dequeue':
-      turnState = removeFromQueue(turnState, participantId!);
+      changeQueue = (state) => removeFromQueue(state, participantId!);
       break;
     case 'query':
       // Read-only: just compute next speaker from current state
@@ -187,6 +193,8 @@ export async function handleTurnAction(
         turnState = { ...turnState, cycleOrder: parseCycleOrder(skipOrderUpdate) };
       }
       turnState = { ...turnState, lastSpeakerId: participantId! };
+      // Queued as well, the seat has now had the turn it waited for.
+      changeQueue = (state) => removeFromQueue(state, participantId!);
       // Post a Host turn-pass record so human passes feed the same stall guard
       // as LLM passes — but only in chats where turn-skipping applies. In a
       // one-on-one, skipping the user's turn stays a quiet rotation advance.
@@ -217,6 +225,12 @@ export async function handleTurnAction(
     charactersMap,
     turnState,
   );
+
+  // The queue is read last, and written with nothing between: a chain running
+  // meanwhile takes characters off it as they speak.
+  const queueNow = (await repos.chats.findById(chatId))?.turnQueue ?? chat.turnQueue;
+  turnState = changeQueue({ ...turnState, queue: parseTurnQueue(queueNow, chat.participants) });
+  logger.debug('[Chats v1] Turn action read the queue', { chatId, turnAction, stored: queueNow, queue: turnState.queue });
 
   const nextSpeakerResult = selectNextSpeaker(chat.participants, charactersMap, turnState, userParticipantId, chat.impersonatingParticipantIds);
 

@@ -70,6 +70,11 @@ import { searchMemories } from '@/lib/memory/recall/search';
 import { stampAccessed } from '@/lib/memory/recall/deliver';
 import { findCharactersByName } from '@/lib/services/character-resolver';
 import { capCarinaModelParams, assessAnswerCoherence } from './answer-guards';
+import { profileParams } from '@/lib/llm/cheap-llm';
+import { learnContextWindow } from '@/lib/llm/model-context-data';
+import { currentTurnStopSignal } from '@/lib/chat/turn-control';
+import { fitHistoryToWindow } from '@/lib/services/chat-message/turn-fit';
+import { countToolSchemaTokens } from '@/lib/tokens/token-counter';
 import { renderRelevant } from '@/lib/memory/recall/render';
 import { buildMemorySubjectContext } from '@/lib/memory/recall/subject';
 import { buildCommonplaceLLMContext } from '@/lib/services/commonplace-notifications/writer';
@@ -755,7 +760,9 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
     // A Carina answer is a short reference reply: cap its length whatever the
     // answerer's roleplay profile allows, so a model that comes apart cannot
     // run on for minutes and hold up the turn behind it.
-    const lengthCap = capCarinaModelParams(connectionProfile.parameters as Record<string, unknown> | undefined);
+    // Through `profileParams`, so an Ollama profile's Max Context is the window
+    // asked for: the one the request is measured against.
+    const lengthCap = capCarinaModelParams(profileParams(connectionProfile));
     const modelParams = lengthCap.params;
     logger.debug('[Carina] Answer length capped', {
       context: 'carina',
@@ -764,6 +771,26 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       profileMaxTokens: lengthCap.profileMaxTokens,
       maxTokens: modelParams.max_tokens,
       capped: lengthCap.capped,
+    });
+
+    // Every earlier exchange with this answerer is replayed. Once they outgrow
+    // the model's window the oldest are left out of the request, or every later
+    // question here would be refused; the posted answers stay in the chat.
+    await learnContextWindow(connectionProfile.provider, connectionProfile.modelName, connectionProfile, currentTurnStopSignal());
+    const fittedReplay = fitHistoryToWindow({
+      messages: currentMessages,
+      toolSchemaTokens: tools.length > 0 ? countToolSchemaTokens(tools, connectionProfile.provider) : 0,
+      profile: connectionProfile,
+    });
+    currentMessages = fittedReplay.messages;
+    logger.debug('[Carina] Earlier exchanges replayed', {
+      context: 'carina',
+      chatId,
+      answererId: answerer.id,
+      exchanges: priorExchanges.length / 2,
+      droppedMessages: fittedReplay.droppedMessages,
+      estimatedInputTokens: fittedReplay.fit.estimatedInputTokens,
+      safeInputLimit: fittedReplay.fit.safeInputLimit,
     });
 
     // 6. Run the LLM call + tool loop server-side (no live client streaming of

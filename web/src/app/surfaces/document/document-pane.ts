@@ -340,6 +340,8 @@ export class DocumentPane {
   /** The document as it stood when the rich editor on screen was made: the block kept out of it, and the body it opened on. */
   private readonly atOpen = computed(() => {
     this.contentVersion();
+    // A rename to another type and back makes a new editor with no new load.
+    this.kind();
     this.showSource();
     this.showRead();
     return untracked(this.frontmatter);

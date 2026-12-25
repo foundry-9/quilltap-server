@@ -23,7 +23,9 @@ import { readSourceFiles } from '../../helpers/source-tree'
 
 const SCAN = {
   roots: ['lib', 'server', 'packages'],
-  exclude: ['packages/quilltap/', /\.d\.ts$/, /(^|\/)(dist|build)\//],
+  // `.mts` as well: the dev entry (`server/dev.mts`) is server code like any other.
+  extensions: ['.ts', '.tsx', '.mts'],
+  exclude: ['packages/quilltap/', /\.d\.m?ts$/, /(^|\/)(dist|build)\//],
 }
 
 const FS_IMPORT =

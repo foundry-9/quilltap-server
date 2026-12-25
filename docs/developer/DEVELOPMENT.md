@@ -96,7 +96,8 @@ quilltap/
 ├── Dockerfile.ci             # CI Docker build
 ├── server/                   # The server (`npm run dev` loads server/main.ts through Vite)
 │   ├── main.ts               # Listener, lifecycle, start-up, WebSocket upgrades; hands pages to the Angular app
-│   ├── start.ts              # The start order: the pages are prepared, start-up runs, upgrades, listen
+│   ├── start.ts              # The start order: the port is free, the pages are prepared, start-up runs, upgrades, listen
+│   ├── listener.ts           # The listener's parts: timeouts, the port, upgrades, the drain
 │   ├── load-env.ts           # First import of main.ts: loads .env* before any lib/ module
 │   ├── app.ts                # handleRequest: origin gate → router or pages → security headers → compression
 │   ├── http/                 # Router, generated route table, Node bridge, pages handler, headers, compression
@@ -329,7 +330,7 @@ Plugins must be built before running the application:
 npm run build:plugins
 ```
 
-When you change a plugin, run `npm run build:plugins` and commit the rebuilt bundle with the source. Bundled plugins have no version of their own: the build stamps every `manifest.json` with the host's version (`4.17.0` for all of 4.17-dev), so there is nothing to bump. `npm run lint` runs `tsx scripts/build-plugins.ts --check` and fails, naming the files, when a committed bundle or manifest is stale.
+When you change a plugin, run `npm run build:plugins` and commit the rebuilt bundle with the source. Bundled plugins have no version of their own: the build stamps every `manifest.json` with the host's version (`5.0.0` for all of 5.0-dev), so there is nothing to bump. `npm run lint` runs `tsx scripts/build-plugins.ts --check` and fails, naming the files, when a committed bundle or manifest is stale.
 
 `npm run build:plugins` (`scripts/build-plugins.ts`, with the work in `scripts/lib/plugin-build.ts`) type-checks every plugin once with `tsc -p plugins/tsconfig.json` and fails on any error; the root `npx tsc` excludes `plugins/`, so this is the only check of plugin types. It then bundles every plugin in one esbuild call from the root `node_modules`: a third-party package a plugin imports is a root `devDependencies` entry, listed for that plugin in `VENDOR_PACKAGES`, and the build refuses any other import. `--only <dir>…` bundles only the named plugins. The build refuses to run while any `plugins/dist/*/node_modules` exists; remove them with `rm -rf plugins/dist/*/node_modules`. A new plugin needs only `manifest.json` and `index.ts` (with its other sources beside it) in a `plugins/dist/qtap-plugin-<name>/` directory.
 
@@ -356,25 +357,25 @@ npx quilltap db tables --database logs
 npx quilltap db tables --data-dir /path/to/data
 ```
 
-The encryption key is stored in a `.dbkey` file in the `data/` subdirectory alongside the database files. **Back up the `.dbkey` file alongside your database** — without it, the database cannot be decrypted. An optional passphrase (locked mode) can be set via environment variable to further protect the key file.
+The encryption key is stored in a `.dbkey` file in the `data/` subdirectory alongside the database files. **Back up the `.dbkey` file alongside your database** — without it, the database cannot be decrypted. An optional passphrase (locked mode) can be set on the key file at first run or in Settings.
 
-Quilltap actually maintains **three separate encrypted SQLite databases** alongside the main `quilltap.db`:
+Quilltap maintains **three separate encrypted SQLite databases**:
 
-- **`quilltap.db`** — primary application database (users, characters, chats, messages, files, tags, memories, projects, folders, wardrobe, outfit presets, connection/embedding/image profiles, prompt and roleplay templates, provider models, jobs, plugin configs, vector indices, etc.)
-- **`quilltap-llm-logs.db`** — append-only LLM request/response logs
+- **`quilltap.db`** — primary application database (users, characters, chats, messages, tags, memories, projects, groups, connection/embedding/image profiles, prompt and roleplay templates, provider models, jobs, plugin configs, settings, etc.)
+- **`quilltap-llm-logs.db`** — LLM request/response logs, and the characters' Log
 - **`quilltap-mount-index.db`** — Scriptorium mount-point and document-store index (mount points, files, folders, blobs, chunks, project links)
 
 Schemas drift fast and there are 30+ tables across these three databases, so the canonical schema reference lives in **[DDL.md](DDL.md)** — keep that file up-to-date when migrations land. A quick sense of the moving parts:
 
 - **users** — single-user account
-- **characters / character_plugin_data / wardrobe_items / outfit_presets** — the Aurora character model
+- **characters / character_plugin_data** — the Aurora character model (most of a character, its wardrobe included, is files in its vault)
 - **chats / chat_messages / chat_documents / conversation_annotations / conversation_chunks** — Salon state (instance-wide preferences are `instance_settings` keys)
 - **memories** — Commonplace Book entries (with `aboutCharacterId` for cross-character relationships)
-- **projects / folders** — Prospero project tree
-- **files** — file metadata pointing into the local-filesystem file store
+- **projects / groups** — Prospero projects and character groups
+- **doc_mount_file_links / doc_mount_link_meta / doc_mount_blobs / doc_mount_documents** — stored files and documents, in the mount index
 - **api_keys** — Pepper Vault (Saquel)
-- **connectionProfiles / embeddingProfiles / imageProfiles / providerModels** — provider configuration
-- **promptTemplates / roleplayTemplates** — prompt / roleplay format templates
+- **connection_profiles / embedding_profiles / image_profiles / provider_models** — provider configuration
+- **prompt_templates / roleplay_templates** — prompt / roleplay format templates
 - **background_jobs / embedding_status** — Prospero job queue
 - **tfidf_vocabularies** — TF-IDF search vocabularies (memory vectors live on `memories.embedding`)
 - **plugin_configs / instance_settings / migrations_state / migrations_metadata** — instance plumbing
@@ -393,9 +394,9 @@ Override with `QUILLTAP_DATA_DIR` (non-Docker environments).
 
 ### File Storage
 
-Files are stored on the local filesystem only — S3 and other remote backends were retired in v4.x.
+Storage is local only — S3 and other remote backends were retired in v4.x.
 
-- Files live in the platform-specific `files/` directory (e.g., `~/.quilltap/files/` on Linux, `~/Library/Application Support/Quilltap/files/` on macOS)
+- Uploads and generated pictures are blobs in the mount-index database; the instance's `files/` directory (e.g., `~/.quilltap/files/` on Linux, `~/Library/Application Support/Quilltap/files/` on macOS) holds thumbnails, archive bundles and strays. See [FILE_SYSTEM_IMPLEMENTATION.md](FILE_SYSTEM_IMPLEMENTATION.md)
 - No additional configuration required
 - Scriptorium document stores live alongside the file store and are indexed in `quilltap-mount-index.db`
 
@@ -405,11 +406,14 @@ Plugins are self-contained modules in `plugins/dist/qtap-plugin-*/` (source and 
 
 - **LLM Providers** - Connect to AI services (OpenAI, Anthropic, Grok, Google, Ollama, OpenRouter, OpenAI-compatible)
 - **Embedding Providers** - Vector embeddings for memory and semantic search (e.g., the bundled `builtin-embeddings` plugin)
-- **Search Providers** - Web search backends for the `web_search` tool (e.g., `search-serper`, `search-brave`)
+- **Image Providers** - Image generation
+- **Moderation Providers** - Content moderation
+- **Search Providers** - Web search backends for the `search_web` tool (e.g., `search-serper`, `search-brave`)
 - **Tool Providers** - Custom LLM tools (e.g., the `mcp` connector for Model Context Protocol servers)
 - **System Prompts** - Custom system prompt templates for characters
-- **Roleplay Templates** - Message formatting templates
-- **Themes** - Visual theme packs (deprecated as plugins; use `.qtap-theme` bundles instead)
+- **API Routes** - Routes of the plugin's own under `/api/plugin-routes/`
+
+Themes are `.qtap-theme` bundles, not plugins.
 
 See [plugins/README.md](../../plugins/README.md) for the plugin developer guide.
 

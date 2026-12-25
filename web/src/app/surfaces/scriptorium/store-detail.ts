@@ -28,7 +28,7 @@ import { EditStoreDialog } from './edit-store-dialog';
       <div class="flex min-h-screen items-center justify-center">
         <p class="qt-section-title">Loading document store...</p>
       </div>
-    } @else if (readable(); as store) {
+    } @else if (detail.store(); as store) {
       <div class="qt-page-container qt-text">
         <div class="mb-6">
           <button
@@ -168,8 +168,6 @@ export class StoreDetail {
   protected readonly editing = signal(false);
   protected readonly view = computed(() => storeView(this.storeId()));
 
-  /** The record, unless its last read failed: then the page says so and shows nothing older. */
-  protected readonly readable = computed(() => (this.detail.error() ? null : this.detail.store()));
   protected readonly inDatabase = computed(() => this.detail.store()?.mountType === 'database');
   protected readonly scanBlocked = computed(() => this.detail.scanning() || this.detail.store()?.scanStatus === 'scanning');
   protected readonly size = computed(() => formatBytes(this.detail.store()?.totalSizeBytes ?? 0));

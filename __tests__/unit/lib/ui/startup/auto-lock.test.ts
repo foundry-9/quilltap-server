@@ -10,7 +10,7 @@
 import {
   AUTOLOCK_ACTIVITY_STORAGE_KEY,
   AUTOLOCK_RETURN_KEY,
-  clearAutoLockReturn,
+  clearUnlockReturn,
   readAutoLockReturn,
   readSharedActivity,
   saveAutoLockReturn,
@@ -34,7 +34,7 @@ describe('the return address', () => {
     expect(sessionStorage.getItem(AUTOLOCK_RETURN_KEY)).toBe('/salon/abc?x=1')
     expect(localStorage.getItem(AUTOLOCK_RETURN_KEY)).toBeNull()
     expect(readAutoLockReturn()).toBe('/salon/abc?x=1')
-    clearAutoLockReturn()
+    clearUnlockReturn()
     expect(readAutoLockReturn()).toBeNull()
   })
 })

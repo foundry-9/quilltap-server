@@ -71,15 +71,60 @@ describe('LLMLogsRepository null filters (real SQLite)', () => {
     expect(found.map(l => l.id)).toEqual([standalone.id]);
   });
 
-  it('sums token usage only over logs that recorded it', async () => {
-    await repo.create(log({ usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 } }));
-    await repo.create(log({ usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 } }));
-    await repo.create(log());
+  describe('token usage sums', () => {
+    const RUN = '66666666-6666-4666-8666-666666666666';
+    const OTHER_RUN = '77777777-7777-4777-8777-777777777777';
+    const usage = (promptTokens: number, completionTokens: number) =>
+      ({ promptTokens, completionTokens, totalTokens: promptTokens + completionTokens });
+    const NONE = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
 
-    await expect(repo.getTotalTokenUsage()).resolves.toEqual({
-      promptTokens: 11,
-      completionTokens: 7,
-      totalTokens: 18,
+    beforeEach(async () => {
+      await repo.create(log({ usage: usage(10, 5), autonomousRunId: RUN, cacheUsage: { cacheReadInputTokens: 900 } }), { createdAt: '2026-08-01T00:00:00.000Z' });
+      await repo.create(log({ usage: usage(1, 2), autonomousRunId: RUN }), { createdAt: '2026-08-02T00:00:00.000Z' });
+      await repo.create(log({ usage: usage(100, 200), autonomousRunId: OTHER_RUN }), { createdAt: '2026-08-03T00:00:00.000Z' });
+      await repo.create(log({ usage: usage(1000, 1) }), { createdAt: '2026-08-04T00:00:00.000Z' });
+      await repo.create(log({ autonomousRunId: RUN }), { createdAt: '2026-08-04T00:00:00.000Z' });
+    });
+
+    it('covers every log that recorded usage', async () => {
+      await expect(repo.getTotalTokenUsage()).resolves.toEqual(usage(1111, 208));
+    });
+
+    it('covers only autonomous runs since the boundary, the boundary included', async () => {
+      await expect(repo.getAutonomousTokenUsageSince('2026-08-02T00:00:00.000Z')).resolves.toEqual(usage(101, 202));
+      await expect(repo.getAutonomousTokenUsageSince('2026-09-01T00:00:00.000Z')).resolves.toEqual(NONE);
+    });
+
+    it('covers one run, with its cache reads only when asked', async () => {
+      await expect(repo.getTotalTokenUsageForRun(RUN)).resolves.toEqual(usage(11, 7));
+      await expect(repo.getTotalTokenUsageForRun(RUN, { includeCacheHits: true })).resolves.toEqual(usage(911, 7));
+      await expect(repo.getTotalTokenUsageForRun(MESSAGE)).resolves.toEqual(NONE);
+    });
+
+    it('never reads a row out of the table to add it up', async () => {
+      const read: number[] = [];
+      const prepare = mockDb.prepare.bind(mockDb);
+      jest.spyOn(mockDb, 'prepare').mockImplementation(((sql: string) => {
+        const statement = prepare(sql);
+        if (!/^\s*SELECT/i.test(sql) || !sql.includes('llm_logs')) return statement;
+        const all = statement.all.bind(statement);
+        statement.all = ((...args: unknown[]) => {
+          const rows = all(...args);
+          read.push(rows.length);
+          expect(sql).not.toMatch(/SELECT \*/);
+          return rows;
+        }) as typeof statement.all;
+        return statement;
+      }) as typeof mockDb.prepare);
+      await repo.getTotalTokenUsage();
+      await repo.getAutonomousTokenUsageSince('2026-08-01T00:00:00.000Z');
+      await repo.getTotalTokenUsageForRun(RUN);
+      expect(read).toEqual([1, 1, 1]);
+    });
+
+    it('answers zero when the read fails', async () => {
+      mockDb.exec('DROP TABLE llm_logs');
+      await expect(repo.getTotalTokenUsage()).resolves.toEqual(NONE);
     });
   });
 });

@@ -10,7 +10,7 @@ import { SetupPage } from '../startup/setup-page';
 import { gatePageFor } from '../startup/startup-gate';
 import { UnlockPage } from '../startup/unlock-page';
 import { THEME_SETTINGS_OPENER } from '../theme/theme-fallback-notifier';
-import { isStartupPagePath, provideThemeSettingsOpener, startupRoutes } from './startup-routes';
+import { provideThemeSettingsOpener, startupRoutes } from './startup-routes';
 
 @Component({ selector: 'qt-test-page', changeDetection: ChangeDetectionStrategy.OnPush, template: '' })
 class Page {}
@@ -55,7 +55,6 @@ describe('start-up\'s pages as routes', () => {
       expect(navigator.go).not.toHaveBeenCalled();
       // The router and the gate agree that it is a start-up page.
       expect(gatePageFor(address)).not.toBeNull();
-      expect(isStartupPagePath(address)).toBe(true);
     },
   );
 
@@ -80,8 +79,6 @@ describe('start-up\'s pages as routes', () => {
     configure();
     await router.navigateByUrl('/unlocked');
     expect(router.url).toBe('/workspace');
-    expect(isStartupPagePath('/unlocked')).toBe(false);
-    expect(isStartupPagePath('/workspace')).toBe(false);
   });
 
   describe('the theme\'s "Open settings" action', () => {

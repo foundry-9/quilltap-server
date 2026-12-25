@@ -316,4 +316,19 @@ describe('polling and fallback', () => {
     await jest.advanceTimersByTimeAsync(2000);
     expect(snapshot).toHaveBeenCalledTimes(2);
   });
+
+  it('logs an outage once, compares with the last good walk after it, and says it is over', async () => {
+    process.env.QUILLTAP_WATCHER_POLLING = '1';
+    snapshot.mockResolvedValueOnce(snap({ 'a.md': 1, 'b.md': 1 }));
+    start();
+    await jest.advanceTimersByTimeAsync(0);
+    snapshot.mockRejectedValue(new Error('not there'));
+    await jest.advanceTimersByTimeAsync(8000);
+    expect(log.error).toHaveBeenCalledTimes(1);
+
+    snapshot.mockResolvedValue(snap({ 'a.md': 1, 'b.md': 1 }));
+    await jest.advanceTimersByTimeAsync(3000);
+    expect(log.info).toHaveBeenCalledWith('Watcher polling walk works again', expect.any(Object));
+    expect(mockLstat).not.toHaveBeenCalled();
+  });
 });

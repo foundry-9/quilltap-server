@@ -57,14 +57,14 @@ const SAVE_FAILURE = 'metadata.json could not be saved.';
       }
     </qt-section-card>
 
-    <!-- Not guarded against a stray click. -->
     <qt-modal
       [open]="open()"
       [title]="'metadata.json — ' + page.name()"
       maxWidth="2xl"
       [showCloseButton]="true"
-      [dirty]="false"
-      (closed)="close()"
+      [busy]="saving()"
+      [dirty]="draft() !== opened()"
+      (closed)="open.set(false)"
     >
       <div class="space-y-2">
         <label [attr.for]="fieldId" class="qt-label block">Keys (a JSON object)</label>
@@ -104,6 +104,8 @@ export class MetadataCard {
   protected readonly keys = computed(() => Object.keys(editableMetadata(this.page.character().metadata)));
   protected readonly open = signal(false);
   protected readonly draft = signal('');
+  /** The text the dialog opened on. */
+  protected readonly opened = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
   private openedKeys: string[] = [];
@@ -120,7 +122,8 @@ export class MetadataCard {
     }
     const current = editableMetadata(source);
     this.openedKeys = Object.keys(current);
-    this.draft.set(this.openedKeys.length === 0 ? '{\n  \n}' : JSON.stringify(current, null, 2));
+    this.opened.set(this.openedKeys.length === 0 ? '{\n  \n}' : JSON.stringify(current, null, 2));
+    this.draft.set(this.opened());
     this.error.set(null);
     this.open.set(true);
   }
@@ -128,10 +131,6 @@ export class MetadataCard {
   protected edit(text: string): void {
     this.draft.set(text);
     this.error.set(null);
-  }
-
-  protected close(): void {
-    if (!this.saving()) this.open.set(false);
   }
 
   protected async save(): Promise<void> {

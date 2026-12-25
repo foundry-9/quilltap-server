@@ -4,6 +4,7 @@
 
 import { createLLMProvider } from '@/lib/llm'
 import { computeHardInputLimit } from '@/lib/llm/model-context-data'
+import { ensureOllamaWindow } from '@/lib/llm/ollama-window'
 import { estimateInputTokens, resolveLearnedContextWindow } from '@/lib/llm/output-ceiling'
 import { recordWindowSkip } from '@/lib/llm/window-skips'
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom'
@@ -476,7 +477,14 @@ async function sendToProvider(
   // one the provider's live catalog gives for the model (#772). A table's
   // guess is never grounds to refuse background work.
   let contextWindow = selection.contextWindow
-  let windowSource: 'profile' | 'live-catalog' = 'profile'
+  let windowSource: 'profile' | 'ollama-server' | 'live-catalog' = 'profile'
+  // An Ollama server is asked what it loads the model with, as the provider
+  // door is about to ask: this process may be the job child, which begins with
+  // nothing learned.
+  if (!contextWindow && selection.provider === 'OLLAMA') {
+    contextWindow = (await ensureOllamaWindow(selection.baseUrl, selection.modelName))?.window
+    if (contextWindow) windowSource = 'ollama-server'
+  }
   if (!contextWindow) {
     const learned = await resolveLearnedContextWindow(selection.provider, selection.modelName, apiKey, selection.baseUrl)
     if (learned) {

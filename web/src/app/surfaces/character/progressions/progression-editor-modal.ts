@@ -22,6 +22,7 @@ import {
   type TimeIncrement,
 } from '@/lib/progressions/schema';
 
+import { jsonEqual } from '../../../data/draft';
 import { Icon } from '../../../ui/icon';
 import { Modal, ModalTitle } from '../../../ui/modal';
 import { everySecond } from './every-second';
@@ -52,12 +53,11 @@ const DURATIONS: ReadonlyArray<{ count: number; unit: TimeIncrement }> = [
   host: { class: 'contents' },
   template: `
     @let form = this.form();
-    <!-- A half-written progression is not lost to a stray click on the backdrop. -->
     <qt-modal
+      #modal
       [headerless]="true"
       [busy]="saving()"
-      [dirty]="false"
-      [closeOnClickOutside]="false"
+      [dirty]="dirty()"
       maxWidth="2xl"
       dialogClass="w-full"
       bodyClass="flex-1 overflow-y-auto p-6 space-y-4"
@@ -65,7 +65,7 @@ const DURATIONS: ReadonlyArray<{ count: number; unit: TimeIncrement }> = [
     >
       <div class="flex items-start justify-between">
         <qt-modal-title titleClass="qt-heading-4">{{ heading() }}</qt-modal-title>
-        <button type="button" class="qt-button-icon qt-button-ghost" aria-label="Close" (click)="closed.emit()">
+        <button type="button" class="qt-button-icon qt-button-ghost" aria-label="Close" [disabled]="saving()" (click)="modal.requestClose()">
           <qt-icon name="close" class="w-4 h-4" />
         </button>
       </div>
@@ -323,6 +323,8 @@ export class ProgressionEditorModal implements OnInit {
     'Empty — the default wording is used (see the preview below). For example: {{description}} You are {{elapsedWhole}} along.';
 
   protected readonly form = signal<ProgressionForm>(initialForm(null));
+  private readonly opening = signal<ProgressionForm>(this.form());
+  protected readonly dirty = computed(() => !jsonEqual(this.form(), this.opening()));
   private readonly idTouched = signal(false);
   protected readonly error = signal<string | null>(null);
   private readonly now = everySecond();
@@ -359,7 +361,8 @@ export class ProgressionEditorModal implements OnInit {
   });
 
   ngOnInit(): void {
-    this.form.set(initialForm(this.editing()));
+    this.opening.set(initialForm(this.editing()));
+    this.form.set(this.opening());
   }
 
   protected set(patch: Partial<ProgressionForm>): void {

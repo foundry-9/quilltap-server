@@ -10,7 +10,8 @@ import type { MarkdownFieldBinding } from '../field-bindings';
 
 /**
  * A labelled prose field: the hint above, the editor below, the hint's example
- * as the empty editor's placeholder, and an outline when a save failed. The
+ * as the empty editor's placeholder, and an outline when a save failed or
+ * the text cannot be saved as it stands (with the reason below it). The
  * editor is the view: a filled field reads as prose, an empty one invites.
  *
  * Focus is watched on the whole frame: the binding's `focus` when it enters,
@@ -25,7 +26,7 @@ import type { MarkdownFieldBinding } from '../field-bindings';
     <!-- Watches the focus of what is inside it; it is no control itself. -->
     <div #frame class="space-y-1" (focusin)="binding().focus?.()" (focusout)="onFocusOut($event)">
       <div><qt-prompt-field-label [hint]="hint()" /></div>
-      <div [class]="failed() ? 'rounded-lg border-2 qt-border-destructive' : ''" [attr.data-save-failed]="failed() ? 'true' : null">
+      <div [class]="failed() || error() ? 'rounded-lg border-2 qt-border-destructive' : ''" [attr.data-save-failed]="failed() ? 'true' : null">
         <qt-markdown-field
           [value]="given()"
           [ariaLabel]="hint().label"
@@ -36,7 +37,9 @@ import type { MarkdownFieldBinding } from '../field-bindings';
           (changed)="onChanged($event)"
         />
       </div>
-      @if (failed()) {
+      @if (error(); as reason) {
+        <p class="qt-text-small qt-text-destructive" role="alert">{{ reason }}</p>
+      } @else if (failed()) {
         <p class="qt-text-small qt-text-destructive" role="alert">This field could not be saved. Your words are still here; the header will retry.</p>
       }
     </div>
@@ -65,6 +68,7 @@ export class CharacterMarkdownField {
     computation: ({ value, hold, epoch }, previous) => (previous && hold && previous.source.epoch === epoch ? previous.value : value),
   });
   protected readonly failed = computed(() => this.binding().failed?.() ?? false);
+  protected readonly error = computed(() => this.binding().error?.() ?? null);
   protected readonly hintPlaceholder = computed(() => placeholderFromHint(this.hint()));
 
   protected onChanged(markdown: string): void {

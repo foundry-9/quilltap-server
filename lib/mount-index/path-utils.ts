@@ -123,6 +123,21 @@ export function textDocumentTypeOf(relativePath: string, bytes: Buffer): NativeT
 }
 
 /**
+ * Whether a link is a standalone SVG its store keeps as a text document
+ * (#768). It is still a picture: a reader that shows pictures looks for a blob
+ * and, where there is none, asks this. Its type is `storedMimeTypeOf`, its
+ * bytes `readStoredFileBytes`, and the store's blob URL serves it. False for
+ * a file on disk, which has no copy in the database to serve.
+ */
+export function isStoredSvgDocument(link: {
+  relativePath: string;
+  fileType: ContentFileType;
+  source: 'filesystem' | 'database';
+}): boolean {
+  return link.source === 'database' && isTextDocumentFileType(link.fileType) && isSvgFilePath(link.relativePath);
+}
+
+/**
  * Whether a text-named file whose bytes cannot be a document has no blob to
  * fall back to. Every text kind but SVG: a standalone `.svg` that is too large
  * or not UTF-8 is an ordinary blob (an image), while a `.md` that is not UTF-8

@@ -1,6 +1,9 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
+import { QueryClient } from '@tanstack/angular-query';
+
+import { queryKeys } from '@/lib/query/keys';
 
 import { DataFeedback } from '../../data/feedback';
 import { clearBody, mount, settle } from '../../testing/dom';
@@ -88,6 +91,21 @@ describe('qt-salon-list-view', () => {
   it('says the list could not be read', async () => {
     const { element } = await open({ 'GET /api/v1/chats': () => new Response(null, { status: 500 }) });
     expect(element.querySelector('.qt-text-destructive')?.textContent).toMatch(/^Error: /);
+  });
+
+  it('keeps the list, and the import dialog over it, when it cannot be refreshed', async () => {
+    let down = false;
+    const { element, refresh } = await open({ 'GET /api/v1/chats': () => (down ? new Response(null, { status: 503 }) : { chats: [chat('c1', 'The lamp room')] }) });
+    [...element.querySelectorAll('button')].find((b) => b.textContent!.trim() === 'Import SillyTavern Chat')!.click();
+    await refresh();
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    down = true;
+    await TestBed.inject(QueryClient).invalidateQueries({ queryKey: queryKeys.chats.lists });
+    await vi.waitFor(() => expect(messages()).toEqual(['The list of chats could not be refreshed just now; what you see is the last copy in hand.']));
+    await refresh();
+    expect(titles(element)).toEqual(['The lamp room']);
+    expect(document.querySelector('[role="dialog"]')).toBe(dialog);
   });
 
   it('hints at rooms the visibility default hides, and lists them when it does not', async () => {

@@ -6,6 +6,7 @@
  * PATCH  /api/v1/brahma-console/[id]?action=set-model    - Switch model (same chat continues)
  * PATCH  /api/v1/brahma-console/[id]?action=set-context  - Replace a Writing Assistant conversation's context
  * POST   /api/v1/brahma-console/[id]?action=save-output  - Save a Writing Assistant output to a store
+ * POST   /api/v1/brahma-console/[id]?action=stop-turn    - Stop the reply being written, keeping what streamed
  * DELETE /api/v1/brahma-console/[id]                     - Delete (with its attachments under Brahma/)
  *
  * No update-context action: the Brahma Console is not page-aware. The mode
@@ -17,6 +18,8 @@ import { createContextParamsHandler, type RequestContext } from '@/lib/api/middl
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { ChatMetadata } from '@/lib/schemas/types';
+import { isRunOpen } from '@/lib/chat/turn-control';
+import { handleStopConversation } from '@/lib/api/stop-conversation';
 import { badRequest, conflict, errorResponse, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { resolveConsoleContext, dedupeContextRefs } from '@/lib/brahma-console/writing-context';
@@ -66,6 +69,8 @@ async function handleGet(
       // resolves names itself.
       context: writing ? await resolveConsoleContext(repos, chat.consoleContext) : null,
       contextRefs: writing ? (chat.consoleContext ?? []) : null,
+      // A reply is being written now, on whatever page's stream.
+      runOpen: isRunOpen(chat.id),
       messageCount: messages.length,
       createdAt: chat.createdAt,
       updatedAt: chat.updatedAt,
@@ -289,6 +294,13 @@ async function handleSaveOutput(
   });
 }
 
+/** Stop the reply being written. What had streamed is kept as the reply. */
+async function handleStop(context: RequestContext, id: string): Promise<ApiResponse> {
+  const result = await verifyBrahmaChat(id, context);
+  if (result instanceof Response) return result;
+  return handleStopConversation(id, 'brahma-console');
+}
+
 async function handleDelete(
   _req: Request,
   context: RequestContext,
@@ -343,7 +355,10 @@ export const PATCH = createContextParamsHandler<{ id: string }>(
 
 export const POST = createContextParamsHandler<{ id: string }>(
   async (req, context, { id }) =>
-    dispatchAction(req, API['/api/v1/brahma-console/[id]'].POST, { 'save-output': () => handleSaveOutput(req, context, id) })
+    dispatchAction(req, API['/api/v1/brahma-console/[id]'].POST, {
+      'save-output': () => handleSaveOutput(req, context, id),
+      'stop-turn': () => handleStop(context, id),
+    })
 );
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.

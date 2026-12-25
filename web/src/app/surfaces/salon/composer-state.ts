@@ -65,6 +65,13 @@ export class ComposerState {
 
   readonly attachedFiles = signal<AttachedFile[]>([]);
   readonly pendingToolResults = signal<PendingToolResult[]>([]);
+  /**
+   * The next line is posted as established fact (Deus Ex Machina). It goes with
+   * the words: {@link clear} stands it down as they leave, and {@link restore}
+   * arms it again for a fact that comes back. Never kept with the draft: a
+   * reload stands it down.
+   */
+  readonly factArmed = signal(false);
   readonly uploading = signal(false);
   /** A file the server will not take without being told what to do with the one it has. */
   readonly conflict = signal<FileConflict | null>(null);
@@ -190,16 +197,18 @@ export class ComposerState {
     this.saveDraft('');
     this.attachedFiles.set([]);
     this.pendingToolResults.set([]);
+    this.factArmed.set(false);
   }
 
   /**
    * Put back what a failed send never saved. Words already in the composer
    * stay, below the ones that come back. Says whether anything went back.
    */
-  restore({ text, attachedFiles, pendingToolResults }: Partial<Submission>): boolean {
+  restore({ text, attachedFiles, pendingToolResults, establishedFact }: Partial<Submission>): boolean {
     let restored = false;
     if (text?.trim()) {
       this.returnText(text);
+      if (establishedFact) this.factArmed.set(true);
       restored = true;
     }
     if (attachedFiles?.length) {

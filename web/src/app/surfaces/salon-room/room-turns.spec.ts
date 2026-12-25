@@ -104,6 +104,24 @@ describe('RoomTurns', () => {
     expect(server.asked('POST', '/api/v1/chats/chat-1?action=turn-queue')[0].body).toEqual({ participantId: 'seat-percival' });
   });
 
+  it('shows who is queued as the chat holds it, from the first reading', async () => {
+    const { session, until } = await open({}, { turnQueue: '["seat-percival","seat-gone","seat-ada"]' });
+    await until(() => expect(session.turnState().queue).toEqual(['seat-percival', 'seat-ada']));
+  });
+
+  it('keeps the queue on show as the transcript changes, and lets a character go as it speaks', async () => {
+    const { turns, session, server, until, realtime } = await open({ [QUEUE]: answer({ nextSpeakerId: 'seat-percival' }, { queue: ['seat-percival'] }) });
+    await turns.queue('seat-percival');
+    server.chat = { ...server.chat, messages: [...server.chat.messages, message('m-2', 'USER', 'One moment.')] } as never;
+    realtime.hint('chats');
+    await until(() => expect(session.messages()).toHaveLength(2));
+    expect(session.turnState().queue).toEqual(['seat-percival']);
+
+    server.chat = { ...server.chat, turnQueue: '[]', messages: [...server.chat.messages, message('m-3', 'ASSISTANT', 'At last.')] } as never;
+    await session.data.fetchChat();
+    await until(() => expect(session.turnState().queue).toEqual([]));
+  });
+
   it('puts only the queue back when it is refused, whatever the turn did meanwhile', async () => {
     const { turns, session, toasts } = await open({ [QUEUE]: () => jsonResponse({ error: 'no' }, 500) });
     const asked = turns.queue('seat-percival');

@@ -195,6 +195,10 @@ The character used `expected_mtime` and the file changed after it read it, perha
 
 If the character really does mean to replace the file with much shorter text, it can call `doc_write_file` again with `allow_shrink: true`. New files, small edits and modest cuts are not affected.
 
+### A tool says the file is not saved as UTF-8 text
+
+UTF-8 is the usual way of saving text with accents and symbols. A file saved in an older encoding, such as Windows-1252 or Latin-1, can be read (some characters appear as `�`), but no tool will change it or copy it, because saving it would damage the characters that could not be read. Document Mode opens such a file in a read-only viewer. Open the file in the program it came from, save it as UTF-8, and try again.
+
 ### A tool says the store is being converted
 
 While a store is being converted between a folder and the database, Quilltap refuses every write to it, so the copy it is making cannot miss a change. The tool reports the refusal and writes nothing. Wait for the conversion to finish, then ask the character to try again. See [The Scriptorium: Document Stores](mount-points.md).

@@ -33,7 +33,7 @@ let nextImportDialogId = 0;
             name="file"
             accept=".png,.json,.charx"
             required
-            class="block w-full qt-text-small file:mr-4 file:rounded-md file:border-0 file:qt-bg-primary/20 file:px-4 file:py-2 file:font-semibold file:text-primary hover:file:qt-bg-primary/30"
+            class="block w-full qt-text-small file:mr-4 file:rounded-md file:border-0 file:qt-bg-primary/20 file:px-4 file:py-2 file:font-semibold file:qt-text-brand hover:file:qt-bg-primary/30"
           />
         </div>
         <div class="flex gap-2 justify-end">

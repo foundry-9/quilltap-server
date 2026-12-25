@@ -21,8 +21,9 @@ const NO_CONFIG: Record<string, unknown> = {};
 const NO_FIELDS: ConfigField[] = [];
 
 /**
- * A plugin's settings, a form drawn from the schema in its manifest. The caller
- * mounts it per opening.
+ * A plugin's settings, a form drawn from the schema in its manifest. A field the
+ * schema marks as secret, or as a password, is masked until its Show is pressed.
+ * The caller mounts it per opening.
  */
 @Component({
   selector: 'qt-plugin-config-modal',
@@ -34,7 +35,7 @@ const NO_FIELDS: ConfigField[] = [];
       @if (query.isLoading()) {
         <div class="qt-loading-state">
           <div class="flex items-center gap-3">
-            <div class="h-5 w-5 animate-spin rounded-full border-2 qt-border-primary border-r-transparent"></div>
+            <div class="qt-spinner"></div>
             <span class="qt-text-small">Loading configuration...</span>
           </div>
         </div>
@@ -50,11 +51,27 @@ const NO_FIELDS: ConfigField[] = [];
             @let field = row.field;
             <div class="space-y-1">
               @if (field.type !== 'boolean') {
-                <label [attr.for]="field.key" class="block qt-text-label">
-                  {{ field.label }}@if (field.required) {<span class="qt-text-destructive ml-1">*</span>}
-                </label>
+                <div class="flex items-center justify-between gap-2">
+                  <label [attr.for]="field.key" class="block qt-text-label">
+                    {{ field.label }}@if (field.required) {<span class="qt-text-destructive ml-1">*</span>}
+                  </label>
+                  @if (row.secret) {
+                    <button
+                      type="button"
+                      class="qt-button qt-button-ghost qt-button-sm"
+                      [attr.aria-label]="(row.masked ? 'Show ' : 'Hide ') + field.label"
+                      (click)="reveal(field.key, row.masked)"
+                    >
+                      {{ row.masked ? 'Show' : 'Hide' }}
+                    </button>
+                  }
+                </div>
               }
-              @switch (field.type) {
+              @switch (row.masked && !row.oneLine ? 'sealed' : field.type) {
+                @case ('sealed') {
+                  <!-- Only a one-line box can mask what is typed in it, so this one is shown before it is edited. -->
+                  <input type="password" class="qt-input w-full" [id]="field.key" value="masked" readonly autocomplete="off" />
+                }
                 @case ('textarea') {
                   <textarea
                     #area
@@ -103,7 +120,8 @@ const NO_FIELDS: ConfigField[] = [];
                   <input
                     #box
                     class="qt-input w-full"
-                    [type]="field.type"
+                    [type]="row.masked ? 'password' : field.type === 'password' ? 'text' : field.type"
+                    [attr.autocomplete]="row.secret ? 'off' : null"
                     [id]="field.key"
                     [attr.placeholder]="field.description ?? null"
                     [value]="row.text"
@@ -160,25 +178,40 @@ export class PluginConfigModal {
   protected readonly draft = draftOf<Record<string, unknown>>(() => this.query.data()?.config ?? NO_CONFIG);
   protected readonly error = signal<string | null>(null);
 
-  protected readonly fields = computed(() =>
-    (this.query.data()?.configSchema ?? NO_FIELDS).map((field) => {
+  /** The secret fields whose Show or Hide was pressed, and which it was. */
+  private readonly revealed = signal<Record<string, boolean>>({});
+
+  protected readonly fields = computed(() => {
+    const stored = this.query.data()?.config ?? NO_CONFIG;
+    return (this.query.data()?.configSchema ?? NO_FIELDS).map((field) => {
       const value = this.draft.value()[field.key];
+      const secret = field.type !== 'boolean' && (field.secret === true || field.type === 'password');
+      const oneLine = !['textarea', 'number', 'select'].includes(field.type);
+      // A box that cannot mask typing opens unmasked when there is nothing stored to hide.
+      const nothingToHide = !oneLine && !stored[field.key];
       // A text box shows only what is stored; the others start at the schema's default.
       const shown = field.type === 'number' || field.type === 'select' ? (value ?? field.default ?? '') : value || '';
       return {
         field,
+        secret,
+        oneLine,
+        masked: secret && !(this.revealed()[field.key] ?? nothingToHide),
         text: String(shown),
         checked: Boolean(value ?? field.default),
         options: (field.options ?? []).map((option) => ({ label: option.label, value: String(option.value) })),
       };
-    }),
-  );
+    });
+  });
 
   constructor() {
     effect(() => {
       const error = this.query.error();
       if (error) this.error.set(apiErrorMessage(error, 'Failed to load configuration'));
     });
+  }
+
+  protected reveal(key: string, shown: boolean): void {
+    this.revealed.update((revealed) => ({ ...revealed, [key]: shown }));
   }
 
   protected set(key: string, value: unknown): void {

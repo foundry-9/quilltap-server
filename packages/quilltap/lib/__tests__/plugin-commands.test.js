@@ -402,6 +402,14 @@ describe('plugins link and unlink, into a temp instance', () => {
     expect(r.json.data.alreadyLinked).toBe(true);
   });
 
+  it('--dry-run without --force is the preview: no link, nothing made in the instance', async () => {
+    const r = await cli(['plugins', 'link', fixture('good-tool'), '--dry-run', '--data-dir', root, '--json']);
+    expect(r.code).toBe(0);
+    expect(r.json.data).toMatchObject({ dryRun: true, link: toolLink(), alreadyLinked: false, replaces: null });
+    expect(r.json.data.reload).toBeUndefined();
+    expect(fs.existsSync(path.join(root, 'plugins'))).toBe(false);
+  });
+
   it('an invalid plugin is not linked (exit 8) and nothing is made in the instance', async () => {
     const r = await cli(['plugins', 'link', fixture('scoring-479'), '--data-dir', root, '--json']);
     expect(r.code).toBe(8);
@@ -525,6 +533,13 @@ describe('plugins link and unlink, into a temp instance', () => {
         plugin: { name: 'qtap-plugin-kit-tool', source: 'linked', enabled: true },
         errors: [],
       });
+    });
+
+    it('link --dry-run makes no link and asks for no reload', async () => {
+      const r = await cli(['plugins', 'link', fixture('good-tool'), '--dry-run', '--data-dir', root, '--json']);
+      expect(r.code).toBe(0);
+      expect(requests).toEqual([]);
+      expect(fs.existsSync(devDir)).toBe(false);
     });
 
     it('a load error the server reports is a warning', async () => {

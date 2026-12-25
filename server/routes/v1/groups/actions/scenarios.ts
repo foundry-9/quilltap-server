@@ -45,7 +45,8 @@ export async function handleGroupScenarios(req: Request, { repos }: RequestConte
     // for group membership or scenario metadata.
     const characterIds: string[] = [];
     for (const id of requestedIds) {
-      const character = await repos.characters.findById(id);
+      // The row is enough: an unreadable vault must not fail the whole list.
+      const character = await repos.characters.findByIdRaw(id);
       if (character) characterIds.push(id);
     }
     if (characterIds.length === 0) {

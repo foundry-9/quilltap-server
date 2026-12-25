@@ -8,7 +8,8 @@ import {
   routedFetch,
   type RouteAnswer,
 } from '../testing/query-harness';
-import { SESSION_REFETCH_MS, SESSION_RETRY_MS, SessionService } from './session.service';
+import { ToastService } from '../ui/toast.service';
+import { NOT_ANSWERING, SESSION_REFETCH_MS, SESSION_RETRY_MS, SessionService } from './session.service';
 
 const UNLOCK = 'GET /api/v1/system/unlock';
 const SESSION = 'GET /api/v1/session';
@@ -138,16 +139,70 @@ describe('SessionService', () => {
     });
   }
 
-  it('drops a live session when a later read is answered 503', async () => {
+  it.each([500, 502, 503, 504])('keeps a live session through a %i, says so once, and retries every five seconds', async (status) => {
+    let answer: RouteAnswer = ANSWER;
+    const { session, asked } = start({ [UNLOCK]: READY, [SESSION]: () => answer });
+    const toasts = TestBed.inject(ToastService);
+    const said = () => toasts.toasts().map((toast) => toast.message);
+    await advance(0);
+    const live = session.data();
+
+    answer = jsonResponse({ error: 'Restarting' }, status);
+    await advance(SESSION_REFETCH_MS);
+    expect(session.status()).toBe('authenticated');
+    expect(session.data()).toBe(live);
+    expect(session.locked()).toBe(false);
+    expect(said()).toEqual([NOT_ANSWERING]);
+    expect(asked()).toBe(2);
+
+    // Closed by hand, it stays closed for as long as the server is away.
+    toasts.dismiss(toasts.toasts()[0].id);
+    await advance(SESSION_RETRY_MS);
+    expect(asked()).toBe(3);
+    expect(said()).toEqual([]);
+    expect(session.status()).toBe('authenticated');
+  });
+
+  it('takes the notice down when the server answers again, and gives it for the next outage', async () => {
+    let answer: RouteAnswer = ANSWER;
+    const { asked } = start({ [UNLOCK]: READY, [SESSION]: () => answer });
+    const said = () => TestBed.inject(ToastService).toasts().map((toast) => toast.message);
+    await advance(0);
+    for (const outage of [1, 2]) {
+      answer = jsonResponse({}, 502);
+      await advance(SESSION_REFETCH_MS);
+      expect(said(), `outage ${outage}`).toEqual([NOT_ANSWERING]);
+      answer = ANSWER;
+      await advance(SESSION_RETRY_MS);
+      expect(said()).toEqual([]);
+    }
+    const settled = asked();
+    await advance(SESSION_RETRY_MS * 3);
+    expect(asked()).toBe(settled);
+  });
+
+  it('says nothing of a 5xx before there is a session: the start-up screen is up', async () => {
+    start({ [UNLOCK]: READY, [SESSION]: jsonResponse({}, 503) });
+    await advance(SESSION_RETRY_MS);
+    expect(TestBed.inject(ToastService).toasts()).toEqual([]);
+  });
+
+  it('drops a live session on a 423, and says the instance is locked', async () => {
     let answer: RouteAnswer = ANSWER;
     const { session } = start({ [UNLOCK]: READY, [SESSION]: () => answer });
     await advance(0);
-    expect(session.status()).toBe('authenticated');
+    expect(session.locked()).toBe(false);
 
-    answer = jsonResponse({ error: 'Restarting' }, 503);
+    answer = jsonResponse({ error: 'Locked' }, 423);
     await advance(SESSION_REFETCH_MS);
     expect(session.status()).toBe('loading');
     expect(session.data()).toBeNull();
+    expect(session.locked()).toBe(true);
+
+    answer = ANSWER;
+    await advance(SESSION_RETRY_MS);
+    expect(session.status()).toBe('authenticated');
+    expect(session.locked()).toBe(false);
   });
 
   it('keeps a live session through a 4xx, and does not ask faster for it (#683)', async () => {

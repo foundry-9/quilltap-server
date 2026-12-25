@@ -57,12 +57,12 @@ interface RngResponse {
   }
 }
 
-async function postRng(chatId: string, args: RngRequestArgs, preview: boolean) {
+async function postRng(chatId: string, args: RngRequestArgs) {
   try {
     return await apiFetch<RngResponse>(`/api/v1/chats/${chatId}?action=rng`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: args.type, rolls: args.rolls, preview }),
+      body: JSON.stringify({ type: args.type, rolls: args.rolls, preview: true }),
     })
   } catch (err) {
     // A refusal's reason: `message` before `error`, as the dice have always read it.
@@ -80,7 +80,7 @@ export async function requestRngPendingResult(
   chatId: string,
   args: RngRequestArgs,
 ): Promise<RngPendingResult> {
-  const data = await postRng(chatId, args, true)
+  const data = await postRng(chatId, args)
   if (!data.preview || !data.result) {
     throw new Error('RNG did not return a preview')
   }
@@ -94,13 +94,4 @@ export async function requestRngPendingResult(
     arguments: data.result.arguments,
     success: true,
   }
-}
-
-/** Legacy mode: the server posts the roll as a message itself. */
-export async function requestRngDirect(
-  chatId: string,
-  args: RngRequestArgs,
-): Promise<{ formattedText: string }> {
-  const data = await postRng(chatId, args, false)
-  return data.result as { formattedText: string }
 }

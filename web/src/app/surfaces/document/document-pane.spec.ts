@@ -212,6 +212,22 @@ describe('a Markdown document', () => {
     expect(pane.host.edits.at(-1)).toMatchObject({ content: 'one, amended\ntwo', version: 2 });
   });
 
+  it('renamed to plain text, edited there and renamed back, shows and keeps the new text', async () => {
+    const pane = await draw('a.md', 'Old text.\n');
+    const rename = async (filePath: string) => {
+      pane.host.document.update((document) => ({ ...document, filePath, displayTitle: filePath }));
+      await pane.fixture.whenStable();
+    };
+    await rename('a.txt');
+    typeInto(pane.area()!, 'Old text.\n\nA new paragraph.\n');
+    await pane.fixture.whenStable();
+    await rename('a.md');
+    expect(pane.element.querySelector('[contenteditable]')!.textContent).toContain('A new paragraph.');
+    append(pane.editor(), 'One more.');
+    await pane.fixture.whenStable();
+    expect(pane.host.edits.at(-1)!.content).toBe('Old text.\n\nA new paragraph.\n\nOne more.');
+  });
+
   it('takes an edit of the source as typed, and shows it when the source is left', async () => {
     const pane = await draw('a.md', AWKWARD);
     await pane.press('Edit markdown source');

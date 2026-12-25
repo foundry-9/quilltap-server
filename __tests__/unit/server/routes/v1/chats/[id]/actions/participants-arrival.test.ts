@@ -30,6 +30,8 @@ jest.mock('@/lib/chat/opening/arrival', () => ({
   seatArrival: (...args: unknown[]) => seatArrival(...args),
 }))
 
+import { postHostJoinScenarioAnnouncement } from '@/lib/services/host-notifications/writer'
+
 const { handleAddParticipantAction } = require('@/server/routes/v1/chats/[id]/actions/participants')
 
 const chatId = '33333333-3333-4333-8333-333333333333'
@@ -86,6 +88,24 @@ describe('add-participant → the one arrival', () => {
     expect(seatArrival).toHaveBeenCalledWith(repos, chatId,
       expect.objectContaining({ characterId: charB, redress: false }),
       expect.objectContaining({ source: 'participant-added' }))
+  })
+
+  it.each([true, false])('asks a returning seat again about the history (now %s), and tells it how it came back either way', async (hasHistoryAccess) => {
+    const removed = { id: partB, type: 'CHARACTER', characterId: charB, controlledBy: 'llm', status: 'removed', hasHistoryAccess: !hasHistoryAccess }
+    const chat = { ...baseChat, participants: [...baseChat.participants, removed] }
+    const updateParticipant = jest.fn(async (_c: string, _p: string, patch: object) => ({ ...chat, participants: [chat.participants[0], { ...removed, ...patch }] }))
+    const order: string[] = []
+    seatArrival.mockImplementation(async () => { order.push('arrival') })
+    jest.mocked(postHostJoinScenarioAnnouncement).mockImplementation(async () => { order.push('note'); return null })
+
+    const res = await handleAddParticipantAction(
+      makeRequest({ type: 'CHARACTER', characterId: charB, hasHistoryAccess, joinScenario: 'In from the rain.' }),
+      chatId, chat, { user: { id: userId }, repos: makeRepos({ updateParticipant }) },
+    )
+    expect((await res.json()).participant).toMatchObject({ status: 'active', hasHistoryAccess, joinScenario: 'In from the rain.' })
+    expect(postHostJoinScenarioAnnouncement).toHaveBeenCalledWith({ chatId, characterName: 'Echo', targetParticipantId: partB, joinScenario: 'In from the rain.' })
+    // The note comes after the welcome, which is where the seat's history begins.
+    expect(order).toEqual(['arrival', 'note'])
   })
 
   it('narrates a watched join as a Green Room stream', async () => {

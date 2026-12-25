@@ -74,7 +74,7 @@ interface ProfileRow {
     <qt-modal
       title="The Host sets the scene"
       maxWidth="2xl"
-      [dirty]="false"
+      [dirty]="dirty()"
       [closeOnClickOutside]="false"
       [closeOnEscape]="!running() && !saving()"
       (closed)="close()"
@@ -295,7 +295,7 @@ interface ProfileRow {
         [cast]="cast()"
         [targets]="saveTargets()"
         [defaultTarget]="defaultSaveTarget()"
-        (saved)="saved.emit($event)"
+        (saved)="filed($event)"
         (closed)="saving.set(false)"
       />
     }
@@ -381,6 +381,14 @@ export class ScenarioBuilderDialog implements OnInit {
   protected readonly canRevise = computed(() => this.revision().trim().length > 0 && this.profileId() !== '');
   protected readonly saveName = computed(() => defaultSceneName(this.location(), this.time()));
 
+  /** The scene as it was last filed: what is filed is not lost by closing. */
+  private readonly filedScene = signal<string | null>(null);
+  protected readonly dirty = computed(() => {
+    const scene = this.draft();
+    const words = scene === null ? [this.location(), this.time(), this.details()] : [scene === this.filedScene() ? '' : scene, this.revision()];
+    return words.some((one) => one.trim() !== '');
+  });
+
   ngOnInit(): void {
     // Anything that brings stores of its own (a cast, a project, a group) suggests an invented world.
     if (this.cast().length > 0 || this.projectId() || this.groupIds().length > 0) this.mode.set('in-world');
@@ -418,6 +426,11 @@ export class ScenarioBuilderDialog implements OnInit {
 
   protected openSave(): void {
     this.saving.set(true);
+  }
+
+  protected filed(target: SavedScenarioTarget): void {
+    this.filedScene.set(this.draft());
+    this.saved.emit(target);
   }
 
   protected use(): void {

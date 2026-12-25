@@ -85,7 +85,7 @@ import { Modal, ModalTitle } from '../../ui/modal';
               <label class="flex items-center gap-3 cursor-pointer">
                 <input
                   type="checkbox"
-                  class="w-4 h-4 rounded qt-border-default qt-text-destructive focus:ring-destructive"
+                  class="w-4 h-4 rounded qt-border-default qt-text-destructive"
                   [checked]="chatsTicked()"
                   (change)="chatsTicked.set($any($event.target).checked)"
                 />
@@ -97,7 +97,7 @@ import { Modal, ModalTitle } from '../../ui/modal';
               <label class="flex items-center gap-3 cursor-pointer">
                 <input
                   type="checkbox"
-                  class="w-4 h-4 rounded qt-border-default qt-text-destructive focus:ring-destructive"
+                  class="w-4 h-4 rounded qt-border-default qt-text-destructive"
                   [checked]="imagesTicked()"
                   (change)="imagesTicked.set($any($event.target).checked)"
                 />

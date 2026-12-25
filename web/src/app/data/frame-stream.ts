@@ -55,11 +55,13 @@ export function readFrameStream(
  * status and the parsed error body, exactly as `apiFetch` does, so it is
  * worded by `apiErrorMessage(err, fallback)` like any other failure. An
  * aborted request rejects with the fetch's `AbortError`; pass `init.signal`.
+ * `onOpen` is heard once the server has taken the request.
  */
 export async function requestFrameStream(
   url: string,
   init: RequestInit,
   onFrame: (frame: StreamFrame) => boolean | void,
+  onOpen?: () => void,
 ): Promise<'ended' | 'stopped'> {
   const res = await fetch(url, init);
   if (!res.ok) {
@@ -71,5 +73,6 @@ export async function requestFrameStream(
     }
     throw new ApiFetchError(`Request to ${url} failed: ${res.status} ${res.statusText}`, res.status, info);
   }
+  onOpen?.();
   return readFrameStream(res, onFrame);
 }

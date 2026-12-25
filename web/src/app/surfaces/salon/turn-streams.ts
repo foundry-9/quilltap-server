@@ -1,4 +1,4 @@
-import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 
 import { errorSentence } from '@/lib/api/contract/errors';
 import { notifyQueueChange } from '@/lib/background-jobs/queue-status';
@@ -23,10 +23,13 @@ import {
 import type { AttachedFile, Message, PendingToolResult } from '@/lib/ui/salon/types';
 
 import { doneLeavesNoReply, parseFrame } from '../../data/frame-stream';
-import { postOpening, postStorytellerRun, postTurn, requestRaiseHand, requestStopTurn } from '../../data/salon-turn';
+import { postOpening, postStorytellerRun, postTurn, requestRaiseHand } from '../../data/salon-turn';
+import { RealtimeService } from '../../data/realtime.service';
+import { RUN_POLL_MS, RunStop, SALON_API, requestStopTurn, type StopAnswer } from '../../data/stop-turn';
 import { ToastService } from '../../ui/toast.service';
 import { SalonChatData } from './chat-data';
 import { LiveTools } from './live-tools';
+import { Regeneration } from './regeneration';
 import { frameBuffer } from './streaming-buffers';
 
 /** The four kinds of turn stream the Salon opens, each a request over the one {@link TurnStreams.run}. */
@@ -86,8 +89,9 @@ interface RunOptions {
 const STILL_SPEAKING = 'One moment — the room is still speaking.';
 const STILL_SPEAKING_KEEP_TEXT = 'One moment — the room is still speaking. Your remark waits in the composer.';
 
-/** How long a stopped stream has to drain its closing frames before it is let go. */
+/** How long a stopped stream has to drain its closing frames, or a stopped message to reach the server, before it is let go. */
 const STOP_DRAIN_MS = 3000;
+
 
 /** The answer, or an error with the server's sentence (or `fallback`) when it refused. */
 async function accepted(response: Promise<Response>, fallback: string): Promise<Response> {
@@ -116,7 +120,9 @@ function errorText(err: unknown): string {
 export class TurnStreams {
   private readonly data = inject(SalonChatData);
   private readonly tools = inject(LiveTools);
+  private readonly regeneration = inject(Regeneration);
   private readonly toasts = inject(ToastService);
+  private readonly realtime = inject(RealtimeService);
   private host!: TurnStreamHost;
 
   readonly streaming = signal(false);
@@ -140,7 +146,15 @@ export class TurnStreams {
   /** A turn stream of any kind is open. */
   readonly inFlight = computed(() => this.kind() !== null);
   /** A reply is on the wire: awaited, or arriving. */
-  readonly responding = computed(() => this.streaming() || this.waitingForResponse());
+  readonly responding = computed(() => this.streaming() || this.waitingForResponse() || this.runElsewhere());
+  /**
+   * The server is writing a reply this page holds no stream of: the page was
+   * read again mid-reply, the connection dropped, or another page asked. The
+   * floor is taken, and the reply is shown when it has been saved.
+   */
+  readonly runElsewhere = computed(() => !this.inFlight() && !this.regeneration.running() && this.data.runOpen());
+  /** There is a run to stop: a reply on the wire, or a line this page is having re-rolled. */
+  readonly stoppable = computed(() => this.responding() || this.regeneration.running());
   /** The run has failed, and what the server did not save is on its way back to the composer. */
   private readonly failed = signal(false);
   /**
@@ -157,6 +171,7 @@ export class TurnStreams {
   /** The owner of the floor, so a stream abandoned by Stop cannot release the one after it. */
   private floor: symbol | null = null;
   private abort: AbortController | null = null;
+  private stopOf: RunStop | null = null;
   private drainTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
 
@@ -171,6 +186,19 @@ export class TurnStreams {
       this.destroyed = true;
       if (this.drainTimer !== null) clearTimeout(this.drainTimer);
     });
+    // A run found open has ended: whose turn it is, the pause and the lines are read whole.
+    let elsewhere = false;
+    effect(() => {
+      const now = this.runElsewhere();
+      const ended = elsewhere && !now && !untracked(this.inFlight) && !untracked(this.regeneration.running);
+      elsewhere = now;
+      if (!ended) return;
+      untracked(() => {
+        this.handStatus.update(settleHandAtStreamEnd);
+        void this.refreshAfterRun();
+      });
+    });
+    this.realtime.fallbackPoll(RUN_POLL_MS, () => void this.data.refreshTranscript(), this.runElsewhere);
   }
 
   connect(host: TurnStreamHost): void {
@@ -201,7 +229,7 @@ export class TurnStreams {
    */
   async floorFree(): Promise<boolean> {
     if (this.closing()) await new Promise<void>((settle) => this.asking.push(settle));
-    if (!this.inFlight()) return true;
+    if (!this.inFlight() && !this.runElsewhere()) return true;
     this.toasts.info(STILL_SPEAKING);
     return false;
   }
@@ -258,7 +286,7 @@ export class TurnStreams {
       const restored =
         !(lineSaved && toolsSaved) &&
         this.host.restoreToComposer({
-          ...(lineSaved ? {} : { text: submission.text, attachedFiles }),
+          ...(lineSaved ? {} : { text: submission.text, attachedFiles, establishedFact }),
           ...(toolsSaved ? {} : { pendingToolResults }),
         });
       return { restored, lineSaved };
@@ -458,36 +486,67 @@ export class TurnStreams {
   /**
    * Hard stop. The server keeps the prose that streamed as the reply, pauses a
    * room with a rotation, and closes the stream, whose own frames settle this
-   * side. When it cannot be told, the stream is let go here.
+   * side. Pressed before the server has opened the run, it is asked again as
+   * the run opens. When it cannot be told, the stream is let go here, and the
+   * reply is finished on the server.
    */
   async stop(): Promise<void> {
     if (this.stopping()) return;
     this.stopping.set(true);
     this.handStatus.set(null);
-    const multi = this.host.isMultiChar();
-    if (multi) this.host.setPauseState(true);
+    if (this.host.isMultiChar()) this.host.setPauseState(true);
 
-    let serverStopped = false;
-    try {
-      serverStopped = await this.data.changing(requestStopTurn(this.host.chatId));
-    } catch (err) {
-      console.error('[Salon] Stop request failed; abandoning the stream locally', getErrorMessage(err));
+    const { stopOf, floor } = this;
+    if (stopOf && floor) {
+      const answer = await this.stopAnswer(this.data.changing(stopOf.ask()));
+      if (answer) await this.stopAnswered(answer, floor);
+      return;
     }
-    if (!serverStopped) {
-      this.abandon();
-      await this.data.fetchChat();
-    } else {
-      // The stream being stopped now, not whichever is open when the timer fires.
-      const stopped = this.floor;
+    // A run found open has no stream here to settle, and a re-roll settles its own: the chat is read instead.
+    const asked: Promise<StopAnswer> = this.regeneration.running()
+      ? this.regeneration.stop()
+      : requestStopTurn(SALON_API, this.host.chatId).then((had) => (had ? 'stopped' : 'none'));
+    const answer = await this.stopAnswer(this.data.changing(asked));
+    await this.data.fetchChat();
+    this.stopping.set(false);
+    if (answer) this.saySettled(answer);
+  }
+
+  /** The server's answer to a Stop; `untold` when it never got the word. */
+  private async stopAnswer<T>(asked: Promise<T>): Promise<T | 'untold'> {
+    try {
+      return await asked;
+    } catch (err) {
+      console.error('[Salon] Stop request failed', getErrorMessage(err));
+      return 'untold';
+    }
+  }
+
+  /** Settle the stream a Stop was for; nothing is left to settle when it has ended meanwhile. */
+  private async stopAnswered(answer: StopAnswer | 'untold', stopped: symbol): Promise<void> {
+    if (answer === 'stopped' || answer === 'waiting') {
+      if (this.drainTimer !== null) clearTimeout(this.drainTimer);
       this.drainTimer = setTimeout(() => {
         this.drainTimer = null;
-        if (this.stopping() && stopped && this.floor === stopped) {
+        if (this.stopping() && this.floor === stopped) {
           this.abandon();
           void this.data.fetchChat();
         }
       }, STOP_DRAIN_MS);
+    } else {
+      if (this.floor === stopped) this.abandon();
+      await this.data.fetchChat();
     }
-    this.toasts.info(multi ? 'Stopped. The floor is yours, and the room is paused.' : 'Stopped. The floor is yours.');
+    this.saySettled(answer);
+  }
+
+  private saySettled(answer: StopAnswer | 'untold'): void {
+    if (answer === 'waiting') return;
+    if (answer === 'untold') {
+      this.toasts.error('Word of your Stop never reached the server. The reply will be finished there, and will appear in its place.');
+      return;
+    }
+    this.toasts.info(this.host.isMultiChar() ? 'Stopped. The floor is yours, and the room is paused.' : 'Stopped. The floor is yours.');
   }
 
   /** Soft interrupt: raise or lower the hand. The stream answers it; the reply here only says when nobody is speaking. */
@@ -515,7 +574,8 @@ export class TurnStreams {
 
   private async run(options: RunOptions): Promise<boolean> {
     const { kind, refusal, before, request, handlers, onError, onAbandoned, after } = options;
-    if (this.floor) {
+    // An opening joins the one that runs.
+    if (this.floor || (kind !== 'open' && this.runElsewhere())) {
       if (refusal) this.toasts.info(refusal);
       return false;
     }
@@ -537,8 +597,12 @@ export class TurnStreams {
 
     const controller = new AbortController();
     this.abort = controller;
+    const stopOf = new RunStop(SALON_API, this.host.chatId);
+    this.stopOf = stopOf;
     try {
       const res = await request(controller.signal);
+      // A Stop pressed before there was a run to stop is asked again now.
+      void this.stopAnswer(stopOf.opened()).then((answer) => answer && this.stopAnswered(answer, token));
       const reader = res.body?.getReader();
       if (!reader) throw new Error('No response body');
       await readTurnStreamWith(
@@ -614,6 +678,8 @@ export class TurnStreams {
           showWarning: (message) => this.toasts.warning(message),
         },
       );
+      // The stream was read to its end: the run is over, whatever a read made during it said.
+      this.data.runOpen.set(false);
       return true;
     } catch (err) {
       this.failed.set(true);
@@ -625,6 +691,7 @@ export class TurnStreams {
       return false;
     } finally {
       if (this.abort === controller) this.abort = null;
+      if (this.stopOf === stopOf) this.stopOf = null;
       // A stream abandoned by Stop leaves alone whatever has the floor since.
       if (this.floor === null || this.floor === token) await this.settle(token, after);
     }

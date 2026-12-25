@@ -7,6 +7,7 @@ import { describeRetryFailure } from '@/lib/ui/salon/concierge-retry';
 
 import { readFrameStream } from '../../data/frame-stream';
 import { postSwipe } from '../../data/salon-turn';
+import { RunStop, SALON_API, type StopAnswer } from '../../data/stop-turn';
 import { ToastService } from '../../ui/toast.service';
 import { SalonChatData } from './chat-data';
 import { frameBuffer } from './streaming-buffers';
@@ -35,6 +36,7 @@ export class Regeneration {
   /** The finished line, shown in place of the last frame drawn. */
   private readonly finished = signal<string | null>(null);
   private readonly prose = frameBuffer();
+  private stopOf: RunStop | null = null;
 
   /** The re-roll in flight, or null. */
   readonly state = computed<RegenerationState | null>(() => {
@@ -48,6 +50,11 @@ export class Regeneration {
   readonly status = signal<ResponseStatus | null>(null);
   readonly running = computed(() => this.started() !== null);
 
+  /** Ask the server to stop the re-roll. It files nothing then, and the old line stands. */
+  async stop(): Promise<StopAnswer> {
+    return this.stopOf ? this.stopOf.ask() : 'none';
+  }
+
   /** Re-roll a line; does nothing while another is being re-rolled. `url` sends it to another desk. */
   async regenerate(messageId: string, url?: string): Promise<void> {
     if (this.started()) return;
@@ -55,13 +62,24 @@ export class Regeneration {
     this.finished.set(null);
     this.started.set({ messageId, reasoning: '' });
     this.status.set({ stage: 'regenerating', message: 'Regenerating...' });
+    const stopOf = new RunStop(SALON_API, this.data.chatId);
+    this.stopOf = stopOf;
     try {
       const res = await postSwipe(messageId, url);
       // The stream never opened: the body is an ordinary error, or the Concierge declining.
+      // On a 409 a run may be open that this page has not heard of: the read says so.
+      if (res.status === 409) void this.data.refreshTranscript();
       if (!res.ok) throw new Error(await describeRetryFailure(res, 'Failed to generate alternative response'));
       if (!res.body) throw new Error('Failed to generate alternative response');
 
+      // A Stop pressed before the server had opened the run is asked again now.
+      void stopOf.opened().catch((err: unknown) => {
+        console.error('[Salon] Stop request failed', getErrorMessage(err));
+        this.toasts.error('Word of your Stop never reached the server. The new version will be finished there.');
+      });
+
       let content = '';
+      let stopped = false;
       let failure: string | null = null;
       let variantId: string | null = null;
       await readFrameStream(res, (frame) => {
@@ -78,7 +96,8 @@ export class Regeneration {
             this.started.update((state) => state && { ...state, reasoning: frame.text });
             break;
           case 'error':
-            failure = frame.details ? `${frame.message}: ${frame.details}` : frame.message;
+            if (frame.errorType === 'stopped') stopped = true;
+            else failure = frame.details ? `${frame.message}: ${frame.details}` : frame.message;
             break;
           case 'swipeDone':
             variantId = frame.message.id;
@@ -88,7 +107,10 @@ export class Regeneration {
             break;
         }
       });
+      // Read to its end: the run is over, whatever a read made during it said.
+      this.data.runOpen.set(false);
       if (failure) throw new Error(failure);
+      if (stopped) return;
 
       // The live text stays until the transcript has the line, so nothing flashes.
       await this.data.fetchChat();
@@ -97,6 +119,7 @@ export class Regeneration {
     } catch (err) {
       this.toasts.error(getErrorMessage(err, 'Failed to generate alternative response'));
     } finally {
+      this.stopOf = null;
       this.started.set(null);
       this.finished.set(null);
       this.prose.reset();

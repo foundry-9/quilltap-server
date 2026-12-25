@@ -8,6 +8,7 @@
 import { getRepositories } from '@/lib/repositories/factory';
 import type { MemoryEditPatch } from '@/lib/memory/admission';
 import { logger } from '@/lib/logger';
+import { yieldToEventLoop } from '@/lib/utils/sleep';
 import { createTextMatcher } from './text-matcher';
 import { planMemoryRewrite } from './memory-plan';
 import { embeddingStopNote, rewriteMemories } from './memory-rewrite';
@@ -102,6 +103,8 @@ export async function getSearchReplacePreview(
     if (request.includeMessages) {
       const chatIds = await getChatIdsForScope(request.scope);
       for (const chatId of chatIds) {
+        // Synchronous SQLite reads: let the server answer others between chats.
+        await yieldToEventLoop();
         const count = await repos.chats.countMessagesWithText(chatId, request.searchText);
         if (count > 0) {
           messageMatches += count;
@@ -187,6 +190,8 @@ async function runScopedReplace(
       for (let i = 0; i < chatIds.length; i++) {
         const chatId = chatIds[i];
         onProgress?.('Updating messages', i + 1, chatIds.length);
+        // Synchronous SQLite writes: let the server answer others between chats.
+        await yieldToEventLoop();
 
         try {
           // The shared door: rewrites the rows and queues the archive render

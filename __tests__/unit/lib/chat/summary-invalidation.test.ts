@@ -6,10 +6,12 @@ import { describe, it, expect, jest, beforeEach } from '@jest/globals'
 
 const findById = jest.fn<(...args: any[]) => any>()
 const update = jest.fn<(...args: any[]) => any>()
+const getMessages = jest.fn<(...args: any[]) => any>()
+const deleteMessagesByIds = jest.fn<(...args: any[]) => any>()
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
-    chats: { findById, update },
+    chats: { findById, update, getMessages, deleteMessagesByIds },
   }),
 }))
 
@@ -40,6 +42,8 @@ describe('invalidateContextSummaryIfMessageCovered', () => {
     findById.mockReset()
     update.mockReset()
     update.mockResolvedValue(undefined)
+    getMessages.mockReset().mockResolvedValue([])
+    deleteMessagesByIds.mockReset().mockResolvedValue(1)
   })
 
   it('returns false on empty messageIds without DB read', async () => {
@@ -87,6 +91,27 @@ describe('invalidateContextSummaryIfMessageCovered', () => {
     findById.mockResolvedValue(makeChat())
     const r = await invalidateContextSummaryIfMessageCovered('chat-1', ['m-99', 'm-3'])
     expect(r).toBe(true)
+    expect(update).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes the old summary’s whisper out of the chat, so no model reads it from there', async () => {
+    findById.mockResolvedValue(makeChat())
+    const whisper = (id: string, compactionGeneration: number) => ({
+      type: 'message', id, role: 'ASSISTANT', systemSender: 'librarian', content: 'The story so far', summaryAnchor: { compactionGeneration },
+    })
+    getMessages.mockResolvedValue([
+      whisper('w-5', 5),
+      { type: 'message', id: 'other', role: 'ASSISTANT', systemSender: 'librarian', content: 'A document was opened.' },
+      { type: 'message', id: 'm-2', role: 'ASSISTANT', content: 'A line.' },
+    ])
+    expect(await invalidateContextSummaryIfMessageCovered('chat-1', ['m-2'])).toBe(true)
+    expect(deleteMessagesByIds).toHaveBeenCalledWith('chat-1', ['w-5'])
+  })
+
+  it('still clears the summary when its whisper cannot be taken out', async () => {
+    findById.mockResolvedValue(makeChat())
+    getMessages.mockRejectedValue(new Error('db error'))
+    expect(await invalidateContextSummaryIfMessageCovered('chat-1', ['m-2'])).toBe(true)
     expect(update).toHaveBeenCalledTimes(1)
   })
 

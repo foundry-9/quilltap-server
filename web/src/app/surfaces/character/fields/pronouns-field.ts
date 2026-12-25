@@ -41,6 +41,9 @@ const PARTS = [
               [id]="fieldId() + '-' + one.part"
               type="text"
               class="qt-input"
+              [class.qt-border-destructive]="pronouns().error?.()"
+              [attr.aria-invalid]="pronouns().error?.() ? true : null"
+              [attr.aria-describedby]="pronouns().error?.() ? fieldId() + '-error' : null"
               [placeholder]="one.placeholder"
               [value]="value[one.part]"
               [disabled]="disabled()"
@@ -51,6 +54,9 @@ const PARTS = [
           </div>
         }
       </div>
+    }
+    @if (pronouns().error?.(); as reason) {
+      <p [id]="fieldId() + '-error'" class="mt-1 qt-text-small qt-text-destructive" role="alert">{{ reason }}</p>
     }
   `,
 })

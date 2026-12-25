@@ -1,7 +1,8 @@
 /**
  * The operator's own profile, as first-run setup creates it: a
  * user-controlled character, the account's display name, and that character
- * as the default partner of every character already installed.
+ * as the default partner of every character installed that has none; and
+ * whether an instance is still to be asked for it.
  *
  * Both first-run paths — the profile screen of the full tour and Quick Setup —
  * create it here, so the two cannot drift.
@@ -45,10 +46,31 @@ export const DEFAULT_ARCHETYPE_ID = 'resident'
 
 /** Whether a user-controlled character exists. Throws when the server will not say. */
 export async function hasUserCharacter(): Promise<boolean> {
-  const res = await fetch('/api/v1/characters?controlledBy=user&limit=1')
-  if (!res.ok) throw new Error('Failed to check for an existing profile')
-  const data = (await res.json()) as CharacterListResponse
+  const data = await read<CharacterListResponse>('/api/v1/characters?controlledBy=user&limit=1')
   return (data.characters || []).length > 0
+}
+
+/**
+ * Whether first run is still to ask for the operator's profile: only when there
+ * has never been one. A played character since archived, or handed to the LLM,
+ * leaves its traces: its own row, the characters that name a default partner,
+ * and the connection profile set up after it. Throws when the server will not
+ * say.
+ */
+export async function needsUserProfile(): Promise<boolean> {
+  if (await hasUserCharacter()) return false
+  const [everyone, connections] = await Promise.all([
+    read<CharacterListResponse>('/api/v1/characters?archived=include'),
+    read<{ profiles?: unknown[] }>('/api/v1/connection-profiles'),
+  ])
+  const played = (everyone.characters || []).some((c) => c.controlledBy === 'user' || Boolean(c.defaultPartnerId))
+  return !played && (connections.profiles || []).length === 0
+}
+
+async function read<T>(url: string): Promise<T> {
+  const res = await fetch(url)
+  if (!res.ok) throw new Error('Failed to check for an existing profile')
+  return (await res.json()) as T
 }
 
 /**
@@ -85,12 +107,13 @@ export async function createUserProfile(name: string, archetype: Archetype): Pro
     body: JSON.stringify({ name }),
   }).catch(() => undefined)
 
-  // Set this user character as the default partner for all existing
-  // LLM-controlled characters. Failures are non-critical.
+  // Set this user character as the default partner of the LLM-controlled
+  // characters that have none; a partner already chosen is not ours to
+  // change. Failures are non-critical.
   const charsRes = await fetch('/api/v1/characters?controlledBy=llm').catch(() => null)
   if (charsRes?.ok) {
     const charsData = (await charsRes.json().catch(() => null)) as CharacterListResponse | null
-    const llmCharacters = charsData?.characters || []
+    const llmCharacters = (charsData?.characters || []).filter((c) => !c.defaultPartnerId)
     await Promise.allSettled(
       llmCharacters.map((c) =>
         fetch(`/api/v1/characters/${c.id}?action=set-default-partner`, {

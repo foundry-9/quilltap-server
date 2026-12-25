@@ -15,7 +15,7 @@ const MODES = [
 ] as const;
 
 /**
- * The header of an open draft: back, the save status, the mode, the preview,
+ * The header of an open draft: back, the save status (and Retry, after a failure), the mode, the preview,
  * the gallery, the inspector, Calliope, export and install.
  */
 @Component({
@@ -30,7 +30,10 @@ const MODES = [
         <span class="ml-1">All drafts</span>
       </button>
       <div class="flex items-center gap-2 flex-wrap">
-        <span class="qt-text-xs qt-text-muted" aria-live="polite">{{ saving() ? 'Saving…' : 'All changes saved' }}</span>
+        <span class="qt-text-xs qt-text-muted" aria-live="polite">{{ saving() ? 'Saving…' : failed() ? 'Could not save — your changes are kept' : 'All changes saved' }}</span>
+        @if (failed() && !saving()) {
+          <button type="button" class="qt-button qt-button-secondary qt-button-sm" (click)="retried.emit()">Retry</button>
+        }
         <div role="group" aria-label="Mode to edit and show in this tab" class="flex">
           @for (choice of MODES; track choice.mode) {
             <button
@@ -101,6 +104,8 @@ const MODES = [
 })
 export class DraftHeader {
   readonly saving = input.required<boolean>();
+  /** The last save failed; what it held is still waiting. */
+  readonly failed = input.required<boolean>();
   readonly mode = input.required<EditorMode>();
   readonly previewing = input.required<boolean>();
   readonly calliopeOpen = input.required<boolean>();
@@ -110,6 +115,8 @@ export class DraftHeader {
   /** The id of the error list, while the draft has errors (export and install wait on them). */
   readonly errorsId = input.required<string | null>();
 
+  /** The failed save is to be tried again now. */
+  readonly retried = output<void>();
   readonly back = output<void>();
   readonly modeChanged = output<EditorMode>();
   readonly previewToggled = output<void>();

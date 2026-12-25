@@ -55,10 +55,13 @@ function makeCtx(messages: unknown[], failIds: string[] = []) {
     clearMessages: jest.fn(),
   };
   const memories = {
-    findBySourceMessageId: jest.fn(async (id: string) => (id === 'm1' ? [{ id: 'mem-1' }] : [])),
+    findBySourceMessageId: jest.fn(async (id: string) => (id === 'm1' ? [{ id: 'mem-1' }, ...SETTLED] : [])),
   };
   return { ctx: { repos: { chats, memories } } as never, chats, memories };
 }
+
+/** Stamped with the line, not formed from it alone: they stay. */
+const SETTLED = [{ id: 'from-a-close', sceneCloseId: 'close-1' }, { id: 'keystone', keystone: true }];
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -101,5 +104,36 @@ describe('handleBulkReattribute', () => {
     expect(chats.updateMessage).toHaveBeenCalledTimes(3);
     expect(body.messagesUpdated).toBe(2);
     expect(chats.clearMessages).not.toHaveBeenCalled();
+  });
+
+  describe('from "Unassigned (You)"', () => {
+    const OTHER = SOURCE;
+    const rows = () => [
+      msg('mine', null, 'USER'),
+      msg('others-line', OTHER),
+      { ...msg('host-notice', null), systemSender: 'host' },
+      { ...msg('host-whisper', null), systemSender: 'host', systemKind: 'join-scenario', targetParticipantIds: [OTHER] },
+      { ...msg('my-private-tool-run', null, 'TOOL'), targetParticipantIds: ['user-1'] },
+      { ...msg('announcement', null), customAnnouncer: { kind: 'custom', displayName: 'Town Crier' } },
+      { ...msg('lantern-notice', null), systemSender: 'lantern' },
+    ];
+
+    it.each([
+      ['both', ['mine']],
+      ['USER', ['mine']],
+      ['ASSISTANT', []],
+    ])('moves only the lines the operator said (%s)', async (roleFilter, moved) => {
+      const { ctx, chats } = makeCtx(rows());
+
+      const res = await handleBulkReattribute(
+        makeReq({ sourceParticipantId: null, targetParticipantId: TARGET, roleFilter }),
+        CHAT_ID,
+        makeChat(),
+        ctx
+      );
+
+      expect(chats.updateMessage.mock.calls.map(([, id]) => id)).toEqual(moved);
+      expect((await res.json()).messagesUpdated).toBe(moved.length);
+    });
   });
 });

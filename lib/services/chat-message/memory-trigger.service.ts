@@ -5,9 +5,11 @@
  * (context-summary check, danger classification, scene-state tracking,
  * conversation render) that has always been keyed off chat turns.
  *
- * Memory extraction runs once per closed turn — the orchestrator detects
- * the turn close via `turnInfo.isUsersTurn === true` on the finalizer's
- * last character and calls `triggerTurnMemoryExtraction`. The trigger
+ * Memory extraction runs once per closed turn — the finalizer calls
+ * `triggerTurnMemoryExtraction` when `turnInfo.isUsersTurn === true` on the
+ * line it saved, and `executeTurnChain` calls it when a chain ends with a
+ * saved line the finalizer did not cover (a pass, a stop, a yield, a cap or an
+ * error came after it). The trigger
  * resolves the turn opener (the most recent non-system USER message),
  * enqueues a single MEMORY_EXTRACTION job keyed on
  * (chatId, turnOpenerMessageId), and lets the queue dedupe handle any
@@ -44,9 +46,9 @@ export interface MemoryChatSettings {
 /**
  * Enqueue a per-turn memory extraction job for the closed turn.
  *
- * Caller must verify that the turn has actually closed (no more
- * participants will speak before the user) before invoking this; the
- * orchestrator does that via `turnInfo.isUsersTurn` on the last finalizer.
+ * Caller must verify that nobody else will speak in this stream before the
+ * user does. A turn that goes on later (a stopped room resumed) is asked for
+ * again: the chat's `turn` cursor keeps lines already read from being read twice.
  *
  * The trigger pulls current chat history to find the turn opener (the
  * most recent non-system USER message). When no qualifying user message

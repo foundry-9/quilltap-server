@@ -1,9 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, input, output, signal, untracked } from '@angular/core';
 
 import type { AutonomousSettingsHint } from '@/lib/ui/new-chat/autonomous-settings-hint';
 import {
-  parseAutonomousNumber,
+  autonomousNumberText,
   tryCronNextRun,
+  typeAutonomousNumber,
+  unreadableAutonomousFields,
   visibilityDefaultLabel,
   type AutonomousNumberField,
 } from '@/lib/ui/new-chat/autonomous-room';
@@ -17,8 +19,10 @@ import type { NewChatAutonomousState } from '@/lib/ui/new-chat/types';
  * It holds nothing: it draws `value`, in hours and minutes, and says what to
  * change with `changed`. Whoever saves converts the units.
  *
- * The number fields write back what they understood: letters vanish as they are
- * typed, and so does a decimal point with nothing after it.
+ * A number field is never rewritten while it is typed in: `2.` on the way to
+ * `2.50` stays as it is. The words go up with the value they come to, and
+ * whoever saves must not while `unreadableAutonomousFields` names a field. A
+ * note under the field says so once it is left, or a save is refused.
  */
 @Component({
   selector: 'qt-autonomous-room-card',
@@ -62,13 +66,18 @@ import type { NewChatAutonomousState } from '@/lib/ui/new-chat/types';
         id="autonomous-freshness"
         type="text"
         inputmode="numeric"
-        pattern="[0-9]*"
         [value]="shown('scheduleFreshnessHours')"
         [disabled]="disabled()"
         [placeholder]="freshnessPlaceholder()"
         class="qt-input w-32"
-        (input)="setNumber('scheduleFreshnessHours', freshness)"
+        [attr.aria-invalid]="refused('scheduleFreshnessHours') ? 'true' : null"
+        [attr.aria-describedby]="refused('scheduleFreshnessHours') ? 'autonomous-freshness-refused' : null"
+        (input)="setNumber('scheduleFreshnessHours', freshness.value)"
+        (blur)="leave()"
       />
+      @if (refused('scheduleFreshnessHours')) {
+        <p id="autonomous-freshness-refused" class="mt-1 qt-text-xs qt-text-destructive" role="alert">A whole number of hours above nought, if you please, such as 12, or nothing at all.</p>
+      }
       <p class="mt-1 qt-text-xs qt-text-muted">
         How long after a missed scheduled slot the scheduler should still consider catching up. Blank = your default.
       </p>
@@ -88,8 +97,14 @@ import type { NewChatAutonomousState } from '@/lib/ui/new-chat/types';
             [disabled]="disabled()"
             placeholder="(none)"
             class="qt-input"
-            (input)="setNumber('budgetMaxTurns', turns)"
+            [attr.aria-invalid]="refused('budgetMaxTurns') ? 'true' : null"
+            [attr.aria-describedby]="refused('budgetMaxTurns') ? 'autonomous-budget-turns-refused' : null"
+            (input)="setNumber('budgetMaxTurns', turns.value)"
+            (blur)="leave()"
           />
+          @if (refused('budgetMaxTurns')) {
+            <p id="autonomous-budget-turns-refused" class="mt-1 qt-text-xs qt-text-destructive" role="alert">A whole number above nought, if you please, such as 40, or nothing at all.</p>
+          }
         </div>
         <div>
           <label for="autonomous-budget-tokens" class="block qt-text-xs qt-text-muted mb-1">Max tokens</label>
@@ -102,8 +117,14 @@ import type { NewChatAutonomousState } from '@/lib/ui/new-chat/types';
             [disabled]="disabled()"
             placeholder="(none)"
             class="qt-input"
-            (input)="setNumber('budgetMaxTokens', tokens)"
+            [attr.aria-invalid]="refused('budgetMaxTokens') ? 'true' : null"
+            [attr.aria-describedby]="refused('budgetMaxTokens') ? 'autonomous-budget-tokens-refused' : null"
+            (input)="setNumber('budgetMaxTokens', tokens.value)"
+            (blur)="leave()"
           />
+          @if (refused('budgetMaxTokens')) {
+            <p id="autonomous-budget-tokens-refused" class="mt-1 qt-text-xs qt-text-destructive" role="alert">A whole number above nought, if you please, such as 1,000,000, or nothing at all.</p>
+          }
         </div>
         <div>
           <label for="autonomous-budget-wall" class="block qt-text-xs qt-text-muted mb-1">Max wall-clock (min)</label>
@@ -116,8 +137,14 @@ import type { NewChatAutonomousState } from '@/lib/ui/new-chat/types';
             [disabled]="disabled()"
             placeholder="(none)"
             class="qt-input"
-            (input)="setNumber('budgetMaxWallClockMinutes', wall)"
+            [attr.aria-invalid]="refused('budgetMaxWallClockMinutes') ? 'true' : null"
+            [attr.aria-describedby]="refused('budgetMaxWallClockMinutes') ? 'autonomous-budget-wall-refused' : null"
+            (input)="setNumber('budgetMaxWallClockMinutes', wall.value)"
+            (blur)="leave()"
           />
+          @if (refused('budgetMaxWallClockMinutes')) {
+            <p id="autonomous-budget-wall-refused" class="mt-1 qt-text-xs qt-text-destructive" role="alert">A whole number above nought, if you please, such as 30, or nothing at all.</p>
+          }
         </div>
         <div class="col-span-2 md:col-span-3">
           <label for="autonomous-budget-spend" class="block qt-text-xs qt-text-muted mb-1">Spend cap (USD, optional)</label>
@@ -130,8 +157,14 @@ import type { NewChatAutonomousState } from '@/lib/ui/new-chat/types';
             [disabled]="disabled()"
             placeholder="(none)"
             class="qt-input w-40"
-            (input)="setNumber('budgetEstimatedSpendCapUSD', spend)"
+            [attr.aria-invalid]="refused('budgetEstimatedSpendCapUSD') ? 'true' : null"
+            [attr.aria-describedby]="refused('budgetEstimatedSpendCapUSD') ? 'autonomous-budget-spend-refused' : null"
+            (input)="setNumber('budgetEstimatedSpendCapUSD', spend.value)"
+            (blur)="leave()"
           />
+          @if (refused('budgetEstimatedSpendCapUSD')) {
+            <p id="autonomous-budget-spend-refused" class="mt-1 qt-text-xs qt-text-destructive" role="alert">A sum in dollars above nought, if you please, such as 2.50, or nothing at all.</p>
+          }
         </div>
       </div>
       <p class="mt-1 qt-text-xs qt-text-muted">
@@ -241,6 +274,8 @@ export class AutonomousRoomCard {
   /** The operator's autonomous-room defaults, once they are known. */
   readonly settingsHint = input<AutonomousSettingsHint>();
   readonly disabled = input(false);
+  /** How many times a save has been refused: each one notes every field that cannot be read. */
+  readonly refusals = input(0);
 
   /** What to change. */
   readonly changed = output<Partial<NewChatAutonomousState>>();
@@ -253,19 +288,32 @@ export class AutonomousRoomCard {
     return hours ? `${hours} (your default)` : '12';
   });
 
+  private readonly unreadable = computed(() => unreadableAutonomousFields(this.value()));
+  /** The fields left, or refused, with something in them that cannot be read. */
+  private readonly noted = signal<readonly AutonomousNumberField[]>([]);
+
+  constructor() {
+    // Also as the card opens on words typed before it was put away.
+    effect(() => {
+      this.refusals();
+      untracked(() => this.noted.set(this.unreadable()));
+    });
+  }
+
   protected shown(field: AutonomousNumberField): string {
-    return asText(this.value()[field]);
+    return autonomousNumberText(this.value(), field);
   }
 
-  protected setNumber(field: AutonomousNumberField, box: HTMLInputElement): void {
-    const parsed = parseAutonomousNumber(field, box.value);
-    this.changed.emit({ [field]: parsed });
-    // The value may not have changed, and then no binding would write it back.
-    const text = asText(parsed);
-    if (box.value !== text) box.value = text;
+  protected refused(field: AutonomousNumberField): boolean {
+    return this.noted().includes(field) && this.unreadable().includes(field);
   }
-}
 
-function asText(value: number | null): string {
-  return value === null ? '' : String(value);
+  protected setNumber(field: AutonomousNumberField, text: string): void {
+    this.changed.emit(typeAutonomousNumber(this.value(), field, text));
+  }
+
+  /** Whatever is still unreadable is noted; what was mended is forgotten. */
+  protected leave(): void {
+    this.noted.set(this.unreadable());
+  }
 }

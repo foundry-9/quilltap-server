@@ -5,12 +5,14 @@
  * PATCH /api/v1/help-chats/[id] - Update help chat (rename)
  * DELETE /api/v1/help-chats/[id] - Delete help chat
  * PATCH /api/v1/help-chats/[id]?action=update-context - Update page context
+ * POST /api/v1/help-chats/[id]?action=stop-turn - Stop the reply being written
  */
 
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { ChatEvent } from '@/lib/schemas/types';
+import { handleStopConversation } from '@/lib/api/stop-conversation';
 import { notFound, badRequest, serverError, successResponse, messageResponse, type ApiResponse } from '@/lib/api/responses';
 import { enrichParticipantSummary } from '@/lib/services/chat-enrichment.service';
 import { API } from '@/lib/api/contract';
@@ -149,6 +151,13 @@ async function handleUpdateContext(
   return successResponse({ chat: updated });
 }
 
+/** Stop the reply being written. What had streamed is kept as the reply. */
+async function handleStop(context: RequestContext, id: string): Promise<ApiResponse> {
+  const result = await verifyHelpChat(id, context);
+  if (result instanceof Response) return result;
+  return handleStopConversation(id, 'help-chat');
+}
+
 /**
  * Delete a help chat
  */
@@ -198,6 +207,15 @@ export const PATCH = createContextParamsHandler<{ id: string }>(
       { 'update-context': () => handleUpdateContext(req, context, id) },
       () => handleRename(req, context, id)
     )
+);
+
+/**
+ * POST /api/v1/help-chats/[id]?action=stop-turn
+ * Stop the reply being written
+ */
+export const POST = createContextParamsHandler<{ id: string }>(
+  async (req, context, { id }) =>
+    dispatchAction(req, API['/api/v1/help-chats/[id]'].POST, { 'stop-turn': () => handleStop(context, id) })
 );
 
 /**

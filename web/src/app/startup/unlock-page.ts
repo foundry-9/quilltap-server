@@ -11,7 +11,7 @@ import {
 
 import { errorSentence } from '@/lib/api/contract/errors';
 import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
-import { clearAutoLockReturn, readAutoLockReturn } from '@/lib/ui/startup/auto-lock';
+import { clearUnlockReturn, readAutoLockReturn, readUnlockReturn } from '@/lib/ui/startup/auto-lock';
 
 import { injectUnlockStateReader, isInstanceReadyState } from '../data/instance-ready';
 import { PageNavigator } from './page-navigator';
@@ -139,8 +139,8 @@ export class UnlockPage {
   }
 
   private returnToApp(): void {
-    const returnUrl = readAutoLockReturn() || '/';
-    clearAutoLockReturn();
+    const returnUrl = readUnlockReturn() || '/';
+    clearUnlockReturn();
     // A full page load, so every piece of client state starts again.
     this.navigator.go(returnUrl);
   }

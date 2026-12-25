@@ -131,7 +131,7 @@ export class AiWizardFieldsStep {
           ? 'qt-border-default qt-bg-muted/30 opacity-60 cursor-not-allowed'
           : isSelected
             ? 'qt-border-primary qt-bg-primary/5 cursor-pointer'
-            : 'qt-border-default hover:border-muted-foreground/50 cursor-pointer',
+            : 'qt-border-default hover:qt-border-muted-foreground/50 cursor-pointer',
       };
     });
   });

@@ -138,6 +138,9 @@ beforeEach(() => {
   jest.mocked(databaseDocumentExists).mockResolvedValue(false)
   jest.mocked(databaseFolderExists).mockResolvedValue(false)
   jest.mocked(statResolvedFile).mockResolvedValue(null)
+  // Nothing at any path, until a test says otherwise.
+  jest.mocked(readFileWithMtime).mockRejectedValue(enoent())
+  jest.mocked(readDatabaseBlobForDocument).mockResolvedValue(null)
   mockFindLink.mockResolvedValue(null)
 })
 

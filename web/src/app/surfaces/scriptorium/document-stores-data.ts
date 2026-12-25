@@ -21,6 +21,7 @@ import { apiErrorMessage } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 
 import { injectDocumentStores, type DocumentStoresResponse } from '../../data/document-stores';
+import { injectLoadFailure } from '../../ui/load-failure';
 import { ToastService } from '../../ui/toast.service';
 
 const NO_STORES: DocumentStore[] = [];
@@ -91,10 +92,7 @@ export function injectScriptoriumStores(): ScriptoriumStores {
   return {
     stores: computed(() => query.data() ?? NO_STORES),
     loading: query.isPending,
-    error: computed(() => {
-      const err = query.error();
-      return err ? apiErrorMessage(err, 'Failed to fetch document stores') : null;
-    }),
+    error: injectLoadFailure(query, 'The list of document stores', 'Failed to fetch document stores'),
     refresh: () => refresh(),
 
     createStore: (data) =>
@@ -207,10 +205,7 @@ export function injectDocumentStoreDetail(storeId: () => string): DocumentStoreD
   return {
     store: computed(() => query.data() ?? null),
     loading: query.isLoading,
-    error: computed(() => {
-      const err = query.error();
-      return err ? apiErrorMessage(err, 'Failed to fetch document store') : null;
-    }),
+    error: injectLoadFailure(query, 'The document store', 'Failed to fetch document store'),
     scanning: scanning.asReadonly(),
     refresh,
     updateStore: async (data) => {

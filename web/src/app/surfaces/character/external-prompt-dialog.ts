@@ -111,7 +111,7 @@ const NO_PROFILES: ProfileRow[] = [];
         <button type="button" class="qt-button qt-button-primary" [disabled]="!canGenerate()" (click)="generate()">
           @if (generating()) {
             <span class="inline-flex items-center gap-2">
-              <span class="animate-spin h-4 w-4 qt-border-primary-foreground border-t-transparent rounded-full"></span>
+              <span class="qt-spinner-sm"></span>
               Generating...
             </span>
           } @else {

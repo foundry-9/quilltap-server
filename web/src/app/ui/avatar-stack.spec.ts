@@ -121,7 +121,7 @@ describe('qt-avatar-stack', () => {
     const frames = [...root().children] as HTMLElement[];
     expect(frames).toHaveLength(3);
     expect(frames[0]!.className).toBe(
-      'overflow-hidden qt-bg-muted flex items-center justify-center flex-shrink-0 border-2 border-card rounded-full',
+      'overflow-hidden qt-bg-muted flex items-center justify-center flex-shrink-0 border-2 qt-border-card rounded-full',
     );
     expect(frames.map((frame) => frame.style.width)).toEqual(['80px', '80px', '80px']);
     expect(frames.map((frame) => frame.style.height)).toEqual(['80px', '80px', '80px']);

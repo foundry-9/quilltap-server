@@ -5,10 +5,14 @@
  * signals.
  */
 
+import { inject } from '@angular/core';
 import { injectQuery } from '@tanstack/angular-query';
 
 import { queryKeys } from '@/lib/query/keys';
-import { fetchCalliopeChats, fetchCalliopeMessages, fetchCalliopePictureRoute } from '@/lib/ui/theme-editor/calliope-client';
+import { fetchCalliopeChats, fetchCalliopeMessages, fetchCalliopePictureRoute, type CalliopeMessages } from '@/lib/ui/theme-editor/calliope-client';
+
+import { RealtimeService } from '../../../data/realtime.service';
+import { RUN_POLL_MS } from '../../../data/stop-turn';
 
 export function injectCalliopeChats(draftId: () => string) {
   return injectQuery(() => ({
@@ -18,10 +22,12 @@ export function injectCalliopeChats(draftId: () => string) {
 }
 
 export function injectCalliopeMessages(chatId: () => string | null) {
+  const realtime = inject(RealtimeService);
   return injectQuery(() => ({
     queryKey: queryKeys.calliope.messages(chatId() ?? ''),
     queryFn: ({ signal }) => fetchCalliopeMessages(chatId(), signal),
     enabled: chatId() !== null,
+    refetchInterval: (query: { state: { data?: CalliopeMessages } }) => realtime.refetchInterval(query.state.data?.runOpen ? RUN_POLL_MS : false),
   }));
 }
 

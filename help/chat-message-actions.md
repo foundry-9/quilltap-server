@@ -69,6 +69,8 @@ Which memories are counted depends on the message:
 - For an established fact, it counts the memories each character was given of it.
 - Other staff messages are never turned into memories, so they have none.
 
+Some memories are not counted and always stay, because re-reading the exchange would not write them again: memories from a scene you closed (see [Closing a Scene](scene-closing.md)), episodes (see [Memories With Dates and Places](episodic-memory.md)), keystones, and memories you wrote by hand. If one of these repeats the words you changed, edit it in the character's memory list.
+
 If no connection profile is available to draw new memories with, the notice says so and the old memories stay as written.
 
 ## Delete a message
@@ -116,8 +118,8 @@ Details:
 - The same character writes the new version, with their full personality, memories and the scene's context. In a multi-character chat the new version is still attributed to that character.
 - The new version is tidied the same way as any reply. A leading name tag such as "[Name]" is removed, and if the model starts writing another character's lines, the new version ends there.
 - The original is kept, one swipe away. There is no limit on the number of swipes.
-- Only the version currently shown is used as context for later replies.
-- The memories of the old version follow your **When regenerating a response (swipe)** setting. By default the old memories are removed. With **Delete and regenerate** or **Always delete memories**, the exchange is re-read with the new version in place. With **Always keep memories**, the old memories stay and none are taken from the new version. Swiping back to an older version shows it, but does not bring back memories it produced.
+- The newest version is the one that counts. Later replies, the chat's running summary and the transcript that characters can search all use it, also while an older version is on screen. Moving back to an older version changes only what you see.
+- The memories of the old version follow your **When regenerating a response (swipe)** setting. By default the old memories are removed, except the ones that also stay when you edit a message (see "The notice about memories" above). With **Delete and regenerate** or **Always delete memories**, the exchange is re-read with the new version in place. With **Always keep memories**, the old memories stay and none are taken from the new version. Swiping back to an older version shows it, but does not bring back memories it produced.
 - If the provider returns nothing at all, for example because a content filter blocked it, no blank swipe is saved. The original stays as it was, and you are told the reply was empty.
 
 ### What you see during a regeneration
@@ -126,9 +128,13 @@ Details:
 - The new text streams in. The plate disappears as soon as there is text. Models that cannot stream deliver the whole reply at once, and the plate stays until it arrives.
 - A notice above the composer shows the stage, such as gathering memories and context, sending to the model, and then regenerating the reply.
 - The composer is shut and the message's icons are greyed out until the new version is saved. This prevents a message typed on top of a turn in flight, or a second regeneration of the same message.
+- **Stop**, beside **Send**, ends the regeneration. The new version is thrown away and the original stays as it was. In a chat with several characters, Stop also pauses the chat, as it does for any reply. See [Raising a Hand and Stopping a Reply](interrupting.md).
+- If you reload the page, the regeneration goes on. The chat shows that a reply is being written, and the new version appears when it is saved.
 - If the character's model shows its thinking, that appears live too. See [Thinking Display](thinking-display.md).
 
 If the regeneration fails, because the provider refuses or stops responding, you get a notice, the old message is restored, and the composer opens again.
+
+You cannot regenerate a message while a reply is being written in the same chat. A notice says so. Wait for the reply to end, or stop it, and click the icon again.
 
 ### Try uncensored
 
@@ -142,7 +148,7 @@ Re-attributing changes which character a message belongs to. Use it when the wro
 2. In the **Re-attribute Message** window, pick another participant.
 3. Confirm.
 
-The avatar and name change, and later replies treat the message as that character's. The window warns that memories associated with the message will be deleted. The icon appears only when the chat has another participant to choose.
+The avatar and name change, and later replies treat the message as that character's. The window warns that memories associated with the message will be deleted. Keystones, episodes and the memories of a closed scene are kept. The icon appears only when the chat has another participant to choose.
 
 To move many messages at once, use **Bulk Replace** (see below).
 
@@ -179,10 +185,10 @@ To change a term in every chat, and in memories, characters and documents too, u
 
 1. Open the **Edit Content** drawer and click **Bulk Replace**. The **Bulk Character Replace** window opens.
 2. Choose **Re-attribute from:** and **Re-attribute to:**.
-3. Under **Which messages?**, choose **AI responses only**, **User messages only** or **All messages**. The **Re-attribute from:** menu also offers **Unassigned (You)** for your own messages.
+3. Under **Which messages?**, choose **AI responses only**, **User messages only** or **All messages**. The **Re-attribute from:** menu also offers **Unassigned (You)** when the chat holds messages you wrote as yourself rather than as a character. It covers only those: Staff messages, announcements and tool results are never moved.
 4. Confirm.
 
-Memories linked to the changed messages are deleted, and a message tells you how many.
+Memories linked to the changed messages are deleted, except keystones, episodes and the memories of a closed scene. A message tells you how many were deleted.
 
 ### Export
 

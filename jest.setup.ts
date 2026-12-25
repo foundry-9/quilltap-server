@@ -57,9 +57,6 @@ jest.mock('@/lib/startup/startup-state', () => ({
 // Mock environment variables for tests
 // Note: NODE_ENV is read-only and set by Jest automatically
 process.env.BASE_URL = process.env.BASE_URL || 'http://localhost:3000'
-process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-for-unit-tests-32-chars-long!!'
-process.env.GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || 'test-google-client-id'
-process.env.GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || 'test-google-client-secret'
 process.env.ENCRYPTION_MASTER_PEPPER = process.env.ENCRYPTION_MASTER_PEPPER || 'test-pepper-for-unit-tests-32-chars-long!'
 process.env.S3_ACCESS_KEY = process.env.S3_ACCESS_KEY || 'test-s3-access-key'
 process.env.S3_SECRET_KEY = process.env.S3_SECRET_KEY || 'test-s3-secret-key'
@@ -140,18 +137,6 @@ if (typeof TextEncoder === 'undefined') {
   const { TextEncoder, TextDecoder } = require('util')
   global.TextEncoder = TextEncoder
   global.TextDecoder = TextDecoder
-}
-
-// A stand-in Cookies global
-if (!(globalThis as any).Cookies) {
-  ;(globalThis as any).Cookies = class {
-    get(_name: string) { return null }
-    getAll() { return [] }
-    has(_name: string) { return false }
-    delete(_name: string) {}
-    set(_name: string, _value: string) {}
-    clear() {}
-  }
 }
 
 // Mock encryption library (field-level encryption removed; only passphrase-based functions remain)

@@ -107,6 +107,7 @@ describe('AutosaveEngine', () => {
     expect(save).toHaveBeenCalledWith({ title: 'T' }, { keepalive: false })
     expect(engine.hasDraft('name')).toBe(true)
     expect(engine.invalidReason('name')).toBe('A character must have a name.')
+    expect(engine.getStatus()).toEqual({ state: 'held', label: 'NAME' })
   })
 
   it('discards a draft that went back to the stored value', () => {

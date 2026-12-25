@@ -44,7 +44,7 @@ import { OpenedMarkdown } from './opened-markdown';
   imports: [FormattingToolbar, RichEditor],
   host: {
     class:
-      'block rounded-lg border qt-border-default qt-bg-card qt-shadow-sm overflow-clip focus-within:outline-none focus-within:ring-2 focus-within:ring-ring',
+      'block rounded-lg border qt-border-default qt-bg-card qt-shadow-sm overflow-clip focus-within:outline-none focus-within:ring-2 focus-within:qt-focus-ring',
     role: 'group',
     '[attr.aria-label]': 'ariaLabel() || null',
   },

@@ -3564,8 +3564,9 @@
     @apply text-xs text-muted-foreground ml-auto;
   }
 
+  /* The full foreground: at 70% the date fell under 4.5:1 on a filled bubble. */
   .qt-chat-message-user .qt-chat-message-action-timestamp {
-    color: color-mix(in srgb, var(--qt-chat-user-fg) 70%, transparent);
+    color: var(--qt-chat-user-fg);
   }
 
   /**
@@ -4564,18 +4565,17 @@
   font: inherit;
   line-height: 1.4;
   cursor: help;
+  /* The secondary colour at full strength: dimmed to 80% it fell under 4.5:1. */
   color: var(--qt-text-secondary-fg, var(--color-muted-foreground));
-  opacity: 0.8;
   user-select: none;
   white-space: nowrap;
-  transition: color 150ms, background-color 150ms, border-color 150ms, opacity 150ms;
+  transition: color 150ms, background-color 150ms, border-color 150ms;
 }
 
 /* The badge sits among the action icons and must answer the pointer the same
    way they do — it was the one control in the row with no hover state at all. */
 .qt-confirmation-badge:hover,
 .qt-confirmation-badge:focus-visible {
-  opacity: 1;
   border-color: color-mix(in srgb, currentColor 45%, transparent);
   background: color-mix(in srgb, var(--color-muted) 50%, transparent);
 }

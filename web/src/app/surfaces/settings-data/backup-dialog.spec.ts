@@ -8,7 +8,7 @@ import { BackupDialog } from './backup-dialog';
 import { answers, box, button, dialog, later, openDialog, words } from './spec-harness';
 
 const MAKE = 'POST /api/v1/system/backup';
-let toasts: { success: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn> };
+let toasts: Record<'success' | 'warning' | 'error', ReturnType<typeof vi.fn>>;
 let saved: Array<{ href: string; name: string }>;
 
 beforeEach(() => {
@@ -17,7 +17,7 @@ beforeEach(() => {
     saved.push({ href: new URL(this.href).pathname, name: this.download });
   });
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  toasts = { success: vi.fn(), error: vi.fn() };
+  toasts = { success: vi.fn(), warning: vi.fn(), error: vi.fn() };
   TestBed.configureTestingModule({ providers: [{ provide: ToastService, useValue: toasts }] });
 });
 afterEach(() => {
@@ -60,6 +60,22 @@ describe('BackupDialog', () => {
     await bed.until(() => expect(dialog()).not.toBeNull());
     expect(words()).not.toContain('The press is jammed');
     expect(box('Compact backup').checked).toBe(true);
+  });
+
+  it('does not call a backup that lacks something a success, and stays to say what it lacks', async () => {
+    const lacking = 'Not in this backup, because it could not be read: the text of the stored documents';
+    answers({ [MAKE]: () => jsonResponse({ backupId: 'b-3', manifest: { warnings: [lacking] } }) });
+    const bed = openDialog(BackupDialog);
+    button('Download Backup').click();
+    await bed.until(() => expect(words()).toContain(lacking));
+    expect(saved).toHaveLength(1);
+    expect(toasts.success).not.toHaveBeenCalled();
+    expect(toasts.warning).toHaveBeenCalledTimes(1);
+    button('Cancel').click();
+    await bed.until(() => expect(dialog()).toBeNull());
+    bed.reopen();
+    await bed.until(() => expect(dialog()).not.toBeNull());
+    expect(words()).not.toContain(lacking);
   });
 
   it('still saves the backup when its tab is closed first', async () => {

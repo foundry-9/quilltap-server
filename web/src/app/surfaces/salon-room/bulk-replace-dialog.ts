@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, signal } from '@angular/core';
 
+import { isOperatorsOwnLine } from '@/lib/chat/chat-activity';
 import { apiErrorMessage } from '@/lib/query/fetcher';
 import type { Participant } from '@/lib/ui/salon/types';
 
@@ -10,7 +11,7 @@ import { ToastService } from '../../ui/toast.service';
 import { SalonDialogRef } from '../salon/salon-dialogs';
 import { SalonSession } from '../salon/salon-session';
 
-/** The choice that stands for the lines filed under no seat: the operator's own. */
+/** The choice that stands for the operator's own lines, filed under no seat (`isOperatorsOwnLine`). */
 const UNASSIGNED = '__UNASSIGNED__';
 
 const ROLES = [
@@ -120,7 +121,7 @@ export class BulkReplaceDialog {
 
   protected readonly seats = computed(() => this.session.chat()?.participants ?? []);
   protected readonly targets = computed(() => this.seats().filter((seat) => seat.id !== this.source()));
-  protected readonly hasUnassigned = computed(() => this.session.messages().some((message) => message.participantId == null));
+  protected readonly hasUnassigned = computed(() => this.session.messages().some(isOperatorsOwnLine));
   protected readonly tooFew = computed(() => this.seats().length < 2 && !this.hasUnassigned());
   protected readonly affected = computed(() => {
     const source = this.source();
@@ -130,7 +131,7 @@ export class BulkReplaceDialog {
       .messages()
       .filter(
         (message) =>
-          (source === UNASSIGNED ? message.participantId == null : message.participantId === source) &&
+          (source === UNASSIGNED ? isOperatorsOwnLine(message) : message.participantId === source) &&
           (role === 'both' || message.role.toUpperCase() === role),
       ).length;
   });

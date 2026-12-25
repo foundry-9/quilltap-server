@@ -48,7 +48,6 @@ import { attemptRequestLimitRecovery } from './recovery.service'
 import { attemptHardErrorFailover } from './provider-failover.service'
 import { collectAttachmentMimeTypes } from '@/lib/chat/image-transport-budget'
 import { getConciergeState } from '@/lib/concierge/chat-override'
-import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
 import { summarizeFallbackAttempts } from '@/lib/llm/fallback'
 import { isRecoverableRequestError, isToolUnsupportedError } from '@/lib/llm/errors'
 import { recordNativeToolRefusal } from '@/lib/llm/model-catalog'
@@ -297,7 +296,7 @@ export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<P
         // Prose resumed — close any pending reasoning run into a positioned segment.
         flushReasoningSegment(streaming)
         streaming.fullResponse += chunk.content
-        controller.enqueue(encodeContentChunk(encoder, chunk.content))
+        safeEnqueue(controller, encodeContentChunk(encoder, chunk.content))
       }
 
       if (chunk.done) {
@@ -369,6 +368,7 @@ export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<P
         chatId,
         userId,
         characterParticipantId: characterParticipant.id,
+        staticFallback: chat.chatType !== 'autonomous',
       })
 
       if (recoveryResult.success) {
@@ -434,7 +434,7 @@ export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<P
     // The operator pressed Stop while the failover was under way. The walk
     // stopped calling stand-ins; the turn ends as a stop — what streamed is
     // kept by the turn's close — never as the primary's error.
-    if (failover.clientGone && isCurrentTurnStopped()) {
+    if (failover.stopped) {
       logger.info('Failover ended by the operator\'s stop; closing the turn as stopped', {
         chatId,
         profileId: streaming.effectiveProfile.id,

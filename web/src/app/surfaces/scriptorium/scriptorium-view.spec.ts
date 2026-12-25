@@ -1,7 +1,9 @@
 import { TestBed } from '@angular/core/testing';
+import { QueryClient } from '@tanstack/angular-query';
 
 import { DEFAULT_SUBSYSTEM_DEFINITIONS } from '@/lib/foundry/subsystem-defaults';
 import type { DocumentStore } from '@/lib/library/document-stores';
+import { queryKeys } from '@/lib/query/keys';
 
 import { clearBody } from '../../testing/dom';
 import { jsonResponse, type RouteAnswer } from '../../testing/query-harness';
@@ -48,6 +50,24 @@ describe('qt-scriptorium-view', () => {
   it('says why the list could not be read', async () => {
     const { element } = await show({ routes: { [LIST]: () => jsonResponse({ error: 'The index is shut.' }, 500) } });
     expect(text(element)).toBe('Error: The index is shut.');
+  });
+
+  it('keeps an open store, and the dialog being filled in over it, when neither read can be refreshed', async () => {
+    let down = false;
+    const routes = server([store()]);
+    const unless = (route: string) => () => (down ? jsonResponse({ error: 'Starting' }, 503) : (routes[route] as () => unknown)());
+    const { until, toasts } = await show({
+      routes: { ...routes, [LIST]: unless(LIST), 'GET /api/v1/mount-points/s1': unless('GET /api/v1/mount-points/s1') },
+      payload: { storeId: 's1' },
+    });
+    await until(() => button('Edit'));
+    button('Edit').click();
+    await until(() => expect(dialog()).toBeTruthy());
+    type(field('Name'), 'Typed, unsaved');
+    down = true;
+    await TestBed.inject(QueryClient).invalidateQueries({ queryKey: queryKeys.mountPoints.all });
+    await until(() => expect(toasts()).toHaveLength(2));
+    expect(field<HTMLInputElement>('Name').value).toBe('Typed, unsaved');
   });
 
   it('hands the Scriptorium’s picture to the workspace’s one backdrop', async () => {

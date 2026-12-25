@@ -58,6 +58,8 @@ type SpawnOptions = {
 
 class PtyManager {
   private sessions = new Map<string, PtySession>();
+  /** Windows only: the shells already told to end ({@link signalShell}). */
+  private endedOnWindows = new WeakSet<IPty>();
   /** Spawns under way, not yet in `sessions`. */
   private pendingSpawns = new Set<Promise<PtySessionMeta>>();
   /**
@@ -294,7 +296,21 @@ class PtyManager {
 
       // Open transcript file
       try {
-        transcriptStream = createWriteStream(transcriptPath, { flags: 'a' });
+        const stream = createWriteStream(transcriptPath, { flags: 'a' });
+        transcriptStream = stream;
+        // The file is opened, and every write lands, after these calls have
+        // returned, so a failure (a full disk, a folder that cannot be
+        // written) arrives here and not in the `catch`. It costs the
+        // transcript from here on; the terminal goes on without it.
+        stream.on('error', (streamErr) => {
+          if (transcriptStream !== stream) return;
+          transcriptStream = null;
+          ptyLogger.warn('[PTY] The transcript cannot be written; the terminal goes on without it', {
+            sessionId: id,
+            transcriptPath,
+            error: getErrorMessage(streamErr),
+          });
+        });
       } catch (streamErr) {
         ptyLogger.warn('[PTY] Failed to open transcript stream', {
           transcriptPath,
@@ -550,6 +566,32 @@ class PtyManager {
     return Array.from(this.sessions.values()).map((session) => session.meta);
   }
 
+  /**
+   * Send a shell a signal: the one place that does. May throw.
+   *
+   * Windows has no signals, and node-pty throws for any it is given there,
+   * from here or later from its own socket handler, where nothing can catch
+   * it. What it has is `kill()` with no argument, which ends the shell and
+   * what runs in it outright, and once is enough. An interrupt is not an end:
+   * it is typed, as Ctrl-C is.
+   */
+  private signalShell(pty: IPty, signal: NodeJS.Signals): void {
+    if (process.platform !== 'win32') {
+      pty.kill(signal);
+      return;
+    }
+    if (signal === 'SIGINT') {
+      pty.write('\x03');
+      return;
+    }
+    if (this.endedOnWindows.has(pty)) {
+      ptyLogger.debug('[PTY] Shell already told to end', { signal });
+      return;
+    }
+    this.endedOnWindows.add(pty);
+    pty.kill();
+  }
+
   kill(id: string, signal: NodeJS.Signals = 'SIGTERM'): void {
     const session = this.sessions.get(id);
     if (!session) {
@@ -558,7 +600,7 @@ class PtyManager {
     }
 
     try {
-      session.pty.kill(signal);
+      this.signalShell(session.pty, signal);
       ptyLogger.debug('[PTY] Kill signal sent', { sessionId: id, signal });
     } catch (err) {
       ptyLogger.warn('[PTY] Failed to send kill signal', {
@@ -702,7 +744,8 @@ class PtyManager {
    * interactive shell honours and passes on to its jobs (it ignores SIGTERM),
    * then SIGKILL if the process has not exited after `graceMs`. The session's
    * own onExit handler does the rest (transcript close, exit state, Ariel's
-   * announcement).
+   * announcement). On Windows the first step ends it outright
+   * ({@link signalShell}).
    */
   terminate(id: string, graceMs: number = TERMINATE_KILL_GRACE_MS): void {
     const session = this.sessions.get(id);
@@ -717,7 +760,7 @@ class PtyManager {
       if (session.meta.exitedAt !== null) return;
       ptyLogger.warn('[PTY] Session ignored SIGHUP; sending SIGKILL', { sessionId: id, graceMs });
       try {
-        session.pty.kill('SIGKILL');
+        this.signalShell(session.pty, 'SIGKILL');
       } catch (err) {
         ptyLogger.warn('[PTY] Failed to send SIGKILL', {
           sessionId: id,

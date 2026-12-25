@@ -746,7 +746,7 @@ state and scenarios have nowhere to live.
 - **Prompt tokens**: 9,000,000
 - **Completion tokens**: 1,200,000
 - **Total tokens**: 10,200,000
-- **Lines in the Log**: 1,250 _(kept in this database and pruned on the same retention window)_
+- **Lines in the Log**: 1,250 _(kept in this database, on a retention window of their own: see Log retention)_
 
 ### Requests by Type
 

@@ -1,6 +1,6 @@
 /**
  * A stored file as the preview components take it: its type's label and icon,
- * whether it has a thumbnail, and the request that shares it.
+ * and the request that shares it.
  */
 
 import {
@@ -9,7 +9,6 @@ import {
   formatFileDate,
   getFileIcon,
   getFileTypeLabel,
-  supportsThumbnail,
   type ViewableEntry,
 } from '@/lib/library/preview-file'
 
@@ -44,16 +43,6 @@ describe('file type words and icons', () => {
   ])('calls %s a %s', (mime, label, icon) => {
     expect(getFileTypeLabel(mime)).toBe(label)
     expect(getFileIcon(mime)).toBe(icon)
-  })
-})
-
-describe('supportsThumbnail', () => {
-  it.each(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'IMAGE/GIF'])('draws one for %s', (mime) => {
-    expect(supportsThumbnail(mime)).toBe(true)
-  })
-
-  it.each(['image/svg+xml', 'application/pdf'])('draws none for %s', (mime) => {
-    expect(supportsThumbnail(mime)).toBe(false)
   })
 })
 

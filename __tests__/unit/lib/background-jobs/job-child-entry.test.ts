@@ -43,3 +43,10 @@ describe('jobChildEntry', () => {
     expect(source).not.toMatch(/execArgv:\s*process\.execArgv/)
   })
 })
+
+describe('the stop signals a terminal sends to every process in it', () => {
+  it('leaves Ctrl-C and a closed window to the parent, which drains the child', () => {
+    const source = fs.readFileSync(path.join(process.cwd(), 'lib/background-jobs/child/child-entry.ts'), 'utf8')
+    expect(source).toMatch(/for \(const signal of \['SIGINT', 'SIGHUP'\] as const\) \{\n\s*process\.on\(signal,/)
+  })
+})

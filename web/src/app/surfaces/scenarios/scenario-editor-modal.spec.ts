@@ -3,6 +3,7 @@ import type { ComponentFixture } from '@angular/core/testing';
 
 import type { Scenario, ScenarioEditorInput, ScenarioWriteResult } from '@/lib/ui/scenario/scenario-file';
 
+import { expectDiscardQuestion } from '../../testing/discard-question';
 import { clearBody, mount, settle } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient, routedFetch } from '../../testing/query-harness';
 import { ScenarioEditorModal } from './scenario-editor-modal';
@@ -75,6 +76,16 @@ describe('ScenarioEditorModal', () => {
     await settle(fixture);
     await open(scenario());
     expect(labelled('Name').value).toBe('The Tavern');
+  });
+
+  it.each([
+    ['Escape', undefined],
+    ['the X', () => button('Close').click()],
+  ])('%s asks before the written words are thrown away', async (_way, close) => {
+    await open(scenario());
+    await type(fixture, labelled('Name'), 'Edited');
+    await expectDiscardQuestion(close);
+    expect(host.open()).not.toBeNull();
   });
 
   it('asks for a body, a name and a filename, in that order', async () => {

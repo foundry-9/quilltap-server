@@ -25,7 +25,14 @@ import {
   TableNode,
   TableRowNode,
 } from '@lexical/table'
-import { $createParagraphNode, $createTextNode, $isParagraphNode, type LexicalNode } from 'lexical'
+import {
+  $createLineBreakNode,
+  $createParagraphNode,
+  $createTextNode,
+  $isParagraphNode,
+  type LexicalNode,
+  type ParagraphNode,
+} from 'lexical'
 
 import { placeholdersToEscapes } from './markdown-escapes'
 
@@ -92,11 +99,28 @@ function alignmentToSeparator(alignment: Alignment, width: number): string {
   }
 }
 
+/** A line break inside a cell. A table row is one line, so a newline would end it. */
+const CELL_LINE_BREAK = '<br>'
+
 /**
- * Escape pipe characters in cell content for markdown output
+ * Cell content for markdown output: its pipes escaped, its line breaks written
+ * as `<br>`.
  */
 function escapeCell(text: string): string {
-  return text.replace(/\|/g, '\\|')
+  return text.replace(/\|/g, '\\|').replace(/\r?\n/g, CELL_LINE_BREAK)
+}
+
+/**
+ * A cell's paragraph, with each `<br>` a line break. Any other spelling
+ * (`<br/>`) stays the text it is, so an untouched cell is saved as it was.
+ */
+function $createCellParagraph(text: string): ParagraphNode {
+  const paragraph = $createParagraphNode()
+  text.split(CELL_LINE_BREAK).forEach((line, index, lines) => {
+    if (index > 0) paragraph.append($createLineBreakNode())
+    if (line || lines.length === 1) paragraph.append($createTextNode(line))
+  })
+  return paragraph
 }
 
 /**
@@ -173,9 +197,7 @@ export const TABLE_TRANSFORMER: MultilineElementTransformer = {
     const headerRow = $createTableRowNode()
     for (let c = 0; c < colCount; c++) {
       const cell = $createTableCellNode(TableCellHeaderStates.ROW)
-      const paragraph = $createParagraphNode()
-      paragraph.append($createTextNode(headerCells[c] || ''))
-      cell.append(paragraph)
+      cell.append($createCellParagraph(headerCells[c] || ''))
       headerRow.append(cell)
     }
     tableNode.append(headerRow)
@@ -186,9 +208,7 @@ export const TABLE_TRANSFORMER: MultilineElementTransformer = {
       const dataRow = $createTableRowNode()
       for (let c = 0; c < colCount; c++) {
         const cell = $createTableCellNode(TableCellHeaderStates.NO_STATUS)
-        const paragraph = $createParagraphNode()
-        paragraph.append($createTextNode(rowCells[c] || ''))
-        cell.append(paragraph)
+        cell.append($createCellParagraph(rowCells[c] || ''))
         dataRow.append(cell)
       }
       tableNode.append(dataRow)

@@ -1,3 +1,4 @@
+import { runWithTurnControl } from '@/lib/chat/turn-control'
 import { describe, expect, it, jest, beforeEach } from '@jest/globals'
 
 jest.mock('@/lib/logger', () => ({
@@ -276,6 +277,20 @@ describe('chats [id] GET handler', () => {
     expect(body.chat.spokenThisCycleParticipantIds).toBe('["part-3"]')
   })
 
+  it('projects the turn queue, so a reload shows who is queued', async () => {
+    ctx.repos.chats.findById.mockResolvedValueOnce({ ...chatMetadata, turnQueue: '["part-2","part-1"]' })
+    const response = await handleGet({ url: `http://localhost:3000/api/v1/chats/${chatId}` } as any, ctx, chatId)
+    expect((await response.json()).chat.turnQueue).toBe('["part-2","part-1"]')
+  })
+
+  it('says whether a reply is being written now, read before the transcript', async () => {
+    const read = async () =>
+      (await (await handleGet({ url: `http://localhost:3000/api/v1/chats/${chatId}` } as any, ctx, chatId)).json()).chat.runOpen
+    expect(await read()).toBe(false)
+    await runWithTurnControl(chatId, async () => expect(await read()).toBe(true))
+    expect(await read()).toBe(false)
+  })
+
   it('defaults the cycle columns to an empty JSON array when unset (Bug 147)', async () => {
     // A legacy row predating the columns must read as "no rotation on file",
     // never as `undefined` — the client parses these, and the parsers take a
@@ -290,6 +305,7 @@ describe('chats [id] GET handler', () => {
     expect(response.status).toBe(200)
     expect(body.chat.cycleOrderParticipantIds).toBe('[]')
     expect(body.chat.spokenThisCycleParticipantIds).toBe('[]')
+    expect(body.chat.turnQueue).toBe('[]')
   })
 
   // Concierge phase 3: the chat carries a three-state posture plus its

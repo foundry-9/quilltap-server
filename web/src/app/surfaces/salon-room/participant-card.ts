@@ -84,7 +84,7 @@ let nextId = 0;
               } @else if (own()) {
                 <span class="text-xs qt-badge-secondary">You</span>
               } @else if (participant().controlledBy === 'llm') {
-                <span class="qt-badge-secondary text-xs opacity-60">AI</span>
+                <span class="qt-badge-secondary text-xs">AI</span>
                 <qt-provider-model-badge [provider]="participant().connectionProfile?.provider" [modelName]="participant().connectionProfile?.modelName" size="sm" />
               }
               @if (status() === 'silent') {

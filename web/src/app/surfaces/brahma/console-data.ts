@@ -5,6 +5,7 @@
  * functions that read signals.
  */
 
+import { inject } from '@angular/core';
 import { injectQuery } from '@tanstack/angular-query';
 
 import type { ResolvedConsoleContext } from '@/lib/brahma-console/writing-context.types';
@@ -12,6 +13,9 @@ import type { ConsoleAttachmentView } from '@/lib/console-engine/attachment-view
 import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import type { ConsoleContextRef } from '@/lib/schemas/chat.types';
+
+import { RealtimeService } from '../../data/realtime.service';
+import { RUN_POLL_MS } from '../../data/stop-turn';
 
 /** The Console's collection route. */
 export const BRAHMA_CONSOLE_API = '/api/v1/brahma-console';
@@ -45,6 +49,8 @@ export interface ConsoleChatDetail {
   consoleMode: 'writing' | null;
   context: ResolvedConsoleContext | null;
   contextRefs: ConsoleContextRef[] | null;
+  /** A reply is being written now, on this page's stream or another's. */
+  runOpen?: boolean;
 }
 
 export interface NewConsoleChat {
@@ -94,12 +100,14 @@ export function injectConsoleMessages(chatId: () => string | null, gone: (chatId
 }
 
 export function injectConsoleChat(chatId: () => string | null) {
+  const realtime = inject(RealtimeService);
   return injectQuery(() => {
     const id = chatId() ?? '';
     return {
       queryKey: queryKeys.brahmaConsole.chat(id),
       queryFn: async ({ signal }: { signal: AbortSignal }) =>
         (await apiFetch<{ chat: ConsoleChatDetail }>(`/api/v1/brahma-console/${id}`, { signal })).chat,
+      refetchInterval: (query: { state: { data?: ConsoleChatDetail } }) => realtime.refetchInterval(query.state.data?.runOpen ? RUN_POLL_MS : false),
       enabled: id !== '',
     };
   });

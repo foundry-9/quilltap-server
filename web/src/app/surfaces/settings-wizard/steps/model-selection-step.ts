@@ -100,7 +100,7 @@ let instances = 0;
               name="cheapStrategy"
               value="PROVIDER_CHEAPEST"
               class="mt-0.5"
-              [checked]="!manual()"
+              [checked]="state().cheapConfig.strategy === 'PROVIDER_CHEAPEST'"
               (change)="setCheap({ strategy: 'PROVIDER_CHEAPEST', provider: undefined, model: undefined })"
             />
             <div>
@@ -128,6 +128,26 @@ let instances = 0;
               </p>
             </div>
           </label>
+
+          <!-- Chosen on the Cheap LLM card, and offered here only to whoever has it. -->
+          @if (state().foundCheapConfig?.strategy === 'LOCAL_FIRST') {
+            <label class="flex items-start gap-3 qt-card p-4 cursor-pointer">
+              <input
+                type="radio"
+                name="cheapStrategy"
+                value="LOCAL_FIRST"
+                class="mt-0.5"
+                [checked]="state().cheapConfig.strategy === 'LOCAL_FIRST'"
+                (change)="setCheap({ strategy: 'LOCAL_FIRST', provider: undefined, model: undefined })"
+              />
+              <div>
+                <span class="font-medium">Local First</span>
+                <p class="qt-text-muted qt-text-small mt-0.5">
+                  Your present arrangement: a model on your own machine when there is one to be had.
+                </p>
+              </div>
+            </label>
+          }
         </div>
 
         @if (manual()) {

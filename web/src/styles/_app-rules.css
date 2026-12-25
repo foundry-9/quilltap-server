@@ -86,7 +86,7 @@
 }
 
 /* The arrow beside a chat just imported into the Salon's list: it nudges
-   right, then fades. */
+   right, then fades, in a glow of the theme's warning colour. */
 @keyframes chatCardHighlight {
   0% { opacity: 1; transform: translateX(0); }
   50% { opacity: 1; transform: translateX(10px); }
@@ -94,5 +94,6 @@
 }
 
 .chat-card-highlight-arrow {
+  text-shadow: 0 0 10px color-mix(in srgb, var(--color-warning) 80%, transparent);
   animation: chatCardHighlight 2.5s ease-out forwards;
 }

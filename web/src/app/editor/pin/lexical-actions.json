@@ -5735,5 +5735,48 @@
       }
     ],
     "saved": "**a**[**n**](https://example.test/x) **b**"
+  },
+  {
+    "name": "Shift-Enter in a table cell, then type",
+    "md": "| A | B |\n| --- | --- |\n| one‸ | two |",
+    "actions": [
+      {
+        "key": "Shift-Enter"
+      },
+      {
+        "type": "more"
+      }
+    ],
+    "saved": "| A           | B   |\n| ----------- | --- |\n| one<br>more | two |"
+  },
+  {
+    "name": "type beside a line break in a table cell",
+    "md": "| A | B |\n| --- | --- |\n| one<br>more‸ | two |",
+    "actions": [
+      {
+        "type": "!"
+      }
+    ],
+    "saved": "| A            | B   |\n| ------------ | --- |\n| one<br>more! | two |"
+  },
+  {
+    "name": "Backspace over a line break in a table cell",
+    "md": "| A | B |\n| --- | --- |\n| one<br>‸more | two |",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "| A       | B   |\n| ------- | --- |\n| onemore | two |"
+  },
+  {
+    "name": "type beside another spelling of a line break in a table cell",
+    "md": "| A | B |\n| --- | --- |\n| one<br/>more‸ | two |",
+    "actions": [
+      {
+        "type": "!"
+      }
+    ],
+    "saved": "| A             | B   |\n| ------------- | --- |\n| one<br/>more! | two |"
   }
 ]

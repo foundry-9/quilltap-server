@@ -13,7 +13,6 @@ import {
   type ScenarioOption,
   type ScenarioSelection,
 } from '@/lib/ui/scenario/scenario-selection';
-import { postChatAction } from '@/lib/ui/salon/chat-actions';
 
 import { IMAGES_HIDDEN } from '../../ui/avatar';
 import { ToastService } from '../../ui/toast.service';

@@ -77,6 +77,7 @@ const FROZEN_SERVER_ORDER = [
   'reconcile-embedding-dimensions',
   'prune-embedding-status',
   'builtin-refit-check',
+  'rewrite-commonplace-mirrors',
   'mark-ready',
   'track-background-settling',
 ]

@@ -21,6 +21,7 @@ import {
 import { resolveAllHelpContentForUrl } from '@/lib/help-chat/context-resolver'
 import { buildHelpChatSystemPrompt } from '@/lib/help-chat/system-prompt-builder'
 
+import { currentTurnStopSignal, stopActiveTurns } from '@/lib/chat/turn-control'
 import { allowRunsAfterUnlock, currentRunStopSignal, RunStoppedError, stopRunsForLock } from '@/lib/process/stoppable-runs'
 
 jest.mock('@/lib/logging/create-logger', () => ({
@@ -497,5 +498,27 @@ describe('handleHelpChatMessage', () => {
     } finally {
       allowRunsAfterUnlock()
     }
+  })
+
+  it('keeps what streamed when the operator stops the reply, and asks no further character', async () => {
+    const participant = makeHelpChat().participants[0]
+    repos.chats.findById.mockResolvedValue(makeHelpChat({
+      participants: [participant, { ...participant, id: 'p2', displayOrder: 1 }],
+    }))
+    mockStreamMessage.mockImplementation(async function* () {
+      yield { content: 'The Salon is' }
+      const signal = currentTurnStopSignal()!
+      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()))
+    } as never)
+    const stream = await handleHelpChatMessage(repos as any, 'chat-1', 'user-1', { content: 'What is it?' })
+    // The window it was asked from has been closed; Stop still reaches it.
+    await stream.cancel()
+    while (mockStreamMessage.mock.calls.length === 0) await new Promise((resolve) => setImmediate(resolve))
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(await stopActiveTurns('chat-1')).toEqual({ stopped: 1, settled: true })
+
+    const saved = repos.chats.addMessage.mock.calls.map(([, message]: any[]) => [message.role, message.content])
+    expect(saved).toEqual([['USER', 'What is it?'], ['ASSISTANT', 'The Salon is']])
+    expect(mockStreamMessage).toHaveBeenCalledTimes(1)
   })
 })

@@ -51,6 +51,8 @@ export interface CalliopeMessages {
   messages: CalliopeMessage[]
   proposals: ProposalView[]
   draftMissing: boolean
+  /** A reply is being written now, on this page's stream or another's. */
+  runOpen?: boolean
 }
 
 export interface KeptProposal {

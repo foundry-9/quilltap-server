@@ -33,7 +33,8 @@
  * it writes under admission's per-character lock, so a fold and an admission
  * never interleave on one row. `applyConsolidation` is the same rule for the
  * consolidation phase: the parent re-reads each cluster's rows under the lock
- * and writes counts, links and members as deltas (A9).
+ * and writes counts, links and members as deltas (A9), then rewrites the
+ * `Commonplace/` vault files of the digests it wrote.
  * `reapplyEmbeddingProfile` is the `EMBEDDING_REAPPLY_PROFILE` job's whole
  * rewrite: every stored vector is truncated in place, with a backup before and
  * a vacuum after, which only the writer's own connections may do (#430).
@@ -175,7 +176,18 @@ async function runMethod(
     }
     case 'applyConsolidation': {
       const { applyConsolidationPlan } = await import('@/lib/memory/admission/consolidation-writes');
-      return applyConsolidationPlan(args[0] as Parameters<typeof applyConsolidationPlan>[0]);
+      const request = args[0] as Parameters<typeof applyConsolidationPlan>[0];
+      const applied = await applyConsolidationPlan(request);
+      // The digests are committed now, whatever becomes of the job's own batch,
+      // so their vault mirror is written here. Never throws.
+      const { mirrorCommonplaceForRows } = await import('@/lib/memory/commonplace-mirror');
+      const mirrored = await mirrorCommonplaceForRows(request.characterId, applied.rows);
+      log.debug('Host RPC: consolidation applied and mirrored', {
+        characterId: request.characterId,
+        rows: applied.rows.length,
+        filesWritten: mirrored,
+      });
+      return applied;
     }
     case 'editMemory': {
       const { editMemoryOnHost } = await import('@/lib/memory/admission/update-memory');

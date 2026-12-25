@@ -27,8 +27,8 @@ import type { RequestContext } from '@/lib/api/middleware';
 
 function roundError(error: unknown, action: string, chatId: string): ApiResponse {
   if (error instanceof StorytellerRoundError) {
-    logger.info('[Storyteller] Request refused', { chatId, action, reason: error.message });
-    return errorResponse(error.message, error.status);
+    logger.info('[Storyteller] Request refused', { chatId, action, reason: error.message, code: error.code });
+    return errorResponse(error.message, error.status, error.code ? { code: error.code } : undefined);
   }
   if (error instanceof z.ZodError) return badRequest('Invalid request');
   throw error;

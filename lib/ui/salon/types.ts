@@ -256,6 +256,8 @@ export interface Chat {
   runState?: 'idle' | 'running' | 'paused' | 'stopped' | 'budgetExhausted' | 'error' | null
   /** How far the chat's opening has got; the Salon opens a chat that is not 'done'. */
   openingState?: 'pending' | 'running' | 'done'
+  /** A reply is being written now, on this page's stream or another's. */
+  runOpen?: boolean
   roleplayTemplateId?: string | null
   participants: Participant[]
   user: {
@@ -290,6 +292,8 @@ export interface Chat {
   spokenThisCycleParticipantIds?: string
   /** JSON-encoded rotation for the current cycle: who has yet to speak, in order */
   cycleOrderParticipantIds?: string
+  /** JSON-encoded turn queue: who the operator has asked to speak next, in order */
+  turnQueue?: string
   /** Whether composition mode is enabled (Enter = newline, Ctrl/Cmd+Enter = submit) */
   documentEditingMode?: boolean
   /** Document Mode layout state: normal (chat only), split (chat + document), focus (document only) */
@@ -402,5 +406,3 @@ export interface PendingToolResult {
   /** Timestamp when result was generated */
   createdAt: string
 }
-
-export type Character = CharacterData

@@ -250,7 +250,7 @@ describe('accessible names in Angular templates', () => {
 })
 
 describe('the modal shell in the Angular app', () => {
-  const none = { overlayAllowlist: new Map<string, string>(), bodyAllowlist: new Map<string, string>() }
+  const none = { overlayAllowlist: new Map<string, string>(), bodyAllowlist: new Map<string, string>(), proseAllowlist: new Map<string, string>() }
   const messages = (files: { path: string; content: string }[], options = none) => modalShellFindings(files, options).map((f) => f.message)
 
   it('fails on a hand-built overlay, by either mark', () => {
@@ -278,6 +278,17 @@ describe('the modal shell in the Angular app', () => {
     expect(messages([file(component('<qt-modal title="Rename" [dirty]="draft.dirty()"><input aria-label="Name" /></qt-modal>'))])).toEqual([])
     expect(messages([file(component('<qt-modal title="Pick" [dirty]="false"><input aria-label="Search" /></qt-modal>'))])).toEqual([])
     expect(messages([file(component('<qt-modal title="Sure?"><p>Really?</p></qt-modal>'))])).toEqual([])
+  })
+
+  it('fails a modal round a place for prose that says it is never dirty, unless it is allowlisted', () => {
+    const prose = (inside: string) => file(component(`<qt-modal title="Lore" [dirty]="false"><div>${inside}</div></qt-modal>`))
+    for (const inside of ['<textarea aria-label="Lore"></textarea>', '<qt-markdown-field />', '<qt-glyph-editor />', '<qt-disguise-text-field />']) {
+      expect(messages([prose(inside)])).toEqual([expect.stringContaining('says `[dirty]="false"`')])
+    }
+    expect(messages([file(component('<textarea aria-label="Beside"></textarea><qt-modal title="Pick" [dirty]="false"><input aria-label="Search" /></qt-modal>'))])).toEqual([])
+    const allow = { ...none, proseAllowlist: new Map([['web/src/app/planted.ts', 'nothing dismisses it']]) }
+    expect(messages([prose('<qt-markdown-field />')], allow)).toEqual([])
+    expect(messages([file(component('<p>plain</p>'))], allow)).toEqual([expect.stringContaining('stale UNGUARDED_PROSE_ALLOWLIST entry')])
   })
 
   it('fails a file that names document.body, unless it is allowlisted', () => {

@@ -40,7 +40,7 @@ interface SortedImageProfiles {
   template: `
     @if (loading()) {
       <div class="flex items-center gap-2 qt-text-secondary">
-        <div class="h-4 w-4 animate-spin rounded-full border-2 border-ring border-r-transparent"></div>
+        <div class="qt-spinner h-4 w-4 animate-spin rounded-full"></div>
         Loading profiles...
       </div>
     } @else {

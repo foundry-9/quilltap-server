@@ -25,6 +25,7 @@ import {
   ParentToChildMessage,
   ChildShutdownAckMessage,
   isParentToChildMessage,
+  describeIpcMessage,
 } from '../ipc-types';
 import { handleHostRpcResponse } from './host-rpc-client';
 import { buildJobResultMessage } from './job-result-message';
@@ -135,7 +136,7 @@ const state: ChildState = {
 
 process.on('message', (raw: unknown) => {
   if (!isParentToChildMessage(raw)) {
-    log.warn('Ignoring malformed parent message', { raw });
+    log.warn('Ignoring malformed parent message', describeIpcMessage(raw));
     return;
   }
   const msg = raw as ParentToChildMessage;
@@ -184,11 +185,14 @@ process.on('disconnect', () => {
 // included. Dying on it would drop the jobs in flight before the parent could
 // ask for them: the parent's shutdown drain sends `shutdown`, waits for the
 // results and applies their writes before it closes the databases. So the
-// child leaves SIGINT to the parent. It still stops on SIGTERM (the parent's
+// child leaves SIGINT to the parent, and SIGHUP, which closing the terminal
+// window sends to the same group. It still stops on SIGTERM (the parent's
 // kill once the drain runs out of time) and when the IPC channel closes.
-process.on('SIGINT', () => {
-  log.debug('Ignoring SIGINT: the parent process orchestrates shutdown', { inFlight: state.inFlight });
-});
+for (const signal of ['SIGINT', 'SIGHUP'] as const) {
+  process.on(signal, () => {
+    log.debug(`Ignoring ${signal}: the parent process orchestrates shutdown`, { inFlight: state.inFlight });
+  });
+}
 
 // ============================================================================
 // Job execution

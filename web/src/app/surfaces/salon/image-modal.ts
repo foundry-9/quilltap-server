@@ -163,9 +163,12 @@ export class ImageModal {
     return this.files.request(`/api/v1/chat-files/${fileId}`, filename, { expectedUses: onlyInChat(chatId) });
   }
 
-  /** The picture's bytes are gone: clear what still names it, through the same door. */
-  protected readonly removeMissing = async (): Promise<void> => {
-    if (!this.view().fileId) return;
-    if ((await this.requestDelete()) === 'deleted') this.view().deleted?.();
+  /** The picture's bytes are gone: clear what still names it, through the same door, with every use listed first. */
+  protected readonly removeMissing = async (): Promise<'deleted' | 'kept' | void> => {
+    const { fileId, filename, deleted } = this.view();
+    if (!fileId) return;
+    const outcome = await this.files.request(`/api/v1/chat-files/${fileId}`, filename);
+    if (outcome === 'deleted') deleted?.();
+    return outcome;
   };
 }

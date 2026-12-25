@@ -156,14 +156,24 @@ describe('a painted picture', () => {
     vi.stubGlobal('fetch', fetchImpl);
     const { element, host, settled } = await show({ tool: 'doc_write_file', success: true, result: 'Saved' }, { attachments: [PICTURE] });
     element.querySelector('img')!.dispatchEvent(new Event('error'));
-    await settled();
-    expect(words(element)).toContain('Image Deleted');
+    await vi.waitFor(() => expect(words(element)).toContain('Image Deleted'));
     press('Remove', element);
     await vi.waitFor(() => expect(host.said).toEqual(['file-1']));
-    expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual(['DELETE /api/v1/images/file-1']);
+    expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual(['HEAD /uploads/portrait.webp', 'DELETE /api/v1/images/file-1']);
     await settled();
     expect(words(element)).not.toContain('Image Deleted');
     expect(element.querySelector('img')).toBeNull();
+  });
+
+  it('that only failed to load is not called deleted, and can be tried again', async () => {
+    vi.stubGlobal('fetch', routedFetch({ 'HEAD /uploads/portrait.webp': {} }).fetchImpl);
+    const { element, settled } = await show({ tool: 'doc_write_file', success: true, result: 'Saved' }, { attachments: [PICTURE] });
+    element.querySelector('img')!.dispatchEvent(new Event('error'));
+    await vi.waitFor(() => expect(words(element)).toContain('Image Not Loaded'));
+    expect(words(element)).not.toContain('Remove');
+    press('Try again', element);
+    await settled();
+    expect(element.querySelector('img')).not.toBeNull();
   });
 });
 

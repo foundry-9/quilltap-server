@@ -54,21 +54,18 @@ const jestConfig: Config = {
     '^@quilltap/plugin-sdk/runtime$': '<rootDir>/packages/plugin-sdk/src/runtime/index.ts',
     '^@quilltap/plugin-sdk/openai-compatible$': '<rootDir>/packages/plugin-sdk/src/openai-compatible.ts',
     '^@quilltap/plugin-sdk/testing$': '<rootDir>/packages/plugin-sdk/src/testing/index.ts',
-    '^openid-client$': '<rootDir>/__mocks__/openid-client.ts',
     '^better-sqlite3$': '<rootDir>/__mocks__/better-sqlite3.ts',
     '^better-sqlite3-multiple-ciphers$': '<rootDir>/__mocks__/better-sqlite3.ts',
 
     '^openai$': '<rootDir>/__mocks__/openai.ts',
     '^@anthropic-ai/sdk$': '<rootDir>/__mocks__/@anthropic-ai/sdk.ts',
-    '^arctic$': '<rootDir>/__mocks__/arctic.ts',
-    '^jose$': '<rootDir>/__mocks__/jose.ts',
   },
   // Lexical went ESM-only in 0.51, and fontkit and five of its dependencies
   // in fontkit 3; all must be transformed. So must @angular/compiler, whose
   // template parser the Angular gates' self-tests call (__tests__/unit/web-gates/).
   // And hono, ESM-only since 5: @hono/node-server's CommonJS build requires it.
   transformIgnorePatterns: [
-    'node_modules/(?!(@angular/compiler|hono|jose|lexical|@lexical/[^/]+|@preact/signals-core|fontkit|restructure|unicode-trie|unicode-properties|dfa|brotli)/)',
+    'node_modules/(?!(@angular/compiler|hono|lexical|@lexical/[^/]+|@preact/signals-core|fontkit|restructure|unicode-trie|unicode-properties|dfa|brotli)/)',
   ],
   testPathIgnorePatterns: [
     '/node_modules/',

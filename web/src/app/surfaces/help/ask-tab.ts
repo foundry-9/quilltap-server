@@ -24,7 +24,7 @@ import { HelpMessageList } from './message-list';
   template: `
     @if (help.currentChatId()) {
       <div class="flex flex-col h-full">
-        @if (conversation.stream.error(); as error) {
+        @if (conversation.runError(); as error) {
           <div class="qt-help-error">{{ error }}</div>
         }
         @if (conversation.loadError(); as error) {
@@ -34,11 +34,15 @@ import { HelpMessageList } from './message-list';
           [messages]="conversation.messages()"
           [speakers]="conversation.speakers()"
           [stream]="conversation.stream"
+          [found]="conversation.found()"
           (navigated)="navigated.emit($event)"
         />
         <qt-help-chat-composer
           [send]="send"
           [disabled]="conversation.busy()"
+          [running]="conversation.answering()"
+          [stopping]="conversation.stopping()"
+          (stopped)="conversation.stop()"
           [seed]="conversation.seed()"
           [initialText]="help.askDraft()"
           (textChanged)="help.askDraft.set($event)"

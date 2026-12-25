@@ -32,6 +32,7 @@ import {
 import { selectRecentMessages } from '@/lib/chat/context/message-selector'
 import {
   filterMessagesByHistoryAccess,
+  historyCutFor,
   getParticipantName,
   attributeMessagesForCharacter,
   type MessageWithParticipant,
@@ -638,13 +639,39 @@ describe('Context Manager', () => {
 
     it('returns all messages when participant has history access', () => {
       const withAccess = { ...participant, hasHistoryAccess: true }
-      const result = filterMessagesByHistoryAccess(messages, withAccess)
+      const result = filterMessagesByHistoryAccess(messages, historyCutFor(withAccess, messages))
       expect(result).toHaveLength(2)
     })
 
     it('filters out messages that happened before the participant joined', () => {
-      const result = filterMessagesByHistoryAccess(messages, participant)
+      const result = filterMessagesByHistoryAccess(messages, historyCutFor(participant, messages))
       expect(result).toEqual([messages[1]])
+    })
+
+    describe('of a seat that was removed and came back', () => {
+      const host = (day: string, toStatus: 'removed' | 'active' | 'absent', participantId = 'char-1'): MessageWithParticipant =>
+        ({ role: 'ASSISTANT', content: toStatus, createdAt: `2024-01-${day}T00:00:00.000Z`, hostEvent: { participantId, toStatus } })
+      const said = (day: string, content: string): MessageWithParticipant =>
+        ({ role: 'USER', content, participantId: 'user-1', createdAt: `2024-01-${day}T00:00:00.000Z` })
+      const stay = [host('05', 'active'), said('06', 'first stay'), host('07', 'removed'), said('08', 'while away')]
+      const back = [...stay, host('09', 'active'), said('10', 'since the return')]
+      const read = (rows: MessageWithParticipant[], hasHistoryAccess = false) =>
+        filterMessagesByHistoryAccess(rows, historyCutFor({ ...participant, hasHistoryAccess }, rows)).map((m) => m.content)
+
+      it('begins at the return without access to the history, and at the start with it', () => {
+        expect(read(back)).toEqual(['active', 'since the return'])
+        expect(read(back, true)).toHaveLength(back.length)
+      })
+
+      it('begins at the last return, and a seat’s absence or another seat’s return is not one', () => {
+        const again = [...back, host('11', 'removed'), said('12', 'away again'), host('13', 'active'), said('14', 'the last return')]
+        expect(read(again)).toEqual(['active', 'the last return'])
+        expect(read([...back, host('11', 'absent'), host('12', 'active'), host('13', 'removed', 'char-2'), host('14', 'active', 'char-2')])).toContain('since the return')
+      })
+
+      it('begins at the removal when the row of the return is gone', () => {
+        expect(read([...stay, said('10', 'since the return')])).toEqual(['removed', 'while away', 'since the return'])
+      })
     })
   })
 

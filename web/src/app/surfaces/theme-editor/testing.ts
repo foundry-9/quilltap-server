@@ -97,7 +97,7 @@ export function fakeAtelierTheme() {
 
 /** What was said in toasts, by kind. */
 export function fakeToast() {
-  const said = { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn() };
+  const said = { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn(), dismiss: vi.fn() };
   return { ...said, provider: { provide: ToastService, useValue: said } };
 }
 

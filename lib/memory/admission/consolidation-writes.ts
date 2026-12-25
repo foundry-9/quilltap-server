@@ -33,7 +33,8 @@
  *    admission added to a member after the read is re-aimed at its digest too.
  *
  * It announces nothing: the maintenance run's commit hook (child) or
- * `announceMaintenance` (parent) does.
+ * `announceMaintenance` (parent) does. For a job the host-RPC dispatcher writes
+ * the `Commonplace/` mirror once this returns.
  *
  * @module memory/admission/consolidation-writes
  */

@@ -46,7 +46,6 @@ const config: Config = {
     // module id wherever it is required from, so jest.integration.setup.ts
     // can turn off the root `__mocks__` stand-in for it.
     '^better-sqlite3$': '<rootDir>/node_modules/better-sqlite3',
-    '^openid-client$': '<rootDir>/__mocks__/openid-client.ts',
     '^openai$': '<rootDir>/__mocks__/openai.ts',
     '^@anthropic-ai/sdk$': '<rootDir>/__mocks__/@anthropic-ai/sdk.ts',
   },

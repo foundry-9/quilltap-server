@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 
-import { apiErrorMessage } from '@/lib/query/fetcher';
 import type { EditorMode } from '@/lib/themes/editor-model';
 import type { ThemeEditorTabPayload } from '@/lib/workspace/types';
 
 import { ThemeService } from '../../theme/theme.service';
+import { injectLoadFailure } from '../../ui/load-failure';
 import { WorkspaceTabRef } from '../../workspace/workspace-tab';
 import { DraftEditor } from './draft-editor';
 import { DraftList } from './draft-list';
@@ -19,7 +19,7 @@ import { injectThemeDraft } from './drafts-data';
   template: `
     @if (draft.isLoading()) {
       <p class="p-4 qt-text-small qt-text-muted">Unrolling the draft…</p>
-    } @else if (!draft.error() && draft.data()) {
+    } @else if (draft.data()) {
       <qt-draft-editor [detail]="draft.data()!" [mode]="mode()" (modeChanged)="modeChanged.emit($event)" (back)="back.emit()" />
     } @else {
       <div class="max-w-4xl mx-auto p-4 space-y-3">
@@ -36,7 +36,8 @@ export class OpenDraft {
   readonly back = output<void>();
 
   protected readonly draft = injectThemeDraft(() => this.draftId());
-  protected readonly failure = computed(() => apiErrorMessage(this.draft.error(), 'That draft could not be found.'));
+  private readonly loadFailure = injectLoadFailure(this.draft, 'The draft', 'That draft could not be found.');
+  protected readonly failure = computed(() => this.loadFailure() ?? 'That draft could not be found.');
 }
 
 /**

@@ -8,6 +8,7 @@ import { indexAvatarTimeline, type SalonAvatarSegment } from '@/lib/chat/salon-a
 import {
   calculateTurnStateFromHistory,
   createInitialTurnState,
+  parseTurnQueue,
   findActiveUserParticipant,
   findUserParticipant,
   isAllLLMChat,
@@ -272,12 +273,15 @@ export class SalonSession {
     return character ? (withDisguisedFace(character, this.disguises().disguiseAt(participantId)) as CharacterData) : undefined;
   }
 
-  readonly respondingCharacter = computed(
-    () =>
+  readonly respondingCharacter = computed(() => {
+    // Whose reply it is that another page asked for is not known here, unless there is only one to give it.
+    if (this.streams.runElsewhere() && this.isGroupChat()) return undefined;
+    return (
       this.shownCharacter(this.streams.respondingParticipantId()) ??
       this.participants()?.find((p) => p.type === 'CHARACTER' && p.isActive)?.character ??
-      undefined,
-  );
+      undefined
+    );
+  });
 
   /** The scene being chosen or written in the drawer (`ChatScenarioControl`): kept here, so folding the drawer or opening another section does not lose it. */
   readonly scenarioDraft = signal<{ selection: ScenarioSelection; text: string } | null>(null);
@@ -328,10 +332,7 @@ export class SalonSession {
       onGreenRoom: (event) => this.greenRooms.update((rooms) => greenRoomReducer(rooms, { type: 'event', event })),
     });
     this.actions.connect({
-      returnToComposer: (text, attachments) => {
-        this.composer.returnText(text);
-        this.composer.addAttachments(attachments);
-      },
+      returnToComposer: (line) => void this.composer.restore(line),
       focusComposer: () => this.composer.focus(),
       scrollAfterDelete: page.scrollAfterDelete,
     });
@@ -384,10 +385,11 @@ export class SalonSession {
   readonly sendCue = signal<string | null>(null);
 
   /**
-   * Send what the composer holds. False when nothing was sent, so an armed
-   * composer stays armed.
+   * Send what the composer holds, as established fact when it is armed or
+   * `asFact` says so. False when nothing was sent.
    */
-  sendComposer(establishedFact: boolean): boolean {
+  sendComposer(asFact: boolean): boolean {
+    const establishedFact = asFact || this.composer.factArmed();
     const submission: Submission = {
       text: this.composer.text(),
       attachedFiles: this.composer.attachedFiles(),
@@ -399,13 +401,15 @@ export class SalonSession {
         this.toasts.info('A fact must be written down — attachments alone cannot be established.');
         return false;
       }
+      // Armed until the words have left, so a line that stays or comes back is still a fact.
+      this.composer.factArmed.set(true);
     } else if (!submission.text.trim() && submission.attachedFiles.length === 0 && submission.pendingToolResults.length === 0) {
       return this.interceptSend?.(submission) ?? false;
     }
     if (this.streams.closing()) {
       // The words stay in the composer, shut, until the floor is free, and are read again then.
       void this.streams.whenFree().then((free) => {
-        if (free) this.sendComposer(establishedFact);
+        if (free) this.sendComposer(false);
       });
       return true;
     }
@@ -568,6 +572,12 @@ export class SalonSession {
     this.floor = null;
   }
 
+  /** The turn queue, as the server holds it or is about to: kept with the chat too, so the turn worked out again keeps it. */
+  setTurnQueue(queue: readonly string[]): void {
+    this.data.chat.update((chat) => (chat ? { ...chat, turnQueue: JSON.stringify(queue) } : chat));
+    this.turnState.update((state) => ({ ...state, queue: [...queue] }));
+  }
+
   private followTurn(): void {
     const recorded = computed(() => ({
       spoken: this.chat()?.spokenThisCycleParticipantIds,
@@ -587,6 +597,7 @@ export class SalonSession {
         userParticipantId,
         spokenThisCycleParticipantIds: spoken,
         cycleOrderParticipantIds: order,
+        turnQueue: untracked(this.chat)?.turnQueue,
       });
       let selection = selectNextSpeaker(participants, this.charactersMap(), state, userParticipantId);
       // The first time, the turn stands where the chat left it.
@@ -608,6 +619,13 @@ export class SalonSession {
       }
       this.turnState.set(state);
       this.turnSelection.set(selection);
+    });
+
+    // A queue changed elsewhere (another window) moves the badges and nothing else.
+    const queued = computed(() => this.chat()?.turnQueue);
+    effect(() => {
+      const queue = parseTurnQueue(queued(), untracked(this.participantsAsBase));
+      this.turnState.update((state) => (state.queue.join() === queue.join() ? state : { ...state, queue }));
     });
 
     // Bug 49: when the turn comes to a seat the operator plays, the composer

@@ -4,6 +4,7 @@ import { done, heldReply, reply, server } from './testing';
 afterEach(() => vi.unstubAllGlobals());
 
 const POST = 'POST /api/v1/help-chats/chat-1/messages';
+const STOP = 'POST /api/v1/help-chats/chat-1?action=stop-turn';
 
 describe('a help chat’s turn', () => {
   it('streams two characters, collects the pages they point to, and ends with the chain', async () => {
@@ -75,15 +76,51 @@ describe('a help chat’s turn', () => {
     expect(stream.error()).toBe('Failed to send message');
   });
 
+  it('stopped, asks the server to end it, and reads on until it has', async () => {
+    const held = heldReply();
+    const { to } = server({ [POST]: () => held.response, [STOP]: { stopped: 1, settled: true } });
+    const completed = vi.fn();
+    const stream = helpStream(completed);
+    const sent = stream.send('chat-1', 'Hello?');
+    held.frame({ kind: 'content', text: 'Let me' });
+    await vi.waitFor(() => expect(stream.content()).toBe('Let me'));
+    await stream.stop();
+    expect(to(STOP)).toHaveLength(1);
+    expect([stream.isStreaming(), stream.isStopping(), stream.content()]).toEqual([true, true, 'Let me']);
+    held.frame(done('m-1'));
+    held.close();
+    expect(await sent).toBe('finished');
+    expect(completed).toHaveBeenCalledWith('chat-1');
+    expect([stream.isStreaming(), stream.isStopping()]).toEqual([false, false]);
+  });
+
+  it('left before the server had opened its run, is stopped there once it has', async () => {
+    let open!: (response: Response) => void;
+    let stopped = 0;
+    const { to } = server({ [POST]: () => new Promise((resolve) => (open = resolve)), [STOP]: () => ({ stopped, settled: true }) });
+    const stream = helpStream(() => {});
+    const sent = stream.send('chat-1', 'Hello?');
+    await vi.waitFor(() => expect(to(POST)).toHaveLength(1));
+    stream.leave();
+    await vi.waitFor(() => expect(to(STOP)).toHaveLength(1));
+    stopped = 1;
+    const held = heldReply();
+    open(held.response);
+    await vi.waitFor(() => expect(to(STOP)).toHaveLength(2));
+    held.close();
+    expect(await sent).toBe('left');
+  });
+
   it('left for another conversation, takes its words, its pages and its error with it', async () => {
     const held = heldReply();
-    server({ [POST]: () => held.response });
+    const { to } = server({ [POST]: () => held.response, [STOP]: { stopped: 1, settled: true } });
     const completed = vi.fn();
     const stream = helpStream(completed);
     const sent = stream.send('chat-1', 'Hello?');
     held.frame({ kind: 'toolResult', index: 0, name: 'help_navigate', success: true, result: { url: '/aurora' } });
     await vi.waitFor(() => expect(stream.navigationLinks()).toHaveLength(1));
-    stream.stop();
+    stream.leave();
+    expect(to(STOP)).toHaveLength(1);
     expect(stream.isStreaming()).toBe(false);
     expect(stream.navigationLinks()).toEqual([]);
     held.frame({ kind: 'content', text: 'too late' });

@@ -20,9 +20,27 @@ export function saveAutoLockReturn(pathAndSearch: string): void {
   window.sessionStorage.setItem(AUTOLOCK_RETURN_KEY, pathAndSearch)
 }
 
+/**
+ * Where a page found to be locked under it, by a restart or from another tab,
+ * leaves its address: no idle time of its own locked it, so the unlock page
+ * must not say so.
+ */
+export const LOCKED_RETURN_KEY = 'quilltap-locked-return'
+
+/** Leave the address to return to, on finding the instance locked. */
+export function saveLockedReturn(pathAndSearch: string): void {
+  window.sessionStorage.setItem(LOCKED_RETURN_KEY, pathAndSearch)
+}
+
+/** The address to go back to after an unlock, however the page came to be locked. */
+export function readUnlockReturn(): string | null {
+  return readAutoLockReturn() || window.sessionStorage.getItem(LOCKED_RETURN_KEY)
+}
+
 /** Forget the address, once the page has gone back to it. */
-export function clearAutoLockReturn(): void {
+export function clearUnlockReturn(): void {
   window.sessionStorage.removeItem(AUTOLOCK_RETURN_KEY)
+  window.sessionStorage.removeItem(LOCKED_RETURN_KEY)
 }
 
 /** The idle warning, shown a minute before the lock. */

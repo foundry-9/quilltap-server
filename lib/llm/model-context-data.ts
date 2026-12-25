@@ -20,7 +20,7 @@
  */
 
 import type { ContextWindowInForce, ContextWindowInForceSource } from '@/lib/api/contract/responses/profiles'
-import { OLLAMA_UNSTATED_CONTEXT_WINDOW, ollamaUnstatedWindow, peekLearnedOllamaWindow } from './ollama-window'
+import { OLLAMA_UNSTATED_CONTEXT_WINDOW, ensureOllamaWindow, ollamaUnstatedWindow, peekLearnedOllamaWindow } from './ollama-window'
 import { Provider } from '@/lib/schemas/types'
 import { FALLBACK_PRICING } from './pricing'
 import { getDeclaredContextWindow, getStaticModelInfo } from '@/lib/plugins/provider-registry'
@@ -236,6 +236,56 @@ export function resolveContextWindow(
   // With nothing stated, Ollama is given the window its server would load
   // (learned at the provider door), and a modest one until that is known.
   return provider === 'OLLAMA' ? ollamaUnstatedWindow(profile?.baseUrl, modelName, looked) : looked
+}
+
+/** Does the profile leave its window to an Ollama server? */
+function windowIsTheServers(provider: Provider, profile?: ContextWindowSource | null): boolean {
+  return provider === 'OLLAMA'
+    && explicitNumCtx(profile?.parameters) === undefined
+    && !(profile?.maxContext != null && profile.maxContext > 0)
+}
+
+/**
+ * Is {@link resolveContextWindow}'s answer the window, or only a guess to plan
+ * with? It is a guess for an Ollama profile that states none, until its server
+ * has been asked. A request may be trimmed to a guess, and never refused on
+ * one: the server may hold far more.
+ */
+export function isContextWindowKnown(
+  provider: Provider,
+  modelName: string,
+  profile?: ContextWindowSource | null,
+): boolean {
+  return !windowIsTheServers(provider, profile) || peekLearnedOllamaWindow(profile?.baseUrl, modelName) !== null
+}
+
+/**
+ * Ask for a window that is not known yet, before a request is planned or
+ * measured against it (#778's asking, `ensureOllamaWindow`, which the provider
+ * door would make in any case before it sends). Nothing to do for a window the
+ * profile states or a table gives. Never throws: a server that cannot be asked
+ * leaves the window unknown. `signal` gives up the waiting, not the asking.
+ */
+export async function learnContextWindow(
+  provider: Provider,
+  modelName: string,
+  profile?: ContextWindowSource | null,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (!windowIsTheServers(provider, profile) || signal?.aborted) return
+  const asked = ensureOllamaWindow(profile?.baseUrl, modelName)
+  if (!signal) {
+    await asked
+    return
+  }
+  let giveUp = () => {}
+  const stopped = new Promise<void>((resolve) => { giveUp = resolve })
+  signal.addEventListener('abort', giveUp, { once: true })
+  try {
+    await Promise.race([asked, stopped])
+  } finally {
+    signal.removeEventListener('abort', giveUp)
+  }
 }
 
 /**

@@ -207,13 +207,38 @@ describe('interrupting', () => {
 
   it('lets go of the stream itself when the server cannot be told, and the floor is free', async () => {
     const server = new SalonServer([], {}, { [STOP]: () => jsonResponse({}, 500) });
-    const { session, until } = await openSalon(BareSalon);
+    const { session, toasts, until } = await openSalon(BareSalon);
     await speaking(server);
     void session.streams.send(line('Go on.'));
     await until(() => expect(session.streams.waitingForResponse()).toBe(true));
     await session.streams.stop();
     expect(session.streams.inFlight()).toBe(false);
     expect(session.streams.responding()).toBe(false);
+    // The reply goes on there, so nothing says it was stopped.
+    expect(toasts.info).not.toHaveBeenCalled();
+    expect(toasts.error.mock.calls[0][0]).toContain('The reply will be finished there');
+  });
+
+  it('asks again when Stop was pressed before the server had opened the run', async () => {
+    let runs = 0;
+    const server = new SalonServer([], {}, { [STOP]: () => ({ stopped: runs }) });
+    const { session, toasts, until } = await openSalon(BareSalon);
+    const turn = new HeldTurn();
+    let open!: () => void;
+    server.answers[POST] = () => new Promise<Response>((resolve) => (open = () => resolve(turn.response)));
+    const sent = session.streams.send(line('Go on.'));
+    await until(() => expect(server.asked('POST', '/api/v1/messages')).toHaveLength(1));
+    await session.streams.stop();
+    expect(session.streams.stopping()).toBe(true);
+    expect(toasts.info).not.toHaveBeenCalled();
+    runs = 1;
+    open();
+    await until(() => expect(server.asked('POST', `/api/v1/chats/${CHAT_ID}?action=stop-turn`)).toHaveLength(2));
+    turn.frame(done({ outcome: 'stopped' }));
+    turn.end();
+    await sent;
+    expect(session.streams.stopping()).toBe(false);
+    expect(toasts.info.mock.calls.map(([said]) => said)).toEqual(['Stopped. The floor is yours, and the room is paused.']);
   });
 
   /** A POST that never reaches the server, and ends only when it is aborted. */
@@ -331,6 +356,49 @@ describe('a line sent while the last turn is closing', () => {
     await until(() => expect(session.streams.inFlight()).toBe(false));
   });
 
+  it('goes as the fact it was sent as, and leaves the composer unarmed', async () => {
+    const { session, server, turn, answer, posts, until } = await closing();
+    session.composer.setText('The bridge fell overnight.');
+    session.sendComposer(true);
+    const next = await speaking(server);
+    turn.end();
+    answer();
+    await until(() => expect(posts()).toHaveLength(2));
+    expect(posts()[1].body).toMatchObject({ content: 'The bridge fell overnight.', isEstablishedFact: true });
+    expect(session.composer.factArmed()).toBe(false);
+    next.end();
+    await until(() => expect(session.streams.inFlight()).toBe(false));
+  });
+
+  it('goes as an ordinary line when it is disarmed while it waits', async () => {
+    const { session, server, turn, answer, posts, until } = await closing();
+    session.composer.setText('The bridge fell overnight.');
+    session.composer.factArmed.set(true);
+    session.sendComposer(false);
+    session.composer.factArmed.set(false);
+    const next = await speaking(server);
+    turn.end();
+    answer();
+    await until(() => expect(posts()).toHaveLength(2));
+    expect(posts()[1].body).not.toHaveProperty('isEstablishedFact');
+    next.end();
+    await until(() => expect(session.streams.inFlight()).toBe(false));
+  });
+
+  it('is still a fact when somebody speaks first', async () => {
+    const { session, turn, answer, posts, until } = await closing();
+    session.composer.setText('The bridge fell overnight.');
+    session.composer.factArmed.set(true);
+    session.sendComposer(false);
+    turn.frame(start('seat-percival'));
+    answer();
+    turn.end();
+    await until(() => expect(session.streams.inFlight()).toBe(false));
+    expect(session.composer.text()).toBe('The bridge fell overnight.');
+    expect(session.composer.factArmed()).toBe(true);
+    expect(posts()).toHaveLength(1);
+  });
+
   it('stays in the composer, and says so, when somebody speaks first', async () => {
     const { session, turn, answer, posts, toasts, until } = await closing();
     session.composer.setText('Second.');
@@ -342,6 +410,57 @@ describe('a line sent while the last turn is closing', () => {
     await until(() => expect(session.streams.inFlight()).toBe(false));
     expect(session.composer.text()).toBe('Second.');
     expect(posts()).toHaveLength(1);
+  });
+});
+
+describe('a fact that was not sent', () => {
+  const FACT = 'The bridge fell overnight.';
+
+  it.each([
+    ['a run is open on the server', () => jsonResponse({ error: 'A reply is still being written.', code: 'RUN_OPEN' }, 409)],
+    ['the server is in trouble', () => jsonResponse({ error: 'Out of ink.' }, 500)],
+    ['the server cannot be reached', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('comes back armed when %s, and goes as a fact the next time', async (_case, answer) => {
+    const server = new SalonServer();
+    server.answers[POST] = answer;
+    const { session, until } = await openSalon(BareSalon);
+    session.composer.setText(FACT);
+    session.composer.factArmed.set(true);
+    session.sendComposer(false);
+    expect(session.composer.factArmed()).toBe(false);
+    await until(() => expect(session.composer.text()).toBe(FACT));
+    expect(session.composer.factArmed()).toBe(true);
+    await until(() => expect(session.streams.inFlight()).toBe(false));
+
+    const turn = await speaking(server);
+    const posts = () => server.asked('POST', '/api/v1/messages');
+    const before = posts().length;
+    session.sendComposer(false);
+    await until(() => expect(posts()).toHaveLength(before + 1));
+    expect(posts().at(-1)!.body).toMatchObject({ content: FACT, isEstablishedFact: true });
+    turn.end();
+    await until(() => expect(session.streams.inFlight()).toBe(false));
+  });
+
+  it('stays armed when a run found open holds the floor, though it was armed for the one line alone', async () => {
+    const server = new SalonServer([], { runOpen: true });
+    const { session, until } = await openSalon(BareSalon);
+    await until(() => expect(session.streams.responding()).toBe(true));
+    session.composer.setText(FACT);
+    session.sendComposer(true);
+    expect(session.composer.text()).toBe(FACT);
+    expect(session.composer.factArmed()).toBe(true);
+    expect(server.asked('POST', '/api/v1/messages')).toHaveLength(0);
+  });
+
+  it('is not armed by an ordinary line that comes back', async () => {
+    const server = new SalonServer();
+    server.answers[POST] = () => jsonResponse({ error: 'Out of ink.' }, 500);
+    const { session, until } = await openSalon(BareSalon);
+    session.composer.setText('Good evening.');
+    session.sendComposer(false);
+    await until(() => expect(session.composer.text()).toBe('Good evening.'));
+    expect(session.composer.factArmed()).toBe(false);
   });
 });
 
@@ -369,5 +488,73 @@ describe('a room of characters', () => {
     expect(toasts.error).toHaveBeenCalledWith('This participant is no longer available in the chat.');
     expect(server.asked('POST', '/api/v1/messages')).toEqual([]);
     expect(session.streams.inFlight()).toBe(false);
+  });
+});
+
+describe('a chat read while the server is writing in it', () => {
+  it('shows that a reply is on its way and holds Send, and the reply when the run has ended', async () => {
+    const asked = message('m-1', 'USER', 'Where were we?');
+    const server = new SalonServer([asked], { runOpen: true });
+    const { session, toasts, until, realtime } = await openSalon(BareSalon);
+    await until(() => expect(session.streams.responding()).toBe(true));
+    expect(session.streams.inFlight()).toBe(false);
+    session.composer.setText('And another thing.');
+    session.sendComposer(false);
+    await until(() => expect(toasts.info).toHaveBeenCalledWith(expect.stringContaining('the room is still speaking')));
+    expect(server.asked('POST', '/api/v1/messages')).toHaveLength(0);
+    expect(session.composer.text()).toBe('And another thing.');
+
+    server.chat = { ...server.chat, runOpen: false, isPaused: true, messages: [asked, message('m-2', 'ASSISTANT', 'By the river.')] } as never;
+    server.answers[`GET /api/v1/messages?chatId=${CHAT_ID}&action=transcript`] = () => ({ messages: server.chat.messages, runOpen: false });
+    realtime.hint('chatRuns');
+    await until(() => expect(session.streams.responding()).toBe(false));
+    await until(() => expect(words(session)).toEqual(['Where were we?', 'By the river.']));
+    // The whole chat is read again, not only its lines.
+    await until(() => expect(session.isPaused()).toBe(true));
+  });
+
+  it('stops the run through the server, and reads what it kept', async () => {
+    const server = new SalonServer([], { runOpen: true });
+    server.answers[STOP] = () => {
+      server.chat = { ...server.chat, runOpen: false, messages: [message('m-2', 'ASSISTANT', 'By the ri')] } as never;
+      return { stopped: 1, settled: true };
+    };
+    const { session, toasts, until } = await openSalon(BareSalon);
+    await until(() => expect(session.streams.responding()).toBe(true));
+    await session.streams.stop();
+    expect(session.streams.stopping()).toBe(false);
+    expect(session.streams.responding()).toBe(false);
+    expect(words(session)).toEqual(['By the ri']);
+    expect(toasts.info).toHaveBeenCalledWith('Stopped. The floor is yours, and the room is paused.');
+  });
+
+  it('gives the words back when the server refuses a second run, and shows the one that is open', async () => {
+    const server = new SalonServer();
+    server.answers[POST] = () => {
+      server.chat = { ...server.chat, runOpen: true };
+      return jsonResponse({ error: 'A reply is still being written.', code: 'RUN_OPEN' }, 409);
+    };
+    const { session, toasts, until } = await openSalon(BareSalon);
+    session.composer.setText('Good evening.');
+    session.sendComposer(false);
+    await until(() => expect(session.composer.text()).toBe('Good evening.'));
+    expect(toasts.error.mock.calls[0][0]).toContain('A reply is still being written.');
+    await until(() => expect(session.streams.responding()).toBe(true));
+    expect(session.messages()).toEqual([]);
+  });
+
+  it('is not taken for another’s run when its own stream has ended', async () => {
+    const server = new SalonServer([], { runOpen: true });
+    const { session, until } = await openSalon(BareSalon);
+    server.chat = { ...server.chat, runOpen: false };
+    await session.data.fetchChat();
+    const turn = await speaking(server);
+    server.chat = { ...server.chat, runOpen: true };
+    const sent = session.streams.send(line('Go on.'));
+    turn.frame({ kind: 'content', text: 'Very well.' }, done());
+    turn.end();
+    await sent;
+    await until(() => expect(session.streams.inFlight()).toBe(false));
+    expect(session.streams.responding()).toBe(false);
   });
 });

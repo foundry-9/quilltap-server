@@ -16,6 +16,7 @@ import { injectSubsystemBackgroundStyle } from '../../theme/subsystem-info';
 import { DialogService } from '../../ui/dialog.service';
 import { EmptyStatePanel } from '../../ui/empty-state';
 import { Icon } from '../../ui/icon';
+import { injectLoadFailure } from '../../ui/load-failure';
 import { PageTitle } from '../../ui/page-title';
 import { HIDES_BY_TAGS } from '../../ui/quick-hide-rule';
 import { ToastService } from '../../ui/toast.service';
@@ -240,10 +241,7 @@ export class AuroraView {
   protected readonly showArchived = signal(false);
   private readonly filters = computed(() => (this.showArchived() ? WITH_ARCHIVED : undefined));
   protected readonly list = injectCharactersList<CharacterListRow>(this.filters);
-  protected readonly loadFailure = computed(() => {
-    const error = this.list.error();
-    return error ? getErrorMessage(error, 'An error occurred') : null;
-  });
+  protected readonly loadFailure = injectLoadFailure(this.list, 'The list of characters', 'An error occurred');
   protected readonly shelf = computed(() =>
     (this.list.data() ?? NO_CHARACTERS).filter((character) => !this.hidesByTags(character.tags)).sort(compareForShelf),
   );

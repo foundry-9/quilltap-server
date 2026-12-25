@@ -268,7 +268,7 @@ export class SearchReplaceScopeStep {
         @case ('processing') {
           <div class="space-y-6 py-8">
             <div class="flex flex-col items-center justify-center">
-              <div class="w-12 h-12 border-4 qt-border-primary/20 border-t-primary rounded-full animate-spin mb-6"></div>
+              <div class="w-12 h-12 border-4 qt-border-primary/20 qt-border-t-primary rounded-full animate-spin mb-6"></div>
               <h3 class="qt-text-section mb-2">Processing...</h3>
               <p class="qt-text-secondary text-sm text-center">{{ state.executionPhase || 'Please wait while changes are being applied.' }}</p>
             </div>

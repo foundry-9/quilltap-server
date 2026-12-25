@@ -189,4 +189,31 @@ describe('the chat cards', () => {
     await until(() => expect(saves()).toHaveLength(1));
     expect(saves()[0]).toMatchObject({ autonomousRoomSettings: { dailyTokenBudget: 9000 } });
   });
+
+  it('reads a budget and hours written with separators', async () => {
+    const { saves, until } = await mountChatCard(AutonomousRoomsCard, { autonomousRoomSettings: { dailyTokenBudget: 5000 } });
+    await until(() => expect(control('Daily token budget').value).toBe('5000'));
+    type(control('Daily token budget'), '1,000,000');
+    blur(control('Daily token budget'));
+    await until(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]).toMatchObject({ autonomousRoomSettings: { dailyTokenBudget: 1_000_000 } });
+    await until(() => expect(control('Freshness window in hours').disabled).toBe(false));
+    type(control('Freshness window in hours'), '1,200');
+    blur(control('Freshness window in hours'));
+    await until(() => expect(saves()).toHaveLength(2));
+    expect(saves()[1]).toMatchObject({ autonomousRoomSettings: { defaultFreshnessWindowMs: 1200 * 3_600_000 } });
+  });
+
+  it.each([
+    ['Daily token budget', '100k', '5000'],
+    ['Freshness window in hours', '6 hours', '12'],
+  ])('refuses %s of %s, saying so, and saves none of its digits', async (label, typed, stands) => {
+    const { saves, until } = await mountChatCard(AutonomousRoomsCard, { autonomousRoomSettings: { dailyTokenBudget: 5000 } });
+    await until(() => expect(control(label).value).toBe(stands));
+    type(control(label), typed);
+    blur(control(label));
+    await until(() => expect(document.querySelector('[role="alert"]')?.textContent).toContain('whole number'));
+    expect(control(label).value).toBe(stands);
+    expect(saves()).toEqual([]);
+  });
 });

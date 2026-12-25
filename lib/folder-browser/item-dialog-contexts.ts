@@ -69,14 +69,6 @@ export function itemContainerForContext(
   return GENERAL_CONTAINER
 }
 
-/** Each kind's `open()` context. */
-export interface ItemDialogContexts {
-  wardrobe: WardrobeDialogContext
-  inventory: InventoryDialogContext
-  atlas: AtlasDialogContext
-  disguises: DisguisesDialogContext
-}
-
 /**
  * The tier an Inventory opener names, or null for the dialog's own choice (the
  * first character). A project named with a chat is only the project tier of a

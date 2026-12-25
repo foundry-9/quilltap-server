@@ -576,7 +576,7 @@ describe('primary-stream.service', () => {
           recovered: false,
           attempts: [{ profileName: 'Primary' }, { profileName: 'Understudy' }],
           tierPickWasOffered: false,
-          clientGone: true,
+          stopped: true,
         }
       })
 

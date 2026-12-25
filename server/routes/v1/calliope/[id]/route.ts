@@ -7,6 +7,7 @@
  * POST   /api/v1/calliope/[id]?action=keep       - Keep a proposal: re-judged against the draft, its operations returned
  * POST   /api/v1/calliope/[id]?action=discard    - Discard a proposal
  * POST   /api/v1/calliope/[id]?action=try        - A proposal's result for the live preview (tokens + scoped custom CSS)
+ * POST   /api/v1/calliope/[id]?action=stop-turn  - Stop the reply being written, keeping what streamed
  * DELETE /api/v1/calliope/[id]                   - Delete (with its attachments under Calliope/)
  *
  * Keep never writes the draft (Spec J decision 3): it re-judges the proposal
@@ -20,6 +21,7 @@ import { createContextParamsHandler, type RequestContext } from '@/lib/api/middl
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { ChatEvent, ChatMetadata } from '@/lib/schemas/types';
+import { handleStopConversation } from '@/lib/api/stop-conversation';
 import { badRequest, conflict, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { deleteConsoleAttachmentsForChat } from '@/lib/console-engine/attachments';
 import { CALLIOPE_ATTACHMENT_FOLDER, CALLIOPE_PERSONA } from '@/lib/services/calliope/persona';
@@ -184,6 +186,13 @@ async function handleDiscard(req: Request, context: RequestContext, id: string):
   return successResponse({ proposalId, state: 'discarded' as const });
 }
 
+/** Stop the reply being written. What had streamed is kept as the reply. */
+async function handleStop(context: RequestContext, id: string): Promise<ApiResponse> {
+  const result = await verifyCalliopeChat(id, context);
+  if (result instanceof Response) return result;
+  return handleStopConversation(id, 'calliope');
+}
+
 async function handleDelete(_req: Request, context: RequestContext, id: string): Promise<ApiResponse> {
   const { repos } = context;
   const result = await verifyCalliopeChat(id, context);
@@ -216,6 +225,7 @@ export const POST = createContextParamsHandler<{ id: string }>(async (req, conte
     keep: () => handleKeep(req, context, id),
     try: () => handleTry(req, context, id),
     discard: () => handleDiscard(req, context, id),
+    'stop-turn': () => handleStop(context, id),
   })
 );
 

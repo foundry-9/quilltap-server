@@ -28,7 +28,6 @@ import type {
   AnswerConfirmationSettings as AnswerConfirmationSettingsType,
   AutoLockSettings as AutoLockSettingsType,
   AutonomousRoomSettings as AutonomousRoomSettingsType,
-  CheapLLMSettings as CheapLLMSettingsType,
   ConciergeSettings as ConciergeSettingsType,
   ConciergeDisplaySettings,
   ConciergePreScreenSettings,
@@ -41,7 +40,6 @@ import type {
   SmartTypographySettings as SmartTypographySettingsType,
   StoryBackgroundsSettings as StoryBackgroundsSettingsType,
   ThinkingDisplaySettings as ThinkingDisplaySettingsType,
-  TimestampConfig as TimestampConfigType,
   TokenDisplaySettings as TokenDisplaySettingsType,
   WardrobeImageSettings as WardrobeImageSettingsType,
 } from '@/lib/schemas/settings.types'
@@ -78,10 +76,6 @@ export type { AvatarDisplayStyle }
  * Controls visibility of token and cost information in the UI
  */
 export type TokenDisplaySettings = TokenDisplaySettingsType
-
-export type CheapLLMSettings = CheapLLMSettingsType
-
-export type TimestampConfig = TimestampConfigType
 
 export type MemoryCascadePreferences = MemoryCascadePreferencesType
 
@@ -170,16 +164,6 @@ export interface ConnectionProfile {
   isCheap?: boolean
   isDangerousCompatible?: boolean
   supportsImageUpload?: boolean
-  apiKeyId?: string
-  apiKey?: ApiKey | null
-}
-
-export interface EmbeddingProfile {
-  id: string
-  name: string
-  provider: string
-  modelName: string
-  isDefault: boolean
   apiKeyId?: string
   apiKey?: ApiKey | null
 }
@@ -404,9 +388,6 @@ export const AUTOMATION_OPTIONS = [
     description: 'A custom tool marked for intervention pauses for your say-so before Pascal announces it. A held roll waits for you indefinitely; switch this off and every roll goes ahead as dealt, which is how a chat may be left to run unattended. Requires Custom Tools.',
   },
 ] as const
-
-/** The settings an Automation row toggles. */
-export type AutomationKey = (typeof AUTOMATION_OPTIONS)[number]['key']
 
 /**
  * Default automation settings

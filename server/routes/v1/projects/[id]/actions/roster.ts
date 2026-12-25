@@ -29,7 +29,8 @@ export async function handleListCharacters(
     // Get character details for each in roster
     const characters = await Promise.all(
       project.characterRoster.map(async (charId: string) => {
-        const char = await repos.characters.findById(charId);
+        // The row is enough: an unreadable vault must not fail the whole list.
+        const char = await repos.characters.findByIdRaw(charId);
         if (!char) return null;
 
         return {

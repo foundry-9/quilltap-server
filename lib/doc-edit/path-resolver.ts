@@ -38,7 +38,7 @@ import {
 } from '@/lib/mount-index/tiered-mount-pool';
 import { projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
-import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
+import { isValidUtf8, normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { assertBasePathAvailable, BasePathUnavailableError } from '@/lib/mount-index/base-path-availability';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
@@ -831,6 +831,10 @@ function isDatabaseBacked(resolved: ResolvedPath): boolean {
  * Read a file and return its content with modification time.
  * Used for the read-then-replace workflow. For database-backed document
  * stores, the bytes are fetched from doc_mount_documents instead of disk.
+ *
+ * `notUtf8` is set when the file on disk is not valid UTF-8: `content` then
+ * holds a replacement character for whatever did not decode, so it may be
+ * shown and never written back. (A database document is a string already.)
  */
 export async function readFileWithMtime(
   target: ResolvedPath
@@ -838,6 +842,7 @@ export async function readFileWithMtime(
   content: string;
   mtime: number;
   size: number;
+  notUtf8?: true;
 }> {
   if (isDatabaseBacked(target)) {
     if (!target.mountPointId) {
@@ -861,17 +866,23 @@ export async function readFileWithMtime(
 
   const absolutePath = target.absolutePath;
   try {
-    const [content, stats] = await Promise.all([
-      fs.readFile(absolutePath, 'utf-8'),
+    const [bytes, stats] = await Promise.all([
+      fs.readFile(absolutePath),
       fs.stat(absolutePath),
     ]);
 
     return {
-      content,
+      content: bytes.toString('utf-8'),
       mtime: stats.mtime.getTime(),
       size: stats.size,
+      ...(isValidUtf8(bytes) ? {} : { notUtf8: true as const }),
     };
   } catch (error) {
+    // Nothing there is an answer, not a failure: callers ask before they create.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      logger.debug('readFileWithMtime: nothing at the path', { absolutePath });
+      throw error;
+    }
     if (error instanceof Error) {
       logger.warn(`Failed to read file ${absolutePath}: ${error.message}`);
       throw error;

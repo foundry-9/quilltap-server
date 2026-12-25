@@ -23,7 +23,7 @@ jest.mock('@/lib/mount-index/sync/manifest', () => ({
   readManifest: jest.fn().mockResolvedValue(null),
   writeManifest: jest.fn(),
 }));
-jest.mock('@/lib/mount-index/sync/planner', () => ({ planSync: jest.fn() }));
+jest.mock('@/lib/mount-index/sync/planner', () => ({ ...jest.requireActual('@/lib/mount-index/sync/planner'), planSync: jest.fn() }));
 jest.mock('@/lib/mount-index/sync/walk-disk', () => ({ walkDisk: jest.fn() }));
 jest.mock('@/lib/mount-index/sync/walk-store', () => ({ walkStore: jest.fn() }));
 
@@ -65,7 +65,7 @@ describe('syncMountPoint', () => {
     manifest.readManifest.mockResolvedValue(null);
     manifest.baseFromManifest.mockReturnValue(new Map());
     walkStore.mockResolvedValue({ entries: new Map(), warnings: [], reservedPaths: [] });
-    walkDisk.mockResolvedValue({ entries: new Map(), warnings: [], orphanSidecars: [], unreadable: [] });
+    walkDisk.mockResolvedValue({ entries: new Map(), warnings: [], orphanSidecars: [], unreadable: [], collisions: [], notSynced: [] });
     planSync.mockReturnValue({ actions: [], warnings: [] });
   });
 
@@ -169,7 +169,7 @@ describe('syncMountPoint', () => {
 
     it('does not apply conflicts/skips, and surfaces reserved store paths as skipped conflicts', async () => {
       walkStore.mockResolvedValue({ entries: new Map(), warnings: ['sw'], reservedPaths: ['p.png.description.md'] });
-      walkDisk.mockResolvedValue({ entries: new Map(), warnings: ['dw'], orphanSidecars: [], unreadable: [] });
+      walkDisk.mockResolvedValue({ entries: new Map(), warnings: ['dw'], orphanSidecars: [], unreadable: [], collisions: [], notSynced: [] });
       const conflict: SyncAction = { kind: 'conflict', side: null, relativePath: 'x.md', entryKind: 'file' };
       planSync.mockReturnValue({ actions: [conflict], warnings: ['pw'] });
 
@@ -256,11 +256,11 @@ describe('syncMountPoint', () => {
         ['same.md', file('Same.md', 'h1')],
         ['differs.md', file('differs.md', 'XX')],
         ['dir', { relativePath: 'dir', kind: 'folder', lastModified: 'LM', createdAt: null }],
-        ['pic.png', file('pic.png', 'h4')],
+        ['pic.png', file('pic.png', 'h4', { description: 'cap' })],
         ['diskonly.md', file('diskonly.md', 'h5')],
       ]);
       walkStore.mockResolvedValue({ entries: store, warnings: [], reservedPaths: [] });
-      walkDisk.mockResolvedValue({ entries: disk, warnings: [], orphanSidecars: [], unreadable: [] });
+      walkDisk.mockResolvedValue({ entries: disk, warnings: [], orphanSidecars: [], unreadable: [], collisions: [], notSynced: [] });
 
       await syncMountPoint(mp(), opts());
 
@@ -282,6 +282,21 @@ describe('syncMountPoint', () => {
         descriptionSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
         descriptionUpdatedAt: 'DU',
       });
+    });
+  });
+
+  describe('what the disk walk could not take', () => {
+    it('reports two names that differ only by case as a conflict, and keeps their record', async () => {
+      walkDisk.mockResolvedValue({ entries: new Map(), warnings: [], orphanSidecars: [], unreadable: [], collisions: ['notes.md'], notSynced: [] });
+      const kept = { kind: 'file' as const, sha256: 'h1' };
+      manifest.readManifest.mockResolvedValue({ version: 1, storeId: 'mp-1', storeName: 'Lore', lastSyncAt: 'T', entries: { 'Notes.md': kept, 'gone.md': kept } });
+
+      const report = await syncMountPoint(mp(), opts());
+
+      expect(report.actions).toEqual([expect.objectContaining({ kind: 'conflict', side: null, relativePath: 'notes.md' })]);
+      expect(report.summary.conflicts).toBe(1);
+      expect(planSync.mock.calls[0][0].held.covers('Notes.md')).toBe(true);
+      expect(manifest.writeManifest.mock.calls[0][1].entries).toEqual({ 'Notes.md': kept });
     });
   });
 

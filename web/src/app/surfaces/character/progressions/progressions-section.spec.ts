@@ -1,3 +1,4 @@
+import { expectDiscardQuestion } from '../../../testing/discard-question';
 import { clearBody, settle } from '../../../testing/dom';
 import { button, buttons, dialog, mountAurora, text, type } from '../../aurora/spec-harness';
 import { DETAIL, blank, choose, writes } from '../spec-harness';
@@ -135,6 +136,24 @@ describe('qt-progressions-section', () => {
       await press(bed, 'Add progression');
       expect(text(dialog())).toContain('already carries a progression called “cannon”');
       expect(writes(bed)).toEqual([]);
+    });
+
+    it.each([
+      ['Escape', undefined],
+      ['its X', () => button('Close').click()],
+    ])('%s asks before a half-written one is thrown away', async (_way, close) => {
+      const bed = await show({});
+      await press(bed, 'Create First Progression');
+      type(placed('Cannon recharge'), 'Long siege');
+      await settle(bed.fixture);
+      await expectDiscardQuestion(close);
+    });
+
+    it('its X closes an untouched one at once', async () => {
+      const bed = await show({});
+      await press(bed, 'Create First Progression');
+      await press(bed, 'Close');
+      expect(dialog()).toBeNull();
     });
 
     it('fixes the id of an entry there already: a tool addresses it', async () => {

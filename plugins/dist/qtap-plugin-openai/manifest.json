@@ -58,6 +58,9 @@
     "network": [
       "api.openai.com"
     ],
+    "environment": [
+      "OPENAI_BASE_URL"
+    ],
     "userData": false,
     "database": false
   },

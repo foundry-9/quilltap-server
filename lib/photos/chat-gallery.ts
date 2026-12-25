@@ -42,7 +42,7 @@ import {
 import type { ChatGalleryEntry, ChatGalleryResult, ChatGallerySource } from './chat-gallery.types';
 import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link-summary';
 import { isPhotosRelativePath } from './photos-paths';
-import { nativeTextAttachmentMime } from '@/lib/mount-index/path-utils';
+import { isStoredSvgDocument, nativeTextAttachmentMime } from '@/lib/mount-index/path-utils';
 import type { RepositoryContainer } from '@/lib/database/repositories';
 import type { ChatEvent, ChatMetadata } from '@/lib/schemas/chat.types';
 import type { Character } from '@/lib/schemas/character.types';
@@ -96,7 +96,7 @@ export interface MountAttachmentEntry {
   messageId: string;
   mountPointId: string;
   relativePath: string;
-  /** True when the bytes live in `doc_mount_blobs`; false for a native-text document. */
+  /** True when the bytes live in `doc_mount_blobs`; false for a document (an SVG may be either). */
   hasBlob: boolean;
   sha256: string | null;
 }
@@ -163,6 +163,26 @@ export async function resolveMessageAttachmentEntries(
             relativePath: mountLink.relativePath,
             hasBlob: true,
             sha256: blob.sha256 ?? mountLink.sha256 ?? null,
+          });
+          seen.add(mountLink.id);
+          continue;
+        }
+
+        // An SVG its store keeps as a document is a picture all the same.
+        if (isStoredSvgDocument(mountLink)) {
+          log.debug('Attached SVG is kept as a document; listed as a picture', { linkId: mountLink.id, messageId: event.id });
+          resolved.push({
+            id: mountLink.id,
+            filename: storedFileNameOf(mountLink),
+            url: buildMountBlobUrl(mountLink.mountPointId, mountLink.relativePath),
+            mimeType: storedMimeTypeOf(mountLink),
+            size: mountLink.fileSizeBytes,
+            createdAt: event.createdAt,
+            messageId: event.id,
+            mountPointId: mountLink.mountPointId,
+            relativePath: mountLink.relativePath,
+            hasBlob: false,
+            sha256: mountLink.sha256 ?? null,
           });
           seen.add(mountLink.id);
           continue;
@@ -501,7 +521,7 @@ async function passMessageAttachments(
 
   let found = 0;
   for (const entry of mountEntries) {
-    if (!entry.hasBlob || !isImageMime(entry.mimeType)) continue;
+    if (!isImageMime(entry.mimeType)) continue;
     const linkSummary = entry.sha256
       ? await safeLinkSummary(entry.sha256, repos)
       : undefined;

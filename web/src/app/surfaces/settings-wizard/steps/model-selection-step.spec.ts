@@ -71,6 +71,19 @@ describe('ModelSelectionStep', () => {
     expect(element.textContent).not.toContain('Select a provider');
   });
 
+  it('shows Local First to whoever has it, ticked, and to nobody else', async () => {
+    const LOCAL = { cheapConfig: { strategy: 'LOCAL_FIRST' }, foundCheapConfig: { strategy: 'LOCAL_FIRST' } } as const;
+    const { fixture, element, wizard } = mountWizard(ModelSelectionStep, { routes: LISTS, state: { ...TWO, ...LOCAL } });
+    await settle(fixture);
+    const radios = () => [...element.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    expect(radios().map((radio) => radio.checked)).toEqual([false, false, true]);
+    radios()[0].click();
+    await settle(fixture);
+    radios()[2].click();
+    await settle(fixture);
+    expect(wizard.state().cheapConfig).toEqual({ strategy: 'LOCAL_FIRST' });
+  });
+
   it('shows why a list could not be fetched, Retry asks again, and an empty list says so', async () => {
     let fail = true;
     const { press, says } = mountWizard(ModelSelectionStep, {

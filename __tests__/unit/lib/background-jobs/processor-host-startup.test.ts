@@ -28,6 +28,17 @@ jest.mock('@/lib/process-lifecycle', () => ({
   registerShutdownDrain: jest.fn(),
 }))
 
+jest.mock('@/lib/logger', () => {
+  const logger: Record<string, jest.Mock> = {
+    debug: jest.fn(),
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+  }
+  logger.child = jest.fn(() => logger)
+  return { logger }
+})
+
 class FakeChild extends EventEmitter {
   killed = false
   connected = true
@@ -42,6 +53,8 @@ const childProcess = require('child_process') as typeof import('child_process')
 const forkSpy = jest.spyOn(childProcess, 'fork').mockImplementation((() => new FakeChild()) as never)
 const host = require('@/lib/background-jobs/host/processor-host') as typeof import('@/lib/background-jobs/host/processor-host')
 const { startDispatcher } = require('@/lib/background-jobs/host/job-dispatcher') as typeof import('@/lib/background-jobs/host/job-dispatcher')
+
+const { logger } = require('@/lib/logger') as typeof import('@/lib/logger')
 
 const migrationsPending = jest.mocked(startupState.areStartupMigrationsPending)
 
@@ -86,6 +99,20 @@ describe('ensureProcessorRunning during start-up', () => {
 
     expect(forkSpy).toHaveBeenCalledTimes(1)
     expect(startDispatcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('logs the shape of a malformed child message, never its values', () => {
+    migrationsPending.mockReturnValue(false)
+    host.ensureProcessorRunning()
+    const child = forkSpy.mock.results[0].value as FakeChild
+
+    child.emit('message', { type: 'no-such-type', body: 'a lighthouse with a green door' })
+
+    expect(logger.warn).toHaveBeenCalledWith('Child sent malformed IPC message', {
+      messageType: 'no-such-type',
+      keys: ['type', 'body'],
+    })
+    expect(JSON.stringify(jest.mocked(logger.warn).mock.calls)).not.toContain('lighthouse')
   })
 
   it('forks the child straight away in a process whose start-up is past its migrations', () => {

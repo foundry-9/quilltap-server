@@ -805,7 +805,7 @@ function planWizardField(
         try {
           value = parseLLMJson<Array<{ title: string; content: string }>>(rawContent);
         } catch {
-          logger.warn('[CharacterWizard] Failed to parse scenarios JSON, storing as raw string', { rawContent: rawContent.substring(0, 200) });
+          logger.warn('[CharacterWizard] Failed to parse scenarios JSON, storing as raw string', { contentLength: rawContent.length });
         }
       }
     }],

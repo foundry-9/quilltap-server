@@ -19,6 +19,8 @@
  *      - a Carina answer → the answer row (`CARINA_MEMORY_EXTRACTION`);
  *      - a machine established fact → the Host row (`ESTABLISHED_FACT_MEMORIES`).
  *    Other Staff rows are never extraction material, so they have none.
+ *    Some rows stamped with a line were not formed from it alone, and stay
+ *    ({@link outlivesItsLine}).
  *
  * {@link locateMemorySource} is pure; {@link assessMessageEditImpact} reads;
  * {@link regenerateEditedMessageMemories} retires the old memories through
@@ -40,7 +42,8 @@ import { isAutonomousTurnAnchor, listExtractionTurns, type ExtractionTurnLocator
 import { liveSwipeVariantIds, withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import { logger } from '@/lib/logger'
 import type { RetireReason } from '@/lib/memory/retire'
-import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
+import type { ChatMetadata, Memory, MessageEvent } from '@/lib/schemas/types'
+import { isAutomaticEpisode } from '@/lib/scene-close/pass'
 import type { LLMLogType } from '@/lib/schemas/llm-log.types'
 import type { MessageEditImpact } from '@/lib/schemas/message-edit-impact.types'
 
@@ -149,16 +152,38 @@ function memorySourceIds(source: EditedMessageMemorySource): string[] {
   return source.kind === 'turn' ? source.sourceMessageIds : [source.messageId]
 }
 
+/**
+ * Whether a memory stamped with a line stays when that line is rewritten.
+ * Extracting the turn again forms neither of these anew, so retiring one would
+ * lose it for good:
+ *  - what a person settled: a keystone, or a memory of a closed scene (the
+ *    operator confirmed its text, and it is stamped with the scene's last line);
+ *  - an automatic episode, written from a whole stretch and only stamped with
+ *    its last line.
+ */
+export function outlivesItsLine(
+  memory: Pick<Memory, 'kind' | 'source' | 'sceneCloseId' | 'keywords'> & Partial<Pick<Memory, 'keystone'>>,
+): boolean {
+  return memory.keystone === true || !!memory.sceneCloseId || isAutomaticEpisode(memory)
+}
+
 /** The memories a regenerate would retire. */
 async function findSourcedMemoryIds(source: EditedMessageMemorySource): Promise<string[]> {
   const repos = getRepositories()
   const ids: string[] = []
+  let kept = 0
   for (const sourceMessageId of memorySourceIds(source)) {
     const rows = await repos.memories.findBySourceMessageId(sourceMessageId)
     for (const row of rows) {
       // An established fact is admitted as MANUAL rows; the extractors write AUTO.
-      if (source.kind === 'established-fact' || row.source === 'AUTO') ids.push(row.id)
+      if (source.kind === 'established-fact') ids.push(row.id)
+      else if (row.source !== 'AUTO') continue
+      else if (outlivesItsLine(row)) kept++
+      else ids.push(row.id)
     }
+  }
+  if (kept > 0) {
+    logger.debug('[MessageEdit] Memories of the edited line kept: extraction would not form them again', { source: source.kind, kept })
   }
   return ids
 }

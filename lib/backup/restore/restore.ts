@@ -45,6 +45,10 @@ import { restoreProfilesOfKind } from '@/lib/profiles/transfer';
 import type { DefaultableProfile } from '@/lib/database/repositories/defaultable-profile.repository';
 import { memoryIndex } from '@/lib/memory/index-store';
 import { reconcileEmbeddingDimensions } from '@/lib/startup/reconcile-embedding-dimensions';
+import {
+  requireCommonplaceMirrorRewrite,
+  rewriteCommonplaceMirrorsAfterRestore,
+} from '@/lib/startup/rewrite-commonplace-mirrors';
 import { enqueueEmbeddingReindexAll } from '@/lib/background-jobs/queue-service';
 import { getDefaultEmbeddingProfile } from '@/lib/embedding/embedding-service';
 import { findEmbeddingProfilesLackingKey } from '@/lib/embedding/profile-key';
@@ -76,6 +80,7 @@ import { getErrorMessage, toError } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { insertUnderPolicy, OutcomeTally, type InsertOutcome } from '../insert-policy';
+import { archivedRotationOf } from '../chat-rotation';
 import { decodeIndexKeyedEmbedding } from './index-keyed-embedding';
 import { makeStoreClaimMap, type StoreClaim, type StoreOwnerKind } from './store-claims';
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
@@ -379,16 +384,18 @@ export async function restore(
         // (`lib/chat/chat-activity.ts`). Null when no character ever posted,
         // where readers fall back to `createdAt`. `addMessage` stamps
         // `updatedAt` the same way, so the archive's own value goes back on in
-        // the same write (#454).
+        // the same write (#454). So do the turn queue and the cycle's order,
+        // which the replay struck every past speaker from.
         try {
           const { updatedAt: archivedUpdatedAt } = archivedTimestamps(chat);
           await repos.chats.update(createdChat.id, {
             lastMessageAt: await repos.chats.getLastPlayedMessageAt(createdChat.id),
+            ...archivedRotationOf(chat),
             ...(archivedUpdatedAt ? { updatedAt: archivedUpdatedAt } : {}),
           });
         } catch (stampError) {
-          moduleLogger.warn('Failed to restore last-activity date', { chatId: chat.id, error: getErrorMessage(stampError) });
-          warnings.push(`Failed to restore last-activity date for chat "${chat.title}": ${publicErrorMessage(stampError)}`);
+          moduleLogger.warn('Failed to restore last-activity date and turn order', { chatId: chat.id, error: getErrorMessage(stampError) });
+          warnings.push(`Failed to restore the last-activity date and turn order of chat "${chat.title}": ${publicErrorMessage(stampError)}`);
         }
       });
     }
@@ -1553,6 +1560,18 @@ export async function restore(
       moduleLogger.warn('Failed to restore the instance settings', { rows: instanceSettingRows.length, error });
     }
 
+    // 22o-bis. The vaults' Commonplace files came from the archive too. One
+    // written before 5.0 may hold them out of date, and this instance's marker
+    // speaks for the files it had before, so the rewrite is due again unless
+    // the archive says its files were already done. It starts at the end (27).
+    let commonplaceMirrorsDue = false;
+    try {
+      commonplaceMirrorsDue = requireCommonplaceMirrorRewrite(instanceSettingRows);
+    } catch (error) {
+      warnings.push(`Failed to mark the characters' Commonplace files for a rewrite: ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to clear the Commonplace mirror marker', { error: getErrorMessage(error) });
+    }
+
     // 22p. Stored-file references (refactor 4.17 Phases 5 and 10). A backup
     // made before the 4.17 reference rewrite holds `files.id`s where
     // references now hold link ids, and no migration will re-address them
@@ -1827,6 +1846,10 @@ export async function restore(
       summary,
       warningCount: warnings.length,
     });
+
+    // 27. Everything is written: rewrite the restored vaults' Commonplace files
+    // from the restored digests, behind the answer.
+    if (commonplaceMirrorsDue) rewriteCommonplaceMirrorsAfterRestore();
 
     return summary;
   } finally {

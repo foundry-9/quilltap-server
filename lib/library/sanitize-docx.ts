@@ -13,12 +13,10 @@ const DOCX_POLICY = {
   ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|#|data:image\/)/i,
 }
 
-/** Sanitise mammoth's HTML for display: no scripts, no handlers, only safe link targets. */
-export function sanitizeDocxHtml(html: string): string {
-  return DOMPurify.sanitize(html, DOCX_POLICY)
-}
-
-/** The same, as nodes to place in the page: nothing is parsed a second time. */
+/**
+ * Sanitise mammoth's HTML for display: no scripts, no handlers, only safe link
+ * targets. Gives nodes to place in the page, so nothing is parsed a second time.
+ */
 export function sanitizeDocxNodes(html: string): DocumentFragment {
   return DOMPurify.sanitize(html, { ...DOCX_POLICY, RETURN_DOM_FRAGMENT: true }) ?? document.createDocumentFragment()
 }

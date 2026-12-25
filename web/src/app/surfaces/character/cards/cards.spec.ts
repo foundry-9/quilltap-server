@@ -1,5 +1,6 @@
 /** The page's cards that write through routes of their own: physical description, metadata, scenarios. */
 
+import { expectDiscardQuestion } from '../../../testing/discard-question';
 import { clearBody, pressMouse, settle } from '../../../testing/dom';
 import { button, buttons, dialog, field, text, type } from '../../aurora/spec-harness';
 import { DETAIL, card, editor, openPage, puts, refusal, server, writes } from '../spec-harness';
@@ -76,6 +77,17 @@ describe('qt-character-metadata-card', () => {
     await bed.until(() => expect(bed.toasts()).toEqual(['metadata.json saved.']));
     expect(writes(bed)).toEqual([{ asked: PATCH, body: { set: { house: 'Fen' }, unset: ['rank'] } }]);
     expect(dialog()).toBeNull();
+  });
+
+  it.each([
+    ['Escape', undefined],
+    ['its X', () => button('Close', dialog()!).click()],
+  ])('%s asks before edited JSON is thrown away', async (_way, close) => {
+    const bed = await show();
+    type(draft(), '{"house":"Fen"}');
+    await settle(bed.fixture);
+    await expectDiscardQuestion(close);
+    expect(draft().value).toBe('{"house":"Fen"}');
   });
 
   it('keeps the dialog open on a draft that is no object, and on a refusal', async () => {

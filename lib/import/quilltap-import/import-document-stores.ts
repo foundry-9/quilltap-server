@@ -27,6 +27,7 @@ import { type ImportOptions, type IdMappingState, type DocumentStoreImportCounts
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
 import { emptyStore } from '@/lib/mount-index/delete-store-cascade';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
+import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { sha256OfString } from '@/lib/utils/sha256';
@@ -53,6 +54,22 @@ function bundledFileName(fileName: unknown, relativePath: string): string {
 }
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
+
+/** The caption and origin a bundle carries for an SVG document (5.0 bundles), each when it is there. */
+function bundledSvgFacts(
+  doc: ExportedDocumentStoreDocument,
+  relativePath: string,
+): Pick<ExportedDocumentStoreDocument, 'description' | 'originalFileName' | 'originalMimeType'> {
+  if (!isSvgFilePath(relativePath)) return {};
+  const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
+  const facts = {
+    description: text(doc.description),
+    originalFileName: text(doc.originalFileName),
+    originalMimeType: text(doc.originalMimeType),
+  };
+  moduleLogger.debug('Importing an SVG document with its caption and origin', { hasCaption: !!facts.description });
+  return facts;
+}
 
 /**
  * A store that reads a directory on this machine (filesystem or Obsidian)
@@ -362,6 +379,7 @@ export async function importDocumentStores(
         contentSha256: changed ? sha256OfString(content) : doc.contentSha256,
         plainTextLength: changed ? content.length : doc.plainTextLength,
         fileSizeBytes: Buffer.byteLength(content, 'utf-8'),
+        ...bundledSvgFacts(doc, relativePath),
         ...(options.preserveIds
           ? { fileId: doc.fileId ?? undefined, linkId: doc.linkId ?? undefined }
           : {}),

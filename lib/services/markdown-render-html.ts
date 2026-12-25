@@ -18,15 +18,16 @@
  * - Optional render-time curly quotes (see lib/markdown/typography.ts)
  *
  * The HTML it returns is not sanitised beyond the URL allowlist of
- * lib/markdown/safe-urls.ts: raw HTML in the Markdown is dropped by remark-rehype, and a
- * browser caller still passes the result through its sanitising door.
+ * lib/markdown/safe-urls.ts: raw HTML in the Markdown is dropped by remark-rehype
+ * (a table cell's `<br>` aside), and a browser caller still passes the result
+ * through its sanitising door.
  *
  * @module services/markdown-render-html
  */
 
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
-import remarkRehype from 'remark-rehype';
+import remarkRehype, { type Options as RemarkRehypeOptions } from 'remark-rehype';
 import rehypeStringify from 'rehype-stringify';
 import rehypeHighlight from 'rehype-highlight';
 import rehypeKatex from 'rehype-katex';
@@ -72,6 +73,19 @@ export interface MarkdownRenderOptions {
 // MARKDOWN PROCESSOR
 // ============================================================================
 
+type NodeHandler = NonNullable<NonNullable<RemarkRehypeOptions['handlers']>['html']>;
+
+/**
+ * Raw HTML is dropped, but for a `<br>` in a table cell: Markdown has no other
+ * line break there, and it is what the editor writes for one
+ * (`lib/editor/lexical/table-transformer.ts`). Dropped, it would run the words
+ * on either side of it together.
+ */
+const tableCellBreak: NodeHandler = (_state, node: { value: string }, parent) =>
+  parent?.type === 'tableCell' && /^<br\s*\/?>$/i.test(node.value)
+    ? { type: 'element', tagName: 'br', properties: {}, children: [] }
+    : undefined;
+
 /**
  * Create a unified markdown processor.
  * This is cached to avoid recreating the processor for each message.
@@ -83,7 +97,7 @@ function createMarkdownProcessor(curlQuotes: boolean) {
     .use(remarkPluginsFor(curlQuotes));
 
   return processor
-    .use(remarkRehype)
+    .use(remarkRehype, { handlers: { html: tableCellBreak } })
     // URL protocol allowlist + link hardening (lib/markdown/safe-urls.ts).
     .use(rehypeSafeUrls)
     .use(rehypeKatex)

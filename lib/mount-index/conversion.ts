@@ -28,7 +28,7 @@ import { assertPersistentTarget } from './persistent-target';
 import { detectBlobFileType, textDocumentTypeOf } from './path-utils';
 import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 import { foldStorePath } from './store-path-fold';
-import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
+import { countStoreLinks } from './store-row-counts';
 import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
 import { checkBasePathAvailability } from './base-path-availability';
 import { getErrorMessage, toError } from '@/lib/error-utils';
@@ -613,21 +613,6 @@ export async function adoptDiskAsSource(mountPoint: DocMountPoint): Promise<Adop
 // ============================================================================
 // Internal helpers
 // ============================================================================
-
-/**
- * How many files a store lists. Reads the index directly and throws when it
- * cannot, where the repository's list reads answer `[]`: "the store is empty"
- * and "the store could not be read" must not look alike to a caller about to
- * release the database copy.
- */
-function countStoreLinks(mountPointId: string): number {
-  const db = getRawMountIndexDatabase();
-  if (!db) throw new Error('Mount index database not initialized');
-  const row = db
-    .prepare('SELECT COUNT(*) AS c FROM doc_mount_file_links WHERE mountPointId = ?')
-    .get(mountPointId) as { c: number };
-  return row.c;
-}
 
 /**
  * `relativePath` under `base`, refused when it would land outside, by its

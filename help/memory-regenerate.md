@@ -34,6 +34,7 @@ These are never deleted by a regenerate:
 - **Memories you wrote by hand** (source **Manual**).
 - **Keystones**, which are memories you marked "always remembered".
 - **Digests** that still have source notes behind them. A digest is a summary note that Memory Maintenance writes in place of a cluster of related notes (see [Memory Maintenance](memory-maintenance.md)). A digest whose source notes are all gone is removed.
+- **Memories of a scene you closed.** You confirmed these yourself when you closed the scene (see [Closing a Scene](scene-closing.md)). The episodes already written for the closed part of the chat also stay, and the rebuild writes new episodes only for what came after the close.
 - **Archived memories.** These are older notes that maintenance has moved out of everyday recall.
 - Memories that were never tied to a chat, such as project notes.
 
@@ -45,7 +46,7 @@ To remove one of these on purpose, delete it from the character's memory list.
 - **A connection profile is required.** If you have none, the button reports an error and nothing is deleted. The rebuild uses the profile you named as the default cheap profile, or your first connection profile if none is named.
 - **Unmoderated chats.** A chat set to **Unmoderated** uses an uncensored profile for its extraction. Quilltap picks the profile you named as the uncensored text profile on **The Uncensored Desk** card in **Moderation**, if it is a cheap profile. Otherwise it picks any connection profile marked both cheap and uncensored-compatible. If it finds neither, it uses the standard cheap profile. See [The Concierge](the-concierge.md).
 - **Hand edits to extracted memories are lost.** If you edited an automatic memory, the edit goes with it. Copy anything you want to keep into a manual memory or a keystone first.
-- **Pressing it again restarts the sweep.** If you click the button while a sweep is running, Quilltap cancels the jobs still waiting (including any ordinary memory extraction that has not started) and starts over.
+- **Pressing it again restarts the sweep.** If you click the button while a sweep is running, Quilltap cancels the jobs still waiting (including any ordinary memory extraction that has not started) and starts over. The memories of a scene you have just closed are still written.
 - **No undo.** Take a backup first if the memories matter (see [Backup & Restore](system-backup-restore.md)).
 
 ## Watching progress

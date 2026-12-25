@@ -60,6 +60,7 @@ const CASES: Case[] = [
     },
   },
   { content: 'The sign read "closed" all week.', options: { renderingPatterns: [], dialogueDetection: null, displayQuotes: true } },
+  { content: '| Port | Tide |\n|---|---|\n| one<br>more | a <b>b</b><br />c |\n\nOutside<br>a table.' },
   { content: '' },
 ]
 
@@ -87,7 +88,7 @@ describe('the pipeline and the service, for real', () => {
   )
 
   it('is the pipeline it was: GFM, single-newline breaks, roleplay spans, math, highlighting, safe links', () => {
-    const [prose, roleplay, math, code, links, raw, template, defaults, empty] = rendered.map((entry) => entry.pipeline)
+    const [prose, roleplay, math, code, links, raw, template, defaults, brokenCells, empty] = rendered.map((entry) => entry.pipeline)
     expect(prose).toContain('<h1>The Tide Table</h1>')
     expect(prose).toContain('The ferry leaves at <strong>nine</strong>.<br>\nBring a lantern.')
     expect(prose).toContain('<li class="task-list-item"><input type="checkbox" checked disabled> rope</li>')
@@ -117,6 +118,10 @@ describe('the pipeline and the service, for real', () => {
     // Empty patterns and a null detection mean the defaults, which match a
     // curled quote as well as a straight one.
     expect(defaults).toBe('<p>The sign read <span class="qt-chat-dialogue">\u201cclosed\u201d</span> all week.</p>')
+    // The one piece of raw HTML kept: a line break in a table cell, which has no other.
+    expect(brokenCells).toContain('<td>one<br>more</td>')
+    expect(brokenCells).toContain('<td>a b<br>c</td>')
+    expect(brokenCells).toContain('<p>Outsidea table.</p>')
     expect(empty).toBe('')
   })
 

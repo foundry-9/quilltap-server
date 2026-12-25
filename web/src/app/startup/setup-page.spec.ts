@@ -104,6 +104,8 @@ describe('qt-setup-page', () => {
         [UNLOCK]: { state: 'needs-setup' },
         [SETUP]: { pepper: KEY, requiresRestart: false },
         [USER_CHARACTERS]: { characters: [] },
+        'GET /api/v1/characters?archived=include': { characters: [] },
+        [PROFILES]: { profiles: [] },
       });
       await heading('Welcome to Quilltap');
 

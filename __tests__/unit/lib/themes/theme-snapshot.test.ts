@@ -14,6 +14,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { resolveRootVariables } from '@/lib/themes/snapshot/cascade';
+import { getAvatarClasses } from '@/lib/avatar-styles';
+import { SIZE_CONFIGS, STACK_SIZE_CONFIGS } from '@/lib/ui/avatar';
 import { THEME_TOKENS } from '@/lib/themes/registry';
 import {
   rootStateFor,
@@ -73,6 +75,20 @@ describe('theme snapshot', () => {
     const fixture = JSON.parse(readFileSync(path.join(REPO_ROOT, SNAPSHOT_FIXTURES_DIR, snapshotFileName(id, mode)), 'utf8'));
     expect(snapshot.errors).toEqual(fixture.errors);
     expect(compareSnapshots(fixture.variables, snapshot.variables)).toEqual({ changed: [], added: [], removed: [] });
+  });
+
+  // Tailwind compiles only what the files named by `@source` in web/src/styles.css write.
+  it('compiles every class the avatar helpers in lib/ hand to a template', () => {
+    const styles = (['CIRCULAR', 'RECTANGULAR'] as const).flatMap((style) =>
+      (['xs', 'sm', 'md', 'lg', 'xl'] as const).flatMap((size) => Object.values(getAvatarClasses(style, size)))
+    );
+    const sizes = [
+      ...Object.values(SIZE_CONFIGS).map((size) => size.textSize),
+      ...Object.values(STACK_SIZE_CONFIGS).flatMap((size) => [size.textSize, size.stackTextSize]),
+    ];
+    const classes = [...new Set([...styles, ...sizes].flatMap((value) => value.split(' ')))];
+    expect(classes).toEqual(expect.arrayContaining(['h-15', 'text-5xl']));
+    expect(classes.filter((name) => !appCss.includes(`.${name} {`))).toEqual([]);
   });
 
   it.each(SNAPSHOT_MODES)('switches every density token with data-qt-density="comfortable" (default theme, %s)', (mode) => {

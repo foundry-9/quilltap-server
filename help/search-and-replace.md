@@ -56,7 +56,7 @@ A progress bar shows which kind of record is being rewritten and how far along i
 
 ### Stop a replace
 
-Click **Stop** under the progress bar. The replace finishes the record it is working on and then stops. Records it already rewrote stay rewritten, and the rest are left as they were. The Ledger then says the replace was stopped. If the request to stop does not get through, a message says so and you can click **Stop** again. A kind of record it never reached shows "Not started", and one it stopped part-way through shows "Stopped part-way". To finish the job later, search again: only the records that still match are found.
+Click **Stop** under the progress bar. The replace finishes the record it is working on (for messages, the chat it is working on) and then stops. Records it already rewrote stay rewritten, and the rest are left as they were. The Ledger then says the replace was stopped. If the request to stop does not get through, a message says so and you can click **Stop** again. A kind of record it never reached shows "Not started", and one it stopped part-way through shows "Stopped part-way". To finish the job later, search again: only the records that still match are found.
 
 ### If you close or reload the page
 
@@ -119,6 +119,8 @@ Until the queued jobs finish, a search by meaning may still find a record by its
 **"…could not be read as the JSON its name says it is".** A `.json` file holds the term but is not valid JSON. It is skipped. Fix the file in the Scriptorium, or change it by hand.
 
 **"Some records may already have been rewritten".** The replace stopped with an error part-way, or the page lost touch with it and could not read how it ended. Records changed before that point stay changed. Search again: what is left still matches, and you can replace it.
+
+**"…not saved as UTF-8 text and was left alone".** UTF-8 is the usual way of saving text with accents and symbols. The file on disk was saved in an older encoding, so writing it back would damage the characters that Quilltap could not read. Open the file in the program it came from, save it as UTF-8 and run the search again.
 
 **A store "was left alone: it is being converted".** Wait for the conversion to finish and run the replace again.
 

@@ -4,7 +4,8 @@
  * GET    /api/v1/mount-points/[id]/blobs/*  — Stream blob bytes
  *   `?download=1` serves them as an attachment rather than inline.
  * DELETE /api/v1/mount-points/[id]/blobs/*  — Remove a blob (through `deleteStoredFile`; `dissociate=true`)
- * PATCH  /api/v1/mount-points/[id]/blobs/*  — Update the blob's description
+ * PATCH  /api/v1/mount-points/[id]/blobs/*  — Update the description of the blob
+ *   (or the SVG kept as a document) at the path
  *
  * The [...path] catch-all carries the blob's relativePath within the mount
  * point (e.g. "images/avatar.webp"). This keeps Markdown references like
@@ -27,6 +28,7 @@ import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { joinMountPath, parseDescriptionBody } from '@/lib/api/mount-file-route';
 import { deleteStoreFileAtPath } from '@/lib/files/delete-stored-file';
 import { fileInUseResponse } from '@/lib/api/stored-file-delete';
+import { captionTargetAt, writeCaption } from '@/lib/mount-index/link-caption';
 import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 import { mimeForExtension } from '@/lib/mount-index/path-utils';
 import { dispositionFor } from '@/lib/api/content-disposition';
@@ -130,18 +132,14 @@ export const PATCH = createContextParamsHandler<Params>(
       // A caption is a write to the store: refused (409) while it is being
       // converted or is disabled.
       await guardStoreWriteById(id, 'write', { door: 'blobs.PATCH', relativePath });
-      const meta = await repos.docMountBlobs.findByMountPointAndPath(id, relativePath);
-      if (!meta) return notFound('Blob');
+      const target = await captionTargetAt(id, relativePath, repos);
+      if (!target) return notFound('Blob');
       // The caption belongs to this *location*, not to the bytes. A vault
       // holds each avatar at both `photos/` and `images/history/`, identical
       // and so sharing one content row, and the two-argument form used to
-      // pick an arbitrary link off that row (bug 157). `meta.linkId` is the
+      // pick an arbitrary link off that row (bug 157). `target.linkId` is the
       // link the path resolved to.
-      const updated = await repos.docMountBlobs.updateDescription(
-        meta.id,
-        description,
-        meta.linkId
-      );
+      const updated = await writeCaption(target, description, repos);
       logger.info('[Mount Points v1] Updated blob description', {
         mountPointId: id,
         relativePath,

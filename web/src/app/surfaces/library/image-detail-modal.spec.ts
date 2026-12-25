@@ -116,7 +116,7 @@ describe('ImageDetailModal', () => {
   });
 
   it('ties a missing picture to that picture alone (#300)', async () => {
-    const { fixture } = open({ 'GET /api/v1/images/img-2': { data: {} } });
+    const { fixture } = open({ 'GET /api/v1/images/img-2': { data: {} } }); // no route for the picture itself: a 404
     dialog().querySelector('img')!.dispatchEvent(new Event('error'));
     await vi.waitFor(() => expect(dialog().textContent).toContain('Image Deleted'));
     fixture.componentRef.setInput('image', { ...IMAGE, id: 'img-2', linkId: undefined, filename: 'billiard-room.webp' });

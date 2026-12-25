@@ -76,7 +76,7 @@ interface Source {
       @if (source(); as open) {
         <div class="min-h-[50cqh] relative">
           @if (attaching()) {
-            <div class="absolute inset-0 bg-background/50 z-10 flex items-center justify-center">
+            <div class="absolute inset-0 qt-bg-default/50 z-10 flex items-center justify-center">
               <p class="qt-text-secondary">Attaching…</p>
             </div>
           }

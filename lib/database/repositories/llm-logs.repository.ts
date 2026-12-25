@@ -80,6 +80,13 @@ export type LLMLogListScope =
   | { kind: 'chat'; chatId: string }
   | { kind: 'character'; characterId: string };
 
+/** Token counts added up over a set of logs. */
+interface TokenTotals {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}
+
 /**
  * LLM Logs Repository
  * Implements CRUD operations and advanced queries for LLM logs.
@@ -284,33 +291,8 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
    * Aggregates usage data across all logs.
    * @returns Promise<{ promptTokens: number; completionTokens: number; totalTokens: number }> Total token usage
    */
-  async getTotalTokenUsage(): Promise<{ promptTokens: number; completionTokens: number; totalTokens: number }> {
-    return this.safeQuery(
-      async () => {
-        // Rows with usage recorded (`usage IS NOT NULL`).
-        const filter: TypedQueryFilter<LLMLog> = {
-          usage: { $exists: true },
-        };
-
-        const logs = await this.findByFilter(filter);
-
-        let totalPromptTokens = 0;
-        let totalCompletionTokens = 0;
-        let totalTokens = 0;
-
-        for (const log of logs) {
-          if (log.usage) {
-            totalPromptTokens += log.usage.promptTokens || 0;
-            totalCompletionTokens += log.usage.completionTokens || 0;
-            totalTokens += log.usage.totalTokens || 0;
-          }
-        }
-        return { promptTokens: totalPromptTokens, completionTokens: totalCompletionTokens, totalTokens };
-      },
-      'Error getting total token usage',
-      {},
-      { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
-    );
+  async getTotalTokenUsage(): Promise<TokenTotals> {
+    return this.sumTokenUsage('1', [], 'llm-logs.getTotalTokenUsage');
   }
 
   /**
@@ -323,36 +305,11 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
    * the caller computes the ISO timestamp for that boundary and passes it
    * here. Returns zeroed totals when no logs match.
    */
-  async getAutonomousTokenUsageSince(
-    sinceTimestamp: string,
-  ): Promise<{ promptTokens: number; completionTokens: number; totalTokens: number }> {
-    return this.safeQuery(
-      async () => {
-        // Rows with usage recorded (`usage IS NOT NULL`).
-        const filter: TypedQueryFilter<LLMLog> = {
-          usage: { $exists: true },
-          autonomousRunId: { $exists: true },
-          createdAt: { $gte: sinceTimestamp },
-        };
-
-        const logs = await this.findByFilter(filter);
-
-        let totalPromptTokens = 0;
-        let totalCompletionTokens = 0;
-        let totalTokens = 0;
-
-        for (const log of logs) {
-          if (log.usage) {
-            totalPromptTokens += log.usage.promptTokens || 0;
-            totalCompletionTokens += log.usage.completionTokens || 0;
-            totalTokens += log.usage.totalTokens || 0;
-          }
-        }
-        return { promptTokens: totalPromptTokens, completionTokens: totalCompletionTokens, totalTokens };
-      },
-      'Error getting autonomous-room token usage since timestamp',
-      { sinceTimestamp },
-      { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
+  async getAutonomousTokenUsageSince(sinceTimestamp: string): Promise<TokenTotals> {
+    return this.sumTokenUsage(
+      '"autonomousRunId" IS NOT NULL AND "createdAt" >= ?',
+      [sinceTimestamp],
+      'llm-logs.getAutonomousTokenUsageSince',
     );
   }
 
@@ -378,42 +335,37 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   async getTotalTokenUsageForRun(
     autonomousRunId: string,
     options: { includeCacheHits?: boolean } = {},
-  ): Promise<{ promptTokens: number; completionTokens: number; totalTokens: number }> {
-    const { includeCacheHits = false } = options;
-    return this.safeQuery(
-      async () => {
-        // Rows with usage recorded (`usage IS NOT NULL`).
-        const filter: TypedQueryFilter<LLMLog> = {
-          autonomousRunId,
-          usage: { $exists: true },
-        };
+  ): Promise<TokenTotals> {
+    return this.sumTokenUsage('"autonomousRunId" = ?', [autonomousRunId], 'llm-logs.getTotalTokenUsageForRun', options);
+  }
 
-        const logs = await this.findByFilter(filter);
-
-        let totalPromptTokens = 0;
-        let totalCompletionTokens = 0;
-        let totalTokens = 0;
-
-        for (const log of logs) {
-          if (log.usage) {
-            totalPromptTokens += log.usage.promptTokens || 0;
-            totalCompletionTokens += log.usage.completionTokens || 0;
-            totalTokens += log.usage.totalTokens || 0;
-          }
-          // Add the cache-read tokens the provider plugins stripped from
-          // `usage` back into the prompt/total when counting every token.
-          if (includeCacheHits && log.cacheUsage?.cacheReadInputTokens) {
-            const cacheReads = log.cacheUsage.cacheReadInputTokens;
-            totalPromptTokens += cacheReads;
-            totalTokens += cacheReads;
-          }
-        }
-        return { promptTokens: totalPromptTokens, completionTokens: totalCompletionTokens, totalTokens };
-      },
-      'Error getting total token usage for autonomous run',
-      { autonomousRunId, includeCacheHits },
-      { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
+  /**
+   * Sum the recorded usage of the rows `where` admits, in SQLite. Only the
+   * plain JSON columns `usage` and `cacheUsage` are read: the compressed
+   * `request` and `response` hold the whole prompt and reply of every call, and
+   * loading those to add three numbers could run the process out of memory.
+   */
+  private async sumTokenUsage(
+    where: string,
+    params: unknown[],
+    context: string,
+    options: { includeCacheHits?: boolean } = {},
+  ): Promise<TokenTotals> {
+    const cacheReads = options.includeCacheHits
+      ? ` + COALESCE(json_extract("cacheUsage", '$.cacheReadInputTokens'), 0)`
+      : '';
+    const sum = (field: string, plus = '') =>
+      `COALESCE(SUM(COALESCE(json_extract("usage", '$.${field}'), 0)${plus}), 0) AS "${field}"`;
+    const [row] = await this.aggregate<TokenTotals>(
+      `SELECT ${sum('promptTokens', cacheReads)}, ${sum('completionTokens')}, ${sum('totalTokens', cacheReads)}
+       FROM "llm_logs"
+       WHERE "usage" IS NOT NULL AND ${where}`,
+      params,
+      context,
+      [],
     );
+    logger.debug('[LLMLogs] Token usage summed', { context, totalTokens: row?.totalTokens ?? null });
+    return row ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
   }
 
   /**
@@ -512,11 +464,10 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   // Aggregates (The Almanack)
   // ==========================================================================
   //
-  // These are GROUP BY roll-ups over the whole logs table. The sum-in-JS
-  // helpers above materialize every matching row through Zod before adding
-  // three numbers, which is fine for a single run's worth of rows and
-  // hopeless for a table with hundreds of thousands. Everything below runs
-  // in SQLite and returns only the rolled-up rows.
+  // These are GROUP BY roll-ups over the whole logs table. Reading rows to add
+  // them up in JS materializes every prompt and reply through Zod, which is
+  // hopeless for a table with hundreds of thousands. Everything below (and
+  // `sumTokenUsage` above) runs in SQLite and returns only the rolled-up rows.
   //
   // They target the dedicated logs DB directly (`getRawLLMLogsDatabase()`),
   // NOT `manager.rawQuery`, which addresses the main database.

@@ -47,6 +47,8 @@ export interface ValueBinding<T> {
   change(value: T): void;
   commit?(): void;
   readonly failed?: Signal<boolean>;
+  /** A reason the value cannot be saved as it stands (half-filled pronouns). */
+  readonly error?: Signal<string | null>;
 }
 
 function sameValue(a: unknown, b: unknown): boolean {
@@ -100,17 +102,18 @@ function draftBinding<T>(autosave: CharacterAutosave, key: string, stored: () =>
     },
     commit: () => autosave.engine.commit(),
     failed: computed(() => state().failed),
+    error: computed(() => state().invalid),
   };
 }
 
 export function textBinding(autosave: CharacterAutosave, key: string, stored: () => string | null | undefined): TextFieldBinding {
-  const { state, value, change, commit, failed } = draftBinding(autosave, key, () => stored() ?? '', false);
-  return { value, change, commit, failed, error: computed(() => state().invalid) };
+  const { value, change, commit, failed, error } = draftBinding(autosave, key, () => stored() ?? '', false);
+  return { value, change, commit, failed, error };
 }
 
 export function valueBinding<T>(autosave: CharacterAutosave, key: string, stored: () => T): ValueBinding<T> {
-  const { value, change, commit, failed } = draftBinding(autosave, key, stored, false);
-  return { value, change, commit, failed };
+  const { value, change, commit, failed, error } = draftBinding(autosave, key, stored, false);
+  return { value, change, commit, failed, error };
 }
 
 export function markdownBinding(
@@ -119,7 +122,7 @@ export function markdownBinding(
   stored: () => string | null | undefined,
   epoch: Signal<number>,
 ): MarkdownFieldBinding {
-  const { state, value, change, commit, failed } = draftBinding(autosave, key, () => stored() ?? '', true);
+  const { state, value, change, commit, failed, error } = draftBinding(autosave, key, () => stored() ?? '', true);
   let visited = false;
   const focused = signal(false);
   return {
@@ -136,7 +139,7 @@ export function markdownBinding(
       commit();
     },
     failed,
-    error: computed(() => state().invalid),
+    error,
     hold: computed(() => focused() || state().hasDraft),
     epoch,
   };

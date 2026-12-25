@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 
 import { errorSentence } from '@/lib/api/contract/errors';
-import type { CharacterListResponse } from '@/lib/api/contract/responses/characters';
 import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
 import { ApiFetchError, apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import { passphraseError } from '@/lib/ui/first-run/passphrase';
+import { needsUserProfile } from '@/lib/ui/first-run/user-profile';
 
 import { injectUnlockStateReader } from '../data/instance-ready';
 import { PageNavigator } from './page-navigator';
@@ -146,11 +146,10 @@ export class SetupPage {
     void this.checkState();
   }
 
-  /** To `/setup/profile` if nobody speaks for the user, then `/setup/providers` if there is no profile, else the app. */
+  /** To `/setup/profile` if nobody has ever spoken for the user, then `/setup/providers` if there is no profile, else the app. */
   protected async navigateAfterSetup(): Promise<void> {
     try {
-      const data = await apiFetch<CharacterListResponse>('/api/v1/characters?controlledBy=user&limit=1');
-      if ((data.characters || []).length === 0) {
+      if (await needsUserProfile()) {
         this.navigator.go('/setup/profile');
         return;
       }

@@ -71,11 +71,6 @@ export interface GalleryImage {
   generationModeration?: GenerationModeration | null
 }
 
-export interface GalleryImageCaption {
-  title: string
-  detail: string
-}
-
 /**
  * One generated picture of a wardrobe item the character can reach (own
  * vault, a group's store, Quilltap General). `id` is the `files.id`; `url` is

@@ -124,6 +124,12 @@ describe('server/dev-supervisor.ts', () => {
     expect(supervisor).toMatch(/process\.on\('SIGHUP', \(\) => passOn\('SIGTERM'\)\)/)
   })
 
+  it('reads the env files once: the loader answers with them only the first time', () => {
+    const startAngular = supervisor.slice(supervisor.indexOf('async function startAngular('), supervisor.indexOf('function finish('))
+    expect([...startAngular.matchAll(/serverEnvironment\(\)/g)]).toHaveLength(1)
+    expect(startAngular).toMatch(/quilltapDevUrl\(environment\.PORT\)/)
+  })
+
   it('starts the Angular dev server once, outside the restart, and exits only through the door that stops it', () => {
     expect([...supervisor.matchAll(/startAngularDevServer\(/g)]).toHaveLength(1)
     const startServer = supervisor.slice(supervisor.indexOf('function startServer('), supervisor.indexOf('function restartFor('))

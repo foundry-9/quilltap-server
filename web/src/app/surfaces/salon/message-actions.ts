@@ -4,13 +4,14 @@ import { getErrorMessage } from '@/lib/error-utils';
 import type { MessageEditImpact } from '@/lib/schemas/message-edit-impact.types';
 import type { MemoryCascadeAction } from '@/lib/schemas/settings.types';
 import { canResendMessage } from '@/lib/ui/salon/resend-target';
-import type { AttachedFile, Message } from '@/lib/ui/salon/types';
+import type { Message } from '@/lib/ui/salon/types';
 
 import { injectChatSettings, injectChatSettingsMutation } from '../../data/chat-settings';
 import { askDeleteMessage, deleteMessageWithMemories, readEditImpact, saveMessageEdit } from '../../data/salon-turn';
 import { DialogService } from '../../ui/dialog.service';
 import { ToastService } from '../../ui/toast.service';
 import { SalonChatData } from './chat-data';
+import type { Submission } from './turn-streams';
 
 /** The open editor's check of what the edit disturbs. */
 export interface EditImpactState {
@@ -30,7 +31,7 @@ export interface MemoryCascadeQuestion {
 /** What the actions ask of the page around the transcript. */
 export interface MessageActionHost {
   /** Put a line back in the composer to be sent again, keeping any words already there below it. */
-  returnToComposer: (text: string, attachments: AttachedFile[]) => void;
+  returnToComposer: (line: Pick<Submission, 'text' | 'attachedFiles' | 'establishedFact'>) => void;
   focusComposer: () => void;
   /** Bring the row after a deleted one into view, or the end when there is none. */
   scrollAfterDelete: (nextMessageId: string | null) => void;
@@ -115,7 +116,7 @@ export class MessageActions {
       const saved = await saveMessageEdit(messageId, { content, regenerateMemories });
       const text = saved.message?.content ?? content;
       // The server's HTML was made from the old words.
-      this.data.setMessages((rows) => rows.map((m) => (m.id === messageId ? { ...m, content: text, renderedHtml: null } : m)));
+      this.data.patchMessage(messageId, { content: text, renderedHtml: null });
       if (this.editingId() === messageId) {
         // Words typed since Save was pressed are not saved: the editor stays open on them.
         if (this.editContent() === content) this.cancelEdit();
@@ -213,16 +214,17 @@ export class MessageActions {
       const index = current.findIndex((m) => m.id === message.id);
       return index === -1 ? current : current.slice(0, index);
     });
-    this.host.returnToComposer(
-      message.content.replace(/\n?\[Attached: [^\]]+\]$/, '').trim(),
-      (message.attachments ?? []).map(({ id, filename, filepath, mimeType }) => ({
+    this.host.returnToComposer({
+      text: message.content.replace(/\n?\[Attached: [^\]]+\]$/, '').trim(),
+      attachedFiles: (message.attachments ?? []).map(({ id, filename, filepath, mimeType }) => ({
         id,
         filename,
         filepath,
         mimeType,
         url: filepath.startsWith('/') ? filepath : `/${filepath}`,
       })),
-    );
+      establishedFact: message.isEstablishedFact ?? false,
+    });
     setTimeout(() => this.host.focusComposer(), 100);
     this.toasts.success('Message restored to input. Press Enter to resend.');
   }

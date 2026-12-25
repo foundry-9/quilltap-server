@@ -229,7 +229,10 @@ export class NewChatStore {
   readonly conciergeOnDuty = computed(() => this.settingsQuery.data()?.conciergeSettings?.enabled !== false);
   readonly autonomousSettingsHint = computed(() => toAutonomousSettingsHint(this.settingsQuery.data()));
   /** Why the chat cannot start as it stands, or null. */
-  readonly blocker = computed(() => newChatBlocker(this.cast(), this.autonomous(), this.profiles()));
+  readonly blocker = computed(() => newChatBlocker(this.cast(), this.state().autonomous, this.profiles()));
+  private readonly refused = signal(0);
+  /** How many times starting was refused: the room's card then notes what it cannot read. */
+  readonly refusals = this.refused.asReadonly();
   /** Whether closing would throw typed work away: the dialog's `dirty` (#619). */
   readonly hasTypedWork = computed(() =>
     hasTypedNewChatWork(
@@ -518,10 +521,16 @@ export class NewChatStore {
 
   // --- Create ----------------------------------------------------------------
 
+  /** Starting was tried: if it cannot go ahead, the form shows where. */
+  noteRefusal(): void {
+    if (this.blocker()) this.refused.update((times) => times + 1);
+  }
+
   /** Create the chat and go to it. Resolves whether there is one; a failure is already said. */
   async create(): Promise<boolean> {
     const blocker = this.blocker();
     if (blocker) {
+      this.noteRefusal();
       console.warn("[NewChatStore] Start refused by the dialog's rules", { blocker });
       return false;
     }

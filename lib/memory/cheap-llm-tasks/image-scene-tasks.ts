@@ -904,7 +904,6 @@ Update the scene state based on these new messages:`,
       if (!rawContent || rawContent.length < 10) {
         logger.warn('[SceneStateTracking] Empty or near-empty LLM response, likely content refusal', {
           contentLength: rawContent.length,
-          content: rawContent.substring(0, 100),
         })
         throw new Error('Empty LLM response (likely content refusal)')
       }

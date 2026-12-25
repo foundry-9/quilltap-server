@@ -155,7 +155,11 @@ A diagram file is not split into pieces for search, and no embedding is made of 
 
 Every `.svg` file of up to 1 MB that is ordinary text is kept as a diagram file, whether it is a diagram, an icon or an illustration. A larger `.svg`, or one that is not text, is kept as a picture and cannot be edited as text.
 
-When you upgrade to this version, Quilltap turns the `.svg` files already in your database-backed stores into diagram files by the same rule. Each keeps its name, its place and its description, and anything that showed it as a picture still does.
+When you upgrade to this version, Quilltap turns the `.svg` files already in your database-backed stores into diagram files by the same rule. Each keeps its name, its place and its description, and anything that showed it as a picture still does. An `.svg` kept in a photo album, or one Quilltap has described and indexed for search, is not turned into a diagram file: it stays a picture, with the note of who kept it and its tags.
+
+An `.svg` that arrives later in a backup, a `.qtap` file or a character archive made before this version is not converted: it stays a picture. To make one editable, upload the same file to the same place again. The upload replaces the picture with a diagram file, and anything that showed it still does. Leave a drawing that is kept in a photo album as it is.
+
+An `.svg` in a database-backed store can have a description, like any other picture. Choose **Edit description…** from the file's menu in the Scriptorium to write, change or clear it.
 
 ## Links and Pictures in Diagrams
 

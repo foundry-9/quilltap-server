@@ -32,8 +32,9 @@ import {
   updateImageProfile,
   type loadExistingConfig,
 } from './wizard-api'
-import { planProfileWrite, uniqueName, type DesiredProfile, type ExistingProfileRef, type ProfileConnection } from './profile-plan'
+import { planProfileWrite, uniqueName, type DesiredProfile, type ExistingProfileRef, type ProfileConnection, type ProfileWritePlan } from './profile-plan'
 import { pickProfile } from '@/lib/profiles/pick'
+import type { CheapLLMSettings } from '@/lib/schemas/settings.types'
 import { BUILTIN_PROVIDER } from '@/lib/ui/profiles/embedding-form'
 
 export interface StackSaveInput {
@@ -57,6 +58,10 @@ export interface StackSaveInput {
   imageConfig: ImageConfig | null
   existingProfiles: ExistingProfiles
   takenProfileNames: TakenProfileNames
+  /** The Cheap LLM settings as they stand; what the wizard does not ask about is kept. */
+  cheapLLMSettings?: Partial<CheapLLMSettings>
+  /** The background choice is the one the wizard found. */
+  backgroundUnchanged?: boolean
 }
 
 /** What first run calls the Built-in embedder it makes. */
@@ -64,13 +69,21 @@ const BUILTIN_EMBEDDING_NAME = 'Built-in TF-IDF'
 
 type ExistingConfig = Awaited<ReturnType<typeof loadExistingConfig>>
 
+/** The profile chosen for background work: the one named in the settings, else the first ticked "cheap". */
+export function backgroundProfileOf(config: ExistingConfig): ExistingConfig['connectionProfiles'][number] | undefined {
+  const chosen = config.chatSettings?.cheapLLMSettings?.userDefinedProfileId
+  return config.connectionProfiles.find((p) => p.id === chosen) ?? config.connectionProfiles.find((p) => p.isCheap)
+}
+
 /**
  * The profiles an existing setup already holds for each part, and every name
- * already taken — what `saveStackConfiguration` needs to keep or update them.
+ * already taken and the Cheap LLM settings — what `saveStackConfiguration`
+ * needs to keep or update them.
  */
 export function existingProfilesFrom(config: ExistingConfig): {
   existingProfiles: ExistingProfiles
   takenProfileNames: TakenProfileNames
+  cheapLLMSettings?: Partial<CheapLLMSettings>
 } {
   const ref = (
     p: Pick<ExistingConfig['imageProfiles'][number], 'id' | 'name' | 'provider' | 'modelName' | 'apiKeyId' | 'baseUrl'> | null
@@ -83,7 +96,7 @@ export function existingProfilesFrom(config: ExistingConfig): {
   return {
     existingProfiles: {
       chat: ref(pickProfile(config.connectionProfiles, { lastResort: 'none' })),
-      cheap: ref(config.connectionProfiles.find((p) => p.isCheap) ?? null),
+      cheap: ref(backgroundProfileOf(config) ?? null),
       embedding: ref(pickProfile(config.embeddingProfiles, { lastResort: 'first' })),
       builtinEmbedding: builtin && {
         ...builtin,
@@ -96,6 +109,7 @@ export function existingProfilesFrom(config: ExistingConfig): {
       embedding: config.embeddingProfiles.map((p) => p.name),
       image: config.imageProfiles.map((p) => p.name),
     },
+    cheapLLMSettings: config.chatSettings?.cheapLLMSettings,
   }
 }
 
@@ -143,8 +157,17 @@ export async function saveStackConfiguration(input: StackSaveInput): Promise<voi
   let cheapProfileId: string | undefined
   if (cheapConfig.strategy === 'USER_DEFINED' && cheapConfig.provider && cheapConfig.model) {
     const cheapDesired = { provider: cheapConfig.provider, model: cheapConfig.model }
-    const cheapConnection = connectionFor(cheapConfig.provider, existing.cheap)
-    const cheapPlan = planProfileWrite(existing.cheap, cheapDesired, cheapAutoName, takenConnection, cheapConnection)
+    // One profile may be the default and the background one. The default has
+    // been written by now, so the row is the chat's: background work shares it
+    // only on the same model, and otherwise gets a profile of its own.
+    const isChatsOwn = !!existing.cheap && existing.cheap.id === existing.chat?.id && chatPlan.kind !== 'create'
+    const shares = isChatsOwn && cheapDesired.provider === chatConfig.provider && cheapDesired.model === chatConfig.model
+    const cheapRow = isChatsOwn ? undefined : existing.cheap
+    const cheapConnection = connectionFor(cheapConfig.provider, cheapRow)
+    const cheapPlan: ProfileWritePlan =
+      shares && existing.cheap
+        ? { kind: 'keep', id: existing.cheap.id }
+        : planProfileWrite(cheapRow, cheapDesired, cheapAutoName, takenConnection, cheapConnection)
     const cheapWrite = {
       provider: cheapConfig.provider,
       ...cheapConnection,
@@ -205,10 +228,18 @@ export async function saveStackConfiguration(input: StackSaveInput): Promise<voi
     }
   }
 
-  // 5. The cheap LLM strategy
+  // 5. The cheap LLM strategy, when the choice changed or its profile did
+  const settings = input.cheapLLMSettings
+  if (input.backgroundUnchanged && (!cheapProfileId || cheapProfileId === existing.cheap?.id)) return
+  // A global default outranks the strategy, so left in place it would undo a new choice.
+  const outranked =
+    !!settings?.defaultCheapProfileId &&
+    (!input.backgroundUnchanged || settings.defaultCheapProfileId === existing.cheap?.id)
   await updateChatSettings({
+    ...settings,
     strategy: cheapConfig.strategy,
-    userDefinedProfileId: cheapProfileId,
+    ...(cheapProfileId ? { userDefinedProfileId: cheapProfileId } : {}),
+    ...(outranked ? { defaultCheapProfileId: null } : {}),
   })
 }
 

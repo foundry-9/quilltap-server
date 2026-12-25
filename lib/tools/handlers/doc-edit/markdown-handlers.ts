@@ -20,7 +20,7 @@ import {
   type DocEditScope,
 } from '@/lib/doc-edit';
 import { postLibrarianWriteAnnouncement, contentHiddenFromCharacters } from '@/lib/services/librarian-notifications/writer';
-import { readDocument, writeDocument } from '@/lib/documents/core';
+import { readDocument, readDocumentForEdit, writeDocument } from '@/lib/documents/core';
 
 import type { DocReadFrontmatterInput, DocReadFrontmatterOutput } from '../../doc-read-frontmatter-tool';
 import type { DocUpdateFrontmatterInput, DocUpdateFrontmatterOutput } from '../../doc-update-frontmatter-tool';
@@ -131,7 +131,7 @@ export async function handleUpdateFrontmatter(
     return { success: false, error: diagramNotMarkdownError(input.path) };
   }
 
-  const { content } = await readDocument(resolved);
+  const { content } = await readDocumentForEdit(resolved);
 
   // A glyph SVG the character was shown as a placeholder (doc_read_frontmatter)
   // and handed back is written as it was, not as the placeholder.
@@ -255,7 +255,7 @@ export async function handleUpdateHeading(
     return { success: false, error: diagramNotMarkdownError(input.path) };
   }
 
-  const { content } = await readDocument(resolved);
+  const { content } = await readDocumentForEdit(resolved);
 
   try {
     const heading = findHeadingSection(content, headingArg, levelArg);

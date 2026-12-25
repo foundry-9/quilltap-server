@@ -32,6 +32,7 @@ export interface MockCharactersRepository {
   findByIdRaw: jest.Mock<(id: string) => Promise<Character | null>>;
   findAllRaw: jest.Mock<() => Promise<Character[]>>;
   create: jest.Mock<(data: Partial<Character>) => Promise<Character>>;
+  assertCreatable: jest.Mock<(data: Partial<Character>) => void>;
   update: jest.Mock<(id: string, data: Partial<Character>) => Promise<Character | null>>;
   delete: jest.Mock<(id: string) => Promise<boolean>>;
 }
@@ -235,6 +236,7 @@ export function createMockCharactersRepository(): MockCharactersRepository {
     findByIdRaw,
     findAllRaw,
     create: jest.fn<(data: Partial<Character>) => Promise<Character>>(),
+    assertCreatable: jest.fn<(data: Partial<Character>) => void>(),
     update: jest.fn<(id: string, data: Partial<Character>) => Promise<Character | null>>().mockResolvedValue(null),
     delete: jest.fn<(id: string) => Promise<boolean>>().mockResolvedValue(true),
   };

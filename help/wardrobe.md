@@ -178,7 +178,7 @@ You can file items and outfits into folders, for example **Formal**, **Formal â€
 
 Folders only organize. A garment is wearable wherever it is filed, outfits can gather pieces from any folder, and characters' tools see a folder only as a label. A garment a character creates lands at the top level.
 
-Folders are real folders in the wardrobe's document store, so the [Scriptorium](mount-points.md) shows the same tree. Moving a garment's file into `Wardrobe/Formal/` there files it under **Formal** here, with its pictures, wear count and outfit memberships intact. Moving it out of `Wardrobe/` removes it from the wardrobe. Other files you keep among the garments are left alone.
+Folders are real folders in the wardrobe's document store, so the [Scriptorium](mount-points.md) shows the same tree. Moving a garment's file into `Wardrobe/Formal/` there files it under **Formal** here, with its pictures, wear count and outfit memberships intact. Moving it out of `Wardrobe/` removes it from the wardrobe. Other files you keep among the garments are left alone. If one of them already has the file name a garment would get, the garment is saved with a number, such as `Coat-1.md`.
 
 ## Outfits (composite items)
 

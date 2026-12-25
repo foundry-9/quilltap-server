@@ -42,6 +42,7 @@ import type { ResearchOutcome } from './documents'
 import { storeAddress, storeOutline } from './outline'
 import { RESEARCH_RESULT_CEILING, clipLine, dateOf, foldName, joinUnderCeiling, nearestByName } from './text'
 import { getErrorMessage } from '@/lib/error-utils'
+import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 
 const logger = createServiceLogger('ResearchRecords')
 
@@ -196,7 +197,8 @@ export async function lookupConversations(q: LookupConversationsQuery): Promise<
 async function conversationInFull(chat: ChatMetadata): Promise<ResearchOutcome<{ count: number }>> {
   const repos = getRepositories()
   const names = await loadSpeakerNames(chat)
-  const lines = (await repos.chats.getMessages(chat.id)).filter(isCharacterAuthoredMessage)
+  // The same lines read_messages counts, so an index here is an offset there.
+  const lines = withoutSupersededSwipes((await repos.chats.getMessages(chat.id)).filter(isCharacterAuthoredMessage))
   const outline: string[] = []
   for (let i = 0; i < lines.length; i += OUTLINE_EVERY) {
     const m = lines[i]

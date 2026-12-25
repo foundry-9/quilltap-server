@@ -252,6 +252,33 @@ describe('Calliope in the draft editor', () => {
     expect(asked.find((request) => request.method === 'PATCH')).toMatchObject({ url: '/api/v1/calliope/c1?action=set-model', body: { connectionProfileId: 'small' } });
   });
 
+  it('shows an answer being written when the panel is read again mid-run, and stops it', async () => {
+    let runOpen = true;
+    answer = ({ url, method }) => {
+      if (url === '/api/v1/calliope/c1/messages' && method === 'GET') return { json: { messages: [], proposals, draftMissing: false, runOpen } };
+      if (url.endsWith('c1?action=stop-turn')) {
+        runOpen = false;
+        return { json: { stopped: 1, settled: true } };
+      }
+      return undefined;
+    };
+    const view = await openPanel();
+    named('button', 'Calliope').click();
+    await vi.waitFor(async () => {
+      await view.settled();
+      expect(hasNamed('button', 'Stop')).toBe(true);
+    });
+    expect(view.message().disabled).toBe(true);
+    expect(words(named('[role="log"]', 'Conversation with Calliope'))).toContain('Considering…');
+    named('button', 'Stop').click();
+    await vi.waitFor(async () => {
+      await view.settled();
+      expect(hasNamed('button', 'Send')).toBe(true);
+    });
+    expect(asked.filter(({ url }) => url.endsWith('stop-turn'))).toHaveLength(1);
+    expect(view.message().disabled).toBe(false);
+  });
+
   it('begins a conversation with the first message of a new one', async () => {
     answer = ({ url, method }) => {
       if (method !== 'POST') return undefined;

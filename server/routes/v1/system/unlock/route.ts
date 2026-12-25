@@ -93,9 +93,9 @@ export const GET = createContextFreeHandler(async () => {
 export const POST = createContextFreeHandler(async (request: Request) => {
   return dispatchAction(request, API['/api/v1/system/unlock'].POST, {
     setup: () => runUnlockAction(request, 'setup', (body) => inTurn(() => handleSetup(getPassphrase(body)))),
-    unlock: () => runUnlockAction(request, 'unlock', (body) => handleThrottledUnlock(getPassphrase(body))),
+    unlock: () => runUnlockAction(request, 'unlock', (body) => inTurn(() => throttled('unlock', () => handleUnlock(getPassphrase(body))))),
     store: () => runUnlockAction(request, 'store', (body) => inTurn(() => handleStore(getPassphrase(body)))),
-    'change-passphrase': () => runUnlockAction(request, 'change-passphrase', (body) => inTurn(() => handleChangePassphrase(body))),
+    'change-passphrase': () => runUnlockAction(request, 'change-passphrase', (body) => inTurn(() => throttled('change-passphrase', () => handleChangePassphrase(body)))),
     lock: () => runUnlockAction(request, 'lock', (body) => handleLock({ auto: body.auto === true })),
   });
 });
@@ -273,25 +273,27 @@ async function handleSetup(passphrase: string): Promise<ApiResponse> {
 }
 
 /**
- * Apply the attempt throttle around {@link handleUnlock}: refuse with 429 and
- * Retry-After while a lockout window is open, count a 401 as a failure, and
- * clear the counter on success.
+ * Apply the attempt throttle around an action that checks a passphrase
+ * ({@link handleUnlock}, {@link handleChangePassphrase}; they share one
+ * counter): refuse with 429 and Retry-After while a lockout window is open,
+ * count a 401 as a failure, and clear the counter on success. Called inside one
+ * turn of the key actions, so attempts are counted one at a time.
  */
-async function handleThrottledUnlock(passphrase: string): Promise<ApiResponse> {
+async function throttled(action: UnlockAction, attempt: () => Promise<ApiResponse>): Promise<ApiResponse> {
   const retryAfter = unlockRetryAfterSeconds();
   if (retryAfter > 0) {
-    unlockLogger.warn('Unlock attempt refused: too many failed attempts', { retryAfterSeconds: retryAfter });
-    const response = errorResponse('Too many failed unlock attempts. Try again later.', 429, {
+    unlockLogger.warn('Passphrase attempt refused: too many failed attempts', { action, retryAfterSeconds: retryAfter });
+    const response = errorResponse('Too many failed passphrase attempts. Try again later.', 429, {
       details: { retryAfterSeconds: retryAfter },
     });
     response.headers.set('Retry-After', String(retryAfter));
     return response;
   }
 
-  const response = await inTurn(() => handleUnlock(passphrase));
+  const response = await attempt();
   if (response.status === 401) {
     recordUnlockFailure();
-    unlockLogger.debug('Unlock failure recorded for throttling');
+    unlockLogger.debug('Passphrase failure recorded for throttling', { action });
   } else if (response.ok) {
     recordUnlockSuccess();
   }

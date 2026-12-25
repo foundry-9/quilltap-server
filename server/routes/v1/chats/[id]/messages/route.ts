@@ -22,6 +22,8 @@ import {
 import { notFound } from '@/lib/api/responses';
 import { scrubUserAgent } from '@/lib/utils/user-agent';
 import { refuseSeatlessOperatorPost } from '@/lib/api/operator-seat';
+import { refuseSecondRun } from '@/lib/api/second-run';
+import { isOperatorWhisperSend } from '@/lib/services/chat-message/whisper-send';
 
 /**
  * POST - Send a message to a chat and receive a streaming response
@@ -61,6 +63,11 @@ export const POST = createContextParamsHandler<{ id: string }>(
       if (!check.ok) return check.response;
     }
 
+    // A whisper waits for the runs before it, and an opening joins the one that runs.
+    if (!isOperatorWhisperSend(options) && !options.opening) {
+      const refusal = refuseSecondRun(id);
+      if (refusal) return refusal;
+    }
     const stream = await handleSendMessage(repos, id, user.id, options);
     return sseStreamResponse(stream);
   }

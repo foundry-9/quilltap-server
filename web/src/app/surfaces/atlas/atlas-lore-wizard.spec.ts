@@ -4,6 +4,7 @@ import type { ComponentFixture } from '@angular/core/testing';
 import type { AtlasContainer } from '@/lib/atlas/container';
 import type { AtlasLoreDraft } from '@/lib/atlas/lore-draft/request-schema';
 
+import { expectDiscardQuestion } from '../../testing/discard-question';
 import { clearBody, mount, pressKey, settle } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient } from '../../testing/query-harness';
 import { atlasFetch } from './atlas-fixtures';
@@ -172,6 +173,24 @@ describe('AtlasLoreWizard', () => {
       'Brahma’s answer did not come back in proper order, so all of it has been kept as what is known, under the name you gave. Set the rest to rights in the editor.',
     );
     expect([...document.querySelectorAll('dd em')].map((em) => em.textContent)).toEqual(['nothing else', 'nothing found of its looks', 'nothing']);
+  });
+
+  it('closes at once while untouched, and asks once a subject is written', async () => {
+    await show();
+    pressKey('Escape', document.querySelector('[role="dialog"]')!);
+    expect(fixture.componentInstance.closed).toHaveBeenCalledTimes(1);
+    await type(labelled(SUBJECT), 'the Convertible');
+    await expectDiscardQuestion();
+    expect(fixture.componentInstance.closed).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks before a finished draft is thrown away', async () => {
+    await show([done()]);
+    await type(labelled(SUBJECT), 'the Convertible');
+    button('Draft the entry').click();
+    await sees('Won at cards.');
+    await expectDiscardQuestion();
+    expect(fixture.componentInstance.closed).not.toHaveBeenCalled();
   });
 
   it('does not close while Brahma is at work', async () => {

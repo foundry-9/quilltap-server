@@ -2,11 +2,14 @@
  * Quilltap's one stylesheet entry. `angular.json` builds it, and
  * scripts/lib/compile-app-css.mjs compiles it for the theme snapshot.
  *
- * Tailwind reads the templates under ./app and nothing else: a doc that
- * merely mentions a class must not become CSS.
+ * Tailwind reads the templates under ./app and the lib/ helpers that hand them
+ * utility names, and nothing else: a doc that merely mentions a class must not
+ * become CSS. A lib/ file that starts to return utilities is named here.
  */
 @import "tailwindcss" source(none);
 @source "./app";
+@source "../../lib/avatar-styles.ts";
+@source "../../lib/ui/avatar.ts";
 
 /* The app's font faces. */
 @import "./styles/_app-fonts.css";

@@ -26,7 +26,7 @@ import {
   emitDocumentMoved,
   emitDocumentWritten,
 } from './db-store-events';
-import { detectNativeText, isExtractableBlobPath, normaliseRelativePath as normaliseSharedRelativePath, svgFitsAsTextDocument } from './path-utils';
+import { detectNativeText, isExtractableBlobPath, isValidUtf8, normaliseRelativePath as normaliseSharedRelativePath, svgFitsAsTextDocument } from './path-utils';
 import { isSvgFilePath } from './text-file-types';
 import { reindexAfterDatabaseWrite } from './post-write-reindex';
 import { isInsideStoreFolder, sameStorePath } from './store-path-fold';
@@ -149,7 +149,7 @@ async function readDatabaseBlobText(
 async function readDatabaseBlobAsDocument(
   mountPointId: string,
   relativePath: string
-): Promise<{ content: string; mtime: number; size: number } | null> {
+): Promise<{ content: string; mtime: number; size: number; notUtf8?: true } | null> {
   const rel = normaliseRelativePath(relativePath);
   if (!detectNativeText(rel)) return null;
   const repos = getRepositories();
@@ -176,6 +176,8 @@ async function readDatabaseBlobAsDocument(
     content: data.toString('utf-8'),
     mtime: new Date(blob.lastModified).getTime(),
     size: data.length,
+    // Kept whole as a blob because it would not decode; the text is for showing.
+    ...(isValidUtf8(data) ? {} : { notUtf8: true as const }),
   };
 }
 
@@ -215,6 +217,8 @@ export async function readDatabaseBlobForDocument(
   size: number;
   source: 'blob-bytes' | 'blob-text';
   storedMimeType?: string;
+  /** The bytes are not valid UTF-8, so `content` must not be written back. */
+  notUtf8?: true;
 } | null> {
   const bytes = await readDatabaseBlobAsDocument(mountPointId, relativePath);
   if (bytes) return { ...bytes, source: 'blob-bytes' };
@@ -273,6 +277,13 @@ export async function readDatabaseDocumentIfExists(
 // WRITE (create or update)
 // ============================================================================
 
+/** What a document's link records beside its text (see {@link writeDatabaseDocument}). */
+export interface DocumentLinkFacts {
+  description?: string;
+  originalFileName?: string;
+  originalMimeType?: string;
+}
+
 /**
  * Write a document, creating or replacing it.
  *
@@ -282,13 +293,17 @@ export async function readDatabaseDocumentIfExists(
  * child the write is only buffered, so nothing is thrown there; the parent
  * makes the same check when it applies the write, and leaves a held path
  * alone.
+ *
+ * `linkFacts` is what a document that is also a picture (a standalone SVG)
+ * records on its link beside its text: a caption, the name and type it was
+ * handed as. Omitted, or a field omitted, keeps what the link holds.
  */
 export async function writeDatabaseDocument(
   mountPointId: string,
   relativePath: string,
   content: string,
   expectedMtime?: number,
-  opts: { createOnly?: boolean } = {}
+  opts: { createOnly?: boolean; linkFacts?: DocumentLinkFacts } = {}
 ): Promise<{ mtime: number }> {
   const repos = getRepositories();
   const rel = normaliseRelativePath(relativePath);
@@ -338,6 +353,7 @@ export async function writeDatabaseDocument(
     plainTextLength: content.length,
     fileSizeBytes: Buffer.byteLength(content, 'utf-8'),
     lastModified: now,
+    ...opts.linkFacts,
   };
   if (opts.createOnly) {
     // The job child's proxy answers a buffered write with a stand-in, so the

@@ -21,7 +21,7 @@ import { createContextParamsHandler, type RequestContext } from '@/lib/api/middl
 import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
 import { badRequest, conflict, created, notFound, successResponse, serverError } from '@/lib/api/responses';
-import { regenerateMessageAsSwipe, streamSwipeRegeneration } from '@/lib/services/chat-message';
+import { runSwipeRegeneration, streamSwipeRegeneration } from '@/lib/services/chat-message';
 import {
   composeRetryRouteTrail,
   resolveTextRetryUnderstudy,
@@ -41,6 +41,7 @@ import {
 import { resolveSaveAttribution } from '@/lib/photos/save-attribution';
 import { savedImageResponse, saveImageErrorResponse } from '@/lib/photos/save-image-response';
 import { API } from '@/lib/api/contract';
+import { refuseRegenerateBesideRun } from '@/lib/api/second-run';
 import { resolveExternalTurnSchema } from '@/lib/api/contract/schemas/chats';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { getErrorMessage, toError } from '@/lib/error-utils';
@@ -418,6 +419,9 @@ async function handleRetryUncensored(
     return conflict(gate.reason);
   }
 
+  const refusal = refuseRegenerateBesideRun(id);
+  if (refusal) return refusal;
+
   const { understudy } = gate;
   const options = {
     repos,
@@ -442,7 +446,7 @@ async function handleRetryUncensored(
   }
 
   try {
-    const newSwipe = await regenerateMessageAsSwipe(options);
+    const newSwipe = await runSwipeRegeneration(options);
     return created({ message: newSwipe });
   } catch (error) {
     logger.error('[DangerousContent] Uncensored retry failed', {

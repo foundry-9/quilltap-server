@@ -55,18 +55,21 @@ export async function handleGet(
     // Sort by createdAt descending
     characters.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
+    // A partner is only named here, and a name is a column: reading the
+    // partner's vault let one unreadable vault fail the whole list.
+    const partnerNames = await repos.characters.findNamesByIds(
+      characters.flatMap((character) => (character.defaultPartnerId ? [character.defaultPartnerId] : [])),
+    );
+    logger.debug('[Characters v1] Named default partners', { partners: partnerNames.size });
+
     // Enrich characters
     const enrichedCharacters = await Promise.all(
       characters.map(async (character) => {
         const defaultImage = await enrichWithDefaultImage(character.defaultImageId, repos);
 
-        let defaultPartnerName: string | null = null;
-        if (character.defaultPartnerId) {
-          const partner = await repos.characters.findById(character.defaultPartnerId);
-          if (partner) {
-            defaultPartnerName = partner.name;
-          }
-        }
+        const defaultPartnerName = character.defaultPartnerId
+          ? partnerNames.get(character.defaultPartnerId) ?? null
+          : null;
 
         const chats = await repos.chats.findByCharacterId(character.id);
 

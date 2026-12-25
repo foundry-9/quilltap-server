@@ -1,6 +1,6 @@
 /** What the Workbench's specs share: definitions, a server, a section over a draft, and a person's hands. Imported by `*.spec.ts` files only. */
 
-import { expect, vi } from 'vitest';
+import { vi } from 'vitest';
 
 import type { Provider, Type } from '@angular/core';
 import { signal } from '@angular/core';

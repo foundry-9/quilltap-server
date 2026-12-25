@@ -5,7 +5,7 @@ import { notifyQueueChange } from '@/lib/background-jobs/queue-status';
 import { patchChat, putChatUpdate, type ChatPatch } from '@/lib/chat/patch-chat';
 import { getConciergeState } from '@/lib/concierge/chat-override';
 import { orderProfilesByChatUse } from '@/lib/llm/profile-usage';
-import { ApiFetchError, apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
+import { ApiFetchError, apiErrorMessage } from '@/lib/query/fetcher';
 import type { BackgroundJobType } from '@/lib/schemas/job.types';
 import type { ChatTurnMode, TurnPosition } from '@/lib/schemas/storyteller.types';
 import { resolveChatSettingWithInherited } from '@/lib/settings/chat-ladder';

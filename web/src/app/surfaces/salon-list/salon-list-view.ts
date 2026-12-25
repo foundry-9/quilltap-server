@@ -26,6 +26,7 @@ import { injectConnectionProfiles } from '../../data/profiles';
 import { injectSubsystemBackgroundStyle } from '../../theme/subsystem-info';
 import { ChatActions } from '../../ui/chat-actions';
 import { EmptyStatePanel } from '../../ui/empty-state';
+import { injectLoadFailure } from '../../ui/load-failure';
 import { PageTitle } from '../../ui/page-title';
 import { ToastService } from '../../ui/toast.service';
 import { injectOpenTasksQueueAction } from '../../workspace/tasks-queue/open-tasks-queue-action';
@@ -173,10 +174,7 @@ export class SalonListView {
   protected readonly loading = computed(
     () => this.chatsQuery.isLoading() || this.charactersQuery.isLoading() || this.profilesQuery.isLoading(),
   );
-  protected readonly error = computed(() => {
-    const failure = this.chatsQuery.error();
-    return failure ? getErrorMessage(failure, 'An error occurred') : null;
-  });
+  protected readonly error = injectLoadFailure(this.chatsQuery, 'The list of chats', 'An error occurred');
 
   /** The chats quick-hide leaves in, as cards. */
   protected readonly cards = computed(() =>

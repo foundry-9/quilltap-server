@@ -20,6 +20,10 @@
  * chat with the new engine. The stream is stream frames
  * (`lib/chat/stream-frames.ts`), written through the Salon's encoders.
  *
+ * A turn runs under a turn-control handle (`lib/chat/turn-control.ts`), so the
+ * operator's Stop and the lock reach it in the same way. It does not depend on
+ * its client: when that goes away, the turn still runs to its end.
+ *
  * @module lib/services/console-engine/engine
  */
 
@@ -50,6 +54,7 @@ import { triggerContextSummaryCheck } from '@/lib/services/chat-message/memory-t
 import { resolveToolResultVerbatimTurns } from '@/lib/llm/connection-profile-utils'
 import { applyImageTransportBudget } from '@/lib/chat/image-transport-budget'
 import { fitHistoryToWindow } from '@/lib/services/chat-message/turn-fit'
+import { learnContextWindow } from '@/lib/llm/model-context-data'
 import { countToolSchemaTokens } from '@/lib/tokens/token-counter'
 import type { FallbackResult, ImageDescriptionOptions } from '@/lib/chat/file-attachment-fallback'
 import { loadConsoleTurnAttachments, composeAttachmentContent } from './turn-attachments'
@@ -58,7 +63,8 @@ import type { ConsolePersona, ConsoleRepos, ConsoleTurnPlanBase } from './person
 import { profileAllowsTools } from './tool-profile'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
-import { currentRunStopSignal, isCurrentRunStopped, runDetached, RunStoppedError, runStoppable } from '@/lib/process/stoppable-runs'
+import { currentTurnStopSignal, isCurrentTurnStopped, runWithTurnControl } from '@/lib/chat/turn-control'
+import { isCurrentRunStopped, runDetached, RunStoppedError } from '@/lib/process/stoppable-runs'
 
 const logger = createServiceLogger('ConsoleEngine')
 
@@ -209,7 +215,8 @@ export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
         // Fire async background tasks — context-summary check (for auto-titling
         // of the past-chats list) and cost tracking. NEVER memory extraction:
         // a console forms no persistent memories.
-        if (!isCurrentRunStopped()) {
+        // A stopped turn asks no further model.
+        if (!isCurrentTurnStopped()) {
           runDetached('console-after-turn', () => triggerAsyncTasks(repos, chatId, userId, connectionProfile))
         }
 
@@ -217,8 +224,11 @@ export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
       }
 
       try {
-        // A run the lock can stop: what streamed is kept as the reply.
-        await runStoppable(`console:${persona.surface}`, turn, { close: () => safeClose(controller) })
+        // A run the operator or the lock can stop: what streamed is kept as the reply.
+        await runWithTurnControl(chatId, turn, {
+          label: `console:${persona.surface}`,
+          close: () => safeClose(controller),
+        })
       } catch (error) {
         logger.error('Console message error', {
           persona: persona.label,
@@ -235,6 +245,9 @@ export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
         } catch { /* stream may already be closed */ }
         safeClose(controller)
       }
+    },
+    cancel() {
+      logger.debug('Console client went away; the turn goes on without it', { persona: persona.label, chatId })
     },
   })
 }
@@ -386,6 +399,7 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
   // The console sends its whole transcript, uncompressed. When that has
   // outgrown the model's window the oldest turns are left out of the request
   // (#771); the stored conversation is untouched.
+  await learnContextWindow(connectionProfile.provider, connectionProfile.modelName, connectionProfile, currentTurnStopSignal())
   const fittedHistory = fitHistoryToWindow({
     messages: conversationMessages,
     toolSchemaTokens: !useTextBlockTools && modelSupportsNativeTools && tools.length > 0
@@ -424,8 +438,8 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
   let priorReasoning = ''
   let runReasoning = ''
   let unsavedReasoning = ''
-  // The prose of the model call in progress: all there is of a reply the lock
-  // stops. Earlier calls' prose is on their own saved messages.
+  // The prose of the model call in progress: all there is of a reply that is
+  // stopped. Earlier calls' prose is on their own saved messages.
   let streamedText = ''
 
   // The research kit's soft guards (checkpoint, declared sufficiency, repeated
@@ -468,7 +482,7 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
     controller,
     encoder,
     statusContext: { characterName: persona.label, characterId: '' },
-    signal: currentRunStopSignal(),
+    signal: currentTurnStopSignal(),
     logLabel: persona.surface,
     hooks: {
       // Live-forward reasoning: the run-level cumulative chain, which the
@@ -545,16 +559,22 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
     if (error instanceof RunStoppedError) return { kind: 'aborted' as const }
     throw error
   })
-  // Only the lock stops a console turn. As with a stopped Salon turn, what
+  // Stopped, by the operator or by the lock. As with a stopped Salon turn, what
   // reached the screen is the reply, and the thinking goes.
   if (loop.kind !== 'done') {
     const kept = (useTextBlockTools ? stripTextBlockMarkersFromResponse(streamedText) : streamedText).trim()
-    logger.info('Console turn stopped by a lock; keeping what streamed', {
+    const byLock = isCurrentRunStopped()
+    logger.info('Console turn stopped; keeping what streamed', {
       persona: persona.label,
       chatId,
+      by: byLock ? 'lock' : 'operator',
       chars: kept.length,
     })
-    if (!kept) throw new RunStoppedError()
+    if (!kept) {
+      // The operator knows why the reply ended; a lock has to say so.
+      if (byLock) throw new RunStoppedError()
+      return
+    }
     const stoppedMessage: MessageEvent = {
       type: 'message',
       id: crypto.randomUUID(),

@@ -83,7 +83,7 @@ If you press Escape after changing a field, Quilltap asks whether to discard you
 
 For a tool plugin, the new settings apply from the next chat reply or tool call, to every tool it offers, whatever those tools are called. Before you save anything, the plugin's tools run with the default values the settings window shows.
 
-Fields that hold secrets, such as the MCP connector's server list (which can contain tokens), are left out of exports and backups. Enter them again on a new instance.
+Fields that hold secrets, such as the MCP connector's server list (which can contain tokens), are masked in the plugin's settings form until you click **Show** beside them. They are also left out of exports and backups. Enter them again on a new instance.
 
 The curl tool is an example worth knowing about. Its **Allowed URL Patterns** setting is a list, one pattern per line, such as `api.github.com` or `*.example.com`. If it is empty, the tool blocks every request. A pattern without a port allows only the default port for its scheme. Quilltap itself checks every address curl connects to, including each redirect: a private or local address (such as `localhost`, `127.0.0.1` or `192.168.x.x`) is always refused, even if a pattern allows it, and a redirect is followed only to an allowed address. See [Tools Settings](tools-settings.md).
 

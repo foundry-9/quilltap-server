@@ -19,6 +19,7 @@ import { queryKeys } from '@/lib/query/keys';
 import { GLYPH_SVG_MAX_BYTES } from '@/lib/schemas/glyph.types';
 import type { InventoryInheritableField, ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
 
+import { jsonEqual } from '../../data/draft';
 import {
   GlyphEditor,
   GlyphEmojiHeader,
@@ -155,8 +156,8 @@ const INVENTORY_PICTURES: ItemPicturesSpec = {
     <qt-modal
       [title]="title()"
       maxWidth="2xl"
-      [dirty]="false"
-      [closeOnClickOutside]="!saving()"
+      [dirty]="dirty()"
+      [busy]="saving()"
       (closed)="closed.emit()"
     >
       <div class="space-y-3">
@@ -370,11 +371,17 @@ export class InventoryItemEditor {
 
   // The object is the one the editor was opened with, never a query's, so a
   // refetch cannot reach what is being typed.
-  protected readonly draft = linkedSignal<InventoryDraft>(() =>
+  private readonly opening = computed<InventoryDraft>(() =>
     inventoryDraftOf(this.item(), this.createMode(), this.initialFolder()),
   );
+  protected readonly draft = linkedSignal<InventoryDraft>(() => this.opening());
+  private readonly openingInherit = computed<ReadonlySet<InventoryInheritableField>>(() => inheritedFieldsOf(this.item()));
   /** The fields that follow the archetype. */
-  protected readonly inherit = linkedSignal<ReadonlySet<InventoryInheritableField>>(() => inheritedFieldsOf(this.item()));
+  protected readonly inherit = linkedSignal<ReadonlySet<InventoryInheritableField>>(() => this.openingInherit());
+  protected readonly dirty = computed(
+    () =>
+      !jsonEqual(this.draft(), this.opening()) || !jsonEqual([...this.inherit()].sort(), [...this.openingInherit()].sort()),
+  );
   private readonly touched = signal<ReadonlySet<keyof InventoryDraft>>(new Set());
   protected readonly saving = signal(false);
   protected readonly svgError = signal<string | null>(null);

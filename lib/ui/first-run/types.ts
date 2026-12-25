@@ -43,7 +43,8 @@ export interface ChatConfig {
 }
 
 export interface CheapConfig {
-  strategy: 'PROVIDER_CHEAPEST' | 'USER_DEFINED'
+  /** The wizard offers the first two; Local First is only ever found, and kept. */
+  strategy: 'PROVIDER_CHEAPEST' | 'USER_DEFINED' | 'LOCAL_FIRST'
   provider?: string
   model?: string
 }

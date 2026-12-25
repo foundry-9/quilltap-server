@@ -27,9 +27,7 @@ import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
-import { resolveUniqueRelativePath } from '@/lib/file-storage/bridge-path-helpers';
 import type { getRepositories } from '@/lib/database/repositories';
-import { sha256OfBuffer } from '@/lib/utils/sha256';
 import {
   buildKeptImageMarkdown,
   buildSlugAndFilename,
@@ -38,8 +36,8 @@ import {
   basenameOfRelativePath,
 } from './keep-image-markdown';
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
+import { albumPictureFor, findPhotoLinkerByHashes, freeAlbumPath } from './album-picture';
 import {
-  buildPhotosRelativePath,
   PHOTOS_FOLDER,
   isPhotosRelativePath,
   isCharacterAlbumRelativePath,
@@ -135,13 +133,14 @@ export async function saveToCharacterGallery(
     throw new Error(`Unsupported MIME type for character gallery: ${mimeType}`);
   }
 
-  const sha256 = sha256OfBuffer(data);
+  const picture = await albumPictureFor(vault.mountPointId, data, mimeType);
 
-  // Re-upload guard: refuse a second copy of the same bytes in this
+  // Re-upload guard: refuse a second copy of the same picture in this
   // character's photos/ folder.
-  const summary = await getPhotoLinkSummaryBySha256(sha256, repos);
-  const existingInVault = summary.linkers.find(
-    l => l.mountPointId === vault.mountPointId && isPhotosRelativePath(l.relativePath)
+  const existingInVault = await findPhotoLinkerByHashes(
+    picture.knownHashes,
+    l => l.mountPointId === vault.mountPointId && isPhotosRelativePath(l.relativePath),
+    repos
   );
   if (existingInVault) {
     throw new Error(
@@ -172,27 +171,32 @@ export async function saveToCharacterGallery(
   });
   // Prefer the uploader's filename when it carries the right extension;
   // otherwise fall back to the timestamped slug.
-  const desiredPath = buildPhotosRelativePath(
-    filename && filename.includes('.') ? sanitizeLeafName(filename) : slugFilename
+  // The free name is the stored picture's: `linkBlobContent` re-points
+  // whatever link holds the name it files under.
+  const requestedPath = await freeAlbumPath(
+    vault.mountPointId,
+    filename && filename.includes('.') ? sanitizeLeafName(filename) : slugFilename,
+    picture
   );
-  const relativePath = await resolveUniqueRelativePath(vault.mountPointId, desiredPath);
   const folderId = await ensureFolderPath(vault.mountPointId, PHOTOS_FOLDER);
 
   const { link } = await repos.docMountFileLinks.linkBlobContent({
     mountPointId: vault.mountPointId,
-    relativePath,
-    fileName: basenameOfRelativePath(relativePath),
+    relativePath: requestedPath,
+    fileName: basenameOfRelativePath(requestedPath),
     folderId,
-    originalFileName: filename || basenameOfRelativePath(relativePath),
+    originalFileName: filename || basenameOfRelativePath(requestedPath),
     originalMimeType: mimeType,
-    storedMimeType: mimeType,
-    sha256,
-    data,
+    storedMimeType: picture.storedMimeType,
+    sha256: picture.sha256,
+    data: picture.data,
     description: caption ?? '',
     extractedText: markdown,
     extractedTextSha256,
     extractionStatus: 'converted',
   });
+  // Where the picture really is, and the hash of the bytes really stored.
+  const { relativePath, sha256 } = link;
 
   await chunkAndInsertExtractedText({
     linkId: link.id,
@@ -421,7 +425,7 @@ export interface SaveLinkToCharacterGalleryInput {
 /**
  * Save an existing vault link (from any character or user gallery) into the
  * target character's vault `photos/` folder. Reads the bytes from the source
- * link's blob and delegates to {@link saveToCharacterGallery}, which
+ * link (a blob, or an SVG kept as a document) and delegates to {@link saveToCharacterGallery}, which
  * dedup-guards against re-uploading into the same vault.
  *
  * This is the gallery-to-gallery path: photos live as
@@ -437,20 +441,26 @@ export async function saveLinkToCharacterGallery(
     throw new Error(`Image link not found: ${sourceLinkId}`);
   }
 
-  const mimeType = sourceLink.originalMimeType ?? 'application/octet-stream';
+  const mimeType = storedMimeTypeOf(sourceLink);
   if (!mimeType.startsWith('image/')) {
     throw new Error(`Link ${sourceLinkId} is not an image`);
   }
 
-  const buffer = await repos.docMountBlobs.readDataByFileId(sourceLink.fileId);
-  if (!buffer || buffer.length === 0) {
+  const stored = await readStoredFileBytes(sourceLink);
+  if (!stored || stored.bytes.length === 0) {
     throw new Error(`Image link ${sourceLinkId} has empty bytes`);
   }
+  logger.debug('Saving a linked picture to a character gallery', {
+    characterId,
+    sourceLinkId,
+    mimeType,
+    sizeBytes: stored.bytes.length,
+  });
 
   return saveToCharacterGallery({
     characterId,
-    data: buffer,
-    filename: sourceLink.originalFileName ?? sourceLink.fileName,
+    data: stored.bytes,
+    filename: storedFileNameOf(sourceLink),
     mimeType,
     caption,
     tags,

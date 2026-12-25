@@ -34,6 +34,7 @@ import {
   ChildToParentMessage,
   ParentToChildMessage,
   isChildToParentMessage,
+  describeIpcMessage,
 } from '../ipc-types';
 import {
   startDispatcher,
@@ -291,7 +292,7 @@ function spawnChild(): ChildProcess {
 
 function handleChildMessage(raw: unknown): void {
   if (!isChildToParentMessage(raw)) {
-    log.warn('Child sent malformed IPC message', { raw });
+    log.warn('Child sent malformed IPC message', describeIpcMessage(raw));
     return;
   }
   const msg = raw as ChildToParentMessage;

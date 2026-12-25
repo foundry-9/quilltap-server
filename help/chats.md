@@ -96,6 +96,7 @@ The reason is shown beside the button. It is one of these:
 - **Choose at least one character to chat as.** Under **Chat as…**, nobody is ticked. Tick a character, or choose **Autonomous room**.
 - **Add at least one character for the AI to play.** Every character is ticked. Untick one, or add another character.
 - **An autonomous room needs at least two characters.**
+- **Pray mend what cannot be read first…** A number on the **Autonomous Room** card cannot be read, for example `100k`. The fields are named. Correct them or clear them. See [Autonomous Rooms](autonomous-rooms.md).
 - **Choose a connection profile for…** One of the AI's characters has no connection profile.
 
 ## Chats where you play nobody
@@ -321,6 +322,7 @@ Quilltap then:
 - Copies the Librarian's latest summary and every message after it into the new chat, so characters continue mid-thought.
 - Names any character from the old chat who did not come along, at the end of the carried history, so the others know they are gone. Their own lines are left out of the carryover. Other people's lines to them are kept. See [The Host's Introductions](salon-host-introductions.md).
 - Keeps the turn order, whose turn it is and whether the chat is paused.
+- Gives every character you did not tick under **Chat as…** to the AI, also one you had taken over in the old chat.
 - Keeps the old chat's moderation posture. You can change it in the dialog.
 - Keeps each travelling character's disguise, and who was in on it. See [Disguises](disguises.md).
 
@@ -371,7 +373,7 @@ Hover over a line for the profile name, provider, model, why it was asked and wh
 
 An open chat updates itself. When anything is written to it, such as a reply, a whisper, a notice from a helper, or an edit, every open window on that chat refreshes. This means:
 
-- A reply is not lost if your connection drops while it is being written. Reload or reconnect and it appears.
+- A reply is not lost if your connection drops, or you reload the page, while it is being written. Quilltap finishes it, along with any replies due after it from other characters, and it appears when you reload or reconnect. If the reply is still being written when the page opens, the chat shows that, **Stop** works, and **Send** waits until the reply has been saved. Only one reply is written at a time: a message sent from another window meanwhile is refused, and its words stay in the composer. To end a reply early, use **Stop** (see [Raising a Hand and Stopping a Reply](interrupting.md)).
 - Notices that arrive later, such as a new portrait or a new background image, show up as soon as they are written.
 - A chat open in a background tab is current when you return to it.
 - If you open the same chat in two windows or on two devices, a message sent in one appears in the other.

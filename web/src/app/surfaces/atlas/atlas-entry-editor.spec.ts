@@ -8,7 +8,8 @@ import type { AtlasLoreDraft } from '@/lib/atlas/lore-draft/request-schema';
 import { ATLAS_GRAPHIC_PROMPT_SOFT_LIMIT, type AtlasEntryWithOrigin } from '@/lib/schemas/atlas.types';
 
 import { RichEditor } from '../../editor/rich-editor';
-import { clearBody, mount, settle } from '../../testing/dom';
+import { expectDiscardQuestion } from '../../testing/discard-question';
+import { clearBody, mount, pressKey, settle } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient } from '../../testing/query-harness';
 import { ToastService } from '../../ui/toast.service';
 import { AtlasEntryEditor } from './atlas-entry-editor';
@@ -81,6 +82,21 @@ afterEach(() => {
 });
 
 describe('a new entry', () => {
+  it('closes at once while untouched, and asks once there are words to lose', async () => {
+    await show();
+    pressKey('Escape', document.querySelector('[role="dialog"]')!);
+    expect(host.calls).toEqual(['closed']);
+    await type(field('Name'), 'Convertible');
+    await expectDiscardQuestion();
+    expect(host.calls).toEqual(['closed']);
+  });
+
+  it('guards the wizard’s draft, which is filed nowhere yet', async () => {
+    await show((h) => h.draft.set({ name: 'The Convertible', aliases: [], graphicPrompt: '', knowledge: 'Won at cards.' }));
+    await expectDiscardQuestion();
+    expect(host.calls).toEqual([]);
+  });
+
   it('needs a name, and is created with every field', async () => {
     await show();
     expect(text('.qt-dialog-title')).toBe('New Atlas entry');

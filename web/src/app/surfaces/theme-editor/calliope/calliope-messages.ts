@@ -59,8 +59,8 @@ const MESSAGE_CLASSES = 'qt-chat-message-content qt-prose prose prose-sm qt-pros
   host: { class: 'contents' },
   template: `
     @let live = stream();
-    <div #list class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3" role="log" aria-label="Conversation with Calliope" [attr.aria-busy]="live.isStreaming()">
-      @if (messages().length === 0 && !live.isStreaming()) {
+    <div #list class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3" role="log" aria-label="Conversation with Calliope" [attr.aria-busy]="answering()">
+      @if (messages().length === 0 && !answering()) {
         <p class="qt-text-small qt-text-secondary">Tell her the look you are after — a mood, a palette, a period, a picture — and she will set down proposals for you to try, keep or discard.</p>
       }
       @for (row of rows(); track row.id) {
@@ -95,7 +95,7 @@ const MESSAGE_CLASSES = 'qt-chat-message-content qt-prose prose prose-sm qt-pros
         }
       }
 
-      @if (live.isStreaming()) {
+      @if (answering()) {
         <div class="flex items-start gap-1 flex-row">
           <qt-calliope-avatar class="w-8 h-8" />
           <div class="flex flex-col gap-1 min-w-0 items-start" style="max-width: 88%">
@@ -121,6 +121,8 @@ export class CalliopeMessages {
   readonly messages = input.required<readonly CalliopeMessage[]>();
   readonly proposals = input.required<readonly ProposalView[]>();
   readonly stream = input.required<ConsoleStream>();
+  /** A reply is being written, by the stream here or by one the panel holds no stream of. */
+  readonly answering = input.required<boolean>();
   /** Draws a proposal, given as the template's `$implicit`. */
   readonly proposalCard = input.required<TemplateRef<{ $implicit: ProposalView }>>();
 

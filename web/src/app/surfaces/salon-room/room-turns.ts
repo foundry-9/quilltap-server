@@ -51,6 +51,7 @@ export class RoomTurns {
 
   private apply(response: TurnActionResponse): void {
     this.session.releaseFloor();
+    this.session.setTurnQueue(response.state.queue);
     applyServerResponse(
       response,
       (state) => this.session.turnState.set(state),
@@ -107,14 +108,15 @@ export class RoomTurns {
     failure: string,
   ): Promise<void> {
     const { queue } = this.session.turnState();
-    this.session.turnState.update((state) => change(state, participantId));
-    const response = await callTurnAction(this.session.chatId(), action, participantId);
+    this.session.setTurnQueue(change(this.session.turnState(), participantId).queue);
+    // A reading of the chat that overlaps this may hold the queue as it was.
+    const response = await this.session.data.changing(callTurnAction(this.session.chatId(), action, participantId));
     if (response) {
       this.apply(response);
       return;
     }
     // Refused: the queue goes back as it was, and the rest of the turn stays as it is now (#306).
-    this.session.turnState.update((state) => ({ ...state, queue }));
+    this.session.setTurnQueue(queue);
     this.refused(failure, () => this.requeue(action, participantId, change, failure));
   }
 

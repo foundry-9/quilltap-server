@@ -84,7 +84,7 @@ beforeEach(() => {
 describe('transcript action', () => {
   it('answers "unchanged" without projecting anything', async () => {
     const res: any = await GET(transcriptRequest(5))
-    expect(res.body).toEqual({ unchanged: true, version: 5 })
+    expect(res.body).toEqual({ unchanged: true, version: 5, runOpen: false })
     expect(projectChatTranscript).not.toHaveBeenCalled()
   })
 
@@ -111,7 +111,7 @@ describe('transcript action', () => {
   it('treats a chat row with no counter yet as version 0', async () => {
     setChat({ id: CHAT_ID }, 0)
     const res: any = await GET(transcriptRequest(0))
-    expect(res.body).toEqual({ unchanged: true, version: 0 })
+    expect(res.body).toEqual({ unchanged: true, version: 0, runOpen: false })
   })
 
   it('reads the counter before projecting, never after', async () => {

@@ -1,11 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { QueryClient, injectQuery } from '@tanstack/angular-query';
 
-import { getErrorMessage } from '@/lib/error-utils';
 import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import type { UserProfile } from '@/lib/ui/profile';
 
+import { injectLoadFailure } from '../../ui/load-failure';
 import { PageTitle } from '../../ui/page-title';
 import { DataDirectorySection } from './data-directory-section';
 import { ProfileEditSection } from './profile-edit-section';
@@ -58,13 +58,13 @@ export class ProfileView {
     queryFn: ({ signal }: { signal: AbortSignal }) => apiFetch<ProfileAnswer>('/api/v1/user/profile', { signal }),
   }));
 
-  /** The profile, or null when there is none to show: a failed read shows its failure, even over an earlier answer. */
+  /** The profile, or null when there is none to show. */
   protected readonly shown = computed<UserProfile | null>(() => {
     const data = this.query.data();
-    if (this.query.error() || !data) return null;
+    if (!data) return null;
     return 'profile' in data ? data.profile : data;
   });
-  protected readonly failure = computed(() => getErrorMessage(this.query.error(), 'Failed to load profile'));
+  protected readonly failure = injectLoadFailure(this.query, 'The profile', 'Failed to load profile');
 
   /**
    * Put a saved profile into the cache so the page shows it at once (#299),

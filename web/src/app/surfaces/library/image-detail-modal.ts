@@ -73,7 +73,7 @@ function withMember(set: ReadonlySet<string>, id: string, member: boolean): Read
 
         <div class="relative max-w-[90vw] max-h-[90vh] flex flex-col items-center justify-center gap-4" qtKeepsViewerOpen>
           @if (missing()) {
-            <qt-deleted-image-placeholder [imageId]="image().id" [filename]="image().filename" [width]="600" [height]="400" (cleanedUp)="closed.emit()" />
+            <qt-deleted-image-placeholder [imageId]="image().id" [filename]="image().filename" [src]="src()" [width]="600" [height]="400" (cleanedUp)="closed.emit()" (retried)="missingImageId.set(null)" />
           } @else {
             <img
               [src]="src()"

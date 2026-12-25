@@ -11,7 +11,8 @@
  * @module lib/ui/new-chat/new-chat-blocker
  */
 
-import type { ConnectionProfile, SelectedCharacter } from './types'
+import { unreadableAutonomousReason } from './autonomous-room'
+import type { ConnectionProfile, NewChatAutonomousState, SelectedCharacter } from './types'
 
 export const NO_PROFILES_REASON = 'Add an AI provider to start a chat.'
 export const NO_CAST_REASON = 'Choose the characters for this chat.'
@@ -21,13 +22,14 @@ export const AUTONOMOUS_CAST_REASON = 'An autonomous room needs at least two cha
 
 export function newChatBlocker(
   selectedCharacters: readonly SelectedCharacter[],
-  autonomousEnabled: boolean,
+  /** The room's settings, `enabled` when the chat is to be one. */
+  autonomous: NewChatAutonomousState,
   profiles: readonly ConnectionProfile[],
 ): string | null {
   if (profiles.length === 0) return NO_PROFILES_REASON
   if (selectedCharacters.length === 0) return NO_CAST_REASON
   const llm = selectedCharacters.filter((sc) => sc.controlledBy === 'llm')
-  if (autonomousEnabled) {
+  if (autonomous.enabled) {
     if (llm.length < 2) return AUTONOMOUS_CAST_REASON
   } else {
     if (!selectedCharacters.some((sc) => sc.controlledBy === 'user')) return NO_PLAYED_SEAT_REASON
@@ -37,5 +39,5 @@ export function newChatBlocker(
   if (missing.length > 0) {
     return `Choose a connection profile for ${missing.map((sc) => sc.character.name).join(', ')}.`
   }
-  return null
+  return autonomous.enabled ? unreadableAutonomousReason(autonomous) : null
 }

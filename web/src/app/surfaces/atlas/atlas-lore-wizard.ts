@@ -56,7 +56,7 @@ let nextWizardId = 0;
     <qt-modal
       title="Draft an entry from the lore"
       maxWidth="2xl"
-      [dirty]="false"
+      [dirty]="dirty()"
       [closeOnClickOutside]="false"
       [closeOnEscape]="!running()"
       (closed)="close()"
@@ -325,6 +325,11 @@ export class AtlasLoreWizard {
   protected readonly runError = computed(() => (this.runner.phase() === 'error' ? this.runner.error() : null));
   protected readonly canDraft = computed(() => this.subject().trim().length > 0 && this.hasProfile());
   protected readonly canRevise = computed(() => this.revision().trim().length > 0 && this.hasProfile());
+
+  /** A draft is filed nowhere until the editor has it, so it is guarded as the words that asked for it are. */
+  protected readonly dirty = computed(
+    () => this.result() !== null || this.subject().trim() !== '' || this.detailsText().trim() !== '',
+  );
 
   protected markOf(profile: ProfileRow): string {
     if (profile.id === this.brahmaProfileId()) return " (Brahma's)";

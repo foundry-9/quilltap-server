@@ -11,7 +11,10 @@
  *     `<qt-wizard-modal>` and holds an `<input>`, `<textarea>`, `<select>` or
  *     an editor (a tag ending in `-editor`) binds `dirty` on every such modal:
  *     the draft against its opening value, or `[dirty]="false"` for a modal
- *     whose inputs hold nothing worth guarding (a picker, a search).
+ *     whose inputs hold nothing worth guarding (a picker, a search). A modal
+ *     with a place for prose in it (a `<textarea>`, a `qt-markdown-field`, a
+ *     tag ending in `-editor` or `-text-field`) may not say `false`, unless its
+ *     file is on {@link UNGUARDED_PROSE_ALLOWLIST} with the reason.
  *  3. A dialog covers the workspace pane that opened it, so nothing reaches
  *     for the window's body itself. A file that names `document.body` fails
  *     unless it is on {@link BODY_ALLOWLIST} with the reason it belongs to the
@@ -58,6 +61,16 @@ export const BODY_ALLOWLIST = new Map<string, string>([
   ],
 ])
 
+/** Files whose dialog holds prose and says `[dirty]="false"`, each with what that costs or why it costs nothing. */
+export const UNGUARDED_PROSE_ALLOWLIST = new Map<string, string>([
+  ['web/src/app/surfaces/salon-staff/held-roll-dialog.ts', 'nothing dismisses it: no Escape, no backdrop, no close button'],
+  ['web/src/app/surfaces/aurora/groups/create-group-dialog.ts', 'to convert: Escape closes it unasked, the backdrop does not'],
+  ['web/src/app/surfaces/library/document-file-dialogs.ts', 'to convert: Escape and the backdrop close the description dialog unasked'],
+  ['web/src/app/surfaces/settings-cards/templates/template-form-dialog.ts', 'to convert: Escape closes it unasked, the backdrop does not'],
+  ['web/src/app/surfaces/wardrobe/import-from-image-modal.ts', 'to convert: Escape closes it unasked between runs'],
+  ['web/src/app/surfaces/wardrobe/import-from-instructions-modal.ts', 'to convert: Escape closes it unasked between runs'],
+])
+
 function isShellSelector(selector: string | null): boolean {
   return selector !== null && selector.split(',').some((part) => (SHELL_SELECTORS as readonly string[]).includes(part.trim()))
 }
@@ -71,6 +84,14 @@ const DRAFT_TAGS = new Set(['input', 'textarea', 'select'])
 
 function holdsDraft(element: MarkupElement): boolean {
   return DRAFT_TAGS.has(element.tag) || /-editor$/.test(element.tag)
+}
+
+function holdsProse(element: MarkupElement): boolean {
+  return element.children.some((child) => child.tag === 'textarea' || /-(editor|markdown-field|text-field)$/.test(child.tag) || holdsProse(child))
+}
+
+function saysNeverDirty(element: MarkupElement): boolean {
+  return element.bindings.some((binding) => binding.name === 'dirty' && binding.source.trim() === 'false')
 }
 
 function bindsDirty(element: MarkupElement): boolean {
@@ -99,16 +120,19 @@ export function bodyReferenceLines(path: string, source: string): number[] {
 export interface ModalShellOptions {
   overlayAllowlist?: ReadonlyMap<string, string>
   bodyAllowlist?: ReadonlyMap<string, string>
+  proseAllowlist?: ReadonlyMap<string, string>
 }
 
 /** Every breach of the three rules in `files`, and every stale allowlist entry. */
 export function modalShellFindings(files: readonly GateFile[], options: ModalShellOptions = {}): GateFinding[] {
   const overlayAllowlist = options.overlayAllowlist ?? OVERLAY_ALLOWLIST
   const bodyAllowlist = options.bodyAllowlist ?? BODY_ALLOWLIST
+  const proseAllowlist = options.proseAllowlist ?? UNGUARDED_PROSE_ALLOWLIST
   const findings: GateFinding[] = []
   const shells = new Map<string, string[]>()
   const overlayFiles = new Set<string>()
   const bodyFiles = new Set<string>()
+  const proseFiles = new Set<string>()
 
   for (const file of files) {
     for (const unit of readAngularFile(file.path, file.content).units) {
@@ -145,6 +169,17 @@ export function modalShellFindings(files: readonly GateFile[], options: ModalShe
           })
         }
       }
+
+      for (const modal of modals) {
+        if (!saysNeverDirty(modal) || !holdsProse(modal)) continue
+        proseFiles.add(file.path)
+        if (proseAllowlist.has(file.path)) continue
+        findings.push({
+          file: file.path,
+          line: modal.line,
+          message: `${unit.className}: this \`<${modal.tag}>\` holds a place for prose and says \`[dirty]="false"\`: bind the draft against its opening value, or closing throws the words away unasked`,
+        })
+      }
     }
 
     // Rule 3.
@@ -173,6 +208,9 @@ export function modalShellFindings(files: readonly GateFile[], options: ModalShe
   }
   for (const [path, reason] of bodyAllowlist) {
     if (!bodyFiles.has(path)) findings.push({ file: path, line: 1, message: `stale BODY_ALLOWLIST entry (“${reason}”): the file no longer names document.body; remove it` })
+  }
+  for (const [path, reason] of proseAllowlist) {
+    if (!proseFiles.has(path)) findings.push({ file: path, line: 1, message: `stale UNGUARDED_PROSE_ALLOWLIST entry (“${reason}”): the dialog guards its words now, or holds none; remove it` })
   }
   return findings
 }

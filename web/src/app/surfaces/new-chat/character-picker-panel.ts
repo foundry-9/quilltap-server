@@ -76,7 +76,7 @@ let nextId = 0;
                 [class]="
                   selectedIds().has(character.id)
                     ? 'qt-border-primary qt-bg-primary qt-text-on-primary'
-                    : 'border-muted-foreground'
+                    : 'qt-border-muted-foreground'
                 "
               >
                 @if (selectedIds().has(character.id)) {

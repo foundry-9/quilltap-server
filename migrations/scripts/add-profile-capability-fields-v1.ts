@@ -71,7 +71,12 @@ export const addProfileCapabilityFieldsMigration: Migration = {
   description:
     'Add capability and modelClassSource columns to connection_profiles, and re-derive the model class of profiles whose class was derived from their limits',
   introducedInVersion: '5.0.0',
-  dependsOn: ['add-profile-tool-result-verbatim-turns-v1'],
+  dependsOn: [
+    'add-profile-tool-result-verbatim-turns-v1',
+    // `run` reads `maxTokens`, and `modelClass` and `maxContext`, which the
+    // migration this one depends on adds.
+    'add-connection-profile-max-tokens-field-v1',
+  ],
 
   async shouldRun(): Promise<boolean> {
     if (!isSQLiteBackend()) return false;

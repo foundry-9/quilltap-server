@@ -6,15 +6,17 @@ import { ToastService } from '../../ui/toast.service';
 import { WizardModal, type WizardPrimaryAction } from '../../ui/wizard-modal';
 import { downloadNewBackup } from './data-requests';
 import { ErrorBox } from './error-box';
+import { WarningList } from './warning-list';
 
 /**
  * Makes a backup and saves it. It stays mounted while closed, so the Compact
- * tick is remembered between openings.
+ * tick is remembered between openings. A backup that could not carry
+ * everything is saved all the same, and the dialog stays to say what it lacks.
  */
 @Component({
   selector: 'qt-backup-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ErrorBox, WizardModal],
+  imports: [ErrorBox, WarningList, WizardModal],
   host: { class: 'contents' },
   template: `
     <qt-wizard-modal
@@ -61,6 +63,9 @@ import { ErrorBox } from './error-box';
         @if (error(); as message) {
           <qt-data-error-box [message]="message" />
         }
+        @if (leftOut().length) {
+          <qt-data-warning-list heading="Your backup was saved, but these could not be packed" [warnings]="leftOut()" />
+        }
       </div>
     </qt-wizard-modal>
   `,
@@ -75,6 +80,8 @@ export class BackupDialog {
   protected readonly compact = signal(false);
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
+  /** What the backup just saved could not carry. */
+  protected readonly leftOut = signal<string[]>([]);
 
   protected readonly primary = computed<WizardPrimaryAction>(() =>
     this.loading() ? { label: 'Creating Backup...', disabled: true, spinner: 'w-4 h-4' } : { label: 'Download Backup' },
@@ -85,15 +92,23 @@ export class BackupDialog {
 
   protected close(): void {
     this.error.set(null);
+    this.leftOut.set([]);
     this.closed.emit();
   }
 
   protected async create(): Promise<void> {
     if (this.loading()) return;
     this.error.set(null);
+    this.leftOut.set([]);
     this.loading.set(true);
     try {
-      if (await downloadNewBackup(this.compact())) this.toasts.success('Backup downloaded successfully');
+      const { saved, warnings } = await downloadNewBackup(this.compact());
+      if (warnings.length > 0) {
+        this.toasts.warning('The backup was saved, but some of it could not be packed');
+        this.leftOut.set(warnings);
+        return;
+      }
+      if (saved) this.toasts.success('Backup downloaded successfully');
       // Its tab may have been closed while the backup was made.
       if (!this.destroyRef.destroyed) this.closed.emit();
     } catch (error) {

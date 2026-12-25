@@ -1,7 +1,8 @@
 /**
  * How the server process stops.
  *
- * This module owns the stop signals (SIGTERM, SIGINT) and the fatal handlers
+ * This module owns the stop signals (SIGTERM, SIGINT, and SIGHUP, which a
+ * closed terminal window sends) and the fatal handlers
  * (`uncaughtException`, `unhandledRejection`), and every way out runs the same
  * steps in the same order:
  *
@@ -21,7 +22,11 @@
  *      throws.
  *   3. **Exit.** Code 0 when every drain finished in time, 1 otherwise.
  *
- * A second stop signal cuts the drain short. A fatal error skips the drain
+ * A server that cannot have its port leaves the same way, with code 1
+ * (`server/main.ts`).
+ *
+ * A second stop signal cuts the drain short, unless either of the two is
+ * SIGHUP ({@link shutDownGracefully}). A fatal error skips the drain
  * altogether (the process's state is no longer to be trusted), and so do the
  * instance-lock heartbeat when it finds the lock taken, a start-up failure
  * and `server/main.ts` failing to start: all of them go through
@@ -65,6 +70,9 @@ export const SHUTDOWN_DRAIN_TIMEOUT_MS = 5_000;
  * is the defence for any launcher that does.)
  */
 export const SIGNAL_REPEAT_WINDOW_MS = 100;
+
+/** What closing the terminal the server runs in sends. */
+const TERMINAL_CLOSED: NodeJS.Signals = 'SIGHUP';
 
 /** Work that must finish before the databases close. Should not reject; a rejection is logged. */
 export type ShutdownDrain = () => Promise<void>;
@@ -221,15 +229,24 @@ async function runDrains(timeoutMs: number): Promise<boolean> {
 
 /**
  * The graceful way out: drain, tear down, exit. What a stop signal runs.
- * A second call while the first is draining forces the exit at once, except
- * a repeat of the first signal within {@link SIGNAL_REPEAT_WINDOW_MS}, which
- * is one stop delivered twice and is ignored.
+ * A second call while the first is draining forces the exit at once, except:
+ *
+ * - a repeat of the first signal within {@link SIGNAL_REPEAT_WINDOW_MS}, which
+ *   is one stop delivered twice and is ignored;
+ * - when the first or the second is SIGHUP. Closing a terminal window reaches
+ *   the server more than once and under two names: from the terminal, from the
+ *   launcher, and from `npm run dev`'s supervisor as SIGTERM, in any order and
+ *   some time apart. It is one stop, and nobody is left at the terminal to ask
+ *   for a faster one; the drain window bounds it.
+ *
+ * `exitCode` is the code after a drain that finished in time.
  */
-export async function shutDownGracefully(reason: string): Promise<void> {
+export async function shutDownGracefully(reason: string, { exitCode = 0 }: { exitCode?: number } = {}): Promise<void> {
   const state = getState();
   if (state.shuttingDown) {
     const sinceStart = Date.now() - (state.shutdownStartedAt ?? 0);
-    if (reason === state.shutdownReason && sinceStart < SIGNAL_REPEAT_WINDOW_MS) {
+    const terminalClosed = reason === TERMINAL_CLOSED || state.shutdownReason === TERMINAL_CLOSED;
+    if (terminalClosed || (reason === state.shutdownReason && sinceStart < SIGNAL_REPEAT_WINDOW_MS)) {
       log.debug('Ignoring a repeat of the stop signal already being handled', { signal: reason, sinceStartMs: sinceStart });
       return;
     }
@@ -244,8 +261,9 @@ export async function shutDownGracefully(reason: string): Promise<void> {
 
   const drained = await runDrains(SHUTDOWN_DRAIN_TIMEOUT_MS);
   runProcessTeardown(reason);
-  log.debug('Exiting after shutdown', { reason, exitCode: drained ? 0 : 1 });
-  process.exit(drained ? 0 : 1);
+  const code = drained ? exitCode : 1;
+  log.debug('Exiting after shutdown', { reason, exitCode: code });
+  process.exit(code);
 }
 
 /**
@@ -376,8 +394,14 @@ export function installProcessLifecycleHandlers(): void {
       tearDownAndExit(`shutdown failed: ${signal}`);
     });
   };
+  // Node opens these two at their first use, and once the terminal has gone
+  // that open never returns: the first warning of a shutdown that a SIGHUP
+  // began would hang the process, with the databases open and the lock held.
+  void process.stdout;
+  void process.stderr;
   process.on('SIGTERM', onSignal);
   process.on('SIGINT', onSignal);
+  process.on(TERMINAL_CLOSED, onSignal);
   process.on('uncaughtException', handleUncaughtException);
   process.on('unhandledRejection', handleUnhandledRejection);
 

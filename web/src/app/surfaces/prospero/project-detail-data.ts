@@ -13,6 +13,7 @@ import { queryKeys } from '@/lib/query/keys';
 
 import { draftOf, type Draft } from '../../data/draft';
 import { glyphSvgRefusal } from '../../ui/glyph-editor';
+import { injectLoadFailure } from '../../ui/load-failure';
 import { ToastService } from '../../ui/toast.service';
 
 export interface ProjectDetailState {
@@ -122,10 +123,7 @@ export function injectProjectDetail(projectId: () => string): ProjectDetailState
   return {
     project,
     loading: query.isPending,
-    error: computed(() => {
-      const err = query.error();
-      return err ? apiErrorMessage(err, 'Failed to load project') : null;
-    }),
+    error: injectLoadFailure(query, 'The project', 'Failed to load project'),
     header,
     headerSvgError: computed(() => glyphSvgRefusal(put.error())),
     instructions,

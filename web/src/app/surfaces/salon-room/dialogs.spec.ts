@@ -223,6 +223,31 @@ describe('Bulk Character Replace', () => {
     expect(server.asked('POST', '/api/v1/chats/chat-1?action=bulk-reattribute')[0].body).toEqual({ sourceParticipantId: 'seat-percival', targetParticipantId: 'seat-ada', roleFilter: 'both' });
     expect(toasts.success).toHaveBeenCalledWith('2 messages re-attributed to Ada Thimble. 1 memory deleted.');
   });
+
+  const notices = () => [
+    message('n-1', 'ASSISTANT', 'Percival Quoin has joined.', { participantId: null, systemSender: 'host' }),
+    message('n-2', 'ASSISTANT', 'You came by the garden door.', { participantId: null, systemSender: 'host', targetParticipantIds: ['seat-percival'] }),
+    message('n-3', 'ASSISTANT', 'Dinner is served.', { participantId: null, customAnnouncer: { kind: 'custom', displayName: 'The Bell' } }),
+    message('n-4', 'TOOL', '{}', { participantId: null }),
+  ];
+
+  it('does not take the Staff\'s notices for lines of yours', async () => {
+    new SalonServer([...lines(), ...notices()]);
+    const { until } = await openRoom(BulkReplaceDialog);
+    await until(() => expect(dialog()!.querySelectorAll('#qt-bulk-replace-from option').length).toBeGreaterThan(1));
+    expect(dialog()!.textContent).not.toContain('Unassigned (You)');
+  });
+
+  it('counts only your own lines under Unassigned (You)', async () => {
+    new SalonServer([...lines(), ...notices(), message('m-4', 'USER', 'So I see.', { participantId: null })]);
+    const { until } = await openRoom(BulkReplaceDialog);
+    const select = (id: string) => dialog()!.querySelector<HTMLSelectElement>(`#qt-bulk-replace-${id}`)!;
+    await until(() => expect(dialog()!.textContent).toContain('Unassigned (You)'));
+    choose(select('from'), '__UNASSIGNED__');
+    await until(() => expect(select('to').disabled).toBe(false));
+    choose(select('to'), 'seat-ada');
+    await until(() => expect(dialog()!.textContent).toContain('1 message will be re-attributed'));
+  });
 });
 
 describe('Hand Off Character to AI', () => {

@@ -166,7 +166,7 @@ Key files: `lib/services/chat-message/memory-trigger.service.ts`, `lib/memory/ex
 ```mermaid
 flowchart TD
     subgraph Trigger["Units of work"]
-        A[Turn closes / autonomous speaker finishes] --> B["triggerTurnMemoryExtraction()<br/><i>memory-trigger.service.ts</i>"]
+        A[Turn closes, or a chain ends with a line<br/>not yet covered / autonomous speaker finishes] --> B["triggerTurnMemoryExtraction()<br/><i>memory-trigger.service.ts</i>"]
         B --> E["enqueueMemoryExtraction()<br/>MEMORY_EXTRACTION pass: 'turn'"]
         CA[Carina answer posted] --> CE["CARINA_MEMORY_EXTRACTION"]
         FO[Context summary folds] --> FX["generateContextSummary()<br/><i>context-summary.ts</i>"]

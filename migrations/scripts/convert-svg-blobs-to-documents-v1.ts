@@ -21,6 +21,18 @@
  *     The bytes served for it are unchanged (`image/svg+xml`).
  *   - **Left a blob**, and logged, when they do not (too large, not UTF-8, not
  *     XML): such a file is an image, and stays one.
+ *   - **Left a blob**, and logged, when its link carries text
+ *     (`extractedText`): it is a picture kept in an album, or one Quilltap
+ *     described. The text is the save's record (who kept it, its tags, the
+ *     scene it was kept in) and is stored nowhere else, and a document write
+ *     clears it and the search chunks built from it. No `.svg` link's text is
+ *     ever extracted from the file itself (`EXTRACTABLE_BLOB_EXTENSIONS`
+ *     leaves `.svg` out), so any text there is such a record. A hard link of
+ *     such a file stays with it, since a write through one member moves them
+ *     all. `shouldRun` and `run` read one list ({@link listSvgBlobs}), so a
+ *     kept picture is never counted as work: on an instance with nothing
+ *     to convert the migration is not recorded, and is asked again at every
+ *     start, over pictures saved since.
  *
  * A disabled store is converted too (`allowDisabledStore`): this is Quilltap
  * changing how it keeps the operator's bytes, not a write by anyone. A store
@@ -29,8 +41,26 @@
  * next boot. Folder-backed stores need nothing: their bytes on disk are
  * already the text.
  *
+ * Hard links convert together: the write through one re-points them all, and
+ * each is counted as converted.
+ *
+ * The write stamps `lastModified` on the link and its hard links, but the
+ * contents did not change, so each converted link gets its own earlier
+ * `lastModified` back. One that cannot be put back is logged and counted, and
+ * its conversion stands.
+ *
+ * A pass over old references finds a file through its blob id, which this
+ * migration can collect, so it waits for those passes (`dependsOn`,
+ * `move-file-row-facts-onto-links-v1`).
+ *
+ * A repository read answers "nothing" when it fails (no bytes), so a run that
+ * saw nothing to do proves nothing.
+ * `run` ends by asking `shouldRun`'s own count again, on a connection whose
+ * errors throw, and succeeds only when no convertible SVG is left: otherwise
+ * it is not recorded, and the next boot tries again.
+ *
  * Idempotent: a converted file is a document and no longer a candidate, and
- * one that fails the test never was one, so `shouldRun` answers false once
+ * one that fails the test or carries a record never was one, so `shouldRun` answers false once
  * every SVG that could be converted has been.
  *
  * Migration ID: convert-svg-blobs-to-documents-v1
@@ -50,11 +80,17 @@ import { SVG_TEXT_DOCUMENT_MAX_BYTES, isSvgFilePath } from '../../lib/mount-inde
 const MIGRATION_ID = 'convert-svg-blobs-to-documents-v1';
 const LOG_CONTEXT = { context: `migration.${MIGRATION_ID}` };
 
-/** One `.svg` blob in a database-backed store. */
-interface SvgBlobCandidate {
+/** One `.svg` link to a blob in a database-backed store: where it is, never its bytes. */
+interface SvgBlobLink {
+  linkId: string;
   blobId: string;
   mountPointId: string;
   relativePath: string;
+  bytes: number;
+  /** When its contents last changed, which the conversion must not move. */
+  lastModified: string;
+  /** It carries a record of its own, or is hard-linked to one that does: leave it alone. */
+  hasRecord: boolean;
 }
 
 function tableExists(db: DatabaseType, table: string): boolean {
@@ -75,31 +111,97 @@ function candidateQueryUsable(db: DatabaseType): boolean {
   const links = columnsOf(db, 'doc_mount_file_links');
   const blobs = columnsOf(db, 'doc_mount_blobs');
   const points = columnsOf(db, 'doc_mount_points');
-  return ['fileId', 'mountPointId', 'relativePath'].every(c => links.has(c))
+  return ['id', 'fileId', 'mountPointId', 'relativePath', 'extractedText', 'linkGroupId', 'lastModified'].every(c => links.has(c))
     && ['id', 'fileId', 'data'].every(c => blobs.has(c))
     && ['id', 'mountType'].every(c => points.has(c));
 }
 
+/** SQL: whether the link aliased `alias` carries text that is more than white space. */
+const hasText = (alias: string): string =>
+  `(${alias}.extractedText IS NOT NULL AND TRIM(${alias}.extractedText, char(9, 10, 13, 32)) <> '')`;
+
 /**
- * Every `.svg` blob in a database-backed store small enough to be a document,
- * with its bytes read only to apply the rest of the test. `LIKE` folds ASCII
- * case, as the store's paths do.
+ * The `.svg` links the conversion must leave alone: those that carry a record
+ * of their own in `extractedText` (a picture kept in an album, one Quilltap
+ * described), and the hard links bound to one.
  */
-function countConvertibleSvgBlobs(db: DatabaseType): number {
+function linksWithARecord(db: DatabaseType): Set<string> {
   const rows = db.prepare(
-    `SELECT b.data AS data, l.relativePath AS relativePath
+    `SELECT l.id AS id
+       FROM doc_mount_file_links l
+      WHERE l.relativePath LIKE '%.svg'
+        AND (${hasText('l')}
+          OR (l.linkGroupId IS NOT NULL AND EXISTS (
+                SELECT 1 FROM doc_mount_file_links s
+                 WHERE s.linkGroupId = l.linkGroupId AND ${hasText('s')})))`
+  ).all() as Array<{ id: string }>;
+  return new Set(rows.map(row => row.id));
+}
+
+/** `ask` on a connection of its own; null when the mount index cannot be asked. */
+function askMountIndex<T>(ask: (db: DatabaseType) => T): T | null {
+  const db = openMountIndexDbIfPresent();
+  if (!db) return null;
+  try {
+    return candidateQueryUsable(db) ? ask(db) : null;
+  } finally {
+    try { db.close(); } catch { /* ignore */ }
+  }
+}
+
+/**
+ * Every `.svg` link to a blob in a database-backed store, by store and path.
+ * The one list `shouldRun`, `run` and its closing check all read. It holds ids,
+ * paths, sizes and times only: `length()` of a blob reads its header, not its bytes.
+ * `LIKE` folds ASCII case, as the store's paths do.
+ */
+function listSvgBlobs(db: DatabaseType): SvgBlobLink[] {
+  const withARecord = linksWithARecord(db);
+  const rows = db.prepare(
+    `SELECT l.id AS linkId, b.id AS blobId, l.mountPointId AS mountPointId,
+            l.relativePath AS relativePath, length(b.data) AS bytes, l.lastModified AS lastModified
        FROM doc_mount_file_links l
        JOIN doc_mount_blobs b ON b.fileId = l.fileId
        JOIN doc_mount_points m ON m.id = l.mountPointId
       WHERE m.mountType = 'database'
         AND l.relativePath LIKE '%.svg'
-        AND length(b.data) <= ?`
-  ).iterate(SVG_TEXT_DOCUMENT_MAX_BYTES) as IterableIterator<{ data: Buffer | null; relativePath: string }>;
+      ORDER BY l.mountPointId, l.relativePath`
+  ).all() as Array<Omit<SvgBlobLink, 'hasRecord'>>;
+  return rows
+    .filter(row => isSvgFilePath(row.relativePath))
+    .map(row => ({ ...row, hasRecord: withARecord.has(row.linkId) }));
+}
+
+/** How many of {@link listSvgBlobs} can be documents, reading one blob's bytes at a time. */
+function countConvertibleSvgBlobs(db: DatabaseType): number {
+  const readBytes = db.prepare('SELECT data FROM doc_mount_blobs WHERE id = ?');
   let count = 0;
-  for (const row of rows) {
-    if (row.data && isSvgFilePath(row.relativePath) && svgFitsAsTextDocument(Buffer.from(row.data))) count++;
+  for (const link of listSvgBlobs(db)) {
+    if (link.hasRecord || link.bytes > SVG_TEXT_DOCUMENT_MAX_BYTES) continue;
+    const row = readBytes.get(link.blobId) as { data: Buffer | null } | undefined;
+    if (row?.data && svgFitsAsTextDocument(Buffer.from(row.data))) count++;
   }
   return count;
+}
+
+/**
+ * Put a converted link's own `lastModified` back over the one the write
+ * stamped. False, with a warning, when it could not be: never a failure.
+ */
+async function restoreLastModified(link: SvgBlobLink): Promise<boolean> {
+  let reason = 'no link was updated';
+  try {
+    const links = getRepositories().docMountFileLinks;
+    if (await links.setLinkTimestamps(link.linkId, { lastModified: link.lastModified })) return true;
+  } catch (error) {
+    reason = error instanceof Error ? error.message : String(error);
+  }
+  logger.warn('Converted an SVG, but could not put its modified time back', {
+    ...LOG_CONTEXT,
+    linkId: link.linkId,
+    error: reason,
+  });
+  return false;
 }
 
 function result(
@@ -131,6 +233,9 @@ export const convertSvgBlobsToDocumentsMigration: Migration = {
     'add-doc-mount-file-links-v1',
     'add-doc-mount-file-policy-flags-v1',
     'add-doc-mount-link-groups-v1',
+    // The last of the passes that find a file through its blob id. It depends
+    // on `retarget-file-references-to-links-v1`, so this waits for that too.
+    'move-file-row-facts-onto-links-v1',
   ],
 
   async shouldRun(): Promise<boolean> {
@@ -159,6 +264,8 @@ export const convertSvgBlobsToDocumentsMigration: Migration = {
     const startTime = Date.now();
     let converted = 0;
     let leftAsBlobs = 0;
+    let leftWithRecord = 0;
+    let timesNotKept = 0;
     let errors = 0;
 
     try {
@@ -171,24 +278,36 @@ export const convertSvgBlobsToDocumentsMigration: Migration = {
         return result(startTime, false, 0, message, 'mount index unavailable');
       }
 
+      // Read before anything is written, and nothing is written without it.
+      const svgBlobs = askMountIndex(listSvgBlobs);
+      if (!svgBlobs) {
+        const message = 'Could not tell which SVGs carry a saved record; no SVG was converted';
+        logger.error(message, LOG_CONTEXT);
+        return result(startTime, false, 0, message, 'mount index unreadable');
+      }
+
       const repos = getRepositories();
-      const stores = (await repos.docMountPoints.findAll()).filter(store => store.mountType === 'database');
-      const candidates: SvgBlobCandidate[] = [];
-      let storeIndex = 0;
-      for (const store of stores) {
-        storeIndex++;
-        reportProgress(storeIndex, stores.length, 'stores searched');
-        const blobs = await repos.docMountBlobs.listByMountPoint(store.id);
-        for (const blob of blobs) {
-          if (isSvgFilePath(blob.relativePath)) {
-            candidates.push({ blobId: blob.id, mountPointId: store.id, relativePath: blob.relativePath });
-          }
+      const candidates: SvgBlobLink[] = [];
+      let sorted = 0;
+      for (const link of svgBlobs) {
+        sorted++;
+        reportProgress(sorted, svgBlobs.length, 'drawings sorted');
+        if (!link.hasRecord) {
+          candidates.push(link);
+          continue;
         }
+        leftWithRecord++;
+        logger.info('Leaving an SVG as a blob: it is a kept or described picture', {
+          ...LOG_CONTEXT,
+          mountPointId: link.mountPointId,
+          relativePath: link.relativePath,
+          linkId: link.linkId,
+        });
       }
       logger.info('Converting SVG blobs in database-backed stores to documents', {
         ...LOG_CONTEXT,
-        stores: stores.length,
         candidates: candidates.length,
+        leftWithRecord,
       });
 
       let index = 0;
@@ -196,14 +315,39 @@ export const convertSvgBlobsToDocumentsMigration: Migration = {
         index++;
         reportProgress(index, candidates.length, 'drawings');
         try {
-          const data = await repos.docMountBlobs.readData(candidate.blobId);
+          const tooLarge = candidate.bytes > SVG_TEXT_DOCUMENT_MAX_BYTES;
+          const data = tooLarge ? null : await repos.docMountBlobs.readData(candidate.blobId);
+          if (!tooLarge && !data) {
+            // The blob is gone when a hard link converted earlier in this run
+            // took this one with it.
+            const link = await repos.docMountFileLinks.findByIdWithContent(candidate.linkId);
+            if (link && link.fileType !== 'blob') {
+              converted++;
+              if (!(await restoreLastModified(candidate))) timesNotKept++;
+              logger.debug('An SVG was converted with its hard link', {
+                ...LOG_CONTEXT,
+                mountPointId: candidate.mountPointId,
+                relativePath: candidate.relativePath,
+                linkId: candidate.linkId,
+              });
+            } else {
+              // Counted below, by what is left to convert.
+              logger.warn('Could not read the bytes of an SVG blob', {
+                ...LOG_CONTEXT,
+                mountPointId: candidate.mountPointId,
+                relativePath: candidate.relativePath,
+                linkId: candidate.linkId,
+              });
+            }
+            continue;
+          }
           if (!data || !svgFitsAsTextDocument(data)) {
             leftAsBlobs++;
             logger.info('Leaving an SVG as a blob: too large, or not UTF-8 XML', {
               ...LOG_CONTEXT,
               mountPointId: candidate.mountPointId,
               relativePath: candidate.relativePath,
-              bytes: data?.length ?? null,
+              bytes: candidate.bytes,
             });
             continue;
           }
@@ -228,6 +372,7 @@ export const convertSvgBlobsToDocumentsMigration: Migration = {
             continue;
           }
           converted++;
+          if (!(await restoreLastModified(candidate))) timesNotKept++;
           logger.debug('Converted an SVG blob to a document', {
             ...LOG_CONTEXT,
             mountPointId: candidate.mountPointId,
@@ -245,20 +390,34 @@ export const convertSvgBlobsToDocumentsMigration: Migration = {
         }
       }
 
+      // What is left must be only what failed above. Anything more was not seen.
+      const remaining = askMountIndex(countConvertibleSvgBlobs);
+      if (remaining === null) throw new Error('the mount index could not be read after the conversion');
+      const unseen = Math.max(0, remaining - errors);
+      if (unseen > 0) {
+        logger.error('SVG blobs that can be documents were not reached: a blob could not be read', {
+          ...LOG_CONTEXT,
+          unseen,
+        });
+      }
+
       const message =
-        `Converted ${converted} SVG blob(s) to documents, left ${leftAsBlobs} as blobs (too large or not text), ` +
-        `${errors} failure(s)`;
-      if (errors > 0) {
+        `Converted ${converted} SVG blob(s) to documents, left ${leftAsBlobs} as blobs (too large or not text) ` +
+        `and ${leftWithRecord} kept or described picture(s) as they were, ` +
+        `${errors} failure(s), ${unseen} not reached` +
+        (timesNotKept > 0 ? `; ${timesNotKept} converted without keeping the modified time` : '');
+      const notConverted = errors + unseen;
+      if (notConverted > 0) {
         logger.warn(message, LOG_CONTEXT);
       } else {
         logger.info(message, LOG_CONTEXT);
       }
       return result(
         startTime,
-        errors === 0,
+        notConverted === 0,
         converted,
         message,
-        errors > 0 ? `${errors} SVG(s) not converted; the next boot tries again` : undefined,
+        notConverted > 0 ? `${notConverted} SVG(s) not converted; the next boot tries again` : undefined,
       );
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);

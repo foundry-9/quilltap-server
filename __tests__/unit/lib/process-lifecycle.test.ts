@@ -222,6 +222,40 @@ describe('the graceful way out (a stop signal)', () => {
     await first;
   });
 
+  // Closing a terminal reaches the server as SIGHUP, more than once, and as
+  // the SIGTERM the development supervisor sends on: one stop.
+  it.each([
+    ['SIGHUP', 'SIGTERM'],
+    ['SIGTERM', 'SIGHUP'],
+    ['SIGHUP', 'SIGHUP'],
+  ])('takes %s and then %s, however far apart, for one stop', async (first, second) => {
+    const http = deferred();
+    registerShutdownDrain('http server', () => http.promise);
+    registerRecordingTeardown();
+
+    let now = 1_000_000;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    const done = shutDownGracefully(first);
+    await flush();
+    now += SIGNAL_REPEAT_WINDOW_MS * 10;
+    await shutDownGracefully(second);
+    clock.mockRestore();
+    expect(events).toEqual([]);
+
+    http.resolve();
+    await done;
+    expect(events).toEqual([`teardown:${first}`, 'exit:0']);
+  });
+
+  it('drains and then exits with the code it was given', async () => {
+    registerShutdownDrain('http server', async () => { events.push('drain'); });
+    registerRecordingTeardown();
+
+    await shutDownGracefully('no port', { exitCode: 1 });
+
+    expect(events).toEqual(['drain', 'teardown:no port', 'exit:1']);
+  });
+
   it('still exits when no drain and no teardown were registered', async () => {
     await shutDownGracefully('SIGTERM');
 
@@ -365,7 +399,7 @@ describe('the fatal way out', () => {
 });
 
 describe('installProcessLifecycleHandlers', () => {
-  const EVENTS = ['SIGTERM', 'SIGINT', 'uncaughtException', 'unhandledRejection'] as const;
+  const EVENTS = ['SIGTERM', 'SIGINT', 'SIGHUP', 'uncaughtException', 'unhandledRejection'] as const;
   let before: Map<string, Function[]>;
 
   beforeEach(() => {
@@ -392,6 +426,19 @@ describe('installProcessLifecycleHandlers', () => {
     for (const name of EVENTS) expect(added(name)).toBe(1);
   });
 
+  it('opens stdout and stderr, which cannot be opened once the terminal has gone', () => {
+    const stdout = jest.spyOn(process, 'stdout', 'get');
+    const stderr = jest.spyOn(process, 'stderr', 'get');
+    try {
+      installProcessLifecycleHandlers();
+      expect(stdout).toHaveBeenCalled();
+      expect(stderr).toHaveBeenCalled();
+    } finally {
+      stdout.mockRestore();
+      stderr.mockRestore();
+    }
+  });
+
   it('installs nothing in the job child', () => {
     process.env.QUILLTAP_JOB_CHILD = '1';
 
@@ -401,14 +448,15 @@ describe('installProcessLifecycleHandlers', () => {
     expect(globalThis.__quilltapProcessLifecycle?.handlersInstalled ?? false).toBe(false);
   });
 
-  it('routes SIGTERM into the graceful way out', async () => {
+  it.each(['SIGTERM', 'SIGHUP'] as const)('routes %s into the graceful way out', async (signal) => {
+    registerShutdownDrain('http server', async () => { events.push('drain'); });
     registerRecordingTeardown();
     installProcessLifecycleHandlers();
-    const [onSigterm] = process.listeners('SIGTERM').filter((l) => !before.get('SIGTERM')?.includes(l));
+    const [onSignal] = process.listeners(signal).filter((l) => !before.get(signal)?.includes(l));
 
-    (onSigterm as (signal: NodeJS.Signals) => void)('SIGTERM');
+    (onSignal as (signal: NodeJS.Signals) => void)(signal);
     await flush();
 
-    expect(events).toEqual(['teardown:SIGTERM', 'exit:0']);
+    expect(events).toEqual(['drain', `teardown:${signal}`, 'exit:0']);
   });
 });

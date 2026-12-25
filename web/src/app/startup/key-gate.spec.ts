@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import type { QueryClient } from '@tanstack/angular-query';
 
 
@@ -11,14 +12,18 @@ import {
 } from '../testing/query-harness';
 import { KEY_GATE_RETRY_MS, KeyGate } from './key-gate';
 import { PageNavigator } from './page-navigator';
+import { SessionService } from './session.service';
 
 const UNLOCK = 'GET /api/v1/system/unlock';
 const USER_CHARACTERS = 'GET /api/v1/characters?controlledBy=user&limit=1';
+const EVERYONE = 'GET /api/v1/characters?archived=include';
+const PROFILES = 'GET /api/v1/connection-profiles';
 const SOMEBODY = { characters: [{ id: 'c1', name: 'Ottoline Brasswick' }] };
 
 describe('qt-key-gate', () => {
   let queryClient: QueryClient;
   const go = vi.fn();
+  const locked = signal(false);
 
   function render(path: string, routes: Record<string, RouteAnswer>) {
     const { fetchImpl, requests } = routedFetch(routes);
@@ -26,6 +31,7 @@ describe('qt-key-gate', () => {
     configureQueryTestBed(queryClient);
     const mounted = mount(KeyGate, [
       { provide: PageNavigator, useValue: { path, pathAndSearch: path, go, reload: vi.fn() } },
+      { provide: SessionService, useValue: { locked } },
     ]);
     return { fixture: mounted.fixture, element: mounted.element, requests };
   }
@@ -33,6 +39,8 @@ describe('qt-key-gate', () => {
   beforeEach(() => {
     queryClient = createTestQueryClient();
     go.mockClear();
+    locked.set(false);
+    sessionStorage.clear();
   });
 
   afterEach(() => {
@@ -59,10 +67,28 @@ describe('qt-key-gate', () => {
   });
 
   it('sends the page to /setup/profile when the key is in hand but nobody speaks for the user', async () => {
-    render('/', { [UNLOCK]: { state: 'resolved' }, [USER_CHARACTERS]: { characters: [] } });
+    render('/', {
+      [UNLOCK]: { state: 'resolved' },
+      [USER_CHARACTERS]: { characters: [] },
+      [EVERYONE]: { characters: [{ id: 'c9', name: 'Lorimer', controlledBy: 'llm', defaultPartnerId: null }] },
+      [PROFILES]: { profiles: [] },
+    });
 
     await vi.waitFor(() => expect(go).toHaveBeenCalledWith('/setup/profile'));
     expect(go).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the page alone when the one character the user played is archived', async () => {
+    const { fixture, requests } = render('/', {
+      [UNLOCK]: { state: 'resolved' },
+      [USER_CHARACTERS]: { characters: [] },
+      [EVERYONE]: { characters: [{ id: 'c1', name: 'Ottoline Brasswick', controlledBy: 'user', archivedAt: '2026-01-01T00:00:00.000Z' }] },
+      [PROFILES]: { profiles: [] },
+    });
+
+    await vi.waitFor(() => expect(requests).toHaveLength(4));
+    await fixture.whenStable();
+    expect(go).not.toHaveBeenCalled();
   });
 
   it('leaves the page alone when the key is in hand and the user has a character', async () => {
@@ -74,6 +100,29 @@ describe('qt-key-gate', () => {
 
     expect(go).not.toHaveBeenCalled();
     expect(element.textContent?.trim()).toBe('');
+  });
+
+  it('goes to /unlock when the instance locks under an open page, once, leaving its address to come back to', async () => {
+    const { fixture, requests } = render('/', { [UNLOCK]: { state: 'resolved' }, [USER_CHARACTERS]: SOMEBODY });
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    await fixture.whenStable();
+    expect(go).not.toHaveBeenCalled();
+    window.history.replaceState(null, '', '/workspace?open=home');
+
+    locked.set(true);
+    await fixture.whenStable();
+    expect(go.mock.calls).toEqual([['/unlock']]);
+    expect(sessionStorage.getItem('quilltap-locked-return')).toBe('/workspace?open=home');
+    // Not the idle timer's doing, so the unlock page must not say it was.
+    expect(sessionStorage.getItem('quilltap-autolock-return')).toBeNull();
+
+    // Unlocked from elsewhere and locked again before the new page comes: still one move.
+    locked.set(false);
+    await fixture.whenStable();
+    locked.set(true);
+    await fixture.whenStable();
+    expect(go).toHaveBeenCalledTimes(1);
+    window.history.replaceState(null, '', '/');
   });
 
   it('does not block the app when the character check is refused', async () => {

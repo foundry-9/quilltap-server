@@ -38,7 +38,7 @@ export class HelpSpeakerAvatar {
   template: `
     @let live = stream();
     <div #list class="flex flex-col gap-3 p-4 overflow-y-auto flex-1">
-      @if (rows().length === 0 && !live.isStreaming()) {
+      @if (rows().length === 0 && !answering()) {
         <div class="text-center qt-text-secondary text-sm py-8">Ask a question to get started</div>
       }
 
@@ -56,7 +56,7 @@ export class HelpSpeakerAvatar {
         </qt-console-bubble>
       }
 
-      @if (live.isStreaming()) {
+      @if (answering()) {
         <qt-console-bubble side="assistant">
           <qt-help-speaker-avatar ngProjectAs="[qtConsoleAvatar]" [speaker]="speaking()" [fallback]="live.content() ? '?' : '...'" />
           @if (live.content()) {
@@ -99,12 +99,15 @@ export class HelpMessageList {
   readonly messages = input.required<readonly HelpMessage[]>();
   readonly speakers = input.required<ReadonlyMap<string, HelpSpeaker>>();
   readonly stream = input.required<HelpStream>();
+  /** The server is writing a reply that no stream here carries. */
+  readonly found = input(false);
   /** A page the reply points to was chosen. */
   readonly navigated = output<string>();
 
   private readonly list = viewChild.required<ElementRef<HTMLElement>>('list');
   private readonly end = viewChild.required<ElementRef<HTMLElement>>('end');
 
+  protected readonly answering = computed(() => this.found() || this.stream().isStreaming());
   /** The lines with words in them: a turn spent on tools alone has none. */
   protected readonly rows = computed(() =>
     this.messages().flatMap((message) => {

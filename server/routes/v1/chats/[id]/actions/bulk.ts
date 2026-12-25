@@ -6,9 +6,11 @@
 
 import { logger } from '@/lib/logger';
 import { badRequest, type ApiResponse } from '@/lib/api/responses';
+import { isOperatorsOwnLine } from '@/lib/chat/chat-activity';
 import { retireMemories } from '@/lib/memory/retire';
 import { bulkReattributeSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
+import { outlivesItsLine } from '@/lib/services/chat-message/message-edit-impact';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -48,14 +50,22 @@ export async function handleBulkReattribute(
   // Find all messages matching the criteria
   const affectedMessages = allMessages.filter((msg): msg is MessageEvent => {
     if (msg.type !== 'message') return false;
-    // Handle null sourceParticipantId (unassigned messages)
+    // No source seat means the operator's own lines, not every row without a seat.
     if (sourceParticipantId === null) {
-      if (msg.participantId !== null && msg.participantId !== undefined) return false;
+      if (!isOperatorsOwnLine(msg)) return false;
     } else {
       if (msg.participantId !== sourceParticipantId) return false;
     }
     if (roleFilter === 'both') return true;
     return msg.role === roleFilter;
+  });
+
+  logger.debug('[Chats v1] Bulk re-attribute: messages chosen', {
+    chatId,
+    sourceParticipantId,
+    roleFilter,
+    chosen: affectedMessages.length,
+    stored: allMessages.length,
   });
 
   if (affectedMessages.length === 0) {
@@ -70,10 +80,11 @@ export async function handleBulkReattribute(
   let memoriesDeleted = 0;
 
   // The re-attributed lines' memories were extracted for the old speaker;
-  // they go together, through the deletion chokepoint.
+  // they go together, through the deletion chokepoint. A closed scene's
+  // memory, an episode and a keystone are not the line's own, and stay.
   const memoryIdsToRetire: string[] = [];
   for (const msg of affectedMessages) {
-    const memoriesFromMessage = await repos.memories.findBySourceMessageId(msg.id);
+    const memoriesFromMessage = (await repos.memories.findBySourceMessageId(msg.id)).filter((memory) => !outlivesItsLine(memory));
     memoryIdsToRetire.push(...memoriesFromMessage.map((memory) => memory.id));
   }
   if (memoryIdsToRetire.length > 0) {

@@ -4,7 +4,8 @@
  * forwarding that SIGINT as well made the server see a second signal and
  * force its exit, skipping the drains. The
  * launcher now forwards SIGINT only when it is not on a terminal, and SIGTERM
- * always.
+ * always. SIGHUP, which closing the terminal window sends, it answers and
+ * forwards, except on Windows.
  */
 
 const path = require('path');
@@ -51,6 +52,36 @@ describe('quilltap start signal forwarding', () => {
 
       expect(child.kill).toHaveBeenCalledWith('SIGTERM');
     }
+  });
+
+  it('stays when the terminal closes, and tells the server', () => {
+    for (const tty of [true, false]) {
+      const child = { kill: jest.fn() };
+      const proc = fakeProcess(tty);
+      installSignalForwarding(child, proc);
+
+      expect(proc.emit('SIGHUP')).toBe(true);
+
+      expect(child.kill.mock.calls).toEqual(process.platform === 'win32' ? [] : [['SIGHUP']]);
+    }
+    expect(shouldForwardSignal('SIGHUP', { stdinIsTTY: true, platform: 'linux' })).toBe(true);
+    expect(shouldForwardSignal('SIGHUP', { stdinIsTTY: true, platform: 'win32' })).toBe(false);
+  });
+
+  // Once the terminal has gone, the first use of one of these streams hangs.
+  it('never touches stdin for a closed terminal, and has opened stdout and stderr before', () => {
+    const child = { kill: jest.fn() };
+    const proc = new EventEmitter();
+    const opened = [];
+    for (const name of ['stdin', 'stdout', 'stderr']) {
+      Object.defineProperty(proc, name, { get: () => { opened.push(name); return { isTTY: true }; } });
+    }
+    installSignalForwarding(child, proc);
+    expect(opened).toEqual(['stdout', 'stderr']);
+
+    proc.emit('SIGHUP');
+
+    expect(opened).toEqual(['stdout', 'stderr']);
   });
 
   it('does not throw when the child has already gone', () => {

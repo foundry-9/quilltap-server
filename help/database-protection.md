@@ -83,7 +83,9 @@ If you have neither the key nor the key file, there is no way to recover the dat
 
 When a passphrase is set, Quilltap shows an unlock screen at startup and after an auto-lock. Enter the passphrase to continue.
 
-- Five wrong attempts in a row are free. From the fifth wrong attempt on, you must wait before trying again. The wait starts at 2 seconds, doubles with each further wrong attempt, and tops out at 15 minutes. A correct passphrase resets it. The count is shared by everyone using this instance.
+A tab that was already open when Quilltap restarted, or was locked from another tab, goes to the unlock screen by itself. This can take up to five minutes, because an open tab checks with the server every five minutes; reload the page to get there at once. After you enter the passphrase, the tab returns to where it was. Text you had not saved is lost.
+
+- Five wrong attempts in a row are free. From the fifth wrong attempt on, you must wait before trying again. The wait starts at 2 seconds, doubles with each further wrong attempt, and tops out at 15 minutes. A correct passphrase resets it. The count is shared by everyone using this instance. Entering the wrong old passphrase when you change your passphrase counts too.
 - If the server is still starting when the screen first loads, the screen keeps retrying every couple of seconds until the server answers, then shows the passphrase field.
 - Until the passphrase is entered, the rest of the app refuses requests immediately.
 
@@ -182,7 +184,7 @@ By default, Quilltap writes each change straight into the database file, so ther
 
 ### Stopping cleanly
 
-When Quilltap is told to stop (Ctrl-C, closing the desktop app, or `docker stop`), it gives requests and background jobs already under way up to five seconds to finish. Then it closes the databases and releases the lock. If Quilltap stops because of an unexpected error, it still closes all three databases and releases the lock on the way out. A forced kill or a power cut skips all of this, which is what the stale-lock rules above are for.
+When Quilltap is told to stop (Ctrl-C, closing the terminal window it runs in, closing the desktop app, or `docker stop`), it gives requests and background jobs already under way up to five seconds to finish. Then it closes the databases and releases the lock. If Quilltap stops because of an unexpected error, it still closes all three databases and releases the lock on the way out. A forced kill or a power cut skips all of this, which is what the stale-lock rules above are for.
 
 ### Durable writes
 
@@ -271,7 +273,7 @@ npx quilltap db backup                       # all three databases, into data/ba
 npx quilltap db backup main --out ~/snap     # one database, to a folder you choose
 ```
 
-This is safe while Quilltap runs and takes milliseconds for a normal-sized database. Each snapshot is reopened and checked afterward. It opens with the same key file and passphrase as the original. Add `--json` for machine-readable output.
+This is safe while Quilltap runs and takes milliseconds for a normal-sized database. If you have turned on write-ahead logging (`SQLITE_WAL_MODE=true`), the snapshot includes changes that are still in the log. It takes longer then, because SQLite writes the copy page by page. Each snapshot is reopened and checked afterward. It opens with the same key file and passphrase as the original. Add `--json` for machine-readable output.
 
 ### See which version made each backup
 

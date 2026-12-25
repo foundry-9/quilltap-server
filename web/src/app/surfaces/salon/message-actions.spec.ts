@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { clearBody } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
-import { BareSalon, SalonServer, message, openSalon } from './testing';
+import { BareSalon, CHAT_ID, HeldTurn, SalonServer, message, openSalon } from './testing';
 
 const IMPACT = { seenByLlm: false, memoryCount: 2, canRegenerateMemories: true };
 const impactOf = (id: string) => ({ [`GET /api/v1/messages/${id}?action=edit-impact`]: { impact: IMPACT } });
@@ -66,6 +66,31 @@ describe('editing a line', () => {
     expect(session.actions.editContent()).toBe('At ten, sharp.');
   });
 
+  it.each(['before', 'after'])('keeps an edited swipe when it is swiped away and back, %s the next read', async (when) => {
+    const swipes = (words: string) => [
+      message('m-1', 'ASSISTANT', 'Never.', { swipeGroupId: 'g', swipeIndex: 0 }),
+      message('m-2', 'ASSISTANT', words, { swipeGroupId: 'g', swipeIndex: 1 }),
+    ];
+    const server = new SalonServer(swipes('Always.'), {}, { ...impactOf('m-2'), 'PUT /api/v1/messages/m-2': { message: { content: 'Often.' } } });
+    const { session, realtime, until } = await openSalon(BareSalon);
+    await session.actions.startEdit(session.messages()[0]);
+    session.actions.editContent.set('Often.');
+    await session.actions.saveEdit('m-2');
+    if (when === 'after') {
+      server.chat = { ...server.chat, messages: swipes('Often.') };
+      const reads = () => server.asked('GET', '/api/v1/messages?').length;
+      const before = reads();
+      realtime.hint('chats');
+      await until(() => expect(reads()).toBe(before + 1));
+    }
+    session.data.stepSwipe('g', 'prev');
+    expect(session.messages()[0].content).toBe('Never.');
+    session.data.stepSwipe('g', 'next');
+    expect(session.messages()[0]).toMatchObject({ id: 'm-2', content: 'Often.' });
+    await session.actions.startEdit(session.messages()[0]);
+    expect(session.actions.editContent()).toBe('Often.');
+  });
+
   it('keeps the editor open on the words when the save fails', async () => {
     new SalonServer(lines(), {}, { ...impactOf('m-1'), 'PUT /api/v1/messages/m-1': () => jsonResponse({}, 500) });
     const { session, toasts } = await openSalon(BareSalon);
@@ -125,6 +150,15 @@ describe('resending a line', () => {
     expect(session.composer.text()).toBe('Any news?');
     expect(session.composer.attachedFiles().map((f) => f.url)).toEqual(['/files/map.png']);
     expect(session.messages().map((m) => m.id)).toEqual(['m-1']);
+    expect(session.composer.factArmed()).toBe(false);
+  });
+
+  it('takes a fact back as a fact', async () => {
+    new SalonServer([message('m-1', 'USER', 'The bridge fell.', { isEstablishedFact: true })], {}, { 'DELETE /api/v1/messages/m-1': { deleted: true } });
+    const { session } = await openSalon(BareSalon);
+    await session.resend(session.messages()[0]);
+    expect(session.composer.text()).toBe('The bridge fell.');
+    expect(session.composer.factArmed()).toBe(true);
   });
 
   // The old React UI wrote the line over whatever was there.
@@ -181,6 +215,42 @@ describe('regenerating a line', () => {
     expect(session.messages().map((m) => m.content)).toEqual(['Never.']);
     session.data.stepSwipe('g', 'prev');
     expect(session.data.swipeStates()['g'].current).toBe(0);
+  });
+
+  it('is stopped through the server, keeps the old answer, and is not taken for another’s run', async () => {
+    const stop = `POST /api/v1/chats/${CHAT_ID}?action=stop-turn`;
+    const server = new SalonServer([message('m-1', 'ASSISTANT', 'Never.')], {}, { [stop]: { stopped: 1 } });
+    const { session, toasts, until } = await openSalon(BareSalon);
+    const roll = new HeldTurn();
+    server.answers[`POST ${url}`] = roll.response;
+    const rolled = session.regeneration.regenerate('m-1');
+    roll.frame({ kind: 'content', text: 'Alw' });
+    await until(() => expect(session.regeneration.state()?.content).toBe('Alw'));
+    server.chat = { ...server.chat, runOpen: true };
+    await session.data.fetchChat();
+    expect(session.streams.responding()).toBe(false);
+    expect(session.streams.stoppable()).toBe(true);
+
+    await session.streams.stop();
+    expect(server.asked('POST', `/api/v1/chats/${CHAT_ID}?action=stop-turn`)).toHaveLength(1);
+    server.chat = { ...server.chat, runOpen: false };
+    roll.frame({ kind: 'error', message: 'Stopped', errorType: 'stopped', details: 'The original line is kept.' });
+    roll.end();
+    await rolled;
+    expect(session.streams.stoppable()).toBe(false);
+    expect(toasts.error).not.toHaveBeenCalled();
+    expect(session.messages().map((m) => m.content)).toEqual(['Never.']);
+  });
+
+  it('says why when the server refuses it beside an open run, and shows that run', async () => {
+    const server = new SalonServer([message('m-1', 'ASSISTANT', 'Never.')], {}, {
+      [`POST ${url}`]: () => jsonResponse({ error: 'A reply is still being written.', code: 'RUN_OPEN' }, 409),
+    });
+    const { session, toasts, until } = await openSalon(BareSalon);
+    server.answers[`GET /api/v1/messages?chatId=${CHAT_ID}&action=transcript`] = () => ({ messages: server.chat.messages, runOpen: true });
+    await session.regeneration.regenerate('m-1');
+    expect(toasts.error.mock.calls[0][0]).toContain('A reply is still being written.');
+    await until(() => expect(session.streams.responding()).toBe(true));
   });
 
   it('keeps the old answer, and says why, when there is no new one', async () => {

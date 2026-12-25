@@ -58,6 +58,7 @@ jest.mock('@/lib/api/responses', () => ({
 
 jest.mock('@/lib/services/chat-message/regenerate-swipe.service', () => ({
   regenerateMessageAsSwipe: jest.fn(),
+  SwipeStoppedError: class extends Error {},
 }))
 // The SSE encoders are one-line `encodeFrame` calls in the real module; the
 // fakes make the same calls so a test can read the stream back as frames.
@@ -78,7 +79,7 @@ jest.mock('@/lib/services/chat-message/request-helpers', () => ({
 }))
 // The real stream helper runs over the fakes above.
 jest.mock('@/lib/services/chat-message', () => ({
-  regenerateMessageAsSwipe: jest.requireMock('@/lib/services/chat-message/regenerate-swipe.service').regenerateMessageAsSwipe,
+  runSwipeRegeneration: jest.requireActual('@/lib/services/chat-message/regenerate-swipe-stream').runSwipeRegeneration,
   streamSwipeRegeneration: jest.requireActual('@/lib/services/chat-message/regenerate-swipe-stream').streamSwipeRegeneration,
 }))
 
@@ -87,7 +88,7 @@ jest.mock('@/lib/chat/context-summary', () => ({
 }))
 
 import { PUT, DELETE, POST } from '@/server/routes/v1/messages/[id]/route'
-import { regenerateMessageAsSwipe } from '@/lib/services/chat-message'
+import { regenerateMessageAsSwipe } from '@/lib/services/chat-message/regenerate-swipe.service'
 import { getActionParam } from '@/lib/api/middleware'
 
 const MESSAGE_ID = 'msg-1'

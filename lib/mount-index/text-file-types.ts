@@ -115,3 +115,19 @@ export function isTextFilePath(filePath: string | null | undefined): boolean {
 export function isSvgFilePath(filePath: string | null | undefined): boolean {
   return textExtensionOf(filePath) === '.svg';
 }
+
+/** The stored types whose bytes are kept whole. */
+const WHOLE_FILE_TYPES: readonly string[] = ['blob', 'pdf', 'docx'];
+
+/**
+ * Whether a file in a database-backed store may carry a caption (its link's
+ * `description`): one kept whole, or a standalone `.svg`, which is a picture
+ * even where it is kept as a text document. Any other text file is its own
+ * description. The file browser's **Edit description…**, the document-store
+ * sync's `.description.md` files and the caption writers
+ * (`lib/mount-index/link-caption.ts`) follow this one rule.
+ */
+export function carriesCaption(file: { relativePath: string; fileType: string | undefined }): boolean {
+  if (file.fileType === undefined) return false;
+  return WHOLE_FILE_TYPES.includes(file.fileType) || isSvgFilePath(file.relativePath);
+}

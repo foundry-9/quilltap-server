@@ -300,7 +300,8 @@ function realOrSelf(p) {
  * nothing), then makes `<instance>/plugins/dev/<name>` a link to the folder.
  * A link already there to the same folder is kept; one to another folder is
  * replaced only with --force (which needs --write: it overwrites); anything
- * that is not a link is never touched (DEST_EXISTS, 7). Then reloads.
+ * that is not a link is never touched (DEST_EXISTS, 7). Then reloads. With
+ * --dry-run it shows the link and makes, replaces and reloads nothing.
  */
 async function linkPlugin(input, ctx) {
   const o = out();
@@ -331,8 +332,9 @@ async function linkPlugin(input, ctx) {
   }
 
   const preview = { name: report.name, dir: target, link: linkPath, instance: resolved.root, replaces, alreadyLinked };
-  if (force) {
-    o.line(`\n${c.bold}Link${c.reset} ${linkPath}\n  -> ${target}${replaces ? `\n  replacing the link to ${replaces}` : ''}\n`);
+  // --force asks (it overwrites); --dry-run previews, with or without it.
+  if (force || ctx.flags['dry-run']) {
+    o.line(`\n${c.bold}${alreadyLinked ? 'Already linked' : 'Link'}${c.reset} ${linkPath}\n  -> ${target}${replaces ? `\n  replacing the link to ${replaces}` : ''}\n`);
     if (!(await ctx.confirmWrite(preview))) return ctx.dryRun(preview);
   }
 

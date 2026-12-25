@@ -50,7 +50,7 @@ export type ChatCardAction = 'delete' | 'remove';
     <!-- Highlight animation arrow for imported chats -->
     @if (highlighted()) {
       <div class="absolute right-4 top-1/2 transform -translate-y-1/2 pointer-events-none chat-card-highlight-arrow">
-        <span class="text-6xl qt-text-warning font-black" style="text-shadow: 0 0 10px rgba(255, 255, 0, 0.8)">←</span>
+        <span class="text-6xl qt-text-warning font-black">←</span>
       </div>
     }
 

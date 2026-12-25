@@ -43,6 +43,8 @@ const MAX_HEIGHT = 120;
  * for every upload, and a message of attachments alone may be sent. Without
  * it the composer is the Help Chat's, which is text only.
  *
+ * While a reply is being written (`running`), Stop takes the place of Send.
+ *
  * @example
  * <qt-help-chat-composer [send]="send" placeholder="Ask a question..." />
  */
@@ -66,16 +68,29 @@ const MAX_HEIGHT = 120;
         (keydown.enter)="entered($event)"
         (paste)="pasted($event)"
       ></textarea>
-      <button
-        type="button"
-        class="qt-help-composer-send"
-        aria-label="Send"
-        [disabled]="!canSend()"
-        [attr.title]="attachments()?.uploading() ? 'Waiting for the attachments to finish uploading' : 'Send'"
-        (click)="submit()"
-      >
-        <qt-icon name="send" class="w-4 h-4" />
-      </button>
+      @if (running()) {
+        <button
+          type="button"
+          class="qt-help-composer-send"
+          aria-label="Stop"
+          [disabled]="stopping()"
+          [attr.title]="stopping() ? 'Stopping…' : 'Stop the reply, keeping what has been written'"
+          (click)="stopped.emit()"
+        >
+          <qt-icon name="stop" class="w-4 h-4" />
+        </button>
+      } @else {
+        <button
+          type="button"
+          class="qt-help-composer-send"
+          aria-label="Send"
+          [disabled]="!canSend()"
+          [attr.title]="attachments()?.uploading() ? 'Waiting for the attachments to finish uploading' : 'Send'"
+          (click)="submit()"
+        >
+          <qt-icon name="send" class="w-4 h-4" />
+        </button>
+      }
     </ng-template>
 
     @if (attachments(); as files) {
@@ -128,6 +143,10 @@ const MAX_HEIGHT = 120;
 export class HelpChatComposer implements OnInit {
   readonly send = input.required<ComposerSend>();
   readonly disabled = input(false);
+  /** A reply is being written: Stop is offered in place of Send. */
+  readonly running = input(false);
+  /** Stop has been pressed and the reply has not yet ended. */
+  readonly stopping = input(false);
   readonly placeholder = input('Ask a question...');
   /** Enable attachments (attach, paste, drop, chips). Absent: no attachments. */
   readonly attachments = input<ConsoleAttachments>();
@@ -143,6 +162,8 @@ export class HelpChatComposer implements OnInit {
 
   /** The composer's text after every change, including the clear on send. */
   readonly textChanged = output<string>();
+  /** Stop was pressed. */
+  readonly stopped = output<void>();
 
   private readonly field = viewChild<ElementRef<HTMLTextAreaElement>>('field');
   private readonly seedNonce = computed(() => this.seed()?.nonce ?? null);

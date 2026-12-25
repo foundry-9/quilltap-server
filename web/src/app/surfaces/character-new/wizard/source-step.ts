@@ -61,7 +61,7 @@ let nextStepId = 0;
       @for (option of options; track option.value) {
         <label
           class="flex items-start gap-3 p-4 rounded-lg border cursor-pointer transition-colors"
-          [class]="wizard.source() === option.value ? 'qt-border-primary qt-bg-primary/5' : 'qt-border-default hover:border-muted-foreground/50'"
+          [class]="wizard.source() === option.value ? 'qt-border-primary qt-bg-primary/5' : 'qt-border-default hover:qt-border-muted-foreground/50'"
         >
           <input
             type="radio"
@@ -245,7 +245,7 @@ export class AiWizardSourceStep {
 
   protected dropClass(uploading: boolean): string {
     return uploading
-      ? 'border-muted qt-bg-muted/50 cursor-not-allowed'
+      ? 'qt-border-default qt-bg-muted/50 cursor-not-allowed'
       : 'qt-border-default hover:qt-border-primary hover:qt-bg-primary/5';
   }
 

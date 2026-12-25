@@ -28,7 +28,15 @@ function open() {
     box(id).dispatchEvent(new Event('input'));
     await settle(fixture);
   };
-  return { host: fixture.componentInstance, element, box, type, refresh: () => settle(fixture) };
+  /** One key at a time, each added to whatever the box then holds. */
+  const press = async (id: string, keys: string) => {
+    for (const key of keys) await type(id, box(id).value + key);
+  };
+  const leave = async (id: string) => {
+    box(id).dispatchEvent(new Event('blur'));
+    await settle(fixture);
+  };
+  return { host: fixture.componentInstance, element, box, type, press, leave, refresh: () => settle(fixture) };
 }
 
 afterEach(clearBody);
@@ -45,22 +53,60 @@ describe('qt-autonomous-room-card', () => {
     expect(element.textContent).toContain('Invalid cron:');
   });
 
-  it('reads numbers, and writes back what it understood', async () => {
+  it('leaves an amount as it is typed, one key at a time', async () => {
+    const { host, box, press } = open();
+    await press('autonomous-budget-spend', '2.50');
+    expect(host.value().budgetEstimatedSpendCapUSD).toBe(2.5);
+    expect(box('autonomous-budget-spend').value).toBe('2.50');
+  });
+
+  it('reads a pasted number with its thousands separated, and leaves it so', async () => {
     const { host, box, type } = open();
-    await type('autonomous-budget-turns', '12');
-    expect(host.value().budgetMaxTurns).toBe(12);
-    await type('autonomous-budget-tokens', 'many');
-    expect(host.value().budgetMaxTokens).toBeNull();
-    expect(box('autonomous-budget-tokens').value).toBe('');
-    await type('autonomous-budget-wall', '0');
-    expect(host.value().budgetMaxWallClockMinutes).toBeNull();
-    await type('autonomous-budget-spend', '1.5');
-    expect(host.value().budgetEstimatedSpendCapUSD).toBe(1.5);
-    // A point with nothing after it does not stay.
-    await type('autonomous-budget-spend', '2.');
-    expect(box('autonomous-budget-spend').value).toBe('2');
-    await type('autonomous-freshness', '');
-    expect(host.value().scheduleFreshnessHours).toBeNull();
+    await type('autonomous-budget-tokens', '1,000,000');
+    expect(host.value().budgetMaxTokens).toBe(1_000_000);
+    expect(box('autonomous-budget-tokens').value).toBe('1,000,000');
+  });
+
+  it.each([
+    ['autonomous-freshness', 'scheduleFreshnessHours', '12 hours', 'number of hours'],
+    ['autonomous-budget-turns', 'budgetMaxTurns', '12.7', 'whole number'],
+    ['autonomous-budget-tokens', 'budgetMaxTokens', '100k', 'whole number'],
+    ['autonomous-budget-wall', 'budgetMaxWallClockMinutes', '-3', 'whole number'],
+    ['autonomous-budget-spend', 'budgetEstimatedSpendCapUSD', '0', 'sum in dollars'],
+  ] as const)('%s: says what it cannot read, and stores none of it', async (id, field, text, note) => {
+    const { host, element, box, type, leave } = open();
+    await type(id, text);
+    expect(host.value()[field]).toBeNull();
+    // Not while it is still being typed.
+    expect(element.querySelector('[role="alert"]')).toBeNull();
+    await leave(id);
+    expect(box(id).value).toBe(text);
+    expect(box(id).getAttribute('aria-invalid')).toBe('true');
+    const alert = element.querySelector('[role="alert"]')!;
+    expect(alert.textContent).toContain(note);
+    expect(box(id).getAttribute('aria-describedby')).toBe(alert.id);
+
+    await type(id, '7');
+    expect(host.value()[field]).toBe(7);
+    expect(element.querySelector('[role="alert"]')).toBeNull();
+    expect(box(id).hasAttribute('aria-invalid')).toBe(false);
+  });
+
+  it('takes a blank for "not set", without a word', async () => {
+    const { host, element, type, leave } = open();
+    await type('autonomous-budget-spend', '4');
+    await type('autonomous-budget-spend', '');
+    await leave('autonomous-budget-spend');
+    expect(host.value().budgetEstimatedSpendCapUSD).toBeNull();
+    expect(element.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('shows a value changed from outside in place of what was typed', async () => {
+    const { host, box, type, refresh } = open();
+    await type('autonomous-budget-tokens', '1,000');
+    host.change({ budgetMaxTokens: 2500 });
+    await refresh();
+    expect(box('autonomous-budget-tokens').value).toBe('2500');
   });
 
   it('names the operator’s defaults and holds to their policy', async () => {

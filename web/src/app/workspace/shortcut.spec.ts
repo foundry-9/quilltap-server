@@ -4,7 +4,7 @@ import type { ComponentFixture } from '@angular/core/testing';
 import type { ShortcutId } from '@/lib/keyboard/shortcuts';
 
 import { clearBody, mount, pressKey, settle } from '../testing/dom';
-import { Shortcut, chordKeys, injectMacKeyboard, shortcut, shortcutKeys, type ShortcutPress } from './shortcut';
+import { Shortcut, chordKeys, shortcut, shortcutKeys, type ShortcutPress } from './shortcut';
 
 const enabled = signal(true);
 const declines = signal(false);
@@ -215,13 +215,6 @@ describe('[qtShortcut]', () => {
 describe('showing a key to a person', () => {
   const onAMac = () => vi.stubGlobal('navigator', { platform: 'MacIntel', userAgent: 'spec' });
   const onAPc = () => vi.stubGlobal('navigator', { platform: 'Win32', userAgent: 'spec' });
-
-  it('says whether Primary is Command on this computer', () => {
-    onAMac();
-    expect(injectMacKeyboard()).toBe(true);
-    onAPc();
-    expect(injectMacKeyboard()).toBe(false);
-  });
 
   it('writes a shortcut’s first chord in this computer’s words', () => {
     onAPc();

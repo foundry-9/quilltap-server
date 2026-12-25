@@ -8,7 +8,7 @@
 
 import { pickProfile } from '@/lib/profiles/pick'
 import { BUILTIN_PROVIDER } from '@/lib/ui/profiles/embedding-form'
-import { existingProfilesFrom, type StackSaveInput } from './save-configuration'
+import { backgroundProfileOf, existingProfilesFrom, type StackSaveInput } from './save-configuration'
 import {
   EXISTING_KEY_MASK,
   type ChatConfig,
@@ -75,6 +75,8 @@ export interface WizardState {
    * Save can tell one chosen in this run from one that was there (#809).
    */
   foundConnections: { apiKeyIds: Record<string, string>; baseUrls: Record<string, string> }
+  /** Settings mode only: the background choice as it was found, so Save can leave it alone. */
+  foundCheapConfig: CheapConfig | null
 }
 
 // ============================================================================
@@ -120,6 +122,7 @@ export const INITIAL_WIZARD_STATE: WizardState = {
   existingProfiles: {},
   takenProfileNames: { connection: [], embedding: [], image: [] },
   foundConnections: { apiKeyIds: {}, baseUrls: {} },
+  foundCheapConfig: null,
 }
 
 // ============================================================================
@@ -380,10 +383,12 @@ export function preloadedWizardState(config: Awaited<ReturnType<typeof loadExist
     : { provider: '', model: '' }
 
   // Pre-populate cheap config
-  const cheapProfile = config.connectionProfiles.find((p) => p.isCheap)
-  const cheapConfig = cheapProfile
-    ? { strategy: 'USER_DEFINED' as const, provider: cheapProfile.provider, model: cheapProfile.modelName }
-    : { strategy: config.chatSettings?.cheapLLMSettings?.strategy as 'PROVIDER_CHEAPEST' || 'PROVIDER_CHEAPEST' as const }
+  const cheapProfile = backgroundProfileOf(config)
+  const strategy = config.chatSettings?.cheapLLMSettings?.strategy ?? 'PROVIDER_CHEAPEST'
+  const cheapConfig: CheapConfig =
+    strategy === 'USER_DEFINED' && cheapProfile
+      ? { strategy, provider: cheapProfile.provider, model: cheapProfile.modelName }
+      : { strategy }
 
   // Pre-populate embedding config
   const defaultEmb = pickProfile(config.embeddingProfiles, { lastResort: 'first' })
@@ -422,6 +427,7 @@ export function preloadedWizardState(config: Awaited<ReturnType<typeof loadExist
     if (baseUrl) foundConnections.baseUrls[provider] = baseUrl
   }
 
+  const found = existingProfilesFrom(config)
   return {
     selectedProviders,
     apiKeys,
@@ -429,16 +435,19 @@ export function preloadedWizardState(config: Awaited<ReturnType<typeof loadExist
     foundConnections,
     chatConfig,
     cheapConfig,
+    foundCheapConfig: cheapConfig,
     embeddingConfig,
     imageConfig,
     // Which row each part came from, so Save keeps or updates it rather
     // than creating a second profile under a taken name (#268)
-    ...existingProfilesFrom(config),
+    existingProfiles: found.existingProfiles,
+    takenProfileNames: found.takenProfileNames,
   }
 }
 
 /** What Save & Complete writes, from the wizard's state. */
 export function stackSaveInput(state: WizardState): StackSaveInput {
+  const { cheapConfig, foundCheapConfig } = state
   const { apiKeyIds: foundKeys, baseUrls: foundAddresses } = state.foundConnections
   const baseUrls = Object.fromEntries(
     Object.keys(state.baseUrls).flatMap((provider) => {
@@ -458,7 +467,12 @@ export function stackSaveInput(state: WizardState): StackSaveInput {
     requiresApiKey: (provider) =>
       state.availableProviders.find((p) => p.id === provider)?.configRequirements.requiresApiKey ?? true,
     chatConfig: state.chatConfig,
-    cheapConfig: state.cheapConfig,
+    cheapConfig,
+    backgroundUnchanged:
+      foundCheapConfig !== null &&
+      cheapConfig.strategy === foundCheapConfig.strategy &&
+      cheapConfig.provider === foundCheapConfig.provider &&
+      cheapConfig.model === foundCheapConfig.model,
     embeddingConfig: state.embeddingConfig,
     imageConfig: state.imageConfig,
     existingProfiles: state.existingProfiles,

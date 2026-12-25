@@ -46,6 +46,12 @@ export interface PersistedCompressionCache {
   createdAt: number
   /** System prompt hash to detect changes */
   systemPromptHash: string
+  /**
+   * What the seat could read when this was made (`SeatConversation.scope`).
+   * Absent on a summary from before 5.0, which was made from the whole
+   * transcript, whispers to other seats included; such a one is never used.
+   */
+  scope?: string
 }
 
 /**
@@ -62,6 +68,8 @@ interface CompressionCacheEntry {
   createdAt: number
   /** System prompt hash to detect changes */
   systemPromptHash: string
+  /** What the seat could read when this was made (`SeatConversation.scope`) */
+  scope: string
 }
 
 /**
@@ -70,7 +78,9 @@ interface CompressionCacheEntry {
 export interface AsyncCompressionOptions {
   chatId: string
   participantId?: string
+  /** The seat's own conversation, and what it could read of the chat (`SeatConversation`). */
   messages: CompressibleMessage[]
+  scope: string
   systemPrompt: string
   compressionOptions: ContextCompressionOptions
 }
@@ -132,12 +142,22 @@ export function hashString(str: string): string {
  * - System prompt changed (character settings, etc.)
  * - Cache is way too old (more than 50 messages behind - would mean a very small summary)
  * - Cache has MORE messages than current (data was deleted)
+ * - It was made when the seat could read other rows than it can now (`scope`)
  */
 function isCacheValid(
-  entry: { messageCount: number; systemPromptHash: string },
+  entry: { messageCount: number; systemPromptHash: string; scope?: string },
   currentMessageCount: number,
+  currentScope: string,
   currentSystemPromptHash?: string
 ): boolean {
+  if (entry.scope !== currentScope) {
+    logger.debug('[CompressionCache] Stored compression was made under another reading of the chat; not used', {
+      storedScope: entry.scope ?? null,
+      currentScope,
+    })
+    return false
+  }
+
   // Check if system prompt changed (only if hash provided)
   // This is the primary validation - character/settings changes invalidate cache
   if (currentSystemPromptHash && entry.systemPromptHash !== currentSystemPromptHash) {
@@ -298,7 +318,7 @@ async function clearFromDatabase(chatId: string, participantId?: string): Promis
  * Called after an LLM response is received and saved
  */
 export function triggerAsyncCompression(options: AsyncCompressionOptions): void {
-  const { chatId, participantId, messages, systemPrompt, compressionOptions } = options
+  const { chatId, participantId, messages, scope, systemPrompt, compressionOptions } = options
 
   // Don't pre-compress if there aren't enough messages
   if (messages.length <= compressionOptions.windowSize) {
@@ -310,7 +330,7 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
 
   // Check if we already have a valid cache entry
   const existingEntry = compressionCache.get(key)
-  if (existingEntry && isCacheValid(existingEntry, messages.length, systemPromptHash)) {
+  if (existingEntry && isCacheValid(existingEntry, messages.length, scope, systemPromptHash)) {
     // Even if cache structure is valid, re-compress when enough new messages
     // have accumulated. Without this, the "dynamic window" grows unbounded
     // (effective window = windowSize + messagesSinceCache), defeating compression.
@@ -370,6 +390,7 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
           messageCount: messages.length,
           createdAt: Date.now(),
           systemPromptHash,
+          scope,
         }
         await persistToDatabase(chatId, participantId, persistedEntry).catch(() => {
           // Already logged in persistToDatabase
@@ -415,6 +436,7 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
     messageCount: messages.length,
     createdAt: Date.now(),
     systemPromptHash,
+    scope,
   })
 }
 
@@ -444,6 +466,7 @@ export interface CachedCompressionResponse {
  *
  * @param chatId - The chat ID
  * @param currentMessageCount - Current number of messages (excluding new user message)
+ * @param scope - What the seat may read of the chat now (`SeatConversation.scope`)
  * @param participantId - Participant ID for multi-character chats (optional)
  * @param currentSystemPromptHash - Hash of the current system prompt (optional, for validation)
  * @returns Cached compression response with metadata, or undefined if not available
@@ -451,6 +474,7 @@ export interface CachedCompressionResponse {
 export async function getCachedCompression(
   chatId: string,
   currentMessageCount: number,
+  scope: string,
   participantId?: string,
   currentSystemPromptHash?: string
 ): Promise<CachedCompressionResponse | undefined> {
@@ -459,16 +483,7 @@ export async function getCachedCompression(
   const memoryEntry = compressionCache.get(key)
 
   if (memoryEntry) {
-    // Validate the in-memory entry using the same logic as isCacheValid
-    const messageDiff = currentMessageCount - memoryEntry.messageCount
-    const cacheHasMoreMessages = memoryEntry.messageCount > currentMessageCount
-    const cacheTooStale = messageDiff > 50
-
-    if (cacheHasMoreMessages) {
-      compressionCache.delete(key)
-    } else if (cacheTooStale) {
-      compressionCache.delete(key)
-    } else if (currentSystemPromptHash && memoryEntry.systemPromptHash !== currentSystemPromptHash) {
+    if (!isCacheValid(memoryEntry, currentMessageCount, scope, currentSystemPromptHash)) {
       compressionCache.delete(key)
     } else {
       // In-memory entry is valid
@@ -501,7 +516,7 @@ export async function getCachedCompression(
 
   if (dbEntry) {
     // Validate the database entry
-    if (isCacheValid(dbEntry, currentMessageCount, currentSystemPromptHash)) {
+    if (isCacheValid(dbEntry, currentMessageCount, scope, currentSystemPromptHash)) {
       // Determine if this is a fallback (async was in-flight but we're using older cache)
       const isFallback = !!(memoryEntry?.promise && !memoryEntry.result)
 
@@ -521,6 +536,7 @@ export async function getCachedCompression(
           messageCount: dbEntry.messageCount,
           createdAt: dbEntry.createdAt,
           systemPromptHash: dbEntry.systemPromptHash,
+          scope,
         })
       }
 

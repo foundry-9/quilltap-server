@@ -10,6 +10,8 @@
  * is a 409 carrying what to offer next, and nothing is stored or streamed.
  */
 
+import { refuseSecondRun } from '@/lib/api/second-run';
+import { isRunOpen } from '@/lib/chat/turn-control';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { badRequest, errorResponse, successResponse, type ApiResponse } from '@/lib/api/responses';
@@ -34,6 +36,10 @@ async function handleSendMessage(req: Request, context: RequestContext, id: stri
   const result = await verifyCalliopeChat(id, context);
   if (result instanceof Response) return result;
   const { chat } = result;
+
+  // Before the picture gate, which may call a model.
+  const busy = refuseSecondRun(id);
+  if (busy) return busy;
 
   const parsed = sendMessageSchema.parse(await req.json());
 
@@ -64,6 +70,8 @@ async function handleSendMessage(req: Request, context: RequestContext, id: stri
     );
   }
 
+  const refusal = refuseSecondRun(id);
+  if (refusal) return refusal;
   const stream = await handleCalliopeMessage(repos, id, user.id, {
     content: parsed.content,
     fileIds,
@@ -84,6 +92,8 @@ async function handleGetMessages(_req: Request, context: RequestContext, id: str
   if (result instanceof Response) return result;
   const { chat } = result;
 
+  // Read before the transcript, so a run said to be over has all its lines in it.
+  const runOpen = isRunOpen(id);
   const messages = await repos.chats.getMessages(id);
 
   // Attachments resolved for rendering, as Brahma's are.
@@ -116,7 +126,7 @@ async function handleGetMessages(_req: Request, context: RequestContext, id: str
   }
   logger.debug('Loaded Calliope messages', { chatId: id, messages: messages.length, proposals: proposals.length, draftMissing });
 
-  return successResponse({ messages: rendered, proposals, draftMissing });
+  return successResponse({ messages: rendered, proposals, draftMissing, runOpen });
 }
 
 // ============================================================================

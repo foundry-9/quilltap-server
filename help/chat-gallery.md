@@ -73,6 +73,12 @@ If the picture is also in use outside this chat, for example attached to a messa
 **The gallery is missing a picture.**
 Only pictures this conversation can reach are listed. A picture in another chat or only in an album does not appear unless a character brought it into this chat.
 
+**A picture says "Image Not Loaded".**
+The picture could not be fetched this time, for example because the server was restarting. Nothing has been deleted. Press **Try again**, or close the gallery and open it again.
+
+**A picture says "Image Deleted".**
+The server says the picture's file is gone. **Remove** clears what is left of it. If something still uses the picture, such as a character's portrait or a message, Quilltap lists each use and asks before it removes the picture from them.
+
 **There is no bin on a picture.**
 See the list above. It is only offered for pictures the chat owns and that are not current.
 

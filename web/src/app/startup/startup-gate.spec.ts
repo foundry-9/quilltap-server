@@ -89,7 +89,7 @@ describe('StartupGate', () => {
     vi.stubGlobal('fetch', fetchImpl);
     configureQueryTestBed(queryClient, [
       { provide: PageNavigator, useValue: navigator },
-      { provide: SessionService, useValue: { status: sessionStatus, data: signal(null) } },
+      { provide: SessionService, useValue: { status: sessionStatus, data: signal(null), locked: signal(false) } },
       { provide: ThemeService, useValue: {} },
       { provide: ThemeFallbackNotifier, useValue: {} },
       { provide: AutoLockService, useValue: {} },

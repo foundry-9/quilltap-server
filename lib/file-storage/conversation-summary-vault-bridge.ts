@@ -38,6 +38,7 @@ import { parseFrontmatter, serializeFrontmatter } from '@/lib/doc-edit/markdown-
 import type { ChatEvent, MessageEvent } from '@/lib/schemas/types';
 import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
+import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants';
 
 /** Folder, inside each character vault, that holds conversation summaries. */
 export const SUMMARIES_FOLDER = 'Conversation Summaries';
@@ -78,13 +79,13 @@ export interface SummaryConversationStats {
  * Derive the real-message count and first/last timestamps from a chat's full
  * event stream. `events` is expected in ascending `createdAt` order (the order
  * `repos.chats.getMessages` returns), so first/last are simply the first and
- * last matches.
+ * last matches. A regenerated reply counts once.
  */
 export function computeConversationStats(events: ChatEvent[]): SummaryConversationStats {
   let messageCount = 0;
   let firstMessageAt: string | null = null;
   let lastMessageAt: string | null = null;
-  for (const event of events) {
+  for (const event of withoutSupersededSwipes(events.filter((e): e is MessageEvent => e.type === 'message'))) {
     if (!isConversationalMessage(event)) continue;
     messageCount += 1;
     if (firstMessageAt === null) firstMessageAt = event.createdAt;

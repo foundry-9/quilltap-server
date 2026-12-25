@@ -6,6 +6,7 @@ import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 
 import { injectProjects } from '../../data/projects';
+import { injectLoadFailure } from '../../ui/load-failure';
 import { ToastService } from '../../ui/toast.service';
 
 const NO_PROJECTS: ProjectSummary[] = [];
@@ -13,6 +14,7 @@ const NO_PROJECTS: ProjectSummary[] = [];
 export interface ProsperoProjects {
   projects: Signal<ProjectSummary[]>;
   loading: Signal<boolean>;
+  /** Why there is no list to show; null when only a refresh failed. */
   error: Signal<string | null>;
   /** Read the list again in place: what is on screen stays there meanwhile. */
   refresh: () => Promise<void>;
@@ -32,10 +34,7 @@ export function injectProsperoProjects(): ProsperoProjects {
   return {
     projects: computed(() => query.data() ?? NO_PROJECTS),
     loading: query.isPending,
-    error: computed(() => {
-      const err = query.error();
-      return err ? apiErrorMessage(err, 'Failed to fetch projects') : null;
-    }),
+    error: injectLoadFailure(query, 'The list of projects', 'Failed to fetch projects'),
     refresh: () => queryClient.invalidateQueries({ queryKey: queryKeys.projects.lists }),
     deleteProject: async (id) => {
       try {

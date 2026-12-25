@@ -28,7 +28,7 @@ import { ToolGroupBox, ToolToggle } from './tool-toggle';
   template: `
     @if (loading()) {
       <div class="flex justify-center py-8">
-        <div class="animate-spin w-8 h-8 border-2 border-muted-foreground border-t-primary rounded-full"></div>
+        <div class="animate-spin w-8 h-8 border-2 qt-border-muted-foreground qt-border-t-primary rounded-full"></div>
       </div>
     } @else {
       <div class="space-y-4">

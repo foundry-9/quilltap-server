@@ -182,6 +182,77 @@ describe('the picker and the mode card', () => {
   });
 });
 
+describe('a room’s figure that cannot be read', () => {
+  const REASON = 'Pray mend what cannot be read first: Spend cap.';
+  const cap = () => dialog().querySelector<HTMLInputElement>('#autonomous-budget-spend')!;
+  const note = () => dialog().querySelector('#autonomous-budget-spend-refused');
+
+  async function roomForTwo() {
+    const bed = await openDialog({ initialAutonomous: true });
+    row(ODILE.name).click();
+    row(TOBIAS.name).click();
+    await bed.refresh();
+    const type = async (text: string) => {
+      cap().value = text;
+      cap().dispatchEvent(new Event('input'));
+      await bed.refresh();
+    };
+    return { ...bed, type, create: () => button('Create Autonomous Room') };
+  }
+
+  it('keeps Create from posting until it is mended', async () => {
+    const { requests, created, close, refresh, store, type, create } = await roomForTwo();
+    expect(create().disabled).toBe(false);
+    await type('2.50 or so');
+    create().click();
+    await refresh();
+    expect(requests.filter((r) => r.method === 'POST' && r.url === '/api/v1/chats')).toEqual([]);
+    expect(create().disabled).toBe(true);
+    expect(testId('new-chat-blocker')?.textContent).toBe(REASON);
+    const quiet = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await store.create()).toBe(false);
+    quiet.mockRestore();
+
+    await type('2.50');
+    expect(testId('new-chat-blocker')).toBeNull();
+    create().click();
+    await vi.waitFor(() => expect(close).toHaveBeenCalled());
+    expect(created()).toMatchObject({ budgetEstimatedSpendCapUSD: 2.5 });
+    expect(created()).not.toHaveProperty('typed');
+  });
+
+  it('notes it beside the field when the held button is pressed', async () => {
+    const { refresh, type, create } = await roomForTwo();
+    await type('lots');
+    expect(note()).toBeNull();
+    create().dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    await refresh();
+    expect(note()).not.toBeNull();
+  });
+
+  it('holds nothing back in a chat, and is still there on the way back to a room', async () => {
+    const { refresh, type } = await roomForTwo();
+    const mode = async (value: string) => {
+      dialog().querySelector<HTMLInputElement>(`input[type="radio"][value="${value}"]`)!.click();
+      await refresh();
+    };
+    await type('lots');
+    await mode('chat-as');
+    expect(testId('new-chat-blocker')?.textContent).not.toBe(REASON);
+    await mode('autonomous');
+    expect(cap().value).toBe('lots');
+    expect(note()).not.toBeNull();
+    expect(testId('new-chat-blocker')?.textContent).toBe(REASON);
+  });
+
+  it('does not count a blank', async () => {
+    const { type, create } = await roomForTwo();
+    await type('lots');
+    await type('');
+    expect(create().disabled).toBe(false);
+  });
+});
+
 describe('the form', () => {
   const region = () => dialog().querySelector<HTMLElement>('#new-chat-more-options')!;
 

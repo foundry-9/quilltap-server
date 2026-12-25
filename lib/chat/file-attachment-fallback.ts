@@ -8,6 +8,7 @@
 
 import { findPersistedImageDescription } from '@/lib/photos/persisted-image-description'
 import { truncateText } from '@/lib/utils/truncate-text'
+import { describerFailureOf } from '@/lib/chat/describer-answer'
 import { providerCanTransportImages, profileCanReceiveAttachment } from '@/lib/llm/image-transport'
 import { imageTransportingProviderNames } from '@/lib/plugins/provider-catalogue'
 import { buildFallbackChain } from '@/lib/llm/fallback'
@@ -357,7 +358,9 @@ async function describeImageWithProfile(
         model: imageDescProfile.modelName,
         filename: file.filename,
         mimeType: file.mimeType,
-        responseMetadata: JSON.stringify(response, null, 2)
+        finishReason: response.finishReason ?? null,
+        contentLength: response.content.length,
+        completionTokens: response.usage?.completionTokens ?? null,
       })
 
       // Check if this is a reasoning model that hit the token limit
@@ -377,20 +380,21 @@ async function describeImageWithProfile(
       )
     }
 
-    // Check if the response looks like an error message or a refusal
-    const contentLower = trimmedContent.toLowerCase()
-    if (
-      contentLower.includes('error') ||
-      contentLower.includes('cannot') ||
-      contentLower.includes('unable to') ||
-      contentLower.includes('failed to') ||
-      contentLower.includes('not support') ||
-      contentLower.includes('invalid') ||
-      trimmedContent.length < 20 // Very short responses are suspicious
-    ) {
-      // Response might be an error, log it and return unsupported
+    // A refusal or an error that came back as an ordinary answer. Told by the
+    // stop reason and how the answer opens, never by a word inside it: a
+    // description of an error dialog says "error".
+    const failure = describerFailureOf({ content: trimmedContent, finishReason: response.finishReason })
+    logger.debug('[Image Fallback] Judged the describer\'s answer', {
+      profileId: imageDescProfile.id,
+      failure,
+      finishReason: response.finishReason ?? null,
+      contentLength: trimmedContent.length,
+    })
+    if (failure) {
       logger.warn('[Image Fallback] Suspicious response from image description LLM', {
-        content: response.content,
+        failure,
+        finishReason: response.finishReason ?? null,
+        contentLength: response.content.length,
         provider: imageDescProfile.provider,
         model: imageDescProfile.modelName
       })

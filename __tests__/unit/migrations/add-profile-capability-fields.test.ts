@@ -78,6 +78,21 @@ describe('add-profile-capability-fields-v1', () => {
     expect(prettify(migration.id)).not.toBe(humanize(migration.id));
   });
 
+  it('waits for the migrations that add the columns it reads', () => {
+    const byId = new Map(migrations.map((m) => [m.id, m]));
+    const waitsFor = new Set<string>();
+    const visit = (id: string): void => {
+      for (const dep of byId.get(id)?.dependsOn ?? []) {
+        if (waitsFor.has(dep)) continue;
+        waitsFor.add(dep);
+        visit(dep);
+      }
+    };
+    visit(migration.id);
+    expect(waitsFor).toContain('add-connection-profile-model-class-field-v1'); // modelClass, maxContext
+    expect(waitsFor).toContain('add-connection-profile-max-tokens-field-v1'); // maxTokens
+  });
+
   it('adds both columns and settles each class from the limits beside it', async () => {
     insert('old-deep', 'Deep', 262_144, 32_768); // derived before Expansive existed
     insert('true-deep', 'Deep', 1_000_000, 64_000); // derived, and still Deep

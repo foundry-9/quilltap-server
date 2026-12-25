@@ -4,7 +4,7 @@
 
 /** A rendered .docx reaches the page without scripts, handlers, forms, styles or unsafe link targets. */
 
-import { sanitizeDocxHtml, sanitizeDocxNodes } from '@/lib/library/sanitize-docx'
+import { sanitizeDocxNodes } from '@/lib/library/sanitize-docx'
 
 const hostile = [
   '<h1>Title</h1>',
@@ -29,16 +29,8 @@ function check(root: ParentNode) {
   expect(hrefs).toEqual([null, null, null, 'https://e.example/', 'mailto:a@e.example', '#note', 'data:image/png;base64,AAAA', null])
 }
 
-describe('sanitizeDocxHtml', () => {
-  it('keeps the document and drops what could act', () => {
-    const host = document.createElement('div')
-    host.innerHTML = sanitizeDocxHtml(hostile)
-    check(host)
-  })
-})
-
 describe('sanitizeDocxNodes', () => {
-  it('gives the same as nodes to place', () => {
+  it('keeps the document and drops what could act, as nodes to place', () => {
     const fragment = sanitizeDocxNodes(hostile)
     expect(fragment).toBeInstanceOf(DocumentFragment)
     check(fragment)

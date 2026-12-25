@@ -61,7 +61,7 @@ Small, fast, inexpensive vision models describe images well, for example `gpt-4o
 
 - Pictures that Quilltap itself created (a character avatar, a story background, a generated image) are not sent to a describer. The prompt that created the picture is read back as the description, which is instant and free. An uploaded image that already has a description saved is handled the same way.
 - Otherwise the primary profile is asked for a thorough description of everything visible, including colors, composition, mood and any text.
-- If the primary refuses, returns nothing, or answers with something that reads like a refusal ("I cannot…"), the Vision profile from The Uncensored Desk gets a turn, if you set one. If both fail, the message says so instead of pretending the attachment was never there. This second chance is not given in a Locked chat, or in a chat the Concierge does not cover (such as a help chat or a Console chat), because it would send the picture to a provider you excluded for that chat.
+- If the primary refuses, returns nothing, or gives an answer that opens like a refusal ("I cannot…") or an error, the Vision profile from The Uncensored Desk gets a turn, if you set one. If both fail, the message says so instead of pretending the attachment was never there. This second chance is not given in a Locked chat, or in a chat the Concierge does not cover (such as a help chat or a Console chat), because it would send the picture to a provider you excluded for that chat. A description that only mentions such words, for example one that quotes an error message in a screenshot, is kept.
 - A describer that takes more than a minute is abandoned, so one slow image cannot hold up the reply.
 - Quilltap checks that the describer really saw the picture. Some gateways accept an image and then send it to a model that ignores it, and that model will invent a description. If the bill shows the image was not read, or the provider reports it was never sent, the answer is discarded and the next fallback is tried.
 - Every attempt is recorded in the LLM logs as an **IMAGE_DESCRIPTION** call, so you can see its cost, speed and refusals.
@@ -98,7 +98,7 @@ What compression changes and does not change:
 
 - It applies only to the conversation history. Tool definitions are never compressed.
 - Once a summary exists, it replaces the older messages. Each character is given the summary plus the recent window, not both the summary and the full transcript it summarizes.
-- Each character in a group chat has its own summary, because characters can see different parts of a conversation. A character who joined late, a whisper, or a character who was absent each see a different history.
+- Each character in a group chat has its own summary, because characters can see different parts of a conversation. A character who joined late, a whisper, or a character who was absent each see a different history. The summary is made only from what that character can read.
 - A character can call the `request_full_context` tool to reload the full conversation when it needs details that the summary dropped.
 
 Each summary is a call to the cheap model, so compression costs a little to save more on later turns. Compression normally happens in the quiet after a turn, so the summary is ready for your next message. If it is not ready (for example you sent two messages quickly), Quilltap compresses on the spot with a shorter time limit. If that runs out, the turn is sent uncompressed and a warning is shown. That costs more tokens but does not stop the reply.
@@ -110,7 +110,7 @@ Token display shows what a chat uses and what it costs. The **Token Display** ca
 - **Show Token Count on Messages**: the prompt and completion tokens for each message.
 - **Show Cost Estimate on Messages**: an estimated cost for each message. This needs pricing data.
 - **Show Chat Token Totals**: total tokens and cost at the top of the chat.
-- **Show System Events in Chat**: background operations such as memory extraction and summarization appear in the chat timeline.
+- **Show System Events in Chat**: this setting is saved but has no effect in this version. To see background calls such as memory extraction and summarization, use the LLM logs (see [LLM Logs](system-llm-logs.md)).
 
 Costs are estimates. They use pricing data from OpenRouter when it is available, and fallback prices for other providers. Your provider's bill is the authoritative figure.
 

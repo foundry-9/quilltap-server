@@ -27,7 +27,6 @@ import { entityTabTitle } from '@/lib/workspace/tab-meta';
 
 import { injectCharacter } from '../../data/character';
 import { revealAnchor } from '../../ui/anchor-reveal';
-import { Icon } from '../../ui/icon';
 import { HIDES_BY_TAGS } from '../../ui/quick-hide-rule';
 import { ToastService } from '../../ui/toast.service';
 import { EntityTabs, type EntityTab } from '../../workspace/entity-tabs';

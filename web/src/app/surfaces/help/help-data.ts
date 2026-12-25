@@ -132,10 +132,19 @@ export async function createHelpChat(characterIds: string[], pageUrl: string): P
   return { id: chat.id, participants: chat.participants ?? [] };
 }
 
+/** What a conversation holds, and whether a reply is being written in it now. */
+export interface HelpTranscript {
+  messages: HelpMessage[];
+  runOpen: boolean;
+}
+
 /** The conversation's lines. The route sends every event of the chat; one with no speaker (a summary, a record of tokens) is not a line. */
-export async function fetchHelpMessages(chatId: string): Promise<HelpMessage[]> {
-  const { messages } = await apiFetch<{ messages?: Array<Partial<HelpMessage>> }>(`/api/v1/help-chats/${chatId}/messages`);
-  return (messages ?? []).filter((event): event is HelpMessage => typeof event.role === 'string' && typeof event.content === 'string');
+export async function fetchHelpMessages(chatId: string): Promise<HelpTranscript> {
+  const { messages, runOpen } = await apiFetch<{ messages?: Array<Partial<HelpMessage>>; runOpen?: boolean }>(`/api/v1/help-chats/${chatId}/messages`);
+  return {
+    messages: (messages ?? []).filter((event): event is HelpMessage => typeof event.role === 'string' && typeof event.content === 'string'),
+    runOpen: runOpen ?? false,
+  };
 }
 
 export async function fetchHelpParticipants(chatId: string): Promise<HelpParticipant[]> {

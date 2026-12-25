@@ -10,7 +10,7 @@ import { createLLMProvider, type LLMMessage } from '@/lib/llm'
 import { buildToolsForProvider, checkModelSupportsTools, type DocToolsMode, type ResearchKitMode } from '@/lib/tools'
 import { resolveToolMode } from '@/lib/tools/pseudo-tool-support'
 import { fitToolsToBudget } from '@/lib/tools/tool-budget'
-import { getRecommendedContextAllocation } from '@/lib/llm/model-context-data'
+import { getRecommendedContextAllocation, learnContextWindow } from '@/lib/llm/model-context-data'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { normalizeContentBlockFormat } from '@/lib/llm/message-formatter'
 import { computeRequestPrefixHashes } from '@/lib/llm/cache-prefix-hashes'
@@ -673,7 +673,9 @@ export async function* streamMessage(
 
   // The door (#771): every request of every surface is measured here against
   // the window of the profile it is sent on. Tool results are shortened until
-  // it fits; one that still does not fit is refused, and nothing is sent.
+  // it fits; one that still does not fit is refused, and nothing is sent. A
+  // window only the server knows is asked for before anything is refused on it.
+  await learnContextWindow(connectionProfile.provider, connectionProfile.modelName, connectionProfile, currentTurnStopSignal() ?? currentRunStopSignal())
   let llmMessages: LLMMessage[]
   try {
     const fitted = fitRequestToWindow({
@@ -1265,19 +1267,25 @@ export function encodeConfirmationResultEvent(
 }
 
 /**
- * Safely enqueue data to a stream controller
- * Returns true if successful, false if the controller is already closed
+ * Write a frame to a stream, or drop it when the stream has closed. Returns
+ * whether it was written.
+ *
+ * Every frame of a turn goes through here. A client that has gone away (a page
+ * reload, a dropped connection) leaves a closed controller, on which a bare
+ * `enqueue` throws; the turn must not take that for a failure of its own. It
+ * runs to its end and saves everything. Only a stop ends it early
+ * (`lib/chat/turn-control.ts`).
  */
 export function safeEnqueue(
-  controller: ReadableStreamDefaultController<Uint8Array>,
+  controller: { enqueue: (data: Uint8Array) => void },
   data: Uint8Array
 ): boolean {
   try {
     controller.enqueue(data)
     return true
-  } catch (error) {
-    // Controller is already closed (client disconnected, timeout, etc.)
-
+  } catch {
+    // Not logged: this is every frame of a run whose client has gone. The
+    // stream's own `cancel` says so once.
     return false
   }
 }

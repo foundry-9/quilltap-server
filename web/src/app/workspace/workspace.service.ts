@@ -1,7 +1,7 @@
 import { Injectable, computed, effect, inject, signal, untracked, type Signal } from '@angular/core';
 
 import { clientUuid } from '@/lib/utils/client-uuid';
-import type { PaneId, TabKind, WorkspaceState, WorkspaceTab } from '@/lib/workspace/types';
+import type { PaneId, TabKind, WorkspaceState } from '@/lib/workspace/types';
 import {
   hydrateWorkspaceState,
   readScopedLayout,

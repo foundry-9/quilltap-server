@@ -59,7 +59,7 @@ function sendRule(url: string, method: 'POST' | 'PATCH', body: Partial<TextRepla
 
           <form class="qt-settings-shell space-y-3" aria-label="Add a text-replacement rule" (submit)="add($event)">
             <div class="qt-settings-section-heading">Add a rule</div>
-            <div class="grid grid-cols-1 sm:grid-cols-[1fr,1fr,auto] gap-2 items-end">
+            <div class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">
               <label class="flex flex-col gap-1">
                 <span class="qt-text-small qt-text-secondary">Trigger</span>
                 <input
@@ -119,7 +119,7 @@ function sendRule(url: string, method: 'POST' | 'PATCH', body: Partial<TextRepla
               <ul>
                 @for (rule of rules(); track rule.id) {
                   <li
-                    class="grid grid-cols-1 sm:grid-cols-[1fr,1fr,auto,auto,auto] gap-2 items-center p-3 border-t qt-border-default first:border-t-0"
+                    class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto_auto_auto] gap-2 items-center p-3 border-t qt-border-default first:border-t-0"
                   >
                     <qt-replacement-rule-row
                       [rule]="rule"

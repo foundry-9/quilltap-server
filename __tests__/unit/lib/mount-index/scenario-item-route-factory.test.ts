@@ -165,13 +165,13 @@ describe('path resolution runs before the store is touched', () => {
     await expect(res.json()).resolves.toMatchObject({ scenario: { path: 'Scenarios/tea.md', name: 'Tea' } });
   });
 
-  it('accepts a URL-encoded filename', async () => {
+  it('takes the filename as the router decoded it', async () => {
     stores.put(MOUNT, 'Scenarios/a tea party.md', 'party');
     const { GET } = handlers();
 
     const res = await GET(req('https://x.test/'), ctx(), {
       id: 'proj-1',
-      scenarioPath: encodeURIComponent('a tea party.md'),
+      scenarioPath: 'a tea party.md',
     });
 
     await expect(res.json()).resolves.toMatchObject({ scenario: { path: 'Scenarios/a tea party.md' } });

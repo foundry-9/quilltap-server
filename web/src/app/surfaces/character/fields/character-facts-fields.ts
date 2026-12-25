@@ -109,7 +109,9 @@ import { PronounsField } from './pronouns-field';
           [id]="id + '-birthday'"
           type="date"
           class="qt-input w-auto"
-          [class.qt-border-destructive]="birthday().failed?.()"
+          [class.qt-border-destructive]="birthday().error?.() || birthday().failed?.()"
+          [attr.aria-invalid]="birthday().error?.() ? true : null"
+          [attr.aria-describedby]="birthday().error?.() ? id + '-birthday-error' : null"
           [value]="birthday().value() ?? ''"
           [max]="today"
           [disabled]="disabled()"
@@ -123,6 +125,9 @@ import { PronounsField } from './pronouns-field';
           <span class="qt-text-small qt-text-secondary" aria-live="polite">{{ age() }} {{ age() === 1 ? 'year' : 'years' }} of age today</span>
         }
       </div>
+      @if (birthday().error?.(); as reason) {
+        <p [id]="id + '-birthday-error'" class="mt-1 qt-text-small qt-text-destructive" role="alert">{{ reason }}</p>
+      }
     </div>
 
     <ng-content />

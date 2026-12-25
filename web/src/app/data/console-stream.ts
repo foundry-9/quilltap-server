@@ -6,7 +6,9 @@
  * reasoning (DISPLAY ONLY, never fed back to a model), the tool calls of the
  * whole run, whether tools are at work, and the failure. When the turn settles
  * the live signals clear and the persisted transcript is read again by the
- * caller. Destroying the caller leaves the request to finish; `stop` ends it.
+ * caller. The run is the server's: destroying the caller, or losing the
+ * connection, leaves it to finish. `stop` asks the server to end it, and what
+ * had streamed is kept as the reply.
  */
 
 import { signal, type Signal } from '@angular/core';
@@ -22,6 +24,7 @@ import {
   type AgentToolCallState,
   type StreamFrame,
 } from './frame-stream';
+import { RunStop, STOP_NOT_TOLD } from './stop-turn';
 
 /**
  * Where a tool batch landed in the run: how much of the cumulative reasoning
@@ -55,6 +58,8 @@ export interface ConsoleStreamOptions {
 
 export interface ConsoleStream {
   readonly isStreaming: Signal<boolean>;
+  /** Stop has been asked for, and the run has not yet ended. */
+  readonly isStopping: Signal<boolean>;
   readonly isExecutingTools: Signal<boolean>;
   readonly content: Signal<string>;
   /** Cumulative reasoning so far this turn. DISPLAY ONLY. */
@@ -65,11 +70,13 @@ export interface ConsoleStream {
   readonly toolBatchMarks: Signal<readonly StreamingToolBatchMark[]>;
   readonly error: Signal<string | null>;
   send(chatId: string, content: string, fileIds?: string[], extras?: ConsoleSendExtras): Promise<void>;
-  stop(): void;
+  /** Ask the server to end the reply. The stream then closes by itself. */
+  stop(): Promise<void>;
 }
 
 export function consoleStream({ apiBase, onMessageComplete }: ConsoleStreamOptions): ConsoleStream {
   const isStreaming = signal(false);
+  const isStopping = signal(false);
   const isExecutingTools = signal(false);
   const content = signal('');
   const reasoning = signal('');
@@ -77,6 +84,7 @@ export function consoleStream({ apiBase, onMessageComplete }: ConsoleStreamOptio
   const toolBatchMarks = signal<readonly StreamingToolBatchMark[]>([]);
   const error = signal<string | null>(null);
   let controller: AbortController | null = null;
+  let running: RunStop | null = null;
   let tools: AgentToolCallState = EMPTY_AGENT_TOOL_CALL_STATE;
 
   const clearTools = (): void => {
@@ -135,12 +143,21 @@ export function consoleStream({ apiBase, onMessageComplete }: ConsoleStreamOptio
     }
   };
 
+  const couldNotStop = (caught: unknown): void => {
+    console.error('[ConsoleStream] The run could not be stopped', getErrorMessage(caught));
+    isStopping.set(false);
+    error.set(STOP_NOT_TOLD);
+  };
+
   const send = async (chatId: string, text: string, fileIds?: string[], extras?: ConsoleSendExtras): Promise<void> => {
     controller?.abort();
     const own = new AbortController();
     controller = own;
+    const run = new RunStop(apiBase, chatId);
+    running = run;
     clearLive();
     isExecutingTools.set(false);
+    isStopping.set(false);
     error.set(null);
     isStreaming.set(true);
 
@@ -160,6 +177,7 @@ export function consoleStream({ apiBase, onMessageComplete }: ConsoleStreamOptio
         throw new Error(errorSentence(refusal) ?? `HTTP ${res.status}`);
       }
       extras?.onAccepted?.();
+      void run.opened().catch(couldNotStop);
       if ((await readFrameStream(res, take)) === 'stopped') return;
       isStreaming.set(false);
       clearLive();
@@ -168,11 +186,17 @@ export function consoleStream({ apiBase, onMessageComplete }: ConsoleStreamOptio
       isStreaming.set(false);
       clearTools();
       error.set(getErrorMessage(caught, 'Failed to send message'));
+    } finally {
+      if (running === run) {
+        running = null;
+        isStopping.set(false);
+      }
     }
   };
 
   return {
     isStreaming: isStreaming.asReadonly(),
+    isStopping: isStopping.asReadonly(),
     isExecutingTools: isExecutingTools.asReadonly(),
     content: content.asReadonly(),
     reasoning: reasoning.asReadonly(),
@@ -180,10 +204,16 @@ export function consoleStream({ apiBase, onMessageComplete }: ConsoleStreamOptio
     toolBatchMarks: toolBatchMarks.asReadonly(),
     error: error.asReadonly(),
     send,
-    stop: () => {
-      controller?.abort();
-      isStreaming.set(false);
-      clearLive();
+    stop: async () => {
+      if (!running || isStopping()) return;
+      const run = running;
+      isStopping.set(true);
+      error.set(null);
+      try {
+        await run.ask();
+      } catch (caught) {
+        if (running === run) couldNotStop(caught);
+      }
     },
   };
 }

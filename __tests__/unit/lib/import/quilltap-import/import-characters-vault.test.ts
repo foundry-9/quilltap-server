@@ -78,6 +78,7 @@ function installRepos(existing: Record<string, unknown> | null) {
         existing && (existing as { id: string }).id === id ? existing : null
       ),
       create,
+      assertCreatable: jest.fn(),
       delete: jest.fn(async () => true),
     },
   };

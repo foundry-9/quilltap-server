@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
 import { injectQuery } from '@tanstack/angular-query';
 
 import { errorSentence } from '@/lib/api/contract/errors';

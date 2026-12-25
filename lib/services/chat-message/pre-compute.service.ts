@@ -27,9 +27,10 @@ import {
   invalidateCompressionCache,
   type CachedCompressionResponse,
 } from './compression-cache.service'
-import { extractMemorySearchKeywords, extractVisibleConversation, stripToolArtifacts } from '@/lib/memory/cheap-llm-tasks'
+import { extractMemorySearchKeywords, stripToolArtifacts } from '@/lib/memory/cheap-llm-tasks'
+import { buildSeatConversation, establishedFactRowIds, normalizeWhisperRoles, seatReadableRows } from './context-builder.service'
 import { buildRecallQuery } from '@/lib/memory/recall/query'
-import { filterWhisperMessages } from '@/lib/chat/context/message-attribution'
+import { filterWhisperMessages, historyCutFor } from '@/lib/chat/context/message-attribution'
 import { loadSpeakerNames } from '@/lib/chat/speaker-names'
 import { findActiveUserParticipant } from '@/lib/chat/turn-manager'
 import type { ChatMessage } from '@/lib/memory/cheap-llm-tasks/types'
@@ -42,7 +43,7 @@ import { resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
-import type { ChatMetadataBase, Character, ConnectionProfile, MessageEvent } from '@/lib/schemas/types'
+import type { ChatMetadataBase, ChatParticipantBase, Character, ConnectionProfile, MessageEvent } from '@/lib/schemas/types'
 import type { ChatEvent } from '@/lib/schemas/chat.types'
 import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import { RECALL_MIN_IMPORTANCE } from '@/lib/memory/scoring';
@@ -57,7 +58,7 @@ export interface RunPreContextPreComputeOptions {
   userId: string
   chat: ChatMetadataBase
   character: Character
-  characterParticipant: { id: string }
+  characterParticipant: Pick<ChatParticipantBase, 'id' | 'hasHistoryAccess' | 'createdAt'>
   isMultiCharacter: boolean
   /**
    * IDs of the characters present in the room this turn (responding character +
@@ -151,13 +152,24 @@ async function compressionTask(
       characterId: character.id,
     }))
 
-    // Count only visible USER/ASSISTANT messages — must match what
-    // triggerAsyncCompression uses. A broader filter inflates the count
-    // and causes the dynamic window to grow excessively.
-    const visibleMessages = extractVisibleConversation(existingMessages)
-    const actualMessageCount = visibleMessages.length
+    // Counted over the seat's own conversation, as the finalizer counts it for
+    // triggerAsyncCompression: a count over other rows would put the start of
+    // the word-for-word window in the wrong place.
+    const readable = seatReadableRows(existingMessages.filter((m): m is MessageEvent => m.type === 'message'), characterParticipant.id)
+    const { messages: seatMessages, scope } = buildSeatConversation(normalizeWhisperRoles(readable, false), {
+      historyCut: isMultiCharacter ? historyCutFor(characterParticipant, existingMessages) : null,
+      factRowIds: establishedFactRowIds(readable),
+    })
+    const actualMessageCount = seatMessages.length
     const participantIdForCache = isMultiCharacter ? characterParticipant.id : undefined
-    const result = await getCachedCompression(chatId, actualMessageCount, participantIdForCache)
+    logger.debug('Looking for a stored compression of what the seat may read', {
+      chatId,
+      participantId: characterParticipant.id,
+      stored: existingMessages.length,
+      messageCount: actualMessageCount,
+      scope,
+    })
+    const result = await getCachedCompression(chatId, actualMessageCount, scope, participantIdForCache)
     if (result) {
       logger.info('Using cached compression from async pre-computation', {
         chatId,

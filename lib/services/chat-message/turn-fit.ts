@@ -31,7 +31,7 @@
  * {@link fitHistoryToWindow}.
  */
 
-import { computeHardInputLimit, getRecommendedContextAllocation } from '@/lib/llm/model-context-data'
+import { computeHardInputLimit, getRecommendedContextAllocation, isContextWindowKnown } from '@/lib/llm/model-context-data'
 import { countMessagesTokens, estimateTokens, truncateToTokenLimit } from '@/lib/tokens/token-counter'
 import type { ContextBudget } from '@/lib/chat/context-manager'
 import type { Provider } from '@/lib/schemas/types'
@@ -89,8 +89,10 @@ export function measureTurnFit(params: {
   messages: ReadonlyArray<FitMessage>
   toolSchemaTokens: number
   budget: Pick<ContextBudget, 'safeInputLimit' | 'totalLimit'>
+  /** False when the budget rests on a guess (`isContextWindowKnown`): nothing is `over` a guess. */
+  windowKnown?: boolean
 }): TurnFit {
-  const { messages, toolSchemaTokens, budget } = params
+  const { messages, toolSchemaTokens, budget, windowKnown = true } = params
   const plain = messages.map(m => ({ role: m.role, content: m.content }))
   const messageTokens = countMessagesTokens(plain) + messages.reduce((total, m) => total + carriedTokens(m), 0)
   const estimatedInputTokens = messageTokens + toolSchemaTokens
@@ -103,7 +105,7 @@ export function measureTurnFit(params: {
 
   const verdict: TurnFitVerdict = estimatedInputTokens <= budget.safeInputLimit
     ? 'fits'
-    : estimatedInputTokens <= hardInputLimit ? 'tight' : 'over'
+    : estimatedInputTokens <= hardInputLimit || !windowKnown ? 'tight' : 'over'
 
   return {
     verdict,
@@ -255,6 +257,8 @@ export interface FittedRequest<M> {
  * until the request fits: tool results are what grows a request inside a tool
  * loop, and a model told a result was cut can ask for less. When that is not
  * enough, {@link ContextWindowExceededError} is thrown and nothing is sent.
+ * A window that is only a guess (`isContextWindowKnown`) refuses nothing and
+ * shortens nothing; the caller has asked for it first (`learnContextWindow`).
  *
  * The messages given are never changed; a shortened request is a copy.
  * `streamMessage` is the only caller.
@@ -266,8 +270,9 @@ export function fitRequestToWindow<M extends FitMessage>(params: {
 }): FittedRequest<M> {
   const { toolSchemaTokens, profile } = params
   const budget = requestBudgetFor(profile)
+  const windowKnown = isContextWindowKnown(profile.provider, profile.modelName, profile)
   let messages = params.messages as M[]
-  let fit = measureTurnFit({ messages, toolSchemaTokens, budget })
+  let fit = measureTurnFit({ messages, toolSchemaTokens, budget, windowKnown })
   if (fit.verdict !== 'over') return { messages, fit, shortenedResults: 0 }
 
   const sizes = new Map<number, number>()

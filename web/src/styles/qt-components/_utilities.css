@@ -42,6 +42,21 @@
   }
 
   /**
+   * Default background at 50% — a veil over content that is busy.
+   */
+  .qt-bg-default\/50 {
+    background-color: color-mix(in srgb, var(--color-background) 50%, transparent);
+  }
+
+  /**
+   * Inverted background — the page's text colour as a fill, for a small
+   * tooltip that stands out from any surface. Pairs with qt-text-background.
+   */
+  .qt-bg-foreground {
+    background-color: var(--color-foreground);
+  }
+
+  /**
    * Surface alt background - slightly elevated/different surface
    * Use for nested containers, alternating rows, subtle highlights
    */
@@ -443,6 +458,21 @@
     border-color: var(--color-primary-foreground);
   }
 
+  /**
+   * Muted-foreground border — an unchecked mark, a dashed placeholder, the
+   * resting ring of a spinner.
+   */
+  .qt-border-muted-foreground {
+    border-color: var(--color-muted-foreground);
+  }
+
+  /**
+   * Card border — the edge that parts overlapping pictures on a card.
+   */
+  .qt-border-card {
+    border-color: var(--color-card);
+  }
+
   /* ==========================================================================
      BORDER OPACITY VARIANTS
      ========================================================================== */
@@ -554,6 +584,27 @@
   }
 
   /* ==========================================================================
+     SINGLE-SIDE BORDER COLOURS
+     After every whole-border colour above, so that one side can differ from the
+     rest. Tailwind's own `border-t-*` / `border-r-*` colours come before this
+     sheet and lose to any `qt-border-*` on the same element.
+     ========================================================================== */
+
+  /**
+   * Primary top border — the moving mark of a spinner ring
+   */
+  .qt-border-t-primary {
+    border-top-color: var(--color-primary);
+  }
+
+  /**
+   * Foreground top border — the arrow under a qt-bg-foreground tooltip
+   */
+  .qt-border-t-foreground {
+    border-top-color: var(--color-foreground);
+  }
+
+  /* ==========================================================================
      TEXT COLOR UTILITIES
      ========================================================================== */
 
@@ -572,6 +623,13 @@
    */
   .qt-text\/80 {
     color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+  }
+
+  /**
+   * Text on qt-bg-foreground — the page's ground as a text colour.
+   */
+  .qt-text-background {
+    color: var(--color-background);
   }
 
   /**
@@ -884,6 +942,15 @@
   }
 
   /**
+   * The same ring colour for a wrapper whose field has the focus, and for a
+   * thumbnail under the pointer (`focus-within:ring-2`, `hover:ring-2`).
+   */
+  .focus-within\:qt-focus-ring:focus-within,
+  .hover\:qt-focus-ring:hover {
+    --tw-ring-color: var(--color-ring);
+  }
+
+  /**
    * Brand ring colour — a selected or highlighted item's ring (pairs with a
    * ring width such as `ring-2`), and its hover form.
    */
@@ -893,6 +960,10 @@
 
   .hover\:qt-ring-brand:hover {
     --tw-ring-color: var(--color-primary);
+  }
+
+  .hover\:qt-ring-brand\/50:hover {
+    --tw-ring-color: color-mix(in srgb, var(--color-primary) 50%, transparent);
   }
 
   /**
@@ -1087,6 +1158,10 @@
     border-color: color-mix(in srgb, var(--color-primary) 60%, transparent);
   }
 
+  .hover\:qt-border-muted-foreground\/50:hover {
+    border-color: color-mix(in srgb, var(--color-muted-foreground) 50%, transparent);
+  }
+
   .hover\:qt-border-accent:hover {
     border-color: var(--color-accent);
   }
@@ -1122,6 +1197,10 @@
    */
   .file\:qt-bg-primary\/20::file-selector-button {
     background-color: color-mix(in srgb, var(--color-primary) 20%, transparent);
+  }
+
+  .file\:qt-text-brand::file-selector-button {
+    color: var(--color-primary);
   }
 
   .hover\:file\:qt-bg-primary\/30:hover::file-selector-button {

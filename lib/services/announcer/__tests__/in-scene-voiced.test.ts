@@ -220,6 +220,17 @@ describe('generateInSceneVoicedLine', () => {
     expect(transcript[1].content).toContain('evangeline speaks')
   })
 
+  it('reads a regenerated reply as its newest version', async () => {
+    messages = [
+      msg({ role: 'USER', content: 'bertie speaks', participantId: 'seat-bertie', swipeGroupId: 'g', swipeIndex: 0 }),
+      msg({ role: 'USER', content: 'bertie thinks better of it', participantId: 'seat-bertie', swipeGroupId: 'g', swipeIndex: 1 }),
+    ]
+    await run()
+    const transcript = sentMessages().slice(1, -1)
+    expect(transcript).toHaveLength(1)
+    expect(transcript[0].content).toContain('bertie thinks better of it')
+  })
+
   it(`shows at most ${IN_SCENE_REWRITE_WINDOW} played messages`, async () => {
     messages = Array.from({ length: IN_SCENE_REWRITE_WINDOW + 6 }, (_, i) =>
       msg({ role: 'USER', content: `line ${i}`, participantId: 'seat-bertie' }),

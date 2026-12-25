@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
+import { QueryClient } from '@tanstack/angular-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import earlGrey from '../../../../../themes/bundled/earl-grey/tokens.json';
@@ -324,6 +325,15 @@ describe('editing a draft', () => {
     expect(named<HTMLInputElement>('input', 'Name').value).toBe('Other');
   });
 
+  it('keeps an open draft when it cannot be refreshed', async () => {
+    const view = await atelier('my-theme');
+    const name = named<HTMLInputElement>('input', 'Name');
+    first = ({ url }) => (url === `${BASE}/my-theme` ? { status: 503, json: { error: 'Starting' } } : undefined);
+    await TestBed.inject(QueryClient).invalidateQueries({ queryKey: queryKeys.themeDrafts.detail('my-theme') });
+    await view.settled();
+    expect(named<HTMLInputElement>('input', 'Name')).toBe(name);
+  });
+
   it('says a draft that is gone could not be found, and one it cannot read is not for editing', async () => {
     first = ({ url }) => (url === `${BASE}/lost` ? { status: 404, json: {} } : undefined);
     const lost = await atelier('lost');
@@ -513,6 +523,129 @@ describe('primitives', () => {
     await view.settled();
     expect(words(view.element)).toContain('This theme defines none yet.');
     expect(named<HTMLInputElement>('input', 'Card, light value').value).toBe('#112233');
+  });
+});
+
+describe('a save that fails', () => {
+  const refusing: Answer = ({ method }) => (method === 'PUT' ? { status: 500, json: { error: 'The ink ran dry' } } : undefined);
+  const status = (view: Atelier) => words(view.element.querySelector('qt-draft-header [aria-live]'));
+  const card = () => named<HTMLInputElement>('input', 'Card, light value');
+  const installs = () => asked.filter((request) => request.url.endsWith('?action=install'));
+
+  /** One colour changed, and its save refused. */
+  async function refused(): Promise<Atelier> {
+    const view = await atelier('my-theme');
+    first = refusing;
+    await commit(view, 'Card, light value', '#aa3344');
+    await vi.waitFor(() => expect(view.toast.error.mock.lastCall?.[0]).toBe('The ink ran dry'), { timeout: 3000 });
+    await view.settled();
+    return view;
+  }
+
+  it('is said in the header, keeps the edit, and Retry sends it', async () => {
+    const view = await refused();
+    expect(status(view)).not.toContain('All changes saved');
+    expect(status(view)).toContain('Could not save');
+    expect(card().value).toBe('#aa3344');
+    first = () => undefined;
+    view.button('Retry').click();
+    await vi.waitFor(() => expect(JSON.stringify(current.tokens)).toContain('#aa3344'));
+    await view.settled();
+    expect(status(view)).toBe('All changes saved');
+    expect(hasNamed('button', 'Retry')).toBe(false);
+  });
+
+  it('is tried again by itself', async () => {
+    const view = await atelier('my-theme');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      first = refusing;
+      const field = card();
+      type(field, '#aa3344');
+      pressKey('Enter', field);
+      view.fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(800);
+      expect(puts()).toHaveLength(1);
+      first = () => undefined;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(puts()).toHaveLength(2);
+      expect(JSON.stringify(current.tokens)).toContain('#aa3344');
+      expect(view.toast.error).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('holds Install and Export back until the edit is saved', async () => {
+    const view = await refused();
+    for (const name of ['Install', 'Export draft', 'Export theme']) {
+      view.button(name).click();
+      await view.settled();
+    }
+    expect(installs()).toHaveLength(0);
+    expect(asked.some((request) => request.url.includes('action=export'))).toBe(false);
+    expect(view.toast.success).not.toHaveBeenCalled();
+    first = ({ url }) => (url.endsWith('?action=install') ? { status: 422, json: { error: 'No' } } : undefined);
+    view.button('Install').click();
+    await vi.waitFor(() => expect(installs()).toHaveLength(1));
+    expect(JSON.stringify(current.tokens)).toContain('#aa3344');
+    expect(asked.indexOf(installs()[0])).toBeGreaterThan(asked.indexOf(puts().at(-1)!));
+  });
+
+  it('is asked about before the draft is left', async () => {
+    const view = await refused();
+    view.button('All drafts').click();
+    await vi.waitFor(() => expect(document.querySelector('[role="alertdialog"]')).not.toBeNull());
+    expect(hasNamed('ul', 'Theme drafts')).toBe(false);
+    named('button', 'Stay').click();
+    await view.settled();
+    expect(card().value).toBe('#aa3344');
+    view.button('All drafts').click();
+    await vi.waitFor(() => expect(document.querySelector('[role="alertdialog"]')).not.toBeNull());
+    named('button', 'Discard changes').click();
+    await vi.waitFor(() => {
+      view.fixture.detectChanges();
+      expect(hasNamed('ul', 'Theme drafts')).toBe(true);
+    });
+  });
+
+  it('does not overwrite what was written elsewhere in the meantime', async () => {
+    const view = await refused();
+    current = { ...current, revision: 'outside-1' };
+    first = ({ method, body }) => (method === 'PUT' && body['revision'] !== 'outside-1' ? { status: 409, json: { error: 'stale' } } : undefined);
+    await view.client.invalidateQueries({ queryKey: queryKeys.themeDrafts.all });
+    await view.settled();
+    view.button('Retry').click();
+    await vi.waitFor(() => expect(view.toast.warning).toHaveBeenCalledWith(expect.stringMatching(CHANGED)));
+    expect(JSON.stringify(current.tokens)).not.toContain('#aa3344');
+  });
+
+  it('is not sent once the edit has been undone', async () => {
+    const view = await refused();
+    first = () => undefined;
+    const before = puts().length;
+    view.button('Undo').click();
+    await view.settled();
+    expect(status(view)).toBe('All changes saved');
+    expect(puts()).toHaveLength(before);
+  });
+
+  it('sends again only the part that failed', async () => {
+    const view = await atelier('my-theme');
+    first = (request) =>
+      request.url.endsWith('set-manifest') ? { json: { draft: (current = { ...current, manifest: { ...current.manifest, name: 'Another' }, manifestRevision: 'mrev-2' }) } } : refusing(request);
+    const name = named<HTMLInputElement>('input', 'Name');
+    type(name, 'Another');
+    await view.settled();
+    name.dispatchEvent(new Event('blur'));
+    await commit(view, 'Card, light value', '#aa3344');
+    await vi.waitFor(() => expect(view.toast.error).toHaveBeenCalled(), { timeout: 3000 });
+    await view.settled();
+    first = () => undefined;
+    view.button('Retry').click();
+    await vi.waitFor(() => expect(JSON.stringify(current.tokens)).toContain('#aa3344'));
+    expect(asked.filter((request) => request.url.endsWith('set-manifest'))).toHaveLength(1);
+    expect(view.toast.warning).not.toHaveBeenCalled();
   });
 });
 

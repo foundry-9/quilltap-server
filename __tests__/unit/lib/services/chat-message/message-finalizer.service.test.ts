@@ -50,6 +50,7 @@ jest.mock('@/lib/services/chat-message/tool-execution.service', () => ({
 
 jest.mock('@/lib/services/chat-message/streaming.service', () => ({
   encodeDoneEvent: jest.fn((_encoder: TextEncoder, payload: unknown) => payload),
+  safeEnqueue: jest.fn((controller: { enqueue: (data: unknown) => void }, data: unknown) => controller.enqueue(data)),
 }))
 
 jest.mock('@/lib/services/chat-message/memory-trigger.service', () => ({
@@ -79,6 +80,7 @@ jest.mock('@/lib/tools/handlers/rng-handler', () => ({
 jest.mock('@/lib/chat/turn-manager', () => ({
   calculateTurnStateFromHistory: jest.fn().mockReturnValue({
     lastSpeakerId: 'participant-1',
+    queue: [],
     turnsSinceUser: 1,
     participantTurnCounts: new Map(),
   }),
@@ -91,6 +93,7 @@ jest.mock('@/lib/chat/turn-manager', () => ({
   // the reported next speaker, so it stands in as "no characters resolved".
   loadRoomCharacters: jest.fn().mockResolvedValue(new Map()),
   isAllLLMChat: jest.fn().mockReturnValue(false),
+  isUserDrivenSeat: jest.requireActual('@/lib/chat/turn-manager/utils').isUserDrivenSeat,
   loneCharacterHasAnswered: jest.requireActual('@/lib/chat/turn-manager/utils').loneCharacterHasAnswered,
   isUsersTurn: jest.fn(
     (result: { nextSpeakerId: string | null; reason?: string }) =>
@@ -235,7 +238,7 @@ describe('message-finalizer.service', () => {
         routeVia: 'primary',
       },
       compression: {
-        existingMessages: [],
+        seatConversation: { messages: [{ role: 'user', content: 'What the seat heard' }], scope: '1:all' },
         content: 'Hello there',
         builtContext: { originalSystemPrompt: 'System prompt', informRowIds: [] } as any,
         compressionEnabled: true,
@@ -268,7 +271,10 @@ describe('message-finalizer.service', () => {
     }))
     expect(result.sceneTrackingContext).toBeDefined()
     // Usage is accounted per provider call in logLLMCall, not by the finalizer.
-    expect(compressionCache.triggerAsyncCompression).toHaveBeenCalled()
+    // The pass is given the seat's own conversation, and what it was read under.
+    const compressed = jest.mocked(compressionCache.triggerAsyncCompression).mock.calls[0][0]
+    expect(compressed.messages[0]).toEqual({ role: 'user', content: 'What the seat heard' })
+    expect(compressed.scope).toBe('1:all')
     expect(streaming.encodeDoneEvent).toHaveBeenCalled()
     expect(controller.enqueue).toHaveBeenCalledWith(expect.objectContaining({
       messageId: 'assistant-2',
@@ -333,7 +339,7 @@ describe('message-finalizer.service', () => {
         routeVia: 'primary',
       },
       compression: {
-        existingMessages: [],
+        seatConversation: { messages: [], scope: '1:all' },
         content: 'hello',
         builtContext: { originalSystemPrompt: 'System prompt', informRowIds: [] } as any,
         compressionEnabled: false,
@@ -415,7 +421,7 @@ describe('message-finalizer.service', () => {
         routeVia: 'primary',
       },
       compression: {
-        existingMessages: [],
+        seatConversation: { messages: [], scope: '1:all' },
         content: 'hello',
         builtContext: { originalSystemPrompt: 'System prompt', informRowIds: [] } as any,
         compressionEnabled: false,
@@ -500,7 +506,7 @@ describe('message-finalizer.service', () => {
         routeVia: 'primary',
       },
       compression: {
-        existingMessages: [],
+        seatConversation: { messages: [], scope: '1:all' },
         content: 'hello',
         builtContext: { originalSystemPrompt: 'System prompt', informRowIds: [] } as any,
         compressionEnabled: false,
@@ -588,7 +594,7 @@ describe('message-finalizer.service', () => {
         routeVia: 'primary',
       },
       compression: {
-        existingMessages: [],
+        seatConversation: { messages: [], scope: '1:all' },
         content: 'hello',
         builtContext: { originalSystemPrompt: 'System prompt', informRowIds: [] } as any,
         compressionEnabled: false,
@@ -664,9 +670,7 @@ describe('message-finalizer.service', () => {
         routeVia: 'primary',
       },
       compression: {
-        existingMessages: [
-          { type: 'message', role: 'ASSISTANT', content: 'Hi', participantId: 'participant-2' },
-        ] as any,
+        seatConversation: { messages: [{ role: 'assistant', content: 'Hi', participantId: 'participant-2' }], scope: '1:all' },
         content: 'hello',
         builtContext: { originalSystemPrompt: 'System prompt', informRowIds: [] } as any,
         compressionEnabled: false,
@@ -754,7 +758,7 @@ const finalizeWith = (streamingOverrides: Record<string, unknown>, repos: Return
       ...streamingOverrides,
     } as any,
     compression: {
-      existingMessages: [],
+      seatConversation: { messages: [], scope: '1:all' },
       content: 'Hello there',
       builtContext: { originalSystemPrompt: 'System prompt', informRowIds: [] } as any,
       compressionEnabled: false,
@@ -920,7 +924,7 @@ describe('message-finalizer.service — inform consumption', () => {
         routeVia: 'primary',
       } as any,
       compression: {
-        existingMessages: [],
+        seatConversation: { messages: [], scope: '1:all' },
         content: 'Hello there',
         builtContext: { originalSystemPrompt: 'System prompt', informRowIds, mailAlertsOwed } as any,
         compressionEnabled: false,

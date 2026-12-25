@@ -13,8 +13,8 @@ export interface ProposalTarget {
   toast: ToastService;
   /** Turns the preview on, so a tried proposal is seen. */
   resumePreview: () => void;
-  /** Sends everything unsaved: she judged the saved draft. */
-  flushAll: () => Promise<void>;
+  /** Saves everything unsaved, for she judged the saved draft; false, and said, when it could not. */
+  saveFirst: () => Promise<boolean>;
   /** The stylesheet as edited, or null when the draft has none. */
   css: () => string | null;
   /** Attaches a stylesheet to a draft that has none; false when it could not. */
@@ -40,7 +40,7 @@ export class ProposalActions {
   }
 
   async try(chatId: string, proposal: ProposalView): Promise<void> {
-    await this.target.flushAll();
+    if (!(await this.target.saveFirst())) return;
     try {
       this.triedState.set(await tryProposal(chatId, proposal.id));
       this.target.resumePreview();
@@ -52,7 +52,7 @@ export class ProposalActions {
   /** Apply a proposal through the editor; resolves once it is applied (or refused). */
   async keep(chatId: string, proposal: ProposalView): Promise<void> {
     const { editing, toast } = this.target;
-    await this.target.flushAll();
+    if (!(await this.target.saveFirst())) return;
     let operations: KeptProposal['operations'];
     try {
       operations = (await keepProposal(chatId, proposal.id)).operations;

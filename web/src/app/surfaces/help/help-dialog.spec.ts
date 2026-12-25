@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
+import { RealtimeService } from '../../data/realtime.service';
 import { clearBody } from '../../testing/dom';
 import { HelpDialog } from './help-dialog';
 import { HelpState } from './help-state';
@@ -185,6 +186,37 @@ describe('the Help dialog', () => {
     // The conversation is still being read for a moment after it is on show.
     await seen(() => expect(box().disabled).toBe(false));
     expect(document.querySelector('.qt-help-nav-button')).toBeNull();
+  });
+
+  it('shows a reply being written when a conversation is opened mid-run, and the reply when it ends', async () => {
+    const hints: Array<() => void> = [];
+    vi.spyOn(RealtimeService.prototype, 'onTopic').mockImplementation((topic, onChange) => {
+      if (topic === 'chatRuns') hints.push(onChange);
+    });
+    const question = { id: 'm-1', role: 'USER', content: 'Where are the keys?' };
+    const { help, table } = await openDialog({ [READ]: { messages: [question], runOpen: true } });
+    help.currentChatId.set('chat-1');
+    await seen(() => buttonNamed('Stop'));
+    expect(box().disabled).toBe(true);
+    expect(words('.qt-help-msg-assistant')).toEqual(['Thinking...']);
+    table[READ] = { messages: [question, { id: 'm-2', role: 'ASSISTANT', content: 'In Settings.', participantId: 'p-1' }], runOpen: false };
+    for (const hint of hints) hint();
+    await seen(() => expect(words('.qt-help-msg-assistant')[0]).toContain('In Settings.'));
+    buttonNamed('Send');
+    await seen(() => expect(box().disabled).toBe(false));
+  });
+
+  it('stops a reply it found being written, through the server', async () => {
+    const STOP = 'POST /api/v1/help-chats/chat-1?action=stop-turn';
+    const { help, table, to } = await openDialog({ [READ]: { messages: [], runOpen: true } });
+    table[STOP] = () => {
+      table[READ] = { messages: [], runOpen: false };
+      return { stopped: 1, settled: true };
+    };
+    help.currentChatId.set('chat-1');
+    (await seen(() => buttonNamed('Stop'))).click();
+    await seen(() => buttonNamed('Send'));
+    expect(to(STOP)).toHaveLength(1);
   });
 
   it('leaves the caret with somebody typing elsewhere when a reply ends', async () => {

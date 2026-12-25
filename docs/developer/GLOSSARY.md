@@ -28,7 +28,7 @@ The house names for Quilltap's features, with their routes, settings links and c
 | **Disguises** | a face a character can wear in one chat — per-tier `Disguises/` Markdown files (another person's outward facts); put on, changed and taken off by the operator from the Salon's mask button or at arrival; recorded in the chat's ledger (`chat_disguise_timeline`); closed to every character; code in `lib/disguises/`, the outward door in `lib/characters/outward/` |
 | **The Almanack** | the system report (formerly "capabilities report") — `/settings?section=capabilities-report`; code in `lib/tools/almanack/`. API actions stay `capabilities-report-*` |
 
-Old UI routes (`/foundry/*`, `/chats`, `/characters`, `/projects`) redirect to their current equivalents.
+Old UI routes that the app or the desktop shell still produce (`/foundry/*`, `/salon/:id`, `/aurora/:id` and the rest of `OLD_ROUTE_PATHS`, `web/src/app/workspace/old-route-paths.ts`) redirect to their workspace tab. Any other address opens Home, which since 5.0 includes `/chats`, `/characters` and `/projects`.
 
 ## Labels on the rail, tabs and page headings
 

@@ -15,7 +15,6 @@ import {
   readDocumentContentForChat,
   renameDocumentForChat,
   requestDocumentWrite,
-  resolveDocumentExistsForChat,
   toActiveDocument,
 } from '@/lib/ui/document-mode/chat-document-api'
 
@@ -63,7 +62,6 @@ describe('document actions', () => {
 
   it.each([
     ['read-document', () => readDocumentContentForChat('c-1', target), target],
-    ['resolve-document', () => resolveDocumentExistsForChat('c-1', target), target],
     ['open-document', () => openDocumentForChat('c-1', { scope: 'general', mode: 'split', targetFolder: 'Drafts' }), { scope: 'general', mode: 'split', targetFolder: 'Drafts' }],
     ['close-document', () => closeDocumentForChat('c-1', 'd-1'), { chatDocumentId: 'd-1' }],
     ['rename-document', () => renameDocumentForChat('c-1', 'The Log', 'd-1'), { newTitle: 'The Log', chatDocumentId: 'd-1' }],

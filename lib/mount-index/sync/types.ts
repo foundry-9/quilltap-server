@@ -12,6 +12,7 @@
 
 import { z } from 'zod';
 import type { DocMountFile } from '@/lib/schemas/mount-index.types';
+import { carriesCaption } from '@/lib/mount-index/text-file-types';
 
 /** Local alias so this module stays free of the repository layer. */
 type FileType = DocMountFile['fileType'];
@@ -189,9 +190,7 @@ export const DISK_TEMP_SUFFIX = '.quilltap-tmp';
  */
 export const MTIME_TOLERANCE_MS = 1000;
 
-/** Only these carry a description, and so only these get a sidecar. */
-export const SIDECAR_FILE_TYPES: readonly FileType[] = ['blob', 'pdf', 'docx'];
-
-export function hasSidecar(fileType: FileType | undefined): boolean {
-  return fileType !== undefined && SIDECAR_FILE_TYPES.includes(fileType);
+/** Only a file that may carry a caption (`carriesCaption`) gets a sidecar. */
+export function hasSidecar(entry: { relativePath: string; fileType?: FileType }): boolean {
+  return carriesCaption({ relativePath: entry.relativePath, fileType: entry.fileType });
 }

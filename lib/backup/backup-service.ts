@@ -70,22 +70,51 @@ function encodeEmbedding(
   return null;
 }
 
+/** What a table holds, as a warning names it. */
+const TABLE_CONTENTS: Record<string, string> = {
+  instance_settings: 'the instance-wide settings',
+  doc_mount_points: 'the list of document stores',
+  doc_mount_folders: 'the folders of the document stores',
+  doc_mount_files: 'the list of stored files',
+  doc_mount_file_links: 'the places of the stored files',
+  doc_mount_documents: 'the text of the stored documents',
+  doc_mount_blobs: 'the stored pictures, PDFs and other files',
+  doc_mount_chunks: 'the search data of the document stores',
+};
+
 /**
- * Dump every row of a mount-index-database table. Returns [] when the
- * database is unavailable or the table is missing — backups remain useful
- * even on instances that never provisioned a document store.
+ * Turn a failed read into what the backup says of it. A table that was never
+ * made holds nothing (an instance without a document store); any other failure
+ * leaves the backup short, and `warnings` says so: the manifest carries it, and
+ * so does the answer to whoever asked for the backup.
  */
-function dumpMountIndexTable<T = Record<string, unknown>>(table: string): T[] {
-  if (isMountIndexDegraded()) return [];
+function noteUnreadTable(table: string, error: unknown, warnings: string[]): void {
+  const message = getErrorMessage(error);
+  if (/no such table/i.test(message)) {
+    moduleLogger.debug('Table not provisioned; nothing to back up from it', { table });
+    return;
+  }
+  moduleLogger.error('Could not read a table for the backup', { table, error: message });
+  const contents = TABLE_CONTENTS[table] ?? `the table "${table}"`;
+  warnings.push(
+    `Not in this backup, because it could not be read: ${contents}. Restoring the backup in replace mode would remove that for good`,
+  );
+}
+
+/**
+ * Dump every row of a mount-index-database table. Returns [] when the table
+ * was never made: backups remain useful even on instances that never
+ * provisioned a document store. A table that could not be read is [] too, and
+ * a line in `warnings`.
+ */
+function dumpMountIndexTable<T = Record<string, unknown>>(table: string, warnings: string[]): T[] {
+  if (isMountIndexDegraded()) return []; // said once, by collectUserData
   const db = getRawMountIndexDatabase();
   if (!db) return [];
   try {
     return db.prepare(`SELECT * FROM "${table}"`).all() as T[];
   } catch (error) {
-    moduleLogger.debug('Mount-index table missing or unreadable; skipping', {
-      table,
-      error: getErrorMessage(error),
-    });
+    noteUnreadTable(table, error, warnings);
     return [];
   }
 }
@@ -95,41 +124,40 @@ function dumpMountIndexTable<T = Record<string, unknown>>(table: string): T[] {
  * Returns [] if the table is missing (very old databases pre-dating the
  * instance_settings provisioning migration).
  */
-function dumpInstanceSettings(): InstanceSettingRow[] {
+function dumpInstanceSettings(warnings: string[]): InstanceSettingRow[] {
   try {
     return dumpInstanceSettingRowsSync() ?? [];
   } catch (error) {
-    moduleLogger.debug('instance_settings table missing or unreadable; skipping', {
-      error: getErrorMessage(error),
-    });
+    noteUnreadTable('instance_settings', error, warnings);
     return [];
   }
 }
 
 /**
- * Pull every doc-mount blob row from the mount-index database with its
- * raw bytes. Returned as a stream of {metadata, data} so the caller can
- * write each blob to disk and move on without holding everything in
- * memory at once.
+ * Every doc-mount blob row without its bytes. The bytes are read one blob at a
+ * time while they are staged ({@link readDocMountBlobBytes}).
  */
-function* streamDocMountBlobsWithData(): Generator<{ meta: DocMountBlobMetadata; data: Buffer }> {
-  if (isMountIndexDegraded()) return;
+function listDocMountBlobs(warnings: string[]): DocMountBlobMetadata[] {
+  if (isMountIndexDegraded()) return [];
   const db = getRawMountIndexDatabase();
-  if (!db) return;
-  let rows: Array<Record<string, unknown>>;
+  if (!db) return [];
   try {
-    rows = db.prepare(
-      `SELECT id, fileId, sha256, sizeBytes, storedMimeType, data, createdAt, updatedAt FROM "doc_mount_blobs"`
-    ).all() as Array<Record<string, unknown>>;
-  } catch {
-    return;
+    return db.prepare(
+      `SELECT id, fileId, sha256, sizeBytes, storedMimeType, createdAt, updatedAt FROM "doc_mount_blobs"`
+    ).all() as DocMountBlobMetadata[];
+  } catch (error) {
+    noteUnreadTable('doc_mount_blobs', error, warnings);
+    return [];
   }
-  for (const row of rows) {
-    const { data, ...rest } = row;
-    const meta = rest as unknown as DocMountBlobMetadata;
-    const bytes = data instanceof Buffer ? data : Buffer.from(data as Uint8Array);
-    yield { meta, data: bytes };
-  }
+}
+
+/** One blob's bytes, or null when the row has gone since it was listed. Throws when it cannot be read. */
+function readDocMountBlobBytes(id: string): Buffer | null {
+  const db = getRawMountIndexDatabase();
+  if (!db) throw new Error('Mount index database not initialized');
+  const row = db.prepare(`SELECT data FROM "doc_mount_blobs" WHERE id = ?`).get(id) as { data: Buffer | Uint8Array } | undefined;
+  if (!row) return null;
+  return row.data instanceof Buffer ? row.data : Buffer.from(row.data);
 }
 
 /**
@@ -341,29 +369,32 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
   const logEntries = await globalRepos.logEntries.findAllEntries();
   moduleLogger.debug('Collected Log entries for backup', { rowCount: logEntries.length });
 
+  if (isMountIndexDegraded()) {
+    warnings.push('The document stores could not be opened, so no store, document or stored picture is in this backup; restoring it in replace mode would remove them for good');
+  }
   // Scriptorium / document store tables live in a separate mount-index
   // database. We dump them with raw SELECTs because most repositories don't
   // expose a "give me everything" helper, and bulk export wants the latter.
-  const docMountPoints = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountPoint>('doc_mount_points');
-  const docMountFolders = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountFolder>('doc_mount_folders');
-  const docMountFiles = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountFile>('doc_mount_files');
-  const docMountFileLinks = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountFileLink>('doc_mount_file_links');
-  const docMountDocuments = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountDocument>('doc_mount_documents');
-  const projectDocMountLinks = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').ProjectDocMountLink>('project_doc_mount_links');
+  const docMountPoints = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountPoint>('doc_mount_points', warnings);
+  const docMountFolders = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountFolder>('doc_mount_folders', warnings);
+  const docMountFiles = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountFile>('doc_mount_files', warnings);
+  const docMountFileLinks = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountFileLink>('doc_mount_file_links', warnings);
+  const docMountDocuments = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountDocument>('doc_mount_documents', warnings);
+  const projectDocMountLinks = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').ProjectDocMountLink>('project_doc_mount_links', warnings);
   // Group join tables live alongside the project link table in the mount-index
   // DB. group_doc_mount_links holds a group's *additional* linked stores (the
   // official store is recorded on the group row as officialMountPointId);
   // group_character_members is the group↔character membership.
-  const groupDocMountLinks = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').GroupDocMountLink>('group_doc_mount_links');
-  const groupCharacterMembers = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').GroupCharacterMember>('group_character_members');
+  const groupDocMountLinks = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').GroupDocMountLink>('group_doc_mount_links', warnings);
+  const groupCharacterMembers = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').GroupCharacterMember>('group_character_members', warnings);
   // Retired files.id → link (refactor 4.17 Phase 4). Permanent, so it travels
   // with the store's links; restore puts it back as it was.
-  const docMountLinkAliases = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountLinkAlias>('doc_mount_link_aliases');
+  const docMountLinkAliases = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountLinkAlias>('doc_mount_link_aliases', warnings);
   // What a files row knew, beside its link (refactor 4.17 Phase 7): meta and
   // subjects travel with the links; restore puts them back as they were.
   // `tags` stays the JSON text SQLite holds; the reader parses it.
-  const docMountLinkMeta = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountLinkMeta>('doc_mount_link_meta');
-  const docMountLinkSubjects = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountLinkSubject>('doc_mount_link_subjects');
+  const docMountLinkMeta = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountLinkMeta>('doc_mount_link_meta', warnings);
+  const docMountLinkSubjects = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountLinkSubject>('doc_mount_link_subjects', warnings);
   // Chunk embeddings are BLOBs in SQLite; the raw rows come back with Buffer
   // values for the embedding column. Normalise into number[] so JSON can hold
   // them without base64 plumbing.
@@ -378,7 +409,7 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
     embedding: Buffer | null;
     createdAt: string;
     updatedAt: string;
-  }>('doc_mount_chunks');
+  }>('doc_mount_chunks', warnings);
   const docMountChunks: SerializedDocMountChunk[] = docMountChunkRows.map((row) => ({
     id: row.id,
     linkId: row.linkId,
@@ -394,17 +425,14 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
 
   // Blob metadata is collected here; the bytes are staged to disk below in
   // createBackup() so we don't carry every PDF/image in memory.
-  const docMountBlobs: DocMountBlobMetadata[] = [];
-  for (const { meta } of streamDocMountBlobsWithData()) {
-    docMountBlobs.push(meta);
-  }
+  const docMountBlobs = listDocMountBlobs(warnings);
 
   // Snapshot instance_settings: the instance-wide preferences (folded from
   // the chat_settings row in 4.17, so no chat-settings.json is written), the
   // settings, and the mount-point routing keys (Lantern backgrounds, Quilltap
   // Uploads, General) without which the restored instance would re-provision
   // new mount points and break every reference held by chats/projects.
-  const instanceSettings = dumpInstanceSettings();
+  const instanceSettings = dumpInstanceSettings(warnings);
 
   // Strip encrypted API key data from connection profiles for security
   // API keys are encrypted with user-specific keys and can't be restored to another account
@@ -702,7 +730,12 @@ export async function createBackup(
   const { data: collected, warnings: readWarnings } = await collectUserData();
   const data = options?.compact ? compactBackupData(collected) : collected;
   const manifest = createManifest(userId, data, { ...options, warnings: readWarnings });
-  for (const warning of readWarnings) moduleLogger.warn('Backup carries a row without its store', { userId, warning });
+  /** What turns out, while staging, not to be in the archive: the manifest is written last. */
+  const addWarning = (warning: string) => {
+    moduleLogger.warn('The backup is not whole', { userId, warning });
+    manifest.warnings = [...(manifest.warnings ?? []), warning];
+  };
+  for (const warning of readWarnings) moduleLogger.warn('The backup is not whole', { userId, warning });
   if (options?.compact) {
     moduleLogger.debug('Compact backup — embeddings and derived tables omitted', {
       userId,
@@ -833,6 +866,10 @@ export async function createBackup(
       }
     }
 
+    const bundlesLeftOut = (data.archiveBundles?.length ?? 0) - archiveBundlesStaged;
+    if (bundlesLeftOut > 0) {
+      addWarning(`${bundlesLeftOut} archived character bundle${bundlesLeftOut === 1 ? '' : 's'} could not be read and ${bundlesLeftOut === 1 ? 'is' : 'are'} not in this backup`);
+    }
     moduleLogger.debug('Staged archive bundles', { archiveBundlesStaged, totalBundles: data.archiveBundles?.length ?? 0 });
 
     // Stage the files of store-less projects' legacy directories at their own
@@ -860,6 +897,10 @@ export async function createBackup(
       legacyProjectFilesStaged.map(({ projectId, relativePath, size }) => ({ projectId, relativePath, size })),
     );
     manifest.counts.legacyProjectFiles = legacyProjectFilesStaged.length;
+    const legacyLeftOut = (data.legacyProjectFiles?.length ?? 0) - legacyProjectFilesStaged.length;
+    if (legacyLeftOut > 0) {
+      addWarning(`${legacyLeftOut} file${legacyLeftOut === 1 ? '' : 's'} in a project's own folder could not be read and ${legacyLeftOut === 1 ? 'is' : 'are'} not in this backup`);
+    }
     moduleLogger.debug('Staged legacy project files', {
       staged: legacyProjectFilesStaged.length,
       listed: data.legacyProjectFiles?.length ?? 0,
@@ -869,26 +910,43 @@ export async function createBackup(
     // doc-mount-blobs.json metadata above is the index; the bytes are paired
     // with each metadata row at restore time by blob id. Streaming the rows
     // means we never hold more than one blob in memory.
+    const listedBlobs = data.docMountBlobs ?? [];
     let blobsStaged = 0;
-    if ((data.docMountBlobs?.length ?? 0) > 0) {
+    if (listedBlobs.length > 0) {
       const blobsDir = path.join(stagingDir, 'mount-blobs');
       await fs.promises.mkdir(blobsDir, { recursive: true });
-      for (const { meta, data: bytes } of streamDocMountBlobsWithData()) {
+      let unread = 0;
+      let gone = 0;
+      for (const meta of listedBlobs) {
+        let bytes: Buffer | null;
         try {
-          await fs.promises.writeFile(path.join(blobsDir, meta.id), bytes);
-          blobsStaged++;
+          bytes = readDocMountBlobBytes(meta.id);
         } catch (error) {
-          moduleLogger.warn('Failed to stage doc-mount blob bytes, skipping', {
+          moduleLogger.error('Could not read a stored file for the backup', {
             blobId: meta.id,
             sizeBytes: meta.sizeBytes,
             error: getErrorMessage(error),
           });
+          unread++;
+          continue;
         }
+        if (!bytes) {
+          moduleLogger.debug('A stored file was deleted while the backup was being made', { blobId: meta.id });
+          gone++;
+          continue;
+        }
+        // A file that cannot be written (a full disk) fails the backup.
+        await fs.promises.writeFile(path.join(blobsDir, meta.id), bytes);
+        blobsStaged++;
       }
-      moduleLogger.debug('Staged doc-mount blob bytes', {
-        blobsStaged,
-        totalBlobs: data.docMountBlobs?.length ?? 0,
-      });
+      if (unread > 0) {
+        addWarning(`${unread} stored picture${unread === 1 ? '' : 's'} or other file${unread === 1 ? '' : 's'} could not be read and ${unread === 1 ? 'is' : 'are'} not in this backup; restoring it in replace mode would remove ${unread === 1 ? 'it' : 'them'} for good`);
+      }
+      if (gone > 0) {
+        addWarning(`${gone} stored file${gone === 1 ? ' was' : 's were'} deleted while the backup was being made and ${gone === 1 ? 'is' : 'are'} not in it`);
+      }
+      manifest.counts.docMountBlobs = blobsStaged;
+      moduleLogger.debug('Staged doc-mount blob bytes', { blobsStaged, totalBlobs: listedBlobs.length });
     }
 
     // Copy npm-installed plugins

@@ -58,7 +58,7 @@ export type { AvatarStackEntity, AvatarStackSize } from '@/lib/ui/avatar';
       >
         @for (entity of displayEntities(); track entity.id; let index = $index) {
           <div
-            class="overflow-hidden qt-bg-muted flex items-center justify-center flex-shrink-0 border-2 border-card"
+            class="overflow-hidden qt-bg-muted flex items-center justify-center flex-shrink-0 border-2 qt-border-card"
             [class.rounded-full]="style() === 'CIRCULAR'"
             [style.width.px]="stackWidth()"
             [style.height.px]="singleHeight()"

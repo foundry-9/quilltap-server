@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { DEFAULT_SUBSYSTEM_DEFINITIONS } from '@/lib/foundry/subsystem-defaults';
 import type { Group } from '@/lib/groups/group-page';
+import { queryKeys } from '@/lib/query/keys';
 
 import '../../editor/spec-harness';
 import { clearBody, settle } from '../../testing/dom';
@@ -98,6 +99,18 @@ describe('qt-aurora-view', () => {
   it('says why the list cannot be read', async () => {
     const { element } = await show({ routes: { [LIST]: jsonResponse({ error: 'boom' }, 500) } });
     expect(text(element)).toMatch(/^Error: /);
+  });
+
+  it('keeps the list, and an open dialog, when it cannot be refreshed', async () => {
+    let down = false;
+    const bed = await show({ routes: { [LIST]: () => (down ? jsonResponse({ error: 'Starting' }, 503) : { characters: [ADA] }) } });
+    button('Create Group').click();
+    await bed.until(() => expect(dialog()).not.toBeNull());
+    const open = dialog();
+    down = true;
+    await bed.client.invalidateQueries({ queryKey: queryKeys.characters.lists });
+    await bed.until(() => expect(bed.toasts().join()).toContain('The list of characters could not be refreshed'));
+    expect(dialog()).toBe(open);
   });
 
   it('turns a switch in place, without reading the list again', async () => {

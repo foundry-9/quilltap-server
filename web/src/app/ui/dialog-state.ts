@@ -1,4 +1,4 @@
-import { effect, ElementRef, signal, untracked, type WritableSignal } from '@angular/core';
+import { effect, signal, untracked, type WritableSignal } from '@angular/core';
 
 /** Options for `dialogState`. */
 export interface DialogStateOptions<TState> {
@@ -80,38 +80,4 @@ export function dialogState<TState>(options: DialogStateOptions<TState>): Dialog
   };
 
   return { state, reset, setField, setFields, clearError };
-}
-
-/** Options for `dialogStateWithFileInput`. */
-export interface DialogStateWithFileInputOptions<TState> extends DialogStateOptions<TState> {
-  /** The dialog's file input (a `viewChild` signal, usually); cleared on every reset. */
-  fileInput: () => ElementRef<HTMLInputElement> | HTMLInputElement | null | undefined;
-}
-
-/**
- * `dialogState` for an import dialog: every reset also clears the file input,
- * so the same file can be chosen again.
- *
- * @example
- * private readonly fileInput = viewChild<ElementRef<HTMLInputElement>>('file');
- * protected readonly dialog = dialogStateWithFileInput({
- *   isOpen: this.open,
- *   initialState: { step: 'file', selectedFile: null as File | null },
- *   fileInput: this.fileInput,
- * });
- * // template: <input #file type="file" aria-label="Choose a file" />
- */
-export function dialogStateWithFileInput<TState>(
-  options: DialogStateWithFileInputOptions<TState>,
-): DialogState<TState> {
-  const { fileInput, onReset } = options;
-  return dialogState({
-    ...options,
-    onReset: () => {
-      const found = untracked(fileInput);
-      const element = found instanceof ElementRef ? found.nativeElement : found;
-      if (element) element.value = '';
-      onReset?.();
-    },
-  });
 }

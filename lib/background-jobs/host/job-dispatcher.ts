@@ -71,7 +71,10 @@ interface DispatcherState {
   running: boolean;
   /** Last-read value of the `maxConcurrentJobs` instance setting. */
   maxInFlight: number;
-  /** The start-up lane re-ranking pass; claims wait for it to settle. */
+  /**
+   * What start-up does to the queue before anything is claimed: the orphan
+   * reset, then the lane re-ranking pass. Claims wait for it to settle.
+   */
   laneNormalization?: Promise<void> | null;
   /**
    * Stores whose cached chunks were dropped while a partition transaction is
@@ -174,10 +177,13 @@ export function startDispatcher(): void {
   // can legitimately be mid-flight before this process claimed anything. A
   // later start (after a crash or a deliberate stop) must not: the jobs the
   // old child was running are handed back by `abandonInFlightJobs`, and a
-  // blanket reset racing that would kill them instead of retrying them.
+  // blanket reset racing that would count their attempt as failed twice.
+  // pumpClaim waits for it, so it never takes a job claimed by this process
+  // for an orphan and has it run twice.
+  let orphansReset: Promise<void> = Promise.resolve();
   if (!state.orphansReset) {
     state.orphansReset = true;
-    resetOrphanedJobs().catch(err => {
+    orphansReset = resetOrphanedJobs().catch(err => {
       log.error('Error resetting orphaned jobs at startup', { error: getErrorMessage(err) });
     });
   } else {
@@ -188,7 +194,8 @@ export function startDispatcher(): void {
   // pumpClaim waits on this, so nothing is claimed in the old order. A failure
   // is logged and the dispatcher carries on.
   // Dynamic import: queue-service imports the processor, which imports this.
-  state.laneNormalization = import('../queue-service')
+  state.laneNormalization = orphansReset
+    .then(() => import('../queue-service'))
     .then(m => m.normalizeJobPriorities())
     .then(() => undefined)
     .catch(err => {
@@ -360,9 +367,6 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
     // A maintenance run's outcome goes into the parent's ledger only once its
     // writes have landed.
     trackPostCommit(recordMaintenanceAfterCommit(job, msg.result));
-    // The Commonplace vault mirror describes committed digests only, so it is
-    // written here, after the batch lands — never from the child (bug 208).
-    trackPostCommit(mirrorCommonplaceAfterCommit(job, msg.writes));
   } catch (err) {
     const errorMessage = getErrorMessage(err);
     log.error('Failed to apply child writes; marking job failed', {
@@ -929,27 +933,6 @@ async function recordMaintenanceAfterCommit(job: BackgroundJob | undefined, resu
   } catch (err) {
     log.debug('Maintenance outcome not recorded after job', {
       jobId: job.id,
-      error: getErrorMessage(err),
-    });
-  }
-}
-
-/**
- * After a consolidation batch commits, rewrite the holder's `Commonplace/`
- * files for the buckets it touched, from the committed rows. A batch that
- * failed to commit never reaches this, so the vault never describes a digest
- * that was not saved. Best-effort and off the result path.
- */
-async function mirrorCommonplaceAfterCommit(
-  job: BackgroundJob | undefined,
-  writes: ChildWritePayload[],
-): Promise<void> {
-  try {
-    const mod = await import('@/lib/memory/commonplace-mirror');
-    await mod.mirrorCommonplaceAfterCommit(job?.type, job?.payload as Record<string, unknown> | undefined, writes);
-  } catch (err) {
-    log.warn('Commonplace mirror skipped after job', {
-      jobId: job?.id,
       error: getErrorMessage(err),
     });
   }

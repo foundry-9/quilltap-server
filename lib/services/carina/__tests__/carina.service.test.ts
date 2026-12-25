@@ -38,6 +38,7 @@ jest.mock('@/lib/services/chat-message/tool-execution.service', () => ({
 }));
 
 jest.mock('@/lib/plugins/provider-registry', () => ({
+  ...jest.requireActual('@/lib/plugins/provider-registry'),
   supportsCapability: jest.fn(),
 }));
 
@@ -86,6 +87,7 @@ import { searchMemories } from '@/lib/memory/recall/search';
 import { renderRelevant } from '@/lib/memory/recall/render';
 import { enqueueCarinaMemoryExtraction } from '@/lib/background-jobs/queue-service';
 import { runBrahmaQuery } from '@/lib/services/brahma-console/one-shot.service';
+import { fitRequestToWindow } from '@/lib/services/chat-message/turn-fit';
 import { BRAHMA_CARINA_ANSWERER_ID } from '../brahma-answerer';
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -107,7 +109,7 @@ const MOCK_CONNECTION_PROFILE = {
   provider: 'anthropic',
   apiKeyId: 'key-1',
   parameters: {},
-  model: 'claude-3-haiku',
+  modelName: 'claude-3-haiku',
 };
 
 const MOCK_API_KEY = {
@@ -359,6 +361,43 @@ describe('runCarinaQuery', () => {
       expect(onPosted).toHaveBeenCalledTimes(1);
       // The memory-extraction enqueue still runs after a thrown emit.
       expect(enqueueCarinaMemoryExtraction).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('the window of the answerer’s model', () => {
+    const profile = { ...MOCK_CONNECTION_PROFILE, provider: 'OLLAMA', apiKeyId: null, modelName: 'example-9b', baseUrl: 'http://127.0.0.1:59998', maxContext: 8192 };
+    const answered = (n: number) => ({
+      type: 'message', id: `carina-${n}`, role: 'ASSISTANT', systemSender: 'carina', systemKind: 'carina-response',
+      content: `Answer ${n}. ${'word '.repeat(250)}`, carinaMeta: { answererId: 'char-1', question: `Question ${n}?` },
+    });
+    const ask = async (history: object[]) => {
+      const repos = makeMockRepos();
+      for (const read of [repos.connections.findById, repos.connections.findDefault]) read.mockResolvedValue(profile);
+      repos.connections.findAll.mockResolvedValue([profile]);
+      repos.chats.getMessages.mockResolvedValue(history);
+      jest.mocked(getRepositories).mockReturnValue(repos as never);
+      expect(await runCarinaQuery(BASE_OPTS)).toMatchObject({ ok: true });
+      return jest.mocked(streamMessage).mock.calls[0][0];
+    };
+
+    it('is asked for as the profile states it', async () => {
+      expect((await ask([])).modelParams).toMatchObject({ num_ctx: 8192 });
+    });
+
+    it('holds the newest earlier exchanges, and the oldest are left out', async () => {
+      const { messages, connectionProfile } = await ask(Array.from({ length: 40 }, (_, i) => answered(i)));
+      const sent = messages.map((m) => m.content);
+      expect(sent[0]).toContain('Identity stack text');
+      expect(sent.at(-1)).toContain(BASE_OPTS.question);
+      expect(sent.at(-2)).toContain('Answer 39.');
+      expect(sent[1]).toMatch(/^Question \d+\?$/);
+      expect(sent).not.toContain('Question 0?');
+      // The door would take it.
+      expect(fitRequestToWindow({ messages, toolSchemaTokens: 0, profile: connectionProfile as never }).fit.verdict).toBe('fits');
+    });
+
+    it('takes a short history whole', async () => {
+      expect((await ask([answered(0), answered(1)])).messages).toHaveLength(6);
     });
   });
 

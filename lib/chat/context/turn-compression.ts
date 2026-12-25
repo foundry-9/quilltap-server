@@ -78,7 +78,7 @@ export interface TurnHistoryCompressionInput {
   chatId: string
   characterName: string
   userName: string
-  /** The history rows `buildContext` was handed, in order. */
+  /** The history rows this seat may read, in order (`seatHistory` in a multi-character chat). */
   existingMessages: ReadonlyArray<{ role: string; content: string; type?: string }>
   /** The persona prompt (system block 1), as built. */
   systemPrompt: string

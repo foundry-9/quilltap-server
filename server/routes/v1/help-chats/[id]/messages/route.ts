@@ -5,6 +5,8 @@
  * GET /api/v1/help-chats/[id]/messages - Load messages
  */
 
+import { refuseSecondRun } from '@/lib/api/second-run';
+import { isRunOpen } from '@/lib/chat/turn-control';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { handleHelpChatMessage } from '@/lib/services/help-chat/orchestrator.service';
@@ -59,6 +61,8 @@ async function handleSendMessage(
   const body = await req.json();
   const parsed = sendMessageSchema.parse(body);
 
+  const refusal = refuseSecondRun(id);
+  if (refusal) return refusal;
   const stream = await handleHelpChatMessage(repos, id, user.id, {
     content: parsed.content,
   });
@@ -85,9 +89,11 @@ async function handleGetMessages(
   const result = await verifyHelpChat(id, context);
   if (result instanceof Response) return result;
 
+  // Read before the transcript, so a run said to be over has all its lines in it.
+  const runOpen = isRunOpen(id);
   const messages = await repos.chats.getMessages(id);
 
-  return successResponse({ messages });
+  return successResponse({ messages, runOpen });
 }
 
 // ============================================================================

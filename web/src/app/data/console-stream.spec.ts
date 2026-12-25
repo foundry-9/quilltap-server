@@ -86,17 +86,88 @@ describe('a console’s turn', () => {
     expect(stream.isStreaming()).toBe(false);
   });
 
-  it('ends quietly when stopped', async () => {
-    const reply = openReply();
-    const stream = consoleStream({ apiBase: '/x' });
-    const sent = stream.send('c1', 'Hello');
-    await reply.tick();
-    await reply.frame({ kind: 'content', text: 'Half a' });
-    expect(stream.content()).toBe('Half a');
-    stream.stop();
-    await sent;
-    expect(stream.content()).toBe('');
-    expect(stream.isStreaming()).toBe(false);
-    expect(stream.error()).toBeNull();
+  describe('Stop', () => {
+    const STOP = '/api/v1/calliope/c1?action=stop-turn';
+
+    /** A console whose message answers `answer()`, and whose Stop answers `stopped()`. */
+    function asked(answer: () => Promise<Response>, stopped: () => Response) {
+      const stops: string[] = [];
+      let signal: AbortSignal | null | undefined;
+      vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+        if (url === STOP) {
+          stops.push(init.method!);
+          return stopped();
+        }
+        signal = init.signal;
+        return answer();
+      });
+      const stream = consoleStream({ apiBase: '/api/v1/calliope' });
+      return { stream, stops, sent: stream.send('c1', 'Hello'), aborted: () => signal?.aborted };
+    }
+    const says = (count: number) => () => new Response(JSON.stringify({ stopped: count, settled: true }));
+    const tick = () => new Promise((resolve) => setTimeout(resolve));
+
+    function held() {
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const response = new Response(new ReadableStream<Uint8Array>({ start: (own) => void (controller = own) }));
+      return {
+        response,
+        frame: (frame: object) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`)),
+        close: () => controller.close(),
+      };
+    }
+
+    it('asks the server to end the run, and reads on until it has', async () => {
+      const reply = held();
+      const { stream, stops, sent, aborted } = asked(async () => reply.response, says(1));
+      await tick();
+      reply.frame({ kind: 'content', text: 'Half a' });
+      await tick();
+      await stream.stop();
+      expect(stops).toEqual(['POST']);
+      expect(aborted()).toBe(false);
+      expect(stream.isStopping()).toBe(true);
+      expect(stream.content()).toBe('Half a');
+      await stream.stop();
+      expect(stops).toHaveLength(1);
+      reply.frame({ kind: 'done', outcome: 'finished', messageId: 'm1', usage: null, cacheUsage: null, attachmentResults: null, toolsExecuted: false });
+      reply.close();
+      await sent;
+      expect([stream.isStreaming(), stream.isStopping(), stream.content(), stream.error()]).toEqual([false, false, '', null]);
+    });
+
+    it('asks again when the run opens after the first asking', async () => {
+      const reply = held();
+      let open!: (response: Response) => void;
+      let count = 0;
+      const { stream, stops, sent } = asked(() => new Promise((resolve) => (open = resolve)), () => says(count)());
+      await tick();
+      await stream.stop();
+      expect(stops).toHaveLength(1);
+      count = 1;
+      open(reply.response);
+      await tick();
+      expect(stops).toHaveLength(2);
+      reply.close();
+      await sent;
+      expect(stream.isStreaming()).toBe(false);
+    });
+
+    it('says when the server could not be told, and may be pressed again', async () => {
+      const reply = held();
+      let up = false;
+      const { stream, stops, sent } = asked(async () => reply.response, () => (up ? says(1)() : new Response('{}', { status: 503 })));
+      await tick();
+      await stream.stop();
+      expect(stream.error()).toContain('never reached the server');
+      expect(stream.isStreaming()).toBe(true);
+      expect(stream.isStopping()).toBe(false);
+      up = true;
+      await stream.stop();
+      expect(stops).toHaveLength(2);
+      expect(stream.error()).toBeNull();
+      reply.close();
+      await sent;
+    });
   });
 });

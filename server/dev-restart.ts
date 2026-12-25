@@ -28,6 +28,7 @@ export const DEV_RESTART_FILES: readonly string[] = [
   'vite.config.mts',
   'server/externals.json',
   'server/main.ts',
+  'server/listener.ts',
   'server/load-env.ts',
   'server/once.ts',
   'server/start.ts',

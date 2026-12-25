@@ -173,6 +173,10 @@ The workspace follows your theme. Tabs, dividers and drop areas use the active t
 
 **A dialog I opened has gone.** Its tab is no longer in front of its pane. Click that tab to bring the dialog back. Text you had typed into it may be gone.
 
+**A message says the front desk is not answering.** The Quilltap server returned an error, for example because it is restarting behind a proxy. Your tabs and anything you have typed stay on the screen. Quilltap tries again every five seconds, and the message goes away when the server answers. Until then, saving and sending may fail.
+
+**A message says something "could not be refreshed just now".** Quilltap could not read the latest version of a list or page from the server, so you are looking at the last copy it read. What you have typed is kept. The message closes after a few seconds, or as soon as the next read works.
+
 **A tab will not close.** It is a document with changes that could not be saved. Fix the problem (such as a file you no longer have access to) and close it again. Your text stays in the tab until it is saved.
 
 **A keyboard shortcut does nothing.** Shortcuts are turned off while the cursor is in a text field or a dialog is open. Click outside the field first. Also check that you are holding Ctrl and Alt together (Cmd and Option on a Mac). To step through tabs, use ] and [, not the arrow keys, in a web browser. See [Keyboard Shortcuts](keyboard-shortcuts.md).

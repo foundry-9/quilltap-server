@@ -7,12 +7,14 @@ import {
   input,
   linkedSignal,
   output,
+  signal,
   untracked,
 } from '@angular/core';
 import { QueryClient, injectMutation, injectQuery } from '@tanstack/angular-query';
 
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
+import { unreadableAutonomousReason } from '@/lib/ui/new-chat/autonomous-room';
 import { toAutonomousSettingsHint } from '@/lib/ui/new-chat/autonomous-settings-hint';
 import {
   EMPTY_ENCLAVE_SETTINGS,
@@ -85,24 +87,32 @@ import { AutonomousRoomCard } from './autonomous-room-card';
             [value]="settings.value()"
             [settingsHint]="settingsHint.data()"
             [disabled]="saving()"
+            [refusals]="refusals()"
             (changed)="update($event)"
           />
         </div>
       }
 
       <ng-container qtModalFooter>
-        <div class="flex justify-end gap-2">
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          @if (blocker()) {
+            <p id="edit-enclave-blocker" role="status" class="qt-text-small qt-text-muted mr-auto">{{ blocker() }}</p>
+          }
           <button type="button" [disabled]="saving()" class="qt-button qt-button-secondary" (click)="closed.emit()">
             Cancel
           </button>
-          <button
-            type="button"
-            [disabled]="saving() || loading() || failed() || !title().trim()"
-            class="qt-button qt-button-primary"
-            (click)="save()"
-          >
-            {{ saving() ? 'Saving…' : 'Save Changes' }}
-          </button>
+          <!-- A disabled button hears no click; the press on it is heard here. -->
+          <span class="inline-flex" (pointerdown)="noteRefusal()">
+            <button
+              type="button"
+              [disabled]="saving() || loading() || failed() || !title().trim() || !!blocker()"
+              [attr.aria-describedby]="blocker() ? 'edit-enclave-blocker' : null"
+              class="qt-button qt-button-primary"
+              (click)="save()"
+            >
+              {{ saving() ? 'Saving…' : 'Save Changes' }}
+            </button>
+          </span>
         </div>
       </ng-container>
     </qt-modal>
@@ -151,6 +161,11 @@ export class EditEnclaveModal {
     return status ? statusToFormState(status) : EMPTY_ENCLAVE_SETTINGS;
   });
 
+  /** Why the settings cannot be saved as they are typed, or null: an unreadable cap must not clear the stored one. */
+  protected readonly blocker = computed(() => unreadableAutonomousReason(this.settings.value()));
+  /** How many times saving was refused: the card then notes what it cannot read. */
+  protected readonly refusals = signal(0);
+
   private readonly saveMutation = injectMutation(() => ({
     mutationFn: (body: ReturnType<typeof enclaveSettingsRequest>) =>
       this.through()(
@@ -177,7 +192,15 @@ export class EditEnclaveModal {
     this.settings.update((previous) => ({ ...previous, ...patch }));
   }
 
+  protected noteRefusal(): void {
+    if (this.blocker()) this.refusals.update((times) => times + 1);
+  }
+
   protected async save(): Promise<void> {
+    if (this.blocker()) {
+      this.noteRefusal();
+      return;
+    }
     const title = this.title().trim();
     if (!title) {
       this.toasts.error('Title cannot be empty');

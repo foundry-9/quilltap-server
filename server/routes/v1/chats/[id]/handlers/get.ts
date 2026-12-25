@@ -36,6 +36,7 @@ import { enrichParticipantDetail } from '@/lib/services/chat-enrichment.service'
 import { logger } from '@/lib/logger';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
 import { notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { isRunOpen } from '@/lib/chat/turn-control';
 import { projectChatTranscript } from '@/lib/chat/transcript-projection';
 import {
   handleGetAvatars,
@@ -292,6 +293,10 @@ async function handleGetChat(
       chatMetadata.participants.map((p) => enrichParticipantDetail(p, repos, chatId))
     );
 
+    // Whether a reply is being written now, on whatever page's stream. Read
+    // before the transcript, so a run said to be over has all its lines in it.
+    const runOpen = isRunOpen(chatId);
+
     // The transcript itself — attachments, pre-rendered HTML and the off-scene
     // author cards — is projected by the one module the conditional re-read
     // (`GET /api/v1/messages?chatId=…&action=transcript`) also uses, so the two
@@ -351,6 +356,7 @@ async function handleGetChat(
       chatType: chatMetadata.chatType ?? 'salon',
       runState: chatMetadata.runState ?? null,
       openingState: opening.state,
+      runOpen,
       contextSummary: chatMetadata.contextSummary,
       roleplayTemplateId: chatMetadata.roleplayTemplateId,
       imageProfileId: chatMetadata.imageProfileId ?? null,
@@ -374,6 +380,8 @@ async function handleGetChat(
       // put a second shape of the same fact on the wire.
       spokenThisCycleParticipantIds: chatMetadata.spokenThisCycleParticipantIds ?? '[]',
       cycleOrderParticipantIds: chatMetadata.cycleOrderParticipantIds ?? '[]',
+      // Who the operator has queued, for the same local recompute.
+      turnQueue: chatMetadata.turnQueue ?? '[]',
       isPaused: chatMetadata.isPaused ?? false,
       // Storyteller mode: the turn mode ('rotation' when NULL) and its invite filter.
       turnMode: chatMetadata.turnMode ?? 'rotation',

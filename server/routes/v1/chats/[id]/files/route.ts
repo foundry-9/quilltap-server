@@ -16,13 +16,14 @@ import { postLibrarianAttachAnnouncement } from '@/lib/services/librarian-notifi
 import { generateImageDescription } from '@/lib/chat/file-attachment-fallback';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
 import { buildAttachDescriptionFromKeptImage } from '@/lib/photos/keep-image-markdown';
-import { nativeTextAttachmentMime } from '@/lib/mount-index/path-utils';
+import { isStoredSvgDocument, nativeTextAttachmentMime } from '@/lib/mount-index/path-utils';
+import { writeCaption, type CaptionTarget } from '@/lib/mount-index/link-caption';
 import type { RepositoryContainer } from '@/lib/database/repositories';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import type { FileAttachment } from '@/lib/llm/base';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { resolveMessageAttachmentEntries } from '@/lib/photos/chat-gallery';
-import { storedFileUrl } from '@/lib/files/stored-file-ref';
+import { readStoredFileBytes, storedFileUrl } from '@/lib/files/stored-file-ref';
 import { findStoredFilesBySubject, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { RequestBodyParseError } from '@/lib/api/request-body';
 import { API } from '@/lib/api/contract';
@@ -180,10 +181,18 @@ function chatFilePayload(entry: {
  * attachment record. The existing assistant-attachment walker surfaces it to
  * the LLM, and the resolver in `lib/chat-files.ts` turns the id into bytes.
  */
+/** A store file attached whole: a blob, or an SVG its store keeps as a document. */
+interface AttachedStoreFile extends CaptionTarget {
+  storedMimeType: string;
+  description: string;
+  filename: string;
+  sizeBytes: number;
+  readBytes: () => Promise<Buffer | null>;
+}
+
 /**
- * Ensure an image blob has a description in `doc_mount_blobs.description`,
- * generating one via the configured imageDescriptionProfile if the field is
- * empty. Returns whatever description ends up associated with the blob —
+ * Ensure an attached image has a description on its link, generating one via the configured imageDescriptionProfile if the field is
+ * empty. Returns whatever description ends up associated with the file —
  * cached, freshly generated, or empty string on failure.
  *
  * Reused at every attach so vision providers and non-vision providers can
@@ -193,22 +202,23 @@ async function ensureImageDescription(
   repos: RepositoryContainer,
   userId: string,
   chatId: string,
-  blob: { id: string; linkId: string; storedMimeType: string; description: string; originalFileName: string; sizeBytes: number },
+  attached: AttachedStoreFile,
 ): Promise<string> {
-  if (!blob.storedMimeType.toLowerCase().startsWith('image/')) {
+  if (!attached.storedMimeType.toLowerCase().startsWith('image/')) {
     return '';
   }
-  const existing = blob.description?.trim();
+  const existing = attached.description?.trim();
+  const logIds = { linkId: attached.linkId, blobId: attached.blobId };
   if (existing) {
     return existing;
   }
 
   let bytes: Buffer | null = null;
   try {
-    bytes = await repos.docMountBlobs.readData(blob.id);
+    bytes = await attached.readBytes();
   } catch (err) {
     logger.warn('[Chats v1 Files] Failed to read blob bytes for description', {
-      blobId: blob.id,
+      ...logIds,
       error: getErrorMessage(err),
     });
     return '';
@@ -218,17 +228,17 @@ async function ensureImageDescription(
   }
 
   const fileAttachment: FileAttachment = {
-    id: blob.id,
-    filename: blob.originalFileName,
-    mimeType: blob.storedMimeType,
-    size: blob.sizeBytes,
+    id: attached.blobId ?? attached.linkId,
+    filename: attached.filename,
+    mimeType: attached.storedMimeType,
+    size: attached.sizeBytes,
     data: bytes.toString('base64'),
   };
 
   const result = await generateImageDescription(fileAttachment, repos, userId, { chatId });
   if (result.type !== 'image_description' || !result.imageDescription) {
     logger.warn('[Chats v1 Files] Image description generation did not return a description', {
-      blobId: blob.id,
+      ...logIds,
       resultType: result.type,
       error: result.error,
     });
@@ -237,15 +247,15 @@ async function ensureImageDescription(
 
   const description = result.imageDescription.trim();
   try {
-    await repos.docMountBlobs.updateDescription(blob.id, description, blob.linkId);
-    logger.info('[Chats v1 Files] Cached generated image description on blob', {
-      blobId: blob.id,
+    await writeCaption(attached, description, repos);
+    logger.info('[Chats v1 Files] Cached generated image description on the file', {
+      ...logIds,
       descriptionLength: description.length,
       descriptionProfileId: result.processingMetadata?.descriptionProfileId,
     });
   } catch (err) {
     logger.warn('[Chats v1 Files] Failed to persist generated description', {
-      blobId: blob.id,
+      ...logIds,
       error: getErrorMessage(err),
     });
   }
@@ -326,7 +336,9 @@ async function handleAttachMountFile(
   }
 
   const blob = await repos.docMountBlobs.findByMountPointAndPath(mountPointId, relativePath);
-  if (!blob) {
+  // An SVG its store keeps as a document is attached as the picture it is.
+  const svgDocument = !blob && isStoredSvgDocument(mountFile);
+  if (!blob && !svgDocument) {
     // Native-text files (.md/.txt/.json) PUT into a database store become
     // documents (doc_mount_documents, no blob row). The picker lists them, so a
     // blob-only attach path 404'd on exactly those documents (Bug 38). Serve the
@@ -347,6 +359,32 @@ async function handleAttachMountFile(
     return notFound('Mount-point file blob');
   }
 
+  const attached: AttachedStoreFile = blob
+    ? {
+        linkId: blob.linkId,
+        blobId: blob.id,
+        storedMimeType: blob.storedMimeType,
+        description: blob.description,
+        filename: blob.originalFileName || mountFile.fileName,
+        sizeBytes: blob.sizeBytes,
+        readBytes: () => repos.docMountBlobs.readData(blob.id),
+      }
+    : {
+        linkId: mountFile.id,
+        blobId: null,
+        storedMimeType: storedMimeTypeOf(mountFile),
+        description: mountFile.description ?? '',
+        filename: storedFileNameOf(mountFile),
+        sizeBytes: mountFile.fileSizeBytes,
+        readBytes: async () => (await readStoredFileBytes(mountFile))?.bytes ?? null,
+      };
+  logger.debug('[Chats v1 Files] Attaching a store file whole', {
+    chatId,
+    linkId: attached.linkId,
+    mimeType: attached.storedMimeType,
+    svgDocument,
+  });
+
   const mountPoint = await repos.docMountPoints.findById(mountPointId);
   const mountPointName = mountPoint?.name ?? null;
 
@@ -365,19 +403,19 @@ async function handleAttachMountFile(
     }
   }
   if (!description) {
-    description = await ensureImageDescription(repos, userId, chatId, blob);
+    description = await ensureImageDescription(repos, userId, chatId, attached);
     if (description) {
-      descriptionSource = blob.description?.trim() ? 'vision-llm-cached' : 'vision-llm-generated';
+      descriptionSource = attached.description?.trim() ? 'vision-llm-cached' : 'vision-llm-generated';
     }
   }
 
   const announcement = await postLibrarianAttachAnnouncement({
     chatId,
-    displayTitle: blob.originalFileName || mountFile.fileName,
+    displayTitle: attached.filename,
     filePath: relativePath,
     mountPoint: mountPointName,
     mountFileId: mountFile.id,
-    mimeType: blob.storedMimeType,
+    mimeType: attached.storedMimeType,
     description,
   });
 
@@ -400,10 +438,10 @@ async function handleAttachMountFile(
   return successResponse({
     file: chatFilePayload({
       id: mountFile.id,
-      filename: blob.originalFileName || mountFile.fileName,
+      filename: attached.filename,
       filepath: url,
-      mimeType: blob.storedMimeType,
-      size: blob.sizeBytes,
+      mimeType: attached.storedMimeType,
+      size: attached.sizeBytes,
       type: 'mountFile',
     }),
     announcement: {

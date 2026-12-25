@@ -86,6 +86,8 @@ export class TestStatusIndicator {
               <p class="qt-text-small qt-text-muted">
                 @if (state().cheapConfig.strategy === 'PROVIDER_CHEAPEST') {
                   Auto (provider selects cheapest model)
+                } @else if (state().cheapConfig.strategy === 'LOCAL_FIRST') {
+                  Local First (a local model if one is to be had)
                 } @else {
                   Manual &mdash; {{ nameOf(state().cheapConfig.provider) }} &mdash; {{ state().cheapConfig.model }}
                 }

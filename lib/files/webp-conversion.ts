@@ -3,13 +3,15 @@
  *
  * Converts image buffers to WebP format for consistent, space-efficient storage.
  * SVG images are passed through unchanged since they are vector graphics.
- * All other raster image formats (PNG, JPEG, GIF, AVIF) are converted to WebP.
+ * All other raster image formats (PNG, JPEG, GIF, AVIF) are converted to WebP,
+ * upright and with every frame of an animation (`openForReencode`).
  *
  * @module lib/files/webp-conversion
  */
 
 import { createLogger } from '@/lib/logging/create-logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { openForReencode } from './reencode-source';
 
 const logger = createLogger('files:webp-conversion');
 
@@ -120,10 +122,7 @@ export async function convertToWebP(
   }
 
   try {
-    const sharp = (await import('sharp')).default;
-    const originalSize = buffer.length;
-
-    const webpBuffer = await sharp(buffer)
+    const webpBuffer = await (await openForReencode(buffer))
       .webp({ quality: WEBP_QUALITY })
       .toBuffer();
 
@@ -131,6 +130,14 @@ export async function convertToWebP(
 
     // Measure the *output* bytes so stored dims match the stored image.
     const dims = await measureDimensions(webpBuffer);
+
+    logger.debug('Converted an image to WebP', {
+      mimeType,
+      filename: newFilename,
+      inputBytes: buffer.length,
+      outputBytes: webpBuffer.length,
+      ...dims,
+    });
 
     return {
       buffer: webpBuffer,

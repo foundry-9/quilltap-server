@@ -163,6 +163,18 @@ describe('processMessage settles the fit before every provider call (#779)', () 
     expect(source.indexOf('await recordOperatorPost(')).toBeLessThan(source.indexOf('settleTurnFit('))
   })
 
+  it('asks for a window only the server knows before anything is planned against it, and refuses on no guess', () => {
+    const asks = source.indexOf('await learnContextWindow(')
+    expect(asks).toBeGreaterThan(-1)
+    expect(asks).toBeLessThan(source.indexOf('await resolveTurnToolSlate('))
+    expect(source).toContain('windowKnown: isContextWindowKnown(')
+  })
+
+  it('names the seat in the tool-room notice as the room knows it, since every character reads the notice', () => {
+    const notice = source.slice(source.indexOf('await postProsperoToolRoomNotice('))
+    expect(notice.slice(0, notice.indexOf('}, existingMessages)'))).toContain('characterName: shownName,')
+  })
+
   it('refuses the retry without a second rebuild', () => {
     const second = source.slice(source.lastIndexOf('settleTurnFit('))
     expect(second.slice(0, second.indexOf('}))'))).toContain('mayRebuild: false')

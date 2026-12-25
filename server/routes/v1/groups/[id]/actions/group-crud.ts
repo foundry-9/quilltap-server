@@ -56,7 +56,8 @@ export async function handleGetMembers(
 
   const enrichedMembers = await Promise.all(
     members.map(async (m) => {
-      const character = await repos.characters.findById(m.characterId);
+      // The row is enough: an unreadable vault must not fail the whole list.
+      const character = await repos.characters.findByIdRaw(m.characterId);
       if (!character) return null;
       return {
         id: character.id,

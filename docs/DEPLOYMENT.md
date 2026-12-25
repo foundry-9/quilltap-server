@@ -228,7 +228,7 @@ server {
     ssl_certificate /etc/letsencrypt/live/yourdomain.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/yourdomain.com/privkey.pem;
 
-    client_max_body_size 10M;
+    client_max_body_size 0;   # no limit: backups and attachments can be large
 
     location / {
         proxy_pass http://127.0.0.1:3000;
@@ -292,27 +292,23 @@ curl -X POST https://yourdomain.com/api/v1/plugins?action=install \
   -d '{"packageName": "qtap-plugin-example"}'
 ```
 
-After installing, restart the container to activate the plugin:
-
-```bash
-docker restart quilltap
-```
+The plugin is loaded as soon as it is installed; no restart is needed.
 
 ## Data Management
 
 Quilltap stores application data in two places:
 
-1. **SQLite Database File** — All application data in a single file at `/app/quilltap/data/quilltap.db`
-2. **File Storage** — Local filesystem for user files and images
+1. **Three SQLite database files** in `/app/quilltap/data/` — `quilltap.db` (characters, chats, memories, settings), `quilltap-mount-index.db` (document stores, uploaded files and images) and `quilltap-llm-logs.db` (LLM request logs)
+2. **File storage** in `/app/quilltap/files/` — thumbnails, archived characters and other loose files
 
 ### Storage Monitoring
 
 ```bash
-# Check database file size
-docker exec quilltap ls -lh /app/quilltap/data/quilltap.db
+# Check database file sizes
+docker exec quilltap ls -lh /app/quilltap/data
 
-# Check database integrity
-docker exec quilltap sqlite3 /app/quilltap/data/quilltap.db "PRAGMA integrity_check;"
+# Check database integrity (the databases are encrypted, so use the Quilltap CLI)
+docker exec quilltap quilltap db integrity
 ```
 
 ## Monitoring
@@ -420,6 +416,8 @@ docker rm quilltap
 docker run -d --name quilltap ... foundry9/quilltap:previous-version
 ```
 
+An older version refuses to open databases that a newer one has started to change. Before you start the previous image, restore a backup made before the update: all three database files from the same start, out of `data/backups/`. See the [Backup & Restore Guide](BACKUP-RESTORE.md).
+
 ## Container Contents
 
 The production image is built on [Wolfi](https://github.com/wolfi-dev)
@@ -488,8 +486,7 @@ docker logs quilltap
 
 # Common issues:
 # - Port 3000 already in use
-# - Pepper vault needs setup (navigate to /setup)
-# - .env variables missing required values
+# - Encryption key needs setup (open http://localhost:3000/setup)
 # - SQLite database file not writable (check volume permissions)
 
 # Check container is running
@@ -516,9 +513,9 @@ docker stats quilltap
 # If high, restart the container
 docker restart quilltap
 
-# The default Node.js heap limit is 2048 MB (set via NODE_OPTIONS).
-# To increase it, override at runtime:
-docker run -e NODE_OPTIONS="--max-old-space-size=4096" quilltap
+# The image sets a Node.js heap limit of 4096 MB (via NODE_OPTIONS).
+# To change it, override at runtime:
+docker run -e NODE_OPTIONS="--max-old-space-size=8192" ... foundry9/quilltap
 ```
 
 ### Data Not Persisting
@@ -528,7 +525,7 @@ docker run -e NODE_OPTIONS="--max-old-space-size=4096" quilltap
 docker inspect quilltap | grep -A 5 Mounts
 
 # Check SQLite database contains data
-docker exec quilltap sqlite3 /app/quilltap/data/quilltap.db "SELECT COUNT(*) FROM users;"
+docker exec quilltap quilltap db count characters
 ```
 
 ## Production Checklist

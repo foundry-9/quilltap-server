@@ -67,10 +67,9 @@ function sameRow(a: Message, b: Message): boolean {
 /**
  * Are two swipe maps the same map — same groups, same selection, same variants?
  *
- * Only the parts the renderer reads: the group set, each group's selected index
- * and total, and the ids of its variants in order. Two maps that agree on all
- * of that are interchangeable on screen, so the older object can be kept and
- * the re-render skipped.
+ * The variants are compared field for field, not by id: the map is what a
+ * swipe draws from, and what the editor then opens on, so an older map whose
+ * variant has since been edited would bring the old words back.
  */
 function sameSwipeStates(
   a: Record<string, SwipeState>,
@@ -84,7 +83,7 @@ function sameSwipeStates(
     if (!before) return false
     if (before.current !== after.current || before.total !== after.total) return false
     if (before.messages.length !== after.messages.length) return false
-    return before.messages.every((m, i) => m.id === after.messages[i].id)
+    return before.messages.every((m, i) => sameRow(m, after.messages[i]))
   })
 }
 

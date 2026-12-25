@@ -243,10 +243,7 @@ await registerBlobColumns('conversation_chunks', ['embedding']);
 
 ### WAL Mode
 
-SQLite runs in WAL (Write-Ahead Logging) mode by default, which provides:
-- Better concurrent read/write performance
-- Crash recovery
-- Atomic transactions
+WAL (Write-Ahead Logging) is off by default: each database uses a single-file `truncate` journal, which is safer in a cloud-synced data directory. `SQLITE_WAL_MODE=true` turns it on for better concurrent read and write performance.
 
 ### Data Directory
 
@@ -258,16 +255,17 @@ Platform-specific locations:
 
 The data directory is automatically created if it doesn't exist. For Docker, mount a host directory to `/app/quilltap` using `docker run -v /path/to/data:/app/quilltap`.
 
-## Two-Database Architecture
+## Three-Database Architecture
 
-Quilltap uses two separate SQLite database files:
+Quilltap uses three separate SQLite database files:
 
 | Database | File | Contents | Purpose |
 |----------|------|----------|---------|
 | Main | `quilltap.db` | Characters, chats, messages, memories, projects, settings, etc. | Core application data |
-| LLM Logs | `quilltap-llm-logs.db` | LLM request/response debug logs | High-churn debug data |
+| LLM Logs | `quilltap-llm-logs.db` | LLM request/response debug logs, and the characters' Log | High-churn debug data |
+| Mount index | `quilltap-mount-index.db` | Document stores: links, documents, blobs, folders, chunks | Everything the Scriptorium holds |
 
-The LLM logs database is isolated to prevent corruption in the high-churn debug data from ever affecting the main application database. Each database has its own WAL, checkpoint lifecycle, integrity checking, and physical backup schedule.
+The LLM logs database is isolated to prevent corruption in the high-churn debug data from ever affecting the main application database. Each database has its own journal, checkpoint lifecycle, integrity checking, and physical backup schedule.
 
 **Graceful degradation**: If the LLM logs database fails to open (corruption, permissions, etc.), the app continues normally with logging silently disabled. All repository operations have safe fallbacks (empty arrays, zero counts).
 
@@ -354,8 +352,8 @@ The `FULL` synchronous mode ensures writes are flushed to disk before being ackn
 
 ### Process Safety
 
-How the process stops is `lib/process-lifecycle.ts`, installed by `server/main.ts` before Next starts (and by `connect()` as a fallback):
-- `SIGTERM` / `SIGINT` — drain first: in-flight HTTP requests (`server/main.ts`) and the job child's in-flight jobs plus the parent's apply of their writes (`processor-host.ts`), together, for at most 5 seconds; then the teardown above; then exit (1 if the drain window ran out). A second signal tears down and exits at once.
+How the process stops is `lib/process-lifecycle.ts`, installed by `server/main.ts` before start-up runs (and by `connect()` as a fallback):
+- `SIGTERM` / `SIGINT` / `SIGHUP` — drain first: in-flight HTTP requests (`server/main.ts`) and the job child's in-flight jobs plus the parent's apply of their writes (`processor-host.ts`), together, for at most 5 seconds; then the teardown above; then exit (1 if the drain window ran out). A second signal tears down and exits at once, unless either of the two is SIGHUP.
 - `uncaughtException` / `unhandledRejection` — recoverable kinds (a client hanging up, a transient network error, a JSON parse of truncated provider content) are logged and the server keeps running; anything else runs the teardown at once (no drain) and exits 1.
 - Instance-lock loss — the heartbeat runs the same teardown and exits 1.
 
@@ -365,7 +363,7 @@ How the process stops is `lib/process-lifecycle.ts`, installed by `server/main.t
 
 If you see "database is locked" errors:
 1. Ensure only one process is accessing the database
-2. Check that WAL mode is enabled
+2. If many reads and writes overlap, turn on WAL mode (`SQLITE_WAL_MODE=true`)
 3. Increase `SQLITE_BUSY_TIMEOUT` (default: 5000ms)
 
 ### Database Not Accessible

@@ -76,6 +76,7 @@ jest.mock('@/lib/doc-edit/mime-registry', () => ({
 }));
 
 jest.mock('@/lib/mount-index/database-store', () => ({
+  readDatabaseBlobForDocument: jest.fn(async () => null),
   databaseDocumentExists: jest.fn(),
   databaseFolderExists: jest.fn().mockResolvedValue(false),
   deleteDatabaseDocument: jest.fn(),

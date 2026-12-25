@@ -3,6 +3,7 @@ import type { ComponentFixture } from '@angular/core/testing';
 
 import type { SaveScenarioTargetKey } from '@/lib/ui/scenario/save-scene';
 
+import { expectDiscardQuestion } from '../../testing/discard-question';
 import { clearBody, mount, pressKey, settle } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient, jsonResponse, type RouteAnswer } from '../../testing/query-harness';
 import { ToastService } from '../../ui/toast.service';
@@ -110,6 +111,15 @@ describe('ScenarioBuilderDialog: the inputs', () => {
       ['The Usual (Default)', false],
     ]);
     await sees(fixture, 'Profiles with tool use switched off are listed but cannot be chosen: I cannot make enquiries without tools.');
+  });
+
+  it('closes at once while untouched, and asks once there are words to lose', async () => {
+    await show();
+    pressKey('Escape', dialogNamed('The Host sets the scene')!);
+    expect(host.closed).toHaveBeenCalledTimes(1);
+    await type(fixture, labelled('Location'), 'the Lantern Inn');
+    await expectDiscardQuestion();
+    expect(host.closed).toHaveBeenCalledTimes(1);
   });
 
   it('wants a place and a time', async () => {
@@ -224,6 +234,23 @@ describe('ScenarioBuilderDialog: filing the scene', () => {
     await settle(fixture);
     expect(dialogNamed('File this scene as a scenario')).toBeUndefined();
     expect(host.closed).not.toHaveBeenCalled();
+  });
+
+  it('a scene not filed is asked about; a filed one is not', async () => {
+    await show([[sceneFrame(RAIN)]], {
+      routes: { 'POST /api/v1/scenarios': { path: 'Scenarios/inn.md' } },
+    });
+    await toReview();
+    await expectDiscardQuestion();
+    button('Keep editing').click();
+    await until(fixture, () => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
+    button('Save as scenario…').click();
+    await until(fixture, () => expect(dialogNamed('File this scene as a scenario')).toBeDefined());
+    button('Save', dialogNamed('File this scene as a scenario')!).click();
+    await until(fixture, () => expect(host.saved).toHaveBeenCalledTimes(1));
+    await until(fixture, () => expect(dialogNamed('File this scene as a scenario')).toBeUndefined());
+    pressKey('Escape', dialogNamed('The Host sets the scene')!);
+    expect(host.closed).toHaveBeenCalledTimes(1);
   });
 
   it('files it among a character’s own, with a title and a body only', async () => {

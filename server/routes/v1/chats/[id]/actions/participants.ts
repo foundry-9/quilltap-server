@@ -302,6 +302,10 @@ export async function handleAddParticipantAction(
         controlledBy,
         connectionProfileId: validatedData.connectionProfileId || removedParticipant.connectionProfileId,
         displayOrder: chat.participants.filter(p => isParticipantPresent(p.status)).length,
+        // Asked again at every arrival. Without the history, the chat begins for
+        // the seat at this return (`historyCutFor`).
+        ...(validatedData.hasHistoryAccess !== undefined ? { hasHistoryAccess: validatedData.hasHistoryAccess } : {}),
+        ...(validatedData.joinScenario !== undefined ? { joinScenario: validatedData.joinScenario || null } : {}),
       });
       if (!updatedChat) {
         return serverError('Failed to reactivate participant');
@@ -318,6 +322,8 @@ export async function handleAddParticipantAction(
       logger.info('[Chats v1] Participant reactivated', {
         chatId, participantId: removedParticipant.id, characterName: reactivatedCharacterName,
         controlledBy,
+        hasHistoryAccess: reactivatedParticipant?.hasHistoryAccess,
+        hasJoinNote: !!validatedData.joinScenario,
       });
       if (gate.converted) await announceRoomConverted(chatId, reactivatedCharacterName);
 
@@ -325,12 +331,25 @@ export async function handleAddParticipantAction(
       // on unless the caller sent a new outfit.
       if (reactivatedCharacter && reactivatedParticipant?.characterId) {
         const characterId = reactivatedParticipant.characterId;
-        const arrive = (narrator?: GreenRoomNarrator) => seatArrival(repos, chatId, {
-          characterId,
-          outfitSelection: validatedData.outfitSelection,
-          disguiseSelection: validatedData.disguiseSelection,
-          redress: !!validatedData.outfitSelection,
-        }, { source: 'participant-added', userId: user.id, narrator });
+        const { joinScenario } = validatedData;
+        const arrive = async (narrator?: GreenRoomNarrator) => {
+          await seatArrival(repos, chatId, {
+            characterId,
+            outfitSelection: validatedData.outfitSelection,
+            disguiseSelection: validatedData.disguiseSelection,
+            redress: !!validatedData.outfitSelection,
+          }, { source: 'participant-added', userId: user.id, narrator });
+          // The history cannot say how it came back, so the note is told with
+          // or without access to it.
+          if (joinScenario) {
+            await postHostJoinScenarioAnnouncement({
+              chatId,
+              characterName: await resolveSeatNameInForce(updatedChat, removedParticipant.id, reactivatedCharacterName),
+              targetParticipantId: removedParticipant.id,
+              joinScenario,
+            });
+          }
+        };
         if (validatedData.narrate) return narratedArrival(reactivatedCharacter.name, arrive);
         await arrive();
       }

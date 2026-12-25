@@ -12,6 +12,7 @@ import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/l
 import { warnIfParallelCallsOnLocal } from '@/lib/llm/local-parallel-calls'
 import { foldChatSummary, ChatMessage, generateTitleFromSummary, generateHelpChatTitleFromSummary } from '@/lib/memory/cheap-llm-tasks'
 import { Provider, ConnectionProfile, CheapLLMSettings, ChatEvent, ChatMetadata, MessageEvent, isHelpLikeChatType } from '@/lib/schemas/types'
+import { hasWhisperTargets } from '@/lib/schemas/chat.types'
 import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { resolveMaxTokens } from '@/lib/llm/model-context-data'
@@ -27,6 +28,7 @@ import { loadSpeakerNames, speakerLabel, type SpeakerNames } from '@/lib/chat/sp
 import { applyAutoTitle } from '@/lib/chat/auto-title'
 import { createSingleFlight } from '@/lib/utils/single-flight'
 import { isScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary'
+import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import { getChatParallelCallsSettings, getInstanceSettings } from '@/lib/instance-settings'
 import { createCallGate, type CallGate } from '@/lib/utils/call-gate'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -111,15 +113,19 @@ export function evaluateSummarizationGate(
  * along several whispers, so counting them inflated the meter by ~5/turn and
  * collapsed the title-check / summarization cadence (meant to fire roughly
  * every 10 interchanges) down to nearly every turn.
+ *
+ * A regenerated reply counts once, however many versions are stored: the count
+ * paces the title check and the fold, and the fold's own turns
+ * (`partitionMessagesIntoTurns`) and `lastSummaryTurn` leave the others out.
  */
 export function calculateInterchangeCount(
-  messages: Array<{ role?: string; type?: string; systemSender?: string | null }>,
+  messages: Array<{ role?: string; type?: string; systemSender?: string | null; swipeGroupId?: string | null; swipeIndex?: number | null }>,
   chatType?: string,
 ): number {
   let userMessages = 0
   let assistantMessages = 0
 
-  for (const msg of messages) {
+  for (const msg of withoutSupersededSwipes(messages)) {
     // Skip non-message types (like context-summary, tool-result, etc.)
     if (msg.type && msg.type !== 'message') {
       continue
@@ -299,7 +305,8 @@ export function foldStopAtClose(
  * before the next USER message belong to that turn. Staff-authored messages
  * (`systemSender` set) are excluded from summary input but do not affect
  * turn numbering. ASSISTANT-only greeting messages before any USER message
- * are folded into turn 1.
+ * are folded into turn 1. Of a regenerated reply only the newest version is
+ * read (`lib/chat/swipe-variants.ts`).
  */
 export function partitionMessagesIntoTurns(
   allMessages: ChatEvent[],
@@ -315,7 +322,7 @@ export function partitionMessagesIntoTurns(
   // skipped by the filter below.
   const isAutonomous = chatType === 'autonomous'
 
-  for (const msg of allMessages) {
+  for (const msg of withoutSupersededSwipes(allMessages)) {
     if (msg.type !== 'message') continue
     const m = msg as MessageEvent
     if (m.role !== 'USER' && m.role !== 'ASSISTANT') continue
@@ -346,6 +353,36 @@ export function partitionMessagesIntoTurns(
   }
 
   return turns
+}
+
+/**
+ * What the running summary may read: every row but the whispers. The summary is
+ * posted to the whole room and copied into every participant's vault, so a line
+ * meant for one seat never enters it. A whisper is therefore no turn of the
+ * fold and no anchor either: it stays word for word in the history of the seats
+ * it was between.
+ */
+export function withoutWhispers(messages: readonly ChatEvent[]): ChatEvent[] {
+  return messages.filter(m => m.type !== 'message' || !hasWhisperTargets(m))
+}
+
+/**
+ * How many of `turns` the running summary has absorbed. That is the chat's
+ * `lastSummaryTurn`, unless the messages the summary covers end sooner: a count
+ * kept from when every version of a regenerated line was a turn of its own (an
+ * autonomous room) overshoots, and would step the next fold over turns nobody
+ * has read. Exported for tests.
+ */
+export function turnsFolded(
+  turns: readonly FoldedTurn[],
+  chat: { lastSummaryTurn?: number | null; summaryAnchorMessageIds?: readonly string[] | null },
+): number {
+  const counted = chat.lastSummaryTurn ?? 0
+  const anchors = new Set(chat.summaryAnchorMessageIds ?? [])
+  if (counted === 0 || anchors.size === 0) return counted
+  let covered = 0
+  turns.forEach((turn, i) => { if (turn.ids.some((id) => anchors.has(id))) covered = i + 1 })
+  return covered === 0 ? counted : Math.min(counted, covered)
 }
 
 /**
@@ -461,15 +498,24 @@ async function runContextSummaryFold(
       )
     }
 
-    const allChatMessages = await repos.chats.getMessages(chatId)
-    const allTurns = partitionMessagesIntoTurns(allChatMessages, chat.chatType)
+    // Read once without the versions a regenerate replaced: the fold, its stats
+    // and its memory passes all take the newest version as what was said.
+    const allChatMessages = withoutSupersededSwipes(await repos.chats.getMessages(chatId))
+    const roomMessages = withoutWhispers(allChatMessages)
+    if (roomMessages.length < allChatMessages.length) {
+      logger.debug('[Context Summary] Left whispers out of the fold', {
+        chatId,
+        whispers: allChatMessages.length - roomMessages.length,
+      })
+    }
+    const allTurns = partitionMessagesIntoTurns(roomMessages, chat.chatType)
     const currentTurn = allTurns.length
 
     if (currentTurn === 0) {
       return { success: false, error: 'No messages to summarize', wasGenerated: false }
     }
 
-    const lastFoldedTurn = chat.lastSummaryTurn ?? 0
+    const lastFoldedTurn = turnsFolded(allTurns, chat)
 
     // Decide what range of turns to fold. T_hard absorbs everything up to the
     // tail floor in a single from-scratch call; the regular fold path takes
@@ -591,25 +637,7 @@ async function runContextSummaryFold(
     // post the fresh one. Whispers from the new generation are left
     // untouched. Legacy unanchored whispers are identified by content prefix.
     try {
-      const refreshedMessages = await repos.chats.getMessages(chatId)
-      const priorSummaryIds = refreshedMessages
-        .filter((m): m is MessageEvent => m.type === 'message')
-        .filter(m => {
-          if (m.systemSender !== 'librarian') return false
-          if (m.summaryAnchor) {
-            return m.summaryAnchor.compactionGeneration < newGeneration
-          }
-          return typeof m.content === 'string' && m.content.startsWith(SUMMARY_CONTENT_PREFIX)
-        })
-        .map(m => m.id)
-
-      if (priorSummaryIds.length > 0) {
-        const removed = await repos.chats.deleteMessagesByIds(chatId, priorSummaryIds)
-        logger.info('[Context Summary] Swept prior broadcast summary whispers', {
-          chatId, removed, newGeneration,
-        })
-      }
-
+      await sweepSummaryWhispers(chatId, newGeneration)
       await postLibrarianSummaryAnnouncement({
         chatId,
         summary: newSummary,
@@ -704,7 +732,9 @@ async function runContextSummaryFold(
         userId,
         chat,
         foldTranscript,
-        foldWindowMessages: turnsToFold.flatMap(t => t.messages),
+        // The stretch as it was stored, whispers included: these passes work
+        // per character and give each one only the whispers it was party to.
+        foldWindowMessages: foldedStretch(allChatMessages, allTurns, foldFromTurn, foldThroughTurn),
         connectionProfile,
         newSummary,
         modelCalls,
@@ -736,6 +766,22 @@ async function runContextSummaryFold(
   }
 }
 
+
+/**
+ * The rows of turns `fromTurn`..`throughTurn` with everything stored between
+ * them, from just after the turn before.
+ */
+function foldedStretch(
+  messages: readonly ChatEvent[],
+  turns: readonly FoldedTurn[],
+  fromTurn: number,
+  throughTurn: number,
+): MessageEvent[] {
+  const lastIdOf = (turnNumber: number) => turns[turnNumber - 1]?.ids.at(-1)
+  const start = fromTurn > 1 ? messages.findIndex(m => m.id === lastIdOf(fromTurn - 1)) + 1 : 0
+  const end = messages.findIndex(m => m.id === lastIdOf(throughTurn)) + 1
+  return messages.slice(start, end).filter((m): m is MessageEvent => m.type === 'message')
+}
 
 /**
  * The two fold memory passes — the episode pass and the fold-grain OTHER pass
@@ -839,15 +885,39 @@ async function generateFoldTitle(input: {
 }
 
 /**
- * Edit/delete invalidation hook. When a conversation message is edited or
- * deleted, clear the running summary if the changed message ID was part of
- * the set that fed it. Resets `lastSummaryTurn` (the fold anchor) and
+ * Take the Librarian's summary whispers older than `generation` out of the
+ * chat. They ride at the head of the model's history, so one left behind goes
+ * on telling what its summary told. A whisper from before generations were
+ * recorded is known by its opening words.
+ */
+async function sweepSummaryWhispers(chatId: string, generation: number): Promise<void> {
+  const repos = getRepositories()
+  const priorSummaryIds = (await repos.chats.getMessages(chatId))
+    .filter((m): m is MessageEvent => m.type === 'message')
+    .filter(m => {
+      if (m.systemSender !== 'librarian') return false
+      if (m.summaryAnchor) {
+        return m.summaryAnchor.compactionGeneration < generation
+      }
+      return typeof m.content === 'string' && m.content.startsWith(SUMMARY_CONTENT_PREFIX)
+    })
+    .map(m => m.id)
+  if (priorSummaryIds.length === 0) return
+  const removed = await repos.chats.deleteMessagesByIds(chatId, priorSummaryIds)
+  logger.info('[Context Summary] Swept prior broadcast summary whispers', { chatId, removed, generation })
+}
+
+/**
+ * Edit/delete/regenerate invalidation hook. When a conversation message is
+ * edited, deleted or regenerated, clear the running summary if the changed
+ * message ID was part of the set that fed it, and take its whisper out of the
+ * chat so the next turn does not read the old summary from there. Resets `lastSummaryTurn` (the fold anchor) and
  * `lastFullRebuildTurn` so the next fold rebuilds from scratch. Bumps
  * `compactionGeneration` so downstream caches and Librarian-whisper sweeps
  * refresh in step.
  *
  * Called with one or more message IDs (a single edit, or the swipe-group
- * IDs the delete path collects). Returns true when the summary was
+ * IDs the delete and regenerate paths collect). Returns true when the summary was
  * invalidated; false when none of the IDs were covered.
  */
 export async function invalidateContextSummaryIfMessageCovered(
@@ -868,10 +938,11 @@ export async function invalidateContextSummaryIfMessageCovered(
     const intersects = messageIds.some(id => coveredSet.has(id))
     if (!intersects) return false
 
+    const newGeneration = (chat.compactionGeneration ?? 0) + 1
     await repos.chats.update(chatId, {
       contextSummary: null,
       summaryAnchorMessageIds: [],
-      compactionGeneration: (chat.compactionGeneration ?? 0) + 1,
+      compactionGeneration: newGeneration,
       lastSummaryTurn: 0,
       lastFullRebuildTurn: 0,
       updatedAt: new Date().toISOString(),
@@ -881,8 +952,17 @@ export async function invalidateContextSummaryIfMessageCovered(
       chatId,
       changedMessageCount: messageIds.length,
       coveredCount: covered.length,
-      newGeneration: (chat.compactionGeneration ?? 0) + 1,
+      newGeneration,
     })
+    try {
+      await sweepSummaryWhispers(chatId, newGeneration)
+    } catch (error) {
+      // The next fold sweeps it.
+      logger.warn('[Context Summary] Could not take the old summary whisper out of the chat', {
+        chatId,
+        error: getErrorMessage(error),
+      })
+    }
     return true
   } catch (error) {
     logger.error('[Context Summary] Invalidation hook failed', { chatId },
@@ -1031,9 +1111,15 @@ export async function checkAndGenerateSummaryIfNeeded(
     return
   }
 
+  // The fold counts turns without whispers, so its gate does too. How far the
+  // summary reaches is measured on the same turns: a count kept from when a
+  // whisper was a turn would hold the next fold back.
+  const roomMessages = withoutWhispers(allMessages)
+  const currentTurn = calculateInterchangeCount(roomMessages, chat.chatType)
+  const lastFoldedTurn = turnsFolded(partitionMessagesIntoTurns(roomMessages, chat.chatType), chat)
   const decision = evaluateSummarizationGate({
-    currentTurn: currentInterchange,
-    lastFoldedTurn: chat.lastSummaryTurn ?? 0,
+    currentTurn,
+    lastFoldedTurn,
     lastFullRebuildTurn: chat.lastFullRebuildTurn ?? 0,
   })
 
@@ -1041,8 +1127,8 @@ export async function checkAndGenerateSummaryIfNeeded(
     logger.info('[Context Summary] Gate fired', {
       chatId,
       decision,
-      currentInterchange,
-      lastFoldedTurn: chat.lastSummaryTurn ?? 0,
+      currentTurn,
+      lastFoldedTurn,
       lastFullRebuildTurn: chat.lastFullRebuildTurn ?? 0,
     })
     const summaryOptions = {

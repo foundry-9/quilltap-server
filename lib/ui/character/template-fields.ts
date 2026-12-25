@@ -7,6 +7,9 @@
 
 import { escapeRegex } from '@/lib/utils/regex'
 
+import { PHYSICAL_TEXT_FIELDS, mergePhysicalDescription, type PhysicalTextField } from './autosave-fields'
+import type { CharacterPhysicalDescription } from './types'
+
 /**
  * Counts occurrences of character and user character names in text fields
  */
@@ -115,15 +118,7 @@ export interface TemplatableCharacter {
   exampleDialogues?: string | null
   scenarios?: ReadonlyArray<{ id: string; content: string }> | null
   systemPrompts?: ReadonlyArray<{ id: string; content: string }> | null
-  physicalDescription?: {
-    id?: string
-    name?: string | null
-    fullDescription?: string | null
-    shortPrompt?: string | null
-    mediumPrompt?: string | null
-    longPrompt?: string | null
-    completePrompt?: string | null
-  } | null
+  physicalDescription?: (CharacterPhysicalDescription & { name?: string | null }) | null
 }
 
 type TemplatableScalarField =
@@ -134,19 +129,12 @@ type TemplatableScalarField =
   | 'firstMessage'
   | 'exampleDialogues'
 
-type PhysicalSubField =
-  | 'fullDescription'
-  | 'shortPrompt'
-  | 'mediumPrompt'
-  | 'longPrompt'
-  | 'completePrompt'
-
 /** One templatable text slice on a character, tagged for write-back routing. */
 export type TemplateFieldDescriptor =
   | { key: string; kind: 'scalar'; field: TemplatableScalarField; value: string | null | undefined }
   | { key: string; kind: 'scenario'; id: string; value: string }
   | { key: string; kind: 'systemPrompt'; id: string; value: string }
-  | { key: string; kind: 'physical'; id: string; sub: PhysicalSubField; value: string | null | undefined }
+  | { key: string; kind: 'physical'; id: string; sub: PhysicalTextField; value: string | null | undefined }
 
 const SCALAR_FIELDS: TemplatableScalarField[] = [
   'identity',
@@ -155,14 +143,6 @@ const SCALAR_FIELDS: TemplatableScalarField[] = [
   'personality',
   'firstMessage',
   'exampleDialogues',
-]
-
-const PHYSICAL_SUBS: PhysicalSubField[] = [
-  'fullDescription',
-  'shortPrompt',
-  'mediumPrompt',
-  'longPrompt',
-  'completePrompt',
 ]
 
 /**
@@ -203,7 +183,7 @@ export function collectTemplateFields(
   const pd = character.physicalDescription
   if (pd) {
     const pdId = pd.id ?? 'physical'
-    for (const sub of PHYSICAL_SUBS) {
+    for (const sub of PHYSICAL_TEXT_FIELDS) {
       descriptors.push({
         key: `physicalDescription:${pdId}:${sub}`,
         kind: 'physical',
@@ -239,7 +219,7 @@ export function applyTemplateTransform(
   const changedSystemPrompts: Array<{ id: string; content: string }> = []
   const changedScenarios: Array<{ id: string; content: string }> = []
   const scenarioChanges = new Map<string, string>()
-  const physicalChanges = new Map<PhysicalSubField, string>()
+  const physicalChanges = new Map<PhysicalTextField, string>()
 
   for (const descriptor of collectTemplateFields(character)) {
     if (!descriptor.value) continue
@@ -268,18 +248,13 @@ export function applyTemplateTransform(
     changedScenarios.push({ id, content })
   }
 
-  // The physical description is sent whole (its text fields), with the
-  // changed ones swapped in. The id and timestamps are the server's.
+  // The physical description is replaced whole by the server, so every text
+  // field goes, with the changed ones swapped in.
   if (physicalChanges.size > 0 && character.physicalDescription) {
-    const pd = character.physicalDescription
-    const nextPhysical: Record<string, unknown> = {}
-    for (const sub of PHYSICAL_SUBS) {
-      if (pd[sub] !== undefined) nextPhysical[sub] = pd[sub]
-    }
-    for (const [sub, content] of physicalChanges) {
-      nextPhysical[sub] = content
-    }
-    mainUpdates.physicalDescription = nextPhysical
+    mainUpdates.physicalDescription = mergePhysicalDescription(
+      character.physicalDescription,
+      Object.fromEntries(physicalChanges),
+    )
   }
 
   return { mainUpdates, changedSystemPrompts, changedScenarios }

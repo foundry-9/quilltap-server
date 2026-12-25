@@ -140,6 +140,12 @@ export interface NewChatAutonomousState {
    * normalization.
    */
   budgetExcludeCacheHits: boolean
+  /**
+   * The words last typed in the number fields, by field; never sent. A field
+   * whose words cannot be read holds null, and must not be saved as "not set":
+   * see `unreadableAutonomousFields` (`./autonomous-room`).
+   */
+  typed?: Partial<Record<string, string>>
 }
 
 /**

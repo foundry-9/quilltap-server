@@ -11,7 +11,7 @@ import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-s
 import { getRepositories } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
 import { DocumentConflictError } from './errors';
-import { pathTaken } from './read';
+import { encodingRefusal, heldInAnotherEncoding, pathTaken } from './read';
 import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
 import { runDetached } from '@/lib/process/stoppable-runs';
 
@@ -113,7 +113,9 @@ export function afterDocumentWrite(resolved: ResolvedPath): void {
  * mtime surfaces as a {@link DocumentConflictError} carrying the writer's
  * message. Creates parent folders (disk) or folder rows (database) as needed.
  * Refused, before anything is written, when the store is being converted or
- * is disabled ({@link guardDocumentWrite}).
+ * is disabled ({@link guardDocumentWrite}), and when the file there is not
+ * valid UTF-8 (`DocumentEncodingError`): whatever text the caller holds was
+ * read from it with replacement characters, or not read at all.
  */
 export async function writeDocument(
   resolved: ResolvedPath,
@@ -122,6 +124,7 @@ export async function writeDocument(
   opts: DocumentWriteOptions = {},
 ): Promise<{ mtime: number }> {
   await guardDocumentWrite(resolved, 'write', 'writeDocument', opts);
+  if (await heldInAnotherEncoding(resolved)) throw encodingRefusal(resolved, 'writeDocument');
   return writeThroughStore(resolved, content, expectedMtime, false);
 }
 

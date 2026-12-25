@@ -1257,6 +1257,31 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     },
   },
 
+  // Rewrite the vault files that mirror each character's memory digests, once
+  // per instance: from 4.13 to 4.20 maintenance saved digests without writing
+  // them. After the vault backfill has settled, because the files go into the
+  // vaults, and after the job processor, because a rewritten file queues its
+  // embedding. Fire-and-forget, and not held by the UI gate: only memory
+  // extraction reads these files. One settings read once it has been done.
+  {
+    id: 'rewrite-commonplace-mirrors',
+    roles: SERVER,
+    needs: ['character-vault-backfill', 'schedulers-and-watchers'],
+    onError: warn('Failed to import the Commonplace mirror rewrite'),
+    async run(ctx) {
+      const { logger } = booted(ctx);
+      const { rewriteCommonplaceMirrorsOnce } = await import('@/lib/startup/rewrite-commonplace-mirrors');
+      void Promise.allSettled([ctx.vaultBackfillSettled])
+        .then(() => rewriteCommonplaceMirrorsOnce())
+        .catch((rewriteError) => {
+          logger.warn('Commonplace mirror rewrite failed; it runs again next boot', {
+            context: SERVER_STARTUP_LOG_CONTEXT,
+            error: getErrorMessage(rewriteError),
+          });
+        });
+    },
+  },
+
   // Mark start-up complete. `markReady()` falls between the state phase and
   // the label, so both stay in `run`.
   {

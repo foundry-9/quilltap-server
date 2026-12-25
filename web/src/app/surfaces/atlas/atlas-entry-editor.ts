@@ -8,6 +8,7 @@ import { AtlasRequestError, atlasRequest } from '@/lib/atlas/request';
 import { queryKeys } from '@/lib/query/keys';
 import type { AtlasEntryWithOrigin } from '@/lib/schemas/atlas.types';
 
+import { jsonEqual } from '../../data/draft';
 import { GlyphEditor, glyphSvgRefusal, type GlyphEditorChange } from '../../ui/glyph-editor';
 import { MarkdownField } from '../../ui/markdown-field';
 import { Modal, ModalFooter } from '../../ui/modal';
@@ -69,8 +70,8 @@ let nextEditorId = 0;
     <qt-modal
       [title]="title()"
       maxWidth="2xl"
-      [dirty]="false"
-      [closeOnClickOutside]="!saving()"
+      [dirty]="dirty()"
+      [busy]="saving()"
       (closed)="closed.emit()"
     >
       <div class="space-y-3">
@@ -224,8 +225,13 @@ export class AtlasEntryEditor {
 
   // The entry is the one the editor was opened with, never a query's, so a
   // refetch cannot reach what is being typed.
-  protected readonly draft = linkedSignal<AtlasEntryDraft>(() =>
+  private readonly opening = computed<AtlasEntryDraft>(() =>
     atlasDraftOf(this.entry(), this.initialFolder(), this.entry() ? undefined : this.initialDraft()),
+  );
+  protected readonly draft = linkedSignal<AtlasEntryDraft>(() => this.opening());
+  /** What closing would lose; a draft handed over by the lore wizard is filed nowhere yet, touched or not. */
+  protected readonly dirty = computed(
+    () => (!this.entry() && this.initialDraft() !== undefined) || !jsonEqual(this.draft(), this.opening()),
   );
   protected readonly saving = signal(false);
   protected readonly nameRefusal = signal<string | null>(null);

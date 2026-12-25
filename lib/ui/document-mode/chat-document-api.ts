@@ -35,13 +35,6 @@ interface ReadDocumentResponse {
   viewer?: DocumentViewTarget
 }
 
-interface ResolveDocumentResponse {
-  exists: boolean
-  kind: 'document' | 'image' | 'other'
-  /** Id of the store the target resolved into; null outside a document store. */
-  mountPointId?: string | null
-}
-
 interface OpenDocumentResponse {
   document: ActiveDocumentRecord
   content?: string
@@ -116,22 +109,6 @@ export async function readDocumentContentForChat(
   },
 ): Promise<ReadDocumentResponse> {
   return postDocumentAction<ReadDocumentResponse>(chatId, 'read-document', params)
-}
-
-/**
- * Existence probe for a `qtap://` document target, used to gate clickable links
- * in the Salon transcript. Returns `{ exists: false }` for an unreachable,
- * inaccessible, or missing document (the server never reveals bytes here).
- */
-export async function resolveDocumentExistsForChat(
-  chatId: string,
-  params: {
-    filePath: string
-    scope: DocumentScope
-    mountPoint?: string
-  },
-): Promise<ResolveDocumentResponse> {
-  return postDocumentAction<ResolveDocumentResponse>(chatId, 'resolve-document', params)
 }
 
 export async function openDocumentForChat(

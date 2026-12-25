@@ -74,6 +74,17 @@ describe('qt-group-detail', () => {
     expect(closes).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the page and what is typed in it when the group cannot be refreshed', async () => {
+    const { routes, group } = server();
+    let down = false;
+    const bed = await show({ ...routes, 'GET /api/v1/groups/g1': () => (down ? jsonResponse({ error: 'Starting' }, 503) : { group: group() }) });
+    type(nameField(), 'Typed, unsaved');
+    down = true;
+    await bed.client.invalidateQueries({ queryKey: queryKeys.groups.detail('g1') });
+    await bed.until(() => expect(bed.toasts().join()).toContain('The group could not be refreshed'));
+    expect(nameField().value).toBe('Typed, unsaved');
+  });
+
   it('keeps an edited form across a refetch (#170), and saves every field', async () => {
     const state = server();
     const bed = await show(state.routes);

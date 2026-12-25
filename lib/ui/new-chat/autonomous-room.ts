@@ -11,6 +11,7 @@
 import { Cron } from 'croner'
 
 import { getErrorMessage } from '@/lib/error-utils'
+import { parseDecimalAmount, parseWholeNumber } from '@/lib/ui/typed-numbers'
 
 import type { NewChatAutonomousState } from './types'
 
@@ -42,12 +43,65 @@ export type AutonomousNumberField = {
   [K in keyof NewChatAutonomousState]-?: NewChatAutonomousState[K] extends number | null ? K : never
 }[keyof NewChatAutonomousState]
 
-/** A number field's value from what is typed: blank, unreadable and non-positive all mean "not set". */
-export function parseAutonomousNumber(field: AutonomousNumberField, raw: string): number | null {
-  const trimmed = raw.trim()
-  if (trimmed === '') return null
-  const parsed = field === 'budgetEstimatedSpendCapUSD'
-    ? Number.parseFloat(trimmed)
-    : Number.parseInt(trimmed, 10)
-  return !Number.isFinite(parsed) || parsed <= 0 ? null : parsed
+/**
+ * A number field's value from what is typed, or that it cannot be read.
+ *
+ * Blank is "not set" (null). The spend cap is an amount; the rest are whole
+ * numbers. Every one must be more than zero, as the server requires: a zero is
+ * refused like any other unreadable text, never taken for "no limit".
+ */
+export function parseAutonomousNumber(
+  field: AutonomousNumberField,
+  raw: string,
+): { ok: true; value: number | null } | { ok: false } {
+  if (raw.trim() === '') return { ok: true, value: null }
+  const value = field === 'budgetEstimatedSpendCapUSD' ? parseDecimalAmount(raw) : parseWholeNumber(raw)
+  return value === null || value <= 0 ? { ok: false } : { ok: true, value }
+}
+
+/** Each number field, by the name its label gives it, in the card's order. */
+const FIELD_LABELS: Record<AutonomousNumberField, string> = {
+  scheduleFreshnessHours: 'Catch-up freshness window',
+  budgetMaxTurns: 'Max turns',
+  budgetMaxTokens: 'Max tokens',
+  budgetMaxWallClockMinutes: 'Max wall-clock',
+  budgetEstimatedSpendCapUSD: 'Spend cap',
+}
+
+/** The change that typing `text` into a number field makes: the words, and what they come to. */
+export function typeAutonomousNumber(
+  state: NewChatAutonomousState,
+  field: AutonomousNumberField,
+  text: string,
+): Partial<NewChatAutonomousState> {
+  const parsed = parseAutonomousNumber(field, text)
+  return { [field]: parsed.ok ? parsed.value : null, typed: { ...state.typed, [field]: text } }
+}
+
+/** What was typed in a field, for as long as its value is still the one the words gave. */
+function standingText(state: NewChatAutonomousState, field: AutonomousNumberField): string | undefined {
+  const text = state.typed?.[field]
+  if (text === undefined) return undefined
+  const parsed = parseAutonomousNumber(field, text)
+  return (parsed.ok ? parsed.value : null) === state[field] ? text : undefined
+}
+
+/** What a number field shows: the words typed in it, else its value. */
+export function autonomousNumberText(state: NewChatAutonomousState, field: AutonomousNumberField): string {
+  return standingText(state, field) ?? (state[field] === null ? '' : String(state[field]))
+}
+
+/** The fields that hold typed words which cannot be read. Nothing is saved while there is one. */
+export function unreadableAutonomousFields(state: NewChatAutonomousState): AutonomousNumberField[] {
+  return (Object.keys(FIELD_LABELS) as AutonomousNumberField[]).filter((field) => {
+    const text = standingText(state, field)
+    return text !== undefined && !parseAutonomousNumber(field, text).ok
+  })
+}
+
+/** Why a room cannot be made or saved as its number fields stand, or null. */
+export function unreadableAutonomousReason(state: NewChatAutonomousState): string | null {
+  const fields = unreadableAutonomousFields(state)
+  if (fields.length === 0) return null
+  return `Pray mend what cannot be read first: ${fields.map((field) => FIELD_LABELS[field]).join(', ')}.`
 }

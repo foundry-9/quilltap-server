@@ -55,7 +55,7 @@ const NO_CHATS: CharacterChatShape[] = [];
     @if (query.isPending()) {
       <div class="qt-loading-state py-12">
         <div class="flex items-center gap-3 qt-text-secondary">
-          <div class="h-5 w-5 animate-spin rounded-full border-2 qt-border-primary border-r-transparent"></div>
+          <div class="qt-spinner"></div>
           Loading conversations...
         </div>
       </div>

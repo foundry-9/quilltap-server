@@ -7,6 +7,7 @@ import { queryKeys } from '@/lib/query/keys';
 
 import { draftOf, type Draft } from '../../../data/draft';
 import { glyphSvgRefusal } from '../../../ui/glyph-editor';
+import { injectLoadFailure } from '../../../ui/load-failure';
 import { ToastService } from '../../../ui/toast.service';
 
 export interface GroupDetailState {
@@ -46,10 +47,7 @@ export function injectGroupDetail(groupId: () => string): GroupDetailState {
   return {
     group,
     loading: query.isLoading,
-    error: computed(() => {
-      const err = query.error();
-      return err ? apiErrorMessage(err, 'Failed to fetch group') : null;
-    }),
+    error: injectLoadFailure(query, 'The group', 'Failed to fetch group'),
     form,
     saving: saving.asReadonly(),
     svgError: computed(() => glyphSvgRefusal(saveError())),

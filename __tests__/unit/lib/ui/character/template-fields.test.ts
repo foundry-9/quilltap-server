@@ -1,4 +1,7 @@
 import { collectTemplateFields, applyTemplateTransform, replaceTemplateWithName, replaceWithTemplate, countTemplateLiterals } from '@/lib/ui/character/template-fields'
+import { updateCharacterSchema } from '@/lib/characters/api-schemas'
+import { CHARACTER_PHYSICAL_PROMPTS_JSON_PATH, CHARACTER_VAULT_LAYOUT } from '@/lib/characters/vault/layout'
+import { PHYSICAL_TEXT_FIELDS } from '@/lib/ui/character/autosave-fields'
 import type { TemplatableCharacter } from '@/lib/ui/character/template-fields'
 
 function makeCharacter(overrides: Partial<TemplatableCharacter> = {}): TemplatableCharacter {
@@ -46,13 +49,7 @@ describe('collectTemplateFields', () => {
     // physical descriptors only cover the five prose/prompt sub-fields, never `name`
     const physicalSubs = fields.filter((f) => f.kind === 'physical').map((f) => (f.kind === 'physical' ? f.sub : ''))
     expect(physicalSubs).not.toContain('name')
-    expect(physicalSubs).toEqual([
-      'fullDescription',
-      'shortPrompt',
-      'mediumPrompt',
-      'longPrompt',
-      'completePrompt',
-    ])
+    expect(physicalSubs).toEqual([...PHYSICAL_TEXT_FIELDS])
   })
 
   it('emits one descriptor per scenario and per system prompt', () => {
@@ -171,7 +168,47 @@ describe('applyTemplateTransform', () => {
     const { mainUpdates } = applyTemplateTransform(character, (t) =>
       replaceWithTemplate(t, 'Alice', '{{char}}')
     )
-    expect(mainUpdates.physicalDescription).toEqual({ fullDescription: '{{char}} stands tall.' })
+    expect(mainUpdates.physicalDescription).toMatchObject({ fullDescription: '{{char}} stands tall.' })
+    expect(mainUpdates.physicalDescription).not.toHaveProperty('name')
+  })
+
+  it('keeps a Head & Shoulders prompt that does not change, and the humanoid switch, through to the vault file', async () => {
+    const character = makeCharacter({
+      physicalDescription: {
+        headAndShouldersPrompt: 'red hair, green eyes',
+        shortPrompt: 'Alice is tall',
+        mediumPrompt: 'a tall woman',
+        humanoid: false,
+      },
+    })
+    const { mainUpdates } = applyTemplateTransform(character, (t) => replaceWithTemplate(t, 'Alice', '{{char}}'))
+    const parsed = updateCharacterSchema.parse({ physicalDescription: mainUpdates.physicalDescription })
+    expect(parsed.physicalDescription).toMatchObject({
+      headAndShouldersPrompt: 'red hair, green eyes',
+      shortPrompt: '{{char}} is tall',
+      mediumPrompt: 'a tall woman',
+      humanoid: false,
+    })
+
+    const layout = Object.values(CHARACTER_VAULT_LAYOUT) as Array<{ fields?: readonly string[]; renderPatch?: (...args: unknown[]) => Promise<Map<string, string>> }>
+    const entry = layout.find((e) => e.fields?.includes('physicalDescription'))
+    const stored = JSON.stringify({ headAndShoulders: 'red hair, green eyes', short: 'Alice is tall', medium: 'a tall woman', long: null, complete: null, humanoid: false })
+    const files = await entry!.renderPatch!(parsed, async () => stored, { characterId: 'c1', mountPointId: 'm1' })
+    expect(JSON.parse(files.get(CHARACTER_PHYSICAL_PROMPTS_JSON_PATH)!)).toMatchObject({
+      headAndShoulders: 'red hair, green eyes',
+      short: '{{char}} is tall',
+      medium: 'a tall woman',
+    })
+  })
+
+  it('counts and replaces a name that only the Head & Shoulders prompt holds', () => {
+    const character: TemplatableCharacter = {
+      name: 'Alice',
+      physicalDescription: { headAndShouldersPrompt: 'Alice, red hair' },
+    }
+    expect(collectTemplateFields(character).map((f) => f.value)).toContain('Alice, red hair')
+    const { mainUpdates } = applyTemplateTransform(character, (t) => replaceWithTemplate(t, 'Alice', '{{char}}'))
+    expect(mainUpdates.physicalDescription).toMatchObject({ headAndShouldersPrompt: '{{char}}, red hair' })
   })
 
   it('emits nothing when no field contains the target name', () => {
@@ -202,6 +239,7 @@ describe('count/transform parity (anti-drift guarantee)', () => {
         id: 'pd1',
         name: 'Appearance',
         fullDescription: 'X',
+        headAndShouldersPrompt: 'X',
         shortPrompt: 'X',
         mediumPrompt: 'X',
         longPrompt: 'X',

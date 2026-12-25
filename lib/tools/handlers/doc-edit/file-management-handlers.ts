@@ -299,9 +299,16 @@ export async function handleCopyFile(
     };
   }
 
+  // The copy is made from the text, so a source that does not decode is
+  // refused: its copy would be a damaged one.
   let content: string;
   try {
-    ({ content } = await readDocument(resolvedSource));
+    const source = await readDocument(resolvedSource);
+    if (source.notUtf8) {
+      logger.debug('doc_copy_file: the source is not valid UTF-8', { path: sourcePath });
+      return { success: false, error: `Source file is not saved as UTF-8 text, so it cannot be copied without damaging it: ${sourcePath}` };
+    }
+    content = source.content;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return { success: false, error: `Source file not found: ${sourcePath}` };

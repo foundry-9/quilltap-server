@@ -1,37 +1,8 @@
-import { ChangeDetectionStrategy, Component, ElementRef, input, signal, viewChild } from '@angular/core';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
-import { clearBody, mount, settle } from '../testing/dom';
-import { dialogState, dialogStateWithFileInput, type DialogStateOptions } from './dialog-state';
-
-/** An import dialog's body: a file input and a step, reset whenever it closes. */
-@Component({
-  selector: 'qt-test-import',
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `
-    <input #file type="file" aria-label="Choose a file" />
-    <p data-testid="step">{{ dialog.state().step }}</p>
-  `,
-})
-class ImportBody {
-  readonly open = input(false);
-  private readonly fileInput = viewChild<ElementRef<HTMLInputElement>>('file');
-  readonly dialog = dialogStateWithFileInput({
-    isOpen: this.open,
-    initialState: { step: 'file' },
-    fileInput: this.fileInput,
-  });
-}
-
-@Component({
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ImportBody],
-  template: `<qt-test-import [open]="open()" />`,
-})
-class Host {
-  readonly open = signal(true);
-  readonly body = viewChild.required(ImportBody);
-}
+import { clearBody } from '../testing/dom';
+import { dialogState, type DialogStateOptions } from './dialog-state';
 
 describe('dialogState', () => {
   afterEach(() => clearBody());
@@ -181,101 +152,6 @@ describe('dialogState', () => {
       TestBed.tick();
       expect(state().step).toBe('processing');
       expect(onReset).toHaveBeenCalledTimes(1);
-    });
-  });
-});
-
-describe('dialogStateWithFileInput', () => {
-  afterEach(() => clearBody());
-
-  /** A file input whose value can be watched (jsdom guards the real one). */
-  function watchedInput() {
-    const element = document.createElement('input');
-    element.type = 'file';
-    const valueSetter = vi.fn();
-    Object.defineProperty(element, 'value', { get: () => '', set: valueSetter });
-    return { element, valueSetter };
-  }
-
-  describe('initialization', () => {
-    it('should include all base dialog state methods', () => {
-      const dialog = TestBed.runInInjectionContext(() =>
-        dialogStateWithFileInput({ isOpen: () => false, initialState: { step: 'file' }, fileInput: () => null }),
-      );
-      expect(dialog.state()).toEqual({ step: 'file' });
-      expect(typeof dialog.reset).toBe('function');
-      expect(typeof dialog.setField).toBe('function');
-      expect(typeof dialog.setFields).toBe('function');
-      expect(typeof dialog.clearError).toBe('function');
-    });
-  });
-
-  describe('file input clearing', () => {
-    it('should clear file input value on reset', () => {
-      const { element, valueSetter } = watchedInput();
-      const dialog = TestBed.runInInjectionContext(() =>
-        dialogStateWithFileInput({ isOpen: () => true, initialState: { step: 'file' }, fileInput: () => element }),
-      );
-      TestBed.tick();
-      dialog.reset();
-      expect(valueSetter).toHaveBeenCalledWith('');
-    });
-
-    it('should take the input as an ElementRef, as a viewChild gives it', () => {
-      const { element, valueSetter } = watchedInput();
-      const dialog = TestBed.runInInjectionContext(() =>
-        dialogStateWithFileInput({
-          isOpen: () => true,
-          initialState: { step: 'file' },
-          fileInput: () => new ElementRef(element),
-        }),
-      );
-      dialog.reset();
-      expect(valueSetter).toHaveBeenCalledWith('');
-    });
-
-    it('should call additional onReset callback', () => {
-      const onReset = vi.fn();
-      const dialog = TestBed.runInInjectionContext(() =>
-        dialogStateWithFileInput({ isOpen: () => true, initialState: { step: 'file' }, fileInput: () => null, onReset }),
-      );
-      TestBed.tick();
-      dialog.reset();
-      expect(onReset).toHaveBeenCalledTimes(1);
-    });
-
-    it('should clear file input when dialog closes', () => {
-      const { element, valueSetter } = watchedInput();
-      const isOpen = signal(true);
-      TestBed.runInInjectionContext(() =>
-        dialogStateWithFileInput({ isOpen, initialState: { step: 'file' }, fileInput: () => element }),
-      );
-      TestBed.tick();
-      expect(valueSetter).not.toHaveBeenCalled();
-      isOpen.set(false);
-      TestBed.tick();
-      expect(valueSetter).toHaveBeenCalledWith('');
-    });
-
-    it('should handle missing file input ref gracefully', () => {
-      const dialog = TestBed.runInInjectionContext(() =>
-        dialogStateWithFileInput({ isOpen: () => true, initialState: { step: 'file' }, fileInput: () => undefined }),
-      );
-      expect(() => dialog.reset()).not.toThrow();
-    });
-
-    it('should reset a dialog body when its dialog closes', async () => {
-      const { fixture, element } = mount(Host);
-      await settle(fixture);
-      const body = fixture.componentInstance.body();
-      body.dialog.setField('step', 'preview');
-      await settle(fixture);
-      expect(element.querySelector('[data-testid="step"]')?.textContent).toBe('preview');
-
-      fixture.componentInstance.open.set(false);
-      await settle(fixture);
-      expect(element.querySelector('[data-testid="step"]')?.textContent).toBe('file');
-      expect(element.querySelector('input')?.value).toBe('');
     });
   });
 });

@@ -11,6 +11,7 @@ import { hasWhisperTargets } from '@/lib/schemas/chat.types';
 import { isTurnPassMessage } from './skip-signal';
 import { getPresentCharacterSeats } from './utils';
 import { parseCycleOrder } from './cycle-order';
+import { parseTurnQueue } from './queue';
 
 /**
  * Creates a fresh turn state (e.g., for a new chat or after reset) NOTE: This is
@@ -39,8 +40,10 @@ export function createInitialTurnState(): TurnState {
 export function calculateTurnStateFromHistory(
   options: CalculateTurnStateOptions
 ): TurnState {
-  const { messages, spokenThisCycleParticipantIds, cycleOrderParticipantIds } = options;
+  const { messages, participants, spokenThisCycleParticipantIds, cycleOrderParticipantIds, turnQueue } = options;
   const state = createInitialTurnState();
+
+  if (turnQueue) state.queue = parseTurnQueue(turnQueue, participants);
 
   // The cycle's drawn rotation, straight off the chat row. Never drawn here —
   // `calculateTurnStateFromHistory` is pure and runs on the client too; drawing
@@ -276,4 +279,33 @@ function removeFromCycleOrder(
   const current = parseCycleOrder(currentCycleOrderJson);
   if (!current.includes(participantId)) return null; // no-op
   return JSON.stringify(current.filter(id => id !== participantId));
+}
+
+/**
+ * Returns the next value for `chat.turnQueue` after the given message is
+ * persisted, or `null` if it should not change. A queued seat leaves the queue
+ * when it speaks, however it came to speak: called by the chain, by Next Round,
+ * by a Skip, or in a paused room that grants one turn at a time. A regenerated
+ * version of an old line is no turn.
+ */
+export function computeTurnQueueAfterMessage(
+  message: ChatEvent,
+  currentQueueJson: string | null | undefined,
+): string | null {
+  if (message.type !== 'message') return null;
+  if (message.role !== 'USER' && message.role !== 'ASSISTANT') return null;
+  if (!message.participantId) return null;
+  if (hasWhisperTargets(message)) return null;
+  if (message.swipeGroupId && (message.swipeIndex ?? 0) > 0) return null;
+
+  return computeTurnQueueAfterSkip(message.participantId, currentQueueJson);
+}
+
+/** {@link computeTurnQueueAfterMessage} for a turn spent without a line: a pass, or tools and no words. */
+export function computeTurnQueueAfterSkip(
+  participantId: string,
+  currentQueueJson: string | null | undefined,
+): string | null {
+  // The same strike as the rotation's, over the same kind of list.
+  return removeFromCycleOrder(participantId, currentQueueJson);
 }

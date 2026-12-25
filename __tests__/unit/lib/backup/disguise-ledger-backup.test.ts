@@ -65,7 +65,7 @@ jest.mock('@/lib/database/backends/sqlite/llm-logs-protection', () => ({
 }));
 jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({
   getRawMountIndexDatabase: jest.fn(() => null),
-  isMountIndexDegraded: jest.fn(() => true),
+  isMountIndexDegraded: jest.fn(() => false),
 }));
 jest.mock('@/lib/database/backends/sqlite/mount-index-protection', () => ({
   runMountIndexBackupCheckpoint: jest.fn(),

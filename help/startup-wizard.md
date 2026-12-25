@@ -81,11 +81,11 @@ The **Set Up Your Profile** screen, marked **Step 2 of 3**, asks two questions.
 
 Above the form, **Take the Express Route** opens Quick Setup, which replaces this screen and the wizard that follows with one page. The next section describes it.
 
-Click **Continue**. Quilltap creates a character that you control, and it becomes the default conversation partner of the characters that are already installed. You can change your name, avatar and description at any time from Aurora (the characters area).
+Click **Continue**. Quilltap creates a character that you control, and it becomes the default conversation partner of every installed character that does not have one. You can change your name, avatar and description at any time from Aurora (the characters area).
 
 ## Quick Setup: The Short Way
 
-Quick Setup is a one-page alternative to the profile screen and the six-step wizard. Use it when you already have an API key, or a key file exported from another Quilltap, and want to reach the home page fast. To open it, click **Take the Express Route** near the top of the **Set Up Your Profile** screen. The page is titled **The Express Route** and marked **Step 3 of 3**, because it covers the profile and the AI setup together.
+Quick Setup is a one-page alternative to the profile screen and the six-step wizard. Use it when you already have an API key, or a key file exported from another Quilltap, and want to reach the home page fast. It works only with API keys: if you run models on your own computer with Ollama or llama.cpp, use the full wizard. To open it, click **Take the Express Route** near the top of the **Set Up Your Profile** screen. The page is titled **The Express Route** and marked **Step 3 of 3**, because it covers the profile and the AI setup together.
 
 1. **What should we call you?** Enter your name. Quick Setup gives you the role **The Resident**. You can change your name and description later from Aurora (the characters area).
 2. **Your Credentials.** Give Quilltap at least one key from a provider that can chat. There are two ways, and you can use both.

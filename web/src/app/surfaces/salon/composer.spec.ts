@@ -9,7 +9,7 @@ import { TerminalMode } from '../terminal/terminal-mode';
 import { ChatComposer } from './composer';
 import { SalonDialogs } from './salon-dialogs';
 import { SALON_PROVIDERS } from './salon-session';
-import { CHAT_ID, HeldTurn, SalonServer, button, connectSession, openSalon, seat } from './testing';
+import { CHAT_ID, HeldTurn, SalonServer, button, connectSession, message, openSalon, seat } from './testing';
 
 @Component({
   selector: 'qt-composing-salon',
@@ -116,6 +116,18 @@ describe('the composer', () => {
     await finish();
   });
 
+  it('lights Stop while a line is re-rolled', async () => {
+    const roll = new HeldTurn();
+    const { session, element, until } = await compose(new SalonServer([message('m-1', 'ASSISTANT', 'Never.')], {}, { 'POST /api/v1/messages/m-1?action=swipe&stream=1': roll.response }));
+    expect(button(element, 'Stop').disabled).toBe(true);
+    const rolled = session.regeneration.regenerate('m-1');
+    await until(() => expect(button(element, 'Stop').disabled).toBe(false));
+    roll.frame({ kind: 'error', message: 'Stopped', errorType: 'stopped', details: '' });
+    roll.end();
+    await rolled;
+    await until(() => expect(button(element, 'Stop').disabled).toBe(true));
+  });
+
   it('sends a fact when it is armed, and stands down after', async () => {
     const { write, element, sent, until, host, finish, fixture } = await compose(new SalonServer());
     await write('It has always rained here.');
@@ -128,6 +140,19 @@ describe('the composer', () => {
     expect(host.session.messages()[0].isEstablishedFact).toBe(true);
     await until(() => expect(element.textContent).not.toContain('Deus Ex Machina'));
     await finish();
+  });
+
+  it('arms the line when its fact shortcut is refused while somebody is speaking', async () => {
+    const { write, enter, element, sent, until, session, finish } = await compose(new SalonServer());
+    void session.streams.continueAs('seat-percival');
+    await until(() => expect(session.streams.responding()).toBe(true));
+    await write('The bridge fell overnight.');
+    await enter({ ctrlKey: true, shiftKey: true });
+    await until(() => expect(element.textContent).toContain('Deus Ex Machina: this line will be established as fact'));
+    expect(session.composer.text()).toBe('The bridge fell overnight.');
+    expect(sent()).toHaveLength(1);
+    await finish();
+    expect(button(element, 'Send as established fact').disabled).toBe(false);
   });
 
   it('is shut in a chat with nobody in it', async () => {

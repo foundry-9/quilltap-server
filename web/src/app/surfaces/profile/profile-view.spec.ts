@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/angular-query';
 import { By } from '@angular/platform-browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { queryKeys } from '@/lib/query/keys';
 import type { DataDirInfo, UserProfile } from '@/lib/ui/profile';
 
 import { clearBody, mount, settle } from '../../testing/dom';
@@ -30,11 +31,11 @@ const DIR: DataDirInfo = {
 };
 
 let queryClient: QueryClient;
-let toasts: { success: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn> };
+let toasts: Record<'success' | 'error' | 'warning' | 'dismiss', ReturnType<typeof vi.fn>>;
 
 beforeEach(() => {
   queryClient = createTestQueryClient();
-  toasts = { success: vi.fn(), error: vi.fn() };
+  toasts = { success: vi.fn(), error: vi.fn(), warning: vi.fn(), dismiss: vi.fn() };
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => {
@@ -91,9 +92,19 @@ describe('the Profile tab', () => {
     expect(element.textContent).toContain('macOS');
   });
 
-  it('shows the request’s own failure, and the way home', async () => {
+  it('keeps the form and what is typed in it when the profile cannot be refreshed', async () => {
+    let down = false;
+    const { field, type, until } = await open({ 'GET /api/v1/user/profile': () => (down ? jsonResponse({}, 503) : { profile: PROFILE }) });
+    type('profile-name', 'Typed, unsaved');
+    down = true;
+    await queryClient.invalidateQueries({ queryKey: queryKeys.userProfile.detail });
+    await until(() => expect(toasts.warning).toHaveBeenCalled());
+    expect(field('profile-name').value).toBe('Typed, unsaved');
+  });
+
+  it('shows why the profile could not be read, and the way home', async () => {
     const { element } = await open({ 'GET /api/v1/user/profile': jsonResponse({ error: 'User not found' }, 500) });
-    expect(element.querySelector('.qt-alert-error')!.textContent).toContain('Request to /api/v1/user/profile failed: 500');
+    expect(element.querySelector('.qt-alert-error')!.textContent).toBe('User not found');
     expect(element.querySelector('a')!.textContent).toBe('Return to Home');
     expect(element.querySelector('h1')).toBeNull();
   });

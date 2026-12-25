@@ -1,6 +1,6 @@
 /**
  * An autonomous room's run state in words, for the notice in the composer's
- * place (#670).
+ * place (#670) and the Scheduled Autonomous Rooms card.
  *
  * Client-only and pure.
  *
@@ -29,7 +29,7 @@ const BUDGET_REASON: Record<string, string> = {
 
 /**
  * The room's `runStateMessage` is a code (`budget:turns`, `manual:paused`,
- * `turn_error:<detail>`…, written by the runner and the room service); this
+ * `turn_error:<the failure's own words>`…, written by the runner and the room service); this
  * puts it in words. An unknown code is shown as it is.
  */
 export function describeRunStateMessage(message: string | null | undefined): string | null {
@@ -46,7 +46,14 @@ export function describeRunStateMessage(message: string | null | undefined): str
       return message
     case 'restart':
       return 'Quilltap was shut down mid-run; the room was paused where it stood.'
+    case 'start':
+      return detail === 'enqueue_failed' ? 'The run could not be set going. Pray try again.' : message
+    case 'schedule':
+      return detail === 'enqueue_failed'
+        ? 'The scheduled run could not be set going; the room waits for its next appointed hour.'
+        : message
     case 'no_eligible_speaker':
+      if (detail === 'user_turn') return 'Nobody was fit to take the next turn: no character of the AI’s is present in the room.'
       return detail ? `Nobody was fit to take the next turn (${detail}).` : 'Nobody was fit to take the next turn.'
     case 'turn_error':
     case 'turn_failed':

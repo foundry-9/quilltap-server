@@ -35,6 +35,9 @@ import { SalonDialogs } from './salon-dialogs';
 import { SalonSession } from './salon-session';
 import { SalonSlot } from './salon-slot';
 
+/** The strip's words for a reply being written that this page holds no stream of. */
+const RUN_ELSEWHERE = { stage: 'streaming', message: 'A reply is still being penned; it will take its place here when it is done.' };
+
 const ACCEPTED_FILES =
   'image/jpeg,image/png,image/gif,image/webp,application/pdf,text/plain,text/markdown,text/csv';
 
@@ -251,7 +254,7 @@ const ACCEPTED_FILES =
               </button>
             </qt-tooltip>
             <qt-tooltip [content]="stopTip()">
-              <button type="button" class="qt-chat-composer-send qt-chat-stop-button" aria-label="Stop" [disabled]="!streams.responding() || streams.stopping()" (click)="streams.stop()">
+              <button type="button" class="qt-chat-composer-send qt-chat-stop-button" aria-label="Stop" [disabled]="!streams.stoppable() || streams.stopping()" (click)="streams.stop()">
                 <qt-icon name="stop-sign" class="w-5 h-5" />
               </button>
             </qt-tooltip>
@@ -381,8 +384,7 @@ export class ChatComposer {
   private readonly editor = viewChild(RichEditor);
   protected readonly sourceArea = viewChild<ElementRef<HTMLTextAreaElement>>('source');
 
-  /** The next line is posted as established fact. Never kept with the draft: a reload stands it down. */
-  protected readonly factArmed = signal(false);
+  protected readonly factArmed = this.state.factArmed;
   protected readonly sheetOpen = signal(false);
 
   /** A send, or a line being re-rolled, holds the composer shut; an answer still arriving does not. */
@@ -395,7 +397,9 @@ export class ChatComposer {
   );
   protected readonly canSend = computed(() => !this.shut() && !this.sendBlocked() && this.hasSomething());
   /** A re-roll owns the strip while it runs; nothing else can be answering. */
-  protected readonly stage = computed(() => this.session.regeneration.status() ?? this.streams.responseStatus());
+  protected readonly stage = computed(
+    () => this.session.regeneration.status() ?? this.streams.responseStatus() ?? (this.streams.runElsewhere() ? RUN_ELSEWHERE : null),
+  );
   /** Somebody could be asked to yield: more than one character, in a chat that waits for the operator. */
   protected readonly canRaiseHand = computed(() => !this.session.isSingleCharacterChat() && !this.session.isAutonomousRoom());
 
@@ -427,9 +431,11 @@ export class ChatComposer {
   protected readonly stopTip = computed(() =>
     this.streams.stopping()
       ? 'Stopping…'
-      : this.streams.responding()
-        ? 'Stop — cut the reply off here and take the floor'
-        : 'Stop (while someone is speaking)',
+      : this.session.regeneration.running()
+        ? 'Stop — give up the new version and keep the line as it was'
+        : this.streams.responding()
+          ? 'Stop — cut the reply off here and take the floor'
+          : 'Stop (while someone is speaking)',
   );
   protected readonly modeTip = computed(
     () =>
@@ -531,24 +537,20 @@ export class ChatComposer {
     if (this.locked()) return;
     if (this.sendBlocked()) {
       this.toasts.info('One moment — the room is still speaking. Your remark waits in the composer.');
+      if (establishedFact && this.state.text().trim()) this.factArmed.set(true);
       return;
     }
     if (establishedFact && !this.state.text().trim()) {
       this.toasts.info('A fact must be written down — there is nothing here to establish.');
       return;
     }
-    this.send(!!establishedFact);
+    this.session.sendComposer(!!establishedFact);
   }
 
   protected submit(event: Event): void {
     event.preventDefault();
     if (this.shut() || this.sendBlocked()) return;
-    this.send(false);
-  }
-
-  private send(asFact: boolean): void {
-    const establishedFact = asFact || this.factArmed();
-    if (this.session.sendComposer(establishedFact) && establishedFact) this.factArmed.set(false);
+    this.session.sendComposer(false);
   }
 
   protected chooseFile(): void {

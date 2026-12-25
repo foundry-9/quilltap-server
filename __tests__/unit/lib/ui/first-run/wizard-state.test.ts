@@ -74,6 +74,7 @@ describe('preloadedWizardState', () => {
     const row = { apiKeyId: 'k-1', baseUrl: null, provider: 'KEYED' }
     const state = preloadedWizardState({
       ...EMPTY,
+      chatSettings: { cheapLLMSettings: { strategy: 'USER_DEFINED' } },
       apiKeys: [
         { id: 'k-1', provider: 'KEYED', label: 'First', isActive: true },
         { id: 'k-2', provider: 'KEYED', label: 'Second', isActive: true },

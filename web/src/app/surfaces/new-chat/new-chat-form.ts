@@ -404,6 +404,7 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
             [value]="state().autonomous"
             [settingsHint]="store.autonomousSettingsHint()"
             [disabled]="store.creating()"
+            [refusals]="store.refusals()"
             (changed)="store.updateAutonomous($event)"
           />
         } @else {

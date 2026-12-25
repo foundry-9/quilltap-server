@@ -136,6 +136,26 @@ describe('reconcileTranscript — swipe selection', () => {
     expect(second.swipeStates.g).toMatchObject({ current: 0, total: 3 })
   })
 
+  it.each([['on show', 1], ['swiped away', 0]])('takes the new words of an edited variant that is %s', (_where, current) => {
+    const variants = (words: string) => [
+      row({ id: 'v0', swipeGroupId: 'g', swipeIndex: 0 }),
+      row({ id: 'v1', swipeGroupId: 'g', swipeIndex: 1, content: words }),
+    ]
+    const first = reconcileTranscript(variants('old'), [], {
+      g: { current, total: 2, messages: variants('old') },
+    })
+    const second = reconcileTranscript(variants('new'), first.messages, first.swipeStates)
+    expect(second.swipeStates.g.messages[1].content).toBe('new')
+    expect(second.swipeStates.g.current).toBe(current)
+  })
+
+  it('hands back the same swipe map when no variant changed', () => {
+    const rows = [row({ id: 'v0', swipeGroupId: 'g', swipeIndex: 0 }), row({ id: 'v1', swipeGroupId: 'g', swipeIndex: 1 })]
+    const first = fresh(rows)
+    const second = reconcileTranscript(rows.map((r) => ({ ...r })), first.messages, first.swipeStates)
+    expect(second.swipeStates).toBe(first.swipeStates)
+  })
+
   it('falls back to the newest variant when the selected one is gone', () => {
     const first = fresh(variants)
     const swiped: Record<string, SwipeState> = { g: { ...first.swipeStates.g, current: 0 } }

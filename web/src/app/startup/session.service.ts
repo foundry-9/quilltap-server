@@ -1,6 +1,7 @@
-import { effect, Injectable, signal, untracked, type Signal } from '@angular/core';
+import { effect, inject, Injectable, signal, untracked, type Signal } from '@angular/core';
 
 import { injectInstanceReady } from '../data/instance-ready';
+import { ToastService, toastIdFor } from '../ui/toast.service';
 
 /** The one user of the instance, as `GET /api/v1/session` reports them. */
 export interface SessionUser {
@@ -27,6 +28,10 @@ export const SESSION_RETRY_MS = 5000;
 
 const SESSION_URL = '/api/v1/session';
 
+const NOT_ANSWERING_TOAST = toastIdFor('session-not-answering');
+export const NOT_ANSWERING =
+  'The front desk is not answering just now. Nothing on this page has been cleared away, and Quilltap will keep ringing until somebody picks up.';
+
 /**
  * The session.
  *
@@ -36,9 +41,12 @@ const SESSION_URL = '/api/v1/session';
  * until `injectInstanceReady` says yes (#649); until then `status` is
  * `loading`.
  *
- * - A 5xx, a 423 or a request that never arrived is the server not being ready:
- *   ask again every five seconds. A 5xx or 423 clears the session and shows
- *   `loading`; a request that never arrived keeps a live session (#683).
+ * - A 5xx or a request that never arrived is the server not being ready: keep a
+ *   live session, so nothing on screen is taken down (#683), and ask again every
+ *   five seconds. A 5xx over a live session is said once, in a toast that goes
+ *   when the server answers.
+ * - A 423 is the instance locked: the session is cleared, `status` is `loading`
+ *   and `locked` says why, so the page is left for the unlock page (`qt-key-gate`).
  * - Any other refusal is the server's deliberate answer: keep a live session,
  *   and ask again on the five-minute interval.
  */
@@ -53,6 +61,14 @@ export class SessionService {
   readonly data: Signal<Session | null> = this.session.asReadonly();
 
   readonly status: Signal<SessionStatus> = this.state.asReadonly();
+
+  private readonly lockedState = signal(false);
+  /** The last answer was that the instance waits for its passphrase. */
+  readonly locked: Signal<boolean> = this.lockedState.asReadonly();
+
+  private readonly toasts = inject(ToastService);
+  /** The toast has been shown for this outage; closed by hand, it stays closed. */
+  private saidNotAnswering = false;
 
   constructor() {
     // The first read once the instance is ready, then one every five minutes.
@@ -78,18 +94,26 @@ export class SessionService {
       const response = await fetch(SESSION_URL, { credentials: 'include' });
 
       if (!response.ok) {
-        if (response.status === 423 || (response.status >= 500 && response.status < 600)) {
+        if (response.status === 423) {
+          this.serverAnswered();
           this.session.set(null);
           this.state.set('loading');
+          this.lockedState.set(true);
+          this.serverNotReady.set(true);
+          return null;
+        }
+        if (response.status >= 500 && response.status < 600) {
+          this.holdSessionWhileRetrying();
+          this.sayNotAnswering();
           this.serverNotReady.set(true);
           return null;
         }
         console.error('Failed to fetch session, will retry', { status: response.status });
-        this.serverNotReady.set(false);
+        this.serverAnswered();
         this.holdSessionWhileRetrying();
         return null;
       }
-      this.serverNotReady.set(false);
+      this.serverAnswered();
 
       const data = (await response.json()) as { user?: SessionUser; expires: string; instanceId?: unknown };
 
@@ -112,6 +136,20 @@ export class SessionService {
       this.serverNotReady.set(true);
       return null;
     }
+  }
+
+  private serverAnswered(): void {
+    this.serverNotReady.set(false);
+    this.lockedState.set(false);
+    this.saidNotAnswering = false;
+    this.toasts.dismiss(NOT_ANSWERING_TOAST);
+  }
+
+  /** Without a live session the start-up screen is up, and says it. */
+  private sayNotAnswering(): void {
+    if (this.saidNotAnswering || this.state() !== 'authenticated') return;
+    this.saidNotAnswering = true;
+    this.toasts.warning(NOT_ANSWERING, { id: NOT_ANSWERING_TOAST, duration: 'sticky' });
   }
 
   /** Keep a live session as it is; otherwise stay `loading` until an answer comes. */

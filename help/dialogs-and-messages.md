@@ -54,6 +54,11 @@ These dialogs work this way:
 - **Create Prompt** and **Edit Prompt** on the **Prompts** card in Settings.
 - **Create Connection Profile** and **Edit Connection Profile**. A connection profile is a saved choice of AI provider and model. A provider picked for you when the dialog opens does not count as a change.
 - **New Subprompt** and **Edit Subprompt**.
+- The progression editor and the `metadata.json` editor, on a character's page.
+- The editors for an Atlas entry, an Inventory object and a disguise.
+- **New scenario** and **Edit scenario** on a project's, a group's or the general scenarios shelf.
+- **The Host sets the scene** (the Scenario Builder), until the scene is used or saved as a scenario.
+- **Draft an entry from the lore**, in the Atlas.
 - **Add scenario** and **Edit scenario** on a character's page.
 - **New Wardrobe Item** and **Edit Wardrobe Item**.
 - **Whisper to** a character, in a chat.

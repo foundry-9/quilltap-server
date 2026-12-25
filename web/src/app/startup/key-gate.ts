@@ -1,10 +1,11 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, signal } from '@angular/core';
 
-import type { CharacterListResponse } from '@/lib/api/contract/responses/characters';
-import { apiFetch } from '@/lib/query/fetcher';
+import { needsUserProfile } from '@/lib/ui/first-run/user-profile';
+import { saveLockedReturn } from '@/lib/ui/startup/auto-lock';
 
 import { injectUnlockStateReader, isInstanceReadyState } from '../data/instance-ready';
 import { PageNavigator, isUnlockPath } from './page-navigator';
+import { SessionService } from './session.service';
 
 /** How long to wait before asking again when the server would not say. */
 export const KEY_GATE_RETRY_MS = 2000;
@@ -17,12 +18,16 @@ export const KEY_GATE_RETRY_MS = 2000;
  *
  * - no key yet: to `/setup`;
  * - a key waiting for its passphrase: to `/unlock`;
- * - the key in hand but nobody to speak as (no character the user controls):
- *   to `/setup/profile`;
+ * - the key in hand but nobody to speak as, and never has been
+ *   (`needsUserProfile`): to `/setup/profile`;
  * - the key held only in an environment variable: a banner offering to store
  *   it, which can be dismissed.
  *
  * A server that will not answer is asked again every two seconds.
+ *
+ * After that it listens: an open page that finds the instance locked under it
+ * (Quilltap restarted, or locked from another tab) goes to `/unlock`, where the
+ * passphrase is typed, and comes back to its address after.
  */
 @Component({
   selector: 'qt-key-gate',
@@ -65,6 +70,15 @@ export class KeyGate {
     const path = this.navigator.path;
     if (path === '/setup' || path.startsWith('/setup/') || isUnlockPath(path)) return;
     void this.check();
+
+    const session = inject(SessionService);
+    let left = false;
+    effect(() => {
+      if (!session.locked() || left) return;
+      left = true;
+      saveLockedReturn(location.pathname + location.search);
+      this.navigator.go('/unlock');
+    });
   }
 
   private async check(): Promise<void> {
@@ -91,9 +105,8 @@ export class KeyGate {
 
     if (isInstanceReadyState(state)) {
       try {
-        const data = await apiFetch<CharacterListResponse>('/api/v1/characters?controlledBy=user&limit=1');
-        if (this.cancelled) return;
-        if ((data.characters || []).length === 0) this.navigator.go('/setup/profile');
+        const needed = await needsUserProfile();
+        if (needed && !this.cancelled) this.navigator.go('/setup/profile');
       } catch {
         // Not critical: the app is not blocked when this check fails.
       }

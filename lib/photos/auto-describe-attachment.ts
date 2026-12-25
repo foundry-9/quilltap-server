@@ -8,8 +8,8 @@
  *
  *  - **doc_mount_file_links.description** — every "blank" link to the same
  *    bytes (chat upload, project upload, etc.) gets the description as its
- *    caption and its per-link text. Kept-image links carry rich Markdown and
- *    are left alone. The caption is the stored file's description (refactor
+ *    caption and its per-link text. A link that has a caption keeps it, and
+ *    kept-image links carry rich Markdown: both are left alone. The caption is the stored file's description (refactor
  *    4.17 file identity spec §5.5); no `files` row is written (Phase 8 part 2).
  *  - **chunks + embeddings** — the description is chunked, written into the
  *    mount-index chunks table, and queued for embedding so search ("the
@@ -152,7 +152,9 @@ export async function autoDescribeChatImageAttachment(
   // Update every "blank" hard link to these bytes — chat uploads, project
   // uploads, etc. — with the description as both per-mount metadata
   // (`description`) and per-mount text (`extractedText`). Kept-image links
-  // already carry rich Markdown and are left untouched.
+  // already carry rich Markdown and are left untouched, and so is a link with
+  // a caption: a person may have typed it, on another copy or on this one
+  // while the picture was being described.
   const file = await repos.docMountFiles.findBySha256(link.sha256);
   let linksUpdated = 0;
   const touchedMountPoints = new Set<string>();
@@ -162,7 +164,14 @@ export async function autoDescribeChatImageAttachment(
     const now = new Date().toISOString();
     for (const link of links) {
       const hasExtractedText = (link.extractedText ?? '').trim().length > 0;
-      if (hasExtractedText) continue;
+      if (hasExtractedText || storedFileCaption(link)) {
+        logger.debug('auto-describe: left a link that has its own caption or text', {
+          describedLinkId: linkId,
+          linkId: link.id,
+          hasExtractedText,
+        });
+        continue;
+      }
       try {
         await repos.docMountFileLinks.update(link.id, {
           description,

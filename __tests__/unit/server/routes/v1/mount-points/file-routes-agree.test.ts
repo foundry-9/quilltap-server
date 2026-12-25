@@ -10,8 +10,8 @@
  *     and never erases a caption on a bad body;
  *   - `DELETE .../blobs/<path>` is `DELETE .../files/<path>`'s delete
  *     (`deleteFile`), with the same 404 for an empty path;
- *   - a malformed percent-encoded path is a 400 on `/blobs`, as on `/files`,
- *     and both normalise a path once (`a//b.webp`, `./x`) before looking it up;
+ *   - a path that leaves the store is a 400 on `/blobs`, as on `/files`, a `%`
+ *     the router left in a decoded path is part of the name, and both normalise a path once (`a//b.webp`, `./x`) before looking it up;
  *   - `PATCH .../files/<path>` with `rename` and a `description` the file
  *     cannot carry refuses before it renames anything;
  *   - `POST ?action=delete-file` on a missing path is the item DELETE's 404,
@@ -279,12 +279,21 @@ describe('PATCH .../files/<path> with rename and description', () => {
   });
 });
 
-describe('malformed percent-encoding on /blobs (#397)', () => {
-  it('GET, PATCH and DELETE answer 400, not 500', async () => {
-    const params = filesParams('100%') as any;
-    expect((await BLOBS_GET(new Request(`${BASE}/blobs/100%25`), params)).status).toBe(400);
-    expect((await BLOBS_PATCH(jsonReq(`${BASE}/blobs/100%25`, 'PATCH', { description: 'd' }), params)).status).toBe(400);
-    expect((await BLOBS_DELETE(new Request(`${BASE}/blobs/100%25`, { method: 'DELETE' }), params)).status).toBe(400);
+describe('a path the store cannot hold, on /blobs (#397)', () => {
+  // The router decodes the path, and answers 400 to one that does not decode
+  // (`__tests__/integration/server/percent-in-names.integration.test.ts`).
+  it('GET, PATCH and DELETE answer 400 to a traversing path, not 500', async () => {
+    const params = filesParams('..', 'a.webp') as any;
+    expect((await BLOBS_GET(new Request(`${BASE}/blobs/a.webp`), params)).status).toBe(400);
+    expect((await BLOBS_PATCH(jsonReq(`${BASE}/blobs/a.webp`, 'PATCH', { description: 'd' }), params)).status).toBe(400);
+    expect((await BLOBS_DELETE(new Request(`${BASE}/blobs/a.webp`, { method: 'DELETE' }), params)).status).toBe(400);
+  });
+
+  it('takes a decoded "%" as part of the name', async () => {
+    deleteFileMock.mockResolvedValue({ deleted: true, mountPointId: 'store-1', path: '100%' });
+    const res = await BLOBS_DELETE(new Request(`${BASE}/blobs/100%25`, { method: 'DELETE' }), filesParams('100%') as any);
+    expect(res.status).toBe(200);
+    expect(deleteFileMock).toHaveBeenCalledWith({ mountPointId: 'store-1', relativePath: '100%' });
   });
 });
 

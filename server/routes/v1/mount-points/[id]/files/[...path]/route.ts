@@ -38,14 +38,16 @@ import { moveFile } from '@/lib/mount-index/file-ops';
 import { deleteStoreFileAtPath } from '@/lib/files/delete-stored-file';
 import { fileInUseResponse } from '@/lib/api/stored-file-delete';
 import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
+import { captionTargetAt, writeCaption } from '@/lib/mount-index/link-caption';
+import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
-import { joinMountPath, MAX_FILE_DESCRIPTION_LENGTH } from '@/lib/api/mount-file-route';
+import { joinMountPath } from '@/lib/api/mount-file-route';
 import { renderDocxToHtml } from '@/lib/mount-index/converters/docx-html';
 import type { DocMountLinkLocation } from '@/lib/schemas/mount-index.types';
 import { compareTitles } from '@/lib/utils/title-sort';
 import { API } from '@/lib/api/contract';
-import { readQuerySchema } from '@/lib/api/contract/schemas/mount-points';
+import { patchBodySchema, readQuerySchema } from '@/lib/api/contract/schemas/mount-points';
 import type { MountFileWrittenResponse } from '@/lib/api/contract/responses/mount-points';
 
 type Params = { id: string; path: string[] };
@@ -57,8 +59,8 @@ const joinPath = joinMountPath;
 // ============================================================================
 
 async function handleRead(req: Request, id: string, path: string[]): Promise<ApiResponse> {
-  // Raw (still-encoded) join for error-logging context until we can safely
-  // decode; joinPath() may throw FileOpError on malformed encoding.
+  // The path as the router decoded it, for the error log until joinPath() has
+  // normalised it (it throws FileOpError on a traversing path).
   let relativePath = path.join('/');
   try {
     relativePath = joinPath(path);
@@ -187,8 +189,8 @@ const writeBodySchema = z.object({
 // No actions on PUT: an unknown `?action=` is a 400 and writes nothing.
 export const PUT = createContextParamsHandler<Params>(
   async (req: Request, _ctx: RequestContext, { id, path }) => {
-    // Raw (still-encoded) join for error-logging context until we can safely
-    // decode; joinPath() may throw FileOpError on malformed encoding.
+    // The path as the router decoded it, for the error log until joinPath() has
+    // normalised it (it throws FileOpError on a traversing path).
     let relativePath = path.join('/');
     try {
       relativePath = joinPath(path);
@@ -277,8 +279,8 @@ export const PUT = createContextParamsHandler<Params>(
 // refused with `FILE_HAS_ASSOCIATIONS` unless `dissociate=true`.
 export const DELETE = createContextParamsHandler<Params>(
   async (req: Request, { repos }: RequestContext, { id, path }) => {
-    // Raw (still-encoded) join for error-logging context until we can safely
-    // decode; joinPath() may throw FileOpError on malformed encoding.
+    // The path as the router decoded it, for the error log until joinPath() has
+    // normalised it (it throws FileOpError on a traversing path).
     let relativePath = path.join('/');
     try {
       relativePath = joinPath(path);
@@ -301,20 +303,11 @@ export const DELETE = createContextParamsHandler<Params>(
 // PATCH — rename and/or update description
 // ============================================================================
 
-const patchBodySchema = z
-  .object({
-    description: z.string().max(MAX_FILE_DESCRIPTION_LENGTH).optional(),
-    rename: z.string().min(1).optional(),
-  })
-  .refine(v => v.description !== undefined || v.rename !== undefined, {
-    message: 'PATCH requires "description" or "rename"',
-  });
-
 // No actions on PATCH: an unknown `?action=` is a 400 and changes nothing.
 export const PATCH = createContextParamsHandler<Params>(
   async (req: Request, { repos }: RequestContext, { id, path }) => {
-    // Raw (still-encoded) join for error-logging context until we can safely
-    // decode; joinPath() may throw FileOpError on malformed encoding.
+    // The path as the router decoded it, for the error log until joinPath() has
+    // normalised it (it throws FileOpError on a traversing path).
     let relativePath = path.join('/');
     try {
       relativePath = joinPath(path);
@@ -326,16 +319,21 @@ export const PATCH = createContextParamsHandler<Params>(
 
       let currentPath = relativePath;
 
-      // A caption is kept only on a blob. Refuse before anything changes, so a
+      // A caption is kept only on a blob or an SVG (`captionTargetAt`). Refuse before anything changes, so a
       // request that answers 400 has not renamed the file on the way. A caption
       // is a write to the store, too: refused (409) while the store is being
       // converted or is disabled, as the rename below is by `moveFile`.
       if (parsed.data.description !== undefined) {
         await guardStoreWriteById(id, 'write', { door: 'files.PATCH', relativePath });
-        const before = await repos.docMountBlobs.findByMountPointAndPath(id, relativePath);
+        const before = await captionTargetAt(id, relativePath, repos);
         if (!before) {
-          logger.debug('[Mount Points v1] Refused a caption on a path that holds no blob', { mountPointId: id, relativePath });
-          return badRequest('Descriptions are only supported for binary (blob) files');
+          logger.debug('[Mount Points v1] Refused a caption on a path that holds no blob or SVG', { mountPointId: id, relativePath });
+          return badRequest('Descriptions are only supported for binary (blob) files and SVG drawings');
+        }
+        // An SVG kept as a document carries a caption only while it is an SVG.
+        if (parsed.data.rename && !before.blobId && !isSvgFilePath(parsed.data.rename)) {
+          logger.debug('[Mount Points v1] Refused a caption with a rename away from .svg', { mountPointId: id, relativePath });
+          return badRequest('An SVG renamed to another kind of text file cannot keep a description');
         }
       }
 
@@ -356,12 +354,13 @@ export const PATCH = createContextParamsHandler<Params>(
       }
 
       if (parsed.data.description !== undefined) {
-        const meta = await repos.docMountBlobs.findByMountPointAndPath(id, currentPath);
-        if (!meta) {
-          // Checked above; a blob renamed in its own store stays a blob.
-          throw new FileOpError(`The renamed file no longer holds a blob: ${currentPath}`, 'SOURCE_NOT_FOUND');
+        const target = await captionTargetAt(id, currentPath, repos);
+        if (!target) {
+          // Checked above; a blob renamed in its own store stays a blob, and
+          // an SVG document stays an SVG.
+          throw new FileOpError(`The renamed file cannot carry a description: ${currentPath}`, 'SOURCE_NOT_FOUND');
         }
-        await repos.docMountBlobs.updateDescription(meta.id, parsed.data.description, meta.linkId);
+        await writeCaption(target, parsed.data.description, repos);
       }
 
       const updated = await readMountFile(id, currentPath, { encoding: 'base64', limit: 1 }).catch(() => null);

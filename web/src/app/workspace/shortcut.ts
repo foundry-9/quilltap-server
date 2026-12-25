@@ -60,11 +60,6 @@ export class Shortcut {
   }
 }
 
-/** Whether this computer's Primary key is Command: for showing a key to a person. */
-export function injectMacKeyboard(): boolean {
-  return isMacKeyboard();
-}
-
 /** A shortcut's first chord, written for this computer ("⌘K", "Ctrl+K"). */
 export function shortcutKeys(id: ShortcutId): string {
   return shortcutLabel(id, isMacKeyboard());

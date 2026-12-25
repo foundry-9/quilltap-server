@@ -71,7 +71,7 @@ import { SalonSlot } from './salon-slot';
         <qt-tooltip [content]="measuring ? null : 'Click to display background'" placement="bottom" class="flex-shrink-0">
           <button
             type="button"
-            class="flex-shrink-0 rounded overflow-hidden hover:ring-2 hover:ring-primary/50 transition-all"
+            class="flex-shrink-0 rounded overflow-hidden hover:ring-2 hover:qt-ring-brand/50 transition-all"
             aria-label="Display story background"
             (click)="pictures.view(backdrop.url, backdrop.filename || 'story_background.png', backdrop.fileId || undefined)"
           >

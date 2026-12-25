@@ -189,6 +189,20 @@ describe('the scheduled rooms', () => {
     button('Resume', row('Napping Room')).click();
     await until(() => expect(requests.some((one) => one.method === 'POST' && one.url.includes('napping') && one.url.includes('resume'))).toBe(true));
   });
+
+  it('say in words why a room stands as it does', async () => {
+    const { element, until } = await mounted(AutonomousRoomSchedulesCard, {
+      'GET /api/v1/system/autonomous-rooms': {
+        rooms: [
+          room('failed', 'Failed Room', 'error', { runStateMessage: 'turn_error:The provider returned an empty reply.' }),
+          room('spent', 'Spent Room', 'budgetExhausted', { runStateMessage: 'budget:turns' }),
+        ],
+      },
+    });
+    await until(() => expect(element.textContent).toContain('A turn went awry: The provider returned an empty reply.'));
+    expect(element.textContent).toContain('The run has spoken its allotted number of turns.');
+    expect(element.textContent).not.toContain('turn_error');
+  });
 });
 
 it('a room’s Edit opens the enclave editor, which leaves when it is closed', async () => {

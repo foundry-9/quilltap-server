@@ -17,7 +17,7 @@ import { createContextParamsHandler, dispatchAction } from '@/lib/api/middleware
 import { badRequest, notFound, serverError, successResponse, created, validationError, type ApiResponse } from '@/lib/api/responses';
 import type { MessageDeleteResponse } from '@/lib/api/contract/responses/messages';
 import {
-  regenerateMessageAsSwipe,
+  runSwipeRegeneration,
   streamSwipeRegeneration,
 } from '@/lib/services/chat-message';
 import { retireMemories } from '@/lib/memory/retire';
@@ -25,12 +25,14 @@ import { invalidateContextSummaryIfMessageCovered } from '@/lib/chat/context-sum
 import {
   assessMessageEditImpact,
   regenerateEditedMessageMemories,
+  outlivesItsLine,
 } from '@/lib/services/chat-message/message-edit-impact';
 import { logger } from '@/lib/logger';
-import type { ChatEvent, MessageEvent, ChatMetadata, ChatParticipant } from '@/lib/schemas/types';
+import type { ChatEvent, Memory, MessageEvent, ChatMetadata, ChatParticipant } from '@/lib/schemas/types';
 import { MemoryCascadeActionEnum } from '@/lib/schemas/settings.types';
 import { readJsonBody } from '@/lib/api/request-body';
 import { API } from '@/lib/api/contract';
+import { refuseRegenerateBesideRun } from '@/lib/api/second-run';
 import { editMessageSchema, reattributeActionSchema, swipeActionSchema } from '@/lib/api/contract/schemas/messages';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -389,6 +391,8 @@ async function handleGenerateSwipeStreaming(
   const target = await resolveSwipeTarget(repos, messageId);
   if (!target.ok) return target.response;
   const { result } = target;
+  const refusal = refuseRegenerateBesideRun(result.chat.id);
+  if (refusal) return refusal;
 
   return streamSwipeRegeneration(
     {
@@ -413,12 +417,14 @@ async function handleGenerateSwipe(
   const target = await resolveSwipeTarget(repos, messageId);
   if (!target.ok) return target.response;
   const { result } = target;
+  const refusal = refuseRegenerateBesideRun(result.chat.id);
+  if (refusal) return refusal;
 
   try {
     // Run the regeneration through the same context engine a normal turn uses,
     // so the swipe gets the responder's real system prompt, multi-character
     // attribution, and memory — and is attributed to the same participant.
-    const newSwipe = await regenerateMessageAsSwipe({
+    const newSwipe = await runSwipeRegeneration({
       repos,
       userId,
       chat: result.chat,
@@ -498,8 +504,10 @@ async function handleReattributeAction(
   }
 
   // Find and delete memories associated with this message: they were
-  // extracted for the old speaker.
-  const memoriesFromMessage = await repos.memories.findBySourceMessageId(messageId);
+  // extracted for the old speaker. A closed scene's memory, an episode and a
+  // keystone are not the line's own, and stay.
+  const memoriesFromMessage = (await repos.memories.findBySourceMessageId(messageId))
+    .filter((memory: Memory) => !outlivesItsLine(memory));
   let memoriesDeleted = 0;
   if (memoriesFromMessage.length > 0) {
     try {

@@ -55,6 +55,8 @@ export const ALL_REALTIME_PREFIXES: readonly QueryKeyPrefix[] = [
   queryKeys.themeDrafts.all,
   queryKeys.histories.all,
   queryKeys.chats.sceneClosesAll,
+  queryKeys.brahmaConsole.all,
+  queryKeys.calliope.all,
 ]
 
 /**
@@ -135,6 +137,13 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
             queryKeys.chats.scenarioSource(id),
           ]
         : [queryKeys.chats.all]
+
+    case 'chatRuns':
+      // The consoles' conversations. The Salon and Help hold theirs outside the
+      // cache, and listen for the topic themselves.
+      return id
+        ? [queryKeys.brahmaConsole.chat(id), queryKeys.brahmaConsole.messages(id), queryKeys.calliope.messages(id)]
+        : [queryKeys.brahmaConsole.all, queryKeys.calliope.all]
 
     case 'chatLists':
       // The set of chats changed, or a chat's title or project did (#866).

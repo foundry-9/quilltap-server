@@ -154,7 +154,7 @@ export const system = defineResource({
           setup: write('First-run setup: create the database key under a passphrase and encrypt existing databases'),
           unlock: write('Unlock with the passphrase: reopen after a lock, or resume a start-up waiting for it; throttled'),
           store: write('Store the environment pepper in a .dbkey file under a passphrase'),
-          'change-passphrase': write('Change the database key passphrase and re-encrypt archive bundles'),
+          'change-passphrase': write('Change the database key passphrase and re-encrypt archive bundles; throttled'),
           lock: write('Lock the application: suspend jobs and close the databases'),
         },
       },

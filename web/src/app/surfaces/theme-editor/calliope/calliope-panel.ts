@@ -11,6 +11,7 @@ import {
   discardProposal,
   setCalliopeModel,
   type CalliopeChatSummary,
+  type CalliopeMessages as CalliopeMessagesRead,
   type ProposalView,
 } from '@/lib/ui/theme-editor/calliope-client';
 import { askAgainText } from '@/lib/ui/theme-editor/calliope-transcript';
@@ -19,6 +20,7 @@ import { pictureLine } from '@/lib/ui/theme-editor/picture-line';
 import { injectConsoleAttachments } from '../../../data/console-attachments';
 import { consoleStream } from '../../../data/console-stream';
 import { injectConnectionProfiles } from '../../../data/profiles';
+import { foundRun } from '../../../data/stop-turn';
 import { ConsoleModelPicker, type ConsoleModelChoice } from '../../../ui/console-model-picker';
 import { DestructiveActions } from '../../../ui/destructive-actions';
 import { HelpChatComposer, type ComposerSeed, type ComposerSend } from '../../../ui/help-chat-composer';
@@ -79,7 +81,7 @@ function toolProfiles(rows: Record<string, unknown>[]): ConsoleModelChoice[] {
             icon="themes"
             [profiles]="profiles.data() ?? []"
             [activeId]="current.consoleConnectionProfileId"
-            [disabled]="stream.isStreaming()"
+            [disabled]="answering()"
             (selected)="selectModel($event)"
           />
         }
@@ -106,14 +108,14 @@ function toolProfiles(rows: Record<string, unknown>[]): ConsoleModelChoice[] {
           <qt-icon name="plus" class="w-4 h-4" />
         </button>
         @if (chat(); as current) {
-          <button type="button" class="qt-button qt-button-ghost qt-button-sm" [attr.aria-label]="'Delete ' + current.title" [disabled]="stream.isStreaming()" (click)="pendingDelete.set(current)">
+          <button type="button" class="qt-button qt-button-ghost qt-button-sm" [attr.aria-label]="'Delete ' + current.title" [disabled]="answering()" (click)="pendingDelete.set(current)">
             <qt-icon name="trash" class="w-4 h-4" />
           </button>
         }
       </div>
 
-      @if (stream.error()) {
-        <div class="qt-help-error" role="alert">{{ stream.error() }}</div>
+      @if (stream.error() ?? foundRun.error(); as error) {
+        <div class="qt-help-error" role="alert">{{ error }}</div>
       }
       @if (messages.data()?.draftMissing) {
         <div class="qt-help-error" role="alert">This draft is no longer there.</div>
@@ -123,7 +125,7 @@ function toolProfiles(rows: Record<string, unknown>[]): ConsoleModelChoice[] {
         <qt-proposal-card
           [proposal]="proposal"
           [trying]="actions().tried()?.proposalId === proposal.id"
-          [busy]="busyId() === proposal.id || stream.isStreaming()"
+          [busy]="busyId() === proposal.id || answering()"
           (tried)="tryIt(proposal)"
           (tryingStopped)="actions().stopTrying()"
           (kept)="keep(proposal)"
@@ -131,15 +133,18 @@ function toolProfiles(rows: Record<string, unknown>[]): ConsoleModelChoice[] {
           (askedAgain)="askAgain(proposal)"
         />
       </ng-template>
-      <qt-calliope-messages [messages]="messages.data()?.messages ?? []" [proposals]="messages.data()?.proposals ?? []" [stream]="stream" [proposalCard]="card" />
+      <qt-calliope-messages [messages]="messages.data()?.messages ?? []" [proposals]="messages.data()?.proposals ?? []" [stream]="stream" [answering]="answering()" [proposalCard]="card" />
 
       <qt-help-chat-composer
         placeholder="Describe the look you are after…"
         [send]="send"
         [attachmentNote]="attachmentNote()"
-        [disabled]="stream.isStreaming() || (messages.isFetching() && !messages.data())"
+        [disabled]="answering() || (messages.isFetching() && !messages.data())"
         [attachments]="attachments"
         [seed]="composerSeed()"
+        [running]="answering()"
+        [stopping]="stopping()"
+        (stopped)="stop()"
       />
     </section>
 
@@ -185,6 +190,12 @@ export class CalliopePanel {
   protected readonly attachments = injectConsoleAttachments(CALLIOPE_API);
   protected readonly stream = consoleStream({ apiBase: CALLIOPE_API, onMessageComplete: () => this.refresh(this.chatId()) });
 
+  /** The server is writing a reply this panel holds no stream of: the page was read again mid-reply, or another page asked. */
+  private readonly found = computed(() => !this.stream.isStreaming() && (this.messages.data()?.runOpen ?? false));
+  protected readonly foundRun = foundRun(CALLIOPE_API, () => this.chatId(), (id) => this.queryClient.invalidateQueries({ queryKey: queryKeys.calliope.messages(id) }));
+  protected readonly answering = computed(() => this.stream.isStreaming() || this.found());
+  protected readonly stopping = computed(() => this.stream.isStopping() || this.foundRun.stopping());
+
   private readonly localSeed = signal<ComposerSeed | null>(null);
   protected readonly composerSeed = computed(() => {
     const seed = this.seed();
@@ -224,11 +235,20 @@ export class CalliopePanel {
     let wasStreaming = false;
     effect(() => {
       const streaming = this.stream.isStreaming();
-      if (wasStreaming && !streaming) this.refresh(untracked(this.chatId));
+      if (wasStreaming && !streaming) {
+        const id = untracked(this.chatId);
+        // Read during the run, it says the run is open; the reading that follows knows.
+        this.queryClient.setQueryData<CalliopeMessagesRead>(queryKeys.calliope.messages(id ?? ''), (read) => read && { ...read, runOpen: false });
+        this.refresh(id);
+      }
       wasStreaming = streaming;
     });
     // Leaving the panel lets the preview wear the draft again.
     inject(DestroyRef).onDestroy(() => this.actions().stopTrying());
+  }
+
+  protected stop(): void {
+    void (this.found() ? this.foundRun.stop() : this.stream.stop());
   }
 
   protected choose(id: string | null): void {

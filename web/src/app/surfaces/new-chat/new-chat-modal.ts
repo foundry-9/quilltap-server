@@ -58,15 +58,18 @@ import { NewChatStore } from './new-chat-store';
           <p id="new-chat-blocker" role="status" class="qt-text-small qt-text-muted mr-auto" data-testid="new-chat-blocker">{{ store.blocker() }}</p>
         }
         <button type="button" class="qt-button qt-button-secondary" (click)="request.close()">Cancel</button>
-        <button
-          type="button"
-          class="qt-button-success"
-          [disabled]="store.creating() || !!store.blocker()"
-          [attr.aria-describedby]="store.blocker() ? 'new-chat-blocker' : null"
-          (click)="start()"
-        >
-          {{ startLabel() }}
-        </button>
+        <!-- A disabled button hears no click; the press on it is heard here. -->
+        <span class="inline-flex" (pointerdown)="store.noteRefusal()">
+          <button
+            type="button"
+            class="qt-button-success"
+            [disabled]="store.creating() || !!store.blocker()"
+            [attr.aria-describedby]="store.blocker() ? 'new-chat-blocker' : null"
+            (click)="start()"
+          >
+            {{ startLabel() }}
+          </button>
+        </span>
       </div>
     </qt-modal>
   `,

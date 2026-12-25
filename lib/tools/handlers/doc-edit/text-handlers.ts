@@ -42,7 +42,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { findStoreByRef } from '@/lib/mount-index/store-ref';
 import { projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import { listDatabaseFiles, listDatabaseBlobTexts } from '@/lib/mount-index/database-store';
-import { readDocument, writeDocument } from '@/lib/documents/core';
+import { readDocument, readDocumentForEdit, writeDocument } from '@/lib/documents/core';
 import { compilePathGlob } from '@/lib/doc-edit/path-glob';
 // Imported from the module, not the barrel: the canonical-path rule is the
 // resolver's own, and the handler tests that mock the barrel must still get it.
@@ -456,7 +456,7 @@ export async function handleStrReplace(
     return { success: false, error: `File is not a supported text format: ${input.path}` };
   }
 
-  const { content } = await readDocument(resolved);
+  const { content } = await readDocumentForEdit(resolved);
 
   const matchResult = findUniqueMatch(content, input.find, {
     caseSensitive: input.case_sensitive !== false,
@@ -576,7 +576,7 @@ export async function handleInsertText(
     };
   }
 
-  const { content } = await readDocument(resolved);
+  const { content } = await readDocumentForEdit(resolved);
 
   let insertOffset: number;
   let description: string;

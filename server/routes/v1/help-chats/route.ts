@@ -12,7 +12,6 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { ChatParticipantBaseInput, ChatEvent } from '@/lib/schemas/types';
 import { notFound, badRequest, created, successResponse } from '@/lib/api/responses';
 import { enrichParticipantSummary } from '@/lib/services/chat-enrichment.service';
-import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { pickHelpCharacterProfile } from '@/lib/services/help-chat/help-profile';
 import { API } from '@/lib/api/contract';
 import { createHelpChatSchema } from '@/lib/api/contract/schemas/help-chats';
@@ -20,8 +19,6 @@ import { findStoredFilesBySubject } from '@/lib/files/stored-file-records';
 import { storedFileUrl } from '@/lib/files/stored-file-ref';
 
 const logger = createServiceLogger('HelpChatsRoute');
-
-type Repos = RepositoryContainer;
 
 
 // ============================================================================

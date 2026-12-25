@@ -29,7 +29,7 @@ import { isLocalProvider } from './local-providers'
 import { isLocalProfileReachable } from './local-reachability'
 import { getDefaultBaseUrl } from '@/lib/plugins/provider-validation'
 import { providerServes } from '@/lib/plugins/provider-catalogue'
-import { resolveContextWindow, resolveMaxTokens } from './model-context-data'
+import { isContextWindowKnown, resolveContextWindow, resolveMaxTokens } from './model-context-data'
 
 /**
  * The profiles with every local one whose provider no loaded plugin serves
@@ -181,8 +181,10 @@ export function selectionFromProfile(
     isLocal,
     profileParameters: profileParams(profile),
     maxOutputTokens: resolveMaxTokens(profile),
-    // Ollama is always told its window (`profileParams`), so it is always known.
-    contextWindow: profile.provider === 'OLLAMA'
+    // Ollama is loaded with the window the request names, so it is known once
+    // the profile states one or its server has been asked. Until then it is
+    // left out, and the task asks before it is sent (`sendToProvider`).
+    contextWindow: profile.provider === 'OLLAMA' && isContextWindowKnown(profile.provider, profile.modelName, profile)
       ? resolveContextWindow(profile.provider, profile.modelName, profile)
       : typeof profile.maxContext === 'number' && profile.maxContext > 0 ? profile.maxContext : undefined,
   }

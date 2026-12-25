@@ -200,21 +200,6 @@ export function buildToolHierarchy(availableTools: AvailableTool[]): ToolGroup[]
 }
 
 /**
- * Every group id and subgroup pattern in a tool hierarchy, for expansion state.
- */
-export function collectGroupIds(hierarchy: ToolGroup[]): { groupIds: Set<string>; subgroupIds: Set<string> } {
-  const groupIds = new Set<string>()
-  const subgroupIds = new Set<string>()
-  for (const group of hierarchy) {
-    groupIds.add(group.id)
-    for (const subgroup of group.subgroups) {
-      subgroupIds.add(makeSubgroupPattern(subgroup.pluginName, subgroup.id))
-    }
-  }
-  return { groupIds, subgroupIds }
-}
-
-/**
  * Why a tool that is switched on was not offered on the last turn: the
  * answering model's context window had no room for it. Null when it was.
  */

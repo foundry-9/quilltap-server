@@ -1,5 +1,6 @@
 /**
- * Turn control — the operator's two ways of cutting in on a Salon chain.
+ * Turn control — the operator's two ways of cutting in on a Salon chain, and
+ * the Stop of every other conversation that streams.
  *
  * A Salon send runs its whole chain of character turns inside one SSE stream
  * (`handleSendMessage` → `executeTurnChain`). While that stream is open the
@@ -13,6 +14,18 @@
  *     once; whatever prose had already streamed is kept as the character's
  *     reply, tools already run stay run, and no further tool call, recovery
  *     retry or chained turn starts.
+ *
+ * A conversation outside the Salon — the Brahma Console, Calliope (both
+ * through `runConsoleTurn`), a help chat — has the Stop and not the hand. Its
+ * run registers here in the same way, and is stopped through
+ * `lib/api/stop-conversation.ts`.
+ *
+ * **Only a stop ends a run early.** A client that goes away (a reload, a
+ * dropped connection) does not: the run goes on to its end and saves what it
+ * makes.
+ *
+ * A regenerate is a run like a send (`runSwipeRegeneration`), but a stopped one
+ * keeps nothing: the line it would have replaced stands.
  *
  * Each open stream registers a handle here for its lifetime
  * (`runWithTurnControl`), and the handle is also the ambient
@@ -39,11 +52,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { logger } from '@/lib/logger'
 import { runStoppable } from '@/lib/process/stoppable-runs'
+import { publishRealtime } from '@/lib/realtime/bus'
 import { processSingleton } from '@/lib/utils/process-singleton'
 
 interface TurnControlEntry {
   readonly chatId: string
   readonly controller: AbortController
+  /** This run opens the chat; a send made meanwhile waits for it. */
+  readonly opening: boolean
   /** The operator's hand is up and no character has been asked yet. */
   handRaised: boolean
   /** Resolves when the stream's work has finished, stopped or not. */
@@ -88,7 +104,7 @@ function roomChangeMap(): Map<string, Set<RoomChangeEntry>> {
 }
 
 /**
- * Run one Salon stream's work under a turn-control handle. Everything `fn`
+ * Run one stream's work under a turn-control handle. Everything `fn`
  * awaits inherits the handle; it is unregistered (and its `settled` promise
  * resolved) when `fn` finishes, however it finishes.
  *
@@ -99,13 +115,21 @@ function roomChangeMap(): Map<string, Set<RoomChangeEntry>> {
 export async function runWithTurnControl<T>(
   chatId: string,
   fn: () => Promise<T>,
-  options: { keepAlive?: () => boolean; close?: () => void } = {}
+  options: {
+    keepAlive?: () => boolean
+    close?: () => void
+    /** What the run is called in the log. Defaults to `salon-stream`. */
+    label?: string
+    /** The run opens the chat (the Green Room and the greeting): see {@link hasRunToWaitFor}. */
+    opening?: boolean
+  } = {}
 ): Promise<T> {
   let settle: () => void = () => {}
   const settled = new Promise<void>((resolve) => { settle = resolve })
   const entry: TurnControlEntry = {
     chatId,
     controller: new AbortController(),
+    opening: options.opening === true,
     handRaised: false,
     settled,
     settle,
@@ -138,7 +162,7 @@ export async function runWithTurnControl<T>(
       logger.debug('[TurnControl] Room change(s) finished; stream proceeding', { chatId })
     }
     return await runStoppable(
-      'salon-stream',
+      options.label ?? 'salon-stream',
       () => state.als.run(entry, fn),
       {
         onStop: () => {
@@ -152,6 +176,8 @@ export async function runWithTurnControl<T>(
     entries.delete(entry)
     if (entries.size === 0) state.byChat.delete(chatId)
     entry.settle()
+    // What the run made is saved: a page that did not hold its stream reads it now.
+    publishRealtime('chatRuns', chatId)
     logger.debug('[TurnControl] Stream unregistered', {
       chatId,
       stopped: entry.controller.signal.aborted,
@@ -161,9 +187,35 @@ export async function runWithTurnControl<T>(
 }
 
 /**
+ * Is a run open for this conversation in this process? What a page reads on
+ * load, to know that a reply it does not hold the stream of is being written.
+ * The end of every run is announced as `chatRuns`. An autonomous room's turns
+ * run in the job child, and are not counted.
+ */
+export function isRunOpen(chatId: string): boolean {
+  return state.byChat.has(chatId)
+}
+
+/** What a send is told when it would run beside an open run. */
+export const RUN_OPEN_MESSAGE =
+  'A reply is still being written in this conversation. Wait for it to end, or stop it, and try again.'
+
+/** The `code` of that refusal, on every 409 that makes it. */
+export const RUN_OPEN_CODE = 'RUN_OPEN'
+
+/**
+ * Would a send now run beside another? An opening does not count: a send made
+ * during one waits for it (`waitForOpening`). Asked through
+ * `lib/api/second-run.ts`.
+ */
+export function hasRunToWaitFor(chatId: string): boolean {
+  return Array.from(state.byChat.get(chatId) ?? []).some((entry) => !entry.opening)
+}
+
+/**
  * The stop signal of the stream this code is running inside, or undefined
- * outside a registered Salon stream (Carina's own surfaces, the Console,
- * autonomous rooms in the job child).
+ * outside a registered stream (a one-shot agent run, autonomous rooms in the
+ * job child).
  */
 export function currentTurnStopSignal(): AbortSignal | undefined {
   return state.als.getStore()?.controller.signal
@@ -325,7 +377,7 @@ export async function stopActiveTurns(
     entry.handRaised = false
     entry.controller.abort()
   }
-  logger.info('[TurnControl] Stopping open Salon stream(s)', { chatId, streams: entries.length })
+  logger.info('[TurnControl] Stopping open stream(s)', { chatId, streams: entries.length })
 
   const timeoutMs = options.settleTimeoutMs ?? 15_000
   let timer: ReturnType<typeof setTimeout> | undefined

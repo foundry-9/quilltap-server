@@ -125,4 +125,6 @@ export interface ConfigField {
   options?: Array<{ label: string; value: unknown }>
   min?: number
   max?: number
+  /** The value is a credential, or holds one: the form masks it as it does a `password` */
+  secret?: boolean
 }

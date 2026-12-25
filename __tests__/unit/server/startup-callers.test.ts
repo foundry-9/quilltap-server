@@ -37,8 +37,10 @@ describe('the callers of the server start-up', () => {
   it('server/main.ts runs it in the start sequence, which opens the only listener', () => {
     const main = stripComments(files.find((f) => f.rel === MAIN)!.text)
     expect(main).toMatch(/import \{ runServerStartup \} from '\.\.\/lib\/startup\/run-phases';/)
-    expect(main).toMatch(/await startServer\(\{[\s\S]*runStartup: runServerStartup,[\s\S]*listen: \(\) => \{\s*server\.listen\(/)
-    expect(main.match(/\.listen\(/g)).toHaveLength(1)
+    expect(main).toMatch(/await startServer\(\{[\s\S]*runStartup: runServerStartup,[\s\S]*listen: async \(\) => \{\s*await openListener\(server, listenAddress\)/)
+    // The only one: `server/listener.ts` opens it, and nothing here goes round that.
+    expect(main.match(/openListener\(/g)).toHaveLength(1)
+    expect(main).not.toMatch(/\.listen\(/)
     // A start-up that rejects tears down and exits, as `register()` rejecting did.
     expect(main).toMatch(/main\(\)\.catch\(\(err\) => \{[\s\S]*tearDownAndExit\(/)
   })

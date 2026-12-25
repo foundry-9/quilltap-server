@@ -268,6 +268,13 @@ export type ChildToParentMessage =
 // Type guards
 // ============================================================================
 
+/** What may be logged of a message no guard accepts: its shape, never its values. */
+export function describeIpcMessage(value: unknown): { messageType: string | null; keys: string[] } {
+  if (!value || typeof value !== 'object') return { messageType: null, keys: [] };
+  const t = (value as { type?: unknown }).type;
+  return { messageType: typeof t === 'string' ? t : null, keys: Object.keys(value) };
+}
+
 export function isChildToParentMessage(value: unknown): value is ChildToParentMessage {
   if (!value || typeof value !== 'object') return false;
   const t = (value as { type?: unknown }).type;

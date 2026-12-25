@@ -21,9 +21,10 @@
 
 import { loadSeatNameTerms } from '@/lib/characters/outward/seat-names'
 import { loadOutwardCast, seatViewer } from '@/lib/characters/outward'
+import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { isWhisperableChat } from '@/lib/chat/turn-manager'
-import { takeRaisedHand, waitForEarlierTurns } from '@/lib/chat/turn-control'
+import { currentTurnStopSignal, hasRunToWaitFor, RUN_OPEN_CODE, RUN_OPEN_MESSAGE, takeRaisedHand, waitForEarlierTurns } from '@/lib/chat/turn-control'
 import { collectAttachmentMimeTypes } from '@/lib/chat/image-transport-budget'
 import { frameEstablishedFact } from '@/lib/chat/established-fact'
 import { WHISPER_MARK, WHISPER_MARK_SHARED } from '@/lib/chat/context/whisper-privacy'
@@ -32,7 +33,6 @@ import { z } from 'zod'
 import { refusedFileIdsField } from '@/lib/schemas/stored-file-fields'
 
 import { getRepositories } from '@/lib/repositories/factory'
-import type { MessageEvent } from '@/lib/schemas/types'
 
 import type { SendMessageOptions, ToolMessage, GeneratedImage, ProcessMessageResult, StreamingState } from './types'
 
@@ -78,6 +78,7 @@ import { triggerAfterTurnsHousekeeping } from './memory-trigger.service'
 import { recordToolRoom } from '@/lib/tools/tool-room-record'
 import { postProsperoToolRoomNotice, postWindowSkipNotices } from '@/lib/services/prospero-notifications/writer'
 import { ContextWindowExceededError, describeWindowOverflow, measureTurnFit, settleTurnFit, type TurnFit } from './turn-fit'
+import { isContextWindowKnown, learnContextWindow } from '@/lib/llm/model-context-data'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { runPreContextPreCompute } from './pre-compute.service'
 import { makePreservePartialOnError, runPrimaryStream } from './primary-stream.service'
@@ -249,7 +250,7 @@ export async function handleSendMessage(
       && options.neverPauseForUser !== true
       && (await repos.chats.findById(chatId))?.turnMode === 'storyteller'
 
-    await executeTurnChain({
+    const chain = await executeTurnChain({
       repos,
       chatId,
       userId,
@@ -284,12 +285,13 @@ export async function handleSendMessage(
     await postWindowSkipNotices()
 
     // Once after the first turn and any chain: scene tracking and the
-    // Scriptorium render, when a character actually spoke.
-    if (result.hasContent) {
+    // Scriptorium render, when a character actually spoke — the first one asked
+    // may have passed, and another spoken after it.
+    if (chain.spoke) {
       await triggerAfterTurnsHousekeeping(repos, {
         chatId,
         userId,
-        sceneTracking: result.sceneTrackingContext,
+        sceneTracking: chain.housekeeping,
       })
     }
   })
@@ -346,7 +348,7 @@ function openChatStream(
       await triggerAfterTurnsHousekeeping(repos, { chatId, userId, sceneTracking: spoken.sceneTrackingContext })
     }
     safeEnqueue(controller, encodeChainCompleteEvent(encoder, { reason: 'user_turn', nextSpeakerId: null, chainDepth: 0 }))
-  })
+  }, { opening: true })
 }
 
 /**
@@ -433,8 +435,9 @@ export async function handleStorytellerRun(
   userId: string,
   request: { roundId: string; participantIds: string[]; order: StorytellerOrder; keepOrder?: boolean }
 ): Promise<ReadableStream<Uint8Array>> {
-  const { planStorytellerRun, runStorytellerRound } = await import('@/lib/storyteller/round.service')
+  const { planStorytellerRun, runStorytellerRound, StorytellerRoundError } = await import('@/lib/storyteller/round.service')
   const { round, turns } = await planStorytellerRun({ chatId, ...request })
+  if (hasRunToWaitFor(chatId)) throw new StorytellerRoundError(RUN_OPEN_MESSAGE, 409, RUN_OPEN_CODE)
 
   return openTurnStream(chatId, async (controller, encoder, ledger) => {
     const outcome = await runStorytellerRound({
@@ -738,7 +741,8 @@ async function processMessage(
     ? (await loadAllParticipantData(repos, chat, character)).participantCharacters
     : new Map()
 
-  const existingMessages = await repos.chats.getMessages(chatId)
+  // The chat as it stands: of a regenerated reply, only the newest version.
+  const existingMessages = withoutSupersededSwipes(await repos.chats.getMessages(chatId))
 
   // The names this seat answers to, through the outward door: who counts as
   // having addressed it. The other seats' names come too, so a name that is
@@ -845,6 +849,9 @@ async function processMessage(
   // ==========================================================================
   // Tools are always sent with every LLM prompt to ensure consistent availability.
   status('loading_tools', `Loading tools for ${shownName}...`)
+  // Everything from here on is planned against the model's window. One that
+  // only an Ollama server knows is asked for now, not guessed at.
+  await learnContextWindow(streamingState.effectiveProfile.provider, streamingState.effectiveProfile.modelName, streamingState.effectiveProfile, currentTurnStopSignal())
   const slateParams: TurnToolSlateParams = {
     repos,
     chat,
@@ -1010,7 +1017,7 @@ async function processMessage(
     existingMessages,
     fileProcessing.attachmentsToSend
   )
-  let { builtContext, formattedMessages } = await messageContextFor(slate, turnExtras)
+  let { builtContext, formattedMessages, seatConversation } = await messageContextFor(slate, turnExtras)
   stopKeepAlive()
 
   // Prevents "Calculating context budget..." from lingering through pre-send setup.
@@ -1085,6 +1092,7 @@ async function processMessage(
       messages: formattedMessages,
       toolSchemaTokens: extras.toolSchemaTokens,
       budget: builtContext.budget,
+      windowKnown: isContextWindowKnown(streamingState.effectiveProfile.provider, streamingState.effectiveProfile.modelName, streamingState.effectiveProfile),
     })
     logTurnFit(fit, {
       chatId,
@@ -1121,7 +1129,7 @@ async function processMessage(
     slate = await resolveTurnToolSlate(slateParams)
     turnExtras = turnExtrasFor(slate)
     const firstTranscript = builtContext.transcript
-    ;({ builtContext, formattedMessages } = await runDry(`no-tools-rebuild:${chatId}`, () =>
+    ;({ builtContext, formattedMessages, seatConversation } = await runDry(`no-tools-rebuild:${chatId}`, () =>
       messageContextFor(slate, turnExtras, { repos: dryRepositories(repos), transcript: firstTranscript })))
     toolContext = toolContextFor(slate, builtContext)
     spliceTurnExtras(formattedMessages, turnExtras)
@@ -1153,8 +1161,9 @@ async function processMessage(
       modelName: streamingState.effectiveProfile.modelName,
       withheld: slate.withheldForBudget,
     })
+    // Every character in the room reads it: the name the seat goes by now.
     await postProsperoToolRoomNotice(chatId, {
-      characterName: character.name,
+      characterName: shownName,
       modelName: streamingState.effectiveProfile.modelName,
       kept: extractToolNames(slate.tools),
       withheld: slate.withheldForBudget,
@@ -1267,7 +1276,7 @@ async function processMessage(
     slate = await resolveTurnToolSlate({ ...slateParams, nativeToolsUnavailable: true })
     turnExtras = turnExtrasFor(slate)
     const firstTranscript = builtContext.transcript
-    ;({ builtContext, formattedMessages } = await runDry(`text-tool-retry:${chatId}`, () =>
+    ;({ builtContext, formattedMessages, seatConversation } = await runDry(`text-tool-retry:${chatId}`, () =>
       messageContextFor(slate, turnExtras, { repos: dryRepositories(repos), transcript: firstTranscript })))
     toolContext = toolContextFor(slate, builtContext)
     spliceTurnExtras(formattedMessages, turnExtras)
@@ -1422,7 +1431,7 @@ async function processMessage(
       encoder,
       streaming: streamingState,
       compression: {
-        existingMessages: existingMessages as MessageEvent[],
+        seatConversation,
         content,
         builtContext,
         compressionEnabled,

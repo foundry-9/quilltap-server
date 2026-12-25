@@ -5,6 +5,7 @@
  * GET  /api/v1/brahma-console/[id]/messages - Load messages
  */
 
+import { refuseSecondRun } from '@/lib/api/second-run';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { handleBrahmaConsoleMessage } from '@/lib/services/brahma-console/orchestrator.service';
 import { badRequest, successResponse, type ApiResponse } from '@/lib/api/responses';
@@ -38,6 +39,8 @@ async function handleSendMessage(
     }
   }
 
+  const refusal = refuseSecondRun(id);
+  if (refusal) return refusal;
   const stream = await handleBrahmaConsoleMessage(repos, id, user.id, {
     content: parsed.content,
     fileIds,

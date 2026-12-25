@@ -68,8 +68,8 @@ export interface ToolMessageAuthor extends AvatarImageSource {
               {{ info().icon }}
               @if (tool().provider && tool().model) {
                 <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto z-50">
-                  <div class="bg-foreground text-background text-xs px-2 py-1 rounded whitespace-nowrap">{{ tool().provider }} {{ tool().model }}</div>
-                  <div class="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent border-t-foreground"></div>
+                  <div class="qt-bg-foreground qt-text-background text-xs px-2 py-1 rounded whitespace-nowrap">{{ tool().provider }} {{ tool().model }}</div>
+                  <div class="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent qt-border-t-foreground"></div>
                 </div>
               }
             </div>
@@ -218,8 +218,10 @@ export interface ToolMessageAuthor extends AvatarImageSource {
                       <qt-deleted-image-placeholder
                         [imageId]="picture.id"
                         [filename]="picture.filename"
+                        [src]="address(picture.filepath)"
                         placeholderClass="w-20 h-20 !p-2"
                         (cleanedUp)="letGo(picture.id)"
+                        (retried)="unmark(picture.id)"
                       />
                     } @else {
                       <qt-tool-thumbnail [picture]="picture" (opened)="pictureOpened.emit($event)" (lost)="mark($event)" />
@@ -256,6 +258,7 @@ export class ToolMessage {
   private readonly toasts = inject(ToastService);
   private readonly imagesHidden = inject(IMAGES_HIDDEN);
 
+  protected readonly address = normalizePath;
   protected readonly requestOpen = signal(false);
   protected readonly responseOpen = signal(false);
   protected readonly missing = signal<ReadonlySet<string>>(new Set());
@@ -288,6 +291,10 @@ export class ToolMessage {
 
   protected mark(pictureId: string): void {
     this.missing.update((lost) => new Set(lost).add(pictureId));
+  }
+
+  protected unmark(pictureId: string): void {
+    this.missing.update((lost) => new Set([...lost].filter((id) => id !== pictureId)));
   }
 
   protected async copy(text: string, said: string): Promise<void> {

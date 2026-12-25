@@ -49,6 +49,7 @@ import { CONVERSATION_CHAT_TYPES, resolveConversationRef } from '@/lib/research/
 import { capRecords, searchTerms } from '@/lib/research/text'
 import { getErrorMessage } from '@/lib/error-utils'
 import { publicErrorMessage } from '@/lib/public-error-text'
+import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 
 const logger = createServiceLogger('BrahmaLookup')
 
@@ -617,11 +618,14 @@ export async function executeReadMessagesTool(
     const chat = await repos.chats.findById(conversation_id)
     if (!chat) return { success: false, error: `No conversation with id ${conversation_id}.` }
 
-    const lines = (await repos.chats.getMessages(conversation_id)).filter(isCharacterAuthoredMessage)
+    const spoken = (await repos.chats.getMessages(conversation_id)).filter(isCharacterAuthoredMessage)
+    const lines = withoutSupersededSwipes(spoken)
     let start: number
     let end: number
     if (around_message_id) {
-      const at = lines.findIndex(m => m.id === around_message_id)
+      // A version a regenerate replaced stands where the newest one does.
+      const group = spoken.find(m => m.id === around_message_id)?.swipeGroupId
+      const at = lines.findIndex(m => m.id === around_message_id || (!!group && m.swipeGroupId === group))
       if (at < 0) {
         return {
           success: false,

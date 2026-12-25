@@ -9,6 +9,7 @@
  */
 
 import { fitHistoryToWindow } from '@/lib/services/chat-message/turn-fit'
+import { learnContextWindow } from '@/lib/llm/model-context-data'
 import { countToolSchemaTokens } from '@/lib/tokens/token-counter'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { describeProfileApiKeyFailure, resolveConnectionProfileApiKey } from '@/lib/services/api-key.service'
@@ -63,7 +64,8 @@ import { resolveAllHelpContentForUrl } from '@/lib/help-chat/context-resolver'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
-import { isCurrentRunStopped, runDetached, RunStoppedError, runStoppable } from '@/lib/process/stoppable-runs'
+import { currentTurnStopSignal, isCurrentTurnStopped, runWithTurnControl } from '@/lib/chat/turn-control'
+import { isCurrentRunStopped, runDetached, RunStoppedError } from '@/lib/process/stoppable-runs'
 import { NO_HELP_PROFILE_MESSAGE, resolveHelpParticipantProfile } from './help-profile'
 
 const logger = createServiceLogger('HelpChatOrchestrator')
@@ -120,7 +122,7 @@ export async function handleHelpChatMessage(
 
 
         // Process each participant sequentially
-        for (let i = 0; i < activeParticipants.length && !isCurrentRunStopped(); i++) {
+        for (let i = 0; i < activeParticipants.length && !isCurrentTurnStopped(); i++) {
           const participant = activeParticipants[i]
 
           if (isMultiCharacter && i > 0) {
@@ -164,14 +166,14 @@ export async function handleHelpChatMessage(
 
         if (isMultiCharacter) {
           safeEnqueue(controller, encodeChainCompleteEvent(encoder, {
-            reason: isCurrentRunStopped() ? 'stopped' : 'cycle_complete',
+            reason: isCurrentTurnStopped() ? 'stopped' : 'cycle_complete',
             nextSpeakerId: null,
             chainDepth: activeParticipants.length - 1,
           }))
         }
 
         // Trigger async background tasks
-        if (!isCurrentRunStopped()) {
+        if (!isCurrentTurnStopped()) {
           runDetached('help-chat-after-turn', () => triggerAsyncTasks(repos, chatId, userId, chat, activeParticipants[0]))
         }
 
@@ -179,8 +181,8 @@ export async function handleHelpChatMessage(
       }
 
       try {
-        // A run the lock can stop: what streamed is kept as the reply.
-        await runStoppable('help-chat', turn, { close: () => safeClose(controller) })
+        // A run the operator or the lock can stop: what streamed is kept as the reply.
+        await runWithTurnControl(chatId, turn, { label: 'help-chat', close: () => safeClose(controller) })
       } catch (error) {
         logger.error('Help chat message error', {
           chatId,
@@ -196,6 +198,9 @@ export async function handleHelpChatMessage(
         } catch { /* stream may already be closed */ }
         safeClose(controller)
       }
+    },
+    cancel() {
+      logger.debug('Help chat client went away; the reply goes on without it', { chatId })
     },
   })
 }
@@ -342,6 +347,7 @@ async function processHelpResponse(
   // The help chat sends its whole transcript, uncompressed. When that has
   // outgrown the model's window the oldest turns are left out of the request
   // (#771); the stored conversation is untouched.
+  await learnContextWindow(connectionProfile.provider, connectionProfile.modelName, connectionProfile, currentTurnStopSignal())
   const fittedHistory = fitHistoryToWindow({
     messages: conversationMessages,
     toolSchemaTokens: effectiveTools.length > 0 ? countToolSchemaTokens(effectiveTools, connectionProfile.provider) : 0,
@@ -378,12 +384,12 @@ async function processHelpResponse(
   // (see buildToolResultMessages) and would not be found under role 'tool'.
   let lastToolResultContent: string | null = null
 
-  // Set when the lock cuts the reply short: what streamed is the reply, as with
+  // Set when a stop cuts the reply short: what streamed is the reply, as with
   // a stopped Salon turn, and no tool it had begun to ask for runs.
   let stopped = false
 
   while (agentTurnCount <= maxAgentTurns) {
-    if (isCurrentRunStopped()) break
+    if (isCurrentTurnStopped()) break
     agentTurnCount++
 
 
@@ -438,11 +444,14 @@ async function processHelpResponse(
       if (!(error instanceof RunStoppedError)) throw error
       stopped = true
     }
+    // A stopped stream ends quietly, like a finished one.
+    if (isCurrentTurnStopped()) stopped = true
 
     if (stopped) {
       fullResponse = useTextBlockTools ? stripTextBlockMarkersFromResponse(currentResponse) : currentResponse
-      logger.info('Help chat reply stopped by a lock; keeping what streamed', {
+      logger.info('Help chat reply stopped; keeping what streamed', {
         chatId,
+        by: isCurrentRunStopped() ? 'lock' : 'operator',
         participantId: participant.id,
         chars: fullResponse.length,
       })
@@ -634,8 +643,11 @@ async function processHelpResponse(
     break
   }
 
-  // Nothing had streamed: say why, rather than end without a word.
-  if (isCurrentRunStopped() && !fullResponse.trim()) throw new RunStoppedError()
+  // Nothing had streamed. A lock says why; the operator knows.
+  if (isCurrentTurnStopped() && !fullResponse.trim()) {
+    if (isCurrentRunStopped()) throw new RunStoppedError()
+    return null
+  }
 
   // Clean up response — strip character name prefix if present
   fullResponse = stripCharacterNamePrefix(fullResponse, character.name)

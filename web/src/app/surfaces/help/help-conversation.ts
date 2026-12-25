@@ -5,6 +5,8 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { ApiFetchError, apiErrorMessage } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 
+import { RealtimeService } from '../../data/realtime.service';
+import { RUN_POLL_MS, foundRun } from '../../data/stop-turn';
 import type { ComposerSeed } from '../../ui/help-chat-composer';
 import { HelpState } from './help-state';
 import {
@@ -16,6 +18,8 @@ import {
   type HelpSpeaker,
 } from './help-data';
 import { helpStream } from './help-stream';
+
+const HELP_API = '/api/v1/help-chats';
 
 const COULD_NOT_START = 'Could not start the conversation. Please try again.';
 
@@ -59,7 +63,16 @@ export class HelpConversation {
   readonly turnsEnded = signal(0);
 
   private readonly loading = signal(false);
-  readonly busy = computed(() => this.stream.isStreaming() || this.loading());
+  /** The server has a run open here, as the last reading said. */
+  private readonly runOpen = signal(false);
+  /** The server is writing a reply no stream here carries: the page was read again mid-reply, or another page asked. */
+  readonly found = computed(() => !this.stream.isStreaming() && this.runOpen());
+  private readonly foundRun = foundRun(HELP_API, this.help.currentChatId, (chatId) => this.load(chatId));
+  readonly answering = computed(() => this.stream.isStreaming() || this.found());
+  readonly stopping = computed(() => this.stream.isStopping() || this.foundRun.stopping());
+  /** Why the last question, or the last Stop, came to nothing. */
+  readonly runError = computed(() => this.stream.error() ?? this.foundRun.error());
+  readonly busy = computed(() => this.answering() || this.loading());
 
   /** The newest reading; an older one that answers late is dropped. */
   private reading = 0;
@@ -73,9 +86,18 @@ export class HelpConversation {
         this.loading.set(false);
         this.messages.set([]);
         this.loadError.set(null);
+        this.runOpen.set(false);
         if (chatId) void this.load(chatId);
       });
     });
+    // A run found open has ended. One still being read counts: the reading may say it is open.
+    const readAgain = (): void => {
+      const chatId = this.help.currentChatId();
+      if (chatId && !this.stream.isStreaming() && (this.runOpen() || this.loading())) void this.load(chatId);
+    };
+    const realtime = inject(RealtimeService);
+    realtime.onTopic('chatRuns', readAgain, this.help.currentChatId);
+    realtime.fallbackPoll(RUN_POLL_MS, readAgain, this.found);
     // The draft has the text by now; a composer drawn afresh starts from it.
     effect(() => {
       if (!this.help.isOpen()) this.seed.set(null);
@@ -94,9 +116,15 @@ export class HelpConversation {
     void this.send(chatId, question);
   }
 
-  /** Show a past conversation, or the launcher. A reply still arriving in the one being left ends (#303). */
+  /** End the reply being written, one asked for here or one found open. */
+  stop(): void {
+    void (this.found() ? this.foundRun.stop() : this.stream.stop());
+  }
+
+  /** Show a past conversation, or the launcher. A reply still being written in the one being left ends (#303). */
   goTo(chatId: string | null): void {
-    this.stream.stop();
+    if (this.found()) void this.foundRun.stop();
+    this.stream.leave();
     this.createError.set(null);
     this.seed.set(null);
     this.help.currentChatId.set(chatId);
@@ -130,14 +158,18 @@ export class HelpConversation {
   private async send(chatId: string, question: string): Promise<void> {
     const before = new Set(this.messages().map((message) => message.id));
     const outcome = await this.stream.send(chatId, question);
+    // A reading made during the run says it is open.
+    if (outcome !== 'left') this.runOpen.set(false);
     this.listAgain();
     if (outcome !== 'left') this.turnsEnded.update((turns) => turns + 1);
     if (outcome !== 'failed') return;
 
     // Whether the server has the question decides where its words belong.
-    let saved: HelpMessage[] | null = null;
+    let saved: readonly HelpMessage[] | null = null;
     try {
-      saved = await fetchHelpMessages(chatId);
+      const read = await fetchHelpMessages(chatId);
+      saved = read.messages;
+      if (this.help.currentChatId() === chatId) this.runOpen.set(read.runOpen);
     } catch (error) {
       console.error('[HelpChat] Failed to read the conversation after a failed turn', { error: getErrorMessage(error) });
     }
@@ -155,8 +187,9 @@ export class HelpConversation {
     const current = () => own === this.reading;
     this.loading.set(true);
     try {
-      const messages = await fetchHelpMessages(chatId);
+      const { messages, runOpen } = await fetchHelpMessages(chatId);
       if (!current()) return;
+      this.runOpen.set(runOpen);
       this.messages.set(messages);
       this.loadError.set(null);
       const participants = await fetchHelpParticipants(chatId);

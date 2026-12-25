@@ -1,6 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearBody, mount, pressKey, settle } from '../../testing/dom';
 import { ToastService } from '../../ui/toast.service';
@@ -53,6 +53,7 @@ afterEach(() => {
   delete window.quilltap;
   clearBody();
   document.body.style.overflow = '';
+  vi.unstubAllGlobals();
 });
 
 describe('FullScreenImageViewer', () => {
@@ -109,12 +110,12 @@ describe('FullScreenImageViewer', () => {
 
   it('puts the placeholder where the bytes are gone, hides the buttons, and forgets the miss at the next picture', async () => {
     window.quilltap = { share: vi.fn() } as unknown as NonNullable<Window['quilltap']>;
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
     const { fixture } = mount(Host);
     await settle(fixture);
     expect(button('Share')).not.toBeNull();
     dialog().querySelector('img')!.dispatchEvent(new Event('error'));
-    await settle(fixture);
-    expect(dialog().textContent).toContain('Image Deleted');
+    await vi.waitFor(() => expect(dialog().textContent).toContain('Image Deleted'));
     expect(button('Share')).toBeNull();
     expect(button('Download')).toBeNull();
     expect(dialog().textContent).not.toContain('Bin');
@@ -122,6 +123,17 @@ describe('FullScreenImageViewer', () => {
     await settle(fixture);
     expect(dialog().querySelector('img')).not.toBeNull();
     expect(dialog().textContent).toContain('Bin');
+  });
+
+  it('draws the picture again on a retry when the file is still there', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 200 })));
+    const { fixture } = mount(Host);
+    await settle(fixture);
+    dialog().querySelector('img')!.dispatchEvent(new Event('error'));
+    await vi.waitFor(() => expect(dialog().textContent).toContain('Image Not Loaded'));
+    [...dialog().querySelectorAll('button')].find((b) => b.textContent!.trim() === 'Try again')!.click();
+    await settle(fixture);
+    expect(dialog().querySelector('img')).not.toBeNull();
   });
 
   it('shares the picture through the shell, anchored to the button, without closing', async () => {
@@ -143,20 +155,62 @@ describe('FullScreenImageViewer', () => {
 });
 
 describe('DeletedImagePlaceholder', () => {
-  function placeholder(inputs: Record<string, unknown>, confirm = true) {
-    const dialogs = { confirm: vi.fn(async () => confirm) };
+  /** The server's answer to being asked after the picture: 404 unless a test says otherwise. */
+  let head: () => Promise<Response>;
+  let sent: string[];
+  let answers: Response[];
+
+  beforeEach(() => {
+    head = async () => new Response(null, { status: 404 });
+    sent = [];
+    answers = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'HEAD') return head();
+      sent.push(`${init?.method} ${url}`);
+      return answers.shift()!;
+    }));
+  });
+
+  function placeholder(inputs: Record<string, unknown>, confirm: boolean[] = []) {
+    const dialogs = { confirm: vi.fn(async (_ask: { body: string }) => confirm.shift() ?? true) };
     const { fixture, element } = mountWith(inputs, dialogs);
     return { fixture, element, dialogs, toasts: TestBed.inject(ToastService) };
   }
   function mountWith(inputs: Record<string, unknown>, dialogs: object) {
     TestBed.configureTestingModule({ providers: [{ provide: DialogService, useValue: dialogs }] });
     const fixture = TestBed.createComponent(DeletedImagePlaceholder);
-    for (const [name, value] of Object.entries({ imageId: 'img-1', filename: 'gown.webp', ...inputs })) fixture.componentRef.setInput(name, value);
+    for (const [name, value] of Object.entries({ imageId: 'img-1', filename: 'gown.webp', src: '/pictures/gown.webp', ...inputs })) fixture.componentRef.setInput(name, value);
     fixture.detectChanges();
     return { fixture, element: fixture.nativeElement as HTMLElement };
   }
 
-  afterEach(() => vi.unstubAllGlobals());
+  const press = async (element: HTMLElement, words: string) => {
+    const found = () => [...element.querySelectorAll('button')].find((b) => b.textContent!.trim() === words);
+    await vi.waitFor(() => expect(found()).toBeTruthy());
+    found()!.click();
+  };
+  const inUse = () =>
+    new Response(
+      JSON.stringify({ error: 'In use', details: { code: 'FILE_HAS_ASSOCIATIONS', associations: { characters: [{ id: 'c', name: 'Wilhelmina', usage: 'default' }], messages: [] } } }),
+      { status: 400 },
+    );
+
+  it.each([
+    ['is there', async () => new Response(null, { status: 200 })],
+    ['is behind a server error', async () => new Response(null, { status: 503 })],
+    ['is behind a lock', async () => new Response(null, { status: 423 })],
+    ['cannot be asked after', async () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('does not call a picture deleted, or offer to remove it, when it %s', async (_case, answer) => {
+    head = answer;
+    const { fixture, element } = placeholder({});
+    const again = vi.fn();
+    fixture.componentInstance.retried.subscribe(again);
+    expect(element.textContent).not.toContain('Image Deleted');
+    await vi.waitFor(() => expect(element.textContent).toContain('Image Not Loaded'));
+    expect(element.textContent).not.toContain('Remove');
+    await press(element, 'Try again');
+    expect(again).toHaveBeenCalledTimes(1);
+  });
 
   it('names the file at its given size, and neither in the compact, filling form', () => {
     const large = placeholder({ width: 500, height: 300 }).element.firstElementChild as HTMLElement;
@@ -168,23 +222,28 @@ describe('DeletedImagePlaceholder', () => {
     expect(small.style.width).toBe('');
   });
 
-  it('asks, then deletes the reference with its uses and says it is gone', async () => {
-    const answers = [
-      new Response(JSON.stringify({ error: 'In use', details: { code: 'FILE_HAS_ASSOCIATIONS', associations: { characters: [], messages: [] } } }), { status: 400 }),
-      new Response(JSON.stringify({ success: true })),
-    ];
-    const fetched = vi.fn(async () => answers.shift()!);
-    vi.stubGlobal('fetch', fetched);
+  it('asks, lists what still uses the picture in a second question, then removes the reference', async () => {
+    answers = [inUse(), new Response(JSON.stringify({ success: true }))];
     const { fixture, element, dialogs } = placeholder({});
     const gone = vi.fn();
     fixture.componentInstance.cleanedUp.subscribe(gone);
-    element.querySelector('button')!.click();
+    await press(element, 'Remove');
     await vi.waitFor(() => expect(gone).toHaveBeenCalled());
-    expect(dialogs.confirm).toHaveBeenCalledTimes(1);
-    expect(fetched.mock.calls).toEqual([
-      ['/api/v1/images/img-1', { method: 'DELETE' }],
-      ['/api/v1/images/img-1?dissociate=true', { method: 'DELETE' }],
-    ]);
+    expect(dialogs.confirm).toHaveBeenCalledTimes(2);
+    expect(dialogs.confirm.mock.calls[1][0].body).toContain('Wilhelmina’s portrait');
+    expect(sent).toEqual(['DELETE /api/v1/images/img-1', 'DELETE /api/v1/images/img-1?dissociate=true']);
+  });
+
+  it('leaves a picture still in use alone on a no to its uses', async () => {
+    answers = [inUse()];
+    const { fixture, element, dialogs } = placeholder({}, [true, false]);
+    const gone = vi.fn();
+    fixture.componentInstance.cleanedUp.subscribe(gone);
+    await press(element, 'Remove');
+    await vi.waitFor(() => expect(dialogs.confirm).toHaveBeenCalledTimes(2));
+    await settle(fixture);
+    expect(sent).toEqual(['DELETE /api/v1/images/img-1']);
+    expect(gone).not.toHaveBeenCalled();
   });
 
   it('uses the owner’s own removal, and says why it failed', async () => {
@@ -192,14 +251,14 @@ describe('DeletedImagePlaceholder', () => {
       throw new Error('The wardrobe is locked');
     });
     const { element, toasts } = placeholder({ remove });
-    element.querySelector('button')!.click();
+    await press(element, 'Remove');
     await vi.waitFor(() => expect(toasts.toasts().map((toast) => toast.message)).toEqual(['The wardrobe is locked']));
   });
 
   it('does nothing on a no', async () => {
     const remove = vi.fn(async () => {});
-    const { element, dialogs } = placeholder({ remove }, false);
-    element.querySelector('button')!.click();
+    const { element, dialogs } = placeholder({ remove }, [false]);
+    await press(element, 'Remove');
     await vi.waitFor(() => expect(dialogs.confirm).toHaveBeenCalled());
     await Promise.resolve();
     expect(remove).not.toHaveBeenCalled();

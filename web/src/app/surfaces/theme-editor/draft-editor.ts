@@ -43,10 +43,11 @@ import { draftOf } from '../../data/draft';
 import { triggerDownload } from '../../data/file-download';
 import { ThemeService } from '../../theme/theme.service';
 import type { ComposerSeed } from '../../ui/help-chat-composer';
+import { DialogService } from '../../ui/dialog.service';
 import { Icon } from '../../ui/icon';
 import { SectionJump } from '../../ui/section-jump';
 import { ToastService } from '../../ui/toast.service';
-import { injectWorkspaceTabId } from '../../workspace/workspace-tab';
+import { injectWorkspaceTabId, tabCloseGuard } from '../../workspace/workspace-tab';
 import { WorkspaceService } from '../../workspace/workspace.service';
 import { InspectService } from '../theme-specimens/inspect/inspect.service';
 import { injectOpenSpecimenGallery } from '../theme-specimens/open-gallery-button';
@@ -62,7 +63,7 @@ import { ProposalActions } from './calliope/proposal-actions';
 import { DRAFT_RESOURCES } from './controls/control';
 import { checkedOf, mintId, openOf, valueOf } from './dom';
 import { DraftHeader, DraftIssueList } from './draft-header';
-import { DraftOperations, DraftSaver } from './draft-saver';
+import { DraftOperations, DraftSaver, UNSAVED } from './draft-saver';
 import { DraftEditing } from './editing';
 import { PrimitivesPanel } from './primitives-panel';
 import { ChoicesCard, TokenSection, tokenRowSlotId } from './section-cards';
@@ -127,8 +128,10 @@ function installedText(result: DraftInstallResult): string {
  * the theme service's preview slot (the worn theme and the stored preference
  * untouched), and saves them (`DraftSaver`) with debounced PUTs carrying the
  * revision they were read at. A stale revision reloads the draft and says so.
- * Leaving (the back button, a draft switch or the tab closing) sends what is
- * unsaved and clears the preview.
+ * A save that fails keeps the edit and is tried again; install, export and
+ * every operation wait for it. Leaving (the back button, a draft switch or the
+ * tab closing) sends what is unsaved and clears the preview; the back button
+ * and the tab ask first when it could not be saved.
  *
  * The tokens are laid out by level and registry group: a list of sections to
  * jump to, a search and a "changed only" filter that look across every level,
@@ -183,6 +186,8 @@ function installedText(result: DraftInstallResult): string {
       <div class="mx-auto p-4 space-y-4" [class.max-w-7xl]="calliopeOpen()" [class.max-w-5xl]="!calliopeOpen()">
         <qt-draft-header
           [saving]="saver.saving()"
+          [failed]="saver.failed()"
+          (retried)="retrySave()"
           [mode]="mode()"
           [previewing]="previewing()"
           [calliopeOpen]="calliopeOpen()"
@@ -409,6 +414,7 @@ export class DraftEditor implements CalliopeHandOff {
   private readonly queryClient = inject(QueryClient);
   private readonly workspace = inject(WorkspaceService);
   private readonly tabId = injectWorkspaceTabId();
+  private readonly dialogs = inject(DialogService);
   private readonly operations = inject(DraftOperations);
   protected readonly saver = inject(DraftSaver);
   protected readonly editing = inject(DraftEditing);
@@ -476,7 +482,7 @@ export class DraftEditor implements CalliopeHandOff {
     editing: this.editing,
     toast: this.toast,
     resumePreview: () => this.previewing.set(true),
-    flushAll: () => this.flushAll(),
+    saveFirst: () => this.saveFirst(),
     css: () => (this.detail().styles ? this.css.value() : null),
     beginStylesheet: () => this.beginStylesheet(),
     setCss: (text) => this.setCss(text),
@@ -520,6 +526,7 @@ export class DraftEditor implements CalliopeHandOff {
       if (json === this.lastTokensJson) return;
       this.lastTokensJson = json;
       if (json !== JSON.stringify(server)) this.saver.queue({ tokens });
+      else this.saver.unqueue('tokens');
     });
 
     effect(() => {
@@ -546,6 +553,9 @@ export class DraftEditor implements CalliopeHandOff {
       };
       onCleanup(untracked(() => inspector.registerEditor(bridge)));
     });
+
+    // Closing the tab asks first while edits cannot be saved.
+    tabCloseGuard(() => this.mayLeave());
 
     // Leaving: send what is unsaved, then let the worn theme back.
     inject(DestroyRef).onDestroy(() => {
@@ -638,11 +648,13 @@ export class DraftEditor implements CalliopeHandOff {
     const next = this.name.value().trim();
     if (!next) this.name.set(this.manifestName());
     else if (next !== this.manifestName()) this.saver.queue({ name: next });
+    else this.saver.unqueue('name');
   }
 
   protected commitDescription(): void {
     const description = this.description.value();
     if (description !== this.manifestDescription()) this.saver.queue({ description });
+    else this.saver.unqueue('description');
   }
 
   protected setCss(text: string): void {
@@ -657,8 +669,22 @@ export class DraftEditor implements CalliopeHandOff {
   }
 
   protected async leave(): Promise<void> {
-    await this.flushAll();
-    this.back.emit();
+    if ((await this.flushAll()) || (await this.mayLeave())) this.back.emit();
+  }
+
+  protected retrySave(): void {
+    void this.flushAll();
+  }
+
+  /** Whether the draft may be left: asked of the person while edits cannot be saved. */
+  private async mayLeave(): Promise<boolean> {
+    if (!this.saver.failed()) return true;
+    return this.dialogs.confirm({
+      body: 'Your latest changes to this draft could not be saved. Leave now and they are lost for good; stay, and they will be sent again.',
+      confirmLabel: 'Discard changes',
+      cancelLabel: 'Stay',
+      tone: 'danger',
+    });
   }
 
   protected async install(): Promise<void> {
@@ -666,7 +692,7 @@ export class DraftEditor implements CalliopeHandOff {
     this.installErrors.set(null);
     this.installed.set(null);
     try {
-      await this.flushAll();
+      if (!(await this.saveFirst())) return;
       const result = await installThemeDraft(this.detail().id);
       this.installed.set(result);
       void this.queryClient.invalidateQueries({ queryKey: queryKeys.themeDrafts.all });
@@ -687,7 +713,7 @@ export class DraftEditor implements CalliopeHandOff {
   protected async exportFile(form: DraftExportForm): Promise<void> {
     this.exporting.set(form);
     try {
-      await this.flushAll();
+      if (!(await this.saveFirst())) return;
       const { blob, fileName } = await exportThemeDraft(this.detail().id, form);
       await triggerDownload(blob, fileName);
     } catch (error) {
@@ -703,9 +729,16 @@ export class DraftEditor implements CalliopeHandOff {
   }
 
   /** Everything unsaved, the stylesheet's pending keystrokes included, sent now. */
-  private flushAll(): Promise<void> {
+  private flushAll(): Promise<boolean> {
     this.stylesSection()?.flush();
     return this.saver.flush();
+  }
+
+  /** The same, before something that reads the saved draft: false, and said, when it must not go ahead. */
+  private async saveFirst(): Promise<boolean> {
+    if (await this.flushAll()) return true;
+    if (this.saver.failed()) this.toast.error(UNSAVED);
+    return false;
   }
 
   /** The draft was changed elsewhere: take it as it is now. */

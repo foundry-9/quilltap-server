@@ -683,6 +683,7 @@ export class QuickSetup {
         imageConfig: null,
         existingProfiles: profiles.existingProfiles,
         takenProfileNames: profiles.takenProfileNames,
+        cheapLLMSettings: profiles.cheapLLMSettings,
       });
 
       // A new default embedding profile starts its own jobs when it is saved.

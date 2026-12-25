@@ -73,20 +73,6 @@ export function getFileIcon(mimeType: string): string {
   return '\u{1F4C1}' // file folder
 }
 
-/**
- * Check if MIME type supports thumbnail generation
- */
-export function supportsThumbnail(mimeType: string): boolean {
-  const supportedTypes = [
-    'image/jpeg',
-    'image/jpg',
-    'image/png',
-    'image/webp',
-    'image/gif',
-  ]
-  return supportedTypes.includes(mimeType.toLowerCase())
-}
-
 export type ViewableEntry = Pick<
   DocMountBrowserEntry,
   'id' | 'mountPointId' | 'relativePath' | 'fileName' | 'fileType' | 'fileSizeBytes' | 'originalMimeType' | 'description' | 'createdAt' | 'updatedAt'

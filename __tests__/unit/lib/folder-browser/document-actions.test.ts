@@ -87,6 +87,14 @@ describe('documentFileActions', () => {
     expect(actions).not.toContain('link')
   })
 
+  it('offers the description for an SVG a store keeps as a text document, and not for other text', () => {
+    const svg = { ...file, relativePath: 'art/map.svg', fileName: 'map.svg', fileType: 'txt', source: 'database' as const }
+    expect(documentFileActions(db('a'), svg, { linkTargets: false })).toContain('describe')
+    expect(documentFileActions(fsStore('a'), { ...svg, source: 'filesystem' }, { linkTargets: false })).not.toContain('describe')
+    const note = { ...svg, relativePath: 'art/map.mmd', fileName: 'map.mmd' }
+    expect(documentFileActions(db('a'), note, { linkTargets: false })).not.toContain('describe')
+  })
+
   it('offers the Workbench for a root tool definition', () => {
     expect(documentFileActions(db('a'), { ...file, relativePath: 'Tools/dice.tool.json' }, { linkTargets: false })).toContain('workbench')
   })

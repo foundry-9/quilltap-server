@@ -14,7 +14,6 @@
 import { countMessagesTokens } from '@/lib/tokens/token-counter'
 import { shouldSummarizeConversation } from '@/lib/llm/model-context-data'
 import { SUMMARY_CONTENT_PREFIX } from '@/lib/services/librarian-notifications/writer'
-import { logger } from '@/lib/logger'
 import {
   attributeMessagesForCharacter,
   filterMessagesByHistoryAccess,
@@ -37,13 +36,19 @@ export interface HistoryCast {
   /** Every seat's names by time (`loadSpeakerNames`): a line carries the name it was spoken under. */
   speakerNames: SpeakerNames
   messagesWithParticipants: MessageWithParticipant[]
+  /** Where the chat begins for the responder (`historyCutFor`); null when it reads everything. */
+  historyCut: string | null
 }
 
 export interface TurnHistoryRowsInput {
   existingMessages: ReadonlyArray<HistoryRow>
   /** Present in a multi-character chat only. */
   cast?: HistoryCast
-  /** Where the compression window starts in `existingMessages` (0 = no cut). */
+  /**
+   * Where the compression window starts (0 = no cut): an index into the rows
+   * compression read, `seatHistory(cast)` with a cast and `existingMessages`
+   * without one.
+   */
   windowStart: number
   /** Rows the running summary has absorbed (`chats.summaryAnchorMessageIds`). */
   summaryAnchorIds: ReadonlyArray<string>
@@ -58,7 +63,7 @@ export interface TurnHistoryRowsInput {
  */
 export function turnHistoryRows(input: TurnHistoryRowsInput): SelectableMessage[] {
   const rows = input.cast
-    ? castHistory(input.cast, input.existingMessages, input.windowStart)
+    ? castHistory(input.cast, input.windowStart)
     : ownHistory(input.existingMessages, input.windowStart)
 
   // The Librarian summary whisper survives — it is posted after the fold and
@@ -115,20 +120,26 @@ function ownHistory(existingMessages: ReadonlyArray<HistoryRow>, windowStart: nu
 }
 
 /**
- * A multi-character chat's history from the responder's seat: what it was
- * present for, without whispers it was not party to, attributed by name —
- * and, like the single-character path, from the compression window on. The
- * participant rows are the same sequence as `existingMessages`, so the window
- * is found by the id its first row carries.
+ * A multi-character chat as the responder's seat may read it: from where the
+ * chat begins for it, without whispers it was not party to. Everything taken
+ * from the transcript for that seat starts here — the history sent word for
+ * word, and the rows compression counts and summarises. A summary made from
+ * anything wider would tell the seat what the history keeps from it.
  */
-function castHistory(cast: HistoryCast, existingMessages: ReadonlyArray<HistoryRow>, windowStart: number): SelectableMessage[] {
-  const { respondingParticipant, speakerNames } = cast
-  const windowed = fromWindow(cast.messagesWithParticipants, existingMessages, windowStart)
-  const visible = filterWhisperMessages(
-    filterMessagesByHistoryAccess(windowed, respondingParticipant),
-    respondingParticipant.id,
+export function seatHistory(cast: HistoryCast): MessageWithParticipant[] {
+  return filterWhisperMessages(
+    filterMessagesByHistoryAccess(cast.messagesWithParticipants, cast.historyCut),
+    cast.respondingParticipant.id,
   )
-  return attributeMessagesForCharacter(visible, respondingParticipant.id, speakerNames)
+}
+
+/**
+ * {@link seatHistory} attributed by name and, like the single-character path,
+ * from the compression window on.
+ */
+function castHistory(cast: HistoryCast, windowStart: number): SelectableMessage[] {
+  const { respondingParticipant, speakerNames } = cast
+  return attributeMessagesForCharacter(seatHistory(cast).slice(windowStart), respondingParticipant.id, speakerNames)
     .map(msg => ({
       role: msg.role,
       content: msg.content,
@@ -137,27 +148,6 @@ function castHistory(cast: HistoryCast, existingMessages: ReadonlyArray<HistoryR
       participantId: msg.participantId,
       thoughtSignature: msg.thoughtSignature,
     }))
-}
-
-function fromWindow(
-  rows: MessageWithParticipant[],
-  existingMessages: ReadonlyArray<HistoryRow>,
-  windowStart: number,
-): MessageWithParticipant[] {
-  if (windowStart <= 0) return rows
-  if (windowStart >= existingMessages.length) return []
-  const startId = existingMessages[windowStart].id
-  const at = startId ? rows.findIndex(m => m.id === startId) : -1
-  if (at >= 0) return rows.slice(at)
-  // No id to match by: the two sequences are built row for row, so fall back
-  // to the index when they agree in length.
-  if (rows.length === existingMessages.length) return rows.slice(windowStart)
-  logger.warn('[ContextManager] Could not place the compression window in the cast history; keeping it whole', {
-    windowStart,
-    rows: rows.length,
-    existingMessages: existingMessages.length,
-  })
-  return rows
 }
 
 /**

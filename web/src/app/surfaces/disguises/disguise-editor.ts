@@ -17,6 +17,7 @@ import {
 import { describeDisguiseRefusal } from '@/lib/ui/disguises/refusal';
 import { PROMPT_FIELD_HINTS } from '@/lib/ui/prompt-fields/field-hints';
 
+import { jsonEqual } from '../../data/draft';
 import { Modal, ModalFooter } from '../../ui/modal';
 import { ToastService } from '../../ui/toast.service';
 import { AtlasAliasInput } from '../atlas/alias-input';
@@ -81,8 +82,8 @@ let nextEditorId = 0;
     <qt-modal
       [title]="title()"
       maxWidth="2xl"
-      [dirty]="false"
-      [closeOnClickOutside]="!saving()"
+      [dirty]="dirty()"
+      [busy]="saving()"
       (closed)="closed.emit()"
     >
       <div class="space-y-4">
@@ -289,7 +290,9 @@ export class DisguiseEditor {
 
   // The disguise is the one the editor was opened with, never a query's, so a
   // refetch cannot reach what is being typed.
-  protected readonly draft = linkedSignal<DisguiseDraft>(() => disguiseDraftOf(this.disguise(), this.initialFolder()));
+  private readonly opening = computed<DisguiseDraft>(() => disguiseDraftOf(this.disguise(), this.initialFolder()));
+  protected readonly draft = linkedSignal<DisguiseDraft>(() => this.opening());
+  protected readonly dirty = computed(() => !jsonEqual(this.draft(), this.opening()));
   protected readonly pronouns: ValueBinding<DisguiseDraft['pronouns']> = {
     value: computed(() => this.draft().pronouns),
     change: (value) => this.set('pronouns', value),

@@ -183,7 +183,7 @@ interface ProfileRow {
               <span class="qt-label mb-2">How did they join? <span class="qt-text-secondary font-normal">(optional)</span></span>
               <p class="qt-text-xs mb-2">
                 The Host tells the newcomer how they came to join — but only one who arrives without the chat’s history. Grant history access
-                above and this note is set aside.
+                above and this note is set aside, unless the character has been here before and is coming back.
               </p>
               <qt-markdown-field ariaLabel="Join scenario" minHeight="6rem" [value]="joinScenario()" [disabled]="adding()" (changed)="joinScenario.set($event)" />
             </div>

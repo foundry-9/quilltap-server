@@ -30,6 +30,8 @@ export async function readSalonChat(chatId: string): Promise<Chat> {
 export interface TranscriptRead {
   unchanged?: boolean;
   version?: number;
+  /** A reply is being written now, on this page's stream or another's. */
+  runOpen?: boolean;
   messages?: Message[];
   offSceneCharacters?: Chat['offSceneCharacters'];
 }
@@ -78,13 +80,6 @@ export function postStorytellerRun(
 /** Re-roll a line (`url` for the Concierge's desk), narrated as a stream. */
 export function postSwipe(messageId: string, url?: string): Promise<Response> {
   return fetch(url ?? `/api/v1/messages/${messageId}?action=swipe&stream=1`, { method: 'POST' });
-}
-
-/** Ask the server to stop the turn. Says whether it had one to stop; throws when it could not be told. */
-export async function requestStopTurn(chatId: string): Promise<boolean> {
-  const res = await fetch(`/api/v1/chats/${chatId}?action=stop-turn`, { method: 'POST' });
-  if (!res.ok) return false;
-  return (((await res.json()) as { stopped?: number }).stopped ?? 0) > 0;
 }
 
 export async function requestRaiseHand(chatId: string, raised: boolean): Promise<{ active?: boolean }> {

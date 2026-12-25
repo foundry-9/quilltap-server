@@ -18,6 +18,8 @@ export interface RestorePreview {
   memories: number
   /** Plugins the backup holds; a restore does not install them. */
   npmPluginNames?: string[]
+  /** What the backup says it could not carry whole. */
+  warnings?: string[]
 }
 
 export interface RestoreState {

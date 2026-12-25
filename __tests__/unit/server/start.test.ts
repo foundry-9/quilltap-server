@@ -1,5 +1,5 @@
 /**
- * The server's start order (`server/start.ts`): the pages are prepared, start-up runs,
+ * The server's start order (`server/start.ts`): the port is proved free, the pages are prepared, start-up runs,
  * the upgrade paths are claimed, the listener opens, each after the one
  * before has finished. A start-up that must not serve (a rejection, or an exit
  * from inside its phase, which never resolves) leaves the listener closed; a
@@ -15,6 +15,9 @@ import type { StartupPhase } from '@/lib/startup/phases/types'
 function recordingSteps(runStartup: ServerStartSteps['runStartup']) {
   const calls: string[] = []
   const steps: ServerStartSteps = {
+    provePortFree: jest.fn(async () => {
+      calls.push('provePortFree')
+    }),
     preparePages: jest.fn(async () => {
       calls.push('preparePages')
     }),
@@ -27,7 +30,7 @@ function recordingSteps(runStartup: ServerStartSteps['runStartup']) {
     attachUpgrades: jest.fn(() => {
       calls.push('attachUpgrades')
     }),
-    listen: jest.fn(() => {
+    listen: jest.fn(async () => {
       calls.push('listen')
     }),
   }
@@ -49,12 +52,12 @@ describe('startServer', () => {
     const started = startServer(steps)
     await settle()
     // Start-up is still running: nothing may listen yet.
-    expect(calls).toEqual(['preparePages', 'runStartup:begin'])
+    expect(calls).toEqual(['provePortFree', 'preparePages', 'runStartup:begin'])
     expect(steps.listen).not.toHaveBeenCalled()
 
     finishStartup()
     await started
-    expect(calls).toEqual(['preparePages', 'runStartup:begin', 'runStartup:end', 'attachUpgrades', 'listen'])
+    expect(calls).toEqual(['provePortFree', 'preparePages', 'runStartup:begin', 'runStartup:end', 'attachUpgrades', 'listen'])
   })
 
   it('does not run start-up before the pages are prepared', async () => {
@@ -64,11 +67,30 @@ describe('startServer', () => {
 
     const started = startServer(steps)
     await settle()
-    expect(calls).toEqual([])
+    expect(calls).toEqual(['provePortFree'])
 
     finishPrepare()
     await started
-    expect(calls).toEqual(['runStartup:begin', 'runStartup:end', 'attachUpgrades', 'listen'])
+    expect(calls).toEqual(['provePortFree', 'runStartup:begin', 'runStartup:end', 'attachUpgrades', 'listen'])
+  })
+
+  it('goes no further when the port is taken: nothing is started that would have to be stopped', async () => {
+    const { calls, steps } = recordingSteps(async () => 'completed')
+    steps.provePortFree = jest.fn(async () => {
+      throw new Error('port taken')
+    })
+
+    await expect(startServer(steps)).rejects.toThrow('port taken')
+    expect(calls).toEqual([])
+  })
+
+  it('passes on a listener that could not open after all', async () => {
+    const { steps } = recordingSteps(async () => 'completed')
+    steps.listen = jest.fn(async () => {
+      throw new Error('port taken meanwhile')
+    })
+
+    await expect(startServer(steps)).rejects.toThrow('port taken meanwhile')
   })
 
   it('never listens when start-up rejects (a propagated phase error), and passes the error on', async () => {
@@ -77,7 +99,7 @@ describe('startServer', () => {
     })
 
     await expect(startServer(steps)).rejects.toThrow('no database key')
-    expect(calls).toEqual(['preparePages', 'runStartup:begin'])
+    expect(calls).toEqual(['provePortFree', 'preparePages', 'runStartup:begin'])
     expect(steps.attachUpgrades).not.toHaveBeenCalled()
     expect(steps.listen).not.toHaveBeenCalled()
   })
@@ -107,7 +129,7 @@ describe('startServer', () => {
     async (outcome) => {
       const { calls, steps } = recordingSteps(async () => outcome)
       await startServer(steps)
-      expect(calls).toEqual(['preparePages', 'runStartup:begin', 'runStartup:end', 'attachUpgrades', 'listen'])
+      expect(calls).toEqual(['provePortFree', 'preparePages', 'runStartup:begin', 'runStartup:end', 'attachUpgrades', 'listen'])
     },
   )
 

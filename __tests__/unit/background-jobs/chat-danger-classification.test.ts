@@ -350,6 +350,19 @@ describe('handleChatDangerClassification', () => {
     expect(repositories.chats.setDangerClassification).toHaveBeenCalled();
   });
 
+  it('leaves out the versions of a reply that a regenerate replaced', async () => {
+    repositories.chats.findById.mockResolvedValue({ ...baseChatMetadata, contextSummary: null });
+    repositories.chats.getMessages.mockResolvedValue([
+      { type: 'message', role: 'assistant', content: 'The rejected draft', swipeGroupId: 'g', swipeIndex: 0 },
+      { type: 'message', role: 'assistant', content: 'The kept reply', swipeGroupId: 'g', swipeIndex: 1 },
+    ]);
+    mockClassifyContent.mockResolvedValue({ isDangerous: false, score: 0, categories: [] });
+    await handleChatDangerClassification(buildJob());
+    const [read] = mockClassifyContent.mock.calls[0];
+    expect(read).toContain('The kept reply');
+    expect(read).not.toContain('The rejected draft');
+  });
+
   it('excludes SYSTEM, TOOL, and Staff (systemSender) content from the no-summary fallback', async () => {
     repositories.chats.findById.mockResolvedValue({
       ...baseChatMetadata,

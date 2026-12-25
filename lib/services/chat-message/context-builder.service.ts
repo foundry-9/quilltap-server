@@ -9,14 +9,22 @@ import { findPersistedImageDescription } from '@/lib/photos/persisted-image-desc
 import { findStoredFilesBySubject, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records'
 import { truncateText } from '@/lib/utils/truncate-text'
 import { isOffSceneMentionIntroduction } from '@/lib/services/host-notifications/off-scene-kinds'
+import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { buildContext, type BuiltContext } from '@/lib/chat/context-manager'
 import type { TurnTranscript } from '@/lib/chat/context/turn-transcript'
-import type { MessageWithParticipant } from '@/lib/chat/context/message-attribution'
+import {
+  filterMessagesByHistoryAccess,
+  filterWhisperMessages,
+  historyCutFor,
+  type MessageWithParticipant,
+} from '@/lib/chat/context/message-attribution'
+import { learnContextWindow } from '@/lib/llm/model-context-data'
+import { currentTurnStopSignal } from '@/lib/chat/turn-control'
 import type { ContextCompressionResult } from '@/lib/chat/context/compression'
 import type { PreRecall } from '@/lib/memory/recall/assemble'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
-import type { UncensoredFallbackOptions } from '@/lib/memory/cheap-llm-tasks'
+import { extractVisibleConversation, type ChatMessage, type UncensoredFallbackOptions } from '@/lib/memory/cheap-llm-tasks'
 import type { ContextCompressionSettings } from '@/lib/schemas/settings.types'
 import { formatMessagesForProvider } from '@/lib/llm/message-formatter'
 import { profileUsesNamePrefill } from '@/lib/llm/multi-character-prefill'
@@ -184,6 +192,8 @@ export interface MessageContextResult {
     toolCalls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>
   }>
   isInitialMessage: boolean
+  /** What the background compression pass summarises for this seat. */
+  seatConversation: SeatConversation
 }
 
 /**
@@ -1009,8 +1019,9 @@ import { isGroupChat } from '@/lib/chat/turn-manager'
  *
  * Deliberately blind to system transparency, roster size and whether the turn
  * is a fresh generation or a swipe: every generation routes through
- * `buildMessageContext`, and there is exactly one call site, so there is no
- * dimension along which a record could slip through on one path and not another.
+ * `buildMessageContext`, and there is exactly one call site
+ * (`seatReadableRows`), so there is no dimension along which a record could
+ * slip through on one path and not another.
  */
 export function isRecordOnlyMessage(
   m: { systemSender?: string | null; systemKind?: string | null; content?: string | null },
@@ -1020,12 +1031,86 @@ export function isRecordOnlyMessage(
   return m.systemSender === 'commonplaceBook' && m.systemKind !== 'relevant-conversations'
 }
 
+/** The fields of a stored row that say who may read it. */
+type StoredRow = {
+  id?: string
+  swipeGroupId?: string | null
+  swipeIndex?: number | null
+  systemSender?: string | null
+  systemKind?: string | null
+  content?: string | null
+  participantId?: string | null
+  targetParticipantIds?: string[] | null
+}
+
+/**
+ * The stored rows a seat may read: of a regenerated reply the newest version
+ * only, no record-only rows, and no whisper the seat is not a party to.
+ * Operator-only Prospero runs (run-tool with `private: true`) target the
+ * userId, so no seat ever matches and they are left out of every context.
+ *
+ * Where the chat begins for the seat (`historyCutFor`) is applied after this:
+ * the turn needs the earlier rows too, to tell a newcomer from a new chat.
+ */
+export function seatReadableRows<T extends StoredRow>(
+  stored: readonly T[],
+  participantId: string | undefined,
+): T[] {
+  const spoken = withoutSupersededSwipes(stored).filter(m => !isRecordOnlyMessage(m))
+  return participantId ? filterWhisperMessages(spoken, participantId) : spoken
+}
+
+/** A seat's conversation, as compression counts and summarises it. */
+export interface SeatConversation {
+  messages: ChatMessage[]
+  /**
+   * What the seat could read when this was taken. A stored summary made under
+   * another scope is not this seat's to read, or was counted over other rows.
+   * The leading number changes when the rule for the rows does.
+   */
+  scope: string
+}
+
+const SEAT_CONVERSATION_RULE = 1
+
+/**
+ * The visible conversation of {@link seatReadableRows}, from the seat's history
+ * cut on. The background compression pass is given this, and the look-up of
+ * its stored summary counts this: with two different counts, lines fall
+ * between the summary and the window kept word for word.
+ */
+export function buildSeatConversation(
+  readable: Array<StoredRow & { type: string; role?: string; content?: string; createdAt?: string; isEstablishedFact?: boolean | null }>,
+  options: {
+    historyCut: string | null
+    /** Rows that are established facts: a history cut keeps them. */
+    factRowIds: ReadonlySet<string>
+    toolResultVerbatimTurns?: number
+  },
+): SeatConversation {
+  const { historyCut, factRowIds } = options
+  const rows = filterMessagesByHistoryAccess(
+    readable.map(m => ({ ...m, isEstablishedFact: !!m.id && factRowIds.has(m.id) })),
+    historyCut,
+  )
+  const { conversationMessages } = buildConversationMessages(rows, false, options.toolResultVerbatimTurns)
+  return {
+    messages: extractVisibleConversation(conversationMessages),
+    scope: `${SEAT_CONVERSATION_RULE}:${historyCut ?? 'all'}`,
+  }
+}
+
+/** The ids of the rows that are established facts, read before roles are normalized. */
+export function establishedFactRowIds(rows: ReadonlyArray<StoredRow & { isEstablishedFact?: boolean | null }>): Set<string> {
+  return new Set(rows.filter(m => m.id && isEstablishedFact(m)).map(m => m.id as string))
+}
+
 /**
  * Build the full message context for the LLM
  */
 export async function buildMessageContext(
   options: BuildMessageContextOptions,
-  existingMessages: Array<{ type: string; role?: string; content?: string; opaqueContent?: string | null; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string; attachments?: string[] | null; systemSender?: string | null; systemKind?: string | null; customAnnouncer?: CustomAnnouncer | null; isEstablishedFact?: boolean | null }>,
+  storedMessages: Array<{ type: string; role?: string; content?: string; opaqueContent?: string | null; id?: string; swipeGroupId?: string | null; swipeIndex?: number | null; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string; attachments?: string[] | null; systemSender?: string | null; systemKind?: string | null; customAnnouncer?: CustomAnnouncer | null; isEstablishedFact?: boolean | null }>,
   attachmentsToSend: unknown[]
 ): Promise<MessageContextResult> {
   const {
@@ -1052,17 +1137,26 @@ export async function buildMessageContext(
     uncensoredFallbackOptions,
   } = options
 
-  // Drop record-only rows — Commonplace recall whispers and `inform` records —
-  // before anything else touches the history. This is the single call site;
-  // see `isRecordOnlyMessage` above for why each kind qualifies.
-  const recordOnlyStrippedCount = existingMessages.filter(isRecordOnlyMessage).length
-  const messagesWithoutCmpb = recordOnlyStrippedCount > 0
-    ? existingMessages.filter(m => !isRecordOnlyMessage(m))
-    : existingMessages
-  if (recordOnlyStrippedCount > 0) {
-    logger.debug('[Context] Stripped record-only messages from LLM history', {
+  // Of a regenerated reply only the newest version is what was said; the ones it
+  // replaced never reach a model (`lib/chat/swipe-variants.ts`).
+  const existingMessages = withoutSupersededSwipes(storedMessages)
+  if (existingMessages.length < storedMessages.length) {
+    logger.debug('[Context] Left replaced reply versions out of LLM history', {
       chatId: chat.id,
-      strippedCount: recordOnlyStrippedCount,
+      supersededCount: storedMessages.length - existingMessages.length,
+    })
+  }
+
+  // Drop what this seat may not read — records, and whispers it is no party
+  // to — before anything else touches the history, in single-character chats
+  // too, so no path is the one place a private aside leaks.
+  const respondingParticipantId = characterParticipant?.id
+  const readableRows = seatReadableRows(existingMessages, respondingParticipantId)
+  if (readableRows.length < existingMessages.length) {
+    logger.debug('[Context] Left rows the seat may not read out of LLM history', {
+      chatId: chat.id,
+      participantId: respondingParticipantId,
+      leftOut: existingMessages.length - readableRows.length,
     })
   }
 
@@ -1070,7 +1164,7 @@ export async function buildMessageContext(
   // field — the Salon paints the name and avatar on the bubble — so without
   // this the model receives an anonymous block of prose and guesses who said
   // it. See lib/chat/context/announcement-attribution.ts.
-  const announcerCharacterIds = collectAnnouncerCharacterIds(messagesWithoutCmpb)
+  const announcerCharacterIds = collectAnnouncerCharacterIds(readableRows)
   const announcerNames = new Map<string, string>()
   if (announcerCharacterIds.length > 0) {
     const announcerRepos = getRepositories()
@@ -1092,24 +1186,7 @@ export async function buildMessageContext(
   }
   // Always run the pass: a `custom` announcer carries its own display name and
   // needs no lookup, so gating on the resolved-name map would skip it.
-  const messagesAttributed = attributeAdhocAnnouncements(messagesWithoutCmpb, announcerNames)
-
-  // Drop whispers the responding character isn't a party to — the same rule
-  // `filterWhisperMessages` applies in multi-character mode, enforced here so
-  // single-character context can't be the one place a private aside leaks.
-  // Operator-only Prospero runs (run-tool with `private: true`) target the
-  // userId, so no character participant ever matches and the message is
-  // filtered out of every context; a whispered ad-hoc announcement is excluded
-  // from every character it wasn't addressed to on the same test.
-  const respondingParticipantId = characterParticipant?.id
-  const messagesAfterWhisperFilter = respondingParticipantId
-    ? messagesAttributed.filter(m => {
-        const targets = m.targetParticipantIds
-        if (!targets || targets.length === 0) return true
-        if (m.participantId === respondingParticipantId) return true
-        return targets.includes(respondingParticipantId)
-      })
-    : messagesAttributed
+  const messagesAfterWhisperFilter = attributeAdhocAnnouncements(readableRows, announcerNames)
 
   // System transparency: when any non-user-character participant in this chat
   // has systemTransparency !== true, the whole chat goes "opaque-anywhere" —
@@ -1187,12 +1264,15 @@ export async function buildMessageContext(
   // yet responded, clamp both attachment walks to messages posted after they
   // joined. Computed from the filtered set so opaque characters never reach
   // Staff attachments either — symmetric with their text-side filter.
+  // A seat that was removed and came back joined again at its return: what it
+  // said in its first stay is history it has no access to either.
+  const historyCut = isMultiCharacter && characterParticipant ? historyCutFor(characterParticipant, existingMessages) : null
+  const sinceCut = (m: { createdAt?: string }) =>
+    historyCut === null || !m.createdAt || Date.parse(m.createdAt) >= Date.parse(historyCut)
   const hasPriorResponse = filteredExistingMessages.some(
-    m => m.type === 'message' && m.role === 'ASSISTANT' && m.participantId === characterParticipant?.id
+    m => m.type === 'message' && m.role === 'ASSISTANT' && m.participantId === characterParticipant?.id && sinceCut(m)
   )
-  const attachmentHistoryCutoff = (isMultiCharacter && characterParticipant && !characterParticipant.hasHistoryAccess && !hasPriorResponse)
-    ? (characterParticipant.createdAt ?? null)
-    : null
+  const attachmentHistoryCutoff = hasPriorResponse ? null : historyCut
 
   // Bug 121: re-hydrate the human's own attachments out of history.
   //
@@ -1283,10 +1363,11 @@ export async function buildMessageContext(
   // established fact, so the history-access cut must not hide one from a seat
   // that joined after it was posted. Ids are taken before normalization erases
   // the Host row's `systemSender`.
-  const factRowIds = factCounts.seat + factCounts.announcement > 0
-    ? new Set(messagesAfterWhisperFilter.filter(m => m.id && isEstablishedFact(m)).map(m => m.id as string))
-    : null
-  const messagesWithParticipants = factRowIds && builtWithParticipants
+  const factRowIds = establishedFactRowIds(messagesAfterWhisperFilter)
+  // For the background compression pass: the rows as the seat reads them, with
+  // no attached document inlined (the look-up counts them from the stored rows).
+  const seatConversation = buildSeatConversation(filteredExistingMessages, { historyCut, factRowIds, toolResultVerbatimTurns })
+  const messagesWithParticipants = factRowIds.size > 0 && builtWithParticipants
     ? builtWithParticipants.map(m => (m.id && factRowIds.has(m.id) ? { ...m, isEstablishedFact: true } : m))
     : builtWithParticipants
 
@@ -1302,7 +1383,8 @@ export async function buildMessageContext(
     messagesWithParticipants !== undefined &&
     !messagesWithParticipants.some(
       m => m.participantId === characterParticipant.id &&
-           (m.role === 'assistant' || m.role === 'ASSISTANT')
+           (m.role === 'assistant' || m.role === 'ASSISTANT') &&
+           sinceCut(m)
     )
   )
 
@@ -1333,6 +1415,9 @@ export async function buildMessageContext(
   if (anchorTokens > 0) {
     logger.debug('Reserving room for the multi-character turn anchor', { chatId: chat.id, anchorTokens, groupScene })
   }
+  // The budget is the window's: one only the server knows is asked for first
+  // (a no-op when the turn has asked already; a regenerate has not).
+  await learnContextWindow(connectionProfile.provider, connectionProfile.modelName, connectionProfile, currentTurnStopSignal())
   const builtContext = await buildContext({
     provider: connectionProfile.provider,
     modelName: connectionProfile.modelName,
@@ -1355,6 +1440,7 @@ export async function buildMessageContext(
     allParticipants: isMultiCharacter ? chat.participants : undefined,
     participantCharacters: isMultiCharacter ? participantCharacters : undefined,
     messagesWithParticipants: isMultiCharacter ? messagesWithParticipants : undefined,
+    historyCut,
     // Tool instructions (native tool rules or text-block tool instructions)
     toolInstructions,
     whisperToolOffered: options.whisperToolOffered,
@@ -1551,5 +1637,6 @@ export async function buildMessageContext(
     builtContext,
     formattedMessages,
     isInitialMessage,
+    seatConversation,
   }
 }

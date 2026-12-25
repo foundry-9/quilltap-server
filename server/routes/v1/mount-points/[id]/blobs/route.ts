@@ -60,7 +60,10 @@ export const POST = createContextParamsHandler<{ id: string }>(
       const form = await req.formData();
       const file = form.get('file');
       const relativePath = String(form.get('path') ?? '').trim();
-      const description = String(form.get('description') ?? '');
+      // An absent field is "no opinion": an upload over a captioned file keeps
+      // the caption, and only a field sent empty clears it.
+      const givenDescription = form.get('description');
+      const description = givenDescription === null ? undefined : String(givenDescription);
 
       if (!(file instanceof File)) {
         return badRequest('Missing "file" field in multipart body');

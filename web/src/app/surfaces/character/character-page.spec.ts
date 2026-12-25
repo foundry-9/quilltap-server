@@ -88,6 +88,42 @@ describe('qt-character-page', () => {
       expect(puts(bed)).toEqual([]);
     });
 
+    it('holds half-filled custom pronouns back alone, saying why, and the other fields save', async () => {
+      const state = server();
+      const bed = await openPage(state.routes);
+      choose(field<HTMLSelectElement>('Pronouns'), 'Custom');
+      await settle(bed.fixture);
+      type(field('Subject'), 'ze');
+      blur(field('Subject'));
+      type(field('Title'), 'The rival');
+      blur(field('Title'));
+      await bed.until(() => expect(puts(bed)).toEqual([{ title: 'The rival' }]));
+      await bed.until(() => expect(saveState()).toBe('held'));
+      expect(text(document.querySelector('[data-save-state]'))).toContain('Pronouns not saved');
+      expect(text(document.querySelector('[role="alert"]'))).toContain('object and possessive');
+      expect(field('Object').getAttribute('aria-invalid')).toBe('true');
+      type(field('Object'), 'zir');
+      await settle(bed.fixture);
+      type(field('Possessive'), 'zirs');
+      blur(field('Possessive'));
+      await bed.until(() => expect(saveState()).toBe('saved'));
+      expect(state.character().pronouns).toEqual({ subject: 'ze', object: 'zir', possessive: 'zirs' });
+      expect(document.querySelector('[role="alert"]')).toBeNull();
+    });
+
+    it('says under a prompt that it is over its limit', async () => {
+      const bed = await openPage(server().routes);
+      button('Appearance', document.querySelector('nav[aria-label="Character sections"]')!).click();
+      await settle(bed.fixture);
+      const frame = document.querySelector('[role="group"][aria-label="Short Prompt"]')!;
+      frame.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      editor(bed.fixture.debugElement, 'Short Prompt').prependText('x'.repeat(351));
+      await bed.until(() => expect(text(document.querySelector('[role="alert"]'))).toContain('350 characters'));
+      frame.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      await bed.until(() => expect(saveState()).toBe('held'));
+      expect(puts(bed)).toEqual([]);
+    });
+
     it('a Dossier edit is a draft first; leaving the field sends it', async () => {
       const bed = await openPage(server({ personality: 'Dry.' }).routes);
       const personality = editor(bed.fixture.debugElement, 'Personality');

@@ -54,7 +54,7 @@ import { lazyAsync } from '@/lib/utils/lazy-async'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { buildInformBlock } from './context/inform-block'
-import { findUserParticipantName, type MessageWithParticipant } from './context/message-attribution'
+import { findUserParticipantName, historyCutFor, type MessageWithParticipant } from './context/message-attribution'
 import { buildUserNarrationAnchor } from './context/user-narration-anchor'
 import type { ContextCompressionResult } from './context/compression'
 import { buildTurnSystemPrompt } from './context/turn-system-prompt'
@@ -79,6 +79,7 @@ import {
   buildLeadingSystemBlocks,
   historyContextMessages,
   packTurnHistory,
+  seatHistory,
   turnHistoryRows,
   type HistoryCast,
 } from './context/turn-history'
@@ -304,6 +305,8 @@ export interface BuildContextOptions {
   participantCharacters?: Map<string, Character>
   /** Extended messages with participantId for attribution (multi-character only) */
   messagesWithParticipants?: MessageWithParticipant[]
+  /** Where the chat begins for the responder (`historyCutFor`); null when it reads everything (multi-character only) */
+  historyCut?: string | null
 
   /** Tool instructions injected into system prompt (native tool rules or text-block tool instructions) */
   toolInstructions?: string
@@ -520,7 +523,9 @@ function resolveCast(options: BuildContextOptions, speakerNames: SpeakerNames): 
   const { respondingParticipant, allParticipants, participantCharacters, messagesWithParticipants } = options
   if (!respondingParticipant || !allParticipants || allParticipants.length <= 1) return undefined
   if (!participantCharacters || !messagesWithParticipants) return undefined
-  return { respondingParticipant, allParticipants, participantCharacters, speakerNames, messagesWithParticipants }
+  // A caller that names no cut gets the seat's own: never more history than it may have.
+  const historyCut = options.historyCut === undefined ? historyCutFor(respondingParticipant, []) : options.historyCut
+  return { respondingParticipant, allParticipants, participantCharacters, speakerNames, messagesWithParticipants, historyCut }
 }
 
 /**
@@ -622,7 +627,19 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
     warnings,
   })
 
-  // 2. History compression (system block 3).
+  // 2. History compression (system block 3), over what the seat may read. The
+  // rows are framed already, so the fact flag that would frame them again goes.
+  const compressible = cast
+    ? seatHistory(cast).map(({ isEstablishedFact: _framed, ...row }) => row)
+    : existingMessages
+  if (cast && compressible.length < cast.messagesWithParticipants.length) {
+    logger.debug('[ContextManager] Rows the seat may not read left out of compression', {
+      chatId: chat.id,
+      participantId: cast.respondingParticipant.id,
+      rows: cast.messagesWithParticipants.length,
+      readable: compressible.length,
+    })
+  }
   const budgetInfo = resolveTurnBudgetInfo(provider, options.modelName, options.connectionProfile, options.autonomousContextCap)
   const compression = await compressTurnHistory({
     provider,
@@ -630,7 +647,7 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
     chatId: chat.id,
     characterName: character.name,
     userName,
-    existingMessages,
+    existingMessages: compressible,
     systemPrompt: systemPrompt.prompt,
     systemPromptTokens: systemPrompt.tokens,
     memoryEstimateTokens: budget.memoryBudget,

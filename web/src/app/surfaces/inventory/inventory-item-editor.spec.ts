@@ -5,7 +5,8 @@ import type { InventoryContainer } from '@/lib/inventory/container';
 import { InventoryRequestError } from '@/lib/inventory/request';
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
 
-import { byText, clearBody, mount, settle } from '../../testing/dom';
+import { expectDiscardQuestion } from '../../testing/discard-question';
+import { byText, clearBody, mount, pressKey, settle } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient } from '../../testing/query-harness';
 import { ToastService } from '../../ui/toast.service';
 import { BOW, KIT, LAMP, OWN, inventoryFetch, thing } from './inventory-fixtures';
@@ -85,6 +86,15 @@ afterEach(() => {
 });
 
 describe('a new object', () => {
+  it('closes at once while untouched, and asks once there are words to lose', async () => {
+    await show();
+    pressKey('Escape', document.querySelector('[role="dialog"]')!);
+    expect(host.calls).toEqual(['closed']);
+    await type(field('Name'), 'lantern');
+    await expectDiscardQuestion();
+    expect(host.calls).toEqual(['closed']);
+  });
+
   it('needs a name, and is created with every field', async () => {
     await show();
     expect(title()).toBe('New object');
@@ -227,6 +237,13 @@ describe('an instance', () => {
     await type(svg, '<svg></svg>');
     expect(inherit('svg')!.checked).toBe(false);
     expect(inherit('emoji')!.checked).toBe(true);
+  });
+
+  it('guards a change of what it inherits alone', async () => {
+    await show((h) => h.item.set(instance));
+    await click(inherit('title')!);
+    await expectDiscardQuestion();
+    expect(host.calls).toEqual([]);
   });
 
   it('says when its archetype is out of view', async () => {

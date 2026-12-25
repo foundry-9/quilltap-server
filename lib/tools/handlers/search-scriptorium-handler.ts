@@ -92,7 +92,7 @@ export async function executeSearchScriptoriumTool(
         context: 'search-scriptorium-handler',
         userId: context.userId,
         characterId: context.characterId,
-        input,
+        inputKeys: typeof input === 'object' && input !== null ? Object.keys(input) : [],
       })
       return {
         success: false,
@@ -550,7 +550,7 @@ export async function executeSearchScriptoriumTool(
     logger.info('Search scriptorium completed', {
       context: 'search-scriptorium-handler',
       userId: context.userId,
-      query: query.substring(0, 100),
+      queryLength: query.length,
       scope,
       defaultedSources,
       ...(windowCensus

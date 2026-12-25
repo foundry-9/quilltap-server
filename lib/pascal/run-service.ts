@@ -93,6 +93,8 @@ export interface RunCustomToolParams {
   characterId: string | null;
   /** The rolling character's hydrated fact sheet ({} for a run nobody made). */
   metadata: Record<string, unknown>;
+  /** Handed the fact sheet this run wrote, when it wrote one (see `applyCustomToolEffects`). */
+  onMetadataWritten?: (sheet: Record<string, unknown>) => void;
   /**
    * The rolling character's name, for `{{character}}`, when the entrance
    * already holds it. Absent with a `characterId` → read here.
@@ -246,6 +248,7 @@ export async function runCustomTool(params: RunCustomToolParams): Promise<RunCus
         cascade,
         characterId,
         metadataSnapshot: metadata,
+        ...(params.onMetadataWritten ? { onMetadataWritten: params.onMetadataWritten } : {}),
         nowMs,
         inventory,
         // The presentation title is the one the post wears, a hold's edit

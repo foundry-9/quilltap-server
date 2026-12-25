@@ -4,7 +4,7 @@ import { Router, type CanActivateFn, type Route, type Routes, type UrlMatcher } 
 import { ProfileSetupPage } from '../startup/first-run/profile-setup-page';
 import { ProviderSetupPage } from '../startup/first-run/provider-setup-page';
 import { QuickSetupPage } from '../startup/first-run/quick-setup-page';
-import { PageNavigator, isSetupPath, isUnlockPath } from '../startup/page-navigator';
+import { PageNavigator, isSetupPath } from '../startup/page-navigator';
 import { SetupPage } from '../startup/setup-page';
 import { gatePageFor } from '../startup/startup-gate';
 import { UnlockPage } from '../startup/unlock-page';
@@ -61,11 +61,6 @@ export const startupRoutes: Routes = [
   page('unlock', UnlockPage),
   { matcher: otherSetupAddress, component: SetupPage, canActivate: [loadedAsPage] },
 ];
-
-/** Whether `path` is one of start-up's pages. */
-export function isStartupPagePath(path: string): boolean {
-  return isSetupPath(path) || isUnlockPath(path);
-}
 
 /**
  * The theme's "Open settings" action (start-up's door, `THEME_SETTINGS_OPENER`)

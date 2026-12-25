@@ -8,7 +8,7 @@ import { ToastService } from '../../ui/toast.service';
 import { RestoreDialog } from './restore-dialog';
 import { FakeUpload, answers, box, button, dialog, drag, later, openDialog, pick, words, type Asked } from './spec-harness';
 
-const PREVIEW = { characters: 3, personas: 0, chats: 2, messages: 40, tags: 5, files: 1, memories: 7, npmPluginNames: ['qtap-plugin-lantern'] };
+const PREVIEW = { characters: 3, personas: 0, chats: 2, messages: 40, tags: 5, files: 1, memories: 7, npmPluginNames: ['qtap-plugin-lantern'], warnings: ['The stores were not packed'] };
 const SUMMARY = {
   characters: 3,
   chats: 2,
@@ -109,6 +109,7 @@ describe('choosing the file', () => {
     await bed.until(() => expect(words()).toContain('Step 2 of 4'));
     expect(words()).toContain('3Characters2Chats40Messages5Tags7Memories');
     expect(words()).toContain('Plugins left at the door');
+    expect(words()).toContain('The stores were not packed');
     expect(words()).toContain('qtap-plugin-lantern');
   });
 

@@ -9,6 +9,10 @@
  * @module lib/ui/character/autosave-fields
  */
 
+import { BirthdaySchema } from '@/lib/characters/birthday'
+import { PHYSICAL_PROMPT_LIMITS } from '@/lib/characters/physical-description-limits'
+
+import type { Pronouns } from './prose-fields'
 import type { Character, CharacterPhysicalDescription } from './types'
 
 /** Prefix of the physical description's draft keys. */
@@ -48,10 +52,46 @@ export function characterFieldLabel(key: string): string {
   return FIELD_LABELS[key] ?? key
 }
 
-/** Why a draft may not be sent yet, or null. */
+/** The longest name, and the longest single pronoun, the server takes. */
+const NAME_LIMIT = 100
+const PRONOUN_LIMIT = 20
+
+const count = (n: number): string => n.toLocaleString('en-US')
+
+const tooLong = (what: string, max: number, length: number): string =>
+  `${what} may run to ${count(max)} characters, and this one runs to ${count(length)}. It will be saved once it has been trimmed.`
+
+function pronounsReason(pronouns: Pronouns): string | null {
+  const parts = ['subject', 'object', 'possessive'] as const
+  const blank = parts.filter((part) => !pronouns[part])
+  if (blank.length > 0) {
+    const named = blank.length > 1 ? `${blank.slice(0, -1).join(', ')} and ${blank[blank.length - 1]}` : blank[0]
+    return `Custom pronouns come as a set of three: the ${named} still ${blank.length > 1 ? 'want' : 'wants'} filling in before they can be saved.`
+  }
+  const long = parts.find((part) => pronouns[part].length > PRONOUN_LIMIT)
+  return long ? tooLong('A pronoun', PRONOUN_LIMIT, pronouns[long].length) : null
+}
+
+/**
+ * Why a draft may not be sent yet, or null.
+ *
+ * All pending drafts travel in one PUT, and the server refuses the whole body
+ * for one bad value. So everything `updateCharacterSchema` refuses about an
+ * autosaved field must be caught here, where it holds back that field alone.
+ */
 export function validateCharacterDraft(key: string, value: unknown): string | null {
-  if (key === 'name' && (typeof value !== 'string' || value.trim() === '')) {
-    return 'A character must have a name.'
+  if (key === 'name') {
+    const name = typeof value === 'string' ? value.trim() : ''
+    if (name === '') return 'A character must have a name.'
+    return name.length > NAME_LIMIT ? tooLong('A name', NAME_LIMIT, name.length) : null
+  }
+  if (key === 'pronouns') return value ? pronounsReason(value as Pronouns) : null
+  if (key === 'birthday') {
+    return value === null || BirthdaySchema.safeParse(value).success ? null : 'No almanac knows that date. A birthday wants a real one, with a year of four figures.'
+  }
+  if (key.startsWith(PHYSICAL_KEY_PREFIX) && typeof value === 'string') {
+    const max = (PHYSICAL_PROMPT_LIMITS as Record<string, number>)[key.slice(PHYSICAL_KEY_PREFIX.length)]
+    if (max !== undefined && value.length > max) return tooLong('This prompt', max, value.length)
   }
   return null
 }

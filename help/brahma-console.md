@@ -22,7 +22,9 @@ There are two ways to open it.
 
 The floating Console sits above everything else, including dialogs and forms. If you are filling in a form and want to ask what a setting means, open the Console, ask, and go back to the form. Nothing in the form is lost. Pressing **Escape** while you are typing in the Console hides only the Console. Pressing it in the form closes only the form.
 
-Hiding the window does not stop a reply that is still arriving. Open the window again and you are back in the same conversation.
+Hiding the window does not stop a reply that is still arriving. Open the window again and you are back in the same conversation. Reloading the page or losing your connection does not stop it either: Quilltap finishes the answer, and it is in the conversation when you come back to it. If it is still being written when you come back, the conversation says so, and you can ask the next question, or click **Stop**, from there.
+
+To end an answer early, click **Stop**, the button that takes the place of **Send** while the Console is answering. What has been written so far is kept as the answer, and no further model call is made. A query or search already under way finishes first.
 
 **A workspace tab.** Open **Conversations** and choose **Console**. The Console opens as a tab titled "Console · Brahma", which is more comfortable for a long session. The tab and the floating window each remember their own conversation, so they can hold two different conversations at once. See [The Tabbed Workspace](tabbed-workspace.md).
 

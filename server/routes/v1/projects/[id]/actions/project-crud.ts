@@ -37,7 +37,8 @@ async function enrichProject(project: StoredProject, repos: Repos) {
   // Get characters in roster with their details
   const enrichedCharacterRoster = await Promise.all(
     project.characterRoster.map(async (charId: string) => {
-      const char = await repos.characters.findById(charId);
+      // The row is enough: an unreadable vault must not fail the whole list.
+      const char = await repos.characters.findByIdRaw(charId);
       if (!char) return null;
 
       // Count chats with this character in this project

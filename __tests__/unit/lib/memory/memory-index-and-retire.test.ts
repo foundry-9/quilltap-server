@@ -159,7 +159,7 @@ beforeEach(() => {
   db = new Database(':memory:')
   db.exec(`CREATE TABLE memories (
     id TEXT PRIMARY KEY, characterId TEXT, aboutCharacterId TEXT, chatId TEXT, tier TEXT, source TEXT,
-    supersededById TEXT, supersededAt TEXT, consolidatedFrom TEXT, relatedMemoryIds TEXT,
+    supersededById TEXT, supersededAt TEXT, consolidatedFrom TEXT, sceneCloseId TEXT, relatedMemoryIds TEXT,
     embedding BLOB, updatedAt TEXT, keystone INTEGER NOT NULL DEFAULT 0)`)
   ;(rawQuery as jest.Mock).mockImplementation(async (sql: string, params: unknown[] = []) =>
     db.prepare(sql).all(...params))
@@ -383,7 +383,7 @@ describe('retireMemories — the one deletion', () => {
     const report = await retireChatMemories('chat-1')
 
     expect(report.retiredIds.sort()).toEqual(['auto', 'empty-digest'])
-    expect(report.sparedBy).toEqual({ keystone: 1, manual: 1, digest: 1, cold: 1 })
+    expect(report.sparedBy).toEqual({ keystone: 1, manual: 1, digest: 1, cold: 1, 'scene-close': 0 })
     expect(read('keystone')).toBeDefined()
     expect(read('manual')).toBeDefined()
     expect(read('cold')).toBeDefined()

@@ -68,8 +68,6 @@ const DEFAULT_MAX_ROWS = 200;
 const RESULT_CHAR_BUDGET = 24_000;
 /** What a long text cell is shortened to when the budget is exceeded. */
 const LONG_CELL_CHARS = 600;
-/** How much of the SQL to echo into debug logs (never log full result rows). */
-const SQL_LOG_PREVIEW_CHARS = 200;
 
 /**
  * Write-statement keywords that may never lead or stand alone in a read-only
@@ -511,7 +509,7 @@ export async function executeRunSqlTool(
     sqlLogger.debug('run_sql rejected by pre-scan', {
       userId: context.userId,
       database,
-      sqlPreview: sql.slice(0, SQL_LOG_PREVIEW_CHARS),
+      sqlLength: sql.length,
       reason: preScanError,
     });
     return { success: false, error: preScanError };
@@ -551,7 +549,7 @@ export async function executeRunSqlTool(
     sqlLogger.debug('run_sql prepare failed', {
       userId: context.userId,
       database,
-      sqlPreview: sql.slice(0, SQL_LOG_PREVIEW_CHARS),
+      sqlLength: sql.length,
       error: getErrorMessage(error),
     });
     return { success: false, error: `SQL error: ${message}.${explainSqlError(message, sql, db, database)}` };
@@ -562,7 +560,7 @@ export async function executeRunSqlTool(
     sqlLogger.debug('run_sql rejected: statement is not read-only', {
       userId: context.userId,
       database,
-      sqlPreview: sql.slice(0, SQL_LOG_PREVIEW_CHARS),
+      sqlLength: sql.length,
       readonly: stmt.readonly,
     });
     return { success: false, error: 'Only read-only queries are permitted.' };
@@ -574,7 +572,7 @@ export async function executeRunSqlTool(
     sqlLogger.debug('run_sql rejected: statement opens a withheld table', {
       userId: context.userId,
       database,
-      sqlPreview: sql.slice(0, SQL_LOG_PREVIEW_CHARS),
+      sqlLength: sql.length,
     });
     return { success: false, error: withheld };
   }
@@ -588,7 +586,7 @@ export async function executeRunSqlTool(
     sqlLogger.debug('run_sql execution failed', {
       userId: context.userId,
       database,
-      sqlPreview: sql.slice(0, SQL_LOG_PREVIEW_CHARS),
+      sqlLength: sql.length,
       error: getErrorMessage(error),
     });
     return { success: false, error: `SQL error: ${message}.${explainSqlError(message, sql, db, database)}` };

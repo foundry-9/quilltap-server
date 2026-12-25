@@ -454,6 +454,15 @@ export interface ExportedDocumentStoreDocument {
    * export's scope imports as an inert group of one.
    */
   linkGroupId?: string | null;
+  /**
+   * An SVG's caption, and the name and type it was first stored under: what a
+   * blob's record carries, for the one document that is also a picture
+   * (#768). Each is present only when set. Omitted for every other document
+   * and by exports from before 5.0; older builds ignore them.
+   */
+  description?: string;
+  originalFileName?: string;
+  originalMimeType?: string;
 }
 
 export interface ExportedDocumentStoreBlob {

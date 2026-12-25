@@ -37,7 +37,7 @@ const ARROW_BUTTON =
  * The frame knows nothing of where a picture came from. The caller supplies
  * the buttons (Save, Download, Copy) and the caption; the frame supplies
  * Close, Share (wherever the platform can), Escape and the arrow keys, the
- * scroll lock, and `qt-deleted-image-placeholder` when the bytes do not load.
+ * scroll lock, and `qt-deleted-image-placeholder` when the picture does not load.
  *
  * @example
  * <qt-full-screen-image-viewer
@@ -108,10 +108,12 @@ const ARROW_BUTTON =
             <qt-deleted-image-placeholder
               [imageId]="imageId()"
               [filename]="filename()"
+              [src]="src()"
               [remove]="missingCleanup()"
               [width]="600"
               [height]="400"
               (cleanedUp)="closed.emit()"
+              (retried)="missingSrc.set(null)"
             />
           } @else {
             <img
@@ -147,9 +149,9 @@ export class FullScreenImageViewer {
    * How the missing-image placeholder's Remove clears the dangling reference.
    * The generic `DELETE /api/v1/images/{imageId}` by default; a picture owned
    * by a record passes that record's own removal (bug 194). The viewer closes
-   * after it.
+   * after it, unless it answers `'kept'`.
    */
-  readonly missingCleanup = input<(() => Promise<void>) | undefined>();
+  readonly missingCleanup = input<(() => Promise<'deleted' | 'kept' | void>) | undefined>();
   /** Buttons before Share and Close, left to right; hidden while the picture is missing. Share is the frame's own. */
   readonly actions = input<readonly FullScreenImageAction[]>([]);
   /** Whether to offer the arrow (and the key) to the previous picture. */

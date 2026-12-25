@@ -25,6 +25,8 @@ export {
   turnClosesCycle,
   computeCycleOrderAfterMessage,
   computeCycleOrderAfterSkip,
+  computeTurnQueueAfterMessage,
+  computeTurnQueueAfterSkip,
 } from './state';
 
 // Turn selection
@@ -76,6 +78,7 @@ export type { DetectYieldResult } from './yield-signal';
 // Queue management
 export {
   addToQueue,
+  parseTurnQueue,
   removeFromQueue,
   popFromQueue,
   nudgeParticipant,

@@ -32,7 +32,7 @@ jest.mock('@/lib/photos/save-image-to-album', () => ({
 }))
 jest.mock('@/lib/photos/save-attribution', () => ({ resolveSaveAttribution: jest.fn() }))
 jest.mock('@/lib/services/chat-message', () => ({
-  regenerateMessageAsSwipe: jest.fn(),
+  runSwipeRegeneration: jest.fn(),
   streamSwipeRegeneration: jest.fn(() => ({ __kind: 'sse' })),
 }))
 jest.mock('@/lib/services/dangerous-content/retry-uncensored', () => ({
@@ -41,10 +41,10 @@ jest.mock('@/lib/services/dangerous-content/retry-uncensored', () => ({
 }))
 
 import { POST } from '@/server/routes/v1/chats/[id]/messages/[messageId]/route'
-import { regenerateMessageAsSwipe, streamSwipeRegeneration } from '@/lib/services/chat-message'
+import { runSwipeRegeneration, streamSwipeRegeneration } from '@/lib/services/chat-message'
 import { resolveTextRetryUnderstudy } from '@/lib/services/dangerous-content/retry-uncensored'
 
-const mockRegenerate = jest.mocked(regenerateMessageAsSwipe)
+const mockRegenerate = jest.mocked(runSwipeRegeneration)
 const mockStream = jest.mocked(streamSwipeRegeneration)
 const mockGate = jest.mocked(resolveTextRetryUnderstudy)
 

@@ -81,7 +81,7 @@ const NO_GROUPS: SearchGroup[] = [];
             (keydown)="onKeyDown($event)"
             [qtResultNavigation]="navigation"
             placeholder="Search chats, characters, documents, tags, messages, memories..."
-            class="w-full pl-10 pr-4 py-3 text-lg border-0 bg-transparent qt-text placeholder-muted-foreground focus:outline-none focus:ring-0"
+            class="w-full pl-10 pr-4 py-3 text-lg border-0 bg-transparent qt-text placeholder:qt-text-secondary focus:outline-none focus:ring-0"
           />
           @if (query()) {
             <button
@@ -155,7 +155,7 @@ const NO_GROUPS: SearchGroup[] = [];
           <!-- Loading more indicator -->
           @if (isLoadingMore()) {
             <div class="p-4 text-center">
-              <div class="inline-block w-5 h-5 border-2 qt-border-primary border-t-transparent rounded-full animate-spin"></div>
+              <div class="inline-block qt-spinner"></div>
             </div>
           }
           <!-- End of results indicator -->

@@ -1184,7 +1184,7 @@ async function handleDeleteByChatId(
     return notFound('Chat');
   }
 
-  // Manual rows, cold rows and digests with surviving members are spared (bug 201).
+  // Manual rows, cold rows, scene-close memories and digests with surviving members are spared (bug 201).
   const { retired: deleted, spared } = await retireChatMemories(chatId);
 
   // No publish here. This path runs through `retireMemories`, which already
@@ -1222,6 +1222,8 @@ async function handleRegenerateAll(
       'MEMORY_EXTRACTION',
     ],
     ['PENDING', 'PROCESSING'],
+    // The memories of a scene the operator closed are not a sweep's to rebuild.
+    { exceptPass: 'scene-close' },
   );
   if (cleared > 0) {
     logger.info('[Memories API] Cleared in-flight regenerate jobs before fresh sweep', {

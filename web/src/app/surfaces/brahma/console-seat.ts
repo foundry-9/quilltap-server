@@ -1,4 +1,4 @@
-import { computed, inject, linkedSignal, signal, untracked } from '@angular/core';
+import { computed, effect, inject, linkedSignal, signal, untracked } from '@angular/core';
 import { QueryClient } from '@tanstack/angular-query';
 
 import { getErrorMessage } from '@/lib/error-utils';
@@ -10,6 +10,8 @@ import { chipsFromPending, chipsFromResolved, contextItemKey, type ContextChip, 
 
 import { injectConsoleAttachments } from '../../data/console-attachments';
 import { consoleStream, type ConsoleStream } from '../../data/console-stream';
+import { RealtimeService } from '../../data/realtime.service';
+import { foundRun } from '../../data/stop-turn';
 import type { ComposerSend } from '../../ui/help-chat-composer';
 import { persistentState, type PersistentStateCodec } from '../../ui/persistent-state';
 import { ToastService } from '../../ui/toast.service';
@@ -58,6 +60,7 @@ export class ConsoleSeat {
   private readonly queryClient = inject(QueryClient);
   private readonly toasts = inject(ToastService);
   private readonly engines = inject(ConsoleEngines);
+  private readonly realtime = inject(RealtimeService);
   private readonly remembered: ReturnType<typeof persistentState<string | null>>;
 
   /** The conversation on show, or null for the launcher. */
@@ -80,8 +83,16 @@ export class ConsoleSeat {
   private readonly streams = signal<ReadonlyMap<string, ConsoleStream>>(new Map());
   readonly stream = computed(() => this.streams().get(this.chatId() ?? '') ?? null);
   private readonly underWay = signal<ReadonlySet<string>>(new Set());
+  /** The server is writing a reply this seat holds no stream of: the page was read again mid-reply, or another page asked. */
+  readonly found = computed(() => !this.underWay().has(this.chatId() ?? '') && (this.detail.data()?.runOpen ?? false));
+  private readonly foundRun = foundRun(BRAHMA_CONSOLE_API, () => this.chatId(), (chatId) => this.readAgain(chatId));
   /** A question is being answered here, or its answer is being read back. */
-  readonly busy = computed(() => this.underWay().has(this.chatId() ?? ''));
+  readonly busy = computed(() => this.underWay().has(this.chatId() ?? '') || this.found());
+  /** Something Stop would end. */
+  readonly running = computed(() => (this.stream()?.isStreaming() ?? false) || this.found());
+  readonly stopping = computed(() => (this.stream()?.isStopping() ?? false) || this.foundRun.stopping());
+  /** Why the last question, or the last Stop, came to nothing. */
+  readonly runError = computed(() => this.stream()?.error() ?? this.foundRun.error());
   private readonly sent = signal<readonly SentQuestion[]>([]);
   readonly transcript = computed<readonly ConsoleMessage[]>(() => {
     const chatId = this.chatId();
@@ -114,6 +125,19 @@ export class ConsoleSeat {
     this.remembered = persistentState<string | null>(storageKey, null, CHAT_ID);
     // Its own signal: another browser window choosing a conversation must not change this one's.
     this.chatId = signal(untracked(this.remembered));
+    // A run found open has ended: read what it wrote. The hint that says so reads it too, while there is a socket.
+    let was: string | null = null;
+    effect(() => {
+      const now = this.found() ? this.chatId() : null;
+      const ended = was !== null && now === null && was === untracked(this.chatId) ? was : null;
+      was = now;
+      if (ended) untracked(() => void this.realtime.refreshUnlessConnected([queryKeys.brahmaConsole.messages(ended)]));
+    });
+  }
+
+  /** End the reply being written, this seat's own or one found open. */
+  stop(): void {
+    void (this.found() ? this.foundRun.stop() : this.stream()?.stop());
   }
 
   open(chatId: string | null): void {

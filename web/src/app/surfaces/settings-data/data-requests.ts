@@ -23,17 +23,20 @@ const JSON_HEADERS = { 'Content-Type': 'application/json' };
 // Backup
 // ---------------------------------------------------------------------------
 
-/** Make a backup and hand it to the browser (or the desktop shell) to save. True when there was one to save. */
-export async function downloadNewBackup(compact: boolean): Promise<boolean> {
-  const made = await apiFetch<{ backupId?: string; filename?: string }>('/api/v1/system/backup', {
+/**
+ * Make a backup and hand it to the browser (or the desktop shell) to save.
+ * `saved` when there was one to save; `warnings` name what it could not carry.
+ */
+export async function downloadNewBackup(compact: boolean): Promise<{ saved: boolean; warnings: string[] }> {
+  const made = await apiFetch<{ backupId?: string; filename?: string; manifest?: { warnings?: string[] } }>('/api/v1/system/backup', {
     method: 'POST',
     headers: JSON_HEADERS,
     body: JSON.stringify({ compact }),
   });
-  if (!made.backupId) return false;
+  if (!made.backupId) return { saved: false, warnings: [] };
   const filename = made.filename || `quilltap-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.zip`;
   await triggerUrlDownload(`/api/v1/system/backup/${made.backupId}`, filename);
-  return true;
+  return { saved: true, warnings: made.manifest?.warnings ?? [] };
 }
 
 // ---------------------------------------------------------------------------

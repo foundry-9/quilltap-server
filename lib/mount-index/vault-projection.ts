@@ -32,9 +32,10 @@ export interface ProjectArrayOptions<T = unknown> {
    */
   recursive?: { excludeSubfolders: readonly string[] };
   /**
-   * Which existing files the projection owns and may sweep. Without it every
-   * stale `.md` is swept (the flat callers' behaviour); with it, a file it
-   * rejects — a note kept beside the items — is left alone.
+   * Which existing files the projection owns and may sweep or write over.
+   * Without it every stale `.md` is swept; with it, a file it rejects — a note
+   * kept beside the items, a file whose JSON is broken — is left alone: not
+   * swept, and its name is taken, so an item of that name gets a suffix.
    */
   ownsFile?: (doc: { relativePath: string; content?: string | null }) => boolean;
   /**
@@ -95,7 +96,7 @@ function isCandidateName(fileName: string, name: string): boolean {
  *
  * `opts.recursive` is off by default; the flat callers (prompts, scenarios)
  * see exactly the top-level behaviour they always have. `opts.ownsFile`
- * narrows the sweep to the files the caller owns.
+ * narrows the sweep and the writes to the files the caller owns.
  */
 export async function projectArrayIntoVaultFolder<T>(
   mountPointId: string,
@@ -157,6 +158,20 @@ export async function projectArrayIntoVaultFolder<T>(
   const seen = new Set<string>();
   for (const key of subfolders.keys()) {
     for (const name of preserved) seen.add(key ? `${key}/${name}` : name);
+  }
+  // A file the family does not own keeps its name too: a write would replace
+  // it, and nothing keeps the old text.
+  if (opts?.ownsFile) {
+    const foreign = existing.filter((doc) => !opts.ownsFile!(doc));
+    for (const doc of foreign) seen.add(foldStorePath(doc.relativePath.slice(folder.length + 1)));
+    if (foreign.length > 0) {
+      logger.debug('Vault projection leaving files it does not own alone', {
+        characterId,
+        mountPointId,
+        folder,
+        paths: foreign.map((doc) => doc.relativePath),
+      });
+    }
   }
   // An item already sitting at one of its candidate names keeps it: claimed
   // before any name is handed out, so two items whose names collide never

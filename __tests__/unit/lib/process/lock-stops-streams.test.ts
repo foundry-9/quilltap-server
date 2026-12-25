@@ -3,8 +3,6 @@
  * ends, says so to the client in its own way, and sends nothing afterwards.
  */
 
-jest.mock('@/lib/services/chat-message/regenerate-swipe.service', () => ({ regenerateMessageAsSwipe: jest.fn() }))
-
 import { streamAgentRun } from '@/lib/api/agent-run-stream'
 import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
 import { openNarrationStream } from '@/lib/chat/opening/narrator-frames'
@@ -15,8 +13,6 @@ import { allowRunsAfterUnlock, holdRunsForLock, runStoppable, RunStoppedError, s
 import { publishOperationProgress } from '@/lib/progress/operation-progress'
 import { operationProgressSseResponse } from '@/lib/progress/operation-progress-sse'
 import { getRepositories } from '@/lib/repositories/factory'
-import { regenerateMessageAsSwipe } from '@/lib/services/chat-message/regenerate-swipe.service'
-import { streamSwipeRegeneration } from '@/lib/services/chat-message/regenerate-swipe-stream'
 import { streamMessage } from '@/lib/services/chat-message/streaming.service'
 import { openTurnStream } from '@/lib/services/chat-message/turn-stream'
 import { createServiceLogger } from '@/lib/logging/create-logger'
@@ -97,19 +93,15 @@ describe('a Salon stream', () => {
 
 it('a model reply outside a Salon stream is never taken for a whole one', async () => {
   quietProvider()
-  jest.mocked(regenerateMessageAsSwipe).mockImplementation(async () => {
+  const run = runStoppable('one-shot', async () => {
     let text = ''
     for await (const chunk of streamMessage(CALL)) text += chunk.content ?? ''
-    return { content: text } as never
+    return text
   })
-  const response = streamSwipeRegeneration({ targetMessage: { id: 'm' }, chat: { id: 'c' } } as never, '[Test]')
-  const read = readAll(response.body!)
+  const settled = expect(run).rejects.toThrow('Quilltap was locked')
   await tick()
   await stopRunsForLock()
-
-  const text = await read
-  expect(text).toContain('Quilltap was locked')
-  expect(text).not.toContain('swipeDone')
+  await settled
 })
 
 it('a run waiting on a model\'s whole answer stops waiting, and sends nothing more', async () => {

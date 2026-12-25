@@ -9,6 +9,12 @@
 import { randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
+import { CharacterSystemPromptSchema } from '@/lib/schemas/character.types';
+import {
+  PHYSICAL_PROMPT_LIMITS,
+  fitPhysicalPrompt,
+  type PhysicalPromptField,
+} from '@/lib/characters/physical-description-limits';
 import type { Character } from '@/lib/schemas/types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import type { ExportedCharacter, ExportedWardrobeItem } from '@/lib/export/types';
@@ -50,6 +56,40 @@ function migrateCharacterScenarios(character: any): any {
   };
 }
 
+const SYSTEM_PROMPT_NAME_MAX = CharacterSystemPromptSchema.shape.name.maxLength ?? 100;
+
+/**
+ * Fit the two fields a well-made file can carry past their caps: an image
+ * prompt that Search & Replace lengthened in the vault (the vault reader has
+ * no cap), and a system prompt's name a model wrote too long. Only the scaffold
+ * vault gets the shortened text; a vault that came in the bundle replaces it.
+ */
+function fitToSchemaCaps(character: any): any {
+  const physical = character.physicalDescription;
+  const fitted: string[] = [];
+  const next = { ...character };
+  if (physical && typeof physical === 'object') {
+    const fittedPhysical = { ...physical };
+    for (const field of Object.keys(PHYSICAL_PROMPT_LIMITS) as PhysicalPromptField[]) {
+      const value = physical[field];
+      if (typeof value !== 'string' || value.length <= PHYSICAL_PROMPT_LIMITS[field]) continue;
+      fittedPhysical[field] = fitPhysicalPrompt(field, value);
+      fitted.push(`physicalDescription.${field}`);
+    }
+    next.physicalDescription = fittedPhysical;
+  }
+  if (Array.isArray(character.systemPrompts)) {
+    next.systemPrompts = character.systemPrompts.map((prompt: any) => {
+      if (typeof prompt?.name !== 'string' || prompt.name.length <= SYSTEM_PROMPT_NAME_MAX) return prompt;
+      fitted.push('systemPrompts.name');
+      return { ...prompt, name: prompt.name.slice(0, SYSTEM_PROMPT_NAME_MAX).trim() };
+    });
+  }
+  if (fitted.length === 0) return character;
+  moduleLogger.debug('Shortened imported character fields to their caps', { characterId: character.id, fitted });
+  return next;
+}
+
 /**
  * Record which vault mount point the bundle claimed for a character we just
  * created. `characters.create()` deliberately drops the incoming pointer and
@@ -87,7 +127,7 @@ export async function importCharacters(
   }
 
   for (const rawCharacter of characters) {
-    const character = migrateCharacterScenarios(rawCharacter);
+    const character = fitToSchemaCaps(migrateCharacterScenarios(rawCharacter));
 
     // Skip-if-present rehydrate (spec §6/F4): this IS the character being
     // rehydrated — its row survived the archive. Map it to itself and move
@@ -104,6 +144,7 @@ export async function importCharacters(
 
     const { id: _, userId: __, createdAt, updatedAt, ...charData } = character;
 
+    let refusedByShape = false;
     const outcome = await insertUnderPolicy<Character>({
       kind: 'character',
       label: character.name,
@@ -126,6 +167,14 @@ export async function importCharacters(
       },
       // An archived character is a tombstone; only rehydration revives it.
       refuseOverwrite: (existing) => (existing.archivedAt ? 'it is archived; rehydrate it instead' : null),
+      assertCreatable: () => {
+        try {
+          repos.characters.assertCreatable(charData);
+        } catch (error) {
+          refusedByShape = true;
+          throw error;
+        }
+      },
       // `update()` cannot take the prompt and scenario collections, so an
       // overwrite removes the row and creates it again under the same id.
       // Chats, memories and memberships name that id and keep resolving; the
@@ -148,10 +197,11 @@ export async function importCharacters(
     tally.add(outcome);
     noteWritten(idMaps, outcome);
 
-    if (outcome.status === 'skipped') {
+    if (outcome.status === 'skipped' || refusedByShape) {
       // The existing character keeps its own vault untouched, so the
       // bundle's store must not be imported at all — it would land as a
-      // store nothing points at.
+      // store nothing points at. The same for a character refused as
+      // malformed: its store would replace the one the existing row keeps.
       if (character.characterDocumentMountPointId) {
         idMaps.skippedCharacterVaults.add(character.characterDocumentMountPointId);
       }

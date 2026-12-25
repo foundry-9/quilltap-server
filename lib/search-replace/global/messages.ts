@@ -12,6 +12,7 @@
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import type { ChatMetadata } from '@/lib/schemas/types';
+import { yieldToEventLoop } from '@/lib/utils/sleep';
 import { planMessageReplacement, type MessageReplaceClass } from '../message-plan';
 import { replaceInChatMessages } from '../replace-chat-messages';
 import type { ReplaceTargetId } from '../targets';
@@ -73,6 +74,8 @@ export const messagesHandler: ReplaceTargetHandler<MessageTargetId> = {
     const repos = getRepositories();
 
     for (const chat of await candidateChats(run)) {
+      // Every read here is a synchronous SQLite call: let the server answer others between chats.
+      await yieldToEventLoop();
       const location = chatLabel(chat);
       for (const event of await repos.chats.getMessages(chat.id)) {
         const plan = planMessageReplacement(event, run.matcher, classes, 1);
@@ -95,7 +98,14 @@ export const messagesHandler: ReplaceTargetHandler<MessageTargetId> = {
     const chats = await candidateChats(run);
 
     for (let i = 0; i < chats.length; i++) {
-      if (run.stopRequested()) break;
+      // A chat's read and writes are synchronous SQLite calls, so without this
+      // the whole pass runs in microtasks: the server answers nobody, and a
+      // Stop request cannot arrive, until it ends.
+      await yieldToEventLoop();
+      if (run.stopRequested()) {
+        log.debug('Stopped before the next chat', { done: i, chats: chats.length });
+        break;
+      }
       const chat = chats[i];
       try {
         const outcome = await replaceInChatMessages(chat.id, run.matcher, classes);

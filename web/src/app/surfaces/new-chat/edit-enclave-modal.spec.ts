@@ -104,6 +104,54 @@ describe('qt-edit-enclave-modal', () => {
     expect(TestBed.inject(ToastService).toasts().map((t) => t.message)).toEqual(['Enclave updated']);
   });
 
+  it('saves the spend cap that was typed, key by key', async () => {
+    const { requests, refresh, host } = await openRoom();
+    for (const key of '2.50') {
+      type('autonomous-budget-spend', box('autonomous-budget-spend').value + key);
+      await refresh();
+    }
+    save().click();
+    await vi.waitFor(() => expect(host.open()).toBe(false));
+    expect(requests.find((r) => r.method === 'POST')?.body).toMatchObject({ budgetEstimatedSpendCapUSD: 2.5 });
+  });
+
+  it('will not save over the stored cap with one it cannot read, and saves once it is mended', async () => {
+    const { requests, refresh, host } = await openRoom({ [ROOM]: { ...status(10), budgetEstimatedSpendCapUSD: 4 } });
+    const posts = () => requests.filter((r) => r.method === 'POST');
+    const note = () => document.querySelector('#autonomous-budget-spend-refused');
+    expect(box('autonomous-budget-spend').value).toBe('4');
+    type('autonomous-budget-spend', '2,50');
+    await refresh();
+    save().click();
+    await refresh();
+    expect(posts()).toEqual([]);
+    expect(host.open()).toBe(true);
+    expect(save().disabled).toBe(true);
+    const reason = document.querySelector('#edit-enclave-blocker');
+    expect(reason?.textContent).toBe('Pray mend what cannot be read first: Spend cap.');
+    expect(save().getAttribute('aria-describedby')).toBe('edit-enclave-blocker');
+
+    expect(note()).toBeNull();
+    save().dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    await refresh();
+    expect(note()).not.toBeNull();
+
+    type('autonomous-budget-spend', '2.50');
+    await refresh();
+    expect(document.querySelector('#edit-enclave-blocker')).toBeNull();
+    save().click();
+    await vi.waitFor(() => expect(host.open()).toBe(false));
+    expect(posts().map((r) => r.body)).toMatchObject([{ budgetEstimatedSpendCapUSD: 2.5 }]);
+  });
+
+  it('saves a room whose stored window is too short to show', async () => {
+    const { requests, refresh, host } = await openRoom({ [ROOM]: { ...status(10), budgetMaxWallClockMs: 20_000 } });
+    await refresh();
+    save().click();
+    await vi.waitFor(() => expect(host.open()).toBe(false));
+    expect(requests.some((r) => r.method === 'POST')).toBe(true);
+  });
+
   it('will not save without a title', async () => {
     const { refresh } = await openRoom();
     type('edit-enclave-title', '   ');

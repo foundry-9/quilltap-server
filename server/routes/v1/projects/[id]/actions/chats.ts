@@ -55,7 +55,8 @@ export async function handleListChats(
         const participants = await Promise.all(
           chat.participants.map(async (p: any) => {
             if (p.characterId) {
-              const char = await repos.characters.findById(p.characterId);
+              // The row is enough: an unreadable vault must not fail the whole list.
+              const char = await repos.characters.findByIdRaw(p.characterId);
               if (!char) return null;
 
               // Fetch defaultImage if character has one

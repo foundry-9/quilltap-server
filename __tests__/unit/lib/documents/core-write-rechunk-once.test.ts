@@ -73,6 +73,7 @@ beforeEach(() => {
   linkDocumentContent.mockResolvedValue({});
   jest.mocked(getRepositories).mockReturnValue({
     docMountDocuments: { findByMountPointAndPath: jest.fn().mockResolvedValue(null) },
+    docMountBlobs: { findByMountPointAndPath: jest.fn().mockResolvedValue(null) },
     docMountFileLinks: { linkDocumentContent, findByMountPointAndPath: jest.fn().mockResolvedValue(null) },
     docMountPoints: { refreshStats, findById: jest.fn(async () => ({ id: 'mp-fs', name: 'Store', basePath: os.tmpdir(), enabled: true, conversionStatus: 'idle' })) },
   } as never);
@@ -168,6 +169,7 @@ describe('a write to a filesystem store', () => {
     const moveLink = jest.fn().mockResolvedValue({ id: 'link-a' });
     jest.mocked(getRepositories).mockReturnValue({
       docMountDocuments: { findByMountPointAndPath: jest.fn().mockResolvedValue(null) },
+    docMountBlobs: { findByMountPointAndPath: jest.fn().mockResolvedValue(null) },
       docMountFileLinks: {
         linkDocumentContent,
         moveLink,

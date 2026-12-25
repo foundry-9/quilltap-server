@@ -64,6 +64,7 @@ jest.mock('@/lib/doc-edit/uri-producers', () => ({
 }));
 
 jest.mock('@/lib/mount-index/database-store', () => ({
+  readDatabaseBlobForDocument: jest.fn(async () => null),
   databaseDocumentExists: jest.fn(),
   databaseFolderExists: jest.fn().mockResolvedValue(false),
   deleteDatabaseDocument: jest.fn(),

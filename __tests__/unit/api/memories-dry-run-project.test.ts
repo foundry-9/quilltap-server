@@ -97,6 +97,7 @@ function buildCtx(project: Record<string, unknown> | null) {
       findById: jest.fn(),
       getMessages: jest.fn(async () => MESSAGES),
     },
+    chatSceneCloses: { findByChatId: jest.fn(async () => []) },
     characters: { findById: jest.fn(async () => ({ id: 'char-1', name: 'Ada', pronouns: null })) },
     projects: { findById: projectsFindById },
   };

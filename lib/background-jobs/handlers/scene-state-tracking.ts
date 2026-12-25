@@ -6,7 +6,7 @@
  * Uses the cheap LLM (or uncensored fallback for dangerous chats).
  */
 
-import { BackgroundJob, MessageEvent, isParticipantPresent } from '@/lib/schemas/types';
+import { BackgroundJob, type ChatEvent, MessageEvent, isParticipantPresent } from '@/lib/schemas/types';
 import { SceneStateSchema } from '@/lib/schemas/chat.types';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getCheapLLMProvider, CheapLLMConfig, type CheapLLMSelection, resolveUncensoredCheapLLMSelection, selectionFromProfile } from '@/lib/llm/cheap-llm';
@@ -27,8 +27,33 @@ import { loadOutwardCast, ROOM_VIEWER, type OutwardCharacter } from '@/lib/chara
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { getErrorMessage } from '@/lib/error-utils';
+import { countsAsVisibleMessage, isCharacterAuthoredMessage } from '@/lib/chat/chat-activity';
+import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants';
 
 const logger = createServiceLogger('SceneStateTrackingHandler');
+
+/**
+ * The chat's events from the first line said since the last pass, and the two
+ * lines before it, without the replies a regenerate replaced.
+ *
+ * The last pass left a count and a time, and the earlier of the two places
+ * counts. The count is the chat's `messageCount`, so it is found among the rows
+ * that is a count of (whispers and Staff notes too); it points too far on once
+ * notes it counted have been swept. The time is when the pass was filed; it
+ * points past what was said while the pass ran.
+ */
+function eventsSince(events: ChatEvent[], lastPass: { count: number; at: string }): ChatEvent[] {
+  const live = withoutSupersededSwipes(events as MessageEvent[]) as ChatEvent[];
+  const spoken = events.flatMap((event, index) => (isCharacterAuthoredMessage(event) ? [{ event, index }] : []));
+  const next = events.filter(countsAsVisibleMessage)[lastPass.count];
+  const byCount = next ? spoken.findIndex((line) => line.index >= events.indexOf(next)) : -1;
+  const filedAt = Date.parse(lastPass.at);
+  const byTime = spoken.findIndex((line) => Date.parse(line.event.createdAt) > filedAt);
+  const firstNew = Math.min(...[byCount, byTime].map((at) => (at < 0 ? spoken.length : at)));
+  if (firstNew <= 2) return live;
+  const since = new Set(events.slice(spoken[firstNew - 2].index));
+  return live.filter((event) => since.has(event));
+}
 
 export async function handleSceneStateTracking(job: BackgroundJob): Promise<void> {
   const payload = job.payload as unknown as SceneStateTrackingPayload;
@@ -101,14 +126,14 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
 
   // 6. Parse previous scene state if it exists
   let previousSceneState: Record<string, unknown> | null = null;
-  let lastUpdateMessageCount = 0;
+  let lastPass = { count: 0, at: '' };
   if (chat.sceneState) {
     try {
       const parsed = typeof chat.sceneState === 'string' ? JSON.parse(chat.sceneState) : chat.sceneState;
       const validated = SceneStateSchema.safeParse(parsed);
       if (validated.success) {
         previousSceneState = parsed;
-        lastUpdateMessageCount = validated.data.updatedAtMessageCount;
+        lastPass = { count: validated.data.updatedAtMessageCount, at: validated.data.updatedAt };
       }
     } catch {
     }
@@ -116,15 +141,24 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
 
   // 7. Get messages since last update (or all messages for first turn)
   const allEvents = await repos.chats.getMessages(payload.chatId);
-  const allMessages = extractRoomConversation(allEvents);
 
-  // For subsequent turns, only get messages since last update
-  // We use a simple approach: skip the first N messages where N = messages at last update
+  // For subsequent turns, only what was said since the last pass, and the two
+  // lines before it. The place is found in the whole transcript, never in the
+  // shorter list the model reads.
   const recentMessages = previousSceneState
-    ? allMessages.slice(lastUpdateMessageCount > 0 ? Math.max(0, lastUpdateMessageCount - 2) : 0)
-    : allMessages.slice(-20); // First turn: use last 20 messages
+    ? extractRoomConversation(eventsSince(allEvents, lastPass))
+    : extractRoomConversation(allEvents).slice(-20); // First turn: use last 20 messages
+  logger.debug('[SceneStateTracking] Read the conversation', {
+    chatId: payload.chatId,
+    events: allEvents.length,
+    countAtLastUpdate: lastPass.count,
+    lines: recentMessages.length,
+  });
 
   if (recentMessages.length === 0) {
+    logger.info('[SceneStateTracking] Nothing said in the room to read, skipping', {
+      jobId: job.id, chatId: payload.chatId, events: allEvents.length, messageCount: chat.messageCount ?? 0,
+    });
     return;
   }
 

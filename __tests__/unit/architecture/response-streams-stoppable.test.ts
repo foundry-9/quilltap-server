@@ -4,8 +4,8 @@
  *
  * A request let in before the lock keeps its stream after it, so the function
  * that makes a streamed body registers it with `lib/process/stoppable-runs.ts`
- * (`runStoppable`, `openStoppable`, or `runWithTurnControl`, which calls the
- * first). Checked per stream: each place one is made is judged by the
+ * (`runStoppable`, `openStoppable`, `runWithTurnControl`, which calls the
+ * first, or `runSwipeRegeneration`, which calls the third). Checked per stream: each place one is made is judged by the
  * outermost function around it, so a second, unregistered stream in a file that
  * registers another is still caught. A stream that is not a run is listed by
  * file and function, with the reason.
@@ -23,7 +23,7 @@ const NOT_A_RUN: Record<string, string> = {
   'server/http/static.ts#serveFile': "the UI's own built files, the same for everyone; the unlock screen is one",
 }
 
-const REGISTERS = new Set(['runStoppable', 'openStoppable', 'runWithTurnControl'])
+const REGISTERS = new Set(['runStoppable', 'openStoppable', 'runWithTurnControl', 'runSwipeRegeneration'])
 
 /** What makes a streamed body: `null` for anything else. */
 function streamMade(node: ts.Node): string | null {

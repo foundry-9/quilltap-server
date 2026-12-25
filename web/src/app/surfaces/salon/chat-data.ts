@@ -21,6 +21,8 @@ export class SalonChatData {
 
   readonly chat = signal<Chat | null>(null);
   readonly messages = signal<Message[]>([]);
+  /** The server has a run open for this chat, as the last read said: this page's own, or one it holds no stream of. */
+  readonly runOpen = signal(false);
   readonly loading = signal(true);
   readonly error = signal<string | null>(null);
   readonly swipeStates = signal<Record<string, SwipeState>>({});
@@ -49,11 +51,22 @@ export class SalonChatData {
   connect(chatId: string): void {
     this.chatId = chatId;
     this.realtime.onTopic('chats', () => void this.refreshTranscript(), () => chatId);
+    this.realtime.onTopic('chatRuns', () => void this.refreshTranscript(), () => chatId);
     this.realtime.onTopic('memories', () => void this.fetchChatMemoryCount(), () => chatId);
   }
 
   setMessages(update: (previous: Message[]) => Message[]): void {
     this.messages.update(update);
+  }
+
+  /** Change one line, where it stands on screen and among its swipes, which a swipe away and back draws from. */
+  patchMessage(messageId: string, patch: Partial<Message>): void {
+    const patched = (rows: Message[]) => rows.map((m) => (m.id === messageId ? { ...m, ...patch } : m));
+    this.messages.update(patched);
+    this.swipeStates.update((all) => {
+      const held = Object.entries(all).find(([, state]) => state.messages.some((m) => m.id === messageId));
+      return held ? { ...all, [held[0]]: { ...held[1], messages: patched(held[1].messages) } } : all;
+    });
   }
 
   /**
@@ -91,6 +104,7 @@ export class SalonChatData {
         this.chat.set(chat);
       }
       this.lastReadOk = true;
+      this.runOpen.set(chat?.runOpen ?? false);
       this.error.set(null);
       // The transcript may be older than the one on screen, when a hinted read
       // applied a higher version meanwhile.
@@ -204,6 +218,7 @@ export class SalonChatData {
       const data = await readTranscript(this.chatId, this.version);
       if (!data) return;
       this.lastReadOk = true;
+      if (data.runOpen !== undefined) this.runOpen.set(data.runOpen);
       if (data.unchanged) {
         this.runPendingSweep();
         return;

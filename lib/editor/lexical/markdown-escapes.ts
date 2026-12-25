@@ -71,8 +71,6 @@ const REFERENCE_EDGE = '\u2E18'
 /** The source of a pattern for any escape placeholder. */
 export const ANY_ESCAPE_PLACEHOLDER = '\\u2E17[\\uE521-\\uE57E]\\u2E17'
 
-const PLACEHOLDER = /\u2E17([\uE521-\uE57E])\u2E17/g
-
 /** Either kind of placeholder; the first group is an escape's character, the second a reference's body. */
 const ANY_PLACEHOLDER = /\u2E17([\uE521-\uE57E])\u2E17|\u2E18([\uE521-\uE57E]+)\u2E18/g
 

@@ -32,9 +32,9 @@ import {
 } from './apply-disk';
 import { applyStoreAction, readStoreBytes } from './apply-store';
 import { baseFromManifest, readManifest, writeManifest } from './manifest';
-import { planSync } from './planner';
-import { descriptionSha256 } from './sidecar';
-import { walkDisk } from './walk-disk';
+import { HeldPaths, planSync } from './planner';
+import { descriptionSha256, descriptionsEqual, sidecarPathFor } from './sidecar';
+import { walkDisk, type DiskWalkResult } from './walk-disk';
 import { walkStore } from './walk-store';
 import {
   SYNC_MANIFEST_FILENAME,
@@ -164,6 +164,13 @@ async function runSync(
 
   const storeWalk = await walkStore(mountPoint);
   const diskWalk = await walkDisk(targetPath, mountPoint.excludePatterns ?? []);
+  const rootUnreadable = diskWalk.unreadable.find(u => u.relativePath === '.');
+  if (rootUnreadable) {
+    throw new SyncRefusedError(
+      `The target directory could not be read: ${rootUnreadable.reason}. Nothing was changed.`,
+      'TARGET_UNREADABLE'
+    );
+  }
   warnings.push(...storeWalk.warnings, ...diskWalk.warnings);
 
   // A store path that already uses the sidecar suffix is ambiguous in both
@@ -177,17 +184,39 @@ async function runSync(
     outcome: 'skipped' as const,
   }));
 
+  // What is on disk and could not be taken: one line each, and a failure, so
+  // the summary and the exit status say the mirror is not whole.
+  const notRead: SyncAction[] = diskWalk.unreadable.map(({ relativePath, kind, reason }) => ({
+    kind: 'skip' as const,
+    side: null,
+    relativePath,
+    entryKind: kind,
+    reason: 'could not be read on disk',
+    outcome: 'failed' as const,
+    error: `could not be read on disk (${reason}); left as it is on both sides`,
+  }));
+  const collided: SyncAction[] = diskWalk.collisions.map(relativePath => ({
+    kind: 'conflict' as const,
+    side: null,
+    relativePath,
+    entryKind: 'file' as const,
+    reason: 'another name on disk differs only by case; left as it is on both sides',
+    outcome: 'skipped' as const,
+  }));
+  const held = heldPathsOf(diskWalk);
+
   const { actions, warnings: planWarnings } = planSync({
     store: storeWalk.entries,
     disk: diskWalk.entries,
     base,
+    held: new HeldPaths(held),
     options,
     isCharacterVault: mountPoint.storeType === 'character',
     canSetDiskBirthtime: birthtimeIsSettable(),
   });
   warnings.push(...planWarnings);
 
-  const plan = [...reserved, ...actions];
+  const plan = [...reserved, ...notRead, ...collided, ...actions];
 
   logger.debug('[Sync] Planned', {
     mountPointId: mountPoint.id,
@@ -195,6 +224,7 @@ async function runSync(
     storeEntries: storeWalk.entries.size,
     diskEntries: diskWalk.entries.size,
     baseEntries: base.size,
+    held: held.length,
     actions: plan.length,
     dryRun: options.dryRun,
   });
@@ -204,7 +234,7 @@ async function runSync(
     if (options.useManifest) {
       await writeManifest(
         targetPath,
-        await buildManifest(mountPoint, targetPath)
+        await buildManifest(mountPoint, targetPath, manifest, held, plan)
       );
     }
     if (!birthtimeIsSettable() && plan.some(a => a.side === 'disk' && a.createdAt)) {
@@ -224,6 +254,11 @@ async function runSync(
     warnings,
     elapsedMs: Date.now() - started,
   };
+}
+
+/** What the walk found on disk and could not make an entry of. */
+function heldPathsOf(walk: DiskWalkResult): string[] {
+  return [...walk.unreadable.map(u => u.relativePath), ...walk.collisions, ...walk.notSynced];
 }
 
 /**
@@ -302,31 +337,66 @@ async function bytesFor(
  * rather than what it meant to leave. A failed action must not be written into
  * the base as though it had succeeded — that is exactly the state that would
  * make the next run delete something.
+ *
+ * What either walk could not read keeps the record it had (`previous`): it was
+ * not compared, so the last agreement still stands, and without it a later run
+ * would take the file for a new one and settle an edit on both sides by clock.
+ *
+ * So does a path the two sides still disagree about (a conflict, an edit that
+ * `--direction` left alone, an action that failed), and its caption on its own:
+ * the record is what makes the next run report the conflict again instead of
+ * letting the newer clock win. For a file only one side has, that holds when
+ * the run reported it as a conflict, and for the folders it lies in.
  */
 async function buildManifest(
   mountPoint: DocMountPoint,
-  targetPath: string
+  targetPath: string,
+  previous: SyncManifest | null,
+  heldBefore: string[],
+  plan: SyncAction[]
 ): Promise<SyncManifest> {
   const storeWalk = await walkStore(mountPoint);
   const diskWalk = await walkDisk(targetPath, mountPoint.excludePatterns ?? []);
+  const held = new HeldPaths([...heldBefore, ...heldPathsOf(diskWalk)]);
+  const base = baseFromManifest(previous);
 
   const entries: Record<string, ManifestEntry> = {};
+  for (const [relativePath, entry] of Object.entries(previous?.entries ?? {})) {
+    if (held.covers(relativePath)) entries[relativePath] = entry;
+  }
+  const conflicts = new Set(plan.filter(a => a.kind === 'conflict').map(a => a.relativePath.toLowerCase()));
+  const aroundConflicts = new HeldPaths(conflicts);
+  const keepRecord = (key: string, relativePath: string) => {
+    const last = base.get(key);
+    if (last) entries[relativePath] = last;
+  };
+  const keepIfConflict = (key: string, relativePath: string) => {
+    if (conflicts.has(key) || aroundConflicts.isWithin(key)) keepRecord(key, relativePath);
+  };
   for (const [key, store] of storeWalk.entries) {
+    if (held.covers(key)) continue;
     const disk = diskWalk.entries.get(key);
     // Only what both sides agree on becomes the base. An entry present on one
-    // side alone is genuinely "new there" next time, which is the right answer.
-    if (!disk) continue;
+    // side alone is genuinely "new there" next time, unless it is a conflict.
+    if (!disk) { keepIfConflict(key, store.relativePath); continue; }
+    // A folder here and a file there: a conflict for as long as both exist, and
+    // with no record, removing either one brings the other across.
+    if (disk.kind !== store.kind) continue;
     if (store.kind === 'folder') {
       entries[store.relativePath] = { kind: 'folder', createdAt: store.createdAt };
       continue;
     }
-    if (store.sha256 !== disk.sha256) continue;
+    if (store.sha256 !== disk.sha256) { keepRecord(key, store.relativePath); continue; }
+    const captionOpen = held.covers(sidecarPathFor(key)) || !descriptionsEqual(store.description, disk.description);
+    const last = base.get(key);
     entries[store.relativePath] = {
       kind: 'file',
       sha256: store.sha256,
       lastModified: store.lastModified,
       createdAt: store.createdAt,
-      ...(store.description || disk.description
+      ...(captionOpen
+        ? { descriptionSha256: last?.descriptionSha256, descriptionUpdatedAt: last?.descriptionUpdatedAt }
+        : store.description || disk.description
         ? {
             descriptionSha256: descriptionSha256(store.description ?? ''),
             descriptionUpdatedAt: store.descriptionUpdatedAt ?? null,
@@ -334,6 +404,14 @@ async function buildManifest(
         : {}),
     };
   }
+  for (const [key, disk] of diskWalk.entries) {
+    if (!storeWalk.entries.has(key) && !held.covers(key)) keepIfConflict(key, disk.relativePath);
+  }
+  logger.debug('[Sync] Recorded what the run left', {
+    mountPointId: mountPoint.id,
+    entries: Object.keys(entries).length,
+    conflicts: conflicts.size,
+  });
 
   return {
     version: 1,

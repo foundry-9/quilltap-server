@@ -135,6 +135,7 @@ export async function generateThumbnail(
   const imageBuffer = await source.read();
 
   const thumbnailBuffer = await sharp(imageBuffer)
+    .autoOrient()
     .resize(clampedSize, clampedSize, {
       fit: 'cover',
       position: 'center',
