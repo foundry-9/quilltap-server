@@ -23,6 +23,7 @@ import { enqueueTitleUpdate } from '@/lib/background-jobs/queue-service'
 import { postLibrarianSummaryAnnouncement, SUMMARY_CONTENT_PREFIX } from '@/lib/services/librarian-notifications/writer'
 import { removeConversationSummariesFromVaults } from '@/lib/file-storage/conversation-summary-vault-bridge'
 import { mirrorSummaryToVaults } from '@/lib/chat/summary-vault-copies'
+import { summaryReaders } from '@/lib/chat/context/seat-reach'
 import { refreshRelevantConversationsOnFold } from '@/lib/services/commonplace-notifications/relevant-conversations-refresh'
 import { buildExtractionContext, runFoldPass } from '@/lib/memory/extraction'
 import { loadSpeakerNames, speakerLabel, type SpeakerNames } from '@/lib/chat/speaker-names'
@@ -742,7 +743,8 @@ async function runContextSummaryFold(
       runFoldMemoryPasses({
         chatId,
         userId,
-        chat,
+        // With the new summary's anchors: they decide which holders see it.
+        chat: { ...chat, summaryAnchorMessageIds },
         foldTranscript,
         // The stretch as it was stored, whispers included: these passes work
         // per character and give each one only the whispers it was party to.
@@ -825,6 +827,7 @@ async function runFoldMemoryPasses(input: {
       messages: input.foldTranscript,
       connectionProfile: input.connectionProfile,
       chatContextSummary: input.newSummary,
+      summaryReaders,
       modelCalls: input.modelCalls,
     })
     // Episodic spine: 0–2 dated episode records over the folded window,
@@ -950,16 +953,66 @@ async function removeSummaryCopiesFromVaults(chat: ChatMetadata): Promise<void> 
 }
 
 /**
+ * Withdraw a chat's running summary from everywhere it is kept: clear the chat
+ * row, take the summary's whisper out of the chat so the next turn does not
+ * read the old summary from there, and take its copy out of every participant's
+ * vault, where search, the Scriptorium and the document tools would go on
+ * reading it. The invalidation hook and `?action=rebuild-summary` both come
+ * here; nothing else clears a stored summary. The next fold writes the whisper
+ * and the copies afresh.
+ *
+ * The summary, its anchors and the fold cursor (`lastSummaryTurn`) go in one
+ * update, so no fold can advance a cursor over a summary that is already gone.
+ * `compactionGeneration` is bumped so downstream caches and the whisper sweep
+ * refresh in step. `lastFullRebuildTurn` is zeroed only on request: zeroing it
+ * sends a chat past `T_HARD_TURN_THRESHOLD` into the single-shot rebuild.
+ *
+ * Works from the chat even when it has no summary now, so copies left behind by
+ * an earlier failure go too. Throws when the row cannot be cleared, and then
+ * touches nothing else; the whisper and the copies are best-effort.
+ *
+ * @returns the chat's new `compactionGeneration`
+ */
+export async function withdrawContextSummary(
+  chat: ChatMetadata,
+  options: { resetFullRebuildTurn: boolean },
+): Promise<number> {
+  const chatId = chat.id
+  const newGeneration = (chat.compactionGeneration ?? 0) + 1
+  await getRepositories().chats.update(chatId, {
+    contextSummary: null,
+    summaryAnchorMessageIds: [],
+    compactionGeneration: newGeneration,
+    lastSummaryTurn: 0,
+    ...(options.resetFullRebuildTurn ? { lastFullRebuildTurn: 0 } : {}),
+    updatedAt: new Date().toISOString(),
+  })
+  logger.debug('[Context Summary] Withdrew the running summary', {
+    chatId,
+    newGeneration,
+    hadSummary: Boolean(chat.contextSummary),
+    resetFullRebuildTurn: options.resetFullRebuildTurn,
+  })
+
+  try {
+    await sweepSummaryWhispers(chatId, newGeneration)
+  } catch (error) {
+    // The next fold sweeps it.
+    logger.warn('[Context Summary] Could not take the old summary whisper out of the chat', {
+      chatId,
+      error: getErrorMessage(error),
+    })
+  }
+  await removeSummaryCopiesFromVaults(chat)
+  return newGeneration
+}
+
+/**
  * Edit/delete/regenerate/re-attribute invalidation hook. When a conversation
- * message is edited, deleted, regenerated or moved to another speaker, clear
- * the running summary if the changed message ID was part of the set that fed
- * it, take its whisper out of the chat so the next turn does not read the
- * old summary from there, and take its copy out of every participant's vault,
- * where search, the Scriptorium and the document tools would go on reading it.
- * The next fold writes the whisper and the copies afresh. Resets `lastSummaryTurn` (the fold anchor) and
- * `lastFullRebuildTurn` so the next fold rebuilds from scratch. Bumps
- * `compactionGeneration` so downstream caches and Librarian-whisper sweeps
- * refresh in step.
+ * message is edited, deleted, regenerated or moved to another speaker, withdraw
+ * the running summary (`withdrawContextSummary`) if the changed message ID was
+ * part of the set that fed it. Resets `lastFullRebuildTurn` too, so the next
+ * fold rebuilds from scratch.
  *
  * Called with one or more message IDs (a single edit, the swipe-group IDs the
  * delete and regenerate paths collect, or every line a bulk re-attribution
@@ -984,32 +1037,13 @@ export async function invalidateContextSummaryIfMessageCovered(
     const intersects = messageIds.some(id => coveredSet.has(id))
     if (!intersects) return false
 
-    const newGeneration = (chat.compactionGeneration ?? 0) + 1
-    await repos.chats.update(chatId, {
-      contextSummary: null,
-      summaryAnchorMessageIds: [],
-      compactionGeneration: newGeneration,
-      lastSummaryTurn: 0,
-      lastFullRebuildTurn: 0,
-      updatedAt: new Date().toISOString(),
-    })
-
+    const newGeneration = await withdrawContextSummary(chat, { resetFullRebuildTurn: true })
     logger.info('[Context Summary] Invalidated on covered message change', {
       chatId,
       changedMessageCount: messageIds.length,
       coveredCount: covered.length,
       newGeneration,
     })
-    try {
-      await sweepSummaryWhispers(chatId, newGeneration)
-    } catch (error) {
-      // The next fold sweeps it.
-      logger.warn('[Context Summary] Could not take the old summary whisper out of the chat', {
-        chatId,
-        error: getErrorMessage(error),
-      })
-    }
-    await removeSummaryCopiesFromVaults(chat)
     return true
   } catch (error) {
     logger.error('[Context Summary] Invalidation hook failed', { chatId },

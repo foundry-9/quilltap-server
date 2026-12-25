@@ -349,10 +349,10 @@ Each newcomer joins as an LLM-controlled character. If the other chat had a char
 
 As a chat grows, the Librarian folds older messages into a running summary so they still fit in the model's context window. The context window is the amount of text a model can read at once. If you find the summary is wrong, for example a wrong name or a misremembered event, the error is carried forward each time the summary is updated.
 
-To fix it, expand **Organize** in the Chat Sidebar and press **Rebuild Summary…**, then click **Rebuild summary** in the confirmation. This deletes the summary, its markers and the record of how far it had read. The Librarian then rebuilds it from the first message in small batches.
+To fix it, expand **Organize** in the Chat Sidebar and press **Rebuild Summary…**, then click **Rebuild summary** in the confirmation. This deletes the summary, its markers and the record of how far it had read. It also removes the Librarian's message that holds the summary in the chat, and the copy kept in the `Conversation Summaries` folder of each character's vault. The Librarian then rebuilds it from the first message in small batches.
 
 - For a while the chat has no summary. It fills back in over the next several exchanges.
-- The messages themselves are not touched.
+- The messages you and the characters wrote are not touched.
 - An autonomous room that is running declines the request. Pause the room first.
 
 ## Memory and context

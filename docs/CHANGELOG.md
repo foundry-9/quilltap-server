@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Rebuild Summary now removes the old summary's message from the chat and its copies from the characters' vaults right away, instead of leaving them until the new summary is written.
 - Saving a memory in the editor no longer undoes changes made to that memory while the editor was open: only the fields you edited are saved, and if one of those was also changed elsewhere the save is refused with a message
 - `doc_read_file` no longer says an `.svg` kept as a picture (over 1 MB, or not text) is not found when it has no album record or automatic description. It returns the caption you typed, or says the file is a picture with no text to read. `doc_str_replace`, `doc_insert_text` and `doc_copy_file` give the same reason when they refuse.
 - When `doc_write_file` creates a new file and something else takes the same path before it is saved, the other file is kept and the write is refused. In an autonomous room, the Librarian posts a note that the new file was not saved.
