@@ -6,6 +6,8 @@
 
 #### Fixes
 
+- A file added in the Brahma Console or Calliope while a message is being sent now stays in the message box for the next message instead of disappearing
+- An attachment in the Brahma Console or Calliope can no longer be removed, and its file deleted, while the message that carries it is being sent
 - The CLI's `stores` previews, `stores ls` and `stores tree` read a typed path by the server's own rule, so `./today.md`, `notes//today.md` and `notes\today.md` find the stored file, a path that leaves the store is refused with exit 2, and `stores write` no longer reports such a path as converted or skips its checksum check
 - `stores copy --dry-run` and `--force` name the `.webp` file a picture is stored as when it is copied from a folder into a database-backed store, say whether it would be replaced or refused (`refused` and `requestedPath` in `--json`), and a converted picture no longer ends `stores copy` or `stores move` with a false checksum error
 - An `.svg` file attached to a chat, the Brahma Console or Calliope, added to a project's files, or imported from a Files export is now kept as an editable diagram file, as one uploaded in the Scriptorium already was. Before, it was stored as a picture that could not be edited as code or searched with `doc_grep`. A model now receives an attached `.svg` as its code. Files over 1 MB, or not plain text, are still kept as pictures.

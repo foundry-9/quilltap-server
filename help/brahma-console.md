@@ -106,7 +106,7 @@ The message box accepts attachments in both ordinary and Writing Assistant conve
 2. Each file appears as a small chip above the message box (a thumbnail for pictures, a name for other files). A chip shows **Uploading…** until the file is saved. The send button waits until every chip is ready.
 3. To remove a file before sending, click the cross on its chip. Once you click **Send**, the cross on each file in that message is off until the message has gone. If the message could not be sent, the files stay and you can remove them again.
 
-You can add another file while a message is on its way. It is not part of that message. Its chip stays above the message box for the next one.
+While a message is on its way, the paperclip and the message box are off, but you can still drag another file onto the message box. It is not part of that message. Its chip stays above the message box for the next one.
 
 A message may be attachments only, with no text.
 
