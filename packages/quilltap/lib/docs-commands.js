@@ -579,12 +579,19 @@ async function handleFiles(flags, id) {
 // ls / dir
 // ----------------------------------------------------------------------------
 
-function normalizeLsPath(p) {
-  if (!p) return '';
-  // Strip leading/trailing slashes; treat '.' and '/' as root.
-  const trimmed = p.replace(/^\/+|\/+$/g, '');
-  if (trimmed === '.' || trimmed === '') return '';
-  return trimmed;
+/**
+ * A typed store path as the server reads it: its own rule, from the core
+ * bundle (`./`, `//` and backslashes tidied, inner `..` resolved). A path the
+ * server refuses, because it leaves the store or, without `allowRoot`, names
+ * the store itself, is a usage error here, in the server's words.
+ */
+function cleanStorePath(p, { allowRoot = false } = {}) {
+  try {
+    return cliCore().normaliseRelativePath(p || '', { allowRoot });
+  } catch (err) {
+    if (err && err.code === 'INVALID_PATH') throw new CliUsageError('BAD_VALUE', err.message);
+    throw err;
+  }
 }
 
 function formatLsDate(iso) {
@@ -775,7 +782,7 @@ async function handleLs(flags, mountSpec, rawPath) {
   const { db } = await openDb(flags);
   try {
     const mount = requireMount(db, mountSpec);
-    const normalizedPath = normalizeLsPath(rawPath);
+    const normalizedPath = cleanStorePath(rawPath, { allowRoot: true });
 
     let folders = [];
     let files = [];
@@ -1126,7 +1133,7 @@ async function handleTree(flags, mountSpec, rawPath) {
   const { db } = await openDb(flags);
   try {
     const mount = requireMount(db, mountSpec);
-    const normalizedPath = normalizeLsPath(rawPath);
+    const normalizedPath = cleanStorePath(rawPath, { allowRoot: true });
 
     // Validate the path exists
     const target = resolveLsTarget(db, mount.id, normalizedPath);
@@ -1598,11 +1605,13 @@ async function readWriteSource(filename, content) {
  * their sha256 is a real mismatch. A database-backed store transcodes bitmaps
  * to WebP, so it reports a different stored path and the sha256 of the stored
  * bytes. That is the store doing its job, not corruption: only a mismatch at
- * the path we asked for is one. Shared by the `--base64` and multipart writes.
+ * the path we asked for is one. The two paths are compared as the server reads
+ * them, so another spelling of the same path (`./today.md`) is not a
+ * conversion. Shared by the `--base64` and multipart writes, `copy` and `move`.
  */
 function judgeStoredWrite(requestedPath, storedPath, storedSha, sourceSha) {
   const stored = storedPath || requestedPath;
-  const transcoded = stored.replace(/^\/+/, '') !== requestedPath.replace(/^\/+/, '');
+  const transcoded = cleanStorePath(stored) !== cleanStorePath(requestedPath);
   return { storedPath: stored, transcoded, mismatch: storedSha !== sourceSha && !transcoded };
 }
 
@@ -1646,10 +1655,13 @@ async function writeViaHttpBase64(client, mountId, relativePath, data, force) {
 
 async function handleWrite(flags, positional) {
   const force = flags.force;
-  const [mountSpec, relativePath, filename] = positional;
-  if (!mountSpec || !relativePath) {
+  const [mountSpec, typedPath, filename] = positional;
+  if (!mountSpec || !typedPath) {
     throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores write [--force] <mount> <path> [filename]');
   }
+  // Cleaned before it is sent as well: the --base64 route carries the path in
+  // the URL, where `fetch` would resolve `./` and `..` by its own rule.
+  const relativePath = cleanStorePath(typedPath);
 
   const data = await readWriteSource(filename, flags.content);
   const sourceSha = sha256OfBuffer(data);
@@ -1665,7 +1677,7 @@ async function handleWrite(flags, positional) {
   }
 
   if (planned) {
-    const { target, requestedPath, refused, inTheWay, nameIsCertain } = planned;
+    const { target, requestedPath, refused, inTheWay } = planned;
     const preview = {
       action: 'write',
       target,
@@ -1675,10 +1687,7 @@ async function handleWrite(flags, positional) {
       force: Boolean(force),
       refused,
     };
-    const lines = [];
-    if (requestedPath) {
-      lines.push(`${requestedPath} would be stored as ${target.path}${nameIsCertain ? '' : ' (if the server can convert the picture; otherwise it keeps its name)'}.`);
-    }
+    const lines = renameLines(planned);
     if (refused) lines.push(`${describeTarget(inTheWay)} exists; without --force the write would be refused.`);
     else if (target.kind === 'file') lines.push(`Would overwrite ${describeTarget(target)} with ${formatBytes(data.length)}.`);
     else lines.push(`Would write ${target.store}:${target.path} (${formatBytes(data.length)}).`);
@@ -1719,17 +1728,18 @@ async function handleWrite(flags, positional) {
  * below it) or `{ …, kind: 'none' }`. Read offline from the mount index, for
  * the preview a destructive verb shows before the guard asks (`delete`,
  * `rmdir`, `write --force`, `copy --force`); the server stays the judge of
- * what happens when it runs.
+ * what happens when it runs. The path is cleaned by the server's rule, and one
+ * the server would refuse is a usage error.
  */
 function previewPath(db, mount, relativePath) {
-  const p = normalizeLsPath(relativePath);
+  const p = cleanStorePath(relativePath);
   const base = { store: mount.name, storeId: mount.id, path: p };
   const target = resolveLsTarget(db, mount.id, p);
   if (target.kind === 'file') {
     return { ...base, kind: 'file', sizeBytes: target.file.fileSizeBytes, sha256: target.file.sha256 };
   }
-  if (target.kind === 'folder' || target.kind === 'root') {
-    const below = p ? `${escapeLike(p)}/%` : '%';
+  if (target.kind === 'folder') {
+    const below = `${escapeLike(p)}/%`;
     const files = db.prepare(
       "SELECT COUNT(*) AS n FROM doc_mount_file_links WHERE mountPointId = ? AND relativePath LIKE ? ESCAPE '\\'"
     ).get(mount.id, below).n;
@@ -1771,20 +1781,23 @@ function isGeneralStore({ dataDir, pepper }, mountId) {
 }
 
 /**
- * What a `write` would do, offline: `target` (previewPath's answer at the path
- * the file would be stored under), `requestedPath` when that is another name
- * than the one asked for, and `refused`, whether the server would turn the
- * write down for a file already there (`inTheWay`). Without --base64 the
- * server also refuses a file at the path asked for.
+ * Where a file sent to `relativePath` would land, offline: `target`
+ * (previewPath's answer at the path the file would be stored under),
+ * `requestedPath` when that is another name than the one asked for, and
+ * `refused`, whether the server would turn it down for a file already there
+ * (`inTheWay`), which `force` rules out.
+ * - `throughWriter`: the bytes pass through the store's own writer, which may
+ *   rename a picture (`possibleStoredPaths`); otherwise the name is kept.
+ * - `checkTyped`: the server also refuses a file at the path asked for.
  */
-function previewWrite(db, instance, mount, relativePath, flags) {
-  const asked = normalizeLsPath(relativePath);
-  const paths = possibleStoredPaths(instance, mount, asked);
+function planDestination(db, instance, mount, relativePath, { force, throughWriter, checkTyped }) {
+  const asked = cleanStorePath(relativePath);
+  const paths = throughWriter ? possibleStoredPaths(instance, mount, asked) : [asked];
   const target = previewPath(db, mount, paths[0]);
   const renamed = target.path !== asked;
   let inTheWay = null;
-  if (!flags.force) {
-    const looked = renamed && !flags.base64 ? [target, previewPath(db, mount, asked)] : [target];
+  if (!force) {
+    const looked = renamed && checkTyped ? [target, previewPath(db, mount, asked)] : [target];
     inTheWay = looked.find((t) => t.kind === 'file') || null;
   }
   return {
@@ -1794,6 +1807,39 @@ function previewWrite(db, instance, mount, relativePath, flags) {
     inTheWay,
     nameIsCertain: paths.length === 1,
   };
+}
+
+/**
+ * What a `write` would do (`planDestination`). With --base64 the server looks
+ * for an existing file only at the stored path.
+ */
+function previewWrite(db, instance, mount, relativePath, flags) {
+  return planDestination(db, instance, mount, relativePath, {
+    force: flags.force,
+    throughWriter: true,
+    checkTyped: !flags.base64,
+  });
+}
+
+/**
+ * What a `copy` would do at its destination (`planDestination`). The bytes
+ * pass through the destination's writer when they come out of a folder, or
+ * replace a file at the path asked for. A new copy between two database-backed
+ * stores is another link to the same content, which keeps the name given.
+ */
+function previewCopy(db, instance, sourceMount, destMount, destPath, flags) {
+  const overwrites = Boolean(flags.force) && previewPath(db, destMount, destPath).kind === 'file';
+  return planDestination(db, instance, destMount, destPath, {
+    force: flags.force,
+    throughWriter: sourceMount.mountType !== 'database' || overwrites,
+    checkTyped: true,
+  });
+}
+
+/** The preview line for a file that would be stored under another name, if it would. */
+function renameLines({ target, requestedPath, nameIsCertain }) {
+  if (!requestedPath) return [];
+  return [`${requestedPath} would be stored as ${target.path}${nameIsCertain ? '' : ' (if the server can convert the picture; otherwise it keeps its name)'}.`];
 }
 
 /** `Notes:today.md (1.2 KB)`, for a preview line. */
@@ -1959,30 +2005,37 @@ async function handleFileOp(flags, positional, action) {
     throw new CliUsageError('MISSING_ARGUMENT', `Usage: quilltap stores ${action} ${flagHint}<srcMount> <srcPath> <dstMount> <dstPath>`);
   }
 
-  const { db } = await openDb(flags);
+  const { db, dataDir, pepper } = await openDb(flags);
   let sourceMount, destMount;
   let source = null;
-  let dest = null;
+  let planned = null;
   try {
     sourceMount = requireMount(db, srcMountSpec);
     destMount = requireMount(db, dstMountSpec);
     if (action === 'copy' && wantsGuard(flags)) {
       source = previewPath(db, sourceMount, srcPath);
-      dest = previewPath(db, destMount, dstPath);
+      planned = previewCopy(db, { dataDir, pepper }, sourceMount, destMount, dstPath, flags);
     }
   } finally {
     db.close();
   }
 
-  if (source) {
+  if (planned) {
     // --force overwrites the destination (destructive, §5.5).
-    const preview = { action: 'copy', source, target: dest, force: Boolean(flags.force) };
-    const line = dest.kind === 'file'
-      ? (flags.force
-        ? `Would overwrite ${describeTarget(dest)} with a copy of ${describeTarget(source)}.`
-        : `${describeTarget(dest)} exists; without --force the copy would be refused.`)
-      : `Would copy ${describeTarget(source)} to ${dest.store}:${dest.path}.`;
-    if (!(await confirmPreview(flags, preview, [line]))) return flags.ctx.dryRun(preview);
+    const { target, requestedPath, refused, inTheWay } = planned;
+    const preview = {
+      action: 'copy',
+      source,
+      target,
+      ...(requestedPath ? { requestedPath } : {}),
+      force: Boolean(flags.force),
+      refused,
+    };
+    const lines = renameLines(planned);
+    if (refused) lines.push(`${describeTarget(inTheWay)} exists; without --force the copy would be refused.`);
+    else if (target.kind === 'file') lines.push(`Would overwrite ${describeTarget(target)} with a copy of ${describeTarget(source)}.`);
+    else lines.push(`Would copy ${describeTarget(source)} to ${target.store}:${target.path}.`);
+    if (!(await confirmPreview(flags, preview, lines))) return flags.ctx.dryRun(preview);
   }
 
   const http = await fileOpViaHttp(flags, action, sourceMount.id, {
@@ -1993,14 +2046,17 @@ async function handleFileOp(flags, positional, action) {
   });
   if (!http.ok) throw refusal(`${action} failed`, http);
   const r = unwrap(http.body);
-  if (r.sourceSha256 !== r.destSha256) {
+  // A picture that went from a folder into a database-backed store was converted.
+  const { storedPath, transcoded, mismatch } = judgeStoredWrite(dstPath, r.destPath, r.destSha256, r.sourceSha256);
+  if (mismatch) {
     throw new CliError('ERROR', `Checksum mismatch: source ${r.sourceSha256} != dest ${r.destSha256}`, {
       details: { sourceSha256: r.sourceSha256, destSha256: r.destSha256 },
     });
   }
   if (out().json) return r;
   const verb = action === 'move' ? 'Moved' : 'Copied';
-  out().line(`${C.green}${verb}${C.reset} ${sourceMount.name}:${r.sourcePath} → ${destMount.name}:${r.destPath} ${C.dim}(${r.strategy}, ${formatBytes(r.sizeBytes)}, sha=${r.destSha256.slice(0, 12)}…)${C.reset}`);
+  const note = transcoded ? ` [stored as ${storedPath}; the store converted it]` : '';
+  out().line(`${C.green}${verb}${C.reset} ${sourceMount.name}:${r.sourcePath} → ${destMount.name}:${storedPath} ${C.dim}(${r.strategy}, ${formatBytes(r.sizeBytes)}, sha=${r.destSha256.slice(0, 12)}…)${note}${C.reset}`);
   return r;
 }
 

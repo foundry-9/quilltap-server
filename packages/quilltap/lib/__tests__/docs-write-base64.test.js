@@ -12,6 +12,9 @@
  *     stored bytes) is a success, not a "Checksum mismatch";
  *   - a sha mismatch at the path we asked for is still an error;
  *   - the multipart write (no `--base64`) judges a transcode the same way;
+ *   - `copy` and `move` judge the server's checksums that way too (#1035);
+ *   - another spelling of the stored path (`./today.md`) is sent cleaned and is
+ *     not a conversion (#1034);
  *   - `delete` on a path the server answers 404 for is a no-op, not a failure.
  * Overwriting (`--force`) and deleting are destructive (spec 4.17 CLI surface
  * §5.5), so those lines carry --write; guards.test.js covers them without it.
@@ -218,6 +221,67 @@ describe('docs write (multipart)', () => {
     const err = await run(['write', MOUNT_ID, 'today.md', src]);
     expect(err).toMatchObject({ code: 'ERROR', exitCode: 1 });
     expect(err.message).toContain('Checksum mismatch');
+  });
+});
+
+// The server cleans a path before it files it, so `./today.md` is stored at
+// `today.md`: the same path, not a conversion (#1034).
+describe('docs write to a path in another spelling', () => {
+  const ROUTES = [
+    ['multipart', [], 'destPath', (call) => call.init.body.get('path')],
+    ['--base64', ['--base64'], 'relativePath', (call) => decodeURIComponent(new URL(call.url).pathname.split('/files/')[1])],
+  ];
+
+  it.each(ROUTES)('%s: sends the cleaned path and does not report a conversion', async (_label, flags, field, sentPath) => {
+    const src = path.join(tmpDir, 'draft.md');
+    fs.writeFileSync(src, 'new');
+    const sha = crypto.createHash('sha256').update('new').digest('hex');
+    const calls = fetchStub(200, { [field]: 'notes/today.md', sha256: sha, sizeBytes: 3 });
+    const out = await invoke(['docs', 'write', '--json', ...flags, MOUNT_ID, './notes\\\\today.md', src, '--port', '3999']);
+    expect(out.transcoded).toBe(false);
+    expect(sentPath(calls[0])).toBe('notes/today.md');
+  });
+
+  it.each(ROUTES)('%s: a sha mismatch there is still an error', async (_label, flags, field) => {
+    const src = path.join(tmpDir, 'draft.md');
+    fs.writeFileSync(src, 'new');
+    fetchStub(200, { [field]: 'today.md', sha256: 'e'.repeat(64), sizeBytes: 3 });
+    const err = await run(['write', ...flags, MOUNT_ID, './today.md', src]);
+    expect(err).toMatchObject({ code: 'ERROR', exitCode: 1 });
+    expect(err.message).toContain('Checksum mismatch');
+  });
+
+  it('a path that leaves the store is refused before anything is sent', async () => {
+    const calls = fetchStub(200, {});
+    const err = await run(['write', '--content', 'x', MOUNT_ID, 'notes/../../today.md']);
+    expect(err).toMatchObject({ code: 'BAD_VALUE', exitCode: 2 });
+    expect(err.message).toContain('Path traversal not allowed');
+    expect(calls).toEqual([]);
+  });
+});
+
+describe.each(['copy', 'move'])('docs %s, the checksums the server reports', (verb) => {
+  const answer = (destPath, destSha256) => ({
+    strategy: 'byte-copy', sourcePath: 'photo.png', destPath, sourceSha256: 'a'.repeat(64), destSha256, sizeBytes: 5,
+  });
+
+  it('a picture the store converted is a success, and the stored name is printed', async () => {
+    fetchStub(200, answer('art/photo.webp', 'f'.repeat(64)));
+    expect(await run([verb, MOUNT_ID, 'photo.png', MOUNT_ID, 'art/photo.png'])).toBeNull();
+    expect(stdout.join('\n')).toContain('[stored as art/photo.webp; the store converted it]');
+  });
+
+  it('a mismatch at the path asked for is still an error, however it is spelled', async () => {
+    fetchStub(200, answer('art/photo.png', 'f'.repeat(64)));
+    const err = await run([verb, MOUNT_ID, 'photo.png', MOUNT_ID, './art//photo.png']);
+    expect(err).toMatchObject({ code: 'ERROR', exitCode: 1 });
+    expect(err.message).toContain('Checksum mismatch');
+  });
+
+  it('an unconverted file says nothing about a conversion', async () => {
+    fetchStub(200, answer('today.md', 'a'.repeat(64)));
+    expect(await run([verb, MOUNT_ID, 'photo.png', MOUNT_ID, './today.md'])).toBeNull();
+    expect(stdout.join('\n')).not.toContain('converted');
   });
 });
 

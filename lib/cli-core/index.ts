@@ -40,9 +40,13 @@ export {
 export { matchStoreRef } from '@/lib/mount-index/store-ref';
 export { foldStoreName } from '@/lib/mount-index/store-names';
 
+// The server's rule for a path typed by a caller, for every store path the CLI
+// looks up itself.
+export { normaliseRelativePath } from '@/lib/mount-index/relative-path';
+
 // The name a database-backed store keeps a file under (a picture becomes a
-// `.webp`), and the theme-draft folder that is exempt, for the preview of
-// `stores write`.
+// `.webp`), and the theme-draft folder that is exempt, for the previews
+// of `stores write` and `stores copy`.
 export { mimeForExtension, possibleStoredBlobPaths } from '@/lib/mount-index/stored-blob-path';
 export { isUnderThemeDraftsFolder } from '@/lib/themes/drafts/folder';
 
