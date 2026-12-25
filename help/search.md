@@ -55,6 +55,8 @@ Within a category, the best matches come first:
 
 Results that match equally well are listed newest first.
 
+Chat and message results also name the characters in the chat, for example "with Alice, Bram". Characters who have been removed from the chat are not named.
+
 ## Use the full search dialog
 
 Choose **See all results →** at the bottom of the dropdown to open the full search dialog. It shows up to 5 results in each category, with the same **Show all** lines.

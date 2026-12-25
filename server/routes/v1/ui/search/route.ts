@@ -192,16 +192,26 @@ export const GET = createContextHandler(async (req, context) => {
     // Build a chat lookup map for enriching message results
     const chatMap = new Map(chats.map(c => [c.id, c]));
 
-    // Helper to get character names for a chat
+    const characterNamesById = new Map(characters.map((c) => [c.id, c.name]));
+
+    // The characters in a chat, in seat order and each named once. A seat's
+    // own `id` is not its character's: the character is `characterId`. A
+    // removed seat is no longer in the chat; an absent or silent one still is.
     const getCharacterNamesForChat = (chat: typeof chats[0]): string[] => {
-      const names: string[] = [];
-      const characterParticipants = chat.participants?.filter((p) => p.type === 'CHARACTER') || [];
-      for (const participant of characterParticipants) {
-        const char = characters.find((c) => c.id === participant.id);
-        if (char) names.push(char.name);
-      }
-      return names;
+      const characterIds = new Set(
+        (chat.participants ?? [])
+          .filter((p) => p.type === 'CHARACTER' && p.status !== 'removed')
+          .map((p) => p.characterId)
+      );
+      return [...characterIds].flatMap((id) => characterNamesById.get(id) ?? []);
     };
+
+    if (needChats) {
+      logger.debug('[UI Search v1] Loaded chats to search and name', {
+        chats: chats.length,
+        characters: characterNamesById.size,
+      });
+    }
 
     // Search chats (if requested)
     if (requestedTypes.includes('chats')) {
