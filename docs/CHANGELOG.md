@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Duplicating or copying an Inventory instance that shows its archetype's picture no longer produces a copy with no picture. The copy shows the archetype's picture and follows later changes to it. Deleting an instance's last own picture now also falls back to the archetype's picture instead of leaving the instance with none.
 - Searching the open chat ("This conversation") now finds text that contains underscores, asterisks or backticks, such as `config_path` or `2 * 3`, and a query typed with its formatting marks, such as `*fine*`. Before, these searches found nothing.
 - Search results for chats and messages now name the characters in the chat. The line was always missing before. Characters who have been removed from the chat are not named.
 - The Scheduled Autonomous Rooms card in Settings showed a room's internal state name on its badge, such as `budgetExhausted`. It now shows the same words as the room's own panel: Idle, Running, Paused, Stopped, Out of budget or Error.

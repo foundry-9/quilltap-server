@@ -145,7 +145,7 @@ It comes after the recalled memories and any [progressions](character-progressio
 
 Each item can keep pictures, stored in `Inventory/images/` beside it. In the item's editor, **Upload…** adds your own, and **Generate** draws the item as a still life using your image profile, working from its drawing hints, or its description, or its name. [The Concierge](the-concierge.md) can retry on another image profile if the provider refuses. Generating calls a paid image model, so it costs money each time. **Delete** under a picture asks first, because a deleted picture cannot be restored and a generated one would have to be drawn and paid for again.
 
-One picture is the item's current one. Pictures are for choosing items: they appear in the **Take up…** picker, the instantiate picker, the kit member picker and the transfer dialog, and in the item's editor and full-screen viewer. Elsewhere an item shows its glyph. An instance with no pictures of its own shows its archetype's.
+One picture is the item's current one. Pictures are for choosing items: they appear in the **Take up…** picker, the instantiate picker, the kit member picker and the transfer dialog, and in the item's editor and full-screen viewer. Elsewhere an item shows its glyph. An instance with no pictures of its own shows its archetype's. This includes a new duplicate or copy of an instance, and an instance whose last own picture you delete.
 
 ## Folders
 

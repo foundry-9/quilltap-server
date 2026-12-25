@@ -38,6 +38,8 @@ function location(): ItemImageLocation<Rec> & { update: jest.Mock } {
   }
 }
 
+const mockInheritPicture = jest.fn(async (_location: unknown, _itemId: string) => undefined)
+
 const images = createItemImages<Rec, Rec, ItemImageLocation<Rec>>({
   kind: 'inventory',
   imagesFolder: 'Toys/images',
@@ -50,6 +52,7 @@ const images = createItemImages<Rec, Rec, ItemImageLocation<Rec>>({
   noProfileMessage: 'No profile for toys',
   errorNames: { noProfile: 'NoToyImageProfileError', generation: 'ToyImageGenerationError' },
   parentOf: (item) => item.parentId,
+  inheritPicture: mockInheritPicture,
   resolveLocation: async () => location(),
   find: async (_location, id) => ({ id }),
   resolveItem: async (_repos, _location, record) => record,
@@ -66,6 +69,7 @@ const repos = {
 
 beforeEach(() => {
   for (const key of Object.keys(files)) delete files[key]
+  mockInheritPicture.mockClear()
 })
 
 it("shows an item's own pictures, or its parent's marked inherited when it has none", async () => {
@@ -91,6 +95,32 @@ it('deleting the current picture makes the next-newest current; a foreign one is
   expect(await images.remove(repos, home, 'new')).toBe('old')
   expect(loc.update).toHaveBeenCalledWith('t1', { imageFileId: 'old' })
   await expect(images.remove(repos, home, 'stranger')).rejects.toBeInstanceOf(ForeignItemImageError)
+})
+
+it("deleting an item's only picture falls back to its parent's, and clears a parentless item's", async () => {
+  files['child'] = [pic('own')]
+  const childLoc = location()
+  const child = { id: 'child', imageFileId: 'own', parentId: 'parent' }
+  expect(await images.remove(repos, { location: childLoc, record: child, item: child }, 'own')).toBeNull()
+  // The key is dropped, not set to null: null would override the parent's picture.
+  expect(mockInheritPicture.mock.calls).toEqual([[childLoc, 'child']])
+  expect(childLoc.update).not.toHaveBeenCalled()
+
+  files['t1'] = [pic('own')]
+  const loc = location()
+  const alone = { id: 't1', imageFileId: 'own' }
+  expect(await images.remove(repos, { location: loc, record: alone, item: alone }, 'own')).toBeNull()
+  expect(loc.update.mock.calls).toEqual([['t1', { imageFileId: null }]])
+  expect(mockInheritPicture).toHaveBeenCalledTimes(1)
+})
+
+it("deleting a child's current picture promotes its other own picture, not its parent's", async () => {
+  files['child'] = [pic('new'), pic('old')]
+  const loc = location()
+  const child = { id: 'child', imageFileId: 'new', parentId: 'parent' }
+  expect(await images.remove(repos, { location: loc, record: child, item: child }, 'new')).toBe('old')
+  expect(loc.update.mock.calls).toEqual([['child', { imageFileId: 'old' }]])
+  expect(mockInheritPicture).not.toHaveBeenCalled()
 })
 
 it('a new picture is current by the link the bridge wrote, and writes no files row (refactor 4.17)', async () => {
