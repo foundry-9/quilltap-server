@@ -4,7 +4,7 @@
  * The llm-logs database: what was asked of which model, how long it took, what
  * it cost in tokens, and how much of the prompt the provider served from cache.
  *
- * Two honesty constraints shape this whole phase:
+ * Three honesty constraints shape this whole phase:
  *
  *  1. **Attribution.** Before 4.9 no row recorded which profile served it, so
  *     older rows can only be grouped by `(provider, modelName)` — which cannot
@@ -12,6 +12,8 @@
  *     that fallback is in use rather than presenting a guess as a fact.
  *  2. **Denominators.** `durationMs` is null on a great many historical rows,
  *     so every latency figure carries the count it was averaged over.
+ *  3. **Availability.** Every read of this database fails soft, so a damaged
+ *     one reads as an empty one. `available` says which it was.
  *
  * @module lib/tools/almanack/phase6-wire-records
  */
@@ -58,12 +60,13 @@ async function collectProfileLifetime(userId: string): Promise<ProfileLifetimeRo
 }
 
 /**
- * Wire records with no logs at all, under the default logging settings
+ * Wire records that could not be read, under the default logging settings
  * (enabled, 30-day retention) — what the section reads as when the collector
  * fails.
  */
 export function emptyWireRecords(): WireRecordsInfo {
   return {
+    available: false,
     totalEntries: 0,
     logEntries: 0,
     tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
@@ -77,6 +80,27 @@ export function emptyWireRecords(): WireRecordsInfo {
     cacheByProvider: [],
     cacheByProfile: [],
   };
+}
+
+/**
+ * How many LLM logs there are, or null when their database cannot be read
+ * (degraded, not open, or its table damaged). The strict count: the plain one
+ * answers 0 for all of those.
+ */
+async function countLogEntries(): Promise<number | null> {
+  try {
+    return await getRepositories().llmLogs.countOrThrow();
+  } catch (error) {
+    moduleLogger.warn('The LLM logs database could not be read; the report says so instead of giving its figures', {
+      error: getErrorMessage(error),
+    });
+    return null;
+  }
+}
+
+/** What makes a stats row and a median row the same one: a profile has a row for each model it has used. */
+function windowRowKey(row: { key: string; provider: string; modelName: string }): string {
+  return JSON.stringify([row.key, row.provider, row.modelName]);
 }
 
 /** The whole wire-records phase. */
@@ -113,7 +137,7 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
     profileNames,
     imageProfileNames,
   ] = await Promise.all([
-    repos.count(),
+    countLogEntries(),
     globalRepos.logEntries.countEntries(),
     repos.getTotalTokenUsage(),
     repos.getStatsByType(),
@@ -122,7 +146,7 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
     repos.getMedianDurationByProfile(connectionGroupBy),
     // Every image-provider call counts, wardrobe pictures included (bug 196).
     repos.getStatsByProfile(imageGroupBy, { type: IMAGE_SPEND_LOG_TYPES }),
-    repos.getMedianDurationByProfile(imageGroupBy),
+    repos.getMedianDurationByProfile(imageGroupBy, { type: IMAGE_SPEND_LOG_TYPES }),
     repos.getCacheStats('provider'),
     exactAttribution
       ? repos.getCacheStats('connectionProfileId')
@@ -153,7 +177,7 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
     medians: Awaited<ReturnType<typeof repos.getMedianDurationByProfile>>,
     names: Map<string, string>,
   ): ProfileWindowRow[] => {
-    const medianByKey = new Map(medians.map(m => [m.key, num(m.medianDurationMs)]));
+    const medianByRow = new Map(medians.map(m => [windowRowKey(m), num(m.medianDurationMs)]));
     return stats.slice(0, PROFILE_ROW_LIMIT).map(row => ({
       label: labelFor(row.key, names),
       provider: row.provider,
@@ -164,7 +188,7 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
       totalTokens: num(row.totalTokens),
       measuredRequests: num(row.measuredRequests),
       avgDurationMs: row.avgDurationMs === null ? null : num(row.avgDurationMs),
-      medianDurationMs: medianByKey.get(row.key) ?? null,
+      medianDurationMs: medianByRow.get(windowRowKey(row)) ?? null,
       failures: num(row.failures),
     }));
   };
@@ -193,8 +217,16 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
       };
     });
 
-  return {
+  moduleLogger.debug('Wire records collected', {
+    available: totalEntries !== null,
     totalEntries,
+    connectionRows: connectionStats.length,
+    imageRows: imageStats.length,
+  });
+
+  return {
+    available: totalEntries !== null,
+    totalEntries: totalEntries ?? 0,
     logEntries,
     tokenUsage,
     loggingEnabled,

@@ -1,6 +1,7 @@
 /** Avatar classes by display mode and size: circular is square and round, rectangular is taller than wide. */
 
 import { getAvatarClasses, type AvatarSize } from '@/lib/avatar-styles'
+import { AVATAR_STYLES } from '@/lib/ui/settings/chat-settings-options'
 
 const words = (s: string) => s.split(' ')
 
@@ -33,6 +34,14 @@ describe('getAvatarClasses', () => {
       expect(words(cls)).not.toContain('rounded-full')
     }
     expect(words(c.imageClass)).toContain('object-cover')
+  })
+
+  it('is offered in Settings by the shape it draws', () => {
+    const offered = AVATAR_STYLES.find((style) => style.value === 'RECTANGULAR')!
+    for (const text of [offered.label, offered.description]) {
+      expect(text).toContain('4:5')
+      expect(text).not.toContain('5:4')
+    }
   })
 
   it('is medium when no size is given', () => {

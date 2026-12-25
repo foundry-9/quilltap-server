@@ -58,7 +58,7 @@ The **Avatar Settings** card in the **Appearance** group controls how avatars ap
 **Avatar Display Style**
 
 - **Circular**: avatars are round.
-- **Rectangular (5:4)**: avatars are rectangles with a 5:4 shape.
+- **Rectangular (4:5)**: avatars are upright rectangles, a little taller than they are wide.
 
 Changes apply to all chats immediately. To choose your own avatar, see [Profile Avatar](profile-avatar.md). For avatars that Quilltap generates for characters in a particular chat, see the end of [Background Models and Chat Services](chat-settings-ai-services.md).
 

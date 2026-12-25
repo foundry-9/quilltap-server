@@ -64,6 +64,7 @@ and what has accumulated. Safe to share — see the privacy note in the help pag
 - **Installed from npm**: 1
 - **Bundled with the app**: 1
 - **Refused at the last scan**: 1
+- **Failed to load**: 1
 - **Plugin contract**: 1 (@quilltap/plugin-sdk 1.2.3)
 - **Plugin config rows**: 4
 - **Per-character plugin data rows**: 12
@@ -92,6 +93,15 @@ and nothing it provides is available.
 | Plugin | Reason |
 |--------|--------|
 | qtap-plugin-antique | Built for an older plugin contract \\| its author must publish a new build |
+
+#### Plugins That Failed to Load
+
+Switched on, and so listed under Enabled Plugins, but their code did not load.
+Nothing they provide is available.
+
+| Plugin | Reason |
+|--------|--------|
+| qtap-plugin-anthropic | Failed to load plugin module: the mainspring \\| is wound too tight |
 
 ### LLM Providers
 
@@ -450,7 +460,7 @@ Cast sizes:
 - **Thinking Visible by Default**: Yes
 - **Thinking Collapsed by Default**: Yes
 - **Default Roleplay Template Chosen**: Yes
-- **Token Display**: per-message tokens on, per-message cost off, chat totals on, system events off
+- **Token Display**: per-message tokens on, per-message cost off, chat totals on
 - **Impersonated Lines in Character Voice**: Ask each time
 - **Auto-Scroll on Response Complete**: No
 - **Text Replacements**: Yes (10 of 12 rules enabled)

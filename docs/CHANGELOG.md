@@ -6,6 +6,12 @@
 
 #### Fixes
 
+- The Almanack no longer reports a damaged LLM logs database as an empty, old one. The wire records section now says the database could not be read and leaves out the figures that depend on it. Each connection profile's lifetime usage is still shown.
+- The Almanack shows the right median latency for each model after a connection profile's model is changed. Before, every row of that profile showed one median taken over all of its models. An image profile's median now covers the same calls as its average.
+- Autonomous rooms with a spending cap no longer load every logged request and reply of the run after each turn to work out what it has cost. The database now adds up the token counts, and the figures are the same.
+- The rectangular avatar shape is now labeled "Rectangular (4:5)" in Settings and in the help pages. It was labeled 5:4, but the avatar is taller than it is wide.
+- The Almanack now lists plugins that are turned on but failed to load, with the reason. Before, they appeared among the enabled plugins with no sign of the failure.
+- Removed the "Show System Events in Chat" setting, which was saved but never did anything. Background calls such as memory extraction and summarization are in the LLM logs.
 - SillyTavern chat import and export now keep the chosen swipe. An imported message with several swipes opened on the last one in the file, and an exported reply that had been regenerated named the replaced version as the current one. Import now shows the swipe chosen in SillyTavern, and export marks the newest version as chosen.
 - Importing a SillyTavern chat now saves a new character created for your side as played by you. It was saved as an AI character, so it could not be chosen as a default partner and new chats seated it as an AI. Characters imported earlier are not changed; you can switch them on the character's page.
 - Sending a message while a pasted or attached file was still uploading sent the message without the file, and the file went with the next message. Send now waits: the button is dimmed until the upload ends, and pressing Enter shows a notice and keeps your text in the composer.

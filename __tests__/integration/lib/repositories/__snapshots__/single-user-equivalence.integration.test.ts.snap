@@ -5561,10 +5561,14 @@ exports[`single-user equivalence every userId read and scoped read answers as re
     {
       "key": "<id:10>",
       "medianDurationMs": 900,
+      "modelName": "gpt-4o",
+      "provider": "OPENAI",
     },
     {
       "key": "<id:16>",
       "medianDurationMs": 300,
+      "modelName": "gpt-4o-mini",
+      "provider": "OPENAI",
     },
   ],
   "scoped.llmLogs.getMedianDurationByProfile(imageProfileId)": [],
@@ -5572,10 +5576,14 @@ exports[`single-user equivalence every userId read and scoped read answers as re
     {
       "key": "OPENAI/gpt-4o",
       "medianDurationMs": 900,
+      "modelName": "gpt-4o",
+      "provider": "OPENAI",
     },
     {
       "key": "OPENAI/gpt-4o-mini",
       "medianDurationMs": 300,
+      "modelName": "gpt-4o-mini",
+      "provider": "OPENAI",
     },
   ],
   "scoped.llmLogs.getStatsByProfile(connectionProfileId)": [

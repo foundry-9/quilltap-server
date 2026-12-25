@@ -105,12 +105,13 @@ Each summary is a call to the cheap model, so compression costs a little to save
 
 ## Token Display
 
-Token display shows what a chat uses and what it costs. The **Token Display** card, titled **Token & Cost Display**, is in the **Composer & Display** group. It has four checkboxes, all off by default:
+Token display shows what a chat uses and what it costs. The **Token Display** card, titled **Token & Cost Display**, is in the **Composer & Display** group. It has three checkboxes, all off by default:
 
 - **Show Token Count on Messages**: the prompt and completion tokens for each message.
 - **Show Cost Estimate on Messages**: an estimated cost for each message. This needs pricing data.
 - **Show Chat Token Totals**: total tokens and cost at the top of the chat.
-- **Show System Events in Chat**: this setting is saved but has no effect in this version. To see background calls such as memory extraction and summarization, use the LLM logs (see [LLM Logs](system-llm-logs.md)).
+
+Background calls, such as memory extraction and summarization, are not drawn in the chat. To see them, use the LLM logs (see [LLM Logs](system-llm-logs.md)).
 
 Costs are estimates. They use pricing data from OpenRouter when it is available, and fallback prices for other providers. Your provider's bill is the authoritative figure.
 
