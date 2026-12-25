@@ -41,6 +41,7 @@ import fs from 'fs';
 import path from 'path';
 import { normalizeLinkBlobImage, type NormalizableBlobInput } from '@/lib/mount-index/normalize-blob-image';
 import { setMountChunkInvalidationListener } from '@/lib/mount-index/mount-chunk-cache';
+import { setMemoryIndexChildListener } from '@/lib/memory/index-store/child-cache';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { mergeDocumentEdit } from '@/lib/doc-edit/merge-edit';
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
@@ -161,6 +162,8 @@ export function startDispatcher(): void {
   // child through this listener. Set on every call, not only the first, so a
   // re-evaluated copy of this module replaces its predecessor's.
   setMountChunkInvalidationListener(forwardMountInvalidationToChild);
+  // Likewise for a memory edited or deleted in the parent (`dropChildMemoryIndex`).
+  setMemoryIndexChildListener((characterId) => notifyChild('vectorStore', characterId));
   if (state.running) return;
   state.running = true;
 

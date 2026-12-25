@@ -7,7 +7,8 @@
  * only `memories.*` writes count (the `vectorIndices.*` mirror is retired).
  */
 
-import { applyWritesUnsafe } from '../job-dispatcher';
+import { applyWritesUnsafe, startDispatcher, stopDispatcher } from '../job-dispatcher';
+import { dropChildMemoryIndex, setMemoryIndexChildListener } from '@/lib/memory/index-store/child-cache';
 import {
   memoryIdsNeedingOwnerLookup,
   vectorStoreKeysForWrites,
@@ -23,6 +24,9 @@ jest.mock('@/lib/database/backends/sqlite/client', () => ({ getRawDatabase: jest
 jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({ getRawMountIndexDatabase: jest.fn() }));
 jest.mock('@/lib/database/backends/sqlite/llm-logs-client', () => ({ getRawLLMLogsDatabase: jest.fn() }));
 jest.mock('../processor-host', () => ({ sendToChild: jest.fn(() => true), notifyChild: jest.fn() }));
+
+// startDispatcher re-ranks queued jobs through the queue service; not the subject.
+jest.mock('../../queue-service', () => ({ normalizeJobPriorities: jest.fn(async () => undefined) }));
 
 const reload = jest.fn();
 jest.mock('@/lib/memory/index-store', () => ({
@@ -205,5 +209,31 @@ describe('applyWritesUnsafe — memory-index invalidation after commit', () => {
     expect(vectorNotifications()).toEqual([]);
     await new Promise((r) => setImmediate(r));
     expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe('a memory written in the parent (#910)', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.clearAllMocks();
+    setMemoryIndexChildListener(null);
+    jest.mocked(getRepositories).mockReturnValue({
+      backgroundJobs: { resetAllProcessingJobs: jest.fn(async () => 0) },
+    } as never);
+  });
+
+  afterEach(() => {
+    stopDispatcher();
+    setMemoryIndexChildListener(null);
+    jest.useRealTimers();
+  });
+
+  it('reaches the job child through the listener startDispatcher registers', () => {
+    dropChildMemoryIndex('charA');
+    expect(notifyChild).not.toHaveBeenCalled();
+
+    startDispatcher();
+    dropChildMemoryIndex('charA');
+    expect(jest.mocked(notifyChild).mock.calls).toEqual([['vectorStore', 'charA']]);
   });
 });

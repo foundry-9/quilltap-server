@@ -34,6 +34,7 @@ jest.mock('@/lib/file-storage/commonplace-digest-vault-bridge', () => ({
 }))
 
 import { updateMemory, requestMemoryEdit } from '@/lib/memory/admission'
+import { setMemoryIndexChildListener } from '@/lib/memory/index-store/child-cache'
 import { callHost } from '@/lib/background-jobs/child/host-rpc-client'
 import { getRepositories } from '@/lib/repositories/factory'
 import { memoryIndex } from '@/lib/memory/index-store'
@@ -148,6 +149,46 @@ describe('updateMemory (bug 203)', () => {
     expect(invalidateFrozenArchive).toHaveBeenCalledWith('holder')
     expect(publishRealtime).toHaveBeenCalledWith('memories')
     expect(writeCommonplaceDigestsToVault).not.toHaveBeenCalled()
+  })
+
+  describe('the job child\'s copy of the index (#910)', () => {
+    const tellChild = jest.fn()
+    beforeEach(() => {
+      tellChild.mockReset()
+      setMemoryIndexChildListener(tellChild)
+    })
+    afterEach(() => setMemoryIndexChildListener(null))
+
+    it('is dropped once, after the write, when an edit changes the vector', async () => {
+      setup([{ ...base, id: 'm1' }])
+      await updateMemory('holder', 'm1', { content: 'new text' }, { userId: 'u1' })
+      expect(tellChild.mock.calls).toEqual([['holder']])
+      expect(tellChild.mock.invocationCallOrder[0]).toBeGreaterThan(
+        jest.mocked(memoryIndex.upsert).mock.invocationCallOrder[0],
+      )
+    })
+
+    it('is left alone when the vector does not change', async () => {
+      setup([{ ...base, id: 'm1' }])
+      await updateMemory('holder', 'm1', { importance: 0.9 }, { userId: 'u1' })
+      expect(tellChild).not.toHaveBeenCalled()
+    })
+
+    it('is left alone when the edited text cannot be embedded', async () => {
+      setup([{ ...base, id: 'm1' }])
+      jest.mocked(generateEmbeddingForUser).mockRejectedValue(new Error('provider down'))
+      const result = await updateMemory('holder', 'm1', { content: 'new text' }, { userId: 'u1' })
+      expect(result).toMatchObject({ ok: false, reason: 'embedding-failed' })
+      expect(tellChild).not.toHaveBeenCalled()
+    })
+
+    it('does not fail the edit when the child cannot be told', async () => {
+      const { byId } = setup([{ ...base, id: 'm1' }])
+      tellChild.mockImplementation(() => { throw new Error('channel closed') })
+      const result = await updateMemory('holder', 'm1', { content: 'new text' }, { userId: 'u1' })
+      expect(result.ok).toBe(true)
+      expect(byId.get('m1')!.content).toBe('new text')
+    })
   })
 
   it('recomputes reinforcedImportance from the reinforcement count when importance changes', async () => {

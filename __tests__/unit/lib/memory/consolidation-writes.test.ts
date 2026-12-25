@@ -32,12 +32,13 @@ jest.mock('@/lib/embedding/embedding-service', () => ({
 }))
 jest.mock('@/lib/background-jobs/activity-registry', () => ({ trackActivity: (_k: string, fn: () => unknown) => fn() }))
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }))
-jest.mock('@/lib/background-jobs/host/processor-host', () => ({ notifyChild: jest.fn(), patchChildMemoryIndex: jest.fn() }))
+jest.mock('@/lib/background-jobs/host/processor-host', () => ({ patchChildMemoryIndex: jest.fn() }))
 jest.mock('@/lib/memory/maintenance/triggers', () => ({ maybeEnqueueMaintenance: jest.fn(async () => []) }))
 jest.mock('@/lib/memory/time/calendar-refresh', () => ({ refreshMemoryTimeZone: jest.fn(async () => 'UTC') }))
 
 import type { Memory } from '@/lib/schemas/types'
 import { applyConsolidationPlan } from '@/lib/memory/admission/consolidation-writes'
+import { setMemoryIndexChildListener } from '@/lib/memory/index-store/child-cache'
 import { resetAdmissionStateForTests } from '@/lib/memory/admission/admit'
 import { planConsolidationWrites, type ResolvedClusterOutcome } from '@/lib/memory/consolidation-plan'
 import { createFakeMemoryStore, fakeMemoryIndex, fakeRepositories, seedMemory, type FakeMemoryStore } from '../../../helpers/memory-admission-fake'
@@ -194,6 +195,17 @@ describe('applyConsolidationPlan (A9)', () => {
         embeddings: [DIGEST_VEC],
       })
     }
+
+    it('tells the job child to drop its copy of the index', async () => {
+      const tellChild = jest.fn()
+      setMemoryIndexChildListener(tellChild)
+      try {
+        await applyConsolidationPlan({ characterId: CHAR, plan: plan(), extraConsidered: [], nowIso: NOW })
+        expect(tellChild.mock.calls).toEqual([[CHAR]])
+      } finally {
+        setMemoryIndexChildListener(null)
+      }
+    })
 
     it('counts its members as they stand at write time', async () => {
       const p = plan()

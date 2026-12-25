@@ -47,6 +47,7 @@ import type { Memory } from '@/lib/schemas/types'
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import { memoryIndex } from '../index-store'
+import { dropChildMemoryIndex } from '../index-store/child-cache'
 import { calculateReinforcedImportance } from '../scoring'
 import { RESOLVED_KEYWORD } from '../recall/tags'
 import {
@@ -60,7 +61,6 @@ import { withAdmissionLock } from './admit'
 import { linkBothWays } from './links'
 import { withoutEmbedding } from './apply'
 import { isJobChild } from '@/lib/process/runtime'
-import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:admission:consolidation-writes' })
 
@@ -390,15 +390,7 @@ export async function applyConsolidationPlan(request: ApplyConsolidationRequest)
       .filter((m) => m.characterId === characterId)
       .map(withoutEmbedding)
     // The job child's cache still holds the old tiers and rows; it reloads on next use.
-    try {
-      const { notifyChild } = await import('@/lib/background-jobs/host/processor-host')
-      notifyChild('vectorStore', characterId)
-    } catch (error) {
-      log.debug('Could not tell the job child to drop its memory index cache', {
-        characterId,
-        error: getErrorMessage(error),
-      })
-    }
+    dropChildMemoryIndex(characterId)
   }
 
   log.debug('Consolidation plan applied', {

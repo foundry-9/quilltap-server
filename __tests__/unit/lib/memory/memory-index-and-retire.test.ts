@@ -62,7 +62,8 @@ import { MemoriesRepository } from '@/lib/database/repositories/memories.reposit
 import { float32ToBlob } from '@/lib/embedding/float32-conversion'
 import { getVectorStoreManager } from '@/lib/embedding/vector-store'
 import { memoryIndex } from '@/lib/memory/index-store'
-import { retireMemories, retireChatMemories } from '@/lib/memory/retire'
+import { setMemoryIndexChildListener } from '@/lib/memory/index-store/child-cache'
+import { retireMemories, retireChatMemories, scrubDanglingMemoryLinks } from '@/lib/memory/retire'
 
 // Real binding by absolute root path — a bare require resolves to the suite-wide mock.
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'))
@@ -438,6 +439,55 @@ describe('retireMemories — the one deletion', () => {
     expect(report.retired).toBe(0)
     expect(ids('relatedMemoryIds', 'n')).toEqual([])
     expect(publishRealtime).not.toHaveBeenCalled()
+  })
+})
+
+describe('the job child\'s copy of the index (#910)', () => {
+  const tellChild = jest.fn()
+  const originalRole = process.env.QUILLTAP_JOB_CHILD
+
+  beforeEach(() => setMemoryIndexChildListener(tellChild))
+  afterEach(() => {
+    setMemoryIndexChildListener(null)
+    if (originalRole === undefined) delete process.env.QUILLTAP_JOB_CHILD
+    else process.env.QUILLTAP_JOB_CHILD = originalRole
+  })
+
+  it('is dropped for each character a retirement took rows from, once the rows are gone', async () => {
+    seed([{ id: 'a-1' }, { id: 'a-2' }, { id: 'b-1', characterId: 'char-2' }, { id: 'c-1', characterId: 'char-3' }])
+    installRepos()
+    const rowsLeft: number[] = []
+    tellChild.mockImplementation(() => rowsLeft.push(['a-1', 'a-2', 'b-1'].filter((id) => read(id)).length))
+
+    await retireMemories(['a-1', 'a-2', 'b-1'], { reason: 'item-delete' })
+
+    expect(tellChild.mock.calls).toEqual([[CHAR], ['char-2']])
+    expect(rowsLeft).toEqual([0, 0])
+  })
+
+  it('is left alone when nothing was retired', async () => {
+    installRepos()
+    await retireMemories(['ghost'], { reason: 'item-delete' })
+    expect(tellChild).not.toHaveBeenCalled()
+  })
+
+  it('is dropped when the graph repair rewrites a holder\'s links', async () => {
+    seed([{ id: 'm-1', tier: 'cold', supersededById: 'gone' }])
+    installRepos()
+    await scrubDanglingMemoryLinks({
+      related: [],
+      consolidatedFrom: [],
+      supersededBy: [{ id: 'm-1', characterId: CHAR, tier: 'cold', target: 'gone' }],
+    } as never)
+    expect(tellChild.mock.calls).toEqual([[CHAR]])
+  })
+
+  it('is not announced from the job child, whose batch the dispatcher announces', async () => {
+    process.env.QUILLTAP_JOB_CHILD = '1'
+    seed([{ id: 'a-1' }])
+    installRepos()
+    await retireMemories(['a-1'], { reason: 'item-delete' })
+    expect(tellChild).not.toHaveBeenCalled()
   })
 })
 

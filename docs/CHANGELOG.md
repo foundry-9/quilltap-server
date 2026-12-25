@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- After you edited or deleted a memory, background work such as autonomous rooms could go on ranking the memory by its old text, or let a deleted memory use up a recall slot, until something else refreshed that character's memories. Background work now picks up the change right away.
 - Editing or reinforcing a memory while it was being re-embedded could leave it with the search vector of its old text, so it was recalled by what it used to say until the next edit or reindex. A vector is now saved only if the memory still has the text it was made from.
 - If reading a character's memory index failed once, Quilltap treated that character as having no indexed memories until the index was reloaded: recall fell back to text search, and new memories were added as duplicates instead of reinforcing existing ones. A failed read is no longer kept, and the next use reads the index again.
 - If the database read failed while a character's Commonplace files were being refreshed, the file for that subject was deleted from the vault even though its memories were still saved. The file is now left as it is, and the other files are still refreshed.

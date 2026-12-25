@@ -51,10 +51,6 @@ jest.mock('@/lib/memory/admission/admit', () => ({
   withAdmissionLock: jest.fn(async (_c: string, fn: () => Promise<unknown>) => fn()),
 }))
 
-jest.mock('@/lib/background-jobs/host/processor-host', () => ({
-  notifyChild: jest.fn(),
-}))
-
 jest.mock('@/lib/memory/recall/archive', () => ({
   invalidateFrozenArchive: jest.fn(),
 }))
@@ -71,6 +67,7 @@ jest.mock('@/lib/logger', () => ({
 
 import { policyProtectionOf } from '@/lib/memory/policy-protection'
 import { retireChatMemories } from '@/lib/memory/retire'
+import { setMemoryIndexChildListener } from '@/lib/memory/index-store/child-cache'
 import { planNearDuplicateFolds, applyNearDuplicateFolds } from '@/lib/memory/maintenance/fold-near-duplicates'
 import { ADMISSION_THRESHOLDS } from '@/lib/memory/settings-defaults'
 import { getRepositories } from '@/lib/repositories/factory'
@@ -236,9 +233,12 @@ describe('retireChatMemories (bug 201)', () => {
 })
 
 describe('near-duplicate folding (bug 201)', () => {
+  const tellChild = jest.fn()
   beforeEach(() => {
     jest.clearAllMocks()
+    setMemoryIndexChildListener(tellChild)
   })
+  afterEach(() => setMemoryIndexChildListener(null))
 
   const NOW = Date.parse('2026-10-13T00:00:00.000Z')
 
@@ -265,6 +265,8 @@ describe('near-duplicate folding (bug 201)', () => {
     expect(bulkDeleteUnsafe.mock.calls[0][1]).toEqual(['auto-2'])
     expect(applied.retiredIds).toEqual(['auto-2'])
     expect(applied.survivors.map(m => m.id)).toEqual(['auto-1'])
+    // The job child drops its copy of the index, which still holds the folded row (#910).
+    expect(tellChild).toHaveBeenCalledWith('char-1')
   })
 
   it('finds nothing to fold when fewer than two rows are eligible', async () => {
@@ -313,5 +315,6 @@ describe('near-duplicate folding (bug 201)', () => {
 
     expect(applied.groupsFailed).toBe(1)
     expect(bulkDeleteUnsafe).not.toHaveBeenCalled()
+    expect(tellChild).not.toHaveBeenCalled()
   })
 })

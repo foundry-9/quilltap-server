@@ -28,8 +28,8 @@ jest.mock('@/lib/realtime/bus', () => ({
   publishRealtime: jest.fn(),
 }))
 
-jest.mock('@/lib/background-jobs/host/processor-host', () => ({
-  notifyChild: jest.fn(),
+jest.mock('../../index-store/child-cache', () => ({
+  dropChildMemoryIndex: jest.fn(),
 }))
 
 jest.mock('../admit', () => ({
@@ -42,6 +42,7 @@ jest.mock('../links', () => ({
 
 import { staleMoveSkipReason, supersedeStaleMemoriesOnHost } from '../staleness-writes'
 import { memoryIndex } from '../../index-store'
+import { dropChildMemoryIndex } from '../../index-store/child-cache'
 import { invalidateFrozenArchive } from '../../recall/archive'
 import { publishRealtime } from '@/lib/realtime/bus'
 import { linkBothWays } from '../links'
@@ -97,6 +98,7 @@ describe('supersedeStaleMemoriesOnHost', () => {
     expect(linkBothWays).toHaveBeenCalledWith(HOLDER, 'linker', ['told'])
     expect(invalidateFrozenArchive).toHaveBeenCalledWith(HOLDER)
     expect(publishRealtime).toHaveBeenCalledWith('memories')
+    expect(jest.mocked(dropChildMemoryIndex).mock.calls).toEqual([[HOLDER]])
   })
 
   it('skips a move the rows no longer allow, and touches no cache', async () => {
@@ -105,6 +107,7 @@ describe('supersedeStaleMemoriesOnHost', () => {
     expect(result).toEqual({ superseded: [], skipped: [{ staleId: 'stale', reason: 'keystone' }] })
     expect(memoryIndex.setTier).not.toHaveBeenCalled()
     expect(invalidateFrozenArchive).not.toHaveBeenCalled()
+    expect(dropChildMemoryIndex).not.toHaveBeenCalled()
   })
 
   it('never retires a row under one that went cold in the same request', async () => {
