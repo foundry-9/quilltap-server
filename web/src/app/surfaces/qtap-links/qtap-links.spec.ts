@@ -72,6 +72,21 @@ describe('finding a target', () => {
     expect(requests).toEqual([]);
     expect((await service.resolve(PARTS, { tabId: 'files' })).exists).toBe(false);
   });
+
+  it.each([
+    ['a check that failed', () => new Response('{"error":"Not now"}', { status: 503 })],
+    ['a target that was not there', () => ({ exists: false, kind: 'other' })],
+  ])('asks again after %s, and keeps the target once found (#885)', async (_what, first) => {
+    let asked = 0;
+    const { service, requests } = links({ [ALONE]: () => (asked++ === 0 ? first() : FOUND) });
+    // Links drawn together still share the one question.
+    const together = await Promise.all([1, 2].map(() => service.resolve(PARTS, { tabId: 'files' })));
+    expect(together.map((one) => one.exists)).toEqual([false, false]);
+    expect(requests).toHaveLength(1);
+    expect(await service.resolve(PARTS, { tabId: 'files' })).toEqual(FOUND);
+    expect(await service.resolve(PARTS, { tabId: 'files' })).toEqual(FOUND);
+    expect(requests).toHaveLength(2);
+  });
 });
 
 describe('opening a target', () => {
