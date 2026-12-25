@@ -1,6 +1,6 @@
 {
   "name": "quilltap",
-  "version": "5.0.2-bugfix.21",
+  "version": "5.0.2-bugfix.22",
   "description": "Self-hosted AI workspace for writers, worldbuilders, and roleplayers. Run with npx quilltap.",
   "author": {
     "name": "Charles Sebold",

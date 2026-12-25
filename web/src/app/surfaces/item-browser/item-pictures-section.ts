@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { injectQuery, QueryClient, type QueryKey } from '@tanstack/angular-query';
 
+import { ACCEPTED_IMAGE_ACCEPT } from '@/lib/files/accepted-image-types';
 import type { ItemKind } from '@/lib/folder-browser/item-kind';
 import { apiErrorMessage, apiFetch, ApiFetchError } from '@/lib/query/fetcher';
 import type { WardrobeItemImageSummary } from '@/lib/wardrobe/item-images-client';
@@ -79,7 +80,7 @@ const NO_PICTURES: ItemPicture[] = [];
             #file
             type="file"
             aria-label="Upload…"
-            accept="image/*"
+            [accept]="accept"
             class="hidden"
             tabindex="-1"
             aria-hidden="true"
@@ -158,6 +159,8 @@ export class ItemPicturesSection {
   private readonly queryClient = inject(QueryClient);
   private readonly dialogs = inject(DialogService);
   private readonly toasts = inject(ToastService);
+
+  protected readonly accept = ACCEPTED_IMAGE_ACCEPT;
 
   protected readonly query = injectQuery(() => {
     const spec = this.spec();

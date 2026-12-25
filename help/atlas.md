@@ -90,7 +90,7 @@ Avatars, wardrobe and Inventory pictures, and an entry's own picture never use t
 
 ## Pictures of an entry
 
-Each entry has a small gallery. In the editor, **Upload…** adds a picture. **Generate** draws one from the graphic prompt, which calls a paid image model, and [the Concierge](the-concierge.md) can retry on another image profile if the provider refuses. **Delete** asks before removing a picture permanently. Choose which picture is current. The current one appears on the entry's row, in the editor, full screen and in the chip's card. These pictures are for you. They are never given to an image model as a reference.
+Each entry has a small gallery. In the editor, **Upload…** adds a picture. JPEG, PNG, GIF, WebP, AVIF and SVG files up to 10 MB are accepted. **Generate** draws one from the graphic prompt, which calls a paid image model, and [the Concierge](the-concierge.md) can retry on another image profile if the provider refuses. **Delete** asks before removing a picture permanently. Choose which picture is current. The current one appears on the entry's row, in the editor, full screen and in the chip's card. These pictures are for you. They are never given to an image model as a reference.
 
 To see a picture full screen, click the thumbnail on the entry's row, or click any picture in the editor's Pictures section, where the arrows move through the gallery. Three buttons appear in the corner:
 

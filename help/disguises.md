@@ -77,7 +77,7 @@ An existing disguise also shows **Archived**, its pictures and its **Letters wai
 
 ## How do I manage portraits, archiving, moving and copying?
 
-**Portraits.** In the editor of a saved disguise, the pictures section lets you **Upload…** a picture or **Generate** one from the physical description. Generating calls your image provider, which may cost money. **Use** makes a picture the current portrait. With no portrait, the disguise shows a mask icon in the Salon.
+**Portraits.** In the editor of a saved disguise, the pictures section lets you **Upload…** a picture or **Generate** one from the physical description. For an upload, JPEG, PNG, GIF, WebP, AVIF and SVG files up to 10 MB are accepted. Generating calls your image provider, which may cost money. **Use** makes a picture the current portrait. With no portrait, the disguise shows a mask icon in the Salon.
 
 **The row menu (⋮)** on each disguise has **Edit**, **Duplicate**, **Move to folder…**, **Copy to folder…**, **Move to another shelf…**, **Copy to another shelf…**, **Archive** (or **Restore**) and **Delete**.
 

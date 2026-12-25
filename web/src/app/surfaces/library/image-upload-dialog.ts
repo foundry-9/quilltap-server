@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 
 import type { ImageCreatedResponse } from '@/lib/api/contract/responses/images';
+import { ACCEPTED_IMAGE_ACCEPT } from '@/lib/files/accepted-image-types';
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 
 import { mintDialogId } from '../../ui/dialog-focus';
@@ -46,7 +47,7 @@ import { ImageGenerationDoor, type ImageGenerationRequest } from './doors';
                 #picker
                 [id]="fileId"
                 type="file"
-                accept="image/*"
+                [accept]="accept"
                 class="block w-full text-sm qt-text border qt-border-input rounded-lg cursor-pointer qt-bg-muted focus:outline-none"
                 (change)="file.set(picker.files?.[0] ?? null)"
               />
@@ -102,6 +103,7 @@ export class ImageUploadDialog {
   /** The stored pictures' link ids. */
   readonly succeeded = output<string[]>();
 
+  protected readonly accept = ACCEPTED_IMAGE_ACCEPT;
   protected readonly fileId = mintDialogId();
   protected readonly urlId = mintDialogId();
   protected readonly mode = signal<'file' | 'url'>('file');

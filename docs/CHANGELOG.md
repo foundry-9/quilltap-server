@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- The Import Image dialog, the Create NPC avatar field, and the picture sections of Atlas entries, Inventory items and disguises no longer offer HEIC, TIFF or BMP files, which the server always refused. A refused picture now names the accepted formats (JPEG, PNG, GIF, WebP, AVIF or SVG) instead of listing MIME types.
 - The unlock page now returns to the app by itself when another tab unlocks the instance, even after three wrong passphrases have disabled its form.
 - Clearing an out-of-date stored context summary no longer erases a newer summary that a background compression pass saved a moment earlier.
 - The error for a document that would not close now goes away once the document closes, and repeated failures show one error instead of several

@@ -86,11 +86,11 @@ beforeEach(() => {
 })
 
 describe('POST /api/v1/images — a refused URL import (#919)', () => {
-  it('names the allowed types when the address is a web page', async () => {
+  it('names the accepted formats when the address is a web page', async () => {
     answerWith(200, 'OK', 'text/html; charset=utf-8')
     await expectRefused(
       importRequest('https://example.com/gallery'),
-      /^Invalid image type from URL\. Allowed types: image\/jpeg, .*image\/svg\+xml$/,
+      /^That address did not answer with a picture Quilltap can use\. It must be a JPEG, PNG, GIF, WebP, AVIF or SVG\.$/,
     )
   })
 
@@ -119,10 +119,15 @@ describe('POST /api/v1/images — a refused URL import (#919)', () => {
 })
 
 describe('POST /api/v1/images — a refused upload (#919)', () => {
-  it('names the allowed types for a file of the wrong type', async () => {
+  it.each([
+    ['note.txt', 'text/plain'],
+    ['holiday.heic', 'image/heic'],
+    ['scan.tiff', 'image/tiff'],
+    ['teapot.bmp', 'image/bmp'],
+  ])('names the accepted formats in plain words for %s (#1067)', async (name, type) => {
     await expectRefused(
-      uploadRequest(new File(['a note'], 'note.txt', { type: 'text/plain' })),
-      /^Invalid file type\. Allowed types: image\/jpeg, /,
+      uploadRequest(new File(['bytes'], name, { type })),
+      /^Invalid file type\. Choose a JPEG, PNG, GIF, WebP, AVIF or SVG picture\.$/,
     )
   })
 

@@ -200,7 +200,7 @@ You can make an NPC without leaving a chat. Quilltap does not invent one by itse
 
 1. In the chat, open the Participants drawer and click **Add Character**.
 2. In the **Add Character to Chat** dialog, click **Create New NPC** (labelled "Add an ad-hoc character").
-3. Fill in **Name**, **Description** and **Connection Profile**. These three are required. **Physical Description**, **Scenario**, **System Prompt** and **Avatar** are optional. The description is used as both the description and the personality.
+3. Fill in **Name**, **Description** and **Connection Profile**. These three are required. **Physical Description**, **Scenario**, **System Prompt** and **Avatar** are optional. The description is used as both the description and the personality. For the avatar, JPEG, PNG, GIF, WebP, AVIF and SVG files up to 10 MB are accepted.
 4. Click **Create NPC**. The new NPC is selected in the picker. Choose any other options and click **Add Character**.
 
 This is a real character, not a temporary one. It is saved with the **NPC** badge and appears on the Characters page after your regular characters. Delete it from there if you do not want to keep it. You can also make one on the New Character form and mark it as an NPC. See [Chat Participants](chat-participants.md) and [Creating Characters](character-creation.md).

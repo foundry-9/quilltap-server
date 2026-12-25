@@ -1,6 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ACCEPTED_IMAGE_ACCEPT } from '@/lib/files/accepted-image-types';
+
 import { clearBody } from '../../testing/dom';
 import { imageGenerationDoor } from '../../testing/doors';
 import { ImageGenerationDoor } from './doors';
@@ -26,6 +28,11 @@ afterEach(() => {
 });
 
 describe('ImageUploadDialog', () => {
+  it('offers only the pictures the server takes (#1067)', () => {
+    open();
+    expect(dialog().querySelector<HTMLInputElement>('input[type="file"]')!.accept).toBe(ACCEPTED_IMAGE_ACCEPT);
+  });
+
   it('uploads the chosen file, tagged with what it is for, and hands over its link id', async () => {
     const fetched = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ data: { id: 'link-9' } })));
     vi.stubGlobal('fetch', fetched);
