@@ -29,6 +29,7 @@ import { extractMemorySearchKeywords, stripToolArtifacts } from '../cheap-llm-ta
 import { getMemoryRecallSettings } from '@/lib/instance-settings'
 import { partitionMessagesIntoTurns } from '@/lib/chat/context-summary'
 import { loadSpeakerNames } from '@/lib/chat/speaker-names'
+import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import type { MessageEvent } from '@/lib/schemas/types'
 import type { EmbeddingResult } from '@/lib/embedding/embedding-service'
@@ -172,13 +173,19 @@ const REPLAY_DEFAULT_MEMORY_BUDGET = 2000
  * The anti-repetition ring as it stood when `beforeMessageId` was written: the
  * head ids of the last few recall records before it. Null when the chat has no
  * recall records that early (it predates them).
+ *
+ * Pass every stored version of a regenerated reply: the record sits on the one
+ * the live turn wrote, not on its replacements. When the turn opens on a
+ * regenerated line (a room with no user turns), the ring stops before the
+ * earliest version of it, so the turn's own record is not read as history.
  */
 export function ringAsOf(
   messages: readonly MessageEvent[],
   beforeMessageId: string,
   participantIds?: ReadonlySet<string>,
 ): string[][] | null {
-  const cutoff = messages.findIndex(m => m.id === beforeMessageId)
+  const swipeGroupId = messages.find(m => m.id === beforeMessageId)?.swipeGroupId
+  const cutoff = messages.findIndex(m => m.id === beforeMessageId || (!!swipeGroupId && m.swipeGroupId === swipeGroupId))
   const before = cutoff >= 0 ? messages.slice(0, cutoff) : messages
   const turns: string[][] = []
   let sawRecord = false
@@ -217,16 +224,23 @@ export async function runRecallReplay(input: RunRecallReplayInput): Promise<Reca
     throw new Error('Character record not found')
   }
 
-  // Slice history through the requested turn.
+  // Slice history through the requested turn. Of a regenerated reply only the
+  // newest version is read, as on the live path.
   const allMessages = await repos.chats.getMessages(input.chatId)
-  const turns = partitionMessagesIntoTurns(allMessages, chat.chatType)
+  const spokenMessages = withoutSupersededSwipes(allMessages)
+  logger.debug('Recall replay read the chat', {
+    chatId: input.chatId,
+    messages: spokenMessages.length,
+    replacedVersionsLeftOut: allMessages.length - spokenMessages.length,
+  })
+  const turns = partitionMessagesIntoTurns(spokenMessages, chat.chatType)
   if (turns.length === 0) {
     throw new Error('Chat has no turns to replay')
   }
   const turnIndex = Math.min(Math.max(input.turnIndex ?? turns.length, 1), turns.length)
   const lastTurnMessageId = turns[turnIndex - 1].ids[turns[turnIndex - 1].ids.length - 1]
-  const cutoff = allMessages.findIndex(m => m.id === lastTurnMessageId)
-  const window = (cutoff >= 0 ? allMessages.slice(0, cutoff + 1) : allMessages)
+  const cutoff = spokenMessages.findIndex(m => m.id === lastTurnMessageId)
+  const window = (cutoff >= 0 ? spokenMessages.slice(0, cutoff + 1) : spokenMessages)
     .filter((m): m is MessageEvent => m.type === 'message')
     .filter(m => !m.systemSender && (m.role === 'USER' || m.role === 'ASSISTANT'))
 
@@ -311,7 +325,8 @@ export async function runRecallReplay(input: RunRecallReplayInput): Promise<Reca
 
   // The anti-repetition ring as it stood at this turn, from the recall records
   // on the messages before it; a chat older than those records falls back to
-  // its current ring.
+  // its current ring. Read from every stored version: a regenerate leaves the
+  // recall record on the version the live turn wrote.
   const messageEvents = allMessages.filter((m): m is MessageEvent => m.type === 'message')
   const ownSeats = new Set(chat.participants.filter(p => p.characterId === character.id).map(p => p.id))
   const reconstructed = openingMessage ? ringAsOf(messageEvents, openingMessage.id, ownSeats) : null
