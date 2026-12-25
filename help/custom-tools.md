@@ -914,6 +914,8 @@ Under the roll and value, the dialog notes what the roll could have produced wit
 - **As rolled** lets the original result stand unchanged.
 - **Set the table aside** (after a confirmation) vetoes the run. Nothing is announced, no effects apply, and nothing appears in the transcript.
 
+You can edit state or the character's fact sheet while a roll is held, and your edits are kept. The roll is still worked out from the values it started with, and if you edit the same key that the roll writes, the roll's value replaces yours.
+
 ### What the character sees
 
 The character is never told. It sees only the final run, in the same words it would have had if the dice had simply fallen that way. A vetoed call is answered, for an ordinary character, with only "the tool did not run". A character granted system transparency, or a seat you are playing yourself, is told that the table is closed for the moment. Every change applies to that one run only. Nothing is written back to the file. A roll you adjusted shows a small hand icon beside its chip. Hover over it to see what changed, such as "roll 0.12 → 0.81; outcome row 2 → 1". That detail is for you only and never reaches any model.

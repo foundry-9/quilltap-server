@@ -7,7 +7,7 @@ import { PROGRESSIONS_METADATA_KEY, type Progression } from '@/lib/progressions/
 import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 
-import { injectCharacter } from '../../../data/character';
+import { characterDetailQuery, injectCharacter } from '../../../data/character';
 
 /** One progression with its id. */
 export interface ProgressionEntry {
@@ -37,7 +37,9 @@ export interface CharacterProgressions {
  * the character's own row. A write sets (or unsets) that one key through
  * `?action=patch-metadata`, and is built from the raw object the vault holds
  * rather than the parsed list, so an entry that could not be read is handed
- * back as it was (#239). Call it in an injection context.
+ * back as it was (#239). The whole key is replaced, so each write reads the
+ * row again first: a tool may have changed another entry since the page read it
+ * (#872). A read that fails fails the write. Call it in an injection context.
  */
 export function injectCharacterProgressions(characterId: () => string): CharacterProgressions {
   const queryClient = inject(QueryClient);
@@ -53,12 +55,17 @@ export function injectCharacterProgressions(characterId: () => string): Characte
   });
 
   const patchWith = async (apply: (current: Record<string, unknown>) => void): Promise<void> => {
-    const raw = rawProgressionsOf(metadata());
+    // Taken before the read, so turning to another character cannot redirect the write.
+    const id = characterId();
+    const detail = characterDetailQuery(id);
+    // A read already under way may have started before the other change: ask anew.
+    await queryClient.cancelQueries({ queryKey: detail.queryKey, exact: true });
+    const { character } = await queryClient.fetchQuery({ ...detail, staleTime: 0 });
+    const raw = rawProgressionsOf(character.metadata);
     // Refuse rather than overwrite a reserved key that cannot be read at all.
     if (raw === null) throw new Error(UNREADABLE_KEY_MESSAGE);
     const next = { ...raw };
     apply(next);
-    const id = characterId();
     await apiFetch(`/api/v1/characters/${id}?action=patch-metadata`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },

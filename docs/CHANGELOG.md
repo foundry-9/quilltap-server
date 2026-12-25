@@ -6,6 +6,9 @@
 
 #### Fixes
 
+- Saving or deleting one of a character's progressions no longer puts back old values of the others. If a custom tool had changed another progression after the page loaded, the save overwrote that change with no message. The page now reads the character again before it writes, and an open character page also updates when a custom tool changes the character's fact sheet or progressions.
+- Dealing a held custom tool roll no longer overwrites edits made to chat, project, group or general state, or to the character's fact sheet, while the roll was waiting. The same applies to edits made while a tool's oracle was answering. Only the keys the roll writes are changed.
+- In an autonomous room, a second custom tool or `state` call in the same turn no longer undoes the first one's change to chat, project or group state.
 - One-color custom glyphs (tags, groups, projects, Atlas entries, Inventory objects) and the icons in the Atelier's Icons panel could disappear under a Windows contrast theme. They are now drawn in the contrast theme's text color.
 - Highlighted diagram source in chats and documents, and code files previewed in the Library, now use the theme's code colors and font and follow light and dark mode. They were always drawn in fixed dark colors, whatever the theme.
 - Wardrobe badges were slightly too faint on cards in Rains and Earl Grey (dark), Art Deco (light) and Madman's Box (light). Their text now meets the 4.5:1 contrast minimum. An absent character's card in the chat sidebar no longer fades its buttons, menus and text; only the picture is dimmed. The theme contrast check, in the theme editor and in `quilltap themes validate`, now also measures wardrobe badges on a card and the secondary button's label.
