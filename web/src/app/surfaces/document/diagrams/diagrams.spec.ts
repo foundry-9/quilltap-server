@@ -53,6 +53,11 @@ describe('a diagram in a document', () => {
 
     button(element, 'View source').click();
     await vi.waitFor(() => expect(element.querySelector('.qt-code-block-container code')?.textContent).toContain(SVG));
+    // Its box and its colours are the theme's: classes, and nothing inline (#986).
+    const block = element.querySelector('.qt-code-block-container')!;
+    expect(block.querySelector('.qt-code-source.qt-code-source-wrapped')).not.toBeNull();
+    await vi.waitFor(() => expect([...block.querySelectorAll('.qt-code-token-selector')].map((s) => s.textContent)).toContain('svg'));
+    expect(block.outerHTML).not.toContain('style=');
     expect(button(element, 'Hide source').getAttribute('aria-pressed')).toBe('true');
   });
 

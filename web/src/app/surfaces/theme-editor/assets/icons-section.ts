@@ -30,8 +30,8 @@ interface Glyph {
   host: {
     class: 'inline-block',
     'aria-hidden': 'true',
-    '[style.background-color]': "mask() ? 'currentColor' : null",
-    '[style.mask]': 'mask()',
+    '[class.qt-glyph-mask]': 'mask() !== null',
+    '[style.--qt-glyph-mask]': 'mask()',
     '[style.background-image]': 'picture()',
     '[style.background-size]': "picture() ? 'contain' : null",
     '[style.background-repeat]': "picture() ? 'no-repeat' : null",
@@ -43,7 +43,7 @@ export class IconFileGlyph {
   readonly glyph = input.required<Glyph>();
 
   private readonly source = computed(() => (this.glyph().url ? `url("${this.glyph().url}")` : null));
-  protected readonly mask = computed(() => (this.source() && this.glyph().tinted ? `${this.source()} center / contain no-repeat` : null));
+  protected readonly mask = computed(() => (this.glyph().tinted ? this.source() : null));
   protected readonly picture = computed(() => (this.glyph().tinted ? null : this.source()));
 }
 

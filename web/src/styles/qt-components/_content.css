@@ -604,6 +604,18 @@
     mask-size: contain;
   }
 
+  /* The mask's fill is a background colour, which forced colours would replace
+     with the page's own, leaving nothing to see. `none` alone keeps the theme's
+     text colour, which may be as pale as the forced page behind it;
+     `preserve-parent-color` takes the forced text colour. `none` is for a
+     browser without it. */
+  @media (forced-colors: active) {
+    .qt-glyph-mask {
+      forced-color-adjust: none;
+      forced-color-adjust: preserve-parent-color;
+    }
+  }
+
   /**
    * Tag badge remove button
    */
@@ -750,6 +762,71 @@
     @apply border-b border-border;
     border-radius: var(--qt-code-radius) var(--qt-code-radius) 0 0;
     background: var(--qt-code-bg);
+  }
+
+  /**
+   * Source shown read-only, coloured by the qt-code-token-* classes: a fenced
+   * block with its copy button (-wrapped) and the code file preview (-scroll).
+   * Named inside its container as well, to win over .qt-markdown pre / code.
+   */
+  .qt-code-block-container {
+    position: relative;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
+    margin: 0.5rem 0;
+    border-radius: var(--qt-code-radius);
+  }
+
+  .qt-code-source,
+  .qt-code-block-container .qt-code-source {
+    margin: 0;
+    border-radius: var(--qt-code-radius);
+    background: var(--qt-code-bg);
+    color: var(--qt-code-fg);
+    font-family: var(--qt-code-font);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    tab-size: 2;
+  }
+
+  .qt-code-source > code,
+  .qt-code-block-container .qt-code-source > code {
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+  }
+
+  /* The room at the top is the copy button's. */
+  .qt-code-block-container .qt-code-source-wrapped {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 2.5rem 1rem 1rem;
+    overflow: hidden;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: break-word;
+  }
+
+  .qt-code-source-scroll {
+    padding: 1em;
+    overflow: auto;
+  }
+
+  .qt-code-source-line {
+    display: block;
+  }
+
+  .qt-code-source-line-number {
+    display: inline-block;
+    min-width: 3em;
+    padding-right: 1em;
+    text-align: right;
+    user-select: none;
+    color: var(--qt-code-token-comment);
   }
 
   /* ==========================================================================
@@ -1266,7 +1343,7 @@
 
   /**
    * Highlight.js code block container
-   * Matches the client-side oneDark theme colors
+   * Drawn with the theme's --qt-code-* tokens, as .qt-code-source is
    */
   /**
    * Server-rendered code blocks: <pre><code class="hljs">...</code></pre>

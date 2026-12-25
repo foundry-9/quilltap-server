@@ -277,6 +277,12 @@ describe('icons', () => {
     expect(words(view.element)).toMatch(/1 of \d+ redrawn by this theme/);
     const redrawn = named('button', 'close, redrawn by this theme').querySelector<HTMLElement>('qt-icon-file-glyph')!;
     expect(redrawn.style.backgroundImage).toContain('/close.webp');
+    expect(redrawn.classList).not.toContain('qt-glyph-mask');
+    // A tinted one is the app's masked glyph, which keeps its fill in forced colours (#985).
+    const tinted = named('button', 'pencil').querySelector<HTMLElement>('qt-icon-file-glyph')!;
+    expect(tinted.classList).toContain('qt-glyph-mask');
+    expect(tinted.style.getPropertyValue('--qt-glyph-mask')).toBe('url("/images/icons/pencil.svg")');
+    expect(tinted.style.backgroundColor).toBe('');
     type(named('input', 'Search the icons by name'), 'no-such-icon');
     await view.settled();
     expect(words(view.element)).toContain('No icon goes by that name.');
