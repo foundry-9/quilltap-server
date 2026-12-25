@@ -77,6 +77,11 @@ export interface WizardState {
   foundConnections: { apiKeyIds: Record<string, string>; baseUrls: Record<string, string> }
   /** Settings mode only: the background choice as it was found, so Save can leave it alone. */
   foundCheapConfig: CheapConfig | null
+  /**
+   * The providers known to have a connection profile, chosen in this run or not:
+   * those found in Settings mode, and those found or written by a save.
+   */
+  connectionProfileProviders: string[]
 }
 
 // ============================================================================
@@ -123,6 +128,7 @@ export const INITIAL_WIZARD_STATE: WizardState = {
   takenProfileNames: { connection: [], embedding: [], image: [] },
   foundConnections: { apiKeyIds: {}, baseUrls: {} },
   foundCheapConfig: null,
+  connectionProfileProviders: [],
 }
 
 // ============================================================================
@@ -338,16 +344,46 @@ export function isProviderValidated(
   return entry?.validated === true
 }
 
+/** Whether a provider can be used as it stands: validated, or in need of neither a key nor an address. */
+function isProviderReady(state: Pick<WizardState, 'apiKeys' | 'baseUrls'>, provider: ProviderInfo): boolean {
+  const { requiresApiKey, requiresBaseUrl } = provider.configRequirements
+  return (!requiresApiKey && !requiresBaseUrl) || isProviderValidated(state, provider)
+}
+
 /** Whether every selected provider that takes a key or an address has had it validated. */
 export function allKeysValidated(
   state: Pick<WizardState, 'selectedProviders' | 'availableProviders' | 'apiKeys' | 'baseUrls'>,
 ): boolean {
   return state.selectedProviders.every((id) => {
     const provider = state.availableProviders.find((p) => p.id === id)
-    const needs = provider?.configRequirements
-    if (!provider || (!needs?.requiresApiKey && !needs?.requiresBaseUrl)) return true
-    return isProviderValidated(state, provider)
+    return !provider || isProviderReady(state, provider)
   })
+}
+
+/**
+ * The chat providers that were set up and that Save makes nothing for: chosen
+ * for no part, and without a connection profile already. One chat model is
+ * chosen, so a second chat provider ends here unless another part uses it
+ * (#991). A profile found on a provider stays there whatever is chosen now:
+ * `planProfileWrite` never moves a row to another provider.
+ */
+export function providersWithoutProfile(state: WizardState): ProviderInfo[] {
+  const hasOne = new Set([
+    ...state.connectionProfileProviders,
+    ...connectionProfileProvidersAfterSave(state, []),
+    state.embeddingConfig?.provider,
+    state.imageConfig?.provider,
+  ])
+  return providersWithCapability(state, 'chat').filter((p) => !hasOne.has(p.id) && isProviderReady(state, p))
+}
+
+/** The providers with a connection profile once Save has run over the profiles it found. */
+export function connectionProfileProvidersAfterSave(
+  { chatConfig, cheapConfig }: Pick<WizardState, 'chatConfig' | 'cheapConfig'>,
+  found: ReadonlyArray<{ provider: string }>,
+): string[] {
+  const written = [chatConfig.provider, ...(cheapConfig.strategy === 'USER_DEFINED' && cheapConfig.model ? [cheapConfig.provider] : [])]
+  return [...new Set([...found.map((p) => p.provider), ...written])].filter((id): id is string => !!id)
 }
 
 /** Whether the step in progress is complete enough for Next. */
@@ -442,6 +478,7 @@ export function preloadedWizardState(config: Awaited<ReturnType<typeof loadExist
     // than creating a second profile under a taken name (#268)
     existingProfiles: found.existingProfiles,
     takenProfileNames: found.takenProfileNames,
+    connectionProfileProviders: [...new Set(config.connectionProfiles.map((p) => p.provider))],
   }
 }
 

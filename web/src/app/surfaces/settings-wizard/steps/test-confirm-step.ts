@@ -6,7 +6,14 @@ import { queryKeys } from '@/lib/query/keys';
 import { existingProfilesFrom, saveStackConfiguration } from '@/lib/ui/first-run/save-configuration';
 import { loadExistingConfig, testEmbedding, testMessage } from '@/lib/ui/first-run/wizard-api';
 import { BUILTIN_PROVIDER } from '@/lib/ui/profiles/embedding-form';
-import { addressOf, stackSaveInput, testedSummary, type TestStatus } from '@/lib/ui/first-run/wizard-state';
+import {
+  addressOf,
+  connectionProfileProvidersAfterSave,
+  providersWithoutProfile,
+  stackSaveInput,
+  testedSummary,
+  type TestStatus,
+} from '@/lib/ui/first-run/wizard-state';
 
 import { injectInvalidateProfileLists } from '../../../data/profiles';
 import { Icon } from '../../../ui/icon';
@@ -55,6 +62,9 @@ export class TestStatusIndicator {
  * Images are not: a test would draw, and bill, a picture, so the row says so
  * instead. Auto needs no test of its own: it uses the chat provider's cheapest
  * model on the key the chat test just proved.
+ *
+ * A chat provider that was set up and chosen for nothing gets no profile, so
+ * the step names it and says where to add one (#991).
  */
 @Component({
   selector: 'qt-test-confirm-step',
@@ -141,6 +151,31 @@ export class TestStatusIndicator {
         </div>
       </div>
 
+      <!-- Providers set up and chosen for nothing -->
+      @if (leftOver().length) {
+        <div class="qt-alert qt-alert-info space-y-2">
+          <p class="qt-text-small">
+            Engaged, but given no part to play, and so to receive no connection profile:
+          </p>
+          <ul class="qt-text-small list-disc pl-5">
+            @for (provider of leftOver(); track provider.id) {
+              <li>
+                <strong>{{ provider.displayName }}</strong>
+                @if (provider.configRequirements.requiresBaseUrl) {
+                  &mdash; its address is not kept, and must be given again
+                } @else if (provider.configRequirements.requiresApiKey) {
+                  &mdash; its key is safely on file
+                }
+              </li>
+            }
+          </ul>
+          <p class="qt-text-small">
+            Go Back to give one a role, or draw up its connection profile later in The Foundry, on the Providers card
+            under Connections.
+          </p>
+        </div>
+      }
+
       <!-- Test button -->
       <div class="flex items-center gap-3">
         <button type="button" class="qt-button-secondary" [disabled]="state().saving || testing()" (click)="testAll()">
@@ -214,6 +249,8 @@ export class TestConfirmStep {
   });
   protected readonly builtinEmbedding = computed(() => this.state().embeddingConfig?.provider === BUILTIN_PROVIDER);
   protected readonly embeddingTestable = computed(() => !!this.state().embeddingConfig && !this.builtinEmbedding());
+
+  protected readonly leftOver = computed(() => providersWithoutProfile(this.state()));
 
   private readonly statuses = computed(() => {
     const parts: TestedPart[] = ['chat'];
@@ -302,10 +339,13 @@ export class TestConfirmStep {
       // profiles the instance holds now (#268), read at the save and not when
       // the wizard opened: a save the server refused half way has already made
       // some of them, and making those again under a taken name is refused.
-      await saveStackConfiguration({
-        ...stackSaveInput(this.state()),
-        ...existingProfilesFrom(await loadExistingConfig()),
-      });
+      const chosen = this.state();
+      const found = await loadExistingConfig();
+      await saveStackConfiguration({ ...stackSaveInput(chosen), ...existingProfilesFrom(found) });
+
+      // Someone may go Back and choose again: what now has a profile keeps it.
+      const connectionProfileProviders = connectionProfileProvidersAfterSave(chosen, found.connectionProfiles);
+      this.wizard.dispatch({ type: 'LOAD_EXISTING_CONFIG', state: { connectionProfileProviders } });
 
       // Every picker and settings view now has new rows to show.
       void this.invalidateProfileLists('apiKeys', 'connectionProfiles', 'embeddingProfiles', 'imageProfiles');

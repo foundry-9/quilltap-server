@@ -65,7 +65,7 @@ When you reopen the wizard from Settings, a key you already have shows as dots. 
 
 This step has two parts.
 
-**Primary Chat Model.** Each chat-capable provider you selected has its own list of models. Choose one model. This is the model your characters talk through by default. A long list has a search box: type to narrow it, use the arrow keys to move through it, press **Enter** to choose, and press **Escape** to close it. If a list fails to load, click **Retry**. If it is empty, the usual cause is a key that lacks permission.
+**Primary Chat Model.** Each chat-capable provider you selected has its own list of models. Choose one model in all, even if you selected several chat providers. This is the model your characters talk through by default. A long list has a search box: type to narrow it, use the arrow keys to move through it, press **Enter** to choose, and press **Escape** to close it. If a list fails to load, click **Retry**. If it is empty, the usual cause is a key that lacks permission.
 
 **Background Model (Cheap LLM).** Quilltap uses a smaller, cheaper model for background chores such as chat summaries, memory extraction and classification. Choose how it is picked:
 
@@ -91,6 +91,8 @@ If a selected provider can generate images, you can pick one and choose an image
 ## Step 6: Confirm and Save
 
 The last step shows a summary table of the chat model, background model, embeddings and images you chose.
+
+If you set up a chat provider and did not choose it for anything, a note under the table names it. The wizard does not make a connection profile for that provider. See "A provider I set up has no connection profile" below.
 
 1. Click **Test All** to check your choices. This makes a few tiny paid calls, which cost a negligible amount. Quilltap sends a short message to your chat model and, if you picked a Manual background model, to that one too. It asks your embedding model to process one short line. Each row shows a check mark or a cross, and the note beside the button says what was tested.
 2. Click **Save & Complete**. Quilltap creates or updates all the profiles together.
@@ -121,6 +123,17 @@ The provider may be down, or your key may not be allowed to list models. Click *
 ### The wizard saved but chat does not work
 
 Open the **Providers** card in **Settings**, open the provider, and check that the connection profile points at the right key. The attention strip at the top of Settings also lights up when a profile is missing its key.
+
+### A provider I set up has no connection profile
+
+The wizard makes a connection profile only for the chat model you choose, and for the background model if you chose **Manual**. If you set up a second chat provider and do not choose it for anything, the last step names it in a note under the summary table. Quilltap keeps an API key you validated, but it does not keep an address, such as the one for Ollama, unless a profile uses it.
+
+To use that provider, do one of these:
+
+- Before you save, click **Back** and choose the provider as the chat model or as a **Manual** background model.
+- After you save, open **Settings**, go to the **Connections** group, and add a connection profile on the **Providers** card. [Connection Profiles](connection-profiles.md) gives the steps.
+
+The note does not appear for a provider that already has a connection profile.
 
 ### Can I run the wizard again?
 
