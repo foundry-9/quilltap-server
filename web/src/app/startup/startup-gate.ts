@@ -6,6 +6,7 @@ import {
   contentChild,
   effect,
   inject,
+  signal,
   TemplateRef,
 } from '@angular/core';
 
@@ -74,7 +75,9 @@ export function gatePageFor(path: string): GatePage | null {
  * 4. **Starting.** `qt-startup-progress` while the session has not answered,
  *    while the server's start-up and the background work after it have not
  *    settled, and across the one reload that follows a held gate.
- * 5. **Open.** The app.
+ * 5. **Open.** The app. Once it is drawn from a resolved start-up, a later
+ *    unsettled answer (the server restarted, and the status was read again)
+ *    neither takes it down nor reloads the page: what is typed in it stays.
  *
  * It also starts what the page runs headless from its first moment: the
  * session, the theme, the auto-lock and the start-up notices.
@@ -145,17 +148,28 @@ export class StartupGate {
   );
 
   /**
+   * The app has been drawn with start-up resolved. Sticky. An app drawn before
+   * any status answered does not count: it may hold the settling window's empty
+   * data, so the first unsettled answer still holds the gate and reloads.
+   */
+  private readonly opened = signal(false);
+
+  /**
    * The gate had to hold, and has now settled: load the page once more, with
    * the start-up screen kept up across it. The page under the gate may have
    * been drawn with the empty data of the settling window. The reloaded page
    * finds the server settled, so it neither holds nor reloads.
    */
   private readonly reloadingAfterSettle = computed(
-    () => this.startup.everSettling() && this.startupResolved() && this.startup.phase() !== 'failed',
+    () =>
+      !this.opened() &&
+      this.startup.everSettling() &&
+      this.startupResolved() &&
+      this.startup.phase() !== 'failed',
   );
 
   protected readonly holding = computed(() => {
-    const startupNotResolved = this.startup.phase() != null && !this.startupResolved();
+    const startupNotResolved = !this.opened() && this.startup.phase() != null && !this.startupResolved();
     return this.session.status() === 'loading' || startupNotResolved || this.reloadingAfterSettle();
   });
 
@@ -165,6 +179,10 @@ export class StartupGate {
     inject(ThemeFallbackNotifier);
     inject(AutoLockService);
     inject(StartupNotices).start();
+
+    effect(() => {
+      if (!this.page && this.startupResolved() && !this.holding()) this.opened.set(true);
+    });
 
     let reloadStarted = false;
     effect(() => {

@@ -3,6 +3,7 @@ import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { QueryClient } from '@tanstack/angular-query';
 
 import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
+import { queryKeys } from '@/lib/query/keys';
 import type { StartupStatus } from '@/lib/ui/startup/startup-status';
 
 import { ThemeFallbackNotifier } from '../theme/theme-fallback-notifier';
@@ -216,6 +217,82 @@ describe('StartupGate', () => {
       });
 
       await shows(fixture, () => expect(element.querySelector('#the-app')).not.toBeNull());
+    });
+  });
+
+  describe('once open, when the server restarts', () => {
+    const UNSETTLED = { backgroundSettled: false };
+
+    /** A status read outside the poll, as a reconnecting browser makes. */
+    async function reread(fixture: ComponentFixture<Host>): Promise<void> {
+      await queryClient.refetchQueries({ queryKey: queryKeys.system.startupStatus });
+      // The query's signals follow its observer a task later.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      fixture.detectChanges();
+      await fixture.whenStable();
+    }
+
+    it.each([
+      ['had settled', {}],
+      ['had failed', { phase: 'failed', ...UNSETTLED }],
+    ])('keeps the app, and never reloads, when start-up %s', async (_name, first: Partial<StartupStatus>) => {
+      let current = startupStatus(first);
+      const { fixture, element, requests } = render('/', {
+        ...OPEN_ROUTES,
+        'GET /api/v1/system/startup-status': () => current,
+      });
+      const statusReads = () => requests.filter((r) => r.url.endsWith('/startup-status')).length;
+      await shows(fixture, () => {
+        expect(element.querySelector('#the-app')).not.toBeNull();
+        expect(queryClient.getQueryData(queryKeys.system.startupStatus)).toEqual(current);
+      });
+      await reread(fixture);
+      const app = element.querySelector('#the-app');
+      expect(app).not.toBeNull();
+
+      const before = statusReads();
+      for (const next of [{ phase: 'migrations', ...UNSETTLED }, UNSETTLED, {}]) {
+        current = startupStatus(next);
+        await reread(fixture);
+        expect(element.querySelector('#the-app')).toBe(app);
+        expect(element.querySelector('qt-startup-progress')).toBeNull();
+      }
+      expect(statusReads()).toBeGreaterThanOrEqual(before + 3);
+      expect(navigator.reload).not.toHaveBeenCalled();
+    });
+
+    it('still holds when the restart comes before the app was drawn', async () => {
+      let current = startupStatus();
+      sessionStatus.set('loading');
+      const { fixture, element } = render('/', {
+        ...OPEN_ROUTES,
+        'GET /api/v1/system/startup-status': () => current,
+      });
+      await shows(fixture, () => expect(element.textContent).toContain('At your service'));
+
+      current = startupStatus(UNSETTLED);
+      await reread(fixture);
+      sessionStatus.set('authenticated');
+      await shows(fixture, () => expect(element.textContent).toContain('Settling everything into place'));
+      expect(element.querySelector('#the-app')).toBeNull();
+    });
+
+    it('still holds, then reloads, when the app was drawn before any status answered', async () => {
+      let answer: () => RouteAnswer = () => jsonResponse({ error: 'Not yet' }, 503);
+      const { fixture, element } = render('/', {
+        ...OPEN_ROUTES,
+        'GET /api/v1/system/startup-status': () => answer(),
+      });
+      await shows(fixture, () => expect(element.querySelector('#the-app')).not.toBeNull());
+
+      answer = () => startupStatus(UNSETTLED);
+      await reread(fixture);
+      await shows(fixture, () => expect(element.querySelector('#the-app')).toBeNull());
+
+      answer = () => startupStatus();
+      await reread(fixture);
+      await shows(fixture, () => expect(navigator.reload).toHaveBeenCalledTimes(1));
+      expect(element.querySelector('qt-startup-progress')).not.toBeNull();
     });
   });
 
