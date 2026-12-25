@@ -133,6 +133,8 @@ Newly extracted memories have three tags added to their keywords, which you will
 
 Recall uses these tags to decide what to bring forward. If the extractor does not give a clean value, the defaults are `present`, `scope: wide` and `information`. Memories written before these tags existed may not have them until the chat is regenerated.
 
+You may also see `from a stretch`. Quilltap adds it to a memory of another character that it drew from a longer stretch of the chat rather than from one turn. It tells Quilltap to keep the memory when you edit, regenerate or re-attribute the message it is attached to (see [Message Actions](chat-message-actions.md)), so leave it in place if you edit the memory's keywords.
+
 ## Checking memory health: status and validate
 
 `quilltap memories status` without `--character` prints one row per character: the totals, the automatic and manual counts, active and archived counts, digests, memories without embeddings, broken links and the last maintenance job. Name a character (`--character <name>`) for the full report, a block with total counts, the automatic/manual split, the active/archived/digest split, how many memories are about the holder and how many about others, how many have embeddings, statistics about the links (how many memories have links, how many are isolated, the average and largest number of links), a maintenance section and the five highest-ranked memories. With `--json`, the output matches what you asked for: one summary row per character without `--character`, or the full report for the character you named.

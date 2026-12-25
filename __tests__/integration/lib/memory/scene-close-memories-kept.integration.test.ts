@@ -64,7 +64,9 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { handleMemoryRegenerateChat } from '@/lib/background-jobs/handlers/memory-regenerate-chat';
 import { enqueueMemoryExtraction } from '@/lib/background-jobs/queue-service';
 import { AUTOMATIC_EPISODE_KEYWORD } from '@/lib/memory/extraction/parse';
+import { FOLD_MEMORY_KEYWORD } from '@/lib/memory/recall/tags';
 import { retireChatMemories } from '@/lib/memory/retire';
+import { regenerateEditedMessageMemories } from '@/lib/services/chat-message/message-edit-impact';
 import { POST as memoriesPost } from '@/server/routes/v1/memories/route';
 
 let instance: RealInstance;
@@ -148,6 +150,27 @@ describe('regenerating one chat', () => {
     await memory(chatId, a1, 'Ada won the hoopla.', { sceneCloseId: crypto.randomUUID() });
     expect(await retireChatMemories(chatId)).toMatchObject({ retired: 0, spared: 1, sparedBy: { 'scene-close': 1 } });
   });
+});
+
+it('re-drawing the memories of an edited line replaces the turn\'s own and keeps what was only stamped there (#975)', async () => {
+  const { chatId, a2 } = await newChat();
+  const ids = {
+    turn: await memory(chatId, a2, 'Ada likes lanterns.', { keywords: ['lanterns'] }),
+    fold: await memory(chatId, a2, 'Bram is tired of fairs.', {
+      aboutCharacterId: bram, keywords: ['fairs', FOLD_MEMORY_KEYWORD, 'present', 'scope: wide', 'information'],
+    }),
+    episode: await memory(chatId, a2, 'They walked home.', episode),
+    close: await memory(chatId, a2, 'Ada won the hoopla.', { kind: 'episodic', sceneCloseId: crypto.randomUUID() }),
+  };
+  await repos().chats.updateMessage(chatId, a2, { content: 'Line 3, rewritten' } as any);
+  const chat = (await repos().chats.findById(chatId))!;
+  const messages = (await repos().chats.getMessages(chatId)).filter((m) => m.type === 'message') as any[];
+
+  const result = await regenerateEditedMessageMemories(chat, messages, messages.find((m) => m.id === a2));
+
+  expect(result.memoriesRetired).toBe(1);
+  expect(result.jobId).toBeTruthy();
+  expect(await remaining(ids)).toEqual(['fold', 'episode', 'close']);
 });
 
 it('regenerating everything clears the extraction queue but leaves a queued scene close', async () => {

@@ -41,6 +41,7 @@ jest.mock('@/lib/memory/extraction/prompts/other', () => {
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
 import { buildOtherTurnMessages } from '@/lib/memory/extraction/prompts/other'
 import { runTurnPasses } from '@/lib/memory/extraction/turn'
+import { FOLD_MEMORY_KEYWORD } from '@/lib/memory/recall/tags'
 import type { TurnTranscript } from '@/lib/services/chat-message/turn-transcript'
 import { makeExtractionContext, type TestContextOptions, type TestSeat } from '../../../../helpers/extraction-context'
 import { mockAdmitRow as admitRow, admissionOutcome } from '../../../../helpers/admission-mock'
@@ -160,6 +161,10 @@ describe('runTurnPasses regressions', () => {
     // SELF pass admits 1 candidate, OTHER pass (Avery → Bob) admits 2.
     expect(admitRow).toHaveBeenCalledTimes(3)
     expect(result.timedOut).toBe(0)
+    // None is a fold memory: an edit of the turn replaces them (#975).
+    for (const [row] of admitRow.mock.calls) {
+      expect((row as { keywords: string[] }).keywords).not.toContain(FOLD_MEMORY_KEYWORD)
+    }
     expect(result.createdIds).toEqual(['mem-1', 'mem-2'])
     expect(result.reinforcedIds).toEqual(['mem-3'])
     expect(result.usage).toEqual({ promptTokens: 21, completionTokens: 7, totalTokens: 28 })

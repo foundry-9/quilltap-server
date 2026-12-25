@@ -32,6 +32,7 @@ jest.mock('@/lib/services/chat-message/memory-trigger.service', () => ({
 
 import { handleBulkReattribute } from '@/server/routes/v1/chats/[id]/actions/bulk';
 import { retireMemories } from '@/lib/memory/retire';
+import { FOLD_MEMORY_KEYWORD } from '@/lib/memory/recall/tags';
 import { invalidateContextSummaryIfMessageCovered } from '@/lib/chat/context-summary';
 import { triggerConversationRender } from '@/lib/services/chat-message/memory-trigger.service';
 
@@ -71,7 +72,11 @@ function makeCtx(messages: unknown[], failIds: string[] = []) {
 }
 
 /** Stamped with the line, not formed from it alone: they stay. */
-const SETTLED = [{ id: 'from-a-close', sceneCloseId: 'close-1' }, { id: 'keystone', keystone: true }];
+const SETTLED = [
+  { id: 'from-a-close', sceneCloseId: 'close-1' },
+  { id: 'keystone', keystone: true },
+  { id: 'fold', source: 'AUTO', keywords: [FOLD_MEMORY_KEYWORD] },
+];
 
 beforeEach(() => jest.clearAllMocks());
 

@@ -22,6 +22,7 @@ import {
 } from '@/lib/background-jobs/queue-service'
 import { resolveChatExtractionProfileId } from '@/lib/memory/extraction'
 import { AUTOMATIC_EPISODE_KEYWORD } from '@/lib/memory/extraction/parse'
+import { FOLD_MEMORY_KEYWORD } from '@/lib/memory/recall/tags'
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
 
 jest.mock('@/lib/logger', () => ({
@@ -256,7 +257,7 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
     expect(result).toEqual({ memoriesRetired: 2, jobId: 'job-1' })
   })
 
-  it('leaves the rows the turn would not form again: a scene close\'s, an episode, a keystone', async () => {
+  it('leaves the rows the turn would not form again: a scene close\'s, an episode, a fold memory, a keystone', async () => {
     repos.llmLogs.countForChatSince.mockResolvedValue(0)
     repos.memories.findBySourceMessageId.mockImplementation(async (id: string) =>
       id === 'a1'
@@ -264,6 +265,7 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
             { id: 'turn', source: 'AUTO', kind: 'episodic', keywords: ['fair'] },
             { id: 'close', source: 'AUTO', kind: 'episodic', keywords: [], sceneCloseId: 'close-1' },
             { id: 'episode', source: 'AUTO', kind: 'episodic', keywords: ['fair', AUTOMATIC_EPISODE_KEYWORD] },
+            { id: 'fold', source: 'AUTO', kind: 'semantic', keywords: ['fair', FOLD_MEMORY_KEYWORD, 'present'] },
             { id: 'keystone', source: 'AUTO', kind: 'semantic', keywords: [], keystone: true },
           ]
         : [],

@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Editing, re-rolling or re-attributing a message no longer deletes the memories of other characters that Quilltap drew from a longer stretch of the chat and only attached to that message. Re-reading the turn never wrote them again, so they were lost. Only the turn's own memories are replaced now. Memories of this kind saved before this version cannot be told apart and are still replaced or deleted with the turn's.
 - Importing a `.qtap` file with **Overwrite existing entities** no longer deletes a chat when the file's copy of it is damaged. Before, the existing chat and its messages were removed first, then the bad copy was refused, and neither was left. Now the copy is checked first: a refused chat leaves the existing one untouched, and the import warning says why. An empty message record in the file no longer stops the rest of that chat's messages from being imported; it is skipped with a warning.
 - Search could keep finding the old text of a message after you edited, regenerated, deleted or re-attributed it, until the chat's next turn. The conversation's search record is now refreshed in the background right after each of these changes, and deleting a chat's last message clears its record.
 - Regenerating a character's earlier message in a chat with several characters no longer uses up that character's turn. Before, a character still due to speak in the current round was passed over for that round. Now the round's order stays as it was.

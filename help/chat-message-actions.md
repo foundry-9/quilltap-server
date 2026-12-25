@@ -69,7 +69,9 @@ Which memories are counted depends on the message:
 - For an established fact, it counts the memories each character was given of it.
 - Other staff messages are never turned into memories, so they have none.
 
-Some memories are not counted and always stay, because re-reading the exchange would not write them again: memories from a scene you closed (see [Closing a Scene](scene-closing.md)), episodes (see [Memories With Dates and Places](episodic-memory.md)), keystones, and memories you wrote by hand. If one of these repeats the words you changed, edit it in the character's memory list.
+Some memories are not counted and always stay, because re-reading the exchange would not write them again: memories from a scene you closed (see [Closing a Scene](scene-closing.md)), episodes (see [Memories With Dates and Places](episodic-memory.md)), memories of other characters that Quilltap drew from a longer stretch of the chat rather than from one turn, keystones, and memories you wrote by hand. If one of these repeats the words you changed, edit it in the character's memory list.
+
+There is one exception. Memories drawn from a longer stretch and saved before version 5.0.1 look the same as the turn's own memories, so Quilltap counts and replaces them too.
 
 If no connection profile is available to draw new memories with, the notice says so and the old memories stay as written.
 
@@ -149,7 +151,7 @@ Re-attributing changes which character a message belongs to. Use it when the wro
 2. In the **Re-attribute Message** window, pick another participant.
 3. Confirm.
 
-The avatar and name change, and later replies treat the message as that character's. The window warns that memories associated with the message will be deleted. Keystones, episodes and the memories of a closed scene are kept. The icon appears only when the chat has another participant to choose.
+The avatar and name change, and later replies treat the message as that character's. The window warns that memories associated with the message will be deleted. Keystones, episodes, memories drawn from a longer stretch of the chat (if saved by version 5.0.1 or later) and the memories of a closed scene are kept. The icon appears only when the chat has another participant to choose.
 
 If the chat's running summary (the short account of earlier messages that long chats rely on) already covered the message, the summary is discarded, because it credits the old speaker. Quilltap writes a new one as the chat goes on.
 
@@ -191,7 +193,7 @@ To change a term in every chat, and in memories, characters and documents too, u
 3. Under **Which messages?**, choose **AI responses only**, **User messages only** or **All messages**. The **Re-attribute from:** menu also offers **Unassigned (You)** when the chat holds messages you wrote as yourself rather than as a character. It covers only those: Staff messages, announcements and tool results are never moved.
 4. Confirm.
 
-Memories linked to the changed messages are deleted, except keystones, episodes and the memories of a closed scene. A message tells you how many were deleted.
+Memories linked to the changed messages are deleted, except keystones, episodes, memories drawn from a longer stretch of the chat (if saved by version 5.0.1 or later) and the memories of a closed scene. A message tells you how many were deleted.
 
 If the chat's running summary (the short account of earlier messages that long chats rely on) already covered any of the changed messages, the summary is discarded, because it credits the old speaker. Quilltap writes a new one as the chat goes on.
 

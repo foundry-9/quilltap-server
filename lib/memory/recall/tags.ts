@@ -235,6 +235,20 @@ export const RECALL_MULTIPLIERS = {
  */
 export const RESOLVED_KEYWORD = 'resolved'
 
+/**
+ * The reserved keyword every memory of the `other-fold` pass is stored with.
+ * Such a row is drawn from a whole stretch and only stamped with its
+ * observer's last line there, and nothing else on it tells it from a turn
+ * memory. Written only by the pass (`lib/memory/extraction/passes/other-fold.ts`);
+ * read by `isFoldMemory` (`lib/services/chat-message/message-edit-impact.ts`),
+ * so editing that line does not retire it. Not a targeting tag, and left out
+ * of recalled lines (`humanKeywords`); the `read_memory` tool still lists it,
+ * so that an `edit_memory` round trip keeps it. Fold memories stored before
+ * 5.0.1 do not have it, and neither does a turn memory that absorbed a fold
+ * candidate.
+ */
+export const FOLD_MEMORY_KEYWORD = 'from a stretch'
+
 /** Milliseconds in the two fresh-event bands. */
 const HOUR_MS = 60 * 60 * 1000
 const FRESH_24H_MS = 24 * HOUR_MS
