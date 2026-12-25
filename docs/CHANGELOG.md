@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- The addresses of theme images and fonts are now percent-decoded once instead of twice. An address whose theme name contains a percent sign now gets a "not found" answer instead of a server error or another theme's file. Theme names cannot contain a percent sign, so existing themes load as before.
 - Ticking **Use automatic naming** in a chat's Rename dialog could produce a title that gave away what was said in a whisper, because whispers were sent to the model that writes the title. Whispers are now left out, as they already were when Quilltap checks a title on its own.
 - `quilltap dev recall-replay` read every stored version of a regenerated reply, so its result could differ from what the live turn would recall. It now reads only the newest version, as a live turn does. In an autonomous room, replaying a turn whose line was regenerated also no longer counts that turn's own recalled memories as recently used.
 - Upgrading or reloading a plugin made of more than one file now loads all of its new files. Before, the new main file ran with the old version's inner files until Quilltap restarted, which could make the plugin misbehave or make a good upgrade fail and roll back.
