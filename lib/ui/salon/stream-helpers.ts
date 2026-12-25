@@ -81,6 +81,10 @@ export function buildFailedAttachmentWarning(
   return `${subject} not sent to the model${more}: ${first}`
 }
 
+/** The warning for a reply whose provider never said why it stopped (#1091). */
+export const ENDED_WITHOUT_REASON_WARNING =
+  'The wire fell silent without a full stop, so this reply may be missing its ending. It is kept as it arrived; regenerate it if it breaks off.'
+
 /**
  * A send that failed with a server-side error frame (or an HTTP refusal before
  * any stream opened). Carries what the server said about whether the user's

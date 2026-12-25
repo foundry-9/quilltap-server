@@ -416,7 +416,7 @@ export class GrokProvider implements TextProvider {
   /**
    * Determine finish reason from response
    */
-  private getFinishReason(response: ResponsesResponse): string {
+  private getFinishReason(response: ResponsesResponse): string | null {
     // An incomplete response outranks a function_call in its output: a tool
     // call cut off mid-arguments must read as truncated, never as `tool_calls`,
     // or the host executes half-parsed arguments (#228).
@@ -433,7 +433,8 @@ export class GrokProvider implements TextProvider {
     if (response.status === 'completed') return 'stop';
     if (response.status === 'failed') return 'error';
 
-    return 'stop';
+    // Any other status does not say why the reply ended (#1091).
+    return null;
   }
 
   /**

@@ -275,6 +275,19 @@ describe('POST /api/v1/messages/[id]?action=swipe&stream=1', () => {
     expect(events.at(-1)).toEqual({ kind: 'swipeDone', message: newSwipe })
   })
 
+  it.each([[null, true], ['stop', undefined]])('marks a new version whose provider gave the finish reason %s (#1091)', async (finish_reason, marked) => {
+    const repos = buildRepos({
+      chats: { getMessages: jest.fn().mockResolvedValue([buildMessage({ role: 'ASSISTANT' })]) },
+    })
+    mockCtx = { user: { id: OWNER_ID }, repos }
+    ;(regenerateMessageAsSwipe as jest.Mock).mockResolvedValue({
+      type: 'message', id: 'swipe-1', content: 'the new', provider: 'OPENROUTER', rawResponse: { choices: [{ finish_reason }] },
+    })
+
+    const res: any = await POST(swipeReq(true), params)
+    expect((await readStream(res.stream)).at(-1).endedWithoutReason).toBe(marked)
+  })
+
   it('reports a mid-stream failure as an error event, not a dropped connection', async () => {
     const repos = buildRepos({
       chats: { getMessages: jest.fn().mockResolvedValue([buildMessage({ role: 'ASSISTANT' })]) },

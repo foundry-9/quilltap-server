@@ -188,6 +188,8 @@ describe('sendLoggedLLMMessage — how long an answer may take (#1065)', () => {
     ['no final chunk', 'TEST', []],
     ["OpenAI's placeholder final chunk", 'OPENAI', [{ content: '', done: true, usage: NO_USAGE }]],
     ["Grok's placeholder final chunk", 'GROK', [{ content: '', done: true, usage: NO_USAGE }]],
+    ['no finish reason from OpenRouter (#1091)', 'OPENROUTER', [{ ...DONE, rawResponse: { choices: [{ finish_reason: null }] } }]],
+    ['no finish reason from llama.cpp (#1091)', 'LLAMA_CPP', [{ ...DONE, rawResponse: { choices: [{ finish_reason: null }] } }]],
     ['an Anthropic message with no stop reason', 'ANTHROPIC', [{ ...DONE, rawResponse: unstopped }]],
   ])('refuses an answer whose stream ended with %s', async (_what, providerName, ending) => {
     const outcome = start(provider([text('half an ans'), ...ending]), PARAMS, { ...LOG, provider: providerName });

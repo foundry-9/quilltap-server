@@ -18,7 +18,7 @@ import { buildCharacterCacheKey } from '@/lib/llm/cache-key'
 import { resolveSamplingParams } from '@/lib/llm/sampling-params'
 import { nativeWebSearchSupported } from '@/lib/llm/native-web-search'
 import { profileAllowsTools } from '@/lib/llm/profile-tools'
-import { extractFinishReason } from '@/lib/llm/extract-finish-reason'
+import { endedWithoutFinishReason, extractFinishReason } from '@/lib/llm/extract-finish-reason'
 import { detectToolCalls } from '@/lib/chat/tool-executor'
 import { withStallWatchdog } from '@/lib/llm/stream-watchdog'
 import { currentTurnStopSignal } from '@/lib/chat/turn-control'
@@ -868,6 +868,17 @@ export async function* streamMessage(
         lastRawProviderUsage = chunk.rawProviderUsage as Record<string, unknown>
       }
       if (chunk.done) {
+        if (endedWithoutFinishReason(chunk.rawResponse, connectionProfile.provider)) {
+          logger.warn('Provider gave no finish reason; the reply may be incomplete', {
+            userId,
+            chatId,
+            messageId,
+            logType,
+            provider: connectionProfile.provider,
+            model: connectionProfile.modelName,
+            contentLength: totalContentLength,
+          })
+        }
         record({
           finishReason: extractFinishReason(chunk.rawResponse),
           // What the provider's parser made of a native tool request — an

@@ -30,6 +30,7 @@ import type { Message } from './types'
 import {
   assistantMessageFromDone,
   buildFailedAttachmentWarning,
+  ENDED_WITHOUT_REASON_WARNING,
   postedAsMessage,
   SalonSendError,
   StreamClosedEarlyError,
@@ -180,6 +181,7 @@ export async function readTurnStreamWith(
       case 'done': {
         const finished = seatText.get(pid) ?? ''
         seatText.delete(pid)
+        if (frame.endedWithoutReason) deps.showWarning(ENDED_WITHOUT_REASON_WARNING)
         h.setConcurrentStreams((prev) => prev.filter((c) => c.participantId !== pid))
         if (frame.messageId && !doneLeavesNoReply(frame.outcome)) {
           const messageId = frame.messageId
@@ -290,6 +292,7 @@ export async function readTurnStreamWith(
         // Attachments the provider plugin could not put on the wire (bug 94).
         const attachmentWarning = buildFailedAttachmentWarning(frame.attachmentResults?.failed)
         if (attachmentWarning) deps.showWarning(attachmentWarning)
+        if (frame.endedWithoutReason) deps.showWarning(ENDED_WITHOUT_REASON_WARNING)
         if (inChain && h.onIntermediateDone) {
           // Intermediate done during a chain — lighter cleanup, no state reset
           await h.onIntermediateDone(fullContent, frame)

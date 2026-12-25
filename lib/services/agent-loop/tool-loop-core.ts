@@ -11,8 +11,9 @@
  *  - each turn: the forced final message on the last turn, else the research
  *    guard's nudge; the model call; tool-call detection (native or text-block);
  *    the `submit_final_response` completion (as a call or as raw JSON text);
- *  - the cut-off guard: no call of a reply that reached its output limit runs;
- *    the model is told so and asked again while turns remain;
+ *  - the cut-off guard: no call runs from a reply that reached its output limit,
+ *    or that ended mid-call with no finish reason (#1091); the model is told so
+ *    and asked again while turns remain;
  *  - the stuck-loop guard (a repeated normalized call signature, or tool steps
  *    that surface nothing new) and the content-only recovery turn it threads;
  *  - threading the assistant tool-call turn and its results, running the calls
@@ -36,7 +37,7 @@ import {
   processToolCalls,
   type StreamController,
 } from '@/lib/services/chat-message/tool-execution.service'
-import { cutOffToolResults, readRequestedToolCalls } from '@/lib/services/chat-message/requested-tool-calls'
+import { cutOffToolResults, readRequestedToolCalls, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
 import {
   buildAssistantToolCallMessage,
   buildToolResultMessages,
@@ -397,16 +398,16 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
     // Detect tool calls (native or text-block).
     let hasToolCalls = false
     let toolCallsToProcess: LoopToolCall[] | null = null
-    // Whether native calls came in a reply that reached its output limit. None
-    // of them is run, not even the whole ones (#1082).
-    let callsCutOff = false
+    // Why native calls came in a reply that was cut off, or null. None of a
+    // cut-off reply's calls is run, not even the whole ones (#1082, #1091).
+    let callsCutOff: ToolCallCutOff | null = null
 
     if (modelSupportsNativeTools && !useTextBlockTools) {
       const requested = readRequestedToolCalls(rawResponse, connectionProfile.provider)
       if (requested.toolCalls.length > 0) {
         toolCallsToProcess = requested.toolCalls
         hasToolCalls = true
-        callsCutOff = requested.truncated
+        callsCutOff = requested.cutOff
       }
     } else if (useTextBlockTools && hasTextBlockMarkers(currentResponse)) {
       const parsed = parseTextBlocksFromResponse(currentResponse)
@@ -419,7 +420,8 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
 
     if (callsCutOff && toolCallsToProcess) {
       const willRetry = agentTurnCount < maxAgentTurns
-      logger.warn('Tool call(s) cut off at the output-token limit; not running them', {
+      logger.warn('Tool call(s) cut off; not running them', {
+        cutOff: callsCutOff,
         surface: logLabel,
         chatId,
         turn: agentTurnCount,
@@ -447,7 +449,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
             thinkingBlocks: turnThinkingBlocks,
           }),
         )
-        const rejected = cutOffToolResults(toolCallsToProcess)
+        const rejected = cutOffToolResults(toolCallsToProcess, callsCutOff)
         await hooks.afterToolResults?.(rejected)
         messages.push(...buildToolResultMessages(rejected.toolMessages))
         continue

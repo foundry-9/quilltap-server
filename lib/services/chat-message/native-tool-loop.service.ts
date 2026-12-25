@@ -6,8 +6,9 @@
  *
  *   1. Each iteration inspects `currentRawResponse` for provider-native tool
  *      calls (function-calling tool-use blocks, etc.). Zero calls → exit. In
- *      a reply cut off at the output limit, a half-written call counts too:
- *      no call from such a reply is run, and the model is told to try again.
+ *      a reply cut off at the output limit, or one that ended mid-call with no
+ *      finish reason (#1091), a half-written call counts too: no call from
+ *      such a reply is run, and the model is told to try again.
  *   2. In research-flavoured agent mode (an assistant character), the only
  *      flavour offered it, `submit_final_response` is special: it terminates the
  *      loop and stamps `streaming.fullResponse` with the model's structured
@@ -170,12 +171,12 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
       logger.info('Native tool loop halted: the operator stopped the turn', { chatId, toolIterations })
       break
     }
-    // Truncation guard: if the response hit the output-token ceiling, the tool
-    // call it emitted was cut off mid-arguments and cannot be trusted —
-    // executing a half-parsed call crashes path resolution (undefined `path`)
-    // or silently writes truncated content. Reject the whole batch below and
-    // re-prompt the model to make a smaller call.
-    const { toolCalls, truncated } = readRequestedToolCalls(currentRawResponse, streaming.effectiveProfile.provider)
+    // Truncation guard: if the response hit the output-token ceiling, or ended
+    // mid-call with no reason given, the tool call it emitted was cut off
+    // mid-arguments and cannot be trusted — executing a half-parsed call
+    // crashes path resolution (undefined `path`) or silently writes truncated
+    // content. Reject the whole batch below and ask the model again.
+    const { toolCalls, cutOff } = readRequestedToolCalls(currentRawResponse, streaming.effectiveProfile.provider)
     if (toolCalls.length === 0) break
 
     // Prose offset where the model paused to call this batch's tools: the length
@@ -201,7 +202,7 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
       toolCalls.length === 1 &&
       !(currentResponse && currentResponse.trim().length > 0)
 
-    if (submitFinalCall && !isGhostWrapUp && !truncated) {
+    if (submitFinalCall && !isGhostWrapUp && !cutOff) {
       // Process sibling tool calls *first* so they don't get silently dropped.
       // The old logic broke on submit_final_response before any other tool in
       // the same response could run — meaning `[edit_file, submit_final_response]`
@@ -289,18 +290,19 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
     }
 
     let results: ToolProcessingResult
-    if (truncated) {
-      // The model ran out of output tokens before finishing its tool
+    if (cutOff) {
+      // The reply ended before the model finished its tool
       // arguments. Don't execute the half-parsed call(s); return a recoverable
       // failure per call (each tool_use needs a matching tool_result for
       // providers that pair them by callId) explaining the cut-off, then
       // re-stream so the model can retry smaller.
-      logger.warn('Tool call(s) truncated by output-token limit — not executing', {
+      logger.warn('Tool call(s) cut off — not executing', {
+        cutOff,
         chatId,
         toolNames: toolCalls.map(tc => tc.name),
         iterations: toolIterations,
       })
-      results = cutOffToolResults(toolCalls)
+      results = cutOffToolResults(toolCalls, cutOff)
     } else if (isGhostWrapUp && submitFinalCall) {
       logger.info('[AgentMode] Rejecting iteration-0 submit_final_response with no prior work this turn', {
         chatId,

@@ -894,14 +894,15 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       ));
 
       while (rawResponse && iterations < MAX_TOOL_ITERATIONS) {
-        const { toolCalls, truncated } = readRequestedToolCalls(rawResponse, connectionProfile.provider);
+        const { toolCalls, cutOff } = readRequestedToolCalls(rawResponse, connectionProfile.provider);
         if (toolCalls.length === 0) break;
         iterations++;
 
-        // A reply that reached its output limit runs none of its calls: each is
-        // answered as cut off and the answerer is asked again (#1083).
-        if (truncated) {
-          logger.warn('[Carina] Tool call(s) cut off at the output-token limit; not running them', {
+        // A reply that was cut off runs none of its calls: each is answered as
+        // cut off and the answerer is asked again (#1083, #1091).
+        if (cutOff) {
+          logger.warn('[Carina] Tool call(s) cut off; not running them', {
+            cutOff,
             context: 'carina',
             chatId,
             answererId: answerer.id,
@@ -909,8 +910,8 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
             toolNames: toolCalls.map((tc) => tc.name),
           });
         }
-        const results = truncated
-          ? cutOffToolResults(toolCalls)
+        const results = cutOff
+          ? cutOffToolResults(toolCalls, cutOff)
           : await processToolCalls(toolCalls, toolContext, run.controller, run.encoder, {
               characterName: answerer.name,
               characterId: answerer.id,

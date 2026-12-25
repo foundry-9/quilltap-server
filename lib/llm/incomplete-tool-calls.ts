@@ -9,8 +9,8 @@
  * `readRequestedToolCalls` (`lib/services/chat-message/requested-tool-calls.ts`),
  * so it can tell the model the call was cut off.
  *
- * Only a reply the provider reports as cut off should be read this way: the
- * caller checks `isTruncatedFinishReason` first.
+ * Only a reply the provider reports as cut off, or one that gives no finish
+ * reason at all, should be read this way: the caller checks first.
  *
  * @module llm/incomplete-tool-calls
  */
@@ -57,21 +57,31 @@ function isWholeArguments(args: string): boolean {
   return parseJsonOr<unknown>(trimmed, NOT_JSON) !== NOT_JSON
 }
 
-/** The named function calls in a raw response whose arguments were cut off. */
-export function findIncompleteToolCalls(raw: unknown): IncompleteToolCall[] {
-  const incomplete: IncompleteToolCall[] = []
+/** The raw response's named function calls whose arguments are text. */
+function namedCalls(raw: unknown): Array<{ name: string; args: string; callId?: string }> {
+  const calls: Array<{ name: string; args: string; callId?: string }> = []
   for (const entry of rawToolCallList(raw)) {
     if (!entry || typeof entry !== 'object') continue
     const call = entry as { id?: unknown; type?: unknown; function?: { name?: unknown; arguments?: unknown } }
     const name = call.function?.name
     const args = call.function?.arguments
     if (call.type !== 'function' || typeof name !== 'string' || !name || typeof args !== 'string') continue
-    if (isWholeArguments(args)) continue
-    incomplete.push({
-      name,
-      arguments: {},
-      callId: typeof call.id === 'string' && call.id ? call.id : undefined,
-    })
+    calls.push({ name, args, callId: typeof call.id === 'string' && call.id ? call.id : undefined })
   }
-  return incomplete
+  return calls
+}
+
+/** The named function calls in a raw response whose arguments were cut off. */
+export function findIncompleteToolCalls(raw: unknown): IncompleteToolCall[] {
+  return namedCalls(raw)
+    .filter((call) => !isWholeArguments(call.args))
+    .map(({ name, callId }) => ({ name, arguments: {}, callId }))
+}
+
+/**
+ * Whether a call's arguments never began. The parser reads that as "no
+ * arguments", which is also what a reply cut off just after the name looks like.
+ */
+export function hasCallWithNoArgumentText(raw: unknown): boolean {
+  return namedCalls(raw).some((call) => call.args.trim() === '')
 }

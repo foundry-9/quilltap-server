@@ -132,6 +132,11 @@ describe('openrouter fixes since the recording', () => {
     expect((send.response as Record<string, any>).reasoningContent).toBe('The seal.')
   })
 
+  it('claims no finish reason on a non-streamed reply that gave none (#1091)', async () => {
+    const { send } = await run('finish-length')
+    expect((send.response as Record<string, any>).finishReason).toBeNull()
+  })
+
   it('sends the caller\'s tool choice, not always auto (#553)', async () => {
     const { stream, send } = await run('request-options')
     expect(OPENROUTER_STREAM_CASES['request-options'].params.toolChoice).toBe('required')

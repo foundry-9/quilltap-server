@@ -113,7 +113,7 @@
     ],
     "response": {
       "content": "The ledger reads the",
-      "finishReason": "stop",
+      "finishReason": null,
       "usage": {
         "promptTokens": 120,
         "completionTokens": 30,

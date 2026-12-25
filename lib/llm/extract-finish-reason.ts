@@ -60,6 +60,26 @@ export function isTruncatedFinishReason(reason: string | null | undefined): bool
 }
 
 /**
+ * Providers whose every finished reply says why it stopped: OpenRouter puts its
+ * upstreams' reasons in one vocabulary, and llama-server always sends one.
+ * Generic OpenAI-compatible servers are left out, because some never do.
+ */
+const PROVIDERS_STATING_A_FINISH_REASON: ReadonlySet<string> = new Set(['OPENROUTER', 'LLAMA_CPP']);
+
+/**
+ * Whether a reply ended with no finish reason from a provider that always gives
+ * one: the sign of a stream that a server or proxy closed partway (#1091). The
+ * text may still be whole, so a caller keeps it and says that it may not be.
+ *
+ * False when there is no raw response to judge by.
+ */
+export function endedWithoutFinishReason(raw: unknown, provider: string | null | undefined): boolean {
+  if (!provider || !PROVIDERS_STATING_A_FINISH_REASON.has(provider)) return false;
+  if (!raw || typeof raw !== 'object') return false;
+  return extractFinishReason(raw) === null;
+}
+
+/**
  * The provider's own refusal sentence from the raw response on the final
  * chunk, when it gave one: `choices[0].message.refusal`, the field OpenAI's
  * chat shape keeps it in (the OpenAI and Grok plugins write it there for a

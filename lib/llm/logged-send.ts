@@ -20,6 +20,7 @@
 import { logLLMCall, type LogLLMCallParams } from '@/lib/services/llm-logging.service';
 import { logger } from '@/lib/logger';
 import type { LLMParams, LLMResponse, TextProvider } from '@/lib/llm/base';
+import { endedWithoutFinishReason } from '@/lib/llm/extract-finish-reason';
 import { collectLLMStream, type CollectedAnswer, type CollectStreamBudget } from '@/lib/llm/collect-stream';
 import { DEFAULT_IDLE_CHUNK_TIMEOUT_MS } from '@/lib/llm/stream-watchdog';
 import { untilRunStopped } from '@/lib/process/stoppable-runs';
@@ -136,6 +137,7 @@ function cutOffEvidence(answer: CollectedAnswer, provider: string | undefined): 
     const placeholder = provider !== undefined && PLACEHOLDER_ENDING_PROVIDERS.has(provider) && !answer.usage?.totalTokens;
     return placeholder ? 'final chunk is a placeholder' : null;
   }
+  if (endedWithoutFinishReason(answer.raw, provider)) return 'no finish reason';
   // Anthropic states a stop reason on every finished message.
   const message = answer.raw as { type?: unknown; stop_reason?: unknown };
   return message.type === 'message' && message.stop_reason === null ? 'message has no stop reason' : null;

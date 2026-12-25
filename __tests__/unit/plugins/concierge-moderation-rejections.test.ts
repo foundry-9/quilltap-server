@@ -209,6 +209,12 @@ describe('streamed finish reasons reach the host', () => {
     expect(extractFinishReason((new GrokProvider() as any).buildRawResponse(responsesResponse(done)))).toBe('tool_calls')
   })
 
+  it.each([['OpenAI', OpenAIProvider], ['Grok', GrokProvider]])('%s: a status that says nothing about the ending is not a stop (#1091)', (_name, Provider) => {
+    const raw = (status: string) => (new Provider() as any).buildRawResponse(responsesResponse({ status }))
+    expect(extractFinishReason(raw('in_progress'))).toBeNull()
+    expect(extractFinishReason(raw('completed'))).toBe('stop')
+  })
+
   it('Grok: an incomplete content_filter response', () => {
     const raw = (new GrokProvider() as any).buildRawResponse(responsesResponse({
       status: 'incomplete', incomplete_details: { reason: 'content_filter' },

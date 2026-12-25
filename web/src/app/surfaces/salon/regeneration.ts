@@ -4,6 +4,7 @@ import { notifyQueueChange } from '@/lib/background-jobs/queue-status';
 import type { ResponseStatus } from '@/lib/chat/stream-frame-schema';
 import { getErrorMessage } from '@/lib/error-utils';
 import { describeRetryFailure } from '@/lib/ui/salon/concierge-retry';
+import { ENDED_WITHOUT_REASON_WARNING } from '@/lib/ui/salon/stream-helpers';
 
 import { readFrameStream } from '../../data/frame-stream';
 import { postSwipe } from '../../data/salon-turn';
@@ -102,6 +103,7 @@ export class Regeneration {
           case 'swipeDone':
             variantId = frame.message.id;
             this.finished.set(frame.message.content ?? content);
+            if (frame.endedWithoutReason) this.toasts.warning(ENDED_WITHOUT_REASON_WARNING);
             break;
           default:
             break;

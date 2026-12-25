@@ -35,7 +35,7 @@ import {
   saveToolMessages,
   createToolContext,
 } from '@/lib/services/chat-message/tool-execution.service'
-import { cutOffToolResults, readRequestedToolCalls } from '@/lib/services/chat-message/requested-tool-calls'
+import { cutOffToolResults, readRequestedToolCalls, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
 import {
   buildAssistantToolCallMessage,
   buildToolResultMessages,
@@ -62,7 +62,7 @@ import {
 import { buildHelpChatSystemPrompt } from '@/lib/help-chat/system-prompt-builder'
 import { resolveAllHelpContentForUrl } from '@/lib/help-chat/context-resolver'
 import { profileParams } from '@/lib/llm/cheap-llm'
-import { extractFinishReason, isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason'
+import { endedWithoutFinishReason, extractFinishReason, isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
 import { currentTurnStopSignal, isCurrentTurnStopped, runWithTurnControl } from '@/lib/chat/turn-control'
@@ -82,6 +82,10 @@ const NO_REPLY_CUT_OFF_MESSAGE =
 /** The same, when an earlier reply of the turn did write something, which is saved and on show. */
 const REST_CUT_OFF_MESSAGE =
   'Your help character reached its output limit before it could finish; what it had already written is safe in the conversation. Should you want the rest, raise Max Tokens on its connection profile and ask again.'
+
+/** The same, when the last reply ended with no reason given, as one does whose connection was closed partway. */
+const REST_UNEXPLAINED_MESSAGE =
+  'The line went dead before your help character could finish; what it had already written is safe in the conversation. Should you want the rest, do ask again.'
 
 /**
  * Handle sending a message in a help chat and streaming the response.
@@ -400,6 +404,7 @@ async function processHelpResponse(
   // Whether the latest reply reached its output limit, to say why when the turn
   // ends with nothing written.
   let lastReplyCutOff = false
+  let lastReplyUnexplained = false
 
   // The latest reply of this turn that wrote prose beside its tool calls, saved
   // as its own message. A model may answer in full there, offer a page with
@@ -486,26 +491,28 @@ async function processHelpResponse(
     // Check for tool calls
     let hasToolCalls = false
     let toolCallsToProcess: Array<{ name: string; arguments: Record<string, unknown>; callId?: string }> | null = null
-    // Set when native calls came in a reply that reached its output limit and a
+    // Set to the cause when native calls came in a reply that was cut off and a
     // turn is left to ask again: none of them runs, and a submit_final_response
     // among them is not taken as the answer (#1083). On the last turn nothing
     // runs either way.
-    let retryCutOffCalls = false
+    let retryCutOffCalls: ToolCallCutOff | null = null
     lastReplyCutOff = isTruncatedFinishReason(extractFinishReason(rawResponse))
+    lastReplyUnexplained = endedWithoutFinishReason(rawResponse, connectionProfile.provider)
 
     if (modelSupportsNativeTools && !useTextBlockTools) {
       const requested = readRequestedToolCalls(rawResponse, connectionProfile.provider)
       if (requested.toolCalls.length > 0) {
         toolCallsToProcess = requested.toolCalls
         hasToolCalls = true
-        if (requested.truncated) {
-          retryCutOffCalls = agentTurnCount < maxAgentTurns
-          logger.warn('Help chat tool call(s) cut off at the output-token limit; not running them', {
+        if (requested.cutOff) {
+          retryCutOffCalls = agentTurnCount < maxAgentTurns ? requested.cutOff : null
+          logger.warn('Help chat tool call(s) cut off; not running them', {
+            cutOff: requested.cutOff,
             chatId,
             characterName: character.name,
             turn: agentTurnCount,
             toolNames: requested.toolCalls.map(tc => tc.name),
-            willRetry: retryCutOffCalls,
+            willRetry: retryCutOffCalls !== null,
           })
         }
       }
@@ -637,7 +644,7 @@ async function processHelpResponse(
       toolContext.toolOffer = toolOffer
 
       const toolResult = retryCutOffCalls
-        ? cutOffToolResults(toolCallsToProcess)
+        ? cutOffToolResults(toolCallsToProcess, retryCutOffCalls)
         : await processToolCalls(
             toolCallsToProcess,
             toolContext,
@@ -715,7 +722,7 @@ async function processHelpResponse(
 
   if (!fullResponse.trim()) {
     // The answer came earlier in the turn and is saved: an ordinary ending.
-    if (earlierProseMessageId && !lastReplyCutOff) {
+    if (earlierProseMessageId && !lastReplyCutOff && !lastReplyUnexplained) {
       logger.debug('Help chat turn ended on a blank reply; its earlier prose stands as the answer', {
         chatId,
         participantId: participant.id,
@@ -734,9 +741,10 @@ async function processHelpResponse(
       participantId: participant.id,
       turns: agentTurnCount,
       cutOff: lastReplyCutOff,
+      noFinishReason: lastReplyUnexplained,
       earlierProse: earlierProseMessageId !== null,
     })
-    if (earlierProseMessageId) throw new Error(REST_CUT_OFF_MESSAGE)
+    if (earlierProseMessageId) throw new Error(lastReplyCutOff ? REST_CUT_OFF_MESSAGE : REST_UNEXPLAINED_MESSAGE)
     throw new Error(lastReplyCutOff ? NO_REPLY_CUT_OFF_MESSAGE : NO_REPLY_MESSAGE)
   }
 

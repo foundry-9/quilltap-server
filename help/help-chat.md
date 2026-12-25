@@ -114,6 +114,8 @@ If the character writes nothing at all, the **Ask** tab shows a message instead 
 
 If the message says the character reached its output limit, the model used up its longest allowed reply before it wrote an answer or before it finished one. Anything it had already written stays in the conversation. Open the help character's connection profile, raise **Max Tokens** (or empty the box to use the provider's own limit), and ask again. A model that thinks at length before it answers needs more room. See [Connection Profiles](connection-profiles.md).
 
+If the message says the line went dead, the provider ended the reply without saying why, which usually means the connection closed partway. What was already written stays in the conversation. Ask again.
+
 ### A navigation button asks me to select something
 
 The destination is for one specific character, project or chat. Choose the one you mean. The list has a filter box.

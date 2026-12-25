@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- OpenRouter and llama.cpp no longer report a reply that ended with no finish reason as finished normally. The Salon keeps the reply and warns that it may be missing its ending, a half-written tool call in it is not run, and the AI Wizard, Summon from Lore and the Character Optimizer report a failure instead of using the partial answer.
 - The AI Wizard's picture chooser now offers AVIF files. SVG stays out because vision models cannot read it.
 - Memory extraction no longer shows the chat's running summary to the model when it writes memories for a character who joined without the chat history and the summary covers events from before they joined
 - Rebuild Summary now removes the old summary's message from the chat and its copies from the characters' vaults right away, instead of leaving them until the new summary is written.

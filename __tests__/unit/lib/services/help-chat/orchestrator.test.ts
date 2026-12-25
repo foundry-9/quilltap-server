@@ -590,6 +590,23 @@ describe('handleHelpChatMessage', () => {
       expect(saved).toEqual([['USER', 'Where is the theme?'], ['ASSISTANT', 'Under Appearance.']])
     })
 
+    it('says the rest was lost when a blank last reply gave no finish reason (#1091)', async () => {
+      repos.connections.findById.mockResolvedValue({ ...(await repos.connections.findById('conn-1')), provider: 'OPENROUTER' })
+      const { output } = await run(ANSWERED_THEN_NAVIGATED, { raw: { choices: [{ finish_reason: null }] } })
+      expect(output).toContain('The line went dead')
+      expect(output).not.toContain('Max Tokens')
+    })
+
+    it('answers a half-written call in a reply that gave no finish reason, and asks again (#1091)', async () => {
+      const raw = { choices: [{ finish_reason: null, message: { tool_calls: [WHOLE, HALF] } }] }
+      const { output, sent } = await run({ raw, calls: [WHOLE_READ] }, ANSWER)
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      const rows = toolRows(sent[1])
+      expect(rows.map((m) => m.toolCallId)).toEqual(['call-whole', 'call-half'])
+      for (const row of rows) expect(row.content).not.toContain('output token limit')
+      expect(output).toContain('Under Appearance.')
+    })
+
     it('does not count blank text beside a tool call as an answer', async () => {
       const { output } = await run({ ...ANSWERED_THEN_NAVIGATED, text: ' ' }, { raw: { choices: [{ finish_reason: 'stop' }] } })
       expect(output).toContain('said nothing whatever')
