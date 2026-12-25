@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Saving a default aesthetic, a project aesthetic or a character's depiction guidelines through the API with a truncated or invalid request body no longer deletes the saved file and reports success. The request is now refused with a 400 and the file is left alone; sending `content` as an empty string still clears it.
 - The Import Image dialog now says why it refused a picture. A web page's address, a dead link, a file of the wrong type or a picture over 10 MB used to show only "Internal server error". Picture uploads when creating a character or an NPC give the reason too.
 - The Character Optimizer no longer drops or cuts long suggestions without saying so. When a model hit its output limit, the run could end with "no refinements" or offer a cut-off replacement as if it were complete. Quilltap now gives each pass room for the length of the text it reviews and for the model's reasoning, discards an answer that was cut off, and names the passes that failed, with the reasons, in the dialog and in the saved suggestions file. If every pass fails, the run ends with an error.
 - The dry run of a memory regeneration (`quilltap dev memory-diff`) no longer misses matches in long chats. The chat's own memories, which the regeneration would remove, could crowd a matching memory from another chat out of the search, so the dry run reported a new memory where the real run would reinforce the existing one.

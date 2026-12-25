@@ -61,7 +61,7 @@ export const projects = defineResource({
         default: write("Update a project's fields and defaults", { input: updateProjectSchema }),
         actions: {
           'set-state': write("Replace the project's state"),
-          aesthetic: write("Write the project's Lantern or Aurora aesthetic file; an empty body deletes it", { query: aestheticKindQuery }),
+          aesthetic: write("Write the project's Lantern or Aurora aesthetic file; empty content deletes it", { query: aestheticKindQuery }),
           history: write("Start the project's running history, or change its sweep", { input: updateHistorySchema }),
         },
       },

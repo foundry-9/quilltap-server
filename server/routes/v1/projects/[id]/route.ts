@@ -22,7 +22,7 @@
  * GET /api/v1/projects/[id]?action=get-background - Get project story background URL
  * GET /api/v1/projects/[id]?action=aesthetic&kind=… - Read the Lantern or Aurora aesthetic file
  * PUT /api/v1/projects/[id]?action=set-state - Set project state
- * PUT /api/v1/projects/[id]?action=aesthetic&kind=… - Write (or, with an empty body, delete) that file
+ * PUT /api/v1/projects/[id]?action=aesthetic&kind=… - Write (or, with blank `content`, delete) that file
  * DELETE /api/v1/projects/[id]?action=reset-state - Reset project state to empty
  *
  * POST /api/v1/projects/[id]?action=update-tool-settings - Update default tool settings

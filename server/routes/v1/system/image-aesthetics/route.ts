@@ -4,7 +4,7 @@
  * GET /api/v1/system/image-aesthetics?kind=lantern|aurora
  *   - Read the Quilltap General store's aesthetic file (single tier; no fallback).
  * PUT /api/v1/system/image-aesthetics?kind=lantern|aurora
- *   - Write (or, when the body is empty, delete) that file.
+ *   - Write (or, when `content` is blank, delete) that file.
  *
  * These back the two "Default Aesthetic" editors on the Images settings tab.
  * `kind=lantern` → `lantern-aesthetics.md` (general/scene look);
@@ -46,8 +46,9 @@ export const PUT = createContextHandler(async (req: Request) => {
   if (!mountId) {
     return serverError('Quilltap General document store is not available');
   }
-  const body = await req.json().catch(() => ({}));
-  const content = aestheticContentSchema.safeParse(body).data?.content ?? '';
+  // Blank content deletes the file, so a body that isn't `{ content: string }`
+  // must throw (a 400 from the middleware), never read as blank (#920).
+  const { content } = aestheticContentSchema.parse(await req.json());
   await writeAesthetic(mountId, kind, content);
   logger.info('[System v1] Default image aesthetic updated', {
     kind,

@@ -4,7 +4,7 @@
  * GET /api/v1/projects/[id]?action=aesthetic&kind=lantern|aurora
  *   - Read this project's official-store aesthetic file (single tier; no fallback).
  * PUT /api/v1/projects/[id]?action=aesthetic&kind=lantern|aurora
- *   - Write (or, when the body is empty, delete) that file. Deleting restores the
+ *   - Write (or, when `content` is blank, delete) that file. Deleting restores the
  *     Quilltap General fallback for image generation.
  *
  * These are doc-store files (`lantern-aesthetics.md` / `aurora-aesthetics.md`) in
@@ -58,8 +58,9 @@ export async function handlePutAesthetic(
   if (!project.officialMountPointId) {
     return serverError('Project has no official document store to write the aesthetic into');
   }
-  const body = await req.json().catch(() => ({}));
-  const content = aestheticContentSchema.safeParse(body).data?.content ?? '';
+  // Blank content deletes the file, so a body that isn't `{ content: string }`
+  // must throw (a 400 from the middleware), never read as blank (#920).
+  const { content } = aestheticContentSchema.parse(await req.json());
   await writeAesthetic(project.officialMountPointId, kind, content);
   logger.info('[Projects v1] Project aesthetic updated', {
     projectId,
