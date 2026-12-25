@@ -59,7 +59,7 @@ describe('runStorytellerRound when a turn throws', () => {
     jest.clearAllMocks()
     markClosed = jest.fn(async () => null)
     mockGetRepositories.mockReturnValue({
-      storytellerRounds: { markRunning: jest.fn(async () => null), markClosed },
+      storytellerRounds: { markRunning: jest.fn(async () => ({ ...round, status: 'running' })), markClosed },
     })
   })
 
