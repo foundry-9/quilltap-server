@@ -92,6 +92,7 @@ interface LockFileContent {
   processTitle: string;
   processArgv0: string;
   port?: number;
+  host?: string;
   history: Array<{ event: string; pid: number; hostname: string; timestamp: string; detail?: string }>;
 }
 
@@ -506,6 +507,30 @@ describe('Instance Lock Manager', () => {
         const written = JSON.parse((mockFs.writeFileSync as jest.Mock).mock.calls[0][1] as string);
         expect(written.port).toBe(3007);
       });
+
+      // The CLI calls the server at the address the lock records (#950).
+      it('records the address the server binds', () => {
+        process.env.QUILLTAP_HOST = '192.168.1.20';
+        process.env.HOSTNAME = '0.0.0.0';
+        expect(acquireFresh().host).toBe('192.168.1.20');
+      });
+
+      it('records the default address when HOSTNAME is only the machine\'s name', () => {
+        delete process.env.QUILLTAP_HOST;
+        process.env.HOSTNAME = 'some-machine';
+        expect(acquireFresh().host).toBe('127.0.0.1');
+      });
+
+      it('replaces a stale holder\'s address when claiming its lock', () => {
+        process.env.QUILLTAP_HOST = '0.0.0.0';
+        withInMemoryLock(createMockLockContent({ pid: 99999, hostname: 'test-host', port: 3001, host: '192.168.1.20' }));
+        process.kill = jest.fn().mockImplementation(() => { throw errno('ESRCH'); }) as unknown as typeof process.kill;
+
+        instanceLock.acquireInstanceLock(LOCK_PATH);
+
+        const written = JSON.parse((mockFs.writeFileSync as jest.Mock).mock.calls[0][1] as string);
+        expect(written.host).toBe('0.0.0.0');
+      });
     });
 
     it('should re-acquire lock for same PID (re-entrant HMR)', () => {
@@ -696,14 +721,16 @@ describe('Instance Lock Manager', () => {
         });
       });
 
-      it('refreshes the heartbeat and port of a record left by a dead process with its PID and hostname', () => {
+      it('refreshes the heartbeat, port and address of a record left by a dead process with its PID and hostname', () => {
         // A restarted container whose server was given its predecessor's PID.
         process.env.PORT = '3007';
+        process.env.QUILLTAP_HOST = '0.0.0.0';
         const disk = withInMemoryLock(createMockLockContent({
           pid: process.pid,
           hostname: 'test-host',
           lastHeartbeat: minutesAgo(60),
           port: 3001,
+          host: '192.168.1.20',
         }));
 
         instanceLock.acquireInstanceLock(LOCK_PATH);
@@ -711,6 +738,7 @@ describe('Instance Lock Manager', () => {
         const record = disk.read()!;
         expect(record.lastHeartbeat).toBe(new Date().toISOString());
         expect(record.port).toBe(3007);
+        expect(record.host).toBe('0.0.0.0');
       });
 
       it('does not take a record carrying its PID under another hostname for its own', () => {

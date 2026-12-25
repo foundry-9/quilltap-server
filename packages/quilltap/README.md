@@ -667,8 +667,8 @@ Flags: `--limit <n>` (1–200, default 50), `--instance <name>` / `--data-dir <p
 `dev memory-diff`, `dev recall-replay`, `dev anchor-probe`, the `memories` verbs that call the server, the `stores` verbs that need it, `stores sync`, `characters archive` / `rehydrate` / `export` (a live character), `plugins link` / `unlink` (the reload), `plugins ls` / `check` / `upgrade`, `status` and `doctor` call a running server over HTTP, all through one client (`lib/cli/server-client.js`). It looks in this order:
 
 1. `--server-url <url>` (a global flag), else the `QUILLTAP_URL` environment variable.
-2. `--port <n>` / `-p` (global): `http://localhost:<n>`.
-3. The resolved instance's lock (`<instance>/data/quilltap.lock`, field `port`; shown by `quilltap lock status`), when a live server holds it and it records a port.
+2. `--port <n>` / `-p` (global): `http://localhost:<n>`, or the address in the instance's lock when that lock is live and records the same port.
+3. The resolved instance's lock (`<instance>/data/quilltap.lock`, field `port`; shown by `quilltap lock status`), when a live server holds it and it records a port. The lock also records the address the server listens on (field `host`): one started with `--host 192.168.1.20` is called at that address, and one on `127.0.0.1` or on every address at `localhost`. A lock without a `host` (a server older than 5.0.1) means `localhost`; use `--server-url` if that does not reach it.
 
 Otherwise there is no server, and **no port is guessed**, even when no instance was named: 3000 is only `quilltap start`'s default listen port. A command that needs the server exits 6 (`SERVER_NOT_RUNNING`), naming the instance, why its lock names no server, and the command that starts it. A command for which the server is optional (`memories status`, the plugin reload) carries on with a `NO_SERVER` warning.
 

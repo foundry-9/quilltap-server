@@ -10,6 +10,8 @@
  * **Finding the server.** `locateServer(globals, instance)` looks, in order,
  * at `--server-url` (else `QUILLTAP_URL`), then `--port`, then the resolved
  * instance's lock when the lock is held by a live server and records a port.
+ * The lock also records the address the server is bound to, so a server that
+ * listens on one network address is asked there and not at `localhost`.
  * Otherwise there is no server. No port is ever guessed: 3000 is only the
  * port `quilltap start` listens on by default.
  *
@@ -40,6 +42,7 @@
  * for callers that word a failure themselves.
  */
 
+const { isIPv6 } = require('net');
 const { CliError, CliUsageError, codeForHttpStatus } = require('./errors');
 
 /** The status endpoint the identity check asks. */
@@ -54,9 +57,37 @@ const LONG_TIMEOUT_MS = 10 * 60 * 1000;
 /** Where an instance came from when no flag or environment variable named it. */
 const DEFAULT_SOURCES = new Set(['registered-default', 'platform-default']);
 
-/** The base URL of a server on this machine at `port`. The one place the CLI spells it. */
-function localBaseUrl(port) {
-  return `http://localhost:${port}`;
+/** Bind addresses `localhost` reaches: this machine only, or every interface. */
+const LOCALHOST_BINDS = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0', '[::]']);
+
+/**
+ * The name to call a server on this machine by, given the address it is bound
+ * to (`--host`, or a lock's `host`): `localhost` where that reaches it, and
+ * otherwise the address itself, as a URL writes it. A missing or unusable
+ * address is `localhost` too. Only letters, digits, dots, hyphens and
+ * underscores (or an IPv6 literal) pass: the URL goes on to the browser's
+ * command line, and a lock file is only a file.
+ */
+function urlHostFor(bindAddress) {
+  if (typeof bindAddress !== 'string') return 'localhost';
+  const bare = bindAddress.trim().replace(/^\[(.*)\]$/, '$1');
+  const written = isIPv6(bare) ? `[${bare}]` : bare;
+  if (!/^(\[[0-9a-f:.]+\]|[\w.-]+)$/i.test(written)) return 'localhost';
+  let hostname;
+  try {
+    ({ hostname } = new URL(`http://${written}`));
+  } catch {
+    return 'localhost';
+  }
+  return LOCALHOST_BINDS.has(hostname) ? 'localhost' : hostname;
+}
+
+/**
+ * The base URL of a server on this machine at `port`, bound to `bindAddress`
+ * when that is known. The one place the CLI spells it.
+ */
+function localBaseUrl(port, bindAddress) {
+  return `http://${urlHostFor(bindAddress)}:${port}`;
 }
 
 /**
@@ -133,12 +164,14 @@ function locateServer(globals = {}, instance = null, env = process.env) {
   if (env.QUILLTAP_URL && String(env.QUILLTAP_URL).trim()) {
     return { baseUrl: normaliseServerUrl(env.QUILLTAP_URL, 'QUILLTAP_URL'), source: 'environment', lock, reason: null };
   }
-  if (globals.port !== undefined && globals.port !== null) {
-    return { baseUrl: localBaseUrl(globals.port), source: 'port', lock, reason: null };
-  }
   const port = lock && lock.state === 'active' ? lockPort(lock.lock) : null;
+  if (globals.port !== undefined && globals.port !== null) {
+    // The port of this instance's own server: the lock knows its address.
+    const host = port === globals.port ? lock.lock.host : undefined;
+    return { baseUrl: localBaseUrl(globals.port, host), source: 'port', lock, reason: null };
+  }
   if (port !== null) {
-    return { baseUrl: localBaseUrl(port), source: 'lock', lock, reason: null };
+    return { baseUrl: localBaseUrl(port, lock.lock.host), source: 'lock', lock, reason: null };
   }
   return { baseUrl: null, source: null, lock, reason: noServerReason(lock) };
 }
