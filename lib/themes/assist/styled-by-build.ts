@@ -5,7 +5,7 @@
  * Reads the app's stylesheets with PostCSS and records, for every catalogued
  * hook, what the rules that select it set: one row per condition (the base
  * element, a variant value, a state, an interaction, a pseudo-element, dark
- * mode, an ancestor hook), and in each row every property with the custom
+ * mode, an ancestor hook or its state class), and in each row every property with the custom
  * properties its value reads — or that it is set by a literal.
  *
  * A rule is attributed to a hook when the hook's class is in the rule's
@@ -213,7 +213,9 @@ interface RowAccumulator {
  * text, with its repo-relative path for the record).
  */
 export function buildStyledByTable(sources: ReadonlyArray<{ path: string; css: string }>, catalogue: HookCatalogue): StyledByTable {
-  const hookClasses = new Set(catalogue.hooks.map((h) => h.className));
+  // An ancestor is named when it is a hook or a class that marks a hook's state (`.qt-participant-card-inactive`).
+  const stateClasses = catalogue.hooks.flatMap((h) => (h.states ?? []).flatMap((s) => (s.kind === 'class' ? [s.className] : [])));
+  const hookClasses = new Set<string>([...catalogue.hooks.map((h) => h.className), ...stateClasses]);
   const byClass = new Map(catalogue.hooks.map((h) => [h.className as string, h]));
   const rows = new Map<string, Map<string, RowAccumulator>>();
 

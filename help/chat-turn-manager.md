@@ -135,7 +135,7 @@ Each character's card shows a position badge:
 - **Amber.** A character you control, whose turn it is.
 - **Dimmed.** Already spoken this cycle.
 
-Silent characters have a "Silent" overlay and muted styling, and their messages have a dotted border. Absent characters are dimmed and have no badge. The sidebar sorts characters by turn position.
+Silent characters have a "Silent" overlay and muted styling, and their messages have a dotted border. Absent characters have a dimmed picture and no badge. The sidebar sorts characters by turn position.
 
 The sidebar header says what is happening: "Your turn to speak", "All characters have spoken - your turn", "Generating response...", "Waiting for next turn...", or "No characters available".
 

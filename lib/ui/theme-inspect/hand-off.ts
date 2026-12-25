@@ -9,7 +9,7 @@
  * @module lib/ui/theme-inspect/hand-off
  */
 
-import type { ContrastFinding } from '@/lib/themes/engine/client'
+import { contrastPairText, type ContrastFinding } from '@/lib/themes/engine/client'
 import type { InspectReport } from './report'
 
 /** The most lines of "what styles it" a hand-off carries. */
@@ -53,7 +53,7 @@ export function contrastHandOffText(finding: ContrastFinding): string {
   const { pair } = finding
   const measured = finding.status === 'fail' ? `is ${finding.ratio}:1` : `cannot be checked (${finding.reason ?? 'unresolved'})`
   return (
-    `In ${finding.mode} mode, ${pair.foreground} on ${pair.background} ${measured}; ${pair.kind} needs ${finding.threshold}:1.\n\n` +
+    `In ${finding.mode} mode, ${contrastPairText(pair)} ${measured}; ${pair.kind} needs ${finding.threshold}:1.\n\n` +
     'Please propose a fix that keeps the look as close as it can.'
   )
 }

@@ -17,21 +17,32 @@
 export type ContrastKind = 'text' | 'non-text';
 
 export interface ContrastPair {
-  /** Stable id (`<foreground>/<background>` with the `--` dropped), used by the exception list. */
+  /**
+   * Stable id (`<foreground>/<background>` with the `--` dropped, then
+   * `@<over>` when the pair names a surface), used by the exception list.
+   */
   id: string;
   foreground: `--${string}`;
   background: `--${string}`;
   kind: ContrastKind;
+  /** The surface a translucent background is laid on; the page when absent. */
+  over?: `--${string}`;
+}
+
+/** A pair in words: `<foreground> on <background>`, with the surface under it when it names one. */
+export function contrastPairText(pair: { foreground: string; background: string; over?: string }): string {
+  return `${pair.foreground} on ${pair.background}${pair.over ? ` over ${pair.over}` : ''}`;
 }
 
 /** The ratio each kind must reach. */
 export const CONTRAST_THRESHOLDS: Readonly<Record<ContrastKind, number>> = { text: 4.5, 'non-text': 3 };
 
-const pair = (foreground: `--${string}`, background: `--${string}`, kind: ContrastKind = 'text'): ContrastPair => ({
-  id: `${foreground.slice(2)}/${background.slice(2)}`,
+const pair = (foreground: `--${string}`, background: `--${string}`, kind: ContrastKind = 'text', over?: `--${string}`): ContrastPair => ({
+  id: `${foreground.slice(2)}/${background.slice(2)}${over ? `@${over.slice(2)}` : ''}`,
   foreground,
   background,
   kind,
+  ...(over ? { over } : {}),
 });
 
 const onOwnSurface = (base: string): ContrastPair => pair(`--theme-${base}-foreground`, `--theme-${base}`);
@@ -41,6 +52,9 @@ const BADGES = [
   'source-npm', 'source-git', 'wardrobe-top', 'wardrobe-bottom', 'wardrobe-footwear', 'wardrobe-accessories',
   'wardrobe-hair', 'wardrobe-shared', 'capability',
 ] as const;
+
+/** Badges worn on an item's row in the Wardrobe and the item browsers, which is a card. */
+const CARD_BADGES = BADGES.filter((b) => b.startsWith('wardrobe-'));
 
 export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   // ---- colors: page text and each surface's own foreground
@@ -71,10 +85,13 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   ...(['success', 'warning', 'error', 'info'] as const).map((s) => pair(`--qt-alert-${s}-fg`, `--qt-alert-${s}-bg`)),
   pair('--qt-warning-box-fg', '--qt-warning-box-bg'),
   // ---- buttons whose colours are their own tokens
+  pair('--qt-button-secondary-fg', '--qt-button-secondary-bg'),
   pair('--qt-button-destructive-fg', '--qt-button-destructive-bg'),
   pair('--qt-rp-button-ooc-fg', '--qt-rp-button-ooc-bg'),
   // ---- category: badge text on the badge's tinted surface
   ...BADGES.map((b) => pair(`--qt-badge-${b}-fg`, `--qt-badge-${b}-bg`)),
+  // the tint lets the surface through, so on a card it is another colour than on the page
+  ...CARD_BADGES.map((b) => pair(`--qt-badge-${b}-fg`, `--qt-badge-${b}-bg`, 'text', '--qt-card-bg')),
   // the project colour is also drawn as plain text on the page
   pair('--theme-category-project-foreground', '--theme-background'),
   pair('--theme-category-project-foreground', '--theme-card'),

@@ -4,7 +4,7 @@
  * it follows, the dark value apart, choices, and the undo history.
  */
 
-import { EDITOR_GROUPS, EMPTY_RESOURCES, FONT_STYLE_OPTIONS, appendFamilies, declaredWeights, draftFontWeights, draftResources, firstFamilyInForce, isEasing, keywordOptions, moveItem, primitiveNames, primitiveRowView, primitiveStarter, valueProblem, weightFamilyToken, weightNumber, HISTORY_COALESCE_MS, HISTORY_LIMIT, EMPTY_HISTORY, analyse, darkFollowsLight, detachToLiteral, filterPrimitiveRows, followPrimitive, joinDarkToLight, matchesQuery, placeOf, primitiveRows, primitivesOfType, recordEdit, redoStep, rowModeView, rowProblem, sectionViews, separateDarkValue, setChoice, setTokenValue, tokenRowView, undoStep } from '@/lib/themes/editor-model'
+import { EDITOR_GROUPS, EMPTY_RESOURCES, FONT_STYLE_OPTIONS, appendFamilies, declaredWeights, draftFontWeights, draftResources, firstFamilyInForce, isEasing, keywordOptions, moveItem, primitiveNames, primitiveRowView, primitiveStarter, valueProblem, weightFamilyToken, weightNumber, HISTORY_COALESCE_MS, HISTORY_LIMIT, EMPTY_HISTORY, analyse, darkFollowsLight, detachToLiteral, filterPrimitiveRows, followPrimitive, joinDarkToLight, matchesQuery, placeOf, primitiveRows, primitivesOfType, rowContrast, recordEdit, redoStep, rowModeView, rowProblem, sectionViews, separateDarkValue, setChoice, setTokenValue, tokenRowView, undoStep } from '@/lib/themes/editor-model'
 import { PRIMITIVE_TYPES, THEME_TOKENS } from '@/lib/themes/engine/client'
 import type { ThemeTokensDocument, TokenDef } from '@/lib/themes/engine/client'
 
@@ -321,5 +321,13 @@ describe('the primitives panel', () => {
       expect(valueProblem(type, primitiveStarter(type))).toBeNull()
     }
     expect(isEasing(primitiveStarter('easing'))).toBe(true)
+  })
+})
+
+describe('the contrast lines of a row', () => {
+  it('tells a badge on the page from the same badge on a card (#979)', () => {
+    const lines = rowContrast(analyse(EMPTY).findings, '--qt-badge-wardrobe-shared-fg', 'light')
+    expect(lines).toHaveLength(2)
+    expect(lines[1].against).toBe(`${lines[0].against} (over ${token('--qt-card-bg').label})`)
   })
 })

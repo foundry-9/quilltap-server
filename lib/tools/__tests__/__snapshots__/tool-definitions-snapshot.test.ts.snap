@@ -2811,7 +2811,7 @@ exports[`tool definitions: derived OpenAI parameters themeCheckContrast: paramet
       "type": "string",
     },
     "pair": {
-      "description": "A registry contrast pair by id: the two token names without "--", joined by "/", e.g. "theme-foreground/theme-background".",
+      "description": "A registry contrast pair by id: the two token names without "--", joined by "/", e.g. "theme-foreground/theme-background". A pair reported "over" a third token, the surface under a translucent background, ends in "@" and that token, e.g. "qt-badge-wardrobe-top-fg/qt-badge-wardrobe-top-bg@qt-card-bg"; two colours alone are measured on the page.",
       "maxLength": 120,
       "type": "string",
     },

@@ -24,7 +24,7 @@ export const themeCheckContrastToolInputSchema = z
       .string()
       .max(120)
       .optional()
-      .describe('A registry contrast pair by id: the two token names without "--", joined by "/", e.g. "theme-foreground/theme-background".'),
+      .describe('A registry contrast pair by id: the two token names without "--", joined by "/", e.g. "theme-foreground/theme-background". A pair reported "over" a third token, the surface under a translucent background, ends in "@" and that token, e.g. "qt-badge-wardrobe-top-fg/qt-badge-wardrobe-top-bg@qt-card-bg"; two colours alone are measured on the page.'),
     foreground: colour('The colour in front: a token ("--theme-primary-foreground") or a colour ("#fdf6e3", "oklch(0.3 0.05 260)").').optional(),
     background: colour('The colour behind it, in the same forms.').optional(),
     kind: z
