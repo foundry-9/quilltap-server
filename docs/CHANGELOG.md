@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- In a storyteller chat, a post with no text (only an attached file or staged tool results) now opens a round that keeps its bids and can be run or let lie. Rounds left open by this bug are closed by the next post.
 - Searching the open chat for text with an underscore or asterisk, such as `_id`, `__init__`, `*.ts` or `5*3`, no longer matches messages without the marks when it should not, and result excerpts keep marks that are part of the text or inside code
 - The Import Image dialog, the Create NPC avatar field, and the picture sections of Atlas entries, Inventory items and disguises no longer offer HEIC, TIFF or BMP files, which the server always refused. A refused picture now names the accepted formats (JPEG, PNG, GIF, WebP, AVIF or SVG) instead of listing MIME types.
 - The unlock page now returns to the app by itself when another tab unlocks the instance, even after three wrong passphrases have disabled its form.
