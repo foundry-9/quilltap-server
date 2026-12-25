@@ -29,7 +29,7 @@ import {
   CHAT_DISGUISE_TIMELINE_TABLE,
 } from '../backends/sqlite/chat-disguise-timeline-ddl';
 import { sqlInList } from '../backends/sqlite/in-list';
-import { upsertLedgerRows } from './ledger-upsert';
+import { upsertLedgerRows, type LedgerUpsertOptions } from './ledger-upsert';
 import { keepValidRows, ledgerLog, readEveryLedgerRow } from './ledger-rows';
 import {
   ChatDisguiseTimelineRowSchema,
@@ -146,7 +146,7 @@ export class ChatDisguiseTimelineRepository {
   }
 
   /** Restore, import and a continuation's copy: write rows as given, ids preserved. A failing row is logged and skipped. */
-  async upsertRows(rows: ChatDisguiseTimelineRow[]): Promise<number> {
+  async upsertRows(rows: ChatDisguiseTimelineRow[], options?: LedgerUpsertOptions): Promise<number> {
     const written = await upsertLedgerRows({
       insertSql: CHAT_DISGUISE_TIMELINE_INSERT_SQL,
       columns: CHAT_DISGUISE_TIMELINE_COLUMNS,
@@ -155,7 +155,7 @@ export class ChatDisguiseTimelineRepository {
       skippedMessage: 'Skipped a disguise ledger row that could not be written',
       upsertedMessage: 'Upserted disguise ledger rows',
       describe: (row) => ({ chatId: row.chatId, participantId: row.participantId }),
-    }, rows);
+    }, rows, options);
     if (written > 0) {
       for (const chatId of new Set(rows.map((r) => r.chatId))) publishRealtime('chats', chatId);
     }

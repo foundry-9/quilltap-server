@@ -162,22 +162,23 @@ export function remapDeliveryInforms(
 
 /**
  * Rewrite `pendingExternalDelivery.informRowIds` on the waiting Courier
- * messages of the chats this import wrote. Every imported inform gets a new
+ * messages of the given chats, all of which this import wrote. Every imported inform gets a new
  * id, whether or not its chat kept its own, and the messages are written
  * before the informs. Unless the message follows, resolving the turn in the
  * copy spends nothing and the character is given the inform again (#1023).
+ * A failure is a warning, unless `abortOn` says it must stop the chat.
  */
 export async function reconcileCourierDeliveries(
   chats: readonly { id: string; messages?: readonly unknown[] }[],
   idMaps: IdMappingState,
   informIds: ReadonlyMap<string, string>,
   repos: RepositoryContainer,
-  warnings: string[]
+  warnings: string[],
+  abortOn?: (error: unknown) => boolean
 ): Promise<void> {
   let rewritten = 0;
   let droppedIds = 0;
   for (const chat of chats) {
-    if (!idMaps.writtenChats.has(chat.id)) continue;
     const chatId = idMaps.chats.get(chat.id) ?? chat.id;
     for (const event of chat.messages ?? []) {
       const message = event as MessageEvent | null;
@@ -195,6 +196,7 @@ export async function reconcileCourierDeliveries(
         rewritten++;
         droppedIds += delivery.informRowIds.length - remapped.informRowIds.length;
       } catch (error) {
+        if (abortOn?.(error)) throw error;
         warnings.push(`Failed to reconnect a waiting Courier turn to its informs: ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to rewrite the informs of an imported Courier message', {
           chatId,

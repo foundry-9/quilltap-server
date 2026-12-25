@@ -413,12 +413,67 @@ function withoutEmptyRows<T extends ChatMetadata & { messages: ChatEvent[] }>(ch
   return { ...chat, messages };
 }
 
+/**
+ * Splits a bundle's chats into those that will replace one already here and
+ * the rest. The replacements are imported last, once the document stores and
+ * the file library have settled every id a chat's attached rows can name, so
+ * that a chat and those rows are replaced in one transaction (#1099).
+ *
+ * A replaced chat keeps its id, and is still here if its replacement is
+ * refused or fails, so its id is mapped now for the phases in between. A chat
+ * that cannot be looked up is left to the insert policy, which reports it.
+ */
+export async function splitReplacedChats<T extends ChatMetadata & { messages: ChatEvent[] }>(
+  chats: readonly T[],
+  options: ImportOptions,
+  idMaps: IdMappingState,
+  repos: RepositoryContainer
+): Promise<{ fresh: T[]; replacements: T[] }> {
+  if (options.conflictStrategy !== 'overwrite') return { fresh: [...chats], replacements: [] };
+  const fresh: T[] = [];
+  const replacements: T[] = [];
+  for (const chat of chats) {
+    try {
+      if (!(await repos.chats.findById(chat.id))) {
+        fresh.push(chat);
+        continue;
+      }
+      idMaps.chats.set(chat.id, chat.id);
+    } catch (error) {
+      moduleLogger.warn('Could not look for the chat an import would replace', {
+        sourceChatId: chat.id,
+        error: getErrorMessage(error),
+      });
+    }
+    replacements.push(chat);
+  }
+  moduleLogger.debug('Split imported chats by whether they replace one here', {
+    fresh: fresh.length,
+    replacements: replacements.length,
+  });
+  return { fresh, replacements };
+}
+
+/**
+ * Writes the rows attached to a chat (annotations, informs, panes, timelines)
+ * while the chat is being created. Runs inside the overwrite's transaction, so
+ * it may not wait on real I/O, and a throw puts the replaced chat back. What
+ * it returns is run once the chat is in for good.
+ */
+export type AttachedRowsWriter = (chat: {
+  sourceId: string;
+  id: string;
+  replacing: boolean;
+  warnings: string[];
+}) => Promise<() => void>;
+
 export async function importChats(
   chats: (ChatMetadata & { messages: ChatEvent[] })[],
   options: ImportOptions,
   idMaps: IdMappingState,
   repos: RepositoryContainer,
-  warnings: string[]
+  warnings: string[],
+  writeAttachedRows?: AttachedRowsWriter
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
   let messages = 0;
@@ -430,6 +485,8 @@ export async function importChats(
     // for good: an overwrite can still be rolled back after `create` returns.
     const createWarnings: string[] = [];
     let createdMessages = 0;
+    let createdTitle = chat.title;
+    let publishAttachedRows: (() => void) | undefined;
     let bundledCursors: ReturnType<typeof takeBundleCursors>['cursors'] = {};
 
     const outcome = await insertUnderPolicy<ChatMetadata>({
@@ -472,6 +529,7 @@ export async function importChats(
           duplicate ? { ...row, title: `${chatData.title} (imported)` } : row,
           id ? { id } : undefined
         );
+        createdTitle = newChat.title;
         bundledCursors = cursors;
         createdMessages = await addImportedMessages(
           newChat.id, source, reminted, Boolean(replacing), idMaps, repos, createWarnings
@@ -488,6 +546,9 @@ export async function importChats(
             moduleLogger.warn('Failed to restore an imported chat\'s turn order', { chatId: newChat.id, error: getErrorMessage(error) });
           }
         }
+        publishAttachedRows = await writeAttachedRows?.({
+          sourceId: chat.id, id: newChat.id, replacing: Boolean(replacing), warnings: createWarnings,
+        });
         return newChat;
       },
       idMap: idMaps.chats,
@@ -497,8 +558,10 @@ export async function importChats(
     noteWritten(idMaps, outcome);
     if ((outcome.status === 'created' || outcome.status === 'updated') && outcome.id) {
       idMaps.writtenChats.add(chat.id);
+      idMaps.writtenChatTitles?.set(chat.id, createdTitle);
       warnings.push(...createWarnings);
       messages += createdMessages;
+      publishAttachedRows?.();
       await restoreBundleCursors(outcome.id, bundledCursors);
       if (outcome.status === 'updated') await endReplacedChatTerminals(outcome.id);
     }

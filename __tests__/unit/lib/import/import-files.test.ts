@@ -325,6 +325,24 @@ describe('importFiles', () => {
     expect(created.linkedTo).toEqual(['chat-1', 'msg-1'])
   })
 
+  it('keeps a link to a message of a chat the import has still to replace, though the old copy lacks it (#1099)', async () => {
+    const idMaps = emptyIdMaps()
+    idMaps.chats.set('chat-1', 'chat-1')
+    repos.chats = { findById: jest.fn(), getMessages: jest.fn().mockResolvedValue([{ id: 'msg-old' }]) }
+
+    await importFiles(
+      [makeFile({ linkedTo: ['chat-1', 'msg-new', 'msg-old'] })] as never,
+      OPTIONS,
+      repos as never,
+      idMaps,
+      warnings,
+      [],
+      new Map([['chat-1', new Set(['msg-new'])]])
+    )
+
+    expect(written().linkedTo).toEqual(['chat-1', 'msg-new'])
+  })
+
   it('follows a message reminted with its duplicated chat (bug 228)', async () => {
     const idMaps = emptyIdMaps()
     idMaps.chats.set('chat-old', 'chat-copy')

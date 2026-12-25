@@ -33,7 +33,7 @@ import { bySlot } from '@/lib/schemas/wardrobe.types';
 import { hashEquippedSlots } from '@/lib/wardrobe/outfit-hash';
 import type { ExportedDocumentStoreDocument } from '@/lib/export/types';
 import { buildImportedWardrobeItemIdMap } from './import-wardrobe-wear';
-import type { IdMappingState } from './types';
+import type { IdMappingState, TimelineImportOptions } from './types';
 
 const moduleLogger = logger.child({ module: 'import:wardrobe-history' });
 
@@ -79,12 +79,17 @@ export function remapWardrobeHistoryRows(
   return { rows, droppedInvalid };
 }
 
-/** Import the bundle's history rows. Returns the number written. */
+/**
+ * Import the bundle's history rows. Returns the number written; a row that
+ * could not be is counted in a warning. `options.itemIds` is the item map, for
+ * a caller that has already built it.
+ */
 export async function importWardrobeHistory(
   incoming: readonly unknown[],
   documents: readonly ExportedDocumentStoreDocument[],
   idMaps: IdMappingState,
   warnings: string[],
+  options: TimelineImportOptions & { itemIds?: ReadonlyMap<string, string> } = {},
 ): Promise<number> {
   if (incoming.length === 0) return 0;
   const repos = getRepositories();
@@ -92,7 +97,7 @@ export async function importWardrobeHistory(
   const { rows, droppedInvalid } = remapWardrobeHistoryRows(incoming, {
     chatIds: idMaps.chats,
     characterIds: idMaps.characters,
-    itemIds: buildImportedWardrobeItemIdMap(documents, idMaps),
+    itemIds: options.itemIds ?? buildImportedWardrobeItemIdMap(documents, idMaps),
     mintId: () => randomUUID(),
   });
   if (droppedInvalid > 0) {
@@ -116,7 +121,10 @@ export async function importWardrobeHistory(
     toWrite.push(...pairRows);
   }
 
-  const written = await repos.wardrobeHistory.upsertRows(toWrite);
+  const written = await repos.wardrobeHistory.upsertRows(toWrite, { abortOn: options.abortOn });
+  if (written < toWrite.length) {
+    warnings.push(`${toWrite.length - written} outfit-history row(s) could not be written.`);
+  }
   moduleLogger.info('Imported outfit history', {
     incoming: incoming.length,
     written,

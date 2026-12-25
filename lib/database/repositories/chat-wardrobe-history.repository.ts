@@ -35,7 +35,7 @@ import {
   CHAT_WARDROBE_HISTORY_INSERT_SQL,
   CHAT_WARDROBE_HISTORY_TABLE,
 } from '../backends/sqlite/chat-wardrobe-history-ddl';
-import { upsertLedgerRows } from './ledger-upsert';
+import { upsertLedgerRows, type LedgerUpsertOptions } from './ledger-upsert';
 import { ledgerLog } from './ledger-rows';
 import {
   WardrobeHistorySourceSchema,
@@ -322,7 +322,7 @@ export class ChatWardrobeHistoryRepository {
    * second current row, a duplicate index) is logged and skipped rather than
    * failing the whole restore.
    */
-  async upsertRows(rows: ChatWardrobeHistoryRow[]): Promise<number> {
+  async upsertRows(rows: ChatWardrobeHistoryRow[], options?: LedgerUpsertOptions): Promise<number> {
     return upsertLedgerRows({
       insertSql: CHAT_WARDROBE_HISTORY_INSERT_SQL,
       columns: CHAT_WARDROBE_HISTORY_COLUMNS,
@@ -336,7 +336,7 @@ export class ChatWardrobeHistoryRepository {
       skippedMessage: 'Skipped a wardrobe history row that would break the timeline',
       upsertedMessage: 'Upserted wardrobe history rows',
       describe: (row) => ({ chatId: row.chatId, characterId: row.characterId, entryIndex: row.entryIndex }),
-    }, rows);
+    }, rows, options);
   }
 
   /** Character deleted: their timelines have no reader. */
