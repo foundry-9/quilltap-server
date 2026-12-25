@@ -10,7 +10,7 @@
 import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { uploadImage, importImageFromUrl } from '@/lib/images';
+import { ImageRefusedError, uploadImage, importImageFromUrl, type ImageUploadResult } from '@/lib/images';
 import { createImageProvider } from '@/lib/llm/plugin-factory';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { logger } from '@/lib/logger';
@@ -581,6 +581,17 @@ async function handleGenerateImage(request: Request, user: { id: string }, repos
 // Helper: Upload or Import Image
 // ============================================================================
 
+/**
+ * The answer to a picture the image library would not take: a 400 with its
+ * reason. Anything else (the store or the database failed) is thrown on, so
+ * the middleware answers it as a 500.
+ */
+function refusedImageAnswer(error: unknown, how: 'import' | 'upload', userId: string): ApiResponse {
+  if (!(error instanceof ImageRefusedError)) throw error;
+  logger.warn('[Images v1] Image refused', { how, userId, reason: error.message });
+  return badRequest(publicErrorMessage(error, 'The image could not be used'));
+}
+
 async function handleUploadOrImport(request: Request, user: { id: string }, repos: any): Promise<ApiResponse> {
   const contentType = request.headers.get('content-type') || '';
 
@@ -593,7 +604,12 @@ async function handleUploadOrImport(request: Request, user: { id: string }, repo
     const linkedTo = tags ? tags.map(t => t.tagId) : [];
 
     // Import image from URL (creates file entry automatically)
-    const imageData = await importImageFromUrl(url, user.id, linkedTo);
+    let imageData: ImageUploadResult;
+    try {
+      imageData = await importImageFromUrl(url, user.id, linkedTo);
+    } catch (error) {
+      return refusedImageAnswer(error, 'import', user.id);
+    }
 
     // Add tags to the stored file's meta (`imageData.id` is the link id)
     if (tags) {
@@ -650,7 +666,12 @@ async function handleUploadOrImport(request: Request, user: { id: string }, repo
     const linkedTo = tags ? tags.map(t => t.tagId) : [];
 
     // Upload image (creates file entry automatically)
-    const imageData = await uploadImage(file, user.id, linkedTo);
+    let imageData: ImageUploadResult;
+    try {
+      imageData = await uploadImage(file, user.id, linkedTo);
+    } catch (error) {
+      return refusedImageAnswer(error, 'upload', user.id);
+    }
 
     // Add tags to the stored file's meta (`imageData.id` is the link id)
     if (tags) {

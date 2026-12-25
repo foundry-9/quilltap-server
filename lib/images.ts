@@ -48,6 +48,19 @@ const ALLOWED_IMAGE_TYPES = [
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
 /**
+ * A picture the caller gave that cannot be taken: the wrong type, too large,
+ * or an address that did not answer with one. Its message is written for the
+ * person who gave it, so a route answers it as a 400. A failure to store the
+ * picture is never one of these; that stays a plain error.
+ */
+export class ImageRefusedError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'ImageRefusedError';
+  }
+}
+
+/**
  * Get image dimensions from buffer using sharp
  */
 async function getImageDimensions(buffer: Buffer, _mimeType: string): Promise<{ width?: number; height?: number }> {
@@ -191,15 +204,15 @@ async function createFile(params: CreateFileParams): Promise<StoredFileRecord> {
 }
 
 /**
- * Validate image file
+ * Validate image file. Throws `ImageRefusedError` for a type or size not taken.
  */
 export function validateImageFile(file: File): void {
   if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-    throw new Error(`Invalid file type. Allowed types: ${ALLOWED_IMAGE_TYPES.join(', ')}`);
+    throw new ImageRefusedError(`Invalid file type. Allowed types: ${ALLOWED_IMAGE_TYPES.join(', ')}`);
   }
 
   if (file.size > MAX_FILE_SIZE) {
-    throw new Error(`File size exceeds maximum allowed size of ${MAX_FILE_SIZE / 1024 / 1024} MB`);
+    throw new ImageRefusedError(`File size exceeds maximum allowed size of ${MAX_FILE_SIZE / 1024 / 1024} MB`);
   }
 }
 
@@ -231,7 +244,8 @@ export async function uploadImage(file: File, userId: string, linkedTo: string[]
 }
 
 /**
- * Import an image from a URL
+ * Import an image from a URL. Throws `ImageRefusedError` when the address does
+ * not answer with a picture that can be taken.
  */
 export async function importImageFromUrl(url: string, userId: string, linkedTo: string[] = []): Promise<ImageUploadResult> {
   // Fetch the image (public destinations only, body capped at the upload limit)
@@ -240,19 +254,20 @@ export async function importImageFromUrl(url: string, userId: string, linkedTo: 
     response = await safeFetch(url, { maxBytes: MAX_FILE_SIZE, timeoutMs: 30_000 });
   } catch (err) {
     if (err instanceof SafeFetchError && err.code === 'TOO_LARGE') {
-      throw new Error(`Image size exceeds maximum allowed size of ${MAX_FILE_SIZE / 1024 / 1024} MB`);
+      throw new ImageRefusedError(`Image size exceeds maximum allowed size of ${MAX_FILE_SIZE / 1024 / 1024} MB`, { cause: err });
     }
-    throw new Error(`Failed to fetch image from URL: ${getErrorMessage(err)}`);
+    throw new ImageRefusedError(`Failed to fetch image from URL: ${getErrorMessage(err)}`, { cause: err });
   }
 
   if (!response.ok) {
-    throw new Error(`Failed to fetch image from URL: ${response.statusText}`);
+    // Many servers send no reason phrase, so the status number always goes with it.
+    throw new ImageRefusedError(`Failed to fetch image from URL: ${`${response.status} ${response.statusText}`.trim()}`);
   }
 
   const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
 
   if (!ALLOWED_IMAGE_TYPES.includes(contentType)) {
-    throw new Error(`Invalid image type from URL. Allowed types: ${ALLOWED_IMAGE_TYPES.join(', ')}`);
+    throw new ImageRefusedError(`Invalid image type from URL. Allowed types: ${ALLOWED_IMAGE_TYPES.join(', ')}`);
   }
 
   const buffer = response.body;

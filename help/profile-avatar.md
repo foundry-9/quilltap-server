@@ -26,9 +26,11 @@ Open the **Select Avatar** window and click **Clear Avatar** at the bottom left.
 
 If the picture you want is not there, click **Import Image** at the top of the window. The **Import Image** dialog has three tabs:
 
-- **Upload File**: choose an image file from your computer. Any image type your browser calls an image is accepted. Click **Upload**.
-- **Import from URL**: paste the web address of an image, then click **Import**.
+- **Upload File**: choose an image file from your computer. JPEG, PNG, GIF, WebP, AVIF and SVG files up to 10 MB are accepted. Click **Upload**.
+- **Import from URL**: paste the web address of an image, then click **Import**. The address must lead to the picture itself, not to a web page that shows it. The same file types and size limit apply.
 - **Generate with AI**: have an image provider draw a picture from a description. This calls your image provider and may cost money. You need an image generation profile first (see [Image Generation Profiles](image-generation-profiles.md)). The **Image Profile** list shows your image generation profiles, each with its model, and starts on your default one, marked **[Default]**. Your connection profiles (the ones used for chatting) are not listed, because their models write text and cannot draw. If you have no image generation profile, the tab says so and points you to the **Providers** card in Settings, where you can create one. Avatars are always generated in portrait orientation, whatever shape the provider calls portrait, so the size choice is replaced with a note saying so. The tab may also offer **Quality** and **Style**; these appear only when the provider's plugin lists them for the profile's model, and **Default** (or **(model default)**) leaves the image profile's own setting in place.
+
+If Quilltap cannot use an uploaded or imported picture, the dialog stays open and tells you why: for example, the file is not an accepted type, it is too large, or the web address did not answer.
 
 When the image has been added, Quilltap files it in My Photos and shows it in the window. Click it to make it your avatar.
 
