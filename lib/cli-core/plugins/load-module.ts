@@ -13,8 +13,9 @@
  * @module cli-core/plugins/load-module
  */
 
+import { realpathSync } from 'node:fs';
 import NodeModuleObject from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 
 import { nodeRequire } from '../../utils/node-require';
 
@@ -33,6 +34,8 @@ interface NodeModuleParent {
 interface NodeModuleInternal {
   _resolveFilename: (request: string, parent: NodeModuleParent | null, isMain: boolean, options?: object) => string;
   _nodeModulePaths: (from: string) => string[];
+  /** The file each request was found at, trusted by Node without another look at the disk. */
+  _pathCache?: Record<string, string>;
 }
 
 const nativeRequire: NodeRequire = nodeRequire;
@@ -120,9 +123,20 @@ const ESM_CONDITIONS: ReadonlySet<string> = new Set(['node', 'import']);
 export interface LoadModuleOptions {
   /**
    * Drop the main file from Node's require cache first, so the file on disk
-   * is read afresh (an upgrade, a rebuilt development plugin).
+   * is read afresh (an upgrade, a rebuilt development plugin). With
+   * {@link pluginDir}, drop the plugin's other files too.
    */
   fresh: boolean;
+  /**
+   * The plugin's folder. With `fresh`, every module cached from inside it is
+   * dropped, not only the main file, so the files the main file requires are
+   * read afresh as well. Modules lent to the plugin stay, and so do native
+   * addons (`.node`), which cannot always be loaded twice. Leave it out to
+   * load one more file of a plugin that is already running: dropping the
+   * folder then would give that file its own copies of the inner modules the
+   * running plugin holds.
+   */
+  pluginDir?: string;
   /**
    * The app root: its `node_modules` holds the lent packages and its
    * `plugins/dist/_sdk/` the lent SDK. Default: `process.cwd()`.
@@ -174,6 +188,56 @@ function clearRequireCache(modulePath: string): void {
   } catch {
     // Not loaded yet, or not resolvable: the require below reports it.
   }
+}
+
+/** The lent packages' names, without subpaths (`@quilltap/plugin-sdk`, `zod`). */
+const LENT_PACKAGES: ReadonlySet<string> = new Set(
+  HOST_LENT_MODULES.map((request) => request.split('/').slice(0, request.startsWith('@') ? 2 : 1).join('/')),
+);
+
+/** The real path, or the path itself when it does not exist (a file an upgrade removed). */
+function realPathOf(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+/**
+ * Drop every module cached from inside a plugin's folder, except what was
+ * lent to it and native addons. Returns how many were dropped.
+ *
+ * Node caches a file under its real path, and a linked plugin's folder is a
+ * symlink, so both forms of the folder are matched. A module reached through
+ * a link that leads out of the folder is not the plugin's own and stays.
+ */
+function clearPluginFolder(pluginDir: string): number {
+  const linkPrefix = resolve(pluginDir) + sep;
+  const realPrefix = realPathOf(resolve(pluginDir)) + sep;
+  const lentPrefixes = [...LENT_PACKAGES].map((name) => join(realPrefix, 'node_modules', name) + sep);
+  const isInside = (file: string): boolean => {
+    if (!file.startsWith(linkPrefix) && !file.startsWith(realPrefix)) return false;
+    const real = realPathOf(file);
+    // A file that is gone keeps the path it was cached under, link and all.
+    return real.startsWith(realPrefix) || real === file;
+  };
+
+  // Where Node found each request, or an inner module that moved
+  // (`lib/a.js` to `lib/a/index.js`) would be looked for at its old place.
+  const pathCache = NodeModule._pathCache ?? {};
+  for (const [request, file] of Object.entries(pathCache)) {
+    if (isInside(file)) delete pathCache[request];
+  }
+
+  let dropped = 0;
+  for (const file of Object.keys(nativeRequire.cache)) {
+    if (file.endsWith('.node') || !isInside(file)) continue;
+    if (lentPrefixes.some((prefix) => realPathOf(file).startsWith(prefix))) continue;
+    delete nativeRequire.cache[file];
+    dropped += 1;
+  }
+  return dropped;
 }
 
 type ResolveFilename = NodeModuleInternal['_resolveFilename'];
@@ -328,7 +392,13 @@ export function loadPluginModuleFile(modulePath: string, options: LoadModuleOpti
     return resolved;
   };
 
-  if (options.fresh) clearRequireCache(modulePath);
+  if (options.fresh) {
+    if (options.pluginDir !== undefined) {
+      const dropped = clearPluginFolder(options.pluginDir);
+      options.log?.('Dropped the cached modules of the plugin folder', { pluginDir: options.pluginDir, dropped });
+    }
+    clearRequireCache(modulePath);
+  }
 
   try {
     return nativeRequire(modulePath);
