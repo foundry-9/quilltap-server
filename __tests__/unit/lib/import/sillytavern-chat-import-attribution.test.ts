@@ -3,7 +3,7 @@
  * character who spoke it, and a message's reasoning and model come across.
  */
 
-import { importMultiCharacterChat, stMessageExtras } from '@/lib/import/sillytavern-import-service'
+import { importLegacyChat, importMultiCharacterChat, stMessageExtras } from '@/lib/import/sillytavern-import-service'
 import { exportSTChat } from '@/lib/sillytavern/chat'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 
@@ -161,6 +161,62 @@ describe('importMultiCharacterChat control of new characters (#915)', () => {
 
     const existing = await run([{ speakerName: 'Wren', isUser: true, mappingType: 'existing_persona', entityId: 'char-player' }, ada])
     expect(existing.seat('char-player')).toMatchObject({ controlledBy: 'user', connectionProfileId: null })
+  })
+})
+
+describe("each swipe keeps its own reasoning and model (#1028)", () => {
+  const chatData = {
+    messages: [
+      {
+        name: 'Ada', is_user: false, is_name: true, send_date: 1000, mes: 'One.',
+        swipes: ['One.', 'Two.', 'Three.'],
+        swipe_id: 0,
+        extra: { reasoning: 'For one.', model: 'model-one', api: 'api-one' },
+        swipe_info: [
+          { send_date: 1000, gen_started: 1000, gen_finished: 1000 },
+          { send_date: 2000, gen_started: 2000, gen_finished: 2000, extra: { reasoning: 'For two.', model: 'model-two' } },
+          { send_date: 3000, gen_started: 3000, gen_finished: 3000, extra: {} },
+        ],
+      },
+    ],
+  }
+
+  it.each([
+    ['single-character', (repos: RepositoryContainer) =>
+      importLegacyChat({ chatData, characterId: 'char-ada', connectionProfileId: 'profile-1' }, repos)],
+    ['wizard', (repos: RepositoryContainer) =>
+      importMultiCharacterChat(
+        'user-1',
+        {
+          chatData,
+          mappings: [{ speakerName: 'Ada', isUser: false, mappingType: 'existing_character', entityId: 'char-ada', controlledBy: 'llm' }],
+          defaultConnectionProfileId: 'profile-1',
+        },
+        repos,
+      )],
+  ])('through the %s import, and back out', async (_label, runImport) => {
+    const { repos, added } = fakeRepos()
+    await runImport(repos)
+
+    expect(added.map((m) => [m.content, m.reasoningContent, m.modelName, Date.parse(m.createdAt)])).toEqual([
+      ['One.', 'For one.', 'model-one', 1000],
+      ['Two.', 'For two.', 'model-two', 2000],
+      ['Three.', undefined, undefined, 3000],
+    ])
+
+    const [line] = exportSTChat(
+      { createdAt: new Date(0), sillyTavernMetadata: {} },
+      added.map((m) => ({ ...m, createdAt: new Date(m.createdAt) })),
+      'Ada',
+    ).messages
+    const lineExtra = { reasoning: 'For one.', model: 'model-one', api: 'api-one' }
+    expect(line).toMatchObject({ mes: 'One.', swipes: ['Two.', 'Three.', 'One.'], swipe_id: 2 })
+    expect(line.extra).toEqual(lineExtra)
+    expect(line.swipe_info!.map((i) => [i.send_date, i.extra])).toEqual([
+      [2000, { reasoning: 'For two.', model: 'model-two' }],
+      [3000, {}],
+      [1000, lineExtra],
+    ])
   })
 })
 

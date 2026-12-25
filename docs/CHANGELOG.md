@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Importing a SillyTavern chat with swipes now gives each swipe its own reasoning, model and time instead of the chosen swipe's, and exporting it again keeps them apart
 - A compact backup no longer reads the search data it leaves out, so damage to that data no longer marks the backup incomplete, makes a Replace Existing Data restore ask to accept a loss, or stops the backup from being made
 - Re-attributing a message through the API to the participant it already belongs to is now refused with a 400. Before, it deleted the message's memories, cleared a running summary that covered it and queued a render, although nothing had changed.
 - After a database-backed store is deconverted to a folder, a picture edited or replaced there no longer keeps showing its old thumbnail or full-size image. Entries that are already out of date are corrected by the next scan.
