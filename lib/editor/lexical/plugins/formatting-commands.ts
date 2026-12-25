@@ -20,27 +20,36 @@ import {
   INDENT_CONTENT_COMMAND,
   OUTDENT_CONTENT_COMMAND,
   KEY_TAB_COMMAND,
+  $getRoot,
   $getSelection,
   $getPreviousSelection,
   $setSelection,
   $isRangeSelection,
   $isElementNode,
+  $isLineBreakNode,
+  $isRootNode,
+  $isTextNode,
   $createTextNode,
   $createParagraphNode,
   $findMatchingParent,
   createCommand,
+  type ElementNode,
   type LexicalCommand,
-  type TextNode,
   type LexicalEditor,
+  type LexicalNode,
+  type PointType,
+  type RangeSelection,
+  type TextNode,
 } from 'lexical'
 import { $setBlocksType } from '@lexical/selection'
 import { $createHeadingNode, $createQuoteNode, type HeadingTagType } from '@lexical/rich-text'
-import { $insertList, $isListItemNode } from '@lexical/list'
+import { $insertList, $isListItemNode, $isListNode } from '@lexical/list'
 import { $createCodeNode, $isCodeNode } from '@lexical/code'
+import { $isTableCellNode, $isTableNode } from '@lexical/table'
 import type { TemplateDelimiter } from '@/lib/schemas/template.types'
 // From its own file, not through `annotations`: that one pulls the template schemas, and the Angular build with them.
 import { delimiterToPrefixSuffix } from '@/lib/chat/delimiter-affixes'
-import { toggleWrap, toggleLinePrefix, insertTagPrefix } from '@/lib/chat/text-transforms'
+import { toggleWrap } from '@/lib/chat/text-transforms'
 
 /**
  * Command to set the current block to a heading.
@@ -71,13 +80,19 @@ export const INSERT_BLOCKQUOTE_COMMAND: LexicalCommand<void> =
  * Command to apply a roleplay delimiter to the current selection. Payload is the
  * full {@link TemplateDelimiter}; the handler dispatches by `kind`:
  *  - `wrap` → toggle `open`…`close` around the selection (insert + cursor when empty).
- *  - `linePrefix` → toggle a line-start marker on the current block.
- *  - `tagPrefix` → insert `open`+`close` at the block start, cursor between.
- * For both prefix kinds the block is the caret's list item when it is in a list.
+ *  - `linePrefix` → toggle a line-start marker on every line the selection
+ *    touches: taken off when all of them have it, else added to all.
+ *  - `tagPrefix` → insert `open`+`close` at the start of the line the selection
+ *    begins in, cursor between.
+ * For both prefix kinds a line is a list item inside a list and the top-level
+ * block elsewhere, or a part of either between soft breaks (Shift+Enter). The
+ * rest of the line stays as it was: its formatting, links and sub-list. Code
+ * blocks are left alone, and so are tables, where a marker styles nothing; only
+ * a selection that stays inside one cell marks that cell's text.
  *
  * Delimiters are inserted as literal text (not Lexical formatting) so they
- * survive the markdown roundtrip as plain markers — the same string transforms
- * back the source-textarea path, so the two stay consistent.
+ * survive the markdown roundtrip as plain markers. The source-textarea path
+ * applies the same rules to a string (`lib/chat/text-transforms`).
  */
 export const APPLY_DELIMITER_COMMAND: LexicalCommand<TemplateDelimiter> =
   createCommand('APPLY_DELIMITER_COMMAND')
@@ -133,6 +148,165 @@ function $restoreSelection(): void {
   if ($getSelection() !== null) return
   const previous = $getPreviousSelection()
   if (previous !== null) $setSelection(previous.clone())
+}
+
+/** The nodes at the bottom of `node`'s tree, in document order; an empty element counts. */
+function $leavesOf(node: LexicalNode): LexicalNode[] {
+  if (!$isElementNode(node) || node.isEmpty()) return [node]
+  return node.getChildren().flatMap($leavesOf)
+}
+
+/**
+ * The leaf a selection point stands at. A point may name an element (even the
+ * document) and a child offset; `closing` says it ends a range, so it stands
+ * after the child before that offset rather than in front of the next one.
+ */
+function $leafAt(point: PointType, closing: boolean): LexicalNode {
+  const node = point.getNode()
+  if (!$isElementNode(node) || node.isEmpty()) return node
+  const leaves = (index: number) => $leavesOf(node.getChildAtIndex(index) ?? node)
+  if (closing && point.offset > 0) return leaves(point.offset - 1).at(-1) ?? node
+  const size = node.getChildrenSize()
+  return (point.offset < size ? leaves(point.offset)[0] : leaves(size - 1).at(-1)) ?? node
+}
+
+/** One line of a block: the whole block, or a part of it between soft breaks. */
+interface BlockLine {
+  block: ElementNode
+  /** Where the line starts among the block's children. */
+  index: number
+  /** The line's own nodes; none when the line is empty. */
+  nodes: LexicalNode[]
+  /** The child a marker goes in front of, or null at the end of the block. */
+  before: LexicalNode | null
+}
+
+function $linesOf(block: ElementNode): BlockLine[] {
+  const children = block.getChildren()
+  const lineFrom = (index: number): BlockLine => ({ block, index, nodes: [], before: children[index] ?? null })
+  const lines = [lineFrom(0)]
+  for (const [index, child] of children.entries()) {
+    // A sub-list's items are blocks of their own.
+    if ($isListNode(child)) break
+    if ($isLineBreakNode(child)) lines.push(lineFrom(index + 1))
+    else lines[lines.length - 1].nodes.push(child)
+  }
+  return lines
+}
+
+/** The selection in document order: its end points, and the leaves they stand at. */
+interface SelectedRange {
+  first: PointType
+  last: PointType
+  from: LexicalNode
+  to: LexicalNode
+}
+
+function $selectedRange(selection: RangeSelection): SelectedRange {
+  const [first, last] = selection.isBackward()
+    ? [selection.focus, selection.anchor]
+    : [selection.anchor, selection.focus]
+  const from = $leafAt(first, false)
+  return { first, last, from, to: selection.isCollapsed() ? from : $leafAt(last, true) }
+}
+
+/** The block whose lines a prefix may mark for `leaf`: its list item, else its top-level block. */
+function $prefixBlockOf(leaf: LexicalNode, { from, to }: SelectedRange): ElementNode | null {
+  if ($findMatchingParent(leaf, $isCodeNode)) return null
+  if ($findMatchingParent(leaf, $isTableNode)) {
+    const cell = $findMatchingParent(leaf, $isTableCellNode)
+    if (!cell?.isParentOf(from) || !cell.isParentOf(to)) return null
+  }
+  // Inside a cell, the top-level element is the cell's own paragraph.
+  const block = $findMatchingParent(leaf, $isListItemNode) ?? leaf.getTopLevelElement()
+  return $isElementNode(block) && !$isListNode(block) ? block : null
+}
+
+/** Which of a block's `lines` a selection point is on, or -1 when it is outside the block. */
+function $lineIndexAt(lines: BlockLine[], point: PointType): number {
+  const { block } = lines[0]
+  const node = point.getNode()
+  const child = block.is(node)
+    ? point.offset
+    : block.getChildren().findIndex((candidate) => candidate.is(node) || ($isElementNode(candidate) && candidate.isParentOf(node)))
+  return lines.filter((line) => line.index <= child).length - 1
+}
+
+/** Every line the selection touches that a prefix may mark, in document order. */
+function $selectedPrefixLines(range: SelectedRange): BlockLine[] {
+  const leaves = $leavesOf($getRoot())
+  const start = leaves.findIndex((leaf) => leaf.is(range.from))
+  const end = leaves.findIndex((leaf) => leaf.is(range.to))
+  const blocks = new Map<string, ElementNode>()
+  for (const leaf of leaves.slice(start, end + 1)) {
+    const block = $prefixBlockOf(leaf, range)
+    if (block) blocks.set(block.getKey(), block)
+  }
+  return [...blocks.values()].flatMap((block) => {
+    const lines = $linesOf(block)
+    const firstLine = $lineIndexAt(lines, range.first)
+    const lastLine = $lineIndexAt(lines, range.last)
+    return lines.slice(Math.max(firstLine, 0), lastLine === -1 ? lines.length : lastLine + 1)
+  })
+}
+
+/** The run of text a line opens with, inside a link or not, up to its first chip or other non-text node. */
+function $openingText(line: BlockLine): TextNode[] {
+  const leaves = line.nodes.flatMap($leavesOf)
+  const stop = leaves.findIndex((leaf) => !$isTextNode(leaf))
+  return (stop === -1 ? leaves : leaves.slice(0, stop)).filter($isTextNode)
+}
+
+/**
+ * Put `text` at the start of a line as a plain text node of its own, so it never
+ * takes on the formatting or the link the line opens with.
+ */
+function $insertAtLineStart(line: BlockLine, text: string): TextNode {
+  const node = $createTextNode(text)
+  if (line.before) line.before.insertBefore(node)
+  else line.block.append(node)
+  return node
+}
+
+/** Take `count` characters off the start of a line, across as many text nodes as hold them. */
+function $removeFromLineStart(selection: RangeSelection, line: BlockLine, count: number): void {
+  let left = count
+  for (const node of $openingText(line)) {
+    if (left === 0) return
+    const size = node.getTextContentSize()
+    if (size <= left) {
+      // Takes a link with it when this was all the link held.
+      node.remove()
+      left -= size
+      continue
+    }
+    node.spliceText(0, left, '')
+    for (const point of [selection.anchor, selection.focus]) {
+      if (point.key === node.getKey()) point.set(point.key, Math.max(0, point.offset - left), 'text')
+    }
+    return
+  }
+}
+
+/** Toggle `marker` on every one of `lines`, by the source view's rule: off only when all have it. */
+function $toggleLinePrefix(selection: RangeSelection, lines: BlockLine[], marker: string): void {
+  const marked = lines.every((line) =>
+    $openingText(line).map((node) => node.getTextContent()).join('').startsWith(marker),
+  )
+  if (marked) {
+    for (const line of lines) $removeFromLineStart(selection, line, marker.length)
+    return
+  }
+
+  // A caret on an empty line has no text to stay with, so it is put after the marker.
+  const { anchor } = selection
+  const caretLine = selection.isCollapsed() && anchor.type === 'element'
+    ? lines.find((line) => line.nodes.length === 0 && line.block.is(anchor.getNode()) && line.index === anchor.offset)
+    : undefined
+  for (const line of lines) {
+    const node = $insertAtLineStart(line, marker)
+    if (line === caretLine) node.selectEnd()
+  }
 }
 
 /** Register every formatting command on `editor`; returns the unregister. */
@@ -217,25 +391,32 @@ export function registerFormattingCommands(editor: LexicalEditor): () => void {
         return true
       }
 
-      // linePrefix / tagPrefix style the WHOLE line, so they operate on the
-      // current block's text. In a list the line is the caret's own item (the
-      // top-level element there is the whole list); elsewhere it is the
-      // top-level block. We replace the block's inline content with the
-      // transformed plain text (preserving the block type), then place the
-      // cursor. Skip code blocks.
-      const anchorNode = selection.anchor.getNode()
-      const block = $findMatchingParent(anchorNode, $isListItemNode) ?? anchorNode.getTopLevelElement()
-      if (!block || !$isElementNode(block) || $isCodeNode(block)) return false
+      // linePrefix / tagPrefix style the WHOLE line. Only the start of a line is
+      // edited, so the rest of the block keeps its formatting and links.
+      const root = $getRoot()
+      if (root.isEmpty() && $isRootNode(selection.anchor.getNode())) {
+        // The composer clears to a document with no block at all.
+        const paragraph = $createParagraphNode()
+        root.append(paragraph)
+        paragraph.select()
+      }
+      const current = $getSelection()
+      if (!$isRangeSelection(current)) return false
 
-      const blockText = block.getTextContent()
-      const result = delimiter.kind === 'linePrefix'
-        ? toggleLinePrefix({ value: blockText, start: 0, end: blockText.length }, delimiter.marker)
-        : insertTagPrefix({ value: blockText, start: 0, end: 0 }, delimiter.open, delimiter.close)
+      const range = $selectedRange(current)
+      if (delimiter.kind === 'linePrefix') {
+        const lines = $selectedPrefixLines(range)
+        if (lines.length === 0) return false
+        $toggleLinePrefix(current, lines, delimiter.marker)
+        return true
+      }
 
-      block.getChildren().forEach((child) => child.remove())
-      const textNode = $createTextNode(result.value)
-      block.append(textNode)
-      textNode.select(result.cursor, result.cursor)
+      const block = $prefixBlockOf(range.from, range)
+      if (!block) return false
+      const lines = $linesOf(block)
+      const line = lines[Math.max($lineIndexAt(lines, range.first), 0)]
+      const tag = $insertAtLineStart(line, delimiter.open + delimiter.close)
+      tag.select(delimiter.open.length, delimiter.open.length)
       return true
     },
     COMMAND_PRIORITY_NORMAL,

@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- A roleplay template's line prefix and tag prefix buttons keep bold, links and other formatting in the rich editor, and a line prefix marks every selected line instead of only the first, skipping code blocks and tables. Lines made with Shift+Enter are now treated as separate lines, as in the source view.
 - Editing a hard-linked file in another program now updates the search index for all of its names, in every store they are in. Making a new link to a file that was edited outside Quilltap also updates the names it already had.
 - The Atelier no longer reports your own save as a change made elsewhere, or drops later edits, when the save was written but its answer was lost.
 - An imported theme or color mode now appears as soon as the import ends, without reloading the page.

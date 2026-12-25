@@ -22,13 +22,13 @@ import {
   toolbarDelimiters,
 } from '@/lib/editor/formatting-toolbar'
 import { APPLY_DELIMITER_COMMAND, registerFormattingCommands } from '@/lib/editor/lexical/plugins/formatting-commands'
-import { setEditorMarkdown } from '@/lib/editor/lexical/plugins/markdown-bridge'
+import { getEditorMarkdown, setEditorMarkdown } from '@/lib/editor/lexical/plugins/markdown-bridge'
 import { DOC_REFERENCE_DATA_TRANSFORMER } from '@/lib/editor/lexical/doc-reference'
 import { composerTransformers } from '@/lib/editor/lexical/markdown-bridge'
 import type { TemplateDelimiter } from '@/lib/schemas/template.types'
 
 import { $isListItemNode, $isListNode, type ListItemNode } from '@lexical/list'
-import { $getRoot, $isTextNode, $setSelection, type ElementNode, type LexicalNode } from 'lexical'
+import { $createLineBreakNode, $createParagraphNode, $createRangeSelection, $createTextNode, $getRoot, $getSelection, $isTextNode, $setSelection, type ElementNode, type LexicalNode } from 'lexical'
 
 import { mountPluginEditor, seedParagraph, seedCodeBlock, readCaretOffset, flush, type PluginHarness } from '../../../helpers/lexical-plugin-harness'
 
@@ -322,6 +322,259 @@ describe('rich editor buttons', () => {
       seedCodeBlock(harness.editor, 'x = 1')
       press(note)
       expect(blocks()).toEqual(['code x = 1'])
+    })
+
+    const transformers = composerTransformers(DOC_REFERENCE_DATA_TRANSFORMER)
+    const seed = (markdown: string) => {
+      setEditorMarkdown(harness.editor, markdown, transformers)
+      flush(harness.editor)
+    }
+    const saved = () => getEditorMarkdown(harness.editor, transformers)
+    const $texts = (node: ElementNode = $getRoot()): LexicalNode[] => node.getAllTextNodes()
+    /** Select from the middle of the text node holding `from` to the middle of the one holding `to`. */
+    const selectText = (from: string, to: string) =>
+      harness.editor.update(
+        () => {
+          const at = (words: string) => {
+            const node = $texts().find((text) => text.getTextContent().includes(words))
+            if (!node) throw new Error(`no text holds ${words}`)
+            return [node.getKey(), node.getTextContent().indexOf(words) + 1, 'text'] as const
+          }
+          const selection = $createRangeSelection()
+          selection.anchor.set(...at(from))
+          selection.focus.set(...at(to))
+          $setSelection(selection)
+        },
+        { discrete: true },
+      )
+    const selectRoot = (from: number, to: number) =>
+      harness.editor.update(() => { $getRoot().select(from, to) }, { discrete: true })
+    const selectedText = () => harness.editor.getEditorState().read(() => $getSelection()?.getTextContent())
+
+    const lineOf = 'one **two** see [the map](https://example.com) now'
+    it.each([
+      ['a paragraph', lineOf, 'one', (prefix: string) => `${prefix}${lineOf}`],
+      ['a list item', `- ${lineOf}\n- last`, 'now', (prefix: string) => `- ${prefix}${lineOf}\n- last`],
+      ['a block opening with bold', '**two** three', 'two', (prefix: string) => `${prefix}**two** three`],
+      ['a block opening with a link', '[the map](https://example.com) now', 'map', (prefix: string) => `${prefix}[the map](https://example.com) now`],
+      ['a block that is only a link', '- [the map](https://example.com)', 'map', (prefix: string) => `- ${prefix}[the map](https://example.com)`],
+    ])('keeps the formatting and links of %s', (_where, markdown, caret, expected) => {
+      seed(markdown)
+      selectText(caret, caret)
+      press(note)
+      expect(saved()).toBe(expected('// '))
+      press(note)
+      expect(saved()).toBe(markdown)
+
+      seed(markdown)
+      selectText(caret, caret)
+      press(who)
+      expect(saved().replaceAll('\\', '')).toBe(expected('[]'))
+      expect(readCaretOffset(harness.editor)).toBe(1)
+    })
+
+    // A blank line is an empty paragraph here, and is marked as the source view marks it.
+    it.each([
+      ['paragraphs', 'one\n\ntwo\n\nthree', '// one\n// \n// two\n// \n// three'],
+      ['list items', '- one\n- two\n- three', '- // one\n- // two\n- // three'],
+      ['blocks, some marked already', '// one\n\ntwo\n\n// three', '// // one\n// \n// two\n// \n// // three'],
+      ['blocks of different kinds', '# one\n\n- two\n\n> three', '# // one\n// \n- // two\n// \n> // three'],
+    ])('a line prefix marks every one of the selected %s, then unmarks them', (_what, before, after) => {
+      for (const [from, to] of [['one', 'three'], ['three', 'one']]) {
+        seed(before)
+        selectText(from, to)
+        const words = selectedText()
+        press(note)
+        expect(saved()).toBe(after)
+        if (before.startsWith('one')) expect(after).toBe(delimitSource(state(before, 0, before.length), note).value)
+        press(note)
+        expect(saved()).toBe(before)
+        expect(selectedText()).toBe(words)
+      }
+    })
+
+    it('leaves the blocks outside the selection alone', () => {
+      seed('one\n\ntwo\n\nthree\n\nfour')
+      selectText('two', 'three')
+      press(note)
+      expect(saved()).toBe('one\n\n// two\n// \n// three\n\nfour')
+    })
+
+    it('a tag prefix opens only the block a selection begins in, whichever way it was made', () => {
+      for (const [from, to] of [['one', 'two'], ['two', 'one']]) {
+        seed('- one\n- two')
+        selectText(from, to)
+        press(who)
+        expect(items()).toEqual(['0 []one', '0 two'])
+        expect(readCaretOffset(harness.editor)).toBe(1)
+      }
+    })
+
+    it('marks the blocks a selection on the document itself covers', () => {
+      const text = 'one\n\ntwo\n\nthree'
+      seed(text)
+      selectRoot(0, 5)
+      press(note)
+      expect(saved()).toBe('// one\n// \n// two\n// \n// three')
+      press(note)
+      expect(saved()).toBe(text)
+
+      selectRoot(0, 3)
+      press(note)
+      expect(saved()).toBe('// one\n// \n// two\n\nthree')
+
+      for (const [offset, marked] of [[2, 'one\n\n// two\n\nthree'], [5, 'one\n\ntwo\n\n// three']] as const) {
+        seed(text)
+        selectRoot(offset, offset)
+        press(note)
+        expect(saved()).toBe(marked)
+      }
+
+      seed(text)
+      selectRoot(2, 5)
+      press(who)
+      expect(blocks()).toEqual(['paragraph one', 'paragraph ', 'paragraph []two', 'paragraph ', 'paragraph three'])
+    })
+
+    it.each([[note, '// ', 3], [who, '[]', 1]] as const)('starts a line in an empty document', (delimiter, text, caret) => {
+      harness.editor.update(() => { $getRoot().clear().select() }, { discrete: true })
+      press(delimiter)
+      expect(blocks()).toEqual([`paragraph ${text}`])
+      expect(readCaretOffset(harness.editor)).toBe(caret)
+    })
+
+    it('puts the caret after the marker in an empty item', () => {
+      seedList('- one\n- two', 1)
+      harness.editor.update(() => { $items()[1].clear().select() }, { discrete: true })
+      press(note)
+      expect(items()).toEqual(['0 one', '0 // '])
+      expect(readCaretOffset(harness.editor)).toBe(3)
+      press(note)
+      expect(items()).toEqual(['0 one', '0 '])
+    })
+
+    it('passes over a code block among the selected ones', () => {
+      const text = 'one\n\n```\nx = 1\n```\n\nthree'
+      seed(text)
+      selectText('one', 'three')
+      press(note)
+      expect(saved()).toBe('// one\n// \n```\nx = 1\n```\n// \n// three')
+      press(note)
+      expect(saved()).toBe(text)
+    })
+
+    it('marks selected nested items without their parent', () => {
+      seed('- one\n    - inner\n    - other\n- two')
+      selectText('inner', 'other')
+      press(note)
+      expect(items()).toEqual(['0 one', '1 // inner', '1 // other', '0 two'])
+    })
+
+    describe('in a paragraph with soft breaks', () => {
+      /** One paragraph: `one`, a bold `two`, `three` and an empty last line. */
+      const seedSoft = () =>
+        harness.editor.update(
+          () => {
+            const paragraph = $createParagraphNode()
+            paragraph.append(
+              $createTextNode('one'), $createLineBreakNode(),
+              $createTextNode('two').toggleFormat('bold'), $createLineBreakNode(),
+              $createTextNode('three'), $createLineBreakNode(),
+            )
+            $getRoot().clear().append(paragraph)
+          },
+          { discrete: true },
+        )
+      const selectSoft = (from: number, to: number) =>
+        harness.editor.update(() => { ($getRoot().getFirstChildOrThrow() as ElementNode).select(from, to) }, { discrete: true })
+
+      it.each([
+        ['one', 'one', '// one\ntwo\nthree\n'],
+        ['two', 'two', 'one\n// two\nthree\n'],
+        ['two', 'three', 'one\n// two\n// three\n'],
+        ['three', 'one', '// one\n// two\n// three\n'],
+      ])('a line prefix marks only the lines from %s to %s, and gives them back', (from, to, after) => {
+        seedSoft()
+        selectText(from, to)
+        press(note)
+        expect(blocks()).toEqual([`paragraph ${after}`])
+        press(note)
+        expect(blocks()).toEqual(['paragraph one\ntwo\nthree\n'])
+        expect(formats()).toEqual([[], ['bold'], []])
+      })
+
+      it('marks every line when the selection covers the paragraph from outside', () => {
+        seedSoft()
+        selectRoot(0, 1)
+        press(note)
+        expect(blocks()).toEqual(['paragraph // one\n// two\n// three\n// '])
+      })
+
+      it('marks the empty last line, with the caret after the marker', () => {
+        seedSoft()
+        selectSoft(6, 6)
+        press(note)
+        expect(blocks()).toEqual(['paragraph one\ntwo\nthree\n// '])
+        expect(readCaretOffset(harness.editor)).toBe(3)
+      })
+
+      it.each([
+        ['two', 'two', 'one\n[]two\nthree\n'],
+        ['three', 'three', 'one\ntwo\n[]three\n'],
+        ['three', 'two', 'one\n[]two\nthree\n'],
+      ])('a tag prefix opens the line a selection from %s to %s begins in', (from, to, after) => {
+        seedSoft()
+        selectText(from, to)
+        press(who)
+        expect(blocks()).toEqual([`paragraph ${after}`])
+        expect(readCaretOffset(harness.editor)).toBe(1)
+      })
+    })
+
+    describe('around a table', () => {
+      const table = '| x   | y   |\n| --- | --- |\n| 1   | 2   |'
+      const text = `one\n\n${table}\n\nthree`
+
+      it('passes over a table among the selected blocks', () => {
+        for (const select of [() => selectRoot(0, 5), () => selectText('one', 'three')]) {
+          seed(text)
+          expect(blocks()).toHaveLength(5)
+          select()
+          press(note)
+          expect(saved()).toBe(`// one\n// \n${table}\n// \n// three`)
+          press(note)
+          expect(saved()).toBe(text)
+        }
+      })
+
+      it('leaves a table alone when nothing else is selected', () => {
+        for (const delimiter of [note, who]) {
+          seed(text)
+          selectRoot(2, 3)
+          press(delimiter)
+          expect(saved()).toBe(text)
+        }
+      })
+
+      it('marks the text of a cell the selection stays inside', () => {
+        seed(text)
+        selectText('x', 'x')
+        press(note)
+        expect(saved()).toContain('| // x | y   |')
+        press(note)
+        expect(saved()).toBe(text)
+      })
+    })
+
+    it('takes off a marker that has been made bold with its line', () => {
+      seed('**// two** three')
+      selectText('three', 'three')
+      press(note)
+      expect(saved()).toBe('**two** three')
+      seed('**//** three')
+      selectText('three', 'three')
+      press(note)
+      expect(saved()).toBe('three')
     })
   })
 
