@@ -60,7 +60,7 @@ const ACCEPTED_FILES =
           <qt-icon name="alert-triangle" class="w-5 h-5 flex-shrink-0" />
           <div class="flex-1">
             <p class="font-medium text-sm">No characters in this chat</p>
-            <p class="text-xs opacity-80 mt-0.5">Add a character to continue the conversation.</p>
+            <p class="text-xs mt-0.5">Add a character to continue the conversation.</p>
           </div>
         </div>
       }

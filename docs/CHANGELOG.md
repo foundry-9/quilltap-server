@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Text that is not disabled is no longer dimmed below 4.5:1 contrast in warning boxes, archived memory cards, rejected Character Optimizer suggestions, the wardrobe import review, the outcome states in Pascal's Workbench, and the image generator's Quick Insert buttons
 - In an autonomous room, a second custom tool run in one turn no longer undoes the first one's change to a character's metadata or progressions, and it now sees that change.
 - When project, group or general state cannot be read, or its state.json is not valid JSON, a custom tool's state effect whose key might live there is now skipped with a warning instead of being saved to the chat.
 - The header of an open chat kept the old title after the chat was renamed automatically or in another window. It now changes without a new message.

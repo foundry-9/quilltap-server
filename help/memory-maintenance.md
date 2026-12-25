@@ -151,7 +151,7 @@ On an instance with a long history, rehearse first:
 Open **Characters** (Aurora, where characters are managed), pick the character, open the **History** tab and find the **Memories** card:
 
 - The **Search memories** box, a sort menu (**Created Date**, **Updated Date** or **Importance**) and a source menu (**All Sources**, **Auto-generated**, **Manual** or **Consolidated (digests)**) narrow and order the list.
-- The tier menu shows **All Memories**, **Active** or **Archived**. Archived memories are dimmed and labeled.
+- The tier menu shows **All Memories**, **Active** or **Archived**. Archived memories are labeled **Archived**.
 - An archived memory that something newer replaced shows **Superseded by a newer memory**. Click it to see the replacement. Usually it is the digest the memory was folded into, or, when two memories contradicted each other, the one with the newer version of the facts. It can also be a note that showed this one was out of date as soon as it was written (see "Out-of-date notes" below). If the old fact is stated again later, the archived memory returns to active use.
 - Digests carry a **Digest** badge and say how many notes they were made from. Choose **Consolidated (digests)** in the source menu to show only digests.
 - Keystones carry a **Keystone** badge. **Keystones only** narrows the list to them.

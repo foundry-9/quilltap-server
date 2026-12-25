@@ -115,22 +115,22 @@ const PROMPT_PLACEHOLDER =
           @if (userSeat()?.character; as mine) {
             <button
               type="button"
-              class="w-full px-3 py-2 text-left text-sm qt-bg-primary/10 hover:qt-bg-primary/20 qt-text-brand rounded border qt-border-primary/30 transition-colors"
+              class="w-full px-3 py-2 text-left text-sm qt-bg-primary/10 hover:qt-bg-primary/20 qt-text rounded border qt-border-primary/30 transition-colors"
               (click)="insertPlaceholder('me')"
             >
               <div class="font-medium">{{ mine.name }}</div>
-              <div class="text-xs opacity-75">{{ mePlaceholder }}</div>
+              <div class="text-xs">{{ mePlaceholder }}</div>
             </button>
           }
 
           @for (seat of cast(); track seat.id) {
             <button
               type="button"
-              class="w-full px-3 py-2 text-left text-sm qt-bg-accent hover:qt-bg-accent/80 qt-text-on-accent rounded border qt-border-accent transition-colors"
+              class="w-full px-3 py-2 text-left text-sm qt-bg-accent qt-text-on-accent rounded border qt-border-accent hover:qt-border-primary transition-colors"
               (click)="insertPlaceholder(seat.name)"
             >
               <div class="font-medium truncate">{{ seat.name }}</div>
-              <div class="text-xs opacity-75">{{ seat.placeholder }}</div>
+              <div class="text-xs">{{ seat.placeholder }}</div>
             </button>
           }
 

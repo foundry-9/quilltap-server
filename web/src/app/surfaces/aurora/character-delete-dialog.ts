@@ -59,7 +59,7 @@ import { Modal, ModalTitle } from '../../ui/modal';
                 <p class="text-sm mb-2">
                   <strong>{{ preview.exclusiveChats.length }}</strong> exclusive chat{{ preview.exclusiveChats.length !== 1 ? 's' : '' }} (only with this character):
                 </p>
-                <ul class="text-sm opacity-80 ml-4 list-disc max-h-32 overflow-y-auto">
+                <ul class="text-sm ml-4 list-disc max-h-32 overflow-y-auto">
                   @for (chat of preview.exclusiveChats; track chat.id) {
                     <li>{{ chat.title }} ({{ chat.messageCount }} message{{ chat.messageCount !== 1 ? 's' : '' }})</li>
                   }

@@ -4,14 +4,7 @@ import { audit, type KnownFinding } from '../support/axe';
 import { expect, test } from '../support/harness';
 import { archiveCharacter, cardOf, makeCharacter, makeChat, openShelf } from './arrange';
 
-const KNOWN: readonly KnownFinding[] = [
-  {
-    state: 'the delete dialog',
-    rule: 'color-contrast',
-    target: /^li$/,
-    reason: "The list of exclusive chats is the warning's own colour at 80% opacity, 3.56:1. L10's report.",
-  },
-];
+const KNOWN: readonly KnownFinding[] = [];
 
 test('the shelf and its dialogs', async ({ page, instance }) => {
   const id = await makeCharacter(instance, 'Lucasta Fen', { title: 'Boatwright', description: 'Builds small boats.' });
