@@ -102,6 +102,58 @@ describe('TestConfirmStep', () => {
     expect(words(element)).not.toContain('no connection profile');
   });
 
+  const LOST = 'its address is not kept';
+  const ON_FILE = 'its address is safely on file';
+  const ATTIC = 'http://attic.local:11434';
+  const GADGETRY_PROVED = { ...CHOSEN.apiKeys, GADGETRY: { label: '', key: '', validated: true } };
+  const attic = { id: 'e-1', name: 'Attic', provider: 'GADGETRY', apiKeyId: null, baseUrl: ATTIC, modelName: 'gadget-embed', dimensions: 768, isDefault: true };
+
+  it('does not say an address is lost that a saved profile holds (#1085)', () => {
+    const state = { ...CHOSEN, apiKeys: GADGETRY_PROVED, profileAddresses: { GADGETRY: [ATTIC] } };
+    const held = mountWizard(TestConfirmStep, { state });
+    expect(words(held.element)).toContain(`no connection profile: Gadgetry Local — ${ON_FILE}`);
+    expect(words(held.element)).not.toContain(LOST);
+    clearBody();
+
+    const moved = mountWizard(TestConfirmStep, { state: { ...state, baseUrls: { GADGETRY: 'http://cellar.local' } } });
+    expect(words(moved.element)).toContain(LOST);
+  });
+
+  it('knows after a save which address the embedding profile holds, though the choice is then cleared (#1085)', async () => {
+    const CELLAR = 'http://cellar.local';
+    const embeddingConfig = { provider: 'GADGETRY', model: 'gadget-embed', dimensions: 768 };
+    const saving = async (profiles: object[], baseUrl: string) => {
+      const wizard = mountWizard(TestConfirmStep, {
+        routes: {
+          ...EMPTY_CONFIG,
+          'GET /api/v1/embedding-profiles': { profiles },
+          'POST /api/v1/connection-profiles': { profile: { id: 'p-1' } },
+          'POST /api/v1/embedding-profiles': { id: 'e-2' },
+          'PUT /api/v1/embedding-profiles/e-1': {},
+        },
+        state: { ...CHOSEN, apiKeys: GADGETRY_PROVED, baseUrls: { GADGETRY: baseUrl }, embeddingConfig },
+      });
+      await wizard.press('Save & Complete');
+      await wizard.says('Configuration saved successfully.');
+      wizard.wizard.dispatch({ type: 'SET_EMBEDDING_CONFIG', config: null });
+      await settle(wizard.fixture);
+      return wizard;
+    };
+
+    // A profile made by the save.
+    const made = await saving([], ATTIC);
+    expect(words(made.element)).toContain(ON_FILE);
+    expect(words(made.element)).not.toContain(LOST);
+    clearBody();
+
+    // One the save moved: it holds the new address, and the old one no longer.
+    const moved = await saving([attic], CELLAR);
+    expect(words(moved.element)).toContain(ON_FILE);
+    moved.wizard.dispatch({ type: 'SET_BASE_URL', providerId: 'GADGETRY', url: ATTIC });
+    await settle(moved.fixture);
+    expect(words(moved.element)).toContain(LOST);
+  });
+
   it('makes one call for Auto', async () => {
     const { press, says, sent } = mountWizard(TestConfirmStep, {
       routes: { 'POST /api/v1/models?action=probe': { ok: true } },

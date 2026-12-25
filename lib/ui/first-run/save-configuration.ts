@@ -113,31 +113,77 @@ export function existingProfilesFrom(config: ExistingConfig): {
   }
 }
 
+/** The wizard's key and address for a part, less what its existing row is to keep. */
+function connectionFor(
+  input: StackSaveInput,
+  provider: string,
+  row: ExistingProfileRef | undefined,
+): ProfileConnection {
+  const own = row?.provider === provider ? row : undefined
+  // A row that lacks a key it needs is given one, whether or not it is new.
+  const keepsKey =
+    !!own &&
+    !!input.unchangedKeys?.has(provider) &&
+    (!!own.apiKeyId || input.requiresApiKey?.(provider) === false)
+  return {
+    apiKeyId: keepsKey ? undefined : input.apiKeyIds[provider],
+    baseUrl: own?.baseUrl && input.unchangedAddresses?.has(provider) ? undefined : input.baseUrls[provider],
+  }
+}
+
+/** The addresses each provider's embedding and image profiles hold, default or not. */
+export function profileAddressesFrom(
+  config: Pick<ExistingConfig, 'embeddingProfiles' | 'imageProfiles'>,
+): Record<string, string[]> {
+  return addressesByProvider([...config.embeddingProfiles, ...config.imageProfiles])
+}
+
+/**
+ * The same once `saveStackConfiguration` has written `input` over the profiles
+ * in `config`: a row given a new address no longer holds its old one (#1085).
+ */
+export function profileAddressesAfterSave(input: StackSaveInput, config: ExistingConfig): Record<string, string[]> {
+  const { embedding, image } = input.existingProfiles
+  const written = (
+    rows: ReadonlyArray<{ id: string; provider: string; baseUrl?: string | null }>,
+    chosen: EmbeddingConfig | ImageConfig | null,
+    row: ExistingProfileRef | undefined,
+  ) => {
+    if (!chosen) return rows
+    const { provider } = chosen
+    const { baseUrl } = connectionFor(input, provider, row)
+    if (!baseUrl) return rows
+    const replaced = row?.provider === provider ? row.id : undefined
+    return [...rows.filter((r) => r.id !== replaced), { provider, baseUrl }]
+  }
+  return addressesByProvider([
+    ...written(config.embeddingProfiles, input.embeddingConfig, embedding),
+    ...written(config.imageProfiles, input.imageConfig, image),
+  ])
+}
+
+function addressesByProvider(
+  rows: ReadonlyArray<{ provider: string; baseUrl?: string | null }>,
+): Record<string, string[]> {
+  const addresses: Record<string, string[]> = {}
+  for (const { provider, baseUrl } of rows) {
+    if (baseUrl && !addresses[provider]?.includes(baseUrl)) addresses[provider] = [...(addresses[provider] ?? []), baseUrl]
+  }
+  return addresses
+}
+
 /** Write the stack. Throws on the first write the server refuses. */
 export async function saveStackConfiguration(input: StackSaveInput): Promise<void> {
-  const { chatConfig, cheapConfig, embeddingConfig, imageConfig, apiKeyIds, baseUrls } = input
+  const { chatConfig, cheapConfig, embeddingConfig, imageConfig } = input
   const autoName = (d: DesiredProfile) => `${input.providerDisplayName(d.provider)} - ${d.model}`
   const cheapAutoName = (d: DesiredProfile) => `Cheap - ${autoName(d)}`
   const existing = input.existingProfiles ?? {}
   const taken = input.takenProfileNames ?? { connection: [], embedding: [], image: [] }
-  /** The wizard's key and address for a part, less what its existing row is to keep. */
-  const connectionFor = (provider: string, row: ExistingProfileRef | undefined): ProfileConnection => {
-    const own = row?.provider === provider ? row : undefined
-    // A row that lacks a key it needs is given one, whether or not it is new.
-    const keepsKey =
-      !!own &&
-      !!input.unchangedKeys?.has(provider) &&
-      (!!own.apiKeyId || input.requiresApiKey?.(provider) === false)
-    return {
-      apiKeyId: keepsKey ? undefined : apiKeyIds[provider],
-      baseUrl: own?.baseUrl && input.unchangedAddresses?.has(provider) ? undefined : baseUrls[provider],
-    }
-  }
   // Names created during this save are taken too, for the parts after them
   const takenConnection = [...taken.connection]
 
   // 1. Main (default) connection profile
-  const chatConnection = connectionFor(chatConfig.provider, existing.chat)
+  const chatConnection = connectionFor(input, chatConfig.provider, existing.chat)
   const chatPlan = planProfileWrite(existing.chat, chatConfig, autoName, takenConnection, chatConnection)
   const chatWrite = {
     provider: chatConfig.provider,
@@ -163,7 +209,7 @@ export async function saveStackConfiguration(input: StackSaveInput): Promise<voi
     const isChatsOwn = !!existing.cheap && existing.cheap.id === existing.chat?.id && chatPlan.kind !== 'create'
     const shares = isChatsOwn && cheapDesired.provider === chatConfig.provider && cheapDesired.model === chatConfig.model
     const cheapRow = isChatsOwn ? undefined : existing.cheap
-    const cheapConnection = connectionFor(cheapConfig.provider, cheapRow)
+    const cheapConnection = connectionFor(input, cheapConfig.provider, cheapRow)
     const cheapPlan: ProfileWritePlan =
       shares && existing.cheap
         ? { kind: 'keep', id: existing.cheap.id }
@@ -191,7 +237,7 @@ export async function saveStackConfiguration(input: StackSaveInput): Promise<voi
   } else if (embeddingConfig) {
     const emb = embeddingConfig
     const embDesired = { provider: emb.provider, model: emb.model }
-    const embConnection = connectionFor(emb.provider, existing.embedding)
+    const embConnection = connectionFor(input, emb.provider, existing.embedding)
     const embPlan = planProfileWrite(existing.embedding, embDesired, autoName, taken.embedding, embConnection)
     const embWrite = {
       provider: emb.provider,
@@ -213,7 +259,7 @@ export async function saveStackConfiguration(input: StackSaveInput): Promise<voi
   if (imageConfig) {
     const img = imageConfig
     const imgDesired = { provider: img.provider, model: img.model }
-    const imgConnection = connectionFor(img.provider, existing.image)
+    const imgConnection = connectionFor(input, img.provider, existing.image)
     const imgPlan = planProfileWrite(existing.image, imgDesired, autoName, taken.image, imgConnection)
     const imgWrite = {
       provider: img.provider,

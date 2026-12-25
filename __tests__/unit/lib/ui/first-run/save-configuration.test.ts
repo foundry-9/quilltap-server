@@ -3,7 +3,12 @@
  * what names, with which keys and addresses, and the background-model strategy.
  */
 
-import { existingProfilesFrom, saveStackConfiguration, type StackSaveInput } from '@/lib/ui/first-run/save-configuration'
+import {
+  existingProfilesFrom,
+  profileAddressesAfterSave,
+  saveStackConfiguration,
+  type StackSaveInput,
+} from '@/lib/ui/first-run/save-configuration'
 
 const realFetch = global.fetch
 let calls: Array<{ method: string; url: string; body: Record<string, unknown> }>
@@ -326,5 +331,37 @@ describe('existingProfilesFrom', () => {
       embedding: asRef('d'),
       image: asRef('f'),
     })
+  })
+})
+
+describe('profileAddressesAfterSave (#1085)', () => {
+  const row = (id: string, baseUrl: string | null, isDefault: boolean) => ({
+    id, name: id, provider: 'LOCAL', apiKeyId: null, baseUrl, modelName: 'm', isDefault, dimensions: null,
+  })
+  const after = (over: Partial<StackSaveInput>) => {
+    const config = {
+      apiKeys: [],
+      connectionProfiles: [],
+      embeddingProfiles: [row('d', 'http://old', true), row('e', 'http://spare', false)],
+      imageProfiles: [row('f', 'http://easel', true)],
+      chatSettings: {},
+    }
+    return profileAddressesAfterSave(input({ ...existingProfilesFrom(config), ...over }), config).LOCAL
+  }
+  const local = { provider: 'LOCAL', model: 'm' }
+
+  it('keeps every address when neither part is chosen', () => {
+    expect(after({})).toEqual(['http://old', 'http://spare', 'http://easel'])
+  })
+
+  it('trades the old address for the new in the row the save moves, and only there', () => {
+    expect(after({ embeddingConfig: local })).toEqual(['http://spare', 'http://localhost:9', 'http://easel'])
+    expect(after({ imageConfig: local })).toEqual(['http://old', 'http://spare', 'http://localhost:9'])
+  })
+
+  it('leaves a row its own address when the wizard’s was not chosen in this run', () => {
+    expect(after({ embeddingConfig: local, unchangedAddresses: new Set(['LOCAL']) })).toEqual([
+      'http://old', 'http://spare', 'http://easel',
+    ])
   })
 })
