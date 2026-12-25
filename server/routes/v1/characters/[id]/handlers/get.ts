@@ -511,13 +511,14 @@ function hydratedGetHandlers(
 
     'depiction-guidelines': async () => {
       // The Ariel Clause file from this character's own vault root. Single-tier,
-      // raw (no fallback) — the editor shows exactly what's on disk.
+      // raw (no fallback) — the editor shows exactly what's on disk. A read that
+      // fails throws, and the middleware answers an error, never empty content.
       const mountId = character.characterDocumentMountPointId;
       if (!mountId) {
         return successResponse({ content: '' });
       }
       const content = await readStoreFile(mountId, DEPICTION_GUIDELINES_FILENAME);
-      return successResponse({ content: content ?? '' });
+      return successResponse({ content });
     },
     },
     fallback: handleGetDefault,

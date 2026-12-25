@@ -44,12 +44,14 @@ type ProjectMap = Record<string, string | null>;
 
 /** `uploads`: paths held by an upload that is not a document, in every mount. */
 function makeRepos(docs: DocMap, projects: ProjectMap = {}, uploads: string[] = []) {
+  const read = async (mountId: string, relPath: string) => {
+    const content = docs[mountId]?.[relPath.toLowerCase()];
+    return content === undefined ? null : { content };
+  };
   return {
     docMountDocuments: {
-      findByMountPointAndPath: jest.fn(async (mountId: string, relPath: string) => {
-        const content = docs[mountId]?.[relPath.toLowerCase()];
-        return content === undefined ? null : { content };
-      }),
+      findByMountPointAndPath: jest.fn(read),
+      findByMountPointAndPathOrThrow: jest.fn(read),
     },
     docMountFileLinks: {
       findByMountPointAndPath: jest.fn(async (mountId: string, relPath: string) =>
@@ -183,6 +185,13 @@ describe('readAestheticForMount', () => {
     setRepos(makeRepos({}));
     const result = await readAestheticForMount(PROJECT_MOUNT, 'lantern');
     expect(result).toBe('');
+  });
+
+  it('rejects when the read fails, never answering as if the file were absent (#1059)', async () => {
+    const repos = makeRepos({});
+    repos.docMountDocuments.findByMountPointAndPathOrThrow.mockRejectedValue(new Error('disk I/O error'));
+    setRepos(repos);
+    await expect(readAestheticForMount(PROJECT_MOUNT, 'lantern')).rejects.toThrow('disk I/O error');
   });
 });
 
