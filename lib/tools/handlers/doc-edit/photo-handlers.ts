@@ -26,7 +26,7 @@ import {
 } from '@/lib/photos/keep-image-markdown';
 import { isPhotosRelativePath, PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
 import { SaveImageToAlbumError } from '@/lib/photos/save-image-to-album';
-import { saveImageToAlbumInParent } from '@/lib/background-jobs/album-save-bridge';
+import { linksAwaitingDelete, saveImageToAlbumInParent } from '@/lib/background-jobs/album-save-bridge';
 import { resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { findStoredFilesByLinkIds, findStoredFilesBySha256, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { storedFileCaption } from '@/lib/files/stored-file-caption';
@@ -118,12 +118,13 @@ async function requireActingCharacterVault(
 
 async function findExistingPhotosLinkBySha(
   mountPointId: string,
-  sha256: string
+  sha256: string,
+  deletedLinkIds: readonly string[]
 ): Promise<{ id: string; relativePath: string; createdAt: string } | null> {
   const repos = getRepositories();
   const links = await repos.docMountFileLinks.findByMountPointId(mountPointId);
   const collision = links.find(
-    l => l.sha256 === sha256 && isPhotosRelativePath(l.relativePath)
+    l => l.sha256 === sha256 && isPhotosRelativePath(l.relativePath) && !deletedLinkIds.includes(l.id)
   );
   if (!collision) return null;
   return {
@@ -444,16 +445,20 @@ export async function handleShowImage(
   // The uuid names a stored file (`resolveStoredFile`, from the model's text).
   // An album picture is shown as itself. Anything else — a generate_image
   // result, an upload, an older `files.id` — is shown through the copy kept
-  // in *this* character's album, found by its bytes.
+  // in *this* character's album, found by its bytes. In an autonomous room a
+  // copy deleted earlier in the turn still has its row until the turn commits;
+  // it does not count, so a picture kept again is shown by its new copy (#1100).
   const named = await resolveStoredFile(input.uuid, repos, { fromText: true });
   let link: DocMountFileLinkWithContent | null = named?.link ?? null;
-  if (named && !isPhotosRelativePath(named.link.relativePath)) {
-    const collision = await findExistingPhotosLinkBySha(vault.mountPointId, named.link.sha256);
+  const deletedLinkIds = await linksAwaitingDelete();
+  if (named && (!isPhotosRelativePath(named.link.relativePath) || deletedLinkIds.includes(named.linkId))) {
+    const collision = await findExistingPhotosLinkBySha(vault.mountPointId, named.link.sha256, deletedLinkIds);
     link = collision ? await repos.docMountFileLinks.findByIdWithContent(collision.id) : null;
-    logger.debug('show_image looked for a kept copy of a picture outside the album', {
+    logger.debug('show_image looked for a kept copy of a picture that is not in the album itself', {
       uuid: input.uuid,
       via: named.via,
       keptLinkId: link?.id ?? null,
+      pendingDeletes: deletedLinkIds.length,
     });
   }
 

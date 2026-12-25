@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- In an autonomous room, a character that deletes a kept picture and keeps it again in the same turn no longer loses it from the album
 - An overwrite import that fails or stops partway no longer leaves a replaced chat without its annotations, informs, scene closes, open documents, outfit history, avatar timeline or disguise ledger. The chat and those rows are now replaced in one transaction, and the warnings name any chat left unreplaced or incomplete, using the title a copy was given.
 - A chat message sent through the API with a file and no text is now saved in the transcript with its file attached, and an uploaded picture is announced so characters can keep or show it
 - `quilltap stores write`, `copy` and `move` no longer report "Checksum mismatch" for a large lossless WebP that a database-backed store re-compressed under the same name. The server now reports `converted`, and the CLI uses it.

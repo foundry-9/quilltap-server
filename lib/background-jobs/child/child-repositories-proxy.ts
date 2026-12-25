@@ -434,6 +434,17 @@ function recordBufferedDocumentWrite(scope: JobScope, fqn: string, args: unknown
   }
 }
 
+/**
+ * The ids of the document-store links the running job has deleted, whose
+ * deletes the parent applies only when the job commits. For work the job sends
+ * to the parent meanwhile, which reads the live rows and still finds those
+ * links there (`saveImageToAlbumInParent`, #1100). Empty outside a job scope.
+ */
+export function pendingLinkDeletes(): string[] {
+  const scope = jobScopeStore.getStore();
+  return scope ? Array.from(scope.removedDocLinkIds.keys()) : [];
+}
+
 function hasDocumentOverlay(scope: JobScope | undefined): scope is JobScope {
   return !!scope && (scope.documents.size > 0 || scope.removedDocLinkIds.size > 0);
 }

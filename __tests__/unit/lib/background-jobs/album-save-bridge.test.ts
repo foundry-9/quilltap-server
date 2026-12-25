@@ -3,6 +3,9 @@
  * crosses the channel, and that a refusal is the same error on both sides.
  */
 jest.mock('@/lib/background-jobs/child/host-rpc-client', () => ({ callHost: jest.fn() }))
+jest.mock('@/lib/database/repositories', () => ({
+  getRepositories: () => ({ docMountFileLinks: { deleteWithGC: jest.fn() } }),
+}))
 jest.mock('@/lib/photos/save-image-to-album', () => ({
   ...jest.requireActual('@/lib/photos/save-image-to-album'),
   saveImageToAlbum: jest.fn(),
@@ -10,6 +13,7 @@ jest.mock('@/lib/photos/save-image-to-album', () => ({
 
 import { callHost } from '@/lib/background-jobs/child/host-rpc-client'
 import { saveImageToAlbum, SaveImageToAlbumError } from '@/lib/photos/save-image-to-album'
+import { getChildRepositoriesProxy, runWithJobScope } from '@/lib/background-jobs/child/child-repositories-proxy'
 import { saveImageToAlbumInParent, saveImageToAlbumOnHost } from '@/lib/background-jobs/album-save-bridge'
 
 const input = {
@@ -50,6 +54,19 @@ describe('saveImageToAlbumInParent', () => {
       jest.mocked(callHost).mockResolvedValueOnce({ ok: true, saved })
       await expect(saveImageToAlbumInParent(input)).resolves.toEqual(saved)
       expect(callHost).toHaveBeenCalledWith('saveImageToAlbum', input)
+    })
+
+    it('names the links this job has already deleted (#1100)', async () => {
+      jest.mocked(callHost).mockResolvedValue({ ok: true, saved })
+      await runWithJobScope('job-1', async () => {
+        await saveImageToAlbumInParent(input)
+        await getChildRepositoriesProxy().docMountFileLinks.deleteWithGC('old-link')
+        await saveImageToAlbumInParent(input)
+      })
+      expect(jest.mocked(callHost).mock.calls).toEqual([
+        ['saveImageToAlbum', input],
+        ['saveImageToAlbum', { ...input, pendingDeleteLinkIds: ['old-link'] }],
+      ])
     })
 
     it('throws the refusal the parent answered, with its code and existing copy', async () => {

@@ -9,6 +9,10 @@
  * the child the whole save therefore goes to the parent over host-RPC, as
  * `doc_write_blob`'s does. It commits at once, outside the job's buffered batch.
  *
+ * So the save runs before any delete the job buffered earlier: the parent still
+ * finds a copy the character has just deleted. The child sends the ids of those
+ * links along, and the duplicate check skips them (#1100).
+ *
  * An error crosses the channel as its message alone, so the parent answers an
  * expected refusal as data and the child throws it again as the
  * `SaveImageToAlbumError` it was.
@@ -41,17 +45,31 @@ export type SaveImageToAlbumAnswer =
       existingCreatedAt?: string;
     };
 
+/**
+ * The links (in an album or not) the running job has deleted, whose rows stay until
+ * it commits. Always empty in the parent, where a delete has already happened.
+ */
+export async function linksAwaitingDelete(): Promise<string[]> {
+  if (!isJobChild()) return [];
+  const { pendingLinkDeletes } = await import('./child/child-repositories-proxy');
+  return pendingLinkDeletes();
+}
+
 /** Save a picture to an album from either process. Throws what `saveImageToAlbum` throws. */
 export async function saveImageToAlbumInParent(input: SaveImageToAlbumInput): Promise<SaveImageToAlbumOutput> {
   if (!isJobChild()) return saveImageToAlbum(input);
 
+  const pendingDeletes = await linksAwaitingDelete();
+  const request: SaveImageToAlbumInput =
+    pendingDeletes.length > 0 ? { ...input, pendingDeleteLinkIds: pendingDeletes } : input;
   log.debug('Routing an album save to the parent', {
     mountPointId: input.mountPointId,
     fileId: input.fileId,
     chatId: input.chatId ?? null,
+    pendingDeletes: pendingDeletes.length,
   });
   const { callHost } = await import('./child/host-rpc-client');
-  const answer = await callHost<SaveImageToAlbumAnswer>('saveImageToAlbum', input);
+  const answer = await callHost<SaveImageToAlbumAnswer>('saveImageToAlbum', request);
   if (answer.ok) return answer.saved;
 
   log.debug('The parent refused an album save', {
