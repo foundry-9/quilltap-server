@@ -76,11 +76,18 @@ const BASE = `
 
 /* Windows High Contrast / forced colors replaces every background-color with
    the system Canvas colour, which would paint each masked glyph the same colour
-   as the page behind it. Opt the icon out so it keeps the (forced) text colour
-   it inherits. */
+   as the page behind it, so the icon opts out. \`none\` alone would keep the
+   theme's own text colour, which may match the forced page;
+   \`preserve-parent-color\` takes the forced text colour of the element around
+   the icon instead. \`none\` stays as the fallback for browsers without it.
+   The forced colour arrives by inheritance only, so a colour class on the icon
+   itself (qt-text-secondary and the like, in a later layer) has to give way:
+   hence \`inherit !important\`. */
 @media (forced-colors: active) {
   [data-icon] {
     forced-color-adjust: none;
+    forced-color-adjust: preserve-parent-color;
+    color: inherit !important;
   }
 }
 `;

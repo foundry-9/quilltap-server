@@ -1,5 +1,5 @@
 /**
- * Forced colors (Windows contrast themes) and masked glyphs (#985).
+ * Forced colors (Windows contrast themes) and masked glyphs (#985, #1044).
  *
  * A one-colour glyph is a background colour seen through a mask. Forced colors
  * replaces every background colour with the page's, so each class that draws
@@ -29,18 +29,27 @@ function forcedColorBlocks(file: string): string {
 }
 
 describe('masked glyphs in forced colors', () => {
-  /** The last `forced-color-adjust` a selector is given in forced colors: the one that wins. */
-  function adjustOf(file: string, selector: string): string | undefined {
+  /** The last value a selector gives a property in forced colors: the one that wins. */
+  function forcedValue(file: string, selector: string, property: string): string | undefined {
     const rules = [...forcedColorBlocks(file).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     const rule = rules.find(([, selectors]) => selectors.split(',').some((one) => one.trim() === selector))
-    return [...(rule?.[2] ?? '').matchAll(/forced-color-adjust:\s*([\w-]+)/g)].at(-1)?.[1]
+    const declarations = (rule?.[2] ?? '').split(';').map((one) => {
+      const [name, ...value] = one.split(':')
+      return { name: name.trim(), value: value.join(':').trim() }
+    })
+    return declarations.findLast(({ name }) => name === property)?.value
   }
 
-  it('fills a masked glyph with the forced text color, not the theme\'s own', () => {
-    expect(adjustOf('_content.css', '.qt-glyph-mask')).toBe('preserve-parent-color')
+  it.each([
+    ['a masked glyph', '_content.css', '.qt-glyph-mask'],
+    ['a built-in icon', '_icons.css', '[data-icon]'],
+  ])('fills %s with the forced text color, not the theme\'s own', (_what, file, selector) => {
+    expect(forcedValue(file, selector, 'forced-color-adjust')).toBe('preserve-parent-color')
   })
 
-  it('keeps the fill of a built-in icon', () => {
-    expect(adjustOf('_icons.css', '[data-icon]')).toMatch(/^(none|preserve-parent-color)$/)
+  // preserve-parent-color only reaches an inherited color, and many icons carry
+  // a color class of their own from a later layer (#1044).
+  it('makes a built-in icon with its own color class take the forced color too', () => {
+    expect(forcedValue('_icons.css', '[data-icon]', 'color')).toBe('inherit !important')
   })
 })

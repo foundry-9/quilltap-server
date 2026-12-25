@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Built-in icons now take the contrast theme's text color in Windows High Contrast mode, including icons with a color class of their own, instead of keeping the Quilltap theme's color and nearly disappearing.
 - Opening a chat no longer moves the keyboard to its composer, or scrolls the composer into view, while you are typing in another field or dialog. The search box gives up the keyboard when you open a result, so a chat opened from search with Enter still puts the caret in its composer.
 - `quilltap lock status` shows the address a server listens on as well as its port, and `lock status`, `lock clean` and `lock override` give it as `host` under `--json`
 - Replies pasted in through the Courier, and the user's messages before them, are now added to conversation search. Cancelling a Courier turn also updates the search index.
