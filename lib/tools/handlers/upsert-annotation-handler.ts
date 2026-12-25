@@ -14,6 +14,8 @@ import {
 } from '../upsert-annotation-tool';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { isSignedBySeat, namesOfSeat, type SpeakerNames } from '@/lib/chat/speaker-name-book';
+import type { ConversationAnnotation } from '@/lib/schemas/types';
 import { renderChatConversation } from '@/lib/scriptorium/render-chat';
 import { toError } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -28,8 +30,39 @@ export interface UpsertAnnotationToolContext {
   userId: string;
   /** Chat ID the annotation belongs to */
   chatId: string;
-  /** Character name resolved from the calling participant */
+  /** The name the calling seat goes by now; a new note is signed with it */
   characterName: string;
+  /** The calling seat and the chat's names, to find a note it left under another name */
+  seat?: AnnotatingSeat;
+}
+
+interface AnnotatingSeat {
+  participantId: string;
+  names: SpeakerNames;
+}
+
+/** The note this seat left on a message while it went by another name, or null. */
+async function findNoteUnderAnotherName(
+  context: UpsertAnnotationToolContext,
+  seat: AnnotatingSeat,
+  messageIndex: number
+): Promise<ConversationAnnotation | null> {
+  const { conversationAnnotations } = getRepositories();
+  for (const name of namesOfSeat(seat.names, seat.participantId)) {
+    if (name === context.characterName) continue;
+    const note = await conversationAnnotations.findByMessageIndex(context.chatId, messageIndex, name);
+    if (note && isSignedBySeat(seat.names, seat.participantId, name, note.createdAt)) {
+      logger.debug('Found the note this seat left under another name', {
+        context: 'upsert-annotation-handler',
+        chatId: context.chatId,
+        participantId: seat.participantId,
+        messageIndex,
+        annotationId: note.id,
+      });
+      return note;
+    }
+  }
+  return null;
 }
 
 /**
@@ -117,19 +150,41 @@ export async function executeUpsertAnnotationTool(
       };
     }
 
-    // Check if annotation already exists to determine action
-    const existing = await repos.conversationAnnotations.findByMessageIndex(
+    // A note under the name in force now, unless another seat wrote it while
+    // going by that name: the key is the name, so writing would replace theirs.
+    const { seat } = context;
+    const signed = await repos.conversationAnnotations.findByMessageIndex(
       context.chatId,
       message_index,
       context.characterName
     );
+    if (signed && seat && !isSignedBySeat(seat.names, seat.participantId, signed.characterName, signed.createdAt)) {
+      logger.warn('Upsert annotation tool: the note under this name is another seat\'s', {
+        context: 'upsert-annotation-handler',
+        chatId: context.chatId,
+        participantId: seat.participantId,
+        messageIndex: message_index,
+        annotationId: signed.id,
+      });
+      return {
+        success: false,
+        message_index,
+        error: `Message ${message_index} already has a note signed ${context.characterName} that you did not write, so it was left as it is.`,
+      };
+    }
+
+    // Otherwise the note this seat left while it went by another name. It is
+    // edited in place and keeps the name it was written under: relabeling it
+    // would tie the two names together for anyone reading.
+    const existing = signed ?? (seat ? await findNoteUnderAnotherName(context, seat, message_index) : null);
     const action: 'created' | 'updated' = existing ? 'updated' : 'created';
+    const signedAs = existing?.characterName ?? context.characterName;
 
     // Upsert the annotation
     await repos.conversationAnnotations.upsert({
       chatId: context.chatId,
       messageIndex: message_index,
-      characterName: context.characterName,
+      characterName: signedAs,
       content,
     });
 
@@ -138,6 +193,7 @@ export async function executeUpsertAnnotationTool(
       userId: context.userId,
       chatId: context.chatId,
       characterName: context.characterName,
+      signedAs,
       messageIndex: message_index,
       action,
       contentLength: content.length,
@@ -146,6 +202,7 @@ export async function executeUpsertAnnotationTool(
     return {
       success: true,
       message_index,
+      // The name in force, never an earlier one: this line can be read by the room.
       character_name: context.characterName,
       action,
     };
