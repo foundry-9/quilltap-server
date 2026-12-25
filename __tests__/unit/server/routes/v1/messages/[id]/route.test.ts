@@ -83,6 +83,9 @@ jest.mock('@/lib/services/chat-message', () => ({
   streamSwipeRegeneration: jest.requireActual('@/lib/services/chat-message/regenerate-swipe-stream').streamSwipeRegeneration,
 }))
 
+jest.mock('@/lib/memory/retire', () => ({
+  retireMemories: jest.fn().mockResolvedValue({ retired: 1 }),
+}))
 jest.mock('@/lib/chat/context-summary', () => ({
   invalidateContextSummaryIfMessageCovered: jest.fn().mockResolvedValue(undefined),
 }))
@@ -94,6 +97,7 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({
 import { PUT, DELETE, POST } from '@/server/routes/v1/messages/[id]/route'
 import { regenerateMessageAsSwipe } from '@/lib/services/chat-message/regenerate-swipe.service'
 import { getActionParam } from '@/lib/api/middleware'
+import { retireMemories } from '@/lib/memory/retire'
 import { invalidateContextSummaryIfMessageCovered } from '@/lib/chat/context-summary'
 import { enqueueConversationRender } from '@/lib/background-jobs/queue-service'
 
@@ -321,7 +325,7 @@ describe('POST /api/v1/messages/[id]?action=reattribute', () => {
 
   function prime(participants: Array<{ id: string }>, chats: Record<string, any> = {}) {
     ;(getActionParam as jest.Mock).mockReturnValue('reattribute')
-    const repos = buildRepos({
+    const repos: any = buildRepos({
       chats: { findById: jest.fn().mockResolvedValue({ id: CHAT_ID, participants }), ...chats },
       memories: { findBySourceMessageId: jest.fn().mockResolvedValue([]) },
     })
@@ -354,6 +358,36 @@ describe('POST /api/v1/messages/[id]?action=reattribute', () => {
     expect((await reattribute()).status).toBe(404)
 
     expect(invalidate).not.toHaveBeenCalled()
+  })
+
+  /** #1016: this lost the memories and the summary of a line that never moved. */
+  it('refuses the speaker the line already has, and touches nothing', async () => {
+    const repos = prime([{ id: 'p1' }, { id: TARGET }], {
+      getMessages: jest.fn().mockResolvedValue([buildMessage({ participantId: TARGET })]),
+    })
+    repos.memories.findBySourceMessageId.mockResolvedValue([{ id: 'mem-1', keywords: [] }])
+
+    expect((await reattribute()).status).toBe(400)
+
+    expect(retireMemories).not.toHaveBeenCalled()
+    expect(repos.chats.updateMessage).not.toHaveBeenCalled()
+    expect(repos.chats.update).not.toHaveBeenCalled()
+    expect(invalidate).not.toHaveBeenCalled()
+    expect(enqueueConversationRender).not.toHaveBeenCalled()
+  })
+
+  it.each([['another seat', 'p1'], ['no seat', null]])('still moves a line that has %s', async (_name, participantId) => {
+    const repos = prime([{ id: 'p1' }, { id: TARGET }], {
+      getMessages: jest.fn().mockResolvedValue([buildMessage({ participantId })]),
+    })
+    repos.memories.findBySourceMessageId.mockResolvedValue([{ id: 'mem-1', keywords: [] }])
+
+    const res = await reattribute()
+
+    expect(res.status).toBe(200)
+    expect(res.body.memoriesDeleted).toBe(1)
+    expect(retireMemories).toHaveBeenCalledWith(['mem-1'], { reason: 'message-reattribution' })
+    expect(repos.chats.updateMessage).toHaveBeenCalledWith(CHAT_ID, MESSAGE_ID, { participantId: TARGET })
   })
 })
 

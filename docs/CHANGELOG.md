@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Re-attributing a message through the API to the participant it already belongs to is now refused with a 400. Before, it deleted the message's memories, cleared a running summary that covered it and queued a render, although nothing had changed.
 - After a database-backed store is deconverted to a folder, a picture edited or replaced there no longer keeps showing its old thumbnail or full-size image. Entries that are already out of date are corrected by the next scan.
 - A tag color picked in Settings just before closing, reloading or hiding the page is now saved instead of lost
 - When one tag's style fails to save, an unsaved style change on another tag no longer disappears or gets undone by the list refresh
