@@ -49,7 +49,9 @@ type ThemePreferencePatch = Parameters<typeof saveThemePreference>[0];
  *   `<style>` element and `<html>` attributes, leaving the worn theme and the
  *   stored preference alone.
  *
- * The preference is read once the session answers.
+ * The preference is read once the session answers, and again when something
+ * other than this service may have written it (`refreshPreference`). A read
+ * never replaces a choice made since it began, nor one whose save is not done.
  */
 @Injectable({ providedIn: 'root' })
 export class ThemeService {
@@ -95,6 +97,12 @@ export class ThemeService {
 
   /** Latest requested theme id (#276): a slow load for an earlier choice must not land. */
   private latestThemeRequest = 0;
+  /** Counts the colour modes chosen, so a preference read can tell that one was chosen after it began. */
+  private colorModeChoices = 0;
+  /** The newest preference read; the answer to an older one is dropped. */
+  private latestPreferenceRead = 0;
+  /** Choices still loading their CSS or being saved; a preference read waits for them. */
+  private readonly unsettledChoices = new Set<Promise<void>>();
   /** Preference saves run one after another so they cannot land out of order. */
   private saveChain: Promise<unknown> = Promise.resolve();
   private lastCss: string | null = null;
@@ -164,7 +172,52 @@ export class ThemeService {
   }
 
   /** Wear `themeId` (null for the default) and keep the choice. */
-  async setTheme(themeId: string | null): Promise<void> {
+  setTheme(themeId: string | null): Promise<void> {
+    return this.trackChoice(this.chooseTheme(themeId));
+  }
+
+  /** Set the colour mode preference and keep it. */
+  setColorMode(mode: ColorMode): Promise<void> {
+    return this.trackChoice(this.chooseColorMode(mode));
+  }
+
+  /** Read the list of themes again. */
+  async refreshThemes(): Promise<void> {
+    await this.loadAvailableThemes();
+  }
+
+  /**
+   * Read the stored preference again and wear it, for when something else (an
+   * import) may have written it. A read that fails leaves what is shown; this
+   * never rejects.
+   */
+  async refreshPreference(): Promise<void> {
+    // Until the session answers there is nothing to refresh: `initialize` reads it then.
+    if (this.session.status() !== 'authenticated') return;
+    try {
+      await this.readPreference();
+    } catch (err) {
+      console.warn('Failed to read the theme preference again', { context: 'theme-service', error: getErrorMessage(err) });
+    }
+  }
+
+  /** Show `value` in place of the worn theme, or (null) restore the worn theme without a fetch. */
+  setPreview(value: ThemePreview | null): void {
+    this.previewState.set(value);
+  }
+
+  /** Marks the fallback notice as shown. */
+  clearFallbackNotice(): void {
+    this.pendingFallbackNotice.set(null);
+  }
+
+  private trackChoice(choice: Promise<void>): Promise<void> {
+    const settled = choice.finally(() => this.unsettledChoices.delete(settled));
+    this.unsettledChoices.add(settled);
+    return settled;
+  }
+
+  private async chooseTheme(themeId: string | null): Promise<void> {
     // Update local state immediately for responsiveness
     const requestId = ++this.latestThemeRequest;
     this.activeThemeIdState.set(themeId);
@@ -180,28 +233,13 @@ export class ThemeService {
     }
   }
 
-  /** Set the colour mode preference and keep it. */
-  async setColorMode(mode: ColorMode): Promise<void> {
+  private async chooseColorMode(mode: ColorMode): Promise<void> {
+    this.colorModeChoices++;
     this.colorModeState.set(mode);
 
     if (this.session.status() === 'authenticated') {
       await this.enqueueSave({ colorMode: mode });
     }
-  }
-
-  /** Read the list of themes again. */
-  async refreshThemes(): Promise<void> {
-    await this.loadAvailableThemes();
-  }
-
-  /** Show `value` in place of the worn theme, or (null) restore the worn theme without a fetch. */
-  setPreview(value: ThemePreview | null): void {
-    this.previewState.set(value);
-  }
-
-  /** Marks the fallback notice as shown. */
-  clearFallbackNotice(): void {
-    this.pendingFallbackNotice.set(null);
   }
 
   private injectStyle(mode: 'light' | 'dark', themeId: string | null, css: string | null): void {
@@ -227,10 +265,10 @@ export class ThemeService {
   }
 
   /** Load a theme's CSS; false when the theme is not registered. */
-  private async loadThemeTokens(themeId: string, requestId?: number): Promise<boolean> {
+  private async loadThemeTokens(themeId: string, requestId: number): Promise<boolean> {
     const result = await fetchThemeTokens(themeId);
     // A newer choice has been made since; leave its styles alone.
-    if (requestId !== undefined && requestId !== this.latestThemeRequest) return true;
+    if (requestId !== this.latestThemeRequest) return true;
     if (!result) {
       this.clearTheme();
       return false;
@@ -242,15 +280,14 @@ export class ThemeService {
     return true;
   }
 
-  private async loadAvailableThemes(): Promise<RefusedTheme[]> {
+  private async loadAvailableThemes(): Promise<void> {
     const { themes, defaultTheme, refused } = await fetchAvailableThemes();
     this.availableThemesState.set(themes);
     this.defaultThemeState.set(defaultTheme);
     this.refusedThemesState.set(refused);
-    return refused;
   }
 
-  private async loadPreference(status: string, refused: RefusedTheme[]): Promise<void> {
+  private async loadPreference(status: string): Promise<void> {
     // Don't load if not authenticated
     if (status !== 'authenticated') {
       this.isLoadingState.set(false);
@@ -258,26 +295,44 @@ export class ThemeService {
     }
 
     try {
-      const preference = await fetchThemePreference();
-      if (preference) {
-        this.activeThemeIdState.set(preference.activeThemeId);
-        this.colorModeState.set(preference.colorMode);
-
-        // If a theme is selected, load it; if it cannot be worn (refused or
-        // gone), the default stands in and the operator is told once.
-        const wanted = preference.activeThemeId;
-        if (wanted && wanted !== 'default') {
-          const worn = await this.loadThemeTokens(wanted);
-          if (!worn) {
-            this.activeThemeIdState.set(null);
-            const notice = fallbackNoticeOnce(wanted, refused.find((entry) => entry.id === wanted));
-            if (notice) this.pendingFallbackNotice.set(notice);
-          }
-        }
-      }
+      await this.readPreference();
     } catch (err) {
       this.errorState.set(getErrorMessage(err));
     }
+  }
+
+  /** Read the stored preference and wear it. Throws when the read is refused. */
+  private async readPreference(): Promise<void> {
+    const read = ++this.latestPreferenceRead;
+    // A choice already made must reach the server first, or the read answers with the one before it.
+    while (this.unsettledChoices.size > 0) await Promise.allSettled(this.unsettledChoices);
+
+    const themeRequest = this.latestThemeRequest;
+    const colorModeChoices = this.colorModeChoices;
+    const preference = await fetchThemePreference();
+    if (!preference || read !== this.latestPreferenceRead) return;
+
+    // A choice made while the read was under way is the newer one. The two are
+    // separate: choosing a theme does not turn away a stored colour mode.
+    if (colorModeChoices === this.colorModeChoices) this.colorModeState.set(preference.colorMode);
+    if (themeRequest === this.latestThemeRequest) await this.wearStoredTheme(preference.activeThemeId);
+  }
+
+  /** Wear the theme the preference names; if it cannot be worn (refused or gone), the default stands in and the operator is told once. */
+  private async wearStoredTheme(themeId: string | null): Promise<void> {
+    // Worn already: its CSS is here, and a load that failed would take it off.
+    if (themeId === this.activeThemeIdState() && this.compiledCss() !== null) return;
+
+    const requestId = ++this.latestThemeRequest;
+    this.activeThemeIdState.set(themeId);
+    if (!themeId || themeId === 'default') {
+      this.clearTheme();
+      return;
+    }
+    if (await this.loadThemeTokens(themeId, requestId)) return;
+    this.activeThemeIdState.set(null);
+    const notice = fallbackNoticeOnce(themeId, this.refusedThemesState().find((entry) => entry.id === themeId));
+    if (notice) this.pendingFallbackNotice.set(notice);
   }
 
   private async initialize(status: string): Promise<void> {
@@ -285,11 +340,11 @@ export class ThemeService {
     this.errorState.set(null);
 
     // The list of themes does not wait for the session.
-    const refused = await this.loadAvailableThemes();
+    await this.loadAvailableThemes();
 
     // The preference does.
     if (status !== 'loading') {
-      await this.loadPreference(status, refused);
+      await this.loadPreference(status);
     }
 
     this.isLoadingState.set(false);

@@ -62,7 +62,7 @@ Older single-object JSON exports from before version 4.3 still import. Very larg
 6. Choose a **Conflict Strategy** (explained below).
 7. If the file has memories, **Import associated memories** appears and is ticked for you. Untick it to leave the memories out.
 8. Click **Import**. Large imports can take several minutes. Keep the tab open.
-9. The **Import Complete** screen lists how many items of each kind were added and skipped, and any **Warnings**. Lists and settings you already have open update to match what was imported. You do not need to reload the page, except to see an imported theme or color mode.
+9. The **Import Complete** screen lists how many items of each kind were added and skipped, and any **Warnings**. Lists and settings you already have open update to match what was imported, and an imported theme or color mode is applied at once. You do not need to reload the page.
 
 ## Conflict strategy
 
