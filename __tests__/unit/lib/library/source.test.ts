@@ -83,6 +83,14 @@ describe('buildStoreOps', () => {
     expect(settle).toHaveBeenCalledTimes(1)
   })
 
+  it('says dissociate on a folder delete only when told to', async () => {
+    await ops().deleteFolder('A', { dissociate: true })
+    expect(sent().body).toEqual({ path: 'A', recursive: true, dissociate: true })
+    fetchMock.mockClear()
+    await ops().deleteFolder('A', { dissociate: false })
+    expect(sent().body).toEqual({ path: 'A', recursive: true })
+  })
+
   it.each([
     ['moveFolder', 'move-folder', { fromPath: 'A', toPath: 'In/thing', destMountPointId: 's-2' }],
     ['copyFolder', 'copy-folder', { fromPath: 'A', toPath: 'In/thing', destMountPointId: 's-2' }],

@@ -29,7 +29,9 @@
  * `/api/v1/chat-files/[id]`, the avatar-roll delete, the photo-album deletes,
  * and the store browser's per-file delete (`DELETE
  * /api/v1/mount-points/[id]/files/<path>` and `…/blobs/<path>`, through
- * {@link deleteStoreFileAtPath}), which is the Library's ⋮ Delete.
+ * {@link deleteStoreFileAtPath}), which is the Library's ⋮ Delete. A folder
+ * deleted with everything in it (`folder-ops.deleteFolder`, `recursive`) goes
+ * through {@link deleteStoredFiles}, which asks once for all of its files.
  *
  * Server-only.
  *
@@ -42,6 +44,7 @@ import { getRepositories, type RepositoryContainer } from '@/lib/repositories/fa
 import { deleteFile } from '@/lib/mount-index/file-ops';
 import { getFileAssociations, type FileAssociation } from './get-file-associations';
 import { dissociateStoredFile } from './dissociate-stored-file';
+import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { canGenerateThumbnail, cleanupThumbnails } from './thumbnail-utils';
 import { storedFileNameOf, storedMimeTypeOf } from './stored-file-records';
 
@@ -75,6 +78,31 @@ export type DeleteStoredFileResult =
 /** True when the associations name a character or a message. */
 export function hasAssociations(associations: FileAssociation): boolean {
   return associations.characters.length > 0 || associations.messages.length > 0;
+}
+
+/**
+ * Remove one link whose uses are already settled: the store's own delete, then
+ * its cached thumbnails. False when the file was gone before the delete
+ * reached it.
+ */
+async function removeStoredLink(link: DocMountFileLinkWithContent, dissociated: boolean): Promise<boolean> {
+  const at = { context: LOG_CONTEXT, linkId: link.id, mountPointId: link.mountPointId, relativePath: link.relativePath };
+  // The store's own delete: guarded, by path (unique in its store), and it
+  // tells open browsers the store changed.
+  const removed = await deleteFile({ mountPointId: link.mountPointId, relativePath: link.relativePath });
+  if (!removed.deleted) {
+    logger.warn('The stored file was gone before its delete reached it', at);
+    return false;
+  }
+
+  if (canGenerateThumbnail(storedMimeTypeOf(link))) {
+    cleanupThumbnails(link.id).catch((error) => {
+      logger.warn('Could not clean up a deleted stored file\'s thumbnails', { ...at, error: getErrorMessage(error) });
+    });
+  }
+
+  logger.info('Stored file deleted', { ...at, dissociated });
+  return true;
 }
 
 /** Delete one stored file by its link id. See the module note. */
@@ -116,36 +144,7 @@ export async function deleteStoredFile(
     await opts.beforeRemove();
   }
 
-  // The store's own delete: guarded, by path (unique in its store), and it
-  // tells open browsers the store changed.
-  const removed = await deleteFile({ mountPointId: link.mountPointId, relativePath: link.relativePath });
-  if (!removed.deleted) {
-    logger.warn('The stored file was gone before its delete reached it', {
-      context: LOG_CONTEXT,
-      linkId,
-      mountPointId: link.mountPointId,
-      relativePath: link.relativePath,
-    });
-    return { status: 'not-found' };
-  }
-
-  if (canGenerateThumbnail(storedMimeTypeOf(link))) {
-    cleanupThumbnails(linkId).catch((error) => {
-      logger.warn('Could not clean up a deleted stored file\'s thumbnails', {
-        context: LOG_CONTEXT,
-        linkId,
-        error: getErrorMessage(error),
-      });
-    });
-  }
-
-  logger.info('Stored file deleted', {
-    context: LOG_CONTEXT,
-    linkId,
-    mountPointId: link.mountPointId,
-    relativePath: link.relativePath,
-    dissociated,
-  });
+  if (!(await removeStoredLink(link, dissociated))) return { status: 'not-found' };
   return {
     status: 'deleted',
     linkId,
@@ -153,6 +152,84 @@ export async function deleteStoredFile(
     relativePath: link.relativePath,
     dissociated,
   };
+}
+
+export type DeleteStoredFilesResult =
+  | { status: 'deleted'; deleted: number; dissociated: boolean }
+  | { status: 'in-use'; associations: FileAssociation };
+
+/** Which chats' messages carry each of these links, read from the chats the associations name. */
+async function chatsCarrying(
+  linkIds: readonly string[],
+  associations: FileAssociation,
+  repos: RepositoryContainer,
+): Promise<Map<string, Set<string>>> {
+  const wanted = new Set(linkIds);
+  const carrying = new Map<string, Set<string>>();
+  for (const chatId of new Set(associations.messages.map((message) => message.chatId))) {
+    for (const message of await repos.chats.getMessages(chatId)) {
+      if (message.type !== 'message') continue;
+      for (const id of message.attachments ?? []) {
+        if (!wanted.has(id)) continue;
+        const chats = carrying.get(id) ?? new Set<string>();
+        carrying.set(id, chats.add(chatId));
+      }
+    }
+  }
+  return carrying;
+}
+
+/**
+ * Delete several stored files as one: what a recursive folder delete does.
+ *
+ * The uses are asked once, for all of them together. With uses and no
+ * `dissociate`, nothing is deleted and the answer is `in-use` with the whole
+ * list. Otherwise each file is taken out of its uses (with `dissociate`) and
+ * its link removed, as {@link deleteStoredFile} does for one. Asking about the
+ * uses reads every chat's messages, so it is not repeated for each file.
+ */
+export async function deleteStoredFiles(
+  linkIds: readonly string[],
+  opts: Pick<DeleteStoredFileOptions, 'dissociate'> = {},
+  repos: RepositoryContainer = getRepositories(),
+): Promise<DeleteStoredFilesResult> {
+  const dissociate = opts.dissociate === true;
+  if (linkIds.length === 0) return { status: 'deleted', deleted: 0, dissociated: false };
+
+  // A failed read must not pass for "no such files": the folder would then go on being emptied.
+  const links = await repos.docMountFileLinks.findByIdsWithContentOrThrow([...linkIds]);
+  const ids = links.map((link) => link.id);
+  const associations = await getFileAssociations(ids, repos);
+  logger.debug('Delete of several stored files read their associations', {
+    context: LOG_CONTEXT,
+    requested: linkIds.length,
+    found: links.length,
+    characters: associations.characters.length,
+    messages: associations.messages.length,
+    dissociate,
+  });
+  if (hasAssociations(associations) && !dissociate) {
+    return { status: 'in-use', associations };
+  }
+
+  const carrying = dissociate ? await chatsCarrying(ids, associations, repos) : null;
+  let deleted = 0;
+  for (const link of links) {
+    if (carrying) {
+      await dissociateStoredFile(
+        {
+          linkId: link.id,
+          refIds: [link.id],
+          fileName: storedFileNameOf(link),
+          chatIds: Array.from(carrying.get(link.id) ?? []),
+        },
+        repos,
+      );
+    }
+    if (await removeStoredLink(link, dissociate)) deleted++;
+  }
+  logger.info('Stored files deleted together', { context: LOG_CONTEXT, requested: linkIds.length, deleted, dissociated: dissociate });
+  return { status: 'deleted', deleted, dissociated: dissociate };
 }
 
 export type DeleteStoreFileAtPathResult =

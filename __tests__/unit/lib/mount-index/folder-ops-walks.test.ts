@@ -8,8 +8,10 @@
  *  - moveFolder within one store is the single folder move; into another
  *    store it moves file by file, removes the emptied source folders, and
  *    moves files back when one fails;
- *  - deleteFolder({ recursive }) deletes every file, then the folders deepest
- *    first; without `recursive` it is the empty-folder delete;
+ *  - deleteFolder({ recursive }) deletes every file through the stored-file
+ *    delete door, then the folders deepest first, and is refused whole when a
+ *    file is in use (#889) unless told to dissociate; without `recursive` it is
+ *    the empty-folder delete;
  *  - every change publishes the stores it touched.
  */
 
@@ -34,6 +36,11 @@ jest.mock('@/lib/mount-index/file-ops', () => ({
   resolveFsAbsolute: jest.fn(),
 }))
 
+const mockDeleteStoredFiles = jest.fn()
+jest.mock('@/lib/files/delete-stored-file', () => ({
+  deleteStoredFiles: (...a: unknown[]) => mockDeleteStoredFiles(...a),
+}))
+
 const mockCreateDbFolder = jest.fn()
 const mockDeleteDbFolder = jest.fn()
 const mockMoveDbFolder = jest.fn()
@@ -50,6 +57,7 @@ jest.mock('@/lib/documents/core', () => ({ sweepChatDocumentsAfterFolderMove: je
 
 import { copyFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops'
 import { FileOpError } from '@/lib/mount-index/file-op-error'
+import { FolderInUseError } from '@/lib/mount-index/folder-in-use-error'
 
 type Store = { files: string[]; folders: string[] }
 let stores: Record<string, Store>
@@ -64,7 +72,7 @@ beforeEach(() => {
     stores[id] ? { id, mountType: 'database', name: id, enabled: true, conversionStatus: 'idle' } : null,
   )
   mockRepos.docMountFileLinks.findByMountPointId.mockImplementation(async (id: string) =>
-    stores[id].files.map((relativePath) => ({ relativePath })),
+    stores[id].files.map((relativePath) => ({ id: `${id}:${relativePath}`, relativePath })),
   )
   mockRepos.docMountFolders.findByMountPointId.mockImplementation(async (id: string) => stores[id].folders.map((path) => ({ path })))
   mockRepos.docMountFolders.findByMountPointAndPath.mockImplementation(async (id: string, p: string) =>
@@ -90,6 +98,12 @@ beforeEach(() => {
   mockDeleteFile.mockImplementation(async (o: { mountPointId: string; relativePath: string }) => {
     stores[o.mountPointId].files = stores[o.mountPointId].files.filter((f) => f !== o.relativePath)
     return { deleted: true }
+  })
+  mockDeleteStoredFiles.mockImplementation(async (ids: string[]) => {
+    for (const store of Object.keys(stores)) {
+      stores[store].files = stores[store].files.filter((f) => !ids.includes(`${store}:${f}`))
+    }
+    return { status: 'deleted', deleted: ids.length, dissociated: false }
   })
 })
 
@@ -161,12 +175,32 @@ describe('deleteFolder', () => {
     expect(result.deletedFiles).toBe(2)
     expect(stores.a.files).toEqual(['Other/x.md'])
     expect(mockDeleteDbFolder.mock.calls.map((c) => c[1])).toEqual(['Lore/Deep', 'Lore'])
+    expect(mockDeleteStoredFiles).toHaveBeenCalledWith(['a:Lore/one.md', 'a:Lore/Deep/two.md'], { dissociate: undefined })
+  })
+
+  it('recursive: a file in use refuses the whole folder, naming the uses, and nothing goes', async () => {
+    const associations = { characters: [{ id: 'c1', name: 'Ottoline', usage: 'default' }], messages: [] }
+    mockDeleteStoredFiles.mockResolvedValue({ status: 'in-use', associations })
+
+    const refused = await deleteFolder({ mountPointId: 'a', relativePath: 'Lore', recursive: true }).catch((error) => error)
+
+    expect(refused).toBeInstanceOf(FolderInUseError)
+    expect(refused).toMatchObject({ code: 'CONFLICT', associations })
+    expect(mockDeleteDbFolder).not.toHaveBeenCalled()
+    expect(mockDeleteFile).not.toHaveBeenCalled()
+    expect(mockPublish).not.toHaveBeenCalled()
+  })
+
+  it('recursive: dissociate is handed to the door', async () => {
+    await deleteFolder({ mountPointId: 'a', relativePath: 'Lore', recursive: true, dissociate: true })
+    expect(mockDeleteStoredFiles).toHaveBeenCalledWith(expect.any(Array), { dissociate: true })
+    expect(stores.a.folders).toEqual(['Other'])
   })
 
   it('without recursive is the empty-folder delete', async () => {
     await deleteFolder({ mountPointId: 'a', relativePath: 'Other' })
     expect(mockDeleteDbFolder).toHaveBeenCalledWith('a', 'Other')
-    expect(mockDeleteFile).not.toHaveBeenCalled()
+    expect(mockDeleteStoredFiles).not.toHaveBeenCalled()
     expect(mockPublish).toHaveBeenCalledWith('a')
   })
 })

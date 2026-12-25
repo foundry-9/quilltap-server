@@ -12,7 +12,8 @@ import { pluralize } from './view'
 export interface ItemFolderOps {
   create: (path: string) => Promise<{ name: string }>
   rename: (path: string, name: string) => Promise<{ name: string }>
-  remove: (path: string) => Promise<{ movedItems: number }>
+  /** Null when the person, asked something more on the way, kept the folder after all. */
+  remove: (path: string) => Promise<{ movedItems: number } | null>
 }
 
 /** How a browser words its folder toasts and confirmation. */

@@ -6,6 +6,8 @@
 
 #### Fixes
 
+- Deleting a folder in the avatar picker now counts every file inside it in the confirmation. Before, files that are not pictures were deleted without being mentioned.
+- Deleting a Library folder that holds files in use, such as a character's portrait or a chat attachment, now lists those uses and asks a second time before anything is deleted. If you confirm, the files are also removed from those uses. Before, the files were deleted without mentioning the uses, and the character or message was left pointing at a missing file.
 - Character lists now follow every change to a character. After you added or removed a tag and went back, the Characters page still showed the old tags, and quick-hide ignored the change. The switches on a character's card updated only the list on screen, and changes made with Rename, favorite, avatar, archive or rehydrate did not reach other open windows. All of these now update every list and any open page of that character.
 - A group's page no longer discards unsaved edits without asking. Going back to the list, opening another group in the same tab, or closing the tab with unsaved changes now asks first, and you can choose to keep editing.
 - Importing a SillyTavern character can no longer be submitted twice. Nothing in the dialog changed while the card uploaded, so a second press of Import created a second character. The buttons are now disabled and Import reads "Importing..." until the import finishes.

@@ -298,8 +298,13 @@ export function buildStoreOps(id: string, settle: (...others: Array<string | und
       await postAction(id, 'move-folder', { fromPath: path, toPath })
       return { name: folderName(toPath), path: toPath }
     }),
-    deleteFolder: withSettle((path: string) =>
-      postAction<{ deletedFiles?: number }>(id, 'delete-folder', { path, recursive: true }),
+    /** Refused while a file inside is in use, unless `dissociate` (see `requestStoredFolderDelete`). */
+    deleteFolder: withSettle((path: string, opts: { dissociate?: boolean } = {}) =>
+      postAction<{ deletedFiles?: number }>(id, 'delete-folder', {
+        path,
+        recursive: true,
+        ...(opts.dissociate ? { dissociate: true } : {}),
+      }),
     ),
     moveFolder: withSettle(
       (fromPath: string, dest: FileDestination) =>

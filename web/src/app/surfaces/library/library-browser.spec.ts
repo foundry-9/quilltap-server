@@ -178,6 +178,76 @@ describe('LibraryBrowser', () => {
     expect(sent('DELETE').map((r) => r.url)).toEqual([url, `${url}?dissociate=true`]);
   });
 
+  describe('deleting a folder', () => {
+    const url = '/api/v1/mount-points/mp-shelf?action=delete-folder';
+    const bodies = () => confirm.mock.calls.map(([options]) => (options as { body: string }).body);
+    const remove = async (folder: string) => {
+      await press(`Folder actions for ${folder}`);
+      await press('Delete');
+    };
+    /** Refuses the delete, naming a use, until it says `dissociate`. */
+    const refuseInUse = () => {
+      const deletes: unknown[] = [];
+      const routed = globalThis.fetch;
+      vi.stubGlobal('fetch', async (to: string, init?: RequestInit) => {
+        if (String(to) !== url) return routed(to, init);
+        const body = JSON.parse(String(init?.body));
+        deletes.push(body);
+        if (body.dissociate) return new Response('{}');
+        const associations = { characters: [{ id: 'c', name: 'Bertram', usage: 'default' }], messages: [] };
+        return new Response(JSON.stringify({ error: 'In use', details: { code: 'FILE_HAS_ASSOCIATIONS', associations } }), { status: 400 });
+      });
+      return deletes;
+    };
+
+    it('counts every file in it, though the view shows only the pictures', async () => {
+      open(
+        { ...storeView('mp-shelf'), imagesOnly: true },
+        {
+          'GET /api/v1/mount-points/mp-shelf/files': {
+            files: [file('gown.webp'), file('drafts/letter.md'), file('drafts/hat.webp'), file('trip/one.md'), file('trip/far/two.md')],
+            folders: ['drafts', 'trip', 'trip/far'],
+          },
+          [`POST ${url}`]: { deletedFiles: 2 },
+        },
+      );
+      await vi.waitFor(() => expect(rows()).toEqual(['gown.webp']));
+      await remove('trip');
+      await vi.waitFor(() => expect(said()).toEqual(['Folder removed']));
+      await remove('drafts');
+      expect(bodies()).toEqual([
+        'Delete the folder "trip" and the 2 files inside it? They go for good.',
+        'Delete the folder "drafts" and the 2 files inside it? They go for good.',
+      ]);
+    });
+
+    it('lists the uses of the files inside, then deletes them from those uses', async () => {
+      open(storeView('mp-shelf'));
+      const deletes = refuseInUse();
+      await vi.waitFor(() => expect(rows()).toHaveLength(2));
+      await remove('drafts');
+      await vi.waitFor(() => expect(said()).toEqual(['Folder removed']));
+      expect(bodies()[1]).toContain('Files in the folder “drafts” are still in use:');
+      expect(bodies()[1]).toContain('• Bertram’s portrait');
+      expect(deletes).toEqual([
+        { path: 'drafts', recursive: true },
+        { path: 'drafts', recursive: true, dissociate: true },
+      ]);
+    });
+
+    it('keeps the folder when the second question is answered no', async () => {
+      open(storeView('mp-shelf'));
+      const deletes = refuseInUse();
+      confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      await vi.waitFor(() => expect(rows()).toHaveLength(2));
+      await remove('drafts');
+      await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+      await fixture.whenStable();
+      expect(deletes).toEqual([{ path: 'drafts', recursive: true }]);
+      expect(said()).toEqual([]);
+    });
+  });
+
   it('moves selected files to a folder of another store', async () => {
     open(storeView('mp-shelf'), { 'POST /api/v1/mount-points/mp-shelf?action=move-file': { success: true } });
     await vi.waitFor(() => expect(rows()).toHaveLength(2));

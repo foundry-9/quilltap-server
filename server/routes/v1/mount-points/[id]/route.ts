@@ -13,7 +13,8 @@
  * POST /api/v1/mount-points/[id]?action=write-file | delete-file
  * POST /api/v1/mount-points/[id]?action=delete-folder | move-folder | copy-folder
  *   (see API.md: folder moves and copies may name another store; a folder
- *   delete may be `recursive`)
+ *   delete may be `recursive`, and is then refused while a file inside is in
+ *   use unless it says `dissociate`)
  * POST /api/v1/mount-points/[id]?action=reindex | embed
  *
  * The route parses and answers. What a store may have done to it, and in what
@@ -33,7 +34,9 @@ import { copyFile, moveFile, writeFile, deleteFile, linkFile } from '@/lib/mount
 import { copyFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops';
 import { unlinkFileFromGroup } from '@/lib/mount-index/link-groups';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
+import { fileInUseResponse } from '@/lib/api/stored-file-delete';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
+import { FolderInUseError } from '@/lib/mount-index/folder-in-use-error';
 import { storeAdminFailure } from '@/lib/api/store-admin-failure';
 import { deriveMountCapabilities } from '@/lib/mount-index/capabilities';
 import {
@@ -262,6 +265,8 @@ function fileOpAction<S extends z.ZodType, R extends object | null>(spec: {
   /** When set and true for the result, the op found nothing: a 404 naming `missingLabel`. */
   missing?: (result: R) => boolean;
   missingLabel?: string;
+  /** An error this action answers in its own way; null leaves it to `fileOpFailure`. */
+  refusal?: (error: unknown) => ApiResponse | null;
 }): ActionHandler<IdParams> {
   return async (req, _ctx, { id }) => {
     const body = await parseActionBody(req, spec.schema, spec.invalid);
@@ -281,6 +286,11 @@ function fileOpAction<S extends z.ZodType, R extends object | null>(spec: {
       });
       return successResponse(result);
     } catch (err) {
+      const refusal = spec.refusal?.(err);
+      if (refusal) {
+        logger.debug('[Mount Points v1] File operation refused', { operation: spec.label, mountPointId: id });
+        return refusal;
+      }
       return fileOpFailure(err, spec.label, { mountPointId: id });
     }
   };
@@ -321,7 +331,10 @@ const handleDeleteFolder = fileOpAction({
   schema: deleteFolderSchema,
   invalid: 'Delete folder requires a non-empty path',
   label: 'delete folder',
-  run: (id, body) => deleteFolder({ mountPointId: id, relativePath: body.path, recursive: body.recursive }),
+  run: (id, body) =>
+    deleteFolder({ mountPointId: id, relativePath: body.path, recursive: body.recursive, dissociate: body.dissociate }),
+  // The same answer every other stored-file delete gives for a file in use.
+  refusal: (error) => (error instanceof FolderInUseError ? fileInUseResponse(error.associations) : null),
 });
 
 const handleMoveFolder = fileOpAction({
