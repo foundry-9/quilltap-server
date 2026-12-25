@@ -60,6 +60,7 @@ beforeEach(() => {
     memories: {
       findMemoriesWithText: jest.fn(async () => []),
       findAllOrThrow: jest.fn(async () => []),
+      findByIdForCharacter: jest.fn(async () => null),
     },
     characters: {
       findAllRawOrThrow: jest.fn(async () => []),
@@ -84,6 +85,15 @@ beforeEach(() => {
   for (const kind of ['projects', 'groups'] as const) {
     repos[kind].findAll.mockImplementation(async () => repos[kind].findAllRawOrThrow());
   }
+  // A record is read again just before it is rewritten; by default it is as it was listed.
+  for (const kind of ['characters', 'projects', 'groups'] as const) {
+    repos[kind].findById = jest.fn(async (id: string) =>
+      ((await repos[kind].findAll()) as Array<{ id: string }>).find((row) => row.id === id) ?? null);
+  }
+  repos.memories.findByIdForCharacter.mockImplementation(async (_characterId: string, id: string) => {
+    const listed = [...await repos.memories.findMemoriesWithText(), ...await repos.memories.findAllOrThrow()];
+    return (listed as Array<{ id: string }>).find((row) => row.id === id) ?? null;
+  });
   jest.mocked(getRepositories).mockReturnValue(repos as never);
 });
 
@@ -387,5 +397,77 @@ describe('characters', () => {
       content: 'You live in New Town.',
     });
     expect(outcome).toMatchObject({ recordsChanged: 1, occurrences: 5, reembedQueued: 1 });
+  });
+});
+
+// #966: these passes await only synchronous SQLite calls, so without a yield
+// nothing else in the process runs (a Stop request included) until they end.
+describe('the character and owner-record passes give the server a turn', () => {
+  const cast = ['c1', 'c2', 'c3'].map((id) => ({
+    id, name: `${id} of Old Town`, aliases: [], scenarios: [], systemPrompts: [], physicalDescription: null,
+  }));
+  const owned = ['r1', 'r2', 'r3'].map((id) => ({ id, name: `${id} of Old Town` }));
+
+  const passes = [
+    { id: 'characters', handler: charactersHandler },
+    { id: 'projects', handler: ownerRecordsHandler },
+    { id: 'groups', handler: ownerRecordsHandler },
+  ] as const;
+
+  beforeEach(() => {
+    repos.characters.findAll.mockResolvedValue(cast);
+    repos.projects.findAllRawOrThrow.mockResolvedValue(owned);
+    repos.groups.findAllRawOrThrow.mockResolvedValue(owned);
+  });
+
+  it.each(passes)('$id: a scan lets waiting work run before it ends', async ({ id, handler }) => {
+    let served = false;
+    setImmediate(() => { served = true; });
+    const [preview] = await handler.scan(run, wanted(id));
+    expect(served).toBe(true);
+    expect(preview.records).toBe(3);
+  });
+
+  it.each(passes)('$id: a stop asked for during the first write halts the pass there', async ({ id, handler }) => {
+    let stop = false;
+    repos[id].update.mockImplementationOnce(async () => {
+      setImmediate(() => { stop = true; });
+      return null;
+    });
+
+    const [outcome] = await handler.apply({ ...run, stopRequested: () => stop }, wanted(id), noReport);
+
+    expect(repos[id].update).toHaveBeenCalledTimes(1);
+    expect(outcome.recordsChanged).toBe(1);
+  });
+
+  it.each(passes)('$id: rewrites a record as it stands when written', async ({ id, handler }) => {
+    repos[id].findById.mockImplementation(async (recordId: string) => {
+      if (recordId === 'c1' || recordId === 'r1') return { ...cast[0], id: recordId, name: 'Old Town, edited' };
+      if (recordId === 'c2' || recordId === 'r2') return { ...cast[1], id: recordId, name: 'Renamed by hand' };
+      return null;
+    });
+
+    const [outcome] = await handler.apply(run, wanted(id), noReport);
+
+    expect(repos[id].update.mock.calls.map((call) => call[1])).toEqual([{ name: 'New Town, edited' }]);
+    expect(outcome).toMatchObject({ recordsChanged: 1, errorCount: 0 });
+    expect(noReport).toHaveBeenLastCalledWith(id, 3, 3);
+  });
+
+  it.each(passes)('$id: reports a record that cannot be read again and goes on', async ({ id, handler }) => {
+    repos[id].findById.mockRejectedValueOnce(new Error('store unavailable'));
+
+    const [outcome] = await handler.apply(run, wanted(id), noReport);
+
+    expect(outcome).toMatchObject({ recordsChanged: 2, errorCount: 1 });
+    expect(outcome.errors[0]).toContain('store unavailable');
+  });
+
+  it('leaves a character archived since the list was read', async () => {
+    repos.characters.findById.mockImplementation(async (id: string) => ({ ...cast[0], id, archivedAt: NOW }));
+    const [outcome] = await charactersHandler.apply(run, wanted('characters'), noReport);
+    expect(repos.characters.update).not.toHaveBeenCalled();
+    expect(outcome.recordsChanged).toBe(0);
   });
 });

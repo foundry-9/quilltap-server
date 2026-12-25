@@ -18,6 +18,7 @@
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { readOwnedGroups, readOwnedProjects } from '@/lib/backup/owned-rows';
+import { yieldToEventLoop } from '@/lib/utils/sleep';
 import type { TextMatcher } from '../text-matcher';
 import type { ReplaceTargetId } from '../targets';
 import type { ReplaceSample, TargetOutcome, TargetPreview } from '../types';
@@ -59,6 +60,8 @@ interface OwnerKind {
   /** "Project" / "Group", for labels. */
   noun: string;
   list(): Promise<OwnerListing>;
+  /** One record as it stands now; null when it is gone. Throws when its store cannot be read. */
+  read(id: string): Promise<OwnerRecord | null>;
   update(id: string, patch: Partial<Record<OwnerField, string>>): Promise<unknown>;
 }
 
@@ -80,12 +83,14 @@ function ownerKinds(): OwnerKind[] {
       id: 'groups',
       noun: 'Group',
       list: async () => splitOwned(await readOwnedGroups({ strict: true }), 'groups'),
+      read: (id) => repos.groups.findById(id),
       update: (id, patch) => repos.groups.update(id, patch),
     },
     {
       id: 'projects',
       noun: 'Project',
       list: async () => splitOwned(await readOwnedProjects({ strict: true }), 'projects'),
+      read: (id) => repos.projects.findById(id),
       update: (id, patch) => repos.projects.update(id, patch),
     },
   ];
@@ -135,6 +140,7 @@ export const ownerRecordsHandler: ReplaceTargetHandler<OwnerTargetId> = {
       const tally = new PreviewTally(kind.id);
       const { records, unreadable } = await kind.list();
       for (const record of records) {
+        await yieldToEventLoop();
         const rewrite = planOwnerRewrite(record, run.matcher, `${kind.noun}: ${record.name}`, tally.samplesWanted);
         if (rewrite) tally.add(rewrite.occurrences, rewrite.samples);
       }
@@ -155,22 +161,35 @@ export const ownerRecordsHandler: ReplaceTargetHandler<OwnerTargetId> = {
         log.warn('Owner record left out of a replace: its store could not be read', { kind: kind.id, id: record.id });
       }
       for (let i = 0; i < records.length; i++) {
-        if (run.stopRequested()) break;
+        // As in the messages pass: synchronous writes, so give the server a
+        // turn (and a Stop request a way in) before each record.
+        await yieldToEventLoop();
+        if (run.stopRequested()) {
+          log.debug('Stopped before the next owner record', { kind: kind.id, done: i, records: records.length });
+          break;
+        }
         const record = records[i];
         const label = `${kind.noun} "${record.name}"`;
-        const rewrite = planOwnerRewrite(record, run.matcher, label, 0);
-        if (rewrite) {
+        if (planOwnerRewrite(record, run.matcher, label, 0)) {
           try {
-            await kind.update(record.id, rewrite.patch);
-            // The overlay files are documents in the official store: their
-            // writes re-chunk them and queue the embedding.
-            const filesTouched = rewrite.patch.description !== undefined || rewrite.patch.instructions !== undefined;
-            tally.changed(rewrite.occurrences, { queued: filesTouched ? 1 : 0 });
-            log.debug('Replaced text in an owner record', {
-              kind: kind.id,
-              id: record.id,
-              fields: Object.keys(rewrite.patch),
-            });
+            // Read again: the record may have been edited or deleted since the
+            // list was read.
+            const current = await kind.read(record.id);
+            const rewrite = current ? planOwnerRewrite(current, run.matcher, label, 0) : null;
+            if (rewrite) {
+              await kind.update(record.id, rewrite.patch);
+              // The overlay files are documents in the official store: their
+              // writes re-chunk them and queue the embedding.
+              const filesTouched = rewrite.patch.description !== undefined || rewrite.patch.instructions !== undefined;
+              tally.changed(rewrite.occurrences, { queued: filesTouched ? 1 : 0 });
+              log.debug('Replaced text in an owner record', {
+                kind: kind.id,
+                id: record.id,
+                fields: Object.keys(rewrite.patch),
+              });
+            } else {
+              log.debug('Owner record no longer has anything to rewrite', { kind: kind.id, id: record.id, found: !!current });
+            }
           } catch (error) {
             tally.fail(`${label}: ${errorText(error)}`);
             log.error('Could not replace text in an owner record', {

@@ -40,6 +40,12 @@ const other = {
   keywords: [],
 };
 
+/** The memory repository over fixed rows; a memory is read again just before it is rewritten. */
+const memoryRepo = (rows: Array<{ id: string }>) => ({
+  findMemoriesWithText: jest.fn(async () => rows),
+  findByIdForCharacter: jest.fn(async (_characterId: string, id: string) => rows.find((row) => row.id === id) ?? null),
+});
+
 const request = {
   scope: { type: 'character', characterId: 'char-1' },
   searchText: 'Laura',
@@ -70,7 +76,7 @@ describe('executeSearchReplace — memories (bug 233)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockRepos.mockReturnValue({
-      memories: { findMemoriesWithText: jest.fn(async () => [laura, other]) },
+      memories: memoryRepo([laura, other]),
     });
   });
 
@@ -113,7 +119,7 @@ describe('executeSearchReplace — embedding provider down', () => {
   it('stops after five embedding failures in a row and says how many were left', async () => {
     jest.clearAllMocks();
     const many = Array.from({ length: 12 }, (_, i) => ({ ...laura, id: `mem-${i}` }));
-    mockRepos.mockReturnValue({ memories: { findMemoriesWithText: jest.fn(async () => many) } });
+    mockRepos.mockReturnValue({ memories: memoryRepo(many) });
     mockEdit.mockResolvedValue({ ok: false, reason: 'embedding-failed', message: 'provider down' });
 
     const result = await executeSearchReplace(request, 'u1');
@@ -127,7 +133,7 @@ describe('executeSearchReplace — embedding provider down', () => {
   it('does not stop for failures a success interrupts', async () => {
     jest.clearAllMocks();
     const many = Array.from({ length: 12 }, (_, i) => ({ ...laura, id: `mem-${i}` }));
-    mockRepos.mockReturnValue({ memories: { findMemoriesWithText: jest.fn(async () => many) } });
+    mockRepos.mockReturnValue({ memories: memoryRepo(many) });
     let call = 0;
     mockEdit.mockImplementation(async () =>
       ++call % 3 === 0 ? { ok: true, memory: {} } : { ok: false, reason: 'embedding-failed', message: 'flaky' },
@@ -144,6 +150,7 @@ describe('rewriteMemories — a stop (#441)', () => {
   it('leaves the memories after the stop as they are', async () => {
     jest.clearAllMocks();
     const many = Array.from({ length: 6 }, (_, i) => ({ ...laura, id: `mem-${i}` }));
+    mockRepos.mockReturnValue({ memories: memoryRepo(many) });
     mockEdit.mockResolvedValue({ ok: true, memory: {} });
     let stop = false;
 
@@ -157,6 +164,48 @@ describe('rewriteMemories — a stop (#441)', () => {
 
     expect(mockEdit).toHaveBeenCalledTimes(2);
     expect(run).toEqual({ planned: 6, attempted: 2, stoppedForEmbedding: false });
+  });
+});
+
+// #966: a keywords-only change embeds nothing, so without a yield the loop runs
+// in microtasks alone and nothing else in the process is served until it ends.
+describe('rewriteMemories — giving the server a turn', () => {
+  const many = Array.from({ length: 4 }, (_, i) => ({ ...laura, id: `mem-${i}` }));
+  const matcher = createTextMatcher('Laura', 'Lauren');
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockRepos.mockReturnValue({ memories: memoryRepo(many) });
+    mockEdit.mockReset();
+    mockEdit.mockResolvedValue({ ok: true, memory: {} });
+  });
+
+  it('hears a stop that arrives during the first write', async () => {
+    let stop = false;
+    mockEdit.mockImplementationOnce(async () => {
+      setImmediate(() => { stop = true; });
+      return { ok: true, memory: {} };
+    });
+
+    const run = await rewriteMemories(many as never, matcher, 'u1', jest.fn(), () => stop);
+
+    expect(run).toEqual({ planned: 4, attempted: 1, stoppedForEmbedding: false });
+  });
+
+  it('rewrites a memory as it stands when written, and leaves one that no longer matches or is gone', async () => {
+    const now = [
+      { ...laura, id: 'mem-0', content: 'Laura moved the key to the shed.' },
+      { ...laura, id: 'mem-1', content: 'Edited by hand.', summary: 'Edited', keywords: [] },
+      { ...laura, id: 'mem-3' },
+    ];
+    mockRepos.mockReturnValue({ memories: memoryRepo(now) });
+    const kinds: string[] = [];
+
+    await rewriteMemories(many as never, matcher, 'u1', (event) => { kinds.push(event.kind); });
+
+    expect(kinds).toEqual(['changed', 'gone', 'gone', 'changed']);
+    expect(mockEdit.mock.calls.map((call) => call[1])).toEqual(['mem-0', 'mem-3']);
+    expect(mockEdit.mock.calls[0][2].content).toBe('Lauren moved the key to the shed.');
   });
 });
 

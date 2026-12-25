@@ -46,6 +46,7 @@ import {
 } from '@/lib/search-replace/character-plan';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
+import { yieldToEventLoop } from '@/lib/utils/sleep';
 
 type Repos = RequestContext['repos'];
 
@@ -93,6 +94,9 @@ export interface RenamePreviewResponse {
 
 /** A rename rewrites only what was spoken; Staff lines are left to the Search & Replace tool. */
 const RENAME_MESSAGE_CLASSES: readonly MessageReplaceClass[] = ['spoken'];
+
+/** Planning a memory is a little CPU and no I/O: the scan gives the server a turn once per this many. */
+const MEMORIES_PER_YIELD = 200;
 
 /** A short snippet of surrounding text for the preview table. */
 function getContext(text: string, searchTerm: string): string {
@@ -161,6 +165,11 @@ function rewriteField(
  * `request.dryRun` is false. The returned shape matches what the Rename/Replace
  * tab renders.
  *
+ * Every read and write here is a synchronous SQLite call, so the loops yield to
+ * the event loop between records (#966). Records can therefore be edited while
+ * the run is going: the commit re-reads each one and rewrites its text as it
+ * stands then, never the text the scan saw.
+ *
  * @param character The overlay-resolved character (vault fields rehydrated).
  */
 export async function runCharacterRename(
@@ -212,7 +221,8 @@ export async function runCharacterRename(
   // as the execution below rewrites them — so a keyword-only match counts too.
   const memories = await repos.memories.findByCharacterId(characterId);
   let memoriesToChange = 0;
-  for (const memory of memories) {
+  for (const [index, memory] of memories.entries()) {
+    if (index % MEMORIES_PER_YIELD === 0) await yieldToEventLoop();
     let current: Pick<Memory, 'content' | 'summary' | 'keywords'> = memory;
     const memLocation = `Memory: ${memory.id.slice(0, 8)}...`;
     let changed = false;
@@ -242,12 +252,13 @@ export async function runCharacterRename(
   // records and SYSTEM rows are plumbing; Staff lines (systemSender) are left
   // to the Search & Replace tool.
   const chats = await repos.chats.findByCharacterId(characterId);
-  const chatUpdates: Array<{ chatId: string; titleUpdate?: string; messagesToChange: number }> = [];
+  const chatUpdates: Array<{ chatId: string; titleMatched: boolean; messagesToChange: number }> = [];
   for (const chat of chats) {
+    await yieldToEventLoop();
     const chatLocation = `Chat: ${chat.title}`;
     const titleRes = rewriteField(chat.title, matchers, 'chat.title', chatLocation, replacements);
-    const titleUpdate = titleRes.matches > 0 ? (titleRes.value as string) : undefined;
-    if (titleRes.matches > 0) summary.chatTitles += titleRes.matches;
+    const titleMatched = titleRes.matches > 0;
+    summary.chatTitles += titleRes.matches;
 
     let messagesToChange = 0;
     const messages = await repos.chats.getMessages(chat.id);
@@ -265,10 +276,17 @@ export async function runCharacterRename(
       if (changed) messagesToChange++;
     }
 
-    if (titleUpdate || messagesToChange > 0) {
-      chatUpdates.push({ chatId: chat.id, titleUpdate, messagesToChange });
+    if (titleMatched || messagesToChange > 0) {
+      chatUpdates.push({ chatId: chat.id, titleMatched, messagesToChange });
     }
   }
+  logger.debug('[CharacterRename] Scan finished', {
+    characterId,
+    dryRun,
+    memories: memories.length,
+    chats: chats.length,
+    chatsToChange: chatUpdates.length,
+  });
 
   summary.total =
     summary.characterFields + summary.physicalDescriptions +
@@ -293,7 +311,15 @@ export async function runCharacterRename(
         chatsChanged: chatUpdates.length,
       });
 
-      await applyCharacterRewrite(repos, characterId, characterPlan);
+      // Planned again from a fresh read: the character may have been edited
+      // while the scan above was yielding.
+      const currentCharacter = await repos.characters.findById(characterId);
+      if (currentCharacter) {
+        await applyCharacterRewrite(repos, characterId, planCharacterRewrite(currentCharacter, matchers));
+      } else {
+        logger.warn('[CharacterRename] Character could not be read again; its own fields were left unchanged', { characterId });
+        errors.push('The character could not be read again, so its own fields were left unchanged');
+      }
 
       // Memories: through `rewriteMemories` (each row via `updateMemory`, which
       // re-embeds, invalidates the frozen archive, mirrors to the Commonplace
@@ -326,9 +352,17 @@ export async function runCharacterRename(
       // Chats: the title on the row; message bodies through the shared door,
       // which validates every rewrite before writing any, announces the
       // transcript change and queues the archive render.
-      for (const { chatId, titleUpdate, messagesToChange } of chatUpdates) {
-        if (titleUpdate) {
-          await repos.chats.update(chatId, { title: titleUpdate });
+      for (const { chatId, titleMatched, messagesToChange } of chatUpdates) {
+        await yieldToEventLoop();
+        if (titleMatched) {
+          // Read again: the chat may have been renamed or deleted since the scan.
+          const currentChat = await repos.chats.findById(chatId);
+          const title = rewriteText(currentChat?.title, matchers, 'chat.title', `Chat: ${currentChat?.title}`, []);
+          if (typeof title.value === 'string' && title.occurrences > 0) {
+            await repos.chats.update(chatId, { title: title.value });
+          } else {
+            logger.debug('[CharacterRename] Chat title no longer matches; left as it is', { characterId, chatId, found: !!currentChat });
+          }
         }
         if (messagesToChange === 0) continue;
         for (const matcher of matchers) {
