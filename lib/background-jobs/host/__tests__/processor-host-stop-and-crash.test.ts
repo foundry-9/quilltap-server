@@ -24,6 +24,7 @@
  */
 
 import { EventEmitter } from 'events';
+import { logger } from '@/lib/logger';
 import {
   CHILD_DRAIN_TIMEOUT_MS,
   ensureProcessorRunning,
@@ -63,6 +64,14 @@ jest.mock('@/lib/agent-runs/registry', () => ({
   applyChildAgentRun: jest.fn(),
   resetChildAgentRuns: jest.fn(),
 }));
+// The host makes its logger as it loads; every `child()` is the one logger here.
+jest.mock('@/lib/logger', () => {
+  const log: Record<string, jest.Mock> = {
+    debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), trace: jest.fn(),
+  };
+  log.child = jest.fn(() => log);
+  return { logger: log };
+});
 type FakeChild = EventEmitter & { killed: boolean; send: jest.Mock; kill: jest.Mock };
 
 function fakeChild(): FakeChild {
@@ -113,6 +122,16 @@ describe('processor host: a child that goes away', () => {
   });
 
   describe('a crash', () => {
+    it('is logged: an error at error, the exit at warn', () => {
+      ensureProcessorRunning();
+
+      children[0].emit('error', new Error('write EPIPE'));
+      expect(logger.error).toHaveBeenCalledWith('Child process error', { error: 'write EPIPE' });
+
+      childGoesAway(children[0], 1);
+      expect(logger.warn).toHaveBeenCalledWith('Child process exited', { code: 1, signal: null });
+    });
+
     it('stops claiming and abandons the jobs the dead child was running once its channel closes', () => {
       ensureProcessorRunning();
       jest.mocked(getInFlightJobIds).mockReturnValueOnce(['a', 'b']);
@@ -180,7 +199,7 @@ describe('processor host: a child that goes away', () => {
       const child = children[0];
       child.kill.mockImplementation(() => {
         child.killed = true;
-        childGoesAway(child, null, 'SIGTERM');
+        childGoesAway(child, null, 'SIGKILL');
         return true;
       });
 
@@ -188,7 +207,7 @@ describe('processor host: a child that goes away', () => {
       await jest.advanceTimersByTimeAsync(CHILD_DRAIN_TIMEOUT_MS);
       await stopped;
 
-      expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+      expect(child.kill).toHaveBeenCalledWith('SIGKILL');
       expect(abandonInFlightJobs).toHaveBeenCalledTimes(1);
     });
 
@@ -196,7 +215,7 @@ describe('processor host: a child that goes away', () => {
       for (let i = 0; i < 6; i++) {
         ensureProcessorRunning();
         const child = children[i];
-        // The child dies of the SIGTERM rather than exiting cleanly.
+        // The child dies of a signal rather than exiting cleanly.
         const stopped = stopProcessor();
         childGoesAway(child, null, 'SIGTERM');
         await stopped;
@@ -250,27 +269,50 @@ describe('processor host: a child that goes away', () => {
       expect(stopDispatcher).toHaveBeenCalled();
     });
 
-    it('kills outright a child that outlives SIGTERM, so "stopped" means the child has gone', async () => {
+    it('waits a moment for a killed child to close, so "stopped" means the child has gone', async () => {
       ensureProcessorRunning();
       const child = children[0];
-      child.kill.mockImplementation((signal?: string) => {
-        child.killed = true;
-        // SIGTERM is the child's to answer; this one does not.
-        if (signal === 'SIGKILL') childGoesAway(child, null, 'SIGKILL');
-        return true;
-      });
 
       const stopped = stopProcessor();
       await jest.advanceTimersByTimeAsync(CHILD_DRAIN_TIMEOUT_MS);
-      expect(child.kill).toHaveBeenCalledTimes(1);
+      // SIGKILL at once: the child ignores SIGTERM.
+      expect(child.kill.mock.calls).toEqual([['SIGKILL']]);
       expect(abandonInFlightJobs).not.toHaveBeenCalled();
 
-      await jest.advanceTimersByTimeAsync(CHILD_KILL_GRACE_MS);
+      await jest.advanceTimersByTimeAsync(CHILD_KILL_GRACE_MS - 1);
+      expect(abandonInFlightJobs).not.toHaveBeenCalled();
+      childGoesAway(child, null, 'SIGKILL');
       await stopped;
 
-      expect(child.kill.mock.calls.map(call => call[0])).toEqual(['SIGTERM', 'SIGKILL']);
+      expect(child.kill).toHaveBeenCalledTimes(1);
       expect(abandonInFlightJobs).toHaveBeenCalledTimes(1);
+      expect(logger.error).not.toHaveBeenCalled();
       expect(getProcessorStatus().running).toBe(false);
+    });
+
+    it('reports a killed child that never closes, and hands its jobs back anyway', async () => {
+      ensureProcessorRunning();
+
+      const stopped = stopProcessor();
+      await jest.advanceTimersByTimeAsync(CHILD_DRAIN_TIMEOUT_MS + CHILD_KILL_GRACE_MS);
+      await stopped;
+
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('still running'), expect.anything());
+      expect(abandonInFlightJobs).toHaveBeenCalledTimes(1);
+    });
+
+    it('logs no error or warning for the exit it asked for, even when a failed write surfaces after it (#997)', async () => {
+      ensureProcessorRunning();
+      const child = children[0];
+
+      const stopped = stopProcessor();
+      child.emit('exit', 0, null);
+      child.emit('error', new Error('write EPIPE'));
+      child.emit('close', 0, null);
+      await stopped;
+
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.warn).not.toHaveBeenCalled();
     });
   });
 

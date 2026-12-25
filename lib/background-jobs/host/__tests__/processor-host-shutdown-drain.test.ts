@@ -11,6 +11,7 @@
  */
 
 import { EventEmitter } from 'events';
+import { logger } from '@/lib/logger';
 import {
   CHILD_DRAIN_TIMEOUT_MS,
   drainJobChildForShutdown,
@@ -41,6 +42,14 @@ jest.mock('@/lib/agent-runs/registry', () => ({
   applyChildAgentRun: jest.fn(),
   resetChildAgentRuns: jest.fn(),
 }));
+// The host makes its logger as it loads; every `child()` is the one logger here.
+jest.mock('@/lib/logger', () => {
+  const log: Record<string, jest.Mock> = {
+    debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), trace: jest.fn(),
+  };
+  log.child = jest.fn(() => log);
+  return { logger: log };
+});
 type FakeChild = EventEmitter & { killed: boolean; send: jest.Mock; kill: jest.Mock };
 
 function fakeChild(): FakeChild {
@@ -55,9 +64,9 @@ function fakeChild(): FakeChild {
 }
 
 /** The child goes away: the process exits, then its IPC channel closes. */
-function childGoesAway(child: FakeChild): void {
-  child.emit('exit', 0, null);
-  child.emit('close', 0, null);
+function childGoesAway(child: FakeChild, code: number | null = 0, signal: string | null = null): void {
+  child.emit('exit', code, signal);
+  child.emit('close', code, signal);
 }
 
 /** Has `promise` settled yet? */
@@ -146,7 +155,7 @@ describe('processor host: the shutdown drain', () => {
     expect(child.kill).not.toHaveBeenCalled();
 
     await jest.advanceTimersByTimeAsync(1);
-    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL');
 
     // A killed child that never closes is waited for only briefly.
     await jest.advanceTimersByTimeAsync(1_000);
@@ -174,7 +183,7 @@ describe('processor host: the shutdown drain', () => {
 
     const drained = drainJobChildForShutdown();
     await jest.advanceTimersByTimeAsync(CHILD_DRAIN_TIMEOUT_MS);
-    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL');
     expect(abandonInFlightJobs).not.toHaveBeenCalled();
 
     child.emit('message', { type: 'job-result', jobId: 'job-1', ok: true, writes: [] });
@@ -227,6 +236,22 @@ describe('processor host: the shutdown drain', () => {
     await expect(drainJobChildForShutdown()).resolves.toBeUndefined();
     expect(stopDispatcher).toHaveBeenCalled();
     expect(abandonInFlightJobs).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs no error or warning when the child dies of the signal that stopped the server (#997)', async () => {
+    ensureProcessorRunning();
+
+    const drained = drainJobChildForShutdown();
+    // The signal reached the whole group: the child is gone before it reads
+    // `shutdown`, and the failed write surfaces as its 'error' event.
+    child.emit('error', new Error('write EPIPE'));
+    childGoesAway(child, null, 'SIGTERM');
+    await drained;
+
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(logger.debug).toHaveBeenCalledWith(expect.any(String), { error: 'write EPIPE' });
+    expect(logger.debug).toHaveBeenCalledWith(expect.any(String), { code: null, signal: 'SIGTERM' });
   });
 
   it('does not respawn the child once the drain has begun', async () => {

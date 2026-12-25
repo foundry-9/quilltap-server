@@ -226,12 +226,23 @@ function spawnChild(): ChildProcess {
 
   child.on('message', handleChildMessage);
 
+  // Whether this child has been asked to go, by a shutdown or a deliberate
+  // stop. Its exit, and a message it was too far gone to read (`write EPIPE`),
+  // are then expected and logged at debug. Remembered past the exit, which
+  // clears `stoppedChild`: a failed write can surface after it.
+  let exitedAsAsked = false;
+  const askedToGo = () => exitedAsAsked || state.shuttingDown || state.stoppedChild === child;
+
   child.on('error', err => {
-    log.error('Child process error', { error: getErrorMessage(err) });
+    const meta = { error: getErrorMessage(err) };
+    if (askedToGo()) log.debug('Child process error while it was stopping', meta);
+    else log.error('Child process error', meta);
   });
 
   child.on('exit', (code, signal) => {
-    log.warn('Child process exited', { code, signal });
+    exitedAsAsked = askedToGo();
+    if (exitedAsAsked) log.debug('Child process exited as asked', { code, signal });
+    else log.warn('Child process exited', { code, signal });
     // Any activity spans the child had open die with it. Zero the mirror or a
     // crash mid-generation pins a chip above zero until the server restarts.
     resetChildActivity();
@@ -395,8 +406,11 @@ const CHILD_SHUTDOWN_KILL_GRACE_MS = 400;
  * Ask `child` to finish its in-flight jobs and wait for `closed` — 'close',
  * not 'exit': it fires once the process has exited AND its IPC channel has
  * closed, so every `job-result` the child sent has been read and its apply is
- * in `pendingParentWork` by then. Kills it with SIGTERM after
- * {@link CHILD_DRAIN_TIMEOUT_MS}. Resolves true when it finished in time.
+ * in `pendingParentWork` by then. Kills it with SIGKILL after
+ * {@link CHILD_DRAIN_TIMEOUT_MS}: the child ignores the stop signals, which
+ * reach it when its whole process group is signalled. Nothing is lost by it
+ * that the jobs' hand-back does not cover, since the child only reads the
+ * databases. Resolves true when it finished in time.
  */
 async function drainChild(child: ChildProcess, closed: Promise<void>, purpose: 'shutdown' | 'stop'): Promise<boolean> {
   log.info('Asking the background-job child to finish its jobs', {
@@ -410,7 +424,7 @@ async function drainChild(child: ChildProcess, closed: Promise<void>, purpose: '
     purpose,
     timeoutMs: CHILD_DRAIN_TIMEOUT_MS,
   });
-  child.kill('SIGTERM');
+  child.kill('SIGKILL');
   return false;
 }
 
@@ -455,7 +469,7 @@ export async function drainJobChildForShutdown(): Promise<void> {
     // SHUTDOWN_DRAIN_TIMEOUT_MS and the abandon below still needs the
     // databases open.
     if (!finished && !(await settlesWithin(closed, CHILD_SHUTDOWN_KILL_GRACE_MS))) {
-      log.warn('Background-job child had not closed after SIGTERM; abandoning its jobs anyway', { pid: child.pid });
+      log.warn('Background-job child had not closed after being killed; abandoning its jobs anyway', { pid: child.pid });
     }
   } else {
     log.debug('No background-job child to drain');
@@ -570,14 +584,8 @@ function stopChild(handBack: () => Promise<unknown>, doneMessage: string): Promi
     let gone = await drainChild(child, closed, 'stop');
     if (!gone) gone = await settlesWithin(closed, CHILD_KILL_GRACE_MS);
     if (!gone) {
-      // SIGTERM is the child's to answer and SIGKILL is not. A stop that left
-      // the child alive would leave its database handles open behind a caller
-      // that was told the child had gone.
-      log.warn('Background-job child outlived SIGTERM; killing it outright', { pid: child.pid });
-      child.kill('SIGKILL');
-      gone = await settlesWithin(closed, CHILD_KILL_GRACE_MS);
-    }
-    if (!gone) {
+      // Its database handles are still open behind a caller that is about to
+      // be told the child has gone.
       log.error('Background-job child is still running after SIGKILL', { pid: child.pid });
     }
     await handBack();

@@ -181,14 +181,15 @@ process.on('disconnect', () => {
   process.exit(0);
 });
 
-// Ctrl-C in a terminal sends SIGINT to the whole process group, this child
-// included. Dying on it would drop the jobs in flight before the parent could
-// ask for them: the parent's shutdown drain sends `shutdown`, waits for the
-// results and applies their writes before it closes the databases. So the
-// child leaves SIGINT to the parent, and SIGHUP, which closing the terminal
-// window sends to the same group. It still stops on SIGTERM (the parent's
-// kill once the drain runs out of time) and when the IPC channel closes.
-for (const signal of ['SIGINT', 'SIGHUP'] as const) {
+// A stop signal often goes to the whole process group, this child included:
+// SIGINT from Ctrl-C in a terminal, SIGHUP from closing its window, SIGTERM
+// from a service manager. Dying on one would drop the jobs in flight before
+// the parent could ask for them: the parent's shutdown drain sends `shutdown`,
+// waits for the results and applies their writes before it closes the
+// databases. So the child leaves all three to the parent. It still stops on
+// SIGKILL (the parent's kill once the drain runs out of time) and when the IPC
+// channel closes, which is what ends it if the parent dies.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
   process.on(signal, () => {
     log.debug(`Ignoring ${signal}: the parent process orchestrates shutdown`, { inFlight: state.inFlight });
   });
