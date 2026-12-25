@@ -17,6 +17,8 @@
  *     before the write and the edit is worked out anew from it; if the vector
  *     no longer fits the text the row would hold, the text is embedded again,
  *     up to `MEMORY_EDIT_EMBED_LIMIT` times (#1076);
+ *   - an editor that sends the values it opened with (`loaded`) is refused when
+ *     a field it changes was changed by someone else since (#1095);
  *   - a marker of origin in `keywords` (`../origin-keywords.ts`) is kept if the
  *     row has it and refused if it does not, whatever list the edit sends
  *     (#1021);
@@ -44,7 +46,7 @@ import { logger } from '@/lib/logger'
 import { publishRealtime } from '@/lib/realtime/bus'
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service'
 import { calculateReinforcedImportance } from '../scoring'
-import { keepOriginKeywords } from '../origin-keywords'
+import { keepOriginKeywords, withoutOriginKeywords } from '../origin-keywords'
 import { invalidateFrozenArchive } from '../recall/archive'
 import { mirrorCommonplaceForSubjects } from '../commonplace-mirror'
 import { refreshMemoryTimeZone } from '../time/calendar-refresh'
@@ -70,6 +72,12 @@ export interface MemoryEditPatch {
 }
 
 /**
+ * What the editor was showing when it was opened, for the fields it changes.
+ * Exactly as read: untrimmed, and with or without the markers of origin.
+ */
+export type MemoryLoadedValues = Pick<MemoryEditPatch, 'content' | 'summary' | 'keywords' | 'importance' | 'keystone'>
+
+/**
  * What an edit does, worked out from the row as it stands. Called for every
  * reading of the row, so an edit that rewrites the text it finds (search and
  * replace) starts from the current text each time; the last call is the one
@@ -87,6 +95,8 @@ export type UpdateMemoryResult =
   | { ok: false; reason: 'nothing-to-change' }
   /** The row's text changed every time the edit was embedded; nothing was written. */
   | { ok: false; reason: 'changed-meanwhile'; message: string }
+  /** Someone else changed these fields after the editor read them ({@link MemoryLoadedValues}); nothing was written. */
+  | { ok: false; reason: 'edited-elsewhere'; fields: string[]; message: string }
   | { ok: false; reason: 'invalid-related'; invalidIds: string[] }
   /** A keystone must be hot, and a subject holds at most `KEYSTONES_PER_SUBJECT_MAX`; nothing was written. */
   | { ok: false; reason: 'keystone-refused'; message: string }
@@ -127,10 +137,12 @@ async function checkKeystone(characterId: string, existing: Memory, patch: Memor
   return null
 }
 
+function sameList(sent: string[], stored: string[] | null | undefined): boolean {
+  return JSON.stringify(sent) === JSON.stringify(stored ?? [])
+}
+
 /** The fields of a patch that say something the row does not already say. */
 function withoutUnchangedFields(existing: Memory, patch: MemoryEditPatch): MemoryEditPatch {
-  const sameList = (sent: string[], stored: string[] | null | undefined) =>
-    JSON.stringify(sent) === JSON.stringify(stored ?? [])
   const edit = { ...patch }
   if (edit.content === existing.content) delete edit.content
   if (edit.summary === existing.summary) delete edit.summary
@@ -144,6 +156,25 @@ function withoutUnchangedFields(existing: Memory, patch: MemoryEditPatch): Memor
   if (edit.tags && sameList(edit.tags, existing.tags)) delete edit.tags
   if (edit.relatedMemoryIds && sameList(edit.relatedMemoryIds, existing.relatedMemoryIds)) delete edit.relatedMemoryIds
   return edit
+}
+
+/**
+ * The fields of an edit that no longer hold what the editor loaded, so writing
+ * them would undo someone else's change (#1095). A field that already says what
+ * the edit says is no conflict, and neither is one the editor did not name.
+ */
+function fieldsEditedElsewhere(existing: Memory, edit: MemoryEditPatch, loaded: MemoryLoadedValues): string[] {
+  const wanted = withoutUnchangedFields(existing, edit)
+  const moved: Record<keyof MemoryLoadedValues, boolean> = {
+    summary: loaded.summary !== undefined && loaded.summary !== existing.summary,
+    content: loaded.content !== undefined && loaded.content !== existing.content,
+    keywords: loaded.keywords !== undefined &&
+      !sameList(withoutOriginKeywords(loaded.keywords), withoutOriginKeywords(existing.keywords)),
+    importance: loaded.importance !== undefined && loaded.importance !== existing.importance,
+    keystone: loaded.keystone !== undefined && loaded.keystone !== !!existing.keystone,
+  }
+  return (Object.keys(moved) as Array<keyof MemoryLoadedValues>)
+    .filter((field) => moved[field] && wanted[field] !== undefined)
 }
 
 type EditRefusal = Extract<UpdateMemoryResult, { ok: false }>
@@ -250,6 +281,7 @@ async function writeEdit(
   characterId: string,
   memoryId: string,
   patch: MemoryEditPatch | MemoryEditPlanner,
+  loaded?: MemoryLoadedValues,
 ): Promise<WrittenEdit | EditRefusal> {
   const { memories } = getRepositories()
   let fixedEdit: MemoryEditPatch | null = null
@@ -268,9 +300,25 @@ async function writeEdit(
         return { ok: false, reason: 'nothing-to-change' }
       }
     } else {
-      // The memory editor sends its whole form. A field that matched the row at the
-      // first read is not part of the edit, and must not undo a later change.
+      // An API caller may send every field of the memory. One that matched the row at
+      // the first read is not part of the edit, and must not undo a later change.
       edit = fixedEdit ??= withoutUnchangedFields(before, patch)
+    }
+
+    const elsewhere = loaded ? fieldsEditedElsewhere(before, edit, loaded) : []
+    if (elsewhere.length > 0) {
+      log.debug('Refusing memory edit: changed elsewhere since the editor read it', {
+        characterId,
+        memoryId,
+        pass,
+        fields: elsewhere,
+      })
+      return {
+        ok: false,
+        reason: 'edited-elsewhere',
+        fields: elsewhere,
+        message: `Changed elsewhere since it was opened: ${elsewhere.join(', ')}.`,
+      }
     }
 
     const prepared = await prepareEdit(before, edit)
@@ -334,16 +382,18 @@ async function writeEdit(
  *
  * A plain `patch` sets fields: a change someone else makes to another field
  * while this edit is being embedded is kept, and on the same field this edit
- * wins. An edit computed from the row's text passes a {@link MemoryEditPlanner}
+ * wins, unless `options.loaded` says what the editor had read there: then an
+ * edit over someone else's change is refused as `edited-elsewhere` (#1095).
+ * An edit computed from the row's text passes a {@link MemoryEditPlanner}
  * instead, so it never writes back text it read before the wait.
  */
 export async function updateMemory(
   characterId: string,
   memoryId: string,
   patch: MemoryEditPatch | MemoryEditPlanner,
-  options: { userId: string },
+  options: { userId: string; loaded?: MemoryLoadedValues },
 ): Promise<UpdateMemoryResult> {
-  const written = await writeEdit(characterId, memoryId, patch)
+  const written = await writeEdit(characterId, memoryId, patch, options.loaded)
   if (!written.ok) return written
   const { before: existing, memory, added, removed, fields } = written
   const repos = getRepositories()

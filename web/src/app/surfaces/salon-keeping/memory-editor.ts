@@ -20,6 +20,30 @@ interface MemoryForm {
 
 const BAND_LABELS = { high: 'High', medium: 'Medium', low: 'Low' } as const;
 
+const wordsOf = (keywords: string): string[] => keywords.split(',').map((word) => word.trim()).filter(Boolean);
+
+/** The form as the server takes it. */
+function fieldsOf({ keywords, ...rest }: MemoryForm) {
+  return { ...rest, keywords: wordsOf(keywords) };
+}
+
+/**
+ * What was changed since the editor opened, and what the memory said there
+ * then; null when nothing was. A field left alone is not sent, because the
+ * memory may have been changed elsewhere meanwhile. A field changed in both
+ * places the server refuses, going by `loaded` (#1095).
+ */
+function correctionOf(memory: MemoryWithTagDetails, form: MemoryForm) {
+  const now = fieldsOf(form);
+  const then = fieldsOf(formOf(memory));
+  const changed = (Object.keys(now) as Array<keyof typeof now>).filter((field) => JSON.stringify(now[field]) !== JSON.stringify(then[field]));
+  if (!changed.length) return null;
+  // The memory's own list, not the form's: a stored keyword may hold a comma.
+  const stored = { ...then, keywords: memory.keywords ?? [] };
+  const only = (fields: typeof now) => Object.fromEntries(changed.map((field) => [field, fields[field]]));
+  return { ...only(now), loaded: only(stored) };
+}
+
 /** The markers of origin stay out of the box; the server keeps the memory's own on every save. */
 function formOf(memory: MemoryWithTagDetails | null): MemoryForm {
   return {
@@ -137,6 +161,8 @@ export class MemoryEditor {
 
   readonly closed = output<void>();
   readonly saved = output<void>();
+  /** The memory was changed elsewhere, and this correction refused; what is shown of it is out of date. */
+  readonly outdated = output<void>();
 
   private readonly toasts = inject(ToastService);
   private readonly opened = computed(() => formOf(this.memory()));
@@ -154,22 +180,23 @@ export class MemoryEditor {
   protected async save(): Promise<void> {
     if (this.saving()) return;
     const memory = this.memory();
-    const { keywords, ...rest } = this.form();
+    const fields = memory ? correctionOf(memory, this.form()) : fieldsOf(this.form());
+    if (!fields) {
+      this.closed.emit();
+      return;
+    }
     this.saving.set(true);
     this.error.set(null);
     const result = await fetchJson<{ warning?: string }>(memory ? `/api/v1/memories/${memory.id}` : '/api/v1/memories', {
       method: memory ? 'PUT' : 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        characterId: this.characterId(),
-        ...rest,
-        keywords: keywords.split(',').map((word) => word.trim()).filter(Boolean),
-      }),
+      body: JSON.stringify({ characterId: this.characterId(), ...fields }),
     });
     this.saving.set(false);
     if (!result.ok) {
       console.error('Failed to save memory', { status: result.status, error: result.error });
       this.error.set(result.error || 'Failed to save memory');
+      if (result.status === 409) this.outdated.emit();
       return;
     }
     // A new memory folded into one already there comes back as 200, not 201.

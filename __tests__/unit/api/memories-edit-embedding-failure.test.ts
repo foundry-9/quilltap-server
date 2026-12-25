@@ -1,7 +1,8 @@
 /**
  * PUT /api/v1/memories/[id]: when the edited text cannot be re-embedded the
  * edit is refused with 502 and a clear message, rather than a 200 over a
- * stale vector. When the memory kept changing meanwhile, 409 (#1076).
+ * stale vector. When the memory kept changing meanwhile, 409 (#1076);
+ * the same when a field was changed elsewhere since the editor opened (#1095).
  */
 
 let mockCtx: any
@@ -72,6 +73,20 @@ describe('PUT /api/v1/memories/[id] with a failing embedder', () => {
     } as any)
     expect(res.status).toBe(409)
     expect(res.body.error).toContain('It kept changing.')
+    expect(scheduleRefit).not.toHaveBeenCalled()
+  })
+
+  it('hands on what the editor had loaded, apart from the edit, and answers 409 naming the fields changed elsewhere (#1095)', async () => {
+    mockUpdateMemory.mockResolvedValue({ ok: false, reason: 'edited-elsewhere', fields: ['summary', 'content'], message: 'x' })
+    const res: any = await PUT({ json: async () => ({ content: 'new words', loaded: { content: ' old words ' } }) } as any, {
+      params: Promise.resolve({ id: MEMORY_ID }),
+    } as any)
+    expect(mockUpdateMemory).toHaveBeenCalledWith(CHAR_ID, MEMORY_ID, { content: 'new words' }, {
+      userId: 'user-1',
+      loaded: { content: ' old words ' },
+    })
+    expect(res.status).toBe(409)
+    expect(res.body.error).toContain('(summary, content)')
     expect(scheduleRefit).not.toHaveBeenCalled()
   })
 })

@@ -144,7 +144,7 @@ export const MEMORY_SEARCH_DEBOUNCE_MS = 300;
     }
 
     @if (editing(); as target) {
-      <qt-memory-editor [characterId]="characterId()" [memory]="target.memory" (closed)="editing.set(null)" (saved)="editing.set(null); fromTheTop()" />
+      <qt-memory-editor [characterId]="characterId()" [memory]="target.memory" (closed)="editing.set(null)" (saved)="editing.set(null); fromTheTop()" (outdated)="refresh()" />
     }
     @if (digest(); as memory) {
       <qt-modal
@@ -242,7 +242,7 @@ export class MemoryList {
     });
   }
 
-  private refresh(): Promise<void> {
+  protected refresh(): Promise<void> {
     return this.queryClient.invalidateQueries({ queryKey: queryKeys.memories.lists });
   }
 

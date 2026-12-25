@@ -122,12 +122,70 @@ describe('a character’s memories', () => {
     expect(sent('PUT')[0].body).toEqual({
       characterId: 'c1',
       summary: 'The regatta',
-      content: 'What happened with a.',
-      importance: 0.9,
-      keystone: false,
       keywords: ['boats', 'oars'],
+      loaded: { summary: 'Summary of a', keywords: ['tea'] },
     });
     expect(toasts()).toEqual(expect.arrayContaining(['Memory updated', 'There are five keystones already.']));
+  });
+
+  /** Open the editor on one memory. */
+  async function correcting(stored: ReturnType<typeof memory>, put: RouteAnswer = { memory: stored }) {
+    const bed = await open({ [listUrl()]: { memories: [stored], totalCount: 1 }, 'PUT /api/v1/memories/a': put });
+    button('Edit').click();
+    await bed.until(() => expect(words(dialog())).toContain('Edit Memory'));
+    return { ...bed, save: () => bed.until(() => button('Save Changes').click()) };
+  }
+
+  it('sends only the importance when only that was changed (#1095)', async () => {
+    const { sent, save, until } = await correcting(memory('a'));
+    type(document.querySelector('#memory-importance')!, '0.3');
+    await save();
+    await until(() => expect(dialog()).toBeNull());
+    expect(sent('PUT').map((r) => r.body)).toEqual([{ characterId: 'c1', importance: 0.3, loaded: { importance: 0.9 } }]);
+  });
+
+  it('sends only the content when only that was changed (#1095)', async () => {
+    const { sent, save, until } = await correcting(memory('a'));
+    button('Edit markdown source', dialog()!).click();
+    await until(() => type(dialog()!.querySelector('textarea')!, 'The boat sank.'));
+    await save();
+    await until(() => expect(dialog()).toBeNull());
+    expect(sent('PUT').map((r) => r.body)).toEqual([
+      { characterId: 'c1', content: 'The boat sank.', loaded: { content: 'What happened with a.' } },
+    ]);
+  });
+
+  it('sends nothing for a form left as it was, however its keywords are spaced (#1095)', async () => {
+    const { sent, toasts, save, until } = await correcting(memory('a', { keywords: ['tea, green ', ' cake', 'automatic episode'] }));
+    type(document.querySelector('#memory-keywords')!, 'tea,green,cake,');
+    await save();
+    await until(() => expect(dialog()).toBeNull());
+    expect(sent('PUT')).toEqual([]);
+    expect(toasts()).toEqual([]);
+  });
+
+  it('keeps what was typed when the same field was changed elsewhere, and reads the list again (#1095)', async () => {
+    const { sent, save, until } = await correcting(memory('a'), () => jsonResponse({ error: 'Another hand has been at it.' }, 409));
+    const reads = sent('GET').length;
+    type(document.querySelector('#memory-summary')!, 'The regatta');
+    await save();
+    await until(() => expect(words(dialog())).toContain('Another hand has been at it.'));
+    expect(document.querySelector<HTMLInputElement>('#memory-summary')!.value).toBe('The regatta');
+    await until(() => expect(sent('GET').length).toBeGreaterThan(reads));
+    expect(document.querySelector<HTMLInputElement>('#memory-summary')!.value).toBe('The regatta');
+  });
+
+  it('sends every field of a new one (#1095)', async () => {
+    const { sent, until } = await open({
+      [listUrl()]: { memories: [], totalCount: 0 },
+      'POST /api/v1/memories': () => jsonResponse({ memory: memory('n') }, 201),
+    });
+    button('Add Memory').click();
+    await until(() => expect(words(dialog())).toContain('Add Memory'));
+    type(document.querySelector('#memory-summary')!, 'The regatta');
+    await until(() => button('Create Memory').click());
+    await until(() => expect(sent('POST')).toHaveLength(1));
+    expect(sent('POST')[0].body).toEqual({ characterId: 'c1', summary: 'The regatta', content: '', importance: 0.5, keystone: false, keywords: [] });
   });
 
   it('leaves the markers Quilltap set out of the keywords box (#1021)', async () => {

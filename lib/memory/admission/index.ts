@@ -55,5 +55,6 @@ export {
   type MemoryEditRequest,
   type MemoryEditPatch,
   type MemoryEditPlanner,
+  type MemoryLoadedValues,
   type UpdateMemoryResult,
 } from './update-memory'

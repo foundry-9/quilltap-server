@@ -457,7 +457,7 @@ describe('a memory that changes while its edit is being embedded', () => {
     const { byId } = setup([{ ...base, id: 'm1' }])
     const vectors = whileEmbedding(() => { byId.get('m1')!.content = 'corrected text' })
 
-    // The editor sends the content too, unchanged: that is not an edit of it.
+    // The content is sent too, unchanged: that is not an edit of it.
     const result = await updateMemory('holder', 'm1', { summary: 'new', content: 'old text' }, { userId: 'u1' })
 
     expect(result.ok).toBe(true)
@@ -466,7 +466,7 @@ describe('a memory that changes while its edit is being embedded', () => {
     expect(vectors.get(row.embedding)).toBe('new\n\ncorrected text')
   })
 
-  // The editor sends its whole form: a field left as it was is not an edit of it.
+  // An API caller may send every field: one left as it was is not an edit of it.
   it.each<[string, Row, Row]>([
     ['importance', { importance: 0.5 }, { importance: 0.9, reinforcedImportance: 0.95 }],
     ['a keystone mark set', { keystone: false }, { keystone: true }],
@@ -526,6 +526,55 @@ describe('a memory that changes while its edit is being embedded', () => {
     expect(memories.updateForCharacter).not.toHaveBeenCalled()
     expect(byId.get('m1')).toMatchObject({ summary: 'old', content: 'text 3' })
     expect(publishRealtime).not.toHaveBeenCalled()
+  })
+})
+
+// #1095: the row was changed while the editor stood open, before the edit arrived.
+describe('an edit that says what its editor had loaded', () => {
+  beforeEach(() => jest.clearAllMocks())
+
+  const edit = (patch: Row, loaded: Row) => updateMemory('holder', 'm1', patch, { userId: 'u1', loaded })
+
+  it.each<[string, Row, Row, Row]>([
+    ['summary', { summary: 'theirs' }, { summary: 'mine' }, { summary: 'old' }],
+    ['content', { content: 'theirs' }, { content: 'mine' }, { content: 'old text' }],
+    ['keywords', { keywords: ['theirs'] }, { keywords: ['mine'] }, { keywords: ['tea'] }],
+    ['importance', { importance: 0.9 }, { importance: 0.3 }, { importance: 0.5 }],
+  ])('refuses to write over someone else’s change of the %s', async (field, theirs, mine, loaded) => {
+    const { byId, memories } = setup([{ ...base, id: 'm1', ...theirs }])
+    expect(await edit(mine, loaded)).toMatchObject({ ok: false, reason: 'edited-elsewhere', fields: [field] })
+    expect(byId.get('m1')).toMatchObject(theirs)
+    expect(memories.updateForCharacter).not.toHaveBeenCalled()
+    expect(generateEmbeddingForUser).not.toHaveBeenCalled()
+    expect(publishRealtime).not.toHaveBeenCalled()
+  })
+
+  it('writes one field beside someone else’s change of another', async () => {
+    const { byId } = setup([{ ...base, id: 'm1', content: 'theirs', importance: 0.5 }])
+    expect((await edit({ importance: 0.9 }, { importance: 0.5 })).ok).toBe(true)
+    expect(byId.get('m1')).toMatchObject({ content: 'theirs', importance: 0.9 })
+  })
+
+  it('refuses a field changed by someone else while the edit was being embedded', async () => {
+    const { byId } = setup([{ ...base, id: 'm1' }])
+    jest.mocked(generateEmbeddingForUser).mockImplementationOnce((async () => {
+      byId.get('m1')!.content = 'theirs'
+      return { embedding: NEW_VECTOR }
+    }) as never)
+    expect(await edit({ content: 'mine' }, { content: 'old text' })).toMatchObject({ ok: false, reason: 'edited-elsewhere' })
+    expect(byId.get('m1')!.content).toBe('theirs')
+  })
+
+  it('takes no offence at a field that already says what the edit says', async () => {
+    const { byId } = setup([{ ...base, id: 'm1', summary: 'same', keystone: true }])
+    expect((await edit({ summary: 'same', keystone: true }, { summary: 'old', keystone: false })).ok).toBe(true)
+    expect(byId.get('m1')).toMatchObject({ summary: 'same', keystone: true })
+  })
+
+  it('does not count a marker of origin as a change of the keywords', async () => {
+    const { byId } = setup([{ ...base, id: 'm1', keywords: ['tea', 'automatic episode'] }])
+    expect((await edit({ keywords: ['cake'] }, { keywords: ['tea'] })).ok).toBe(true)
+    expect(byId.get('m1')!.keywords).toEqual(['cake', 'automatic episode'])
   })
 })
 
