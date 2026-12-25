@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- The Default Aesthetics fields in Settings and in projects, and a character's Depiction guidelines, no longer open as an empty, editable box when the saved text fails to load. Typing there could replace the stored text. The field now shows the error and a Retry button, and nothing can be saved until the text has been read.
 - In the Atelier, undoing a change while it was still being saved no longer brings the undone value back. The restored value stays on screen and is the one saved, for tokens, the name, the description and custom CSS.
 - The Atelier no longer silently overwrites changes made to a theme draft elsewhere, such as in Document Mode or a second tab, while it has unsaved edits. It loads the newer version, sets the unsaved edits aside and says so. Undo is also no longer offered across a version that came from elsewhere, because it would have erased that version.
 - Removing an attachment in the Brahma Console or Calliope before it finished uploading left the file stored in Quilltap General. The file is now deleted as soon as its upload finishes.
