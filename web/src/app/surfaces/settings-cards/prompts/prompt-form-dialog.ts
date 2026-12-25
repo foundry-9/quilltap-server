@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, linkedSignal, output } from '@angular/core';
 
 import { jsonEqual } from '../../../data/draft';
-import { ErrorAlert } from '../../../ui/error-alert';
 import { FormActions } from '../../../ui/form-actions';
 import { MarkdownField } from '../../../ui/markdown-field';
 import { Modal, ModalFooter } from '../../../ui/modal';
@@ -16,7 +15,7 @@ import { EMPTY_PROMPT, type PromptForm } from './prompt-template';
 @Component({
   selector: 'qt-prompt-form-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CONTROLLED, ErrorAlert, FormActions, MarkdownField, Modal, ModalFooter],
+  imports: [CONTROLLED, FormActions, MarkdownField, Modal, ModalFooter],
   host: { class: 'block' },
   template: `
     <qt-modal
@@ -26,10 +25,6 @@ import { EMPTY_PROMPT, type PromptForm } from './prompt-template';
       (closed)="closed.emit()"
     >
       <div class="space-y-4">
-        @if (error(); as message) {
-          <qt-error-alert [message]="message" />
-        }
-
         <div>
           <label class="qt-label mb-1" [attr.for]="id + '-name'">
             Name <span class="qt-text-destructive">*</span>
@@ -75,13 +70,19 @@ import { EMPTY_PROMPT, type PromptForm } from './prompt-template';
       </div>
 
       <ng-container qtModalFooter>
-        <qt-form-actions
-          [loading]="saving()"
-          [disabled]="!form().name.trim() || !form().content.trim()"
-          [submitLabel]="editing() ? 'Save Changes' : 'Create Prompt'"
-          (cancelled)="closed.emit()"
-          (submitted)="submitted.emit(form())"
-        />
+        <div class="w-full space-y-3">
+          <!-- In the footer, which stays put: a long prompt scrolls the body away (#1049). -->
+          @if (error(); as message) {
+            <div role="alert" class="qt-alert-error">{{ message }}</div>
+          }
+          <qt-form-actions
+            [loading]="saving()"
+            [disabled]="!form().name.trim() || !form().content.trim()"
+            [submitLabel]="editing() ? 'Save Changes' : 'Create Prompt'"
+            (cancelled)="closed.emit()"
+            (submitted)="submitted.emit(form())"
+          />
+        </div>
       </ng-container>
     </qt-modal>
   `,
