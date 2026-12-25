@@ -18,6 +18,7 @@
 import { assertFiniteEmbedding, callSignal, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-sdk/runtime';
 import type { EmbeddingProvider, EmbeddingResult, EmbeddingOptions } from '@quilltap/plugin-sdk';
 import { listInstalledModels } from './model-catalog';
+import { refusalReason } from './server-error';
 
 const logger = createPluginLogger('qtap-plugin-ollama');
 
@@ -36,20 +37,6 @@ const numCtxCache = new Map<string, number>();
  * that happens when many embedding jobs start at once for the same model.
  */
 const numCtxInflight = new Map<string, Promise<{ numCtx: number; derived: boolean }>>();
-
-/**
- * The words of a refused request. Ollama answers `{ error: "..." }`; a server
- * or proxy that speaks the OpenAI shape in its place answers
- * `{ error: { message: "..." } }`, which must not reach the person as
- * "[object Object]".
- */
-function refusalReason(body: unknown, fallback: string): string {
-  const error = (body as { error?: unknown } | null)?.error;
-  if (!error) return fallback;
-  if (typeof error === 'string') return error;
-  const message = (error as { message?: unknown }).message;
-  return typeof message === 'string' && message ? message : JSON.stringify(error);
-}
 
 /**
  * Ollama Embedding Provider

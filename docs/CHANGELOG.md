@@ -6,6 +6,8 @@
 
 #### Fixes
 
+- Ollama: an error the server reports after a reply has started now fails the turn with the server's message instead of ending it silently, and a tool call cut off partway is answered with a "cut off" failure so the model can retry it, as with OpenRouter and llama.cpp
+- Listing Ollama models no longer takes minutes when the server lists its models but does not describe them; all the descriptions now share one 15-second limit, and models not described by then stay in the list
 - Following a link to the same theme draft a second time opens the draft again instead of leaving the Theme Editor on its list of drafts or on another draft
 - Editing, deleting, regenerating or re-attributing a message that a chat's summary covers now also removes the old summary from the participants' vaults, so the changed text is no longer searchable or readable there.
 ### 5.0.1
