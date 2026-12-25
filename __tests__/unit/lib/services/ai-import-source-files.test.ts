@@ -10,6 +10,7 @@ import { isPluginSystemInitialized } from '@/lib/startup';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { getCharacterGenerationSettings } from '@/lib/instance-settings';
 import { extractFileContent } from '@/lib/services/file-content-extractor';
+import { streamingProvider } from '@/__tests__/helpers/cheap-llm-stream';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 
 jest.mock('@/lib/llm', () => ({ createLLMProvider: jest.fn() }));
@@ -61,7 +62,7 @@ describe('runAIImportStreaming — source files read from their links', () => {
       prompts.push(params.messages.map((m) => m.content).join('\n'));
       return { content: prompts.length === 1 ? JSON.stringify({ name: 'Ada Marsh' }) : '{}', finishReason: 'stop' };
     });
-    jest.mocked(createLLMProvider).mockResolvedValue({ sendMessage } as never);
+    jest.mocked(createLLMProvider).mockResolvedValue(streamingProvider(sendMessage) as never);
     jest.mocked(isPluginSystemInitialized).mockReturnValue(true);
     jest.mocked(providerRegistry.isInitialized).mockReturnValue(true);
     jest.mocked(getCharacterGenerationSettings).mockResolvedValue({ maxParallelCalls: 1 });

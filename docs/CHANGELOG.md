@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- The Character Optimizer, AI Wizard and Summon From Lore no longer cut off and resend a long answer after five minutes; a call now fails only when the model goes silent, the connection closes early, or the answer runs far past its size limit
 - Category badges now meet the 4.5:1 text contrast minimum on cards, in the search dialog and in the outfit component picker, in the default theme and every bundled theme, and the theme contrast check now measures badges on those surfaces
 - Following a link to a group while a character is open in the Characters tab now shows the group instead of leaving it hidden behind the character, and Back returns to the list
 - When a console or one-shot tool run hits the output limit in the middle of a tool call, none of that reply's calls run; the model is told the reply was cut off and asked again

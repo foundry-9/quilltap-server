@@ -170,6 +170,8 @@ The optimizer also will not remove a system prompt's guidance on listening and t
 
 **The run is slow.** It makes one model call for each pass, and a character with many scenarios and prompts has many passes. A slower model takes longer. With a hosted provider, raising the number of passes that run at once can shorten the wait; with a model on your own computer it usually does not. See [Character Generation](character-generation.md).
 
+A long answer is not cut off while the model is still writing it. Quilltap gives up on a pass only when the model goes silent: when nothing arrives for at least five minutes at the start (longer for a pass that may need a long answer), or for two minutes once the answer has begun. If a model on your own computer needs longer than that before it starts, raise **Request Timeout (seconds)** in its [connection profile](connection-profiles.md), which Ollama and llama.cpp profiles have.
+
 **Several passes fail with rate-limit errors.** The dialog names the passes that failed. Your provider is refusing that many requests at once. Lower the number in [Character Generation](character-generation.md) and run again. The dialog cannot be closed while a run is in progress.
 
 **A suggestion has the wrong tone.** Use **Edit & Accept** and fix the wording.

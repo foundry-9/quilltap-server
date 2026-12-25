@@ -15,6 +15,7 @@ import { isPluginSystemInitialized } from '@/lib/startup';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { logLLMCall } from '@/lib/services/llm-logging.service';
 import { createMockCharacter, createMockMemory } from '../fixtures/test-factories';
+import { answerAsStream, streamingProvider } from '@/__tests__/helpers/cheap-llm-stream';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 
@@ -81,7 +82,7 @@ describe('runCharacterOptimizer — memories and instructions', () => {
         raw: { usage: { input_tokens: 100, cache_read_input_tokens: 5000, output_tokens: 20 } },
       };
     });
-    jest.mocked(createLLMProvider).mockResolvedValue({ sendMessage } as never);
+    jest.mocked(createLLMProvider).mockResolvedValue(streamingProvider(sendMessage) as never);
     jest.mocked(isPluginSystemInitialized).mockReturnValue(true);
     jest.mocked(providerRegistry.isInitialized).mockReturnValue(true);
   });
@@ -310,6 +311,66 @@ describe('runCharacterOptimizer — memories and instructions', () => {
       );
       expect(sent[0].maxTokens).toBe(8000 + REASONING_HEADROOM_TOKENS);
     });
+  });
+});
+
+describe('runCharacterOptimizer — a pass on a slow model (#1065)', () => {
+  const MINUTE = 60_000;
+  const SUGGESTION = JSON.stringify([
+    { field: 'description', significance: 0.9, currentValue: '', proposedValue: 'Keeps a lighthouse.', rationale: 'r', memoryExcerpts: [] },
+  ]);
+  const isSlowPass = (instruction: string) => instruction.includes("Focus solely on the character's ALIASES");
+
+  beforeEach(() => {
+    jest.mocked(isPluginSystemInitialized).mockReturnValue(true);
+    jest.mocked(providerRegistry.isInitialized).mockReturnValue(true);
+    jest.useFakeTimers();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  /** Every call answers at once but one pass, whose stream is `slow`. */
+  async function runWith(slow: () => AsyncGenerator<unknown>, minutes: number) {
+    const streamMessage = jest.fn((req: { messages: Array<{ content: string }> }) => {
+      const instruction = req.messages[2].content;
+      if (isSlowPass(instruction)) return slow();
+      return answerAsStream({ content: instruction.includes('"behavioralPatterns"') ? ANALYSIS_JSON : '[]' });
+    });
+    jest.mocked(createLLMProvider).mockResolvedValue({ streamMessage } as never);
+    const events: OptimizerProgressEvent[] = [];
+    const finished = runCharacterOptimizer(CHARACTER_ID, PROFILE_ID, USER_ID, makeRepos(), (e) => events.push(e), {
+      useMemories: false,
+      instructions: 'She now keeps a lighthouse.',
+    });
+    await jest.advanceTimersByTimeAsync(minutes * MINUTE);
+    await finished;
+    const slowCalls = streamMessage.mock.calls.filter(([req]) => isSlowPass(req.messages[2].content));
+    return { done: events.at(-1), slowCalls: slowCalls.length };
+  }
+
+  it('offers what a pass proposed after more than five minutes of writing, asked for once', async () => {
+    const { done, slowCalls } = await runWith(async function* () {
+      const size = Math.ceil(SUGGESTION.length / 8);
+      for (let at = 0; at < SUGGESTION.length; at += size) {
+        await new Promise((resolve) => setTimeout(resolve, MINUTE));
+        yield { content: SUGGESTION.slice(at, at + size), done: false };
+      }
+      yield { content: '', done: true, rawResponse: { choices: [{ finish_reason: 'stop' }] } };
+    }, 9);
+    expect(done).toMatchObject({ type: 'done' });
+    expect(done?.failedPasses ?? []).toEqual([]);
+    expect(done?.suggestions).toEqual([expect.objectContaining({ proposedValue: 'Keeps a lighthouse.' })]);
+    expect(slowCalls).toBe(1);
+  });
+
+  it('reports a pass whose model goes silent as failed, asked for once', async () => {
+    const { done, slowCalls } = await runWith(async function* () {
+      yield { content: SUGGESTION.slice(0, 40), done: false };
+      await new Promise(() => {});
+    }, 3);
+    expect(done?.type).toBe('done');
+    expect(done?.suggestions).toEqual([]);
+    expect(done?.failedPasses).toHaveLength(1);
+    expect(slowCalls).toBe(1);
   });
 });
 

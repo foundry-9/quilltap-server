@@ -12,6 +12,7 @@ import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { getCharacterGenerationSettings } from '@/lib/instance-settings';
 import { extractFileContent } from '@/lib/services/file-content-extractor';
 import { readMountFileBytes } from '@/lib/mount-index/read-file';
+import { streamingProvider } from '@/__tests__/helpers/cheap-llm-stream';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 
 jest.mock('@/lib/llm', () => ({ createLLMProvider: jest.fn() }));
@@ -89,7 +90,7 @@ describe('the AI Wizard — source files read from their links', () => {
       calls.push(params);
       return { content: 'A tall woman with ink-stained fingers.', finishReason: 'stop', usage: { promptTokens: 900, completionTokens: 10, totalTokens: 910 } };
     });
-    jest.mocked(createLLMProvider).mockResolvedValue({ sendMessage } as never);
+    jest.mocked(createLLMProvider).mockResolvedValue(streamingProvider(sendMessage) as never);
     jest.mocked(isPluginSystemInitialized).mockReturnValue(true);
     jest.mocked(providerRegistry.isInitialized).mockReturnValue(true);
     jest.mocked(getCharacterGenerationSettings).mockResolvedValue({ maxParallelCalls: 1 });

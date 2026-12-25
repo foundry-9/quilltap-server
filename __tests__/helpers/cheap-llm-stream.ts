@@ -1,6 +1,8 @@
 /**
- * A cheap-LLM answer as a provider stream.
+ * A stubbed provider answer as a provider stream.
  *
+ * `sendLoggedLLMMessage` (the AI Wizard, AI import, the character optimizer)
+ * always reads `streamMessage`; {@link streamingProvider} stubs it.
  * A background cheap-LLM attempt is read with `streamMessage`, an interactive
  * one with `sendMessage`. A test that stubs one `sendMessage` mock can serve
  * both by giving its provider stub
@@ -14,6 +16,8 @@ interface StubbedAnswer {
   finishReason?: string | null
   usage?: unknown
   cacheUsage?: unknown
+  /** The provider's raw response; its fields join the finish reason's. */
+  raw?: Record<string, unknown>
 }
 
 export async function* answerAsStream(
@@ -26,6 +30,14 @@ export async function* answerAsStream(
     done: true,
     usage: settled.usage,
     cacheUsage: settled.cacheUsage,
-    rawResponse: { choices: [{ finish_reason: settled.finishReason ?? null }] },
+    rawResponse: { ...settled.raw, choices: [{ finish_reason: settled.finishReason ?? null }] },
   }
+}
+
+/**
+ * A provider stub whose stream is `sendMessage`'s answer, so a test can keep
+ * one plain async mock and assert on its calls.
+ */
+export function streamingProvider<A extends unknown[]>(sendMessage: (...args: A) => unknown) {
+  return { streamMessage: (...args: A) => answerAsStream(sendMessage(...args)) }
 }
