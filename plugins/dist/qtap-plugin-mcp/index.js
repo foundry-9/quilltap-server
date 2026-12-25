@@ -7367,10 +7367,10 @@ __export(qtap_plugin_mcp_exports, {
   plugin: () => plugin
 });
 module.exports = __toCommonJS(qtap_plugin_mcp_exports);
-var import_runtime3 = require("@quilltap/plugin-sdk/runtime");
+var import_runtime4 = require("@quilltap/plugin-sdk/runtime");
 
 // plugins/dist/qtap-plugin-mcp/connection-manager.ts
-var import_runtime2 = require("@quilltap/plugin-sdk/runtime");
+var import_runtime3 = require("@quilltap/plugin-sdk/runtime");
 
 // node_modules/@modelcontextprotocol/sdk/dist/esm/shared/mediaType.js
 var import_content_type = __toESM(require_content_type(), 1);
@@ -13574,6 +13574,137 @@ var MCPClient = class {
 };
 
 // plugins/dist/qtap-plugin-mcp/tool-generator.ts
+var import_runtime2 = require("@quilltap/plugin-sdk/runtime");
+
+// plugins/dist/qtap-plugin-mcp/inline-schema-refs.ts
+var MAX_INLINED_NODES = 2e3;
+var SCHEMA_KEYWORDS = /* @__PURE__ */ new Set([
+  "items",
+  "prefixItems",
+  "additionalItems",
+  "unevaluatedItems",
+  "contains",
+  "additionalProperties",
+  "unevaluatedProperties",
+  "propertyNames",
+  "contentSchema",
+  "allOf",
+  "anyOf",
+  "oneOf",
+  "not",
+  "if",
+  "then",
+  "else"
+]);
+var SCHEMA_MAP_KEYWORDS = /* @__PURE__ */ new Set(["properties", "patternProperties", "dependentSchemas", "dependencies"]);
+var DEFINITION_KEYWORDS = /* @__PURE__ */ new Set(["$defs", "definitions"]);
+var SHAPE_KEYWORDS = ["type", "properties", "items", "enum", "const", "anyOf", "oneOf", "allOf"];
+function isObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function resolvePointer(root, ref) {
+  if (!ref.startsWith("#")) return void 0;
+  let pointer;
+  try {
+    pointer = decodeURIComponent(ref.slice(1));
+  } catch {
+    return void 0;
+  }
+  if (pointer === "") return root;
+  if (!pointer.startsWith("/")) return void 0;
+  let current = root;
+  for (const token of pointer.slice(1).split("/")) {
+    const key = token.replace(/~1/g, "/").replace(/~0/g, "~");
+    if (typeof current !== "object" || current === null || !Object.hasOwn(current, key)) return void 0;
+    current = current[key];
+  }
+  return current;
+}
+function outline(target, ref) {
+  const name = ref.split("/").pop();
+  const description = name && name !== "#" ? `A nested ${name} value` : "A nested value of the same shape as the whole input";
+  if (isObject(target)) {
+    if (target.type === "array") return { type: "array", items: {}, description };
+    if (target.type !== void 0) return { type: structuredClone(target.type), description };
+    if (!target.properties && SHAPE_KEYWORDS.some((key) => key in target)) return { description };
+  }
+  return { type: "object", description };
+}
+function mergeSiblings(target, siblings) {
+  const merged = { ...target, ...siblings };
+  if (isObject(target.properties) && isObject(siblings.properties)) {
+    merged.properties = { ...target.properties, ...siblings.properties };
+  }
+  if (Array.isArray(target.required) && Array.isArray(siblings.required)) {
+    merged.required = [.../* @__PURE__ */ new Set([...target.required, ...siblings.required])];
+  }
+  return merged;
+}
+function inlineSchemaRefs(inputSchema) {
+  const root = inputSchema;
+  const active = /* @__PURE__ */ new Set([root]);
+  const counts = { inlined: 0, cut: 0, unresolved: 0 };
+  let expansionDepth = 0;
+  let inlinedNodes = 0;
+  function copyMap(map) {
+    return Object.fromEntries(Object.entries(map).map(([name, schema]) => [name, copySchema(schema)]));
+  }
+  function copyKeywords(node) {
+    const copy = {};
+    for (const [key, value] of Object.entries(node)) {
+      if (DEFINITION_KEYWORDS.has(key) || key === "$ref" && typeof value === "string") continue;
+      if (SCHEMA_MAP_KEYWORDS.has(key) && isObject(value)) {
+        copy[key] = copyMap(value);
+      } else if (SCHEMA_KEYWORDS.has(key)) {
+        copy[key] = copySchema(value);
+      } else if (key === "discriminator" && isObject(value)) {
+        const { mapping: _mapping, ...rest } = value;
+        copy[key] = structuredClone(rest);
+      } else {
+        copy[key] = structuredClone(value);
+      }
+    }
+    return copy;
+  }
+  function expandRef(node, ref) {
+    const siblings = copyKeywords(node);
+    const target = resolvePointer(root, ref);
+    if (!isObject(target) && typeof target !== "boolean") {
+      counts.unresolved++;
+      return SHAPE_KEYWORDS.some((key) => key in siblings) ? siblings : { type: "object", ...siblings };
+    }
+    if (active.has(target) || inlinedNodes >= MAX_INLINED_NODES) {
+      counts.cut++;
+      return { ...outline(target, ref), ...siblings };
+    }
+    counts.inlined++;
+    if (typeof target === "boolean") return target ? siblings : { not: {}, ...siblings };
+    expansionDepth++;
+    const expanded = copySchema(target);
+    expansionDepth--;
+    return mergeSiblings(expanded, siblings);
+  }
+  function copySchema(node) {
+    if (Array.isArray(node)) return node.map(copySchema);
+    if (!isObject(node)) return node;
+    if (expansionDepth > 0) inlinedNodes++;
+    active.add(node);
+    const copy = typeof node.$ref === "string" ? expandRef(node, node.$ref) : copyKeywords(node);
+    active.delete(node);
+    return copy;
+  }
+  const source = typeof root.$ref === "string" ? expandRef(root, root.$ref) : void 0;
+  const properties = source ? source.properties : isObject(root.properties) ? copyMap(root.properties) : void 0;
+  const required = source ? source.required : root.required;
+  return {
+    properties: isObject(properties) ? properties : {},
+    required: Array.isArray(required) ? [...required] : [],
+    ...counts
+  };
+}
+
+// plugins/dist/qtap-plugin-mcp/tool-generator.ts
+var generatorLogger = (0, import_runtime2.createPluginLogger)("mcp-tool-generator");
 function sanitizeToolName(name) {
   return name.toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "");
 }
@@ -13608,10 +13739,20 @@ function convertToolsWithCollisionHandling(serverTools, isReserved = () => false
       continue;
     }
     const description = pending.mcpTool.description ? `[${pending.serverDisplayName}] ${pending.mcpTool.description}` : `[${pending.serverDisplayName}] Tool: ${pending.mcpTool.name}`;
+    const { properties, required, inlined, cut, unresolved } = inlineSchemaRefs(pending.mcpTool.inputSchema);
+    if (inlined + cut + unresolved > 0) {
+      generatorLogger.debug("Inlined the schema references of an MCP tool", {
+        serverId: pending.serverId,
+        tool: pending.mcpTool.name,
+        inlined,
+        cut,
+        unresolved
+      });
+    }
     const parameters = {
       type: "object",
-      properties: pending.mcpTool.inputSchema.properties || {},
-      required: pending.mcpTool.inputSchema.required || []
+      properties,
+      required
     };
     const universalTool = {
       type: "function",
@@ -13634,7 +13775,7 @@ function convertToolsWithCollisionHandling(serverTools, isReserved = () => false
 }
 
 // plugins/dist/qtap-plugin-mcp/connection-manager.ts
-var managerLogger = (0, import_runtime2.createPluginLogger)("mcp-connection-manager");
+var managerLogger = (0, import_runtime3.createPluginLogger)("mcp-connection-manager");
 var FIRST_RETRY_DELAY_MS = 5e3;
 var MAX_RETRY_DELAY_MS = 6e4;
 var SLOW_RETRY_DELAY_MS = 5 * 6e4;
@@ -13806,7 +13947,7 @@ var MCPConnectionManager = class {
         tools: client.getTools()
       });
     }
-    const { tools, mappings, skipped } = convertToolsWithCollisionHandling(serverTools, import_runtime2.isReservedToolName);
+    const { tools, mappings, skipped } = convertToolsWithCollisionHandling(serverTools, import_runtime3.isReservedToolName);
     for (const tool of skipped) {
       managerLogger.warn("MCP tool left out: its name is reserved for a Quilltap tool even with the server prefix", tool);
     }
@@ -14056,7 +14197,7 @@ var MCPConnectionManager = class {
 var connectionManager = new MCPConnectionManager();
 
 // plugins/dist/qtap-plugin-mcp/index.ts
-var pluginLogger = (0, import_runtime3.createPluginLogger)("mcp-plugin");
+var pluginLogger = (0, import_runtime4.createPluginLogger)("mcp-plugin");
 function parseConfig(toolConfig) {
   return {
     servers: typeof toolConfig.servers === "string" ? toolConfig.servers : "[]",

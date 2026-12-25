@@ -8,7 +8,11 @@
  */
 
 import type { UniversalTool } from '@quilltap/plugin-sdk';
+import { createPluginLogger } from '@quilltap/plugin-sdk/runtime';
+import { inlineSchemaRefs } from './inline-schema-refs';
 import type { MCPToolDefinition, ToolMapping } from './types';
+
+const generatorLogger = createPluginLogger('mcp-tool-generator');
 
 /**
  * Sanitize a tool name for use in the Quilltap namespace
@@ -107,11 +111,23 @@ export function convertToolsWithCollisionHandling(
       ? `[${pending.serverDisplayName}] ${pending.mcpTool.description}`
       : `[${pending.serverDisplayName}] Tool: ${pending.mcpTool.name}`;
 
-    // Convert input schema to OpenAI function parameters format
+    // Convert input schema to OpenAI function parameters format. Only
+    // `properties` and `required` reach a provider, so references to the
+    // schema's definitions are inlined first.
+    const { properties, required, inlined, cut, unresolved } = inlineSchemaRefs(pending.mcpTool.inputSchema);
+    if (inlined + cut + unresolved > 0) {
+      generatorLogger.debug('Inlined the schema references of an MCP tool', {
+        serverId: pending.serverId,
+        tool: pending.mcpTool.name,
+        inlined,
+        cut,
+        unresolved,
+      });
+    }
     const parameters: UniversalTool['function']['parameters'] = {
       type: 'object',
-      properties: pending.mcpTool.inputSchema.properties || {},
-      required: pending.mcpTool.inputSchema.required || [],
+      properties,
+      required,
     };
 
     const universalTool: UniversalTool = {

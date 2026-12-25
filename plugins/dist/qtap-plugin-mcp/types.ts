@@ -94,6 +94,9 @@ export interface MCPToolDefinition {
     type: 'object';
     properties?: Record<string, unknown>;
     required?: string[];
+    /** Definitions that `$ref`s in `properties` point at (`definitions` before JSON Schema 2019-09) */
+    $defs?: Record<string, unknown>;
+    definitions?: Record<string, unknown>;
   };
 }
 
