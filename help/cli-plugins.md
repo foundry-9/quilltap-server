@@ -143,7 +143,7 @@ After you change the plugin, run `npm run build` and then `link` again: the link
 
 To see what `link` would do first, add `--dry-run`. It checks the plugin and shows the link it would make, or says the link is already there, and then stops: it changes nothing and does not ask the server to reload.
 
-If the instance's `plugins/dev` folder already has a link with that name pointing somewhere else, `link` stops with exit status 7. Add `--force --write` to point it at your folder instead. `link` never replaces a real folder there.
+If the instance's `plugins/dev` folder already has a link with that name pointing somewhere else, `link` stops with exit status 7. Add `--force --write` to point it at your folder instead; a running server then loads the plugin from the new folder. `link` never replaces a real folder there.
 
 If you run Quilltap in Docker, a link to a folder outside the container does not work. Mount your plugin folder into the container's `plugins/dev` folder instead, under the plugin's name.
 
@@ -178,6 +178,8 @@ For `ls`, `data` is a list of plugins, each with `name`, `version`, `source`, `s
 **link says the server did not answer the reload.** The link was made. Restart Quilltap to load the plugin.
 
 **The plugin is linked but does not appear in Quilltap.** Check that the server you are looking at uses the same instance you linked into. If the plugin shows an error on its card, the message says why it failed to load.
+
+**link warns that some of the plugin's files "cannot be reloaded while Quilltap is running".** Quilltap keeps some kinds of file until it restarts: ES module files (`.mjs` files, and `.js` files when `package.json` says `"type": "module"`) and the files they import, native addons (`.node` files), and the settings in a `package.json` that say which files to load. One of these changed, so the server still uses the old version of it. Restart Quilltap to use the new one. A plugin that builds to a single CommonJS file, as the ones `create` writes do, does not have this problem.
 
 ## In-Chat Navigation
 

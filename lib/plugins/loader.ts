@@ -47,9 +47,11 @@ import { fileStorageManager } from '@/lib/file-storage/manager';
 import * as hostZod from 'zod';
 import {
   loadPluginModuleFile,
+  checkHeldFiles,
   checkLentModuleIdentity,
   readPluginExport,
   resolvePluginMain,
+  type HeldFiles,
   type LentModuleFormat,
 } from '@/lib/cli-core/plugins/load-module';
 import type { PluginCapability } from '@/lib/schemas/plugin-manifest';
@@ -127,6 +129,10 @@ export function warnIfLentModulesDiffer(packages: ReadonlyArray<readonly [string
  * full attempt waits. Calls inside the interval get the theme-only state.
  */
 export const PLUGIN_CHOICES_RETRY_MS = 5_000;
+
+/** Told of a plugin when files of it changed that Node cannot read again (`checkHeldFiles`). */
+export const PLUGIN_RESTART_NOTICE =
+  "Some of this plugin's files changed but cannot be reloaded while Quilltap is running. Restart Quilltap to use the new version.";
 
 /** How long a plugin's `dispose()` may take before the load goes on without it. */
 const DISPOSE_TIMEOUT_MS = 5_000;
@@ -287,6 +293,13 @@ interface LoaderState {
    * did not load, or lacked the export a capability needs), by plugin name.
    */
   loadFailures: Map<string, string[]>;
+  /**
+   * What Node holds, for the life of the process, of the plugin files it
+   * cannot read again (ES modules, `package.json` files, native addons).
+   */
+  heldFiles?: HeldFiles;
+  /** The plugins (by module key) whose last load found held files changed on disk. */
+  restartNeeded?: Set<string>;
   /** Told after every reload, by key. */
   listeners: Map<string, PluginReloadListener>;
   /** Counts queued loads; each load knows its number. */
@@ -310,6 +323,8 @@ const state = processSingleton<LoaderState>('plugins.loader.state', () => ({
   clearedFolders: new Set(),
   active: new Map(),
   loadFailures: new Map(),
+  heldFiles: new Map(),
+  restartNeeded: new Set(),
   listeners: new Map(),
 }));
 
@@ -326,6 +341,65 @@ function clearedFolders(): Set<string> {
   // `??=`: a state object made by an older copy of this module (a
   // dev server's hot reload keeps the process singleton) has no set yet.
   return (state.clearedFolders ??= new Set());
+}
+
+/** The plugins that need a restart to run what is on disk. */
+function restartNeeded(): Set<string> {
+  // `??=`: as for `clearedFolders`.
+  return (state.restartNeeded ??= new Set());
+}
+
+/**
+ * Require a file of a plugin outside the app afresh, then note whether Node
+ * kept an old version of any of the plugin's files (#1074): such a plugin's
+ * card says that a restart is needed, and so does the error of a load that
+ * failed. The note is made anew at each load, so it goes when the files are
+ * put back as they were.
+ */
+function loadFresh(plugin: LoadedPlugin, modulePath: string, load: () => unknown): unknown {
+  const note = (failure?: { error: unknown }): void => {
+    const key = moduleCacheKey(plugin);
+    try {
+      const stale = checkHeldFiles(modulePath, plugin.pluginPath, (state.heldFiles ??= new Map()), failure);
+      logger.debug('Checked the plugin files Node cannot read again', {
+        context: CONTEXT,
+        plugin: plugin.manifest.name,
+        stale: stale.length,
+      });
+      if (stale.length === 0) {
+        restartNeeded().delete(key);
+        return;
+      }
+      restartNeeded().add(key);
+      logger.warn('Plugin files changed that cannot be reloaded; restart Quilltap to use the new version', {
+        context: CONTEXT,
+        plugin: plugin.manifest.name,
+        files: stale,
+      });
+    } catch (error) {
+      logger.warn('Could not check the plugin files Node cannot read again', {
+        context: CONTEXT,
+        plugin: plugin.manifest.name,
+        error: getErrorMessage(error),
+      });
+    }
+  };
+
+  let loaded: unknown;
+  try {
+    loaded = load();
+  } catch (error) {
+    note({ error });
+    throw error;
+  }
+  note();
+  return loaded;
+}
+
+/** A plugin's load error, with the restart notice when old files may be the cause. */
+function withRestartNotice(plugin: LoadedPlugin, error: string): string {
+  if (!restartNeeded().has(moduleCacheKey(plugin))) return error;
+  return `${error}${/[.!?]$/.test(error) ? '' : '.'} ${PLUGIN_RESTART_NOTICE}`;
 }
 
 /**
@@ -367,12 +441,13 @@ export function loadPluginModule(plugin: LoadedPlugin): unknown {
       if (entry.pluginKey === key) state.routeHandlers.delete(handlerKey);
     }
   }
-  const pluginModule = loadPluginModuleFile(modulePath, {
+  const load = (): unknown => loadPluginModuleFile(modulePath, {
     fresh,
     ...(fresh ? { pluginDir: plugin.pluginPath } : {}),
     hostFormat: hostLentModuleFormat(),
     log: (message, meta) => logger.debug(message, { context: CONTEXT, plugin: plugin.manifest.name, ...meta }),
   });
+  const pluginModule = fresh ? loadFresh(plugin, modulePath, load) : load();
   if (keep) state.modules.set(key, pluginModule);
   return pluginModule;
 }
@@ -416,12 +491,13 @@ export function loadPluginRouteHandler(plugin: LoadedPlugin, handlerPath: string
   });
   warnIfLentModulesDiffer();
   if (clearFolder) clearedFolders().add(pluginKey);
-  const handlerModule = loadPluginModuleFile(handlerPath, {
+  const load = (): unknown => loadPluginModuleFile(handlerPath, {
     fresh,
     ...(clearFolder ? { pluginDir: plugin.pluginPath } : {}),
     hostFormat: hostLentModuleFormat(),
     log: (message, meta) => logger.debug(message, { context: CONTEXT, plugin: plugin.manifest.name, ...meta }),
   });
+  const handlerModule = fresh ? loadFresh(plugin, handlerPath, load) : load();
   state.routeHandlers.set(key, { pluginKey, linked: plugin.source === 'linked', module: handlerModule });
   return handlerModule;
 }
@@ -451,6 +527,9 @@ function pruneModuleCache(plugins: LoadedPlugin[]): void {
   const unchanged = new Set(plugins.filter((plugin) => plugin.source !== 'linked').map(moduleCacheKey));
   for (const key of clearedFolders()) {
     if (!unchanged.has(key)) clearedFolders().delete(key);
+  }
+  for (const key of restartNeeded()) {
+    if (!unchanged.has(key)) restartNeeded().delete(key);
   }
 }
 
@@ -559,7 +638,7 @@ export async function syncRegistries(): Promise<PluginLoadFailure[]> {
     } catch (error) {
       const message = getErrorMessage(error);
       logger.error('Failed to load plugin module', { context: CONTEXT, plugin: name, error: message });
-      failures.push({ plugin: name, error: `Failed to load plugin module: ${publicErrorMessage(error)}` });
+      failures.push({ plugin: name, error: withRestartNotice(plugin, `Failed to load plugin module: ${publicErrorMessage(error)}`) });
     }
     modules.set(name, pluginModule);
     return pluginModule;
@@ -592,7 +671,7 @@ export async function syncRegistries(): Promise<PluginLoadFailure[]> {
           registry: row.registry,
           error: taken.error,
         });
-        failures.push({ plugin: name, error: taken.error });
+        failures.push({ plugin: name, error: withRestartNotice(plugin, taken.error) });
         refused.add(name);
         continue;
       }
@@ -1012,15 +1091,22 @@ export function getPluginSystemState() {
 }
 
 /**
- * Errors a capability registry recorded against a loaded plugin after the
- * load (a tool refused because its name is reserved for a built-in tool), by
- * plugin name, for the plugin's card in Settings.
+ * What is wrong with a loaded plugin, by plugin name, for its card in
+ * Settings: an error a capability registry recorded after the load (a tool
+ * refused because its name is reserved for a built-in tool), and the notice
+ * that the plugin runs on old files until a restart. A plugin that failed to
+ * load has that notice in its load error instead.
  */
 export function getPluginCapabilityErrors(): Map<string, string[]> {
   const errors = new Map<string, string[]>();
   for (const [exported, pluginName] of state.active) {
     const error = toolRegistry.getErrorForPlugin(exported);
     if (error) errors.set(pluginName, [...(errors.get(pluginName) ?? []), error]);
+  }
+  for (const plugin of pluginRegistry.getEnabled()) {
+    const name = plugin.manifest.name;
+    if (!restartNeeded().has(moduleCacheKey(plugin)) || state.loadFailures?.has(name)) continue;
+    errors.set(name, [...(errors.get(name) ?? []), PLUGIN_RESTART_NOTICE]);
   }
   if (errors.size > 0) {
     logger.debug('Plugin capability errors read for the plugin list', { context: CONTEXT, plugins: [...errors.keys()] });
@@ -1059,6 +1145,8 @@ export function resetPluginSystem(): void {
   state.clearedFolders = new Set();
   state.active.clear();
   state.loadFailures = new Map();
+  state.heldFiles = new Map();
+  state.restartNeeded = new Set();
   pluginRegistry.reset();
   pluginRouteRegistry.routes.clear();
   pluginRouteRegistry.initialized = false;
