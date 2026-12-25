@@ -210,42 +210,8 @@ export const EXTRACTABLE_BLOB_EXTENSIONS: readonly string[] = [
   '.docx',
 ];
 
-/**
- * Best-effort MIME type from a path extension. Used when a write has no
- * caller-supplied MIME (e.g. cross-storage byte copies and CLI writes).
- */
-export function mimeForExtension(relativePath: string): string {
-  const ext = path.extname(relativePath).toLowerCase();
-  switch (ext) {
-    case '.md':
-    case '.markdown':
-      return 'text/markdown; charset=utf-8';
-    case '.txt':
-      return 'text/plain; charset=utf-8';
-    case '.json':
-      return 'application/json; charset=utf-8';
-    case '.jsonl':
-    case '.ndjson':
-      return 'application/jsonl; charset=utf-8';
-    case '.webp':
-      return 'image/webp';
-    case '.png':
-      return 'image/png';
-    case '.jpg':
-    case '.jpeg':
-      return 'image/jpeg';
-    case '.gif':
-      return 'image/gif';
-    case '.svg':
-      return 'image/svg+xml';
-    case '.pdf':
-      return 'application/pdf';
-    case '.docx':
-      return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-    default:
-      return 'application/octet-stream';
-  }
-}
+// Pure, so it lives with the stored-name rule the CLI bundles.
+export { mimeForExtension } from './stored-blob-path';
 
 /**
  * Clean, parameter-free MIME type for a native-text document, suitable for a

@@ -84,7 +84,7 @@ import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount
 import { DocMountDocumentsRepository } from '@/lib/database/repositories/doc-mount-documents.repository';
 import { DocMountChunksRepository } from '@/lib/database/repositories/doc-mount-chunks.repository';
 import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-blobs.repository';
-import { copyFile, moveFile, writeFile } from '@/lib/mount-index/file-ops';
+import { copyFile, linkFile, moveFile, writeFile } from '@/lib/mount-index/file-ops';
 import { processMountFile } from '@/lib/mount-index/scanner';
 import { reindexAfterDatabaseWrite } from '@/lib/mount-index/post-write-reindex';
 import { sweepChatDocumentsAfterMove } from '@/lib/documents/core';
@@ -458,6 +458,20 @@ describe('an image written into the database', () => {
     expect(linkAt(DB_A, 'art/map.webp')).toMatchObject({ id: first.id, fileId: first.fileId });
   });
 
+  it('with force, replaces the picture stored under the converted name (#999)', async () => {
+    await writeFile({ mountPointId: DB_A, relativePath: 'art/map.png', data: png });
+    const before = linkAt(DB_A, 'art/map.webp')!;
+    const other = Buffer.from('another picture');
+
+    const result = await writeFile({ mountPointId: DB_A, relativePath: 'art/map.png', data: other, force: true });
+
+    const stored = Buffer.concat([Buffer.from('WEBP:'), other]);
+    expect(result).toMatchObject({ destPath: 'art/map.webp', sha256: sha(stored) });
+    const after = linkAt(DB_A, 'art/map.webp')!;
+    expect(after.id).toBe(before.id);
+    expect(await blobs.readDataByFileId(after.fileId)).toEqual(stored);
+  });
+
   it('reports the same for a move, and removes the source once the picture is in', async () => {
     const source = await put(FS_A, 'map.png', png);
 
@@ -468,5 +482,68 @@ describe('an image written into the database', () => {
     expect(result).toMatchObject({ sourceSha256: sha(png), destPath: 'art/map.webp' });
     expect(result.destSha256).not.toBe(result.sourceSha256);
     expect(await exists(source)).toBe(false);
+  });
+});
+
+describe('a hard link in a folder store (#942)', () => {
+  const linkAToB = () =>
+    linkFile({ sourceMountPointId: FS_A, sourcePath: 'a.md', destMountPointId: FS_A, destPath: 'b.md' });
+  const indexedSha = async (relativePath: string) =>
+    (await links.findByMountPointAndPath(FS_A, relativePath))?.sha256;
+
+  it('links a file edited since it was indexed, and brings both index entries up to date', async () => {
+    const { abs, link } = await putIndexed(FS_A, 'a.md', 'first draft');
+    await fs.writeFile(abs, 'second draft, longer');
+    const now = sha('second draft, longer');
+
+    const result = await linkAToB();
+
+    expect(result).toMatchObject({
+      strategy: 'fs-link', sourceSha256: now, destSha256: now, sizeBytes: 'second draft, longer'.length,
+    });
+    const twin = path.join(path.dirname(abs), 'b.md');
+    expect((await fs.stat(twin)).ino).toBe((await fs.stat(abs)).ino);
+    expect(await indexedSha('a.md')).toBe(now);
+    expect(await indexedSha('b.md')).toBe(now);
+    const source = linkAt(FS_A, 'a.md')!;
+    expect(source.id).toBe(link.id);
+    expect(source.linkGroupId).toBeTruthy();
+    expect(linkAt(FS_A, 'b.md')!.linkGroupId).toBe(source.linkGroupId);
+  });
+
+  it('indexes and binds a source that was never indexed', async () => {
+    await put(FS_A, 'a.md', 'dropped in');
+
+    await linkAToB();
+
+    const source = linkAt(FS_A, 'a.md');
+    expect(source?.linkGroupId).toBeTruthy();
+    expect(linkAt(FS_A, 'b.md')!.linkGroupId).toBe(source!.linkGroupId);
+  });
+
+  it('answers that the source is missing when it is indexed but gone from the disk', async () => {
+    const { abs } = await putIndexed(FS_A, 'a.md', 'soon gone');
+    await fs.unlink(abs);
+
+    await expect(linkAToB()).rejects.toMatchObject({ code: 'SOURCE_NOT_FOUND' });
+
+    expect(await exists(path.join(path.dirname(abs), 'b.md'))).toBe(false);
+  });
+
+  it('leaves no link behind when it reports a mismatch', async () => {
+    const { abs } = await putIndexed(FS_A, 'a.md', 'first draft');
+    const twin = path.join(path.dirname(abs), 'b.md');
+    // Rewritten between the read of the source and the check of the link.
+    const realLink = fs.link.bind(fs);
+    jest.spyOn(fs, 'link').mockImplementation(async (from, to) => {
+      await realLink(from, to);
+      await fs.writeFile(abs, 'rewritten meanwhile');
+    });
+
+    await expect(linkAToB()).rejects.toMatchObject({ code: 'VERIFY_FAILED' });
+
+    expect(await exists(twin)).toBe(false);
+    expect(await exists(abs)).toBe(true);
+    expect(linkAt(FS_A, 'b.md')).toBeUndefined();
   });
 });

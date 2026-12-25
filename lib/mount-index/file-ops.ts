@@ -216,6 +216,9 @@ interface SourceInfo {
   absolutePath?: string;
   linkId?: string;
   fileId?: string;
+  /** The path as the index spells it, when it is indexed. */
+  indexedPath?: string;
+  /** From the index when the source is indexed: a folder's file may have been edited since. */
   sha256: string;
   sizeBytes: number;
   /** The link's caption, `''` when it has none (or no link). */
@@ -232,6 +235,7 @@ async function sourceExistsOrThrow(
     return {
       linkId: link.id,
       fileId: link.fileId,
+      indexedPath: link.relativePath,
       sha256: link.sha256,
       sizeBytes: link.fileSizeBytes,
       description: link.description ?? '',
@@ -677,6 +681,9 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
   const destIsFs = isFilesystemMount(destMount);
 
   let strategy: FileOpStrategy;
+  let sourceSha = sourceInfo.sha256;
+  let sizeBytes = sourceInfo.sizeBytes;
+  let destSha: string;
 
   if (!sourceIsFs && !destIsFs) {
     if (!sourceInfo.fileId || !sourceInfo.linkId) {
@@ -689,9 +696,28 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
       destRelativePath: destRel,
       bindGroup: true,
     });
+    destSha = await computeDestSha256(destMount, destRel);
+    if (destSha !== sourceSha) {
+      throw new FileOpError(
+        `Checksum mismatch after link: source ${sourceSha} != dest ${destSha}`,
+        'VERIFY_FAILED'
+      );
+    }
     strategy = 'db-link';
   } else if (sourceIsFs && destIsFs) {
     const sourceAbs = sourceInfo.absolutePath!;
+    // The file as it is now, not as the index last saw it: one edited outside
+    // Quilltap and not yet re-indexed is still linked (#942).
+    try {
+      const bytes = await fs.readFile(sourceAbs);
+      sourceSha = sha256OfBuffer(bytes);
+      sizeBytes = bytes.length;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new FileOpError(`Source not found: ${sourceRel}`, 'SOURCE_NOT_FOUND');
+      }
+      throw err;
+    }
     const destAbs = await prepareFsDestination(destMount, destRel);
     try {
       await fs.link(sourceAbs, destAbs);
@@ -704,7 +730,28 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
       }
       throw err;
     }
+    // Checked before anything is indexed or bound, and undone on a mismatch:
+    // a link reported as failed must not be there on the next try.
+    destSha = await computeDestSha256(destMount, destRel);
+    if (destSha !== sourceSha) {
+      await fs.unlink(destAbs).catch(() => undefined);
+      throw new FileOpError(
+        `Checksum mismatch after link: source ${sourceSha} != dest ${destSha}`,
+        'VERIFY_FAILED'
+      );
+    }
     await indexFsDestination(destMount, destAbs, destRel, 'a hard link');
+    // A source the index has not caught up with is brought up to date, so the
+    // two rows bound below describe the same bytes.
+    if (!sourceInfo.linkId || sourceSha !== sourceInfo.sha256) {
+      const indexedPath = sourceInfo.indexedPath ?? sourceRel;
+      logger.debug('Re-indexing the source of a hard link: its index entry was missing or out of date', {
+        sourceMountPointId: sourceMount.id,
+        sourcePath: indexedPath,
+        wasIndexed: Boolean(sourceInfo.linkId),
+      });
+      await indexFsDestination(sourceMount, resolveFsAbsolute(sourceMount, indexedPath), indexedPath, 'being hard-linked');
+    }
     // The OS already shares the bytes through the inode, so no content fan-out
     // is needed here — but the index doesn't know the two paths are the same
     // file, and a write through one would leave the other's row (sha, size,
@@ -713,8 +760,11 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
       destMount.id,
       destRel
     );
-    if (sourceInfo.linkId && destLink) {
-      await getRepositories().docMountFileLinks.bindLinkGroup(sourceInfo.linkId, destLink.id);
+    const sourceLinkId =
+      sourceInfo.linkId ??
+      (await getRepositories().docMountFileLinks.findByMountPointAndPath(sourceMount.id, sourceRel))?.id;
+    if (sourceLinkId && destLink) {
+      await getRepositories().docMountFileLinks.bindLinkGroup(sourceLinkId, destLink.id);
     } else {
       logger.warn('fs link created but could not be bound into a link group', {
         sourceMountPointId: sourceMount.id,
@@ -731,14 +781,6 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     );
   }
 
-  const destSha = await computeDestSha256(destMount, destRel);
-  if (destSha !== sourceInfo.sha256) {
-    throw new FileOpError(
-      `Checksum mismatch after link: source ${sourceInfo.sha256} != dest ${destSha}`,
-      'VERIFY_FAILED'
-    );
-  }
-
   logger.info('Linked file', {
     sourceMountPointId: sourceMount.id,
     sourcePath: sourceRel,
@@ -749,9 +791,9 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
 
   return {
     strategy,
-    sourceSha256: sourceInfo.sha256,
+    sourceSha256: sourceSha,
     destSha256: destSha,
-    sizeBytes: sourceInfo.sizeBytes,
+    sizeBytes,
     sourcePath: sourceRel,
     destPath: destRel,
     sourceMountPointId: sourceMount.id,
@@ -1044,7 +1086,12 @@ async function writeFileUnpublished(opts: WriteOpts): Promise<WriteResult> {
   if (exists) {
     logger.debug('Overwriting a file in place', { mountPointId: mp.id, relativePath: rel });
   }
-  const written = await writeDestBytes(mp, rel, opts.data, { overwrite: exists });
+  // A database-backed store may keep a picture under another name than the one
+  // asked for (`photo.png` as `photo.webp`), and only its pipeline knows which.
+  // So `force` goes with the bytes there: judged by the path asked for alone,
+  // a forced write over the stored picture was refused (#999).
+  const overwrite = isFilesystemMount(mp) ? exists : Boolean(opts.force);
+  const written = await writeDestBytes(mp, rel, opts.data, { overwrite });
   return {
     sha256: written.sha256,
     sizeBytes: written.sizeBytes,
