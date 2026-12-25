@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- The end-to-end test suite no longer imports a package that `package.json` does not list. The helper that makes a Word document imported `jszip`, which was installed only because `mammoth` depends on it; the helper now writes the file itself. A unit test fails if the suite imports an unlisted package.
 - Stopping the server with a signal sent to its whole process group, as service managers do, no longer cuts off running background jobs or logs `write EPIPE` as an error. The background job process now ignores SIGTERM and finishes its jobs within the usual time limit, and any job it cannot finish is handed back. Its expected exit during a shutdown or a Stop Queue is logged at debug level.
 - The browser console no longer reports the harmless "ResizeObserver loop completed with undelivered notifications" notice as an error. Other uncaught errors are still reported.
 - A llama.cpp profile with no Max Context now uses the context size its server reports. Before, Quilltap always planned around 8,192 tokens, so long conversations and tools were cut to fit even when the server had room for far more. If the server cannot be asked, Quilltap still plans around 8,192 tokens but no longer refuses a request for being larger than that. A server that was down is asked again after about a minute, and the line under Max Context on a saved profile shows the figure the server reported. When a character checks its own last turn, the context window it sees is now the one its connection profile uses, including Max Context.
