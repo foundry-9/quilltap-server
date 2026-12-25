@@ -258,7 +258,7 @@ for await (const event of readServerSentEvents(response.body)) {
 yield { content: '', done: true, usage };
 ```
 
-Put the provider's real finish reason on the result. When the provider stops on content grounds by returning rather than throwing, Quilltap reads the finish reason from the raw response (`choices[0].finish_reason`, `candidates[0].finishReason` or `stop_reason`); a hard-coded `'stop'` hides the refusal. The same goes for a reply that reached its output limit: report `length` (or the provider's own word, such as `max_tokens`) even when the reply carries tool calls, streamed or not. Do not replace it with `tool_calls`: the tool loop reads the reason to avoid running calls from a reply that was cut off.
+Put the provider's real finish reason on the result. When the provider stops on content grounds by returning rather than throwing, Quilltap reads the finish reason from the raw response (`choices[0].finish_reason`, `candidates[0].finishReason` or `stop_reason`); a hard-coded `'stop'` hides the refusal. The same goes for a reply that reached its output limit: report `length` (or the provider's own word, such as `max_tokens`) even when the reply carries tool calls, streamed or not. Do not replace it with `tool_calls`: the tool loop reads the reason to avoid running calls from a reply that was cut off. When the provider gives no reason, report `null`, on `finishReason` and in `raw` alike, with or without tool calls. Never fill in `stop` or `tool_calls`: a missing reason can mean the stream was closed partway, and Quilltap uses it, for example, to avoid running the calls of a reply that ended in the middle of one. `OpenAICompatibleProvider` already does this.
 
 ### What `defineProvider` does
 

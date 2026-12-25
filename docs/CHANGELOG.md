@@ -105,6 +105,7 @@
 
 #### Docs
 
+- The developer docs (`API.md`, `BACKGROUND_JOBS_CHILD.md`, `CLI.md`, the provider plugin guide, six rules files and the CLI README) describe the behavior added by the fixes for #1089 through #1100.
 - The developer docs (the rules files, `API.md`, `DDL.md`, `BACKGROUND_JOBS_CHILD.md`, `CLI.md`, the plugin and theme guides, and the CLI, logging and plugin READMEs) describe the chokepoints and behavior changed by the 5.0.2 fixes.
 
 ### 5.0.1

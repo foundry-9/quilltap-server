@@ -535,7 +535,10 @@ theme-draft exemption from `isUnderThemeDraftsFolder` (`lib/themes/drafts/folder
 or the copy overwrites an existing file; a new copy between two database-backed stores keeps the
 typed name (#1035). The JSON of both carries `refused`, and `requestedPath` when the stored name
 differs. After the real run `judgeStoredWrite` judges the checksums of `write`, `copy` and `move`: a
-different checksum under a different stored path is a converted picture, not a mismatch.
+different checksum is a converted picture, not a mismatch, when the server's answer says
+`converted: true`. The stored path alone does not tell, because a large lossless WebP is re-compressed
+under its own name (#1097); it is the sign only when the answer has no `converted` (an older server).
+Any other different checksum is `ERROR` (1).
 
 Never edit the generated file. After any change to a file in `inputs.json`, run
 `npm run build:cli-core`; `npm run lint` runs it with `--check` and fails while the file is stale.
