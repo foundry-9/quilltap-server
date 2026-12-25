@@ -8,7 +8,7 @@
  */
 
 import type { EmbeddingConfig, ProviderInfo } from './types'
-import type { StoredApiKey } from './wizard-api'
+import type { EmbeddingModelChoice, StoredApiKey } from './wizard-api'
 
 /** The Built-in (TF-IDF) choice in the memory-search list. */
 export const BUILTIN_EMBEDDING_VALUE = 'BUILTIN'
@@ -44,7 +44,7 @@ export function firstActiveKeyByProvider(keys: readonly StoredApiKey[]): Record<
 /** One memory-search option per embedding model of a provider. */
 export function embeddingOptionsFor(
   provider: ProviderInfo,
-  models: ReadonlyArray<{ id: string; name: string; dimensions: number }>
+  models: readonly EmbeddingModelChoice[]
 ): EmbeddingOption[] {
   return models.map((model) => ({
     value: `${provider.id}::${model.id}`,

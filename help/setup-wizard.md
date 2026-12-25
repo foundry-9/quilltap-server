@@ -74,11 +74,13 @@ This step has two parts.
 
 If you already chose **Local First** on the Cheap LLM card, the wizard lists that as a third choice and keeps it.
 
-[Chat Settings: AI Services](chat-settings-ai-services.md) explains the cheap LLM in full. For Ollama, the model list shows only models you have already downloaded. To add one, run `ollama pull <model-name>` in a terminal and reload the wizard.
+[Chat Settings: AI Services](chat-settings-ai-services.md) explains the cheap LLM in full. For Ollama, the model list shows only models you have already downloaded, and leaves out models that can only compute embeddings, since those cannot chat. (An old version of Ollama that does not report what each model can do still shows them all.) To add one, run `ollama pull <model-name>` in a terminal and reload the wizard.
 
 ## Step 4: Embeddings (Optional)
 
 Embeddings are what let a character find the right memory in the Commonplace Book (a character's long-term memory). Choose an embedding provider and a model, or choose **Built-in (TF-IDF)**, which is free and needs no key. The Built-in option matches by shared words rather than by meaning, so it is less precise. The wizard shows the number of dimensions of the model you choose. This is only a size, and you do not need to act on it.
+
+For a provider you reach at an address, such as Ollama or llama.cpp, the wizard asks the server which embedding models it has and lists those. (llama.cpp lists the model it was started with, whether or not that model can compute embeddings, and an old version of Ollama lists your chat models too.) If the server does not answer or has no embedding model, the wizard lists the common models Quilltap knows for that provider, if there are any. For Ollama, download one of those with `ollama pull <model-name>` before you use it. When you choose a model whose size Quilltap does not know, the wizard has the model embed one short line of text to find out. If that fails, a red notice gives the reason. You can still save the choice, but memory search will not work until the model does.
 
 Choosing **Built-in (TF-IDF)** makes the built-in embedding profile your default. On first run Quilltap already creates that profile, named **Built-in TF-IDF**, and makes it the default, so the wizard then has nothing to change. If your default is another embedding profile, choosing Built-in here switches back to the built-in one, and Quilltap redoes its memory-search data in the background. If you choose a model from a real provider instead, the wizard creates a profile for it and makes it the default. Embedding calls to a real provider are paid, but they are small.
 

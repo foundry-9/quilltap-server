@@ -1,7 +1,8 @@
 /**
- * Live model catalog for the Ollama provider.
+ * What an Ollama server has installed: the live model catalog, and the plain
+ * lists of chat and embedding models.
  *
- * Lists models with /api/tags, then asks /api/show about each for its
+ * Both list models with /api/tags, then ask /api/show about each for its
  * capabilities and context length. Ollama publishes no maximum output length,
  * so maxOutputTokens is always left undefined; capability flags are set only
  * when the server reports a `capabilities` array (older servers omit it).
@@ -31,7 +32,36 @@ function contextLengthOf(modelInfo: Record<string, unknown> | undefined): number
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
-async function showModel(baseUrl: string, name: string): Promise<ModelInfo | null> {
+/** The names of the installed models. Throws when the server does not list them. */
+async function installedModelNames(baseUrl: string): Promise<string[]> {
+  const response = await fetch(`${baseUrl}/api/tags`, {
+    method: 'GET',
+    headers: { 'User-Agent': getQuilltapUserAgent() },
+    signal: callSignal('modelList'),
+  });
+  if (!response.ok) {
+    throw new Error(`Ollama /api/tags failed: ${response.status}`);
+  }
+  const tags = (await response.json()) as OllamaTagsResponse;
+  return (tags.models ?? []).map((m) => m.name ?? m.model).filter((n): n is string => !!n);
+}
+
+/** Ask `ask` about every model, a few at a time; the answers keep the models' order. */
+async function forEachModel<T>(names: readonly string[], ask: (name: string) => Promise<T>): Promise<T[]> {
+  const results = new Array<T>(names.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < names.length) {
+      const i = next++;
+      results[i] = await ask(names[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(SHOW_CONCURRENCY, names.length) }, worker));
+  return results;
+}
+
+/** What the server says of one model. Throws when it does not answer. */
+async function askAbout(baseUrl: string, name: string): Promise<{ capabilities?: string[]; modelInfo?: Record<string, unknown> }> {
   const response = await fetch(`${baseUrl}/api/show`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'User-Agent': getQuilltapUserAgent() },
@@ -42,15 +72,67 @@ async function showModel(baseUrl: string, name: string): Promise<ModelInfo | nul
     throw new Error(`Ollama /api/show failed for ${name}: ${response.status}`);
   }
   const data = (await response.json()) as OllamaShowResponse;
-  const caps = Array.isArray(data.capabilities) ? data.capabilities : undefined;
+  return {
+    capabilities: Array.isArray(data.capabilities) ? data.capabilities : undefined,
+    modelInfo: data.model_info,
+  };
+}
 
-  // Embedding-only models are not chat models
-  if (caps && caps.includes('embedding') && !caps.includes('completion')) {
+/**
+ * Whether a model can chat: any but one that only embeds. A model whose
+ * capabilities are unknown (a server too old to report them) may do either.
+ */
+function canChat(capabilities: string[] | undefined): boolean {
+  return !capabilities || capabilities.includes('completion') || !capabilities.includes('embedding');
+}
+
+/** Whether a model can embed, as far as the server says. */
+function canEmbed(capabilities: string[] | undefined): boolean {
+  return !capabilities || capabilities.includes('embedding');
+}
+
+/**
+ * The names of the installed models that can do one kind of work. Throws when
+ * the server does not list its models; a model it lists and will not describe
+ * stays in, since nothing says it cannot do the work.
+ */
+export async function listInstalledModels(baseUrl: string, kind: 'chat' | 'embedding'): Promise<string[]> {
+  const names = await installedModelNames(baseUrl);
+  const suits = kind === 'chat' ? canChat : canEmbed;
+  const kept = await forEachModel(names, async (name) => {
+    try {
+      return suits((await askAbout(baseUrl, name)).capabilities);
+    } catch (error) {
+      logger.warn('Ollama did not describe a model; keeping it in the list', {
+        context: 'listInstalledModels',
+        baseUrl,
+        model: name,
+        kind,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return true;
+    }
+  });
+  const models = names.filter((_, i) => kept[i]);
+  logger.debug('Listed installed Ollama models', {
+    context: 'listInstalledModels',
+    baseUrl,
+    kind,
+    installed: names.length,
+    count: models.length,
+  });
+  return models;
+}
+
+async function showModel(baseUrl: string, name: string): Promise<ModelInfo | null> {
+  const { capabilities: caps, modelInfo } = await askAbout(baseUrl, name);
+
+  if (!canChat(caps)) {
     logger.debug('Skipping embedding-only model', { context: 'getModelCatalog', model: name });
     return null;
   }
 
-  const info: ModelInfo = { id: name, name, contextWindow: contextLengthOf(data.model_info) };
+  const info: ModelInfo = { id: name, name, contextWindow: contextLengthOf(modelInfo) };
   if (caps) {
     info.supportsTools = caps.includes('tools');
     info.supportsImages = caps.includes('vision');
@@ -64,27 +146,14 @@ async function showModel(baseUrl: string, name: string): Promise<ModelInfo | nul
  * is unreachable or any lookup fails, rather than returning a partial list.
  */
 export async function fetchOllamaModelCatalog(baseUrl: string): Promise<ModelInfo[]> {
-  const tagsResponse = await fetch(`${baseUrl}/api/tags`, {
-    method: 'GET',
-    headers: { 'User-Agent': getQuilltapUserAgent() },
-    signal: callSignal('modelList'),
-  });
-  if (!tagsResponse.ok) {
-    logger.error('Ollama model catalog listing failed', { context: 'getModelCatalog', baseUrl, status: tagsResponse.status });
-    throw new Error(`Ollama /api/tags failed: ${tagsResponse.status}`);
+  let names: string[];
+  try {
+    names = await installedModelNames(baseUrl);
+  } catch (error) {
+    logger.error('Ollama model catalog listing failed', { context: 'getModelCatalog', baseUrl }, error instanceof Error ? error : undefined);
+    throw error;
   }
-  const tags = (await tagsResponse.json()) as OllamaTagsResponse;
-  const names = (tags.models ?? []).map((m) => m.name ?? m.model).filter((n): n is string => !!n);
-
-  const results: Array<ModelInfo | null> = new Array(names.length).fill(null);
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    while (next < names.length) {
-      const i = next++;
-      results[i] = await showModel(baseUrl, names[i]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(SHOW_CONCURRENCY, names.length) }, worker));
+  const results = await forEachModel(names, (name) => showModel(baseUrl, name));
 
   const catalog = results.filter((m): m is ModelInfo => m !== null);
   logger.debug('Fetched Ollama model catalog', { context: 'getModelCatalog', baseUrl, listed: names.length, count: catalog.length });

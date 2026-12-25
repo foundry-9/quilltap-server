@@ -16,6 +16,7 @@ import {
   resolveProfileTimeoutMs,
   resolveRequestTimeoutMs,
 } from '@quilltap/plugin-sdk/runtime';
+import { listInstalledModels } from './model-catalog';
 import { ThinkTagStreamParser, extractThinkBlocks } from './think-parser';
 import {
   applyOllamaProfileParameters,
@@ -608,25 +609,10 @@ export class OllamaProvider implements TextProvider {
     }
   }
 
+  /** The installed models that can chat; an embedding-only model is left out (#992). */
   async getAvailableModels(apiKey: string): Promise<string[]> {
     try {
-      const response = await fetch(`${this.baseUrl}/api/tags`, {
-        method: 'GET',
-        headers: {
-          'User-Agent': getQuilltapUserAgent(),
-        },
-        signal: callSignal('modelList'),
-      });
-
-      if (!response.ok) {
-        logger.error('Failed to fetch Ollama models', { context: 'OllamaProvider.getAvailableModels', status: response.status });
-        throw new Error(`Failed to fetch models: ${response.status}`);
-      }
-
-      const data = await response.json();
-      const models = data.models?.map((m: any) => m.name) ?? [];
-      logger.debug('Listed Ollama models', { context: 'OllamaProvider.getAvailableModels', baseUrl: this.baseUrl, count: models.length });
-      return models;
+      return await listInstalledModels(this.baseUrl, 'chat');
     } catch (error) {
       logger.error('Failed to fetch Ollama models', { context: 'OllamaProvider.getAvailableModels', baseUrl: this.baseUrl }, error instanceof Error ? error : undefined);
       return [];

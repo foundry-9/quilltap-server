@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- The setup wizard's Ollama lists now show the right models. Embedding-only models no longer appear in the chat model list, and the embedding step lists the embedding models installed on your server instead of the same four names. If the server lists none, the wizard still shows the known models. When you choose an embedding model whose vector size Quilltap does not know, the wizard finds the size with a short test. **Fetch Installed Models** on an Ollama embedding profile also leaves out chat models now.
 - The AI Stack Setup Wizard did not say when a chat provider you set up would get no connection profile. If you set up a second chat provider and did not choose it for anything, the last step now names it and says where to add a connection profile for it.
 - With Agent Mode on, a character that finished its reply on the last allowed tool round was asked for a second one, so the message held the turn twice and cost an extra model call. Quilltap now makes that final call only when the character is still asking for tools or has written nothing.
 - When a chat reply from OpenRouter, llama.cpp or Ollama reached its output limit while asking for tools, Quilltap did not notice the cut. It ran the complete calls and silently dropped any unfinished one. It now runs none of them, tells the model the reply was cut off and lets it try again. A reply whose only tool call was left unfinished, which used to end the turn, is now retried too when the provider passes the unfinished call along, as OpenRouter and llama.cpp do.

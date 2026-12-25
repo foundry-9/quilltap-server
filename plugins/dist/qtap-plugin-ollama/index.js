@@ -27,7 +27,119 @@ module.exports = __toCommonJS(qtap_plugin_ollama_exports);
 var import_runtime5 = require("@quilltap/plugin-sdk/runtime");
 
 // plugins/dist/qtap-plugin-ollama/provider.ts
-var import_runtime2 = require("@quilltap/plugin-sdk/runtime");
+var import_runtime3 = require("@quilltap/plugin-sdk/runtime");
+
+// plugins/dist/qtap-plugin-ollama/model-catalog.ts
+var import_runtime = require("@quilltap/plugin-sdk/runtime");
+var logger = (0, import_runtime.createPluginLogger)("qtap-plugin-ollama");
+var SHOW_CONCURRENCY = 4;
+function contextLengthOf(modelInfo) {
+  if (!modelInfo) return void 0;
+  const arch = modelInfo["general.architecture"];
+  if (typeof arch !== "string" || !arch) return void 0;
+  const value = modelInfo[`${arch}.context_length`];
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : void 0;
+}
+async function installedModelNames(baseUrl) {
+  const response = await fetch(`${baseUrl}/api/tags`, {
+    method: "GET",
+    headers: { "User-Agent": (0, import_runtime.getQuilltapUserAgent)() },
+    signal: (0, import_runtime.callSignal)("modelList")
+  });
+  if (!response.ok) {
+    throw new Error(`Ollama /api/tags failed: ${response.status}`);
+  }
+  const tags = await response.json();
+  return (tags.models ?? []).map((m) => m.name ?? m.model).filter((n) => !!n);
+}
+async function forEachModel(names, ask) {
+  const results = new Array(names.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < names.length) {
+      const i = next++;
+      results[i] = await ask(names[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(SHOW_CONCURRENCY, names.length) }, worker));
+  return results;
+}
+async function askAbout(baseUrl, name) {
+  const response = await fetch(`${baseUrl}/api/show`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "User-Agent": (0, import_runtime.getQuilltapUserAgent)() },
+    body: JSON.stringify({ model: name }),
+    signal: (0, import_runtime.callSignal)("modelList")
+  });
+  if (!response.ok) {
+    throw new Error(`Ollama /api/show failed for ${name}: ${response.status}`);
+  }
+  const data = await response.json();
+  return {
+    capabilities: Array.isArray(data.capabilities) ? data.capabilities : void 0,
+    modelInfo: data.model_info
+  };
+}
+function canChat(capabilities2) {
+  return !capabilities2 || capabilities2.includes("completion") || !capabilities2.includes("embedding");
+}
+function canEmbed(capabilities2) {
+  return !capabilities2 || capabilities2.includes("embedding");
+}
+async function listInstalledModels(baseUrl, kind) {
+  const names = await installedModelNames(baseUrl);
+  const suits = kind === "chat" ? canChat : canEmbed;
+  const kept = await forEachModel(names, async (name) => {
+    try {
+      return suits((await askAbout(baseUrl, name)).capabilities);
+    } catch (error) {
+      logger.warn("Ollama did not describe a model; keeping it in the list", {
+        context: "listInstalledModels",
+        baseUrl,
+        model: name,
+        kind,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return true;
+    }
+  });
+  const models = names.filter((_, i) => kept[i]);
+  logger.debug("Listed installed Ollama models", {
+    context: "listInstalledModels",
+    baseUrl,
+    kind,
+    installed: names.length,
+    count: models.length
+  });
+  return models;
+}
+async function showModel(baseUrl, name) {
+  const { capabilities: caps, modelInfo } = await askAbout(baseUrl, name);
+  if (!canChat(caps)) {
+    logger.debug("Skipping embedding-only model", { context: "getModelCatalog", model: name });
+    return null;
+  }
+  const info = { id: name, name, contextWindow: contextLengthOf(modelInfo) };
+  if (caps) {
+    info.supportsTools = caps.includes("tools");
+    info.supportsImages = caps.includes("vision");
+    info.supportsThinking = caps.includes("thinking");
+  }
+  return info;
+}
+async function fetchOllamaModelCatalog(baseUrl) {
+  let names;
+  try {
+    names = await installedModelNames(baseUrl);
+  } catch (error) {
+    logger.error("Ollama model catalog listing failed", { context: "getModelCatalog", baseUrl }, error instanceof Error ? error : void 0);
+    throw error;
+  }
+  const results = await forEachModel(names, (name) => showModel(baseUrl, name));
+  const catalog = results.filter((m) => m !== null);
+  logger.debug("Fetched Ollama model catalog", { context: "getModelCatalog", baseUrl, listed: names.length, count: catalog.length });
+  return catalog;
+}
 
 // plugins/dist/qtap-plugin-ollama/think-parser.ts
 var OPEN_TAG = "<think>";
@@ -129,7 +241,7 @@ function extractThinkBlocks(content) {
 }
 
 // plugins/dist/qtap-plugin-ollama/profile-options.ts
-var import_runtime = require("@quilltap/plugin-sdk/runtime");
+var import_runtime2 = require("@quilltap/plugin-sdk/runtime");
 var OLLAMA_OPTION_PARAM_ALLOWLIST = [
   "num_ctx",
   "top_k",
@@ -157,7 +269,7 @@ var NUMERIC_OPTIONS = /* @__PURE__ */ new Set([
 ]);
 var POSITIVE_INTEGER_OPTIONS = /* @__PURE__ */ new Set(["num_ctx"]);
 var OLLAMA_THINK_LEVELS = ["low", "medium", "high", "max"];
-var DEFAULT_REQUEST_TIMEOUT_SECONDS = (0, import_runtime.resolveProfileTimeoutMs)({}) / 1e3;
+var DEFAULT_REQUEST_TIMEOUT_SECONDS = (0, import_runtime2.resolveProfileTimeoutMs)({}) / 1e3;
 function resolveThinkSetting(params) {
   const value = params.profileParameters?.enable_thinking;
   if (value !== true && value !== "true") return false;
@@ -190,14 +302,14 @@ function normalizeTopLevel(key, value) {
 }
 function applyOllamaProfileParameters(body, params) {
   const options = body.options ?? {};
-  (0, import_runtime.applyProfileParameters)(
+  (0, import_runtime2.applyProfileParameters)(
     options,
     params,
     OLLAMA_OPTION_PARAM_ALLOWLIST,
     (key, value) => normalizeOption(key, value)
   );
   body.options = options;
-  (0, import_runtime.applyProfileParameters)(
+  (0, import_runtime2.applyProfileParameters)(
     body,
     params,
     OLLAMA_TOP_LEVEL_PARAM_ALLOWLIST,
@@ -206,7 +318,7 @@ function applyOllamaProfileParameters(body, params) {
 }
 
 // plugins/dist/qtap-plugin-ollama/provider.ts
-var logger = (0, import_runtime2.createPluginLogger)("qtap-plugin-ollama");
+var logger2 = (0, import_runtime3.createPluginLogger)("qtap-plugin-ollama");
 function isThinkRejection(errorText) {
   return /think/i.test(errorText);
 }
@@ -231,7 +343,7 @@ function toOllamaToolArguments(args, toolName) {
     }
   }
   if (args !== void 0 && args !== null) {
-    logger.warn("Tool call arguments are not an object; sending {} to Ollama", {
+    logger2.warn("Tool call arguments are not an object; sending {} to Ollama", {
       toolName,
       argumentsType: typeof args
     });
@@ -244,7 +356,7 @@ async function fetchWithThinkRetry(send, requestBody, ctx) {
   if (!response.ok) {
     errorText = await response.text();
     if ("think" in requestBody && isThinkRejection(errorText)) {
-      logger.warn("Ollama rejected the think parameter; retrying without it", {
+      logger2.warn("Ollama rejected the think parameter; retrying without it", {
         context: ctx.context,
         model: ctx.model,
         enableThinking: ctx.enableThinking,
@@ -316,7 +428,7 @@ var OllamaProvider = class {
         content: m.content
       };
     });
-    const messages = (0, import_runtime2.collapseLeadingSystemMessages)(mappedMessages);
+    const messages = (0, import_runtime3.collapseLeadingSystemMessages)(mappedMessages);
     const enableThinking = resolveThinkSetting(params);
     const requestBody = {
       model: params.model,
@@ -349,13 +461,13 @@ var OllamaProvider = class {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "User-Agent": (0, import_runtime2.getQuilltapUserAgent)()
+          "User-Agent": (0, import_runtime3.getQuilltapUserAgent)()
         },
         body: JSON.stringify(requestBody),
         // Non-streaming: the whole exchange is one JSON blob, so bounding the
         // entire request is right. A local endpoint that stops answering — a
         // model still loading, a crashed runner — fails instead of hanging.
-        signal: (0, import_runtime2.buildRequestAbortSignal)(params, (0, import_runtime2.resolveProfileTimeoutMs)(params))
+        signal: (0, import_runtime3.buildRequestAbortSignal)(params, (0, import_runtime3.resolveProfileTimeoutMs)(params))
       });
       const { response, errorText } = await fetchWithThinkRetry(doFetch, requestBody, {
         context: "OllamaProvider.sendMessage",
@@ -363,7 +475,7 @@ var OllamaProvider = class {
         enableThinking
       });
       if (!response.ok) {
-        logger.error("Ollama API error response", { context: "OllamaProvider.sendMessage", status: response.status, error: errorText });
+        logger2.error("Ollama API error response", { context: "OllamaProvider.sendMessage", status: response.status, error: errorText });
         throw new Error(`Ollama API error: ${response.status} ${errorText}`);
       }
       const data = await response.json();
@@ -372,7 +484,7 @@ var OllamaProvider = class {
       const nativeThinking = typeof data.message?.thinking === "string" ? data.message.thinking : "";
       const reasoningContent = nativeThinking + inlineReasoning;
       if (reasoningContent) {
-        logger.debug("Ollama response carried reasoning", {
+        logger2.debug("Ollama response carried reasoning", {
           context: "OllamaProvider.sendMessage",
           model: params.model,
           enableThinking,
@@ -382,7 +494,7 @@ var OllamaProvider = class {
       }
       const hasToolCalls = Array.isArray(data.message?.tool_calls) && data.message.tool_calls.length > 0;
       const finishReason = ollamaFinishReason(data, hasToolCalls);
-      logger.debug("Ollama response finished", {
+      logger2.debug("Ollama response finished", {
         context: "OllamaProvider.sendMessage",
         model: params.model,
         finishReason,
@@ -402,7 +514,7 @@ var OllamaProvider = class {
         ...reasoningContent ? { reasoningContent } : {}
       };
     } catch (error) {
-      logger.error("Ollama sendMessage failed", { context: "OllamaProvider.sendMessage", baseUrl: this.baseUrl }, error instanceof Error ? error : void 0);
+      logger2.error("Ollama sendMessage failed", { context: "OllamaProvider.sendMessage", baseUrl: this.baseUrl }, error instanceof Error ? error : void 0);
       throw error;
     }
   }
@@ -414,13 +526,13 @@ var OllamaProvider = class {
       const openStream = async () => {
         const controller = new AbortController();
         streamController = controller;
-        return (0, import_runtime2.openWithFirstByteTimeout)(
-          (0, import_runtime2.resolveRequestTimeoutMs)(params, (0, import_runtime2.resolveProfileTimeoutMs)(params)),
+        return (0, import_runtime3.openWithFirstByteTimeout)(
+          (0, import_runtime3.resolveRequestTimeoutMs)(params, (0, import_runtime3.resolveProfileTimeoutMs)(params)),
           (signal) => fetch(`${this.baseUrl}/api/chat`, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              "User-Agent": (0, import_runtime2.getQuilltapUserAgent)()
+              "User-Agent": (0, import_runtime3.getQuilltapUserAgent)()
             },
             body: JSON.stringify(requestBody),
             signal
@@ -434,7 +546,7 @@ var OllamaProvider = class {
         enableThinking
       });
       if (!response.ok) {
-        logger.error("Ollama streaming API error", { context: "OllamaProvider.streamMessage", status: response.status, error: errorText });
+        logger2.error("Ollama streaming API error", { context: "OllamaProvider.streamMessage", status: response.status, error: errorText });
         throw new Error(`Ollama API error: ${response.status} ${errorText}`);
       }
       const reader = response.body?.getReader();
@@ -526,7 +638,7 @@ var OllamaProvider = class {
                   yield { content: tail, done: false };
                 }
                 if (reasoningSoFar) {
-                  logger.debug("Ollama stream carried reasoning", {
+                  logger2.debug("Ollama stream carried reasoning", {
                     context: "OllamaProvider.streamMessage",
                     model: lastModel,
                     enableThinking,
@@ -535,7 +647,7 @@ var OllamaProvider = class {
                   });
                 }
                 const finishReason = ollamaFinishReason(data, toolCalls.length > 0);
-                logger.debug("Ollama stream finished", {
+                logger2.debug("Ollama stream finished", {
                   context: "OllamaProvider.streamMessage",
                   model: lastModel,
                   finishReason,
@@ -578,14 +690,14 @@ var OllamaProvider = class {
               }
             } catch (e) {
               if (done) {
-                logger.debug("Discarding unparseable Ollama stream tail", {
+                logger2.debug("Discarding unparseable Ollama stream tail", {
                   context: "OllamaProvider.streamMessage",
                   provider: "ollama",
                   line: trimmedLine.substring(0, 100),
                   error: e instanceof Error ? e.message : String(e)
                 });
               } else {
-                logger.warn("Failed to parse Ollama stream line", {
+                logger2.warn("Failed to parse Ollama stream line", {
                   context: "OllamaProvider.streamMessage",
                   provider: "ollama",
                   line: trimmedLine.substring(0, 100),
@@ -601,7 +713,7 @@ var OllamaProvider = class {
         }
       } finally {
         if (!streamEnded) {
-          logger.debug("Ollama stream left before it ended; cancelling the request", {
+          logger2.debug("Ollama stream left before it ended; cancelling the request", {
             context: "OllamaProvider.streamMessage",
             model: lastModel
           });
@@ -614,7 +726,7 @@ var OllamaProvider = class {
         reader.releaseLock();
       }
     } catch (error) {
-      logger.error("Ollama streamMessage failed", { context: "OllamaProvider.streamMessage", baseUrl: this.baseUrl }, error instanceof Error ? error : void 0);
+      logger2.error("Ollama streamMessage failed", { context: "OllamaProvider.streamMessage", baseUrl: this.baseUrl }, error instanceof Error ? error : void 0);
       throw error;
     }
   }
@@ -623,102 +735,28 @@ var OllamaProvider = class {
       const response = await fetch(`${this.baseUrl}/api/tags`, {
         method: "GET",
         headers: {
-          "User-Agent": (0, import_runtime2.getQuilltapUserAgent)()
+          "User-Agent": (0, import_runtime3.getQuilltapUserAgent)()
         },
-        signal: (0, import_runtime2.callSignal)("keyCheck")
+        signal: (0, import_runtime3.callSignal)("keyCheck")
       });
       const isValid = response.ok;
-      logger.debug("Ollama server checked", { context: "OllamaProvider.validateApiKey", baseUrl: this.baseUrl, status: response.status });
+      logger2.debug("Ollama server checked", { context: "OllamaProvider.validateApiKey", baseUrl: this.baseUrl, status: response.status });
       return isValid;
     } catch (error) {
-      logger.error("Ollama server validation failed", { context: "OllamaProvider.validateApiKey", baseUrl: this.baseUrl }, error instanceof Error ? error : void 0);
+      logger2.error("Ollama server validation failed", { context: "OllamaProvider.validateApiKey", baseUrl: this.baseUrl }, error instanceof Error ? error : void 0);
       return false;
     }
   }
+  /** The installed models that can chat; an embedding-only model is left out (#992). */
   async getAvailableModels(apiKey) {
     try {
-      const response = await fetch(`${this.baseUrl}/api/tags`, {
-        method: "GET",
-        headers: {
-          "User-Agent": (0, import_runtime2.getQuilltapUserAgent)()
-        },
-        signal: (0, import_runtime2.callSignal)("modelList")
-      });
-      if (!response.ok) {
-        logger.error("Failed to fetch Ollama models", { context: "OllamaProvider.getAvailableModels", status: response.status });
-        throw new Error(`Failed to fetch models: ${response.status}`);
-      }
-      const data = await response.json();
-      const models = data.models?.map((m) => m.name) ?? [];
-      logger.debug("Listed Ollama models", { context: "OllamaProvider.getAvailableModels", baseUrl: this.baseUrl, count: models.length });
-      return models;
+      return await listInstalledModels(this.baseUrl, "chat");
     } catch (error) {
-      logger.error("Failed to fetch Ollama models", { context: "OllamaProvider.getAvailableModels", baseUrl: this.baseUrl }, error instanceof Error ? error : void 0);
+      logger2.error("Failed to fetch Ollama models", { context: "OllamaProvider.getAvailableModels", baseUrl: this.baseUrl }, error instanceof Error ? error : void 0);
       return [];
     }
   }
 };
-
-// plugins/dist/qtap-plugin-ollama/model-catalog.ts
-var import_runtime3 = require("@quilltap/plugin-sdk/runtime");
-var logger2 = (0, import_runtime3.createPluginLogger)("qtap-plugin-ollama");
-var SHOW_CONCURRENCY = 4;
-function contextLengthOf(modelInfo) {
-  if (!modelInfo) return void 0;
-  const arch = modelInfo["general.architecture"];
-  if (typeof arch !== "string" || !arch) return void 0;
-  const value = modelInfo[`${arch}.context_length`];
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : void 0;
-}
-async function showModel(baseUrl, name) {
-  const response = await fetch(`${baseUrl}/api/show`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "User-Agent": (0, import_runtime3.getQuilltapUserAgent)() },
-    body: JSON.stringify({ model: name }),
-    signal: (0, import_runtime3.callSignal)("modelList")
-  });
-  if (!response.ok) {
-    throw new Error(`Ollama /api/show failed for ${name}: ${response.status}`);
-  }
-  const data = await response.json();
-  const caps = Array.isArray(data.capabilities) ? data.capabilities : void 0;
-  if (caps && caps.includes("embedding") && !caps.includes("completion")) {
-    logger2.debug("Skipping embedding-only model", { context: "getModelCatalog", model: name });
-    return null;
-  }
-  const info = { id: name, name, contextWindow: contextLengthOf(data.model_info) };
-  if (caps) {
-    info.supportsTools = caps.includes("tools");
-    info.supportsImages = caps.includes("vision");
-    info.supportsThinking = caps.includes("thinking");
-  }
-  return info;
-}
-async function fetchOllamaModelCatalog(baseUrl) {
-  const tagsResponse = await fetch(`${baseUrl}/api/tags`, {
-    method: "GET",
-    headers: { "User-Agent": (0, import_runtime3.getQuilltapUserAgent)() },
-    signal: (0, import_runtime3.callSignal)("modelList")
-  });
-  if (!tagsResponse.ok) {
-    logger2.error("Ollama model catalog listing failed", { context: "getModelCatalog", baseUrl, status: tagsResponse.status });
-    throw new Error(`Ollama /api/tags failed: ${tagsResponse.status}`);
-  }
-  const tags = await tagsResponse.json();
-  const names = (tags.models ?? []).map((m) => m.name ?? m.model).filter((n) => !!n);
-  const results = new Array(names.length).fill(null);
-  let next = 0;
-  const worker = async () => {
-    while (next < names.length) {
-      const i = next++;
-      results[i] = await showModel(baseUrl, names[i]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(SHOW_CONCURRENCY, names.length) }, worker));
-  const catalog = results.filter((m) => m !== null);
-  logger2.debug("Fetched Ollama model catalog", { context: "getModelCatalog", baseUrl, listed: names.length, count: catalog.length });
-  return catalog;
-}
 
 // plugins/dist/qtap-plugin-ollama/embedding-provider.ts
 var import_runtime4 = require("@quilltap/plugin-sdk/runtime");
@@ -954,30 +992,15 @@ var OllamaEmbeddingProvider = class {
     return results;
   }
   /**
-   * Get available embedding models from Ollama
+   * The installed models that can embed (#992). A model whose abilities the
+   * server does not report is listed too.
    *
    * @param apiKey Ignored for Ollama
-   * @returns Array of model names that support embeddings
+   * @returns Array of model names; empty when the server could not be asked
    */
   async getAvailableModels(apiKey) {
     try {
-      const response = await fetch(`${this.baseUrl}/api/tags`, {
-        headers: {
-          "User-Agent": (0, import_runtime4.getQuilltapUserAgent)()
-        },
-        signal: (0, import_runtime4.callSignal)("modelList")
-      });
-      if (!response.ok) {
-        return [];
-      }
-      const data = await response.json();
-      const models = data.models?.map((m) => m.name) || [];
-      logger3.debug("Listed Ollama models for embeddings", {
-        context: "OllamaEmbeddingProvider.getAvailableModels",
-        baseUrl: this.baseUrl,
-        count: models.length
-      });
-      return models;
+      return await listInstalledModels(this.baseUrl, "embedding");
     } catch (error) {
       logger3.error("Failed to fetch Ollama models", {
         context: "OllamaEmbeddingProvider.getAvailableModels",
