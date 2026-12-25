@@ -25,7 +25,7 @@ import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { resetLinkChunksTx } from './doc-mount-file-links.repository';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { LIKE_ESCAPE_CHAR, likeContainsPattern } from './like-escape';
-import { embeddedTextHash } from '@/lib/embedding/embedded-text-hash';
+import { embeddedTextHash } from '@/lib/database/embedded-text-hash';
 import { logger } from '@/lib/logger';
 
 /**

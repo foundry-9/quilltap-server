@@ -23,6 +23,9 @@
  *   - **Once per instance**, start-up rewrites every bucket
  *     (`lib/startup/rewrite-commonplace-mirrors.ts`).
  *
+ * An empty bucket's file is removed, so the digests are read strictly: a bucket
+ * that cannot be read keeps its file and is counted as failed (#969).
+ *
  * Parent-only. Called in the job child it does nothing and says so.
  *
  * @module memory/commonplace-mirror
@@ -88,7 +91,7 @@ export async function mirrorCommonplaceForSubjects(
   return (await rewriteCommonplaceMirror(holderCharacterId, subjectCharacterIds, updatedAt)).written
 }
 
-/** {@link mirrorCommonplaceForSubjects}, also saying how many files could not be written or removed. */
+/** {@link mirrorCommonplaceForSubjects}, also saying how many buckets could not be read, written or removed. */
 export async function rewriteCommonplaceMirror(
   holderCharacterId: string,
   subjectCharacterIds: Iterable<string>,
@@ -114,6 +117,7 @@ export async function rewriteCommonplaceMirror(
     }
 
     const files: CommonplaceMirrorFile[] = []
+    let failedReads = 0
     for (const subjectId of subjects) {
       const isSelf = subjectId === holderCharacterId
       let subjectName = holder.name
@@ -141,11 +145,23 @@ export async function rewriteCommonplaceMirror(
         subjectName = subject.name
       }
 
-      const digests = await repos.memories.findHotDigests(
-        holderCharacterId,
-        isSelf ? 'self' : subjectId,
-        COMMONPLACE_MIRROR_DIGESTS_PER_BUCKET,
-      )
+      let digests: Memory[]
+      try {
+        digests = await repos.memories.findHotDigests(
+          holderCharacterId,
+          isSelf ? 'self' : subjectId,
+          COMMONPLACE_MIRROR_DIGESTS_PER_BUCKET,
+          { strict: true },
+        )
+      } catch (error) {
+        failedReads++
+        log.warn('Commonplace mirror could not read a bucket; its file is left as it is', {
+          characterId: holderCharacterId,
+          subjectId,
+          error: getErrorMessage(error),
+        })
+        continue
+      }
       files.push({
         subjectCharacterId: subjectId,
         subjectName,
@@ -158,7 +174,7 @@ export async function rewriteCommonplaceMirror(
         })),
       })
     }
-    if (files.length === 0) return nothing
+    if (files.length === 0) return { written: 0, failed: failedReads }
 
     const result = await writeCommonplaceDigestsToVault({ holderCharacterId, files, updatedAt })
     log.debug('Commonplace mirror written from committed digests', {
@@ -168,8 +184,9 @@ export async function rewriteCommonplaceMirror(
       unchanged: result.unchanged,
       skipped: result.skipped,
       skippedReason: result.skippedReason,
+      failedReads,
     })
-    return { written: result.written, failed: result.failed ?? 0 }
+    return { written: result.written, failed: (result.failed ?? 0) + failedReads }
   } catch (error) {
     log.warn('Commonplace mirror failed (the digests are committed regardless)', {
       characterId: holderCharacterId,

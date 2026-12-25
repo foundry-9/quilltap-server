@@ -52,7 +52,7 @@ import { BackgroundJobsRepository } from '@/lib/database/repositories/background
 import { MemoriesRepository } from '@/lib/database/repositories/memories.repository';
 import { ConversationChunksRepository } from '@/lib/database/repositories/conversation-chunks.repository';
 import { QueryTranslationError } from '@/lib/database/query-translation-error';
-import { embeddedTextHash } from '@/lib/embedding/embedded-text-hash';
+import { embeddedMemoryHash, embeddedTextHash } from '@/lib/database/embedded-text-hash';
 
 // The jest moduleNameMapper mocks bare `better-sqlite3`; require the real
 // binding by absolute path so this suite runs actual SQL.
@@ -265,5 +265,62 @@ describe('an embedding write is conditional on the text it embedded', () => {
     // A chunk deleted in the meantime is skipped, not an apply failure.
     await repo.delete(chunk.id);
     await expect(repo.updateEmbedding(chunk.id, new Float32Array([1, 1]), { expectedTextHash: embeddedHash })).resolves.toBe(false);
+  });
+});
+
+describe('a memory vector is conditional on the memory it was made from (#907)', () => {
+  const HOLDER = '66666666-6666-4666-8666-666666666666';
+
+  async function embedded(repo: MemoriesRepository) {
+    return repo.create({
+      characterId: HOLDER,
+      summary: 'The ferry timetable',
+      content: 'The last ferry leaves at nine.',
+      keywords: [],
+      tags: [],
+      importance: 0.5,
+      source: 'AUTO',
+      embedding: new Float32Array([1, 0]),
+    } as unknown as Parameters<MemoriesRepository['create']>[0]);
+  }
+  const vectorOf = async (repo: MemoriesRepository, id: string) => Array.from((await repo.findById(id))!.embedding!);
+
+  it('lands on the unchanged memory, whatever else about it changed', async () => {
+    const repo = new MemoriesRepository();
+    const memory = await embedded(repo);
+    await repo.update(memory.id, { importance: 0.9 });
+
+    const written = await repo.updateForCharacter(HOLDER, memory.id, { embedding: new Float32Array([0, 1]) }, {
+      expectedTextHash: embeddedMemoryHash(memory),
+    });
+
+    expect(written?.id).toBe(memory.id);
+    expect(await vectorOf(repo, memory.id)).toEqual([0, 1]);
+  });
+
+  it.each([
+    ['content', { content: 'The last ferry leaves at ten.' }],
+    ['summary', { summary: 'The new ferry timetable' }],
+    ['event time', { occurredAt: '2026-07-14T12:00:00.000Z' }],
+    ['narrative time', { narrativeTime: 'the first day of spring' }],
+    ['entities', { entities: ['Gullhaven'] }],
+  ])('writes nothing once the %s changed', async (_what, change) => {
+    const repo = new MemoriesRepository();
+    const memory = await embedded(repo);
+    await repo.update(memory.id, change);
+
+    const written = await repo.updateForCharacter(HOLDER, memory.id, { embedding: new Float32Array([0, 1]) }, {
+      expectedTextHash: embeddedMemoryHash(memory),
+    });
+
+    expect(written).toBeNull();
+    expect(await vectorOf(repo, memory.id)).toEqual([1, 0]);
+  });
+
+  it('is unconditional without a hash', async () => {
+    const repo = new MemoriesRepository();
+    const memory = await embedded(repo);
+    await repo.updateForCharacter(HOLDER, memory.id, { content: 'Rewritten.', embedding: new Float32Array([0, 1]) });
+    expect(await vectorOf(repo, memory.id)).toEqual([0, 1]);
   });
 });

@@ -18,6 +18,7 @@ import { requireMainDb, runAtomicallyOnMainDb } from './main-db';
 import { calculateReinforcedImportance } from '@/lib/memory/scoring/reinforced-importance';
 import { appendCappedFootnotes } from '@/lib/memory/reinforcement-footnotes';
 import { blobToFloat32 } from '@/lib/embedding/float32-conversion';
+import { embeddedMemoryHash } from '@/lib/database/embedded-text-hash';
 import { sqlInList } from '../backends/sqlite/in-list';
 
 /**
@@ -585,12 +586,18 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
    * @param characterId The character ID
    * @param memoryId The memory ID
    * @param data Partial memory data to update
-   * @returns Promise<Memory | null> The updated memory if found, null otherwise
+   * @param options.expectedTextHash `embeddedMemoryHash` of the row a vector in
+   *   `data` was made from. The update applies only while the row still hashes
+   *   the same: if its text or anchors changed since it was read, nothing is
+   *   written, because whoever changed them writes the vector of the new text.
+   * @returns Promise<Memory | null> The updated memory, or null when it was not
+   *   found or no longer matches `expectedTextHash`
    */
   async updateForCharacter(
     characterId: string,
     memoryId: string,
-    data: Partial<Memory>
+    data: Partial<Memory>,
+    options: { expectedTextHash?: string } = {}
   ): Promise<Memory | null> {
     return this.safeQuery(
       async () => {
@@ -602,6 +609,14 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
 
         if (memory.characterId !== characterId) {
           logger.warn('Memory does not belong to character', { characterId, memoryId });
+          return null;
+        }
+
+        if (options.expectedTextHash !== undefined && embeddedMemoryHash(memory) !== options.expectedTextHash) {
+          logger.debug('Skipped a stale embedding write: the memory changed since it was embedded', {
+            characterId,
+            memoryId,
+          });
           return null;
         }
 
@@ -1082,6 +1097,9 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
    * copy (the `vector_entries` mirror was retired in Phase B of the memory
    * refactor); the in-process store is a cache of this read. A row whose blob
    * cannot be decoded is skipped with a warning rather than costing the index.
+   *
+   * Throws when the read fails. An empty answer means the character has no
+   * vectors, and the cache keeps it; a failed read must not look the same (#908).
    */
   async findIndexRowsByCharacterId(
     characterId: string,
@@ -1110,7 +1128,6 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
       },
       'Error reading memory index rows',
       { characterId },
-      [],
     );
   }
 
@@ -1121,41 +1138,51 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
    * `subject` selects the bucket: a character id → digests about that
    * character; `'self'` → digests about the holder (`aboutCharacterId =
    * characterId`); `'any'` → every hot digest. `limit <= 0` returns [].
+   *
+   * A failed read answers [], which recall relies on. With `strict` it throws
+   * instead, as does a bucket that has rows of which none can be read: the
+   * Commonplace mirror deletes the file of an empty bucket, so it has to know
+   * the bucket really is empty (#969).
    */
   async findHotDigests(
     characterId: string,
     subject: string | 'self' | 'any',
     limit: number,
+    opts: { strict?: boolean } = {},
   ): Promise<Memory[]> {
-    return this.safeQuery(
-      async () => {
-        if (limit <= 0) return [];
-        const params: unknown[] = [characterId];
-        let subjectSql = '';
-        if (subject === 'self') {
-          subjectSql = 'AND aboutCharacterId = ?';
-          params.push(characterId);
-        } else if (subject !== 'any') {
-          subjectSql = 'AND aboutCharacterId = ?';
-          params.push(subject);
-        }
-        params.push(limit);
-        const rows = await rawQuery<Record<string, unknown>[]>(
-          `SELECT * FROM memories
-            WHERE characterId = ?
-              AND source = 'CONSOLIDATED'
-              AND ${HOT_TIER_SQL}
-              ${subjectSql}
-            ORDER BY ${BEST_FIRST_ORDER_SQL}
-            LIMIT ?`,
-          params,
-        );
-        return this.hydrateRawRows(rows, 'hot digest fetch');
-      },
-      'Error finding hot digests',
-      { characterId, subject, limit },
-      [],
-    );
+    const read = async (): Promise<Memory[]> => {
+      if (limit <= 0) return [];
+      const params: unknown[] = [characterId];
+      let subjectSql = '';
+      if (subject === 'self') {
+        subjectSql = 'AND aboutCharacterId = ?';
+        params.push(characterId);
+      } else if (subject !== 'any') {
+        subjectSql = 'AND aboutCharacterId = ?';
+        params.push(subject);
+      }
+      params.push(limit);
+      const rows = await rawQuery<Record<string, unknown>[]>(
+        `SELECT * FROM memories
+          WHERE characterId = ?
+            AND source = 'CONSOLIDATED'
+            AND ${HOT_TIER_SQL}
+            ${subjectSql}
+          ORDER BY ${BEST_FIRST_ORDER_SQL}
+          LIMIT ?`,
+        params,
+      );
+      const digests = this.hydrateRawRows(rows, 'hot digest fetch');
+      if (opts.strict && rows.length > 0 && digests.length === 0) {
+        throw new Error(`None of the ${rows.length} stored digests in the bucket could be read`);
+      }
+      logger.debug('Read hot digests', { characterId, subject, strict: !!opts.strict, digests: digests.length });
+      return digests;
+    };
+    const context = { characterId, subject, limit };
+    return opts.strict
+      ? this.safeQuery(read, 'Error finding hot digests', context)
+      : this.safeQuery(read, 'Error finding hot digests', context, []);
   }
 
   /**

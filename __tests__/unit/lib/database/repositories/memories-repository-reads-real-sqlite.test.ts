@@ -211,3 +211,37 @@ describe('findByCharacterIdPaginated', () => {
     expect(result.memories.map((m) => m.id)).toEqual([inKeyword.id, inContent.id]);
   });
 });
+
+describe('a failed read is not an empty answer', () => {
+  it('findIndexRowsByCharacterId throws, so the index cache does not keep an empty store (#908)', async () => {
+    const repo = new MemoriesRepository();
+    await seed(repo);
+    expect(await repo.findIndexRowsByCharacterId(CHARACTER)).toEqual([]);
+
+    mockDb.exec('DROP TABLE memories');
+
+    await expect(repo.findIndexRowsByCharacterId(CHARACTER)).rejects.toThrow('no such table');
+  });
+
+  it('findHotDigests answers [] by default and throws under strict (#969)', async () => {
+    const repo = new MemoriesRepository();
+    const digest = await seed(repo, { source: 'CONSOLIDATED', aboutCharacterId: OTHER });
+    expect((await repo.findHotDigests(CHARACTER, OTHER, 5, { strict: true })).map((m) => m.id)).toEqual([digest.id]);
+    // A bucket that really is empty is empty either way.
+    expect(await repo.findHotDigests(CHARACTER, THIRD, 5, { strict: true })).toEqual([]);
+
+    mockDb.exec('DROP TABLE memories');
+
+    expect(await repo.findHotDigests(CHARACTER, OTHER, 5)).toEqual([]);
+    await expect(repo.findHotDigests(CHARACTER, OTHER, 5, { strict: true })).rejects.toThrow('no such table');
+  });
+
+  it('findHotDigests under strict throws for a bucket none of whose rows can be read (#969)', async () => {
+    const repo = new MemoriesRepository();
+    const digest = await seed(repo, { source: 'CONSOLIDATED', aboutCharacterId: OTHER });
+    mockDb.prepare(`UPDATE memories SET importance = 'nonsense' WHERE id = ?`).run(digest.id);
+
+    expect(await repo.findHotDigests(CHARACTER, OTHER, 5)).toEqual([]);
+    await expect(repo.findHotDigests(CHARACTER, OTHER, 5, { strict: true })).rejects.toThrow('could be read');
+  });
+});

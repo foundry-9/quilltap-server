@@ -6,6 +6,9 @@
 
 #### Fixes
 
+- Editing or reinforcing a memory while it was being re-embedded could leave it with the search vector of its old text, so it was recalled by what it used to say until the next edit or reindex. A vector is now saved only if the memory still has the text it was made from.
+- If reading a character's memory index failed once, Quilltap treated that character as having no indexed memories until the index was reloaded: recall fell back to text search, and new memories were added as duplicates instead of reinforcing existing ones. A failed read is no longer kept, and the next use reads the index again.
+- If the database read failed while a character's Commonplace files were being refreshed, the file for that subject was deleted from the vault even though its memories were still saved. The file is now left as it is, and the other files are still refreshed.
 - Memory consolidation no longer loses the end of a long digest. When it revised a digest longer than 1,200 characters, the model saw only the first 1,200 and its answer replaced the whole text. The model now sees the whole digest, and a digest longer than 12,000 characters is left unchanged.
 - Memory consolidation no longer overwrites an existing digest with a summary of unrelated new notes. When the model finds that none of the new notes belong with the digest, the digest is left as it was and the new notes are handled separately.
 - Memory consolidation can no longer archive every memory of a fact when it handles contradictions. If the model says two notes each replace the other, or names an already archived note as the newer one, the active note now stays active.

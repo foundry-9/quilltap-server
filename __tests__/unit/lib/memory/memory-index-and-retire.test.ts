@@ -255,6 +255,19 @@ describe('memoryIndex — the rows are the index', () => {
     expect(repos.findIndexRowsByCharacterId).toHaveBeenCalledTimes(1)
   })
 
+  it('finds the memories again after one failed read of the index rows (#908)', async () => {
+    seed([{ id: 'a', embedding: vec(1, 0) }])
+    installRepos()
+    ;(rawQuery as jest.Mock).mockImplementationOnce(async () => {
+      throw new Error('disk I/O error')
+    })
+
+    // The failed read costs that search its hits, and nothing after it.
+    expect(await memoryIndex.search(CHAR, vec(1, 0), { limit: 5, hotOnly: false })).toEqual([])
+    expect((await memoryIndex.search(CHAR, vec(1, 0), { limit: 5, hotOnly: false })).map((h) => h.id)).toEqual(['a'])
+    expect((await memoryIndex.shape(CHAR, 2)).size).toBe(1)
+  })
+
   it('reports a dimension mismatch through shape, and searches only matching vectors', async () => {
     seed([
       { id: 'old', embedding: vec(1, 0, 0) },
