@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- In long chats with a slow cheap model, two history compression passes could overlap, and the older summary could be filed as if it covered the newer messages. Some messages were then missing from both the summary and the recent messages sent to the model. Each summary now stays with the messages it was made from, and an older pass that finishes late no longer replaces a newer summary.
 - On macOS, zsh terminals opened in a chat started with no command history and lost their own when they closed. They now use your normal zsh history file, so the up arrow finds earlier commands and new ones are saved.
 - When a character made more than one picture in a single reply, every image tool card showed all of the pictures, including the card of a call that had failed. Each card now shows only the pictures its own call made, and a failed call's card shows none. Replies saved before this fix are not changed.
 - An open document store view now refreshes when a background job, such as an autonomous turn, moves or deletes a document or folder in that store. Before, the view could keep showing the old contents.
