@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 
 import type { FileUploadedResponse } from '@/lib/api/contract/responses/files';
 import type { ImageCreatedResponse } from '@/lib/api/contract/responses/images';
+import { VISION_IMAGE_ACCEPT, VISION_IMAGE_FORMATS } from '@/lib/files/accepted-image-types';
 import { buildMountFileRawUrl } from '@/lib/files/mount-file-url';
 import type { LibraryEntry } from '@/lib/library/source';
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
@@ -95,7 +96,7 @@ let nextStepId = 0;
               #imageInput
               type="file"
               class="sr-only"
-              accept="image/jpeg,image/png,image/gif,image/webp"
+              [accept]="imageAccept"
               [id]="id + '-image'"
               [disabled]="uploadingImage()"
               (change)="uploadImage(imageInput)"
@@ -113,7 +114,7 @@ let nextStepId = 0;
               } @else {
                 <qt-icon name="image" class="w-8 h-8 qt-text-secondary mb-2" />
                 <span class="text-sm qt-text-secondary">Click to upload image</span>
-                <span class="text-xs qt-text-secondary mt-1">JPEG, PNG, GIF, WebP</span>
+                <span class="text-xs qt-text-secondary mt-1">{{ imageFormats }}</span>
               }
             </label>
           </div>
@@ -235,6 +236,9 @@ export class AiWizardSourceStep {
   protected readonly wizard = inject(AiWizardStore);
   protected readonly id = `qt-ai-wizard-source-${++nextStepId}`;
   protected readonly options = SOURCE_OPTIONS;
+  /** What the upload takes, less SVG: the picture goes on to a vision model, and none can be sent one (#1089). */
+  protected readonly imageAccept = VISION_IMAGE_ACCEPT;
+  protected readonly imageFormats = VISION_IMAGE_FORMATS;
 
   protected readonly uploadingImage = signal(false);
   protected readonly imageError = signal<string | null>(null);

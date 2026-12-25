@@ -1,3 +1,4 @@
+import { VISION_IMAGE_ACCEPT, VISION_IMAGE_FORMATS } from '@/lib/files/accepted-image-types';
 import type { GeneratedCharacterData, WizardCharacterData } from '@/lib/ui/character/ai-wizard';
 
 import { clearBody } from '../../../testing/dom';
@@ -97,6 +98,10 @@ describe('AiWizardModal', () => {
     await bed.until(() => expect(text(dialog())).toContain('Click to upload image'));
     expect(button('Next').disabled).toBe(true);
     const input = document.querySelector<HTMLInputElement>('input[type=file]')!;
+    // Every picture the upload takes but SVG, which no vision model can be sent (#1089).
+    expect(input.accept).toBe(VISION_IMAGE_ACCEPT);
+    expect(input.accept.split(',')).toContain('image/avif');
+    expect(input.accept).not.toContain('svg');
     Object.defineProperty(input, 'files', { value: [new File(['x'], 'face.png', { type: 'image/png' })] });
     input.dispatchEvent(new Event('change'));
     await bed.until(() => expect(document.querySelector('img[alt=Uploaded]')?.getAttribute('src')).toBe('/api/v1/files/pic1'));
@@ -104,7 +109,7 @@ describe('AiWizardModal', () => {
     expect(text(dialog())).toContain('No vision-capable profiles available.');
     expect(button('Next').disabled).toBe(true);
     button('Remove image').click();
-    await bed.until(() => expect(text(dialog())).toContain('JPEG, PNG, GIF, WebP'));
+    await bed.until(() => expect(text(dialog())).toContain(VISION_IMAGE_FORMATS));
   });
 
   it('says why a picture could not be taken in', async () => {

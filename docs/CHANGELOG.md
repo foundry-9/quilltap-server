@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- The AI Wizard's picture chooser now offers AVIF files. SVG stays out because vision models cannot read it.
 - Memory extraction no longer shows the chat's running summary to the model when it writes memories for a character who joined without the chat history and the summary covers events from before they joined
 - Rebuild Summary now removes the old summary's message from the chat and its copies from the characters' vaults right away, instead of leaving them until the new summary is written.
 - Saving a memory in the editor no longer undoes changes made to that memory while the editor was open: only the fields you edited are saved, and if one of those was also changed elsewhere the save is refused with a message
