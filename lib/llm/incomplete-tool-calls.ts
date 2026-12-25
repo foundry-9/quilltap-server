@@ -4,9 +4,10 @@
  * The plugins' tool-call parser (`parseOpenAIToolCalls` in the plugin SDK)
  * skips a call whose arguments are not whole JSON. That is right for a call
  * nobody can run, but a reply that ends at its output limit with one
- * half-written call then looks like a reply with no calls at all (#949). The
- * Salon's tool loop asks here for the skipped ones, so it can tell the model
- * the call was cut off.
+ * half-written call then looks like a reply with no calls at all (#949). Every
+ * native tool loop asks here for the skipped ones, through
+ * `readRequestedToolCalls` (`lib/services/chat-message/requested-tool-calls.ts`),
+ * so it can tell the model the call was cut off.
  *
  * Only a reply the provider reports as cut off should be read this way: the
  * caller checks `isTruncatedFinishReason` first.

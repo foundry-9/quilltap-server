@@ -6,6 +6,8 @@
 
 #### Fixes
 
+- When a console or one-shot tool run hits the output limit in the middle of a tool call, none of that reply's calls run; the model is told the reply was cut off and asked again
+- The help chat and Carina no longer run or lose tool calls from a reply that hit the output limit; the model is told and asked again, and the help chat shows a message when a turn ends with nothing written or its last reply is cut off before writing anything
 - Continue Elsewhere no longer shows a character without history access what was said before it joined the old chat, or a copied summary that covers it
 - Built-in icons now take the contrast theme's text color in Windows High Contrast mode, including icons with a color class of their own, instead of keeping the Quilltap theme's color and nearly disappearing.
 - Opening a chat no longer moves the keyboard to its composer, or scrolls the composer into view, while you are typing in another field or dialog. The search box gives up the keyboard when you open a result, so a chat opened from search with Enter still puts the caret in its composer.

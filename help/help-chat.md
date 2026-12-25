@@ -108,6 +108,12 @@ Turn on **Help tools** for a character, and make sure that character has a conne
 
 Open the Guide page it names. The Guide is the reference. If a model keeps getting something wrong, try a stronger model for your help character.
 
+### The help character did not answer
+
+If the character writes nothing at all, the **Ask** tab shows a message instead of an answer. Send your question again.
+
+If the message says the character reached its output limit, the model used up its longest allowed reply before it wrote an answer or before it finished one. Anything it had already written stays in the conversation. Open the help character's connection profile, raise **Max Tokens** (or empty the box to use the provider's own limit), and ask again. A model that thinks at length before it answers needs more room. See [Connection Profiles](connection-profiles.md).
+
 ### A navigation button asks me to select something
 
 The destination is for one specific character, project or chat. Choose the one you mean. The list has a filter box.

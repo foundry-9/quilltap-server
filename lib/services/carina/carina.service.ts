@@ -58,9 +58,9 @@ import {
 } from '@/lib/services/chat-message/streaming.service';
 import {
   processToolCalls,
-  detectToolCallsInResponse,
   createToolContext,
 } from '@/lib/services/chat-message/tool-execution.service';
+import { cutOffToolResults, readRequestedToolCalls } from '@/lib/services/chat-message/requested-tool-calls';
 import {
   buildAssistantToolCallMessage,
   buildToolResultMessages,
@@ -894,14 +894,27 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       ));
 
       while (rawResponse && iterations < MAX_TOOL_ITERATIONS) {
-        const toolCalls = detectToolCallsInResponse(rawResponse, connectionProfile.provider);
+        const { toolCalls, truncated } = readRequestedToolCalls(rawResponse, connectionProfile.provider);
         if (toolCalls.length === 0) break;
         iterations++;
 
-        const results = await processToolCalls(toolCalls, toolContext, run.controller, run.encoder, {
-          characterName: answerer.name,
-          characterId: answerer.id,
-        });
+        // A reply that reached its output limit runs none of its calls: each is
+        // answered as cut off and the answerer is asked again (#1083).
+        if (truncated) {
+          logger.warn('[Carina] Tool call(s) cut off at the output-token limit; not running them', {
+            context: 'carina',
+            chatId,
+            answererId: answerer.id,
+            iteration: iterations,
+            toolNames: toolCalls.map((tc) => tc.name),
+          });
+        }
+        const results = truncated
+          ? cutOffToolResults(toolCalls)
+          : await processToolCalls(toolCalls, toolContext, run.controller, run.encoder, {
+              characterName: answerer.name,
+              characterId: answerer.id,
+            });
 
         // The assistant turn and its results through the shared threading
         // helpers, as every tool loop does: the calls paired by id (or framed
@@ -942,7 +955,7 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       // genuinely empty/no-tool response skips this and falls through to the
       // empty-response error below, as before.
       if (!answer.trim() && rawResponse) {
-        const pendingToolCalls = detectToolCallsInResponse(rawResponse, connectionProfile.provider);
+        const { toolCalls: pendingToolCalls } = readRequestedToolCalls(rawResponse, connectionProfile.provider);
         if (pendingToolCalls.length > 0) {
           logger.debug('[Carina] Tool-iteration budget exhausted; forcing a final text answer', {
             context: 'carina',

@@ -53,8 +53,7 @@ import {
 import { detectToolCallsInResponse, processToolCalls } from './tool-execution.service'
 import { buildAssistantToolCallMessage, buildToolResultMessages } from './tool-call-threading'
 import { buildForceFinalMessage, generateIterationSummary, type ResolvedAgentMode } from './agent-mode-resolver.service'
-import { extractFinishReason, isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason'
-import { findIncompleteToolCalls } from '@/lib/llm/incomplete-tool-calls'
+import { cutOffToolResults, readRequestedToolCalls } from './requested-tool-calls'
 
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { Character } from '@/lib/schemas/types'
@@ -90,36 +89,6 @@ export interface RunNativeToolLoopOptions {
 
 const GHOST_WRAP_REJECTION_MESSAGE =
   "Rejected: submit_final_response was called on the first iteration without any accompanying task work or conversational prose this turn. The previous turn already concluded — do not re-wrap completed work. Respond to the user's current message directly, in character, as natural prose. You may use memory or other tools first if helpful, but only call submit_final_response after completing fresh agentic work that warrants a structured summary."
-
-/**
- * The tool result returned for a tool call that was cut off mid-arguments by
- * the output-token limit. The arguments JSON is incomplete (often missing
- * required fields like `path`), so the call is rejected rather than executed
- * against half-parsed input. The message tells the model how to recover.
- */
-function buildToolTruncationMessage(toolName: string): string {
-  return `Rejected: this ${toolName} call was cut off because the response reached the output token limit before the tool arguments finished generating. The arguments are incomplete, so the call was NOT executed. Retry with a smaller call — for file writes, write less content at once or use doc_str_replace for a targeted edit instead of rewriting the whole file — or ask the user to raise the output token limit (max_tokens) on this connection profile.`
-}
-
-/**
- * The tool calls a response asks for, and whether the response was cut off at
- * the output-token limit. The provider's parser skips a call whose arguments
- * are not whole JSON, so in a cut-off response the skipped ones are added
- * back: the model did ask for them, and must be told they did not run.
- */
-function readRequestedToolCalls(rawResponse: unknown, provider: string) {
-  const toolCalls = detectToolCallsInResponse(rawResponse, provider)
-  const truncated = isTruncatedFinishReason(extractFinishReason(rawResponse))
-  if (!truncated) return { toolCalls, truncated }
-
-  const incomplete = findIncompleteToolCalls(rawResponse)
-  logger.debug('Response was cut off at the output-token limit', {
-    provider,
-    wholeToolCalls: toolCalls.length,
-    incompleteToolCalls: incomplete.map(tc => tc.name),
-  })
-  return { toolCalls: [...toolCalls, ...incomplete], truncated }
-}
 
 /**
  * The call the tool loop continues with: `streaming.effectiveCall` when a
@@ -331,16 +300,7 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
         toolNames: toolCalls.map(tc => tc.name),
         iterations: toolIterations,
       })
-      results = {
-        toolMessages: toolCalls.map(tc => ({
-          toolName: tc.name,
-          success: false,
-          content: buildToolTruncationMessage(tc.name),
-          callId: tc.callId,
-          arguments: tc.arguments,
-        })),
-        generatedImagePaths: [],
-      }
+      results = cutOffToolResults(toolCalls)
     } else if (isGhostWrapUp && submitFinalCall) {
       logger.info('[AgentMode] Rejecting iteration-0 submit_final_response with no prior work this turn', {
         chatId,

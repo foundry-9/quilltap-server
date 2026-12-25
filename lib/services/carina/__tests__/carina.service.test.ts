@@ -977,6 +977,70 @@ describe('runCarinaQuery', () => {
     });
   });
 
+  // ── 5.6 A reply cut off at the output limit (#1083) ───────────────────────
+
+  describe('a reply cut off at the output limit (#1083)', () => {
+    const WHOLE = { id: 'call-whole', type: 'function', function: { name: 'web_search', arguments: '{"query":"Paris"}' } };
+    const HALF = { id: 'call-half', type: 'function', function: { name: 'web_search', arguments: '{"query":"Par' } };
+    const cutOff = (...toolCalls: unknown[]) => ({ choices: [{ finish_reason: 'length', message: { tool_calls: toolCalls } }] });
+
+    /** One cut-off reply; the default stream answers "Paris." after it. */
+    function firstReply(raw: unknown, calls: unknown[]): void {
+      jest.mocked(streamMessage).mockImplementationOnce(async function* () {
+        yield { done: true, rawResponse: raw };
+      } as never);
+      jest.mocked(detectToolCallsInResponse).mockReturnValueOnce(calls as never);
+    }
+
+    const secondRequestToolRows = () =>
+      (jest.mocked(streamMessage).mock.calls[1][0] as { messages: Array<Record<string, unknown>> }).messages.filter(
+        (m) => m.role === 'tool',
+      );
+
+    it('runs neither the whole call nor the half-written one, tells the model, and asks again', async () => {
+      firstReply(cutOff(WHOLE, HALF), [{ name: 'web_search', arguments: { query: 'Paris' }, callId: 'call-whole' }]);
+      const result = await runCarinaQuery(BASE_OPTS);
+      expect(processToolCalls).not.toHaveBeenCalled();
+      expect(streamMessage).toHaveBeenCalledTimes(2);
+      const rows = secondRequestToolRows();
+      expect(rows.map((m) => m.toolCallId)).toEqual(['call-whole', 'call-half']);
+      for (const row of rows) expect(row.content).toContain('cut off');
+      expect(result).toMatchObject({ ok: true, answer: 'Paris.' });
+    });
+
+    it('asks again when the half-written call is the only one', async () => {
+      firstReply(cutOff(HALF), []);
+      const result = await runCarinaQuery(BASE_OPTS);
+      expect(processToolCalls).not.toHaveBeenCalled();
+      expect(secondRequestToolRows().map((m) => m.toolCallId)).toEqual(['call-half']);
+      expect(result).toMatchObject({ ok: true, answer: 'Paris.' });
+    });
+
+    it('does not run an Anthropic call left with empty arguments', async () => {
+      firstReply(
+        { stop_reason: 'max_tokens', content: [{ type: 'tool_use', id: 'toolu-1', name: 'web_search', input: {} }] },
+        [{ name: 'web_search', arguments: {}, callId: 'toolu-1' }],
+      );
+      const result = await runCarinaQuery(BASE_OPTS);
+      expect(processToolCalls).not.toHaveBeenCalled();
+      expect(secondRequestToolRows()[0]).toMatchObject({
+        toolCallId: 'toolu-1',
+        content: expect.stringContaining('cut off'),
+      });
+      expect(result).toMatchObject({ ok: true, answer: 'Paris.' });
+    });
+
+    it('forces the tools-off answer when every round was cut off mid-call', async () => {
+      for (let i = 0; i < 6; i++) firstReply(cutOff(HALF), []);
+      const result = await runCarinaQuery(BASE_OPTS);
+      expect(processToolCalls).not.toHaveBeenCalled();
+      // 1 initial + 5 rounds + the forced turn, which is offered no tools.
+      expect(streamMessage).toHaveBeenCalledTimes(7);
+      expect((jest.mocked(streamMessage).mock.calls[6][0] as { tools?: unknown[] }).tools).toEqual([]);
+      expect(result).toMatchObject({ ok: true, answer: 'Paris.' });
+    });
+  });
+
   // ── 6. Empty answer → llm-failed ─────────────────────────────────────────
 
   describe('empty answer', () => {
