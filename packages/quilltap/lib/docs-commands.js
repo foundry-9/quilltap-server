@@ -104,6 +104,7 @@ function options(input) {
     format: f.format !== undefined ? f.format : '',
   };
   if (f.uri) opts.uri = true;
+  if (f.dissociate) opts.dissociate = true;
   if (f['names-only']) opts.namesOnly = true;
   return opts;
 }
@@ -1823,10 +1824,44 @@ function wantsGuard(flags) {
 // delete
 // ----------------------------------------------------------------------------
 
+/** `Ottoline (portrait), Barnaby (chat avatar)`-style list, cut to a readable length. */
+function shortList(items, max = 10) {
+  const shown = items.slice(0, max).join(', ');
+  return items.length > max ? `${shown} and ${items.length - max} more` : shown;
+}
+
+/**
+ * The conflict (exit 7) for a delete the server refused because the file is
+ * in use, naming the uses; null for any other refusal. The server's code for
+ * this one is in `details`, beside the uses.
+ */
+function fileInUse(http, where) {
+  const refused = http.body && http.body.details;
+  if (http.status !== 400 || !refused || refused.code !== 'FILE_HAS_ASSOCIATIONS') return null;
+  const { characters = [], messages = [] } = refused.associations || {};
+  const lines = [`${where} is in use, so it was not deleted.`];
+  if (characters.length) {
+    lines.push(`  Characters: ${shortList(characters.map((c) => `${c.name} (${c.usage === 'default' ? 'portrait' : 'chat avatar'})`))}`);
+  }
+  if (messages.length) {
+    const byChat = new Map();
+    for (const m of messages) {
+      const chat = byChat.get(m.chatId) || { name: m.chatName || m.chatId, count: 0 };
+      chat.count++;
+      byChat.set(m.chatId, chat);
+    }
+    lines.push(`  Attached in chats: ${shortList([...byChat.values()].map((c) => `${c.name} (${c.count} message${c.count === 1 ? '' : 's'})`))}`);
+  }
+  return new CliError('CONFLICT', lines.join('\n'), {
+    hint: 'To clear these uses and delete the file, run it again with --dissociate --write.',
+    details: { status: http.status, code: refused.code, associations: { characters, messages } },
+  });
+}
+
 async function handleDelete(flags, positional) {
   const [mountSpec, relativePath] = positional;
   if (!mountSpec || !relativePath) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores delete <mount> <path>');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores delete <mount> <path> [--dissociate]');
   }
 
   const { db } = await openDb(flags);
@@ -1840,9 +1875,11 @@ async function handleDelete(flags, positional) {
   }
 
   // Destructive (§5.5): say what would go, then ask the guard.
-  const preview = { action: 'delete', target };
+  const preview = { action: 'delete', target, dissociate: Boolean(flags.dissociate) };
   const line = target.kind === 'file'
-    ? `Would delete ${describeTarget(target)}. Deleting is permanent.`
+    ? `Would delete ${describeTarget(target)}. Deleting is permanent. ${flags.dissociate
+      ? 'If it is in use, those uses would be cleared first.'
+      : 'If it is in use, the server will refuse and name the uses.'}`
     : target.kind === 'folder'
       ? `${describeTarget(target)}: delete removes a file, not a folder (rmdir removes an empty folder).`
       : `No file at ${target.store}:${target.path} in the store's index; the delete would do nothing unless the server finds one.`;
@@ -1850,7 +1887,7 @@ async function handleDelete(flags, positional) {
 
   const client = await flags.server();
   const http = await client.send('POST', mountActionPath(mount.id, 'delete-file'), {
-    body: { path: relativePath },
+    body: { path: relativePath, ...(flags.dissociate ? { dissociate: true } : {}) },
     why: whyServer('delete'),
   });
   if (!http.ok && http.status === 404) {
@@ -1861,7 +1898,7 @@ async function handleDelete(flags, positional) {
     out().line(`${C.dim}No-op${C.reset} ${mount.name}:${relativePath} (did not exist)`);
     return r;
   }
-  if (!http.ok) throw refusal('Delete failed', http);
+  if (!http.ok) throw fileInUse(http, `${mount.name}:${relativePath}`) || refusal('Delete failed', http);
   const r = unwrap(http.body);
   if (out().json) return r;
   if (r.deleted) {

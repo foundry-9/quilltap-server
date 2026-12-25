@@ -105,6 +105,17 @@ function startServer() {
           return;
         }
         if (req.url.includes('action=delete-file')) {
+          if (parsed && parsed.path === 'used.md' && !parsed.dissociate) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ error: 'File is linked to other items', details: { code: 'FILE_HAS_ASSOCIATIONS', associations: {
+              characters: [{ id: 'c-1', name: 'Ottoline', usage: 'default' }],
+              messages: [
+                { chatId: 'chat-1', chatName: 'Tea at the Orangery', messageId: 'm-1' },
+                { chatId: 'chat-1', chatName: 'Tea at the Orangery', messageId: 'm-2' },
+              ],
+            } } }));
+            return;
+          }
           res.end(JSON.stringify({ data: { deleted: true, path: parsed && parsed.path } }));
           return;
         }
@@ -298,7 +309,26 @@ describe('with --write (or -y, --yes) the change is made', () => {
   it('stores delete --write asks the server to delete the file', async () => {
     const r = await run(['stores', 'delete', 'Notes', 'today.md', '--write', '--json', ...d(), ...p()]);
     expect(r.status).toBe(0);
-    expect(requests.map((q) => q.body && q.body.path)).toEqual(['today.md']);
+    expect(requests.map((q) => q.body)).toEqual([{ path: 'today.md' }]);
+  });
+
+  it('stores delete names what uses a file the server refuses to delete, and exits 7 (#1030)', async () => {
+    const text = await run(['stores', 'delete', 'Notes', 'used.md', '--write', ...d(), ...p()]);
+    expect(text.status).toBe(7);
+    expect(text.stderr).toContain('Ottoline (portrait)');
+    expect(text.stderr).toContain('Tea at the Orangery (2 messages)');
+    expect(text.stderr).toContain('--dissociate --write');
+    const json = await run(['stores', 'delete', 'Notes', 'used.md', '--write', '--json', ...d(), ...p()]);
+    expect(json.json.error).toMatchObject({
+      code: 'CONFLICT',
+      details: { code: 'FILE_HAS_ASSOCIATIONS', associations: { characters: [{ name: 'Ottoline' }] } },
+    });
+  });
+
+  it('stores delete --dissociate asks the server to clear the uses and delete the file (#1030)', async () => {
+    const r = await run(['stores', 'delete', 'Notes', 'used.md', '--dissociate', '--write', '--json', ...d(), ...p()]);
+    expect(r.status).toBe(0);
+    expect(requests.map((q) => q.body)).toEqual([{ path: 'used.md', dissociate: true }]);
   });
 
   it('characters archive --write asks the server to archive', async () => {

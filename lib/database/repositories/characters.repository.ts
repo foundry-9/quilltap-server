@@ -323,22 +323,36 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
 
   /** Characters using an image as their default. */
   async findByDefaultImageId(imageId: string): Promise<Character[]> {
+    return this.findByDefaultImageIds([imageId]);
+  }
+
+  /** Characters using any of these images as their default: one scan, however many images. */
+  async findByDefaultImageIds(imageIds: readonly string[]): Promise<Character[]> {
+    if (imageIds.length === 0) return [];
     return this.safeQuery(
-      async () => this.hydrate(await this.findByFilter({ defaultImageId: imageId })),
+      async () => this.hydrate(await this.findByFilter({
+        defaultImageId: { $in: [...imageIds] },
+      } as TypedQueryFilter<CharacterRow>)),
       'Error finding characters by default image ID',
-      { imageId },
+      { imageCount: imageIds.length, firstImageId: imageIds[0] },
       []
     );
   }
 
   /** Characters using an image in their avatar overrides. */
   async findByAvatarOverrideImageId(imageId: string): Promise<Character[]> {
+    return this.findByAvatarOverrideImageIds([imageId]);
+  }
+
+  /** Characters using any of these images in their avatar overrides: one scan, however many images. */
+  async findByAvatarOverrideImageIds(imageIds: readonly string[]): Promise<Character[]> {
+    if (imageIds.length === 0) return [];
     return this.safeQuery(
       async () => this.hydrate(await this.findByFilter({
-        'avatarOverrides.imageId': imageId,
+        'avatarOverrides.imageId': { $in: [...imageIds] },
       } as TypedQueryFilter<CharacterRow>)),
       'Error finding characters by avatar override image ID',
-      { imageId },
+      { imageCount: imageIds.length, firstImageId: imageIds[0] },
       []
     );
   }

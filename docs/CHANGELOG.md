@@ -6,6 +6,8 @@
 
 #### Fixes
 
+- `quilltap stores delete` and `POST /api/v1/mount-points/[id]?action=delete-file` no longer delete a file that is in use as a portrait, chat avatar or message attachment. The command lists the uses and exits 7; `--dissociate` (`dissociate: true` in the API) clears them and deletes the file.
+- Deleting a folder looks up the characters that use its files once for the whole folder instead of once per file, so a folder of thousands of files no longer holds up the server.
 - Editing a memory's keywords, in the memory editor, with `edit_memory` or by Search & Replace, no longer removes the marker that keeps the memory when the message it is attached to is edited.
 - Details drawn from a longer stretch of a chat now get a memory of their own beside a turn's memory instead of being added to it, so editing or regenerating the turn's message no longer loses them.
 - Text that is not disabled is no longer dimmed below 4.5:1 contrast in warning boxes, archived memory cards, rejected Character Optimizer suggestions, the wardrobe import review, the outcome states in Pascal's Workbench, and the image generator's Quick Insert buttons

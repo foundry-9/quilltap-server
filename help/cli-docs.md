@@ -122,7 +122,7 @@ If you changed to an embedding model with a different size since the files were 
 
 ```text
 quilltap stores write <mount> <path> [localFile | --content <text>] [--base64] [--force --write]
-quilltap stores delete <mount> <path> --write
+quilltap stores delete <mount> <path> [--dissociate] --write
 quilltap stores mkdir <mount> <path>
 quilltap stores move <srcMount> <srcPath> <dstMount> <dstPath>
 quilltap stores copy <srcMount> <srcPath> <dstMount> <dstPath> [--force --write]
@@ -142,7 +142,7 @@ quilltap stores mvdir <mount> <fromPath> <toPath>
 The preview needs no server. Add `--write` to run the command for real. The other verbs (`write` without `--force`, `mkdir`, `move`, `copy` without `--force`, `link`, `mvdir`) change nothing they cannot undo, and run without `--write`.
 
 - **write** stores a file, taking the content from `localFile`, from `--content <text>` (the text itself, for a short file), or, if you give neither, from standard input (`cat draft.md | quilltap stores write notes today.md`). Giving both `localFile` and `--content` stops with exit status 2. It will not overwrite an existing file unless you add `--force`; it exits with status 7 if the destination exists. With `--force` (and `--write`) the new content replaces the old file in place: the file keeps its caption and its place in search, and if the write fails (for example, the disk is full) the old file is left as it was. This holds with or without `--base64`. Use `--base64` for binary files such as images. A store kept in the database saves pictures as WebP, so `photo.png` is stored as `photo.webp`. The command prints the stored name, and the existing-file check looks at that name. With `--dry-run`, the preview also uses the stored name: writing `photo.png` when the store already has `photo.webp` shows `photo.webp`, and says whether the file would be replaced or the write refused. If the server cannot convert a picture, it keeps the name you typed; the preview cannot check this. With `--json`, the preview's `refused` field is `true` when the real command would stop because the file exists, and `requestedPath` holds the path you typed if the stored name is different.
-- **delete** removes a file. It needs `--write`. Deleting a file that is already gone is not an error.
+- **delete** removes a file. It needs `--write`. Deleting a file that is already gone is not an error. If a character uses the file as a portrait or a chat avatar, or it is attached to a message, the command refuses, lists what uses it, and exits with status 7. Add `--dissociate` to clear those uses and delete the file: the portrait or avatar is removed from the character, and the message loses the attachment and gains a short note saying that it was deleted. The preview does not check whether the file is in use; the server checks when you run the command with `--write`.
 - **mkdir** creates a folder. If it already exists, nothing happens.
 - **move** relocates a file. It never overwrites, and it exits with status 7 if the destination exists.
 - **copy** makes an independent file. `--force` replaces an existing destination in place, as `write --force` does: if the copy fails, the old file is left as it was. With `--force` it needs `--write`.
@@ -221,6 +221,8 @@ A verb's own options, such as `--json`, `--mount`, `--force` or `--ignore-case`,
 **A name matches more than one store.** The error lists each store's UUID. Use the UUID.
 
 **`write` or `move` exits with status 7 and says the destination exists.** The destination already exists. Use `--force --write` with `write` or `copy`, or choose another path. `move` never overwrites.
+
+**`delete` exits with status 7 and says the file is in use.** A character or a message still uses the file, and the message lists which. Nothing was deleted. Change those characters and chats first, or run the command again with `--dissociate --write` to clear the uses and delete the file.
 
 **"Nothing was changed; add --write to apply" and exit status 2.** You ran `delete`, `rmdir`, or `write`/`copy` with `--force` without `--write`. The preview above the error shows what would happen. Run the command again with `--write` to do it, or with `--dry-run` to see the preview and exit 0.
 

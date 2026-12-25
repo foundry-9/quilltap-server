@@ -45,9 +45,9 @@ function makeRepos(subjects: Map<string, string[]>) {
 beforeEach(() => {
   jest.mocked(getRepositories).mockReturnValue({
     characters: {
-      findByDefaultImageId: jest.fn(async (id: string) => (id === 'link-1' ? [{ id: 'char-1', name: 'Wilhelmina' }] : [])),
-      findByAvatarOverrideImageId: jest.fn(async (id: string) =>
-        (id === 'link-1' ? [{ id: 'char-1', name: 'Wilhelmina' }, { id: 'char-2', name: 'Bartholomew' }] : [])),
+      findByDefaultImageIds: jest.fn(async (ids: readonly string[]) => (ids.includes('link-1') ? [{ id: 'char-1', name: 'Wilhelmina' }] : [])),
+      findByAvatarOverrideImageIds: jest.fn(async (ids: readonly string[]) =>
+        (ids.includes('link-1') ? [{ id: 'char-1', name: 'Wilhelmina' }, { id: 'char-2', name: 'Bartholomew' }] : [])),
     },
   } as never)
 })

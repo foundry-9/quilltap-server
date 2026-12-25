@@ -11,6 +11,7 @@
  * POST /api/v1/mount-points/[id]?action=sync - Mirror a database store to a server-local directory
  * POST /api/v1/mount-points/[id]?action=move-file | copy-file | link-file | unlink-file
  * POST /api/v1/mount-points/[id]?action=write-file | delete-file
+ *   (a file in use is not deleted unless the body says `dissociate`)
  * POST /api/v1/mount-points/[id]?action=delete-folder | move-folder | copy-folder
  *   (see API.md: folder moves and copies may name another store; a folder
  *   delete may be `recursive`, and is then refused while a file inside is in
@@ -30,8 +31,9 @@ import { logger } from '@/lib/logger';
 import { badRequest, conflict, errorResponse, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { readJsonBody } from '@/lib/api/request-body';
 import { reindexLinks, enqueueEmbeddingJobsScoped } from '@/lib/mount-index/reindex';
-import { copyFile, moveFile, writeFile, deleteFile, linkFile } from '@/lib/mount-index/file-ops';
+import { copyFile, moveFile, writeFile, linkFile } from '@/lib/mount-index/file-ops';
 import { copyFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops';
+import { deleteStoreFileAtPath } from '@/lib/files/delete-stored-file';
 import { unlinkFileFromGroup } from '@/lib/mount-index/link-groups';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { fileInUseResponse } from '@/lib/api/stored-file-delete';
@@ -53,6 +55,7 @@ import { API } from '@/lib/api/contract';
 import {
   copyFileSchema,
   deconvertSchema,
+  deleteFileSchema,
   deleteFolderSchema,
   filePathSchema,
   moveFileSchema,
@@ -317,15 +320,26 @@ const handleLinkFile = fileOpAction({
   run: (id, body) => linkFile({ sourceMountPointId: id, ...body }),
 });
 
-const handleDeleteFile = fileOpAction({
-  schema: filePathSchema,
-  invalid: 'Missing "path" field',
-  label: 'delete file',
-  run: (id, body) => deleteFile({ mountPointId: id, relativePath: body.path }),
-  // Same answer as `DELETE .../files/<path>`: nothing at the path is a 404.
-  missing: (result) => result.deleted === false,
-  missingLabel: 'File',
-});
+/** `DELETE .../files/<path>` as an action: the same door, the same answers. */
+const handleDeleteFile: ActionHandler<IdParams> = async (req, { repos }, { id }) => {
+  const body = await parseActionBody(req, deleteFileSchema, 'Delete requires a non-empty "path"; "dissociate" is true or false');
+  if (!body.ok) return body.response;
+  const { path, dissociate } = body.data;
+  try {
+    const result = await deleteStoreFileAtPath(id, path, { dissociate: dissociate === true }, repos);
+    logger.info('[Mount Points v1] Delete through the delete-file action', {
+      mountPointId: id,
+      relativePath: path,
+      dissociate: dissociate === true,
+      status: result.status,
+    });
+    if (result.status === 'in-use') return fileInUseResponse(result.associations);
+    if (result.status === 'not-found') return notFound('File');
+    return successResponse({ deleted: true, mountPointId: result.mountPointId, path: result.relativePath });
+  } catch (error) {
+    return fileOpFailure(error, 'delete file', { mountPointId: id, relativePath: path });
+  }
+};
 
 const handleDeleteFolder = fileOpAction({
   schema: deleteFolderSchema,

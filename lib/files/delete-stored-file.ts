@@ -29,7 +29,9 @@
  * `/api/v1/chat-files/[id]`, the avatar-roll delete, the photo-album deletes,
  * and the store browser's per-file delete (`DELETE
  * /api/v1/mount-points/[id]/files/<path>` and `…/blobs/<path>`, through
- * {@link deleteStoreFileAtPath}), which is the Library's ⋮ Delete. A folder
+ * {@link deleteStoreFileAtPath}), which is the Library's ⋮ Delete, and `POST
+ * /api/v1/mount-points/[id]?action=delete-file`, the CLI's `stores delete`,
+ * through the same function. A folder
  * deleted with everything in it (`folder-ops.deleteFolder`, `recursive`) goes
  * through {@link deleteStoredFiles}, which asks once for all of its files.
  *
@@ -42,8 +44,9 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import { deleteFile } from '@/lib/mount-index/file-ops';
+import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { getFileAssociations, type FileAssociation } from './get-file-associations';
-import { dissociateStoredFile } from './dissociate-stored-file';
+import { dissociateCharacters, dissociateStoredFile } from './dissociate-stored-file';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { canGenerateThumbnail, cleanupThumbnails } from './thumbnail-utils';
 import { storedFileNameOf, storedMimeTypeOf } from './stored-file-records';
@@ -186,7 +189,10 @@ async function chatsCarrying(
  * `dissociate`, nothing is deleted and the answer is `in-use` with the whole
  * list. Otherwise each file is taken out of its uses (with `dissociate`) and
  * its link removed, as {@link deleteStoredFile} does for one. Asking about the
- * uses reads every chat's messages, so it is not repeated for each file.
+ * uses reads every chat's messages and scans every character, so it is not
+ * repeated for each file. The characters are taken off all the files before the
+ * first one goes: if a delete then fails part-way, the files still there have
+ * already lost the portraits and avatars the caller asked to clear.
  */
 export async function deleteStoredFiles(
   linkIds: readonly string[],
@@ -213,6 +219,9 @@ export async function deleteStoredFiles(
   }
 
   const carrying = dissociate ? await chatsCarrying(ids, associations, repos) : null;
+  if (dissociate && associations.characters.length > 0) {
+    await dissociateCharacters(ids, repos);
+  }
   let deleted = 0;
   for (const link of links) {
     if (carrying) {
@@ -222,6 +231,7 @@ export async function deleteStoredFiles(
           refIds: [link.id],
           fileName: storedFileNameOf(link),
           chatIds: Array.from(carrying.get(link.id) ?? []),
+          charactersDone: true,
         },
         repos,
       );
@@ -237,17 +247,22 @@ export type DeleteStoreFileAtPathResult =
   | { status: 'deleted-unindexed'; mountPointId: string; relativePath: string };
 
 /**
- * The store browser's per-file delete: the link at a path goes through
- * {@link deleteStoredFile}, so it gains the association check. A file the
- * index does not hold (a folder-backed store's file the scan has not reached)
- * is deleted by the store's own delete, as before.
+ * A store's delete by path (the store browser's, and the CLI's): the link at
+ * the path goes through {@link deleteStoredFile}, so it gains the association
+ * check. A file the index does not hold (a folder-backed store's file the scan
+ * has not reached) is deleted by the store's own delete, as before.
+ *
+ * The path is normalised first, as the store's delete does: `./a.webp` must
+ * find `a.webp`'s link, not miss it and be deleted unchecked. A path that
+ * leaves the store throws `FileOpError`.
  */
 export async function deleteStoreFileAtPath(
   mountPointId: string,
-  relativePath: string,
+  path: string,
   opts: DeleteStoredFileOptions = {},
   repos: RepositoryContainer = getRepositories(),
 ): Promise<DeleteStoreFileAtPathResult> {
+  const relativePath = normaliseRelativePath(path);
   const link = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
   if (link) {
     logger.debug('Store file delete found its link', { context: LOG_CONTEXT, mountPointId, relativePath, linkId: link.id });

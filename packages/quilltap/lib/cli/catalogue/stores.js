@@ -284,9 +284,12 @@ module.exports = [
     ],
     ['quilltap stores write Notes today.md --instance Sandbox < draft.md', 'quilltap stores write Notes today.md draft.md --force --write --instance Sandbox', 'quilltap stores write Notes todo.md --content "Wind the chronometer." --instance Sandbox'], 'StoreWrite',
     { raises: { force: 'destructive' }, details: `Without --force an existing file is refused (exit 7, DEST_EXISTS). --force overwrites it, which is destructive. ${FORCE_GUARD}` }),
-  serverVerb('delete', 'Delete a file (a missing file is not an error)', '<store> <path> [--write | --dry-run]', [MOUNT, PATH], [],
+  serverVerb('delete', 'Delete a file (a missing file is not an error)', '<store> <path> [--dissociate] [--write | --dry-run]', [MOUNT, PATH],
+    [{ name: 'dissociate', type: 'boolean', summary: 'Delete a file that is in use, and clear those uses first' }],
     ['quilltap stores delete Notes today.md --dry-run --instance Sandbox', 'quilltap stores delete Notes today.md --write --instance Sandbox'], 'StoreDelete',
-    { effect: 'destructive', details: `Deleting is permanent. ${GUARD}` }),
+    { effect: 'destructive', details: 'Deleting is permanent. A file that a character uses as a portrait or a chat avatar, or that is attached to a ' +
+      'message, is refused (exit 7), and the error names the uses. --dissociate clears them and deletes the file. The server ' +
+      `checks the uses when the delete runs; the preview does not. ${GUARD}` }),
   serverVerb('mkdir', 'Create a folder (an existing one is not an error)', '<store> <path>', [MOUNT, PATH], [],
     ['quilltap stores mkdir Notes 2026/may --instance Sandbox'], 'StoreMkdir'),
   serverVerb('move', 'Move a file (the link moves; no bytes are copied)', '<srcStore> <srcPath> <dstStore> <dstPath>',

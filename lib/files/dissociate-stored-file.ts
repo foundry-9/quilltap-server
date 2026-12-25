@@ -50,6 +50,12 @@ export interface DissociateStoredFileInput {
    * Left out, every chat is.
    */
   chatIds?: readonly string[];
+  /**
+   * The characters have already been taken off the file (a folder delete calls
+   * {@link dissociateCharacters} once for all its files), so they are not
+   * looked up again.
+   */
+  charactersDone?: boolean;
 }
 
 export interface DissociateStoredFileResult {
@@ -57,6 +63,61 @@ export interface DissociateStoredFileResult {
   portraitsCleared: number;
   overridesCleared: number;
   subjectsRemoved: number;
+}
+
+/**
+ * Clear every portrait (`defaultImageId`) and per-chat avatar override that
+ * names one of these ids. Two character lookups in all, however many ids: each
+ * scans the whole table. A character that cannot be updated is logged and
+ * passed over.
+ */
+export async function dissociateCharacters(
+  ids: readonly string[],
+  repos: Pick<DissociateRepos, 'characters'>,
+): Promise<Pick<DissociateStoredFileResult, 'portraitsCleared' | 'overridesCleared'>> {
+  const refIds = new Set(ids.filter(Boolean));
+  const result = { portraitsCleared: 0, overridesCleared: 0 };
+  if (refIds.size === 0) return result;
+
+  const clearing = async (field: string, characterId: string | null, work: () => Promise<void>): Promise<void> => {
+    try {
+      await work();
+    } catch (error) {
+      logger.warn(`Could not clear ${field} while dissociating stored files`, {
+        context: LOG_CONTEXT,
+        characterId,
+        files: refIds.size,
+        firstRefId: ids[0],
+        error: getErrorMessage(error),
+      });
+    }
+  };
+
+  await clearing('the portraits', null, async () => {
+    for (const character of await repos.characters.findByDefaultImageIds([...refIds])) {
+      await clearing('a portrait', character.id, async () => {
+        await repos.characters.update(character.id, { defaultImageId: null });
+        result.portraitsCleared++;
+      });
+    }
+  });
+
+  await clearing('the avatar overrides', null, async () => {
+    for (const character of await repos.characters.findByAvatarOverrideImageIds([...refIds])) {
+      await clearing('an avatar override', character.id, async () => {
+        const remaining = character.avatarOverrides.filter((override) => !refIds.has(override.imageId));
+        await repos.characters.update(character.id, { avatarOverrides: remaining });
+        result.overridesCleared += character.avatarOverrides.length - remaining.length;
+      });
+    }
+  });
+
+  logger.debug('Took stored files off the characters using them', {
+    context: LOG_CONTEXT,
+    files: refIds.size,
+    ...result,
+  });
+  return result;
 }
 
 /** Take a stored file out of every attachment list and avatar field that names it. */
@@ -118,40 +179,10 @@ export async function dissociateStoredFile(
     }
   }
 
-  // Portraits.
-  try {
-    for (const refId of refIds) {
-      for (const character of await repos.characters.findByDefaultImageId(refId)) {
-        await repos.characters.update(character.id, { defaultImageId: null });
-        result.portraitsCleared++;
-      }
-    }
-  } catch (error) {
-    logger.warn('Could not clear a portrait while dissociating a stored file', {
-      context: LOG_CONTEXT,
-      linkId: input.linkId,
-      error: getErrorMessage(error),
-    });
-  }
-
-  // Per-chat avatar overrides.
-  try {
-    const seen = new Set<string>();
-    for (const refId of refIds) {
-      for (const character of await repos.characters.findByAvatarOverrideImageId(refId)) {
-        if (seen.has(character.id)) continue;
-        seen.add(character.id);
-        const remaining = character.avatarOverrides.filter((override) => !refIds.includes(override.imageId));
-        result.overridesCleared += character.avatarOverrides.length - remaining.length;
-        await repos.characters.update(character.id, { avatarOverrides: remaining });
-      }
-    }
-  } catch (error) {
-    logger.warn('Could not clear an avatar override while dissociating a stored file', {
-      context: LOG_CONTEXT,
-      linkId: input.linkId,
-      error: getErrorMessage(error),
-    });
+  if (!input.charactersDone) {
+    const cleared = await dissociateCharacters(refIds, repos);
+    result.portraitsCleared = cleared.portraitsCleared;
+    result.overridesCleared = cleared.overridesCleared;
   }
 
   if (input.linkId) {

@@ -109,6 +109,11 @@ export const filePathSchema = z.object({
   path: z.string().trim().min(1),
 });
 
+/** `delete-file`: the file, and whether to take it out of whatever uses it; without that a file in use is refused. */
+export const deleteFileSchema = filePathSchema.extend({
+  dissociate: z.boolean().optional(),
+});
+
 /** `reindex` / `embed`: an optional path scope, and whether to redo finished work. */
 export const scopedWorkSchema = z.object({
   path: z.string().optional(),
