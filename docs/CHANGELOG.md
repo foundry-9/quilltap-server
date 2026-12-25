@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- A memory digest too long to revise no longer uses up one of a consolidation run's clusters, so other clusters are consolidated even when Clusters per run is low; the report still lists the long digest
 - A background job that searches a character's memories while a backup is being restored no longer keeps an incomplete memory index for that character afterward.
 - Ollama: an error the server reports after a reply has started now fails the turn with the server's message instead of ending it silently, and a tool call cut off partway is answered with a "cut off" failure so the model can retry it, as with OpenRouter and llama.cpp
 - Listing Ollama models no longer takes minutes when the server lists its models but does not describe them; all the descriptions now share one 15-second limit, and models not described by then stay in the list

@@ -42,7 +42,7 @@ export interface ReportedContradiction {
   note: string
 }
 
-/** One attempted (or dry-run) cluster. */
+/** One attempted (or dry-run) cluster, or one set aside because its digest is too long to revise. */
 export interface ConsolidationClusterReport {
   bucket: ConsolidationBucketRef
   clusterKind: 'semantic' | 'episodic'
@@ -57,7 +57,8 @@ export interface ConsolidationClusterReport {
   keepStandalone: string[]
   contradictions: ReportedContradiction[]
   /**
-   * 'planned' (dry run), 'written', 'failed' (the call failed or timed out),
+   * 'planned' (dry run), 'written', 'failed' (the call failed or timed
+   * out, or the existing digest is too long to revise and no call was made),
    * 'invalid' (the answer failed the schema or membership rules),
    * 'embedding-failed' (a digest could not be embedded — nothing written),
    * 'changed' (its rows changed between the read and the write — nothing
@@ -78,13 +79,16 @@ export interface ConsolidationStats {
   bucketsScanned: number
   bucketRowsCapped: number
   clustersFound: number
+  /** Selected, deferred, and set aside for a digest too long to revise. */
   clustersQualified: number
   clustersSelected: number
   clustersDeferred: number
   clustersBelowMin: number
   clustersStale: number
+  /** Clusters taken to the model; one set aside for its digest is not among them. */
   clustersAttempted: number
   clustersSucceeded: number
+  /** Attempted clusters that came to nothing, plus those set aside for a digest too long to revise. */
   clustersFailed: number
   clustersLostToTimeout: number
   /** Clusters planned but not written: their rows changed before the write (A9). */

@@ -230,6 +230,26 @@ describe('selectClusters', () => {
     expect(result.stale.map((c) => c.memberIds[0])).toEqual(['s1'])
   })
 
+  it('#1011: a set-aside cluster takes no place in the budget, and only a qualified one is set aside', () => {
+    const asked: string[] = []
+    const result = selectClusters(clusters, items, {
+      minClusterSize: 3,
+      matureAfterDays: 7,
+      maxClusters: 1,
+      nowMs: NOW,
+      setAside: (c) => {
+        asked.push(c.memberIds[0])
+        return ['a1', 'p1', 's1'].includes(c.memberIds[0])
+      },
+    })
+    expect(result.setAside.map((c) => c.memberIds[0])).toEqual(['a1'])
+    expect(result.selected.map((c) => c.memberIds[0])).toEqual(['b1'])
+    expect(result.deferred.map((c) => c.memberIds[0])).toEqual(['o1'])
+    expect(result.belowMin.map((c) => c.memberIds[0])).toEqual(['p1'])
+    expect(result.stale.map((c) => c.memberIds[0])).toEqual(['s1'])
+    expect(asked).toEqual(['b1', 'a1', 'o1'])
+  })
+
   it('counts an existing digest toward the size floor', () => {
     const withDigest: Cluster = { kind: 'semantic', digestId: 'd', memberIds: ['p1', 'p2'], score: 1 }
     const result = selectClusters([withDigest], items, {
