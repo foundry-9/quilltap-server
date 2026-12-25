@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Category badges now meet the 4.5:1 text contrast minimum on cards, in the search dialog and in the outfit component picker, in the default theme and every bundled theme, and the theme contrast check now measures badges on those surfaces
 - Following a link to a group while a character is open in the Characters tab now shows the group instead of leaving it hidden behind the character, and Back returns to the list
 - When a console or one-shot tool run hits the output limit in the middle of a tool call, none of that reply's calls run; the model is told the reply was cut off and asked again
 - The help chat and Carina no longer run or lose tool calls from a reply that hit the output limit; the model is told and asked again, and the help chat shows a message when a turn ends with nothing written or its last reply is cut off before writing anything

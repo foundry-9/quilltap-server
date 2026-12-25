@@ -116,7 +116,7 @@ export const CATEGORY_TOKENS: readonly TokenDef[] = [
     group: 'category',
     label: "Memories — text",
     default: "hsl(330 55% 38%)",
-    defaultDark: "hsl(330 55% 68%)",
+    defaultDark: "hsl(330 55% 69%)",
     visibility: 'standard',
   },
   {
@@ -335,7 +335,7 @@ export const CATEGORY_TOKENS: readonly TokenDef[] = [
     group: 'category',
     label: "Wardrobe: shared items — text",
     default: "hsl(240 50% 42%)",
-    defaultDark: "hsl(240 50% 72%)",
+    defaultDark: "hsl(240 50% 73%)",
     visibility: 'standard',
   },
   {

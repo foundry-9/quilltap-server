@@ -327,7 +327,8 @@ describe('the primitives panel', () => {
 describe('the contrast lines of a row', () => {
   it('tells a badge on the page from the same badge on a card (#979)', () => {
     const lines = rowContrast(analyse(EMPTY).findings, '--qt-badge-wardrobe-shared-fg', 'light')
-    expect(lines).toHaveLength(2)
+    expect(lines).toHaveLength(3)
     expect(lines[1].against).toBe(`${lines[0].against} (over ${token('--qt-card-bg').label})`)
+    expect(lines[2].against).toBe(`${lines[0].against} (over ${token('--theme-muted').label})`)
   })
 })

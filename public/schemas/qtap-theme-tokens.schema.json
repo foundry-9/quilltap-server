@@ -14588,7 +14588,7 @@
               "additionalProperties": false
             }
           ],
-          "description": "Memories — text — color, group category — default: hsl(330 55% 38%) — dark default: hsl(330 55% 68%)"
+          "description": "Memories — text — color, group category — default: hsl(330 55% 38%) — dark default: hsl(330 55% 69%)"
         },
         "--theme-category-message": {
           "anyOf": [
@@ -15238,7 +15238,7 @@
               "additionalProperties": false
             }
           ],
-          "description": "Wardrobe: shared items — text — color, group category — default: hsl(240 50% 42%) — dark default: hsl(240 50% 72%)"
+          "description": "Wardrobe: shared items — text — color, group category — default: hsl(240 50% 42%) — dark default: hsl(240 50% 73%)"
         },
         "--theme-category-wardrobe-top": {
           "anyOf": [
