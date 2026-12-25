@@ -629,6 +629,11 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.messagesOps.countByChatIds(chatIds);
   }
 
+  /** Which of these file ids a message in any chat names; throws when that cannot be read (#1055). */
+  async findNamedAttachmentIds(ids: readonly string[]): Promise<Set<string>> {
+    return this.messagesOps.findNamedAttachmentIds(ids);
+  }
+
   async getLastPlayedMessageAt(chatId: string): Promise<string | null> {
     return this.messagesOps.getLastPlayedMessageAt(chatId);
   }

@@ -552,6 +552,32 @@ export class ChatMessagesOps {
   }
 
   /**
+   * Which of these file ids any message, in any chat, names in its
+   * `attachments`. Read straight from the column, so a message whose row or
+   * list will not parse still counts as naming the file.
+   *
+   * @throws when the messages cannot be read: the caller deletes the files
+   *   nothing names, and must not take a failed read for "named by none"
+   */
+  async findNamedAttachmentIds(ids: readonly string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    return safeQuery(async () => {
+      // CROSS JOIN keeps `chat_messages` outermost: one pass over it however many ids.
+      const rows = await rawQuery<Array<{ id: string }>>(
+        `SELECT DISTINCT wanted.value AS id
+           FROM "chat_messages" AS m
+          CROSS JOIN json_each(?) AS wanted
+          WHERE m."attachments" IS NOT NULL
+            AND m."attachments" NOT IN ('', '[]', 'null')
+            AND instr(m."attachments", wanted.value) > 0`,
+        [JSON.stringify([...new Set(ids)])],
+      );
+      logger.debug('Attachments named by messages', { asked: ids.length, named: rows.length });
+      return new Set(rows.map((r) => r.id));
+    }, 'Failed to find which attachments messages name', { count: ids.length });
+  }
+
+  /**
    * Timestamp of the most recent *played* message in a chat — one a character
    * posted as content, per `isCharacterAuthoredMessage`
    * (`@/lib/chat/chat-activity`), which is THE definition of chat activity and

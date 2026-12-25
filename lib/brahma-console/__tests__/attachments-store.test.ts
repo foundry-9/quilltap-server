@@ -6,7 +6,7 @@
 
 jest.mock('@/lib/mount-index/reach', () => ({ resolveOwnerStore: jest.fn() }))
 jest.mock('@/lib/mount-index/store-file', () => ({ storeMountFile: jest.fn() }))
-jest.mock('@/lib/instance-settings', () => ({ getGeneralMountPointId: jest.fn() }))
+jest.mock('@/lib/instance-settings', () => ({ getGeneralMountPointId: jest.fn(), recordConsoleUpload: jest.fn() }))
 jest.mock('@/lib/documents/core', () => ({ deleteDocument: jest.fn() }))
 jest.mock('@/lib/documents/operator-doc-actions', () => ({
   STANDALONE_ACCESS_CONTEXT: { characterIds: [] },
@@ -18,7 +18,7 @@ jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 import { storeConsoleAttachment, discardConsoleAttachment, deleteConsoleAttachmentsForChat } from '../attachments'
 import { resolveOwnerStore } from '@/lib/mount-index/reach'
 import { storeMountFile } from '@/lib/mount-index/store-file'
-import { getGeneralMountPointId } from '@/lib/instance-settings'
+import { getGeneralMountPointId, recordConsoleUpload } from '@/lib/instance-settings'
 import { deleteDocument } from '@/lib/documents/core'
 import { resolveOperatorDocPath } from '@/lib/documents/operator-doc-actions'
 import { getRepositories } from '@/lib/repositories/factory'
@@ -94,6 +94,22 @@ describe('storeConsoleAttachment', () => {
   it('names a nameless paste on the instance calendar', async () => {
     await storeConsoleAttachment({ bytes: Buffer.from('png'), filename: 'image.png', mimeType: 'image/png', userId: 'u1', repos: repos as never })
     expect(jest.mocked(storeMountFile).mock.calls[0][0].relativePath).toMatch(/^Brahma\/pasted-\d{8}-\d{6}\.png$/)
+  })
+
+  it('marks the upload in the ledger as it was stored (#1055)', async () => {
+    await storeConsoleAttachment({ bytes: Buffer.from('png'), filename: 'photo.png', mimeType: 'image/png', userId: 'u1', repos: repos as never })
+    expect(recordConsoleUpload).toHaveBeenCalledWith('new-link', {
+      folder: 'Brahma',
+      path: 'Brahma/photo-2.webp',
+      sha256: 'x',
+      uploadedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+    })
+  })
+
+  it('stores the file even when the mark cannot be written', async () => {
+    jest.mocked(recordConsoleUpload).mockRejectedValueOnce(new Error('settings table locked'))
+    await expect(storeConsoleAttachment({ bytes: Buffer.from('x'), filename: 'plan.txt', mimeType: 'text/plain', userId: 'u1', repos: repos as never }))
+      .resolves.toMatchObject({ id: 'new-link' })
   })
 
   it('keeps a hostile filename inside Brahma/', async () => {

@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Files attached in the Brahma Console or for Calliope but never sent no longer stay in Quilltap General for good. The daily maintenance deletes them a week after upload, and keeps any file that was sent, moved, renamed or edited, or that you put in the folder yourself. Files left behind before this version are not removed.
 - `quilltap stores delete` and `POST /api/v1/mount-points/[id]?action=delete-file` no longer delete a file that is in use as a portrait, chat avatar or message attachment. The command lists the uses and exits 7; `--dissociate` (`dissociate: true` in the API) clears them and deletes the file.
 - Deleting a folder looks up the characters that use its files once for the whole folder instead of once per file, so a folder of thousands of files no longer holds up the server.
 - Editing a memory's keywords, in the memory editor, with `edit_memory` or by Search & Replace, no longer removes the marker that keeps the memory when the message it is attached to is edited.

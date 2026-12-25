@@ -10,7 +10,8 @@
  * Calliope is a character-less, memory-free console about one theme draft
  * (Calliope Live, Spec J). A conversation belongs to its draft and is deleted
  * with it. Uploads are not bound to a conversation (one may be made before it
- * exists); an abandoned one stays in `Calliope/`, an ordinary General document.
+ * exists); an abandoned one stays in `Calliope/` until the daily maintenance
+ * deletes it, a week after it was made (`sweepUnsentConsoleUploads`).
  */
 
 import { requestUrl } from '@/lib/api/request-url';

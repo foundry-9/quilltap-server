@@ -13,7 +13,8 @@
  *
  * Uploads are not bound to a chat: a launcher upload happens before the chat
  * exists. An upload abandoned without sending or discarding stays in
- * `Brahma/`, an ordinary General document the operator can remove.
+ * `Brahma/` until the daily maintenance deletes it, a week after it was made
+ * (`sweepUnsentConsoleUploads`).
  */
 
 import { createContextHandler, withCollectionActionDispatch, type RequestContext } from '@/lib/api/middleware';

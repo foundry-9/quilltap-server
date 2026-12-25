@@ -260,7 +260,7 @@ Attaching a picture sends it nowhere. It is sent only when you click **Send**, a
 
 If you have no model that can read pictures, the most useful route is **Ask Calliope about this** in the inspector, described under Inspecting what you see above. Click **Inspect**, click the part of the page that looks wrong, then click **Ask Calliope about this**. It writes the hook and what styles it into her composer, so she knows exactly what you are looking at without a picture.
 
-You can also attach a picture (a painting, a photograph, a swatch) and tell her what to take from it. Attached pictures are kept in the **Calliope** folder of Quilltap General.
+You can also attach a picture (a painting, a photograph, a swatch) and tell her what to take from it. Attached pictures are kept in the **Calliope** folder of Quilltap General. A picture you attach but never send is deleted from that folder about a week later, unless you moved, renamed or edited it. Pictures you put in the folder yourself are not touched.
 
 ## Calliope's conversations
 

@@ -112,7 +112,11 @@ Files follow the same rules as in the Salon. A model that can see receives image
 
 **Where the files go.** Every attachment is saved in a folder called **Brahma**, at the top of **Quilltap General** (the built-in document store). Name clashes get a number (a second `notes.md` becomes `notes-2.md`). A pasted picture with no name is named by date and time, such as `pasted-20261112-143005.png`. In the transcript a picture appears as a thumbnail that opens full screen. Other files appear as a chip that opens the stored copy. A file that has since been removed appears as a struck-through chip.
 
-**Deleting.** Deleting a conversation deletes its attachments too, after asking you. A file you moved out of the **Brahma** folder is yours and stays where you put it. Because the folder is part of Quilltap General, its files are indexed like any other document and can turn up in a character's searches. Keep a file somewhere else if you do not want that.
+**Deleting.** Deleting a conversation deletes its attachments too, after asking you. A file you moved out of the **Brahma** folder is yours and stays where you put it.
+
+**Files you never send.** If you attach a file and then close the Console or reload the page without sending it, the file stays in the **Brahma** folder for a week. Quilltap's daily cleanup then deletes it. A file you moved, renamed or edited is kept, and so is any file you put in the folder yourself. If a chip has been waiting in the message box for more than a week, remove it and attach the file again before you send.
+
+**Searches.** Because the folder is part of Quilltap General, its files are indexed like any other document and can turn up in a character's searches. Keep a file somewhere else if you do not want that.
 
 ## The Writing Assistant
 

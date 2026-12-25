@@ -16,6 +16,11 @@
  * but only while they still sit directly under the persona's folder in General:
  * a file the operator moved elsewhere has been claimed and is kept.
  *
+ * A stored upload is also marked in the console upload ledger
+ * (`recordConsoleUpload`), so the daily maintenance can tell one that was never
+ * sent from a file the operator put in the folder
+ * (`lib/background-jobs/maintenance/sweep-unsent-console-uploads.ts`, #1055).
+ *
  * Server only; every writer here runs in the parent process (the Console's
  * routes), like every caller of `storeMountFile`.
  *
@@ -29,7 +34,7 @@ import { resolveOwnerStore } from '@/lib/mount-index/reach'
 import { storeMountFile } from '@/lib/mount-index/store-file'
 import { resolveInsideSync } from '@/lib/paths/resolve-inside'
 import { sanitizeLeafName } from '@/lib/file-storage/bridge-path-helpers'
-import { getGeneralMountPointId } from '@/lib/instance-settings'
+import { getGeneralMountPointId, recordConsoleUpload } from '@/lib/instance-settings'
 import { deleteDocument } from '@/lib/documents/core'
 import { resolveOperatorDocPath, STANDALONE_ACCESS_CONTEXT } from '@/lib/documents/operator-doc-actions'
 import { docStoreUriFor } from '@/lib/doc-edit/uri-producers'
@@ -155,6 +160,8 @@ export function isDirectlyUnderFolder(folder: string, relativePath: string): boo
  * the attachment (its id is the mount-file link id). Images are normalised by
  * the store-file chokepoint; the stored name follows the stored bytes (a
  * transcode may change the extension) and the link keeps `originalFileName`.
+ * The upload is marked in the ledger; a mark that cannot be written leaves the
+ * file to be kept, and never fails the upload.
  */
 export async function storeConsoleAttachment(input: {
   /** The persona's folder at the root of Quilltap General. */
@@ -234,6 +241,21 @@ export async function storeConsoleAttachment(input: {
     isImage: result.storedMimeType.startsWith('image/'),
   }
   logger.info('Console attachment stored', { linkId: attachment.id, path: attachment.path })
+
+  try {
+    await recordConsoleUpload(attachment.id, {
+      folder,
+      path: result.relativePath,
+      sha256: result.sha256,
+      uploadedAt: new Date().toISOString(),
+    })
+  } catch (error) {
+    logger.warn('Could not mark a Console upload; if it is never sent it will have to be deleted by hand', {
+      linkId: attachment.id,
+      path: attachment.path,
+      error: getErrorMessage(error),
+    })
+  }
   return attachment
 }
 
