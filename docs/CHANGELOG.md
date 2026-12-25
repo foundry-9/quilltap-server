@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Clicking **Try on** or **Done** twice in the Wardrobe no longer sends the outfit, or changes staged for other characters, to the chat twice. **Try on** is disabled while its request runs.
 - Returning a character field to its original text just after its save lands is now saved, even if more was typed while the save was in flight
 - The Almanack's Wire Records section now says "could not be read" for each LLM-log figure or table whose query failed, instead of showing zero tokens or "No logged requests", and keeps the figures that worked. A failed column check no longer claims that the database predates the per-row profile columns
 - Renaming a file or folder in the Library, or a folder in the Wardrobe, Inventory, Disguises or Atlas browsers, no longer silently drops a second name typed while the first rename is still being saved. The box is read-only, and Rename is not offered again, until the rename is answered.
