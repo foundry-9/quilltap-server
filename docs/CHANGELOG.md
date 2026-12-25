@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Closing a scene no longer amends standing facts from a world change you took back. If you went back and changed the items while the standing-facts proposal was still being drafted, the late proposal could still be filed. Now only the proposal for the items as they last stood is shown and filed.
 - When a character's system prompt could not be saved, the error appeared on the page behind the open dialog, so the dialog seemed to do nothing. The error now appears inside the dialog, above the buttons, and your text stays in place. The name field also stops at the 100-character limit. If you cancel a save that is still running and open another prompt, the first save finishing no longer closes the second dialog.
 - In the Wardrobe dialog opened from a chat, **Try on** no longer drops outfit changes staged for other characters. It dresses the current character, applies the other characters' staged changes as **Done** does, and stays open with an error if one of them is refused.
 - An outfit marked as default whose pieces have all been archived is no longer worn at the start of a chat, and no longer seeds the Starting Outfit panel or the Outfit Builder. Previously the character arrived in the archived pieces.

@@ -61,8 +61,10 @@ export class SceneCloseDraft {
   readonly stoppedShort = computed(() => this.closeThrough() !== this.throughMessageId);
 
   readonly proposals = signal<readonly StandingProposal[]>([]);
-  /** The items the proposals were drawn from, as they were sent. */
+  /** The items the proposals were drawn from, or are being drawn from, as they were sent. */
   private proposedFor = '';
+  /** Numbers the requests for proposals: an answer to any but the latest is not wanted. */
+  private proposalRun = 0;
   readonly proposing = signal(false);
   readonly busy = signal(false);
 
@@ -216,27 +218,38 @@ export class SceneCloseDraft {
       return;
     }
     // A world change taken back leaves no standing facts to amend.
+    this.withdrawProposals();
+    this.step.set('confirm');
+  }
+
+  /** Let go of the proposals, and of any still being drawn. Answers the number of the next request. */
+  private withdrawProposals(): number {
     this.proposals.set([]);
     this.proposedFor = '';
-    this.step.set('confirm');
+    this.proposing.set(false);
+    return ++this.proposalRun;
   }
 
   private async toStanding(): Promise<void> {
     this.step.set('standing');
     const items = this.records();
     const drawnFrom = JSON.stringify(items);
-    // Come back to with the same items, the proposals stand, and any edit made to them.
+    // Come back to with the same items, the proposals stand, and any edit made to them;
+    // those still being drawn are waited for.
     if (drawnFrom === this.proposedFor) return;
-    this.proposals.set([]);
+    const run = this.withdrawProposals();
+    this.proposedFor = drawnFrom;
     this.proposing.set(true);
     try {
       const { proposals } = await this.post<{ proposals: StandingProposal[] }>('scene-close-standing', { items });
+      if (run !== this.proposalRun) return;
       this.proposals.set(proposals);
-      this.proposedFor = drawnFrom;
     } catch (err) {
+      if (run !== this.proposalRun) return;
+      this.proposedFor = '';
       this.toasts.error(apiErrorMessage(err, 'The standing facts could not be proposed'));
     } finally {
-      this.proposing.set(false);
+      if (run === this.proposalRun) this.proposing.set(false);
     }
   }
 
