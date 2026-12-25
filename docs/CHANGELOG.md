@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Renaming a file or folder in the Library, or a folder in the other item browsers, could send the rename twice if you pressed Enter and clicked elsewhere before the server answered, which could show an error after a rename that had worked. The rename is now sent once.
 - A `qtap://` link whose target did not exist yet, or whose check failed, was shown as plain text in every later message until the page was reloaded. The target is now checked again the next time a link to it is drawn, so the link works once the target exists or the server recovers.
 - Renaming or deleting a document open in a chat now shows an error message when the server refuses, such as when the name is already taken or the file is locked. Before, nothing happened and no reason was given. After a refused delete, unsaved text in the document also goes back to autosaving instead of waiting for the next edit.
 - Saving a picture to a character's photo album in the image viewer and moving to another picture before the save finished showed the second picture as being in that album, and its × button deleted the first picture's album copy. The second picture now shows only its own albums. Removing a picture from an album and moving on no longer hides the next picture's membership in the same album.

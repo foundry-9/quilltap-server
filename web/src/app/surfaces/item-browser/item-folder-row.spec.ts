@@ -107,6 +107,28 @@ describe('ItemFolderRow', () => {
     expect(fixture.componentInstance.rename.mock.calls).toEqual([['Evening']]);
   });
 
+  it('sends one rename when the box is left before the answer, and can try again if it is refused', async () => {
+    const answers: ((renamed: boolean) => void)[] = [];
+    await show((host) => host.rename.mockImplementation(() => new Promise((resolve) => answers.push(resolve))));
+    const { rename } = fixture.componentInstance;
+    await choose('rename');
+    type('Evening');
+    pressKey('Enter', box()!);
+    box()!.dispatchEvent(new Event('blur'));
+    await settle(fixture);
+    expect(rename).toHaveBeenCalledTimes(1);
+
+    answers[0](false);
+    await settle(fixture);
+    expect(box()!.value).toBe('Evening');
+    pressKey('Enter', box()!);
+    expect(rename).toHaveBeenCalledTimes(2);
+    answers[1](true);
+    await settle(fixture);
+    expect(box()).toBeNull();
+    expect(rename).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the box open when the rename is refused', async () => {
     await show((host) => host.rename.mockResolvedValue(false));
     await choose('rename');
