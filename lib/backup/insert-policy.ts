@@ -10,8 +10,8 @@
  *   preserved, else under a fresh one. The id map records the row that exists.
  * - **Skip**: leave the existing row alone and map the incoming id to it.
  * - **Overwrite**: the row **keeps its id**. Updated in place when the caller
- *   supplies `update`, otherwise removed and created again under the same id —
- *   never recreated under a new one, which is what left every outside
+ *   supplies `update`, otherwise removed and created again under the same id
+ *   (as one unit, when the caller supplies `atomically`) — never recreated under a new one, which is what left every outside
  *   reference dangling (#188). Fields the bundle cannot carry (a profile's
  *   `apiKeyId`) are the caller's to leave out of its patch.
  * - **Duplicate**: create a new row beside the existing one and map the
@@ -66,15 +66,24 @@ export interface InsertPolicyOptions<E extends { id: string }> {
   findExisting?: () => Promise<E | null>;
   create: (request: CreateRequest<E>) => Promise<{ id: string }>;
   /**
-   * Throw when the incoming row could not be created. Asked before any create,
-   * so an overwrite that recreates never clears the existing row for an
+   * Throw when the incoming row could not be created. Asked before any create
+   * and before any overwrite, so the existing row is never touched for an
    * incoming one its schema refuses.
    */
   assertCreatable?: () => void;
   /** In-place overwrite. Preferred over remove + create when given. */
   update?: (existing: E) => Promise<unknown>;
-  /** Clear the existing row before an overwrite recreates it under its id. */
+  /**
+   * Clear the existing row before an overwrite recreates it under its id.
+   * Pass `atomically` with it.
+   */
   remove?: (existing: E) => Promise<unknown>;
+  /**
+   * Run `remove` and `create` as one unit: both land, or neither does and the
+   * existing row is still there (#1020). The policy knows no database, so the
+   * caller supplies the transaction. Without it the two are separate writes.
+   */
+  atomically?: <T>(work: () => Promise<T>) => Promise<T>;
   /**
    * Refuse an overwrite of this existing row (a built-in, a tombstone):
    * return the reason and the row is skipped instead, mapped to itself.
@@ -137,15 +146,21 @@ export async function insertUnderPolicy<E extends { id: string }>(
       moduleLogger.debug('Overwrite refused; existing row kept', { kind, incomingId, existingId: existing.id, refusal });
       return record({ status: 'skipped', id: existing.id, warning });
     }
+    options.assertCreatable?.();
     if (options.update) {
       await options.update(existing);
     } else {
-      options.assertCreatable?.();
-      await options.remove?.(existing);
-      const created = await options.create({ id: existing.id, duplicate: false, replacing: existing });
-      if (created.id !== existing.id) {
-        throw new Error(`overwrite recreated the row as ${created.id} instead of ${existing.id}`);
-      }
+      const recreate = async (): Promise<void> => {
+        await options.remove?.(existing);
+        const created = await options.create({ id: existing.id, duplicate: false, replacing: existing });
+        if (created.id !== existing.id) {
+          throw new Error(`overwrite recreated the row as ${created.id} instead of ${existing.id}`);
+        }
+      };
+      moduleLogger.debug('Recreating existing row', {
+        kind, incomingId, existingId: existing.id, atomic: Boolean(options.atomically),
+      });
+      await (options.atomically ? options.atomically(recreate) : recreate());
     }
     moduleLogger.debug('Overwrote existing row in place', { kind, incomingId, existingId: existing.id });
     return record({ status: 'updated', id: existing.id });

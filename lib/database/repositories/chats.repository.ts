@@ -23,6 +23,7 @@
 
 import type { ChatTurnMode } from '@/lib/schemas/storyteller.types';
 import { TaggableBaseRepository, CreateOptions } from './base.repository';
+import { strictRepositoryFailuresActive } from './strict-failures';
 import {
   ChatMetadata,
   ChatMetadataBaseSchema,
@@ -407,8 +408,15 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
    * @param options.syncVaults When true (default), sweep this conversation's
    *   summary file out of every participant character's vault. Bulk callers
    *   that manage vaults wholesale (backup restore, import) pass `false`.
+   * @param options.endTerminals When true (default), end the chat's live
+   *   terminals. A caller that deletes inside a transaction passes `false` and
+   *   ends them once it has committed: a killed shell cannot be rolled back,
+   *   and loading the terminal module would let another request's writes into
+   *   the transaction.
+   * @throws when the messages or annotations cannot be deleted, under
+   *   `withStrictRepositoryFailures` only; otherwise that is logged
    */
-  async delete(id: string, options?: { syncVaults?: boolean }): Promise<boolean> {
+  async delete(id: string, options?: { syncVaults?: boolean; endTerminals?: boolean }): Promise<boolean> {
     const syncVaults = options?.syncVaults ?? true;
     return this.safeQuery(
       async () => {
@@ -458,15 +466,17 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
         // End the chat's live terminals. The FK cascade has removed their
         // `terminal_sessions` rows, so a shell left running would keep writing
         // a transcript nothing names. In the job child the PTY map is empty.
-        try {
-          // Lazy: keeps node-pty out of everything that loads repositories, and a static import would close a cycle (lazyCycleDodges).
-          const { ptyManager } = await import('@/lib/terminal/pty-manager');
-          ptyManager.disposeChatSessions(id);
-        } catch (error) {
-          logger.warn('Failed to terminate terminal sessions for deleted chat', {
-            chatId: id,
-            error: getErrorMessage(error),
-          });
+        if (options?.endTerminals ?? true) {
+          try {
+            // Lazy: keeps node-pty out of everything that loads repositories, and a static import would close a cycle (lazyCycleDodges).
+            const { ptyManager } = await import('@/lib/terminal/pty-manager');
+            ptyManager.disposeChatSessions(id);
+          } catch (error) {
+            logger.warn('Failed to terminate terminal sessions for deleted chat', {
+              chatId: id,
+              error: getErrorMessage(error),
+            });
+          }
         }
 
         // Delete messages
@@ -478,6 +488,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
             chatId: id,
             error: getErrorMessage(error),
           });
+          if (strictRepositoryFailuresActive()) throw error;
         }
 
         // Sweep this conversation's per-message annotations. They live on no
@@ -491,6 +502,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
             chatId: id,
             error: getErrorMessage(error),
           });
+          if (strictRepositoryFailuresActive()) throw error;
         }
 
         // Sweep the conversation's summary file out of each participant vault.

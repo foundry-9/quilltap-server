@@ -39,6 +39,12 @@ describe('ChatsRepository.delete — terminal sessions', () => {
     expect(disposeChatSessions).toHaveBeenCalledWith('chat-1');
   });
 
+  it('leaves terminals to a caller that ends them after its own commit', async () => {
+    const repo = repoWith(true);
+    await expect(repo.delete('chat-1', { syncVaults: false, endTerminals: false })).resolves.toBe(true);
+    expect(disposeChatSessions).not.toHaveBeenCalled();
+  });
+
   it('leaves terminals alone when no chat was deleted', async () => {
     const repo = repoWith(false);
     await expect(repo.delete('chat-1', { syncVaults: false })).resolves.toBe(false);

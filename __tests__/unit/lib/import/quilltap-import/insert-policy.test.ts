@@ -110,6 +110,52 @@ describe('insertUnderPolicy', () => {
     expect(order).toEqual(['remove', 'create'])
   })
 
+  it('runs the removal and the create inside `atomically` when it is given (#1020)', async () => {
+    const order: string[] = []
+    const overwrite = (create: (req: CreateRequest<{ id: string }>) => Promise<{ id: string }>) => insertUnderPolicy({
+      kind: 'thing', label: 'a', incomingId: 'in', strategy: 'overwrite',
+      findExisting: async () => ({ id: 'existing' }),
+      assertCreatable: () => { order.push('assert') },
+      atomically: async (work) => {
+        order.push('begin')
+        try {
+          const result = await work()
+          order.push('commit')
+          return result
+        } catch (error) {
+          order.push('rollback')
+          throw error
+        }
+      },
+      remove: async () => { order.push('remove') },
+      create,
+    })
+
+    expect(await overwrite(async (req) => { order.push('create'); return { id: req.id as string } }))
+      .toEqual({ status: 'updated', id: 'existing' })
+    expect(order).toEqual(['assert', 'begin', 'remove', 'create', 'commit'])
+
+    order.length = 0
+    expect((await overwrite(async () => { throw new Error('disk full') })).status).toBe('failed')
+    expect(order).toEqual(['assert', 'begin', 'remove', 'rollback'])
+
+    // A create under another id is undone too.
+    order.length = 0
+    expect((await overwrite(async () => ({ id: 'elsewhere' }))).status).toBe('failed')
+    expect(order).toEqual(['assert', 'begin', 'remove', 'rollback'])
+  })
+
+  it('checks the incoming row before an in-place overwrite too', async () => {
+    const update = jest.fn(async (_existing: { id: string }) => undefined)
+    const outcome = await insertUnderPolicy({
+      kind: 'thing', label: 'a', incomingId: 'in', strategy: 'overwrite',
+      findExisting: async () => ({ id: 'existing' }), create, update,
+      assertCreatable: () => { throw new Error('malformed') },
+    })
+    expect(outcome.status).toBe('failed')
+    expect(update).not.toHaveBeenCalled()
+  })
+
   it('treats a refused overwrite as a skip and says why', async () => {
     const warnings: string[] = []
     const outcome = await insertUnderPolicy({

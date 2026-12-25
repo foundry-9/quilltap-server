@@ -41,6 +41,9 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   'chats.assertCreatable': 'read',
 
   // ---- Writes with non-conforming names ------------------------------------
+  // An overwriting import's whole-character swap. Parent-side today (it returns
+  // the replaced character); classified so it can never be mistaken for a read.
+  'characters.replaceWith': 'write',
   // Document Mode's open-document rows. Each of these reads the chat's rows
   // and then writes one, so it is buffered *whole* and replayed by the parent,
   // where the read is true. `doc_open_document` reaches `openDocument`

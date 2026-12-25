@@ -20,6 +20,7 @@ import {
   CharacterScenario,
 } from '@/lib/schemas/types';
 import { CreateOptions } from './base.repository';
+import { runAtomicallyOnMainDb } from './main-db';
 import { AbstractStoreBackedRepository, type StoreOverlayBinding } from './store-backed.repository';
 import { logger } from '@/lib/logger';
 import { TypedQueryFilter, UpdateSpec } from '../interfaces';
@@ -192,6 +193,70 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
     options?: CreateOptions,
   ): Promise<Character> {
     return super.create(data as Omit<Character, 'id' | 'createdAt' | 'updatedAt'>, options);
+  }
+
+  /**
+   * Replace a character wholesale, keeping its id (an overwriting import; an
+   * `update()` cannot take the prompt and scenario collections).
+   *
+   * The new character is built beside the old one, under an id of its own and
+   * with its own vault, and only then takes the old one's id, in one
+   * transaction with the old row's removal. The vault lives in another
+   * database, so no transaction could cover the build; this way every failure
+   * up to the swap, a stopped server included, leaves the old character, its
+   * plugin data and its vault as they were (#1020). What cascades from the old
+   * row goes with it, and its vault is left behind unowned, as on a delete.
+   *
+   * @throws whatever refused the build or the swap
+   */
+  async replaceWith(
+    existingId: string,
+    data: Omit<CharacterInput, 'id' | 'createdAt' | 'updatedAt'>,
+  ): Promise<Character> {
+    return this.safeQuery(
+      async () => {
+        const buildId = this.generateId();
+        logger.debug('Building a replacement beside an existing character', { characterId: existingId, buildId });
+        let built: Character;
+        try {
+          built = await this.create(data, { id: buildId });
+          runAtomicallyOnMainDb('Character replacement', (db) => {
+            const removed = db.prepare('DELETE FROM "characters" WHERE "id" = ?').run(existingId).changes;
+            // Nothing refers to the new row yet, so its key is free to change.
+            const moved = db.prepare('UPDATE "characters" SET "id" = ? WHERE "id" = ?').run(existingId, buildId).changes;
+            if (removed !== 1 || moved !== 1) {
+              throw new Error(`Character ${existingId} could not be replaced (removed ${removed}, moved ${moved})`);
+            }
+          });
+        } catch (error) {
+          await this.discardReplacement(buildId, existingId);
+          throw error;
+        }
+        logger.info('Character replaced', { characterId: existingId });
+        await reconcileVaultNames('character-replaced', existingId);
+        publishCharacterListChanged('created', existingId);
+
+        // Not re-read: the swap has committed, so nothing after it may fail the call.
+        return { ...built, id: existingId };
+      },
+      'Error replacing character',
+      { characterId: existingId },
+    );
+  }
+
+  /** Take out a replacement that never took its character's place. Never throws. */
+  private async discardReplacement(buildId: string, characterId: string): Promise<void> {
+    try {
+      // `create` takes its own row out when the vault could not be provisioned.
+      if (await this.findByIdRaw(buildId)) await this.delete(buildId);
+      logger.debug('Discarded an unfinished character replacement', { characterId, buildId });
+    } catch (error) {
+      logger.error('Could not remove an unfinished character replacement', {
+        characterId,
+        buildId,
+        error: getErrorMessage(error),
+      });
+    }
   }
 
   /** Restore a character row bound to its archived vault (see the base). */
