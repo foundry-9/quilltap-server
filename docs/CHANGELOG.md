@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- The dry run of a memory regeneration (`quilltap dev memory-diff`) no longer misses matches in long chats. The chat's own memories, which the regeneration would remove, could crowd a matching memory from another chat out of the search, so the dry run reported a new memory where the real run would reinforce the existing one.
 - Attaching a generated picture with no caption from a document store to a chat no longer calls a vision model to describe it. Quilltap uses the prompt that generated the picture and leaves the picture's caption empty.
 - After importing a `.qtap` file, the Settings page and other open lists kept showing the old values, and changing a setting could overwrite the imported ones. Quilltap now reloads open lists and settings as soon as an import ends, including an import that stops partway. An imported theme or color mode still needs a page reload to appear.
 - Settings, Tags: when a tag style could not be saved, the unsaved style stayed on screen and on every tag badge until the list was next refreshed. The tag now goes back to its last saved style, with the error message. A color picked just before leaving the Tags card was shown but never saved; it is now saved as you leave.

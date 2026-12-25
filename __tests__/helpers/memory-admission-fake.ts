@@ -159,10 +159,11 @@ export function fakeRepositories(store: FakeMemoryStore) {
 
 export function fakeMemoryIndex(store: FakeMemoryStore) {
   return {
-    search: async (characterId: string, vector: Float32Array, opts: { limit: number; hotOnly: boolean }) =>
+    search: async (characterId: string, vector: Float32Array, opts: { limit: number; hotOnly: boolean; exclude?: ReadonlySet<string> }) =>
       Array.from(store.rows.values())
         .filter((m) => m.characterId === characterId && m.embedding && m.embedding.length === vector.length)
         .filter((m) => !opts.hotOnly || m.tier !== 'cold')
+        .filter((m) => !opts.exclude?.has(m.id))
         .map((m) => ({ id: m.id, score: cosine(vector, m.embedding as Float32Array), metadata: { memoryId: m.id, characterId } }))
         .sort((a, b) => b.score - a.score)
         .slice(0, opts.limit),

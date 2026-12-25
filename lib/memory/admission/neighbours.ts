@@ -208,11 +208,12 @@ export async function gatherNeighbours(
   const repos = getRepositories()
   const exclude = opts.exclude
   const unscorable = await unscorableRowCount(characterId, embedding.length)
-  // `exclude` (the dry run's rows a regenerate would retire) is searched past,
-  // as if those rows were already gone.
+  // `exclude` (rows the caller is retiring, or a regenerate would retire) goes
+  // into the search itself, as if those rows were already gone: filtered out
+  // afterwards, they would take the capped search's slots and hide a match (#909).
   const search = async (limit: number) => {
-    const found = await memoryIndex.search(characterId, embedding, { limit, hotOnly: false })
-    return { exhausted: found.length < limit, hits: exclude ? found.filter((h) => !exclude.has(h.id)) : found }
+    const found = await memoryIndex.search(characterId, embedding, { limit, hotOnly: false, ...(exclude ? { exclude } : {}) })
+    return { exhausted: found.length < limit, hits: found }
   }
   let k = ADMISSION_TOP_K
   let { hits, exhausted } = await search(k)
@@ -260,6 +261,7 @@ export async function gatherNeighbours(
     redirected: neighbours.filter((n) => n.via).length,
     orphans: orphanIds.length,
     searchedK: k,
+    excluded: exclude?.size ?? 0,
     reembedded,
   })
   return { neighbours, orphanIds, searchedK: k, ...(reembedded > 0 ? { reembedded } : {}) }
