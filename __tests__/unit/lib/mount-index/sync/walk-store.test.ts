@@ -110,7 +110,7 @@ describe('walkStore', () => {
     expect(e.folderId).toBeNull();
   });
 
-  it('drops dot-path folders and links entirely', async () => {
+  it('makes no entry of dot-path folders and links, and lists them as ignored', async () => {
     folders.mockResolvedValue([
       { id: 'f-1', path: '.git', updatedAt: 'u', createdAt: 'c' },
       { id: 'f-2', path: 'ok/.cache', updatedAt: 'u', createdAt: 'c' },
@@ -120,9 +120,10 @@ describe('walkStore', () => {
       link({ relativePath: 'ok/.cache/x.md' }),
       link({ relativePath: 'visible.md' }),
     ]);
-    const { entries, reservedPaths } = await walkStore(mountPoint);
+    const { entries, reservedPaths, ignored } = await walkStore(mountPoint);
     expect([...entries.keys()]).toEqual(['visible.md']);
     expect(reservedPaths).toEqual([]);
+    expect(ignored).toEqual(['.git', 'ok/.cache', '.hidden.md', 'ok/.cache/x.md']);
   });
 
   it('reports sidecar-suffixed store paths as reserved and leaves them out of entries', async () => {

@@ -39,10 +39,10 @@ jest.mock('@/lib/mount-index/sync/manifest', () => ({
 }));
 jest.mock('@/lib/mount-index/sync/planner', () => ({ ...jest.requireActual('@/lib/mount-index/sync/planner'), planSync: () => ({ actions: [], warnings: [] }) }));
 jest.mock('@/lib/mount-index/sync/walk-disk', () => ({
-  walkDisk: async () => ({ entries: new Map(), warnings: [], orphanSidecars: [], unreadable: [], collisions: [], notSynced: [] }),
+  walkDisk: async () => ({ entries: new Map(), warnings: [], orphanSidecars: [], unreadable: [], collisions: [], notSynced: [], ignored: [] }),
 }));
 jest.mock('@/lib/mount-index/sync/walk-store', () => ({
-  walkStore: async () => ({ entries: new Map(), warnings: [], reservedPaths: [] }),
+  walkStore: async () => ({ entries: new Map(), warnings: [], reservedPaths: [], ignored: [] }),
 }));
 
 type SyncModule = typeof import('@/lib/mount-index/sync');

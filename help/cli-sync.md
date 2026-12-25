@@ -78,6 +78,8 @@ The record file never enters the store.
 
 Any file or folder whose name begins with a dot is invisible to the sync, on both sides, and is never copied or deleted. That includes `.git`, editor scratch folders and the `.DS_Store` files that macOS creates. The only exception is `.quilltap-sync.json` itself. Anything inside a dot-folder is also ignored.
 
+An ignored file can still keep a folder in place. If you delete a folder on one side and the copy on the other side holds an ignored file, the sync deletes the other files in the folder but does not remove the folder itself. The report shows a `skip` line that names the ignored file. This is not a failure.
+
 The store's own exclusion patterns are honored for the folder as well.
 
 ## Descriptions of images and other binary files
@@ -186,7 +188,7 @@ quilltap stores sync Lore ~/Documents/lore --prefer store            # the files
 
 **A file I deleted came back.** On a first run, or with `--no-manifest`, the tool cannot tell a deletion from a new file, so it re-creates the file. Delete the file again and run the sync without `--no-manifest`, or delete it on both sides.
 
-**A file I deleted is still on the other side.** Look for its `skip` or `FAILED` line in the report. If `--no-delete` or `--direction` held the deletion back, run the sync again without that option. If the deletion failed, fix the cause that the line gives and run it again. A folder cannot be removed while it still holds something the sync ignores, such as a `.DS_Store` file on disk. Remove that yourself first.
+**A file I deleted is still on the other side.** Look for its `skip` or `FAILED` line in the report. If `--no-delete` or `--direction` held the deletion back, run the sync again without that option. If the deletion failed, fix the cause that the line gives and run it again. If it is a folder, it may still hold something the sync leaves alone, such as a `.DS_Store` file on disk or a `.description.md` file whose image is gone. The folder's `skip` line names one such file. Delete that file yourself, and the next run removes the folder, or names the next file if there is another.
 
 ## In-Chat Navigation
 

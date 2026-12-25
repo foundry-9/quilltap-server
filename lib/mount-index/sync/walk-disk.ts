@@ -9,6 +9,8 @@
  *     `.DS_Store`, `.git`, the editor's swap files, and the verb's own
  *     manifest. The store walk applies the same rule, so the invisibility is
  *     symmetric: nothing in the store with a dot-path is written out either.
+ *     Their paths are listed (`ignored`) for one purpose: a folder that holds
+ *     one is not empty and cannot be removed.
  *   - **Sidecars are not entries.** `<file>.description.md` is collected
  *     separately and attached to its partner's `description`. A sidecar with
  *     no partner is a warning.
@@ -50,6 +52,12 @@ export interface DiskWalkResult {
   collisions: string[];
   /** Disk paths that are left out on purpose (excluded, a symbolic link, a device): on disk, and in no entry. */
   notSynced: string[];
+  /**
+   * Disk paths the sync does not see at all: dot-entries (a dot-folder is listed
+   * itself, not what is in it) and the temporary files of an interrupted write.
+   * They hold nothing back but the removal of a folder they are in.
+   */
+  ignored: string[];
 }
 
 export interface UnreadablePath {
@@ -76,6 +84,7 @@ export async function walkDisk(
   const unreadable: UnreadablePath[] = [];
   const collisions: string[] = [];
   const notSynced: string[] = [];
+  const ignored: string[] = [];
   const sidecars: PendingSidecar[] = [];
   /** Lower-cased key → the casing already claimed, so a collision is detectable. */
   const claimed = new Map<string, string>();
@@ -89,9 +98,9 @@ export async function walkDisk(
     targetPath,
     async ({ name, relativePath, absolutePath, dirent }) => {
       // Dot-entries — and their whole subtree — are as good as absent.
-      if (name.startsWith('.')) return false;
+      if (name.startsWith('.')) { ignored.push(relativePath); return false; }
       // A previous run's interrupted write, not a document.
-      if (name.endsWith(DISK_TEMP_SUFFIX)) return false;
+      if (name.endsWith(DISK_TEMP_SUFFIX)) { ignored.push(relativePath); return false; }
 
       if (excludePatterns.some(pattern => matchesPattern(relativePath, pattern))) {
         notSynced.push(relativePath);
@@ -196,7 +205,8 @@ export async function walkDisk(
     [...unreadable.map(u => u.relativePath), ...collisions, ...notSynced].map(p => p.toLowerCase())
   );
   for (const sidecar of sidecars) {
-    const partner = entries.get(sidecar.partnerKey);
+    const named = entries.get(sidecar.partnerKey);
+    const partner = named?.kind === 'file' ? named : undefined; // a folder has no caption
     if (!partner && seenElsewhere.has(sidecar.partnerKey)) continue; // it is here; its own line says why it is left
     if (!partner) {
       orphanSidecars.push(sidecar.relativePath);
@@ -215,9 +225,10 @@ export async function walkDisk(
     unreadable: unreadable.length,
     collisions: collisions.length,
     notSynced: notSynced.length,
+    ignored: ignored.length,
   });
 
-  return { entries, warnings, orphanSidecars, unreadable, collisions, notSynced };
+  return { entries, warnings, orphanSidecars, unreadable, collisions, notSynced, ignored };
 }
 
 // ============================================================================
