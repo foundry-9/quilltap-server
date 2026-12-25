@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import type { ComponentFixture } from '@angular/core/testing';
 
-import { clearBody, mount, settle } from '../../testing/dom';
+import { clearBody, mount, pressKey, pressMouse, settle } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient, type RecordedRequest } from '../../testing/query-harness';
 import { ToastService } from '../../ui/toast.service';
 import { ImportFromInstructionsModal } from './import-from-instructions-modal';
@@ -72,6 +72,18 @@ async function design() {
   await click(button('Set Aurora to work'));
   await vi.waitFor(() => expect(review()).toBeTruthy());
   await settle(fixture);
+}
+const modals = () => document.querySelectorAll<HTMLElement>('[data-qt-modal]');
+/** A press outside does nothing, and Escape asks; the answer is to keep editing. */
+async function expectGuarded() {
+  pressMouse(modals()[0].parentElement!);
+  await settle(fixture);
+  expect(fixture.componentInstance.closed).not.toHaveBeenCalled();
+  pressKey('Escape', modals()[0]);
+  await vi.waitFor(() => expect(buttons('Discard changes')).toHaveLength(1));
+  await click(button('Keep editing'));
+  await vi.waitFor(() => expect(modals()).toHaveLength(1));
+  expect(fixture.componentInstance.closed).not.toHaveBeenCalled();
 }
 
 afterEach(() => {
@@ -215,5 +227,24 @@ describe('Import from Instructions', () => {
     );
     expect(review()).toBeTruthy();
     expect(fixture.componentInstance.closed).not.toHaveBeenCalled();
+  });
+
+  it('closes on Escape while untouched, and asks once there is a brief or a design to lose (#970)', async () => {
+    await show([stream(DONE)]);
+    pressKey('Escape', modals()[0]);
+    expect(fixture.componentInstance.closed).toHaveBeenCalledTimes(1);
+    fixture.componentInstance.closed.mockClear();
+
+    await type(brief(), 'a hat');
+    await expectGuarded();
+    expect(brief().value).toBe('a hat');
+
+    await design();
+    await expectGuarded();
+    expect(review()).toBeTruthy();
+    pressKey('Escape', modals()[0]);
+    await vi.waitFor(() => expect(buttons('Discard changes')).toHaveLength(1));
+    await click(button('Discard changes'));
+    await vi.waitFor(() => expect(fixture.componentInstance.closed).toHaveBeenCalledTimes(1));
   });
 });

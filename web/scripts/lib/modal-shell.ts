@@ -64,11 +64,6 @@ export const BODY_ALLOWLIST = new Map<string, string>([
 /** Files whose dialog holds prose and says `[dirty]="false"`, each with what that costs or why it costs nothing. */
 export const UNGUARDED_PROSE_ALLOWLIST = new Map<string, string>([
   ['web/src/app/surfaces/salon-staff/held-roll-dialog.ts', 'nothing dismisses it: no Escape, no backdrop, no close button'],
-  ['web/src/app/surfaces/aurora/groups/create-group-dialog.ts', 'to convert: Escape closes it unasked, the backdrop does not'],
-  ['web/src/app/surfaces/library/document-file-dialogs.ts', 'to convert: Escape and the backdrop close the description dialog unasked'],
-  ['web/src/app/surfaces/settings-cards/templates/template-form-dialog.ts', 'to convert: Escape closes it unasked, the backdrop does not'],
-  ['web/src/app/surfaces/wardrobe/import-from-image-modal.ts', 'to convert: Escape closes it unasked between runs'],
-  ['web/src/app/surfaces/wardrobe/import-from-instructions-modal.ts', 'to convert: Escape closes it unasked between runs'],
 ])
 
 function isShellSelector(selector: string | null): boolean {

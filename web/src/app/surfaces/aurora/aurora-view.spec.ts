@@ -5,7 +5,7 @@ import type { Group } from '@/lib/groups/group-page';
 import { queryKeys } from '@/lib/query/keys';
 
 import '../../editor/spec-harness';
-import { clearBody, settle } from '../../testing/dom';
+import { clearBody, pressKey, pressMouse, settle } from '../../testing/dom';
 import { jsonResponse, type RouteAnswer } from '../../testing/query-harness';
 import { HIDES_BY_TAGS } from '../../ui/quick-hide-rule';
 import { WorkspaceBackdropRegistry, provideSubsystemBackdropReporter } from '../../workspace/workspace-backdrop';
@@ -218,6 +218,33 @@ describe('qt-aurora-view', () => {
 
     button('Go back').click();
     await bed.until(() => expect(text(bed.element)).toContain('The Night Post 0 members'));
+  });
+
+  it('closes an untouched new group at once, and asks before throwing a typed one away (#970)', async () => {
+    const bed = await show();
+    const open = async () => {
+      button('Create Group').click();
+      await bed.until(() => expect(dialog()).not.toBeNull());
+    };
+    await open();
+    pressKey('Escape', dialog()!);
+    await bed.until(() => expect(dialog()).toBeNull());
+
+    for (const label of ['Group Name *', 'Description (optional)']) {
+      await open();
+      const words = field<HTMLInputElement>(label);
+      type(words, 'The Night Post');
+      pressMouse(dialog()!.parentElement!);
+      await settle(bed.fixture);
+      expect(field<HTMLInputElement>(label).value).toBe('The Night Post');
+      pressKey('Escape', words);
+      await bed.until(() => button('Keep editing').click());
+      await bed.until(() => expect(document.querySelectorAll('[data-qt-modal]')).toHaveLength(1));
+      expect(field<HTMLInputElement>(label).value).toBe('The Night Post');
+      pressKey('Escape', words);
+      await bed.until(() => button('Discard changes').click());
+      await bed.until(() => expect(dialog()).toBeNull());
+    }
   });
 
   it('follows a deep link into a group, and into another with none of the first one’s draft', async () => {

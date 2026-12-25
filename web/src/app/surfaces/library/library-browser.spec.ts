@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { characterAlbumView, filesView, photosView, storeView, type LibraryView } from '@/lib/library/views';
 
-import { clearBody, mount, pressKey } from '../../testing/dom';
+import { clearBody, mount, pressKey, pressMouse } from '../../testing/dom';
 import { createTestQueryClient, routedFetch, type RouteAnswer, type RecordedRequest } from '../../testing/query-harness';
 import { fakeSession } from '../../testing/workspace';
 import { DialogService } from '../../ui/dialog.service';
@@ -345,6 +345,55 @@ describe('LibraryBrowser', () => {
     await press('Save');
     await vi.waitFor(() => expect(page().querySelector('[role="dialog"]')).toBeNull());
     expect(sent('PATCH')[0].body).toEqual({ description: 'A green gown' });
+  });
+
+  it('closes an untouched description at once, and asks before throwing a typed one away (#970)', async () => {
+    open(storeView('mp-shelf'));
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    const dialog = () => page().querySelector<HTMLElement>('[role="dialog"]');
+    await menu('gown.webp', 'describe');
+    pressKey('Escape', dialog()!);
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(confirm).not.toHaveBeenCalled();
+
+    await menu('gown.webp', 'describe');
+    const field = page().querySelector('textarea')!;
+    field.value = 'A green gown';
+    field.dispatchEvent(new Event('input'));
+    pressMouse(dialog()!.parentElement!);
+    await fixture.whenStable();
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockResolvedValueOnce(false);
+    pressKey('Escape', field);
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(confirm.mock.calls[0][0]).toMatchObject({ confirmLabel: 'Discard changes', cancelLabel: 'Keep editing' });
+    await fixture.whenStable();
+    expect(page().querySelector('textarea')!.value).toBe('A green gown');
+    pressKey('Escape', field);
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('stays put on Escape while a description is being saved', async () => {
+    let answer!: (response: Response) => void;
+    open(storeView('mp-shelf'), {
+      'PATCH /api/v1/mount-points/mp-shelf/files/gown.webp': () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    await menu('gown.webp', 'describe');
+    const field = page().querySelector('textarea')!;
+    field.value = 'A green gown';
+    field.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    button('Save')!.click();
+    await vi.waitFor(() => expect(sent('PATCH')).toHaveLength(1));
+    pressKey('Escape', field);
+    // The question is reached by a lazy import, so give it time to be asked.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(page().querySelector('[role="dialog"]')).not.toBeNull();
+    answer(new Response(JSON.stringify({ success: true }), { status: 200 }));
+    await vi.waitFor(() => expect(page().querySelector('[role="dialog"]')).toBeNull());
   });
 
   it('says so while a store is being found and when there is none', async () => {

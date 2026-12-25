@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Create Group, Describe (a file's description), the roleplay template form, and the wardrobe's Import from Image and Import from Instructions closed on Escape without asking and lost what you had entered. They now ask before discarding changes and ignore outside clicks while there is something to lose. With nothing changed, they close at once. Describe and Import from Image also stay open while they are saving or importing.
 - Replacing a picture at the same path (a forced upload in a store browser, a sync, or an edit in a folder-backed store) left its thumbnail showing the old picture in Atlas rows, Inventory glyphs and mention chips. Thumbnails are now cached by the file's content, so the new picture shows the next time the thumbnail loads, including in browsers that had kept the old one. The daily cleanup removes thumbnails of replaced pictures and the ones cached by earlier versions.
 - Deleting a folder in the avatar picker now counts every file inside it in the confirmation. Before, files that are not pictures were deleted without being mentioned.
 - Deleting a Library folder that holds files in use, such as a character's portrait or a chat attachment, now lists those uses and asks a second time before anything is deleted. If you confirm, the files are also removed from those uses. Before, the files were deleted without mentioning the uses, and the character or message was left pointing at a missing file.
