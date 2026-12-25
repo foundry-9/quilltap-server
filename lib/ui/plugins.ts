@@ -1,11 +1,13 @@
 /**
  * The Plugins card's rows and rules: what the registry and the update check
- * answer, which offered version this Quilltap can install, and the words for an
- * install that would step backwards. Pure.
+ * answer, which offered version this Quilltap can install, the words for an
+ * install that would step backwards, and what a settings field that holds a
+ * secret does in the form. Pure.
  *
  * @module lib/ui/plugins
  */
 
+import { isStoredSecretPlaceholder } from '@/lib/plugins/stored-secret'
 import { ApiFetchError } from '@/lib/query/fetcher'
 
 export type PluginSource = 'included' | 'npm' | 'linked' | 'bundled' | 'site'
@@ -127,4 +129,44 @@ export interface ConfigField {
   max?: number
   /** The value is a credential, or holds one: the form masks it as it does a `password` */
   secret?: boolean
+}
+
+/** A settings field that holds a credential: the form masks what is typed in it. */
+export function isSecretField(field: ConfigField): boolean {
+  return field.secret === true || field.type === 'password'
+}
+
+/** Where a field's value stands in the settings form. */
+export type SecretFieldState =
+  /** The server keeps a value it does not send: the form shows a sealed box and offers Replace. */
+  | 'stored'
+  /** A stored value is being replaced: what is saved supplants it; Keep Stored undoes that. */
+  | 'replacing'
+  /** Nothing of the operator's is stored (a blank, or the plugin's default): an ordinary box. */
+  | 'open'
+
+/**
+ * A field's state, from what the form holds for it (`draft`) and what the
+ * server answered (`answered`). The server answers a stored secret as a
+ * placeholder and never as the value, so the placeholder is the only sign.
+ */
+export function secretFieldState(draft: unknown, answered: unknown): SecretFieldState {
+  if (isStoredSecretPlaceholder(draft)) return 'stored'
+  return isStoredSecretPlaceholder(answered) ? 'replacing' : 'open'
+}
+
+/**
+ * What a field's box starts with when its stored value is to be replaced: the
+ * schema's default where the box can hold it, else a blank of the box's kind.
+ */
+export function replacementStart(field: ConfigField): unknown {
+  switch (field.type) {
+    case 'boolean':
+      return Boolean(field.default)
+    case 'number':
+    case 'select':
+      return field.default
+    default:
+      return typeof field.default === 'string' ? field.default : ''
+  }
 }

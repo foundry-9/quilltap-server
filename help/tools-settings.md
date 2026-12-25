@@ -77,7 +77,7 @@ On a project's page, open the **Model Behavior** card and find **Default Tool Se
 
 Every tool declares an effect: **none** (a calculation), **read** (looks things up), **write** (changes saved data) or **destroy** (deletes for good). [Storyteller Mode](storyteller-mode.md) uses effects to decide which tools a chosen character may use, and autonomous rooms keep deleting tools behind the owner's permission. A plugin tool that declares nothing counts as a write.
 
-The MCP connector (a plugin that connects to outside tool servers) cannot tell what its servers' tools really do. You set it per server, with an `"effect"` field in the plugin's server list: `"read"` for a server that only looks things up, `"write"` (the default) for one that may change things, `"destroy"` for one that deletes. The server's own claims are not trusted. For example:
+The MCP connector (a plugin that connects to outside tool servers) cannot tell what its servers' tools really do. You set it per server, with an `"effect"` field in the plugin's server list: `"read"` for a server that only looks things up, `"write"` (the default) for one that may change things, `"destroy"` for one that deletes. The server's own claims are not trusted. The server list is a secret field, so Quilltap does not show the saved list: to change it, click **Replace** in the plugin's settings and enter the complete list again (see [Plugins](plugins.md)). For example:
 
 ```json
 [{ "name": "wiki", "displayName": "Team Wiki", "url": "https://wiki.example/sse", "authType": "none", "enabled": true, "effect": "read" }]

@@ -5,6 +5,11 @@
  * GET /api/v1/plugins/[name]?action=get-config - Get plugin configuration
  * PUT /api/v1/plugins/[name] - Enable/disable plugin
  * POST /api/v1/plugins/[name]?action=set-config - Update plugin configuration
+ *
+ * A stored secret never leaves by this route. Both config answers go through
+ * `answerableConfig`: a secret or password field that holds a stored value is
+ * answered as `STORED_SECRET_PLACEHOLDER`, and `set-config` reads that
+ * placeholder back as "keep what is stored".
  */
 
 import { createContextParamsHandler } from '@/lib/api/middleware';
@@ -13,6 +18,8 @@ import { persistPluginEnablement } from '@/lib/plugins/enablement';
 import { reloadPlugins } from '@/lib/plugins/loader';
 import { toolRegistry } from '@/lib/plugins/tool-registry';
 import { effectivePluginConfig } from '@/lib/plugins/effective-config';
+import { isSecretConfigField, maskPluginConfigSecrets } from '@/lib/plugins/config-secrets';
+import { isStoredSecretPlaceholder } from '@/lib/plugins/stored-secret';
 import { SetEnabledSchema, setConfigSchema } from '@/lib/api/contract/schemas/plugins';
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, categoryErrorResponse, serverError, validationError, successResponse } from '@/lib/api/responses';
@@ -20,6 +27,50 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { API } from '@/lib/api/contract';
 import { toError } from '@/lib/error-utils';
 
+
+// ============================================================================
+// The config this route answers
+// ============================================================================
+
+/** A tool plugin's own defaults (`getDefaultConfig()`), for every tool it owns. */
+function toolPluginDefaults(name: string): Record<string, unknown> {
+  let pluginDefaults: Record<string, unknown> = {};
+  for (const key of toolRegistry.getToolKeysOwnedBy(name)) {
+    try {
+      pluginDefaults = { ...pluginDefaults, ...toolRegistry.getDefaultConfig(key) };
+    } catch (error) {
+      logger.warn('[Plugins v1] Tool plugin defaults unavailable for config request', {
+        pluginName: name,
+        toolKey: key,
+        error: toError(error).message,
+      });
+    }
+  }
+  return pluginDefaults;
+}
+
+/**
+ * A plugin's configuration as this route answers it: the manifest's defaults,
+ * the tool plugin's own defaults, then the saved settings — the configuration
+ * a tool call gets (#602) — with every stored secret replaced by the
+ * placeholder. `get-config` and `set-config` both answer this, and nothing else.
+ */
+function answerableConfig(
+  name: string,
+  configSchema: unknown,
+  saved: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  const pluginDefaults = toolPluginDefaults(name);
+  const effective = effectivePluginConfig(name, { pluginDefaults, saved });
+  const defaults = effectivePluginConfig(name, { pluginDefaults });
+  const { config, maskedKeys } = maskPluginConfigSecrets(configSchema, effective, defaults);
+  logger.debug('[Plugins v1] Plugin config prepared for an answer', {
+    pluginName: name,
+    keyCount: Object.keys(config).length,
+    maskedKeys,
+  });
+  return config;
+}
 
 // ============================================================================
 // Action Handlers
@@ -49,30 +100,11 @@ async function handleGetConfig(req: Request, context: any, name: string) {
     // Get user's current configuration
     const userConfig = await repos.pluginConfigs.findByPlugin(name);
 
-    // The manifest's defaults, the tool plugin's own defaults, then the
-    // saved settings: the configuration a tool call gets (#602).
-    let pluginDefaults: Record<string, unknown> = {};
-    for (const key of toolRegistry.getToolKeysOwnedBy(name)) {
-      try {
-        pluginDefaults = { ...pluginDefaults, ...toolRegistry.getDefaultConfig(key) };
-      } catch (error) {
-        logger.warn('[Plugins v1] Tool plugin defaults unavailable for config request', {
-          pluginName: name,
-          toolKey: key,
-          error: toError(error).message,
-        });
-      }
-    }
-    const effectiveConfig = effectivePluginConfig(name, {
-      pluginDefaults,
-      saved: userConfig?.config as Record<string, unknown> | undefined,
-    });
-
     return Response.json({
       pluginName: name,
       pluginTitle: plugin.manifest.title,
       configSchema,
-      config: effectiveConfig,
+      config: answerableConfig(name, configSchema, userConfig?.config as Record<string, unknown> | undefined),
       hasUserConfig: !!userConfig,
     });
   } catch (error) {
@@ -115,9 +147,19 @@ async function handleSetConfig(req: Request, context: any, name: string) {
   const configSchema = plugin.manifest.configSchema || [];
   const validatedConfig: Record<string, unknown> = {};
   const errors: string[] = [];
+  const keptSecretKeys: string[] = [];
 
   for (const field of configSchema) {
     const value = config[field.key];
+
+    // The placeholder a config answer gave for a stored secret, sent back
+    // unchanged: what is stored stands. The key is left out of the write, and
+    // `upsertForPlugin` merges over the stored config, so it is kept as it is
+    // (no default is applied, and the placeholder itself is never stored).
+    if (isSecretConfigField(field) && isStoredSecretPlaceholder(value)) {
+      keptSecretKeys.push(field.key);
+      continue;
+    }
 
     // Apply default if not provided
     if (value === undefined || value === null) {
@@ -196,12 +238,13 @@ async function handleSetConfig(req: Request, context: any, name: string) {
     pluginName: name,
     userId: user.id,
     fieldCount: Object.keys(validatedConfig).length,
+    keptSecretKeys,
   });
 
   return Response.json({
     success: true,
     pluginName: name,
-    config: updatedConfig.config,
+    config: answerableConfig(name, configSchema, updatedConfig.config as Record<string, unknown> | undefined),
   });
 }
 

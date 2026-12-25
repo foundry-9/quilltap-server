@@ -1059,6 +1059,12 @@ With a `version`, exactly that version is installed, an older one included. With
 
 `GET /api/v1/plugins` answers `{ plugins, stats, errors, count }`. Each plugin carries the registry's facts (`name`, `title`, `version`, `enabled`, `capabilities`, `source`, `packageName`, `contract` and `sdkVersion` from its stamp, `hasConfigSchema`), `registryErrors` (a capability registry's refusals) and `loadErrors` (why the last load could not take it although it is switched on: its module failed to load, or lacked an export a capability needs; `getPluginLoadFailures()`, `lib/plugins/loader.ts`). `errors` are the plugins the scan refused (`{ name, error, source, packageName }`). `stats.errors` counts only those; the Plugins card's Errors count and the settings attention strip add the switched-on plugins with `loadErrors` (`pluginProblemCount`, `lib/query/entity-lists.ts`). `quilltap plugins ls` reads it.
 
+#### Configuration and stored secrets
+
+`GET /api/v1/plugins/[name]?action=get-config` answers `{ pluginName, pluginTitle, configSchema, config, hasUserConfig }`. `config` is the configuration a tool call gets (the manifest's defaults, the tool plugin's own defaults, then the saved settings), with one difference: a stored secret is never in it. A field the manifest types as `password` or marks `secret: true`, and any stored key the manifest does not declare, is answered as the placeholder `__stored_secret__` when it holds a value. A blank value, and a value equal to the plugin's default, are answered as they are.
+
+`POST ?action=set-config` validates `config` against the schema and merges it over what is stored. A secret field sent as the placeholder is left as it is stored (the placeholder itself is never stored, and no default is applied); any other value replaces the stored one, and an empty string clears it. Its answer's `config` is the same masked configuration `get-config` answers. There is no action that returns a stored secret.
+
 #### Enable and disable
 
 `PUT /api/v1/plugins/[name]` saves the choice first (`persistPluginEnablement`), so it survives a restart, then reloads the plugins (`reloadPlugins`, `lib/plugins/loader.ts`): every capability registry (providers, tools, search, moderation, system prompts, plugin API routes) is rebuilt, the background-job child is sent `plugins-changed` and reloads its own, and the built-in prompt templates are re-seeded. The change applies to the next request, and the answer is `200`. When the reload cannot load the plugins (the saved choices could not be read), the choice is still saved and the answer is `202` `{ success: true, pending: true, message, name, enabled }`: it takes effect at the next full load, which also sends the job child `plugins-changed` and re-seeds the prompts then. `[name]` matches a plugin name or package name; neither is `404`.
@@ -1530,7 +1536,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `31a305d28486a786c77d9031ae78416b7df99a1f51c7eabcd76906fb5c611bab`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `5e5691264563950b97bd26f044a7570e90bd7bdc3cc07742481ce50abda0c359`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -3231,8 +3237,8 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | Get one plugin's manifest facts, enabled flag and capabilities |  | json |
-| GET | `get-config` | read | Get a plugin's config schema and effective configuration |  | json |
-| POST | `set-config` | write | Validate and save a plugin's configuration against its config schema |  | json |
+| GET | `get-config` | read | Get a plugin's config schema and effective configuration; a stored secret is answered as a placeholder |  | json |
+| POST | `set-config` | write | Validate and save a plugin's configuration against its config schema; a secret sent as its placeholder is kept as stored |  | json |
 | PUT | — | write | Enable or disable a plugin, save the choice and reload the plugins |  | json |
 
 - `POST ?action=set-config` body: `config` Record<string, any>, required

@@ -173,7 +173,13 @@ For `SYSTEM_PROMPT`. The prompts themselves come from the module's `prompts` arr
 | `min`, `max` | number | no | | For `number`. |
 | `secret` | boolean | no | | The value is a credential, or contains one. Use it on a field whose `type` is not `password`. |
 
-Every `password` field and every `secret: true` field is masked in the settings form until its **Show** control is pressed, and is removed from exports and backups (`lib/plugins/config-secrets.ts`). When a plugin's manifest cannot be found, its whole stored config is withheld.
+Every `password` field and every `secret: true` field is a secret (`lib/plugins/config-secrets.ts`):
+
+- **In the settings form** it is masked as it is typed, with **Show** and **Hide**.
+- **Once saved it is not sent back.** `GET /api/v1/plugins/[name]?action=get-config`, and the answer of `?action=set-config`, give the placeholder `__stored_secret__` (`STORED_SECRET_PLACEHOLDER`, `lib/plugins/stored-secret.ts`) in place of a stored value, and the form draws a sealed box with **Replace**. Sent back unchanged, the placeholder keeps the stored value; any other value replaces it whole. A blank value, and one equal to the field's `default`, are answered as they are.
+- **It is removed from exports and backups.** When a plugin's manifest cannot be found, its whole stored config is withheld.
+
+The whole field is the secret: the host does not look inside it. A field that mixes credentials with settings a person will want to read or edit one at a time (a JSON list of servers with a token in each) can then only be replaced whole. Give such settings fields of their own where you can.
 
 ## `permissions`
 
