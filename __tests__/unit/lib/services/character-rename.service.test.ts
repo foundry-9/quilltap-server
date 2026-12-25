@@ -12,6 +12,7 @@ import { runCharacterRename } from '@/lib/services/character-rename.service'
 import type { RenameRequest } from '@/lib/services/character-rename.service'
 import { enqueueConversationRender } from '@/lib/background-jobs/queue-service'
 import { updateMemory, type MemoryEditPatch, type MemoryEditPlanner } from '@/lib/memory/admission'
+import { PartialMessageReplaceError } from '@/lib/search-replace/message-plan'
 import { getRepositories } from '@/lib/repositories/factory'
 import {
   beginGlobalReplace,
@@ -246,6 +247,26 @@ describe('runCharacterRename — execute', () => {
     expect(result.errors).toEqual([expect.stringContaining('mem-1')])
   })
 
+  it('says how many messages were changed in a chat that failed partway (#1078)', async () => {
+    const character = createMockCharacter({ id: 'char-1', name: 'Daciana' })
+    const { repos } = buildRepos({
+      character,
+      chats: [createMockChat({ id: 'chat-1', title: 'A talk' })],
+      messagesByChat: { 'chat-1': [createMockMessage({ id: 'm1', content: 'Hi Daciana' })] },
+    })
+    replaceInMessagesMock.mockRejectedValueOnce(new PartialMessageReplaceError(new Error('disk full'), {
+      spoken: { messages: 2, occurrences: 2 },
+      staff: { messages: 0, occurrences: 0 },
+    }))
+
+    const result = await runCharacterRename(character, renameDaciana({ dryRun: false }), 'user-1', repos)
+
+    expect(result.errors).toEqual([
+      'Failed to update messages in chat chat-1: disk full (2 messages in this chat had already been changed)',
+    ])
+    expect(enqueueRenderMock).toHaveBeenCalledWith({ chatId: 'chat-1' }, { lane: 'backfill' })
+  })
+
   it('refuses to execute while the Library\'s Search & Replace is running', async () => {
     const character = createMockCharacter({ id: 'char-1', name: 'Daciana' })
     const { repos, characterUpdate } = buildRepos()
@@ -315,6 +336,22 @@ describe('runCharacterRename — giving the server a turn', () => {
 
     expect(chatUpdate).toHaveBeenCalledTimes(3)
     expect(titlesWrittenWhenServed).toBe(1)
+  })
+
+  it('lets waiting work in while it scans one very large chat (#1077)', async () => {
+    const messages = Array.from({ length: 300 }, (_unused, i) => createMockMessage({ id: `m-${i}`, content: 'Hi Daciana' }))
+    const { repos } = buildRepos({ character, chats: [chats[0]] })
+    let served = false
+    // Queued as the chat is read, after the yield before it, so only a yield among its messages serves it.
+    jest.mocked(repos.chats.getMessages).mockImplementationOnce(async () => {
+      setImmediate(() => { served = true })
+      return messages as never
+    })
+
+    const result = await runCharacterRename(character, renameDaciana(), 'user-1', repos)
+
+    expect(served).toBe(true)
+    expect(result.summary.chatMessages).toBe(300)
   })
 
   it('lets waiting work in while it scans the memories', async () => {

@@ -12,6 +12,7 @@ import { yieldToEventLoop } from '@/lib/utils/sleep';
 import { createTextMatcher } from './text-matcher';
 import { planMemoryRewrite } from './memory-plan';
 import { embeddingStopNote, rewriteMemories } from './memory-rewrite';
+import { PartialMessageReplaceError, partialReplaceNote } from './message-plan';
 import { replaceInChatMessages } from './replace-chat-messages';
 import { withScopedReplace } from './run-lock';
 import type { ChatMetadata, Memory } from '@/lib/schemas/types';
@@ -202,8 +203,14 @@ async function runScopedReplace(
             chatsAffected++;
           }
         } catch (error) {
-          logger.error('Failed to update messages in a chat', { chatId, error: getErrorMessage(error) });
-          errors.push(`Failed to update messages in chat ${chatId}: ${publicErrorMessage(error)}`);
+          // The rows written before the failure stay written, so they count (#1078).
+          const updated = error instanceof PartialMessageReplaceError ? error.messagesUpdated : 0;
+          if (updated > 0) {
+            messagesUpdated += updated;
+            chatsAffected++;
+          }
+          logger.error('Failed to update messages in a chat', { chatId, messagesUpdated: updated, error: getErrorMessage(error) });
+          errors.push(`Failed to update messages in chat ${chatId}: ${publicErrorMessage(error)}${partialReplaceNote(error)}`);
         }
       }
     }

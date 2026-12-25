@@ -19,6 +19,7 @@
  */
 
 import type { ChatEvent, MessageEvent } from '@/lib/schemas/types';
+import { getErrorMessage } from '@/lib/error-utils';
 import type { MatchExcerpt, TextMatcher } from './text-matcher';
 
 export type MessageReplaceClass = 'spoken' | 'staff';
@@ -95,4 +96,45 @@ export type MessageReplaceCounts = Record<MessageReplaceClass, { messages: numbe
 
 export function emptyMessageReplaceCounts(): MessageReplaceCounts {
   return { spoken: { messages: 0, occurrences: 0 }, staff: { messages: 0, occurrences: 0 } };
+}
+
+/** Messages rewritten, both classes together. */
+export function countMessagesReplaced(counts: MessageReplaceCounts): number {
+  return counts.spoken.messages + counts.staff.messages;
+}
+
+/**
+ * A replace over one chat's messages that failed after some rows were already
+ * written (#1078). Those rows keep their new text, so whoever catches this
+ * still owes them what a finished replace gets: the archive render, and a
+ * place in the run's counts. It speaks with the original error's message and
+ * keeps that error as its `cause`.
+ */
+export class PartialMessageReplaceError extends Error {
+  /** Whether a render of the conversation archive was queued for the rows already written. */
+  renderQueued = false;
+
+  constructor(
+    cause: unknown,
+    /** What was written before the failure. */
+    readonly counts: MessageReplaceCounts,
+  ) {
+    super(getErrorMessage(cause), { cause });
+    this.name = 'PartialMessageReplaceError';
+  }
+
+  /** Messages rewritten before the failure, both classes together. */
+  get messagesUpdated(): number {
+    return countMessagesReplaced(this.counts);
+  }
+}
+
+/**
+ * What a failure line adds, after the error's own text, when some of the
+ * chat's messages were already rewritten; empty for any other error.
+ */
+export function partialReplaceNote(error: unknown): string {
+  if (!(error instanceof PartialMessageReplaceError)) return '';
+  const count = error.messagesUpdated;
+  return ` (${count} ${count === 1 ? 'message' : 'messages'} in this chat had already been changed)`;
 }

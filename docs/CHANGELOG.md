@@ -6,6 +6,8 @@
 
 #### Fixes
 
+- A character's Rename / Replace no longer holds up the server while it scans one very large chat. The scan now pauses every 50 messages, as Search & Replace does.
+- When a Search & Replace or a character rename fails partway through a chat, the searchable transcript is now brought up to date for the messages already changed, and the error says how many there were. Search & Replace also counts them in its results.
 - An edit to a memory is no longer lost when Search & Replace, a character rename or another edit is embedding the same memory at that moment, and the stored vector always matches the final text. If a memory keeps changing while it is being saved, nothing is written and the save reports it.
 - A file added in the Brahma Console or Calliope while a message is being sent now stays in the message box for the next message instead of disappearing
 - An attachment in the Brahma Console or Calliope can no longer be removed, and its file deleted, while the message that carries it is being sent

@@ -10,6 +10,7 @@ import { chatRowsHandler } from '@/lib/search-replace/global/chat-rows';
 import { memoriesHandler } from '@/lib/search-replace/global/memories';
 import { ownerRecordsHandler } from '@/lib/search-replace/global/owner-records';
 import { charactersHandler } from '@/lib/search-replace/global/characters';
+import { PartialMessageReplaceError } from '@/lib/search-replace/message-plan';
 import { createTextMatcher } from '@/lib/search-replace/text-matcher';
 import { replaceInChatMessages } from '@/lib/search-replace/replace-chat-messages';
 import { rewriteContextSummary } from '@/lib/chat/context-summary';
@@ -168,6 +169,22 @@ describe('messages', () => {
     expect(outcome.errors[0]).toBe('Chat: Chat a: row refused');
     expect(outcome.recordsChanged).toBe(1);
     expect(outcome.reembedQueued).toBe(0);
+  });
+
+  it('counts the messages rewritten before a chat failed (#1078)', async () => {
+    const partial = new PartialMessageReplaceError(new Error('cannot open /Users/someone/data/quilltap.db'), {
+      spoken: { messages: 2, occurrences: 5 },
+      staff: { messages: 1, occurrences: 1 },
+    });
+    partial.renderQueued = true;
+    jest.mocked(replaceInChatMessages).mockRejectedValueOnce(partial);
+
+    const [spoken, staff] = await messagesHandler.apply(run, wanted('messages', 'staff-messages'), noReport);
+
+    expect(spoken).toMatchObject({ recordsChanged: 2, occurrences: 5, reembedQueued: 1, errorCount: 1 });
+    expect(staff).toMatchObject({ recordsChanged: 1, occurrences: 1, reembedQueued: 0, errorCount: 1 });
+    expect(spoken.errors[0]).toMatch(/^Chat: Chat a: cannot open .*\(3 messages in this chat had already been changed\)$/);
+    expect(spoken.errors[0]).not.toContain('/Users/');
   });
 });
 

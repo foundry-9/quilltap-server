@@ -7,7 +7,8 @@
  * rendered from the messages, and an edited message leaves the rendered text
  * and its vector as they were until the chat's next turn. So every replace
  * over messages goes through {@link replaceInChatMessages}, which queues a
- * fresh render of each chat it changed. The render re-embeds only the chunks
+ * fresh render of each chat it changed, one it changed only in part included.
+ * The render re-embeds only the chunks
  * whose text is now different.
  *
  * Parent-process only (the repository method reports what it changed).
@@ -19,7 +20,12 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { enqueueConversationRender } from '@/lib/background-jobs/queue-service';
 import { logger } from '@/lib/logger';
 import type { TextMatcher } from './text-matcher';
-import type { MessageReplaceClass, MessageReplaceCounts } from './message-plan';
+import {
+  countMessagesReplaced,
+  PartialMessageReplaceError,
+  type MessageReplaceClass,
+  type MessageReplaceCounts,
+} from './message-plan';
 import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'search-replace:messages' });
@@ -33,40 +39,57 @@ export interface ChatMessageReplaceOutcome {
 }
 
 /**
- * Replace the matcher's term in one chat's messages and queue the archive
- * render that brings the chat's chunks and their embeddings up to date.
+ * Queue the archive render for a chat whose messages were rewritten. Never
+ * throws: the rows are rewritten either way, and the chat's next turn renders it.
  */
-export async function replaceInChatMessages(
-  chatId: string,
-  matcher: TextMatcher,
-  classes?: readonly MessageReplaceClass[],
-): Promise<ChatMessageReplaceOutcome> {
-  const counts = await getRepositories().chats.replaceInMessages(
-    chatId,
-    matcher.searchText,
-    matcher.replaceText,
-    { match: matcher.options, ...(classes ? { classes } : {}) },
-  );
-  const messagesUpdated = counts.spoken.messages + counts.staff.messages;
-  if (messagesUpdated === 0) return { counts, messagesUpdated, renderQueued: false };
-
-  let renderQueued = false;
+async function queueRender(chatId: string, messagesUpdated: number): Promise<boolean> {
   try {
     // A bulk rewrite is rebuild work: it must not stand ahead of a live turn.
     const queued = await enqueueConversationRender({ chatId }, { lane: 'backfill' });
-    renderQueued = true;
     log.debug('Queued an archive render after replacing message text', {
       chatId,
       messagesUpdated,
       jobId: queued.jobId,
       isNew: queued.isNew,
     });
+    return true;
   } catch (error) {
-    // The rows are rewritten either way; the chat's next turn renders it.
     log.warn('Could not queue an archive render after replacing message text', {
       chatId,
       error: getErrorMessage(error),
     });
+    return false;
   }
+}
+
+/**
+ * Replace the matcher's term in one chat's messages and queue the archive
+ * render that brings the chat's chunks and their embeddings up to date.
+ *
+ * @throws PartialMessageReplaceError when the replace failed after some rows
+ *   were written. Their render has been queued by then (`renderQueued` says
+ *   whether it was), and `counts` says how many there were (#1078).
+ */
+export async function replaceInChatMessages(
+  chatId: string,
+  matcher: TextMatcher,
+  classes?: readonly MessageReplaceClass[],
+): Promise<ChatMessageReplaceOutcome> {
+  let counts: MessageReplaceCounts;
+  try {
+    counts = await getRepositories().chats.replaceInMessages(
+      chatId,
+      matcher.searchText,
+      matcher.replaceText,
+      { match: matcher.options, ...(classes ? { classes } : {}) },
+    );
+  } catch (error) {
+    if (error instanceof PartialMessageReplaceError) {
+      error.renderQueued = await queueRender(chatId, error.messagesUpdated);
+    }
+    throw error;
+  }
+  const messagesUpdated = countMessagesReplaced(counts);
+  const renderQueued = messagesUpdated > 0 && await queueRender(chatId, messagesUpdated);
   return { counts, messagesUpdated, renderQueued };
 }

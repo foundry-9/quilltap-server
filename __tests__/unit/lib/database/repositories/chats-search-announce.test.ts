@@ -13,6 +13,7 @@
 
 import { ChatMessagesOps } from '@/lib/database/repositories/chats-messages.ops'
 import { ChatSearchReplaceOps } from '@/lib/database/repositories/chats-search.ops'
+import { PartialMessageReplaceError } from '@/lib/search-replace/message-plan'
 import type { ChatOpsContext } from '@/lib/database/repositories/chats-ops-context'
 import type { ChatMetadata } from '@/lib/schemas/types'
 
@@ -197,5 +198,55 @@ describe('a message changed by another request while the replace runs (#976)', (
     await expect(ops.replaceInMessages(CHAT_ID, 'orchard', 'arbour')).rejects.toThrow('disk full')
 
     expect(publishRealtime).toHaveBeenCalledWith('chats', CHAT_ID)
+  })
+})
+
+describe('a replace that fails partway says what it had written (#1078)', () => {
+  const rows = () => [1, 2, 3].map((n) => msg('an orchard, an orchard', `00000000-0000-4000-8000-00000000000${n}`))
+  const written = { matchedCount: 1, modifiedCount: 1 }
+  const failureOf = (ops: ChatSearchReplaceOps) =>
+    ops.replaceInMessages(CHAT_ID, 'orchard', 'arbour').then(() => null, (error: unknown) => error)
+
+  it('carries the counts of the rows before the failed write, and the original error', async () => {
+    const ops = makeOps(rows())
+    const diskFull = new Error('disk full')
+    const { updateOne } = await collectionOf(ops)
+    updateOne.mockResolvedValueOnce(written).mockRejectedValueOnce(diskFull)
+
+    const error = await failureOf(ops)
+
+    expect(error).toBeInstanceOf(PartialMessageReplaceError)
+    expect(error).toMatchObject({ message: 'disk full', cause: diskFull, messagesUpdated: 1 })
+    expect((error as PartialMessageReplaceError).counts).toEqual({
+      spoken: { messages: 1, occurrences: 2 },
+      staff: { messages: 0, occurrences: 0 },
+    })
+    expect(updateOne).toHaveBeenCalledTimes(2)
+  })
+
+  it('throws the plain error and announces nothing when the first write fails', async () => {
+    const ops = makeOps(rows())
+    const diskFull = new Error('disk full')
+    const { updateOne } = await collectionOf(ops)
+    updateOne.mockRejectedValueOnce(diskFull)
+
+    expect(await failureOf(ops)).toBe(diskFull)
+    expect(publishRealtime).not.toHaveBeenCalled()
+  })
+
+  it('reports the write that failed even when the announcement fails too', async () => {
+    const ops = makeOps(rows())
+    const { updateOne } = await collectionOf(ops)
+    updateOne.mockResolvedValueOnce(written).mockRejectedValueOnce(new Error('disk full'))
+    publishRealtime.mockImplementationOnce(() => { throw new Error('bus closed') })
+
+    expect(await failureOf(ops)).toMatchObject({ message: 'disk full', messagesUpdated: 1 })
+  })
+
+  it('keeps the counts when only the announcement fails', async () => {
+    const ops = makeOps(rows())
+    publishRealtime.mockImplementationOnce(() => { throw new Error('bus closed') })
+
+    expect(await failureOf(ops)).toMatchObject({ message: 'bus closed', messagesUpdated: 3 })
   })
 })
