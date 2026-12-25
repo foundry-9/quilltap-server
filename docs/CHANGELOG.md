@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- The Atelier no longer reports your own save as a change made elsewhere, or drops later edits, when the save was written but its answer was lost.
 - An imported theme or color mode now appears as soon as the import ends, without reloading the page.
 - - In an autonomous room, `doc_write_file` without `expected_mtime` no longer overwrites a change you saved to the document during the turn. The write is refused and the Librarian says so in the chat.
 - - Document tools no longer replace an `.svg` kept as a picture (over 1 MB, or not text) with its album record or other text. Edits are refused with the real reason, `doc_read_file` says when the text is the picture's record, and `doc_write_file` replaces the picture only with new SVG code.
