@@ -21,7 +21,7 @@ import { createContextSummaryEvent, createTitleGenerationEvent } from '@/lib/ser
 import { estimateMessageCost } from '@/lib/services/cost-estimation.service'
 import { enqueueTitleUpdate } from '@/lib/background-jobs/queue-service'
 import { postLibrarianSummaryAnnouncement, SUMMARY_CONTENT_PREFIX } from '@/lib/services/librarian-notifications/writer'
-import { writeConversationSummaryToVaults, computeConversationStats } from '@/lib/file-storage/conversation-summary-vault-bridge'
+import { writeConversationSummaryToVaults, removeConversationSummariesFromVaults, computeConversationStats } from '@/lib/file-storage/conversation-summary-vault-bridge'
 import { refreshRelevantConversationsOnFold } from '@/lib/services/commonplace-notifications/relevant-conversations-refresh'
 import { buildExtractionContext, runFoldPass } from '@/lib/memory/extraction'
 import { loadSpeakerNames, speakerLabel, type SpeakerNames } from '@/lib/chat/speaker-names'
@@ -927,11 +927,43 @@ async function sweepSummaryWhispers(chatId: string, generation: number): Promise
 }
 
 /**
+ * Take the copies of a withdrawn summary out of the participants' vaults.
+ * Nothing else would: a chat that gets no new reply, or is now too short to
+ * fold, never replaces them. Never throws, because the chat row is the summary
+ * of record and is already cleared.
+ *
+ * An archived character is swept too, though a fold does not write to one:
+ * removing a file cannot bring back the folder the archive packed away. The
+ * copy inside the archive bundle is out of reach here. It returns when the
+ * character is rehydrated and stays until the chat's next summary.
+ */
+async function removeSummaryCopiesFromVaults(chat: ChatMetadata): Promise<void> {
+  const participantCharacterIds = Array.from(
+    new Set((chat.participants ?? []).map(p => p.characterId).filter(Boolean))
+  )
+  if (participantCharacterIds.length === 0) return
+  try {
+    await removeConversationSummariesFromVaults({ chatId: chat.id, participantCharacterIds })
+    logger.debug('[Context Summary] Swept the withdrawn summary from the participants’ vaults', {
+      chatId: chat.id,
+      characterCount: participantCharacterIds.length,
+    })
+  } catch (error) {
+    logger.warn('[Context Summary] Could not take the old summary out of the participants’ vaults', {
+      chatId: chat.id,
+      error: getErrorMessage(error),
+    })
+  }
+}
+
+/**
  * Edit/delete/regenerate/re-attribute invalidation hook. When a conversation
  * message is edited, deleted, regenerated or moved to another speaker, clear
  * the running summary if the changed message ID was part of the set that fed
- * it, and take its whisper out of the chat so the next turn does not read the
- * old summary from there. Resets `lastSummaryTurn` (the fold anchor) and
+ * it, take its whisper out of the chat so the next turn does not read the
+ * old summary from there, and take its copy out of every participant's vault,
+ * where search, the Scriptorium and the document tools would go on reading it.
+ * The next fold writes the whisper and the copies afresh. Resets `lastSummaryTurn` (the fold anchor) and
  * `lastFullRebuildTurn` so the next fold rebuilds from scratch. Bumps
  * `compactionGeneration` so downstream caches and Librarian-whisper sweeps
  * refresh in step.
@@ -984,6 +1016,7 @@ export async function invalidateContextSummaryIfMessageCovered(
         error: getErrorMessage(error),
       })
     }
+    await removeSummaryCopiesFromVaults(chat)
     return true
   } catch (error) {
     logger.error('[Context Summary] Invalidation hook failed', { chatId },

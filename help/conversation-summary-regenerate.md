@@ -19,7 +19,7 @@ This is a one-time repair tool, not routine upkeep. The copies stay current on t
 
 When you click **Regenerate conversation summaries**, Quilltap goes through every chat that already has a summary. For each one it writes the summary into the `Conversation Summaries/` folder of every character who took part, whether the character is played by an AI or by you.
 
-- **It does not write new summaries.** It copies the summary the chat already has. A chat that has never been summarized has nothing to copy and is skipped.
+- **It does not write new summaries.** It copies the summary the chat already has. A chat that has never been summarized has nothing to copy and is skipped. So is a chat whose summary was discarded because you changed a message it covered, until the chat goes on and is summarized again.
 - **It is safe to run more than once.** Each copy is filed under the chat's permanent identifier, so a second run replaces the files instead of adding duplicates. Nothing is deleted that is not replaced.
 - **It does not ask for confirmation, and it does not call a paid model.** The copies are then split up and embedded (turned into searchable numbers) with your active embedding profile, so an embedding provider that charges per request will see some usage.
 - **It runs in the background.** You can leave the page or close the tab.

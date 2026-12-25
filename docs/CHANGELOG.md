@@ -2,6 +2,11 @@
 
 ## Recent Changes
 
+### 5.0.2
+
+#### Fixes
+
+- Editing, deleting, regenerating or re-attributing a message that a chat's summary covers now also removes the old summary from the participants' vaults, so the changed text is no longer searchable or readable there.
 ### 5.0.1
 
 #### Fixes

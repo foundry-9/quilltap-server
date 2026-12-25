@@ -101,7 +101,7 @@ The results of `search` and `read_conversation` are always private to the charac
 
 Quilltap keeps a running summary of each conversation. Whenever the summary is updated, a copy is saved in the vault of every character in the chat, in a folder named `Conversation Summaries`. Quilltap creates the folder when it is first needed.
 
-Each file starts with frontmatter that records the conversation's ID, its cast, the number of messages (only real messages from you and the characters, not announcements or whispers) and the times of the first and last messages. Because the ID is stored, each update replaces the earlier copy even if you renamed the conversation, so you do not collect stale duplicates. If you delete a conversation, its summary is removed from every vault.
+Each file starts with frontmatter that records the conversation's ID, its cast, the number of messages (only real messages from you and the characters, not announcements or whispers) and the times of the first and last messages. Because the ID is stored, each update replaces the earlier copy even if you renamed the conversation, so you do not collect stale duplicates. If you delete a conversation, its summary is removed from every vault. The copies are also removed when you edit, delete, regenerate or re-attribute a message that the summary covers, because Quilltap then discards the summary. New copies are saved when the conversation goes on and is next summarized.
 
 These files are indexed like the rest of a vault, so a character can recall the gist of a finished conversation without rereading it.
 

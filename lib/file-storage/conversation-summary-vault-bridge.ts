@@ -267,7 +267,9 @@ export async function writeConversationSummaryToVaults(
 /**
  * Remove the conversation's summary file from every participant character's
  * vault (matched by frontmatter `conversationId`). Called when the conversation
- * is deleted. Best-effort per character.
+ * is deleted, and when its summary is withdrawn because a message it covers was
+ * changed. Archived characters are not skipped, unlike in the write: this only
+ * deletes, so it cannot recreate the folder. Best-effort per character.
  */
 export async function removeConversationSummariesFromVaults(
   input: RemoveConversationSummaryInput
