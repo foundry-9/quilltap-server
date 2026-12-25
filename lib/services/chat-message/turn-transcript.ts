@@ -64,7 +64,7 @@ export interface TurnCharacterSlice {
 export interface TurnTranscript {
   /** ID of the USER message that opened the turn, or null for greeting/continue turns with no fresh user input. */
   turnOpenerMessageId: string | null
-  /** Verbatim user-message text, or null when the turn has no user opener. */
+  /** Verbatim user-message text, or null when the turn has no user opener or its opener is files with no words. */
   userMessage: string | null
   /**
    * Who the opener was said to, when it was a whisper: a holder outside it
@@ -333,11 +333,14 @@ export function buildTurnTranscript(
 
     if (!scanning) {
       if (m.id === options.turnOpenerMessageId && m.role === 'USER') {
+        scanning = true
+        turnTimestamp = m.createdAt ?? turnTimestamp
+        // Files sent with no words (#1094) open the turn, but nobody said
+        // anything: no user message, and no slice to form a memory from.
+        if (!m.content.trim()) continue
         // An opener posted as established fact reaches the extractor framed,
         // so it is remembered as a fact of the world, not as the user's claim.
         userMessage = m.isEstablishedFact ? frameEstablishedFact(m.content, { kind: 'seat', voice: 'plain' }) : m.content
-        scanning = true
-        turnTimestamp = m.createdAt ?? turnTimestamp
         if (Array.isArray(m.targetParticipantIds) && m.targetParticipantIds.length > 0) {
           userMessageAudience = { participantId: m.participantId ?? null, targetParticipantIds: m.targetParticipantIds }
         }

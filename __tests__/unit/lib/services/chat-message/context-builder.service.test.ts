@@ -6,6 +6,7 @@
 import {
   attachDocReferences,
   buildConversationMessages,
+  seatReadableRows,
   collectLanternImageFileIdsForCharacter,
   collectUnseenUserAttachmentsForCharacter,
   isRecordOnlyMessage,
@@ -84,6 +85,29 @@ describe('context-builder.service', () => {
     it('keeps ordinary conversation, which carries neither field', () => {
       expect(isRecordOnlyMessage({})).toBe(false)
       expect(isRecordOnlyMessage({ systemSender: null, systemKind: null })).toBe(false)
+    })
+  })
+
+  describe('seatReadableRows', () => {
+    const row = (over: Record<string, unknown>) =>
+      ({ type: 'message', id: 'm1', role: 'USER', content: '', attachments: ['f1'], ...over }) as never
+
+    it('gives a post of files alone a body, so no model is sent an empty message (#1094)', () => {
+      const bodies = seatReadableRows<{ content?: string }>([
+        row({}),
+        row({ id: 'm2', attachments: ['f1', 'f2'] }),
+      ], undefined).map(m => m.content)
+      expect(bodies).toEqual(['[Shared a file without a message.]', '[Shared 2 files without a message.]'])
+    })
+
+    it('leaves every other row as it is stored', () => {
+      const rows = [
+        row({ content: 'Here is the map.' }),
+        row({ id: 'm2', attachments: [] }),
+        row({ id: 'm3', role: 'ASSISTANT' }),
+        row({ id: 'm4', systemSender: 'lantern' }),
+      ]
+      expect(seatReadableRows(rows, undefined)).toEqual(rows)
     })
   })
 
