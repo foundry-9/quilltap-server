@@ -85,6 +85,40 @@ describe('looking at a picture', () => {
     expect(server.asked('DELETE', '/api/v1/chat-files/file-1')).toHaveLength(1);
   });
 
+  it('closes a picture that turns out to be gone already when it is removed, and reads the chat again', async () => {
+    const server = new SalonServer(lines(), {}, {
+      'HEAD /files/map.png': () => new Response(null, { status: 404 }),
+      'DELETE /api/v1/chat-files/file-1': () => jsonResponse({ error: 'File not found' }, 404),
+    });
+    const { host, until, toasts } = await openSalon(DialoguedSalon);
+    host.pictures.view('/files/map.png', 'map.png', 'file-1');
+    await until(() => expect(dialog()?.querySelector('img')).toBeTruthy());
+    dialog()!.querySelector('img')!.dispatchEvent(new Event('error'));
+    await until(says('Image Deleted'));
+    const reads = server.asked('GET', `/api/v1/chats/${CHAT_ID}`).length;
+    [...dialog()!.querySelectorAll('button')].find((b) => b.textContent!.trim() === 'Remove')!.click();
+    await until(() => expect(dialog()).toBeNull());
+    expect(server.asked('DELETE', '/api/v1/chat-files/file-1')).toHaveLength(1);
+    await until(() => expect(server.asked('GET', `/api/v1/chats/${CHAT_ID}`).length).toBeGreaterThan(reads));
+    expect(toasts.error).not.toHaveBeenCalled();
+  });
+
+  it('says why a picture no chat claims could not be removed, and stays', async () => {
+    const server = new SalonServer(lines(), {}, {
+      'HEAD /files/map.png': () => new Response(null, { status: 404 }),
+      'DELETE /api/v1/chat-files/file-1': () => jsonResponse({ error: 'Chat not found' }, 404),
+    });
+    const { host, until, toasts } = await openSalon(DialoguedSalon);
+    host.pictures.view('/files/map.png', 'map.png', 'file-1');
+    await until(() => expect(dialog()?.querySelector('img')).toBeTruthy());
+    dialog()!.querySelector('img')!.dispatchEvent(new Event('error'));
+    await until(says('Image Deleted'));
+    [...dialog()!.querySelectorAll('button')].find((b) => b.textContent!.trim() === 'Remove')!.click();
+    await until(() => expect(toasts.error).toHaveBeenCalledWith('Chat not found'));
+    expect(server.asked('DELETE', '/api/v1/chat-files/file-1')).toHaveLength(1);
+    expect(dialog()?.textContent).toContain('Image Deleted');
+  });
+
   it('offers neither for a picture that is no file of the chat', async () => {
     new SalonServer(lines());
     const { host, until } = await openSalon(DialoguedSalon);

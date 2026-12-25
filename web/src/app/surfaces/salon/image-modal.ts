@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal } f
 import { copyImageToClipboard } from '@/lib/clipboard-utils';
 import { downloadImageUrl } from '@/lib/download-utils';
 import { getErrorMessage } from '@/lib/error-utils';
-import { apiFetch } from '@/lib/query/fetcher';
+import { ApiFetchError, apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 
 import { DialogService } from '../../ui/dialog.service';
 import { Icon } from '../../ui/icon';
@@ -11,6 +11,14 @@ import { ToastService } from '../../ui/toast.service';
 import type { PictureModalView } from '../generate-image/image-generator';
 import { FullScreenImageViewer, ViewerCaption, ViewerCorner, type FullScreenImageAction } from '../library/full-screen-image-viewer';
 import { StoredFileDelete, onlyInChat } from '../library/stored-file-delete';
+
+/**
+ * Whether a chat file's delete was refused because the file itself is gone. The route also answers
+ * 404 when the file is there but no chat claims it ("Chat not found"): that one still has to be said.
+ */
+function fileAlreadyGone(error: unknown): boolean {
+  return error instanceof ApiFetchError && error.status === 404 && apiErrorMessage(error, '') === 'File not found';
+}
 
 /** Whose photo album a chat's picture may be kept in. */
 export interface AlbumOwner {
@@ -163,11 +171,18 @@ export class ImageModal {
     return this.files.request(`/api/v1/chat-files/${fileId}`, filename, { expectedUses: onlyInChat(chatId) });
   }
 
-  /** The picture's bytes are gone: clear what still names it, through the same door, with every use listed first. */
+  /**
+   * The picture's bytes are gone: clear what still names it, through the same door, with every use
+   * listed first. A file already gone leaves nothing to clear, which is what was asked for (#973).
+   */
   protected readonly removeMissing = async (): Promise<'deleted' | 'kept' | void> => {
     const { fileId, filename, deleted } = this.view();
     if (!fileId) return;
-    const outcome = await this.files.request(`/api/v1/chat-files/${fileId}`, filename);
+    const outcome = await this.files.request(`/api/v1/chat-files/${fileId}`, filename).catch((error: unknown) => {
+      if (!fileAlreadyGone(error)) throw error;
+      console.debug('[ImageModal] The missing picture was already gone', { fileId });
+      return 'deleted' as const;
+    });
     if (outcome === 'deleted') deleted?.();
     return outcome;
   };

@@ -88,6 +88,26 @@ describe('PhotoGalleryModal', () => {
     expect(requests.some((r) => r.method === 'DELETE')).toBe(false);
   });
 
+  it('drops a tile whose picture turns out to be gone already when it is removed', async () => {
+    let entries = GALLERY.entries;
+    const requests = configure({
+      'GET /api/v1/chats/chat-1?action=gallery': () => ({ ...GALLERY, entries, total: entries.length }),
+      'HEAD /p/cat.webp': new Response(null, { status: 404 }),
+      'DELETE /api/v1/images/cat': new Response(JSON.stringify({ error: 'Image not found' }), { status: 404 }),
+    });
+    mount(GalleryHost);
+    await vi.waitFor(() => expect(shown()).toContain('cat.webp'));
+    entries = entries.filter((entry) => entry.id !== 'cat');
+    document.querySelector('[role="dialog"] img[alt="cat.webp"]')!.dispatchEvent(new Event('error'));
+    await vi.waitFor(() => expect(control('Remove')).toBeTruthy());
+    control('Remove')!.click();
+    await vi.waitFor(() => expect(control('All (2)')).toBeTruthy());
+    expect(document.querySelector('[role="dialog"]')!.textContent).not.toContain('Image Deleted');
+    expect(shown()).toEqual(['dusk.webp', 'hat.webp']);
+    expect(requests.filter((r) => r.method === 'DELETE').map((r) => r.url)).toEqual(['/api/v1/images/cat']);
+    expect(said()).toEqual([]);
+  });
+
   it('shows every picture and narrows by where it came from', async () => {
     configure(route);
     const { fixture } = mount(GalleryHost);
