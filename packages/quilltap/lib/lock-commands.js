@@ -76,6 +76,14 @@ function say(text) {
   if (!out().json) out().line(text);
 }
 
+/**
+ * The address the lock says its server is bound to, as recorded, or null: a
+ * server older than 5.0.1 and the CLI's own claims record none.
+ */
+function lockHost(lock) {
+  return typeof lock.host === 'string' && lock.host ? lock.host : null;
+}
+
 /** The lock's recorded facts, as the JSON of the lock commands gives them. */
 function lockFacts(lock) {
   return {
@@ -84,6 +92,7 @@ function lockFacts(lock) {
     environment: lock.environment || null,
     processTitle: lock.processTitle || null,
     startedAt: lock.startedAt || null,
+    host: lockHost(lock),
     port: Number.isInteger(lock.port) ? lock.port : null,
     lastHeartbeat: lock.lastHeartbeat || null,
   };
@@ -216,6 +225,10 @@ async function handleLockCommand(dataDir, opts) {
     say(`  Environment:  ${lock.environment || 'unknown'}`);
     say(`  Process:      ${lock.processTitle || 'unknown'}`);
     say(`  Started:      ${lock.startedAt || 'unknown'}`);
+    const host = lockHost(lock);
+    if (host) {
+      say(`  Address:      ${host}`);
+    }
     if (Number.isInteger(lock.port)) {
       say(`  Port:         ${lock.port}`);
     }
