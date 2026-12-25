@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Replies pasted in through the Courier, and the user's messages before them, are now added to conversation search. Cancelling a Courier turn also updates the search index.
 - A failed read of the saved plugin settings is no longer treated as "nothing saved": plugin tools are left out of that turn, MCP connections stay open, and a plugin tool call says the settings could not be read
 - In an autonomous room, `keep_image` no longer reports an error for a picture it saved. The picture's text is searchable, and a second try in the same turn answers that the picture is already kept instead of filing it again
 - The setup wizard's last step no longer says a provider's address is not kept when a saved embedding or image profile still holds it

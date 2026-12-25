@@ -12,7 +12,7 @@ You do not need to set anything up. Quilltap records and indexes conversations a
 
 ## How a conversation is recorded
 
-After each turn, Quilltap renders the conversation as a clean Markdown document and files it for searching. It does the same after you edit, regenerate, delete or re-attribute a message, so a search finds the current text. This happens in the background and may take a moment. Rendering is deterministic: the same conversation always produces the same document. Quilltap does not keep a second copy of the text. Whenever a full document is needed, it writes one out fresh from the conversation.
+After each turn, Quilltap renders the conversation as a clean Markdown document and files it for searching. When a character replies through [the Courier](the-courier.md), this happens when you paste in the reply or cancel the turn. It also happens after you edit, regenerate, delete or re-attribute a message, so a search finds the current text. This happens in the background and may take a moment. Rendering is deterministic: the same conversation always produces the same document. Quilltap does not keep a second copy of the text. Whenever a full document is needed, it writes one out fresh from the conversation.
 
 The rendered document begins with a header listing the conversation's title, creation date, participants and basic statistics.
 
