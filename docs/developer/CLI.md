@@ -55,7 +55,9 @@ none answering throws `SERVER_UNREACHABLE` (exit 6) from `serverUnreachable` (`d
 
 Modules: `lib/mount-index/sync/{index,walk-store,walk-disk,manifest,planner,apply-store,apply-disk,sidecar,types}.ts`;
 CLI `packages/quilltap/lib/{sync-command,sync-report}.js`. The planner is pure and table-tested;
-`sync-report.js` is pure and unit-tested.
+`sync-report.js` is pure and unit-tested. Both walks list what the sync does not see (`ignored`); the
+planner uses it only to turn the removal of a folder that holds such a path into a `skip` that names
+it (#1075).
 
 ## Memories: maintenance and repair are server-side too
 
@@ -264,8 +266,9 @@ the README's "Output and exit codes").
 - **Errors.** `CliError(code, message, { hint, candidates, details })`; `EXIT_TABLE` maps each code to
   its status (0 ok, 1 error, 2 usage, 3 not found, 4 ambiguous, 5 locked, 6 server, 7 conflict, 8
   problems found). `codeForHttpStatus` maps a server answer (400 → 2, 404 → 3, 409 → 7, 423 → 5, 5xx →
-  1). A command whose check finds problems prints its report in text mode, then throws
-  `PROBLEMS_FOUND` with the report as `details`. `CliUsageError` is the parser's (always 2). A thrown
+  1). `stores delete` words one refusal itself (`fileInUse`, `docs-commands.js`): the server's 400
+  `FILE_HAS_ASSOCIATIONS` is `CONFLICT` (7), with the uses in `details.associations` (#1030). A command
+  whose check finds problems prints its report in text mode, then throws `PROBLEMS_FOUND` with the report as `details`. `CliUsageError` is the parser's (always 2). A thrown
   value that is not a `CliError` is `ERROR` (1).
 - **Schemas.** Each runnable entry names its `data` schema (`output`), defined once under
   `catalogue/schemas/<namespace>.js` and assembled by `catalogue/schemas.js`; `commands --json`
@@ -445,9 +448,13 @@ is ambiguous or is `self`, `project` or `general`); the CLI has no `qtap-uri.js`
 argument is resolved by `findStore(db, spec)` (`db-helpers.js`), which loads `doc_mount_points`,
 reports two stores whose names fold alike under `foldStoreName` as ambiguous, and otherwise returns
 `matchStoreRef`'s answer (name, then id, then a former name); the `docs` verbs and `sync` call it,
-and nothing in the CLI matches a store name in SQL. `maintenance` takes its windows from
-`retention-windows.ts`, and `status` reads the stale-chat window from the `dataRetention` setting
-with `staleChatDaysFromSetting`.
+and nothing in the CLI matches a store name in SQL. The previews, `stores ls`, `stores tree` and
+`stores write` clean a typed store path through `cleanStorePath` (`docs-commands.js`), and nothing
+in the CLI tidies one by hand: it runs the server's `normaliseRelativePath`
+(`lib/mount-index/relative-path.ts`) and turns `INVALID_PATH` into a usage error (exit 2) in the
+server's words (#1034). `stores read` looks its path up as typed. `maintenance` takes its windows
+from `retention-windows.ts`, and `status` reads the stale-chat window from the `dataRetention`
+setting with `staleChatDaysFromSetting`.
 
 And it decides which instance. `resolveInstanceRoot` (`lib/paths/instance-root.ts`) takes everything
 about the process as arguments (flags, `fallbacks`, the environment, the home folder, the platform,
@@ -520,11 +527,15 @@ hand-set `*_RETENTION_DAYS`, an `'Application Support'` literal, a read of
 `QUILLTAP_PROCESS_PATTERN`, a `function linkFileIntoPlace`, a `pbkdf2Sync(`, `createCipheriv(` or
 `createDecipheriv(` call, the `__quilltap_no_passphrase__` sentinel).
 
-`stores write`'s preview (`previewWrite`, `docs-commands.js`) names the path the server will store
-under, offline: `possibleStoredBlobPaths` and `mimeForExtension`
-(`lib/mount-index/stored-blob-path.ts`), with the theme-draft exemption from
-`isUnderThemeDraftsFolder` (`lib/themes/drafts/folder.ts`) and the `generalMountPointId` setting. Its
-JSON carries `refused`, and `requestedPath` when the stored name differs.
+The previews of `stores write` and `stores copy` (`previewWrite` and `previewCopy`, both over
+`planDestination`, `docs-commands.js`) name the path the server will store under, offline:
+`possibleStoredBlobPaths` and `mimeForExtension` (`lib/mount-index/stored-blob-path.ts`), with the
+theme-draft exemption from `isUnderThemeDraftsFolder` (`lib/themes/drafts/folder.ts`) and the
+`generalMountPointId` setting. `previewCopy` applies that rule only when the source is a folder store
+or the copy overwrites an existing file; a new copy between two database-backed stores keeps the
+typed name (#1035). The JSON of both carries `refused`, and `requestedPath` when the stored name
+differs. After the real run `judgeStoredWrite` judges the checksums of `write`, `copy` and `move`: a
+different checksum under a different stored path is a converted picture, not a mismatch.
 
 Never edit the generated file. After any change to a file in `inputs.json`, run
 `npm run build:cli-core`; `npm run lint` runs it with `--check` and fails while the file is stale.

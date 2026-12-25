@@ -89,6 +89,11 @@
 - Listing Ollama models no longer takes minutes when the server lists its models but does not describe them; all the descriptions now share one 15-second limit, and models not described by then stay in the list
 - Following a link to the same theme draft a second time opens the draft again instead of leaving the Theme Editor on its list of drafts or on another draft
 - Editing, deleting, regenerating or re-attributing a message that a chat's summary covers now also removes the old summary from the participants' vaults, so the changed text is no longer searchable or readable there.
+
+#### Docs
+
+- The developer docs (the rules files, `API.md`, `DDL.md`, `BACKGROUND_JOBS_CHILD.md`, `CLI.md`, the plugin and theme guides, and the CLI, logging and plugin READMEs) describe the chokepoints and behavior changed by the 5.0.2 fixes.
+
 ### 5.0.1
 
 #### Fixes

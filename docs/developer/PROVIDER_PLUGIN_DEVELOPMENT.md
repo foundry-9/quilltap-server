@@ -240,7 +240,7 @@ The schema is `PluginManifestSchema` in the SDK; it is strict, so an unknown key
 | `sendMessage(params, apiKey)` | One complete answer: `LLMResponse` with `content`, `finishReason`, `usage`, and `raw` |
 | `streamMessage(params, apiKey)` | An async generator of `StreamChunk`s: `{ content, done: false }` while text arrives, then one final `{ content: '', done: true, usage, … }` |
 | `validateApiKey(apiKey)` | `true` when the key works; `false` (not a throw) when it does not |
-| `getAvailableModels(apiKey)` | Model IDs |
+| `getAvailableModels(apiKey)` | Every chat model ID the provider offers. Quilltap saves the list as complete and removes the saved models it does not name (an empty list removes nothing), so when the fetch fails answer `[]` or throw, never a built-in list. A built-in list goes in `staticModelIds` (see [What `defineProvider` does](#what-defineprovider-does)) |
 | `getModelMetadata?`, `getModelsWithMetadata?` | Optional |
 
 `LLMParams` carries `messages`, `model`, the sampling settings, `tools`, `toolChoice`, `responseFormat`, `profileParameters` (the connection profile's provider options, see [Provider options](#provider-options)) and `requestTimeoutMs` (see [Budgets](#budgets)). Messages have roles `system`, `user`, `assistant` and `tool`; the first may be several `system` messages in a row.
@@ -278,7 +278,7 @@ Put the provider's real finish reason on the result. When the provider stops on 
 It derives:
 
 - `validateApiKey(key, baseUrl)`: asks `provider(baseUrl).validateApiKey(key)`, and answers `false` (with an error log) if that throws;
-- `text.getAvailableModels(key, baseUrl)`: the provider's list plus any `staticModelIds` it lacks, or `staticModelIds` alone if listing throws;
+- `text.getAvailableModels(key, baseUrl)`: the provider's list plus any `staticModelIds` it lacks, or `staticModelIds` alone if listing throws. Quilltap only shows this list (in the system report) and never saves it; **Fetch Models** asks the provider object itself, so `staticModelIds` are not added there;
 - the five tool hooks, from `format` and `textMarkers`.
 
 Anything you pass instead (`validateApiKey`, `text.getAvailableModels`, any tool hook) wins over the derived one.
@@ -466,7 +466,7 @@ image: {
 },
 ```
 
-`createProvider` returns an `ImageProvider`: `provider` and `supportedModels` fields, `generateImage(params, apiKey)`, `validateApiKey(apiKey)` and `getAvailableModels(apiKey?)`. `generateImage` answers `{ images: [{ data, mimeType, revisedPrompt? }] }` with base64 `data`; if the service returns URLs, fetch them with `downloadImage(url, { label: 'Brass Models' })`, which goes through `hostFetch` with a size cap and the `imageDownload` budget. Use `callSignal('image')` or `openAIClient({ …, call: 'image' })` for the generation call itself.
+`createProvider` returns an `ImageProvider`: `provider` and `supportedModels` fields, `generateImage(params, apiKey)`, `validateApiKey(apiKey)` and `getAvailableModels(apiKey?)`. `generateImage` answers `{ images: [{ data, mimeType, revisedPrompt? }] }` with base64 `data`; if the service returns URLs, fetch them with `downloadImage(url, { label: 'Brass Models' })`, which goes through `hostFetch` with a size cap and the `imageDownload` budget. Use `callSignal('image')` or `openAIClient({ …, call: 'image' })` for the generation call itself. `getAvailableModels` throws when the fetch fails: Quilltap then offers `supportedModels`, while a list it answers is saved as complete, as for chat models.
 
 Declare how each model makes portrait, landscape and square images in `orientationSupport` (`strategy: 'size' | 'aspectRatio' | 'prompt'`, then a mapping for each), per model in `getModels` or for every model in `getConstraints`. Omit an orientation the model cannot do and Quilltap falls back to a hint in the prompt.
 
@@ -663,7 +663,7 @@ test('a 401 is an AUTH error', async () => {
 npx quilltap plugins link . --instance Sandbox
 ```
 
-`link` validates the plugin, then symlinks the folder into the instance's `plugins/dev/` folder under the plugin's name. If that instance's server is running, it is asked to reload its plugins; otherwise the plugin loads at the next start. No restart is needed. After each rebuild, run `link` again to reload.
+`link` validates the plugin, then symlinks the folder into the instance's `plugins/dev/` folder under the plugin's name. If that instance's server is running, it is asked to reload its plugins; otherwise the plugin loads at the next start. No restart is needed. After each rebuild, run `link` again to reload. The exception is a file Node keeps for the life of the process (an ES module and the files it imports, a native addon, or the fields of a `package.json` that say which files to load): if one changed, the plugin's card and `link` say to restart Quilltap. Rebuilding the kit's single CommonJS bundle changes none of these.
 
 - It is a write command: on a terminal it asks first; in a script pass `--write` (or `--yes`, `-y`).
 - A link already there to another folder is replaced only with `--force --write`.

@@ -6,7 +6,7 @@ This document describes how Quilltap finds, checks, loads and unloads plugins. I
 
 - A plugin is a folder with a `manifest.json` and a built JavaScript main file. Quilltap does not compile anything.
 - Plugins come from three folders: bundled with the app, installed from npm, or linked for development.
-- One module, `lib/plugins/loader.ts`, loads them all, and it is the only place a plugin module is required. Start-up, install, upgrade, uninstall, the on/off switch and `quilltap plugins link` all end in the same load. **No restart is ever needed.**
+- One module, `lib/plugins/loader.ts`, loads them all, and it is the only place a plugin module is required. Start-up, install, upgrade, uninstall, the on/off switch and `quilltap plugins link` all end in the same load. No restart is needed, with one exception: a changed file that Node cannot read twice in one process ([below](#files-node-cannot-read-again)).
 - The only plugins Quilltap loads from outside the app are the ones built against plugin contract 1 (`@quilltap/plugin-sdk`). A plugin without the contract stamp is refused, and its card in Settings > Plugins says why.
 
 ## The three sources
@@ -46,7 +46,7 @@ A manifest's `permissions` are a declaration, not a sandbox: nothing enforces th
 | `loadPluginModule(plugin)` | The one `require` of a plugin's main file. |
 | `loadPluginRouteHandler(plugin, handlerPath)` | The `require` of one of a plugin's API route handler files (`apiRoutes[].handler`), for `/api/plugin-routes/[...path]`. Same lending and the same cache rules as the main file (below). |
 | `setPluginReloadListener(key, fn)` | Be told after every reload. One listener per key. |
-| `getPluginCapabilityErrors()` | Errors a registry recorded against a loaded plugin (a tool whose name is reserved for a built-in), by plugin name, for the plugin's card. |
+| `getPluginCapabilityErrors()` | What is wrong with a loaded plugin, by plugin name, for its card: an error a registry recorded (a tool whose name is reserved for a built-in), or `PLUGIN_RESTART_NOTICE` ([below](#files-node-cannot-read-again)). |
 | `isPluginSystemInitialized()`, `getPluginSystemState()`, `resetPluginSystem()` | State access; the reset is for tests. `isPluginSystemInitialized()` is true only after a full load, never after a theme-only one, so a caller that loads when it is false gets the full load once the instance is unlocked and migrated. |
 
 ### Until the saved choices can be read
@@ -89,7 +89,7 @@ For each row, the loader collects the enabled plugins that declare any of the ro
 
 ### Modules, the cache and `dispose`
 
-- Modules are cached by plugin path and version (`moduleCacheKey`). A reload after an on/off switch reuses the loaded module; an upgrade, which changes the version, loads the new one. A `linked` plugin is never cached, because its author rebuilds it under the same version. An `npm` or `linked` module is read afresh from disk, with every file of the plugin's folder it requires (`pluginDir`, below; #951); a bundled one goes through Node's own cache.
+- Modules are cached by plugin path and version (`moduleCacheKey`). A reload after an on/off switch reuses the loaded module; an upgrade, which changes the version, loads the new one. A `linked` plugin is never cached, because its author rebuilds it under the same version. An `npm` or `linked` module is read afresh from disk, with every file of the plugin's folder it requires (`pluginDir`, below; #951), except the files [Node cannot read again](#files-node-cannot-read-again); a bundled one goes through Node's own cache.
 - API route handler files are required on a route's first request, through `loadPluginRouteHandler` and `loadPluginModuleFile` like the main file, and cached by plugin path, version and file. An upgrade is served its new handler; a load forgets the handlers of a plugin that is gone, and every `linked` plugin's, so after a rebuild and `quilltap plugins link` the next request reads the handler afresh (#581). A handler shares the inner modules the plugin's main module has loaded, so loading it does not drop the plugin's folder from Node's cache. The exception is the first load of any file of that plugin version (a plugin with routes and no other capability); the loader tracks this in `state.clearedFolders`, where a `linked` plugin's entry lasts only until the next load. When a main file loads after a handler of the same version, the handler is forgotten and loads again on its next request.
 - `loader.ts` keeps the set of capability exports each registry now holds. After a load, every export that was held before and is not held now (switched off, uninstalled, or replaced by an upgrade) has its optional `dispose()` called, with a five-second limit. A failure or a timeout is logged and does not hold the load.
 
@@ -108,9 +108,21 @@ A plugin is its own bundle (its API route handler files included). Quilltap lend
 - every other request resolves as Node would resolve it for the plugin, so whatever the plugin bundled or ships in its own `node_modules` is used;
 - when the plugin's `main` names `index.js` and a sibling `index.ts` exists (bundled plugins keep their sources beside the bundle), the named JavaScript file is what runs, even under `tsx` in development.
 
+The main file is required by its real path. Node remembers where a link led for the life of the process, so a development link pointed at another folder would otherwise go on loading the first one (#1074).
+
 The original resolver is restored when the require returns or throws. `openai` is not lent; `@quilltap/plugin-sdk/openai-compatible` resolves it from the app, and a plugin that imports it directly must bundle it. The module lives under `lib/cli-core/` because the CLI's plugin kit bundles the same code, so `quilltap plugins validate` loads a plugin exactly as the host does.
 
 With `fresh`, the main file is dropped from Node's require cache first. With `pluginDir` as well, so is every module cached from inside the plugin's folder (by its link path or its real path), along with Node's remembered lookups for those files (`Module._pathCache`). Kept are the lent modules, modules reached through a link that leads out of the folder, and native addons (`.node`), which cannot always be loaded twice.
+
+### Files Node cannot read again
+
+Some of a plugin's files Node keeps for the life of the process, whatever is dropped from the require cache (#1074):
+
+- ES modules, and every file of the plugin one of them loaded by relative path: CommonJS and JSON files, and what those CommonJS files required in turn;
+- native addons;
+- the fields of a `package.json` that Node resolves by (`main`, `exports`, `imports`, `type`). The `main` of the plugin's own `package.json` does not count, because the main file is required by path.
+
+After each fresh load of a main file or a route handler, `loadFresh` in `loader.ts` calls `checkHeldFiles` (`load-module.ts`), which compares a fingerprint of each such file with the first version this process loaded. When one differs, the plugin is running on the old version: the loader logs a warning with the file names and puts `PLUGIN_RESTART_NOTICE` on the plugin's card, or at the end of its load error when the load failed. The notice alone is not a load error, so an upgrade that draws it is kept. It goes after a restart, or at a later load that finds the files as they were first loaded. A plugin built as one CommonJS bundle, with no native addon, meets this only when those `package.json` fields change.
 
 ## Installing, upgrading, removing
 
@@ -129,7 +141,7 @@ Startup checks for newer versions and notifies, and never installs by itself. `l
 
 ## The plugin registry and what Settings shows
 
-`pluginRegistry` (`lib/plugins/registry.ts`) holds the scanned plugins, the scan errors, and an index by capability. `exportState()` is what `GET /api/v1/plugins` and the system endpoint return, including `errors`: one entry per refused plugin with its name, source, package name and message. Settings > Plugins (`web/src/app/surfaces/settings-providers/plugins/plugins-card.ts`, with the cards in `installed-plugins.ts`) draws a card for each loaded plugin and, for each entry in `errors`, a separate "Not loaded" card showing the reason and, for an npm or linked plugin, an Uninstall button. A registry's refusal of a loaded plugin (a tool named like a built-in) appears on that plugin's own card through `getPluginCapabilityErrors()`.
+`pluginRegistry` (`lib/plugins/registry.ts`) holds the scanned plugins, the scan errors, and an index by capability. `exportState()` is what `GET /api/v1/plugins` and the system endpoint return, including `errors`: one entry per refused plugin with its name, source, package name and message. Settings > Plugins (`web/src/app/surfaces/settings-providers/plugins/plugins-card.ts`, with the cards in `installed-plugins.ts`) draws a card for each loaded plugin and, for each entry in `errors`, a separate "Not loaded" card showing the reason and, for an npm or linked plugin, an Uninstall button. A registry's refusal of a loaded plugin (a tool named like a built-in) and the restart notice appear on that plugin's own card through `getPluginCapabilityErrors()`.
 
 ## Startup order
 
@@ -152,7 +164,8 @@ Callers go through the registries, never a plugin module: `createLLMProvider`, `
 | Module load | The require throws | The plugin's load error |
 | Capability check | A declared capability's export or part is missing | The plugin's load error (`checkExportShape` message) |
 | Registry | A tool named like a built-in tool | An error on the plugin's card |
-| Install | Any of the above for the staged copy | The install fails and the installed copy is kept |
+| Fresh load | A changed file that Node cannot read again | `PLUGIN_RESTART_NOTICE` on the plugin's card, or at the end of its load error |
+| Install | A scan, module load or capability check failure for the staged copy | The install fails and the installed copy is kept |
 
 Errors are also logged under the contexts `plugin-loader`, `PluginInstaller...` and `PluginEnablement`. Logs are in the instance's `logs/combined.log`.
 

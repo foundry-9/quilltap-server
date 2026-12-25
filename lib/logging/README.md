@@ -76,6 +76,7 @@ LOG_FILE_MAX_FILES="10"
 lib/logging/
 ├── README.md              # This file
 ├── create-logger.ts       # createLogger / createServiceLogger / createPluginLogger
+├── file-log-target.ts     # fileLogTarget: the log folder and size limits
 ├── level.ts               # LogLevel enum and LOG_LEVELS order (imports nothing)
 └── transports/
     ├── base.ts           # LogTransport interface and LogData type
@@ -115,15 +116,33 @@ Writes logs to files with automatic rotation:
   `getFileTransport(dir, maxFileSize, maxFiles)`, a `processSingleton`, so
   every bundle copy of the module shares one byte counter (#475). Never
   construct a `FileTransport` for the live log directory directly.
+- `fileLogTarget()` (`file-log-target.ts`) is the one reading of
+  `LOG_FILE_PATH`, `LOG_FILE_MAX_SIZE` and `LOG_FILE_MAX_FILES`, shared by the
+  main logger and the migration logger. They must agree, because the first
+  caller's limits win. `./logs`, the default path, means "not set": the files
+  go to the instance's `logs/`. The module must not import `lib/env` or
+  `lib/logger`.
 - Each file (`combined`, `error`) has one serial write queue, so lines keep
   their order and a burst cannot start several rotations. Before rotating,
   the queue checks the file's real size and appends instead if the line fits.
 - The queue is asynchronous, so the last step before `process.exit`
   (`lib/process-lifecycle.ts`) is `flushFileTransportsSync()`, which writes
   every queued line synchronously. A new way out goes through that module, or
-  its last lines are lost (#943). The flush does not rotate.
+  its last lines are lost (#943). The key-mismatch exits in
+  `lib/startup/dbkey.ts` and `lib/startup/pepper-vault.ts` do not go through
+  it, so they call `flushFileTransportsSync()` themselves right before
+  `process.exit(1)`.
+  The flush does not rotate.
+- The migration logger (`migrations/lib/logger.ts`: key provisioning, the
+  encryption conversion, the migrations) runs before `lib/env` may load, so it
+  is a separate logger, but it writes through the same transport with
+  `appendSync()`. That puts the line on disk before it returns, past the
+  queue, and answers false when it could not; the logger then prints the line
+  to the console, whatever `LOG_OUTPUT` says. It does not rotate; the next
+  queued line does (#1073).
 - The background-job child builds no file transport: its only transport is
-  the parent channel, and the parent writes its records.
+  the parent channel, and the parent writes its records. The migration logger
+  prints to the console there.
 
 ## Adding New Transports
 
