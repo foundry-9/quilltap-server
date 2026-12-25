@@ -46,7 +46,7 @@ import {
   importPluginConfigs,
   importInstanceSettings,
 } from './import-configuration';
-import { reconcileRelationships, remapChatInform } from './reconcile';
+import { reconcileCourierDeliveries, reconcileRelationships, remapChatInform } from './reconcile';
 import { remapImportedMessageId } from './message-id-remap';
 import type { ChatSceneClose, SceneScope } from '@/lib/schemas/history.types';
 import { applyImportSelection } from './selection';
@@ -694,6 +694,8 @@ async function executeImportStrict(
     //    a seat that is not here would sit pending forever, and a record
     //    pointer into empty space is a transcript lie. `remapChatInform` owns
     //    that judgement; here we only gather the sets it checks against.
+    /** Source inform id → the id it was created under here. */
+    const informIds = new Map<string, string>();
     if (data.chatInforms && data.chatInforms.length > 0) {
       const globalRepos = getRepositories();
       /** Per destination chat: the seats and the message ids it actually has. */
@@ -754,7 +756,8 @@ async function executeImportStrict(
         }
 
         try {
-          await globalRepos.chatInforms.create(result.data);
+          const created = await globalRepos.chatInforms.create(result.data);
+          informIds.set(inform.id, created.id);
           informsImported++;
         } catch (error) {
           informsDropped++;
@@ -774,6 +777,11 @@ async function executeImportStrict(
         dropped: informsDropped,
       });
     }
+
+    // A waiting Courier message names the informs its bundle carried, by their
+    // source ids. Run even with no informs in the bundle, so that an id naming
+    // nothing here is dropped.
+    await reconcileCourierDeliveries(data.chats ?? [], idMaps, informIds, repos, warnings);
 
     // 7b-iii. Scene closes (`chat_scene_closes`). After the chat and its
     //    messages: a close points at the message it closed through and each

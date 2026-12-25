@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Submitting the reply to a waiting Courier turn in an imported chat now marks its one-time inform as used, so the character is not given the same passage again
 - The Character Optimizer now reports a pass as failed when the model's answer is valid JSON but not a list of suggestions, or when none of its suggestions has a usable significance, instead of saying there is nothing to suggest. A significance sent as a quoted number is now read.
 - Gemini is now told the type, properties and allowed values of a tool parameter that is optional, takes one of several shapes, or is wrapped in `allOf`; these used to arrive with a description and no type. Values Gemini refuses (non-string enums, unknown formats, arrays that do not say what they hold) are left out or rewritten so that one parameter cannot fail the whole turn.
 - The Almanack and `GET /api/v1/models` no longer keep listing models a provider has stopped offering: a newly fetched list removes the saved models it does not name, for the same provider, model type and base URL. An empty list removes nothing. When Google or Z.AI cannot be reached or refuses the key, Fetch Models now finds 0 models instead of showing a built-in list, so an outage does not remove saved models.

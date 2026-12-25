@@ -140,6 +140,73 @@ export function remapChatInform(
   };
 }
 
+type CourierDelivery = NonNullable<MessageEvent['pendingExternalDelivery']>;
+
+/**
+ * Point a waiting Courier turn's delivery at the informs this import created.
+ * An id with no entry in `informIds` (its inform was dropped, failed or was
+ * not in the bundle) is left out; the letters owed are untouched. Returns
+ * null when there is nothing to rewrite.
+ */
+export function remapDeliveryInforms(
+  delivery: MessageEvent['pendingExternalDelivery'],
+  informIds: ReadonlyMap<string, string>
+): CourierDelivery | null {
+  // Bundle rows are not parsed before this, so the list may not be one.
+  if (!delivery || !Array.isArray(delivery.informRowIds) || delivery.informRowIds.length === 0) return null;
+  return {
+    ...delivery,
+    informRowIds: delivery.informRowIds.flatMap((id) => informIds.get(id) ?? []),
+  };
+}
+
+/**
+ * Rewrite `pendingExternalDelivery.informRowIds` on the waiting Courier
+ * messages of the chats this import wrote. Every imported inform gets a new
+ * id, whether or not its chat kept its own, and the messages are written
+ * before the informs. Unless the message follows, resolving the turn in the
+ * copy spends nothing and the character is given the inform again (#1023).
+ */
+export async function reconcileCourierDeliveries(
+  chats: readonly { id: string; messages?: readonly unknown[] }[],
+  idMaps: IdMappingState,
+  informIds: ReadonlyMap<string, string>,
+  repos: RepositoryContainer,
+  warnings: string[]
+): Promise<void> {
+  let rewritten = 0;
+  let droppedIds = 0;
+  for (const chat of chats) {
+    if (!idMaps.writtenChats.has(chat.id)) continue;
+    const chatId = idMaps.chats.get(chat.id) ?? chat.id;
+    for (const event of chat.messages ?? []) {
+      const message = event as MessageEvent | null;
+      const delivery = message?.pendingExternalDelivery;
+      const remapped = remapDeliveryInforms(delivery, informIds);
+      if (!message || !delivery || !remapped) continue;
+      const messageId = remapImportedMessageId(idMaps, chat.id, message.id);
+      if (!messageId) continue; // The message did not land.
+      try {
+        const updated = await repos.chats.updateMessage(chatId, messageId, { pendingExternalDelivery: remapped });
+        if (!updated) {
+          moduleLogger.warn('Imported Courier message was not there to take its new inform ids', { chatId, messageId });
+          continue;
+        }
+        rewritten++;
+        droppedIds += delivery.informRowIds.length - remapped.informRowIds.length;
+      } catch (error) {
+        warnings.push(`Failed to reconnect a waiting Courier turn to its informs: ${publicErrorMessage(error)}`);
+        moduleLogger.warn('Failed to rewrite the informs of an imported Courier message', {
+          chatId,
+          messageId,
+          error: getErrorMessage(error),
+        });
+      }
+    }
+  }
+  moduleLogger.debug('Reconciled the informs of imported Courier messages', { rewritten, droppedIds });
+}
+
 /**
  * Tear down the scaffold vault `characters.create()` provisioned, now that the
  * character points at the vault its bundle carried.

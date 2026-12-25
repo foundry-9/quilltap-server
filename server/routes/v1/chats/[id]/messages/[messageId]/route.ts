@@ -110,8 +110,9 @@ async function handleOverrideDangerFlag(
  * The informs are tied to the reply, so a swipe of it re-applies them. A
  * failure costs a repeat on the next turn, never the saved reply.
  *
- * Only this chat's own informs are spent: an imported copy of a parked turn
- * still names the original chat's rows, which are not the copy's to use up.
+ * Only this chat's own informs are spent: a parked turn imported before the
+ * import remapped these ids (#1023) still names the original chat's rows,
+ * which are not the copy's to use up.
  */
 async function spendCourierDelivery(
   repos: RequestContext['repos'],
