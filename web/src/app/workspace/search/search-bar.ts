@@ -3,6 +3,8 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -137,6 +139,7 @@ const NO_GROUPS: SearchGroup[] = [];
     <qt-search-dialog
       [open]="dialogOpen()"
       (closed)="closeDialog()"
+      (resultOpened)="onDialogResultOpened()"
       [initialQuery]="dialogInitialQuery()"
       [initialTypes]="dialogInitialTypes()"
       [conversation]="conversation()"
@@ -145,6 +148,7 @@ const NO_GROUPS: SearchGroup[] = [];
   `,
 })
 export class SearchBar {
+  private readonly injector = inject(Injector);
   private readonly container = viewChild<ElementRef<HTMLElement>>('container');
   private readonly input = viewChild<ElementRef<HTMLInputElement>>('input');
   private readonly list = viewChild<ElementRef<HTMLElement>>('list');
@@ -305,8 +309,24 @@ export class SearchBar {
   }
 
   protected onResultClicked(): void {
-    this.showDropdown.set(false);
+    this.leaveBox();
     this.clearQuery();
+  }
+
+  // The dialog hands the focus back to the box when the box opened it (Enter on
+  // a "Show all" row), so the box is left once the dialog has gone.
+  protected onDialogResultOpened(): void {
+    afterNextRender(() => this.leaveBox(), { injector: this.injector });
+  }
+
+  /**
+   * A result was opened, so the box is done with the keyboard. Enter opens a row
+   * without moving the focus, and a chat's composer takes the caret only when no
+   * field holds it (#1027).
+   */
+  private leaveBox(): void {
+    this.input()?.nativeElement.blur();
+    this.showDropdown.set(false);
   }
 
   // A match in the open chat: scroll to it, and keep the query (and so the

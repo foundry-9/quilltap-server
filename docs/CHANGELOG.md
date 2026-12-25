@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Opening a chat no longer moves the keyboard to its composer, or scrolls the composer into view, while you are typing in another field or dialog. The search box gives up the keyboard when you open a result, so a chat opened from search with Enter still puts the caret in its composer.
 - `quilltap lock status` shows the address a server listens on as well as its port, and `lock status`, `lock clean` and `lock override` give it as `host` under `--json`
 - Replies pasted in through the Courier, and the user's messages before them, are now added to conversation search. Cancelling a Courier turn also updates the search index.
 - A failed read of the saved plugin settings is no longer treated as "nothing saved": plugin tools are left out of that turn, MCP connections stay open, and a plugin tool call says the settings could not be read

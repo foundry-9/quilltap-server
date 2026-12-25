@@ -146,7 +146,7 @@ const NO_GROUPS: SearchGroup[] = [];
             [groups]="groups()"
             [query]="query()"
             [isLoading]="isLoading()"
-            (resultClicked)="closed.emit()"
+            (resultClicked)="resultOpened.emit(); closed.emit()"
             [listboxId]="listboxId"
             [activeOptionId]="navigation.activeId()"
             [showAllOffered]="!singleType()"
@@ -195,6 +195,8 @@ export class SearchDialog {
 
   /** The dialog asks to close: the shell's Escape or backdrop, or a result was opened. */
   readonly closed = output<void>();
+  /** A result was opened, sent just before `closed`. */
+  readonly resultOpened = output<void>();
   /** An in-chat match was picked: the query, sent just before `closed`. */
   readonly conversationRevealed = output<string>();
 

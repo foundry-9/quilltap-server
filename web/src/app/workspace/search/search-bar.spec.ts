@@ -262,6 +262,49 @@ describe('qt-search-bar', () => {
     expect(input().value).toBe('');
   });
 
+  it('gives up the keyboard when Enter opens a result, so a chat can take the caret (#1027)', async () => {
+    await start({ [INLINE('lamp')]: LAMP });
+    input().focus();
+    await type('lamp');
+    expect(document.activeElement).toBe(input());
+    withoutLeaving(() => pressKey('Enter', input()));
+    await advance(0);
+    expect(document.activeElement).toBe(document.body);
+    expect(listbox()).toBeNull();
+  });
+
+  describe('the dialog the box opened with Enter on a "Show all" row (#1027)', () => {
+    const openFromBox = async () => {
+      await start({
+        [INLINE('lamp')]: LAMP,
+        'GET /api/v1/ui/search?q=lamp&types=chats&perType=20&offset=0': LAMP,
+      });
+      input().focus();
+      await type('lamp');
+      pressKey('End', input());
+      pressKey('Enter', input());
+      await advance(100);
+      expect(dialog()?.contains(document.activeElement)).toBe(true);
+    };
+
+    it('leaves the box without the keyboard when a result is opened there', async () => {
+      await openFromBox();
+      withoutLeaving(() => pressKey('Enter', dialogInput()));
+      await advance(0);
+      expect(dialog()).toBeNull();
+      expect(document.activeElement).toBe(document.body);
+      expect(listbox()).toBeNull();
+    });
+
+    it('gives the box the keyboard back when it is only closed', async () => {
+      await openFromBox();
+      pressKey('Escape', dialogInput());
+      await advance(0);
+      expect(dialog()).toBeNull();
+      expect(document.activeElement).toBe(input());
+    });
+  });
+
   it('searches at once on Enter before the pause is over, and again for the term on screen', async () => {
     await start({ [INLINE('lamp')]: NOTHING });
     await type('lamp', 0);
