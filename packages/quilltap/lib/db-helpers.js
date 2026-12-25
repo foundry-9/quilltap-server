@@ -15,11 +15,11 @@ const CTRL_C = String.fromCharCode(3);
 const CTRL_D = String.fromCharCode(4);
 const DEL = String.fromCharCode(0x7F);
 
-// Docker, as the CLI sees it: DOCKER_CONTAINER or /.dockerenv, as the
-// server's lock-environment check does. Deliberately without the server's
-// "/app exists" heuristic (isDockerEnvironment in lib/paths.ts), which misfires
-// on hosts that happen to have /app. Inside the image the instance is always
-// the bind mount at /app/quilltap, and the `quilltap` user has no home folder.
+// Docker, as the CLI sees it: DOCKER_CONTAINER or /.dockerenv, the same test as
+// the server's (isDockerEnvironment in lib/paths.ts) and its lock-environment
+// check. An /app folder is not a marker: ordinary hosts have one too. Inside
+// the image the instance is always the bind mount at /app/quilltap, and the
+// `quilltap` user has no home folder.
 function isDockerContainer() {
   if (process.env.DOCKER_CONTAINER === 'true') return true;
   try {

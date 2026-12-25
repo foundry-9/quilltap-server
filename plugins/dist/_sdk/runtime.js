@@ -1690,16 +1690,10 @@ function isDockerEnvironment() {
     return true;
   }
   try {
-    if ((0, import_node_fs.existsSync)("/.dockerenv")) {
-      return true;
-    }
-    const appStat = (0, import_node_fs.statSync)("/app");
-    if (appStat.isDirectory()) {
-      return true;
-    }
+    return (0, import_node_fs.existsSync)("/.dockerenv");
   } catch {
+    return false;
   }
-  return false;
 }
 function isVMEnvironment() {
   return isDockerEnvironment() || !!process.env.QUILLTAP_HOST_IP;

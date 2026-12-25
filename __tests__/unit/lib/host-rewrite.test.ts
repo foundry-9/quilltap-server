@@ -16,16 +16,22 @@ jest.mock('@/lib/logger', () => ({
   },
 }));
 
-// isDockerEnvironment() probes /.dockerenv and /app; stub both away so the
-// "bare metal" cases are decided by env vars alone and not by the host running
-// the suite.
-jest.mock('fs', () => ({
-  ...jest.requireActual('fs'),
-  existsSync: jest.fn(() => false),
-  statSync: jest.fn(() => {
-    throw new Error('ENOENT');
-  }),
-}));
+// A host that is not a container but has an /app folder (#944): no /.dockerenv,
+// and /app is a directory. The "bare metal" cases are then decided by env vars
+// alone, not by the host running the suite. The SDK's copy imports `node:fs`.
+function mockHostFs() {
+  const actual = jest.requireActual('fs');
+  return {
+    ...actual,
+    existsSync: jest.fn((p: string) => p === '/app'),
+    statSync: jest.fn((p: string) => {
+      if (p === '/app') return { isDirectory: () => true };
+      throw new Error('ENOENT');
+    }),
+  };
+}
+jest.mock('fs', () => mockHostFs());
+jest.mock('node:fs', () => mockHostFs());
 
 describe('lib/host-rewrite', () => {
   const originalEnv = process.env;
@@ -125,6 +131,23 @@ describe('lib/host-rewrite', () => {
       process.env.QUILLTAP_HOST_IP = '192.168.5.2';
       const { isVMEnvironment } = await import('@/lib/host-rewrite');
       expect(isVMEnvironment()).toBe(true);
+    });
+  });
+
+  // The plugin SDK's runtime holds its own copy of the rewrite, for plugins.
+  describe('the plugin SDK copy', () => {
+    const load = () => import('@/packages/plugin-sdk/src/runtime/host-rewrite');
+
+    it('leaves localhost alone on a host with an /app folder (#944)', async () => {
+      const { isVMEnvironment, rewriteLocalhostUrl } = await load();
+      expect(isVMEnvironment()).toBe(false);
+      expect(rewriteLocalhostUrl('http://localhost:11434')).toBe('http://localhost:11434');
+    });
+
+    it('rewrites localhost in Docker', async () => {
+      process.env.DOCKER_CONTAINER = 'true';
+      const { rewriteLocalhostUrl } = await load();
+      expect(rewriteLocalhostUrl('http://localhost:11434')).toBe('http://host.docker.internal:11434/');
     });
   });
 });
