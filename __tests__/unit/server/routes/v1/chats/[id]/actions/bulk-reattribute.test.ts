@@ -22,8 +22,13 @@ jest.mock('@/lib/memory/retire', () => ({
   retireMemories: jest.fn(async (ids: string[]) => ({ retired: ids.length })),
 }));
 
+jest.mock('@/lib/chat/context-summary', () => ({
+  invalidateContextSummaryIfMessageCovered: jest.fn(async () => true),
+}));
+
 import { handleBulkReattribute } from '@/server/routes/v1/chats/[id]/actions/bulk';
 import { retireMemories } from '@/lib/memory/retire';
+import { invalidateContextSummaryIfMessageCovered } from '@/lib/chat/context-summary';
 
 const CHAT_ID = '11111111-1111-4111-8111-111111111111';
 const SOURCE = '22222222-2222-4222-8222-222222222222';
@@ -104,6 +109,39 @@ describe('handleBulkReattribute', () => {
     expect(chats.updateMessage).toHaveBeenCalledTimes(3);
     expect(body.messagesUpdated).toBe(2);
     expect(chats.clearMessages).not.toHaveBeenCalled();
+  });
+
+  describe('the running summary (#918)', () => {
+    const invalidate = invalidateContextSummaryIfMessageCovered as jest.Mock;
+    const run = (ctx: never) => handleBulkReattribute(
+      makeReq({ sourceParticipantId: SOURCE, targetParticipantId: TARGET, roleFilter: 'both' }),
+      CHAT_ID,
+      makeChat(),
+      ctx
+    );
+
+    it('is checked once for every line that moved, after the rows are written', async () => {
+      const { ctx, chats } = makeCtx(
+        [msg('m1', SOURCE), msg('m2', TARGET), msg('m3', SOURCE), msg('m4', SOURCE)],
+        ['m4']
+      );
+
+      await run(ctx);
+
+      expect(invalidate).toHaveBeenCalledTimes(1);
+      expect(invalidate).toHaveBeenCalledWith(CHAT_ID, ['m1', 'm3']);
+      expect(invalidate.mock.invocationCallOrder[0]).toBeGreaterThan(
+        Math.max(...chats.updateMessage.mock.invocationCallOrder)
+      );
+    });
+
+    it('is left alone when no line matched', async () => {
+      const { ctx } = makeCtx([msg('m2', TARGET)]);
+
+      await run(ctx);
+
+      expect(invalidate).not.toHaveBeenCalled();
+    });
   });
 
   describe('from "Unassigned (You)"', () => {

@@ -90,6 +90,7 @@ jest.mock('@/lib/chat/context-summary', () => ({
 import { PUT, DELETE, POST } from '@/server/routes/v1/messages/[id]/route'
 import { regenerateMessageAsSwipe } from '@/lib/services/chat-message/regenerate-swipe.service'
 import { getActionParam } from '@/lib/api/middleware'
+import { invalidateContextSummaryIfMessageCovered } from '@/lib/chat/context-summary'
 
 const MESSAGE_ID = 'msg-1'
 const CHAT_ID = 'chat-1'
@@ -305,6 +306,49 @@ describe('POST /api/v1/messages/[id]?action=swipe&stream=1', () => {
 
     expect(res.status).toBe(201)
     expect(res.body.message).toEqual({ id: 'swipe-1' })
+  })
+})
+
+/** #918: a summary that covers the line goes on crediting the old speaker. */
+describe('POST /api/v1/messages/[id]?action=reattribute', () => {
+  const TARGET = '33333333-3333-4333-8333-333333333333'
+  const invalidate = invalidateContextSummaryIfMessageCovered as jest.Mock
+
+  function prime(participants: Array<{ id: string }>, chats: Record<string, any> = {}) {
+    ;(getActionParam as jest.Mock).mockReturnValue('reattribute')
+    const repos = buildRepos({
+      chats: { findById: jest.fn().mockResolvedValue({ id: CHAT_ID, participants }), ...chats },
+      memories: { findBySourceMessageId: jest.fn().mockResolvedValue([]) },
+    })
+    mockCtx = { user: { id: OWNER_ID }, repos }
+    return repos
+  }
+  const reattribute = (): Promise<any> => POST(
+    { json: async () => ({ newParticipantId: TARGET }), url: 'http://localhost/api/test' } as never,
+    params,
+  ) as Promise<any>
+
+  it('checks the running summary for the moved line, after the row is written', async () => {
+    const repos = prime([{ id: 'p1' }, { id: TARGET }])
+
+    const res = await reattribute()
+
+    expect(res.status).toBe(200)
+    expect(repos.chats.updateMessage).toHaveBeenCalledWith(CHAT_ID, MESSAGE_ID, { participantId: TARGET })
+    expect(invalidate).toHaveBeenCalledTimes(1)
+    expect(invalidate).toHaveBeenCalledWith(CHAT_ID, [MESSAGE_ID])
+    expect(invalidate.mock.invocationCallOrder[0])
+      .toBeGreaterThan(repos.chats.updateMessage.mock.invocationCallOrder[0])
+  })
+
+  it('leaves the summary alone when nothing moved', async () => {
+    prime([{ id: 'p1' }])
+    expect((await reattribute()).status).toBe(400)
+
+    prime([{ id: 'p1' }, { id: TARGET }], { updateMessage: jest.fn().mockResolvedValue(null) })
+    expect((await reattribute()).status).toBe(404)
+
+    expect(invalidate).not.toHaveBeenCalled()
   })
 })
 

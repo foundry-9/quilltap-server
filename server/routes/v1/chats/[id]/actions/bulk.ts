@@ -7,6 +7,7 @@
 import { logger } from '@/lib/logger';
 import { badRequest, type ApiResponse } from '@/lib/api/responses';
 import { isOperatorsOwnLine } from '@/lib/chat/chat-activity';
+import { invalidateContextSummaryIfMessageCovered } from '@/lib/chat/context-summary';
 import { retireMemories } from '@/lib/memory/retire';
 import { bulkReattributeSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -108,13 +109,13 @@ export async function handleBulkReattribute(
   // addMessage's per-message bookkeeping over the history and lost every row
   // after a failed insert. A row that fails to update is logged and left as
   // it was; every other row stays in place.
-  let messagesUpdated = 0;
+  const movedIds: string[] = [];
   for (const msg of affectedMessages) {
     const updated = await repos.chats.updateMessage(chatId, msg.id, {
       participantId: targetParticipantId,
     });
     if (updated) {
-      messagesUpdated++;
+      movedIds.push(msg.id);
     } else {
       logger.warn('[Chats v1] Bulk re-attribute could not update a message', {
         chatId,
@@ -125,6 +126,17 @@ export async function handleBulkReattribute(
 
   // Update chat's updatedAt timestamp
   await repos.chats.update(chatId, {});
+
+  // A summary that covers a moved line credits it to the old speaker. One call
+  // for the lot, after every row is written.
+  const summaryCleared = await invalidateContextSummaryIfMessageCovered(chatId, movedIds);
+  logger.debug('[Chats v1] Bulk re-attribute checked against the running summary', {
+    chatId,
+    moved: movedIds.length,
+    summaryCleared,
+  });
+
+  const messagesUpdated = movedIds.length;
 
   logger.info('[Chats v1] Bulk character replace completed', {
     chatId,

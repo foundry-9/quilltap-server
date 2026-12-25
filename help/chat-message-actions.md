@@ -150,6 +150,8 @@ Re-attributing changes which character a message belongs to. Use it when the wro
 
 The avatar and name change, and later replies treat the message as that character's. The window warns that memories associated with the message will be deleted. Keystones, episodes and the memories of a closed scene are kept. The icon appears only when the chat has another participant to choose.
 
+If the chat's running summary (the short account of earlier messages that long chats rely on) already covered the message, the summary is discarded, because it credits the old speaker. Quilltap writes a new one as the chat goes on.
+
 To move many messages at once, use **Bulk Replace** (see below).
 
 ## Save an image to a photo album
@@ -189,6 +191,8 @@ To change a term in every chat, and in memories, characters and documents too, u
 4. Confirm.
 
 Memories linked to the changed messages are deleted, except keystones, episodes and the memories of a closed scene. A message tells you how many were deleted.
+
+If the chat's running summary (the short account of earlier messages that long chats rely on) already covered any of the changed messages, the summary is discarded, because it credits the old speaker. Quilltap writes a new one as the chat goes on.
 
 ### Export
 

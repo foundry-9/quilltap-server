@@ -535,6 +535,14 @@ async function handleReattributeAction(
   // Update chat's updatedAt timestamp
   await repos.chats.update(result.chat.id, {});
 
+  // A summary that covers this line credits it to the old speaker.
+  const summaryCleared = await invalidateContextSummaryIfMessageCovered(result.chat.id, [messageId]);
+  logger.debug('[Messages API v1] Re-attribution checked against the running summary', {
+    messageId,
+    chatId: result.chat.id,
+    summaryCleared,
+  });
+
   logger.info('[Messages API v1] Message re-attributed successfully', {
     messageId,
     chatId: result.chat.id,

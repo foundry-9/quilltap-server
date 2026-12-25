@@ -6,6 +6,8 @@
 
 #### Fixes
 
+- Moving a message to another speaker, one at a time or with Bulk Replace, no longer leaves the chat's running summary crediting the old speaker. If the summary already covered the message, it is discarded and written again as the chat goes on.
+- In a chat with whispers that was summarized before 5.0, the next summary update no longer skips public lines that came right after the part already summarized.
 - Summon From Lore: the example chat is now added to your chats when you import the character, and is included in the `.qtap` file. It was generated and counted on the review page, then left out. If the model writes nothing usable for it, that step is now marked as failed.
 - Backups made by a server that was not started through npm (Docker, for example) now record the version that made them. They recorded version 2.0.0.
 - Backups and `.qtap` chat exports now include a chat's records of what its background tasks used in tokens and cost, so the detailed cost breakdown of a restored or imported chat is no longer empty. These records are not counted as messages.
