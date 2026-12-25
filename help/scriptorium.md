@@ -58,6 +58,8 @@ A character can attach a short note (up to 2,000 characters) to a message, ident
 
 A note carries the name its writer was using at the time. If the character was wearing a [disguise](disguises.md), that is the disguise's name. The writer can still replace the note after putting on, changing or taking off a disguise, and the note keeps the name it was first written under. If two characters wear the same disguise in turn, the second cannot replace a note the first left under its name.
 
+A note records only its writer's name. If two characters in a chat have exactly the same name, only one of them can have a note under that name on a given message, and the other's attempt is refused. If both were already in the chat when the note was written, Quilltap cannot tell which of them wrote it, and neither can replace it. A character who wrote the note before the other one joined can still replace it. To avoid this, give the characters different names before either of them leaves a note. Renaming one later does not protect its earlier notes: they keep the old name, and a character who still uses that name can then replace them.
+
 ### search
 
 `search` looks across several kinds of material at once and returns one ranked list:

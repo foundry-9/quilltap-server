@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Two characters with the same name in one chat no longer overwrite each other's annotation on a message while both keep that name; the second write is refused.
 - A settings change, a profile change or an import in one window now refreshes the settings and the profile lists in every other open window, so a later save there no longer puts back old values.
 - A character's Rename / Replace no longer holds up the server while it scans one very large chat. The scan now pauses every 50 messages, as Search & Replace does.
 - When a Search & Replace or a character rename fails partway through a chat, the searchable transcript is now brought up to date for the messages already changed, and the error says how many there were. Search & Replace also counts them in its results.
