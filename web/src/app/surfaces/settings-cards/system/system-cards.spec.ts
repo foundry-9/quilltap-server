@@ -223,6 +223,17 @@ describe('the scheduled rooms', () => {
     expect(element.textContent).toContain('The run has spoken its allotted number of turns.');
     expect(element.textContent).not.toContain('turn_error');
   });
+
+  it('name each run state in words on the badge (#971)', async () => {
+    const words = { idle: 'Idle', running: 'Running', paused: 'Paused', stopped: 'Stopped', budgetExhausted: 'Out of budget', error: 'Error' };
+    const { element, until } = await mounted(AutonomousRoomSchedulesCard, {
+      'GET /api/v1/system/autonomous-rooms': { rooms: Object.keys(words).map((state) => room(state, 'A Quiet Room', state)) },
+    });
+    await until(() => expect(element.querySelectorAll('.border.rounded')).toHaveLength(6));
+    const badges = [...element.querySelectorAll('.border.rounded')].map((row) => row.querySelector('.qt-badge')?.textContent?.trim());
+    expect(badges).toEqual(Object.values(words));
+    expect(element.textContent).not.toContain('budgetExhausted');
+  });
 });
 
 it('a room’s Edit opens the enclave editor, which leaves when it is closed', async () => {

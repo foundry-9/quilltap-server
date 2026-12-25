@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- The Scheduled Autonomous Rooms card in Settings showed a room's internal state name on its badge, such as `budgetExhausted`. It now shows the same words as the room's own panel: Idle, Running, Paused, Stopped, Out of budget or Error.
 - Clearing certain number fields in Settings and clicking elsewhere no longer saves 0. The Log retention, the number of recent entries shown from histories, and the per-turn importance floor for memories now return to their stored value when left blank. Typing 0 still saves 0.
 - A restored chat tab, or its terminal tab, could keep showing the chat's old title until you opened it, for example after Quilltap had renamed the chat automatically. Chat and terminal tabs now show the chat's current title as soon as the workspace loads, and they follow later renames without being opened.
 - Following a link to a project, group or document store now opens it even when you followed the same link before. Previously, if you had since gone back to the list or opened a different project, group or store from it, the tab stayed where it was.
