@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- An API key added, changed, imported or deleted in one window now updates the key list and the connection, image and embedding profile lists in every other open window, without a reload.
 - End-to-end audits: removed the known-finding row for the Character Optimizer's proposal caption, which has passed the contrast check since #1042.
 - A character added to a chat without its history no longer gets the summary of earlier events in its vault or in later chats' recaps, and `read_conversation`, `search` and researched custom tools show it the chat only from when it joined. Interchange numbers in `read_conversation` now match the ones `search` reports
 - Two characters with the same name in one chat no longer overwrite each other's annotation on a message while both keep that name; the second write is refused.

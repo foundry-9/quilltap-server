@@ -3,7 +3,8 @@
  * deleted or made the default, and its text-replacement rules follow theirs.
  * Every such write ends in the repository, an import's included, so that is
  * where the hints are published. The usage counters, raised on every model
- * call, publish nothing. Against a real in-memory SQLite database.
+ * call, publish nothing. #1098: the API key list follows its writes too,
+ * except a key's last-used stamp. Against a real in-memory SQLite database.
  */
 
 import path from 'path';
@@ -21,6 +22,10 @@ const mockSchemas = new Map<string, z.ZodType>();
 jest.mock('@/lib/database/manager', () => {
   const { generateDDL, classifySchemaColumns } = jest.requireActual('@/lib/database/schema-translator');
   const { SQLiteCollection } = jest.requireActual('@/lib/database/backends/sqlite/backend');
+  const mockCollection = (name: string) => {
+    const { jsonColumns, arrayColumns, booleanColumns } = classifySchemaColumns(name, mockSchemas.get(name));
+    return new SQLiteCollection(mockDb, name, jsonColumns, arrayColumns, booleanColumns, [], []);
+  };
   return {
     ensureCollection: jest.fn(async (name: string, schema: z.ZodType) => {
       mockSchemas.set(name, schema);
@@ -29,11 +34,9 @@ jest.mock('@/lib/database/manager', () => {
     registerBlobColumns: jest.fn(),
     rawQuery: jest.fn(async (sql: string, params: unknown[] = []) => mockDb.prepare(sql).all(...params)),
     getDatabaseAsync: jest.fn(async () => ({
-      getCollection: (name: string) => {
-        const { jsonColumns, arrayColumns, booleanColumns } = classifySchemaColumns(name, mockSchemas.get(name));
-        return new SQLiteCollection(mockDb, name, jsonColumns, arrayColumns, booleanColumns, [], []);
-      },
+      getCollection: mockCollection,
     })),
+    getCollection: jest.fn(async (name: string) => mockCollection(name)),
   };
 });
 
@@ -97,6 +100,41 @@ describe('profile realtime hints (#1064)', () => {
     );
 
     expect(hints).toEqual([]);
+  });
+});
+
+describe('API key realtime hints (#1098)', () => {
+  const key = { provider: 'OPENAI', label: 'Spare key', key_value: 'test-value', isActive: true };
+
+  it('publishes once for every write that changed the keys, and not for a missing key', async () => {
+    const repo = new ConnectionProfilesRepository();
+    let id = '';
+
+    expect(await hintsOf(async () => { id = (await repo.createApiKey(key)).id; })).toEqual([['apiKeys']]);
+    expect(await hintsOf(() => repo.updateApiKey(id, { label: 'Parlour key' }))).toEqual([['apiKeys']]);
+    expect(await hintsOf(() => repo.updateApiKey(id, { isActive: false }))).toEqual([['apiKeys']]);
+    expect(await repo.findApiKeyById(id)).toMatchObject({ label: 'Parlour key', isActive: false });
+    expect(await hintsOf(() => repo.updateApiKey(MISSING, { label: 'Nobody' }))).toEqual([]);
+    expect(await hintsOf(() => repo.deleteApiKey(MISSING))).toEqual([]);
+    expect(await hintsOf(() => repo.deleteApiKey(id))).toEqual([['apiKeys']]);
+    expect(await hintsOf(() => repo.deleteApiKey(id))).toEqual([]);
+  });
+
+  it('publishes nothing for a write that failed', async () => {
+    const repo = new ConnectionProfilesRepository();
+    const { id } = await repo.createApiKey(key);
+
+    expect(await hintsOf(() => repo.createApiKey({ ...key, label: 7 } as never).catch(() => null))).toEqual([]);
+    expect(await hintsOf(() => repo.updateApiKey(id, { label: 7 } as never).catch(() => null))).toEqual([]);
+  });
+
+  it('stamps a use without publishing', async () => {
+    const repo = new ConnectionProfilesRepository();
+    const { id } = await repo.createApiKey(key);
+
+    expect(await hintsOf(() => repo.recordApiKeyUsage(id))).toEqual([]);
+    expect((await repo.findApiKeyById(id))?.lastUsed).toEqual(expect.any(String));
+    expect(await repo.recordApiKeyUsage(MISSING)).toBeNull();
   });
 });
 

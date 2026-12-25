@@ -25,6 +25,7 @@ import {
   type UsageTally,
 } from '@/lib/llm/profile-usage';
 import type { UsageCategory } from '@/lib/schemas/llm-log.types';
+import { publishRealtime } from '@/lib/realtime/bus';
 
 /**
  * Drop the sampling keys from a parameters blob bound for a provider that
@@ -227,6 +228,16 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
   // ============================================================================
 
   /**
+   * Tell every open window that the API key list changed (#1098). The keys
+   * bypass the profile base's writes, which announce themselves, so each key
+   * write calls this once it has gone through. A no-op in the job child.
+   */
+  private announceApiKeys(change: 'created' | 'updated' | 'deleted', keyId: string): void {
+    logger.debug('Announcing an API key change', { change, keyId });
+    publishRealtime('apiKeys');
+  }
+
+  /**
    * Get the API keys collection
    */
   private async getApiKeysCollection() {
@@ -336,6 +347,7 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
           label: data.label,
           provider: data.provider,
         });
+        this.announceApiKeys('created', id);
 
         return validated;
       },
@@ -345,41 +357,54 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
   }
 
   /**
+   * Write a patch to a key's row, without announcing it. `matched` is false
+   * when the row went away between the read and the write.
+   */
+  private async patchApiKey(
+    id: string,
+    data: Partial<ApiKey>
+  ): Promise<{ key: ApiKey; matched: boolean } | null> {
+    const existing = await this.findApiKeyById(id);
+    if (!existing) {
+      logger.warn('API key not found for update', { keyId: id });
+      return null;
+    }
+
+    const now = this.getCurrentTimestamp();
+    const updated: ApiKey = {
+      ...existing,
+      ...data,
+      id: existing.id, // Preserve ID
+      createdAt: existing.createdAt, // Preserve creation timestamp
+      updatedAt: now,
+    };
+
+    const validated = ApiKeySchema.parse(updated);
+
+    const collection = await this.getApiKeysCollection();
+    const result = await collection.updateOne(
+      { id },
+      { $set: validated } as UpdateSpec<ApiKey>
+    );
+
+    logger.info('API key updated successfully', {
+      keyId: id,
+      matchedCount: result.matchedCount,
+      modifiedCount: result.modifiedCount,
+    });
+
+    return { key: validated, matched: result.matchedCount > 0 };
+  }
+
+  /**
    * Update an API key
    */
   async updateApiKey(id: string, data: Partial<ApiKey>): Promise<ApiKey | null> {
     return this.safeQuery(
       async () => {
-        const existing = await this.findApiKeyById(id);
-        if (!existing) {
-          logger.warn('API key not found for update', { keyId: id });
-          return null;
-        }
-
-        const now = this.getCurrentTimestamp();
-        const updated: ApiKey = {
-          ...existing,
-          ...data,
-          id: existing.id, // Preserve ID
-          createdAt: existing.createdAt, // Preserve creation timestamp
-          updatedAt: now,
-        };
-
-        const validated = ApiKeySchema.parse(updated);
-
-        const collection = await this.getApiKeysCollection();
-        const result = await collection.updateOne(
-          { id },
-          { $set: validated } as UpdateSpec<ApiKey>
-        );
-
-        logger.info('API key updated successfully', {
-          keyId: id,
-          matchedCount: result.matchedCount,
-          modifiedCount: result.modifiedCount,
-        });
-
-        return validated;
+        const patched = await this.patchApiKey(id, data);
+        if (patched?.matched) this.announceApiKeys('updated', id);
+        return patched?.key ?? null;
       },
       'Error updating API key',
       { keyId: id }
@@ -404,6 +429,7 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
           keyId: id,
           deletedCount: result.deletedCount,
         });
+        this.announceApiKeys('deleted', id);
 
         return true;
       },
@@ -413,11 +439,13 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
   }
 
   /**
-   * Update API key last used timestamp
+   * Update API key last used timestamp. Like the profiles' usage counters, a
+   * use publishes no realtime hint: a caller on the model-call path would
+   * otherwise send one with every call.
    */
   async recordApiKeyUsage(id: string): Promise<ApiKey | null> {
     return this.safeQuery(
-      () => this.updateApiKey(id, { lastUsed: this.getCurrentTimestamp() }),
+      async () => (await this.patchApiKey(id, { lastUsed: this.getCurrentTimestamp() }))?.key ?? null,
       'Error recording API key usage',
       { keyId: id }
     );

@@ -190,10 +190,15 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
       ]
 
     case 'profiles':
+    case 'apiKeys':
       // A connection, image or embedding profile was written, or another made
       // the default. Each prefix also reaches what hangs under its list. The API
       // keys re-read too: a new profile may use a key this window has not seen,
       // which `findTroubledProfiles` would report as missing.
+      //
+      // An API key added, changed or deleted (#1098) reaches the same lists: a
+      // profile's row carries its key's label and whether it has one at all
+      // (`ProfileRow.apiKey`), and a key write does not write the profile.
       return [
         queryKeys.connectionProfiles.all,
         queryKeys.imageProfiles.all,

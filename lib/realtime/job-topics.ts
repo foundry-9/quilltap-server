@@ -194,6 +194,8 @@ const TOPIC_ID_FIELDS: Record<RealtimeTopic, readonly string[]> = {
   // Collection-wide: `DefaultableProfileRepository` itself publishes when the
   // parent applies the write.
   profiles: [],
+  // Published by `ConnectionProfilesRepository` itself, which no job writes a key through.
+  apiKeys: [],
 };
 
 /**

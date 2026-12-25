@@ -136,6 +136,13 @@ export const REALTIME_TOPICS = [
    * usage counters, which move with every model call, do not publish.
    */
   'profiles',
+  /**
+   * The API key list: a key added, changed or deleted, an import's and Delete
+   * All Data's writes included (`ConnectionProfilesRepository`). Collection-wide,
+   * and like every topic it never carries the key. A key's last-used stamp does
+   * not publish.
+   */
+  'apiKeys',
 ] as const;
 
 export type RealtimeTopic = (typeof REALTIME_TOPICS)[number];

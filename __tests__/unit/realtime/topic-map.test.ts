@@ -266,6 +266,14 @@ describe('settings and profiles (#1064)', () => {
     // A reconnect re-reads both lists too.
     expect(ALL_REALTIME_PREFIXES).toContainEqual(queryKeys.apiKeys.all);
   });
+
+  it('carries an API key write to the key list and to the profile lists, whose rows show the key (#1098)', () => {
+    expect(reaches('apiKeys', queryKeys.apiKeys.all)).toBe(true);
+    expect(reaches('apiKeys', queryKeys.connectionProfiles.all)).toBe(true);
+    expect(reaches('apiKeys', queryKeys.imageProfiles.all)).toBe(true);
+    expect(reaches('apiKeys', queryKeys.embeddingProfiles.all)).toBe(true);
+    expect(reaches('apiKeys', queryKeys.settings.chat)).toBe(false);
+  });
 });
 
 describe('ALL_REALTIME_PREFIXES', () => {

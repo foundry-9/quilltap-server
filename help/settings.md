@@ -117,9 +117,9 @@ To add a new capability later, open **Data & Maintenance** and use **Plugins** t
 
 Most settings save the moment you change them. There is usually no Save button. A brief message confirms the save for some cards.
 
-If Quilltap is open in more than one browser window or on more than one device, some changes you make in one also appear in the others within a second or so, without a reload. These are most of the choices on the settings cards, your text replacement rules, and your connection, image and embedding profiles.
+If Quilltap is open in more than one browser window or on more than one device, some changes you make in one also appear in the others within a second or so, without a reload. These are most of the choices on the settings cards, your text replacement rules, your API keys, and your connection, image and embedding profiles.
 
-Other things on the Settings page may not update in another window until you reload it there. Examples are API keys, tags, roleplay templates, prompts, plugins, the theme and the color mode.
+Other things on the Settings page may not update in another window until you reload it there. Examples are tags, roleplay templates, prompts, plugins, the theme and the color mode.
 
 If a change does not seem to apply, reload the page. For connection changes, send a new message or start a new chat.
 
