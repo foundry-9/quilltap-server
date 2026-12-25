@@ -245,7 +245,7 @@ export async function handleParticipantUpdate(
     // The finalChat re-read (further down) picks up the impersonation update.
   }
 
-  // If status was explicitly set, sync isActive and record the change event
+  // If status was explicitly set, sync isActive and have the Host announce the change
   if (participantData.status) {
     const participant = chat.participants.find(p => p.id === participantId);
     const oldStatus = participant?.status || (participant?.isActive ? 'active' : (participant?.removedAt ? 'removed' : 'absent'));
@@ -257,12 +257,11 @@ export async function handleParticipantUpdate(
       removedAt: newStatus === 'removed' ? new Date().toISOString() : null,
     });
 
-    // Record status change event so other characters are notified
+    // The Host's announcement is how the other characters hear of it
     if (oldStatus !== newStatus && participant?.characterId) {
       const character = await repos.characters.findById(participant.characterId);
       if (character) {
         const seatName = await resolveSeatNameInForce(chat, participantId, character.name);
-        await recordStatusChangeEvent(chatId, seatName, oldStatus, newStatus, repos);
         if (newStatus === 'removed') {
           await postHostRemoveAnnouncement({ chatId, characterName: seatName, participantId });
         } else if (
@@ -306,13 +305,12 @@ export async function handleParticipantUpdate(
     const newStatus = participantData.isActive ? 'active' : 'absent';
     await repos.chats.updateParticipant(chatId, participantId, { status: newStatus });
 
-    // Record status change event
+    // The Host's announcement is how the other characters hear of it
     if (oldIsActive !== participantData.isActive && participant?.characterId) {
       const oldStatus = oldIsActive ? 'active' : 'absent';
       const character = await repos.characters.findById(participant.characterId);
       if (character) {
         const seatName = await resolveSeatNameInForce(chat, participantId, character.name);
-        await recordStatusChangeEvent(chatId, seatName, oldStatus, newStatus, repos);
         await postHostStatusChangeAnnouncement({
           chatId,
           characterName: seatName,
@@ -618,39 +616,4 @@ export async function processChatUpdates(
   }
 
   return { chat: updatedChat };
-}
-
-/**
- * Record a status change as a system event in the chat's message history.
- * This allows other characters to be notified in their next prompt.
- */
-export async function recordStatusChangeEvent(
-  chatId: string,
-  characterName: string,
-  oldStatus: string,
-  newStatus: string,
-  repos: Repos
-): Promise<void> {
-  const statusLabels: Record<string, string> = {
-    active: 'active (speaking normally)',
-    silent: 'silent (observing, not speaking)',
-    absent: 'absent (away from the scene)',
-    removed: 'removed (left the conversation)',
-  };
-
-  const description = `${characterName} changed from ${statusLabels[oldStatus] || oldStatus} to ${statusLabels[newStatus] || newStatus}`;
-
-  const systemEvent = {
-    id: crypto.randomUUID(),
-    type: 'system' as const,
-    systemEventType: 'STATUS_CHANGE' as const,
-    description,
-    createdAt: new Date().toISOString(),
-  };
-
-  try {
-    await repos.chats.addMessage(chatId, systemEvent);
-  } catch (error) {
-    logger.error('[Chats v1] Failed to record status change event', { chatId, error: getErrorMessage(error) });
-  }
 }

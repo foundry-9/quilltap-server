@@ -111,6 +111,7 @@ If you send two informs to the same character before they speak, they get both, 
 
 - **A character passes.** If a character takes their turn but says nothing, the note stays waiting until they actually speak.
 - **The model call fails.** If an error stops the reply from being saved, nothing counts as delivered, and the next attempt carries the same note.
+- **Courier characters.** The note is in the bundle you copy, whether it is the short one or the full one. It is used up when you submit the pasted reply. If you cancel the turn, it stays waiting. See [The Courier](the-courier.md).
 - **Regenerating a message.** A regenerated reply sees the same notes the original saw, so the two are judged on the same information. A new one-time inform sent afterward is not applied to it. Standing notes are applied.
 - **Autonomous rooms.** These deliver informs the same way. The next turn in the room picks them up, and the chip clears when that turn's job finishes. See [Autonomous Rooms](autonomous-rooms.md).
 - **Carina.** An inline `@Name:` question builds its own small request and does not include pending informs. See [Carina](carina.md).

@@ -35,6 +35,8 @@ const CHAT_ID = '00000000-0000-4000-8000-00000000c0a7'
 const MESSAGE_ID = '00000000-0000-4000-8000-000000000001'
 
 let rows: Record<string, unknown>[]
+let ctx: ChatOpsContext
+let messagesCollection: { insertOne: jest.Mock; find: jest.Mock }
 let updates: Array<Partial<ChatMetadata>>
 /** Every `updateOne` issued against the `chats` row itself. */
 let chatRowWrites: Array<Record<string, unknown>>
@@ -46,7 +48,7 @@ function makeOps(startingVersion: number | null = 7): ChatMessagesOps {
   chatRowWrites = []
   publishRealtime.mockClear()
 
-  const messagesCollection = {
+  const collection = {
     insertOne: jest.fn(async (doc: Record<string, unknown>) => {
       rows.push(doc)
       return doc
@@ -70,6 +72,8 @@ function makeOps(startingVersion: number | null = 7): ChatMessagesOps {
     }),
   }
 
+  messagesCollection = collection
+
   const chatCollection = {
     updateOne: jest.fn(async (_filter: unknown, update: Record<string, unknown>) => {
       chatRowWrites.push(update)
@@ -77,7 +81,7 @@ function makeOps(startingVersion: number | null = 7): ChatMessagesOps {
     }),
   }
 
-  const ctx: ChatOpsContext = {
+  ctx = {
     findById: jest.fn(async () => ({
       id: CHAT_ID,
       participants: [],
@@ -88,7 +92,7 @@ function makeOps(startingVersion: number | null = 7): ChatMessagesOps {
       return null
     }),
     getCollection: jest.fn(async () => chatCollection as never),
-    getMessagesCollection: jest.fn(async () => messagesCollection as never),
+    getMessagesCollection: jest.fn(async () => collection as never),
     generateId: () => MESSAGE_ID,
     getCurrentTimestamp: () => NOW,
   }
@@ -125,6 +129,33 @@ describe('the funnel bumps and announces together', () => {
     await ops.addMessage(CHAT_ID, msg())
     expect(bumps()).toEqual([{ transcriptVersion: 1 }])
     expect(publishRealtime).toHaveBeenCalledWith('chats', CHAT_ID)
+  })
+
+  it('addMessage — a system event, without reading the chat or its transcript', async () => {
+    // A restore adds a chat's events one at a time; a transcript read for each
+    // made it quadratic (#989). No chat field depends on an event.
+    const ops = makeOps()
+    await ops.addMessage(CHAT_ID, {
+      type: 'system',
+      id: MESSAGE_ID,
+      systemEventType: 'CONTEXT_SUMMARY',
+      description: 'Folded the summary',
+      createdAt: NOW,
+    } as ChatEvent)
+
+    expect(messagesCollection.insertOne).toHaveBeenCalledTimes(1)
+    expect(messagesCollection.find).not.toHaveBeenCalled()
+    expect(ctx.findById).not.toHaveBeenCalled()
+    expect(updates).toEqual([])
+    expect(bumps()).toEqual([{ transcriptVersion: 1 }])
+    expect(publishRealtime).toHaveBeenCalledWith('chats', CHAT_ID)
+  })
+
+  it('addMessage — a message still recounts the transcript', async () => {
+    const ops = makeOps()
+    await ops.addMessage(CHAT_ID, msg())
+    expect(messagesCollection.find).toHaveBeenCalledTimes(1)
+    expect(updates).toEqual([expect.objectContaining({ messageCount: 1, lastMessageAt: NOW, updatedAt: NOW })])
   })
 
   it('updateMessage — an edited row is a transcript change', async () => {

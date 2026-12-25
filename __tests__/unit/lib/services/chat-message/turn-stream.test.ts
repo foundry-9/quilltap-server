@@ -13,7 +13,9 @@ jest.mock('@/lib/chat/turn-control', () => ({
   runWithTurnControl: jest.fn(async (_chatId: string, fn: () => Promise<void>) => fn()),
 }))
 
-import { openTurnStream } from '@/lib/services/chat-message/turn-stream'
+import { z } from 'zod'
+
+import { describeStreamError, openTurnStream } from '@/lib/services/chat-message/turn-stream'
 import { encodeTurnDoneEvent } from '@/lib/services/chat-message/streaming.service'
 import { runWithTurnControl } from '@/lib/chat/turn-control'
 
@@ -84,5 +86,17 @@ describe('encodeTurnDoneEvent', () => {
       provider: 'ANTHROPIC',
       modelName: 'claude',
     })
+  })
+})
+
+describe('describeStreamError', () => {
+  it('names an error, a failed validation and a thrown non-error', () => {
+    expect(describeStreamError(new TypeError('no such voice'))).toEqual({ errorType: 'TypeError', errorMessage: 'no such voice' })
+    const invalid = z.object({ seat: z.string() }).safeParse({ seat: 4 }).error
+    expect(describeStreamError(invalid)).toEqual({
+      errorType: 'validation',
+      errorMessage: expect.stringMatching(/^Validation error: .* at seat$/),
+    })
+    expect(describeStreamError('out of ink')).toEqual({ errorType: 'unknown', errorMessage: 'Unknown error' })
   })
 })

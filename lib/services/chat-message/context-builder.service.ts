@@ -19,6 +19,7 @@ import {
   historyCutFor,
   type MessageWithParticipant,
 } from '@/lib/chat/context/message-attribution'
+import { withoutSummaryPastCut } from '@/lib/chat/context/running-summary'
 import { learnContextWindow } from '@/lib/llm/model-context-data'
 import { currentTurnStopSignal } from '@/lib/chat/turn-control'
 import type { ContextCompressionResult } from '@/lib/chat/context/compression'
@@ -1071,7 +1072,7 @@ export interface SeatConversation {
   scope: string
 }
 
-const SEAT_CONVERSATION_RULE = 1
+const SEAT_CONVERSATION_RULE = 2
 
 /**
  * The visible conversation of {@link seatReadableRows}, from the seat's history
@@ -1151,14 +1152,24 @@ export async function buildMessageContext(
   // to — before anything else touches the history, in single-character chats
   // too, so no path is the one place a private aside leaks.
   const respondingParticipantId = characterParticipant?.id
-  const readableRows = seatReadableRows(existingMessages, respondingParticipantId)
-  if (readableRows.length < existingMessages.length) {
+  const heardRows = seatReadableRows(existingMessages, respondingParticipantId)
+  if (heardRows.length < existingMessages.length) {
     logger.debug('[Context] Left rows the seat may not read out of LLM history', {
       chatId: chat.id,
       participantId: respondingParticipantId,
-      leftOut: existingMessages.length - readableRows.length,
+      leftOut: existingMessages.length - heardRows.length,
     })
   }
+  // Where the chat begins for this seat, and whether the running summary tells
+  // of anything before that. One that does is withheld here, while the row
+  // still carries its marks, and the seat keeps the folded turns it heard.
+  const historyCut = isMultiCharacter && characterParticipant ? historyCutFor(characterParticipant, existingMessages) : null
+  const { rows: readableRows, withheld: summaryWithheld } = withoutSummaryPastCut(
+    heardRows,
+    historyCut,
+    chat.summaryAnchorMessageIds,
+    { chatId: chat.id, participantId: respondingParticipantId, via: 'context' },
+  )
 
   // Name the speaker on ad-hoc announcements. `customAnnouncer` is a rendering
   // field — the Salon paints the name and avatar on the bubble — so without
@@ -1266,7 +1277,6 @@ export async function buildMessageContext(
   // Staff attachments either — symmetric with their text-side filter.
   // A seat that was removed and came back joined again at its return: what it
   // said in its first stay is history it has no access to either.
-  const historyCut = isMultiCharacter && characterParticipant ? historyCutFor(characterParticipant, existingMessages) : null
   const sinceCut = (m: { createdAt?: string }) =>
     historyCut === null || !m.createdAt || Date.parse(m.createdAt) >= Date.parse(historyCut)
   const hasPriorResponse = filteredExistingMessages.some(
@@ -1441,6 +1451,8 @@ export async function buildMessageContext(
     participantCharacters: isMultiCharacter ? participantCharacters : undefined,
     messagesWithParticipants: isMultiCharacter ? messagesWithParticipants : undefined,
     historyCut,
+    // With the summary withheld there is nothing standing in for the folded rows.
+    summaryAnchorIds: summaryWithheld ? [] : undefined,
     // Tool instructions (native tool rules or text-block tool instructions)
     toolInstructions,
     whisperToolOffered: options.whisperToolOffered,

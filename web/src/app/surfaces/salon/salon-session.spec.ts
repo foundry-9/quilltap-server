@@ -1,5 +1,7 @@
+import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ToastService } from '../../ui/toast.service';
 import { clearBody } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
 import { BareSalon, CHAT_ID, HeldTurn, SalonServer, message, openSalon, seat } from './testing';
@@ -75,6 +77,24 @@ describe('opening a chat that was only cast', () => {
     server.chat = { ...server.chat, messages: [message('m-1', 'ASSISTANT', 'Welcome.')] };
     turn.end();
     await until(() => expect(session.streams.inFlight()).toBe(false));
+  });
+});
+
+describe('an opening whose greeting failed', () => {
+  it('says why, and reads the chat again, now opened', async () => {
+    const turn = new HeldTurn();
+    const server = new SalonServer([], { openingState: 'pending' } as object, { [`POST /api/v1/chats/${CHAT_ID}/messages`]: turn.response });
+    const { session, until } = await openSalon(BareSalon);
+    const said = vi.spyOn(TestBed.inject(ToastService), 'error');
+    await until(() => expect(server.asked('POST', `/api/v1/chats/${CHAT_ID}/messages`)).toHaveLength(1));
+    server.chat = { ...server.chat, openingState: 'done' } as typeof server.chat;
+    turn.frame({ kind: 'error', message: 'The opening line failed', errorType: 'Error', details: 'the key was refused' });
+    turn.end();
+    await until(() => expect(session.streams.inFlight()).toBe(false));
+    expect(said).toHaveBeenCalledWith('The opening line failed: the key was refused');
+    await until(() => expect(session.chat()?.openingState).toBe('done'));
+    // Opened: it is not raised a second time.
+    expect(server.asked('POST', `/api/v1/chats/${CHAT_ID}/messages`)).toHaveLength(1);
   });
 });
 

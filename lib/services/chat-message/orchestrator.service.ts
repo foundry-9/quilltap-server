@@ -24,7 +24,7 @@ import { loadOutwardCast, seatViewer } from '@/lib/characters/outward'
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { isWhisperableChat } from '@/lib/chat/turn-manager'
-import { currentTurnStopSignal, hasRunToWaitFor, RUN_OPEN_CODE, RUN_OPEN_MESSAGE, takeRaisedHand, waitForEarlierTurns } from '@/lib/chat/turn-control'
+import { currentTurnStopSignal, hasRunToWaitFor, isCurrentTurnStopped, RUN_OPEN_CODE, RUN_OPEN_MESSAGE, takeRaisedHand, waitForEarlierTurns } from '@/lib/chat/turn-control'
 import { collectAttachmentMimeTypes } from '@/lib/chat/image-transport-budget'
 import { frameEstablishedFact } from '@/lib/chat/established-fact'
 import { WHISPER_MARK, WHISPER_MARK_SHARED } from '@/lib/chat/context/whisper-privacy'
@@ -53,6 +53,7 @@ import {
   encodeFallbackInfo,
   encodeTurnStartEvent,
   encodeCarinaAnswerEvent,
+  encodeErrorEvent,
   encodeHostAnnouncementEvent,
   encodePascalResultEvent,
   encodeChainCompleteEvent,
@@ -88,7 +89,7 @@ import { resolveUserIdentity } from './user-identity-resolver.service'
 import { executeTurnChain } from './turn-orchestrator.service'
 import { resolveMessageDangerState } from './danger-orchestrator.service'
 import { attemptEmptyResponseRecovery } from './provider-failover.service'
-import { openTurnStream, newSubmissionLedger, type SubmissionLedger } from './turn-stream'
+import { describeStreamError, openTurnStream, newSubmissionLedger, type SubmissionLedger } from './turn-stream'
 import { recordOperatorPost } from './operator-post.service'
 import { releaseHeldAvatarRefreshes } from '@/lib/background-jobs/queue-service'
 import {
@@ -116,6 +117,8 @@ import { processCharacterTemplates } from '@/lib/templates/processor'
 import { DOC_REFERENCE_READ_TOOL } from '@/lib/chat/context/doc-references-section'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
+import { isCurrentRunStopped } from '@/lib/process/stoppable-runs'
 
 const logger = createServiceLogger('ChatMessageOrchestrator')
 
@@ -305,6 +308,11 @@ export async function handleSendMessage(
  * the Salon's Stop reaches it and a send made meanwhile waits for it. Always
  * closes with a `chainComplete`, so the Salon settles whether or not anyone
  * spoke.
+ *
+ * A greeting that fails does not undo the opening (every phase fails soft),
+ * but it is told: the reason goes into the Green Room at once, and an error
+ * frame follows once the opening is recorded as done. Not before: the Salon
+ * stops reading at an error frame and reads the chat again.
  */
 function openChatStream(
   repos: ReturnType<typeof getRepositories>,
@@ -319,33 +327,55 @@ function openChatStream(
       speakingAsParticipantId: options.speakingAsParticipantId,
       browserUserAgent: options.browserUserAgent,
     }
+    const narrator = frameNarrator(controller, encoder)
     let opener: ProcessMessageResult | null = null
+    let greetingFailure: { error: unknown } | null = null
+    const greet = async () => {
+      const result = await processMessage(repos, chatId, userId, greetingOptions, controller, encoder, ledger)
+      opener = result
+      // One opener: the chain does not run on from the greeting.
+      await executeTurnChain({
+        repos,
+        chatId,
+        userId,
+        initialResult: result,
+        initialContinueMode: true,
+        controller,
+        encoder,
+        processChainedMessage: (chainOptions) => processMessage(repos, chatId, userId, chainOptions, controller, encoder, ledger),
+        singleTurn: true,
+      })
+    }
     await runOpening({
       repos,
       chatId,
       userId,
       trigger: 'open',
-      narrator: frameNarrator(controller, encoder),
+      narrator,
       greet: async () => {
-        const result = await processMessage(repos, chatId, userId, greetingOptions, controller, encoder, ledger)
-        opener = result
-        // One opener: the chain does not run on from the greeting.
-        await executeTurnChain({
-          repos,
-          chatId,
-          userId,
-          initialResult: result,
-          initialContinueMode: true,
-          controller,
-          encoder,
-          processChainedMessage: (chainOptions) => processMessage(repos, chatId, userId, chainOptions, controller, encoder, ledger),
-          singleTurn: true,
-        })
+        try {
+          await greet()
+        } catch (error) {
+          // The operator's Stop, or a lock: nothing went wrong.
+          if (isCurrentTurnStopped() || isCurrentRunStopped()) throw error
+          greetingFailure = { error }
+          logger.warn('[Orchestrator] The greeting failed; the opening finishes without it', {
+            chatId,
+            error: getErrorMessage(error),
+          })
+          narrator.log(`The opening line has missed its cue, alas: ${publicErrorMessage(error, 'no reason was given')}`, 'error')
+        }
       },
     })
     const spoken = opener as ProcessMessageResult | null
     if (spoken?.hasContent) {
       await triggerAfterTurnsHousekeeping(repos, { chatId, userId, sceneTracking: spoken.sceneTrackingContext })
+    }
+    const failed = greetingFailure as { error: unknown } | null
+    if (failed) {
+      const { errorType, errorMessage } = describeStreamError(failed.error)
+      logger.debug('[Orchestrator] Telling the client the greeting failed', { chatId, errorType })
+      safeEnqueue(controller, encodeErrorEvent(encoder, 'The opening line could not be coaxed onto the stage', errorType, errorMessage))
     }
     safeEnqueue(controller, encodeChainCompleteEvent(encoder, { reason: 'user_turn', nextSpeakerId: null, chainDepth: 0 }))
   }, { opening: true })
@@ -1049,6 +1079,11 @@ async function processMessage(
       participantCharacters,
       resolvedIdentity,
       formattedMessages,
+      delivery: {
+        informContent: builtContext.informContent,
+        informRowIds: builtContext.informRowIds,
+        mailAlertsOwed: builtContext.mailAlertsOwed,
+      },
       streaming: streamingState,
       controller,
       encoder,

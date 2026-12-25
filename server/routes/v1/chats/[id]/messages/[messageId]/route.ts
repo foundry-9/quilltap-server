@@ -47,6 +47,7 @@ import { getInstanceSettings } from '@/lib/instance-settings';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { runDetached } from '@/lib/process/stoppable-runs';
 import { publicErrorMessage } from '@/lib/public-error-text';
+import { markMailAlertsDelivered } from '@/lib/post-office/mailbox';
 
 /**
  * Handle overriding danger flags on a message
@@ -103,10 +104,57 @@ async function handleOverrideDangerFlag(
 }
 
 /**
+ * Mark delivered what a Courier bundle carried, now that the character's reply
+ * to it is saved: the finalizer's part, which a Courier turn never reaches.
+ * The informs are tied to the reply, so a swipe of it re-applies them. A
+ * failure costs a repeat on the next turn, never the saved reply.
+ *
+ * Only this chat's own informs are spent: an imported copy of a parked turn
+ * still names the original chat's rows, which are not the copy's to use up.
+ */
+async function spendCourierDelivery(
+  repos: RequestContext['repos'],
+  chatId: string,
+  messageId: string,
+  owed: MessageEvent['pendingExternalDelivery'],
+): Promise<void> {
+  if (!owed) return;
+  try {
+    let consumed = 0;
+    if (owed.informRowIds.length > 0) {
+      const own = new Set((await repos.chatInforms.findByChatId(chatId)).map((row) => row.id));
+      consumed = await repos.chatInforms.markConsumed(owed.informRowIds.filter((rowId) => own.has(rowId)), messageId);
+    }
+    logger.debug('[Courier] Consumed informs for a resolved turn', {
+      chatId,
+      messageId,
+      requested: owed.informRowIds.length,
+      consumed,
+    });
+  } catch (error) {
+    logger.warn('[Courier] Could not mark informs consumed; they will be delivered again', {
+      chatId,
+      messageId,
+      error: getErrorMessage(error),
+    });
+  }
+  try {
+    await markMailAlertsDelivered(owed.mailAlertsOwed, { chatId, via: 'courier-resolve' });
+  } catch (error) {
+    logger.warn('[Courier] Could not mark mail alerts delivered; they will be announced again', {
+      chatId,
+      messageId,
+      error: getErrorMessage(error),
+    });
+  }
+}
+
+/**
  * Resolve a Courier (manual / clipboard) placeholder turn.
  * Clears the pending fields, attaches the pasted reply as the message
- * content, unpauses the chat, and fires the same memory/danger triggers
- * a normal turn would.
+ * content, marks the informs and letters the bundle carried as delivered,
+ * unpauses the chat, and fires the same memory/danger triggers a normal turn
+ * would.
  */
 async function handleResolveExternalTurn(
   req: Request,
@@ -145,7 +193,9 @@ async function handleResolveExternalTurn(
       pendingExternalPrompt: null,
       pendingExternalPromptFull: null,
       pendingExternalAttachments: null,
+      pendingExternalDelivery: null,
     });
+    await spendCourierDelivery(repos, id, messageId, message.pendingExternalDelivery);
 
     // The Courier — advance the per-character delta-mode checkpoint so the
     // NEXT Courier turn for this character renders only what's new since now.
@@ -245,7 +295,8 @@ async function handleResolveExternalTurn(
 /**
  * Cancel a Courier placeholder turn. Deletes the placeholder message and
  * unpauses the chat. Does not chain a next turn — the user explicitly chose
- * to abort this one.
+ * to abort this one. What the bundle carried (`pendingExternalDelivery`) goes
+ * with the row unspent, so its informs and letters wait for the next turn.
  */
 async function handleCancelExternalTurn(
   _req: Request,

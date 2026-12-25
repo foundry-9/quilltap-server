@@ -345,6 +345,8 @@ import { normalizeUpgradedSchemaMigration } from './normalize-upgraded-schema-v1
 import { convertSvgBlobsToDocumentsMigration } from './convert-svg-blobs-to-documents-v1';
 // Connection profiles: capability and modelClassSource, and derived classes re-derived (#776)
 import { addProfileCapabilityFieldsMigration } from './add-profile-capability-fields-v1';
+// The Courier: chat_messages.pendingExternalDelivery, the informs and mail alerts a parked turn owes (#870)
+import { addCourierPendingDeliveryFieldMigration } from './add-courier-pending-delivery-field-v1';
 // Impersonated lines: impersonationVoiceRewrite (on/off) → impersonationVoiceMode (off / ask / always)
 import { impersonationVoiceModeMigration } from './impersonation-voice-mode';
 // Add textReplacementsEnabled column to chat_settings (Layer 1.5 master toggle)
@@ -1163,6 +1165,8 @@ export const migrations: Migration[] = [
   convertSvgBlobsToDocumentsMigration,
   // Connection profiles: capability and modelClassSource; derived classes re-derived (#776)
   addProfileCapabilityFieldsMigration,
+  // The Courier: chat_messages.pendingExternalDelivery, the informs and mail alerts a parked turn owes (#870)
+  addCourierPendingDeliveryFieldMigration,
 ];
 
 export {
@@ -1684,5 +1688,6 @@ export {
   normalizeUpgradedSchemaMigration,
   convertSvgBlobsToDocumentsMigration,
   addProfileCapabilityFieldsMigration,
+  addCourierPendingDeliveryFieldMigration,
 };
 

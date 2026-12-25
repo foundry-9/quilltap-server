@@ -139,6 +139,8 @@ The panel shows what is happening now. As each character finishes choosing, it s
 
 Then the opening line streams in like any other reply, written with the character's memories.
 
+If the opening line cannot be written, for example because the provider is down or the API key is wrong, Quilltap tells you why in the Green Room's log and in an error message. The chat is still open and ready to use, but Quilltap does not try the opening line again. Fix the problem, then write the first message yourself, or ask a character to speak from the **Participants** drawer.
+
 - **Close the panel.** The **×** closes the pinned panel and leaves a compact record card in the conversation at the point where it began. Click the card to open or fold it. The record is only for you and is never sent to a model. It is not saved, so it disappears when you leave or reload the chat.
 - **Archived garments** are never offered to a character. See [Wardrobe](wardrobe.md).
 - **Stop works here too.** If you press **Stop** during the opening, what has been put on and packed stays, and the chat begins with your first message.
