@@ -1,4 +1,4 @@
-import { isMessageVisibleToOperator, isOperatorAuthoredAnnouncement, resolveWhisperTargetLabel } from '@/lib/ui/salon/whisper-visibility'
+import { isMessageVisibleToOperator, isOperatorAuthoredAnnouncement, isOperatorPartyToWhisper, resolveWhisperTargetLabel } from '@/lib/ui/salon/whisper-visibility'
 import type { Message } from '@/lib/ui/salon/types'
 
 const USER_PARTICIPANT = 'user-participant-id'
@@ -12,10 +12,11 @@ const audience = (showAllWhispers: boolean) => ({
 
 type FilterInput = Pick<
   Message,
-  'systemSender' | 'systemKind' | 'participantId' | 'targetParticipantIds'
+  'role' | 'systemSender' | 'systemKind' | 'participantId' | 'targetParticipantIds'
 >
 
 const message = (overrides: Partial<FilterInput> = {}): FilterInput => ({
+  role: 'ASSISTANT',
   systemSender: null,
   systemKind: null,
   participantId: CHARACTER_A,
@@ -155,6 +156,43 @@ describe('isMessageVisibleToOperator', () => {
       targetParticipantIds: [CHARACTER_B],
     })
     expect(isMessageVisibleToOperator(narrator, audience(false))).toBe(true)
+  })
+})
+
+// "Speak as" is an overlay: the seat stays AI-controlled, so it is never among
+// the operator's own (issue 881).
+describe('a seat the operator has taken over', () => {
+  const released = audience(false)
+  const held = { ...released, takenOverParticipantIds: new Set([CHARACTER_A]) }
+
+  it('shows a whisper typed from it, while it is held and after it is released', () => {
+    const typed = message({ role: 'USER', participantId: CHARACTER_A, targetParticipantIds: [CHARACTER_B] })
+    expect(isMessageVisibleToOperator(typed, held)).toBe(true)
+    expect(isMessageVisibleToOperator(typed, released)).toBe(true)
+    expect(isOperatorPartyToWhisper(typed, released)).toBe(true)
+  })
+
+  it.each([
+    ['to', { participantId: CHARACTER_B, targetParticipantIds: [CHARACTER_A] }],
+    ['from', { participantId: CHARACTER_A, targetParticipantIds: [CHARACTER_B] }],
+  ])("shows a character's whisper %s it only while it is held", (_way, seats) => {
+    const whisper = message(seats)
+    expect(isMessageVisibleToOperator(whisper, held)).toBe(true)
+    expect(isMessageVisibleToOperator(whisper, released)).toBe(false)
+  })
+
+  it.each([
+    ['commonplaceBook', 'memory-recap'],
+    ['prospero', 'group-context'],
+  ] as const)('leaves %s/%s whispers to it behind the toggle', (systemSender, systemKind) => {
+    const machinery = message({ systemSender, systemKind, participantId: null, targetParticipantIds: [CHARACTER_A] })
+    expect(isMessageVisibleToOperator(machinery, held)).toBe(false)
+    expect(isMessageVisibleToOperator(machinery, { ...held, showAllWhispers: true })).toBe(true)
+  })
+
+  it('shows nothing of what others whisper to each other', () => {
+    const elsewhere = message({ participantId: CHARACTER_B, targetParticipantIds: ['character-c-id'] })
+    expect(isMessageVisibleToOperator(elsewhere, held)).toBe(false)
   })
 })
 

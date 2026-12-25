@@ -395,7 +395,7 @@ export class ChatComposer {
   private readonly hasSomething = computed(
     () => this.state.hasContent() || this.state.attachedFiles().length > 0 || this.state.pendingToolResults().length > 0,
   );
-  protected readonly canSend = computed(() => !this.shut() && !this.sendBlocked() && this.hasSomething());
+  protected readonly canSend = computed(() => !this.shut() && !this.sendBlocked() && !this.state.uploading() && this.hasSomething());
   /** A re-roll owns the strip while it runs; nothing else can be answering. */
   protected readonly stage = computed(
     () => this.session.regeneration.status() ?? this.streams.responseStatus() ?? (this.streams.runElsewhere() ? RUN_ELSEWHERE : null),
@@ -415,9 +415,11 @@ export class ChatComposer {
       ? 'Add a character to start chatting'
       : this.streams.responding()
         ? 'Generating...'
-        : this.factArmed()
-          ? 'Send as established fact'
-          : (this.session.sendCue() ?? 'Send message'),
+        : this.state.uploading()
+          ? 'Waiting for your attachment to arrive…'
+          : this.factArmed()
+            ? 'Send as established fact'
+            : (this.session.sendCue() ?? 'Send message'),
   );
   protected readonly handTip = computed(() =>
     !this.streams.responding()
@@ -532,7 +534,7 @@ export class ChatComposer {
     if (this.state.hasContent() !== before) this.changes.detectChanges();
   }
 
-  /** The editor's own send key. It is refused aloud while the room is speaking; the button is only dimmed. */
+  /** The editor's own send key. It is refused aloud while the room is speaking (and, by the session, while a file is on its way up); the button is only dimmed. */
   protected submitted({ establishedFact }: EditorSubmit): void {
     if (this.locked()) return;
     if (this.sendBlocked()) {

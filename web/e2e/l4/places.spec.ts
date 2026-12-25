@@ -176,6 +176,8 @@ test('the drawer is made wider, and stays so', async ({ page, instance, provider
   await expect.poll(async () => Math.abs((await width()) - 388)).toBeLessThanOrEqual(1);
   const dragged = await width();
   await edge.focus();
+  // The end of the opening turn gives the composer the caret, but not out of a hand on the edge (#988).
+  await expect(edge).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect.poll(width).toBe(dragged - 16);
   await page.reload();

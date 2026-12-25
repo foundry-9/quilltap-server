@@ -17,6 +17,8 @@ There are two separate things to keep in mind:
 
 Use the paperclip (**Attach file**) in the composer to upload from your computer. Use **Attach file from library** to pick a file Quilltap already holds. Both are buttons in the composer's button column. You can also paste or drop a picture.
 
+Quilltap does not send your message while a file is still uploading. The **Attach file** icon spins and **Send** is dimmed until the upload ends. If you press **Enter** before then, you see "One moment — your attachment is still in transit. Send again once it arrives." and your text stays in the composer. When the file appears above the message box, send again.
+
 What the model receives depends on the file and on the model:
 
 - **Images** go straight to a model that accepts images. If the chat's model cannot see images (a connection profile without **Supports image attachments**, or a provider that cannot carry pictures), Quilltap asks a separate model that can see to describe the picture, and sends the description in place of the picture. To choose that describing model, open **Settings**, go to the **Images** group and find the **Image Description** card. If you leave it on automatic, Quilltap uses any connection profile that can receive images, cheaper ones first. If no such profile exists, the picture cannot be described and the model does not receive it. See [Chat Settings: AI Services](chat-settings-ai-services.md).

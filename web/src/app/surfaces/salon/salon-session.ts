@@ -41,7 +41,7 @@ import {
   toParticipantData,
   toParticipantsAsBase,
 } from '@/lib/ui/salon/participants';
-import { isMessageVisibleToOperator, isOperatorAuthoredAnnouncement } from '@/lib/ui/salon/whisper-visibility';
+import { isMessageVisibleToOperator, isOperatorAuthoredAnnouncement, isOperatorPartyToWhisper } from '@/lib/ui/salon/whisper-visibility';
 import { isProvisionalMessage } from '@/lib/ui/salon/transcript-reconcile';
 import type { CharacterData, Message } from '@/lib/ui/salon/types';
 import type { ScenarioSelection } from '@/lib/ui/scenario/scenario-selection';
@@ -68,13 +68,21 @@ import { SalonPictures } from './salon-pictures';
 import { TurnStreams, type Submission, type TurnStreamHost } from './turn-streams';
 import { CallBoard } from '../salon-staff/call-board-state';
 
+/** What a person may be in the middle of using: a field, a dialog, or a control worked with the arrow keys. */
+const OCCUPYING = [
+  'input, textarea, select, [contenteditable="true"]',
+  '[role="dialog"], [role="alertdialog"]',
+  '[role="separator"][tabindex], [role="slider"], [role="menu"], [role="listbox"], [role="radiogroup"]',
+].join(', ');
+
 /**
- * Whether a person is writing somewhere already, or has a dialog open. The end of
- * a reply gives the composer the focus; taken from a line being edited, or from a
- * dialog, the next words would go in the wrong place.
+ * Whether the keyboard is in use somewhere already. The end of a reply gives the
+ * composer the focus; taken from a line being edited, a dialog, or the edge of a
+ * drawer being widened (#988), the next keys would go in the wrong place. A plain
+ * button does not count: after Send, Nudge or Skip the caret goes to the composer.
  */
-function isTypingElsewhere(): boolean {
-  return !!document.activeElement?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"]');
+function isOccupiedElsewhere(): boolean {
+  return !!document.activeElement?.closest(OCCUPYING);
 }
 
 /**
@@ -166,9 +174,15 @@ export class SalonSession {
   readonly showAllWhispers = signal(false);
   /** Staff announcements a person has opened. */
   readonly expandedAnnouncements = signal<ReadonlySet<string>>(new Set());
+  /** The seats the operator owns. Those only taken over are {@link impersonatingParticipantIds}. */
   readonly userParticipantIds = computed(
     () => new Set((this.participants() ?? []).filter((p) => p.controlledBy === 'user').map((p) => p.id)),
   );
+  /** The seats the operator hears whispers through: their own, and those they hold for now. */
+  private readonly operatorSeats = computed(() => ({
+    userParticipantIds: this.userParticipantIds(),
+    takenOverParticipantIds: new Set(this.impersonatingParticipantIds()),
+  }));
   /** The transcript as it is drawn: whispers filtered, and each character's tool calls folded into its line. */
   readonly renderMessages = computed(() =>
     groupToolMessagesIntoAssistants(
@@ -177,7 +191,7 @@ export class SalonSession {
           !isOffSceneMentionIntroduction(message) &&
           isMessageVisibleToOperator(message, {
             showAllWhispers: this.showAllWhispers(),
-            userParticipantIds: this.userParticipantIds(),
+            ...this.operatorSeats(),
           }),
       ),
     ),
@@ -299,8 +313,7 @@ export class SalonSession {
   isOverheard(message: Message): boolean {
     const targets = message.targetParticipantIds;
     if (!targets?.length || message.systemSender || isOperatorAuthoredAnnouncement(message)) return false;
-    const mine = this.userParticipantIds();
-    return !(message.participantId && mine.has(message.participantId)) && !targets.some((id) => mine.has(id));
+    return !isOperatorPartyToWhisper(message, this.operatorSeats());
   }
 
   // --- the wiring ----------------------------------------------------------------------------
@@ -311,7 +324,7 @@ export class SalonSession {
     this.data.connect(chatId);
     this.composer.connect(chatId);
     const focusComposer = () => {
-      if (!isTypingElsewhere()) this.composer.focus({ preventScroll: true });
+      if (!isOccupiedElsewhere()) this.composer.focus({ preventScroll: true });
     };
     this.streams.connect({
       chatId,
@@ -386,9 +399,15 @@ export class SalonSession {
 
   /**
    * Send what the composer holds, as established fact when it is armed or
-   * `asFact` says so. False when nothing was sent.
+   * `asFact` says so. False when nothing was sent. While a file is on its way
+   * up nothing is: the line would leave without it, and the file join the next.
    */
   sendComposer(asFact: boolean): boolean {
+    if (this.composer.uploading()) {
+      this.toasts.info('One moment — your attachment is still in transit. Send again once it arrives.');
+      if (asFact && this.composer.text().trim()) this.composer.factArmed.set(true);
+      return false;
+    }
     const establishedFact = asFact || this.composer.factArmed();
     const submission: Submission = {
       text: this.composer.text(),

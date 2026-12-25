@@ -6,6 +6,9 @@
 
 #### Fixes
 
+- Sending a message while a pasted or attached file was still uploading sent the message without the file, and the file went with the next message. Send now waits: the button is dimmed until the upload ends, and pressing Enter shows a notice and keeps your text in the composer.
+- Whispers sent from a character you had taken over with "Speak as", and whispered replies to that character, were hidden from you or marked "(overheard)". They are now shown while you speak as the character, and the whispers you typed stay visible after you stop.
+- When a reply finished while you were resizing the chat sidebar with the arrow keys, or using a menu, list or set of options, the keyboard focus jumped to the message box. It now stays where it is.
 - A character voiced through the Courier now receives your informs in the short "what is new" bundle, not only in the full one. A one-time inform is used up, and a letter is marked as announced, when you submit the pasted reply, so neither repeats on every later turn. If you cancel the turn, both stay waiting.
 - When a new chat's opening line cannot be written, for example because the provider is down or the API key is wrong, the Salon now shows the reason in the Green Room and in an error message. Before, the chat opened with no greeting and no explanation.
 - In a group chat, a character added without "Include chat history in context" no longer receives a running summary that describes what was said before they joined. They keep the messages they did hear. The same applies to a character who was removed and came back.
