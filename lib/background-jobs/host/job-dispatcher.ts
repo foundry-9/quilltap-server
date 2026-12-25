@@ -608,12 +608,18 @@ async function rechunkDocumentsAfterCommit(writes: ChildWritePayload[], jobId: s
   }
 }
 
-/** A buffered document edit the parent did not save, the document having changed. */
+/** A buffered document edit the parent did not save, the document having changed or gone. */
 interface RefusedDocumentWrite {
   mountPointId: string;
   relativePath: string;
-  /** What the document holds now; null when it could not be read as text. */
-  currentContent: string | null;
+  /** `changed`: somebody else's text is there. `gone`: nothing is (#1007). */
+  reason: 'changed' | 'gone';
+  /**
+   * The text that says whether the document is hidden from characters: what it
+   * holds now (null when that could not be read as text), or the edit's own
+   * when nothing is there.
+   */
+  policyText: string | null;
 }
 
 /** The buffered `linkDocumentContent` input, as far as the replay reads it. */
@@ -645,6 +651,31 @@ async function loadCurrentTextReader(writes: ChildWritePayload[]): Promise<ReadC
     const blob = await readDatabaseBlobForDocument(mountPointId, relativePath);
     return blob && blob.source === 'blob-bytes' && !blob.notUtf8 ? blob.content : null;
   };
+}
+
+/** One document's address in a batch, letter case aside. */
+function documentAddress(input: Pick<BufferedDocumentInput, 'mountPointId' | 'relativePath'>): string {
+  return `${input.mountPointId}\u0000${foldStorePath(input.relativePath)}`;
+}
+
+/**
+ * The addresses, of those this batch writes a whole-file replacement to, that
+ * hold a file before any of its writes is applied. The replay adds each
+ * document it writes. An address in the set that is found empty later in the
+ * same transaction was emptied by the job itself: a character that files a
+ * document away and starts a new one in its place reads the old one still
+ * there, the move being only buffered.
+ */
+async function addressesHeldBefore(writes: ChildWritePayload[]): Promise<Set<string>> {
+  const held = new Set<string>();
+  for (const w of writes) {
+    if (w.method !== DOCUMENT_CONTENT_WRITE) continue;
+    const input = w.args[0] as BufferedDocumentInput | undefined;
+    if (input?.mergeBase !== null) continue;
+    const link = await getRepositories().docMountFileLinks.findByMountPointAndPath(input.mountPointId, input.relativePath);
+    if (link) held.add(documentAddress(input));
+  }
+  return held;
 }
 
 /** Whether text is valid JSON, which never parses to `undefined`. */
@@ -687,18 +718,40 @@ function mergeBufferedEdit(input: BufferedDocumentInput, current: string): strin
  * timestamp; after a merge or a refusal it no longer matches either, and is
  * merged from its own base in turn.
  *
+ * An edit whose document was deleted, renamed or moved meanwhile is answered
+ * `{ pathGone }`. It is not written, which would bring the document back, and
+ * it does not follow a move; it is refused and told (#1007). The exception is
+ * a whole-file replacement of a document the job itself moved or deleted
+ * earlier in the batch (`held`): that is a new file, and it is written.
+ *
  * Synchronous database work only: it runs inside the partition's transaction.
  */
 async function applyDocumentWrite(
   w: ChildWritePayload,
   readCurrentText: ReadCurrentText | null,
+  held: Set<string>,
   jobId: string,
 ): Promise<RefusedDocumentWrite | null> {
-  const answer = await applyRepositoryWrite(w) as { mtimeConflict?: boolean; currentMtime?: number } | null | undefined;
-  if (!answer?.mtimeConflict) return null;
-
+  const answer = await applyRepositoryWrite(w) as
+    { mtimeConflict?: boolean; currentMtime?: number; pathGone?: boolean } | null | undefined;
   const input = w.args[0] as BufferedDocumentInput;
+  if (!answer?.mtimeConflict && !answer?.pathGone) {
+    if (input?.mountPointId && input.relativePath) held.add(documentAddress(input));
+    return null;
+  }
+
   const where = { jobId, mountPointId: input.mountPointId, relativePath: input.relativePath };
+  if (answer.pathGone) {
+    if (input.mergeBase === null && held.has(documentAddress(input))) {
+      log.debug('The job itself moved or deleted the document here; writing the new one', where);
+      await applyRepositoryWrite({ ...w, args: [{ ...input, expectedMtime: undefined, mergeBase: undefined }] });
+      return null;
+    }
+    log.warn('A buffered document edit was not saved: the document was deleted or moved meanwhile', where);
+    return {
+      mountPointId: input.mountPointId, relativePath: input.relativePath, reason: 'gone', policyText: input.content,
+    };
+  }
   if (!readCurrentText || input.mergeBase === undefined) {
     // Not a tool's edit: a writer that asked for "only if unchanged" got it.
     log.warn('A buffered document write was refused: the document changed meanwhile', where);
@@ -731,7 +784,7 @@ async function applyDocumentWrite(
     }
   }
   log.warn('A buffered document edit was not saved: the document changed meanwhile and the edits overlap', where);
-  return { mountPointId: input.mountPointId, relativePath: input.relativePath, currentContent: current };
+  return { mountPointId: input.mountPointId, relativePath: input.relativePath, reason: 'changed', policyText: current };
 }
 
 /**
@@ -755,8 +808,8 @@ async function reportRefusedDocumentWrites(
       '@/lib/services/librarian-notifications/writer'
     );
     const told = new Set<string>();
-    for (const { mountPointId, relativePath, currentContent } of refused) {
-      const key = `${mountPointId}\u0000${foldStorePath(relativePath)}`;
+    for (const { mountPointId, relativePath, reason, policyText } of refused) {
+      const key = documentAddress({ mountPointId, relativePath });
       if (told.has(key)) continue;
       told.add(key);
       await postLibrarianEditRefusedAnnouncement({
@@ -764,7 +817,8 @@ async function reportRefusedDocumentWrites(
         displayTitle: path.posix.basename(relativePath),
         filePath: relativePath,
         mountPoint: mountPointId,
-        hiddenFromCharacters: contentHiddenFromCharacters(currentContent ?? '', relativePath),
+        reason,
+        hiddenFromCharacters: contentHiddenFromCharacters(policyText ?? '', relativePath),
       });
     }
   } catch (err) {
@@ -968,6 +1022,7 @@ async function applyPartition(
   const tellChild = holdMountInvalidations();
   const yielded = watchForEventLoopYield();
   try {
+    const held = isMount ? await addressesHeldBefore(writes) : new Set<string>();
     for (const raw of writes) {
       if (raw.method === '__finalizeFile') {
         const args = raw.args[0] as { stagingPath: string; finalPath: string };
@@ -987,7 +1042,7 @@ async function applyPartition(
       }
 
       if (w.method === DOCUMENT_CONTENT_WRITE) {
-        const refusal = await applyDocumentWrite(w, readCurrentText, jobId);
+        const refusal = await applyDocumentWrite(w, readCurrentText, held, jobId);
         if (refusal) refused.push(refusal);
         continue;
       }

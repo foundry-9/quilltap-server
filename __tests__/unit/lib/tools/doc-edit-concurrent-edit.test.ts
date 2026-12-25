@@ -68,6 +68,7 @@ jest.mock('@/lib/doc-edit/mime-registry', () => ({
 }));
 
 jest.mock('@/lib/mount-index/database-store', () => ({
+  readDatabaseBlobForDocument: jest.fn(async () => null),
   databaseDocumentExists: jest.fn(),
   databaseFolderExists: jest.fn().mockResolvedValue(false),
   deleteDatabaseDocument: jest.fn(),
@@ -170,6 +171,7 @@ beforeEach(() => {
   mockResolve.mockResolvedValue(dbResolved('Plan.md'));
   mockRead.mockResolvedValue({ content: TEXT, mtime: 1234, size: TEXT.length });
   mockWrite.mockResolvedValue({ mtime: 5678 });
+  (repos.docMountFileLinks.findByMountPointAndPath as jest.Mock).mockResolvedValue(null);
 });
 
 it.each(EDITS)('%s writes against the revision it read', async (tool, args, expected) => {
@@ -194,4 +196,38 @@ it.each(EDITS)('%s fails, and announces nothing, when the document changed after
 it('doc_write_file with expected_mtime asks for its refusal to be told, and never for a merge', async () => {
   await executeDocEditTool('doc_write_file', { ...target, content: `${TEXT}More.\n`, expected_mtime: 1234 }, context);
   expect(mockWrite.mock.calls).toEqual([[expect.anything(), `${TEXT}More.\n`, 1234, { mergeBase: null }]]);
+});
+
+describe('doc_write_file with no expected_mtime (#1005)', () => {
+  const rewrite = (extra: Record<string, unknown> = {}) =>
+    executeDocEditTool('doc_write_file', { ...target, content: `${TEXT}More.\n`, ...extra }, context);
+  const nothingThere = () => mockRead.mockRejectedValue(Object.assign(new Error('no such file'), { code: 'ENOENT' }));
+
+  it('writes over an existing file against the revision it read itself', async () => {
+    expect((await rewrite()).success).toBe(true);
+    expect(mockWrite.mock.calls).toEqual([[expect.anything(), `${TEXT}More.\n`, 1234, { mergeBase: null }]]);
+  });
+
+  it('fails, and announces nothing, when the file changed after that read', async () => {
+    mockWrite.mockRejectedValue(new Error('Document was modified by another process (mtime mismatch). Please reload and try again.'));
+    expect(await rewrite()).toMatchObject({ success: false, error: expect.stringContaining('modified by another process') });
+    expect(postLibrarianWriteAnnouncement).not.toHaveBeenCalled();
+  });
+
+  it('creates a new file with no precondition, and never says a file was there', async () => {
+    nothingThere();
+    await rewrite();
+    await rewrite({ expected_mtime: 99 });
+    expect(mockWrite.mock.calls).toEqual([
+      [expect.anything(), `${TEXT}More.\n`, undefined],
+      [expect.anything(), `${TEXT}More.\n`, 99],
+    ]);
+  });
+
+  it('asks for its refusal to be told when a file it cannot read as text is there', async () => {
+    nothingThere();
+    (repos.docMountFileLinks.findByMountPointAndPath as jest.Mock).mockResolvedValue({ id: 'link-1', fileType: 'blob' });
+    await rewrite({ expected_mtime: 99 });
+    expect(mockWrite.mock.calls).toEqual([[expect.anything(), `${TEXT}More.\n`, 99, { mergeBase: null }]]);
+  });
 });

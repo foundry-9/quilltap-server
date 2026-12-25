@@ -48,7 +48,7 @@ Details that matter:
 
 | Tool | What it does |
 |---|---|
-| `doc_write_file` | Creates a file, or replaces a file's entire contents. `expected_mtime` (the modification time from an earlier read) makes the write fail if someone changed the file in between. A write that would delete most of an existing file is refused unless it sets `allow_shrink: true` (see Troubleshooting) |
+| `doc_write_file` | Creates a file, or replaces a file's entire contents. The write fails if someone changed the file after the tool started. `expected_mtime` (the modification time from an earlier read) also makes it fail if someone changed the file since that read. A write that would delete most of an existing file is refused unless it sets `allow_shrink: true` (see Troubleshooting) |
 | `doc_str_replace` | Replaces exact text. The text to find must occur exactly once. The character is expected to read the file first and include enough surrounding text to be unique |
 | `doc_insert_text` | Inserts text before or after a unique anchor string, or at the start or end of the file |
 | `doc_update_frontmatter` | Sets, changes or removes front matter keys. By default it merges with what is there. A value of `null` deletes a key. Set `replace_all` to replace the whole block instead. It creates a front matter block if none exists |
@@ -176,8 +176,9 @@ In an autonomous room, the changes a character makes to a document in a database
 - **You changed different parts of the text:** both changes are kept.
 - **You both changed the same place in the text:** your text is kept and the character's change is not saved. The Librarian posts a note in the chat saying so, because an earlier note may already have shown the change as made. Ask the character to read the document again and repeat the change if you still want it.
 - **The two cannot be combined safely:** the same happens when combining them would break a JSON file or the front matter, when the document is very large or was mostly rewritten, or when you have just closed it to characters with `character_write: false`.
+- **You deleted, renamed or moved the document:** the character's change is not saved. A deleted document is not brought back, a renamed or moved one keeps its text, and nothing is written at the old address. The Librarian posts a note in the chat saying so.
 
-`doc_write_file` replaces a whole file, so its text is never combined with yours. If the character gave `expected_mtime` and the file has changed, nothing is written and the Librarian posts the same note. Without `expected_mtime`, the character's version replaces the file.
+`doc_write_file` replaces a whole file, so its text is never combined with yours. If you changed, deleted, renamed or moved the document after the character wrote it, the character's version is not saved, and the Librarian posts the same kind of note. If you changed it earlier, between the character's last read and its write, the write is stopped only if the character gave `expected_mtime`.
 
 ## What Characters Cannot Change
 
@@ -197,7 +198,7 @@ The text must match exactly once. Ask the character to read the file again and i
 
 ### A write was rejected for an out-of-date modification time
 
-The character used `expected_mtime` and the file changed after it read it, perhaps because you edited it. Ask it to read the file again and repeat the change.
+The file changed after the character read it, or while the character was writing it, perhaps because you edited it. Ask it to read the file again and repeat the change.
 
 ### A write was refused because it would delete most of the file
 

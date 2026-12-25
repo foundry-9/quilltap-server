@@ -133,7 +133,8 @@ async function readDatabaseBlobText(
   if (!blob?.extractedText || blob.extractionStatus !== 'converted') return null;
   return {
     content: blob.extractedText,
-    mtime: new Date(blob.updatedAt).getTime(),
+    // The link's, which is what a write checks; the blob row can be older.
+    mtime: new Date(blob.lastModified).getTime(),
     size: blob.sizeBytes,
     storedMimeType: blob.storedMimeType,
   };
@@ -301,6 +302,8 @@ export interface DocumentLinkFacts {
  *
  * `mergeBase` (`DocumentWriteOptions.mergeBase`) travels with a write that has
  * an `expectedMtime`, for the parent's replay of one buffered in the job child.
+ * Such a write was made from something read at the path, so when the path is
+ * empty by now it throws a `CONFLICT` {@link DatabaseStoreError}, nothing written.
  */
 export async function writeDatabaseDocument(
   mountPointId: string,
@@ -372,7 +375,8 @@ export async function writeDatabaseDocument(
     // for another writer, so the store checks again inside the write's own
     // transaction (#443). In the job child the write is only buffered; the
     // parent makes the check when it applies it, and merges the edit into a
-    // changed document or leaves that document alone (#869).
+    // changed document or leaves that document alone (#869), and does not
+    // bring back a deleted or moved one (#1007).
     const linked = await repos.docMountFileLinks.linkDocumentContent({
       ...documentInput,
       expectedMtime,
@@ -387,6 +391,17 @@ export async function writeDatabaseDocument(
       });
       throw new DatabaseStoreError(
         `Document was modified by another process (mtime mismatch). Please reload and try again.`,
+        'CONFLICT'
+      );
+    }
+    if (linked && 'pathGone' in linked) {
+      logger.debug('writeDatabaseDocument: the document was deleted or moved between the read and the write', {
+        mountPointId,
+        relativePath: rel,
+        expectedMtime,
+      });
+      throw new DatabaseStoreError(
+        'The document was deleted, renamed or moved after it was read. Nothing was written.',
         'CONFLICT'
       );
     }

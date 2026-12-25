@@ -20,7 +20,9 @@ jest.mock('@/lib/database/backends/sqlite/client', () => ({ getRawDatabase: jest
 jest.mock('@/lib/database/backends/sqlite/llm-logs-client', () => ({ getRawLLMLogsDatabase: jest.fn() }));
 jest.mock('@/lib/background-jobs/host/processor-host', () => ({ sendToChild: jest.fn(() => true), notifyChild: jest.fn() }));
 jest.mock('@/lib/mount-index/embedding-scheduler', () => ({ enqueueEmbeddingJobsForMountPoint: jest.fn(async () => 0) }));
+jest.mock('@/lib/doc-edit', () => ({ ...jest.requireActual('@/lib/doc-edit'), resolveDocEditPath: jest.fn() }));
 jest.mock('@/lib/services/librarian-notifications/writer', () => ({
+  postLibrarianWriteAnnouncement: jest.fn(async () => null),
   postLibrarianEditRefusedAnnouncement: jest.fn(async () => null),
   contentHiddenFromCharacters: (content: string) => content.includes('character_read: false'),
 }));
@@ -37,7 +39,15 @@ import {
 } from '@/lib/background-jobs/child/child-repositories-proxy';
 import { applyWritesUnsafe } from '@/lib/background-jobs/host/job-dispatcher';
 import type { ChildWritePayload } from '@/lib/background-jobs/ipc-types';
-import { readDatabaseBlobForDocument, readDatabaseDocument, writeDatabaseDocument } from '@/lib/mount-index/database-store';
+import {
+  deleteDatabaseDocument,
+  moveDatabaseDocument,
+  readDatabaseBlobForDocument,
+  readDatabaseDocument,
+  writeDatabaseDocument,
+} from '@/lib/mount-index/database-store';
+import { resolveDocEditPath } from '@/lib/doc-edit';
+import { handleWriteFile } from '@/lib/tools/handlers/doc-edit/text-handlers';
 import { postLibrarianEditRefusedAnnouncement } from '@/lib/services/librarian-notifications/writer';
 import { sha256OfString } from '@/lib/utils/sha256';
 import { DocMountFileLinksRepository } from '@/lib/database/repositories/doc-mount-file-links.repository';
@@ -73,6 +83,21 @@ async function edit(relativePath: string, change: (text: string) => string, merg
   await writeDatabaseDocument(STORE, relativePath, change(content), mtime, { mergeBase: mergeBase && content });
 }
 
+/** The real doc_write_file, with no `expected_mtime`. */
+async function toolWrite(content: string, relativePath = PLAN) {
+  jest.mocked(resolveDocEditPath).mockResolvedValue({
+    absolutePath: '', scope: 'document_store', mountPointId: STORE, mountPointName: 'Notes',
+    mountType: 'database', basePath: '', relativePath,
+  } as never);
+  const res = await handleWriteFile({ path: relativePath, content }, { chatId: 'chat-1', userId: 'user-1' } as never);
+  expect(res).toMatchObject({ success: true });
+}
+
+/** Every path the store holds, and how many content rows. */
+const paths = () => db.prepare('SELECT relativePath FROM doc_mount_file_links ORDER BY relativePath').all()
+  .map((r: { relativePath: string }) => r.relativePath);
+const contentRows = () => db.prepare('SELECT COUNT(*) AS n FROM doc_mount_files').get().n;
+
 /** What a job buffers: the work runs against the child's proxy and writes nothing. */
 async function buffered(work: () => Promise<void>): Promise<ChildWritePayload[]> {
   process.env.QUILLTAP_JOB_CHILD = '1';
@@ -106,6 +131,8 @@ beforeEach(async () => {
     docMountDocuments: new DocMountDocumentsRepository(),
     docMountChunks: new DocMountChunksRepository(),
     docMountBlobs: new DocMountBlobsRepository(),
+    chats: { findById: async () => null },
+    characters: { findByStorePointerRaw: async () => null },
     docMountPoints: {
       findById: async (id: string) => ({
         id, name: 'Notes', mountType: 'database', enabled: true, conversionStatus: 'idle',
@@ -157,7 +184,7 @@ it('keeps the user\'s text and tells the chat when both changed the same line', 
 
   expect(await stored()).toEqual(users);
   expect(refusal.mock.calls).toEqual([[{
-    chatId: 'chat-1', displayTitle: 'Plan.md', filePath: PLAN, mountPoint: STORE, hiddenFromCharacters: false,
+    chatId: 'chat-1', displayTitle: 'Plan.md', filePath: PLAN, mountPoint: STORE, reason: 'changed', hiddenFromCharacters: false,
   }]]);
 });
 
@@ -301,5 +328,115 @@ it('replays an edit of an unchanged document exactly as the turn made it', async
   expect(await stored()).toMatchObject({
     content: TEXT.replace('the pier', 'the lighthouse'),
     mtime: new Date(input.lastModified).getTime(),
+  });
+});
+
+describe('doc_write_file with no expected_mtime (#1005)', () => {
+  it('does not replace what the user saved during the turn, and says so', async () => {
+    const writes = await buffered(() => toolWrite('Rewritten.\n'));
+    await edit(PLAN, t => `${t}\nThe user's line.\n`);
+
+    await apply(writes);
+
+    expect((await stored()).content).toBe(`${TEXT}\nThe user's line.\n`);
+    expect(refusal.mock.calls).toEqual([[expect.objectContaining({ filePath: PLAN, reason: 'changed' })]]);
+  });
+
+  it('lands twice in one turn when nobody else changed the document', async () => {
+    await apply(await buffered(async () => {
+      await toolWrite('First.\n');
+      await pause();
+      await toolWrite('Second.\n');
+    }));
+    expect((await stored()).content).toBe('Second.\n');
+    expect(refusal).not.toHaveBeenCalled();
+  });
+
+  it('starts a new document where the character filed the old one away, or deleted it', async () => {
+    await apply(await buffered(async () => {
+      await moveDatabaseDocument(STORE, PLAN, 'Archive/Plan.md');
+      await toolWrite('A new plan.\n');
+    }));
+    expect((await stored()).content).toBe('A new plan.\n');
+    expect((await stored('Archive/Plan.md')).content).toBe(TEXT);
+
+    await pause();
+    await apply(await buffered(async () => {
+      await deleteDatabaseDocument(STORE, PLAN);
+      await toolWrite('A third plan.\n');
+    }));
+    expect((await stored()).content).toBe('A third plan.\n');
+    expect(refusal).not.toHaveBeenCalled();
+  });
+});
+
+describe('a document deleted or moved while the turn ran (#1007)', () => {
+  const change = () => edit(PLAN, t => t.replace('the pier', 'the lighthouse'));
+  const gone = {
+    chatId: 'chat-1', displayTitle: 'Plan.md', filePath: PLAN, mountPoint: STORE, reason: 'gone', hiddenFromCharacters: false,
+  };
+
+  it('is not brought back by an edit, and the refusal is told once', async () => {
+    const writes = await buffered(async () => {
+      await change();
+      await pause();
+      await edit(PLAN, t => t.replace('by dawn', 'by dusk'));
+    });
+    await deleteDatabaseDocument(STORE, PLAN);
+
+    await apply(writes);
+
+    expect(paths()).toEqual([]);
+    expect(contentRows()).toBe(0);
+    expect(refusal.mock.calls).toEqual([[gone]]);
+  });
+
+  it('is not brought back by a whole-file write', async () => {
+    const writes = await buffered(() => toolWrite('Rewritten.\n'));
+    await deleteDatabaseDocument(STORE, PLAN);
+
+    await apply(writes);
+
+    expect(paths()).toEqual([]);
+    expect(refusal.mock.calls).toEqual([[gone]]);
+  });
+
+  it('keeps its text at its new address, and nothing appears at the old one', async () => {
+    const writes = await buffered(change);
+    await moveDatabaseDocument(STORE, PLAN, 'Archive/Plan.md');
+
+    await apply(writes);
+
+    expect(paths()).toEqual(['Archive/Plan.md']);
+    expect((await stored('Archive/Plan.md')).content).toBe(TEXT);
+    expect(refusal.mock.calls).toEqual([[gone]]);
+  });
+
+  it('still saves a document the turn created and then edited', async () => {
+    await apply(await buffered(async () => {
+      await writeDatabaseDocument(STORE, 'New.md', TEXT);
+      await pause();
+      await edit('New.md', t => t.replace('the pier', 'the lighthouse'));
+    }));
+    expect((await stored('New.md')).content).toBe(TEXT.replace('the pier', 'the lighthouse'));
+    expect(refusal).not.toHaveBeenCalled();
+  });
+
+  it('is not named when it is hidden from characters', async () => {
+    await writeDatabaseDocument(STORE, PLAN, `---\ncharacter_read: false\n---\n${TEXT}`);
+    await pause();
+    const writes = await buffered(change);
+    await deleteDatabaseDocument(STORE, PLAN);
+    await apply(writes);
+    expect(refusal).toHaveBeenCalledWith({ ...gone, hiddenFromCharacters: true });
+  });
+
+  it('refuses the same edit in this process, and still writes one that never said a document was there', async () => {
+    const { mtime } = await stored();
+    await deleteDatabaseDocument(STORE, PLAN);
+    await expect(writeDatabaseDocument(STORE, PLAN, 'x', mtime, { mergeBase: TEXT })).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(paths()).toEqual([]);
+    await writeDatabaseDocument(STORE, PLAN, 'x', mtime);
+    expect(paths()).toEqual([PLAN]);
   });
 });

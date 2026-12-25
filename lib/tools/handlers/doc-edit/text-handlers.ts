@@ -42,7 +42,8 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { findStoreByRef } from '@/lib/mount-index/store-ref';
 import { projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import { listDatabaseFiles, listDatabaseBlobTexts } from '@/lib/mount-index/database-store';
-import { readDocument, readDocumentForEdit, writeDocument } from '@/lib/documents/core';
+import { pathTaken, pictureWithoutText, readDocument, readDocumentForEdit, writeDocument, type DocumentRead } from '@/lib/documents/core';
+import { svgFitsAsTextDocument } from '@/lib/mount-index/path-utils';
 import { compilePathGlob } from '@/lib/doc-edit/path-glob';
 // Imported from the module, not the barrel: the canonical-path rule is the
 // resolver's own, and the handler tests that mock the barrel must still get it.
@@ -87,6 +88,61 @@ function getLineNumber(content: string, offset: number): number {
 
 // --- doc_read_file ---
 
+/**
+ * The answer for a file read by its derived text (`source: 'blob-text'`): a
+ * PDF's or a Word file's extracted text, or the record or description of an
+ * `.svg` kept as a picture. Labeled, so it is not taken for the file's own
+ * content.
+ */
+function derivedTextResult(
+  input: { path?: string; offset?: number; limit?: number },
+  uri: string,
+  blob: DocumentRead,
+): { success: true; result: DocReadFileOutput; formattedText: string } {
+  const filePath = input.path as string;
+  const lines = blob.content.split('\n');
+  const totalLines = lines.length;
+
+  let outputLines = lines;
+  let truncated = false;
+  if (input.offset || input.limit) {
+    const startLine = (input.offset || 1) - 1;
+    const endLine = input.limit ? startLine + input.limit : lines.length;
+    outputLines = lines.slice(startLine, endLine);
+    truncated = endLine < lines.length;
+  }
+
+  const lineStart = input.offset || 1;
+  const numberedLines = outputLines
+    .map((line, i) => `[L${lineStart + i}] ${line}`)
+    .join('\n');
+  const storedMimeType = blob.storedMimeType ?? 'application/octet-stream';
+  // A text name with derived text is an SVG kept as a picture (#1006).
+  const keptAsPicture = isTextFile(filePath);
+  const header = keptAsPicture
+    ? `File: ${filePath} (kept as a picture, ${storedMimeType}, ${blob.size} original bytes). The ${totalLines} lines below are the picture's record or description, not its SVG code. This file cannot be edited as text.`
+    : `File: ${filePath} (extracted text from ${storedMimeType}, ${totalLines} lines, ${blob.size} original bytes)`;
+  logger.debug('doc_read_file answered with derived text', { path: filePath, storedMimeType, keptAsPicture });
+  const truncMsg = truncated
+    ? `\n[Truncated — showing lines ${lineStart}-${lineStart + outputLines.length - 1} of ${totalLines}]`
+    : '';
+
+  return {
+    success: true,
+    result: {
+      content: outputLines.join('\n'),
+      mimeType: storedMimeType,
+      path: filePath,
+      uri,
+      mtime: blob.mtime,
+      totalLines,
+      truncated,
+      derivedFromBlob: true,
+    },
+    formattedText: `${header}${truncMsg}\n\n${numberedLines}`,
+  };
+}
+
 export async function handleReadFile(
   rawInput: DocReadFileInput,
   context: DocEditToolContext
@@ -113,41 +169,7 @@ export async function handleReadFile(
         throw error;
       });
       if (blob?.source === 'blob-text') {
-        const text = blob.content;
-        const lines = text.split('\n');
-        const totalLines = lines.length;
-
-        let outputLines = lines;
-        let truncated = false;
-        if (input.offset || input.limit) {
-          const startLine = (input.offset || 1) - 1;
-          const endLine = input.limit ? startLine + input.limit : lines.length;
-          outputLines = lines.slice(startLine, endLine);
-          truncated = endLine < lines.length;
-        }
-
-        const lineStart = input.offset || 1;
-        const numberedLines = outputLines
-          .map((line, i) => `[L${lineStart + i}] ${line}`)
-          .join('\n');
-        const storedMimeType = blob.storedMimeType ?? 'application/octet-stream';
-        const header = `File: ${input.path} (extracted text from ${storedMimeType}, ${totalLines} lines, ${blob.size} original bytes)`;
-        const truncMsg = truncated
-          ? `\n[Truncated — showing lines ${lineStart}-${lineStart + outputLines.length - 1} of ${totalLines}]`
-          : '';
-        const formattedText = `${header}${truncMsg}\n\n${numberedLines}`;
-
-        const result: DocReadFileOutput = {
-          content: outputLines.join('\n'),
-          mimeType: storedMimeType,
-          path: input.path,
-          uri,
-          mtime: blob.mtime,
-          totalLines,
-          truncated,
-          derivedFromBlob: true,
-        };
-        return { success: true, result, formattedText };
+        return derivedTextResult(input, uri, blob);
       }
     }
     return { success: false, error: `File is not a supported text format: ${input.path}` };
@@ -157,6 +179,8 @@ export async function handleReadFile(
   // blob, .md and .txt included; the core reads it as the editor does (bug
   // 260, #134).
   const read = await readDocument(resolved);
+  // An .svg kept as a picture has no readable code, only its record.
+  if (read.source === 'blob-text') return derivedTextResult(input, uri, read);
   const { mtime, size } = read;
   // An item file's glyph SVG never reaches a model (line for line, so the
   // line numbers below are the file's own).
@@ -323,13 +347,36 @@ export async function handleWriteFile(
   // Capture the pre-image before writing so the Librarian announcement can
   // show a diff (existing file) or report the new contents (creation).
   // Best-effort — an unreadable/absent pre-image means this is a creation.
-  let previousContent: string | null = null;
+  let existing: DocumentRead | null = null;
   try {
-    const existing = await readDocument(resolved);
-    previousContent = existing.content;
+    existing = await readDocument(resolved);
   } catch {
-    previousContent = null;
+    existing = null;
   }
+
+  // An .svg kept as a picture reads as its record, not its code (#1006). Only
+  // new SVG code may replace it: anything else is most likely that record,
+  // written back over the picture. A picture with no record or description
+  // reads as nothing at all, and is no more a free path than one with.
+  const unreadPicture = existing === null ? await pictureWithoutText(resolved) : null;
+  const replacesPicture = existing?.source === 'blob-text' || unreadPicture !== null;
+  if (replacesPicture && !svgFitsAsTextDocument(Buffer.from(contentToWrite, 'utf-8'))) {
+    logger.info('doc_write_file refused to write text that is not SVG code over a picture', {
+      path: input.path,
+      scope,
+      storedMimeType: existing?.storedMimeType,
+    });
+    return {
+      success: false,
+      error:
+        `Refused: ${input.path} is kept as a picture` +
+        (unreadPicture ? '' : ', and the text read from it is its record or description, not the file itself') +
+        `. Nothing was written. Only complete SVG code of up to 1 MB can replace it.`,
+    };
+  }
+  // The record is not the picture's old text: it is neither measured against
+  // the new code nor shown as deleted, and the store keeps it.
+  const previousContent = replacesPicture ? '' : existing?.content ?? null;
   // A glyph SVG the character was shown as a placeholder is written back as it was.
   contentToWrite = restoreHiddenGlyphSvg(resolved.relativePath, contentToWrite, previousContent);
 
@@ -368,12 +415,27 @@ export async function handleWriteFile(
   }
 
   // The core writes, then re-indexes whenever the path lands in a store.
-  // A whole-file replacement is never merged into a document that changed after
-  // the caller read it; `mergeBase: null` has the refusal told when the write
-  // is only buffered here.
-  const { mtime } = input.expected_mtime === undefined
+  // An overwrite always carries a modification time: the model's, from its own
+  // earlier read, or the one read above. Without it a write only buffered here
+  // replaced whatever was saved before the parent applied it (#1005). A
+  // whole-file replacement is never merged into a changed document;
+  // `mergeBase: null` has the refusal told instead. It also means "a file was
+  // here", so a new file goes without it.
+  const ownRead = existing ?? unreadPicture;
+  const expectedMtime = input.expected_mtime ?? ownRead?.mtime;
+  const replacesFile = ownRead !== null
+    || (input.expected_mtime !== undefined && await pathTaken(resolved));
+  logger.debug('doc_write_file writing', {
+    path: input.path,
+    scope,
+    replacesFile,
+    precondition: input.expected_mtime !== undefined ? 'model' : ownRead ? 'own-read' : 'none',
+  });
+  const { mtime } = expectedMtime === undefined
     ? await writeDocument(resolved, contentToWrite)
-    : await writeDocument(resolved, contentToWrite, input.expected_mtime, { mergeBase: null });
+    : replacesFile
+      ? await writeDocument(resolved, contentToWrite, expectedMtime, { mergeBase: null })
+      : await writeDocument(resolved, contentToWrite, expectedMtime);
 
   const writtenUri = await uriForResolvedPath(resolved);
 

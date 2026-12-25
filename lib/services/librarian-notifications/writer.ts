@@ -670,9 +670,10 @@ export function buildWriteOpaqueContent(params: LibrarianWriteAnnouncement): str
 }
 
 /**
- * An edit made in a background turn that could not be saved: the document had
- * been changed by someone else before the turn's writes were applied, and the
- * edit could not be put onto the new text (`applyDocumentWrite`, job dispatcher).
+ * An edit made in a background turn that could not be saved: before the turn's
+ * writes were applied, the document had been changed by someone else and the
+ * edit could not be put onto the new text, or it had been deleted, renamed or
+ * moved (`applyDocumentWrite`, job dispatcher).
  * The turn's own `edited-by-character` note is already in the chat, so this
  * one takes it back.
  */
@@ -682,6 +683,8 @@ export interface LibrarianEditRefusedAnnouncement {
   filePath: string;
   /** The store's id or name; printed by its current name. */
   mountPoint: string;
+  /** Whether the document changed (the default) or is no longer at its address. */
+  reason?: 'changed' | 'gone';
   /** When true, suppress the announcement (the document is character_read:false). */
   hiddenFromCharacters?: boolean;
 }
@@ -689,12 +692,18 @@ export interface LibrarianEditRefusedAnnouncement {
 export function buildEditRefusedContent(params: LibrarianEditRefusedAnnouncement): string {
   const { displayTitle, filePath, mountPoint } = params;
   const pathDetails = librarianUri('document_store', mountPoint, filePath);
+  if (params.reason === 'gone') {
+    return `The Librarian regrets to report that an alteration lately announced to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} was never, in the event, bound into the volume, for the volume itself had quitted its shelf in the interval: struck from the catalogue, rechristened, or carried off to another alcove. A librarian does not conjure a departed book back into being merely to scribble in it, and so nothing has been set down at the old address (${pathDetails}). Pray discover where it has gone, if indeed it has gone anywhere at all, before attempting the change again.`;
+  }
   return `The Librarian regrets to report that an alteration lately announced to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} was never, in the event, bound into the volume. Another hand had been at work upon it in the interval, and a librarian does not scribble over fresh ink. The text on the shelf stands as that other hand left it; pray read it afresh before attempting the change again (${pathDetails}).`;
 }
 
 export function buildEditRefusedOpaqueContent(params: LibrarianEditRefusedAnnouncement): string {
   const { displayTitle, filePath, mountPoint } = params;
   const pathDetails = librarianUri('document_store', mountPoint, filePath);
+  if (params.reason === 'gone') {
+    return `Edit not saved: an edit to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not saved, because the document had been deleted, renamed or moved in the meantime. Nothing was written at the old address (${pathDetails}). Find out whether the document still exists, and where, before editing it again.`;
+  }
   return `Edit not saved: an edit to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not saved, because the document had been changed by someone else in the meantime. The text on file was kept as it was. Read the document again before editing it (${pathDetails}).`;
 }
 

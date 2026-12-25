@@ -20,10 +20,23 @@ jest.mock('@/lib/repositories/locator', () => ({
   getRepositories: jest.fn(),
 }));
 
+jest.mock('@/lib/doc-edit', () => ({ ...jest.requireActual('@/lib/doc-edit'), resolveDocEditPath: jest.fn() }));
+jest.mock('@/lib/mount-index/embedding-scheduler', () => ({ enqueueEmbeddingJobsForMountPoint: jest.fn(async () => 0) }));
+jest.mock('@/lib/services/librarian-notifications/writer', () => ({
+  postLibrarianWriteAnnouncement: jest.fn(async () => null),
+  postLibrarianCopyAnnouncement: jest.fn(async () => null),
+  contentHiddenFromCharacters: () => false,
+  documentHiddenFromCharacters: async () => false,
+}));
+
 import { getRepositories } from '@/lib/repositories/factory';
 import { getRepositories as locatedRepositories } from '@/lib/repositories/locator';
 import { sha256OfString } from '@/lib/utils/sha256';
 import { readDatabaseBlobForDocument, writeDatabaseDocument } from '@/lib/mount-index/database-store';
+import { resolveDocEditPath } from '@/lib/doc-edit';
+import { DocumentKeptAsPictureError, readDocumentForEdit } from '@/lib/documents/core';
+import { executeDocEditTool } from '@/lib/tools/handlers/doc-edit-handler';
+import { postLibrarianWriteAnnouncement } from '@/lib/services/librarian-notifications/writer';
 import { reindexLinks } from '@/lib/mount-index/reindex';
 import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text';
 import { DocMountFileLinksRepository } from '@/lib/database/repositories/doc-mount-file-links.repository';
@@ -90,11 +103,14 @@ beforeEach(async () => {
     docMountDocuments: new DocMountDocumentsRepository(),
     docMountChunks: new DocMountChunksRepository(),
     docMountBlobs: new DocMountBlobsRepository(),
+    chats: { findById: async () => null },
+    characters: { findByStorePointerRaw: async () => null },
     docMountPoints: {
       findById: async (id: string) => ({
         id, name: 'Vault', mountType: 'database', enabled: true, conversionStatus: 'idle',
         includePatterns: [], excludePatterns: [],
       }),
+      refreshStats: async () => undefined,
     },
   };
   jest.mocked(getRepositories).mockReturnValue(repos);
@@ -182,4 +198,111 @@ it('a forced re-index keeps the chunks of a kept SVG', async () => {
   expect(before.chunks).toContain('A chart of the harbor at dusk.');
   await reindexLinks(await repos.docMountPoints.findById(VAULT), { force: true });
   expect(row(link.id)).toEqual(before);
+});
+
+describe('an SVG too large to be a document, kept with a record (#1006)', () => {
+  const BIG = `<svg xmlns="http://www.w3.org/2000/svg"><desc>${'x'.repeat(1_100_000)}</desc></svg>`;
+  const REFUSAL = /kept as a picture/;
+  const resolved = (relativePath: string) => ({
+    absolutePath: '', scope: 'document_store', mountType: 'database', basePath: '', relativePath,
+    ...(relativePath.startsWith('photos') ? { mountPointId: VAULT, mountPointName: 'Vault' } : { mountPointId: OTHER, mountPointName: 'Shelf' }),
+  }) as never;
+  const tool = (name: string, args: Record<string, unknown> = {}) =>
+    executeDocEditTool(name, { mount_point: 'Vault', path: ALBUM_PATH, ...args }, { chatId: 'chat-1', userId: 'user-1' } as never);
+
+  beforeEach(() => {
+    jest.mocked(postLibrarianWriteAnnouncement).mockClear();
+    jest.mocked(resolveDocEditPath).mockImplementation(async (_scope, relativePath) => resolved(relativePath));
+  });
+
+  it.each([
+    ['whose bytes the album save stored', false],
+    ['whose bytes were already stored at another path', true],
+  ])('refuses every edit of one %s, for the same reason', async (_what, storedBefore) => {
+    if (storedBefore) await putBlob(OTHER, 'uploads/chart.svg', BIG, null);
+    const link = await putBlob(VAULT, ALBUM_PATH, BIG, RECORD);
+    const before = row(link.id);
+
+    expect(await readDatabaseBlobForDocument(VAULT, ALBUM_PATH)).toMatchObject({
+      source: 'blob-text', content: RECORD, mtime: new Date(before.lastModified).getTime(),
+    });
+    await expect(readDocumentForEdit(resolved(ALBUM_PATH))).rejects.toThrow(DocumentKeptAsPictureError);
+    for (const res of [
+      await tool('doc_str_replace', { find: 'dusk', replace: 'dawn' }),
+      await tool('doc_insert_text', { position: { at: 'end' }, content: 'More.' }),
+      await tool('doc_write_file', { content: RECORD.replace('dusk', 'dawn') }),
+    ]) {
+      expect(res).toMatchObject({ success: false, error: expect.stringMatching(REFUSAL) });
+      expect(res.error).not.toMatch(/mtime|modified/);
+    }
+
+    expect(row(link.id)).toEqual(before);
+    expect(postLibrarianWriteAnnouncement).not.toHaveBeenCalled();
+  });
+
+  it('is read as a record that says it is one, and is not copied as text', async () => {
+    await putBlob(VAULT, ALBUM_PATH, BIG, RECORD);
+    const read = await tool('doc_read_file');
+    expect(read).toMatchObject({ success: true, result: { content: RECORD, derivedFromBlob: true, mimeType: 'image/svg+xml' } });
+    expect(read.formattedText).toMatch(/kept as a picture.*not its SVG code/);
+
+    const copied = await tool('doc_copy_file', {
+      source_mount_point: 'Vault', source_path: ALBUM_PATH, dest_mount_point: 'Shelf', dest_path: 'art/copy.svg',
+    });
+    expect(copied).toMatchObject({ success: false, error: expect.stringMatching(REFUSAL) });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM doc_mount_file_links').get().n).toBe(1);
+  });
+
+  it('is replaced by new SVG code, and keeps its record', async () => {
+    const link = await putBlob(VAULT, ALBUM_PATH, BIG, RECORD);
+    expect(await tool('doc_write_file', { content: SVG_2 })).toMatchObject({ success: true });
+    expect(row(link.id)).toMatchObject({ bytes: SVG_2, extractedText: RECORD, fileType: 'blob' });
+    const { change } = jest.mocked(postLibrarianWriteAnnouncement).mock.calls[0][0];
+    expect(change).toMatchObject({ kind: 'edited', diff: expect.not.stringContaining('A chart of the harbor') });
+
+    // Small enough to be edited as text from now on.
+    expect(await tool('doc_str_replace', { find: 'width="9"', replace: 'width="8"' })).toMatchObject({ success: true });
+    expect(row(link.id)).toMatchObject({ bytes: SVG_2.replace('"9"', '"8"'), extractedText: RECORD });
+  });
+
+  describe('or with no record or description, so that nothing can be read from it', () => {
+    let link: { id: string };
+    beforeEach(async () => { link = await putBlob(VAULT, ALBUM_PATH, BIG, null); });
+
+    it.each([['no expected_mtime', {}], ['an expected_mtime', { expected_mtime: Date.parse('2026-05-01T10:00:00.000Z') }]])(
+      'is not replaced by text that is not SVG code, with %s', async (_what, extra) => {
+        const before = row(link.id);
+        const res = await tool('doc_write_file', { content: 'A chart of the harbor.', ...extra });
+        expect(res).toMatchObject({ success: false, error: expect.stringMatching(REFUSAL) });
+        expect(res.error).not.toMatch(/record or description/);
+        expect(row(link.id)).toEqual(before);
+        expect(postLibrarianWriteAnnouncement).not.toHaveBeenCalled();
+      });
+
+    it('is replaced by new SVG code, as an edit made against the picture it found', async () => {
+      const write = jest.spyOn(links, 'linkDocumentContent');
+      expect(await tool('doc_write_file', { content: SVG_2 })).toMatchObject({ success: true });
+      expect(write.mock.calls[0][0]).toMatchObject({ expectedMtime: Date.parse('2026-05-01T10:00:00.000Z'), mergeBase: null });
+      expect(row(link.id)).toMatchObject({ document: SVG_2, description: CAPTION });
+      expect(jest.mocked(postLibrarianWriteAnnouncement).mock.calls[0][0].change.kind).toBe('edited');
+    });
+
+    it('is left alone when it changed after the tool looked at it', async () => {
+      const real = links.linkDocumentContent.bind(links) as (input: unknown) => Promise<never>;
+      jest.spyOn(links, 'linkDocumentContent').mockImplementation(async (input: unknown) => {
+        db.prepare('UPDATE doc_mount_file_links SET lastModified = ? WHERE id = ?').run('2026-05-02T10:00:00.000Z', link.id);
+        return real(input);
+      });
+      expect(await tool('doc_write_file', { content: SVG_2 })).toMatchObject({
+        success: false, error: expect.stringContaining('modified by another process'),
+      });
+      expect(row(link.id)).toMatchObject({ bytes: BIG, document: null });
+      expect(postLibrarianWriteAnnouncement).not.toHaveBeenCalled();
+    });
+  });
+
+  it('a new SVG file is still a creation', async () => {
+    expect(await tool('doc_write_file', { path: 'photos/new-chart.svg', content: SVG_2 })).toMatchObject({ success: true });
+    expect(jest.mocked(postLibrarianWriteAnnouncement).mock.calls[0][0].change.kind).toBe('created');
+  });
 });

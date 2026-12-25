@@ -110,6 +110,14 @@ describe('Librarian doc-change announcements', () => {
     expect(msg.content).toContain('"Plan.md" in the document store "Novel"');
     expect(msg.content).toContain('qtap://Novel/Drafts/Plan.md');
     expect(msg.opaqueContent).toMatch(/^Edit not saved: .*Read the document again/);
+
+    await postLibrarianEditRefusedAnnouncement({ ...refused, reason: 'gone' });
+    const gone = lastMessage();
+    expect(gone.systemKind).toBe('edit-refused');
+    expect(gone.content).toContain('"Plan.md" in the document store "Novel"');
+    expect(gone.content).toContain('qtap://Novel/Drafts/Plan.md');
+    expect(gone.opaqueContent).toMatch(/^Edit not saved: .*deleted, renamed or moved in the meantime\. Nothing was written/);
+    expect(gone.opaqueContent).not.toContain('kept as it was');
   });
 
   it('write/edited with a real diff → edited-by-character, embeds the diff', async () => {

@@ -1004,7 +1004,7 @@ exports[`tool definitions: derived OpenAI parameters docWriteFile: parameters sn
       "description": "The complete new contents for the file. For JSON/JSONL files, can be a string (validated) or a native object/array (serialized).",
     },
     "expected_mtime": {
-      "description": "Expected modification time from a previous read. If the file has been modified since this time, the write is rejected to prevent overwriting concurrent changes.",
+      "description": "Modification time from your last read. The write is refused if the file has changed since then.",
       "type": "number",
     },
     "mime_type": {

@@ -308,6 +308,10 @@ export async function handleCopyFile(
       logger.debug('doc_copy_file: the source is not valid UTF-8', { path: sourcePath });
       return { success: false, error: `Source file is not saved as UTF-8 text, so it cannot be copied without damaging it: ${sourcePath}` };
     }
+    if (source.source === 'blob-text') {
+      logger.info('doc_copy_file: refused to copy the text derived from a file kept as a picture', { path: sourcePath });
+      return { success: false, error: `Source file is kept as a picture, so it cannot be copied as text: ${sourcePath}. The text shown for it is its record or description, not the file itself.` };
+    }
     content = source.content;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {

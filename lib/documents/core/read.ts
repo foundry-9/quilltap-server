@@ -19,7 +19,8 @@ import {
   databaseDocumentExists,
   databaseFolderExists,
 } from '@/lib/mount-index/database-store';
-import { DocumentEncodingError } from './errors';
+import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
+import { DocumentEncodingError, DocumentKeptAsPictureError } from './errors';
 
 /** What {@link readDocument} found, and where the text came from. */
 export interface DocumentRead {
@@ -75,12 +76,43 @@ export async function readDocument(resolved: ResolvedPath): Promise<DocumentRead
 
 /**
  * {@link readDocument} for a caller about to change the text and write it
- * back: a file that is not valid UTF-8 is a {@link DocumentEncodingError}.
+ * back: a file that is not valid UTF-8 is a {@link DocumentEncodingError}, and
+ * one whose text is not its own content (`blob-text`) is a
+ * {@link DocumentKeptAsPictureError}.
  */
 export async function readDocumentForEdit(resolved: ResolvedPath): Promise<DocumentRead> {
   const read = await readDocument(resolved);
   if (read.notUtf8) throw encodingRefusal(resolved, 'readDocumentForEdit');
+  if (read.source === 'blob-text') {
+    logger.info('readDocumentForEdit: refused to edit the text derived from a file kept as a picture', {
+      mountPointId: resolved.mountPointId,
+      relativePath: resolved.relativePath,
+      storedMimeType: read.storedMimeType,
+    });
+    throw new DocumentKeptAsPictureError(resolved.relativePath);
+  }
   return read;
+}
+
+/**
+ * The `.svg` at a path in a database store that is kept as a picture and has
+ * no record or description, so {@link readDocument} finds nothing to read and
+ * says nothing is there. Null when the path really is free. Only for a caller
+ * whose read failed and that is about to write: the picture's modification
+ * time is what its write must check.
+ */
+export async function pictureWithoutText(resolved: ResolvedPath): Promise<{ mtime: number } | null> {
+  if (resolved.mountType !== 'database' || !resolved.mountPointId || !isSvgFilePath(resolved.relativePath)) return null;
+  const link = await getRepositories().docMountFileLinks.findByMountPointAndPath(
+    resolved.mountPointId,
+    resolved.relativePath,
+  );
+  if (link?.fileType !== 'blob') return null;
+  logger.debug('pictureWithoutText: a picture with no readable text holds the path', {
+    mountPointId: resolved.mountPointId,
+    relativePath: resolved.relativePath,
+  });
+  return { mtime: new Date(link.lastModified).getTime() };
 }
 
 /**

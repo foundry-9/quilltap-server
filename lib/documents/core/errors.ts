@@ -33,3 +33,18 @@ export class DocumentEncodingError extends DocumentReadOnlyError {
     );
   }
 }
+
+/**
+ * Thrown for an edit of a file whose readable text is not its content: an
+ * `.svg` too large to be a document, or not text, which is kept as a picture
+ * and read by its album record or description. An edit of that text would be
+ * written as the picture's bytes (#1006).
+ */
+export class DocumentKeptAsPictureError extends DocumentReadOnlyError {
+  constructor(relativePath: string) {
+    super(
+      `${relativePath} is kept as a picture, so it cannot be edited as text. ` +
+      'The text shown for it is its record or description, not the file itself. Nothing was changed.',
+    );
+  }
+}

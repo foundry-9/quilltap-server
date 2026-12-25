@@ -153,7 +153,7 @@ A diagram file is not split into pieces for search, and no embedding is made of 
 
 ### SVG Files
 
-Every `.svg` file of up to 1 MB that is ordinary text is kept as a diagram file, whether it is a diagram, an icon or an illustration. A larger `.svg`, or one that is not text, is kept as a picture and cannot be edited as text.
+Every `.svg` file of up to 1 MB that is ordinary text is kept as a diagram file, whether it is a diagram, an icon or an illustration. A larger `.svg`, or one that is not text, is kept as a picture and cannot be edited as text. A character that reads such a file gets the picture's record or description, if it has one, with a note saying that it is not the SVG code. The character can replace the picture only with complete new SVG code of up to 1 MB.
 
 When you upgrade to this version, Quilltap turns the `.svg` files already in your database-backed stores into diagram files by the same rule. Each keeps its name, its place and its description, and anything that showed it as a picture still does. An `.svg` kept in a photo album, or one Quilltap has described and indexed for search, is not turned into a diagram file: it stays a picture, with the note of who kept it and its tags.
 

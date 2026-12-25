@@ -6,6 +6,9 @@
 
 #### Fixes
 
+- - In an autonomous room, `doc_write_file` without `expected_mtime` no longer overwrites a change you saved to the document during the turn. The write is refused and the Librarian says so in the chat.
+- - Document tools no longer replace an `.svg` kept as a picture (over 1 MB, or not text) with its album record or other text. Edits are refused with the real reason, `doc_read_file` says when the text is the picture's record, and `doc_write_file` replaces the picture only with new SVG code.
+- - A document you delete, rename or move while an autonomous turn is running no longer comes back at its old address when the turn ends. The character's edit is not saved, and the Librarian says so in the chat.
 - Saving or clearing dressing instructions, an aesthetics or depiction guidelines file, a character's vault files, or a project, group or general state file no longer replaces or deletes an uploaded file at that path that is not readable as text. The save is refused with a message that names the file. When a record cannot open without the file (such as `properties.json`), the upload is renamed instead
 - Editing a line or regenerating a reply while another memory job for the same turn was waiting or running no longer loses the line's memories: the turn is read whole again, after any running job, and nothing is counted twice.
 - Rebuild Summary no longer waits behind all other queued work when the danger scan had already queued the chat's summary: a waiting job is raised to the lane of the newer request it absorbs, and is never lowered.

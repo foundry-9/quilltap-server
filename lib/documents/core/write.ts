@@ -18,9 +18,12 @@ import { runDetached } from '@/lib/process/stoppable-runs';
 /**
  * The mtime precondition failure as minted by the three store writers
  * (`writeFileWithMtimeCheck` on disk, the database store, the mount-index
- * file store) — recognised by message, since two of them throw plain Errors.
+ * file store) — recognised by message, since two of them throw plain Errors —
+ * or the database store's `CONFLICT`, which it also gives an edit whose
+ * document was deleted or moved after it was read (#1007).
  */
-function isMtimeConflict(error: unknown): boolean {
+function isWriteConflict(error: unknown): boolean {
+  if ((error as { code?: unknown } | null)?.code === 'CONFLICT') return true;
   const message = getErrorMessage(error);
   return message.includes('mtime mismatch') || message.includes('modified by another process');
 }
@@ -149,8 +152,8 @@ async function writeThroughStore(
         ? await writeFileWithMtimeCheck(resolved, content, expectedMtime, { mergeBase })
         : await writeFileWithMtimeCheck(resolved, content, expectedMtime));
   } catch (error) {
-    if (isMtimeConflict(error)) {
-      logger.debug('writeDocument: mtime conflict', {
+    if (isWriteConflict(error)) {
+      logger.debug('writeDocument: the document changed or went after it was read', {
         relativePath: resolved.relativePath,
         mountPointId: resolved.mountPointId,
         error: getErrorMessage(error),
