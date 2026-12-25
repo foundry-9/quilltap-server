@@ -87,6 +87,7 @@ describe('the Inventory dialog', () => {
   it('opens on the first character, reading the whole reachable pool, and closes', async () => {
     await open();
     expect(document.querySelector('.qt-dialog-title')!.textContent).toBe('Inventory');
+    expect(document.querySelector('h1')).toBeNull();
     expect(document.querySelector('select')!.value).toBe('character:c1');
     expect(reads('/api/v1/characters/c1/inventory?').some((request) => request.url.includes('shared=true'))).toBe(true);
     expect(document.querySelector('[data-testid="inventory-carrying-now"]')).toBeNull();
@@ -234,6 +235,7 @@ describe('the Inventory as a tab', () => {
     await show({ projectId: 'p1' });
     await vi.waitFor(() => expect(document.querySelector('select')!.value).toBe('project:p1'));
     expect(document.querySelector('.qt-inventory-tab')).toBeTruthy();
+    expect([...document.querySelectorAll('h1')].map((heading) => heading.textContent)).toEqual(['Inventory']);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
@@ -264,6 +266,7 @@ describe('the Inventory on a card', () => {
     await settle(fixture);
     await vi.waitFor(() => expect(reads('/api/v1/projects/p1/inventory').length).toBeGreaterThan(0));
     expect(document.querySelector('select')).toBeNull();
+    expect(document.querySelector('h1')).toBeNull();
     expect(document.querySelector('.pb-12')!.classList).not.toContain('overflow-y-auto');
   });
 });

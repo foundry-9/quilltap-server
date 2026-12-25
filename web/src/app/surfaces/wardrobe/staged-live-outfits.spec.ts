@@ -8,7 +8,7 @@ import { configureQueryTestBed, createTestQueryClient, inContext, jsonResponse }
 import { ToastService } from '../../ui/toast.service';
 import { fittingRoom } from './fitting-room';
 import { stagedLiveOutfits } from './staged-live-outfits';
-import { HAT, RAMBLER, SHIRT, WORN as SHIRT_ON, garment, wardrobeFetch } from './wardrobe-fixtures';
+import { BARE, BOOTS, HAT, RAMBLER, SHIRT, WORN as SHIRT_ON, garment, wardrobeFetch } from './wardrobe-fixtures';
 
 // Pins the fitting room.
 
@@ -176,7 +176,7 @@ describe('staged Live outfits', () => {
 describe('the fitting room', () => {
   const DEFAULT_SHIRT = { ...SHIRT, isDefault: true };
 
-  function setup(chat: string | null, wornSlots?: EquippedSlots, items = [DEFAULT_SHIRT, HAT, garment('b', 'Boots')]) {
+  function setup(chat: string | null, wornSlots?: EquippedSlots, items = [DEFAULT_SHIRT, HAT, garment('b', 'Boots')], reachable: () => typeof items = () => items, reachableReady = () => true) {
     configure({ 'POST /api/v1/chats/chat1?action=equip': { equippedSlots: SHIRT_ON } });
     const room = inContext(() =>
       fittingRoom({
@@ -184,6 +184,8 @@ describe('the fitting room', () => {
         characterId: () => 'c1',
         wornSlots: () => wornSlots,
         items: () => items,
+        reachable,
+        reachableReady,
         requestConfirmation: confirm,
       }),
     );
@@ -195,6 +197,20 @@ describe('the fitting room', () => {
     expect(setup(null).slots()).toEqual(SHIRT_ON);
     TestBed.resetTestingModule();
     expect(setup('chat1', WORN).slots()).toEqual(WORN);
+  });
+
+  it('leaves off a default outfit whose pieces are all archived, once that can be told', async () => {
+    const outfit = { ...RAMBLER, isDefault: true };
+    const everything = [outfit, ...[HAT, BOOTS].map((item) => ({ ...item, archivedAt: '2026-01-01' }))];
+    const read = signal(false);
+    const room = setup(null, undefined, [DEFAULT_SHIRT, outfit], () => (read() ? everything : []), read);
+    expect(room.slots()).toEqual(BARE);
+    read.set(true);
+    TestBed.tick();
+    expect(room.slots()).toEqual(SHIRT_ON);
+    await room.clearAll();
+    await room.resetToDefaults();
+    expect(room.slots()).toEqual(SHIRT_ON);
   });
 
   it('asks before a reset throws work away, and not when there is none', async () => {

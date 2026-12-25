@@ -94,6 +94,7 @@ describe('the Atlas dialog', () => {
   it('opens on Quilltap General when nothing is named, sorted by name, and closes', async () => {
     const dialog = await open({ chatId: 'chat1' });
     expect(document.querySelector('.qt-dialog-title')!.textContent).toBe('The Atlas');
+    expect(document.querySelector('h1')).toBeNull();
     expect(document.querySelector('select')!.value).toBe('general:');
     expect(names()).toEqual(['Convertible', 'The Lighthouse']);
     await click(byText('Done'));
@@ -234,6 +235,7 @@ describe('the other frames', () => {
     await loaded();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.querySelector('.qt-atlas-tab')).toBeTruthy();
+    expect([...document.querySelectorAll('h1')].map((heading) => heading.textContent)).toEqual(['Atlas']);
     expect(document.querySelector('select')!.value).toBe('character:c1');
     const refresh = vi.spyOn(queryClient, 'invalidateQueries');
     active.set(false);
@@ -248,6 +250,7 @@ describe('the other frames', () => {
     ({ fixture } = mount(PanelHost));
     await loaded();
     expect(document.querySelector('#atlas-container-select')).toBeNull();
+    expect(document.querySelector('h1')).toBeNull();
     expect(document.querySelector('.overflow-y-auto')).toBeNull();
     expect(names()).toEqual(['The Yacht']);
   });

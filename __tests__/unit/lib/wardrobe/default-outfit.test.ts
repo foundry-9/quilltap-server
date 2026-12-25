@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals'
 
-import { buildDefaultOutfit } from '@/lib/wardrobe/default-outfit'
+import { buildDefaultOutfit, buildDefaultOutfitWithCredit } from '@/lib/wardrobe/default-outfit'
 import type { WardrobeItem, WardrobeItemType } from '@/lib/schemas/wardrobe.types'
 
 const NOW = '2026-01-01T00:00:00.000Z'
@@ -104,6 +104,50 @@ describe('buildDefaultOutfit', () => {
     expect(result.top).toEqual([shirt.id])
     expect(result.bottom).toEqual([trousers.id])
     expect(JSON.stringify(result)).not.toContain(bundle.id)
+  })
+
+  describe('a default outfit with archived pieces', () => {
+    const dress = makeItem('dress', ['top', 'bottom'], false)
+    const boots = makeItem('boots', ['footwear'], false)
+    const outfit: WardrobeItem = {
+      ...makeItem('garden-party', ['top', 'bottom', 'footwear'], true),
+      componentItemIds: [dress.id, boots.id],
+    }
+    const NOTHING = { top: [], bottom: [], footwear: [], accessories: [], hair: [] }
+
+    it('is not worn, nor credited, when every piece is archived', () => {
+      const archived = [dress, boots].map((item) => ({ ...item, archivedAt: NOW }))
+      expect(buildDefaultOutfitWithCredit([outfit], [outfit, ...archived])).toEqual({
+        slots: NOTHING,
+        wornBundles: [],
+      })
+    })
+
+    it('is worn as the pieces still live when only some are archived', () => {
+      const reachable = [outfit, { ...dress, archivedAt: NOW }, boots]
+      expect(buildDefaultOutfitWithCredit([outfit, boots], reachable)).toEqual({
+        slots: { ...NOTHING, footwear: [boots.id] },
+        wornBundles: [{ id: outfit.id, leafIds: [boots.id] }],
+      })
+    })
+
+    it('wears a live piece whose id an archived copy shares', () => {
+      const reachable = [outfit, { ...dress, archivedAt: NOW }, boots]
+      expect(buildDefaultOutfit([outfit, dress, boots], reachable)).toEqual({
+        ...NOTHING,
+        top: [dress.id],
+        bottom: [dress.id],
+        footwear: [boots.id],
+      })
+    })
+
+    it('never puts on an archived default that is only in the lookup', () => {
+      expect(buildDefaultOutfit([], [{ ...dress, isDefault: true, archivedAt: NOW }])).toEqual(NOTHING)
+    })
+
+    it('stays whole when its pieces cannot be found at all', () => {
+      expect(buildDefaultOutfit([outfit], [outfit]).footwear).toEqual([outfit.id])
+    })
   })
 
   it('returns all four slot arrays in output regardless of whether they are populated', () => {

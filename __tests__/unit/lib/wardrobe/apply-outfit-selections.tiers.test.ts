@@ -258,6 +258,48 @@ describe('applyOutfitSelections — shared wardrobe tiers', () => {
     expect(equippedFor(setEquippedOutfit)?.top).toEqual(['live-cloak'])
   })
 
+  describe('a default outfit whose pieces are all archived', () => {
+    const ARCHIVED = { archivedAt: '2026-02-02T00:00:00.000Z' }
+    const NOTHING = { top: [], bottom: [], footwear: [], accessories: [], hair: [] }
+    const retired = () =>
+      makeRepos({
+        own: [
+          item('dress', ['top', 'bottom'], ARCHIVED),
+          item('boots', ['footwear'], ARCHIVED),
+          item('garden-party', ['top', 'bottom', 'footwear'], {
+            isDefault: true,
+            componentItemIds: ['dress', 'boots'],
+          }),
+        ],
+      })
+
+    it.each(['default', 'previous_chat', 'llm_choose'] as const)('is not worn by way of %s', async (mode) => {
+      mockChooseLLMOutfit.mockResolvedValue({ success: false } as Awaited<ReturnType<typeof chooseLLMOutfit>>)
+      const { repos, setEquippedOutfit } = retired()
+
+      await applyOutfitSelections('chat-1', [{ characterId: CHAR_ID, mode }], repos as never, {
+        userId: 'u1',
+        projectMountPointIds: [],
+      })
+
+      expect(equippedFor(setEquippedOutfit)).toEqual(NOTHING)
+    })
+
+    it('is worn from a live shared copy that an archived personal one shares its id with', async () => {
+      const { repos, setEquippedOutfit } = makeRepos({
+        own: [
+          item('dress', ['top'], ARCHIVED),
+          item('garden-party', ['top'], { isDefault: true, componentItemIds: ['dress'] }),
+        ],
+        mounts: { [GENERAL_MP]: [item('dress', ['top'])] },
+      })
+
+      await dressDefault(repos)
+
+      expect(equippedFor(setEquippedOutfit)).toEqual({ ...NOTHING, top: ['dress'] })
+    })
+  })
+
   it('hands the merged pool to chooseLLMOutfit for a character with an empty vault', async () => {
     mockChooseLLMOutfit.mockResolvedValue({
       success: true,

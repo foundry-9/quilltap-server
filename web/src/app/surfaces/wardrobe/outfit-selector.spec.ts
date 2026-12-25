@@ -7,7 +7,7 @@ import type { OutfitSelection, PreviousOutfitSummary } from '@/lib/ui/wardrobe/o
 import { clearBody, mount, settle } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient } from '../../testing/query-harness';
 import { OutfitSelector, type OutfitSelectorCharacter } from './outfit-selector';
-import { BARE, HAT, SHIRT, WORN, button, field, person, wardrobeFetch } from './wardrobe-fixtures';
+import { BARE, BOOTS, HAT, RAMBLER, SHIRT, WORN, button, field, person, wardrobeFetch } from './wardrobe-fixtures';
 
 
 const ALICE = { id: 'c1', name: 'Alice' };
@@ -42,8 +42,12 @@ const chosen = () =>
   [...element.querySelectorAll<HTMLInputElement>('input[type="radio"]')].filter((radio) => radio.checked).map((radio) => radio.value);
 const report = () => fixture.componentInstance.reports.at(-1);
 
-async function show(change: (host: Host) => void, items = [SHIRT, HAT]) {
-  server = wardrobeFetch({ 'GET /api/v1/characters/c1/wardrobe': { wardrobeItems: items } });
+async function show(change: (host: Host) => void, items = [SHIRT, HAT], archived: typeof items = []) {
+  server = wardrobeFetch({
+    'GET /api/v1/characters/c1/wardrobe': ({ url }: { url: string }) => ({
+      wardrobeItems: url.includes('includeArchived=true') ? [...items, ...archived] : items,
+    }),
+  });
   vi.stubGlobal('fetch', server.fetchImpl);
   configureQueryTestBed(createTestQueryClient());
   ({ fixture, element } = mount(Host));
@@ -78,6 +82,26 @@ describe('the starting outfit', () => {
     clearBody();
     await show((host) => host.modes.set({ c1: 'default' }), [{ ...SHIRT, isDefault: true }]);
     expect(chosen()).toEqual(['default']);
+  });
+
+  describe('with a default outfit whose pieces are all archived', () => {
+    const OUTFIT = { ...RAMBLER, isDefault: true };
+    const RETIRED = [HAT, BOOTS].map((item) => ({ ...item, archivedAt: '2026-01-01' }));
+
+    it('shows Compose, as for a seat with no defaults', async () => {
+      await show((host) => host.modes.set({ c1: 'default' }), [SHIRT, OUTFIT], RETIRED);
+      await vi.waitFor(() => expect(chosen()).toEqual(['manual']));
+      expect(report()).toEqual([]);
+    });
+
+    it('composes without it, and offers none of its pieces', async () => {
+      await show((host) => host.modes.set({ c1: 'none' }), [{ ...SHIRT, isDefault: true }, OUTFIT], RETIRED);
+      await click(field('Compose outfit', element));
+      await vi.waitFor(() => expect(report()).toMatchObject([{ mode: 'manual', slots: WORN, wornBundleIds: [] }]));
+      await settle(fixture);
+      expect(element.textContent).not.toContain('Straw Hat');
+      expect(element.textContent).not.toContain('Walking Boots');
+    });
   });
 
   it('composes from the defaults, and reports each change', async () => {

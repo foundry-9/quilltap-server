@@ -6,6 +6,9 @@
 
 #### Fixes
 
+- In the Wardrobe dialog opened from a chat, **Try on** no longer drops outfit changes staged for other characters. It dresses the current character, applies the other characters' staged changes as **Done** does, and stays open with an error if one of them is refused.
+- An outfit marked as default whose pieces have all been archived is no longer worn at the start of a chat, and no longer seeds the Starting Outfit panel or the Outfit Builder. Previously the character arrived in the archived pieces.
+- The Atlas, Brahma Console, Inventory and Wardrobe tabs now each have a page heading that screen readers can find. The tabs look the same as before.
 - Undoing an edit on a character page while that edit was still being saved no longer keeps the edit. Previously the page said everything was saved, but the edit had been stored and could reappear when you left the field. Now the original text is saved after the first save finishes, and anything typed after the undo is kept.
 - Saving or deleting one of a character's progressions no longer puts back old values of the others. If a custom tool had changed another progression after the page loaded, the save overwrote that change with no message. The page now reads the character again before it writes, and an open character page also updates when a custom tool changes the character's fact sheet or progressions.
 - Dealing a held custom tool roll no longer overwrites edits made to chat, project, group or general state, or to the character's fact sheet, while the roll was waiting. The same applies to edits made while a tool's oracle was answering. Only the keys the roll writes are changed.
