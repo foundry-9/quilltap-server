@@ -2,7 +2,7 @@
 
 ## Recent Changes
 
-### 5.0-dev
+### 5.0.0
 
 #### Features
 
