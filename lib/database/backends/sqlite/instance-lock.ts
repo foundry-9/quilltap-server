@@ -57,6 +57,7 @@
  * @module lib/database/backends/sqlite/instance-lock
  */
 
+import { resolveListeningPort } from '@/lib/net/listening-port';
 import { childProcessEnv } from '@/lib/process/child-env';
 import fs from 'fs';
 import os from 'os';
@@ -496,18 +497,8 @@ export function stopLockHeartbeat(): void {
 // Lock records
 // ============================================================================
 
-/**
- * The HTTP port this process listens on, mirroring `server/main.ts`
- * (`Number(process.env.PORT ?? 3000)`). Undefined when `PORT` is set to
- * something that is not a valid port, rather than recording a wrong one.
- * Also what the Almanack prints as the server's port.
- */
-export function resolveListeningPort(): number | undefined {
-  const raw = process.env.PORT;
-  if (raw === undefined || raw === '') return 3000;
-  const n = Number(raw);
-  return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : undefined;
-}
+// Re-exported for the Almanack, which prints the port the lock records.
+export { resolveListeningPort };
 
 /**
  * Record this process's port on a lock being taken over, dropping any port the

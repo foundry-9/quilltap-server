@@ -76,3 +76,12 @@ describe('server/main.ts reaches the request path through dynamic imports only',
     expect(claim).toBeLessThan(source.indexOf('new WebSocketServer'))
   })
 })
+
+describe('server/main.ts takes its port from the reading the instance lock records', () => {
+  // `Number('')` is 0: an empty PORT listened on a random port (#945).
+  it('asks resolveListeningPort, and hands listen NaN rather than undefined when there is none', () => {
+    expect(imports()).toContainEqual({ specifier: '../lib/net/listening-port', typeOnly: false, dynamic: false })
+    expect(source).toContain('const port = resolveListeningPort(process.env.PORT) ?? Number.NaN;')
+    expect(source).not.toMatch(/(Number|parseInt)\(process\.env\.PORT/)
+  })
+})

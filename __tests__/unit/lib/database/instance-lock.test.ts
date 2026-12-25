@@ -482,6 +482,11 @@ describe('Instance Lock Manager', () => {
         expect(acquireFresh().port).toBe(3000);
       });
 
+      it('records 3000 when PORT is empty', () => {
+        process.env.PORT = '';
+        expect(acquireFresh().port).toBe(3000);
+      });
+
       it('omits the port when PORT is not a valid port', () => {
         process.env.PORT = 'banana';
         expect(acquireFresh()).not.toHaveProperty('port');
