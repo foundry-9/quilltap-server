@@ -158,6 +158,122 @@ describe('qt-tags-card', () => {
     });
   });
 
+  describe('the page closing or going out of sight with a colour still waiting (#1061)', () => {
+    const hide = () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+
+    it('sends it at once as the page closes, and only once', async () => {
+      const bed = await render();
+      const sent = vi.spyOn(globalThis, 'fetch');
+      type(field<HTMLInputElement>('Border + Font Color'), '#ff0000');
+      window.dispatchEvent(new Event('pagehide'));
+      expect(bed.puts()).toEqual([{ visualStyle: { ...STYLE, foregroundColor: '#ff0000' } }]);
+      expect(sent.mock.calls[0]![1]).toMatchObject({ method: 'PUT', keepalive: true });
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(bed.puts()).toHaveLength(1);
+    });
+
+    it('sends it when the page is hidden, and not again as it closes', async () => {
+      const bed = await render();
+      type(field<HTMLInputElement>('Border + Font Color'), '#ff0000');
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(bed.puts()).toHaveLength(0);
+      hide();
+      expect(bed.puts()).toHaveLength(1);
+      window.dispatchEvent(new Event('pagehide'));
+      expect(bed.puts()).toHaveLength(1);
+      // The page was only hidden: the card carries on.
+      await bed.until(() => expect(field<HTMLInputElement>('Bold').disabled).toBe(false));
+      expect(bed.styleOf('tag-1')).toEqual({ ...STYLE, foregroundColor: '#ff0000' });
+    });
+
+    it('stops listening when the card goes', async () => {
+      const removed = [vi.spyOn(window, 'removeEventListener'), vi.spyOn(document, 'removeEventListener')];
+      await render();
+      TestBed.resetTestingModule();
+      expect(removed[0]).toHaveBeenCalledWith('pagehide', expect.any(Function));
+      expect(removed[1]).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
+    });
+  });
+
+  describe('two tags changed at once (#1062)', () => {
+    const TAGS = [
+      { id: 'tag-1', name: 'Draft', visualStyle: STYLE, totalUsage: 0 },
+      { id: 'tag-2', name: 'Research', visualStyle: STYLE, totalUsage: 0 },
+    ];
+    const refusal = () => new Response('{"error":"The dye vat has run dry."}', { status: 500 });
+    /** Both tags' cards, every save held until the spec answers it. */
+    async function renderPair() {
+      const held: { url: string; body: object; answer: (given: unknown) => void }[] = [];
+      const bed = await render({
+        tags: TAGS,
+        put: ({ url, body }) => new Promise((answer) => held.push({ url, body: body as object, answer })),
+      });
+      const boxes = (label: string) =>
+        [...bed.element.querySelectorAll('label')].filter((one) => one.textContent?.trim() === label).map((one) => one.control as HTMLInputElement);
+      const reads = () => bed.requests.filter((request) => request.method === 'GET' && request.url === '/api/v1/tags').length;
+      const accept = (index: number) => held[index]!.answer({ tag: { ...TAGS[1], ...held[index]!.body } });
+      return { ...bed, held, boxes, reads, accept };
+    }
+
+    it('keeps the second change through the first one\'s refusal, and builds on it', async () => {
+      const bed = await renderPair();
+      const before = bed.reads();
+      bed.boxes('Bold')[0]!.click();
+      bed.boxes('Bold')[1]!.click();
+      await vi.waitFor(() => expect(bed.held).toHaveLength(2));
+      bed.held[0]!.answer(refusal());
+      await vi.waitFor(() => expect(bed.complained).toHaveBeenCalledTimes(1));
+      expect(bed.styleOf('tag-1')).toEqual(STYLE);
+      expect(bed.styleOf('tag-2')).toEqual({ ...STYLE, bold: true });
+      expect(bed.reads()).toBe(before);
+
+      // Another reader asks for the list, which still has the old style.
+      await bed.client.refetchQueries({ queryKey: queryKeys.tags.list() });
+      expect(bed.reads()).toBe(before + 1);
+      expect(bed.styleOf('tag-2')).toEqual({ ...STYLE, bold: true });
+
+      await vi.waitFor(() => expect(bed.boxes('Italic')[1]!.disabled).toBe(false));
+      bed.boxes('Italic')[1]!.click();
+      await vi.waitFor(() => expect(bed.held).toHaveLength(3));
+      expect(bed.held[2]!.body).toEqual({ visualStyle: { ...STYLE, bold: true, italic: true } });
+
+      bed.accept(1);
+      await vi.waitFor(() => expect(bed.said).toHaveBeenCalledTimes(1));
+      expect(bed.reads()).toBe(before + 1);
+      expect(bed.styleOf('tag-2')).toEqual({ ...STYLE, bold: true, italic: true });
+      bed.routes['GET /api/v1/tags'] = () => ({ tags: [TAGS[0], { ...TAGS[1], visualStyle: { ...STYLE, bold: true, italic: true } }] });
+      bed.accept(2);
+      // The refresh the refusal asked for comes now, once.
+      await bed.until(() => expect(bed.reads()).toBe(before + 2));
+      expect(bed.styleOf('tag-2')).toEqual({ ...STYLE, bold: true, italic: true });
+    });
+
+    it('does not let a list read before a save bring the old style back after it', async () => {
+      const bed = await renderPair();
+      const lists: ((given: unknown) => void)[] = [];
+      bed.routes['GET /api/v1/tags'] = () => new Promise((answer) => lists.push(answer));
+      // Left unsaved throughout, so the second tag settles while another is open.
+      bed.boxes('Bold')[0]!.click();
+      bed.boxes('Bold')[1]!.click();
+      void bed.client.invalidateQueries({ queryKey: queryKeys.tags.list() });
+      await vi.waitFor(() => expect(bed.held).toHaveLength(2));
+      await vi.waitFor(() => expect(lists).toHaveLength(1));
+      bed.accept(1);
+      await vi.waitFor(() => expect(bed.said).toHaveBeenCalledTimes(1));
+      lists[0]!({ tags: TAGS });
+      await vi.waitFor(() => expect(lists).toHaveLength(2));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(bed.styleOf('tag-2')).toEqual({ ...STYLE, bold: true });
+      lists[1]!({ tags: [TAGS[0], { ...TAGS[1], visualStyle: { ...STYLE, bold: true } }] });
+      await vi.waitFor(() => expect(bed.client.isFetching()).toBe(0));
+      expect(bed.styleOf('tag-1')).toEqual({ ...STYLE, bold: true });
+      expect(bed.styleOf('tag-2')).toEqual({ ...STYLE, bold: true });
+    });
+  });
+
   it('saves a pasted SVG once, on blur, and an SVG alone allows Show icon only', async () => {
     const { puts, until } = await render();
     expect(field<HTMLInputElement>('Show icon only').disabled).toBe(true);

@@ -6,6 +6,8 @@
 
 #### Fixes
 
+- A tag color picked in Settings just before closing, reloading or hiding the page is now saved instead of lost
+- When one tag's style fails to save, an unsaved style change on another tag no longer disappears or gets undone by the list refresh
 - A memory digest too long to revise no longer uses up one of a consolidation run's clusters, so other clusters are consolidated even when Clusters per run is low; the report still lists the long digest
 - A background job that searches a character's memories while a backup is being restored no longer keeps an incomplete memory index for that character afterward.
 - Ollama: an error the server reports after a reply has started now fails the turn with the server's message instead of ending it silently, and a tool call cut off partway is answered with a "cut off" failure so the model can retry it, as with OpenRouter and llama.cpp

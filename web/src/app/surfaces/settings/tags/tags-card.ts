@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import { QueryClient, injectMutation } from '@tanstack/angular-query';
+import { QueryClient, hashKey, injectMutation } from '@tanstack/angular-query';
 
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
@@ -32,6 +32,8 @@ interface StyleEdit {
   saved: TagVisualStyle | null;
   /** The number of the save `saved` came from; 0 for the style before the first. */
   savedBy: number;
+  /** The style on screen: what the next save is built from, and laid back over any list read meanwhile (#1062). */
+  shown: TagVisualStyle | null;
   /** The number of the newest save sent. */
   latest: number;
   inFlight: number;
@@ -289,6 +291,8 @@ export class TagsCard {
   private readonly pendingColors = new Map<string, Partial<TagVisualStyle>>();
   /** Tags with a style shown but not yet saved, so a refused save can be undone (#897). */
   private readonly styleEdits = new Map<string, StyleEdit>();
+  /** A refused save wants the list read again, once no tag has a style left unsaved (#1062). */
+  private refreshOwed = false;
 
   protected readonly query = injectTags<TagRow>();
   protected readonly tags = computed(() => this.query.data() ?? EMPTY_TAGS);
@@ -310,7 +314,27 @@ export class TagsCard {
   }));
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.savePendingColors());
+    const listHash = hashKey(queryKeys.tags.list());
+    // Heard as the answer is written, before any badge is drawn from it. `manual` is a patch, not an answer.
+    const unsubscribe = this.queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== 'updated' || event.query.queryHash !== listHash) return;
+      if (event.action.type === 'success' && !event.action.manual) this.layUnsavedStylesBack();
+    });
+
+    // A closed or reloaded page never runs the destroy hook (#1061).
+    const onPageHide = () => this.savePendingColors();
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') this.savePendingColors();
+    };
+    window.addEventListener('pagehide', onPageHide);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    inject(DestroyRef).onDestroy(() => {
+      unsubscribe();
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onVisibility);
+      this.savePendingColors();
+    });
   }
 
   private putTag(tagId: string, patch: TagPatch, keepalive = false): Promise<{ tag: TagRow }> {
@@ -356,19 +380,19 @@ export class TagsCard {
   protected changeStyle(id: string, updates: Partial<TagVisualStyle>): void {
     // An immediate save carries any colour still waiting on its delay, so the
     // delayed one cannot land afterwards and undo this change (#251).
-    this.beginStyleEdit(id);
+    const edit = this.beginStyleEdit(id);
     const pending = this.takePendingColors(id);
-    const next: TagVisualStyle = { ...mergeWithDefaultTagStyle(this.cachedStyle(id)), ...pending, ...updates };
-    this.patchCached(id, { visualStyle: next });
+    const next: TagVisualStyle = { ...mergeWithDefaultTagStyle(edit.shown), ...pending, ...updates };
+    this.drawStyle(id, edit, next);
     void this.saveStyle(id, next);
   }
 
   /** A colour from the picker: drawn at once, saved when it has rested. */
   protected changeColor(id: string, updates: Partial<TagVisualStyle>): void {
-    this.beginStyleEdit(id);
+    const edit = this.beginStyleEdit(id);
     const pending = { ...this.pendingColors.get(id), ...updates };
     this.pendingColors.set(id, pending);
-    this.patchCached(id, { visualStyle: { ...mergeWithDefaultTagStyle(this.cachedStyle(id)), ...pending } });
+    this.drawStyle(id, edit, { ...mergeWithDefaultTagStyle(edit.shown), ...pending });
 
     clearTimeout(this.colorTimers.get(id));
     this.colorTimers.set(
@@ -379,10 +403,10 @@ export class TagsCard {
 
   private savePendingColor(id: string, leaving = false): void {
     const colors = this.takePendingColors(id);
-    void this.saveStyle(id, { ...mergeWithDefaultTagStyle(this.cachedStyle(id)), ...colors }, leaving);
+    void this.saveStyle(id, { ...mergeWithDefaultTagStyle(this.beginStyleEdit(id).shown), ...colors }, leaving);
   }
 
-  /** The card is going: send every colour still waiting on its delay (#897). */
+  /** The card or the page is going, or the page is hidden: send every colour still waiting on its delay (#897). */
   private savePendingColors(): void {
     for (const id of [...this.pendingColors.keys()]) {
       // With no cached style to lay the colour over, a save would put the defaults in place of the rest.
@@ -393,8 +417,9 @@ export class TagsCard {
 
   /**
    * Save a tag's style. A refused one goes back to what the server last had.
-   * `leaving` is for the card's destroy hook: the request goes out without the
-   * mutation, whose observer is being torn down, and a success goes unsaid.
+   * `leaving` is for a card being destroyed and a page being hidden or closed:
+   * the request outlives the page, goes out without the mutation, whose
+   * observer may be being torn down, and a success goes unsaid.
    */
   private async saveStyle(id: string, visualStyle: TagVisualStyle | null, leaving = false): Promise<void> {
     const edit = this.beginStyleEdit(id);
@@ -417,11 +442,10 @@ export class TagsCard {
       const refusal = glyphSvgRefusal(error);
       if (refusal) this.svgErrors.update((errors) => ({ ...errors, [id]: refusal }));
       // The restore is made here, not left to the refetch, which may fail as the save did.
-      if (this.settleStyleEdit(id, edit, save)) {
-        void this.queryClient.invalidateQueries({ queryKey: queryKeys.tags.list() });
-      }
+      if (this.settleStyleEdit(id, edit, save)) this.refreshOwed = true;
       this.toasts.error(apiErrorMessage(error, 'An error occurred'));
     } finally {
+      this.refreshList();
       this.savingId.set(null);
     }
   }
@@ -430,7 +454,8 @@ export class TagsCard {
   private beginStyleEdit(id: string): StyleEdit {
     let edit = this.styleEdits.get(id);
     if (!edit) {
-      edit = { saved: this.cachedStyle(id) ?? null, savedBy: 0, latest: 0, inFlight: 0 };
+      const saved = this.cachedStyle(id) ?? null;
+      edit = { saved, savedBy: 0, shown: saved, latest: 0, inFlight: 0 };
       this.styleEdits.set(id, edit);
     }
     return edit;
@@ -445,11 +470,35 @@ export class TagsCard {
     edit.inFlight--;
     const pending = this.pendingColors.get(id);
     if (save === edit.latest || edit.inFlight === 0) {
-      this.patchCached(id, { visualStyle: edit.saved && pending ? { ...edit.saved, ...pending } : edit.saved });
+      this.drawStyle(id, edit, edit.saved && pending ? { ...edit.saved, ...pending } : edit.saved);
     }
     const settled = edit.inFlight === 0 && !pending;
     if (settled) this.styleEdits.delete(id);
     return settled;
+  }
+
+  /** Show a style that may be ahead of the server's. */
+  private drawStyle(id: string, edit: StyleEdit, style: TagVisualStyle | null): void {
+    edit.shown = style;
+    this.patchCached(id, { visualStyle: style });
+  }
+
+  /** The list was read again: its styles do not replace the unsaved ones on screen (#1062). */
+  private layUnsavedStylesBack(): void {
+    for (const [id, edit] of this.styleEdits) this.patchCached(id, { visualStyle: edit.shown });
+  }
+
+  /**
+   * After a save's answer: read the list again if a refused save asked for it
+   * and nothing is left unsaved. A read already on its way may be older than
+   * the save just answered, so that one is always started afresh.
+   */
+  private refreshList(): void {
+    const queryKey = queryKeys.tags.list();
+    const settled = this.styleEdits.size === 0;
+    if (!(this.refreshOwed && settled) && this.queryClient.isFetching({ queryKey }) === 0) return;
+    if (settled) this.refreshOwed = false;
+    void this.queryClient.invalidateQueries({ queryKey });
   }
 
   /** Take a tag's pending colour edits off the delay, to be sent now. */
@@ -491,7 +540,8 @@ export class TagsCard {
       this.styleEdits.delete(id);
       this.toasts.success('Tag deleted');
       this.confirmingId.set(null);
-      // Every reader of the tag list refreshes from the one entry
+      // Every reader of the tag list refreshes from the one entry, which pays any refresh owed
+      if (this.styleEdits.size === 0) this.refreshOwed = false;
       await this.query.refetch();
     } catch (error) {
       this.toasts.error(apiErrorMessage(error, 'Failed to delete tag'));
