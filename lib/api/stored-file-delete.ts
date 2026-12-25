@@ -8,8 +8,7 @@
  * @module lib/api/stored-file-delete
  */
 
-import type { NextResponse } from 'next/server';
-import { badRequest } from '@/lib/api/responses';
+import { badRequest, type ApiResponse } from '@/lib/api/responses';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { DatabaseStoreError } from '@/lib/mount-index/database-store';
@@ -31,7 +30,7 @@ export function fileInUseResponse(associations: FileAssociation) {
  * converted): `fileOpFailure`'s 409 that names the store. Null for any other
  * error, which the route answers as its own fault.
  */
-export function storeRefusalResponse(error: unknown, label: string, ctx: Record<string, unknown>): NextResponse | null {
+export function storeRefusalResponse(error: unknown, label: string, ctx: Record<string, unknown>): ApiResponse | null {
   if (error instanceof FileOpError || error instanceof DatabaseStoreError) {
     return fileOpFailure(error, label, ctx);
   }

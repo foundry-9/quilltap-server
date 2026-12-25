@@ -33,6 +33,7 @@ export const brahmaConsole = defineResource({
       POST: {
         actions: {
           'save-output': write('Save a Writing Assistant output to a document store as Markdown; 409 when a file is there unless overwriting', { input: saveOutputSchema }),
+          'stop-turn': write('Stop the reply being written, keeping what streamed; answers how many runs it stopped'),
         },
       },
       PATCH: {

@@ -1,14 +1,11 @@
 /**
  * Shared smart-typography configuration for markdown pipelines.
  *
- * Layer 1.6, Part A. The sibling of `lib/markdown/math.ts`, and it exists for
- * exactly the same reason: v4 has **two** remark pipelines — the client
- * (`components/chat/MessageContent.tsx`, via react-markdown, used while a
- * message streams) and the server (`lib/services/markdown-renderer.service.ts`,
- * via unified, used for persisted messages) — and they are duplicated by
- * convention, not shared. If they disagree, a message visibly changes
- * appearance the moment it stops streaming. Everything either side needs beyond
- * the `remark-smartypants` plugin itself lives here so the two cannot drift.
+ * Layer 1.6, Part A. The sibling of `lib/markdown/math.ts`: everything the
+ * renderer needs beyond the `remark-smartypants` plugin itself. The server
+ * (persisted messages) and the browser (a message while it streams) run one
+ * renderer, `lib/services/markdown-render-html.ts`; if they disagreed, a
+ * message would visibly change appearance the moment it stopped streaming.
  *
  * ## Why quotes render and dashes do not
  *
@@ -98,8 +95,7 @@ function mentionsGlyph(source: string, glyph: string): boolean {
 /**
  * Whether the typographer must stand down for this render.
  *
- * The roleplay layer runs *after* parsing — on the HTML string on the server,
- * on React children on the client — so a remark plugin runs before it and the
+ * The roleplay layer runs *after* parsing, on the HTML string, so a remark plugin runs before it and the
  * roleplay layer sees already-curled text. That ordering is load-bearing, and it
  * means anything downstream that matches on a literal straight quote silently
  * stops matching the moment Part A is switched on. Bug 62 was exactly this

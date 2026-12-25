@@ -20,10 +20,14 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { lazyAsync } from '@/lib/utils/lazy-async'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
+import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import type { ChatEvent } from '@/lib/schemas/types'
 
 export interface TurnTranscript {
-  /** The chat's events as they stood when first asked for; read at most once. */
+  /**
+   * The chat's events as they stood when first asked for, without the versions
+   * of a reply a regenerate replaced; read at most once.
+   */
   events: () => Promise<ChatEvent[]>
 }
 
@@ -32,7 +36,7 @@ export function createTurnTranscript(chatId: string): TurnTranscript {
     events: lazyAsync(async () => {
       const started = performance.now()
       try {
-        const events = await getRepositories().chats.getMessages(chatId)
+        const events = withoutSupersededSwipes(await getRepositories().chats.getMessages(chatId))
         logger.debug('[TurnTranscript] Read the chat for this build', {
           chatId,
           events: events.length,

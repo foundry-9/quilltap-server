@@ -120,6 +120,8 @@ The **Primitives** card is folded and sits below all the token sections, above F
 
 Every change is saved as you go. The Atelier shows **All changes saved** when it has caught up. Under the header it counts the draft's errors and warnings from the last save, and the contrast pairs that fall short in the mode you are viewing.
 
+If a save fails, the header says **Could not save — your changes are kept** and shows a **Retry** button. The Atelier also tries again by itself every so often, and with your next change. Until the save succeeds, **Install**, the two exports and changes to fonts, pictures and files wait, because they work from the saved draft. If you go back to the list or close the tab while a save is failing, the Atelier asks first, because leaving then loses the unsaved changes.
+
 If the same draft is open in two tabs and you edit both, the second save notices the draft has changed, loads the newer version and tells you. Nothing is silently overwritten. The same happens when the draft's files are changed elsewhere, for example in Document Mode, while you add a font or picture.
 
 ## Fonts
@@ -226,6 +228,8 @@ Tell her the look you want (a mood, a palette, a period, a picture) or one chang
 
 Her requests are sent to an AI model through one of your connection profiles, so each one uses that provider's tokens and may cost money. The **Calliope's settings** section below explains how to choose the model.
 
+To end her reply early, click **Stop**, the button that takes the place of **Send** while she is working. What she has written, and any proposal she has already made, is kept. Closing her panel or reloading the page does not stop her: she finishes, and her reply is in the conversation when you come back. If she is still working when you come back, her panel shows it, with **Stop**, and **Send** returns when she is done.
+
 ## Calliope's proposals
 
 Each proposal card has a title, her reason, and a plain description of what it changes: every token, primitive, choice and piece of stylesheet, with the value before and after. Each proposal is checked against your draft as soon as she makes it. One that would not apply, or would cause an error, goes back to her to fix and you never see it. A card also shows any **contrast it breaks** (with ratios before and after), any warnings it adds, and anything it fixes.
@@ -303,6 +307,8 @@ Next to **Install** are two ways to save a theme as a `.qtap-theme` file. Neithe
 ## If something goes wrong
 
 **Install is greyed out or says it is waiting.** The draft has an error. The list under the header says which. A stylesheet error is the most common cause.
+
+**Install or an export does nothing but show a message about unsaved changes.** The last save failed. Click **Retry** in the header, then try again. If it keeps failing, check that the Quilltap server is running.
 
 **The rest of Quilltap does not show my changes.** The preview may be stopped. Click **Resume preview**.
 

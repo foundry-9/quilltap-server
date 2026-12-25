@@ -2,7 +2,7 @@
  * Home Data Types
  *
  * What the home page shows, as `home-data.service.ts` builds it and the
- * homepage components (`components/homepage/`) render it.
+ * homepage components render it.
  *
  * @module lib/services/home-data.types
  */

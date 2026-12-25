@@ -17,8 +17,8 @@ import { slugifyWardrobeTitle } from '@/lib/mount-index/character-vault'
 import { slugifySubpromptTitle } from '@/lib/subprompts/subprompts'
 import { buildSlugAndFilename } from '@/lib/photos/keep-image-markdown'
 import { themeIdFromName } from '@/lib/themes/blank-bundle'
-import { providerCardDomId } from '@/components/settings/cards/providers-by-provider'
-import { idFromName } from '@/components/characters/progressions/useCharacterProgressions'
+import { providerCardDomId } from '@/lib/settings/provider-groups'
+import { idFromName } from '@/lib/progressions/editor-form'
 
 // ---------------------------------------------------------------------------
 // The code each site had before the move, copied as it was.

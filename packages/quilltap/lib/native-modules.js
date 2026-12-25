@@ -11,6 +11,7 @@
 // prebuild or a host libc older than the binary; we detect and explain those,
 // never rebuild. sharp and node-pty keep their `npm rebuild` heal.
 
+const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
 
@@ -30,6 +31,40 @@ function resolveModuleDir(moduleName) {
     return path.dirname(pkgJson);
   } catch {
     return null;
+  }
+}
+
+// Link a module's directory into `nodeModulesDir` under `name`, replacing
+// whatever is there unless it already leads to the same place. A link that
+// leads nowhere (the CLI install it pointed into was removed or updated) is
+// replaced too: existsSync follows a link, so it calls such a link absent, and
+// making the new one then fails with EEXIST. Returns whether `name` now leads
+// to `sourceDir`; when it cannot be made to, a warning names the way out.
+function linkModuleInto(nodeModulesDir, name, sourceDir) {
+  if (!sourceDir) return false;
+  const targetPath = path.join(nodeModulesDir, name);
+  try {
+    // lstat sees the link itself, dangling or not.
+    if (fs.lstatSync(targetPath, { throwIfNoEntry: false })) {
+      let existing = null;
+      try {
+        existing = fs.realpathSync(targetPath);
+      } catch {
+        // Leads nowhere.
+      }
+      if (existing !== null && existing === fs.realpathSync(sourceDir)) return true;
+      fs.rmSync(targetPath, { recursive: true, force: true });
+    }
+    // The parent, for scoped packages like @img/sharp-*.
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    fs.symlinkSync(sourceDir, targetPath, process.platform === 'win32' ? 'junction' : 'dir');
+    return true;
+  } catch (err) {
+    const remedy = 'If the server does not start, run "quilltap --update" to download its files again.';
+    out().warn('SYMLINK_FAILED', `Could not link ${name} into the server's files: ${err.message}. ${remedy}`, {
+      text: `  Warning: Could not link ${name} into the server's files: ${err.message}\n  ${remedy}`,
+    });
+    return false;
   }
 }
 
@@ -241,6 +276,7 @@ function ensureNativeModules() {
 
 module.exports = {
   resolveModuleDir,
+  linkModuleInto,
   betterSqlite3BindingPath,
   classifyDriverLoadFailure,
   ensureDatabaseNativeModule,

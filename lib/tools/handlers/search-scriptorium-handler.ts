@@ -39,6 +39,7 @@ import {
 import type { ChatMetadata } from '@/lib/schemas/types'
 import { truncateText } from '@/lib/utils/truncate-text';
 import { getErrorMessage, toError } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
 
 const logger = createServiceLogger('SearchScriptoriumHandler')
 
@@ -91,7 +92,7 @@ export async function executeSearchScriptoriumTool(
         context: 'search-scriptorium-handler',
         userId: context.userId,
         characterId: context.characterId,
-        input,
+        inputKeys: typeof input === 'object' && input !== null ? Object.keys(input) : [],
       })
       return {
         success: false,
@@ -549,7 +550,7 @@ export async function executeSearchScriptoriumTool(
     logger.info('Search scriptorium completed', {
       context: 'search-scriptorium-handler',
       userId: context.userId,
-      query: query.substring(0, 100),
+      queryLength: query.length,
       scope,
       defaultedSources,
       ...(windowCensus
@@ -582,7 +583,7 @@ export async function executeSearchScriptoriumTool(
 
     return {
       success: false,
-      error: getErrorMessage(error, 'Unknown error during search'),
+      error: publicErrorMessage(error, 'Unknown error during search'),
       totalFound: 0,
       query: typeof input === 'object' && input !== null && 'query' in input
         ? String((input as Record<string, unknown>).query)

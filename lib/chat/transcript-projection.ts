@@ -38,6 +38,7 @@ import type { ChatEvent, ChatMetadata } from '@/lib/schemas/types';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isStoredSvgDocument } from '@/lib/mount-index/path-utils';
 import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 
 /** An off-scene character referenced by a bubble whose author is not a participant. */
@@ -84,9 +85,9 @@ export async function projectChatTranscript(
 
   // Smart typography, Part A: whether pre-rendered HTML gets curly quotes.
   // Display only — `event.content` below is still the writer's straight-quoted
-  // text, which is what goes to the model, the embeddings and every export.
-  // The client renderer (MessageContent) reads the same setting for messages
-  // it renders itself, so streaming and settled output agree.
+  // text, which is what goes to the model, the embeddings and every export. The
+  // browser's render reads the same setting for messages it renders itself, so
+  // streaming and settled output agree.
   const preRenderSettings = await getInstanceSettings();
   const displayQuotes = preRenderSettings?.smartTypographySettings?.displayQuotes ?? false;
 
@@ -177,15 +178,22 @@ export async function projectChatTranscript(
               (await resolveStoredFile(attachmentId, repos))?.link ??
               (await findLinkByContentId(attachmentId, repos));
             if (!mountLink) continue;
+            // A blob, or an SVG its store keeps as a document, which is a
+            // picture all the same. Any other document has only its
+            // announcement.
             const blob = await repos.docMountBlobs.findByFileId(mountLink.fileId);
-            if (!blob) continue;
+            const mimeType = blob?.storedMimeType ?? (isStoredSvgDocument(mountLink) ? storedMimeTypeOf(mountLink) : null);
+            if (!mimeType) continue;
+            if (!blob) {
+              logger.debug('[Chats v1] Showing an attached SVG kept as a document', { messageId: event.id, linkId: mountLink.id });
+            }
             const url = buildMountBlobUrl(mountLink.mountPointId, mountLink.relativePath);
-            const isImage = blob.storedMimeType.startsWith('image/');
+            const isImage = mimeType.startsWith('image/');
             attachments.push({
               id: mountLink.id,
               filename: mountLink.originalFileName ?? mountLink.fileName,
               filepath: url,
-              mimeType: blob.storedMimeType,
+              mimeType,
               ...(isImage && mountLink.sha256
                 ? {
                     sha256: mountLink.sha256,

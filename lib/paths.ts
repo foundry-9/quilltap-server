@@ -98,7 +98,7 @@ export function isDockerEnvironment(): boolean {
  * Check if the server was spawned by the Quilltap Electron shell
  *
  * The quilltap-shell app sets QUILLTAP_SHELL to its own version string
- * (e.g., "1.2.0") when it launches the Next.js server. This is true
+ * (e.g., "1.2.0") when it launches the Quilltap server. This is true
  * regardless of whether Electron runs the server directly or via Docker.
  */
 export function isElectronShell(): boolean {

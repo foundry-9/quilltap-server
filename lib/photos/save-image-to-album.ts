@@ -21,14 +21,12 @@
 
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getRepositories } from '@/lib/repositories/factory';
 import { SceneStateSchema } from '@/lib/schemas/chat.types';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
-import { resolveUniqueRelativePath } from '@/lib/file-storage/bridge-path-helpers';
 import {
   buildKeptImageMarkdown,
   buildSlugAndFilename,
@@ -37,7 +35,8 @@ import {
   type KeptImageAttributionRole,
 } from './keep-image-markdown';
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
-import { buildPhotosRelativePath, isPhotosRelativePath, PHOTOS_FOLDER } from './photos-paths';
+import { albumPictureFor, freeAlbumPath } from './album-picture';
+import { isPhotosRelativePath, PHOTOS_FOLDER } from './photos-paths';
 import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { findStoredFilesBySha256, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import type { DocMountLinkMeta } from '@/lib/schemas/mount-index.types';
@@ -121,14 +120,14 @@ export class SaveImageToAlbumError extends Error {
   }
 }
 
-async function findExistingPhotosLinkBySha(
+async function findExistingPhotosLink(
   mountPointId: string,
-  sha256: string
+  hashes: readonly string[]
 ): Promise<{ id: string; relativePath: string; createdAt: string } | null> {
   const repos = getRepositories();
   const links = await repos.docMountFileLinks.findByMountPointId(mountPointId);
   const collision = links.find(
-    l => l.sha256 === sha256 && isPhotosRelativePath(l.relativePath)
+    l => hashes.includes(l.sha256) && isPhotosRelativePath(l.relativePath)
   );
   if (!collision) return null;
   return {
@@ -209,8 +208,9 @@ export async function saveImageToAlbum(
     throw new SaveImageToAlbumError('MOUNT_NOT_FOUND', `Mount point not found: ${mountPointId}`);
   }
 
-  // Read the bytes first, then dedup on the hash of those actual bytes, and
-  // reuse that value for both the re-save guard and the link write.
+  // Read the bytes first, then dedup on the hash of what the album will
+  // really hold of them, and reuse that for both the re-save guard and the
+  // link write.
   const stored = await readStoredFileBytes(sourceLink);
   if (!stored) {
     throw new SaveImageToAlbumError('EMPTY_BYTES', `Failed to read image bytes: ${fileId}`);
@@ -219,9 +219,9 @@ export async function saveImageToAlbum(
   if (!buffer || buffer.length === 0) {
     throw new SaveImageToAlbumError('EMPTY_BYTES', `Image ${fileId} has empty bytes`);
   }
-  const sha256 = sha256OfBuffer(buffer);
+  const picture = await albumPictureFor(mountPointId, buffer, mimeType);
 
-  const collision = await findExistingPhotosLinkBySha(mountPointId, sha256);
+  const collision = await findExistingPhotosLink(mountPointId, picture.knownHashes);
   if (collision) {
     throw new SaveImageToAlbumError(
       'ALREADY_SAVED',
@@ -271,25 +271,26 @@ export async function saveImageToAlbum(
     mimeType,
     keptAt,
   });
-  const desiredPath = buildPhotosRelativePath(filename);
-  const relativePath = await resolveUniqueRelativePath(mountPointId, desiredPath);
+  const requestedPath = await freeAlbumPath(mountPointId, filename, picture);
   const folderId = await ensureFolderPath(mountPointId, PHOTOS_FOLDER);
 
   const { link } = await repos.docMountFileLinks.linkBlobContent({
     mountPointId,
-    relativePath,
-    fileName: basenameOfRelativePath(relativePath),
+    relativePath: requestedPath,
+    fileName: basenameOfRelativePath(requestedPath),
     folderId,
     originalFileName: storedFileNameOf(sourceLink),
     originalMimeType: mimeType,
-    storedMimeType: mimeType,
-    sha256,
-    data: buffer,
+    storedMimeType: picture.storedMimeType,
+    sha256: picture.sha256,
+    data: picture.data,
     description: caption ?? '',
     extractedText: markdown,
     extractedTextSha256,
     extractionStatus: 'converted',
   });
+  // Where the picture really is, and the hash of the bytes really stored.
+  const { relativePath, sha256 } = link;
 
   await chunkAndInsertExtractedText({
     linkId: link.id,

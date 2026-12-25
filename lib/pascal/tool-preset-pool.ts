@@ -19,6 +19,7 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveTieredMountPool, type MountTier } from '@/lib/mount-index/tiered-mount-pool';
 import { listToolsFolderFiles, orderedMounts } from './custom-tools';
@@ -102,7 +103,7 @@ export async function resolveToolPresetPool(ctx: ToolPresetPoolContext): Promise
         mountName: mount.name,
         error: getErrorMessage(error),
       });
-      unread.push({ ...store, reason: getErrorMessage(error) });
+      unread.push({ ...store, reason: publicErrorMessage(error) });
       continue;
     }
 

@@ -2,10 +2,28 @@
  * Turn Queue Management
  *
  * Functions for managing the participant turn queue.
+ *
+ * The stored value (`chat.turnQueue`) is a JSON list of participant ids, first
+ * to speak first. The operator adds and removes entries (`?action=turn-queue` /
+ * `turn-dequeue`), and a seat leaves it when it has had its turn: struck by
+ * `state.ts` where its line is saved or its turn is spent without one, or
+ * popped by the chain that calls on it.
  */
 
 import { turnManagerLogger as logger } from './logger';
 import type { TurnState } from './types';
+import type { ChatParticipantBase } from '@/lib/schemas/types';
+import { isParticipantPresent } from '@/lib/schemas/participant-seats';
+import { parseCycleOrder } from './cycle-order';
+
+/** The queue a chat row holds, without seats that have left the scene or the chat. */
+export function parseTurnQueue(
+  json: string | null | undefined,
+  participants: readonly ChatParticipantBase[],
+): string[] {
+  // The same JSON id list the rotation is stored as.
+  return parseCycleOrder(json).filter((id) => participants.some((p) => p.id === id && isParticipantPresent(p.status)));
+}
 
 /**
  * Adds a participant to the turn queue.

@@ -57,6 +57,8 @@ Click a picture to make it the avatar. The window closes. A picture chosen from 
 
 Existing portraits are included as well. A portrait you set when you created the character, or one that came with an imported SillyTavern card, appears in the album.
 
+If the album already holds a different picture with the same name, both are kept. The new one gets a number, such as `cover (2).webp`.
+
 ## Avatar Rolls
 
 **Avatar Rolls** is a collapsible section below the album. Click its heading to open it. The number beside the heading is how many pictures it holds. If Quilltap has not drawn anything for this character yet, the section does not appear.

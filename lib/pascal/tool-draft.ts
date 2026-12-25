@@ -88,8 +88,9 @@ import { parseProgressKey } from '@/lib/progressions/schema';
 import { parseExpression } from './expressions';
 import { escapeRegex } from '@/lib/utils/regex';
 import { slugify } from '@/lib/utils/slug';
-import { GENERAL_CONTAINER, type WardrobeContainer } from '@/lib/wardrobe/wardrobe-container';
-import type { CustomToolDestinations } from './workbench';
+import { GENERAL_CONTAINER } from '@/lib/wardrobe/wardrobe-container';
+import type { CustomToolDestinations } from './workbench.types';
+import type { WardrobeVantage } from './wardrobe-vantage.types';
 import { getErrorMessage } from '@/lib/error-utils';
 
 export type { ComparatorKey };
@@ -99,7 +100,7 @@ export const DEFAULT_SCHEMA_VALUE = '/schemas/qtap-custom-tool.schema.json';
 
 let draftIdCounter = 0;
 /**
- * Stable-enough ids for React keys within one session. Opaque: `prefix` only
+ * Stable-enough ids to track rows by within one session. Opaque: `prefix` only
  * helps a human reading the DOM, and every draft shape (this module's and the
  * Workbench sections') draws from the one counter.
  */
@@ -369,17 +370,7 @@ export function newDraftEffect(kind: DraftEffect['kind'] = 'write'): DraftEffect
   };
 }
 
-/**
- * Whose reach the Workbench shows when it displays or picks a wardrobe
- * reference: a character, or one shared wardrobe. Editor state, like the
- * roll form — never saved, never on {@link ToolDraft}, so `serializeDraft`
- * cannot see it. A tool has no character until it is run; the vantage is a
- * lens for the author, not a binding.
- */
-export type WardrobeVantage =
-  | { kind: 'character'; characterId: string }
-  | { kind: 'container'; container: WardrobeContainer }
-  | { kind: 'none' };
+export type { WardrobeVantage } from './wardrobe-vantage.types';
 
 /**
  * The opening vantage for a definition stored in `mountPointId`: the one
@@ -2325,7 +2316,10 @@ export function validateDraft(draft: ToolDraft): DraftIssue[] {
 
     const numeric = param.type === 'number' || param.type === 'integer';
     if (numeric) {
-      const defaultNumber = parseNumberText(String(param.defaultValue));
+      // A drawn default is typed by its fallback, as the loader types it.
+      const { defaultValue } = param;
+      const drawn = isStateRef(defaultValue) || isInventoryRef(defaultValue);
+      const defaultNumber = parseNumberText(String(drawn ? defaultValue.fallback : defaultValue));
       if (!Number.isFinite(defaultNumber)) {
         issues.push(err({ section: 'parameter', id: param.id, field: 'default' }, 'default must be a number'));
       } else if (param.type === 'integer' && !Number.isInteger(defaultNumber)) {

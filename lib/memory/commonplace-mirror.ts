@@ -10,12 +10,18 @@
  *
  * So the mirror is built here from the database, never from a plan:
  *
- *   - **Job runs** (the forked child): the child writes no vault files. The
- *     parent's dispatcher calls {@link mirrorCommonplaceAfterCommit} once the
- *     job's write batch has committed; a failed batch never reaches it.
+ *   - **Job runs** (the forked child): the child writes no vault files and
+ *     buffers no digest. Its consolidation plan is applied in the parent over
+ *     host-RPC (`applyConsolidation`), where the rows are committed at once, and
+ *     the dispatcher calls {@link mirrorCommonplaceForRows} with the rows as
+ *     they then stand.
  *   - **In-process runs** (the parent): `runMaintenance` commits as it goes,
  *     then calls {@link mirrorCommonplaceForSubjects} itself in its `mirror`
  *     phase.
+ *   - **Digest deletes**, buffered or not, refresh their buckets too
+ *     ({@link mirrorCommonplaceForDeletedDigests}).
+ *   - **Once per instance**, start-up rewrites every bucket
+ *     (`lib/startup/rewrite-commonplace-mirrors.ts`).
  *
  * Parent-only. Called in the job child it does nothing and says so.
  *
@@ -47,58 +53,26 @@ export interface CommittedMemoryWrite {
   args: readonly unknown[]
 }
 
-/** The job types whose committed batch can change a Commonplace mirror. */
-const MIRRORING_JOB_TYPES = new Set<string>(['MEMORY_MAINTENANCE'])
-
 /**
- * The holders and digest-subject buckets a committed consolidation batch
- * touched. A created digest names its holder and subject on its data; a
- * revised one (`updateForCharacter` with `consolidatedFrom` in the patch) is
- * named by id, and its subject is read back from the committed row.
+ * Mirror every subject bucket among `rows` that holds a digest: the refresh
+ * after the parent applied a job's consolidation plan. `rows` are the rows the
+ * plan touched, read back after they were written. Never throws. Returns the
+ * number of files written.
  */
-export async function subjectsTouchedByWrites(
-  writes: readonly CommittedMemoryWrite[],
-): Promise<Map<string, Set<string>>> {
-  const touched = new Map<string, Set<string>>()
-  const add = (holderId: unknown, subjectId: unknown): void => {
-    if (typeof holderId !== 'string' || !holderId) return
-    if (typeof subjectId !== 'string' || !subjectId) return // the no-subject bucket has no mirror
-    const set = touched.get(holderId) ?? new Set<string>()
-    set.add(subjectId)
-    touched.set(holderId, set)
+export async function mirrorCommonplaceForRows(
+  holderCharacterId: string,
+  rows: readonly Pick<Memory, 'source' | 'aboutCharacterId'>[],
+): Promise<number> {
+  const subjects = new Set<string>()
+  for (const row of rows) {
+    // The no-subject bucket has no mirror.
+    if (row.source === 'CONSOLIDATED' && row.aboutCharacterId) subjects.add(row.aboutCharacterId)
   }
-
-  const revised: Array<{ holderId: string; memoryId: string }> = []
-  for (const write of writes) {
-    if (write.method === 'memories.create') {
-      const data = write.args?.[0] as Partial<Memory> | undefined
-      if (data && data.source === 'CONSOLIDATED') add(data.characterId, data.aboutCharacterId)
-      continue
-    }
-    if (write.method === 'memories.updateForCharacter') {
-      const [holderId, memoryId, patch] = write.args as [unknown, unknown, Record<string, unknown> | undefined]
-      if (typeof holderId === 'string' && typeof memoryId === 'string' && patch && 'consolidatedFrom' in patch) {
-        revised.push({ holderId, memoryId })
-      }
-    }
+  if (subjects.size === 0) {
+    log.debug('Consolidation touched no mirrored bucket', { characterId: holderCharacterId, rows: rows.length })
+    return 0
   }
-
-  if (revised.length > 0) {
-    const repos = getRepositories()
-    for (const { holderId, memoryId } of revised) {
-      try {
-        const row = await repos.memories.findByIdForCharacter(holderId, memoryId)
-        if (row && row.source === 'CONSOLIDATED') add(holderId, row.aboutCharacterId)
-      } catch (error) {
-        log.debug('Revised digest unreadable while collecting mirror subjects; skipped', {
-          characterId: holderId,
-          memoryId,
-          error: getErrorMessage(error),
-        })
-      }
-    }
-  }
-  return touched
+  return mirrorCommonplaceForSubjects(holderCharacterId, subjects)
 }
 
 /**
@@ -111,14 +85,24 @@ export async function mirrorCommonplaceForSubjects(
   subjectCharacterIds: Iterable<string>,
   updatedAt: string = new Date().toISOString(),
 ): Promise<number> {
+  return (await rewriteCommonplaceMirror(holderCharacterId, subjectCharacterIds, updatedAt)).written
+}
+
+/** {@link mirrorCommonplaceForSubjects}, also saying how many files could not be written or removed. */
+export async function rewriteCommonplaceMirror(
+  holderCharacterId: string,
+  subjectCharacterIds: Iterable<string>,
+  updatedAt: string = new Date().toISOString(),
+): Promise<{ written: number; failed: number }> {
+  const nothing = { written: 0, failed: 0 }
   const subjects = Array.from(new Set(subjectCharacterIds))
-  if (subjects.length === 0) return 0
+  if (subjects.length === 0) return nothing
   if (isJobChild()) {
-    log.debug('Commonplace mirror is parent-only; the commit hook writes it', {
+    log.debug('Commonplace mirror is parent-only; the parent writes it', {
       characterId: holderCharacterId,
       subjects: subjects.length,
     })
-    return 0
+    return nothing
   }
 
   try {
@@ -126,7 +110,7 @@ export async function mirrorCommonplaceForSubjects(
     const holder = await repos.characters.findByIdRaw(holderCharacterId)
     if (!holder) {
       log.debug('Commonplace mirror skipped: holder not found', { characterId: holderCharacterId })
-      return 0
+      return nothing
     }
 
     const files: CommonplaceMirrorFile[] = []
@@ -174,7 +158,7 @@ export async function mirrorCommonplaceForSubjects(
         })),
       })
     }
-    if (files.length === 0) return 0
+    if (files.length === 0) return nothing
 
     const result = await writeCommonplaceDigestsToVault({ holderCharacterId, files, updatedAt })
     log.debug('Commonplace mirror written from committed digests', {
@@ -185,42 +169,13 @@ export async function mirrorCommonplaceForSubjects(
       skipped: result.skipped,
       skippedReason: result.skippedReason,
     })
-    return result.written
+    return { written: result.written, failed: result.failed ?? 0 }
   } catch (error) {
     log.warn('Commonplace mirror failed (the digests are committed regardless)', {
       characterId: holderCharacterId,
       error: getErrorMessage(error),
     })
-    return 0
-  }
-}
-
-/**
- * Dispatcher commit hook: once a maintenance job's batch has committed,
- * mirror every bucket it touched. Never throws.
- */
-export async function mirrorCommonplaceAfterCommit(
-  jobType: string | undefined,
-  payload: Record<string, unknown> | undefined,
-  writes: readonly CommittedMemoryWrite[],
-): Promise<void> {
-  if (!jobType || !MIRRORING_JOB_TYPES.has(jobType)) return
-  if (payload?.dryRun === true) return
-  try {
-    const touched = await subjectsTouchedByWrites(writes)
-    if (touched.size === 0) {
-      log.debug('Committed maintenance batch touched no mirrored bucket', { jobType })
-      return
-    }
-    const updatedAt = new Date().toISOString()
-    for (const [holderId, subjects] of touched) {
-      await mirrorCommonplaceForSubjects(holderId, subjects, updatedAt)
-    }
-  } catch (error) {
-    log.warn('Commonplace mirror after commit failed (non-fatal)', {
-      jobType,
-      error: getErrorMessage(error),
-    })
+    return { written: 0, failed: subjects.length }
   }
 }
 

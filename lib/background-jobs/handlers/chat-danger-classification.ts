@@ -31,6 +31,7 @@ import type { ChatDangerClassificationPayload } from '../queue-service';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { isJobChild } from '@/lib/process/runtime';
+import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants';
 
 const logger = createServiceLogger('ChatDangerClassificationHandler');
 
@@ -106,7 +107,8 @@ export async function handleChatDangerClassification(job: BackgroundJob): Promis
     //   - systemSender != null: Staff-authored announcements (Concierge,
     //     Lantern, Host, etc.) describe events, not user/character speech
     const allMessages = await repos.chats.getMessages(payload.chatId);
-    const messageEvents = allMessages.filter(
+    //   - a reply's versions that a regenerate replaced
+    const messageEvents = withoutSupersededSwipes(allMessages).filter(
       (m): m is MessageEvent =>
         m.type === 'message' &&
         m.role !== 'SYSTEM' &&

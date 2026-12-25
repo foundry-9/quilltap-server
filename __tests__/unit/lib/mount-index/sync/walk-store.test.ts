@@ -2,6 +2,11 @@ import { walkStore, hasDotSegment } from '@/lib/mount-index/sync/walk-store';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 
 jest.mock('@/lib/repositories/factory');
+jest.mock('@/lib/mount-index/store-row-counts', () => ({
+  countStoreLinks: jest.fn(() => 0),
+  countStoreFolders: jest.fn(() => 0),
+}));
+const counts = jest.requireMock('@/lib/mount-index/store-row-counts') as { countStoreLinks: jest.Mock; countStoreFolders: jest.Mock };
 
 const getRepositoriesMock = jest.requireMock('@/lib/repositories/factory').getRepositories as jest.Mock;
 
@@ -129,5 +134,12 @@ describe('walkStore', () => {
     const { entries, reservedPaths } = await walkStore(mountPoint);
     expect([...entries.keys()]).toEqual(['pic.png']);
     expect(reservedPaths).toEqual(['pic.png.description.md', 'Pic2.PNG.Description.MD']);
+  });
+
+  it('refuses a list shorter than the store: a read that failed is not a store that was emptied', async () => {
+    counts.countStoreLinks.mockReturnValueOnce(2);
+    await expect(walkStore(mountPoint)).rejects.toThrow(/lists 2 files but only 0 could be read/);
+    counts.countStoreFolders.mockReturnValueOnce(1);
+    await expect(walkStore(mountPoint)).rejects.toThrow(/lists 1 folders but only 0/);
   });
 });

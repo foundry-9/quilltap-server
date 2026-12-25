@@ -52,16 +52,21 @@ describe('clientUuid', () => {
   })
 })
 
+/** Browser code: the Angular app, and what `lib/` keeps for it. */
+const CLIENT_PATHS = [
+  'lib/ui/*.ts',
+  'lib/workspace/*.ts',
+  'web/src/*.ts',
+]
+const BARE_CALL = 'crypto\\.randomUUID\\('
+
 it('client code never calls crypto.randomUUID() directly', () => {
-  const hits = grep('crypto\\.randomUUID\\(', [
-    'app/*.ts',
-    'app/*.tsx',
-    ':(exclude)app/api/*',
-    'components/*.ts',
-    'components/*.tsx',
-    'hooks/*.ts',
-    'hooks/*.tsx',
-    'lib/workspace/*.ts',
-  ])
-  expect(hits).toEqual([])
+  expect(grep(BARE_CALL, CLIENT_PATHS)).toEqual([])
+})
+
+it('the fence reaches the Angular app, and catches a bare call there', () => {
+  expect(grep('injectQuery', CLIENT_PATHS).some((hit) => hit.startsWith('web/src/app/'))).toBe(true)
+  const planted = 'const id = crypto.randomUUID()'
+  expect(new RegExp(BARE_CALL).test(planted)).toBe(true)
+  expect(new RegExp(BARE_CALL).test('const id = clientUuid()')).toBe(false)
 })

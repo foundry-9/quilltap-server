@@ -50,6 +50,7 @@ import {
   updateMountPointTotals,
   walkDirectory,
 } from './scanner';
+import { BasePathUnavailableError, checkBasePathAvailability } from './base-path-availability';
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
 import {
   onDocumentWritten,
@@ -279,12 +280,25 @@ async function handleUnlink(
  * path with no indexable extension, also drop everything indexed beneath it,
  * since a folder deleted or moved out of the store sends a single event for
  * the folder alone.
+ *
+ * When the store's own folder is not there (an unplugged drive, a share that
+ * dropped, a folder moved away) every path in it is gone, and that says
+ * nothing about the files: the index keeps them, as a scan does.
  */
 async function handleGone(
   watcher: MountWatcher,
   relativePath: string,
   sawRename: boolean,
 ): Promise<void> {
+  const root = await checkBasePathAvailability(watcher.mountPoint.basePath);
+  if (!root.available) {
+    logger.debug('Mount watcher kept a path in the index: the store folder is unavailable', {
+      mountPointId: watcher.mountPoint.id,
+      relativePath,
+      reason: root.reason,
+    });
+    return;
+  }
   await handleUnlink(watcher, relativePath);
   if (sawRename && !detectFileType(relativePath)) {
     await removeIndexedBeneath(watcher, relativePath);
@@ -407,14 +421,23 @@ function isExcluded(relativePath: string, mountPoint: DocMountPoint): boolean {
 /**
  * The polling snapshot: walk the store and stat every file the scanner would
  * index. Files it would never index are left out, so they cost nothing per
- * walk.
+ * walk. Throws when the store's folder is missing or unreadable: an empty
+ * answer would say that every file had been deleted. The polling loop then
+ * keeps the walk before and tries again.
  */
 async function snapshotStore(mountPoint: DocMountPoint): Promise<Map<string, PolledFile>> {
+  const unreadable: string[] = [];
   const files = await walkDirectory(
     mountPoint.basePath,
     mountPoint.includePatterns,
     mountPoint.excludePatterns,
+    '',
+    unreadable,
   );
+  // Asked after the walk, which may have been under way when the folder went.
+  const root = await checkBasePathAvailability(mountPoint.basePath);
+  if (!root.available) throw new BasePathUnavailableError(mountPoint.basePath, root);
+  if (unreadable.includes('')) throw new Error("The store's folder could not be read.");
   const snapshot = new Map<string, PolledFile>();
   for (const file of files) {
     if (!detectFileType(file.relativePath)) continue;

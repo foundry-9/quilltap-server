@@ -1,5 +1,5 @@
 /**
- * Theme hooks — the character page (`app/aurora/[id]/`).
+ * Theme hooks — the character page.
  *
  * @module lib/themes/hooks/character
  */

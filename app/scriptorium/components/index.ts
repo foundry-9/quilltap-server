@@ -1,7 +1,0 @@
-export { DocumentStoreCard } from './DocumentStoreCard'
-export { DocumentStoresGrid } from './DocumentStoresGrid'
-export { CreateDocumentStoreDialog } from './CreateDocumentStoreDialog'
-export { EditDocumentStoreDialog } from './EditDocumentStoreDialog'
-export { ConvertToDatabaseDialog } from './ConvertToDatabaseDialog'
-export { DeconvertToFilesystemDialog } from './DeconvertToFilesystemDialog'
-export { DirectoryPicker } from './DirectoryPicker'

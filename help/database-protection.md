@@ -83,7 +83,9 @@ If you have neither the key nor the key file, there is no way to recover the dat
 
 When a passphrase is set, Quilltap shows an unlock screen at startup and after an auto-lock. Enter the passphrase to continue.
 
-- Five wrong attempts in a row are free. From the fifth wrong attempt on, you must wait before trying again. The wait starts at 2 seconds, doubles with each further wrong attempt, and tops out at 15 minutes. A correct passphrase resets it. The count is shared by everyone using this instance.
+A tab that was already open when Quilltap restarted, or was locked from another tab, goes to the unlock screen by itself. This can take up to five minutes, because an open tab checks with the server every five minutes; reload the page to get there at once. After you enter the passphrase, the tab returns to where it was. Text you had not saved is lost.
+
+- Five wrong attempts in a row are free. From the fifth wrong attempt on, you must wait before trying again. The wait starts at 2 seconds, doubles with each further wrong attempt, and tops out at 15 minutes. A correct passphrase resets it. The count is shared by everyone using this instance. Entering the wrong old passphrase when you change your passphrase counts too.
 - If the server is still starting when the screen first loads, the screen keeps retrying every couple of seconds until the server answers, then shows the passphrase field.
 - Until the passphrase is entered, the rest of the app refuses requests immediately.
 
@@ -102,7 +104,11 @@ Things to know:
 
 - A warning appears about one minute before the lock. Move the mouse or press a key to stay unlocked.
 - The idle timer covers every Quilltap tab in the same browser. Working in one tab keeps the others from locking, so a tab left open in the background does not lock Quilltap while you use another.
-- If a model is streaming a reply when the lock falls, that reply is interrupted.
+- If a model is writing a reply when the lock falls, the reply stops there. What had already appeared is kept in the chat, and a chat with a turn order is left paused, as if you had pressed Stop. If a new chat was still being set up, it carries on the next time you open it. A character wizard, a picture being painted, a backup download or another task that is running also stops; start it again after you unlock.
+- Locking deletes a finished backup you have not downloaded yet, and a backup file you uploaded but have not restored, because anyone using the computer could read them. Make the backup or upload the file again after you unlock.
+- Some work is never cut short: making a backup, restoring one, importing or exporting a `.qtap` file, deleting all data, and the startup work after you enter your passphrase. The idle timer waits for it and locks as soon as it finishes. If a script asks the server to lock during that time, the server refuses and says what is running. An export whose download has made no progress for a minute no longer holds the lock off.
+- Locking ends every open terminal (see [Ariel: Terminals in a Chat](ariel.md)), along with the command running in it. Unlocking does not bring them back, so open a new one. The idle timer does not count a running command as activity: before you leave a long command running in a terminal, raise the minutes or untick the option.
+- A program that a command detached from its terminal (started with `nohup` or `setsid`, for example) is not ended by the lock. It keeps running on the computer until it finishes or you stop it yourself.
 - A locked Quilltap is still running, so it keeps its hold on the data directory (see "One instance at a time" below). A second copy of Quilltap pointed at the same folder is refused while the first one is locked.
 - Unlocking does not restart Quilltap. It reopens the databases and carries on; plugins, startup checks and scheduled work are not run a second time.
 - Background tasks stop while Quilltap is locked. A task that is running when the lock falls gets a few seconds to finish. If it does not, it goes back in the queue and is tried again after you unlock. Because of this, locking can take a few seconds.
@@ -178,7 +184,7 @@ By default, Quilltap writes each change straight into the database file, so ther
 
 ### Stopping cleanly
 
-When Quilltap is told to stop (Ctrl-C, closing the desktop app, or `docker stop`), it gives requests and background jobs already under way up to five seconds to finish. Then it closes the databases and releases the lock. If Quilltap stops because of an unexpected error, it still closes all three databases and releases the lock on the way out. A forced kill or a power cut skips all of this, which is what the stale-lock rules above are for.
+When Quilltap is told to stop (Ctrl-C, closing the terminal window it runs in, closing the desktop app, or `docker stop`), it gives requests and background jobs already under way up to five seconds to finish. Then it closes the databases and releases the lock. If Quilltap stops because of an unexpected error, it still closes all three databases and releases the lock on the way out. A forced kill or a power cut skips all of this, which is what the stale-lock rules above are for.
 
 ### Durable writes
 
@@ -267,7 +273,7 @@ npx quilltap db backup                       # all three databases, into data/ba
 npx quilltap db backup main --out ~/snap     # one database, to a folder you choose
 ```
 
-This is safe while Quilltap runs and takes milliseconds for a normal-sized database. Each snapshot is reopened and checked afterward. It opens with the same key file and passphrase as the original. Add `--json` for machine-readable output.
+This is safe while Quilltap runs and takes milliseconds for a normal-sized database. If you have turned on write-ahead logging (`SQLITE_WAL_MODE=true`), the snapshot includes changes that are still in the log. It takes longer then, because SQLite writes the copy page by page. Each snapshot is reopened and checked afterward. It opens with the same key file and passphrase as the original. Add `--json` for machine-readable output.
 
 ### See which version made each backup
 

@@ -6,7 +6,6 @@
  */
 
 import { handleTasksQueue, sortInClaimOrder } from '@/lib/system-tools/tasks-queue';
-import type { NextRequest } from 'next/server';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { BackgroundJob } from '@/lib/schemas/types';
 
@@ -93,7 +92,7 @@ it('counts every active job in activeTotal, not just the capped list', async () 
   };
   const context = { user: { id: 'u1' }, repos } as unknown as RequestContext;
 
-  const response = await handleTasksQueue({} as NextRequest, context);
+  const response = await handleTasksQueue({} as Request, context);
   const body = await response.json();
 
   // 173 pending + 4 processing + 1 paused + 2 held + 1 retryable failure
@@ -124,7 +123,7 @@ it('lists a HELD job as waiting for the next turn, after the claimable work', as
   };
   const context = { user: { id: 'u1' }, repos } as unknown as RequestContext;
 
-  const body = await (await handleTasksQueue({} as NextRequest, context)).json();
+  const body = await (await handleTasksQueue({} as Request, context)).json();
 
   expect(repos.backgroundJobs.findWindow).toHaveBeenCalledWith('HELD', expect.anything());
   expect(body.jobs.map((j: { id: string }) => j.id)).toEqual(['title', 'held-avatar']);
@@ -155,7 +154,7 @@ it('lists an embedding job held for an API key as waiting for a key', async () =
   };
   const context = { user: { id: 'u1' }, repos } as unknown as RequestContext;
 
-  const body = await (await handleTasksQueue({} as NextRequest, context)).json();
+  const body = await (await handleTasksQueue({} as Request, context)).json();
 
   expect(body.jobs.map((j: { id: string }) => j.id)).toEqual(['title', 'held-embed']);
   expect(body.jobs[1]).toEqual(expect.objectContaining({ status: 'HELD', awaitingKey: true, awaitingTurn: false }));

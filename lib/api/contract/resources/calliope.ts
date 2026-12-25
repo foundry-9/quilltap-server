@@ -41,6 +41,7 @@ export const calliope = defineResource({
           keep: write('Keep a proposal: re-judge it against the draft, record the decision and return its operations; 409 when stale', { input: decisionSchema }),
           try: read('Get a proposal\'s result for the live preview: its tokens and scoped custom CSS; records nothing', { input: decisionSchema }),
           discard: write('Discard a proposal', { input: decisionSchema }),
+          'stop-turn': write('Stop the reply being written, keeping what streamed; answers how many runs it stopped'),
         },
       },
       PATCH: {

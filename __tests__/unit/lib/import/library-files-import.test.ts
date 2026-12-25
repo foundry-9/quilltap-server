@@ -385,6 +385,18 @@ describe('importFiles — content already stored here (#659)', () => {
     expect(writeUserUploadToMountStore).not.toHaveBeenCalled()
   })
 
+  it('replaces the caption a held link already has under overwrite only, and never with an empty one', async () => {
+    const captioned = { ...held, description: 'Old caption' }
+    repos.docMountFileLinks.findBySha256.mockResolvedValue([captioned])
+
+    await importFiles([], options('skip'), repos as never, emptyIdMaps(), warnings, [libraryFile()])
+    await importFiles([], options('overwrite'), repos as never, emptyIdMaps(), warnings, [libraryFile({ description: '' })])
+    expect(repos.docMountBlobs.updateDescription).not.toHaveBeenCalled()
+
+    await importFiles([], options('overwrite'), repos as never, emptyIdMaps(), warnings, [libraryFile()])
+    expect(repos.docMountBlobs.updateDescription).toHaveBeenCalledWith('blob-held', 'A plate of oysters', 'link-held')
+  })
+
   it('stores a copy under duplicate', async () => {
     const idMaps = emptyIdMaps()
     await importFiles([], options('duplicate'), repos as never, idMaps, warnings, [libraryFile()])

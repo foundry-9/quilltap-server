@@ -78,6 +78,7 @@ import { resolveInventoryRef, type ResolvedInventoryPool } from '@/lib/inventory
 import { resolveItem } from '@/lib/inventory/resolve';
 import type { ToolGateKeyCensus, ToolGateKeyUse } from '@/lib/pascal/tool-gate-keys';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 type Repos = Pick<RepositoryContainer, 'characters' | 'chats'>;
 
@@ -193,9 +194,10 @@ async function read(repos: Repos, location: InventoryLocation, opts: TitleLintOp
   try {
     pool = opts.pool ?? (await loadPoolForLocation(repos, location, opts.context ?? {}));
   } catch (error) {
+    logger.warn('[InventoryTitleLint] An inventory could not be read', { mountPointId: location.mountPointId, error: getErrorMessage(error) });
     unread.push({
       pool: `the ${location.scope} inventory "${location.origin.name || location.mountPointId}"`,
-      reason: getErrorMessage(error),
+      reason: publicErrorMessage(error),
     });
   }
   if (pool) {
@@ -219,7 +221,8 @@ async function read(repos: Repos, location: InventoryLocation, opts: TitleLintOp
     census = await takeCensus(opts);
     for (const u of census.unread) unread.push({ pool: `${u.definitionPath} in store "${u.mountName}"`, reason: u.reason });
   } catch (error) {
-    unread.push({ pool: "the custom tools' Tools/ folders", reason: getErrorMessage(error) });
+    logger.warn('[InventoryTitleLint] The custom tools could not be read', { error: getErrorMessage(error) });
+    unread.push({ pool: "the custom tools' Tools/ folders", reason: publicErrorMessage(error) });
   }
 
   return { pool, census, unread, pools };

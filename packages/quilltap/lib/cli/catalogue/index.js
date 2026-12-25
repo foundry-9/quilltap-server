@@ -112,6 +112,23 @@ function canBeGuarded(entry) {
 }
 
 /**
+ * The --write summary of a command that can need it. Where only a flag turns
+ * the guard on (`stores write --force`, `memories validate --repair`), say so:
+ * without that flag nothing is asked and the command runs.
+ */
+function guardedWriteSummary(entry) {
+  const asks = 'previews, changes nothing and asks on a terminal; elsewhere it exits 2 (WRITE_REQUIRED)';
+  const always = entry.effect === 'destructive' || entry.writeGuard === true;
+  const raising = typeof entry.writeGuard === 'string'
+    ? [entry.writeGuard]
+    : Object.entries(entry.raises || {}).filter(([key, c]) => c === 'destructive' && key !== 'write').map(([key]) => key);
+  if (always || raising.length === 0) return `Apply the change (also --yes). Without it the command ${asks}`;
+  const flags = raising.map((name) => `--${name}`).join(' or ');
+  return `With ${flags}, apply the change (also --yes): with ${flags} and no --write the command ${asks}. ` +
+    `Without ${flags} no confirmation is needed and the command runs at once`;
+}
+
+/**
  * The class flags (§5.2): --write (-y, --yes) on every entry that can write,
  * --dry-run on every entry that can need --write. An entry that declares its
  * own `write` (db repl) or `dry-run` (stores sync, memories maintain) keeps
@@ -129,7 +146,7 @@ function classFlags(entry) {
       aliases: ['yes'],
       type: 'boolean',
       summary: ownWrite ? ownWrite.summary : guarded
-        ? 'Apply the change (also --yes). Without it the command previews, changes nothing and asks on a terminal; elsewhere it exits 2 (WRITE_REQUIRED)'
+        ? guardedWriteSummary(entry)
         : 'Accepted for scripts (also --yes); this command needs no confirmation',
     });
     if (guarded && !own.has('dry-run')) {

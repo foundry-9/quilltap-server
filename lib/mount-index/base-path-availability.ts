@@ -38,8 +38,10 @@ export type BasePathAvailability =
       reason: BasePathUnavailableReason;
       /** True when this process is inside a container, making an unbound host path the likely cause. */
       containerized: boolean;
-      /** Operator-facing explanation, safe to surface in the UI. */
+      /** The explanation naming the path, for the operator who has just typed it. */
       message: string;
+      /** The same of a store that exists already, without the path: anyone the store refuses may read it. */
+      storeMessage: string;
     };
 
 /**
@@ -53,7 +55,7 @@ export class BasePathUnavailableError extends Error {
   readonly containerized: boolean;
 
   constructor(basePath: string, detail: Extract<BasePathAvailability, { available: false }>) {
-    super(detail.message);
+    super(detail.storeMessage);
     this.name = 'BasePathUnavailableError';
     this.basePath = basePath;
     this.reason = detail.reason;
@@ -70,31 +72,31 @@ function isContainerized(): boolean {
 }
 
 function explain(
-  basePath: string,
+  subject: string,
   reason: BasePathUnavailableReason,
   containerized: boolean
 ): string {
   if (reason === 'denied') {
-    return `The path '${basePath}' exists but cannot be read. Check its permissions${
+    return `${subject} exists but cannot be read. Check its permissions${
       containerized ? ', and note that the container runs as a non-root user' : ''
     }.`;
   }
 
   if (reason === 'not-a-directory') {
-    return `The path '${basePath}' is not a directory.`;
+    return `${subject} is not a directory.`;
   }
 
   // reason === 'missing'
   if (containerized) {
     return (
-      `The path '${basePath}' is not visible from inside the container. ` +
+      `${subject} is not visible from inside the container. ` +
       'Filesystem document stores must be passed through as bind mounts, which can ' +
       'only be done when the container is created. Re-run the start script with ' +
       '`--recreate` to rebuild the container with this store included.'
     );
   }
 
-  return `The path '${basePath}' does not exist.`;
+  return `${subject} does not exist.`;
 }
 
 /**
@@ -112,7 +114,8 @@ export async function checkBasePathAvailability(basePath: string): Promise<BaseP
         available: false as const,
         reason: 'not-a-directory' as const,
         containerized,
-        message: explain(basePath, 'not-a-directory', containerized),
+        message: explain(`The path '${basePath}'`, 'not-a-directory', containerized),
+        storeMessage: explain("The store's folder", 'not-a-directory', containerized),
       };
       logger.debug('Base path is not a directory', { basePath, containerized });
       return detail;
@@ -131,7 +134,8 @@ export async function checkBasePathAvailability(basePath: string): Promise<BaseP
       available: false,
       reason,
       containerized,
-      message: explain(basePath, reason, containerized),
+      message: explain(`The path '${basePath}'`, reason, containerized),
+      storeMessage: explain("The store's folder", reason, containerized),
     };
   }
 }

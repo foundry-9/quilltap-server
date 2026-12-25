@@ -20,9 +20,11 @@ jest.mock('@/lib/plugins/registry', () => ({
 import { getPlugin } from '@/lib/plugins/registry'
 import {
   isSecretConfigField,
+  maskPluginConfigSecrets,
   secretKeysOfConfigSchema,
   redactPluginConfigSecrets,
 } from '@/lib/plugins/config-secrets'
+import { STORED_SECRET_PLACEHOLDER, isStoredSecretPlaceholder } from '@/lib/plugins/stored-secret'
 import { ConfigSchemaSchema } from '@/lib/schemas/plugin-manifest'
 
 describe('config secrets', () => {
@@ -71,5 +73,49 @@ describe('config secrets', () => {
     const host = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf-8'))
     expect(secretKeysOfConfigSchema(manifest.configSchema).has('servers')).toBe(true)
     expect(manifest.version).toBe(host.version.replace(/-.*$/, ''))
+  })
+})
+
+describe('maskPluginConfigSecrets: a config as the API answers it', () => {
+  const schema = [
+    { key: 'ledger', type: 'textarea', secret: true, default: '[]' },
+    { key: 'passkey', type: 'password' },
+    { key: 'depth', type: 'number', secret: true, default: 3 },
+    { key: 'note', type: 'text' },
+  ]
+  const defaults = { ledger: '[]', depth: 3, region: 'north' }
+
+  it('answers a placeholder for each secret that holds a value, and names the keys', () => {
+    expect(
+      maskPluginConfigSecrets(schema, { ledger: '[{"token":"x"}]', passkey: 'tench', depth: 9, note: 'plain' }, defaults)
+    ).toEqual({
+      config: { ledger: STORED_SECRET_PLACEHOLDER, passkey: STORED_SECRET_PLACEHOLDER, depth: STORED_SECRET_PLACEHOLDER, note: 'plain' },
+      maskedKeys: ['ledger', 'passkey', 'depth'],
+    })
+  })
+
+  it('answers a blank and the plugin default as they are', () => {
+    const config = { ledger: '[]', passkey: '', depth: 3, note: '' }
+    expect(maskPluginConfigSecrets(schema, config, defaults)).toEqual({ config, maskedKeys: [] })
+    expect(maskPluginConfigSecrets(schema, { passkey: null }, defaults).maskedKeys).toEqual([])
+  })
+
+  it('treats a key the schema does not declare as a secret, unless it is the plugin default', () => {
+    expect(maskPluginConfigSecrets(schema, { region: 'north', oldToken: 'semaphore' }, defaults)).toEqual({
+      config: { region: 'north', oldToken: STORED_SECRET_PLACEHOLDER },
+      maskedKeys: ['oldToken'],
+    })
+    expect(maskPluginConfigSecrets(schema, { region: 'south' }, defaults).maskedKeys).toEqual(['region'])
+  })
+
+  it('with no schema at all, shows nothing that is stored', () => {
+    expect(maskPluginConfigSecrets(undefined, { anything: 'x' }).config).toEqual({ anything: STORED_SECRET_PLACEHOLDER })
+  })
+
+  it('the placeholder is recognised only as itself', () => {
+    expect(isStoredSecretPlaceholder(STORED_SECRET_PLACEHOLDER)).toBe(true)
+    for (const other of ['', 'masked', undefined, null, 0, { value: STORED_SECRET_PLACEHOLDER }]) {
+      expect(isStoredSecretPlaceholder(other)).toBe(false)
+    }
   })
 })

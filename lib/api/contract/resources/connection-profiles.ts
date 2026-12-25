@@ -30,7 +30,10 @@ export const connectionProfiles = defineResource({
         },
       },
       item: {
-        GET: { 'get-tags': read('Get the profile\'s tags for the editor') },
+        GET: {
+          'get-tags': read('Get the profile\'s tags for the editor'),
+          'context-window': read('The context window the profile\'s requests are budgeted against, and where it came from; for an Ollama profile that states none, looks at the server (never loads a model)'),
+        },
         POST: {
           'add-tag': write('Tag the profile', { input: addTagSchema }),
           'remove-tag': write('Remove a tag from the profile', { input: removeTagSchema }),

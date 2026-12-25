@@ -102,7 +102,7 @@ export const system = defineResource({
     },
     '/api/v1/system/restore': {
       POST: {
-        default: destructive('Restore an uploaded backup, replacing this instance\'s data or as a new account; removes the upload', { input: RestoreSchema }),
+        default: destructive('Restore an uploaded backup, replacing this instance\'s data or as a new account; removes the upload once it succeeds', { input: RestoreSchema }),
         actions: {
           upload: write('Upload a backup zip as a raw binary body and hold it an hour for preview and restore'),
           preview: read('Preview what an uploaded backup holds', { input: RestorePreviewSchema }),
@@ -154,7 +154,7 @@ export const system = defineResource({
           setup: write('First-run setup: create the database key under a passphrase and encrypt existing databases'),
           unlock: write('Unlock with the passphrase: reopen after a lock, or resume a start-up waiting for it; throttled'),
           store: write('Store the environment pepper in a .dbkey file under a passphrase'),
-          'change-passphrase': write('Change the database key passphrase and re-encrypt archive bundles'),
+          'change-passphrase': write('Change the database key passphrase and re-encrypt archive bundles; throttled'),
           lock: write('Lock the application: suspend jobs and close the databases'),
         },
       },

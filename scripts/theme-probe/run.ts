@@ -25,7 +25,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { HOOKS } from '../../lib/themes/hooks';
-import { specimenInstances } from '../../components/theme-specimens/instances';
+import { specimenInstances } from '../../lib/ui/theme/specimen-instances';
 
 type ProbeHook = { className: string; variants?: Array<{ attribute: string; values: readonly string[] | 'open' }>; states?: unknown[] };
 

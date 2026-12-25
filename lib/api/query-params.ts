@@ -4,7 +4,7 @@
  * @module api/query-params
  */
 
-import type { NextRequest } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 
 /**
  * Read the `?includeArchived=true` opt-in.
@@ -15,7 +15,7 @@ import type { NextRequest } from 'next/server';
  * eleven routes that honour it — anything other than a literal `true` (or the
  * bare valueless `?includeArchived`) means "no".
  */
-export function readIncludeArchived(req: NextRequest | Request): boolean {
+export function readIncludeArchived(req: Request): boolean {
   let raw: string | null;
   try {
     raw = new URL(req.url).searchParams.get('includeArchived');
@@ -42,13 +42,13 @@ export interface Pagination {
  * defaulting to 0. `defaultLimit` is itself clamped to `maxLimit`.
  */
 export function readPagination(
-  req: NextRequest | Request | { nextUrl: URL },
+  req: Request,
   options: { defaultLimit: number; maxLimit: number }
 ): Pagination {
   const { defaultLimit, maxLimit } = options;
   let params: URLSearchParams;
   try {
-    params = 'nextUrl' in req ? req.nextUrl.searchParams : new URL(req.url).searchParams;
+    params = requestUrl(req).searchParams;
   } catch {
     params = new URLSearchParams();
   }

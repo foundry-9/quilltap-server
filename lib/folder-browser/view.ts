@@ -1,6 +1,6 @@
 /**
- * What a folder-of-items browser shows at one place in a folder tree — the
- * pure half of every browser built from `components/item-browser` (the
+ * What a folder-of-items browser shows at one place in a folder tree — the pure
+ * half of every browser built from `web/src/app/surfaces/item-browser/` (the
  * wardrobe's, the Inventory's, the Scriptorium's), stated once:
  *
  *   - **folder rows** are the direct children of the folder being browsed,

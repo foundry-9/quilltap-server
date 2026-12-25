@@ -12,7 +12,8 @@ import {
   SubmitFinalResponseToolOutput,
   validateSubmitFinalResponseInput,
 } from '../submit-final-response-tool'
-import { getErrorMessage, toError } from '@/lib/error-utils'
+import { toError } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
 
 /**
  * Context required for submit final response execution
@@ -80,7 +81,7 @@ export async function executeSubmitFinalResponseTool(
     return {
       success: false,
       message:
-        getErrorMessage(error, 'Unknown error submitting final response'),
+        publicErrorMessage(error, 'Unknown error submitting final response'),
     }
   }
 }

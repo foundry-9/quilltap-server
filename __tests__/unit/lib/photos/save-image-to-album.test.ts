@@ -96,7 +96,9 @@ function buildRepos(
       findByMountPointId: jest.fn().mockResolvedValue(photoLinks),
       findByIdWithContent: jest.fn(async (id: string) => (id === SOURCE_LINK.id ? SOURCE_LINK : null)),
       findBySha256: jest.fn(async () => [SOURCE_LINK, ...sisters.map((s) => s.link)]),
-      linkBlobContent: jest.fn().mockResolvedValue({ link: { id: 'new-link' } }),
+      linkBlobContent: jest.fn(async (input: { relativePath: string; sha256: string; extractedText: string }) => ({
+        link: { id: 'new-link', relativePath: input.relativePath, sha256: input.sha256 },
+      })),
     },
     docMountLinkMeta: {
       findByLinkIds: jest.fn(async (ids: string[]) => {

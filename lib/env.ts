@@ -13,18 +13,9 @@ const envSchema = z
     // Base URL for the application (used for OAuth callbacks, etc.)
     BASE_URL: z.string().url().optional().default('http://localhost:3000'),
 
-    // OAuth Providers (all optional - configured via auth plugins)
-    GOOGLE_CLIENT_ID: z.string().optional(),
-    GOOGLE_CLIENT_SECRET: z.string().optional(),
-    APPLE_ID: z.string().optional(),
-    APPLE_SECRET: z.string().optional(),
-    GITHUB_ID: z.string().optional(),
-    GITHUB_SECRET: z.string().optional(),
-
     // NOTE: ENCRYPTION_MASTER_PEPPER is NOT in the schema.
     // It is managed by the pepper vault (lib/startup/pepper-vault.ts) and
     // read directly from process.env at runtime by lib/encryption.ts.
-    // See app/setup/page.tsx for the setup wizard.
 
     // Logging (optional)
     LOG_LEVEL: z.enum(['error', 'warn', 'info', 'debug']).optional().default('info'),
@@ -52,32 +43,10 @@ const envSchema = z
 export type Env = z.infer<typeof envSchema>;
 
 /**
- * Check if we're in a build-only phase (no runtime needed)
- * During Next.js build, we skip env validation since runtime vars aren't available in CI
- */
-const isBuildPhase =
-  process.env.SKIP_ENV_VALIDATION === 'true' ||
-  process.env.NEXT_PHASE === 'phase-production-build' ||
-  (process.env.NEXT_RUNTIME === undefined && process.argv.some(arg => arg.includes('next') && process.argv.includes('build')));
-
-/**
  * Validate and parse environment variables
  * Throws an error if validation fails
- * Skips validation during build phase for CI compatibility
  */
 export function validateEnv(): Env {
-  // Skip validation during build phase - env vars may not be available in CI
-  if (isBuildPhase) {
-    // Return minimal defaults for build-time type checking
-    return {
-      NODE_ENV: process.env.NODE_ENV || 'production',
-      BASE_URL: process.env.BASE_URL || 'http://localhost:3000',
-      LOG_LEVEL: 'info',
-      LOG_OUTPUT: 'console',
-      LOG_FILE_PATH: './logs',
-    } as Env;
-  }
-
   try {
     const env = envSchema.parse(process.env);
     return env;

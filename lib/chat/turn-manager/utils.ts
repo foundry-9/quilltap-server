@@ -6,8 +6,8 @@
 
 import type { TurnState, TurnSelectionResult } from './types';
 import type { ChatParticipantBase } from '@/lib/schemas/types';
-import { isParticipantPresent } from '@/lib/schemas/types';
-import { isUserDrivenSeat } from '@/lib/schemas/chat.types';
+import { isParticipantPresent } from '@/lib/schemas/participant-seats';
+import { isUserDrivenSeat } from '@/lib/schemas/participant-seats';
 
 /**
  * Gets the queue position for a participant (1-indexed), or 0 if not in queue.
@@ -200,6 +200,22 @@ export function isMultiCharacterChat(participants: ChatParticipantBase[]): boole
  */
 export function isGroupChat(participants: ChatParticipantBase[]): boolean {
   return getActiveLLMParticipants(participants).length >= 2;
+}
+
+/**
+ * Whether a whisper in this chat would be kept from anybody (#775). A whisper
+ * needs a third party: two or more model seats (the operator, seated or not,
+ * is the third), or three or more present seats in all. A chat with one played
+ * seat and one model seat has nobody to whisper past, so it is offered no
+ * `whisper` tool. Narrower than isMultiCharacterChat, which is true for every
+ * chat with a model seat because it answers "does this chat need the
+ * multi-character controls".
+ */
+export function isWhisperableChat(participants: ChatParticipantBase[]): boolean {
+  const llmSeats = getActiveLLMParticipants(participants).length
+  if (llmSeats === 0) return false
+  if (llmSeats >= 2) return true
+  return llmSeats + findUserControlledParticipants(participants).length >= 3
 }
 
 /**

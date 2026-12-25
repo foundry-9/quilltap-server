@@ -46,6 +46,8 @@ A run ends when the first of its limits is reached. These live in the **Budget c
 - **Max wall-clock (min).** Minutes of actual conversation. Time spent paused does not count.
 - **Spend cap (USD, optional).** The estimated cost of the run in US dollars. After each turn Quilltap prices the run's own model calls (the characters' turns and any tools they use during a turn, the same calls **Max tokens** counts) and ends the run once the estimate reaches the cap. It is an estimate from published prices, it trails by about a turn, and it does not include background helpers. A model Quilltap has no price for, such as a local model, counts as $0, so the cap never stops a run on it. Treat the cap as a guard, not an exact bill.
 
+Type a whole number above zero for turns, tokens and minutes, with or without separators: `1000000` and `1,000,000` are the same. The spend cap can also have cents, such as `2.50`, with a point before the cents. Anything else, such as `100k` or `0`, is refused. A note appears under the field when you leave it, and **Create Autonomous Room** (or **Save Changes**, when you edit a room) stays greyed out until you correct the entry or clear it. The reason is shown beside the button.
+
 When a per-run limit is reached the room's state becomes **budgetExhausted**. A new run can be started later (see the section on pausing and starting below).
 
 ### Count only the dear tokens
@@ -57,7 +59,7 @@ Some providers cache the start of a prompt and charge little or nothing to read 
 
 ## Daily token budget
 
-You can also set a cap on tokens for one day. Open **Settings**, go to the **Games & Tools** group, and use the **Autonomous Rooms** card to set **Daily token budget**. The day starts at midnight in the instance's local time. It is blank by default, which means no daily cap.
+You can also set a cap on tokens for one day. Open **Settings**, go to the **Games & Tools** group, and use the **Autonomous Rooms** card to set **Daily token budget**. The day starts at midnight in the instance's local time. It is blank by default, which means no daily cap. Type a whole number, with or without separators: `1000000` and `1,000,000` are the same. Anything else, such as `100k`, is refused and the saved budget stays.
 
 The cap covers autonomous rooms only. Quilltap adds up the model calls made inside every room's runs since local midnight and compares that total to the budget. Your ordinary chats, the Console and background work such as memory extraction are not counted. Cached tokens are left out of the count.
 
@@ -91,6 +93,8 @@ You can use these controls at any time (see the later section on where they are)
 
 If Quilltap shuts down or crashes during a run, the room is set to **paused** on the next startup, with its transcript and counts intact. Click **Resume** to carry on. The time Quilltap was down is not charged to any limit. A scheduled room left paused still begins a fresh run at its next scheduled time.
 
+If a turn fails, for example because the provider rejects your API key, is unreachable or answers with nothing, the room stops at once and is set to **error**, with the reason beside its state. One failed turn is enough. Before a turn counts as failed, Quilltap has already tried again and called any fallback models you set up, so going on would only repeat the failure. Fix the cause, then click **Stop** and then **Start** to begin a new run.
+
 If one turn cannot be saved, that turn is discarded whole and the room is set to **paused** with the reason in its status. Click **Resume** to try again.
 
 ## Schedule a room
@@ -104,7 +108,7 @@ The form shows the next run time under the field, and shows an error for an expr
 
 ### Catch-up freshness window
 
-If Quilltap was off at a scheduled time, the **Catch-up freshness window (hours)** decides whether the run still happens. If Quilltap comes back within the window, the missed run starts. After that, the missed slot is skipped and the next run is calculated from the schedule. Blank means your default, which is 12 hours unless you changed it in **Settings**, **Games & Tools**, **Autonomous Rooms**, **Default freshness window**.
+If Quilltap was off at a scheduled time, the **Catch-up freshness window (hours)** decides whether the run still happens. If Quilltap comes back within the window, the missed run starts. After that, the missed slot is skipped and the next run is calculated from the schedule. Blank means your default, which is 12 hours unless you changed it in **Settings**, **Games & Tools**, **Autonomous Rooms**, **Default freshness window**. Type a whole number of hours above zero. Anything else is refused, as with the limits above.
 
 A manual start close to the next scheduled time (within the window) uses up that slot. This stops a 4 AM run from firing on top of an evening conversation you just started.
 
@@ -216,7 +220,7 @@ Characters form memories from autonomous rooms like any other chat. Every memory
 
 **The room did not start.** Check that it has at least two LLM-controlled characters and that each has a connection profile. A scheduled room waits for its first scheduled time; click **Start** to run it now.
 
-**The room stopped by itself.** Look at the state in the management list. **budgetExhausted** means a limit was reached; click **Start** to begin a new run, after raising the limit with **Edit** if you want it to go further. **paused** after a restart or failure means click **Resume**. **error** means a turn failed (for example, a provider error, or no character was able to speak); the message under the room's name gives the reason. Fix the cause. A scheduled room tries again at its next scheduled time.
+**The room stopped by itself.** Look at the state in the management list. **budgetExhausted** means a limit was reached; click **Start** to begin a new run, after raising the limit with **Edit** if you want it to go further. **paused** after a restart or failure means click **Resume**. **error** means a turn failed (for example, a provider error, a model that answered with nothing, or no character able to speak); the message under the room's name gives the reason. Fix the cause, then click **Stop** and then **Start**: **Start** is greyed out until you do. A scheduled room tries again by itself at its next scheduled time.
 
 **All my rooms paused at once.** The daily token budget was reached. It counts the tokens all your rooms used that day together. Raise or clear the budget in **Settings**, then click **Resume**, or wait for the next day. Scheduled rooms start a new run at their next scheduled time.
 

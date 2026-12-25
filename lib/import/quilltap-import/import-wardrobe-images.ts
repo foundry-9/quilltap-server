@@ -29,8 +29,10 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
+import { captionTargetOf, writeCaption } from '@/lib/mount-index/link-caption';
 import { wardrobeItemImagePath } from '@/lib/file-storage/wardrobe-image-bridge';
 import type { ExportedCharacter } from '@/lib/export/types';
 import type { IdMappingState } from './types';
@@ -76,8 +78,8 @@ export async function importWardrobeItemImages(
         try {
           const relativePath = wardrobeItemImagePath(item.id, image.originalFilename);
           const link = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
-          const blob = link ? await repos.docMountBlobs.findByFileId(link.fileId) : null;
-          if (!link || !blob) {
+          const captionTarget = link ? await captionTargetOf(link, repos) : null;
+          if (!link || !captionTarget) {
             warnings.push(`Wardrobe item "${item.title}" lost a picture whose bytes were not in the bundle (${image.originalFilename}).`);
             continue;
           }
@@ -102,7 +104,7 @@ export async function importWardrobeItemImages(
           // (file identity spec §5.9: old `_imageFiles` become the vault
           // links' meta, and a caption lives on the link).
           if (image.description?.trim() && !link.description?.trim()) {
-            await repos.docMountBlobs.updateDescription(blob.id, image.description, link.id);
+            await writeCaption(captionTarget, image.description, repos);
           }
           // The item, and any reference the bundle carries, names the picture
           // by the link that holds it (refactor 4.17 Phase 5).
@@ -111,8 +113,9 @@ export async function importWardrobeItemImages(
           moduleLogger.debug('Wardrobe picture carried onto its vault link', { itemId: item.id, linkId: link.id });
           created++;
         } catch (error) {
+          moduleLogger.warn('Failed to import a picture of wardrobe item', { error: getErrorMessage(error) });
           warnings.push(
-            `Failed to import a picture of wardrobe item "${item.title}": ${getErrorMessage(error)}`,
+            `Failed to import a picture of wardrobe item "${item.title}": ${publicErrorMessage(error)}`,
           );
         }
       }
@@ -129,8 +132,9 @@ export async function importWardrobeItemImages(
         try {
           await repos.wardrobe.update(item.id, { imageFileId: current }, newCharacterId);
         } catch (error) {
+          moduleLogger.warn('Failed to repoint the picture of wardrobe item', { error: getErrorMessage(error) });
           warnings.push(
-            `Failed to repoint the picture of wardrobe item "${item.title}": ${getErrorMessage(error)}`,
+            `Failed to repoint the picture of wardrobe item "${item.title}": ${publicErrorMessage(error)}`,
           );
         }
       }

@@ -35,14 +35,14 @@ export const STYLED_BY_REGENERATE_COMMAND = 'npm run generate:theme-styled-by';
 
 /**
  * The stylesheets the table is read from, in order: the qt-* component layer
- * (`app/styles/qt-components/`) as Tailwind compiles it — compiled in memory
+ * (`web/src/styles/qt-components/`) as Tailwind compiles it — compiled in memory
  * by `scripts/lib/qt-components-css.mjs`, so every `@apply` is already a
- * declaration — then the app's global sheet, read as written. `path` is what
+ * declaration — then the app's own rules beside it, read as written. `path` is what
  * the table records.
  */
 export const STYLED_BY_SOURCES: ReadonlyArray<{ path: string; compiled?: true }> = [
-  { path: 'app/styles/qt-components', compiled: true },
-  { path: 'app/globals.css' },
+  { path: 'web/src/styles/qt-components', compiled: true },
+  { path: 'web/src/styles/_app-rules.css' },
 ];
 
 /** Interaction pseudo-classes, as the inspector groups them. */

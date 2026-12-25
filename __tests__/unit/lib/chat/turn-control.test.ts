@@ -16,6 +16,7 @@ import {
 jest.mock('@/lib/logger', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }))
+jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }))
 
 /** How many open streams the registry holds for a chat (lowering a hand is harmless). */
 const openStreams = (chatId: string): number => setHandRaised(chatId, false)

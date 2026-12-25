@@ -45,6 +45,10 @@ import { restoreProfilesOfKind } from '@/lib/profiles/transfer';
 import type { DefaultableProfile } from '@/lib/database/repositories/defaultable-profile.repository';
 import { memoryIndex } from '@/lib/memory/index-store';
 import { reconcileEmbeddingDimensions } from '@/lib/startup/reconcile-embedding-dimensions';
+import {
+  requireCommonplaceMirrorRewrite,
+  rewriteCommonplaceMirrorsAfterRestore,
+} from '@/lib/startup/rewrite-commonplace-mirrors';
 import { enqueueEmbeddingReindexAll } from '@/lib/background-jobs/queue-service';
 import { getDefaultEmbeddingProfile } from '@/lib/embedding/embedding-service';
 import { findEmbeddingProfilesLackingKey } from '@/lib/embedding/profile-key';
@@ -73,8 +77,10 @@ import {
   DocMountLinkSubjectSchema,
 } from '@/lib/schemas/mount-index.types';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { insertUnderPolicy, OutcomeTally, type InsertOutcome } from '../insert-policy';
+import { archivedRotationOf } from '../chat-rotation';
 import { decodeIndexKeyedEmbedding } from './index-keyed-embedding';
 import { makeStoreClaimMap, type StoreClaim, type StoreOwnerKind } from './store-claims';
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
@@ -365,7 +371,8 @@ export async function restore(
             await repos.chats.addMessage(createdChat.id, message);
             messagesRestored++;
           } catch (msgError) {
-            warnings.push(`Failed to restore message in chat "${chat.title}": ${getErrorMessage(msgError)}`);
+            moduleLogger.warn('Failed to restore message', { chatId: chat.id, error: getErrorMessage(msgError) });
+            warnings.push(`Failed to restore message in chat "${chat.title}": ${publicErrorMessage(msgError)}`);
           }
         }
 
@@ -377,15 +384,18 @@ export async function restore(
         // (`lib/chat/chat-activity.ts`). Null when no character ever posted,
         // where readers fall back to `createdAt`. `addMessage` stamps
         // `updatedAt` the same way, so the archive's own value goes back on in
-        // the same write (#454).
+        // the same write (#454). So do the turn queue and the cycle's order,
+        // which the replay struck every past speaker from.
         try {
           const { updatedAt: archivedUpdatedAt } = archivedTimestamps(chat);
           await repos.chats.update(createdChat.id, {
             lastMessageAt: await repos.chats.getLastPlayedMessageAt(createdChat.id),
+            ...archivedRotationOf(chat),
             ...(archivedUpdatedAt ? { updatedAt: archivedUpdatedAt } : {}),
           });
         } catch (stampError) {
-          warnings.push(`Failed to restore last-activity date for chat "${chat.title}": ${getErrorMessage(stampError)}`);
+          moduleLogger.warn('Failed to restore last-activity date and turn order', { chatId: chat.id, error: getErrorMessage(stampError) });
+          warnings.push(`Failed to restore the last-activity date and turn order of chat "${chat.title}": ${publicErrorMessage(stampError)}`);
         }
       });
     }
@@ -564,7 +574,7 @@ export async function restore(
           );
         }
       } catch (error) {
-        warnings.push(`Failed to restore plugin config for "${config.pluginName}": ${getErrorMessage(error)}`);
+        warnings.push(`Failed to restore plugin config for "${config.pluginName}": ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore plugin config', { pluginName: config.pluginName, error });
       }
     }
@@ -654,7 +664,7 @@ export async function restore(
         restoredMountPointIds.add(mp.id);
         docMountPointsRestored++;
       } catch (error) {
-        warnings.push(`Failed to restore document store "${mp.name}": ${getErrorMessage(error)}`);
+        warnings.push(`Failed to restore document store "${mp.name}": ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore doc mount point', { mountPointId: mp.id, error });
       }
     }
@@ -678,7 +688,7 @@ export async function restore(
         warnings.push(`The character "${character.name}" was given a fresh vault because its own could not be restored`);
         moduleLogger.warn('Re-provisioned a character vault whose archived store failed to restore', { characterId: character.id, mountPointId });
       } catch (error) {
-        warnings.push(`Failed to give the character "${character.name}" a vault: ${getErrorMessage(error)}`);
+        warnings.push(`Failed to give the character "${character.name}" a vault: ${publicErrorMessage(error)}`);
         moduleLogger.error('Failed to re-provision character vault after restore', { characterId: character.id, mountPointId }, toError(error));
       }
     }
@@ -693,7 +703,7 @@ export async function restore(
         warnings.push(`The ${kind} "${entity.name}" was given a fresh store because its own could not be restored`);
         moduleLogger.warn('Re-provisioned an official store whose archived store failed to restore', { kind, id: entity.id, mountPointId });
       } catch (error) {
-        warnings.push(`Failed to give the ${kind} "${entity.name}" a store: ${getErrorMessage(error)}`);
+        warnings.push(`Failed to give the ${kind} "${entity.name}" a store: ${publicErrorMessage(error)}`);
         moduleLogger.error('Failed to re-provision official store after restore', { kind, id: entity.id, mountPointId }, toError(error));
       }
     }
@@ -782,7 +792,7 @@ export async function restore(
     } catch (error) {
       // A backup whose rows the fold cannot read still restores; only the
       // replayed rows are re-addressed then.
-      warnings.push(`Failed to match the backup's files to their stored copies: ${getErrorMessage(error)}`);
+      warnings.push(`Failed to match the backup's files to their stored copies: ${publicErrorMessage(error)}`);
       moduleLogger.warn('Failed to fold the backup\'s file rows; carried rows keep their ids', { error });
       fileFold = foldLegacyFileRows({ rows: [], links: [], blobs: [], aliases: [], linkIdsWithMeta: [] });
     }
@@ -883,7 +893,7 @@ export async function restore(
 
         await replayFile(file, originalFile);
       } catch (error) {
-        warnings.push(`Failed to restore file "${file.originalFilename}": ${getErrorMessage(error)}`);
+        warnings.push(`Failed to restore file "${file.originalFilename}": ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore file', { fileId: file.id, error });
       }
     }
@@ -914,7 +924,7 @@ export async function restore(
         await writeArchiveSidecar(bundle.sidecar);
         archiveBundlesRestored++;
       } catch (error) {
-        warnings.push(`Failed to restore the archived character bundle "${bundle.sidecar.originalFilename}": ${getErrorMessage(error)}`);
+        warnings.push(`Failed to restore the archived character bundle "${bundle.sidecar.originalFilename}": ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore an archive bundle', { archiveFileId: id, error });
       }
     }
@@ -979,7 +989,7 @@ export async function restore(
           restored: docMountLinkAliasesRestored,
         });
       } catch (error) {
-        warnings.push(`Failed to restore link aliases: ${getErrorMessage(error)}`);
+        warnings.push(`Failed to restore link aliases: ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore link aliases', { error });
       }
     }
@@ -1019,7 +1029,7 @@ export async function restore(
           restoredSubjects: added.subjects,
         });
       } catch (error) {
-        warnings.push(`Failed to restore link meta: ${getErrorMessage(error)}`);
+        warnings.push(`Failed to restore link meta: ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore link meta', { error });
       }
     }
@@ -1034,7 +1044,7 @@ export async function restore(
           written: added,
         });
       } catch (error) {
-        warnings.push(`Failed to record link meta for restored files: ${getErrorMessage(error)}`);
+        warnings.push(`Failed to record link meta for restored files: ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to record link meta for restored files', { error });
       }
     }
@@ -1086,7 +1096,7 @@ export async function restore(
             );
             docMountBlobsRestored++;
           } catch (error) {
-            warnings.push(`Failed to restore doc-store blob ${blob.id}: ${getErrorMessage(error)}`);
+            warnings.push(`Failed to restore doc-store blob ${blob.id}: ${publicErrorMessage(error)}`);
             moduleLogger.warn('Failed to restore doc mount blob', { blobId: blob.id, error });
           }
         }
@@ -1128,7 +1138,7 @@ export async function restore(
           wardrobeImagePointersFixed++;
         }
       } catch (error) {
-        warnings.push(`Failed to repoint a wardrobe item's picture (${fix.itemId}): ${getErrorMessage(error)}`);
+        warnings.push(`Failed to repoint a wardrobe item's picture (${fix.itemId}): ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to repoint wardrobe item picture after restore', { ...fix, error });
       }
     }
@@ -1177,7 +1187,7 @@ export async function restore(
         try {
           fixed += (await kind.write(mountPointId, fixes)).length;
         } catch (error) {
-          warnings.push(`Failed to repoint ${kind.noun} pictures in a restored store (${mountPointId}): ${getErrorMessage(error)}`);
+          warnings.push(`Failed to repoint ${kind.noun} pictures in a restored store (${mountPointId}): ${publicErrorMessage(error)}`);
           moduleLogger.warn(`Failed to repoint ${kind.noun} pictures after restore`, { mountPointId, count: fixes.length, error });
         }
       }
@@ -1216,7 +1226,7 @@ export async function restore(
       try {
         await replayFile(file, parsedFiles[i]);
       } catch (error) {
-        warnings.push(`Failed to restore file "${file.originalFilename}": ${getErrorMessage(error)}`);
+        warnings.push(`Failed to restore file "${file.originalFilename}": ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore deferred project file', { fileId: file.id, projectId: file.projectId, error });
       }
     }
@@ -1399,7 +1409,7 @@ export async function restore(
           });
           continue;
         }
-        warnings.push(`Failed to restore text replacement rule: ${getErrorMessage(error)}`);
+        warnings.push(`Failed to restore text replacement rule: ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore text replacement rule', { ruleId: rule.id, error });
       }
     }
@@ -1419,7 +1429,7 @@ export async function restore(
         await globalRepos.wardrobeWear.upsertRows(wardrobeWearRows);
         wardrobeWearRestored = wardrobeWearRows.length;
       } catch (error) {
-        warnings.push(`Failed to restore the wardrobe wear ledger: ${getErrorMessage(error)}`);
+        warnings.push(`Failed to restore the wardrobe wear ledger: ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore wardrobe wear ledger', { rowCount: wardrobeWearRows.length, error });
       }
     }
@@ -1438,7 +1448,7 @@ export async function restore(
       try {
         wardrobeHistoryRestored = await globalRepos.wardrobeHistory.upsertRows(wardrobeHistoryRows);
       } catch (error) {
-        warnings.push(`Failed to restore the outfit history: ${getErrorMessage(error)}`);
+        warnings.push(`Failed to restore the outfit history: ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore outfit history', { rowCount: wardrobeHistoryRows.length, error });
       }
     }
@@ -1455,7 +1465,7 @@ export async function restore(
       try {
         avatarTimelineRestored = await globalRepos.avatarTimeline.upsertRows(avatarTimelineRows);
       } catch (error) {
-        warnings.push(`Failed to restore the avatar timeline: ${getErrorMessage(error)}`);
+        warnings.push(`Failed to restore the avatar timeline: ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore avatar timeline', { rowCount: avatarTimelineRows.length, error });
       }
     }
@@ -1472,7 +1482,7 @@ export async function restore(
       try {
         disguiseTimelineRestored = await globalRepos.disguiseTimeline.upsertRows(disguiseTimelineRows);
       } catch (error) {
-        warnings.push(`Failed to restore the disguise ledger: ${getErrorMessage(error)}`);
+        warnings.push(`Failed to restore the disguise ledger: ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore disguise ledger', { rowCount: disguiseTimelineRows.length, error });
       }
     }
@@ -1489,7 +1499,7 @@ export async function restore(
       try {
         heldMailRestored = await globalRepos.heldMail.upsertRows(heldMailRows);
       } catch (error) {
-        warnings.push(`Failed to restore held mail: ${getErrorMessage(error)}`);
+        warnings.push(`Failed to restore held mail: ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore held mail', { rowCount: heldMailRows.length, error });
       }
     }
@@ -1546,8 +1556,20 @@ export async function restore(
         failed: restored.failed.length,
       });
     } catch (error) {
-      warnings.push(`Failed to restore the instance settings: ${getErrorMessage(error)}`);
+      warnings.push(`Failed to restore the instance settings: ${publicErrorMessage(error)}`);
       moduleLogger.warn('Failed to restore the instance settings', { rows: instanceSettingRows.length, error });
+    }
+
+    // 22o-bis. The vaults' Commonplace files came from the archive too. One
+    // written before 5.0 may hold them out of date, and this instance's marker
+    // speaks for the files it had before, so the rewrite is due again unless
+    // the archive says its files were already done. It starts at the end (27).
+    let commonplaceMirrorsDue = false;
+    try {
+      commonplaceMirrorsDue = requireCommonplaceMirrorRewrite(instanceSettingRows);
+    } catch (error) {
+      warnings.push(`Failed to mark the characters' Commonplace files for a rewrite: ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to clear the Commonplace mirror marker', { error: getErrorMessage(error) });
     }
 
     // 22p. Stored-file references (refactor 4.17 Phases 5 and 10). A backup
@@ -1579,7 +1601,7 @@ export async function restore(
         itemsUpdated: settled.itemsUpdated,
       });
     } catch (error) {
-      warnings.push(`Failed to re-address restored file references: ${getErrorMessage(error)}`);
+      warnings.push(`Failed to re-address restored file references: ${publicErrorMessage(error)}`);
       moduleLogger.warn('Failed to re-address restored file references', { error });
     }
 
@@ -1618,7 +1640,7 @@ export async function restore(
             userInstalledThemesRestored++;
             moduleLogger.debug('Restored theme bundle', { themeId: entry.name });
           } catch (error) {
-            warnings.push(`Failed to restore theme bundle "${entry.name}": ${getErrorMessage(error)}`);
+            warnings.push(`Failed to restore theme bundle "${entry.name}": ${publicErrorMessage(error)}`);
             moduleLogger.warn('Failed to restore theme bundle', { themeId: entry.name, error });
           }
         } else if (entry.isFile() && entry.name === 'themes-index.json') {
@@ -1653,7 +1675,7 @@ export async function restore(
         skippedReason: nameResult.skippedReason,
       });
     } catch (error) {
-      warnings.push(`Failed to tidy document-store names after restore: ${getErrorMessage(error)}`);
+      warnings.push(`Failed to tidy document-store names after restore: ${publicErrorMessage(error)}`);
       moduleLogger.warn('Post-restore store-name reconcile failed', { error });
     }
 
@@ -1664,7 +1686,7 @@ export async function restore(
       const docResult = await reconcileChatDocumentStores('restore');
       moduleLogger.debug('Post-restore chat-document store reconcile complete', { ...docResult });
     } catch (error) {
-      warnings.push(`Failed to point open documents at their stores after restore: ${getErrorMessage(error)}`);
+      warnings.push(`Failed to point open documents at their stores after restore: ${publicErrorMessage(error)}`);
       moduleLogger.warn('Post-restore chat-document store reconcile failed', { error });
     }
 
@@ -1697,7 +1719,7 @@ export async function restore(
       } catch (error) {
         warnings.push(
           `Failed to queue re-indexing after compact restore: ${
-            getErrorMessage(error)
+            publicErrorMessage(error)
           }`
         );
         moduleLogger.warn('Failed to enqueue reindex after compact restore', { error });
@@ -1824,6 +1846,10 @@ export async function restore(
       summary,
       warningCount: warnings.length,
     });
+
+    // 27. Everything is written: rewrite the restored vaults' Commonplace files
+    // from the restored digests, behind the answer.
+    if (commonplaceMirrorsDue) rewriteCommonplaceMirrorsAfterRestore();
 
     return summary;
   } finally {

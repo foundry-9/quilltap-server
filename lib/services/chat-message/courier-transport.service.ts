@@ -17,6 +17,7 @@
 
 import { ESTABLISHED_FACT_SPEAKER_LABEL, framedEstablishedFactBody, isEstablishedFactAnnouncement } from '@/lib/chat/established-fact'
 import { loadSpeakerNames, nameInForce, nameOfSeatNow } from '@/lib/chat/speaker-names'
+import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import {
   renderCourierRequestAsMarkdown,
@@ -233,7 +234,8 @@ async function buildCourierDeltaEvents(
   // Re-fetch messages so we pick up the user-message + tool-results that
   // were recorded earlier by recordOperatorPost but never pushed into the
   // existingMessages snapshot.
-  const freshMessages = await repos.chats.getMessages(chatId)
+  // Of a regenerated reply, only the newest version is handed over.
+  const freshMessages = withoutSupersededSwipes(await repos.chats.getMessages(chatId))
 
   // Every seat by the name it went by when it spoke — the shared resolver,
   // removed seats included.

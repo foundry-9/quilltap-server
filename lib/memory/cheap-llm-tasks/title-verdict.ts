@@ -123,7 +123,7 @@ export function parseTitleVerdict(
       context: 'cheap-llm-tasks.title-verdict',
       taskLabel,
       chatId,
-      contentPreview: content.slice(0, 200),
+      contentLength: content.length,
     })
     return { needsNewTitle: false, reason: 'Failed to parse response', suggestedTitle: null }
   }

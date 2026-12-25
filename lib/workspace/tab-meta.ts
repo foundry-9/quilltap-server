@@ -8,7 +8,7 @@
  * explicit title/icon. The navigation registry reads each destination's rail
  * text from {@link DEFAULT_TAB_META}, and `PageTitle` reads its heading from
  * it. A view that shows one entity pushes {@link entityTabTitle} through
- * `useTabTitle`; `WorkspaceDocumentTitle` writes {@link browserTitle}.
+ * `tabTitle`; the document-title service writes {@link browserTitle}.
  *
  * Labels are plain, with the house name after them (owner decision 15,
  * docs/developer/features/complete/refactor-4-17-dialogs-feedback-wording.md §5.5):
@@ -128,11 +128,11 @@ export function entityTabTitle(kind: TabKind, name: string | null | undefined): 
 }
 
 /**
- * Kinds whose view names its own tab (through `useTabTitle`, or the Salon's
+ * Kinds whose view names its own tab (through `tabTitle`, or the Salon's
  * `setTabTitle` for its child tabs). A saved title for one of these is the only
  * title the tab has until its view mounts. `custom-tools` is mixed: the editor
  * names a tab that holds a tool, the library pushes the table's title. Held
- * against the `useTabTitle` / `setTabTitle` callers by `tab-meta-labels.test.ts`.
+ * against the `tabTitle` / `setTabTitle` callers by `tab-meta-labels.test.ts`.
  */
 export const VIEW_TITLED_TAB_KINDS = ['salon', 'character', 'document', 'terminal', 'document-standalone'] as const
 

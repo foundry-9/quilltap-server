@@ -18,7 +18,8 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getRepositories } from '@/lib/repositories/factory';
 import { convertBufferToPlainText, type SupportedFileType } from './converters';
-import { chunkDocument } from './chunker';
+import { chunkStoreFile } from './chunker';
+import { textFileTypeFor } from './text-file-types';
 import { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { policyFor } from '@/lib/doc-edit/document-policy';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
@@ -29,6 +30,7 @@ import { isEvictedCloudPlaceholder } from '@/lib/files/cloud-placeholder';
 import { walkTree } from '@/lib/files/walk';
 import { PathOutsideBaseError, resolveInside } from '@/lib/paths/resolve-inside';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 const logger = createServiceLogger('MountIndex:Scanner');
 
@@ -91,15 +93,10 @@ export type ProcessFileOutcome =
  */
 export function detectFileType(filePath: string): SupportedFileType | null {
   const ext = path.extname(filePath).toLowerCase();
-  switch (ext) {
-    case '.pdf': return 'pdf';
-    case '.docx': return 'docx';
-    case '.md': case '.markdown': return 'markdown';
-    case '.txt': return 'txt';
-    case '.json': return 'json';
-    case '.jsonl': case '.ndjson': return 'jsonl';
-    default: return null;
-  }
+  if (ext === '.pdf') return 'pdf';
+  if (ext === '.docx') return 'docx';
+  // Every text file, by the one text-file door (#768).
+  return textFileTypeFor(filePath);
 }
 
 /** A store-relative path's segments, split on either separator. */
@@ -315,7 +312,7 @@ type LinkFilesystemFileInput = Parameters<
 async function recordIndexedFile(
   existingLinkId: string | null,
   link: Omit<LinkFilesystemFileInput, 'chunkCount'>,
-  chunks: ReturnType<typeof chunkDocument>,
+  chunks: ReturnType<typeof chunkStoreFile>,
 ): Promise<void> {
   const repos = getRepositories();
   if (existingLinkId) {
@@ -514,7 +511,7 @@ async function indexFileOnDisk(
     return { status: 'modified', chunksCreated: 0 };
   }
 
-  const chunks = chunkDocument(text);
+  const chunks = chunkStoreFile(relativePath, text);
 
   // Per-document policy (`policyFor`): closed under `Disguises/`; elsewhere
   // the markdown frontmatter, which the text still carries. Non-markdown files
@@ -642,8 +639,8 @@ export async function scanMountPoint(
         mountPointId: mountPoint.id,
         error: errorMsg,
       });
-      await repos.docMountPoints.updateScanStatus(mountPoint.id, 'error', errorMsg);
-      result.errors.push(`Rescan failed: ${errorMsg}`);
+      await repos.docMountPoints.updateScanStatus(mountPoint.id, 'error', publicErrorMessage(error));
+      result.errors.push(`Rescan failed: ${publicErrorMessage(error)}`);
     }
     return result;
   }
@@ -659,9 +656,9 @@ export async function scanMountPoint(
       basePath: mountPoint.basePath,
       reason: availability.reason,
     });
-    await repos.docMountPoints.updateScanStatus(mountPoint.id, 'error', availability.message);
-    result.errors.push(availability.message);
-    result.unavailable = availability.message;
+    await repos.docMountPoints.updateScanStatus(mountPoint.id, 'error', availability.storeMessage);
+    result.errors.push(availability.storeMessage);
+    result.unavailable = availability.storeMessage;
     return result;
   }
 
@@ -686,7 +683,7 @@ export async function scanMountPoint(
     );
     if (unreadableDirs.includes('')) {
       // The root was there a moment ago and could not be listed now.
-      throw new Error(`The path '${mountPoint.basePath}' could not be read`);
+      throw new Error("The store's folder could not be read");
     }
     result.filesScanned = filesOnDisk.length;
 
@@ -731,14 +728,14 @@ export async function scanMountPoint(
           relativePath,
           error: errorMsg,
         });
-        result.errors.push(`${relativePath}: ${errorMsg}`);
+        result.errors.push(`${relativePath}: ${publicErrorMessage(fileError)}`);
 
         // Try to mark the link as failed if it exists in DB.
         const existing = existingByPath.get(foldStorePath(relativePath));
         if (existing) {
           await repos.docMountFileLinks.update(existing.id, {
             conversionStatus: 'failed',
-            conversionError: errorMsg,
+            conversionError: publicErrorMessage(fileError),
           }).catch(() => {});
         }
       }
@@ -817,8 +814,8 @@ export async function scanMountPoint(
       mountPointId: mountPoint.id,
       error: errorMsg,
     });
-    await repos.docMountPoints.updateScanStatus(mountPoint.id, 'error', errorMsg);
-    result.errors.push(`Scan failed: ${errorMsg}`);
+    await repos.docMountPoints.updateScanStatus(mountPoint.id, 'error', publicErrorMessage(error));
+    result.errors.push(`Scan failed: ${publicErrorMessage(error)}`);
   }
 
   return result;

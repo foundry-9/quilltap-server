@@ -166,10 +166,10 @@ export interface SubstituteResult {
   /**
    * `skipped`: never called — its resolved tool mode differs from the turn's,
    * and the system prompt was built for the turn's (§8 decision 1).
-   * `client-gone`: the operator's stream closed mid-call. The walk stops;
-   * nothing is recorded as a provider failure.
+   * `stopped`: the operator pressed Stop. The walk ends, and nothing is
+   * recorded as a provider failure.
    */
-  outcome: 'answered' | 'empty' | 'error' | 'skipped' | 'client-gone'
+  outcome: 'answered' | 'empty' | 'error' | 'skipped' | 'stopped'
   /** The thrown error (`error`), or why the candidate was passed over (`skipped`). */
   error?: unknown
   /**
@@ -265,14 +265,14 @@ export async function callSubstitute(
   const { state } = turn
 
   // The operator pressed Stop: no stand-in is called after that, and nothing
-  // is recorded against this one. Every walk reads `client-gone` as "stop here".
+  // is recorded against this one. Every walk reads `stopped` as "stop here".
   if (isCurrentTurnStopped()) {
     logger.info('[Failover] The operator stopped the turn; not calling the next stand-in', {
       chatId: turn.chatId,
       profileId: candidate.profile.id,
       kind: candidate.kind,
     })
-    return { answered: false, outcome: 'client-gone' }
+    return { answered: false, outcome: 'stopped' }
   }
 
   let call: EffectiveCall | null
@@ -292,7 +292,7 @@ export async function callSubstitute(
   if (candidate.replace) resetStreamingBuffersForSwap(state)
 
   try {
-    const streamed = await restreamInto(state, {
+    await restreamInto(state, {
       connectionProfile: candidate.profile,
       apiKey: candidate.apiKey,
       call,
@@ -303,14 +303,6 @@ export async function callSubstitute(
       encoder: turn.encoder,
       preGeneratedAssistantMessageId: turn.preGeneratedAssistantMessageId,
     })
-    if (streamed.clientGone) {
-      logger.info('[Failover] The client went away mid-substitute; stopping', {
-        chatId: turn.chatId,
-        profileId: candidate.profile.id,
-        partialLength: state.fullResponse.length,
-      })
-      return { answered: false, outcome: 'client-gone' }
-    }
   } catch (error) {
     if (state.fullResponse.trim().length > 0) {
       // The operator has already read this prose: it is the turn's reply
@@ -340,7 +332,7 @@ export async function callSubstitute(
       profileId: candidate.profile.id,
       partialLength: state.fullResponse.length,
     })
-    return { answered: false, outcome: 'client-gone' }
+    return { answered: false, outcome: 'stopped' }
   }
 
   if (!responseAnswered(state, candidate.profile.provider)) {
@@ -466,8 +458,8 @@ export interface EmptyResponseRecoveryFlags {
    * not been acted on yet (#182).
    */
   recovered: boolean
-  /** The client went away mid-retry; the walk stopped there. */
-  clientGone: boolean
+  /** The operator pressed Stop mid-retry; the walk ended there. */
+  stopped: boolean
   /**
    * What the provider said when it refused this turn — its finish reason and
    * its own refusal sentence (#640) — read off the refusing call's raw
@@ -530,7 +522,7 @@ export async function attemptEmptyResponseRecovery(
   let uncensoredRetryAttempted = false
   let sameProviderRetryAttempted = false
   let recovered = false
-  let clientGone = false
+  let stopped = false
 
   // Profiles this recovery has already spent. The chain walk at the bottom
   // reads it so a route that has already come back empty isn't asked twice.
@@ -554,7 +546,7 @@ export async function attemptEmptyResponseRecovery(
     chainFallbackAttempted: false,
     chainAttempts: [],
     recovered,
-    clientGone,
+    stopped,
     ...(turnRefusal ? { refusalTestimony: turnRefusal.testimony } : {}),
   })
 
@@ -625,8 +617,8 @@ export async function attemptEmptyResponseRecovery(
         model: state.effectiveProfile.modelName,
         responseLength: state.fullResponse.length,
       })
-    } else if (retry.outcome === 'client-gone') {
-      clientGone = true
+    } else if (retry.outcome === 'stopped') {
+      stopped = true
       await recordOpeningRefusal()
       return flags()
     } else if (retry.outcome === 'error') {
@@ -699,8 +691,8 @@ export async function attemptEmptyResponseRecovery(
     uncensoredRecovered = uncensored.recovered
     if (uncensored.recovered) recovered = true
     if (uncensored.understudyId) triedProfileIds.push(uncensored.understudyId)
-    if (uncensored.clientGone) {
-      clientGone = true
+    if (uncensored.stopped) {
+      stopped = true
       await recordOpeningRefusal()
       return flags()
     }
@@ -751,7 +743,7 @@ export async function attemptEmptyResponseRecovery(
       chainFallbackAttempted: true,
       chainAttempts: chainResult.attempts,
       recovered: chainResult.recovered,
-      clientGone: chainResult.clientGone === true,
+      stopped: chainResult.stopped === true,
       ...(turnRefusal ? { refusalTestimony: turnRefusal.testimony } : {}),
     }
   }
@@ -789,7 +781,7 @@ export interface UncensoredRetryResult {
   /** The understudy that was asked, for the caller's loop guard. */
   understudyId?: string
   /** The client went away mid-call; the caller stops its walk. */
-  clientGone?: boolean
+  stopped?: boolean
   /**
    * It streamed prose and then failed. The partial is kept in `state` (it is
    * the effective profile now) and the caller stops its walk (#691).
@@ -883,8 +875,8 @@ export async function attemptUncensoredRetry(
     return { attempted: true, recovered: true, understudyId: reroute.id }
   }
 
-  if (result.outcome === 'client-gone') {
-    return { attempted: true, recovered: false, understudyId: reroute.id, clientGone: true }
+  if (result.outcome === 'stopped') {
+    return { attempted: true, recovered: false, understudyId: reroute.id, stopped: true }
   }
 
   // Recorded from `reroute`, NOT from `state`: the swap only happens on an
@@ -1014,15 +1006,13 @@ interface RestreamOptions {
  * streaming buffers first — see `resetStreamingBuffersForSwap`.
  *
  * Every frame goes through `safeEnqueue`. A closed controller is the client
- * going away, not the provider failing: the stream stops and reports
- * `clientGone`, with whatever arrived kept in the buffers for the partial
- * preserver, instead of throwing into a failover site that would read it as a
- * provider error.
+ * going away, not the provider failing: the frames are dropped and the
+ * stand-in's reply is read to its end, as the primary's is.
  */
 async function restreamInto(
   state: StreamingState,
   opts: RestreamOptions
-): Promise<{ clientGone: boolean }> {
+): Promise<void> {
   for await (const chunk of streamMessage({
     messages: opts.call.messages,
     connectionProfile: opts.connectionProfile,
@@ -1038,24 +1028,18 @@ async function restreamInto(
   })) {
     applyReasoningChunk(state, chunk, opts.controller, opts.encoder)
     if (chunk.content) {
-      // Buffered before it is sent: a chunk the provider produced is kept for
-      // the partial preserver even when nobody is left to read it.
-      let delivered = true
       if (!state.hasStartedStreaming) {
-        delivered = safeEnqueue(opts.controller, encodeStatusEvent(opts.encoder, {
+        safeEnqueue(opts.controller, encodeStatusEvent(opts.encoder, {
           stage: 'streaming',
           message: `${opts.character.name} is responding...`,
           characterName: opts.character.name,
           characterId: opts.character.id,
-        })) !== false
+        }))
         state.hasStartedStreaming = true
       }
       flushReasoningSegment(state)
       state.fullResponse += chunk.content
-      if (delivered) {
-        delivered = safeEnqueue(opts.controller, encodeContentChunk(opts.encoder, chunk.content)) !== false
-      }
-      if (!delivered) return { clientGone: true }
+      safeEnqueue(opts.controller, encodeContentChunk(opts.encoder, chunk.content))
     }
 
     if (chunk.done) {
@@ -1071,7 +1055,6 @@ async function restreamInto(
       flushReasoningSegment(state)
     }
   }
-  return { clientGone: false }
 }
 
 // ============================================================================
@@ -1132,8 +1115,8 @@ export interface FallbackChainResult {
   /** Whether the chain offered an auto-picked tier candidate. Feeds the
    *  "no tier replacement qualified" half of the user-facing summary. */
   tierPickWasOffered: boolean
-  /** The client went away mid-call; the walk stopped without calling anyone else. */
-  clientGone?: boolean
+  /** The operator pressed Stop; the walk ended without calling anyone else. */
+  stopped?: boolean
   /**
    * A stand-in streamed prose and then failed. Its partial is left in `state`
    * for the caller to save, and nobody after it was called (#691).
@@ -1216,11 +1199,11 @@ async function walkFallbackChain(
       return { recovered: true, attempts, tierPickWasOffered }
     }
 
-    if (result.outcome === 'client-gone') {
-      // Nobody is listening: calling the next stand-in would spend a paid
-      // call on an empty room, and this one did not fail. What arrived stays
-      // in the buffers for the partial preserver.
-      return { recovered: false, attempts, tierPickWasOffered, clientGone: true }
+    if (result.outcome === 'stopped') {
+      // The operator stopped the turn: no further stand-in is called, and this
+      // one did not fail. What arrived stays in the buffers and is kept as the
+      // stopped turn's reply.
+      return { recovered: false, attempts, tierPickWasOffered, stopped: true }
     }
 
     if (result.outcome === 'empty') {
@@ -1434,8 +1417,8 @@ export async function attemptHardErrorFailover(
         return { recovered: true, attempts: [openingAttempt], tierPickWasOffered: false }
       }
       await recordTextRefusal(chatId, refusingProfile, refusal.evidence, false, refusal.detail)
-      if (uncensored.clientGone) {
-        return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false, clientGone: true }
+      if (uncensored.stopped) {
+        return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false, stopped: true }
       }
       if (uncensored.partialKept) {
         // The understudy's prose reached the operator before it failed; the
@@ -1505,8 +1488,8 @@ export async function attemptHardErrorFailover(
       })
       return { recovered: true, attempts: [openingAttempt], tierPickWasOffered: false }
     }
-    if (retry.outcome === 'client-gone') {
-      return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false, clientGone: true }
+    if (retry.outcome === 'stopped') {
+      return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false, stopped: true }
     }
     const retryMessage = retry.outcome === 'empty' ? 'empty response' : getErrorMessage(retry.error)
     recordRouteFailure(state, state.effectiveProfile, 'retry', 'failed',

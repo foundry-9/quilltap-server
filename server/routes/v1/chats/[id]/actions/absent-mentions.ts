@@ -1,0 +1,62 @@
+/**
+ * Chats API v1 - Absent-character mentions
+ *
+ * GET /api/v1/chats/[id]?action=absent-mentions — for each workspace character
+ * named in the chat but not in it, the message that first names them, the
+ * name as written there, their card, and the URL of their current portrait
+ * (`avatarUrl`, via `resolveStoredFileImage`; null when they have none) for
+ * the chat sidebar's Concepts Named card.
+ *
+ * Drives the Salon's name chips: the first mention gets a chip, and hovering
+ * it shows the card — the same particulars the model gets in its referent
+ * ledger (`lib/chat/absent-mentions.ts`).
+ */
+
+import { logger } from '@/lib/logger';
+import { notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
+import type { RequestContext } from '@/lib/api/middleware';
+import { findAbsentMentions, presenceOf } from '@/lib/chat/absent-mentions';
+import { resolveUserIdentity } from '@/lib/services/chat-message/user-identity-resolver.service';
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
+import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
+
+/** GET ?action=absent-mentions */
+export async function handleGetAbsentMentions(chatId: string, { user, repos }: RequestContext): Promise<ApiResponse> {
+  const chat = await repos.chats.findById(chatId);
+  if (!chat) return notFound('Chat');
+
+  const [messages, candidates, persona] = await Promise.all([
+    repos.chats.getMessages(chatId),
+    repos.characters.findAll(),
+    resolveUserIdentity(repos, user.id, chat, chat.activeTypingParticipantId ?? null),
+  ]);
+
+  // Presence is the room's: who the cast shows on a seat. Every candidate is a
+  // workspace character, so the workspace list is all the cast needs.
+  const roomCast = await loadOutwardCast(chat, ROOM_VIEWER, { characters: candidates, charactersOnly: true });
+  const mentions = findAbsentMentions({
+    messages: messages as Parameters<typeof findAbsentMentions>[0]['messages'],
+    candidates,
+    isInRoom: presenceOf({ cast: roomCast, chatType: chat.chatType, personaName: persona.name }),
+    userCharacterName: persona.name,
+    cast: roomCast,
+  });
+
+  // The portrait is for the operator's sidebar only; it never reaches the card.
+  const imageIdById = new Map(candidates.map((c) => [c.id, c.defaultImageId ?? null]));
+  const withAvatars = await Promise.all(
+    mentions.map(async (m) => {
+      const imageId = imageIdById.get(m.characterId) ?? null;
+      const avatar = imageId ? await resolveStoredFileImage(imageId, repos).catch(() => null) : null;
+      return { ...m, avatarUrl: avatar?.url ?? null };
+    }),
+  );
+
+  logger.debug('[Chats v1] Read absent-character mentions', {
+    chatId,
+    mentions: mentions.length,
+    withAvatars: withAvatars.filter((m) => m.avatarUrl).length,
+    context: 'absent-mentions',
+  });
+  return successResponse({ mentions: withAvatars });
+}

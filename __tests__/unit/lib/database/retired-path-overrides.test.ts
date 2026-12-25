@@ -165,10 +165,7 @@ describe('the retirement holds everywhere', () => {
 
   it('no code but lib/database/config.ts reads the retired variables', () => {
     const files = readSourceFiles({
-      roots: [
-        'lib', 'app', 'migrations', 'scripts', 'packages/quilltap/lib', 'packages/quilltap/bin',
-        'instrumentation.ts', 'server.ts',
-      ],
+      roots: ['lib', 'migrations', 'scripts', 'packages/quilltap/lib', 'packages/quilltap/bin', 'server'],
       extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
     });
     const offenders: string[] = [];

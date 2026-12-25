@@ -15,7 +15,7 @@
  * Every name and id here is invented.
  */
 
-import { POST } from '@/app/api/v1/image-profiles/[id]/route'
+import { POST } from '@/server/routes/v1/image-profiles/[id]/route'
 import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler'
 import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
@@ -35,7 +35,7 @@ function seat(id: string, controlledBy: 'llm' | 'user', extra: Record<string, un
 
 function generate(body: Record<string, unknown>) {
   const url = `http://localhost/api/v1/image-profiles/${PROFILE_ID}?action=generate`
-  const request = { url, nextUrl: new URL(url), method: 'POST', headers: new Headers(), json: async () => body } as any
+  const request = { url, method: 'POST', headers: new Headers(), json: async () => body } as any
   return (POST as any)(request, { params: Promise.resolve({ id: PROFILE_ID }) }) as Promise<Response>
 }
 

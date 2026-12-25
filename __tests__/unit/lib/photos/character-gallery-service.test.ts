@@ -93,14 +93,20 @@ describe('saveLinkToCharacterGallery', () => {
     repos.docMountFileLinks.findByIdWithContent.mockResolvedValue({
       id: 'source-link-1',
       fileId: 'file-1',
+      mountPointId: 'mp-source',
+      relativePath: 'photos/old.webp',
       fileName: 'old.webp',
       originalFileName: 'source.webp',
       originalMimeType: 'image/webp',
     })
-    repos.docMountBlobs.readDataByFileId.mockResolvedValue(Buffer.from('image-bytes'))
+    // The one reader of a stored file's bytes, whether the store keeps it as a
+    // blob or (an SVG) as a document.
+    jest.mocked(readMountFileBytes).mockResolvedValue({ bytes: Buffer.from('image-bytes') } as never)
     repos.docMountFileLinks.linkBlobContent.mockResolvedValue({
       link: {
         id: 'new-link-1',
+        relativePath: 'photos/source.webp',
+        sha256: 'c'.repeat(64),
       },
     })
 
@@ -113,7 +119,7 @@ describe('saveLinkToCharacterGallery', () => {
     })
 
     expect(repos.docMountFileLinks.findByIdWithContent).toHaveBeenCalledWith('source-link-1')
-    expect(repos.docMountBlobs.readDataByFileId).toHaveBeenCalledWith('file-1')
+    expect(readMountFileBytes).toHaveBeenCalledWith('mp-source', 'photos/old.webp')
     expect(repos.docMountFileLinks.linkBlobContent).toHaveBeenCalledWith(
       expect.objectContaining({
         mountPointId: 'mp-char-1',
@@ -164,7 +170,7 @@ describe('saveFileToCharacterGallery (refactor 4.17 Phase 8 part 2: by link, no 
     })
     repos.docMountLinkMeta = { findByLinkIds: jest.fn(async () => (meta ? new Map([['preview-link', meta]]) : new Map())) }
     repos.files = { findByIdOrMountLinkId: jest.fn() }
-    repos.docMountFileLinks.linkBlobContent.mockResolvedValue({ link: { id: 'album-link' } })
+    repos.docMountFileLinks.linkBlobContent.mockResolvedValue({ link: { id: 'album-link', relativePath: 'photos/preview.webp', sha256: 'c'.repeat(64) } })
     return repos
   }
 

@@ -2,7 +2,7 @@
  * Refactor 4.17 Phase 11 (file identity spec §6 item 11, §7): the `files`
  * table is retired. A stored file is its document-store link, the link's meta
  * and its subjects; an archived character's bundle is described by its
- * `bundle.json` sidecar. Nothing under `lib/`, `app/`, `components/`, `hooks/`
+ * `bundle.json` sidecar. Nothing under `lib/`, `server/`, `web/src/`
  * or `packages/quilltap/lib` names `repos.files`, the `files` table in SQL, or
  * the deleted `FilesRepository` / `lib/schemas/file.types`.
  *
@@ -27,7 +27,7 @@ const ALLOWED: Record<string, string> = {
 
 describe('the files table is retired (refactor 4.17 Phase 11)', () => {
   const files = readSourceFiles({
-    roots: ['lib', 'app', 'components', 'hooks', 'packages/quilltap/lib'],
+    roots: ['lib', 'server', 'web/src', 'packages/quilltap/lib'],
     extensions: ['.ts', '.tsx', '.js', '.mjs'],
     exclude: [/(^|\/)dist\//, /__tests__\//, /\.test\.[tj]sx?$/],
   }).map((f) => ({ rel: f.rel, code: stripComments(f.text) }))

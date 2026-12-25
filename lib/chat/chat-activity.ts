@@ -47,6 +47,42 @@ export function isCharacterAuthoredMessage(event: ChatEvent): event is MessageEv
   return true;
 }
 
+/** The fields {@link isOperatorsOwnLine} reads; the server's rows and the Salon's both have them. */
+export interface OperatorLineCandidate {
+  /** Absent on the Salon's copy, which holds only messages. */
+  type?: string;
+  role?: string;
+  participantId?: string | null;
+  systemSender?: string | null;
+  customAnnouncer?: object | null;
+}
+
+/**
+ * Is this a line the operator said as themselves, at no seat? Bulk Replace
+ * calls these "Unassigned (You)".
+ *
+ * A row with no seat is not the operator's for that alone: the Staff's notices,
+ * the whispers they write to one character, announcements and the records of
+ * tools run by hand have none either. Client-safe: the route and the Salon's
+ * dialog ask the same question.
+ */
+export function isOperatorsOwnLine(row: OperatorLineCandidate): boolean {
+  if (row.type !== undefined && row.type !== 'message') return false;
+  if (row.participantId != null) return false;
+  if (row.systemSender || row.customAnnouncer) return false;
+  return row.role?.toUpperCase() === 'USER';
+}
+
+/**
+ * Is this row counted in the chat's `messageCount`? Wider than
+ * {@link isCharacterAuthoredMessage}: every bubble in the transcript, the
+ * Staff's notes among them. A place kept as a `messageCount` is found by
+ * counting these rows and no others.
+ */
+export function countsAsVisibleMessage(event: ChatEvent): boolean {
+  return event.type === 'message' && event.role !== 'SYSTEM' && event.role !== 'TOOL';
+}
+
 /**
  * The SQLite mirror of {@link isCharacterAuthoredMessage}, for indexed lookups
  * that must not load and Zod-validate a whole transcript. Spread it alongside a

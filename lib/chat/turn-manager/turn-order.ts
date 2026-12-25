@@ -17,7 +17,7 @@
  */
 
 import type { ParticipantData, TurnState, TurnSelectionResult } from './types';
-import { isParticipantPresent } from '@/lib/schemas/types';
+import { isParticipantPresent } from '@/lib/schemas/participant-seats';
 
 /**
  * Status values for turn order entries.

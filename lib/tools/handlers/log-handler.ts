@@ -17,6 +17,7 @@ import { logReadBoundInstant, validateLogReadInput } from '../log-read-tool';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { writeLogEntry } from '@/lib/log-entries/write';
 import { compileSqlRegexp } from '@/lib/database/backends/sqlite/regexp-function';
 import { resolveCharacterByNameOrId } from '@/lib/services/character-resolver';
@@ -91,7 +92,7 @@ export async function executeLogCreateEntryTool(
     };
   } catch (error) {
     logger.warn('log_create_entry failed', { chatId: context.chatId, error: getErrorMessage(error) });
-    return { success: false, error: `The log entry could not be written: ${getErrorMessage(error)}` };
+    return { success: false, error: `The log entry could not be written: ${publicErrorMessage(error)}` };
   }
 }
 
@@ -118,7 +119,7 @@ export async function executeLogGrepTool(input: unknown, context: LogToolContext
     return { success: true, entries: await toViews(entries), count: entries.length, limit };
   } catch (error) {
     logger.warn('log_grep failed', { chatId: context.chatId, error: getErrorMessage(error) });
-    return { success: false, error: `The log could not be searched: ${getErrorMessage(error)}` };
+    return { success: false, error: `The log could not be searched: ${publicErrorMessage(error)}` };
   }
 }
 
@@ -160,6 +161,6 @@ export async function executeLogReadTool(input: unknown, context: LogToolContext
     return { success: true, entries: await toViews(entries), count: entries.length, limit };
   } catch (error) {
     logger.warn('log_read failed', { chatId: context.chatId, error: getErrorMessage(error) });
-    return { success: false, error: `The log could not be read: ${getErrorMessage(error)}` };
+    return { success: false, error: `The log could not be read: ${publicErrorMessage(error)}` };
   }
 }

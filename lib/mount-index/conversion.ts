@@ -25,13 +25,14 @@ import { sha256OfBuffer, sha256OfString } from '@/lib/utils/sha256';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountPoint, DocMountFile } from '@/lib/schemas/mount-index.types';
 import { assertPersistentTarget } from './persistent-target';
-import { detectBlobFileType, isValidUtf8 } from './path-utils';
+import { detectBlobFileType, textDocumentTypeOf } from './path-utils';
 import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 import { foldStorePath } from './store-path-fold';
-import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
+import { countStoreLinks } from './store-row-counts';
 import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
 import { checkBasePathAvailability } from './base-path-availability';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 const logger = createServiceLogger('MountIndex:Conversion');
 
@@ -160,7 +161,7 @@ export async function convertMountPointToDatabase(
       basePath: mountPoint.basePath,
       reason: availability.reason,
     });
-    throw new Error(availability.message);
+    throw new Error(availability.storeMessage);
   }
 
   const repos = getRepositories();
@@ -226,7 +227,7 @@ export async function convertMountPointToDatabase(
             code,
             error: msg,
           });
-          result.errors.push({ relativePath: file.relativePath, error: `could not be read: ${msg}` });
+          result.errors.push({ relativePath: file.relativePath, error: `could not be read: ${publicErrorMessage(err)}` });
           continue;
         }
         // The disk says the file is not there, and the bytes were only ever
@@ -247,8 +248,10 @@ export async function convertMountPointToDatabase(
       // one: a `.json` stored as a blob under a text type was a file the
       // database store looked for in its documents and did not find.
       const textType = isTextDocumentFileType(file.fileType) ? file.fileType : null;
+      // Not UTF-8, or a standalone SVG over the cap (#768): the bytes, as a blob.
+      const keptAsText = textType !== null && textDocumentTypeOf(file.relativePath, bytes) !== null;
       let contentRow: DocMountFile;
-      if (textType && isValidUtf8(bytes)) {
+      if (textType && keptAsText) {
         const content = bytes.toString('utf-8');
         const contentSha256 = sha256OfString(content);
         const linked = await repos.docMountFileLinks.linkDocumentContent({
@@ -268,7 +271,7 @@ export async function convertMountPointToDatabase(
         // pdf, docx, or text that is not UTF-8: the original bytes, as a blob.
         const isText = textType !== null;
         if (isText) {
-          logger.warn('Text file is not valid UTF-8; stored as a blob so its bytes survive', {
+          logger.warn('Text file cannot be a document (not UTF-8, or an SVG over the cap); stored as a blob so its bytes survive', {
             mountPointId: mountPoint.id,
             relativePath: file.relativePath,
           });
@@ -314,7 +317,7 @@ export async function convertMountPointToDatabase(
         },
         toError(err)
       );
-      result.errors.push({ relativePath: file.relativePath, error: msg });
+      result.errors.push({ relativePath: file.relativePath, error: publicErrorMessage(err) });
     }
   }
 
@@ -442,7 +445,7 @@ export async function writeStoreToDirectory(
         },
         toError(err)
       );
-      result.errors.push({ relativePath: doc.relativePath, error: msg });
+      result.errors.push({ relativePath: doc.relativePath, error: publicErrorMessage(err) });
     }
   }
 
@@ -470,7 +473,7 @@ export async function writeStoreToDirectory(
         },
         toError(err)
       );
-      result.errors.push({ relativePath: blob.relativePath, error: msg });
+      result.errors.push({ relativePath: blob.relativePath, error: publicErrorMessage(err) });
     }
   }
 
@@ -509,9 +512,10 @@ export async function writeStoreToDirectory(
         });
       }
     } catch (err) {
+      logger.warn('A converted file could not be read back', { mountPointId: mountPoint.id, relativePath: file.relativePath, error: getErrorMessage(err) });
       result.errors.push({
         relativePath: file.relativePath,
-        error: `could not be read back: ${getErrorMessage(err)}`,
+        error: `could not be read back: ${publicErrorMessage(err)}`,
       });
     }
   }
@@ -609,21 +613,6 @@ export async function adoptDiskAsSource(mountPoint: DocMountPoint): Promise<Adop
 // ============================================================================
 // Internal helpers
 // ============================================================================
-
-/**
- * How many files a store lists. Reads the index directly and throws when it
- * cannot, where the repository's list reads answer `[]`: "the store is empty"
- * and "the store could not be read" must not look alike to a caller about to
- * release the database copy.
- */
-function countStoreLinks(mountPointId: string): number {
-  const db = getRawMountIndexDatabase();
-  if (!db) throw new Error('Mount index database not initialized');
-  const row = db
-    .prepare('SELECT COUNT(*) AS c FROM doc_mount_file_links WHERE mountPointId = ?')
-    .get(mountPointId) as { c: number };
-  return row.c;
-}
 
 /**
  * `relativePath` under `base`, refused when it would land outside, by its

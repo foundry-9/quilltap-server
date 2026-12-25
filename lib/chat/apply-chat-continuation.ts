@@ -12,8 +12,9 @@
  *      come along (bug 171): their own lines are dropped from the replay, but
  *      the rest of the cast's lines to them are not.
  *   3. Replicate turn state (isPaused, turnQueue, cycle rotation, lastTurnParticipantId,
- *      activeTypingParticipantId, impersonatingParticipantIds,
- *      allLLMPauseTurnCount), again with participant ID remapping.
+ *      activeTypingParticipantId, allLLMPauseTurnCount), again with
+ *      participant ID remapping. Who plays whom is not replicated: the New
+ *      Chat dialog asked, and the new chat's seats are the answer.
  *   4. Post a Host bubble at the tail of the source chat linking to the new
  *      chat.
  *
@@ -39,6 +40,7 @@ import {
   postHostOffSceneCharactersAnnouncement,
   type OffSceneCharacterCard,
 } from '@/lib/services/host-notifications/writer';
+import { isUserDrivenSeat } from '@/lib/schemas/participant-seats';
 import {
   isUserPersonaInRoom,
   resolveUserIdentity,
@@ -294,6 +296,7 @@ function projectMessageForNewChat(
 async function replicateTurnState(
   newChatId: string,
   sourceChat: ChatMetadata,
+  newSeats: ChatMetadata['participants'],
   participantMap: Map<string, string>,
   repos: Repos,
 ): Promise<void> {
@@ -330,15 +333,22 @@ async function replicateTurnState(
     'cycleOrderParticipantIds',
   );
 
-  const newImpersonating = (sourceChat.impersonatingParticipantIds || [])
-    .map((id) => participantMap.get(id))
-    .filter((id): id is string => typeof id === 'string' && id.length > 0);
+  // The voice the operator was writing in comes along only if they play that
+  // seat here. The source's taken-over seats never do: copied, a seat the model
+  // now plays would be left without anyone to answer for it.
+  const speakingAs = newSeats.find((seat) => seat.id === remapId(sourceChat.activeTypingParticipantId));
+  const keepsVoice = !!speakingAs && isUserDrivenSeat(speakingAs);
+  logger.debug('[ChatContinuation] Turn state replicated', {
+    newChatId,
+    sourceChatId: sourceChat.id,
+    keepsVoice,
+    takenOverSeatsLeft: sourceChat.impersonatingParticipantIds?.length ?? 0,
+  });
 
   const update: Partial<ChatMetadata> = {
     isPaused: sourceChat.isPaused ?? false,
     lastTurnParticipantId: remapId(sourceChat.lastTurnParticipantId),
-    activeTypingParticipantId: remapId(sourceChat.activeTypingParticipantId),
-    impersonatingParticipantIds: newImpersonating,
+    ...(keepsVoice ? { activeTypingParticipantId: speakingAs.id } : {}),
     allLLMPauseTurnCount: sourceChat.allLLMPauseTurnCount ?? 0,
     turnQueue: newTurnQueue,
     spokenThisCycleParticipantIds: newSpokenThisCycle,
@@ -455,7 +465,7 @@ export async function applyChatContinuation(
 
   // 3. Replicate turn state.
   try {
-    await replicateTurnState(newChatId, sourceChat, participantMap, repos);
+    await replicateTurnState(newChatId, sourceChat, newChat.participants, participantMap, repos);
   } catch (err) {
     logger.error('[ChatContinuation] Failed to replicate turn state', {
       newChatId,

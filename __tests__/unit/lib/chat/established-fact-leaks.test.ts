@@ -188,7 +188,7 @@ describe('history access: everybody knows an established fact', () => {
   ]
 
   it('a seat that joined after a fact still sees it; other pre-join rows stay hidden', () => {
-    const kept = filterMessagesByHistoryAccess(rows, late as never).map(m => m.id)
+    const kept = filterMessagesByHistoryAccess(rows, late.createdAt).map(m => m.id)
     expect(kept).toEqual(['m-seat', 'm-fact', 'm-after'])
   })
 

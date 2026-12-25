@@ -42,8 +42,51 @@ const ARIEL_FLUSH_MAX_AGE_MS = 120_000;
 // if the process is still running after this long.
 const TERMINATE_KILL_GRACE_MS = 3_000;
 
+// How long a lock waits for its terminals to end: the SIGHUP grace, then time
+// for a killed shell's last summary and exit state to be written.
+const SUSPEND_CLOSE_TIMEOUT_MS = TERMINATE_KILL_GRACE_MS + 2_000;
+
+type SpawnOptions = {
+  chatId: string;
+  label?: string;
+  shell?: string;
+  cwd?: string;
+  cols?: number;
+  rows?: number;
+  env?: Record<string, string>;
+};
+
 class PtyManager {
   private sessions = new Map<string, PtySession>();
+  /** Windows only: the shells already told to end ({@link signalShell}). */
+  private endedOnWindows = new WeakSet<IPty>();
+  /** Spawns under way, not yet in `sessions`. */
+  private pendingSpawns = new Set<Promise<PtySessionMeta>>();
+  /**
+   * Held for a lock, from the moment it begins ({@link suspend}) until the
+   * unlock ({@link resume}). Everything that reaches a shell, by socket or by
+   * HTTP, checks it: nothing opens and nothing is typed.
+   */
+  private suspended = false;
+
+  /** Tell a session's sockets that its shell has ended, and close them. */
+  private endSubscribers(session: PtySession, code: number, signal: string | null): void {
+    const msg: WsServerMsg = { type: 'exit', code, signal };
+    session.subscribers.forEach((ws) => {
+      try {
+        if (ws.readyState === 1) {
+          ws.send(JSON.stringify(msg));
+          ws.close(1000, 'Session exited');
+        }
+      } catch (closeErr) {
+        ptyLogger.debug('[PTY] Failed to close subscriber socket', {
+          sessionId: session.meta.id,
+          error: getErrorMessage(closeErr),
+        });
+      }
+    });
+    session.subscribers.clear();
+  }
 
   /**
    * Flush a summary of the session's recent output to the chat.
@@ -152,15 +195,17 @@ class PtyManager {
     }
   }
 
-  async spawn(opts: {
-    chatId: string;
-    label?: string;
-    shell?: string;
-    cwd?: string;
-    cols?: number;
-    rows?: number;
-    env?: Record<string, string>;
-  }): Promise<PtySessionMeta> {
+  async spawn(opts: SpawnOptions): Promise<PtySessionMeta> {
+    const run = this.startSession(opts);
+    this.pendingSpawns.add(run);
+    try {
+      return await run;
+    } finally {
+      this.pendingSpawns.delete(run);
+    }
+  }
+
+  private async startSession(opts: SpawnOptions): Promise<PtySessionMeta> {
     // Lazy import of node-pty at spawn time (not module load)
     let ptySpawn: any;
     try {
@@ -171,6 +216,11 @@ class PtyManager {
         error: getErrorMessage(importErr),
       });
       throw new Error('node-pty module not available');
+    }
+
+    if (this.suspended) {
+      ptyLogger.debug('[PTY] Spawn refused: the instance is locked or locking', { chatId: opts.chatId });
+      throw new Error('Terminals cannot be opened while Quilltap is locked');
     }
 
     const id = randomUUID();
@@ -246,7 +296,21 @@ class PtyManager {
 
       // Open transcript file
       try {
-        transcriptStream = createWriteStream(transcriptPath, { flags: 'a' });
+        const stream = createWriteStream(transcriptPath, { flags: 'a' });
+        transcriptStream = stream;
+        // The file is opened, and every write lands, after these calls have
+        // returned, so a failure (a full disk, a folder that cannot be
+        // written) arrives here and not in the `catch`. It costs the
+        // transcript from here on; the terminal goes on without it.
+        stream.on('error', (streamErr) => {
+          if (transcriptStream !== stream) return;
+          transcriptStream = null;
+          ptyLogger.warn('[PTY] The transcript cannot be written; the terminal goes on without it', {
+            sessionId: id,
+            transcriptPath,
+            error: getErrorMessage(streamErr),
+          });
+        });
       } catch (streamErr) {
         ptyLogger.warn('[PTY] Failed to open transcript stream', {
           transcriptPath,
@@ -279,6 +343,9 @@ class PtyManager {
         rows,
       };
 
+      let markClosed!: () => void;
+      const closed = new Promise<void>((resolve) => { markClosed = resolve; });
+
       const session: PtySession = {
         pty: ptyHandle,
         meta,
@@ -290,6 +357,7 @@ class PtyManager {
         arielFlush: Promise.resolve(),
         arielIdleTimer: null,
         arielMaxAgeTimer: null,
+        closed,
         cleanupInit: shellInit.cleanup ?? null,
       };
 
@@ -348,26 +416,7 @@ class PtyManager {
           // session-closed announcement lands; the screen model goes after.
           const finalFlush = this.flushArielBuffer(session, 'session-closed');
 
-          const msg: WsServerMsg = {
-            type: 'exit',
-            code: exitCode,
-            signal: signal ? String(signal) : null,
-          };
-
-          session.subscribers.forEach((ws) => {
-            try {
-              if (ws.readyState === 1) {
-                ws.send(JSON.stringify(msg));
-                ws.close(1000, 'Session exited');
-              }
-            } catch (closeErr) {
-              ptyLogger.debug('[PTY] Failed to close subscriber socket', {
-                sessionId: id,
-                error: getErrorMessage(closeErr),
-              });
-            }
-          });
-          session.subscribers.clear();
+          this.endSubscribers(session, exitCode, signal ? String(signal) : null);
 
           if (transcriptStream && (transcriptStream as any).writable !== false) {
             try {
@@ -398,7 +447,7 @@ class PtyManager {
           // `terminal_read` can replay the transcript of an exited session at
           // the size it was drawn for. (A session orphaned by a restart keeps
           // its spawn-time geometry.)
-          repos.terminalSessions.update(id, {
+          const exitStored = repos.terminalSessions.update(id, {
             exitedAt: session.meta.exitedAt,
             exitCode: session.meta.exitCode,
             cols: session.meta.cols,
@@ -411,7 +460,7 @@ class PtyManager {
               });
             });
 
-          finalFlush
+          const announced = finalFlush
             .then(() =>
               postArielSessionClosedAnnouncement({
                 chatId: session.meta.chatId,
@@ -426,6 +475,8 @@ class PtyManager {
               });
             })
             .finally(() => session.screen.dispose());
+
+          void Promise.allSettled([exitStored, announced]).then(markClosed);
 
           ptyLogger.info('[PTY] Session exited', {
             sessionId: id,
@@ -456,6 +507,11 @@ class PtyManager {
       }
 
       this.sessions.set(id, session);
+      if (this.suspended) {
+        // A lock began while the row was being written; it waits for this spawn.
+        ptyLogger.debug('[PTY] Ending a session that opened as the instance locked', { sessionId: id });
+        this.terminate(id);
+      }
 
       ptyLogger.info('[PTY] Session spawned', {
         sessionId: id,
@@ -510,6 +566,32 @@ class PtyManager {
     return Array.from(this.sessions.values()).map((session) => session.meta);
   }
 
+  /**
+   * Send a shell a signal: the one place that does. May throw.
+   *
+   * Windows has no signals, and node-pty throws for any it is given there,
+   * from here or later from its own socket handler, where nothing can catch
+   * it. What it has is `kill()` with no argument, which ends the shell and
+   * what runs in it outright, and once is enough. An interrupt is not an end:
+   * it is typed, as Ctrl-C is.
+   */
+  private signalShell(pty: IPty, signal: NodeJS.Signals): void {
+    if (process.platform !== 'win32') {
+      pty.kill(signal);
+      return;
+    }
+    if (signal === 'SIGINT') {
+      pty.write('\x03');
+      return;
+    }
+    if (this.endedOnWindows.has(pty)) {
+      ptyLogger.debug('[PTY] Shell already told to end', { signal });
+      return;
+    }
+    this.endedOnWindows.add(pty);
+    pty.kill();
+  }
+
   kill(id: string, signal: NodeJS.Signals = 'SIGTERM'): void {
     const session = this.sessions.get(id);
     if (!session) {
@@ -518,7 +600,7 @@ class PtyManager {
     }
 
     try {
-      session.pty.kill(signal);
+      this.signalShell(session.pty, signal);
       ptyLogger.debug('[PTY] Kill signal sent', { sessionId: id, signal });
     } catch (err) {
       ptyLogger.warn('[PTY] Failed to send kill signal', {
@@ -530,6 +612,11 @@ class PtyManager {
   }
 
   subscribe(id: string, ws: WebSocket): boolean {
+    if (this.suspended) {
+      ptyLogger.debug('[PTY] Subscribe refused: the instance is locked or locking', { sessionId: id });
+      return false;
+    }
+
     const session = this.sessions.get(id);
     if (!session) {
       ptyLogger.debug('[PTY] Subscribe to unknown session', { sessionId: id });
@@ -584,6 +671,11 @@ class PtyManager {
   }
 
   write(id: string, data: string): boolean {
+    if (this.suspended) {
+      ptyLogger.debug('[PTY] Write refused: the instance is locked or locking', { sessionId: id });
+      return false;
+    }
+
     const session = this.sessions.get(id);
     if (!session) {
       ptyLogger.debug('[PTY] Write to unknown session', { sessionId: id });
@@ -603,6 +695,11 @@ class PtyManager {
   }
 
   resize(id: string, cols: number, rows: number): void {
+    if (this.suspended) {
+      ptyLogger.debug('[PTY] Resize refused: the instance is locked or locking', { sessionId: id });
+      return;
+    }
+
     const session = this.sessions.get(id);
     if (!session) {
       ptyLogger.debug('[PTY] Resize unknown session', { sessionId: id });
@@ -647,7 +744,8 @@ class PtyManager {
    * interactive shell honours and passes on to its jobs (it ignores SIGTERM),
    * then SIGKILL if the process has not exited after `graceMs`. The session's
    * own onExit handler does the rest (transcript close, exit state, Ariel's
-   * announcement).
+   * announcement). On Windows the first step ends it outright
+   * ({@link signalShell}).
    */
   terminate(id: string, graceMs: number = TERMINATE_KILL_GRACE_MS): void {
     const session = this.sessions.get(id);
@@ -662,7 +760,7 @@ class PtyManager {
       if (session.meta.exitedAt !== null) return;
       ptyLogger.warn('[PTY] Session ignored SIGHUP; sending SIGKILL', { sessionId: id, graceMs });
       try {
-        session.pty.kill('SIGKILL');
+        this.signalShell(session.pty, 'SIGKILL');
       } catch (err) {
         ptyLogger.warn('[PTY] Failed to send SIGKILL', {
           sessionId: id,
@@ -701,12 +799,69 @@ class PtyManager {
     }
     return sessionIds.length;
   }
+
+  /**
+   * End every terminal for a lock, and hold new ones off until {@link resume}.
+   *
+   * Call it BEFORE the databases are suspended: a shell's exit writes its last
+   * summary, its exit state and Ariel's announcement. From the first moment
+   * nothing typed reaches a shell and nothing opens. Resolves once every shell
+   * has exited and its writes have landed, or after `timeoutMs`, when whatever
+   * is left is killed outright and its sockets are closed regardless.
+   */
+  async suspend(timeoutMs: number = SUSPEND_CLOSE_TIMEOUT_MS): Promise<void> {
+    this.suspended = true;
+
+    // An exited session leaves the map when its last socket closes, which can
+    // be before its exit is written, so keep hold of each one from here.
+    const ending = new Set(this.sessions.values());
+    ptyLogger.info('[PTY] Ending every terminal for a lock', {
+      sessions: ending.size,
+      pendingSpawns: this.pendingSpawns.size,
+    });
+    for (const session of ending) {
+      if (session.meta.exitedAt === null) this.terminate(session.meta.id);
+    }
+
+    const allClosed = (async () => {
+      // A spawn under way ends its own session when it sees the hold.
+      await Promise.allSettled([...this.pendingSpawns]);
+      for (const session of this.sessions.values()) ending.add(session);
+      await Promise.all([...ending].map((session) => session.closed));
+    })();
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const timedOut = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), timeoutMs);
+      timer.unref?.();
+    });
+    const outcome = await Promise.race([allClosed.then(() => 'closed' as const), timedOut]);
+    if (timer) clearTimeout(timer);
+
+    if (outcome === 'timeout') {
+      ptyLogger.warn('[PTY] Not every terminal had ended when the lock stopped waiting', { timeoutMs });
+    }
+    for (const session of ending) {
+      if (session.meta.exitedAt === null) {
+        this.kill(session.meta.id, 'SIGKILL');
+        this.endSubscribers(session, -1, null);
+      }
+      this.sessions.delete(session.meta.id);
+    }
+    ptyLogger.debug('[PTY] Terminals ended for a lock', { sessions: ending.size, outcome });
+  }
+
+  /** End a {@link suspend}: terminals may be opened again. A no-op when none was in force. */
+  resume(): void {
+    if (!this.suspended) return;
+    this.suspended = false;
+    ptyLogger.debug('[PTY] Terminals may be opened again after an unlock');
+  }
 }
 
-// Pin the singleton on globalThis so dev-mode loaders that produce duplicate
-// module copies (Next.js's bundler vs. the tsx loader used for server.ts)
-// still see the same in-memory session map. Without this, a session spawned
-// via the API route is invisible to the WebSocket upgrade handler and every
-// connect immediately reports session_not_found.
+// Pin the singleton on globalThis so a second copy of this module (the
+// development server re-runs a changed one) sees the same in-memory session
+// map. Without this, a session spawned via the API route is invisible to the
+// WebSocket upgrade handler and every connect reports session_not_found.
 const globalForPty = globalThis as unknown as { __quilltapPtyManager?: PtyManager };
 export const ptyManager = globalForPty.__quilltapPtyManager ?? (globalForPty.__quilltapPtyManager = new PtyManager());

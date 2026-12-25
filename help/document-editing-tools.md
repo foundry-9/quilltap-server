@@ -137,6 +137,18 @@ Quilltap treats JSON files as structured data.
 - **`.jsonl` and `.ndjson`** (one JSON value per line): reads return a list of lines. Each entry has `line` and either `value` or `error`, so one bad line does not spoil the others. Writes need an array, one line per element.
 - **`doc_str_replace`** works on the raw text of a JSON file. For changes to keys and values, writing the whole object with `doc_write_file` is safer.
 
+## Diagram Files
+
+A diagram can be a file of its own: a `.mmd` or `.mermaid` file (Mermaid), a `.dot` or `.gv` file (Graphviz) or an `.svg` file (a freeform drawing). The file holds only the diagram's code. The tools treat it as text:
+
+- `doc_write_file` creates or replaces it, `doc_read_file` reads it, and `doc_str_replace` and `doc_insert_text` change part of it. This works in both kinds of store.
+- `doc_grep` searches inside it. Semantic search does not, because a diagram file is not embedded.
+- `doc_copy_file`, `doc_move_file` and `doc_delete_file` work as for any file.
+- `doc_open_document` opens it beside the chat, where it is drawn above its code. With `create: true` it makes a new, empty diagram file.
+- `doc_read_frontmatter`, `doc_update_frontmatter`, `doc_read_heading` and `doc_update_heading` refuse it, because a diagram has no front matter or headings.
+
+To show a diagram file in a reply, a character can write an image link to it, such as `![Flow](qtap://Notes/flow.mmd)`. See [Diagrams](diagrams.md).
+
 ## Curly Quotes and Dashes in Edits
 
 Characters often write curly quotes and long dashes, and Quilltap saves their text as written. Later, a character may quote a sentence back using plain straight quotes. To avoid failed edits over this, `doc_str_replace` and `doc_insert_text` work in two steps:
@@ -182,6 +194,10 @@ The character used `expected_mtime` and the file changed after it read it, perha
 `doc_write_file` replaces a whole file with the text the character sends. Sometimes a model tries to "save" a long file by copying it into the tool call and stops partway, which would leave only the beginning of the file. To prevent this, Quilltap refuses a write to an existing file when the new text is less than half the size of the old file and more than 20 lines shorter. Nothing is written, and the character is told to use `doc_str_replace` or `doc_insert_text` to change part of the file.
 
 If the character really does mean to replace the file with much shorter text, it can call `doc_write_file` again with `allow_shrink: true`. New files, small edits and modest cuts are not affected.
+
+### A tool says the file is not saved as UTF-8 text
+
+UTF-8 is the usual way of saving text with accents and symbols. A file saved in an older encoding, such as Windows-1252 or Latin-1, can be read (some characters appear as `�`), but no tool will change it or copy it, because saving it would damage the characters that could not be read. Document Mode opens such a file in a read-only viewer. Open the file in the program it came from, save it as UTF-8, and try again.
 
 ### A tool says the store is being converted
 

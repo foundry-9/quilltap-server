@@ -15,6 +15,7 @@
 // Use the global `jest` (not @jest/globals) so jest.mock(...) calls are
 // hoisted above the ES module imports by the SWC transform.
 
+import { resolveOperatorFloor } from '@/lib/services/chat-message/participant-resolver.service'
 import { applyChatContinuation } from '@/lib/chat/apply-chat-continuation'
 import {
   postHostContinuationFromAnnouncement,
@@ -239,5 +240,53 @@ describe('applyChatContinuation — the source chat\'s user-character introducti
     expect(intro?.hostEvent).toBeNull()
     // Presence events still remap to the new seat.
     expect(add?.hostEvent).toEqual({ participantId: 'new-amy', toStatus: 'active' })
+  })
+})
+
+describe('applyChatContinuation — who plays whom', () => {
+  async function go(source: Record<string, unknown>, fresh: Record<string, unknown>) {
+    const stored = { id: 'new', title: 'The Sunroom', impersonatingParticipantIds: [], ...fresh } as any
+    const repos = {
+      ...buildRepos({ sourceParticipants: [], newParticipants: [], newChatType: 'salon' }),
+      disguiseTimeline: { findByChatId: async () => [] },
+    }
+    repos.chats.findById = jest.fn(async (id: string) => (id === 'src' ? { id: 'src', title: 'The Cottage', ...source } : stored)) as never
+    repos.chats.update = jest.fn(async (_id: string, changes: object) => Object.assign(stored, changes))
+    await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', userId: 'user', repos: repos as any })
+    return stored
+  }
+
+  it('leaves a taken-over seat to the model in an autonomous room', async () => {
+    const stored = await go(
+      {
+        participants: [seat('s1', 'char-charlie', { controlledBy: 'user' }), seat('s2', 'char-friday'), seat('s3', 'char-amy')],
+        impersonatingParticipantIds: ['s1', 's2'],
+        activeTypingParticipantId: 's2',
+      },
+      { chatType: 'autonomous', participants: [seat('n1', 'char-charlie'), seat('n2', 'char-friday'), seat('n3', 'char-amy')] },
+    )
+    for (const id of ['n1', 'n2', 'n3']) expect(resolveOperatorFloor(stored, id)).toBeNull()
+    expect(stored.activeTypingParticipantId ?? null).toBeNull()
+  })
+
+  it('follows the new chat’s seats when the roles were changed in the dialog', async () => {
+    const stored = await go(
+      {
+        participants: [seat('s1', 'char-charlie', { controlledBy: 'user' }), seat('s2', 'char-friday')],
+        impersonatingParticipantIds: ['s1'],
+        activeTypingParticipantId: 's1',
+      },
+      { chatType: 'salon', participants: [seat('n1', 'char-charlie'), seat('n2', 'char-friday', { controlledBy: 'user' })] },
+    )
+    expect(resolveOperatorFloor(stored)).toBeNull()
+    expect(stored.activeTypingParticipantId ?? null).toBeNull()
+  })
+
+  it('keeps the voice you were writing in, when you still play it', async () => {
+    const stored = await go(
+      { participants: [seat('s1', 'char-charlie', { controlledBy: 'user' }), seat('s2', 'char-friday')], activeTypingParticipantId: 's1' },
+      { chatType: 'salon', participants: [seat('n1', 'char-charlie', { controlledBy: 'user' }), seat('n2', 'char-friday')] },
+    )
+    expect(stored.activeTypingParticipantId).toBe('n1')
   })
 })

@@ -8,9 +8,11 @@ import {
   seatlessOperatorRoundAnswered,
   shouldPauseForAllLLM,
   isUserDrivenSeat,
+  parseTurnQueue,
   resolveCycleOrder,
 } from '@/lib/chat/turn-manager'
 import type { MessageEvent } from '@/lib/schemas/types'
+import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
 import { nameOfSeatNow, type SpeakerNamesChat } from '@/lib/chat/speaker-names'
 import type { getRepositories } from '@/lib/repositories/factory'
@@ -103,9 +105,10 @@ export async function shouldChainNext(
 
   // Get messages and compute turn state
   const messages = await repos.chats.getMessages(chatId)
-  const messageEvents = messages.filter(
+  // A regenerated reply was one turn, however many versions of it are stored.
+  const messageEvents = withoutSupersededSwipes(messages.filter(
     (m): m is typeof m & { type: 'message' } => m.type === 'message'
-  ) as unknown as MessageEvent[]
+  ) as unknown as MessageEvent[])
 
   const turnState = calculateTurnStateFromHistory({
     messages: messageEvents,
@@ -143,12 +146,8 @@ export async function shouldChainNext(
   }
 
   // Check turn queue (persisted in DB)
-  let turnQueue: string[] = []
-  try {
-    turnQueue = JSON.parse(freshChat.turnQueue || '[]')
-  } catch {
-    turnQueue = []
-  }
+  // A seat that has left the scene since it was queued is passed over.
+  let turnQueue = parseTurnQueue(freshChat.turnQueue, freshChat.participants)
 
   let nextParticipantId: string | null = null
   let selectionReason: string = ''
@@ -370,10 +369,60 @@ export interface ExecuteTurnChainOptions {
   singleTurn?: boolean
 }
 
+/** What a chain left behind, for the work that follows it once. */
+export interface TurnChainOutcome {
+  /** A character spoke, or used tools: the first one asked or any after it. */
+  spoke: boolean
+  /** What the after-turn work needs, from the last turn that saved a line. */
+  housekeeping: ProcessMessageResult['sceneTrackingContext']
+}
+
+interface ChainRecord extends TurnChainOutcome {
+  /** A line was saved, and no memory extraction has been queued since. */
+  extractionOwed: boolean
+}
+
+function recordTurn(record: ChainRecord, result: ProcessMessageResult): void {
+  if (!result.hasContent) return
+  record.spoke = true
+  if (!result.sceneTrackingContext) return
+  record.housekeeping = result.sceneTrackingContext
+  record.extractionOwed = result.memoryExtractionQueued !== true
+}
+
 /**
  * Continue multi-character turn chains inside a single SSE stream.
+ *
+ * The finalizer queues the turn's memory extraction when the line it saved is
+ * the turn's last. It cannot know that when a pass follows, or the chain ends
+ * on a stop, a yield, a cap or an error, so a chain that ends with a line not
+ * yet covered queues it here, however it ended.
  */
-export async function executeTurnChain({
+export async function executeTurnChain(options: ExecuteTurnChainOptions): Promise<TurnChainOutcome> {
+  const { repos, chatId, userId, initialResult } = options
+  const record: ChainRecord = { spoke: false, housekeeping: undefined, extractionOwed: false }
+  recordTurn(record, initialResult)
+  try {
+    await runChain(options, record)
+  } finally {
+    logger.debug('[TurnOrchestrator] Chain over', {
+      chatId,
+      spoke: record.spoke,
+      extractionOwed: record.extractionOwed,
+    })
+    if (record.extractionOwed && record.housekeeping) {
+      await triggerTurnMemoryExtraction(repos, {
+        chatId,
+        userId,
+        connectionProfile: record.housekeeping.connectionProfile,
+        chatSettings: record.housekeeping.memoryChatSettings,
+      })
+    }
+  }
+  return { spoke: record.spoke, housekeeping: record.housekeeping }
+}
+
+async function runChain({
   repos,
   chatId,
   userId,
@@ -386,7 +435,7 @@ export async function executeTurnChain({
   persistTurnParticipant = persistTurnParticipantId,
   neverPauseForUser = false,
   singleTurn = false,
-}: ExecuteTurnChainOptions): Promise<void> {
+}: ExecuteTurnChainOptions, record: ChainRecord): Promise<void> {
   // A skipped initial turn ("nothing to add") is NOT terminal — it advanced the
   // rotation via a Host turn-pass record, so the chain must continue to the next
   // speaker. Only a genuinely empty (no content, no skip) initial turn stops here.
@@ -442,9 +491,8 @@ export async function executeTurnChain({
 
   // Turns mode: the first answer may already have closed the cycle (the
   // operator's post was the second-to-last turn of it).
-  let housekeeping = initialResult.sceneTrackingContext
   if (await endsTurnsRound(repos, chatId, initialResult)) {
-    await endChainOnRoundComplete(repos, chatId, userId, controller, encoder, 0, persistTurnParticipant, housekeeping)
+    await endChainOnRoundComplete(repos, chatId, controller, encoder, 0, persistTurnParticipant)
     return
   }
 
@@ -492,6 +540,7 @@ export async function executeTurnChain({
         respondingParticipantId: decision.participantId,
         chainSelectionReason: decision.selectionReason,
       })
+      recordTurn(record, chainResult)
 
       safeEnqueue(controller, encodeTurnCompleteEvent(encoder, {
         participantId: decision.participantId,
@@ -510,9 +559,8 @@ export async function executeTurnChain({
         break
       }
 
-      housekeeping = chainResult.sceneTrackingContext ?? housekeeping
       if (await endsTurnsRound(repos, chatId, chainResult)) {
-        await endChainOnRoundComplete(repos, chatId, userId, controller, encoder, chainDepth, persistTurnParticipant, housekeeping)
+        await endChainOnRoundComplete(repos, chatId, controller, encoder, chainDepth, persistTurnParticipant)
         break
       }
 
@@ -573,32 +621,18 @@ async function endsTurnsRound(
 }
 
 /**
- * Turns mode: everyone present has spoken or passed once. Queue the round's
- * memory extraction (the queue dedupes it against the finalizer's own
- * turn-close trigger), then stop. Not a pause: the operator's next post, or
+ * Turns mode: everyone present has spoken or passed once, so stop. Not a pause: the operator's next post, or
  * Next Round, runs the next cycle.
  */
 async function endChainOnRoundComplete(
   repos: ReturnType<typeof getRepositories>,
   chatId: string,
-  userId: string,
   controller: ReadableStreamDefaultController<Uint8Array>,
   encoder: TextEncoder,
   chainDepth: number,
   persistTurnParticipant: typeof persistTurnParticipantId,
-  housekeeping: ProcessMessageResult['sceneTrackingContext'],
 ): Promise<void> {
   logger.info('[TurnOrchestrator] Turns mode: the round is complete, stopping', { chatId, chainDepth })
-  if (housekeeping) {
-    await triggerTurnMemoryExtraction(repos, {
-      chatId,
-      userId,
-      connectionProfile: housekeeping.connectionProfile,
-      chatSettings: housekeeping.memoryChatSettings,
-    })
-  } else {
-    logger.debug('[TurnOrchestrator] Round ended on passes alone; no memory extraction to queue', { chatId })
-  }
   await persistTurnParticipant(repos, chatId, null)
   safeEnqueue(controller, encodeChainCompleteEvent(encoder, {
     reason: 'turn_complete',

@@ -105,7 +105,7 @@ Either way, if a reply wanders into another character's turn, Quilltap cuts it o
 
 ## Keeping the Group from Sounding Alike
 
-Models in a group scene often fall into the same pattern: each speaker summarizes what the others said, agrees with all of it, adds one small point, and reuses a phrase another speaker just coined. Quilltap adds standing instructions for every speaker in a group scene to prevent this. A character is told:
+Models in a group scene often fall into the same pattern: each speaker summarizes what the others said, agrees with all of it, adds one small point, and reuses a phrase another speaker just coined. Quilltap adds standing instructions for every speaker in a group scene, a chat with two or more characters played by AI models, to prevent this. A chat with just one AI character does not get them, since there is no other AI speaker to echo. A character is told:
 
 - Not to open by summarizing the other characters.
 - Not to agree and then add a small extra point.
@@ -174,7 +174,7 @@ A whisper is a private message that only its sender and its recipient can see.
 
 **What you see.** Whispers between AI characters are hidden by default. To show them, open the **Visibility** drawer and turn on **All Whispers**. Whispers you send, and whispers addressed to a character you control, are always visible to you. The switch is not saved and is off again after a reload.
 
-**Privacy for the other characters.** Whispers meant for another character are left out of a character's context entirely, so a secret plan between two characters cannot leak into a third's replies. Memories taken from a whispered message are recorded only for the characters involved, and the episode summaries every character shares leave whispers out.
+**Privacy for the other characters.** Whispers meant for another character are left out of a character's context entirely, so a secret plan between two characters cannot leak into a third's replies. Memories taken from a whispered message are recorded only for the characters involved, and the episode summaries every character shares leave whispers out. So does the chat's running summary, which every character reads. A summary written by a version before 5.0 may still hold a whisper. To clear it, use **Rebuild Summary…** (see [Chats Overview](chats.md)).
 
 ## Memory Recap at the Start
 

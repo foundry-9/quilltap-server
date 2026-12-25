@@ -11,7 +11,7 @@
  * general mount gets its `Scenarios/` folder (the scenario location's `ensure`).
  *
  * All helpers degrade gracefully when the mount has not yet been provisioned
- * (the race window before instrumentation finishes migrations): reads return
+ * (the race window before start-up finishes migrations): reads return
  * `{}`, `ensure` no-ops, and only the authenticated `write` path throws.
  *
  * @module mount-index/general-state

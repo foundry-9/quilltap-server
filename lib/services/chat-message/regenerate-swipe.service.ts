@@ -22,10 +22,11 @@
  * response as a stream costs the record nothing.
  */
 
+import { invalidateContextSummaryIfMessageCovered } from '@/lib/chat/context-summary'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { retireMemories } from '@/lib/memory/retire'
-import { regenerateEditedMessageMemories } from './message-edit-impact'
+import { outlivesItsLine, regenerateEditedMessageMemories } from './message-edit-impact'
 import {
   resolveRespondingParticipant,
   loadAllParticipantData,
@@ -43,8 +44,18 @@ import { releaseHeldAvatarRefreshes } from '@/lib/background-jobs/queue-service'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
 import { cleanReplyAsSeat } from './reply-speaker-cleanup'
+import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
+import { throwIfRunStopped } from '@/lib/process/stoppable-runs'
 
 const logger = createServiceLogger('RegenerateSwipeService')
+
+/** The operator stopped the regeneration before it had a whole line. Nothing was filed. */
+export class SwipeStoppedError extends Error {
+  constructor() {
+    super('The regeneration was stopped. The original line is kept as it was.')
+    this.name = 'SwipeStoppedError'
+  }
+}
 
 /**
  * A step of a regeneration, reported live so the Salon can narrate it exactly
@@ -301,6 +312,18 @@ export async function regenerateMessageAsSwipe({
     if (chunk.thoughtSignature) thoughtSignature = chunk.thoughtSignature
   }
 
+  // The newest version is the one that counts, so a line cut short by the lock
+  // or by the operator's Stop is not filed over a whole one.
+  throwIfRunStopped()
+  if (isCurrentTurnStopped()) {
+    logger.info('[RegenerateSwipe] Stopped by the operator; nothing filed', {
+      chatId: chat.id,
+      targetMessageId: targetMessage.id,
+      streamedLength: streamed.length,
+    })
+    throw new SwipeStoppedError()
+  }
+
   // The same clean-up a turn's reply gets before it is filed: the seat's own
   // leading name tag stripped, and the line cut where the model began another
   // participant's turn. What is filed — and what its memories are drawn from —
@@ -380,6 +403,10 @@ export async function regenerateMessageAsSwipe({
   await repos.chats.addMessage(chat.id, newSwipe)
   await repos.chats.update(chat.id, {})
 
+  // A running summary that covers the replaced line still tells it: clear it,
+  // as an edit does, so the next fold reads the new version.
+  await invalidateContextSummaryIfMessageCovered(chat.id, groupMembers.map((m) => m.id))
+
   // Memory cascade: the variant being replaced may have seeded memories, and
   // the new one has seeded none — no live turn ran for it. Retire the old
   // line's and extract the turn again with the new line standing in its place,
@@ -407,7 +434,7 @@ export async function regenerateMessageAsSwipe({
           jobId: regen.jobId,
         })
       } else {
-        const memories = await repos.memories.findBySourceMessageId(targetMessage.id)
+        const memories = (await repos.memories.findBySourceMessageId(targetMessage.id)).filter((m) => !outlivesItsLine(m))
         if (memories.length > 0) {
           await retireMemories(memories.map((m) => m.id), { reason: 'swipe-regenerate' })
         }

@@ -2,7 +2,7 @@
  * Client-safe Error Utilities
  *
  * These utilities can be safely imported in both client and server components.
- * For server-only error handling (with logging, NextResponse), use lib/errors.ts
+ * For server-only error handling (with logging, a Response), use lib/errors.ts
  *
  * This is the one door for turning a caught value into text
  * (docs/developer/rules/platform.md, "Shared helpers"). Never write

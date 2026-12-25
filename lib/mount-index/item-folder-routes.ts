@@ -36,10 +36,9 @@
  * @module lib/mount-index/item-folder-routes
  */
 
-import type { NextRequest, NextResponse } from 'next/server';
 import type { ZodType } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware/context';
-import { badRequest, conflict, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, conflict, errorResponse, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { logger } from '@/lib/logger';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
@@ -58,10 +57,10 @@ import {
 } from '@/lib/mount-index/item-folder-location';
 import { ItemRefusal } from '@/lib/mount-index/item-refusals';
 
-type ResolvedLocation<L> = { ok: true; location: L } | { ok: false; response: NextResponse };
+type ResolvedLocation<L> = { ok: true; location: L } | { ok: false; response: ApiResponse };
 
 /** A read probe's answer: the location (null: nothing provisioned yet), or the response to answer. */
-export type ProbedLocation<L> = { ok: true; location: L | null } | { ok: false; response: NextResponse };
+export type ProbedLocation<L> = { ok: true; location: L | null } | { ok: false; response: ApiResponse };
 
 export interface ItemFolderRouteConfig<P, L extends ItemFolderLocation> {
   kind: ItemFolderKind;
@@ -72,7 +71,7 @@ export interface ItemFolderRouteConfig<P, L extends ItemFolderLocation> {
   /** Resolve the tier's location; `ensure` provisions a missing store. */
   resolveLocation: (ctx: RequestContext, params: P, ensure: boolean) => Promise<ResolvedLocation<L>>;
   /** Map a refusal to its response; rethrow anything else. */
-  errorResponse: (error: unknown) => NextResponse;
+  errorResponse: (error: unknown) => ApiResponse;
   schemas: {
     /** `{ path }` — create-folder and delete-folder. */
     path: ZodType<{ path: string }>;
@@ -81,7 +80,7 @@ export interface ItemFolderRouteConfig<P, L extends ItemFolderLocation> {
   };
 }
 
-type Handler<P> = (req: NextRequest, ctx: RequestContext, params: P) => Promise<NextResponse>;
+type Handler<P> = (req: Request, ctx: RequestContext, params: P) => Promise<ApiResponse>;
 
 export function itemFolderActionHandlers<P, L extends ItemFolderLocation>(
   config: ItemFolderRouteConfig<P, L>,
@@ -178,7 +177,7 @@ export interface ItemCollectionRouteConfig<P, S extends string, C, G extends str
 }
 
 /** A collection action handler a route adds to its factory's table. */
-export type ItemRouteActionHandler<P> = (req: NextRequest, ctx: RequestContext, params: P) => Promise<NextResponse>;
+export type ItemRouteActionHandler<P> = (req: Request, ctx: RequestContext, params: P) => Promise<ApiResponse>;
 
 /** The owner a tier's 404 names, the same for every kind. */
 export const OWNER_LABELS: Record<ItemTierScope, string> = {
@@ -196,7 +195,7 @@ export interface ItemErrorKind {
    * The kind's own refusals, tried first: the response for one of them, or
    * null to fall through to the shared mapping.
    */
-  refusals?: (error: unknown) => NextResponse | null;
+  refusals?: (error: unknown) => ApiResponse | null;
 }
 
 /** What a family's own refusals are: its refusal base, its foreign-picture error, and anything else it maps. */
@@ -207,7 +206,7 @@ export interface ItemRefusalErrorsConfig {
   /** A picture id that is not one of the item's own: a 400 with `message`. */
   foreignImage: { error: abstract new (...args: never[]) => Error; message: string };
   /** Any further family refusal (the Inventory's SVG check), tried after the refusal base. */
-  extra?: (error: unknown) => NextResponse | null;
+  extra?: (error: unknown) => ApiResponse | null;
 }
 
 /**
@@ -240,7 +239,7 @@ function capitalise(word: string): string {
  * borrowed id is a 400, a missing folder a 404, a collision a 409) and an
  * archived character's vault (409).
  */
-export function itemErrorResponse(kind: ItemErrorKind, error: unknown): NextResponse {
+export function itemErrorResponse(kind: ItemErrorKind, error: unknown): ApiResponse {
   const own = kind.refusals?.(error);
   if (own) return own;
   // A refusal the kernel says for every family (a move that lost a race,
@@ -267,8 +266,8 @@ export function itemErrorResponse(kind: ItemErrorKind, error: unknown): NextResp
  */
 export function withItemErrors(kind: ItemErrorKind) {
   return function wrap<A extends unknown[]>(
-    handler: (...args: A) => Promise<NextResponse>,
-  ): (...args: A) => Promise<NextResponse> {
+    handler: (...args: A) => Promise<ApiResponse>,
+  ): (...args: A) => Promise<ApiResponse> {
     return async (...args) => {
       try {
         return await handler(...args);
@@ -346,7 +345,7 @@ export function itemRoutePreamble<P, L extends ItemFolderLocation>(
     return { ok: false, response: notFound(labels.owner) };
   }
 
-  async function getFolders(_req: NextRequest, ctx: RequestContext, params: P): Promise<NextResponse> {
+  async function getFolders(_req: Request, ctx: RequestContext, params: P): Promise<ApiResponse> {
     const probed = await probe(ctx, params);
     if (!probed.ok) return probed.response;
     const found = probed.location;
@@ -361,7 +360,7 @@ export function itemRoutePreamble<P, L extends ItemFolderLocation>(
     return successResponse({ folders });
   }
 
-  const errorResponse = (error: unknown): NextResponse => itemErrorResponse(kind.errors, error);
+  const errorResponse = (error: unknown): ApiResponse => itemErrorResponse(kind.errors, error);
 
   const folderActions = itemFolderActionHandlers<P, L>({
     kind: kind.folderKind,

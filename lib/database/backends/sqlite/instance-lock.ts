@@ -52,7 +52,7 @@
  *   `__tests__/unit/lib/database/instance-lock-verdicts.fixture.json`.
  * - All operations are synchronous because better-sqlite3's Database
  *   constructor is synchronous.
- * - Module state uses globalThis for Next.js HMR safety.
+ * - Module state uses globalThis, so module reloads and copies share it.
  *
  * @module lib/database/backends/sqlite/instance-lock
  */
@@ -497,11 +497,12 @@ export function stopLockHeartbeat(): void {
 // ============================================================================
 
 /**
- * The HTTP port this process listens on, mirroring `server.ts`
+ * The HTTP port this process listens on, mirroring `server/main.ts`
  * (`Number(process.env.PORT ?? 3000)`). Undefined when `PORT` is set to
  * something that is not a valid port, rather than recording a wrong one.
+ * Also what the Almanack prints as the server's port.
  */
-function resolveListeningPort(): number | undefined {
+export function resolveListeningPort(): number | undefined {
   const raw = process.env.PORT;
   if (raw === undefined || raw === '') return 3000;
   const n = Number(raw);

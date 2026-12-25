@@ -15,15 +15,17 @@
  *  - an entry that no longer imports `fs` fails the second test. Delete it,
  *    so the allowance cannot be reused by accident.
  *
- * Scope matches the checklist: `lib/`, `app/` and `packages/`, except the CLI
+ * Scope matches the checklist: `lib/`, `server/` and `packages/`, except the CLI
  * (`packages/quilltap/`), tests, and build output.
  */
 
 import { readSourceFiles } from '../../helpers/source-tree'
 
 const SCAN = {
-  roots: ['lib', 'app', 'packages'],
-  exclude: ['packages/quilltap/', /\.d\.ts$/, /(^|\/)(dist|build)\//],
+  roots: ['lib', 'server', 'packages'],
+  // `.mts` as well: the dev entry (`server/dev.mts`) is server code like any other.
+  extensions: ['.ts', '.tsx', '.mts'],
+  exclude: ['packages/quilltap/', /\.d\.m?ts$/, /(^|\/)(dist|build)\//],
 }
 
 const FS_IMPORT =
@@ -34,6 +36,7 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/paths.ts',
   'lib/characters/archive-bundles.ts', // archive bundles and their bundle.json sidecars under files/ (refactor 4.17 Phase 11); migrations need it synchronously
   'lib/paths/resolve-inside.ts',
+  'lib/paths/disk-roots.ts', // realpath of the folders no answer may name
 
   // ── Generic file provider (local backend) and its watchers ───────────────
   'lib/file-storage/backends/local/index.ts',
@@ -74,7 +77,7 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/startup/db-encryption-converter.ts',
   'lib/startup/db-encryption-state.ts',
   'lib/startup/dbkey-file.ts',
-  'app/api/v1/system/unlock/route.ts',
+  'server/routes/v1/system/unlock/route.ts',
 
   // ── Backup and restore (archives, staging) ───────────────────────────────
   'lib/backup/backup-service.ts',
@@ -83,23 +86,21 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/backup/restore/json-stream.ts',
   'lib/backup/restore/restore.ts',
   'lib/backup/temporary-storage.ts',
-  'app/api/v1/system/backup/[id]/route.ts',
-  'app/api/v1/system/restore/route.ts',
+  'server/routes/v1/system/backup/[id]/route.ts',
 
   // ── Background-job host (child process, staging dirs) ────────────────────
   'lib/background-jobs/host/job-dispatcher.ts',
-  'lib/background-jobs/host/processor-host.ts',
 
   // ── Startup, versioning, logging, bundled content ────────────────────────
   'lib/startup/materialize-cloud-files.ts',
   'lib/startup/version-guard.ts',
+  'server/dev-supervisor.ts', // npm run dev: watches the files whose change restarts the development server
   'lib/startup/phases/server.ts', // the provision-db-key and encrypt-databases phases (moved from instrumentation.ts in S10.P11)
   'lib/logging/transports/file.ts',
   'lib/help/help-doc-sync.ts',
   'lib/embedding/reapply-profile.ts',
-  'lib/validation/qtap-schema-validator.ts',
-  'app/api/v1/chats/[id]/qtap-target/route.ts',
-  'app/api/v1/system/directories/handler.ts',
+  'server/routes/v1/chats/[id]/qtap-target/route.ts',
+  'server/routes/v1/system/directories/handler.ts',
 
   // ── Plugins (install, load, registry) ────────────────────────────────────
   'lib/plugins/installer.ts',
@@ -124,10 +125,10 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/themes/drafts/service.ts',
   'lib/themes/registry-client.ts',
   'lib/themes/theme-bundle.ts',
-  'app/api/themes/assets/[...path]/route.ts',
-  'app/api/themes/fonts/[...path]/route.ts',
-  'app/api/v1/themes/[themeId]/route.ts',
-  'app/api/v1/themes/route.ts',
+  'server/routes/themes/assets/[...path]/route.ts',
+  'server/routes/themes/fonts/[...path]/route.ts',
+  'server/routes/v1/themes/[themeId]/route.ts',
+  'server/routes/v1/themes/route.ts',
 
   // ── Terminals (Ariel) ────────────────────────────────────────────────────
   'lib/database/repositories/terminal-sessions.repository.ts',
@@ -140,6 +141,9 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/tools/almanack/phase1-premises.ts',
   'lib/tools/almanack/phase2-machinery.ts',
   'lib/tools/handlers/self-inventory/builders.ts',
+
+  // ── The Angular app's build, served as static files (5.0 port) ───────────
+  'server/http/static.ts', // lists the build once at start and streams a listed file; no request path is joined to a directory
 ])
 
 function findFsImporters(): string[] {

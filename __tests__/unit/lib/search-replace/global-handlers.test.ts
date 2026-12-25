@@ -54,6 +54,7 @@ beforeEach(() => {
       findAllOrThrow: jest.fn(async () => []),
       findChatIdsWithMessageText: jest.fn(async () => []),
       getMessages: jest.fn(async () => []),
+      findById: jest.fn(async () => null),
       update: jest.fn(async () => null),
     },
     memories: {
@@ -176,6 +177,7 @@ describe('chat titles and running summaries', () => {
     repos.chats.findAllOrThrow.mockResolvedValue([
       chat('a', { title: 'A night in Old Town', contextSummary: 'Old Town, twice: Old Town.' }),
     ]);
+    repos.chats.findById.mockResolvedValue(chat('a', { title: 'A night in Old Town' }));
     jest.mocked(rewriteContextSummary).mockImplementation(async (_id, rewrite) => {
       expect(rewrite('Old Town, twice: Old Town.')).toBe('New Town, twice: New Town.');
       return true;

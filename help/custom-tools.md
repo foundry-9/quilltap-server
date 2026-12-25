@@ -583,7 +583,7 @@ Everyone who speaks can set one off: you, a character you play (some apps call t
 
 ### What is never listened to
 
-Pascal never listens to his own announcements, to answers from Carina, or to remarks from the rest of the staff (the Host, the Lantern, Aurora, Prospero and the Post Office). A Carina question line (`@Name: …`) is also ignored, because it is addressed to the reference desk and not spoken in the scene. See [Carina](carina.md). A regenerated reply fires nothing, just as dice in a regenerated reply are not rolled again.
+Pascal never listens to his own announcements, to answers from Carina, or to remarks from the rest of the staff (the Host, the Lantern, Aurora, Prospero and the Post Office). A Carina question line (`@Name: …`) is also ignored, because it is addressed to the reference desk and not spoken in the scene. See [Carina](carina.md). A character's thinking is ignored too: only what the character says counts, not the reasoning a thinking model writes before its reply, including reasoning that some models write into the reply between `<think>` tags. A regenerated reply fires nothing, just as dice in a regenerated reply are not rolled again.
 
 ### How a triggered run behaves
 

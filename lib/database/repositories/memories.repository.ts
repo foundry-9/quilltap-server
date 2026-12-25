@@ -1573,6 +1573,24 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   }
 
   /**
+   * Every holder and digest subject in the instance: the buckets a Commonplace
+   * mirror file stands for. Cold digests count, so a bucket left with none hot
+   * is still visited. Throws on a failed read — an empty answer would read as
+   * "no digests".
+   */
+  async findDigestBuckets(): Promise<Array<{ characterId: string; aboutCharacterId: string }>> {
+    return this.safeQuery(
+      async () =>
+        rawQuery<Array<{ characterId: string; aboutCharacterId: string }>>(
+          `SELECT DISTINCT characterId, aboutCharacterId FROM memories
+            WHERE source = 'CONSOLIDATED' AND aboutCharacterId IS NOT NULL`,
+          [],
+        ),
+      'Error finding digest buckets',
+    );
+  }
+
+  /**
    * Count memories created for a character at or after the given ISO timestamp.
    * Used by the extraction rate-limiter.
    * @param characterId The character ID

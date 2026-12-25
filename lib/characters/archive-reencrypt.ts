@@ -30,6 +30,7 @@ import {
   ArchivePassphraseMismatchError,
 } from '@/lib/characters/archive-crypto';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 export interface ArchiveReencryptFailure {
   fileId: string;
@@ -100,7 +101,7 @@ export async function reencryptArchiveBundles(
       const reason =
         error instanceof ArchivePassphraseMismatchError
           ? 'does not open with the old passphrase — it predates an earlier passphrase change'
-          : getErrorMessage(error);
+          : publicErrorMessage(error);
       result.failures.push({
         fileId: file.id,
         filename: file.originalFilename,
@@ -109,7 +110,7 @@ export async function reencryptArchiveBundles(
       logger.warn('Archive bundle NOT re-encrypted; it still expects the old passphrase', {
         fileId: file.id,
         filename: file.originalFilename,
-        reason,
+        error: getErrorMessage(error),
       });
     }
   }

@@ -11,6 +11,7 @@
  * @module doc-edit/path-resolver
  */
 
+import type { DocEditScope } from './doc-edit-scope.types';
 import path from 'path';
 import fs from 'fs/promises';
 import { createServiceLogger } from '@/lib/logging/create-logger';
@@ -37,12 +38,13 @@ import {
 } from '@/lib/mount-index/tiered-mount-pool';
 import { projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
-import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
+import { isValidUtf8, normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { assertBasePathAvailable, BasePathUnavailableError } from '@/lib/mount-index/base-path-availability';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isTextFilePath } from '@/lib/mount-index/text-file-types';
 
 const logger = createServiceLogger('DocEdit:PathResolver');
 
@@ -115,7 +117,7 @@ export async function resolveMountPointRef(
   return mountPointRef;
 }
 
-export type DocEditScope = 'document_store' | 'project' | 'general';
+export type { DocEditScope };
 
 export interface PathResolutionContext {
   /** Current project ID (from chat context) */
@@ -829,6 +831,10 @@ function isDatabaseBacked(resolved: ResolvedPath): boolean {
  * Read a file and return its content with modification time.
  * Used for the read-then-replace workflow. For database-backed document
  * stores, the bytes are fetched from doc_mount_documents instead of disk.
+ *
+ * `notUtf8` is set when the file on disk is not valid UTF-8: `content` then
+ * holds a replacement character for whatever did not decode, so it may be
+ * shown and never written back. (A database document is a string already.)
  */
 export async function readFileWithMtime(
   target: ResolvedPath
@@ -836,6 +842,7 @@ export async function readFileWithMtime(
   content: string;
   mtime: number;
   size: number;
+  notUtf8?: true;
 }> {
   if (isDatabaseBacked(target)) {
     if (!target.mountPointId) {
@@ -859,17 +866,23 @@ export async function readFileWithMtime(
 
   const absolutePath = target.absolutePath;
   try {
-    const [content, stats] = await Promise.all([
-      fs.readFile(absolutePath, 'utf-8'),
+    const [bytes, stats] = await Promise.all([
+      fs.readFile(absolutePath),
       fs.stat(absolutePath),
     ]);
 
     return {
-      content,
+      content: bytes.toString('utf-8'),
       mtime: stats.mtime.getTime(),
       size: stats.size,
+      ...(isValidUtf8(bytes) ? {} : { notUtf8: true as const }),
     };
   } catch (error) {
+    // Nothing there is an answer, not a failure: callers ask before they create.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      logger.debug('readFileWithMtime: nothing at the path', { absolutePath });
+      throw error;
+    }
     if (error instanceof Error) {
       logger.warn(`Failed to read file ${absolutePath}: ${error.message}`);
       throw error;
@@ -1179,42 +1192,9 @@ export async function getAccessibleMountPoints(
 
 /**
  * Check if a file path points to a text-like file (safe to read/write as text).
- * Rejects binary files like images, PDFs, etc.
+ * Rejects binary files like images, PDFs, etc. The list is the one text-file
+ * door, `lib/mount-index/text-file-types.ts`, diagram files included (#768).
  */
 export function isTextFile(filePath: string): boolean {
-  const allowedExtensions = new Set([
-    '.md',
-    '.markdown',
-    '.txt',
-    '.json',
-    '.jsonl',
-    '.ndjson',
-    '.yaml',
-    '.yml',
-    '.xml',
-    '.html',
-    '.htm',
-    '.css',
-    '.js',
-    '.ts',
-    '.jsx',
-    '.tsx',
-    '.py',
-    '.rb',
-    '.sh',
-    '.bash',
-    '.zsh',
-    '.csv',
-    '.toml',
-    '.ini',
-    '.cfg',
-    '.conf',
-    '.log',
-    '.env',
-    '.gitignore',
-    '.editorconfig',
-  ]);
-
-  const ext = path.extname(filePath).toLowerCase();
-  return allowedExtensions.has(ext);
+  return isTextFilePath(filePath);
 }

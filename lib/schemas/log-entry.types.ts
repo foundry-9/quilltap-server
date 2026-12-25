@@ -4,7 +4,8 @@
  * `log_read`.
  *
  * Stored in the LLM logs database (`quilltap-llm-logs.db`, table
- * `log_entries`) and pruned on the same retention schedule as the LLM logs.
+ * `log_entries`) and pruned on their own retention
+ * (`CharacterLogSettingsSchema.retentionDays`; 0, the default, keeps every line).
  * Entries are written once and never edited; `updatedAt` exists only because
  * every repository entity carries one.
  */

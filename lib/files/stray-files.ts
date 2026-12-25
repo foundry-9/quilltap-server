@@ -80,41 +80,18 @@ import {
 } from '@/lib/characters/archive-bundles';
 import type { RepositoryContainer } from '@/lib/database/repositories';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { isFileReferenceRetargetDone } from '@/lib/instance-settings';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { realpathDeepest } from '@/lib/paths/resolve-inside';
+import type { StrayFileMode, StrayFileOutcome, StrayFileSurvey } from './stray-files.types';
 
 type StrayRepos = Pick<
   RepositoryContainer,
   'docMountFileLinks' | 'docMountFiles' | 'characters' | 'projects' | 'groups' | 'docMountPoints'
 >;
 
-export type StrayFileMode = 'file' | 'discard';
-
-export interface StrayFileSurvey {
-  /** Loose files in no store: `duplicateCount + uniqueCount`. */
-  strayCount: number;
-  duplicateCount: number;
-  uniqueCount: number;
-  /** Bytes held by the stray files. */
-  totalSize: number;
-  /** Bytes held by the unique ones — what *discard* would lose for good. */
-  uniqueSize: number;
-  /**
-   * True while the start-up filing has not finished: the counts are then all
-   * zero and nothing may be settled yet.
-   */
-  waitingForStartupFiling: boolean;
-}
-
-export interface StrayFileOutcome extends StrayFileSurvey {
-  mode: StrayFileMode;
-  /** Unique files filed into the Uploads store. */
-  filed: number;
-  /** Files removed: duplicates, and the unique ones under `discard`. */
-  discarded: number;
-  errors: string[];
-}
+export type { StrayFileMode, StrayFileOutcome, StrayFileSurvey } from './stray-files.types';
 
 /** One loose file, as the survey found it. */
 interface StrayFile {
@@ -433,7 +410,7 @@ export async function settleStrayFiles(
     } catch (error) {
       const message = getErrorMessage(error);
       logger.error(`[StrayFiles] Failed to ${what} a stray file`, { relativePath: file.relativePath }, toError(error));
-      outcome.errors.push(`${file.relativePath}: ${message}`);
+      outcome.errors.push(`${file.relativePath}: ${publicErrorMessage(error)}`);
       return false;
     }
   };

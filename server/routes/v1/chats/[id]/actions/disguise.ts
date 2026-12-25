@@ -1,0 +1,101 @@
+/**
+ * Chats API v1 - Disguise Actions
+ *
+ * POST ?action=disguise — put a disguise on a seat, take it off, change it,
+ * refresh it from its file, or let more seats in on it (`lib/disguises/wear.ts`).
+ * GET ?action=disguise-ledger — the chat's ledger rows (operator view), with
+ * the portraits resolved, for the Salon's names and faces.
+ *
+ * Design of record: docs/developer/features/complete/disguises.md ("API").
+ */
+
+import { logger } from '@/lib/logger';
+import { badRequest, errorResponse, notFound, serverError, type ApiResponse } from '@/lib/api/responses';
+import type { RequestContext } from '@/lib/api/middleware';
+import { disguiseActionSchema } from '@/lib/api/contract/schemas/chats';
+import {
+  changeDisguise,
+  putOnDisguise,
+  refreshDisguise,
+  setDisguiseAudience,
+  takeOffDisguise,
+  WearRefusal,
+} from '@/lib/disguises/wear';
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
+import { getErrorMessage, toError } from '@/lib/error-utils';
+
+/** POST ?action=disguise */
+export async function handleDisguise(
+  req: Request,
+  chatId: string,
+  { user }: RequestContext,
+): Promise<ApiResponse> {
+  const parsed = disguiseActionSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return badRequest(parsed.error.issues.map((i) => i.message).join('; '));
+  const body = parsed.data;
+  const base = { userId: user.id, chatId, participantId: body.participantId };
+  logger.debug('[Chats v1] Disguise action', { chatId, participantId: body.participantId, op: body.op, context: 'disguises' });
+  try {
+    let result;
+    switch (body.op) {
+      case 'put-on':
+      case 'change': {
+        if (!body.disguise) return badRequest('A disguise is required');
+        const input = { ...base, disguise: body.disguise, announce: body.announce, knownTo: body.knownTo, dress: body.dress };
+        result = body.op === 'put-on' ? await putOnDisguise(input) : await changeDisguise(input);
+        break;
+      }
+      case 'take-off':
+        result = await takeOffDisguise({ ...base, announce: body.announce, changeBack: body.changeBack });
+        break;
+      case 'refresh':
+        result = await refreshDisguise({ ...base, announce: body.announce });
+        break;
+      case 'set-audience':
+        if (!body.knownTo) return badRequest('Who is to be let in is required');
+        result = await setDisguiseAudience({ ...base, knownTo: body.knownTo });
+        break;
+    }
+    return Response.json({ data: result });
+  } catch (error) {
+    if (error instanceof WearRefusal) {
+      logger.info('[Chats v1] Disguise refused', { chatId, op: body.op, code: error.code, context: 'disguises' });
+      return errorResponse(error.message, error.status, { code: error.code, details: error.details });
+    }
+    logger.error('[Chats v1] Disguise action failed', { chatId, op: body.op }, toError(error));
+    return serverError('The change of face could not be made');
+  }
+}
+
+/** GET ?action=disguise-ledger */
+export async function handleGetDisguiseLedger(
+  chatId: string,
+  { repos }: RequestContext,
+): Promise<ApiResponse> {
+  try {
+    const chat = await repos.chats.findById(chatId);
+    if (!chat) return notFound('Chat');
+    const rows = await repos.disguiseTimeline.findByChatId(chatId);
+    const portraitUrls: Record<string, string | null> = {};
+    for (const row of rows) {
+      const id = row.snapshot?.portraitImageId;
+      if (!id || id in portraitUrls) continue;
+      try {
+        portraitUrls[id] = (await resolveStoredFileImage(id, repos))?.url ?? null;
+      } catch (error) {
+        logger.debug('[Chats v1] A disguise portrait could not be resolved; it shows the mask', {
+          chatId,
+          imageId: id,
+          error: getErrorMessage(error),
+          context: 'disguises',
+        });
+        portraitUrls[id] = null;
+      }
+    }
+    logger.debug('[Chats v1] Disguise ledger read', { chatId, rows: rows.length, context: 'disguises' });
+    return Response.json({ data: { rows, portraitUrls } });
+  } catch (error) {
+    logger.error('[Chats v1] Error loading the disguise ledger', { chatId }, toError(error));
+    return serverError('Failed to load the disguise ledger');
+  }
+}

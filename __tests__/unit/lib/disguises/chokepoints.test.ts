@@ -25,7 +25,7 @@ function grep(pattern: string, dirs: string[]): string[] {
   }
 }
 
-const SOURCE = ['lib/*.ts', 'app/*.ts', 'app/*.tsx', 'components/*.tsx', 'components/*.ts', 'hooks/*.ts', 'packages/*.ts']
+const SOURCE = ['lib/*.ts', 'server/*.ts', 'web/src/*.ts', 'packages/*.ts']
 
 it('only lib/disguises/vault-writes.ts binds the folder store for disguises', () => {
   const binders = grep('createItemFolderStore<DisguiseRecord>|kind: .disguises.,', SOURCE)

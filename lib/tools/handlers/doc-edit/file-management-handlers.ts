@@ -65,6 +65,8 @@ import {
   publishedMountPoint,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
+import { toolFailureText } from '@/lib/tool-failure';
 
 // --- doc_move_file ---
 
@@ -297,9 +299,16 @@ export async function handleCopyFile(
     };
   }
 
+  // The copy is made from the text, so a source that does not decode is
+  // refused: its copy would be a damaged one.
   let content: string;
   try {
-    ({ content } = await readDocument(resolvedSource));
+    const source = await readDocument(resolvedSource);
+    if (source.notUtf8) {
+      logger.debug('doc_copy_file: the source is not valid UTF-8', { path: sourcePath });
+      return { success: false, error: `Source file is not saved as UTF-8 text, so it cannot be copied without damaging it: ${sourcePath}` };
+    }
+    content = source.content;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return { success: false, error: `Source file not found: ${sourcePath}` };
@@ -441,7 +450,7 @@ export async function handleCreateFolder(
         formattedText: `Created folder: ${input.path}`,
       };
     } catch (error) {
-      const errorMsg = getErrorMessage(error);
+      const errorMsg = toolFailureText(error, 'handleCreateFolder');
       return { success: false, error: errorMsg };
     }
   }
@@ -453,8 +462,8 @@ export async function handleCreateFolder(
     try {
       await createFolder({ mountPointId: resolved.mountPointId, relativePath: resolved.relativePath });
     } catch (error) {
-      const errorMsg = getErrorMessage(error);
-      logger.debug('doc_create_folder refused by the store', { path: input.path, scope, error: errorMsg });
+      const errorMsg = publicErrorMessage(error);
+      logger.debug('doc_create_folder refused by the store', { path: input.path, scope, error: getErrorMessage(error) });
       return { success: false, error: errorMsg };
     }
   } else {
@@ -522,7 +531,7 @@ export async function handleDeleteFolder(
         formattedText: `Deleted folder: ${input.path}`,
       };
     } catch (error) {
-      const errorMsg = getErrorMessage(error);
+      const errorMsg = toolFailureText(error, 'handleDeleteFolder');
       if (errorMsg.includes('not empty')) {
         return {
           success: false,
@@ -552,8 +561,8 @@ export async function handleDeleteFolder(
     try {
       await deleteFolder({ mountPointId: resolved.mountPointId, relativePath: resolved.relativePath });
     } catch (error) {
-      const errorMsg = getErrorMessage(error);
-      logger.debug('doc_delete_folder refused by the store', { path: input.path, scope, error: errorMsg });
+      const errorMsg = publicErrorMessage(error);
+      logger.debug('doc_delete_folder refused by the store', { path: input.path, scope, error: getErrorMessage(error) });
       if (error instanceof FileOpError && error.code === 'SOURCE_NOT_FOUND') {
         return { success: false, error: `Folder not found: ${input.path}` };
       }
@@ -671,7 +680,7 @@ export async function handleMoveFolder(
         formattedText: `Moved folder: ${input.path} → ${input.new_path}`,
       };
     } catch (error) {
-      const errorMsg = getErrorMessage(error);
+      const errorMsg = toolFailureText(error, 'handleMoveFolder');
       if (errorMsg.toLowerCase().includes('not found')) {
         if (await databaseDocumentExists(resolvedSource.mountPointId, resolvedSource.relativePath)) {
           return { success: false, error: `Source path is a file, not a folder: ${input.path}. Use doc_move_file to rename or move files.` };
@@ -704,8 +713,8 @@ export async function handleMoveFolder(
         toPath: resolvedDest.relativePath,
       });
     } catch (error) {
-      const errorMsg = getErrorMessage(error);
-      logger.debug('doc_move_folder refused by the store', { from: input.path, to: input.new_path, scope, error: errorMsg });
+      const errorMsg = publicErrorMessage(error);
+      logger.debug('doc_move_folder refused by the store', { from: input.path, to: input.new_path, scope, error: getErrorMessage(error) });
       if (error instanceof FileOpError && error.code === 'DEST_EXISTS') {
         return { success: false, error: `Destination already exists: ${input.new_path}. Move will not overwrite existing folders.` };
       }

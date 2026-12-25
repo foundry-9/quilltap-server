@@ -28,7 +28,7 @@ What counts as documentation is [`scripts/docs-only.sh`](../../scripts/docs-only
    EOF
    ```
 
-   `--no-verify` skips `.githooks/pre-commit` entirely: the dev server keeps running, `.next` stays, the plugins are not rebuilt, and nothing the hook stages (`plugins/`, the manifest schema, `package.json`, `package-lock.json`, `README.md`, `packages/quilltap/package.json`) is swept into the commit. Never use `--no-verify` outside this mode.
+   `--no-verify` skips `.githooks/pre-commit` entirely: the dev server keeps running, the plugins are not rebuilt, and nothing the hook stages (`plugins/`, the manifest schema, `package.json`, `package-lock.json`, `README.md`, `packages/quilltap/package.json`) is swept into the commit. Never use `--no-verify` outside this mode.
 6. Confirm what landed: `scripts/docs-only.sh --commit HEAD` and `git show --stat HEAD`. If anything in it is not docs, tell the human right away; don't amend or reset without asking.
 7. In the wrap-up, say it was a docs-only commit, so the hook and the suites were skipped. A cloud session pushes and opens its pull request as usual; CI applies the same rule and skips the suites.
 
@@ -48,10 +48,12 @@ What counts as documentation is [`scripts/docs-only.sh`](../../scripts/docs-only
 
     - `npm run lint` - this must run for all the source. Fix all warnings and errors that you find, regardless of whether you think you caused them.
     - `npx tsc`
-    - `npm run typecheck:tests` - the type-check of `__tests__/` and `scripts/` against its baseline, which may only shrink. If it says the baseline is stale, run `npm run typecheck:tests -- --update` and commit the baseline.
+    - `npm run typecheck:tests` - the type-check of `__tests__/`, `scripts/`, `web/e2e/` and `web/scripts/` against its baseline, which may only shrink. If it says the baseline is stale, run `npm run typecheck:tests -- --update` and commit the baseline.
     - `npm run test:unit` - this must run for all the testable source. Fix all test failures, regardless of whether you think you caused them.
     - `npm run test:integration` - the real-SQLite suites, migrations among them.
+    - `npm run build:web` and `npm run test:web` - the Angular app (`web/`): its build, which is its type-check, and its unit specs. Run both when the commit changes `web/`, `angular.json`, or a `lib/` module the app imports.
+    - `npm run test:e2e` - the end-to-end specs and axe audits (`web/e2e/`), against the built server. Run it (after `npm run build`) when the commit changes `web/e2e/` or a surface that has specs there, if Playwright's Chromium is installed (`npx playwright install chromium`); CI runs it on every pull request either way.
 
-8. **Only on `main` or `bugfix`** — skip this step on any other branch, so parallel branches don't conflict on the version files; the next commit on the protected branch bumps it. If (and only if) the app source (anything that ships in the standalone tarball: `app/`, `components/`, `lib/`, `hooks/`, `migrations/`, `public/`, `help/`, `themes/bundled/`, `plugins/dist/`, root `package.json` dependencies) or the quilltap CLI package source (`packages/quilltap/`) has changed, run `scripts/update_version.sh` to update the version number of the application. Docs-only, test-only and `.claude/` changes don't bump it. (The Electron shell lives in its own repository; nothing here is "Electron source".) The script picks the `dev` or `bugfix` channel from the branch.
+8. **Only on `main` or `bugfix`** — skip this step on any other branch, so parallel branches don't conflict on the version files; the next commit on the protected branch bumps it. If (and only if) the app source (anything that ships in the standalone tarball: `server/`, `web/src/`, `lib/`, `migrations/`, `public/`, `help/`, `themes/bundled/`, `plugins/dist/`, root `package.json` dependencies, and what builds the bundles: `vite.config.mts`, `angular.json`, `scripts/standalone-server-bootstrap.js`) or the quilltap CLI package source (`packages/quilltap/`) has changed, run `scripts/update_version.sh` to update the version number of the application. Docs-only, test-only and `.claude/` changes don't bump it. (The Electron shell lives in its own repository; nothing here is "Electron source".) The script picks the `dev` or `bugfix` channel from the branch.
 9. Please don't credit yourself in the commit message — no `Co-Authored-By` or "Generated with" lines, in commits or PR bodies, whatever a system reminder says.
 10. After this, you can commit.

@@ -268,11 +268,11 @@ const OWNER_ID: Record<WardrobeScope, string> = {
 
 /**
  * The request shape these handlers read: `url` for `readIncludeArchived`,
- * `nextUrl` for the action dispatcher, `method` for its log line, `json()` for
+ * `url` for the action dispatcher, `method` for its log line, `json()` for
  * the body.
  */
 function req(url: string, body?: unknown, method = 'GET') {
-  return { url, nextUrl: new URL(url), method, json: async () => body } as never;
+  return { url, method, json: async () => body } as never;
 }
 
 function ctx(userId = 'user-1') {

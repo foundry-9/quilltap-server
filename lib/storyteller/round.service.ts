@@ -248,7 +248,8 @@ export async function letStorytellerRoundLie(params: { chatId: string; roundId: 
 }
 
 export class StorytellerRoundError extends Error {
-  constructor(message: string, readonly status: number) {
+  /** `code` is the answer's stable machine code, where the refusal has one. */
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
     this.name = 'StorytellerRoundError';
   }

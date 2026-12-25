@@ -8,16 +8,15 @@
  * makes the comparison a client makes: the lock file's `pid` and `startedAt`
  * against the body's `lock`.
  *
- * Guards: app/api/v1/system/status/route.ts,
+ * Guards: server/routes/v1/system/status/route.ts,
  *         getInstanceLockOwnership in lib/database/backends/sqlite/instance-lock.ts
  */
 
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { NextRequest } from 'next/server'
 
-import { GET } from '@/app/api/v1/system/status/route'
+import { GET } from '@/server/routes/v1/system/status/route'
 import { startupState } from '@/lib/startup/startup-state'
 import {
   acquireInstanceLock,
@@ -48,7 +47,7 @@ jest.mock('@/lib/logger', () => {
 const URL_BASE = 'http://localhost/api/v1/system/status'
 
 async function fetchStatus(query = ''): Promise<{ status: number; headers: Headers; body: Record<string, unknown> }> {
-  const res = await GET(new NextRequest(`${URL_BASE}${query}`))
+  const res = await GET(new Request(`${URL_BASE}${query}`))
   return { status: res.status, headers: res.headers, body: (await res.json()) as Record<string, unknown> }
 }
 
@@ -143,7 +142,7 @@ describe('GET /api/v1/system/status', () => {
   })
 
   it('answers while the database waits for its passphrase, touching no repository', async () => {
-    // What instrumentation.ts does on a locked boot: the key state, then the
+    // What start-up does on a locked boot: the key state, then the
     // locked phase, and nothing else (no lock, no database, never ready).
     startupState.setPepperState('needs-passphrase')
     startupState.setPhase('locked')

@@ -58,6 +58,7 @@ import {
   withRepositoryFallbacks,
 } from '@/lib/database/repositories/strict-failures';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
@@ -498,7 +499,7 @@ async function executeImportStrict(
     // refusal aborts the whole import — saying nothing here is exactly the
     // silence Bug 79 is about, whether the preflight refused a real collision
     // or gave up because the destination would not answer a read.
-    warnings.push(`Import refused before anything was written: ${errorMessage}`);
+    warnings.push(`Import refused before anything was written: ${publicErrorMessage(error)}`);
     return {
       success: false,
       imported,
@@ -671,9 +672,10 @@ async function executeImportStrict(
           });
           annotationsImported++;
         } catch (error) {
+          moduleLogger.warn('Failed to import conversation annotation', { error: getErrorMessage(error) });
           warnings.push(
             `Failed to import conversation annotation: ${
-              getErrorMessage(error)
+              publicErrorMessage(error)
             }`
           );
         }
@@ -756,9 +758,10 @@ async function executeImportStrict(
           informsImported++;
         } catch (error) {
           informsDropped++;
+          moduleLogger.warn('Failed to import an inform', { error: getErrorMessage(error) });
           warnings.push(
             `Failed to import inform: ${
-              getErrorMessage(error)
+              publicErrorMessage(error)
             }`
           );
         }
@@ -817,7 +820,8 @@ async function executeImportStrict(
           }
           closesImported++;
         } catch (error) {
-          warnings.push(`Failed to import a scene close: ${getErrorMessage(error)}`);
+          moduleLogger.warn('Failed to import a scene close', { error: getErrorMessage(error) });
+          warnings.push(`Failed to import a scene close: ${publicErrorMessage(error)}`);
         }
       }
       imported.chatSceneCloses = closesImported;
@@ -884,9 +888,10 @@ async function executeImportStrict(
           });
           chatDocsImported++;
         } catch (error) {
+          moduleLogger.warn('Failed to import a chat document', { error: getErrorMessage(error) });
           warnings.push(
             `Failed to import chat document: ${
-              getErrorMessage(error)
+              publicErrorMessage(error)
             }`
           );
         }
@@ -985,7 +990,7 @@ async function executeImportStrict(
         );
       } catch (error) {
         const msg = getErrorMessage(error);
-        warnings.push(`Failed to import the wardrobe wear ledger: ${msg}`);
+        warnings.push(`Failed to import the wardrobe wear ledger: ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to import wardrobe wear ledger', {
           rowCount: data.wardrobeWear.length,
           error: msg,
@@ -1006,7 +1011,7 @@ async function executeImportStrict(
         );
       } catch (error) {
         const msg = getErrorMessage(error);
-        warnings.push(`Failed to import the outfit history: ${msg}`);
+        warnings.push(`Failed to import the outfit history: ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to import outfit history', {
           rowCount: data.wardrobeHistory.length,
           error: msg,
@@ -1059,7 +1064,7 @@ async function executeImportStrict(
         );
       } catch (error) {
         const msg = getErrorMessage(error);
-        warnings.push(`Failed to import the avatar timeline: ${msg}`);
+        warnings.push(`Failed to import the avatar timeline: ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to import avatar timeline', {
           rowCount: data.avatarTimeline.length,
           error: msg,
@@ -1080,7 +1085,7 @@ async function executeImportStrict(
         );
       } catch (error) {
         const msg = getErrorMessage(error);
-        warnings.push(`Failed to import the disguise ledger: ${msg}`);
+        warnings.push(`Failed to import the disguise ledger: ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to import disguise ledger', {
           rowCount: data.disguiseTimeline.length,
           error: msg,
@@ -1095,7 +1100,7 @@ async function executeImportStrict(
         imported.heldMail = await importHeldMail(data.heldMail, idMaps, warnings);
       } catch (error) {
         const msg = getErrorMessage(error);
-        warnings.push(`Failed to import held mail: ${msg}`);
+        warnings.push(`Failed to import held mail: ${publicErrorMessage(error)}`);
         moduleLogger.warn('Failed to import held mail', {
           rowCount: data.heldMail.length,
           error: msg,
@@ -1167,7 +1172,8 @@ async function executeImportStrict(
       const { reconcileStoreNames } = await import('@/lib/mount-index/reconcile-store-names');
       await reconcileStoreNames('qtap-import');
     } catch (error) {
-      warnings.push(`Failed to tidy document-store names after import: ${getErrorMessage(error)}`);
+      moduleLogger.warn('Failed to tidy document-store names after import', { error: getErrorMessage(error) });
+      warnings.push(`Failed to tidy document-store names after import: ${publicErrorMessage(error)}`);
     }
 
     // Open-document rows from an older archive name their store by name;
@@ -1176,7 +1182,8 @@ async function executeImportStrict(
       const { reconcileChatDocumentStores } = await import('@/lib/chat-documents/store-ref');
       await reconcileChatDocumentStores('qtap-import');
     } catch (error) {
-      warnings.push(`Failed to point imported open documents at their stores: ${getErrorMessage(error)}`);
+      moduleLogger.warn('Failed to point imported open documents at their stores', { error: getErrorMessage(error) });
+      warnings.push(`Failed to point imported open documents at their stores: ${publicErrorMessage(error)}`);
     }
 
     // Re-embed what we just inserted. Imported memories carry no vector, and
@@ -1224,7 +1231,7 @@ async function executeImportStrict(
       skipped,
       warnings: [
         ...warnings,
-        `Import failed: ${errorMessage}`,
+        `Import failed: ${publicErrorMessage(error)}`,
       ],
       importedCharacterIds: Array.from(idMaps.characters.values()),
     };

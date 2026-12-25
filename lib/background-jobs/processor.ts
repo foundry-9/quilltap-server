@@ -4,7 +4,7 @@
  * As of the 2026-05 refactor, the processor runs in a forked child process.
  * The implementation moved to `host/processor-host.ts` (lifecycle) and
  * `host/job-dispatcher.ts` (claim loop, write applier). This file is a thin
- * re-export so legacy imports keep working — see callers under `app/api/v1/`,
+ * re-export so legacy imports keep working — see callers under `server/routes/v1/`,
  * `lib/background-jobs/`, and `lib/import/`.
  */
 

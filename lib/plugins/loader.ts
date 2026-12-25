@@ -38,15 +38,19 @@
 import { checkExportShape, type ProviderPlugin } from '@quilltap/plugin-sdk';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { withTimeout } from '@/lib/promise-timeout';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { getRepositories } from '@/lib/repositories/factory';
 import { initializeThemeRegistry, themeRegistry } from '@/lib/themes/theme-registry';
 import { fileStorageManager } from '@/lib/file-storage/manager';
+import * as hostZod from 'zod';
 import {
   loadPluginModuleFile,
+  checkLentModuleIdentity,
   readPluginExport,
   resolvePluginMain,
+  type LentModuleFormat,
 } from '@/lib/cli-core/plugins/load-module';
 import type { PluginCapability } from '@/lib/schemas/plugin-manifest';
 import { scanPlugins, type LoadedPlugin, type PluginLoadError } from './manifest-loader';
@@ -62,6 +66,61 @@ import { provideHostServicesToPlugins, withdrawHostServicesFromPlugins } from '.
 import { isJobChild } from '@/lib/process/runtime';
 
 const CONTEXT = 'plugin-loader';
+
+/**
+ * How this process's host code loaded `zod`, which is how the plugin loader
+ * must lend it so a plugin shares the host's copy (`LentModuleFormat`): an ES
+ * module namespace under Vite's module runner and in the server's ES-module
+ * bundle, a CommonJS exports object under tsx (the development job child),
+ * Jest and the CLI.
+ */
+export function hostLentModuleFormat(zodModule: object = hostZod): LentModuleFormat {
+  return Object.prototype.toString.call(zodModule) === '[object Module]' ? 'esm' : 'commonjs';
+}
+
+/** The lent packages the host itself imports, with the host's copy of each. */
+const HOST_HELD_LENT_PACKAGES: ReadonlyArray<readonly [string, object]> = [['zod', hostZod]];
+
+/** Lent packages already checked in this process. */
+const checkedLentPackages = processSingleton('plugins.loader.checked-lent-packages', () => new Set<string>());
+
+/**
+ * Once per lent package per process, before the first plugin load: warn when
+ * an ES-module host would lend a plugin a different copy than its own
+ * (`checkLentModuleIdentity` in `lib/cli-core/plugins/load-module.ts`): the
+ * lend relies on an internal option of Node's resolver, which a Node other
+ * than the one the tests run on might ignore. Never throws: a plugin lent the
+ * CommonJS build still works unless it hands values to the host that the host
+ * checks by identity (`instanceof` on a schema).
+ */
+export function warnIfLentModulesDiffer(packages: ReadonlyArray<readonly [string, object]> = HOST_HELD_LENT_PACKAGES): void {
+  for (const [request, hostModule] of packages) {
+    if (checkedLentPackages.has(request)) continue;
+    checkedLentPackages.add(request);
+    if (hostLentModuleFormat(hostModule) !== 'esm') continue;
+    try {
+      const identity = checkLentModuleIdentity(request, hostModule, { hostFormat: 'esm' });
+      if (identity.identical) {
+        logger.debug('Plugins are lent the host\'s own copy', { context: CONTEXT, ...identity });
+        continue;
+      }
+      logger.warn('Plugins are lent a different copy of a package than the host holds; this Node may ignore the resolver\'s conditions option', {
+        context: CONTEXT,
+        module: request,
+        lentPath: identity.lentPath,
+        hostPath: identity.hostPath,
+        nodeVersion: process.version,
+      });
+    } catch (error) {
+      logger.warn('Could not check the copy of a package lent to plugins', {
+        context: CONTEXT,
+        module: request,
+        nodeVersion: process.version,
+        error: getErrorMessage(error),
+      });
+    }
+  }
+}
 
 /**
  * After a full load could not read the saved on/off choices, how long the next
@@ -281,8 +340,10 @@ export function loadPluginModule(plugin: LoadedPlugin): unknown {
     modulePath,
     fresh,
   });
+  warnIfLentModulesDiffer();
   const pluginModule = loadPluginModuleFile(modulePath, {
     fresh,
+    hostFormat: hostLentModuleFormat(),
     log: (message, meta) => logger.debug(message, { context: CONTEXT, plugin: plugin.manifest.name, ...meta }),
   });
   if (keep) state.modules.set(key, pluginModule);
@@ -320,8 +381,10 @@ export function loadPluginRouteHandler(plugin: LoadedPlugin, handlerPath: string
     handlerPath,
     fresh,
   });
+  warnIfLentModulesDiffer();
   const handlerModule = loadPluginModuleFile(handlerPath, {
     fresh,
+    hostFormat: hostLentModuleFormat(),
     log: (message, meta) => logger.debug(message, { context: CONTEXT, plugin: plugin.manifest.name, ...meta }),
   });
   state.routeHandlers.set(key, { pluginKey, linked: plugin.source === 'linked', module: handlerModule });
@@ -456,7 +519,7 @@ export async function syncRegistries(): Promise<PluginLoadFailure[]> {
     } catch (error) {
       const message = getErrorMessage(error);
       logger.error('Failed to load plugin module', { context: CONTEXT, plugin: name, error: message });
-      failures.push({ plugin: name, error: `Failed to load plugin module: ${message}` });
+      failures.push({ plugin: name, error: `Failed to load plugin module: ${publicErrorMessage(error)}` });
     }
     modules.set(name, pluginModule);
     return pluginModule;
@@ -639,7 +702,7 @@ async function performThemeOnlyLoad(): Promise<PluginInitializationResult> {
     logger.info('Themes loaded; plugins load once the saved on/off choices can be read', { context: CONTEXT });
   } catch (error) {
     logger.error('Failed to load themes in a theme-only load', { context: CONTEXT, error: getErrorMessage(error) });
-    result.errors.push({ plugin: 'system', error: getErrorMessage(error) });
+    result.errors.push({ plugin: 'system', error: publicErrorMessage(error) });
   }
   return result;
 }
@@ -705,7 +768,7 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
       themesOnly.success = false;
       themesOnly.errors.push({
         plugin: 'system',
-        error: `The saved plugin on/off choices could not be read, so no plugin was loaded: ${getErrorMessage(error)}`,
+        error: `The saved plugin on/off choices could not be read, so no plugin was loaded: ${publicErrorMessage(error)}`,
       });
       return themesOnly;
     }
@@ -747,7 +810,7 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
     } catch (error) {
       const errorMsg = getErrorMessage(error);
       logger.error('Failed to initialize file storage manager', { context: CONTEXT, error: errorMsg });
-      result.warnings.push({ plugin: 'file-storage', warnings: [`File storage initialization failed: ${errorMsg}`] });
+      result.warnings.push({ plugin: 'file-storage', warnings: [`File storage initialization failed: ${publicErrorMessage(error)}`] });
     }
 
     // Initialized only once every registry is filled, so a second caller never
@@ -768,7 +831,7 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
   } catch (error) {
     logger.error('Failed to initialize plugin system', { context: CONTEXT, error: getErrorMessage(error) });
     result.success = false;
-    result.errors.push({ plugin: 'system', error: getErrorMessage(error) });
+    result.errors.push({ plugin: 'system', error: publicErrorMessage(error) });
     return result;
   }
 }

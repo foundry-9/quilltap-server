@@ -65,7 +65,7 @@ The `package.json` stamp matters as much as the manifest's: when Quilltap instal
 | `CONTRACT_MISMATCH` | A different contract number | "Update Quilltap." when the plugin is newer, "Rebuild it against @quilltap/plugin-sdk 1.x." when older |
 | `SDK_TOO_NEW` | Built against a newer SDK than the one Quilltap lends | "Update Quilltap." |
 
-A plugin built against an older SDK of the same major loads: Quilltap 4.17 lends `@quilltap/plugin-sdk` 1.1.0 and Quilltap 4.18 lends 1.2.0, and a plugin stamped `"sdkVersion": "1.0.0"` loads and runs on either, since a minor version only adds. A plugin stamped 1.2.0 is refused (`SDK_TOO_NEW`) by a Quilltap that lends 1.1.0 or 1.0.0.
+A plugin built against an older SDK of the same major loads: Quilltap 4.17 lends `@quilltap/plugin-sdk` 1.1.0, Quilltap 4.18 lends 1.2.0 and Quilltap 5.0 lends 1.2.1, and a plugin stamped `"sdkVersion": "1.0.0"` loads and runs on any of them, since a minor version only adds. A plugin stamped 1.2.0 is refused (`SDK_TOO_NEW`) by a Quilltap that lends 1.1.0 or 1.0.0. The whole version is compared, patch number included, so a plugin stamped 1.2.1 is refused by a Quilltap that lends 1.2.0.
 
 `compatibility.quilltapVersion` and `quilltapMaxVersion` no longer exist. The stamp replaces them, and the schema rejects `compatibility`.
 
@@ -173,7 +173,13 @@ For `SYSTEM_PROMPT`. The prompts themselves come from the module's `prompts` arr
 | `min`, `max` | number | no | | For `number`. |
 | `secret` | boolean | no | | The value is a credential, or contains one. Use it on a field whose `type` is not `password`. |
 
-Every `password` field and every `secret: true` field is removed from exports and backups (`lib/plugins/config-secrets.ts`). When a plugin's manifest cannot be found, its whole stored config is withheld.
+Every `password` field and every `secret: true` field is a secret (`lib/plugins/config-secrets.ts`):
+
+- **In the settings form** it is masked as it is typed, with **Show** and **Hide**.
+- **Once saved it is not sent back.** `GET /api/v1/plugins/[name]?action=get-config`, and the answer of `?action=set-config`, give the placeholder `__stored_secret__` (`STORED_SECRET_PLACEHOLDER`, `lib/plugins/stored-secret.ts`) in place of a stored value, and the form draws a sealed box with **Replace**. Sent back unchanged, the placeholder keeps the stored value; any other value replaces it whole. A blank value, and one equal to the field's `default`, are answered as they are.
+- **It is removed from exports and backups.** When a plugin's manifest cannot be found, its whole stored config is withheld.
+
+The whole field is the secret: the host does not look inside it. A field that mixes credentials with settings a person will want to read or edit one at a time (a JSON list of servers with a token in each) can then only be replaced whole. Give such settings fields of their own where you can.
 
 ## `permissions`
 
@@ -201,7 +207,7 @@ For `API_ROUTES`. Each entry declares one route and its handler file.
 
 The host serves a declared path `/api/<rest>` at `/api/plugin-routes/<rest>`. Routes are registered again on every plugin reload.
 
-A handler runs only on a started, unlocked instance: until start-up finishes the request waits, while the instance is locked it is answered `423`, and while it needs first-run setup `503`, before the handler is loaded or called. The handler file is a CommonJS module (the same as the main file), required by the plugin loader on the route's first request, so it is lent the same modules as the main file: the SDK's entries and `zod` come from Quilltap, and anything else must be bundled. It is kept until the plugin's version changes (an upgrade is served the new file), or, for a plugin linked with `quilltap plugins link`, until the next reload. Each verb is an export named for it (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) and is called as `handler(request, context)`: `request` is the Next.js request, and `context` is `{ params: { path }, plugin, apiPath, userId }`, where `path` is the request path's segments after `/api/plugin-routes/`, `plugin` the manifest name, `apiPath` the declared path, and `userId` the single user's id (an empty string when the route declares `requiresAuth: false`). It returns a `Response`. A file that fails to load, or a verb it does not export, is answered `503`; a handler that throws, `500`.
+A handler runs only on a started, unlocked instance: until start-up finishes the request waits, while the instance is locked it is answered `423`, and while it needs first-run setup `503`, before the handler is loaded or called. The handler file is a CommonJS module (the same as the main file), required by the plugin loader on the route's first request, so it is lent the same modules as the main file: the SDK's entries and `zod` come from Quilltap, and anything else must be bundled. It is kept until the plugin's version changes (an upgrade is served the new file), or, for a plugin linked with `quilltap plugins link`, until the next reload. Each verb is an export named for it (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) and is called as `handler(request, context)`: `request` is a web-standard `Request` (since 5.0 it is Node's own `Request`, built by Quilltap's server from the incoming request, not a Next.js `NextRequest`: read its URL with `new URL(request.url)`; `request.nextUrl`, `request.cookies` and `request.geo` do not exist, and its body streams as it arrives), and `context` is `{ params: { path }, plugin, apiPath, userId }`, where `path` is the request path's segments after `/api/plugin-routes/`, `plugin` the manifest name, `apiPath` the declared path, and `userId` the single user's id (an empty string when the route declares `requiresAuth: false`). It returns a `Response`. Quilltap adds its default headers to that answer where it did not set them itself, the page's `Content-Security-Policy` among them (since 5.0 it allows no inline script and no `eval`), so a handler that serves HTML with an inline script sets its own `Content-Security-Policy`. A file that fails to load, or a verb it does not export, is answered `503`; a handler that throws, `500`.
 
 ## Examples
 

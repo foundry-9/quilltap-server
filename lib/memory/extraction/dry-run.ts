@@ -17,6 +17,7 @@
 
 import { listExtractionTurns } from '@/lib/services/chat-message/turn-transcript'
 import { logger } from '@/lib/logger'
+import { publicErrorMessage } from '@/lib/public-error-text'
 import { mapLimited } from '@/lib/utils/map-limited'
 import { toAdmissionRow } from '../candidate'
 import { createDryRunBook } from '../admission/dry-run-book'
@@ -91,12 +92,13 @@ export interface DryRunHooks {
 
 /**
  * Run the whole chat through the pipeline without writing. `ctx` must have
- * been built with `dryRun: true`. Turns run `concurrency` at a time; the fold
+ * been built with `dryRun: true`. `wipeKeepIds`: rows the regenerate's wipe
+ * keeps beyond the protected ones (`planEpisodeRebuild`). Turns run `concurrency` at a time; the fold
  * passes run after every turn, as a regenerate's catch-ups do.
  */
 export async function runExtractionDryRun(
   ctx: ExtractionContext,
-  options: { concurrency?: number; hooks?: DryRunHooks } = {},
+  options: { concurrency?: number; hooks?: DryRunHooks; wipeKeepIds?: readonly string[] } = {},
 ): Promise<{ turns: number; candidates: number }> {
   if (!ctx.dryRun) throw new Error('runExtractionDryRun needs a dry-run extraction context')
   const hooks = options.hooks ?? {}
@@ -105,7 +107,7 @@ export async function runExtractionDryRun(
   if (!ctx.dryRunBook) {
     let retiring: Set<string> = new Set()
     try {
-      retiring = await previewChatWipe(ctx.chat.id)
+      retiring = await previewChatWipe(ctx.chat.id, { keepIds: options.wipeKeepIds })
     } catch (error) {
       // A preview that cannot read the chat's rows decides against them as they stand.
       logger.warn('[Memory] Dry run could not preview the chat wipe; deciding against current rows', {
@@ -128,9 +130,8 @@ export async function runExtractionDryRun(
       candidates += result.admitted.length
       hooks.onTurn?.(i, turns.length, result)
     } catch (error) {
-      const message = getErrorMessage(error)
-      logger.warn('[Memory] Dry-run turn failed', { chatId: ctx.chat.id, index: i, error: message })
-      hooks.onTurnError?.(i, turns.length, turn.turnOpenerMessageId ?? turn.extractionAnchorMessageId ?? null, message)
+      logger.warn('[Memory] Dry-run turn failed', { chatId: ctx.chat.id, index: i, error: getErrorMessage(error) })
+      hooks.onTurnError?.(i, turns.length, turn.turnOpenerMessageId ?? turn.extractionAnchorMessageId ?? null, publicErrorMessage(error))
     }
   })
 

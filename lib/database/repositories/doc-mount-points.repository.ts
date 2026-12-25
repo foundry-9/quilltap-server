@@ -13,6 +13,8 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
+import { withoutDiskPaths } from '@/lib/public-error-text';
+import { registerStoreDiskRoot } from '@/lib/paths/disk-roots';
 import { DocMountPoint, DocMountPointSchema } from '@/lib/schemas/mount-index.types';
 import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
@@ -135,6 +137,20 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
     // then keep the unique index in place. Runs every init; a no-op scan when
     // the invariant holds.
     ensureMountPointNameUniqueIndex(db);
+  }
+
+  /**
+   * Every row read or written passes here. Its folder is one no answer may
+   * name, and what a failed scan or conversion left on it is told without a
+   * path (its own folder apart, which the row carries anyway): rows written by
+   * an earlier version hold the raw error.
+   */
+  protected override validate(data: unknown): DocMountPoint {
+    const store = super.validate(data);
+    registerStoreDiskRoot(store.basePath);
+    const told = (text: string | null | undefined) => (text ? withoutDiskPaths(text, [store.basePath ?? '']) : text);
+    if (!store.lastScanError && !store.conversionError) return store;
+    return { ...store, lastScanError: told(store.lastScanError), conversionError: told(store.conversionError) };
   }
 
   // ============================================================================

@@ -7,6 +7,8 @@
  */
 
 import { logger } from '@/lib/logger'
+import { countMessageTokens, estimateTokens } from '@/lib/tokens/token-counter'
+import type { Provider } from '@/lib/schemas/types'
 
 const anchorLogger = logger.child({ module: 'multi-character-anchor' })
 
@@ -23,9 +25,11 @@ export function prefillTurnAnchor(characterName: string): string {
 type AnchorMessage = { role: string; content: string; thoughtSignature?: string; name?: string }
 
 /**
- * Anti-chorus content rules for multi-character turns, appended to the system
+ * Anti-chorus content rules for group-scene turns, appended to the system
  * message on BOTH anchor routes (the discipline is about what a turn contains,
- * not who speaks it).
+ * not who speaks it). Only a chat with two or more model characters gets it
+ * (`isGroupChat`): the chorus is model characters echoing each other, and a
+ * chat with one model character has nobody for it to echo (#773).
  *
  * Motivated by the "committee meeting" failure mode observed with weaker
  * models: every character opens with a roll-call recap of the prior speakers,
@@ -72,7 +76,8 @@ export const GROUP_SCENE_DISCIPLINE = `GROUP-SCENE DISCIPLINE — the failure mo
  *     whole cast's turns. Identity is anchored in prose and foreign speaker
  *     tags forbidden outright.
  *
- * Both routes also append {@link GROUP_SCENE_DISCIPLINE} to the system message:
+ * Both routes also append {@link GROUP_SCENE_DISCIPLINE} to the system message
+ * when `groupScene` is set (two or more model characters, `isGroupChat`):
  * the identity anchor keeps a turn attributed to one character, but says
  * nothing about content, and with the previous turns as the strongest style
  * examples in context, models converge into the recap-endorse-echo chorus the
@@ -93,6 +98,7 @@ export function applyMultiCharacterTurnAnchor(
   characterName: string,
   usePrefill: boolean,
   prefillName: string = characterName,
+  groupScene: boolean = true,
 ): void {
   const systemIdx = formattedMessages.findIndex(m => m.role === 'system')
 
@@ -100,9 +106,11 @@ export function applyMultiCharacterTurnAnchor(
   if (!usePrefill) {
     systemAdditions.push(proseTurnAnchor(characterName))
   }
-  systemAdditions.push(GROUP_SCENE_DISCIPLINE)
+  if (groupScene) {
+    systemAdditions.push(GROUP_SCENE_DISCIPLINE)
+  }
 
-  if (systemIdx >= 0) {
+  if (systemIdx >= 0 && systemAdditions.length > 0) {
     formattedMessages[systemIdx] = {
       ...formattedMessages[systemIdx],
       content: formattedMessages[systemIdx].content + '\n\n' + systemAdditions.join('\n\n'),
@@ -117,6 +125,21 @@ export function applyMultiCharacterTurnAnchor(
       name: undefined,
     })
   }
+}
+
+/**
+ * The most tokens `applyMultiCharacterTurnAnchor` can add to a request, on
+ * either route: the discipline plus the prose anchor in the system message, or
+ * the discipline (in a group scene) plus the `[Name]` prefill message. The anchor is applied after
+ * the context is budgeted, so the builder reserves this much for it (#773).
+ * The larger route is reserved because a substitute profile may be re-anchored
+ * the other way (`reanchorMultiCharacterTurn`).
+ */
+export function multiCharacterAnchorTokens(characterName: string, groupScene: boolean, provider?: Provider): number {
+  const discipline = groupScene ? estimateTokens(`\n\n${GROUP_SCENE_DISCIPLINE}`, provider) : 0
+  const prose = estimateTokens(`\n\n${proseTurnAnchor(characterName)}`, provider)
+  const prefill = countMessageTokens({ role: 'assistant', content: prefillTurnAnchor(characterName) }, provider)
+  return discipline + Math.max(prose, prefill)
 }
 
 /**

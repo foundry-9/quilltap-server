@@ -57,6 +57,7 @@ interface AsyncCompressionOptions {
   chatId: string
   participantId?: string
   messages: Array<{ role: string; content: string }>
+  scope: string
   systemPrompt: string
   compressionOptions: {
     enabled: boolean
@@ -97,6 +98,8 @@ const {
 }
 
 // Test fixtures
+/** The seat reads everything. */
+const SCOPE = '1:all'
 const makeAsyncOptions = (overrides: Partial<AsyncCompressionOptions> = {}): AsyncCompressionOptions => ({
   chatId: 'chat-123',
   messages: [
@@ -107,6 +110,7 @@ const makeAsyncOptions = (overrides: Partial<AsyncCompressionOptions> = {}): Asy
     { role: 'user', content: 'Great to hear' },
     { role: 'assistant', content: 'Thanks!' },
   ],
+  scope: SCOPE,
   systemPrompt: 'You are a helpful assistant.',
   compressionOptions: {
     enabled: true,
@@ -331,7 +335,7 @@ describe('Compression Cache Service', () => {
       expect(stats.entries[0].hasResult).toBe(true)
 
       // Verify the result indicates failure
-      const response = await getCachedCompression('chat-123', 6)
+      const response = await getCachedCompression('chat-123', 6, SCOPE)
       expect(response).toBeDefined()
       expect(response?.result.compressionApplied).toBe(false)
       expect(response?.result.warnings?.[0]).toContain('Compression failed')
@@ -340,7 +344,7 @@ describe('Compression Cache Service', () => {
 
   describe('getCachedCompression', () => {
     it('returns undefined when no cache entry exists', async () => {
-      const result = await getCachedCompression('nonexistent-chat', 10)
+      const result = await getCachedCompression('nonexistent-chat', 10, SCOPE)
       expect(result).toBeUndefined()
     })
 
@@ -354,7 +358,7 @@ describe('Compression Cache Service', () => {
       // Wait for completion
       await new Promise(resolve => setTimeout(resolve, 10))
 
-      const response = await getCachedCompression('chat-123', 6)
+      const response = await getCachedCompression('chat-123', 6, SCOPE)
       expect(response).toBeDefined()
       expect(response?.result.compressionApplied).toBe(true)
       expect(response?.result.compressedHistory).toBe('Compressed history content.')
@@ -376,7 +380,7 @@ describe('Compression Cache Service', () => {
 
       // Getting cached result should return undefined immediately (no waiting)
       // since compression is still in-flight and there's no database fallback
-      const response = await getCachedCompression('chat-123', 6)
+      const response = await getCachedCompression('chat-123', 6, SCOPE)
       expect(response).toBeUndefined()
 
       // Clean up: resolve the compression so it doesn't hang
@@ -394,7 +398,7 @@ describe('Compression Cache Service', () => {
       await new Promise(resolve => setTimeout(resolve, 10))
 
       // Request with message count more than 50 ahead of cached (6 + 51 = 57)
-      const result = await getCachedCompression('chat-123', 57)
+      const result = await getCachedCompression('chat-123', 57, SCOPE)
       expect(result).toBeUndefined()
     })
 
@@ -410,17 +414,17 @@ describe('Compression Cache Service', () => {
       await new Promise(resolve => setTimeout(resolve, 10))
 
       // Should be valid for count 6 (exact match)
-      const response1 = await getCachedCompression('chat-123', 6)
+      const response1 = await getCachedCompression('chat-123', 6, SCOPE)
       expect(response1).toBeDefined()
       expect(response1?.cachedMessageCount).toBe(6)
 
       // Should be valid for count 56 (50 messages ahead, at the limit)
-      const response2 = await getCachedCompression('chat-123', 56)
+      const response2 = await getCachedCompression('chat-123', 56, SCOPE)
       expect(response2).toBeDefined()
       expect(response2?.cachedMessageCount).toBe(6)
 
       // Should be valid for count 20 (14 messages ahead, well within tolerance)
-      const response3 = await getCachedCompression('chat-123', 20)
+      const response3 = await getCachedCompression('chat-123', 20, SCOPE)
       expect(response3).toBeDefined()
       expect(response3?.cachedMessageCount).toBe(6)
     })
@@ -437,7 +441,7 @@ describe('Compression Cache Service', () => {
       triggerAsyncCompression(options)
 
       // Getting cached result while in-flight should return undefined (no waiting)
-      const response = await getCachedCompression('chat-123', 6)
+      const response = await getCachedCompression('chat-123', 6, SCOPE)
       expect(response).toBeUndefined()
 
       // Clean up: reject the compression
@@ -447,7 +451,7 @@ describe('Compression Cache Service', () => {
       await new Promise(resolve => setTimeout(resolve, 10))
 
       // Now after the failure is recorded, we should get the failure result
-      const responseAfterFailure = await getCachedCompression('chat-123', 6)
+      const responseAfterFailure = await getCachedCompression('chat-123', 6, SCOPE)
       expect(responseAfterFailure).toBeDefined()
       expect(responseAfterFailure?.result.compressionApplied).toBe(false)
       expect(responseAfterFailure?.result.warnings?.[0]).toContain('API Error')
@@ -522,6 +526,33 @@ describe('Compression Cache Service', () => {
       expect(stats.entries[0].hasResult).toBe(true)
       expect(stats.entries[0].hasPromise).toBe(false)
       expect(stats.entries[0].ageMs).toBeGreaterThanOrEqual(0)
+    })
+  })
+
+  describe('what the seat could read when the summary was made', () => {
+    const stored = (scope?: string) => {
+      const update = jest.fn(async (_id: string, _patch: object) => undefined)
+      const entry = { result: makeCompressionResult(), messageCount: 6, createdAt: 1, systemPromptHash: 'h', ...(scope ? { scope } : {}) }
+      const { getRepositories } = require('@/lib/repositories/factory') as { getRepositories: jest.Mock }
+      getRepositories.mockReturnValue({
+        chats: { findById: async () => ({ compressionCache: { 'seat-1': entry } }), update },
+      })
+      return update
+    }
+
+    it.each([
+      ['one from before the seat had a scope', undefined],
+      ['one from before the seat left and came back', '1:2026-01-01T00:00:00.000Z'],
+    ])('does not use, and clears, %s', async (_name, scope) => {
+      const update = stored(scope)
+      expect(await getCachedCompression('chat-old', 8, SCOPE, 'seat-1')).toBeUndefined()
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(update).toHaveBeenCalledWith('chat-old', { compressionCache: null })
+    })
+
+    it('uses one made under the same scope', async () => {
+      stored(SCOPE)
+      expect(await getCachedCompression('chat-old', 8, SCOPE, 'seat-1')).toMatchObject({ cachedMessageCount: 6 })
     })
   })
 

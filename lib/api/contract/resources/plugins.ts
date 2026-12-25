@@ -34,9 +34,9 @@ export const plugins = defineResource({
     '/api/v1/plugins/[name]': {
       GET: {
         default: read('Get one plugin\'s manifest facts, enabled flag and capabilities'),
-        actions: { 'get-config': read('Get a plugin\'s config schema and effective configuration') },
+        actions: { 'get-config': read('Get a plugin\'s config schema and effective configuration; a stored secret is answered as a placeholder') },
       },
-      POST: { actions: { 'set-config': write('Validate and save a plugin\'s configuration against its config schema', { input: setConfigSchema }) } },
+      POST: { actions: { 'set-config': write('Validate and save a plugin\'s configuration against its config schema; a secret sent as its placeholder is kept as stored', { input: setConfigSchema }) } },
       PUT: { default: write('Enable or disable a plugin, save the choice and reload the plugins', { input: SetEnabledSchema }) },
     },
   },

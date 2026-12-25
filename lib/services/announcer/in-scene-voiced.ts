@@ -48,11 +48,13 @@ import {
   attributeMessagesForCharacter,
   computePresenceWindowsForParticipant,
   filterMessagesByHistoryAccess,
+  historyCutFor,
   filterMessagesByPresenceWindows,
   filterWhisperMessages,
   type MessageWithParticipant,
 } from '@/lib/chat/context/message-attribution'
 import { formatMessagesForProvider } from '@/lib/llm/message-formatter'
+import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import {
   executeVoiceRewrite,
   recallForSeed,
@@ -133,8 +135,8 @@ function buildTranscriptForSeat(
   events: ChatEvent[],
   participant: ChatParticipantBase,
 ): MessageWithParticipant[] {
-  const messageEvents = events.filter(
-    (e): e is Extract<ChatEvent, { type: 'message' }> => e.type === 'message',
+  const messageEvents = withoutSupersededSwipes(
+    events.filter((e): e is Extract<ChatEvent, { type: 'message' }> => e.type === 'message'),
   )
 
   const all: MessageWithParticipant[] = messageEvents.map(m => ({
@@ -176,7 +178,7 @@ function buildTranscriptForSeat(
   // Whispers this seat is not party to, then the history the seat has access
   // to, then the stretches it was actually present for.
   let shaped: MessageWithParticipant[] = filterWhisperMessages(played, participant.id)
-  shaped = filterMessagesByHistoryAccess(shaped, participant)
+  shaped = filterMessagesByHistoryAccess(shaped, historyCutFor(participant, all))
   if (!participant.hasHistoryAccess) {
     const windows = computePresenceWindowsForParticipant(all, participant)
     shaped = filterMessagesByPresenceWindows(shaped, windows)

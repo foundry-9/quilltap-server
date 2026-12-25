@@ -6,14 +6,8 @@
  */
 
 import { mimeTypeForName, previewKindOf } from '@/lib/folder-browser/preview-kind'
-import {
-  canLinkBetween,
-  documentFileActions,
-  documentFolderActions,
-  documentPreviewKind,
-  type BrowserStore,
-} from '@/lib/folder-browser/document-actions'
-import { getPreviewType } from '@/components/files/FilePreview/types'
+import { canLinkBetween, documentFileActions, documentFolderActions, documentPreviewKind } from '@/lib/folder-browser/document-actions'
+import type { BrowserStore } from '@/lib/folder-browser/document-actions'
 
 const ALL = { canWrite: true, canDelete: true, canCreateFolder: true, canMoveIn: true, canMoveOut: true }
 const NONE = { canWrite: false, canDelete: false, canCreateFolder: false, canMoveIn: false, canMoveOut: false }
@@ -39,13 +33,6 @@ describe('previewKindOf', () => {
   it('maps names to MIME types', () => {
     expect(mimeTypeForName('a/b/c.MD')).toBe('text/markdown')
     expect(mimeTypeForName('noext')).toBe('application/octet-stream')
-  })
-
-  it('keeps getPreviewType to the viewers the file modal has', () => {
-    expect(getPreviewType('text/markdown')).toBe('text')
-    expect(getPreviewType('application/vnd.openxmlformats-officedocument.wordprocessingml.document')).toBe('unsupported')
-    expect(getPreviewType('application/pdf')).toBe('pdf')
-    expect(getPreviewType('', true)).toBe('text')
   })
 
   it('judges a store row by its original MIME type, stored type and name', () => {
@@ -98,6 +85,14 @@ describe('documentFileActions', () => {
     const actions = documentFileActions(db('a'), linked, { linkTargets: false })
     expect(actions).toEqual(expect.arrayContaining(['show-links', 'unlink', 'describe']))
     expect(actions).not.toContain('link')
+  })
+
+  it('offers the description for an SVG a store keeps as a text document, and not for other text', () => {
+    const svg = { ...file, relativePath: 'art/map.svg', fileName: 'map.svg', fileType: 'txt', source: 'database' as const }
+    expect(documentFileActions(db('a'), svg, { linkTargets: false })).toContain('describe')
+    expect(documentFileActions(fsStore('a'), { ...svg, source: 'filesystem' }, { linkTargets: false })).not.toContain('describe')
+    const note = { ...svg, relativePath: 'art/map.mmd', fileName: 'map.mmd' }
+    expect(documentFileActions(db('a'), note, { linkTargets: false })).not.toContain('describe')
   })
 
   it('offers the Workbench for a root tool definition', () => {

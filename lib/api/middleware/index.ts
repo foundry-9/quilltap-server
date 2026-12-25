@@ -6,17 +6,14 @@
 
 // Request context middleware
 export {
-  withContext,
-  withContextParams,
   createContextHandler,
   createContextParamsHandler,
   createContextFreeHandler,
   checkServerReadiness,
+  runGatedRequest,
   whenServerReady,
   exists,
   type RequestContext,
-  type ContextHandler,
-  type ContextParamsHandler,
 } from './context';
 
 // Action parameter middleware, typed by the API contract (lib/api/contract/)

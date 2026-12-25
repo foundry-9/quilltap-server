@@ -1,28 +1,30 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
-    "app/**/*.{ts,tsx}",
+    "web/src/**/*.spec.ts",
+    "web/vitest.config.ts",
+    "web/scripts/*.ts",
+    "web/e2e/**/*.ts",
     "scripts/*.ts",
     "migrations/*.ts",
     "jest.integration.config.ts",
     "jest.integration.setup.ts",
-    "jest.setup.dom.ts",
     "lib/database/index.ts",
     "lib/cli-core/index.ts",
+    "server/dev.mts",
     "lib/cli-core/plugins/index.ts",
     "lib/themes/cli/index.ts",
     "lib/themes/cli/logger.ts",
-    "scripts/theme-probe/run.ts"
+    "scripts/theme-probe/run.ts",
+    "__tests__/unit/lib/services/markdown-render-html.script.ts"
   ],
   "project": [
-    "**/*.{ts,tsx}",
+    "**/*.ts",
     "!packages/**",
     "!plugins/**"
   ],
   "ignore": [
     "packages/**",
-    "lib/background-jobs/child/child-entry.ts",
-    "__tests__/helpers/lexicalPluginHarness.tsx",
     "**/*.d.ts"
   ],
   "ignoreDependencies": [

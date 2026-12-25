@@ -4,13 +4,13 @@ This directory contains the migration system for Quilltap. Migrations run automa
 
 ## Architecture
 
-Migrations run in `instrumentation.ts` during Next.js server startup:
+Migrations run in the server's start-up (`runServerStartup()`, called by `server/main.ts` before the listener opens; the `run-migrations` phase of `lib/startup/phases/server.ts`):
 
 ```
 Server Start
     │
     ▼
-instrumentation.ts
+server/main.ts → runServerStartup()
     │
     ├── Run Migrations (must complete)
     │   ├── New instance: create the databases at the current schema (the bootstrap)
@@ -337,4 +337,4 @@ The migration system was previously implemented as the `qtap-plugin-upgrade` plu
 2. **Timing issues**: API requests could arrive before migrations completed, causing Zod validation errors
 3. **Complex orchestration**: Plugin enable/disable logic was fragile
 
-The new system runs migrations in `instrumentation.ts` **before** any requests are served, eliminating these issues.
+The new system runs migrations in start-up **before** any requests are served, eliminating these issues.

@@ -26,7 +26,8 @@ import {
   emitDocumentMoved,
   emitDocumentWritten,
 } from './db-store-events';
-import { detectNativeText, isExtractableBlobPath, normaliseRelativePath as normaliseSharedRelativePath } from './path-utils';
+import { detectNativeText, isExtractableBlobPath, isValidUtf8, normaliseRelativePath as normaliseSharedRelativePath, svgFitsAsTextDocument } from './path-utils';
+import { isSvgFilePath } from './text-file-types';
 import { reindexAfterDatabaseWrite } from './post-write-reindex';
 import { isInsideStoreFolder, sameStorePath } from './store-path-fold';
 import { inventoryWritesAreLinted, isTitleLintFolder, isTitleLintPath } from '@/lib/inventory/lint-scope';
@@ -139,7 +140,7 @@ async function readDatabaseBlobText(
 }
 
 /**
- * A native-text file (.md, .txt, .json, .jsonl) that was uploaded, and so is
+ * A native-text file (.md, .txt, .json, .yaml, .svg, …) that was uploaded, and so is
  * stored as a blob rather than a document, read as the editor reads a
  * document: its own bytes as UTF-8. Null for any other kind of file, or when
  * no blob is there. Saving it writes a document at the same path, which
@@ -148,7 +149,7 @@ async function readDatabaseBlobText(
 async function readDatabaseBlobAsDocument(
   mountPointId: string,
   relativePath: string
-): Promise<{ content: string; mtime: number; size: number } | null> {
+): Promise<{ content: string; mtime: number; size: number; notUtf8?: true } | null> {
   const rel = normaliseRelativePath(relativePath);
   if (!detectNativeText(rel)) return null;
   const repos = getRepositories();
@@ -156,6 +157,16 @@ async function readDatabaseBlobAsDocument(
   if (!blob) return null;
   const data = await repos.docMountBlobs.readData(blob.id);
   if (!data) return null;
+  // A standalone SVG that is too large, or not text, is an image, not a
+  // document the editor could save back (#768).
+  if (isSvgFilePath(rel) && !svgFitsAsTextDocument(data)) {
+    logger.debug('readDatabaseBlobAsDocument: an SVG blob that cannot be a document is not read as one', {
+      mountPointId,
+      relativePath: rel,
+      size: data.length,
+    });
+    return null;
+  }
   logger.debug('readDatabaseBlobAsDocument: reading an uploaded text blob as a document', {
     mountPointId,
     relativePath: rel,
@@ -165,6 +176,8 @@ async function readDatabaseBlobAsDocument(
     content: data.toString('utf-8'),
     mtime: new Date(blob.lastModified).getTime(),
     size: data.length,
+    // Kept whole as a blob because it would not decode; the text is for showing.
+    ...(isValidUtf8(data) ? {} : { notUtf8: true as const }),
   };
 }
 
@@ -204,6 +217,8 @@ export async function readDatabaseBlobForDocument(
   size: number;
   source: 'blob-bytes' | 'blob-text';
   storedMimeType?: string;
+  /** The bytes are not valid UTF-8, so `content` must not be written back. */
+  notUtf8?: true;
 } | null> {
   const bytes = await readDatabaseBlobAsDocument(mountPointId, relativePath);
   if (bytes) return { ...bytes, source: 'blob-bytes' };
@@ -262,6 +277,13 @@ export async function readDatabaseDocumentIfExists(
 // WRITE (create or update)
 // ============================================================================
 
+/** What a document's link records beside its text (see {@link writeDatabaseDocument}). */
+export interface DocumentLinkFacts {
+  description?: string;
+  originalFileName?: string;
+  originalMimeType?: string;
+}
+
 /**
  * Write a document, creating or replacing it.
  *
@@ -271,20 +293,24 @@ export async function readDatabaseDocumentIfExists(
  * child the write is only buffered, so nothing is thrown there; the parent
  * makes the same check when it applies the write, and leaves a held path
  * alone.
+ *
+ * `linkFacts` is what a document that is also a picture (a standalone SVG)
+ * records on its link beside its text: a caption, the name and type it was
+ * handed as. Omitted, or a field omitted, keeps what the link holds.
  */
 export async function writeDatabaseDocument(
   mountPointId: string,
   relativePath: string,
   content: string,
   expectedMtime?: number,
-  opts: { createOnly?: boolean } = {}
+  opts: { createOnly?: boolean; linkFacts?: DocumentLinkFacts } = {}
 ): Promise<{ mtime: number }> {
   const repos = getRepositories();
   const rel = normaliseRelativePath(relativePath);
   const fileType = detectNativeText(rel);
   if (!fileType) {
     throw new DatabaseStoreError(
-      `Database-backed stores only accept text documents (.md, .markdown, .txt, .json, .jsonl, .ndjson). Got: ${path.extname(rel)}`,
+      `Database-backed stores only accept text documents (Markdown, plain text, JSON, YAML, diagram source and the other text kinds). Got: ${path.extname(rel) || '(no extension)'}`,
       'UNSUPPORTED'
     );
   }
@@ -327,6 +353,7 @@ export async function writeDatabaseDocument(
     plainTextLength: content.length,
     fileSizeBytes: Buffer.byteLength(content, 'utf-8'),
     lastModified: now,
+    ...opts.linkFacts,
   };
   if (opts.createOnly) {
     // The job child's proxy answers a buffered write with a stand-in, so the
@@ -456,7 +483,7 @@ async function findDatabaseFile(mountPointId: string, rel: string): Promise<Foun
 function assertNameSuitsContent(file: FoundDatabaseFile, fromRel: string, toRel: string): void {
   if (file.document && !detectNativeText(toRel)) {
     throw new DatabaseStoreError(
-      `Target path has unsupported extension: ${path.extname(toRel) || '(none)'}. A text document keeps a text name (.md, .markdown, .txt, .json, .jsonl, .ndjson).`,
+      `Target path has unsupported extension: ${path.extname(toRel) || '(none)'}. A text document keeps a text name (.md, .txt, .json, .yaml, .svg, .mmd, …).`,
       'UNSUPPORTED'
     );
   }

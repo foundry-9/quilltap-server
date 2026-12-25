@@ -26,7 +26,8 @@ import {
 } from '@/lib/llm/model-context-data'
 import { countMessagesTokens, estimateTokens } from '@/lib/tokens/token-counter'
 import { logger } from '@/lib/logger'
-import { getErrorMessage, toError } from '@/lib/error-utils'
+import { toError } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
 import {
   applyContextCompression,
   buildCompressedHistoryBlock,
@@ -77,7 +78,7 @@ export interface TurnHistoryCompressionInput {
   chatId: string
   characterName: string
   userName: string
-  /** The history rows `buildContext` was handed, in order. */
+  /** The history rows this seat may read, in order (`seatHistory` in a multi-character chat). */
   existingMessages: ReadonlyArray<{ role: string; content: string; type?: string }>
   /** The persona prompt (system block 1), as built. */
   systemPrompt: string
@@ -228,7 +229,7 @@ async function summaryForTurn(
     })
     return result
   } catch (error) {
-    warnings.push(`Failed to apply context compression: ${getErrorMessage(error)}`)
+    warnings.push(`Failed to apply context compression: ${publicErrorMessage(error)}`)
     logger.error('[ContextManager] Context compression error', {}, toError(error))
     return undefined
   }
@@ -371,7 +372,7 @@ async function compressMemorySection(
     }
     input.warnings.push(`Failed to compress ${label}: ${compressed.error}`)
   } catch (error) {
-    input.warnings.push(`Error during ${label} compression: ${getErrorMessage(error)}`)
+    input.warnings.push(`Error during ${label} compression: ${publicErrorMessage(error)}`)
     logger.error(`[ContextManager] Error compressing ${label}`, {}, toError(error))
   }
   return section

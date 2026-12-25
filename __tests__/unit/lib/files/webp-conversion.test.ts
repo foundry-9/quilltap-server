@@ -12,6 +12,7 @@ jest.mock('@/lib/logging/create-logger', () => ({
 const mockToBuffer = jest.fn<() => Promise<Buffer>>()
 const mockMetadata = jest.fn<() => Promise<{ width?: number; height?: number }>>()
 const mockSharpInstance = {
+  autoOrient: jest.fn().mockReturnThis(),
   webp: jest.fn().mockReturnThis(),
   toBuffer: mockToBuffer,
   metadata: mockMetadata,
@@ -116,7 +117,8 @@ describe('webp-conversion', () => {
   })
 
   it('never throws if dimension measurement fails — dims just stay undefined', async () => {
-    mockMetadata.mockRejectedValueOnce(new Error('cannot decode'))
+    // The first read opens the picture; the second measures what was stored.
+    mockMetadata.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('cannot decode'))
     const result = await convertToWebP(Buffer.from('png-bytes'), 'image/png', 'p.png')
 
     expect(result.wasConverted).toBe(true)

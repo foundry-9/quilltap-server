@@ -258,3 +258,25 @@ export function hydrateWorkspaceState(
   if (!parsed) return createInitialState(homeFallbackId)
   return pruneWorkspaceState(parsed, opts, homeFallbackId)
 }
+
+/**
+ * The saved layout for this instance. A layout saved before layouts were
+ * scoped (#663) sits under the unscoped key: the first instance to load after
+ * the upgrade takes it over (moved to its own key, the unscoped copy removed),
+ * so a second instance on the origin does not inherit it. Tabs it holds for
+ * chats this instance lacks are dropped after hydration.
+ */
+export function readScopedLayout(storage: Storage, storageKey: string, instanceId: string | null): string | null {
+  const own = storage.getItem(storageKey)
+  if (own || !instanceId) return own
+  const unscopedKey = workspaceStorageKey(null)
+  const legacy = storage.getItem(unscopedKey)
+  if (!legacy) return null
+  try {
+    storage.setItem(storageKey, legacy)
+    storage.removeItem(unscopedKey)
+  } catch {
+    // Storage full or unavailable: use the legacy layout this once.
+  }
+  return legacy
+}

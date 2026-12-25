@@ -12,7 +12,8 @@ import {
   RequestFullContextToolOutput,
   validateRequestFullContextInput,
 } from '../request-full-context-tool'
-import { getErrorMessage, toError } from '@/lib/error-utils'
+import { toError } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
 
 /**
  * Context required for request full context execution
@@ -72,7 +73,7 @@ export async function executeRequestFullContextTool(
     return {
       success: false,
       message:
-        getErrorMessage(error, 'Unknown error requesting full context'),
+        publicErrorMessage(error, 'Unknown error requesting full context'),
     }
   }
 }

@@ -1,12 +1,15 @@
 /**
- * #525: scripts/typecheck-tests.mjs compares tsc's errors in __tests__/ and
- * scripts/ with a baseline that may only shrink. These cases feed its parser
- * and comparer canned `tsc --pretty false` output; tsc itself never runs.
+ * #525: scripts/typecheck-tests.mjs compares the type errors of the tests and
+ * scripts with a baseline that may only shrink. Most cases feed its parser and
+ * comparer canned `tsc --pretty false` output; the last ones type-check a small
+ * project of their own.
  *
  * The script is an ES module that reads import.meta.url, so it is loaded in a
  * plain Node child, the way npm runs it, rather than through Jest's transform.
  */
 import { spawnSync } from 'child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { pathToFileURL } from 'url'
 
@@ -21,21 +24,25 @@ interface Outcome {
   write: string | null
 }
 
-function evaluate(tscOutput: string, baseline: Counts, update = false): Outcome {
+/** Call one of the script's functions with one argument, in a child. */
+function call(name: 'evaluate' | 'checkProject', argument: unknown): unknown {
   const program = `
-    import { evaluate } from ${JSON.stringify(SCRIPT_URL)}
+    import { ${name} } from ${JSON.stringify(SCRIPT_URL)}
     let input = ''
     for await (const chunk of process.stdin) input += chunk
-    const args = JSON.parse(input)
-    process.stdout.write(JSON.stringify(evaluate({ ...args, root: ${JSON.stringify(REPO_ROOT)} })))
+    process.stdout.write(JSON.stringify(${name}(JSON.parse(input))))
   `
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', program], {
     cwd: REPO_ROOT,
-    input: JSON.stringify({ tscOutput, baseline, update }),
+    input: JSON.stringify(argument),
     encoding: 'utf8',
   })
   if (result.status !== 0) throw new Error(`child failed: ${result.stderr}`)
-  return JSON.parse(result.stdout) as Outcome
+  return JSON.parse(result.stdout)
+}
+
+function evaluate(tscOutput: string, baseline: Counts, update = false): Outcome {
+  return call('evaluate', { tscOutput, baseline, update, root: REPO_ROOT }) as Outcome
 }
 
 const A = '__tests__/unit/a.test.ts'
@@ -89,15 +96,11 @@ describe('typecheck-tests baseline', () => {
     expect(text).toContain('npm run typecheck:tests -- --update')
   })
 
-  it('does not count a diagnostic outside __tests__/ and scripts/, and lists it', () => {
-    const outside = `lib/thing.ts(1,1): error TS2322: Type 'string' is not assignable to type 'number'.`
-    const plugin = 'plugins/dist/qtap-plugin-x/index.ts(2,20): error TS2307: Cannot find module \'@x/sdk\'.'
-    const outcome = evaluate(`${ONE_A}\n${outside}\n${plugin}\n${MULTILINE_B}\n`, BASELINE)
-    const text = outcome.lines.join('\n')
-    expect(outcome.exitCode).toBe(0)
-    expect(text).toContain('Not counted (2')
-    expect(text).toContain('lib/thing.ts(1,1)')
-    expect(text).toContain('plugins/dist/qtap-plugin-x/index.ts(2,20)')
+  it.each(['web/e2e/l1/x.spec.ts', 'web/scripts/x.ts', 'lib/thing.ts'])('counts an error in %s, as in any file it reads', (file) => {
+    const error = `${file}(1,1): error TS2322: Type 'string' is not assignable to type 'number'.`
+    const outcome = evaluate(`${ONE_A}\n${error}\n${MULTILINE_B}\n`, BASELINE)
+    expect(outcome.exitCode).toBe(1)
+    expect(outcome.lines.join('\n')).toContain(`${file} TS2322: baseline 0, now 1`)
   })
 
   it('normalises absolute paths under the repository root', () => {
@@ -140,5 +143,35 @@ describe('typecheck-tests baseline', () => {
       expect(outcome.exitCode).toBe(0)
       expect(outcome.write).toBeNull()
     })
+  })
+})
+
+describe('checkProject', () => {
+  let dir: string
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'typecheck-tests-'))
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  function check(files: Record<string, string>, compilerOptions: Record<string, unknown> = {}): string {
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text)
+    const config = { compilerOptions: { noEmit: true, strict: true, types: [], lib: ['es2022'], ...compilerOptions }, include: ['*.ts'] }
+    writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify(config))
+    return call('checkProject', join(dir, 'tsconfig.json')) as string
+  }
+
+  it('says nothing of a clean project', () => {
+    expect(check({ 'a.ts': 'export const n: number = 1\n' })).toBe('')
+  })
+
+  it('reports a type error beside a syntax error in another file', () => {
+    const output = check({ 'broken.ts': 'export const = 1\n', 'typed.ts': "export const n: number = 'x'\n" })
+    expect(output).toMatch(/^broken\.ts\(1,14\): error TS1\d+: /m)
+    expect(output).toMatch(/^typed\.ts\(1,14\): error TS2322: /m)
+  })
+
+  it('reports a broken config', () => {
+    expect(check({ 'a.ts': 'export {}\n' }, { bogus: true })).toContain('error TS5023')
   })
 })

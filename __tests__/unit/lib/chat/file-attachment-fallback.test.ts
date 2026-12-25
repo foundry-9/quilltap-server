@@ -35,6 +35,7 @@ import { profileSupportsMimeType } from '@/lib/llm/connection-profile-utils'
 import { createLLMProvider } from '@/lib/llm'
 import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
+import { logger } from '@/lib/logger'
 
 const mockProfileSupportsMimeType = profileSupportsMimeType as jest.MockedFunction<typeof profileSupportsMimeType>
 const mockCreateLLMProvider = createLLMProvider as jest.MockedFunction<typeof createLLMProvider>
@@ -441,6 +442,47 @@ describe('lib/chat/file-attachment-fallback', () => {
 
     expect(result.type).toBe('unsupported')
     expect(result.error).toContain('appears to be an error')
+  })
+
+  it.each([
+    'The heading says Error 28.',
+    'Her face cannot be seen.',
+    'Below it is a red line of text: "Invalid password, unable to sign in".',
+  ])('keeps a description that quotes the picture, and asks nobody else: %s', async (detail) => {
+    jest.mocked(getInstanceSettings).mockResolvedValue({ imageDescriptionProfileId: baseProfile.id } as never)
+    mockRepos.connections.findById.mockResolvedValue(baseProfile)
+    mockRepos.connections.findApiKeyById.mockResolvedValue(null)
+    mockProfileSupportsMimeType.mockReturnValue(true)
+    const description = `A screenshot of a desktop window with a grey title bar and a dialog in the middle. ${detail}`
+    const sendMessage = jest.fn().mockResolvedValue({ content: description, finishReason: 'stop', usage: visionUsage(40) })
+    mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
+
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
+
+    expect(result.type).toBe('image_description')
+    expect(result.imageDescription).toBe(description)
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('logs the length of a rejected answer, never its text', async () => {
+    jest.mocked(getInstanceSettings).mockResolvedValue({ imageDescriptionProfileId: baseProfile.id } as never)
+    mockRepos.connections.findById.mockResolvedValue(baseProfile)
+    mockRepos.connections.findApiKeyById.mockResolvedValue(null)
+    mockProfileSupportsMimeType.mockReturnValue(true)
+    const answer = 'Error: not supported. A lighthouse with a green door.'
+    const sendMessage = jest.fn().mockResolvedValue({ content: answer, finishReason: 'stop', usage: visionUsage(12) })
+    mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
+    const spies = (['debug', 'info', 'warn', 'error'] as const).map((level) => jest.spyOn(logger, level))
+
+    await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
+
+    const calls = spies.flatMap((spy) => spy.mock.calls)
+    expect(JSON.stringify(calls)).not.toContain('lighthouse')
+    expect(logger.warn).toHaveBeenCalledWith(
+      '[Image Fallback] Suspicious response from image description LLM',
+      expect.objectContaining({ contentLength: answer.length }),
+    )
+    spies.forEach((spy) => spy.mockRestore())
   })
 
   // ---- Bug 116: the describer's answer is verified before it is believed ----

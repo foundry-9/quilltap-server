@@ -16,6 +16,8 @@
  */
 
 import { installChildLoggerTransport, logger } from '@/lib/logger';
+// The turn manager's warnings go to the server's log, whatever is loaded first.
+import '@/lib/chat/turn-manager/server-logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getHandler } from '../handlers';
 import { runWithJobScope, flushPendingWrites, takeJobResult, getChildRepositoriesProxy } from './child-repositories-proxy';
@@ -23,6 +25,7 @@ import {
   ParentToChildMessage,
   ChildShutdownAckMessage,
   isParentToChildMessage,
+  describeIpcMessage,
 } from '../ipc-types';
 import { handleHostRpcResponse } from './host-rpc-client';
 import { buildJobResultMessage } from './job-result-message';
@@ -33,6 +36,10 @@ import { runAttributedToJob } from '../activity-registry';
 import { activityKindForJobType } from '../activity-kinds';
 import type { BackgroundJob } from '@/lib/schemas/types';
 import { hasParentChannel, isJobChild } from '@/lib/process/runtime';
+import { raiseConnectAttemptTimeout } from '@/lib/net/connect-attempt-timeout';
+import { registerInstanceDiskRoots } from '@/lib/paths/disk-roots';
+import { hasPendingWindowSkips } from '@/lib/llm/window-skips';
+import { provideChildRepositories } from '@/lib/repositories/factory';
 
 // Bootstrap: replace the singleton logger's transports so every record
 // produced inside this process — including from `logger.child(...)` loggers
@@ -56,8 +63,18 @@ if (!hasParentChannel()) {
   process.exit(1);
 }
 
-// Warm the proxy so the first job dispatch doesn't pay the construction
-// cost on a hot path.
+// Jobs call providers from here, and the setting is per process.
+raiseConnectAttemptTimeout();
+
+// A job's failure text is stored and shown; this process has its own copy of the rule's folders.
+registerInstanceDiskRoots();
+
+// The child's repository container is the proxy (writes buffered for the
+// parent, reads through the read-only connection). Registered here, not
+// required by the locator, so the proxy stays out of the server's module
+// graph. Then warm it so the first job dispatch doesn't pay the
+// construction cost on a hot path.
+provideChildRepositories(getChildRepositoriesProxy);
 getChildRepositoriesProxy();
 
 // Initialize the plugin/provider registry in the child. Handlers like
@@ -119,7 +136,7 @@ const state: ChildState = {
 
 process.on('message', (raw: unknown) => {
   if (!isParentToChildMessage(raw)) {
-    log.warn('Ignoring malformed parent message', { raw });
+    log.warn('Ignoring malformed parent message', describeIpcMessage(raw));
     return;
   }
   const msg = raw as ParentToChildMessage;
@@ -168,11 +185,14 @@ process.on('disconnect', () => {
 // included. Dying on it would drop the jobs in flight before the parent could
 // ask for them: the parent's shutdown drain sends `shutdown`, waits for the
 // results and applies their writes before it closes the databases. So the
-// child leaves SIGINT to the parent. It still stops on SIGTERM (the parent's
+// child leaves SIGINT to the parent, and SIGHUP, which closing the terminal
+// window sends to the same group. It still stops on SIGTERM (the parent's
 // kill once the drain runs out of time) and when the IPC channel closes.
-process.on('SIGINT', () => {
-  log.debug('Ignoring SIGINT: the parent process orchestrates shutdown', { inFlight: state.inFlight });
-});
+for (const signal of ['SIGINT', 'SIGHUP'] as const) {
+  process.on(signal, () => {
+    log.debug(`Ignoring ${signal}: the parent process orchestrates shutdown`, { inFlight: state.inFlight });
+  });
+}
 
 // ============================================================================
 // Job execution
@@ -199,6 +219,13 @@ async function runJob(job: BackgroundJob): Promise<void> {
       // (a Concierge classification during scene tracking, say) still counts
       // and mirrors up to the parent.
       await runAttributedToJob(activityKindForJobType(job.type), () => handler(job));
+      // Cheap-LLM tasks this process could not send for size are told to
+      // their chats once (#772); the notice's write rides this job's flush.
+      // Loaded only when there is something to say.
+      if (hasPendingWindowSkips()) {
+        const { postWindowSkipNotices } = await import('@/lib/services/prospero-notifications/writer');
+        await postWindowSkipNotices();
+      }
       const writes = flushPendingWrites();
       sendJobResult(job, true, writes, undefined, undefined, takeJobResult());
     }, job.type);

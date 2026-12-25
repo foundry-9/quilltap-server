@@ -2,11 +2,10 @@
  * Character-insertion engine types — Tier B (pure logic).
  *
  * ⚠ PORTABILITY: this file, and every other file in `lib/char-insert/`, imports
- * NOTHING — no React, no Lexical, no Next, no TanStack, not even a repo helper.
- * quilltap-v5 copies this directory near-verbatim into its Angular/ProseMirror
- * editor, and an ESLint `no-restricted-imports` override on `lib/char-insert/**`
- * enforces it. See `docs/developer/features/complete/composer-emoji.md`
- * → Portability contract, and `complete/composer-unicode.md` → the refactor.
+ * NOTHING — no UI framework, no Lexical, no TanStack, not even a repo helper. An
+ * ESLint `no-restricted-imports` override on `lib/char-insert/**` enforces it.
+ * See `docs/developer/features/complete/composer-emoji.md` → Portability
+ * contract, and `complete/composer-unicode.md` → the refactor.
  *
  * ONE engine, TWO dataset profiles: emoji (`:` trigger) and Unicode (`\`
  * trigger). Nothing here knows which one it is serving — the differences live

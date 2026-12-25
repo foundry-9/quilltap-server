@@ -35,6 +35,7 @@ import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { resolveChatSetting } from '@/lib/settings/chat-ladder'
 import type { ToolMessage } from './types'
 import { getErrorMessage } from '@/lib/error-utils'
+import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 
 const logger = createServiceLogger('AnswerConfirmation')
 
@@ -206,7 +207,7 @@ export function buildRecentConversationContext(
   messages: MessageEvent[],
   names: SpeakerNames,
 ): string | null {
-  const dialogue = messages.filter(
+  const dialogue = withoutSupersededSwipes(messages).filter(
     (m) =>
       m.type === 'message' &&
       !m.systemSender &&

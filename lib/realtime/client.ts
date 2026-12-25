@@ -1,5 +1,3 @@
-'use client'
-
 /**
  * Realtime client hub
  *
@@ -7,7 +5,7 @@
  * `/api/v1/system/realtime/stream`. What arrives are invalidation hints, never
  * data — see `lib/schemas/realtime.types.ts`.
  *
- * Everything here is module-level rather than React state on purpose: the
+ * Everything here is module-level rather than a component's on purpose: the
  * socket must outlive any single component, survive route changes, and be the
  * only one in the tab regardless of how many hooks read it.
  *
@@ -208,7 +206,7 @@ export function getRealtimeStatus(): RealtimeStatus {
   return status
 }
 
-/** Subscribe to connection-status changes (for `useSyncExternalStore`). */
+/** Subscribe to connection-status changes. */
 export function subscribeRealtimeStatus(listener: () => void): () => void {
   statusListeners.add(listener)
   return () => {

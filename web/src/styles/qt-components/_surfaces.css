@@ -1,0 +1,1962 @@
+/**
+ * Quilltap Component System - Surface Components
+ *
+ * Cards, panels, dialogs, popovers - container surfaces
+ *
+ * Note: We define shared base styles using comma-separated selectors
+ * rather than @apply to reference other qt-* classes.
+ */
+
+@layer components {
+  /* ==========================================================================
+     CARDS - Shared base styles
+     ========================================================================== */
+
+  /**
+   * All card variants share these base styles
+   */
+  .qt-card,
+  .qt-card-interactive {
+    @apply transition-all duration-200;
+    padding: var(--qt-card-padding);
+    border-radius: var(--qt-card-radius);
+    background: var(--qt-card-bg);
+    color: var(--qt-card-fg);
+    border: 1px solid color-mix(in srgb, var(--qt-card-border) calc(var(--qt-card-border-opacity) * 100%), transparent);
+    box-shadow: var(--qt-card-shadow);
+    transition: var(--qt-card-transition);
+  }
+
+  /* ==========================================================================
+     CARD VARIANTS
+     ========================================================================== */
+
+  /**
+   * Interactive card - has hover state
+   */
+  .qt-card-interactive {
+    @apply cursor-pointer;
+  }
+
+  .qt-card-interactive:hover {
+    @apply -translate-y-0.5;
+    border-color: color-mix(in srgb, var(--color-primary) 40%, transparent);
+    box-shadow: var(--qt-card-shadow-hover);
+  }
+
+  /**
+   * Item row — one entry in an item browser (Disguises, Atlas, Inventory): a
+   * compact card laid out as a row. Worn with qt-card, after which it comes.
+   */
+  .qt-item-row {
+    @apply flex items-center gap-2 py-2 px-3;
+  }
+
+  .qt-item-row-archived {
+    @apply opacity-60;
+  }
+
+  /**
+   * A card whose dropdown is open rises above its siblings. Without this the
+   * hover lift turns the card into a stacking context, its menu is trapped
+   * inside it, and later cards' buttons paint over the menu and take its clicks.
+   * The lift goes at once, not over the card's transition: while a `translate`
+   * eases away the card still holds a menu fixed to the window, which is drawn
+   * a card's distance from its button and scrolls the page when focused.
+   */
+  .qt-card:has([aria-haspopup][aria-expanded="true"]),
+  .qt-card-interactive:has([aria-haspopup][aria-expanded="true"]) {
+    position: relative;
+    z-index: 20;
+    translate: none;
+    transition: none;
+  }
+
+  /**
+   * Entity card - for character and chat list items
+   * Extends qt-card-interactive with flex column layout
+   */
+  .qt-entity-card {
+    @apply flex h-full flex-col gap-4;
+    @apply cursor-pointer;
+    padding: var(--qt-card-padding);
+    border-radius: var(--qt-entity-card-radius, var(--qt-card-radius));
+    background: var(--qt-entity-card-bg, var(--qt-card-bg));
+    color: var(--qt-card-fg);
+    border: 1px solid color-mix(in srgb, var(--qt-card-border) calc(var(--qt-card-border-opacity) * 100%), transparent);
+    box-shadow: var(--qt-card-shadow);
+    transition: var(--qt-card-transition);
+  }
+
+  .qt-entity-card:hover {
+    @apply -translate-y-0.5;
+    border-color: color-mix(in srgb, var(--color-primary) 60%, transparent);
+    box-shadow: var(--qt-card-shadow-hover);
+  }
+
+  /**
+   * Character portrait on the home page's wall: a picture and a name, the
+   * whole of it a button. Not a bordered card - twenty of them sit together.
+   */
+  .qt-character-card {
+    @apply relative rounded-lg;
+    min-width: 0;
+  }
+
+  .qt-character-card-button,
+  .qt-character-card[data-kind="all"] {
+    @apply flex flex-col items-center gap-1.5 w-full rounded-lg;
+    padding: var(--qt-character-card-padding, 0.5rem) 0.25rem;
+    color: var(--color-foreground);
+    transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .qt-character-card-button:hover,
+  .qt-character-card[data-kind="all"]:hover {
+    background: color-mix(in srgb, var(--color-muted) 60%, transparent);
+  }
+
+  .qt-character-card-portrait {
+    @apply relative inline-flex;
+  }
+
+  /* The star a favourite wears on the corner of the portrait */
+  .qt-character-card-favorite {
+    @apply absolute inline-flex items-center justify-center rounded-full;
+    top: -0.25rem;
+    right: -0.25rem;
+    width: 1.25rem;
+    height: 1.25rem;
+    background: var(--qt-card-bg, var(--color-card));
+    color: var(--color-warning);
+    border: 1px solid var(--color-border);
+  }
+
+  .qt-character-card-name {
+    @apply block w-full truncate text-center text-sm font-medium;
+  }
+
+  /* The last place on the wall: everyone who did not fit. It stands as tall
+     as its neighbours whatever shape the portraits are, name on their line. */
+  .qt-character-card[data-kind="all"] {
+    height: 100%;
+    justify-content: space-between;
+  }
+
+  .qt-character-card-more {
+    @apply inline-flex items-center justify-center rounded-full;
+    width: 5rem;
+    height: 5rem;
+    margin-block: auto;
+    color: var(--color-muted-foreground);
+    border: 1px dashed var(--color-border);
+  }
+
+  /**
+   * The card that opens on a portrait at rest or in focus: title, model,
+   * groups, progressions under way, the way back into the latest
+   * conversation, the character's page. It touches the portrait (no gap) so
+   * the pointer can cross into it, and opens away from the wall - above every
+   * row but the last - so it never covers a portrait, unless that side has no
+   * room on the screen. `--qt-character-card-nudge` (and, when neither side
+   * has room, `--qt-character-card-nudge-y`) is set inline when the card
+   * measures itself past an edge it can be seen within.
+   */
+  .qt-character-card-popover {
+    @apply absolute flex flex-col items-start gap-1.5 p-3 rounded-lg text-left;
+    z-index: 20;
+    width: 20rem;
+    max-width: calc(100vw - 1rem);
+    background: var(--color-popover);
+    color: var(--color-popover-foreground);
+    border: 1px solid var(--color-border);
+    box-shadow: var(--qt-dialog-shadow, 0 10px 25px hsl(225 18% 10% / 0.15), 0 4px 10px hsl(225 18% 10% / 0.08));
+  }
+
+  .qt-character-card-popover[data-placement="below"] {
+    top: calc(100% + var(--qt-character-card-nudge-y, 0px));
+  }
+
+  .qt-character-card-popover[data-placement="above"] {
+    bottom: calc(100% - var(--qt-character-card-nudge-y, 0px));
+  }
+
+  .qt-character-card-popover[data-align="start"] {
+    left: var(--qt-character-card-nudge, 0px);
+  }
+
+  .qt-character-card-popover[data-align="end"] {
+    right: calc(-1 * var(--qt-character-card-nudge, 0px));
+  }
+
+  /** The group badges on the card: a wrapping row. */
+  .qt-character-card-groups {
+    @apply flex flex-wrap items-center gap-1 w-full pt-0.5;
+  }
+
+  /** The progressions under way on the card, with their "Under way" label. */
+  .qt-character-card-progressions {
+    @apply flex flex-col gap-1.5 w-full pt-1;
+  }
+
+  .qt-character-card-progressions > ul {
+    @apply flex flex-col gap-2 w-full;
+  }
+
+  .qt-character-card-progressions-label {
+    @apply text-xs font-semibold uppercase tracking-wide;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-character-card-progressions-more {
+    @apply text-xs;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-character-card-progressions-more:hover {
+    @apply underline;
+  }
+
+  /** One progression under way: its name, a slim meter, the time left. */
+  .qt-character-card-progression {
+    @apply w-full;
+  }
+
+  .qt-character-card-progression > .qt-tooltip-anchor {
+    @apply flex w-full;
+  }
+
+  .qt-character-card-progression-body {
+    @apply flex flex-col gap-1 w-full min-w-0;
+  }
+
+  .qt-character-card-progression-name {
+    @apply flex items-start gap-1 text-sm;
+    overflow-wrap: anywhere;
+  }
+
+  .qt-character-card-progression-lock {
+    margin-top: 0.2rem;
+    color: var(--color-muted-foreground);
+  }
+
+  /*
+   * The muted track can be the popover's own colour, so on the card the track
+   * is outlined in the border colour the popover already wears; its fill
+   * stays the theme's `--qt-progress-track`.
+   */
+  .qt-character-card-progression .qt-progress {
+    @apply block w-full;
+    box-shadow: inset 0 0 0 1px var(--color-border);
+  }
+
+  .qt-character-card-progression .qt-progress-fill {
+    @apply block;
+  }
+
+  /**
+   * A provider and model name with room to read it: a full-width row whose
+   * name wraps (breaking a slash-joined id with no spaces too), cut at two
+   * lines; the tooltip carries the rest.
+   */
+  .qt-model-badge-wrap {
+    @apply flex items-start gap-1 w-full min-w-0;
+  }
+
+  .qt-model-badge-wrap > .qt-icon,
+  .qt-model-badge-wrap > svg,
+  .qt-model-badge-wrap > img {
+    margin-top: 0.1rem;
+  }
+
+  .qt-model-badge-wrap-name {
+    @apply min-w-0;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+
+  /** The tooltip anchor around a wrapping model badge keeps its full width. */
+  .qt-model-badge-wrap-anchor {
+    @apply flex w-full min-w-0;
+  }
+
+  /**
+   * A character's membership in a group: a pill with the group's emoji on a
+   * swatch of its colour (`--qt-group-color`, set inline), then its name.
+   * Drawn on the Aurora character header and the home page's portrait card.
+   */
+  .qt-group-badge {
+    @apply inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium;
+    max-width: 100%;
+    min-width: 0;
+    color: var(--color-foreground);
+    background: var(--color-muted);
+    border: 1px solid var(--color-border);
+    transition: border-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  a.qt-group-badge:hover,
+  a.qt-group-badge:focus-visible {
+    border-color: color-mix(in srgb, var(--color-primary) 50%, transparent);
+  }
+
+  /* The glyph (sized by this font-size, `<Glyph size="inherit">`) fills most
+     of the swatch, leaving only a thin ring of the group's colour, so an SVG's
+     detail stays legible. */
+  .qt-group-badge-swatch {
+    @apply flex shrink-0 items-center justify-center rounded-full;
+    width: 1.25rem;
+    height: 1.25rem;
+    font-size: 1rem;
+    line-height: 1;
+    background: var(--qt-group-color, var(--color-muted));
+  }
+
+  .qt-group-badge-name {
+    @apply truncate min-w-0;
+  }
+
+  .qt-character-card-links {
+    @apply flex flex-col gap-0.5 w-full mt-1 pt-2;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .qt-character-card-link {
+    @apply flex items-start gap-2 px-2 py-1.5 rounded-md text-sm;
+    transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .qt-character-card-link > .qt-icon {
+    margin-top: 0.2rem;
+  }
+
+  .qt-character-card-link:hover {
+    background: var(--color-muted);
+  }
+
+  /**
+   * Entity card actions container
+   */
+  .qt-entity-card-actions {
+    @apply flex flex-wrap gap-2 mt-auto;
+  }
+
+  /**
+   * Card sections
+   */
+  .qt-card-header {
+    @apply flex items-center justify-between mb-4;
+  }
+
+  .qt-card-body {
+    @apply flex-1;
+  }
+
+  .qt-card-footer {
+    @apply flex flex-wrap gap-2 mt-4 pt-4;
+    border-top: 1px solid var(--qt-card-border);
+  }
+
+  /**
+   * Card title - uses theme heading font for proper typography
+   */
+  .qt-card-title {
+    @apply text-lg font-semibold text-foreground;
+    font-family: var(--qt-heading-font);
+  }
+
+  /**
+   * Card description
+   */
+  .qt-card-description {
+    @apply text-sm text-muted-foreground;
+  }
+
+  /* ==========================================================================
+     FOUNDRY CARDS - Image-backed subsystem cards
+     ========================================================================== */
+
+  /**
+   * Foundry card - horizontal card with background image on the left
+   * that fades into the card background color on the right.
+   * Overrides default card padding since layout is handled internally.
+   */
+  .qt-foundry-card {
+    padding: 0 !important;
+    overflow: hidden;
+    min-height: 10rem;
+  }
+
+  /**
+   * Foundry card image container - absolutely positioned with CSS mask
+   * to create a smooth left-to-right fade into the card background.
+   */
+  .qt-foundry-card-image {
+    -webkit-mask-image: linear-gradient(to right,
+      black 0%,
+      black 20%,
+      rgba(0,0,0,0.5) 42%,
+      rgba(0,0,0,0.08) 58%,
+      transparent 68%
+    );
+    mask-image: linear-gradient(to right,
+      black 0%,
+      black 20%,
+      rgba(0,0,0,0.5) 42%,
+      rgba(0,0,0,0.08) 58%,
+      transparent 68%
+    );
+  }
+
+  /**
+   * Foundry card content - right-side text area with internal padding.
+   */
+  .qt-foundry-card-content {
+    padding: var(--qt-card-padding);
+  }
+
+  /* ==========================================================================
+     PANELS - Shared base styles
+     ========================================================================== */
+
+  /**
+   * All panel variants share these base styles
+   */
+  .qt-panel,
+  .qt-panel-elevated {
+    @apply p-4;
+    border-radius: var(--qt-panel-radius);
+    background: var(--qt-panel-bg);
+    border: 1px solid var(--qt-panel-border);
+  }
+
+  /* ==========================================================================
+     PANEL VARIANTS
+     ========================================================================== */
+
+  /**
+   * Panel with shadow
+   */
+  .qt-panel-elevated {
+    box-shadow: var(--qt-panel-shadow);
+  }
+
+  /* ==========================================================================
+     DIALOGS
+     ========================================================================== */
+
+  /**
+   * Dialog overlay/backdrop
+   * z-[60] ensures modals appear above the left sidebar (z-50)
+   */
+  .qt-dialog-overlay {
+    @apply fixed inset-0 z-[60];
+    @apply flex items-center justify-center;
+    background: var(--qt-dialog-backdrop);
+  }
+
+  /**
+   * In the workspace a dialog covers the pane it was opened from (#645): its
+   * overlay is portalled into the pane's dialog host (`.qt-pane-dialog-host`,
+   * _workspace.css) and fills that box instead of the window. The host lets
+   * presses through to the pane's view; the overlay and the slide-over panel
+   * take them back.
+   */
+  .qt-pane-dialog-host .qt-dialog-overlay,
+  .qt-pane-dialog-host .qt-slide-over-overlay,
+  .qt-pane-dialog-host .qt-slide-over-panel {
+    position: absolute;
+  }
+
+  .qt-pane-dialog-host .qt-dialog-overlay,
+  .qt-pane-dialog-host .qt-slide-over-panel {
+    pointer-events: auto;
+  }
+
+  /**
+   * A dialog's height cap, read from its container: the pane's host in the
+   * workspace (a size container), the viewport on the body (where container
+   * units fall back to the small viewport).
+   */
+  .qt-dialog-max-height {
+    max-height: 90cqh;
+  }
+
+  /**
+   * Dialog container
+   * When used with overlay, positions via flex centering
+   * Can also be used standalone with fixed positioning
+   */
+  .qt-dialog {
+    @apply relative;
+    @apply w-full max-w-lg;
+    border-radius: var(--qt-dialog-radius);
+    background: var(--qt-dialog-bg);
+    border: var(--qt-dialog-border-width) solid var(--qt-dialog-border);
+    box-shadow: var(--qt-dialog-shadow);
+  }
+
+  /**
+   * Dialog header
+   */
+  .qt-dialog-header {
+    @apply px-6 py-4;
+    border-bottom: 1px solid var(--qt-dialog-border);
+  }
+
+  /**
+   * Dialog title
+   */
+  .qt-dialog-title {
+    @apply text-lg font-semibold text-foreground;
+  }
+
+  /**
+   * Dialog description
+   */
+  .qt-dialog-description {
+    @apply text-sm text-muted-foreground mt-1;
+  }
+
+  /**
+   * Dialog body — default look. `.qt-dialog-body` itself is a theme hook with
+   * no styling: BaseModal always applies it, and applies this modifier only
+   * when the caller passes no body classes of its own.
+   */
+  .qt-dialog-body-default {
+    @apply px-6 py-4;
+  }
+
+  /**
+   * Dialog footer - action buttons — default look. `.qt-dialog-footer` is the
+   * unstyled theme hook, as above.
+   */
+  .qt-dialog-footer-default {
+    @apply flex justify-end gap-2;
+    @apply px-6 py-4;
+    @apply bg-muted;
+    border-top: 1px solid var(--qt-dialog-border);
+    border-radius: 0 0 var(--qt-dialog-radius) var(--qt-dialog-radius);
+  }
+
+  /**
+   * Wide dialog variant - matches page container width
+   * Respects full-width mode via --qt-page-max-width CSS variable. The width
+   * reads the container: the pane's host in the workspace, else the viewport.
+   */
+  .qt-dialog-wide {
+    max-width: min(var(--qt-page-max-width), calc(100cqw - 2rem));
+  }
+
+  /* ==========================================================================
+     FLOATING DIALOG - Movable, resizable floating panel
+     z-[58] places it between panels (z-55) and modals (z-60)
+     ========================================================================== */
+
+  /**
+   * Floating dialog container — portal-rendered, draggable, resizable
+   */
+  .qt-floating-dialog {
+    @apply fixed z-[58];
+    border-radius: var(--qt-dialog-radius);
+    background: var(--qt-dialog-bg);
+    border: 1px solid var(--qt-dialog-border);
+    box-shadow: var(--qt-dialog-shadow);
+    resize: both;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /**
+   * Topmost floating dialog — lifted above every portal modal (the always-on
+   * Brahma Console), so it can be consulted while a form dialog is open.
+   */
+  .qt-floating-dialog-topmost {
+    z-index: var(--qt-floating-layer-z);
+  }
+
+  /**
+   * Floating dialog title bar — drag handle
+   */
+  .qt-floating-dialog-header {
+    @apply px-4 py-2 flex items-center justify-between;
+    @apply cursor-grab active:cursor-grabbing select-none;
+    border-bottom: 1px solid var(--qt-dialog-border);
+    background: var(--qt-dialog-bg);
+    flex-shrink: 0;
+  }
+
+  .qt-floating-dialog-title {
+    @apply text-sm font-semibold text-foreground truncate;
+  }
+
+  .qt-floating-dialog-actions {
+    @apply flex items-center gap-1;
+    flex-shrink: 0;
+  }
+
+  .qt-floating-dialog-close {
+    @apply p-1 rounded hover:bg-accent text-muted-foreground hover:text-accent-foreground transition-colors;
+  }
+
+  /**
+   * Floating dialog body — scrollable content area
+   */
+  .qt-floating-dialog-body {
+    @apply flex-1 flex flex-col relative;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* ==========================================================================
+     BRAHMA CONSOLE LAUNCHER - The always-on button beside the left rail
+     Sits in the topmost floating layer so it stays reachable over any modal.
+     ========================================================================== */
+
+  .qt-brahma-launcher {
+    position: fixed;
+    left: calc(var(--qt-left-sidebar-collapsed-width) + var(--qt-brahma-launcher-offset));
+    bottom: var(--qt-brahma-launcher-offset);
+    z-index: var(--qt-floating-layer-z);
+    width: var(--qt-brahma-launcher-size);
+    height: var(--qt-brahma-launcher-size);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    background: var(--qt-brahma-launcher-bg);
+    color: var(--qt-brahma-launcher-fg);
+    border: 2px solid var(--qt-brahma-launcher-ring);
+    box-shadow: var(--qt-brahma-launcher-shadow);
+    transition: background-color 150ms ease, color 150ms ease, transform 150ms ease;
+  }
+
+  .qt-brahma-launcher:hover {
+    background: var(--qt-brahma-launcher-hover-bg);
+    transform: scale(1.06);
+  }
+
+  .qt-brahma-launcher:focus-visible {
+    outline: 2px solid var(--qt-brahma-launcher-ring);
+    outline-offset: 3px;
+  }
+
+  /* Open: inverted, so the button reads as "pressed" while the console shows */
+  .qt-brahma-launcher-active,
+  .qt-brahma-launcher-active:hover {
+    background: var(--qt-brahma-launcher-active-bg);
+    color: var(--qt-brahma-launcher-active-fg);
+  }
+
+  .qt-brahma-launcher-icon {
+    width: 60%;
+    height: 60%;
+  }
+
+  /* ==========================================================================
+     HELP CHAT - Message bubbles, composer, and UI elements
+     Used by the contextual help chat system
+     ========================================================================== */
+
+  /**
+   * Help chat message bubble — user messages
+   */
+  .qt-help-msg-user {
+    @apply rounded-2xl px-3 pt-2 pb-1.5 text-sm bg-primary text-primary-foreground;
+    max-width: 80%;
+  }
+
+  .qt-help-msg-user :last-child,
+  .qt-help-msg-assistant :last-child {
+    margin-bottom: 0 !important;
+    padding-bottom: 0 !important;
+  }
+
+  /**
+   * User bubbles render markdown through MessageContent, whose `.qt-prose-auto`
+   * pins `--tw-prose-body` to the global foreground in dark themes. Left alone,
+   * that prose colour overrides the bubble's `text-primary-foreground`, leaving
+   * light prose on the primary fill — unreadable in dark themes such as
+   * Madman's Box. Pin the prose body (and plain text) back to the primary
+   * foreground, mirroring the Salon's user-bubble treatment.
+   */
+  .qt-help-msg-user .qt-chat-message-content {
+    --tw-prose-body: var(--color-primary-foreground);
+    --tw-prose-invert-body: var(--color-primary-foreground);
+    color: var(--color-primary-foreground);
+  }
+
+  /**
+   * Help chat message bubble — assistant messages
+   */
+  .qt-help-msg-assistant {
+    @apply rounded-2xl px-3 py-2 text-sm bg-muted text-foreground;
+    max-width: 80%;
+  }
+
+  /**
+   * Help chat bubble tail — triangular pointer toward sender
+   */
+  .qt-help-tail {
+    flex-shrink: 0;
+    width: 8px;
+    height: 12px;
+    align-self: flex-start;
+    margin-top: 12px;
+  }
+
+  .qt-help-tail-user {
+    color: var(--theme-primary);
+  }
+
+  .qt-help-tail-assistant {
+    color: var(--theme-muted);
+  }
+
+  /**
+   * Help chat message character name label
+   */
+  .qt-help-msg-character-name {
+    @apply text-xs font-medium text-muted-foreground mb-1;
+  }
+
+  /**
+   * Help chat avatar — small circular avatar in message list
+   */
+  .qt-help-avatar {
+    @apply flex-shrink-0 w-8 h-8 rounded-full bg-muted flex items-center justify-center overflow-hidden;
+    margin-top: 2px;
+    margin-right: 4px;
+  }
+
+  /**
+   * Help chat composer — input area at bottom
+   */
+  .qt-help-composer {
+    @apply flex items-end gap-2 p-3;
+    border-top: 1px solid var(--qt-dialog-border);
+    background: var(--qt-dialog-bg);
+  }
+
+  .qt-help-composer-input {
+    @apply flex-1 resize-none rounded-lg px-3 py-2 text-sm;
+    @apply ring-offset-background placeholder:text-muted-foreground;
+    @apply focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring;
+    @apply disabled:cursor-not-allowed disabled:opacity-50;
+    border: 1px solid var(--qt-input-border, var(--color-input));
+    background: var(--qt-input-bg, var(--color-background));
+  }
+
+  .qt-help-composer-send {
+    @apply inline-flex items-center justify-center rounded-md px-3 py-2 h-[38px] text-sm font-medium;
+    @apply disabled:opacity-50 disabled:pointer-events-none bg-primary text-primary-foreground;
+  }
+
+  .qt-help-composer-send:hover:not(:disabled) {
+    opacity: 0.9;
+  }
+
+  /**
+   * Help chat character selection pill
+   */
+  .qt-help-char-pill {
+    @apply flex items-center gap-1.5 px-2 py-1 rounded-full text-xs transition-colors text-muted-foreground;
+    border: 1px solid var(--qt-dialog-border);
+  }
+
+  .qt-help-char-pill:hover {
+    border-color: var(--theme-primary);
+    opacity: 0.7;
+  }
+
+  .qt-help-char-pill[data-selected="true"] {
+    border-color: var(--theme-primary);
+    background: color-mix(in srgb, var(--theme-primary) 10%, transparent);
+    color: var(--theme-primary);
+  }
+
+  /**
+   * Help chat past chat list item
+   */
+  .qt-help-past-chat {
+    @apply flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer;
+  }
+
+  .qt-help-past-chat:hover {
+    background: var(--color-accent);
+  }
+
+  /**
+   * Help chat section label
+   */
+  .qt-help-section-label {
+    @apply text-xs font-medium text-muted-foreground mb-2;
+  }
+
+  /* ======================================================================
+   * Brahma Console — Writing Assistant and attachments
+   * Theme hooks: --qt-console-output-bg, --qt-console-output-border,
+   * --qt-console-chip-bg, --qt-console-chip-border (each with a fallback).
+   * ==================================================================== */
+
+  /* The Writing Assistant switch (launcher) and badge (conversation). */
+  .qt-console-writing-switch,
+  .qt-console-writing-badge {
+    @apply inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-console-writing-switch {
+    @apply cursor-pointer transition-colors;
+    background: transparent;
+    border: 1px solid var(--color-border);
+  }
+
+  .qt-console-writing-switch:hover {
+    background: var(--color-accent);
+    color: var(--color-accent-foreground);
+  }
+
+  .qt-console-writing-switch:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 1px;
+  }
+
+  .qt-console-writing-switch-on {
+    color: var(--color-primary);
+    border-color: var(--color-primary);
+    background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  }
+
+  .qt-console-writing-switch-track {
+    @apply relative inline-block rounded-full;
+    width: 1.75rem;
+    height: 1rem;
+    background: var(--color-muted);
+    border: 1px solid var(--color-border);
+  }
+
+  .qt-console-writing-switch-track > span {
+    @apply absolute rounded-full transition-transform;
+    top: 1px;
+    left: 1px;
+    width: 0.75rem;
+    height: 0.75rem;
+    background: var(--color-muted-foreground);
+  }
+
+  .qt-console-writing-switch-on .qt-console-writing-switch-track {
+    background: var(--color-primary);
+    border-color: var(--color-primary);
+  }
+
+  .qt-console-writing-switch-on .qt-console-writing-switch-track > span {
+    transform: translateX(0.75rem);
+    background: var(--color-primary-foreground);
+  }
+
+  .qt-console-writing-badge {
+    color: var(--color-primary);
+    border: 1px solid color-mix(in srgb, var(--color-primary) 40%, transparent);
+    background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+  }
+
+  /* A narrow header keeps the icon and drops the words (still read aloud). */
+  @media (max-width: 640px) {
+    .qt-console-writing-switch-label {
+      @apply sr-only;
+    }
+  }
+
+  /* The context bar beneath the header. */
+  .qt-console-context-bar {
+    @apply flex flex-col gap-2 px-3 py-2;
+    border-bottom: 1px solid var(--qt-dialog-border);
+    background: var(--qt-dialog-bg);
+  }
+
+  .qt-console-context-chip {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs;
+    max-width: 18rem;
+    background: var(--qt-console-chip-bg, var(--color-muted));
+    color: var(--color-foreground);
+    border: 1px solid var(--qt-console-chip-border, var(--color-border));
+  }
+
+  .qt-console-context-chip-missing {
+    color: var(--color-muted-foreground);
+    border-style: dashed;
+  }
+
+  .qt-console-context-chip-derived {
+    @apply py-0;
+    font-size: 0.6875rem;
+    background: transparent;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-console-context-chip-remove {
+    @apply inline-flex items-center justify-center rounded-full p-0.5 cursor-pointer;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-console-context-chip-remove:hover:not(:disabled) {
+    color: var(--color-destructive);
+  }
+
+  .qt-console-context-chip-remove:focus-visible {
+    outline: 2px solid var(--color-ring);
+  }
+
+  .qt-console-context-chip-remove:disabled {
+    @apply opacity-50 cursor-not-allowed;
+  }
+
+  /* An output card: the finished piece in its own frame. */
+  .qt-console-output {
+    @apply flex flex-col gap-2 rounded-lg p-3;
+    background: var(--qt-console-output-bg, var(--color-card));
+    color: var(--color-card-foreground);
+    border: 1px solid var(--qt-console-output-border, color-mix(in srgb, var(--color-primary) 35%, var(--color-border)));
+  }
+
+  .qt-console-output-draft {
+    border-style: dashed;
+  }
+
+  .qt-console-output-toolbar {
+    @apply flex items-center gap-1 pb-2;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .qt-console-output-view {
+    @apply inline-flex rounded overflow-hidden text-xs;
+    border: 1px solid var(--color-border);
+  }
+
+  .qt-console-output-view > button {
+    @apply px-2 py-0.5 cursor-pointer;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-console-output-view > button:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: -2px;
+  }
+
+  .qt-console-output-view > button.qt-console-output-view-on {
+    background: var(--color-primary);
+    color: var(--color-primary-foreground);
+  }
+
+  .qt-console-output-body {
+    @apply min-w-0 text-sm;
+  }
+
+  .qt-console-output-source {
+    @apply m-0 text-xs whitespace-pre-wrap break-words font-mono;
+  }
+
+  .qt-console-output-saved {
+    @apply pt-1;
+  }
+
+  /* Working notes: prose a model wrote beside its tool calls. */
+  .qt-console-notes {
+    @apply text-xs pl-3;
+    color: var(--color-muted-foreground);
+    border-left: 2px solid var(--color-border);
+  }
+
+  /* A final message that is not an output (budget salvage, error). */
+  .qt-console-notice {
+    @apply text-sm rounded px-3 py-2;
+    color: var(--color-foreground);
+    background: color-mix(in srgb, var(--color-warning) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-warning) 40%, transparent);
+  }
+
+  /* Attachments: the composer row and a sent message's row. */
+  .qt-console-composer {
+    @apply flex flex-col;
+  }
+
+  .qt-console-composer-dragover {
+    outline: 2px dashed var(--color-primary);
+    outline-offset: -4px;
+  }
+
+  .qt-console-composer-attach {
+    @apply inline-flex items-center justify-center rounded-md px-2 py-2 h-[38px] cursor-pointer;
+    color: var(--color-muted-foreground);
+    border: 1px solid var(--color-border);
+    background: transparent;
+  }
+
+  .qt-console-composer-attach:hover:not(:disabled) {
+    background: var(--color-accent);
+    color: var(--color-accent-foreground);
+  }
+
+  .qt-console-composer-attach:focus-visible {
+    outline: 2px solid var(--color-ring);
+  }
+
+  .qt-console-composer-attach:disabled {
+    @apply opacity-50 cursor-not-allowed;
+  }
+
+  .qt-console-attachment-row {
+    @apply flex flex-wrap gap-1.5 px-3 pt-2;
+    border-top: 1px solid var(--qt-dialog-border);
+    background: var(--qt-dialog-bg);
+  }
+
+  /* One muted line under the composer's chips: where a picture will go (#657). */
+  .qt-console-attachment-note {
+    @apply px-3 pt-1 text-sm;
+    margin: 0;
+    font-weight: normal;
+    color: var(--color-muted-foreground);
+    background: var(--qt-dialog-bg);
+  }
+
+  .qt-console-attachment-row-sent {
+    @apply px-0 pt-1 justify-end;
+    border-top: 0;
+    background: transparent;
+  }
+
+  .qt-console-attachment-chip {
+    @apply inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs;
+    max-width: 16rem;
+    background: var(--qt-console-chip-bg, var(--color-muted));
+    color: var(--color-foreground);
+    border: 1px solid var(--qt-console-chip-border, var(--color-border));
+  }
+
+  .qt-console-attachment-chip a {
+    color: var(--color-primary);
+    text-decoration: underline;
+  }
+
+  .qt-console-attachment-chip-error {
+    border-color: var(--color-destructive);
+  }
+
+  .qt-console-attachment-chip-missing {
+    color: var(--color-muted-foreground);
+    border-style: dashed;
+  }
+
+  .qt-console-attachment-thumb {
+    @apply rounded object-cover shrink-0;
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  .qt-console-attachment-remove {
+    @apply inline-flex items-center justify-center rounded-full p-0.5 cursor-pointer;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-console-attachment-remove:hover {
+    color: var(--color-destructive);
+  }
+
+  .qt-console-attachment-remove:focus-visible {
+    outline: 2px solid var(--color-ring);
+  }
+
+  .qt-console-attachment-image {
+    @apply block rounded overflow-hidden cursor-zoom-in;
+    border: 1px solid var(--color-border);
+  }
+
+  .qt-console-attachment-image:focus-visible {
+    outline: 2px solid var(--color-ring);
+  }
+
+  .qt-console-attachment-image img {
+    @apply block object-cover;
+    width: 6rem;
+    height: 6rem;
+  }
+
+  /*
+   * A modal opened from the Console (context dialog, save, delete confirm).
+   * The floating Console rides above every modal, so its own modals must sit
+   * above it. Defined after `.qt-dialog-overlay`, so it wins.
+   */
+  .qt-console-modal-layer {
+    z-index: calc(var(--qt-floating-layer-z) + 10);
+  }
+
+  /**
+   * Help chat error banner
+   */
+  .qt-help-error {
+    @apply px-3 py-2 text-xs;
+    background: color-mix(in srgb, var(--color-destructive) 10%, transparent);
+    color: var(--color-destructive);
+    border-bottom: 1px solid color-mix(in srgb, var(--color-destructive) 20%, transparent);
+  }
+
+  .qt-help-nav-button {
+    @apply inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer;
+    background: var(--qt-help-nav-bg, color-mix(in srgb, var(--color-primary) 10%, transparent));
+    color: var(--qt-help-nav-fg, var(--color-primary));
+    border: 1px solid var(--qt-help-nav-border, color-mix(in srgb, var(--color-primary) 20%, transparent));
+  }
+
+  .qt-help-nav-button:hover {
+    background: var(--qt-help-nav-hover-bg, color-mix(in srgb, var(--color-primary) 20%, transparent));
+    border-color: var(--qt-help-nav-hover-border, color-mix(in srgb, var(--color-primary) 40%, transparent));
+  }
+
+  /* Suggested links container — appears below messages with search-derived links */
+  .qt-help-suggested-links {
+    @apply pl-10 pt-1;
+  }
+
+  .qt-help-suggested-links-label {
+    @apply text-[10px] uppercase tracking-wider font-medium mb-1.5;
+    color: var(--qt-help-suggested-label, var(--color-muted-foreground));
+  }
+
+  .qt-help-suggested-link {
+    @apply inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded transition-colors cursor-pointer;
+    background: var(--qt-help-suggested-bg, color-mix(in srgb, var(--color-muted) 50%, transparent));
+    color: var(--qt-help-suggested-fg, var(--color-muted-foreground));
+    border: 1px solid var(--qt-help-suggested-border, var(--color-border));
+  }
+
+  .qt-help-suggested-link:hover {
+    background: var(--qt-help-suggested-hover-bg, color-mix(in srgb, var(--color-primary) 10%, transparent));
+    color: var(--qt-help-suggested-hover-fg, var(--color-primary));
+    border-color: var(--qt-help-suggested-hover-border, color-mix(in srgb, var(--color-primary) 30%, transparent));
+  }
+
+  /* Entity picker — overlay for resolving parameterised help URLs */
+  .qt-help-entity-picker-backdrop {
+    @apply absolute inset-0 z-10 flex items-center justify-center;
+    background: hsl(0 0% 0% / 0.7);
+    backdrop-filter: blur(4px);
+  }
+
+  .qt-help-entity-picker {
+    @apply flex flex-col rounded-lg shadow-lg overflow-hidden;
+    width: min(320px, calc(100% - 2rem));
+    max-height: min(400px, calc(100% - 2rem));
+    background: var(--qt-help-picker-bg, var(--color-card));
+    border: 1px solid var(--qt-help-picker-border, var(--color-border));
+  }
+
+  .qt-help-entity-picker-header {
+    @apply flex items-center justify-between px-3 py-2 text-sm font-medium;
+    border-bottom: 1px solid var(--qt-help-picker-border, var(--color-border));
+  }
+
+  .qt-help-entity-picker-filter {
+    @apply w-full px-2 py-1 text-xs rounded;
+    background: var(--qt-help-picker-filter-bg, var(--color-muted));
+    border: 1px solid var(--qt-help-picker-border, var(--color-border));
+    color: inherit;
+    outline: none;
+  }
+
+  .qt-help-entity-picker-filter:focus {
+    border-color: color-mix(in srgb, var(--color-primary) 50%, transparent);
+  }
+
+  .qt-help-entity-picker-list {
+    @apply flex-1 overflow-y-auto py-1;
+  }
+
+  .qt-help-entity-picker-item {
+    @apply w-full text-left px-3 py-1.5 text-sm truncate transition-colors cursor-pointer;
+    color: var(--qt-help-picker-fg, var(--color-foreground));
+  }
+
+  .qt-help-entity-picker-item:hover {
+    background: var(--qt-help-picker-hover-bg, color-mix(in srgb, var(--color-primary) 10%, transparent));
+    color: var(--qt-help-picker-hover-fg, var(--color-primary));
+  }
+
+  /* ==========================================================================
+     HELP GUIDE TAB - Browseable documentation view
+
+     The Guide tab always renders in Art Deco style regardless of the active
+     theme. Variables are hardcoded from the Art Deco token palette so the
+     guide feels like a consistent, branded reading experience.
+     ========================================================================== */
+
+  /* --- Art Deco variable scope (light mode) --- */
+  .qt-help-guide-deco {
+    --deco-bg: hsl(45 28% 78%);
+    --deco-fg: hsl(222 40% 12%);
+    --deco-fg-muted: hsl(222 25% 38%);
+    --deco-primary: hsl(222 47% 18%);
+    --deco-primary-fg: hsl(43 85% 55%);
+    --deco-accent: hsl(43 85% 48%);
+    --deco-border: hsl(43 30% 60%);
+    --deco-border-subtle: hsl(43 30% 60% / 0.5);
+    --deco-card: hsl(45 28% 75%);
+    --deco-muted: hsl(222 16% 72%);
+    --deco-input-bg: hsl(45 28% 82%);
+    --deco-code-bg: hsl(45 20% 72%);
+    --deco-gold: hsl(222 47% 18%);
+    --deco-welcome-bg: hsl(222 47% 18% / 0.06);
+    --deco-welcome-border: hsl(43 85% 48% / 0.3);
+    --deco-table-header: hsl(45 25% 72%);
+    --deco-hover-bg: hsl(43 30% 72% / 0.5);
+    --deco-font-serif: "Cormorant Garamond", Georgia, Cambria, "Times New Roman", Times, serif;
+    --deco-font-sans: Raleway, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  /* --- Art Deco variable scope (dark mode) --- */
+  .dark .qt-help-guide-deco,
+  .qt-help-guide-deco.dark {
+    --deco-bg: hsl(222 47% 7%);
+    --deco-fg: hsl(45 15% 90%);
+    --deco-fg-muted: hsl(222 12% 55%);
+    --deco-primary: hsl(43 85% 55%);
+    --deco-primary-fg: hsl(222 47% 7%);
+    --deco-accent: hsl(43 90% 58%);
+    --deco-border: hsl(43 35% 25%);
+    --deco-border-subtle: hsl(43 35% 25% / 0.5);
+    --deco-card: hsl(222 40% 12%);
+    --deco-muted: hsl(222 25% 15%);
+    --deco-input-bg: hsl(222 30% 14%);
+    --deco-code-bg: hsl(222 25% 15%);
+    --deco-gold: hsl(43 90% 58%);
+    --deco-welcome-bg: hsl(43 85% 55% / 0.06);
+    --deco-welcome-border: hsl(43 90% 58% / 0.2);
+    --deco-table-header: hsl(222 30% 16%);
+    --deco-hover-bg: hsl(222 25% 18% / 0.6);
+    --deco-font-serif: "Cormorant Garamond", Georgia, Cambria, "Times New Roman", Times, serif;
+    --deco-font-sans: Raleway, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  /* --- Apply Art Deco palette to all guide components --- */
+  .qt-help-guide-deco {
+    background:
+      linear-gradient(hsl(45 28% 75% / 0.88), hsl(45 28% 75% / 0.88)),
+      url('/api/themes/assets/bundle:art-deco/textures/background-light.webp');
+    background-size: cover;
+    background-position: center center;
+    color: var(--deco-fg);
+    font-family: var(--deco-font-serif);
+
+    --qt-help-guide-search-bg: var(--deco-input-bg);
+    --qt-help-guide-search-border: var(--deco-border);
+    --qt-help-guide-search-fg: var(--deco-fg);
+    --qt-help-guide-search-placeholder: var(--deco-fg-muted);
+    --qt-help-guide-search-icon: var(--deco-fg-muted);
+    --qt-help-guide-border: var(--deco-border-subtle);
+    --qt-help-guide-category-fg: var(--deco-fg);
+    --qt-help-guide-category-hover: var(--deco-gold);
+    --qt-help-guide-badge-fg: var(--deco-fg-muted);
+    --qt-help-guide-topic-fg: var(--deco-fg-muted);
+    --qt-help-guide-topic-hover: var(--deco-fg);
+    --qt-help-guide-topic-hover-bg: var(--deco-hover-bg);
+    --qt-help-guide-topic-active-fg: var(--deco-gold);
+    --qt-help-guide-back-fg: var(--deco-gold);
+    --qt-help-guide-back-hover-bg: var(--deco-hover-bg);
+    --qt-help-guide-reader-fg: var(--deco-fg);
+    --qt-help-guide-heading-fg: var(--deco-fg);
+    --qt-help-guide-code-bg: var(--deco-code-bg);
+    --qt-help-guide-code-fg: var(--deco-fg);
+    --qt-help-guide-link-fg: var(--deco-gold);
+    --qt-help-guide-table-header-bg: var(--deco-table-header);
+    --qt-help-welcome-bg: var(--deco-welcome-bg);
+    --qt-help-welcome-border: var(--deco-welcome-border);
+    --qt-help-welcome-title-fg: var(--deco-fg);
+    --qt-help-welcome-text-fg: var(--deco-fg-muted);
+    --qt-help-welcome-link-fg: var(--deco-gold);
+  }
+
+  .dark .qt-help-guide-deco,
+  .qt-help-guide-deco.dark {
+    background:
+      linear-gradient(hsl(222 40% 12% / 0.88), hsl(222 40% 12% / 0.88)),
+      url('/api/themes/assets/bundle:art-deco/textures/background-dark.webp');
+    background-size: cover;
+    background-position: center center;
+  }
+
+  .qt-help-guide-deco .qt-help-guide-category-label {
+    font-family: var(--deco-font-sans);
+    letter-spacing: 0.025em;
+  }
+
+  .qt-help-guide-deco .qt-help-guide-reader h1,
+  .qt-help-guide-deco .qt-help-guide-reader h2,
+  .qt-help-guide-deco .qt-help-guide-reader h3 {
+    font-family: var(--deco-font-sans);
+    letter-spacing: 0.015em;
+  }
+
+  .qt-help-guide-deco .qt-help-guide-back {
+    font-family: var(--deco-font-sans);
+    letter-spacing: 0.025em;
+  }
+
+  .qt-help-guide-search {
+    @apply relative flex items-center;
+  }
+
+  .qt-help-guide-search-icon {
+    @apply absolute left-2.5 w-4 h-4 pointer-events-none;
+    color: var(--qt-help-guide-search-icon, var(--color-muted-foreground));
+  }
+
+  .qt-help-guide-search-input {
+    @apply w-full pl-9 pr-8 py-1.5 text-sm rounded-md border;
+    background: var(--qt-help-guide-search-bg, var(--color-background));
+    border-color: var(--qt-help-guide-search-border, var(--color-border));
+    color: var(--qt-help-guide-search-fg, var(--color-foreground));
+  }
+
+  .qt-help-guide-search-input::placeholder {
+    color: var(--qt-help-guide-search-placeholder, var(--color-muted-foreground));
+  }
+
+  .qt-help-guide-search-input:focus {
+    @apply outline-none ring-2 ring-ring ring-offset-1;
+  }
+
+  .qt-help-guide-search-clear {
+    @apply absolute right-2 p-0.5 rounded-sm transition-colors;
+    color: var(--qt-help-guide-search-icon, var(--color-muted-foreground));
+  }
+
+  .qt-help-guide-search-clear:hover {
+    color: var(--qt-help-guide-search-fg, var(--color-foreground));
+  }
+
+  /* Category accordion */
+
+  .qt-help-guide-category {
+    @apply border-b;
+    border-color: var(--qt-help-guide-border, color-mix(in srgb, var(--color-border) 50%, transparent));
+  }
+
+  .qt-help-guide-category:last-child {
+    @apply border-b-0;
+  }
+
+  .qt-help-guide-category-header {
+    @apply w-full flex items-center gap-2 py-2 px-1 text-left text-sm transition-colors cursor-pointer;
+    color: var(--qt-help-guide-category-fg, var(--color-foreground));
+  }
+
+  .qt-help-guide-category-header:hover {
+    color: var(--qt-help-guide-category-hover, var(--color-primary));
+  }
+
+  .qt-help-guide-category-chevron {
+    @apply w-4 h-4 flex-shrink-0 transition-transform duration-150;
+  }
+
+  .qt-help-guide-category-chevron-open {
+    transform: rotate(90deg);
+  }
+
+  .qt-help-guide-category-label {
+    @apply flex-1 font-medium;
+  }
+
+  .qt-help-guide-category-badge {
+    @apply text-xs flex-shrink-0;
+    color: var(--qt-help-guide-badge-fg, var(--color-muted-foreground));
+  }
+
+  .qt-help-guide-category-topics {
+    @apply flex flex-col pb-1;
+  }
+
+  /* Topic rows */
+
+  .qt-help-guide-topic {
+    @apply w-full text-left py-1 pl-7 pr-2 text-sm truncate transition-colors cursor-pointer rounded-sm;
+    color: var(--qt-help-guide-topic-fg, var(--color-muted-foreground));
+  }
+
+  .qt-help-guide-topic:hover {
+    color: var(--qt-help-guide-topic-hover, var(--color-foreground));
+    background: var(--qt-help-guide-topic-hover-bg, color-mix(in srgb, var(--color-accent) 50%, transparent));
+  }
+
+  .qt-help-guide-topic-active {
+    color: var(--qt-help-guide-topic-active-fg, var(--color-primary));
+    font-weight: 500;
+  }
+
+  /* Reader view */
+
+  .qt-help-guide-back {
+    @apply flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b flex-shrink-0 transition-colors cursor-pointer;
+    color: var(--qt-help-guide-back-fg, var(--color-primary));
+    border-color: var(--qt-help-guide-border, color-mix(in srgb, var(--color-border) 50%, transparent));
+  }
+
+  .qt-help-guide-back:hover {
+    background: var(--qt-help-guide-back-hover-bg, color-mix(in srgb, var(--color-accent) 30%, transparent));
+  }
+
+  .qt-help-guide-reader {
+    @apply flex-1 overflow-y-auto px-4 py-3;
+    font-size: 0.8125rem;
+    line-height: 1.625;
+    color: var(--qt-help-guide-reader-fg, var(--color-foreground));
+    overflow-x: hidden;
+    min-width: 0;
+  }
+
+  .qt-help-guide-reader h1 {
+    @apply text-lg font-bold mt-0 mb-3;
+  }
+
+  .qt-help-guide-reader h2 {
+    @apply text-base font-semibold mt-5 mb-2;
+    color: var(--qt-help-guide-heading-fg, var(--color-foreground));
+  }
+
+  .qt-help-guide-reader h3 {
+    @apply text-sm font-semibold mt-4 mb-1.5;
+  }
+
+  .qt-help-guide-reader p {
+    @apply mb-2;
+  }
+
+  .qt-help-guide-reader ul,
+  .qt-help-guide-reader ol {
+    @apply mb-2 pl-5;
+  }
+
+  .qt-help-guide-reader li {
+    @apply mb-0.5;
+  }
+
+  .qt-help-guide-reader strong {
+    @apply font-semibold;
+  }
+
+  .qt-help-guide-reader table {
+    @apply w-full mb-3 text-xs;
+    border-collapse: collapse;
+    table-layout: fixed;
+    word-break: break-word;
+  }
+
+  .qt-help-guide-reader th,
+  .qt-help-guide-reader td {
+    @apply px-2 py-1 border text-left;
+    border-color: var(--qt-help-guide-border, color-mix(in srgb, var(--color-border) 50%, transparent));
+  }
+
+  .qt-help-guide-reader th {
+    @apply font-semibold;
+    background: var(--qt-help-guide-table-header-bg, color-mix(in srgb, var(--color-muted) 50%, transparent));
+  }
+
+  .qt-help-guide-reader hr {
+    @apply my-4;
+    border-color: var(--qt-help-guide-border, color-mix(in srgb, var(--color-border) 50%, transparent));
+  }
+
+  .qt-help-guide-inline-code {
+    @apply px-1 py-0.5 rounded text-xs;
+    background: var(--qt-help-guide-code-bg, var(--color-muted));
+    color: var(--qt-help-guide-code-fg, var(--color-foreground));
+  }
+
+  .qt-help-guide-code-block {
+    @apply rounded-md p-3 mb-2 text-xs;
+    background: var(--qt-help-guide-code-bg, var(--color-muted));
+    white-space: pre-wrap !important;
+    word-break: break-all;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--qt-help-guide-code-fg, var(--color-foreground));
+  }
+
+  /* Navigation callout button (replaces "Open this page in Quilltap" blockquote) */
+
+  .qt-help-guide-nav-callout {
+    @apply my-3;
+  }
+
+  /* Doc links and page links within reader */
+
+  .qt-help-guide-doc-link {
+    @apply cursor-pointer underline;
+    color: var(--qt-help-guide-link-fg, var(--color-primary));
+  }
+
+  .qt-help-guide-doc-link:hover {
+    opacity: 0.8;
+  }
+
+  .qt-help-guide-page-link {
+    @apply cursor-pointer underline;
+    color: var(--qt-help-guide-link-fg, var(--color-primary));
+  }
+
+  .qt-help-guide-page-link:hover {
+    opacity: 0.8;
+  }
+
+  /* Welcome card */
+
+  .qt-help-welcome-card {
+    @apply rounded-lg border p-3 mb-3;
+    background: var(--qt-help-welcome-bg, color-mix(in srgb, var(--color-primary) 5%, transparent));
+    border-color: var(--qt-help-welcome-border, color-mix(in srgb, var(--color-primary) 20%, transparent));
+  }
+
+  .qt-help-welcome-title {
+    @apply text-sm font-semibold mb-1;
+    color: var(--qt-help-welcome-title-fg, var(--color-foreground));
+  }
+
+  .qt-help-welcome-text {
+    @apply text-xs mb-2;
+    color: var(--qt-help-welcome-text-fg, var(--color-muted-foreground));
+  }
+
+  .qt-help-welcome-links {
+    @apply flex flex-col gap-0.5 mb-2;
+  }
+
+  .qt-help-welcome-link {
+    @apply flex items-center gap-1.5 text-xs py-0.5 transition-colors cursor-pointer text-left;
+    color: var(--qt-help-welcome-link-fg, var(--color-primary));
+  }
+
+  .qt-help-welcome-link:hover {
+    opacity: 0.8;
+  }
+
+  .qt-help-welcome-footer {
+    @apply text-xs;
+    color: var(--qt-help-welcome-text-fg, var(--color-muted-foreground));
+  }
+
+  /* ==========================================================================
+     POPOVERS - Shared base styles
+     ========================================================================== */
+
+  /**
+   * All popover variants share these base styles
+   */
+  .qt-popover,
+  .qt-dropdown {
+    @apply z-50 min-w-32;
+    @apply p-4;
+    border-radius: var(--qt-popover-radius);
+    background: var(--qt-popover-bg);
+    color: var(--qt-popover-fg);
+    border: 1px solid var(--qt-popover-border);
+    box-shadow: var(--qt-popover-shadow);
+  }
+
+  /* ==========================================================================
+     POPOVER VARIANTS
+     ========================================================================== */
+
+  /**
+   * Dropdown menu - popover variant for menus
+   */
+  .qt-dropdown {
+    @apply p-1;
+  }
+
+  /**
+   * Dropdown menu item
+   */
+  .qt-dropdown-item {
+    @apply flex items-center gap-2;
+    @apply px-3 py-2;
+    @apply text-sm;
+    @apply rounded-md;
+    @apply cursor-pointer;
+    @apply transition-colors duration-150;
+  }
+
+  .qt-dropdown-item:hover {
+    @apply bg-muted;
+  }
+
+  .qt-dropdown-item:focus {
+    @apply bg-muted outline-none;
+  }
+
+  /* ==========================================================================
+     TYPEAHEAD MENU
+     ==========================================================================
+     The composer's inline typeahead popover — emoji today (`:name`), and the
+     `@` / `#` / `/` menus of Layer 2 tomorrow. Positioned by Lexical's anchor
+     element, so these classes own appearance only, never placement. */
+
+  .qt-typeahead-menu {
+    @apply absolute overflow-y-auto p-1;
+    /* Lexical mounts the anchor on <body>, so the menu competes with every
+       modal overlay (z 60–101) in the root stacking context. Stay above them
+       — the editors in dialogs carry the same typeaheads — but under toasts
+       (1000) and the startup gates (9999). */
+    z-index: 200;
+    /* Anchored to the caret element Lexical positions for us. `top: 100%` clears
+       the caret's own line rather than covering it. */
+    top: 100%;
+    left: 0;
+    min-width: 14rem;
+    max-width: 22rem;
+    max-height: 17rem;
+    border-radius: var(--qt-popover-radius);
+    background: var(--qt-popover-bg);
+    color: var(--qt-popover-fg);
+    border: 1px solid var(--qt-popover-border);
+    box-shadow: var(--qt-popover-shadow);
+  }
+
+  /* Flipped by MenuPortal when the viewport has no room. The Salon composer
+     lives at the bottom of the window, so `above` is the COMMON case there —
+     without it the menu is clipped every time. */
+  .qt-typeahead-menu[data-placement='above'] {
+    top: auto;
+    bottom: 100%;
+  }
+
+  .qt-typeahead-menu[data-align='right'] {
+    left: auto;
+    right: 0;
+  }
+
+  /* The anchor an emoji field (`qt-emoji-field`, web/src/app/ui/emoji-field.ts)
+     puts on <body> over its input, for the same menu. It passes the pointer
+     through to the input under it; the menu takes it back. */
+  .qt-emoji-field-anchor {
+    position: fixed;
+    pointer-events: none;
+    z-index: 200;
+  }
+
+  .qt-emoji-field-anchor > .qt-typeahead-menu {
+    pointer-events: auto;
+  }
+
+  /* The `#` document menu: a row is a path and the store it lives in, both
+     long. The menu is wider, and the store name is what truncates — the path
+     is what the writer is choosing by. */
+  .qt-typeahead-menu-documents {
+    min-width: 18rem;
+    max-width: min(36rem, calc(100vw - 2rem));
+  }
+
+  .qt-typeahead-menu-documents .qt-typeahead-option-detail {
+    flex: 0 1 auto;
+    min-width: 4rem;
+    max-width: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .qt-typeahead-option {
+    @apply flex items-center gap-2;
+    @apply px-2 py-1.5;
+    @apply text-sm;
+    @apply rounded-md;
+    @apply cursor-pointer;
+    @apply transition-colors duration-150;
+  }
+
+  /**
+   * Keyboard highlight. Focus never leaves the composer, so the active row is
+   * marked here rather than by :focus — see the aria-activedescendant wiring in
+   * MenuPortal.
+   */
+  .qt-typeahead-option:hover {
+    @apply bg-muted;
+  }
+
+  /* After :hover so the keyboard row stays unmistakable even under the
+     pointer — a faint wash the same as hover could not be told apart from it.
+     Primary on primary-foreground is a contrast pair every theme is held to. */
+  .qt-typeahead-option-active,
+  .qt-typeahead-option-active:hover {
+    background: var(--color-primary);
+    color: var(--color-primary-foreground);
+  }
+
+  .qt-typeahead-option-active .qt-typeahead-option-detail {
+    color: inherit;
+    opacity: 0.85;
+  }
+
+  .qt-typeahead-option-glyph {
+    @apply flex-none;
+    font-size: 1.15rem;
+    line-height: 1;
+  }
+
+  .qt-typeahead-option-label {
+    @apply flex-1 truncate;
+  }
+
+  .qt-typeahead-option-detail {
+    @apply flex-none text-xs;
+    color: var(--qt-text-secondary-fg, var(--color-muted-foreground));
+  }
+
+  .qt-typeahead-empty {
+    @apply px-2 py-3 text-center text-sm;
+    color: var(--qt-text-secondary-fg, var(--color-muted-foreground));
+  }
+
+  /**
+   * Dropdown separator
+   */
+  .qt-dropdown-separator {
+    @apply my-1 -mx-1;
+    @apply h-px;
+    @apply bg-border;
+  }
+
+  /* ==========================================================================
+     TOOLTIPS
+     ========================================================================== */
+
+  /**
+   * Tooltip bubble.
+   *
+   * Drawn by `web/src/app/ui/tooltip.ts` on `document.body` and
+   * positioned from script, so it escapes every stacking context (including the
+   * Workspace's `isolation: isolate`) and sits above dialogs (z-60).
+   */
+  .qt-tooltip {
+    @apply fixed z-[70];
+    @apply px-3 py-2;
+    @apply text-xs;
+    max-width: min(24rem, calc(100vw - 1rem));
+    border-radius: var(--qt-popover-radius);
+    background: var(--color-foreground);
+    color: var(--color-background);
+    border: 1px solid color-mix(in srgb, var(--color-background) 20%, transparent);
+    box-shadow: var(--qt-popover-shadow);
+    line-height: 1.45;
+    text-align: left;
+    white-space: pre-line;
+    /* Transparent to the pointer, so hovering never chases the bubble away —
+       until the bubble is interactive (scrollable or pinned). */
+    pointer-events: none;
+  }
+
+  .qt-tooltip[data-interactive="true"] {
+    pointer-events: auto;
+  }
+
+  .qt-tooltip[data-pinned="true"] {
+    border-color: color-mix(in srgb, var(--color-background) 45%, transparent);
+  }
+
+  /**
+   * Fallback wrapper for a tooltip trigger that could not be cloned (not a
+   * single element). Kept layout-neutral inside the flex rows it lands in.
+   */
+  .qt-tooltip-anchor {
+    @apply inline-flex items-center;
+  }
+
+  /**
+   * Structured tooltip contents — a heading, one or more labelled sections, and
+   * a closing hint. Long notes scroll inside the bubble rather than growing it
+   * off the screen.
+   */
+  .qt-tooltip-body {
+    max-height: 40vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .qt-tooltip-title {
+    @apply font-semibold;
+    margin-bottom: 0.15rem;
+  }
+
+  .qt-tooltip-section {
+    margin-top: 0.5rem;
+  }
+
+  .qt-tooltip-section-label {
+    @apply uppercase;
+    font-size: 0.625rem;
+    letter-spacing: 0.05em;
+    opacity: 0.7;
+  }
+
+  .qt-tooltip-quote {
+    white-space: pre-wrap;
+    opacity: 0.92;
+  }
+
+  .qt-tooltip-hint {
+    margin-top: 0.5rem;
+    font-size: 0.625rem;
+    opacity: 0.65;
+  }
+
+  /* ==========================================================================
+     COLLAPSIBLE CARDS
+     ========================================================================== */
+
+  /**
+   * Collapsible card container
+   */
+  .qt-collapsible-card {
+    @apply transition-all duration-200;
+    border-radius: var(--qt-card-radius);
+    background: var(--qt-card-bg);
+    color: var(--qt-card-fg);
+    border: 1px solid color-mix(in srgb, var(--qt-card-border) calc(var(--qt-card-border-opacity) * 100%), transparent);
+    box-shadow: var(--qt-card-shadow);
+  }
+
+  /**
+   * Collapsible card header - clickable toggle area
+   */
+  .qt-collapsible-card-header {
+    @apply flex items-center justify-between w-full cursor-pointer;
+    @apply text-left;
+    padding: var(--qt-card-padding);
+    background: transparent;
+    border: none;
+    color: inherit;
+  }
+
+  .qt-collapsible-card-header:hover {
+    @apply bg-muted/50;
+    border-radius: var(--qt-card-radius);
+  }
+
+  /**
+   * Collapsible card icon slot
+   */
+  .qt-collapsible-card-icon {
+    @apply flex-shrink-0 text-muted-foreground;
+  }
+
+  /**
+   * Collapsible card chevron indicator
+   */
+  .qt-collapsible-card-chevron {
+    @apply w-5 h-5 flex-shrink-0 text-muted-foreground;
+    @apply transition-transform duration-200;
+  }
+
+  .qt-collapsible-card-chevron-open {
+    @apply rotate-180;
+  }
+
+  /**
+   * Collapsible card divider between header and body
+   */
+  .qt-collapsible-card-divider {
+    @apply mx-4;
+    border-top: 1px solid var(--qt-card-border);
+  }
+
+  /**
+   * Collapsible card body - content area shown when expanded
+   */
+  .qt-collapsible-card-body {
+    padding: var(--qt-card-padding);
+  }
+
+  /* ==========================================================================
+     SLIDE-OVER PANELS
+     ========================================================================== */
+
+  /**
+   * Slide-over overlay/backdrop
+   * z-[55] keeps it above chat content but below BaseModal's z-[60]. In the
+   * workspace both the overlay and the panel sit in the pane's dialog host,
+   * so the panel slides in from the pane's right edge (#645).
+   */
+  .qt-slide-over-overlay {
+    @apply fixed inset-0 z-[55];
+    background: var(--qt-dialog-backdrop);
+    opacity: 0;
+    transition: opacity 200ms ease;
+    pointer-events: none;
+  }
+
+  .qt-slide-over-overlay[data-open="true"] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /**
+   * Slide-over panel - slides in from the right edge
+   */
+  .qt-slide-over-panel {
+    @apply fixed right-0 top-0 z-[55] h-full;
+    @apply flex flex-col;
+    background: var(--qt-dialog-bg);
+    border-left: 1px solid var(--qt-dialog-border);
+    box-shadow: var(--qt-dialog-shadow);
+    transform: translateX(100%);
+    transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .qt-slide-over-panel[data-open="true"] {
+    transform: translateX(0);
+  }
+
+  /**
+   * Slide-over header
+   */
+  .qt-slide-over-header {
+    @apply flex items-center justify-between px-4 py-3 flex-shrink-0;
+    border-bottom: 1px solid var(--qt-dialog-border);
+  }
+
+  /**
+   * Inspector entry card
+   */
+  .qt-inspector-entry {
+    @apply transition-all duration-150;
+    border-radius: var(--qt-card-radius);
+    background: var(--qt-card-bg);
+    border: 1px solid color-mix(in srgb, var(--qt-card-border) calc(var(--qt-card-border-opacity) * 100%), transparent);
+  }
+
+  .qt-inspector-entry:hover {
+    border-color: color-mix(in srgb, var(--color-primary) 30%, transparent);
+  }
+
+  /**
+   * Inspector entry highlight animation for scroll-to
+   */
+  .qt-inspector-entry-highlight {
+    animation: qt-inspector-highlight 2s ease-out;
+  }
+
+  @keyframes qt-inspector-highlight {
+    0% {
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 60%, transparent);
+    }
+    100% {
+      box-shadow: 0 0 0 0px transparent;
+    }
+  }
+}

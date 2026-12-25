@@ -166,7 +166,7 @@ Key files: `lib/services/chat-message/memory-trigger.service.ts`, `lib/memory/ex
 ```mermaid
 flowchart TD
     subgraph Trigger["Units of work"]
-        A[Turn closes / autonomous speaker finishes] --> B["triggerTurnMemoryExtraction()<br/><i>memory-trigger.service.ts</i>"]
+        A[Turn closes, or a chain ends with a line<br/>not yet covered / autonomous speaker finishes] --> B["triggerTurnMemoryExtraction()<br/><i>memory-trigger.service.ts</i>"]
         B --> E["enqueueMemoryExtraction()<br/>MEMORY_EXTRACTION pass: 'turn'"]
         CA[Carina answer posted] --> CE["CARINA_MEMORY_EXTRACTION"]
         FO[Context summary folds] --> FX["generateContextSummary()<br/><i>context-summary.ts</i>"]
@@ -703,7 +703,7 @@ Every phase narrates through a `GreenRoomNarrator` (`narrator.ts`) — `greenRoo
 | **The Concierge** | `lib/services/chat-message/danger-orchestrator.service.ts`, `lib/services/dangerous-content/gatekeeper.service.ts`, `lib/services/dangerous-content/provider-routing.service.ts`, `lib/background-jobs/handlers/chat-danger-classification.ts`, `lib/background-jobs/scheduled-danger-scan.ts` |
 | **Background Jobs** | `lib/background-jobs/queue-service.ts`, `lib/background-jobs/processor.ts`, `lib/background-jobs/handlers/index.ts` |
 | **Context Build** | `lib/chat/context-manager.ts`, `lib/chat/context/turn-system-prompt.ts`, `turn-compression.ts`, `turn-scene-state.ts`, `turn-recall.ts`, `turn-whispers.ts`, `turn-trailing.ts`, `turn-history.ts`, `turn-transcript.ts` (all in `lib/chat/context/`), `lib/chat/whisper-sweep.ts` |
-| **Casting and the Opening** | `lib/chat/opening/` (`schema.ts`, `cast.ts`, `defaults.ts`, `concierge.ts`, `run.ts`, `staff.ts`, `arrival.ts`, `narrator.ts`, `narrator-frames.ts`, `green-room/`), `app/salon/[id]/components/GreenRoomPanel.tsx` |
+| **Casting and the Opening** | `lib/chat/opening/` (`schema.ts`, `cast.ts`, `defaults.ts`, `concierge.ts`, `run.ts`, `staff.ts`, `arrival.ts`, `narrator.ts`, `narrator-frames.ts`, `green-room/`), `web/src/app/surfaces/salon-room/green-room-panel.ts` |
 | **Character Write** | `lib/database/repositories/characters.repository.ts`, `lib/database/repositories/store-backed.repository.ts`, `lib/characters/vault/` (`layout.ts`, `hydrate.ts`, `write.ts`, `items.ts`, `binding.ts`, `health.ts`), `lib/characters/api-schemas.ts`, `lib/mount-index/character-vault.ts`, `lib/mount-index/ensure-official-store.ts` |
 | **Salon Turn Pipeline** | `lib/services/chat-message/orchestrator.service.ts`, `turn-stream.ts`, `turn-holds.service.ts`, `turn-preparation.service.ts`, `operator-post.service.ts`, `turn-tools.service.ts`, `turn-extras.ts`, `turn-outcome.service.ts`, `turn-orchestrator.service.ts` (all in `lib/services/chat-message/`) |
 | **Streaming** | `lib/services/chat-message/streaming.service.ts` |

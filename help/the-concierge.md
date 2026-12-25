@@ -86,7 +86,7 @@ While the Concierge is off duty:
 The **The Uncensored Desk** card names the profiles the Concierge turns to. It is always visible, whatever else you have set. It has four pickers:
 
 - **Text profile** answers a chat when its own provider refuses, and answers every turn of an Unmoderated chat. It also takes background tasks in an Unmoderated chat.
-- **Image profile** paints a picture that the usual image provider refuses, and every picture in an Unmoderated chat.
+- **Image profile** paints a picture that the usual image provider refuses. In an Unmoderated chat, pictures go straight to it, unless the chat's own image profile is already uncensored. A story background goes straight to it only if you name a profile here. On **Auto-detect**, your ordinary image profile is asked for the background first, and an uncensored one paints it only if that profile refuses. See [Story Backgrounds](story-backgrounds.md).
 - **Vision profile** describes an attached picture when the usual image-description profile refuses or gives an answer that reads as a refusal. It must be a profile that supports image attachments.
 - **Image prompt crafter** is the model that writes the finished image prompt when a picture is bound for the uncensored desk. It can be any connection profile. Left on **Use the cheap LLM**, your ordinary cheap model writes the prompt.
 

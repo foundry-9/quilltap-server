@@ -284,6 +284,15 @@ describe('the inventory matches the catalogue', () => {
     }
   });
 
+  it('where only a flag turns the guard on, --write does not claim a preview without that flag', () => {
+    for (const [name, flag] of [['stores write', 'force'], ['stores copy', 'force'], ['plugins link', 'force'], ['memories validate', 'repair']]) {
+      const { summary } = RUNNABLE.find((e) => e.name === name).flags.find((f) => f.name === 'write');
+      expect({ name, summary }).toEqual({ name, summary: expect.stringContaining(`with --${flag} and no --write the command previews`) });
+      expect(summary).toContain(`Without --${flag} no confirmation is needed`);
+      expect(summary).not.toContain('Without it the command previews');
+    }
+  });
+
   it('the §5.5 destructive list is exactly the destructive commands (and the raised forms)', () => {
     const destructive = RUNNABLE.filter((e) => e.effect === 'destructive').map((e) => e.name).sort();
     expect(destructive).toEqual([

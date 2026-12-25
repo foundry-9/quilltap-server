@@ -19,6 +19,10 @@ and what has accumulated. Safe to share — see the privacy note in the help pag
 - **OS**: Darwin 25.5.0
 - **Runtime Type**: node
 - **Shell Capabilities**: open-external
+- **Listening On**: 0.0.0.0:3000 (reachable from the network; set by QUILLTAP_HOST)
+- **Background Job Process**: running, 2 job(s) in flight
+- **Open Browser Connections**: 3
+- **SQLite Library**: 3.50.4
 - **Total Memory**: 64.0 GB
 - **Free Memory**: 8.0 GB
 - **Uptime**: 2h 1m
@@ -59,6 +63,8 @@ and what has accumulated. Safe to share — see the privacy note in the help pag
 - **Disabled**: 1
 - **Installed from npm**: 1
 - **Bundled with the app**: 1
+- **Refused at the last scan**: 1
+- **Plugin contract**: 1 (@quilltap/plugin-sdk 1.2.3)
 - **Plugin config rows**: 4
 - **Per-character plugin data rows**: 12
 
@@ -77,6 +83,15 @@ and what has accumulated. Safe to share — see the privacy note in the help pag
 | Name | Version | Source | Capabilities |
 |------|---------|--------|--------------|
 | Mistral | 1.1.0 | npm | provider |
+
+#### Refused Plugins
+
+Found by the last scan and not loaded. A refused plugin is in neither list above,
+and nothing it provides is available.
+
+| Plugin | Reason |
+|--------|--------|
+| qtap-plugin-antique | Built for an older plugin contract \\| its author must publish a new build |
 
 ### LLM Providers
 
@@ -250,6 +265,16 @@ Cast sizes:
 - **Disguise-timeline entries**: 37 (in 9 chats)
 - **Letters held for a disguise**: 2
 - **Memory-extraction cursors**: 700
+
+### Running Histories & Scene Closes
+
+- **Running histories**: 3 (2 project, 1 group; daily sweep on for 2)
+- **Last history sweep**: 8/5/2026, 4:00:00 AM
+- **History entries filed**: 41 (38 by the daily sweep, 3 by a scene close; 5 waiting for review, 2 discarded)
+- **Standing-fact proposals**: 4 (1 waiting for review)
+- **History sweep cursors**: 17
+- **Scene closes**: 9 filed, 2 dismissed (in 6 chats)
+- **Memories written by a scene close**: 23
 
 ### Autonomous Rooms
 
@@ -458,6 +483,10 @@ Cast sizes:
 - **Memory consolidation**: Yes (model the cheap LLM, starts at 150 memories, memories mature after 7 days, cold rows kept forever)
 - **Brahma Console**: up to 25 agent turns, inline-query model pinned
 - **Calliope's assistant**: up to 20 agent turns, model not set
+- **Running history**: drafting model pinned, standing facts capped at 1200 words, 7 entries in Recent History
+- **Calls made at once**: 3 in a chat, 6 by the character generators
+- **Web search provider**: \`BRAVE\`
+- **Log retention**: 90 days
 - **Taboo phrases**: 6 _(a count; the phrases are never printed)_
 - **Last maintenance sweep**: 8/5/2026, 3:00:00 AM
 
@@ -717,7 +746,7 @@ state and scenarios have nowhere to live.
 - **Prompt tokens**: 9,000,000
 - **Completion tokens**: 1,200,000
 - **Total tokens**: 10,200,000
-- **Lines in the Log**: 1,250 _(kept in this database and pruned on the same retention window)_
+- **Lines in the Log**: 1,250 _(kept in this database, on a retention window of their own: see Log retention)_
 
 ### Requests by Type
 

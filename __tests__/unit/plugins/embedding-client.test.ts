@@ -145,6 +145,23 @@ describe('refusals carry the contract’s codes and the provider’s message', (
     expect(error.message).toBe('Acme embedding failed: fetch failed');
     expect(error.code).toBe(PLUGIN_ERROR_CODES.NETWORK);
   });
+
+  it.each([
+    [
+      'a connect timeout',
+      Object.assign(new Error('Connect Timeout Error (attempted addresses: 192.0.2.1:443)'), { code: 'UND_ERR_CONNECT_TIMEOUT' }),
+      'fetch failed (UND_ERR_CONNECT_TIMEOUT: Connect Timeout Error (attempted addresses: 192.0.2.1:443))',
+    ],
+    ['every address refused', Object.assign(new AggregateError([]), { code: 'ECONNREFUSED' }), 'fetch failed (ECONNREFUSED)'],
+    ['a cause that says nothing', {}, 'fetch failed'],
+  ])('says why the server was not reached: %s', async (_name, cause, reason) => {
+    answer = () => {
+      throw new TypeError('fetch failed', { cause });
+    };
+    const error = (await client().generateEmbedding('x', 'm', 'k').catch((e: unknown) => e)) as Error & { code?: string };
+    expect(error.message).toBe(`Acme embedding failed: ${reason}`);
+    expect(error.code).toBe(PLUGIN_ERROR_CODES.NETWORK);
+  });
 });
 
 describe('model listing', () => {

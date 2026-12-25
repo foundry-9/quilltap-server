@@ -36,6 +36,7 @@ import { projectOwnStoreId } from './projects/project-file-stats';
 import type { DocMountFileLinkWithContent } from './schemas/mount-index.types';
 import { getErrorMessage } from '@/lib/error-utils';
 import { buildMountBlobUrl, buildMountFileItemUrl } from '@/lib/files/mount-file-url';
+import { runDetached } from '@/lib/process/stoppable-runs';
 
 export interface ChatFileUploadResult {
   id: string;
@@ -490,14 +491,14 @@ async function uploadFileToProject(
       linkId: mountLinkId,
       chatId,
     });
-    void autoDescribeChatImageAttachment({ linkId: mountLinkId, userId, chatId, repos: getRepositories() })
+    runDetached('chat-image-description', () => autoDescribeChatImageAttachment({ linkId: mountLinkId, userId, chatId, repos: getRepositories() })
       .catch(err => {
         logger.warn('Auto-describe failed for chat image upload', {
           module: 'chat-files',
           linkId: mountLinkId,
           error: getErrorMessage(err),
         });
-      });
+      }));
   }
 
   // The chat references the upload by the link the write created (refactor

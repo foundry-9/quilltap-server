@@ -14,6 +14,7 @@
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { scaffoldCharacterMount } from '@/lib/characters/vault/scaffold';
@@ -424,7 +425,7 @@ export async function scanStore(
   } catch (err) {
     const message = getErrorMessage(err);
     logger.warn('Scan threw after claiming the store; releasing the claim', { mountPointId: id, error: message });
-    await getRepositories().docMountPoints.updateScanStatus(id, 'error', message);
+    await getRepositories().docMountPoints.updateScanStatus(id, 'error', publicErrorMessage(err));
     throw err;
   }
   if (scanResult.unavailable) {
@@ -552,7 +553,8 @@ export async function convertStoreToDatabase(
       previousBasePath: mountPoint.basePath,
     };
   } catch (err) {
-    const message = getErrorMessage(err);
+    const message = publicErrorMessage(err);
+    logger.warn('A store conversion failed', { mountPointId: id, error: getErrorMessage(err) });
     await repos.docMountPoints.updateConversionStatus(id, 'error', message);
     // Best-effort: re-attach the watcher so a partially-converted store still
     // picks up on-disk changes until the operator retries.
@@ -637,7 +639,8 @@ export async function deconvertStoreToFilesystem(
       scanResult,
     };
   } catch (err) {
-    const message = getErrorMessage(err);
+    const message = publicErrorMessage(err);
+    logger.warn('A store conversion failed', { mountPointId: id, error: getErrorMessage(err) });
     await repos.docMountPoints.updateConversionStatus(id, 'error', message);
     if (err instanceof DeconvertIncompleteError) {
       throw new StoreAdminError(message, 'INCOMPLETE');

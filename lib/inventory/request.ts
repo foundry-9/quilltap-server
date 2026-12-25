@@ -5,7 +5,7 @@
  * open the right warning. A binding of `createItemRequest`
  * (`lib/mount-index/item-request.ts`).
  *
- * Client-safe. Re-exported from `lib/hooks/use-inventory`.
+ * Client-safe.
  *
  * @module lib/inventory/request
  */

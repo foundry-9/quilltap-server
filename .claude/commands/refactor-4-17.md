@@ -114,7 +114,7 @@ These are the only places the job waits. Everywhere else, carry on.
 - A **new bug**. Report it, and file it only on the human's go-ahead. Fix it in this row only if it lies inside the row.
 - A **security finding**. Write it under `.claude/plans/`, tell the human, and put nothing about it in a tracked file, an issue or a commit message.
 - A row that has **failed its checks twice** after rework.
-- **The human is using the app.** The dev server reloads on every save under `lib/`, `app/` and `components/`. The stage's go-ahead covers that. If the human says they are working in the app, hold source edits until they say otherwise; docs can go on.
+- **The human is using the app.** The dev server reloads on every save under `lib/`, `server/` and `web/src/`. The stage's go-ahead covers that. If the human says they are working in the app, hold source edits until they say otherwise; docs can go on.
 
 Do not stop for what the spec settles and the checkpoint has passed; for a name, a file's place or a test's shape inside the row; for line numbers that drifted; for a site the spec missed that plainly belongs to the same sweep (list it in the report); or for a small failure the gate turns up that was there before (fix it and say so).
 

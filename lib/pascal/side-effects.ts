@@ -151,6 +151,12 @@ export interface ApplyCustomToolEffectsParams {
   /** The character's fact sheet, hydrated at run start — the metadata RMW base. */
   metadataSnapshot: Record<string, unknown>;
   /**
+   * Handed the whole fact sheet after it was written, so an entrance that runs
+   * several tools in a row gives the next one the sheet this one left. It
+   * cannot be re-read: in the job child the write is still buffered.
+   */
+  onMetadataWritten?: (sheet: Record<string, unknown>) => void;
+  /**
    * Epoch milliseconds at run start — the same reading `{{now}}` rendered
    * with. Every progression this run touches is stamped `updatedAt` with it,
    * so the character's next prompt reports the change regardless of cadence
@@ -477,6 +483,7 @@ async function applyWriteEffects(
   await commit('group', () => repos.groups.update(cascade!.groupTier.appliedGroupId!, { state: tiers!.group }));
   await commit('general', () => writeGeneralState(tiers!.general));
   await commit('metadata', () => repos.characters.update(characterId!, { metadata: metadataNext! }));
+  if (touched.has('metadata') && !failed.has('metadata')) params.onMetadataWritten?.(metadataNext!);
 
   const applied = pending.filter((p) => !failed.has(p.store) && survived(p.entry));
 

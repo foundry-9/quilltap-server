@@ -343,14 +343,16 @@ export function buildScenarioFileContent(input: {
 }
 
 /**
- * Normalise a URL-decoded scenarioPath into a clean `<folderName>/<file>.md`
- * relative path. Rejects `..`, `//`, and nested paths under the folder.
+ * Normalise a scenarioPath into a clean `<folderName>/<file>.md` relative
+ * path. The path is taken as it stands: the router has decoded one that came in
+ * a URL, and one from a body or a stored default was never encoded, so a `%` in
+ * it is part of the name. Rejects `..`, `//`, and nested paths under the folder.
  */
 export function resolveScenarioPath(
   scenarioPath: string,
   folderName: string,
 ): { ok: true; path: string } | { ok: false; error: string } {
-  let candidate = decodeURIComponent(scenarioPath).trim();
+  let candidate = scenarioPath.trim();
   if (!candidate) {
     return { ok: false, error: 'scenarioPath cannot be empty' };
   }

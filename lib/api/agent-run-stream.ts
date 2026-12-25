@@ -10,9 +10,10 @@
  * @module lib/api/agent-run-stream
  */
 
-import { NextResponse } from 'next/server'
+import type { ApiResponse } from '@/lib/api/responses';
 import type { StreamController } from '@/lib/services/chat-message/tool-execution.service'
 import { encodeFrame } from '@/lib/chat/stream-frames'
+import { RunStoppedError, runStoppable } from '@/lib/process/stoppable-runs'
 import { getErrorMessage } from '@/lib/error-utils'
 
 interface AgentRunLogger {
@@ -26,10 +27,11 @@ export interface AgentRunStreamOptions {
   /** What the client is told should the run throw (it should not, by contract). */
   failureMessage: string
   logger: AgentRunLogger
+  /** `signal` fires when the client leaves or the instance locks. */
   run: (controller: StreamController, signal: AbortSignal) => Promise<void>
 }
 
-export function streamAgentRun(signal: AbortSignal, { label, failureMessage, logger, run }: AgentRunStreamOptions): NextResponse {
+export function streamAgentRun(signal: AbortSignal, { label, failureMessage, logger, run }: AgentRunStreamOptions): ApiResponse {
   const encoder = new TextEncoder()
 
   const stream = new ReadableStream<Uint8Array>({
@@ -54,7 +56,16 @@ export function streamAgentRun(signal: AbortSignal, { label, failureMessage, log
       signal.addEventListener('abort', onAbort)
 
       try {
-        await run(safeController, signal)
+        await runStoppable(label, async (stopSignal) => {
+          await run(safeController, AbortSignal.any([signal, stopSignal]))
+          // A run ends quietly at an abort; the client is still there at a lock.
+          if (stopSignal.aborted) throw new RunStoppedError()
+        }, {
+          close: () => {
+            closed = true
+            streamController.close()
+          },
+        })
       } catch (error) {
         // The run never throws by contract; this is belt and braces.
         logger.error(`${label} stream failed`, {
@@ -80,7 +91,7 @@ export function streamAgentRun(signal: AbortSignal, { label, failureMessage, log
     },
   })
 
-  return new NextResponse(stream, {
+  return new Response(stream, {
     headers: {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',

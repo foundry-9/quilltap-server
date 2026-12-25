@@ -95,6 +95,13 @@ import {
 import type { UncensoredFallbackOptions } from './cheap-llm-tasks/types'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import { getErrorMessage } from '@/lib/error-utils'
+import type {
+  ConsolidationBucketRef,
+  ConsolidationClusterReport,
+  ConsolidationDigestReport,
+  ConsolidationReport,
+  ConsolidationStats,
+} from './consolidation.types'
 
 const log = logger.child({ module: 'memory:consolidation' })
 
@@ -104,103 +111,14 @@ const DAY_MS = 86_400_000
 // Public types
 // ============================================================================
 
-/** Which subject bucket a cluster belongs to. */
-export interface ConsolidationBucketRef {
-  /** 'self' = about the holder; 'other' = about another character; 'none' = no subject. */
-  kind: 'self' | 'other' | 'none'
-  /** The subject's character id (the holder's for self; null for none). */
-  subjectCharacterId: string | null
-  subjectName: string
-}
-
-/** One digest as reported. */
-export interface ConsolidationDigestReport {
-  /** Planned id — the new row's id, or the existing digest's id for an update. */
-  id: string
-  action: 'create' | 'update'
-  content: string
-  summary: string
-  keywords: string[]
-  importance: number
-  reinforcedImportance: number
-  reinforcementCount: number
-  kind: 'semantic' | 'episodic'
-  occurredAt: string | null
-  memberIds: string[]
-}
-
-/** One attempted (or dry-run) cluster. */
-export interface ConsolidationClusterReport {
-  bucket: ConsolidationBucketRef
-  clusterKind: 'semantic' | 'episodic'
-  /** Non-digest member ids, oldest first. */
-  memberIds: string[]
-  /** Member contents, same order as `memberIds`. */
-  memberContents: string[]
-  /** The digest this cluster formed around, if any. */
-  existingDigestId: string | null
-  existingDigestContent: string | null
-  digests: ConsolidationDigestReport[]
-  keepStandalone: string[]
-  contradictions: ConsolidationContradiction[]
-  /**
-   * 'planned' (dry run), 'written', 'failed' (the call failed or timed out),
-   * 'invalid' (the answer failed the schema or membership rules),
-   * 'embedding-failed' (a digest could not be embedded — nothing written),
-   * 'changed' (its rows changed between the read and the write — nothing
-   * written; the next run takes it up again).
-   */
-  status: 'planned' | 'written' | 'failed' | 'invalid' | 'embedding-failed' | 'changed'
-  error?: string
-}
-
-export interface ConsolidationStats {
-  rowsLoaded: number
-  candidates: number
-  /** Candidates that were cold — demoted by housekeeping, never superseded (bug 211). */
-  demotedCandidates: number
-  digestsLoaded: number
-  immatureSkipped: number
-  noEmbeddingSkipped: number
-  bucketsScanned: number
-  bucketRowsCapped: number
-  clustersFound: number
-  clustersQualified: number
-  clustersSelected: number
-  clustersDeferred: number
-  clustersBelowMin: number
-  clustersStale: number
-  clustersAttempted: number
-  clustersSucceeded: number
-  clustersFailed: number
-  clustersLostToTimeout: number
-  /** Clusters planned but not written: their rows changed before the write (A9). */
-  clustersChangedBeforeWrite: number
-  digestsCreated: number
-  digestsUpdated: number
-  membersSuperseded: number
-  contradictionsApplied: number
-  rowsMarkedConsidered: number
-  linksRewired: number
-  /** True when the run stopped issuing calls because its time budget ran out. */
-  budgetExhausted: boolean
-  durationMs: number
-}
-
-export interface ConsolidationReport {
-  characterId: string
-  characterName: string | null
-  dryRun: boolean
-  trigger: 'scheduled' | 'watermark' | 'manual'
-  startedAt: string
-  finishedAt: string
-  /** The settings the run actually used (stored settings + overrides). */
-  settings: MemoryConsolidationSettings
-  clusters: ConsolidationClusterReport[]
-  stats: ConsolidationStats
-  /** Set when the run did nothing at all, and why. */
-  skippedReason?: 'no-llm'
-}
+// What a run reports lives in `consolidation.types.ts`, which the browser may read.
+export type {
+  ConsolidationBucketRef,
+  ConsolidationClusterReport,
+  ConsolidationDigestReport,
+  ConsolidationReport,
+  ConsolidationStats,
+} from './consolidation.types'
 
 export interface RunConsolidationOptions {
   /** Cluster and call the model, but write nothing. */

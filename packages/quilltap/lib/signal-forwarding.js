@@ -12,11 +12,18 @@
  * only when the launcher is not attached to a terminal (stdin is not a TTY),
  * where it did not come from a keyboard and the server has not seen it.
  * SIGTERM is always forwarded: it is sent to one process, not a group.
+ *
+ * SIGHUP is what closing the terminal window sends. The launcher answers it so
+ * that it stays until the server has shut down, and always forwards it: which
+ * processes the terminal tells differs between systems, and the server takes a
+ * second one for the same stop. Not on Windows, where Node cannot send it and
+ * the closing console has told the server itself.
  */
 
 /** Whether the launcher should pass `signal` on to the server it forked. */
-function shouldForwardSignal(signal, { stdinIsTTY }) {
+function shouldForwardSignal(signal, { stdinIsTTY, platform = process.platform }) {
   if (signal === 'SIGINT' && stdinIsTTY) return false;
+  if (signal === 'SIGHUP' && platform === 'win32') return false;
   return true;
 }
 
@@ -26,11 +33,18 @@ function shouldForwardSignal(signal, { stdinIsTTY }) {
  */
 function installSignalForwarding(child, proc = process) {
   const handlers = {};
-  for (const signal of ['SIGINT', 'SIGTERM']) {
+  // Opened now for the same reason `stdin` is left alone below: the launcher's
+  // last words, after the terminal has gone, must not hang it.
+  void proc.stdout;
+  void proc.stderr;
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     handlers[signal] = () => {
-      const stdinIsTTY = Boolean(proc.stdin && proc.stdin.isTTY);
+      // Asked for a Ctrl-C only. Node opens `stdin` at its first use, and once
+      // the terminal has gone that open never returns: a SIGHUP that asked
+      // would hang here and the server would never hear of it.
+      const stdinIsTTY = signal === 'SIGINT' && Boolean(proc.stdin && proc.stdin.isTTY);
       if (!shouldForwardSignal(signal, { stdinIsTTY })) {
-        // The server is in our process group and got this from the terminal.
+        // The server got this from the terminal or console itself.
         return;
       }
       try {

@@ -21,7 +21,7 @@
  *   `runImmediate`, which only counts them into the shared status; their
  *   optimistic update and revert belong to the caller.
  *
- * Pure: no React, no DOM, timers injectable — unit-tested with fake timers.
+ * Pure: no framework, no DOM, timers injectable — unit-tested with fake timers.
  *
  * @module lib/autosave/autosave-engine
  */
@@ -29,6 +29,8 @@
 export type AutosaveStatus =
   | { state: 'saved' }
   | { state: 'editing' }
+  /** Everything else is saved; this field fails validation and waits to be mended. */
+  | { state: 'held'; label: string }
   | { state: 'saving' }
   | { state: 'error'; label: string }
 
@@ -93,7 +95,7 @@ export class AutosaveEngine {
     }
   }
 
-  /** Stable between changes, for `useSyncExternalStore`. */
+  /** Stable between changes. */
   getStatus = (): AutosaveStatus => this.snapshot
 
   hasDraft(key: string): boolean {
@@ -240,7 +242,13 @@ export class AutosaveEngine {
         : [...this.failed][0]
       return { state: 'error', label: this.options.labelFor?.(key) ?? key }
     }
-    if (this.drafts.size > 0) return this.timer !== null ? { state: 'saving' } : { state: 'editing' }
+    if (this.drafts.size > 0) {
+      if (this.timer !== null) return { state: 'saving' }
+      const keys = [...this.drafts.keys()]
+      return keys.every((key) => this.invalidReason(key) !== null)
+        ? { state: 'held', label: this.options.labelFor?.(keys[0]) ?? keys[0] }
+        : { state: 'editing' }
+    }
     return { state: 'saved' }
   }
 
@@ -249,7 +257,7 @@ export class AutosaveEngine {
     const prev = this.snapshot
     const same =
       prev.state === next.state &&
-      (prev.state !== 'error' || (next.state === 'error' && prev.label === next.label))
+      ('label' in prev ? prev.label : null) === ('label' in next ? next.label : null)
     if (!same) this.snapshot = next
     for (const listener of this.listeners) listener()
   }

@@ -4,7 +4,7 @@
  * (`NAME_TAKEN`, `INVALID_SHAPE`, …). A binding of `createItemRequest`
  * (`lib/mount-index/item-request.ts`).
  *
- * Client-safe. Re-exported from `lib/hooks/use-atlas`.
+ * Client-safe.
  *
  * @module lib/atlas/request
  */

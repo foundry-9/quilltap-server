@@ -1,0 +1,161 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, Injector, computed, effect, inject, input, output, runInInjectionContext, signal } from '@angular/core';
+
+import { getErrorMessage } from '@/lib/error-utils';
+import { findFileByName, formatFrontmatterValue, parseFrontmatter, processWikilinks } from '@/lib/library/markdown-document';
+import type { FileInfo } from '@/lib/library/preview-file';
+
+import { MarkdownView } from '../../editor/markdown/markdown-view';
+import { markDiagramLink } from '../document/diagrams/mark-diagram-link';
+import { markQtapLink } from '../qtap-links/inert-mark';
+import { DOCUMENT_EMBEDS, type EmbedDocument } from './doors';
+
+/** A link to a listed file was followed. */
+export interface DocumentNavigation {
+  file: FileInfo;
+  heading?: string;
+}
+
+const NO_FILES: readonly FileInfo[] = [];
+const WIKILINK = '#wikilink/';
+
+/** The file and heading an in-library link names. */
+function linkTarget(href: string): { name: string; heading?: string } {
+  if (href.startsWith(WIKILINK)) {
+    const [name, heading] = href.slice(WIKILINK.length).split('/');
+    return { name: decodeURIComponent(name), heading: heading ? decodeURIComponent(heading) : undefined };
+  }
+  const [path, heading] = href.split('#');
+  return { name: decodeURIComponent(path.split('/').pop() || path), heading: heading ? decodeURIComponent(heading) : undefined };
+}
+
+/**
+ * One Markdown document, drawn for reading: its frontmatter as a table, its
+ * wikilinks, math, and what it embeds. The host owns the scroll container.
+ *
+ * The HTML goes to the page through `qt-markdown-view`'s one door. Its
+ * `qtap://` links and diagrams are brought to life by `DOCUMENT_EMBEDS`; where
+ * none is provided (a spec) a fence stays its code and a diagram link its label.
+ */
+@Component({
+  selector: 'qt-markdown-document-view',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [MarkdownView],
+  host: { class: 'contents' },
+  template: `
+    <div class="qt-file-preview-panel">
+      @if (facts().length > 0) {
+        <div class="qt-frontmatter">
+          <div class="qt-frontmatter-title">Document Info</div>
+          <table class="qt-frontmatter-table">
+            <tbody>
+              @for (fact of facts(); track fact.key) {
+                <tr><th>{{ fact.key }}</th><td>{{ fact.value }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+      @if (html(); as rendered) {
+        <qt-markdown-view class="qt-markdown" [html]="rendered" (rendered)="dress($event)" />
+      } @else {
+        <div class="qt-markdown"></div>
+      }
+    </div>
+  `,
+})
+export class MarkdownDocumentView {
+  /** The whole file, frontmatter included. */
+  readonly content = input.required<string>();
+  /** The files a wikilink or relative link may open; any other is drawn as broken and does nothing. */
+  readonly files = input<readonly FileInfo[]>(NO_FILES);
+  /** Where the document is kept: what a relative diagram link is read against (#769). */
+  readonly keptAt = input<EmbedDocument | null>(null);
+
+  readonly navigated = output<DocumentNavigation>();
+  /** The document has been drawn, or drawn afresh. */
+  readonly drawn = output<void>();
+
+  private readonly parsed = computed(() => {
+    const { data, content } = parseFrontmatter(this.content());
+    return { data, body: processWikilinks(content) };
+  });
+  protected readonly facts = computed(() =>
+    Object.entries(this.parsed().data).map(([key, value]) => ({ key, value: formatFrontmatterValue(value) })),
+  );
+  protected readonly html = signal('');
+
+  private readonly embeds = inject(DOCUMENT_EMBEDS);
+  private readonly injector = inject(Injector);
+  private undoEmbeds: Array<() => void> = [];
+  /** The links drawn as buttons, so a changed file list redraws which are broken. */
+  private links: Array<{ button: HTMLButtonElement; name: string }> = [];
+
+  constructor() {
+    effect((onCleanup) => {
+      const body = this.parsed().body;
+      let cancelled = false;
+      onCleanup(() => {
+        cancelled = true;
+      });
+      import('@/lib/library/render-markdown-document')
+        .then(({ renderMarkdownDocument }) => renderMarkdownDocument(body))
+        .then(
+          (html) => {
+            if (!cancelled) this.html.set(html);
+          },
+          (error: unknown) => console.error('[MarkdownDocumentView] Failed to render', { error: getErrorMessage(error) }),
+        );
+    });
+    effect(() => {
+      this.files();
+      this.markBroken();
+    });
+    inject(DestroyRef).onDestroy(() => this.clearEmbeds());
+  }
+
+  protected dress(root: HTMLElement): void {
+    this.clearEmbeds();
+    this.links = [];
+    for (const image of [...root.querySelectorAll('img')]) markDiagramLink(image, { relative: true });
+    for (const link of [...root.querySelectorAll('a')]) this.dressLink(link);
+    this.markBroken();
+    this.undoEmbeds = this.embeds.map((embed) => runInInjectionContext(this.injector, () => embed(root, this.keptAt())));
+    this.drawn.emit();
+  }
+
+  private clearEmbeds(): void {
+    for (const undo of this.undoEmbeds) undo();
+    this.undoEmbeds = [];
+  }
+
+  private dressLink(link: HTMLAnchorElement): void {
+    const href = link.getAttribute('href') ?? '';
+    if (markQtapLink(link)) return;
+    const web = /^(https?:|mailto:)/i.test(href);
+    if (web || !href || (href.startsWith('#') && !href.startsWith(WIKILINK))) return;
+
+    // A button, so nothing the browser does with a link can happen.
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.append(...link.childNodes);
+    const { name, heading } = linkTarget(href);
+    button.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const file = findFileByName([...this.files()], name);
+      if (file) this.navigated.emit({ file, heading });
+    });
+    link.replaceWith(button);
+    this.links.push({ button, name });
+  }
+
+  private markBroken(): void {
+    const files = [...this.files()];
+    for (const { button, name } of this.links) {
+      const exists = findFileByName(files, name) !== null;
+      button.className = exists ? 'qt-wikilink cursor-pointer' : 'qt-wikilink qt-wikilink-broken';
+      if (exists) button.removeAttribute('title');
+      else button.title = 'File not found';
+    }
+  }
+}

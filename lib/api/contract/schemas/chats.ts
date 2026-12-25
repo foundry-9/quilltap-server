@@ -597,7 +597,7 @@ export const customToolRunSchema = z.object({
 
 /**
  * Editable room settings. Mirrors the autonomous block of `createChatSchema`
- * (app/api/v1/chats/route.ts) for field names/types/ranges, but every cap and
+ * (server/routes/v1/chats/route.ts) for field names/types/ranges, but every cap and
  * the cron/visibility are `.nullish()` so the Edit Enclave modal can *clear* a
  * previously-set value (null), not just set or omit it. Values are in the same
  * units as the DB (milliseconds for the windows/caps); the modal converts

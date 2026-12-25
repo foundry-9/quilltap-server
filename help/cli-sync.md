@@ -13,7 +13,7 @@ quilltap stores sync Lore ~/Documents/lore --dry-run   # show what would happen
 quilltap stores sync Lore ~/Documents/lore             # do it
 ```
 
-If you changed the same file in both places since the last run, the tool does not guess. It reports a conflict and leaves both sides as they were.
+If you changed the same file in both places since the last run, the tool does not guess. It reports a conflict and leaves both sides as they were. It reports the same conflict on every run until you settle it. See **Resolving a conflict** below.
 
 Before version 4.17 the command was `quilltap sync`. Since version 4.20.0 that spelling no longer works; use `quilltap stores sync`. `quilltap docs sync` also works, because `docs` is another name for `stores`.
 
@@ -60,15 +60,15 @@ quilltap stores sync <store|qtap://store/> <path> [options]
 
 `-p`, `-i`, `-d` and `--passphrase-file` can go anywhere on the line. The other options go after `stores sync`. An option it does not take, or a third word after the store and the folder, stops the command with exit status 2 before anything is copied. `quilltap help stores sync` (or `quilltap stores sync --help`) prints the options. With `--read-only` (or the `QUILLTAP_READONLY` environment variable) the command is refused, even with `--dry-run`, because it is a command that writes.
 
-`--prefer store` and `--prefer disk` are absolute. They settle every difference in favor of the side you name, without looking at modification times.
+`--prefer store` and `--prefer disk` are absolute. They settle every difference in file contents in favor of the side you name, without looking at modification times. That includes files that are not in conflict, so check the plan with `--dry-run` first.
 
 ## Deletions and the record of the last run
 
 The folder holds a small file, `.quilltap-sync.json`, in which the tool records what both sides contained at the end of the last run. This record is how it tells "this file is new on one side" from "this file was deleted on the other side". If a file was there last time and is gone now, it was deleted.
 
-So on a first run, or with `--no-manifest`, a file that exists on only one side is **created** on the other side and never deleted. Deletions are carried over only when the record proves them. If a file was edited on one side and deleted on the other, that is a conflict, and neither side changes. The record belongs to one store. If you point the tool at a folder whose record belongs to a different store, it refuses.
+So on a first run, or with `--no-manifest`, a file that exists on only one side is **created** on the other side and never deleted. Deletions are carried over only when the record proves them. If a file was edited on one side and deleted on the other, that is a conflict, and neither side changes. Until you settle it, the record keeps what the file was when both sides last agreed, so the next run does not mistake it for a new file. The record belongs to one store. If you point the tool at a folder whose record belongs to a different store, it refuses.
 
-To be safe, use `--no-delete`, which never carries a deletion over.
+To be safe, use `--no-delete`, which never carries a deletion over. A file you deleted on one side is not remembered after such a run: the next run, with or without `--no-delete`, copies it back from the other side. The same happens after a run in which `--direction` held the deletion back, or in which the deletion failed. To remove it for good, delete it on both sides.
 
 The record file never enters the store.
 
@@ -80,26 +80,36 @@ The store's own exclusion patterns are honored for the folder as well.
 
 ## Descriptions of images and other binary files
 
-An image, a PDF or another non-text file in a store can have a description, either typed in the Scriptorium or written by the image captioner. On disk, the description is a Markdown file next to the file, with `.description.md` added to its name:
+An image (an `.svg` drawing included), a PDF or another non-text file in a store can have a description, either typed in the Scriptorium or written by the image captioner. On disk, the description is a Markdown file next to the file, with `.description.md` added to its name:
 
 ```text
 lore/harbour.png
 lore/harbour.png.description.md
 ```
 
-Edit the description file and the next run updates the description in the store. Delete it and the description is cleared. Delete the image and its description file goes with it. A text document's description is not synced, because the text is its own description. The tool says so once with a `skip` line.
+Edit the description file and the next run updates the description in the store. Delete it and the description is cleared. Delete the image and its description file goes with it. The description of any other text document is not synced, because the text is its own description. The tool says so once with a `skip` line.
 
 A real document in your store that happens to be named like `notes.md.description.md` is ambiguous, so the sync leaves it alone in both directions.
 
 ## Exact copies
 
-Sync copies bytes exactly. A `.png` you add in the folder is stored as a `.png` with the same fingerprint. An upload through the Scriptorium window may convert an image to another format, but sync does not. A text file that is not valid UTF-8 (for example, one saved in an older Windows or Latin-1 encoding) is also kept byte for byte. Quilltap stores it as a plain file, not as an editable document, so convert it to UTF-8 if you want to edit it in Quilltap.
+Sync copies bytes exactly. A `.png` you add in the folder is stored as a `.png` with the same fingerprint. An upload through the Scriptorium window may convert an image to another format, but sync does not. A text file that is not valid UTF-8 (for example, one saved in an older Windows or Latin-1 encoding) cannot be copied exactly into the store, so it is not copied at all. See the next section.
 
 The tool never reads or writes search chunks or embeddings. After a file changes in the store, the store does its normal re-indexing. For a PDF or Word file that includes extracting the text again, so the new version is searchable as soon as the sync finishes.
 
-If two files in the store are hard-linked (one document with two paths, made with `quilltap stores link`), a change to one is carried to the other, and the report shows an extra line for it. If both paths are changed differently on disk in the same run, both are reported as conflicts.
+If two files in the store are hard-linked (one document with two paths, made with `quilltap stores link`), a change to one is carried to the other, and the report shows an extra line for it. If both paths are changed differently on disk in the same run, both are reported as conflicts and neither is copied.
 
 A character's vault is a store too. Its core files (`properties.json`, the five required `.md` files, and `Wardrobe/instructions.md`) are never deleted by a sync. The tool reports a conflict instead. A vault belonging to an archived character cannot be synced at all until the character is brought back.
+
+## Files the tool cannot read
+
+Some files and folders are there but cannot be taken: you may not have permission to open them, or a text file (or a `.description.md` file) may not be valid UTF-8. The tool never treats them as deleted. It leaves the file as it is in the folder and in the store, and does the same for everything inside a folder it cannot open. It prints a `skip` line marked `FAILED` for each one, counts it as failed in the summary, and exits with status 1. The rest of the sync goes ahead.
+
+To bring such a file back into the sync, fix its permissions or save it as UTF-8, and run the sync again.
+
+If the folder you named cannot be read at all, or the store's own list of files cannot be read whole, the sync stops and changes nothing.
+
+Files that the tool leaves out on purpose are not treated as deleted either. These are symbolic links and files that match the store's exclusion patterns. Two files whose names differ only by upper and lower case cannot both be in a store, so neither is synced, and they are reported as a conflict.
 
 ## Reading the report
 
@@ -124,7 +134,7 @@ The action lines go to standard output. Warnings and the one-line summary go to 
 | Code | Meaning |
 | --- | --- |
 | 0 | Success, or nothing to do. |
-| 1 | An error, or at least one action failed. |
+| 1 | An error, at least one action failed, or a file or folder could not be read. |
 | 2 | The command line has a mistake (an unknown option, a bad `--port`, an extra word), or the store is not database-backed. |
 | 3 | No store has that name. |
 | 4 | Two stores share that name; use the UUID. |
@@ -135,12 +145,30 @@ A dry run uses the same codes, so a script can check for a clean plan before run
 
 ## Resolving a conflict
 
-When a conflict is reported, look at both versions. Then choose a winner and run again:
+A conflict changes nothing on either side, and it comes back on every run until you settle it. Look at both versions first. To settle one file by hand, change either copy as the table says and run the sync again.
+
+| The report says | What to do |
+| --- | --- |
+| both sides changed | Make the two copies the same, or use `--prefer` with the side that is right. |
+| edited on one side and deleted on the other | Delete the edited copy too, or use `--prefer` with the side that still has the file, which copies it back. |
+| a character vault keystone cannot be deleted | Use `--prefer store` to put the file back in the folder. |
+| the caption changed, or differs, on both sides | Make the description and its `.description.md` file the same, or use `--prefer`. |
+| two members of one hard-link group changed differently on disk | Make the two files on disk the same, or use `--prefer store`. |
+| a folder on one side, a file on the other | Rename or remove one of them. Until then, nothing inside the folder is synced. |
+| another name on disk differs only by case | Rename one of the two files on disk. |
+| reserved name | Rename the document in the store, so that its name does not end in `.description.md`. |
+
+To choose a winner for the whole store, run:
 
 ```text
-quilltap stores sync Lore ~/Documents/lore --prefer disk    # the file on disk is right
-quilltap stores sync Lore ~/Documents/lore --prefer store   # the file in the store is right
+quilltap stores sync Lore ~/Documents/lore --prefer disk --dry-run   # check the plan first
+quilltap stores sync Lore ~/Documents/lore --prefer disk             # the files on disk are right
+quilltap stores sync Lore ~/Documents/lore --prefer store            # the files in the store are right
 ```
+
+`--prefer` applies to every file that differs, not only to the conflicts. It never deletes an edited file: if the side you name is the one where the file was deleted, the conflict stays.
+
+`--no-manifest` ignores the record of the last run, so it cannot see that both sides changed. The newer file wins. Do not use it to get past a conflict.
 
 ## If something goes wrong
 
@@ -154,7 +182,7 @@ quilltap stores sync Lore ~/Documents/lore --prefer store   # the file in the st
 
 **Files exist on one side but never appear on the other.** Check three things: whether the name starts with a dot, whether `--direction` limits the run to one way, and whether the report has a `skip` line for the file.
 
-**A file I deleted came back.** On a first run, or with `--no-manifest`, the tool cannot tell a deletion from a new file, so it re-creates the file. Delete the file again and run a second time.
+**A file I deleted came back.** On a first run, or with `--no-manifest`, the tool cannot tell a deletion from a new file, so it re-creates the file. The same is true after a run that did not carry the deletion over (because of `--no-delete` or `--direction`, or because the deletion failed). Delete the file again and run a second time, or delete it on both sides.
 
 ## In-Chat Navigation
 

@@ -2,8 +2,8 @@
  * Theme token registry — the groups, in the order the generated CSS emits them.
  *
  * One file per group under ./groups/. The order here is the declaration order
- * in the generated sheet each group belongs to (`sheet`): app/styles/_theme-defaults.css
- * for the semantic groups, app/styles/qt-components/_variables.css for the rest.
+ * in the generated sheet each group belongs to (`sheet`): web/src/styles/_theme-defaults.css
+ * for the semantic groups, web/src/styles/qt-components/_variables.css for the rest.
  */
 
 import type { TokenGroupDef } from './types';
@@ -59,8 +59,8 @@ import { WORKSPACE_TOKENS } from './groups/workspace';
 import { TERMINAL_TOKENS } from './groups/terminal';
 
 export const TOKEN_GROUPS: readonly TokenGroupDef[] = [
-  // Semantic tier: generated into app/styles/_theme-defaults.css
-  { id: 'colors', label: "Colours", sheet: 'theme-defaults', description: "The semantic colour pairs every component derives from: surfaces, text, actions, status, borders. Each X has an X-foreground meant to read on it. Tailwind maps each to a --color-* utility (app/styles/theme-tokens.css).", tokens: COLORS_TOKENS },
+  // Semantic tier: generated into web/src/styles/_theme-defaults.css
+  { id: 'colors', label: "Colours", sheet: 'theme-defaults', description: "The semantic colour pairs every component derives from: surfaces, text, actions, status, borders. Each X has an X-foreground meant to read on it. Tailwind maps each to a --color-* utility (web/src/styles/theme-tokens.css).", tokens: COLORS_TOKENS },
   { id: 'sidebar-colors', label: "Sidebar colours", sheet: 'theme-defaults', description: "The navigation sidebar's own palette, mapped to --color-sidebar-* utilities.", tokens: SIDEBAR_COLORS_TOKENS },
   { id: 'radius', label: "Corner radii", sheet: 'theme-defaults', description: "The radius scale. Tailwind maps sm / md / lg to --radius-*; components read those.", tokens: RADIUS_TOKENS },
   { id: 'type-scale', label: "Type scale", sheet: 'theme-defaults', description: "Font sizes, line heights, weights and letter spacing.", tokens: TYPE_SCALE_TOKENS },
@@ -73,7 +73,7 @@ export const TOKEN_GROUPS: readonly TokenGroupDef[] = [
   { id: 'terminal-palette', label: "Terminal palette", sheet: 'theme-defaults', description: "Ariel's terminal: background, text, cursor, selection and the sixteen ANSI colours. A terminal keeps its own identity whatever the theme's mode, so these have no dark values of their own.", tokens: TERMINAL_PALETTE_TOKENS },
   { id: 'overlay-scrim', label: "Overlay scrim", sheet: 'theme-defaults', description: "The dark layer behind lightboxes, image viewers and dialogs, and the text and glass buttons on it. Every overlay is the scrim colour at some strength; --theme-scrim-strength sets the full-screen one.", tokens: OVERLAY_SCRIM_TOKENS },
   { id: 'interaction', label: "Interaction states", sheet: 'theme-defaults', description: "What hovering does. A solid fill (a primary or destructive button, a link) mixes toward the shade; a quiet surface (a tab, a filter chip) mixes in a little of the tint. Each component keeps its own share, so a theme changes the direction here and the amount per component.", tokens: INTERACTION_TOKENS },
-  // Component tier (and the font stacks): generated into app/styles/qt-components/_variables.css
+  // Component tier (and the font stacks): generated into web/src/styles/qt-components/_variables.css
   { id: 'fonts', label: "Font stacks", description: "System fonts only, the best default on each OS. These five are the semantic tier's type tokens.", tokens: FONTS_TOKENS },
   { id: 'button', label: "Button", tokens: BUTTON_TOKENS },
   { id: 'status', label: "Status", description: "Backgrounds are the status colour at full strength: each X / XForeground token pair is held to 4.5:1, and the old 85% mix let the page show through and dropped white-on-colour badges to ~3.7:1 (WCAG 1.4.3).", tokens: STATUS_TOKENS },

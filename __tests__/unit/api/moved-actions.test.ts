@@ -7,11 +7,14 @@ import { describe, it, expect, beforeEach, jest } from '@jest/globals'
 
 jest.mock('@/lib/startup/plugin-initialization', () => ({
   initializePlugins: jest.fn(async () => ({ success: true, warnings: [], errors: [] })),
-  getPluginSystemState: jest.fn(() => ({ initialized: true })),
+  getPluginSystemState: jest.fn(() => ({
+    initialized: true,
+    registry: { errors: [{ name: 'qtap-plugin-a', error: "Cannot find module '/srv/quill/plugins/a/index.js'" }] },
+  })),
 }))
 
-import * as plugins from '../../../app/api/v1/system/plugins/route'
-import * as directories from '../../../app/api/v1/system/directories/route'
+import * as plugins from '../../../server/routes/v1/system/plugins/route'
+import * as directories from '../../../server/routes/v1/system/directories/route'
 import { getServerSession } from '../../../lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '../../../lib/repositories/factory'
 import { createMockRepositoryContainer, setupAuthMocks } from '../lib/fixtures/mock-repositories'
@@ -19,7 +22,7 @@ import { createMockRepositoryContainer, setupAuthMocks } from '../lib/fixtures/m
 const mockRepos = createMockRepositoryContainer() as any
 
 function req(url: string, method = 'GET') {
-  return { url, nextUrl: new URL(url), method, headers: new Headers(), json: async () => ({}) } as any
+  return { url, method, headers: new Headers(), json: async () => ({}) } as any
 }
 
 beforeEach(() => {
@@ -39,6 +42,9 @@ describe('system plugins', () => {
   it('?action=state answers without the request context', async () => {
     const res = await plugins.GET(req('http://localhost/api/v1/system/plugins?action=state'))
     expect(res.status).toBe(200)
+    expect((await res.json()).state.registry.errors).toEqual([
+      { name: 'qtap-plugin-a', error: 'Cannot find module a path on the server' },
+    ])
   })
 
   it('an unknown action is a 400', async () => {

@@ -8,7 +8,7 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { formatBytes } from '@/lib/utils/format-bytes'
-import { streamMessage, encodeContentChunk, encodeDoneEvent } from './streaming.service'
+import { streamMessage, encodeContentChunk, encodeDoneEvent, safeEnqueue } from './streaming.service'
 import {
   parseTokenLimitError,
   parseContentLimitError,
@@ -16,6 +16,7 @@ import {
   isContentLimitError,
   type ContentLimitType,
 } from '@/lib/llm/errors'
+import { profileParams } from '@/lib/llm/cheap-llm'
 import type { ConnectionProfile, Character } from '@/lib/schemas/types'
 import type { AttachedFile } from './types'
 import type { getRepositories } from '@/lib/repositories/factory'
@@ -39,6 +40,12 @@ export interface RecoveryContext {
   chatId: string
   userId: string
   characterParticipantId: string
+  /**
+   * Save the fixed apology when the model cannot be asked either. Off in an
+   * autonomous room: no person is there to read it, and a turn that ended so
+   * has failed.
+   */
+  staticFallback: boolean
 }
 
 /**
@@ -237,6 +244,12 @@ export function buildStaticFallbackMessage(
   return parts.join('\n')
 }
 
+/** The `num_ctx` a turn on this profile carries (`profileParams`), and nothing else of the profile's. */
+function statedWindow(profile: ConnectionProfile): { num_ctx?: unknown } {
+  const numCtx = profileParams(profile)?.num_ctx
+  return numCtx == null ? {} : { num_ctx: numCtx }
+}
+
 /**
  * Attempt to recover from a request limit error (token limit, PDF pages, etc.)
  * by sending a simplified message to the LLM explaining what happened.
@@ -310,6 +323,9 @@ export async function attemptRequestLimitRecovery(
       connectionProfile,
       apiKey,
       modelParams: {
+        // An Ollama server is told the window this profile states, as on every
+        // other call; another size would have it load the model again.
+        ...statedWindow(connectionProfile),
         temperature: 0.7,
         maxTokens: 1000, // Keep response short
       },
@@ -322,7 +338,7 @@ export async function attemptRequestLimitRecovery(
     })) {
       if (chunk.content) {
         fullResponse += chunk.content
-        controller.enqueue(encodeContentChunk(encoder, chunk.content))
+        safeEnqueue(controller, encodeContentChunk(encoder, chunk.content))
       }
     }
 
@@ -341,7 +357,7 @@ export async function attemptRequestLimitRecovery(
     })
 
     // Send done event
-    controller.enqueue(encodeDoneEvent(encoder, {
+    safeEnqueue(controller, encodeDoneEvent(encoder, {
       messageId,
       usage: null,
       cacheUsage: null,
@@ -363,11 +379,14 @@ export async function attemptRequestLimitRecovery(
       isStaticFallback: false,
     }
   } catch (recoveryError) {
-    logger.warn('LLM recovery failed, falling back to static message', {
+    logger.warn('LLM recovery failed', {
       chatId,
+      staticFallback: context.staticFallback,
       errorType,
       error: getErrorMessage(recoveryError),
     })
+
+    if (!context.staticFallback) return { success: false, isStaticFallback: false }
 
     // Fall back to static message
     return streamStaticFallback(context)
@@ -397,7 +416,7 @@ async function streamStaticFallback(
   const chunkSize = 50
   for (let i = 0; i < fallbackMessage.length; i += chunkSize) {
     const chunk = fallbackMessage.slice(i, i + chunkSize)
-    controller.enqueue(encodeContentChunk(encoder, chunk))
+    safeEnqueue(controller, encodeContentChunk(encoder, chunk))
   }
 
   // Determine recovery type for message metadata
@@ -419,7 +438,7 @@ async function streamStaticFallback(
   })
 
   // Send done event
-  controller.enqueue(encodeDoneEvent(encoder, {
+  safeEnqueue(controller, encodeDoneEvent(encoder, {
     messageId,
     usage: null,
     cacheUsage: null,

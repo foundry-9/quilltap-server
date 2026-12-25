@@ -3,14 +3,19 @@
  * `childProcessEnv` (`lib/process/child-env.ts`), never by inheriting
  * `process.env` whole.
  *
- * - Every module in `lib/`, `app/` and the root entry files that imports
+ * - Every module in `lib/` and `server/` that imports
  *   `child_process` or `node-pty` must call `childProcessEnv(` at least as
  *   often as it starts a process, and must not spread `process.env`.
- * - The background-job child (`processor-host.ts`) is the one exception: it
- *   opens the databases and is forked with the full environment on purpose.
+ * - Two exceptions start a process that is the server's own: the background-job
+ *   child (`processor-host.ts`), which opens the databases, and the development
+ *   server that `npm run dev`'s supervisor (`server/dev-supervisor.ts`) starts,
+ *   which is the server. Each gets the full environment on purpose.
  * - A module the npm CLI also runs (through the generated core bundle) cannot
  *   import this door, so it takes the environment as an argument. Each such
  *   module names its server caller, which must call `childProcessEnv(`.
+ * - The Angular dev server's starter (`server/dev-angular.ts`) runs in that
+ *   supervisor, which may not load the logger, so it calls the pure function
+ *   under the door, `withoutWithheldEnv(`, instead.
  * - The door itself drops the withheld variables, including when a caller
  *   tries to hand one on.
  */
@@ -24,11 +29,10 @@ jest.mock('@/lib/logger', () => {
 import { childProcessEnv, CHILD_ENV_WITHHELD_KEYS } from '@/lib/process/child-env'
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
-const SCAN_ROOTS = ['lib', 'app']
-const ROOT_FILES = ['proxy.ts', 'instrumentation.ts', 'instrumentation-node.ts']
+const SCAN_ROOTS = ['lib', 'server']
 
-/** Full environment on purpose: the job child opens the databases. */
-const EXEMPT = new Set(['lib/background-jobs/host/processor-host.ts'])
+/** Full environment on purpose: the job child opens the databases; the supervisor starts the server itself. */
+const EXEMPT = new Set(['lib/background-jobs/host/processor-host.ts', 'server/dev-supervisor.ts'])
 
 /**
  * Takes the environment as an argument (it is in the CLI's core bundle, which
@@ -38,6 +42,9 @@ const EXEMPT = new Set(['lib/background-jobs/host/processor-host.ts'])
 const ENV_INJECTED = new Map([
   ['lib/database/backends/sqlite/instance-lock-core.ts', 'lib/database/backends/sqlite/instance-lock.ts'],
 ])
+
+/** Cannot load the logger, so it takes the withheld variables out with `withoutWithheldEnv(` itself. */
+const PURE_DOOR = new Set(['server/dev-angular.ts'])
 
 const PROCESS_IMPORT =
   /from\s+['"](node:)?child_process['"]|require\(\s*['"](node:)?child_process['"]\s*\)|import\(\s*['"](node:)?child_process['"]\s*\)|from\s+['"]node-pty['"]|import\(\s*['"]node-pty['"]\s*\)|require\(\s*['"]node-pty['"]\s*\)/
@@ -49,7 +56,7 @@ const ENV_SPREAD = /\.\.\.\s*process\.env\b/
 /** Comments are stripped, so a mention in prose is not a call. */
 function sourceFiles() {
   return readSourceFiles({
-    roots: [...SCAN_ROOTS, ...ROOT_FILES],
+    roots: SCAN_ROOTS,
     extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
     includeTests: true,
     exclude: [/(^|\/)(dist|build|__tests__)\//, /\.test\.tsx?$/],
@@ -70,7 +77,8 @@ describe('child process environment chokepoint', () => {
       if (EXEMPT.has(rel) || ENV_INJECTED.has(rel)) continue
       // A method named `spawn` (the PTY manager's own) is a declaration, not a call.
       const calls = (text.match(PROCESS_CALL) ?? []).length - (text.match(/\basync\s+spawn\s*\(/g) ?? []).length
-      const doors = (text.match(/\bchildProcessEnv\s*\(/g) ?? []).length
+      const door = PURE_DOOR.has(rel) ? /\bwithoutWithheldEnv\s*\(/g : /\bchildProcessEnv\s*\(/g
+      const doors = (text.match(door) ?? []).length
       if (calls > 0 && doors < calls) offenders.push(`${rel}: ${calls} process start(s), ${doors} childProcessEnv() call(s)`)
       if (ENV_SPREAD.test(text)) offenders.push(`${rel}: spreads process.env`)
     }

@@ -7,7 +7,6 @@
  * story background queued with `forceUncensored`.
  */
 
-import { NextRequest } from 'next/server'
 
 jest.mock('@/lib/logger', () => {
   const makeLogger = (): any => ({
@@ -31,16 +30,16 @@ jest.mock('@/lib/services/concierge-notifications/writer', () => ({
 jest.mock('@/lib/image-gen/profile-resolution', () => ({
   resolveImageProfileForChat: jest.fn().mockResolvedValue('img-profile-1'),
 }))
-jest.mock('@/app/api/v1/chats/[id]/actions/story-background', () => ({
+jest.mock('@/server/routes/v1/chats/[id]/actions/story-background', () => ({
   handleRegenerateBackground: jest.fn().mockResolvedValue({ status: 200, __kind: 'queued' }),
 }))
 
-import { handleRetryImageUncensored } from '@/app/api/v1/chats/[id]/actions/retry-image-uncensored'
+import { handleRetryImageUncensored } from '@/server/routes/v1/chats/[id]/actions/retry-image-uncensored'
 import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler'
 import { saveToolMessages } from '@/lib/services/chat-message/tool-execution.service'
 import { resolveImageRetryUnderstudy } from '@/lib/services/dangerous-content/retry-uncensored'
 import { postConciergeRefusalAnnouncement } from '@/lib/services/concierge-notifications/writer'
-import { handleRegenerateBackground } from '@/app/api/v1/chats/[id]/actions/story-background'
+import { handleRegenerateBackground } from '@/server/routes/v1/chats/[id]/actions/story-background'
 
 const mockGenerate = jest.mocked(executeImageGenerationTool)
 const mockSave = jest.mocked(saveToolMessages)
@@ -72,8 +71,8 @@ const REFUSED_TOOL = {
   ],
 }
 
-function request(body: unknown): NextRequest {
-  return new NextRequest('http://localhost/api/v1/chats/chat-1?action=retry-image-uncensored', {
+function request(body: unknown): Request {
+  return new Request('http://localhost/api/v1/chats/chat-1?action=retry-image-uncensored', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

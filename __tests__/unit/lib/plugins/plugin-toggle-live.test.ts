@@ -75,7 +75,7 @@ jest.mock('@/lib/repositories/factory', () => ({
   }),
 }));
 
-import { PUT } from '@/app/api/v1/plugins/[name]/route';
+import { PUT } from '@/server/routes/v1/plugins/[name]/route';
 import { initializePlugins, resetPluginSystem } from '@/lib/startup/plugin-initialization';
 import { scanPlugins, type LoadedPlugin } from '@/lib/plugins/manifest-loader';
 import { toolRegistry } from '@/lib/plugins/tool-registry';
@@ -155,7 +155,7 @@ function scanResult(): { plugins: LoadedPlugin[]; errors: [] } {
 }
 
 function toggle(name: string, enabled: boolean) {
-  const req = { json: async () => ({ enabled }), nextUrl: new URL(`http://localhost/api/v1/plugins/${name}`) };
+  const req = { json: async () => ({ enabled }), url: `http://localhost/api/v1/plugins/${name}` };
   return PUT(req as never, { params: Promise.resolve({ name }) });
 }
 

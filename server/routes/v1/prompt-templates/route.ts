@@ -1,0 +1,47 @@
+/**
+ * Prompt Templates API v1 - Collection Endpoint
+ *
+ * GET /api/v1/prompt-templates - List all templates (built-in + user's)
+ * POST /api/v1/prompt-templates - Create a new user template
+ */
+
+import { createContextHandler } from '@/lib/api/middleware';
+import { logger } from '@/lib/logger';
+import { createTemplateSchema } from '@/lib/api/contract/schemas/prompt-templates';
+
+// ============================================================================
+// GET Handler
+// ============================================================================
+
+export const GET = createContextHandler(async (req: Request, { repos }) => {
+  const templates = await repos.promptTemplates.findAll();
+  return Response.json({
+    templates,
+    count: templates.length,
+  });
+});
+
+// ============================================================================
+// POST Handler
+// ============================================================================
+
+export const POST = createContextHandler(async (req: Request, { repos }) => {
+  const body = await req.json();
+  const validatedData = createTemplateSchema.parse(body);
+  const template = await repos.promptTemplates.create({
+    name: validatedData.name,
+    content: validatedData.content,
+    description: validatedData.description || null,
+    isBuiltIn: false,
+    category: validatedData.category || null,
+    modelHint: validatedData.modelHint || null,
+    tags: [],
+  });
+
+  logger.info('[Prompt Templates v1] Template created', {
+    templateId: template.id,
+    name: validatedData.name,
+  });
+
+  return Response.json({ template }, { status: 201 });
+});

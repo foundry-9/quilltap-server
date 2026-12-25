@@ -17,9 +17,8 @@ jest.mock('@/lib/api/middleware', () => ({
       handler(req, mockCtx, await params),
 }))
 
-jest.mock('next/server', () => ({
-  NextResponse: { json: (body: any, init?: { status?: number }) => ({ status: init?.status ?? 200, body }) },
-}))
+// `Response.json` answers the plain `{ status, body }` shape these assertions read.
+jest.spyOn(Response, 'json').mockImplementation(((body: unknown, init?: { status?: number }) => ({ status: init?.status ?? 200, body })) as never)
 
 jest.mock('@/lib/api/responses', () => ({
   notFound: (what: string) => ({ status: 404, body: { error: `${what} not found` } }),
@@ -36,7 +35,7 @@ jest.mock('@/lib/embedding/embedding-job-scheduler', () => ({
   handleEntityDeletion: jest.fn(),
 }))
 
-import { PUT } from '@/app/api/v1/memories/[id]/route'
+import { PUT } from '@/server/routes/v1/memories/[id]/route'
 import { scheduleRefit } from '@/lib/embedding/embedding-job-scheduler'
 
 const CHAR_ID = '11111111-1111-4111-8111-111111111111'

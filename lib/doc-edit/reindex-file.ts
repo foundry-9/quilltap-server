@@ -18,7 +18,7 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { chunkDocument } from '@/lib/mount-index/chunker';
+import { chunkStoreFile } from '@/lib/mount-index/chunker';
 import { indexedFileType, processMountFile } from '@/lib/mount-index/scanner';
 import { withIndexPathLock } from '@/lib/mount-index/index-path-lock';
 import { policyFor } from '@/lib/doc-edit/document-policy';
@@ -132,7 +132,7 @@ async function reindexDatabaseDocument(
     return { status: 'no-link' };
   }
 
-  const chunks = chunkDocument(plainText);
+  const chunks = chunkStoreFile(relativePath, plainText);
 
   // Per-document policy (`policyFor`): closed under `Disguises/`; elsewhere
   // the markdown frontmatter — `plainText` IS the raw markdown here

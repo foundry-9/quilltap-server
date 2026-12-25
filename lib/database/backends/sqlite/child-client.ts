@@ -23,7 +23,7 @@ import Database, { Database as DatabaseType } from 'better-sqlite3';
 import { SQLiteConfig } from '../../config';
 import { logger } from '@/lib/logger';
 import { MAIN_DATABASE_CONNECTION, prepareConnection } from './prepare-connection';
-import { applyMainForeignKeySetting } from './client';
+import { applyMainForeignKeySetting } from './main-foreign-keys';
 import { getErrorMessage } from '@/lib/error-utils';
 
 let readonlyDatabase: DatabaseType | null = null;

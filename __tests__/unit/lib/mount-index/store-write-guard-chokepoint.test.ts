@@ -54,7 +54,7 @@ const GUARDED: Record<string, string[]> = {
     'deleteDatabaseFolder',
     'moveDatabaseFolder',
   ],
-  'lib/documents/core/write.ts': ['writeDocument', 'ensureDocument'],
+  'lib/documents/core/write.ts': ['writeDocument', 'createDocument', 'ensureDocument'],
   'lib/documents/core/move.ts': ['renameDocument'],
   'lib/documents/core/delete.ts': ['deleteDocument'],
   'lib/mount-index/link-groups.ts': ['unlinkFileFromGroup'],
@@ -63,9 +63,9 @@ const GUARDED: Record<string, string[]> = {
 
 /** Routes that write without passing through one of the functions above. */
 const GUARDED_ROUTES = [
-  'app/api/v1/mount-points/[id]/folders/route.ts',
-  'app/api/v1/mount-points/[id]/blobs/[...path]/route.ts',
-  'app/api/v1/mount-points/[id]/files/[...path]/route.ts',
+  'server/routes/v1/mount-points/[id]/folders/route.ts',
+  'server/routes/v1/mount-points/[id]/blobs/[...path]/route.ts',
+  'server/routes/v1/mount-points/[id]/files/[...path]/route.ts',
 ]
 
 /**
@@ -84,6 +84,8 @@ const MAY_WRITE_WHEN_DISABLED = [
   'lib/file-storage/user-uploads-bridge.ts',
   'lib/file-storage/wardrobe-image-bridge.ts',
   'lib/mount-index/database-store.ts',
+  // Re-stores the older .svg blobs as documents, disabled stores included (#768).
+  'migrations/scripts/convert-svg-blobs-to-documents-v1.ts',
 ]
 
 describe('the writers\' guard', () => {
@@ -117,7 +119,7 @@ describe('the writers\' guard', () => {
   })
 
   it('only the sanctioned writers may write to a disabled store', () => {
-    const files = readSourceFiles({ roots: ['lib', 'app', 'migrations'] })
+    const files = readSourceFiles({ roots: ['lib', 'server', 'migrations'] })
     expect(files.length).toBeGreaterThan(100)
 
     const claimants = files
@@ -129,7 +131,7 @@ describe('the writers\' guard', () => {
   })
 
   it('no route passes the bypass at all', () => {
-    const offenders = readSourceFiles({ roots: ['app'] })
+    const offenders = readSourceFiles({ roots: ['server'] })
       .filter(({ text }) => /\ballowDisabled(Store)?\b/.test(code(text)))
       .map(({ rel }) => rel)
     expect(offenders).toEqual([])

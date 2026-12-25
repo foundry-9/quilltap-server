@@ -137,6 +137,28 @@ describe('importWardrobeItemImages', () => {
     expect(repos.docMountBlobs.updateDescription).not.toHaveBeenCalled()
   })
 
+  it('carries a drawing the vault keeps as a document, caption and all, though it has no blob', async () => {
+    const character = makeCharacter()
+    Object.assign((character.wardrobeItems![0] as unknown as { _imageFiles: object[] })._imageFiles[0], {
+      originalFilename: 'coat.svg', mimeType: 'image/svg+xml', description: 'A pattern for the coat',
+    })
+    repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue({
+      id: 'vault-link-1', fileId: 'mount-file-1', relativePath: `Wardrobe/images/${ITEM_ID}/coat.svg`, fileType: 'txt', source: 'database',
+    })
+    repos.docMountFileLinks.update = jest.fn(async () => null)
+    repos.docMountBlobs.findByFileId.mockResolvedValue(null)
+    const warnings: string[] = []
+
+    expect(await importWardrobeItemImages([character], makeIdMaps(), warnings)).toBe(1)
+
+    expect(warnings).toEqual([])
+    expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(
+      'vault-link-1', expect.objectContaining({ description: 'A pattern for the coat' }),
+    )
+    expect(repos.docMountBlobs.updateDescription).not.toHaveBeenCalled()
+    expect(repos.wardrobe.update).toHaveBeenCalledWith(ITEM_ID, { imageFileId: 'vault-link-1' }, NEW_CHAR)
+  })
+
   it('a 4.17 bundle that names the picture by its vault link follows the store phase\'s map', async () => {
     const idMaps = makeIdMaps()
     // The store phase kept the vault link's id: nothing to repoint.

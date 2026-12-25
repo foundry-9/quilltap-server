@@ -25,6 +25,13 @@ export interface TextResult {
   cursor: number
 }
 
+/** The offset at which the line holding `offset` starts. */
+export function lineStartAt(value: string, offset: number): number {
+  // At 0, `lastIndexOf('\n', -1)` still looks at character 0, so a text that
+  // begins with a newline would answer its second line.
+  return offset <= 0 ? 0 : value.lastIndexOf('\n', offset - 1) + 1
+}
+
 /**
  * Toggle wrap/unwrap of `open`…`close` around the current selection.
  * - Selection already wrapped → unwrap (cursor at the end of the inner text).
@@ -68,7 +75,7 @@ export function toggleWrap(state: TextState, open: string, close: string): TextR
 export function toggleLinePrefix(state: TextState, marker: string): TextResult {
   const { value, start, end } = state
 
-  const lineStart = value.lastIndexOf('\n', start - 1) + 1
+  const lineStart = lineStartAt(value, start)
   const lineEnd = value.indexOf('\n', end)
   const blockEnd = lineEnd === -1 ? value.length : lineEnd
 
@@ -94,7 +101,7 @@ export function toggleLinePrefix(state: TextState, marker: string): TextResult {
  */
 export function insertTagPrefix(state: TextState, open: string, close: string): TextResult {
   const { value, start } = state
-  const lineStart = value.lastIndexOf('\n', start - 1) + 1
+  const lineStart = lineStartAt(value, start)
   const inserted = `${open}${close}`
   return {
     value: value.slice(0, lineStart) + inserted + value.slice(lineStart),

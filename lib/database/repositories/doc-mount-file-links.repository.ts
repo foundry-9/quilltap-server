@@ -743,6 +743,15 @@ interface LinkDocumentInput {
   allowCharacterRead?: boolean;
   allowCharacterWrite?: boolean;
   /**
+   * The location's caption and what it was handed as, for a document that has
+   * them: a standalone SVG (`carriesCaption`). As in {@link LinkBlobInput},
+   * omitted means "no opinion": an upsert keeps what the link holds, and an
+   * explicit `''` clears the caption.
+   */
+  description?: string;
+  originalFileName?: string;
+  originalMimeType?: string;
+  /**
    * Per-location timestamps. See {@link LinkBlobInput.lastModified}.
    * `createdAt` is honoured on INSERT only.
    */
@@ -2100,9 +2109,15 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         // over an uploaded text blob at the same path kept the blob's
         // `extractedText` — read first by `docs grep` and the blob readers —
         // describing the old revision.
+        const given: Array<[column: string, value: string | null]> = [];
+        if (input.description !== undefined) {
+          given.push(['description', input.description], ['descriptionUpdatedAt', input.description ? now : null]);
+        }
+        if (input.originalFileName !== undefined) given.push(['originalFileName', input.originalFileName]);
+        if (input.originalMimeType !== undefined) given.push(['originalMimeType', input.originalMimeType]);
         db.prepare(
           `UPDATE doc_mount_file_links SET
-             fileId = ?, folderId = ?,
+             ${given.map(([column]) => `${column} = ?, `).join('')}fileId = ?, folderId = ?,
              plainTextLength = ?,
              conversionStatus = 'converted', conversionError = NULL,
              extractedText = NULL, extractedTextSha256 = NULL,
@@ -2112,6 +2127,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
              lastModified = ?, updatedAt = ?
            WHERE id = ?`
         ).run(
+          ...given.map(([, value]) => value),
           fileRow.id, folderId,
           input.plainTextLength,
           allowEmbed, allowCharacterRead, allowCharacterWrite,
@@ -2128,20 +2144,27 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         }
       } else {
         linkId = input.linkId ?? randomUUID();
+        const description = input.description ?? '';
         db.prepare(
           `INSERT INTO doc_mount_file_links (
              id, fileId, mountPointId, relativePath, fileName, folderId,
+             originalFileName, originalMimeType,
+             description, descriptionUpdatedAt,
              conversionStatus, plainTextLength,
              allowEmbed, allowCharacterRead, allowCharacterWrite,
              chunkCount, lastModified, createdAt, updatedAt
            ) VALUES (
              ?, ?, ?, ?, ?, ?,
+             ?, ?,
+             ?, ?,
              'converted', ?,
              ?, ?, ?,
              0, ?, ?, ?
            )`
         ).run(
           linkId, fileRow.id, input.mountPointId, canonicalRel, input.fileName, folderId,
+          input.originalFileName ?? null, input.originalMimeType ?? null,
+          description, description ? now : null,
           input.plainTextLength,
           allowEmbed, allowCharacterRead, allowCharacterWrite,
           linkModified, input.createdAt ?? now, now

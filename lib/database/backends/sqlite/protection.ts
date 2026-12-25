@@ -37,7 +37,7 @@ export function runIntegrityCheck(db: DatabaseType): boolean {
 /**
  * Start periodic PASSIVE WAL checkpoints (every 5 minutes).
  *
- * Uses globalThis.__quilltapCheckpointInterval to survive Next.js HMR.
+ * Uses globalThis.__quilltapCheckpointInterval to survive module reloads.
  *
  * @param db - The better-sqlite3 database instance
  */

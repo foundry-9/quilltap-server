@@ -5,12 +5,12 @@
  * entry of the theme engine (`lib/themes/engine/client.ts`) and nothing else:
  * the levels and sections (Spec E decision 1) and the search over them, the
  * preview CSS (the server's compiled font faces, icons and custom CSS around
- * the tokens the editor emits, in injector order), what a row shows (value
- * in force, where it comes from, what it follows, the type check, the
- * contrast of each pair it is in), every edit (set a mode, reset, a dark
- * value apart or joined, follow a primitive or let it go, pick a choice) as
- * a function from a tokens document to a tokens document, and the undo
- * history. No React, no fetch.
+ * the tokens the editor emits, in injector order), what a row shows (value in
+ * force, where it comes from, what it follows, the type check, the contrast of
+ * each pair it is in), every edit (set a mode, reset, a dark value apart or
+ * joined, follow a primitive or let it go, pick a choice) as a function from a
+ * tokens document to a tokens document, and the undo history. No framework, no
+ * fetch.
  *
  * @module lib/themes/editor-model
  */

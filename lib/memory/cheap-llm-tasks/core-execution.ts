@@ -3,6 +3,10 @@
  */
 
 import { createLLMProvider } from '@/lib/llm'
+import { computeHardInputLimit } from '@/lib/llm/model-context-data'
+import { ensureOllamaWindow } from '@/lib/llm/ollama-window'
+import { estimateInputTokens, resolveLearnedContextWindow } from '@/lib/llm/output-ceiling'
+import { recordWindowSkip } from '@/lib/llm/window-skips'
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom'
 import type { LLMMessage, LLMParams, LLMResponse, StreamChunk } from '@/lib/llm/base'
 import { buildCharacterCacheKey } from '@/lib/llm/cache-key'
@@ -23,6 +27,7 @@ import { trackActivity } from '@/lib/background-jobs/activity-registry'
 import type { ActivityKind } from '@/lib/background-jobs/activity-kinds'
 import { classifyRefusal, type RefusalVerdict } from '@/lib/services/dangerous-content/refusal'
 import { recordModerationRefusal } from '@/lib/services/dangerous-content/refusal-ledger'
+import { untilRunStopped } from '@/lib/process/stoppable-runs'
 
 /**
  * Internal type for provider response
@@ -465,6 +470,68 @@ async function sendToProvider(
     selection.baseUrl
   )
 
+  // A prompt larger than the model's window is not sent (#770): a lenient
+  // local server would cut the front off it, instructions first, and answer
+  // from what was left. The window is the one the selection states (Max
+  // Context, or for Ollama the window it is loaded with); failing that, the
+  // one the provider's live catalog gives for the model (#772). A table's
+  // guess is never grounds to refuse background work.
+  let contextWindow = selection.contextWindow
+  let windowSource: 'profile' | 'ollama-server' | 'live-catalog' = 'profile'
+  // An Ollama server is asked what it loads the model with, as the provider
+  // door is about to ask: this process may be the job child, which begins with
+  // nothing learned.
+  if (!contextWindow && selection.provider === 'OLLAMA') {
+    contextWindow = (await ensureOllamaWindow(selection.baseUrl, selection.modelName))?.window
+    if (contextWindow) windowSource = 'ollama-server'
+  }
+  if (!contextWindow) {
+    const learned = await resolveLearnedContextWindow(selection.provider, selection.modelName, apiKey, selection.baseUrl)
+    if (learned) {
+      contextWindow = learned
+      windowSource = 'live-catalog'
+    }
+    logger.debug('[CheapLLM] Selection states no context window; asked the live catalog', {
+      taskType,
+      provider: selection.provider,
+      model: selection.modelName,
+      learned,
+    })
+  }
+  if (contextWindow) {
+    const estimatedInputTokens = estimateInputTokens({ messages, model: selection.modelName })
+    const hardInputLimit = computeHardInputLimit(contextWindow)
+    if (estimatedInputTokens > hardInputLimit) {
+      logger.warn('[CheapLLM] Task prompt does not fit the model context window; not sent', {
+        taskType,
+        chatId,
+        characterId,
+        provider: selection.provider,
+        model: selection.modelName,
+        connectionProfileId: selection.connectionProfileId ?? null,
+        estimatedInputTokens,
+        hardInputLimit,
+        contextWindow,
+        windowSource,
+      })
+      // Collected by whoever ran the work, and told to the operator once.
+      recordWindowSkip({
+        chatId,
+        taskType: taskType ?? null,
+        provider: selection.provider,
+        modelName: selection.modelName,
+        connectionProfileId: selection.connectionProfileId ?? null,
+        estimatedInputTokens,
+        contextWindow,
+      })
+      const error = new Error(
+        `The ${taskType ?? 'background'} prompt (about ${estimatedInputTokens} tokens) does not fit ${selection.modelName}'s context window (${contextWindow} tokens), so it was not sent.`
+      )
+      error.name = 'ContextWindowExceededError'
+      throw error
+    }
+  }
+
   const profileKey = `${selection.provider}:${selection.modelName}`
   // Headroom so a model that thinks by default still has room to answer —
   // capped at the profile's output ceiling, so a caller already asking for the
@@ -551,11 +618,11 @@ async function sendToProvider(
   const stream = budget.stream
   const call = (params: LLMParams): Promise<ProviderAnswer> =>
     stream
-      ? collectStream(
+      ? untilRunStopped(() => collectStream(
           provider.streamMessage(params, apiKey),
           { ...stream, ceilingMs: CHEAP_LLM_STREAM_CEILING_MS },
           { taskType, chatId, characterId, provider: selection.provider, model: selection.modelName }
-        )
+        ))
       : provider.sendMessage(params, apiKey)
 
   const send = async (temperature: number | undefined): Promise<ProviderResponse> => {

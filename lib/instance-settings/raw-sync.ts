@@ -4,7 +4,8 @@
  *
  * For the code that must read or write a key synchronously: the start-up
  * steps that record a one-shot marker (`headshoulders_backfill_enqueued_v1`,
- * `shared_wardrobe_moved_to_general_v1`, `wardrobe_folder_migrated_v1`) or
+ * `shared_wardrobe_moved_to_general_v1`, `wardrobe_folder_migrated_v1`,
+ * `commonplace_mirrors_rewritten_v1`) or
  * consume the built-in template re-key map, and the backup's dump of every
  * row. The value is the stored text, unparsed. Each function answers its
  * "no database" value when the connection is not open and throws on a failed

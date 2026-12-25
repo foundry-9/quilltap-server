@@ -8,9 +8,9 @@ import type { ChatParticipantBase, MessageEvent } from '@/lib/schemas/types';
 import type { DiagramStyle } from '@/lib/markdown/diagrams';
 
 /**
- * Turn state tracking for multi-character chat sessions.
- * This state is session-only (stored in React state on frontend).
- * On page reload, it's recalculated from message history.
+ * Turn state tracking for multi-character chat sessions. This state is
+ * session-only (the app keeps it in memory; it is never stored). On page
+ * reload, it's recalculated from message history.
  */
 export interface TurnState {
   /** Participants who have spoken since the user last spoke */
@@ -90,6 +90,13 @@ export interface CalculateTurnStateOptions {
    * `'[]'` when omitted, which selection reads as "draw one".
    */
   cycleOrderParticipantIds?: string;
+
+  /**
+   * Persisted JSON-encoded queue — who the operator asked to speak next, in
+   * order. Comes from `chat.turnQueue`. Omitted by a reader that takes the
+   * queue itself or must not follow it.
+   */
+  turnQueue?: string;
 }
 
 /**

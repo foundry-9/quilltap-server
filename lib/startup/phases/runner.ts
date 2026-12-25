@@ -24,6 +24,7 @@
  */
 
 import { getErrorMessage } from '@/lib/error-utils';
+import { startupFailureText } from '@/lib/startup/failure-text';
 import { LogLevel, LOG_LEVELS } from '@/lib/logging/level';
 import type {
   StartupContext,
@@ -105,18 +106,19 @@ function logPhaseError(
  * Before `boot-progress` there is nothing to record into, so the error
  * propagates.
  */
-function failStartup(ctx: StartupContext, error: unknown): void {
+function failStartup(ctx: StartupContext, error: unknown, step: string): void {
   const { logger, startupState, startupProgress } = ctx;
   if (!logger || !startupState || !startupProgress) {
     throw error;
   }
-  const message = getErrorMessage(error);
   logger.error('Fatal error initializing services', {
     ...errorFields(ctx),
-    error: message,
+    phase: step,
+    error: getErrorMessage(error),
     stack: error instanceof Error ? error.stack : undefined,
   });
-  // The message is what the startup screen shows under its headline.
+  // What the startup screen shows under its headline.
+  const message = startupFailureText(error, step);
   startupState.setError(message);
   startupState.setPhase('failed');
   startupProgress.publish({
@@ -168,7 +170,7 @@ export async function runStartupPhases(
       applyProgress(ctx, phase);
     } catch (error) {
       if (phase.onError === 'propagate') throw error;
-      failStartup(ctx, error);
+      failStartup(ctx, error, phase.id);
       return 'failed';
     }
 
@@ -178,7 +180,7 @@ export async function runStartupPhases(
     } catch (error) {
       if (phase.onError === 'propagate') throw error;
       if (phase.onError === 'fail-startup') {
-        failStartup(ctx, error);
+        failStartup(ctx, error, phase.id);
         return 'failed';
       }
       logPhaseError(ctx, phase.onError, error);

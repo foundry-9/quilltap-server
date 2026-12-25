@@ -66,6 +66,20 @@ function codeForStatus(status: number): PluginErrorCode | undefined {
   return undefined;
 }
 
+/**
+ * Why a request got no answer. `fetch` says only "fetch failed" and keeps the
+ * reason (the socket code, the addresses it tried) on `cause`, so the cause is
+ * added in brackets when it has something to say.
+ */
+function noAnswerReason(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const cause = error.cause as { code?: unknown; message?: unknown } | null | undefined;
+  if (!cause || typeof cause !== 'object') return error.message;
+  // An AggregateError (every address refused) has a code and an empty message.
+  const details = [cause.code, cause.message].filter((part): part is string => typeof part === 'string' && part !== '');
+  return details.length > 0 ? `${error.message} (${details.join(': ')})` : error.message;
+}
+
 /** Seconds or an HTTP date in `Retry-After`, as milliseconds. */
 function retryAfterMs(response: Response): number | undefined {
   const header = response.headers.get('retry-after');
@@ -111,7 +125,7 @@ export function createOpenAIStyleEmbeddingProvider(config: OpenAIStyleEmbeddingC
         signal: callSignal('embedding'),
       });
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = noAnswerReason(error);
       log.error(`${providerName} ${what} failed`, { context, error: reason });
       throw pluginError(PLUGIN_ERROR_CODES.NETWORK, `${providerName} ${what} failed: ${reason}`, { cause: error });
     }

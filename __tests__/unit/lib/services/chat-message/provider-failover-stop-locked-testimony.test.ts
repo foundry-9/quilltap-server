@@ -218,7 +218,7 @@ describe('Stop between failover steps', () => {
     const result = await attemptHardErrorFailover(hardErrorOpts(state, [primary, a, b]))
     expect(calledIds()).toEqual(['p-a'])
     expect(result.recovered).toBe(false)
-    expect(result.clientGone).toBe(true)
+    expect(result.stopped).toBe(true)
   })
 
   it('calls nobody when Stop came before the walk began', async () => {
@@ -228,7 +228,7 @@ describe('Stop between failover steps', () => {
     turnStopped = true
     const result = await attemptHardErrorFailover(hardErrorOpts(state, [primary, a]))
     expect(streamCalls).toHaveLength(0)
-    expect(result.clientGone).toBe(true)
+    expect(result.stopped).toBe(true)
   })
 
   it('stops the empty-reply recovery after a stopped same-provider retry', async () => {
@@ -238,7 +238,7 @@ describe('Stop between failover steps', () => {
     streamScripts = [emptyQuietly(() => { turnStopped = true }), answering('A should never be asked')]
     const recovery = await attemptEmptyResponseRecovery(emptyRecoveryOpts(state, [primary, a]) as any)
     expect(calledIds()).toEqual(['p-primary'])
-    expect(recovery.clientGone).toBe(true)
+    expect(recovery.stopped).toBe(true)
   })
 })
 

@@ -32,7 +32,9 @@
  * had answered 200 `{ valid: false }`: a key id that names no stored key is a
  * missing record, not a key the provider rejected. "image GET an unknown
  * action" lists `generate-progress` among the available actions since the
- * Generate Image dialog's stage record (#595) added that action.
+ * Generate Image dialog's stage record (#595) added that action, and
+ * "connection item GET an unknown action" lists `context-window` since the
+ * profile form's window line (#778) added that one.
  *
  * The plugins are fakes in the real provider registry; the provider door,
  * auto-configure, image generation and the HuggingFace lookup are stubs with
@@ -45,12 +47,12 @@ import path from 'node:path'
 import type { Database as DatabaseType } from 'better-sqlite3'
 import type { z } from 'zod'
 
-import * as connectionCollection from '@/app/api/v1/connection-profiles/route'
-import * as connectionItem from '@/app/api/v1/connection-profiles/[id]/route'
-import * as imageCollection from '@/app/api/v1/image-profiles/route'
-import * as imageItem from '@/app/api/v1/image-profiles/[id]/route'
-import * as embeddingCollection from '@/app/api/v1/embedding-profiles/route'
-import * as embeddingItem from '@/app/api/v1/embedding-profiles/[id]/route'
+import * as connectionCollection from '@/server/routes/v1/connection-profiles/route'
+import * as connectionItem from '@/server/routes/v1/connection-profiles/[id]/route'
+import * as imageCollection from '@/server/routes/v1/image-profiles/route'
+import * as imageItem from '@/server/routes/v1/image-profiles/[id]/route'
+import * as embeddingCollection from '@/server/routes/v1/embedding-profiles/route'
+import * as embeddingItem from '@/server/routes/v1/embedding-profiles/[id]/route'
 import { ConnectionProfilesRepository } from '@/lib/database/repositories/connection-profiles.repository'
 import { ImageProfilesRepository } from '@/lib/database/repositories/image-profiles.repository'
 import { EmbeddingProfilesRepository } from '@/lib/database/repositories/embedding-profiles.repository'
@@ -230,7 +232,6 @@ function makeRunner() {
     const url = `http://localhost${pathAndQuery}`
     const request = {
       url,
-      nextUrl: new URL(url),
       method,
       headers: new Headers(),
       json: async () => {

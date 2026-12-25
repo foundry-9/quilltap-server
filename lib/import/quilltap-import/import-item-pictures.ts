@@ -19,6 +19,7 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import type { ReferenceRetargeter } from '@/lib/files/retarget-references';
 import type { IdMappingState } from './types';
 
@@ -56,7 +57,7 @@ export async function repointImportedItemPictures(
     moduleLogger.debug('Re-pointed imported item pictures', { stores: stores.length, moved, ...result });
     return result.itemsUpdated;
   } catch (error) {
-    warnings.push(`Failed to point imported item pictures at their files: ${getErrorMessage(error)}`);
+    warnings.push(`Failed to point imported item pictures at their files: ${publicErrorMessage(error)}`);
     moduleLogger.warn('Failed to re-point imported item pictures', { error: getErrorMessage(error) });
     return 0;
   }

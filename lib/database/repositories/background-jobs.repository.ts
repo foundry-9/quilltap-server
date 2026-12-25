@@ -11,6 +11,7 @@ import { BackgroundJob, BackgroundJobSchema, BackgroundJobType, BackgroundJobSta
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { QueryFilter, TypedQueryFilter } from '../interfaces';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 import {
   ACTIVITY_KINDS,
   JOB_TYPE_ACTIVITY,
@@ -439,7 +440,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
   private async logIgnoredOutcome(
     id: string,
     attempts: number | undefined,
-    outcome: 'completion' | 'failure',
+    outcome: 'completion' | 'failure' | 'return to the queue',
   ): Promise<void> {
     const collection = await this.getCollection();
     const current = await collection.findOne({ id } as TypedQueryFilter<BackgroundJob>);
@@ -559,6 +560,47 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
         return validated;
       },
       'Error marking job as failed',
+      { jobId: id }
+    );
+  }
+
+  /**
+   * Put a claimed job back in the queue as if it had never been claimed:
+   * PENDING, with the attempt its claim counted taken back, and no error,
+   * backoff or failure recorded. Only for a job the processor took away from
+   * a child for its own reasons (a development restart for a code change),
+   * never for one that failed or was cut off by a stop, a crash or shutdown,
+   * which go through {@link markFailed}.
+   *
+   * Compare-and-set like {@link markCompleted}: only a row still PROCESSING
+   * on the claimed `attempts` is changed.
+   */
+  async returnToQueue(id: string, attempts: number): Promise<BackgroundJob | null> {
+    return this.safeQuery(
+      async () => {
+        const collection = await this.getCollection();
+        const now = this.getCurrentTimestamp();
+
+        const updated = await collection.findOneAndUpdate(
+          claimedFilter(id, attempts),
+          { $set: { status: 'PENDING', attempts: Math.max(0, attempts - 1), updatedAt: now } },
+          { returnDocument: 'after' }
+        );
+
+        if (!updated) {
+          await this.logIgnoredOutcome(id, attempts, 'return to the queue');
+          return null;
+        }
+
+        const validated = this.validate(updated);
+        logger.info('Background job returned to the queue', {
+          jobId: id,
+          type: validated.type,
+          attempts: validated.attempts,
+        });
+        return validated;
+      },
+      'Error returning job to the queue',
       { jobId: id }
     );
   }
@@ -854,10 +896,15 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
    * become no-ops (the row is gone). Any memories those late writes
    * produce are cleaned up by the next round of MEMORY_REGENERATE_CHAT
    * wipes that the fresh sweep enqueues.
+   *
+   * `exceptPass` leaves the memory extraction jobs of one pass: a scene
+   * close's (`'scene-close'`) is not part of a sweep, and nothing queues it
+   * again.
    */
   async deleteByTypesAndStatuses(
     types: BackgroundJobType[],
     statuses: BackgroundJobStatus[],
+    options: { exceptPass?: string } = {},
   ): Promise<number> {
     if (types.length === 0 || statuses.length === 0) return 0;
     return this.safeQuery(
@@ -865,6 +912,10 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
         const deletedCount = await this.deleteMany({
           type: { $in: types },
           status: { $in: statuses },
+          // Most jobs name no pass, and SQL's `!=` is not true of a missing one.
+          ...(options.exceptPass
+            ? { $or: [{ 'payload.pass': { $exists: false } }, { 'payload.pass': { $ne: options.exceptPass } }] }
+            : {}),
         } as TypedQueryFilter<BackgroundJob>);
         if (deletedCount > 0) {
           logger.info('Deleted background jobs by types/statuses', {
@@ -952,39 +1003,54 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
   }
 
   /**
-   * Kill ALL jobs in PROCESSING state on startup.
-   * No job can legitimately be mid-flight when the server has just started,
-   * so they are all orphans from a previous run.  Marking them DEAD avoids
-   * retrying stale work that may belong to an outdated embedding profile or
-   * model configuration.
+   * Hand back every job in PROCESSING at start-up. None can be running when the
+   * server has just started, so each was cut off with a process that ended
+   * without its shutdown (a crash, a kill, a power cut).
+   *
+   * Each goes through {@link markFailed} on the attempt it was claimed with, as
+   * a job cut off by a shutdown or by a crashed child does: back in the queue
+   * after the usual delay, or DEAD when that was its last attempt. The claim
+   * has already counted the attempt, so a job that itself brings the server
+   * down runs out of them and cannot do it for ever.
+   *
+   * Returns how many were handed back or given up.
    */
   async resetAllProcessingJobs(): Promise<number> {
     return this.safeQuery(
       async () => {
         const collection = await this.getCollection();
-        const now = this.getCurrentTimestamp();
+        const orphans = await collection.find({ status: 'PROCESSING' } as TypedQueryFilter<BackgroundJob>);
 
-        const result = await collection.updateMany(
-          {
-            status: 'PROCESSING',
-          },
-          {
-            $set: {
-              status: 'DEAD',
-              lastError: 'Orphaned on startup — killed',
-              updatedAt: now,
-              completedAt: now,
-            },
+        let requeued = 0;
+        let dead = 0;
+        for (const { id, attempts } of orphans) {
+          try {
+            const job = await this.markFailed(id, 'Quilltap stopped before the job finished', attempts);
+            if (job?.status === 'DEAD') dead++;
+            else if (job) requeued++;
+          } catch (error) {
+            // One row that cannot be read must not keep the rest from the
+            // queue; the stuck-job sweep takes it.
+            logger.warn('Could not hand back a job a previous run left unfinished', {
+              context: 'BackgroundJobsRepository.resetAllProcessingJobs',
+              jobId: id,
+              error: getErrorMessage(error),
+            });
           }
-        );
+        }
 
-        if (result.modifiedCount > 0) {
-          logger.info('Killed orphaned PROCESSING jobs on startup', {
+        if (orphans.length > 0) {
+          logger.info('Handed back jobs a previous run left unfinished', {
             context: 'BackgroundJobsRepository.resetAllProcessingJobs',
-            count: result.modifiedCount,
+            requeued,
+            dead,
+          });
+        } else {
+          logger.debug('No jobs left unfinished by a previous run', {
+            context: 'BackgroundJobsRepository.resetAllProcessingJobs',
           });
         }
-        return result.modifiedCount;
+        return requeued + dead;
       },
       'Error resetting all processing jobs',
       {},

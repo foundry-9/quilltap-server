@@ -2,7 +2,7 @@
  * Message Navigation Utilities
  *
  * Handles navigation to specific messages in chat: the chat-scoped reveal
- * request every `?msg=` link resolves to, and a DOM-only scroll helper.
+ * request every `?msg=` link resolves to.
  */
 
 const PENDING_REVEAL_KEY = 'pendingMessageReveal'
@@ -65,43 +65,4 @@ export function revealRequestFromSalonHref(href: string): MessageRevealRequest |
   if (!match || match[1] === 'new') return null
   const messageId = new URLSearchParams(match[2]).get('msg')
   return messageId ? { chatId: decodeURIComponent(match[1]), messageId } : null
-}
-
-/**
- * Scroll to a specific message element and optionally highlight it.
- *
- * @param messageId The message ID to scroll to
- * @param options Options for scrolling behavior
- */
-export function scrollToMessage(
-  messageId: string,
-  options: {
-    behavior?: ScrollBehavior
-    highlight?: boolean
-    highlightDuration?: number
-  } = {}
-): boolean {
-  const { behavior = 'smooth', highlight = true, highlightDuration = 3000 } = options
-
-  // Find the message element by data attribute
-  const messageElement = document.querySelector(`[data-message-id="${messageId}"]`)
-
-  if (!messageElement) {
-    return false
-  }
-
-  // Scroll the element into view
-  messageElement.scrollIntoView({ behavior, block: 'center' })
-
-  // Add highlight effect if requested
-  if (highlight) {
-    messageElement.classList.add('qt-memory-source-highlight')
-
-    // Remove highlight after duration
-    setTimeout(() => {
-      messageElement.classList.remove('qt-memory-source-highlight')
-    }, highlightDuration)
-  }
-
-  return true
 }

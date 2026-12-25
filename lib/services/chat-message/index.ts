@@ -58,12 +58,11 @@ export {
 } from './context-builder.service'
 
 // Regenerate (swipe) — alternative-response generation through the context engine
-export {
-  regenerateMessageAsSwipe,
-  type RegenerateSwipeOptions,
-  type RegenerateSwipeProgress,
+export type {
+  RegenerateSwipeOptions,
+  RegenerateSwipeProgress,
 } from './regenerate-swipe.service'
-export { streamSwipeRegeneration } from './regenerate-swipe-stream'
+export { runSwipeRegeneration, streamSwipeRegeneration } from './regenerate-swipe-stream'
 
 // Tool Execution
 export {

@@ -1,6 +1,6 @@
 # Logs
 logs
-!app/api/logs
+!server/routes/logs
 *.log
 npm-debug.log*
 yarn-debug.log*
@@ -75,19 +75,22 @@ web_modules/
 .cache
 .parcel-cache
 
-# Next.js build output
+# Leftovers of the 5.0 port that a checkout may still hold: a Next.js build and
+# the donor repository. Nothing reads them; delete them.
 .next
+.donor/
 out
 
 # Nuxt.js build / generate output
 .nuxt
+# Build output, the server's included (vite build --app -> dist/server/) and
+# the tree that ships (scripts/stage-standalone.mjs -> dist/standalone/)
 dist
+# The release tarball (npm run build:standalone)
+/quilltap-standalone-*.tar.gz
 
 # Gatsby files
 .cache/
-# Comment in the public line in if your project uses Gatsby and not Next.js
-# https://nextjs.org/blog/next-9-1#public-directory-support
-# public
 
 # vuepress build output
 .vuepress/dist
@@ -146,11 +149,12 @@ vite.config.ts.timestamp-*
 !.claude/commands
 !.claude/release-checklist
 certs
-next-env.d.ts
 .DS_Store
 public/uploads/*
 backups/*
 data/
+# The Angular app's data layer (spec 2 §5.4) is source, not instance data.
+!web/src/app/data/
 data-backup/
 temp/
 # Plugins - ignore everything except documentation, dist/, and the shared tsconfig
@@ -172,3 +176,10 @@ help/help-index.json
 
 # Theme probe results (scripts/theme-probe), never tracked
 /.theme-probe/
+
+
+# The Angular CLI's build cache (ng build, ng serve, ng test)
+.angular/
+
+# Playwright output (the end-to-end harness, web/e2e/)
+test-results/

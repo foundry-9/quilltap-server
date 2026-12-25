@@ -34,7 +34,6 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "jsx": "react-jsx",
     "paths": {
       "@quilltap/plugin-sdk": ["../packages/plugin-sdk/src/index.ts"],
       "@quilltap/plugin-sdk/runtime": ["../packages/plugin-sdk/src/runtime/index.ts"],

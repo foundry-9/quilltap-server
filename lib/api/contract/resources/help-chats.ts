@@ -18,6 +18,11 @@ export const helpChats = defineResource({
     },
     '/api/v1/help-chats/[id]': {
       GET: { default: read('Get one help chat with its participants and message count') },
+      POST: {
+        actions: {
+          'stop-turn': write('Stop the reply being written, keeping what streamed; answers how many runs it stopped'),
+        },
+      },
       PATCH: {
         default: write('Rename a help chat', { input: renameSchema }),
         actions: { 'update-context': write("Change the help chat's page and note the navigation in the chat", { input: updateContextSchema }) },

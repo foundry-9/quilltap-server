@@ -24,6 +24,7 @@ import {
 } from '../help-search-tool'
 import { truncateText } from '@/lib/utils/truncate-text'
 import { getErrorMessage, toError } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
 
 /**
  * Character budgets for the context block handed to the model.
@@ -205,7 +206,7 @@ export async function executeHelpSearchTool(
 
     return {
       success: false,
-      error: getErrorMessage(error, 'Unknown error during help search'),
+      error: publicErrorMessage(error, 'Unknown error during help search'),
       totalFound: 0,
       query: typeof input === 'object' && input !== null && 'query' in input
         ? String((input as Record<string, unknown>).query)

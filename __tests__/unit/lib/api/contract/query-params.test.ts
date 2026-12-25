@@ -82,12 +82,12 @@ const HELPER_READS: Array<{ call: RegExp; names: string[] }> = [
 /** Reads that hand every parameter to a schema at once. */
 const WHOLE_QUERY = [/Object\.fromEntries\(\s*[\w.()]*searchParams/, /\bgetQueryParamsWithoutAction\s*\(/]
 
-const ALL_FILES = listSourceFiles({ roots: ['app/api', 'lib'] })
+const ALL_FILES = listSourceFiles({ roots: ['server/routes', 'lib'] })
 const ROUTE_DIRS = new Set(ALL_FILES.filter((rel) => rel.endsWith('/route.ts')).map((rel) => path.dirname(rel)))
 
 /** The files that belong to a route: its directory, and every subdirectory under it with no route of its own. */
 function filesOfRoute(routePath: string): string[] {
-  const dir = 'app' + routePath
+  const dir = 'server/routes' + routePath.replace(/^\/api/, '')
   const owned = (rel: string): boolean => {
     if (!rel.startsWith(dir + '/')) return false
     let sub = path.dirname(rel)

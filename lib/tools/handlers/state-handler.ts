@@ -33,7 +33,8 @@ import {
 } from '@/lib/state/state-cascade';
 import { readGeneralState, writeGeneralState } from '@/lib/mount-index/general-state';
 import type { Group } from '@/lib/schemas/group.types';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 // Re-export the pure path helpers so existing imports (lib/tools/index.ts,
 // tests) keep resolving through the handler. New code should import them
@@ -98,7 +99,7 @@ export function setAtPath(
     return setAtPathPure(obj, path, value);
   } catch (error) {
     throw new StateError(
-      getErrorMessage(error, 'Cannot set root state to non-object value'),
+      publicErrorMessage(error, 'Cannot set root state to non-object value'),
       'VALIDATION_ERROR'
     );
   }
@@ -391,7 +392,7 @@ export async function executeStateTool(
     return {
       success: false,
       operation: operationOf(input),
-      error: getErrorMessage(error, 'Unknown error during state operation'),
+      error: publicErrorMessage(error, 'Unknown error during state operation'),
     };
   }
 }

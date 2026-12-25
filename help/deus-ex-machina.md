@@ -24,18 +24,19 @@ Next to the composer, your "speaking as" portrait has a small button in its bott
 
 1. Type `/deus` in the composer and choose **Deus Ex Machina** from the menu.
 2. The composer is now armed. A chip above it reads "Deus Ex Machina: this line will be established as fact", the editor is tinted, and the Send button reads "Send as established fact".
-3. Write your line and send it. The composer disarms itself after sending.
+3. Write your line and send it. The composer disarms itself after sending. If the line cannot be sent, it comes back to the composer still armed.
 
 To cancel without sending, choose `/deus` again, click the portrait button again, or click the **×** on the chip. Changing chats or reloading the page also disarms it.
 
 ### Use the keyboard shortcut
 
-Press **Cmd + Shift + Enter** (**Ctrl + Shift + Enter** on Windows and Linux) to send just that one line as a fact, with no arming. It works in both chat mode and composition mode.
+Press **Cmd + Shift + Enter** (**Ctrl + Shift + Enter** on Windows and Linux) to send just that one line as a fact, with no arming. It works in both chat mode and composition mode. If the line cannot be sent yet because someone is still speaking, or the send fails, the line stays in the composer and the composer is armed, so it is still a fact when you send it again.
 
 ### Rules for your own line
 
 - A fact needs words. If the composer holds only an attachment, it cannot be armed, and sending with nothing written is refused with a message.
 - If you are speaking as another character with "In Their Own Words" turned on, an established fact skips that step. Your words are used as written.
+- **Resend** (see [Message Actions](chat-message-actions.md)) puts the line back in the composer with Deus Ex Machina armed. Disarm it if you want to send an ordinary line instead.
 - In the transcript, the message has a ribbon that reads "Deus Ex Machina — established as fact", so you can find it later.
 
 ## Post a fact from nobody

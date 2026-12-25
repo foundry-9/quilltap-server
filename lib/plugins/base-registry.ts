@@ -61,7 +61,7 @@ export abstract class AbstractRegistry<TState extends BaseRegistryState> {
 
   /**
    * Access the global registry state, creating it on first access.
-   * This ensures state survives Next.js hot module reloads in development.
+   * This ensures state survives dev-server module reloads.
    */
   protected get state(): TState {
     const g = globalThis as Record<string, unknown>;

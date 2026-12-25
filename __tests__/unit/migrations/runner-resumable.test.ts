@@ -1,6 +1,6 @@
 /**
  * The migration runner's failure rules (bug 175). An ordinary migration that
- * fails stops the run, and `instrumentation.ts` exits on a failed run. A
+ * fails stops the run, and start-up (`run-migrations`) exits on a failed run. A
  * migration marked `resumable` is logged, written to no ledger, deferred to
  * the next boot, and the run carries on; anything that depends on it waits
  * with it.
@@ -165,6 +165,35 @@ describe('MigrationRunner failure rules', () => {
     expect(outcome.deferred).toEqual(['collapse', 'dependant']);
     expect(dependant.run).not.toHaveBeenCalled();
     expect(unrelated.run).toHaveBeenCalledTimes(1);
+  });
+
+  // The SVG pass can collect a blob, and the retarget pass finds a file
+  // through its blob id: it must not run ahead of it on an upgrade from before 4.17.
+  it('defers the SVG conversion while the retarget of file references is deferred', async () => {
+    const real = (jest.requireActual('../../../migrations/scripts') as { migrations: Migration[] }).migrations;
+    const chain = [
+      'retarget-file-references-to-links-v1',
+      'move-file-row-facts-onto-links-v1',
+      'convert-svg-blobs-to-documents-v1',
+    ].map(id => {
+      const { dependsOn, resumable } = real.find(m => m.id === id)!;
+      return migration(id, { dependsOn, resumable });
+    });
+    const [retarget, , svg] = chain;
+    retarget.run.mockResolvedValue(result(retarget.id, false));
+    setRegistry(chain);
+
+    const outcome = await new MigrationRunner().runMigrations();
+
+    expect(outcome.success).toBe(true);
+    expect(outcome.deferred).toEqual(chain.map(m => m.id));
+    expect(svg.run).not.toHaveBeenCalled();
+    expect(recordCompletedMigration).not.toHaveBeenCalled();
+
+    // Once it completes, the conversion runs.
+    retarget.run.mockResolvedValue(result(retarget.id, true));
+    await new MigrationRunner().runMigrations();
+    expect(svg.run).toHaveBeenCalledTimes(1);
   });
 
   describe('a migration whose shouldRun throws (#744)', () => {

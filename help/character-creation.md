@@ -23,6 +23,8 @@ For the fastest start, type only a name and a short description, click **Create 
 
 The character's own page opens as soon as it is created. From then on there is no Save button: every field saves itself as you work. The New Character form is the one place that has a create button, because until you press it there is no character to save things against.
 
+If you close the tab before you create the character, Quilltap asks first when you have entered anything, because the form is not saved anywhere.
+
 If you leave **Name** empty, the form stops with the message "A character must have a name." Names can be up to 100 characters long.
 
 ## The Form's Three Cards
@@ -78,9 +80,9 @@ The AI Wizard writes the character's text from a short seed. It uses one of your
 6. **Generate.** Click **Generate Character Content**. The Wizard shows the state of each field: waiting, in progress, finished or failed. If you ticked **Name**, the name is written first, by itself. After that several fields are in progress at once. When it finishes, open any field to read it.
 7. Click **Apply to Character**.
 
-On the New Character form, **Apply to Character** fills in the form. Nothing is saved until you click **Create Character**. The Wizard's extras (scenarios, physical description and wardrobe items) are saved at the same moment. You can edit any text before you create.
+On the New Character form, **Apply to Character** fills in the form. Nothing is saved until you click **Create Character**. The Wizard's extras (scenarios, physical description and wardrobe items) are saved at the same moment. If one of the extras cannot be saved, a message says so. You can edit any text before you create.
 
-The Wizard keeps the fields distinct: the same trait should not be repeated across Identity, Description, Manifesto and Personality, and anything a character can take off belongs in the wardrobe rather than the physical description. A field that failed is marked as failed instead of being saved half-written. Run the Wizard again for just that field.
+The Wizard keeps the fields distinct: the same trait should not be repeated across Identity, Description, Manifesto and Personality, and anything a character can take off belongs in the wardrobe rather than the physical description. A field that failed is marked as failed instead of being saved half-written. Run the Wizard again for just that field. If the connection is lost before the run finishes, the Wizard says that the generation ended early, and you can start it again.
 
 You can also run the Wizard on an existing character. Open their page, click **Generate**, and choose **AI Wizard…**. There, results are written straight to the character. A generated system prompt is saved as a new prompt named **AI Wizard**, or as **Default** if the character had none, and your existing prompts are left as they were.
 

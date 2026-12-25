@@ -1,49 +1,50 @@
 /**
  * One door for destructive confirmation (refactor 4.17, dialogs spec §5.2).
  *
- * A destructive ask is `showConfirmation({ body, confirmLabel, tone: 'danger' })`
+ * A destructive ask is `DialogService.confirm({ body, confirmLabel, tone: 'danger' })`
  * (or a `ConfirmFn` handed down the item families), a bespoke dialog's
- * `DestructiveActions` footer, or the inline `DeleteConfirmPopover`. Its button
+ * `qt-destructive-actions` footer, or the inline `qt-delete-confirm-popover`. Its button
  * names what goes ("Delete chat"), Cancel holds focus, and red means "this
  * click deletes": the control that opens a delete is quiet.
  *
  * The rules:
- *  1. `showConfirmation(` takes a string or object literal, except where a
- *     `ConfirmFn` value is forwarded (`ItemControlDialogShell.tsx`,
- *     `WardrobeCard.tsx`).
+ *  1. `dialogs.confirm(` takes a string or object literal, except where a
+ *     `ConfirmFn` value is forwarded (`FORWARDERS`).
  *  2. The plain string form (Cancel / Confirm) never asks about a delete.
  *  3. An options literal whose `confirmLabel` starts with Delete, Remove,
  *     Discard, Replace, Rebuild or Start over carries `tone: 'danger'`.
- *  4. `qt-button-destructive` appears only in `DestructiveActions.tsx`,
- *     `DeleteConfirmPopover.tsx` and the baseline below, which only shrinks.
+ *  4. `qt-button-destructive` appears only in `destructive-actions.ts`,
+ *     `delete-confirm-popover.ts` and the baseline below, which only shrinks.
  *  5. No toast action is labelled "Undo": deletes stay permanent (owner
  *     decision 16).
  */
 
 import { compareWithBaseline, readSourceFiles, stripComments } from '../../helpers/source-tree'
 
-const ROOTS = ['app', 'components', 'hooks', 'lib']
+const ROOTS = ['server', 'web/src', 'lib']
 
-/** Files that forward a `ConfirmFn` value to `showConfirmation` rather than a literal. */
+/** Files that forward a `ConfirmFn` value to `DialogService.confirm` rather than a literal. */
 const FORWARDERS = new Set([
-  'components/item-browser/ItemControlDialogShell.tsx',
-  'app/prospero/[id]/components/WardrobeCard.tsx',
+  'web/src/app/surfaces/item-browser/item-control-shell.ts',
+  'web/src/app/surfaces/library/library-listing.ts',
+  'web/src/app/surfaces/library/stored-file-delete.ts',
+  'web/src/app/surfaces/prospero/cards/wardrobe-card.ts',
 ])
 
-/** The three confirmation components: the only places a red button belongs. */
-const RED_DOORS = new Set(['components/ui/DestructiveActions.tsx', 'components/ui/DeleteConfirmPopover.tsx'])
+/** The confirmation components: the only places a red button belongs. */
+const RED_DOORS = new Set(['web/src/app/ui/destructive-actions.ts', 'web/src/app/ui/delete-confirm-popover.ts'])
 
 /**
  * Red buttons outside the doors, each with its reason. Only shrinks: an entry
  * whose count falls or that disappears fails as stale, so take it out.
  */
 const RED_BASELINE: Record<string, { count: number; reason: string }> = {
-  'components/custom-tools/WorkbenchEditor.tsx': {
+  'web/src/app/surfaces/custom-tools/workbench-editor.ts': {
     count: 1,
     reason: 'The save-conflict choice: "Overwrite with mine" destroys the other copy on this click; its other button is "Reload theirs", not a Cancel.',
   },
-  'components/theme-specimens/specimens/common.tsx': {
-    count: 2,
+  'web/src/app/surfaces/theme-specimens/specimens/common-specimens.ts': {
+    count: 3,
     reason: 'The theme specimen sheet shows the class itself so a theme author can see it.',
   },
   'lib/themes/hooks/common.ts': {
@@ -122,11 +123,9 @@ interface ConfirmationFinding {
 function findConfirmationViolations(rel: string, text: string): ConfirmationFinding[] {
   const found: ConfirmationFinding[] = []
 
-  const calls = /(?<![\w.])showConfirmation\s*\(/g
+  const calls = /\b(?:dialogs|inject\(DialogService\)|get\(DialogService\))\s*\.confirm\s*\(/g
   for (const match of text.matchAll(calls)) {
     const start = match.index ?? 0
-    // The overload signatures in lib/alert.tsx are declarations, not calls.
-    if (/function\s+$/.test(text.slice(Math.max(0, start - 12), start))) continue
     let i = start + match[0].length
     while (/\s/.test(text[i] ?? '')) i++
     const first = text[i]
@@ -136,13 +135,13 @@ function findConfirmationViolations(rel: string, text: string): ConfirmationFind
       const word = DESTRUCTIVE_WORDS.find((w) => lower.includes(w))
       if (word) found.push({ rule: 2, line: lineOf(text, start), detail: `string form asks about "${word}"` })
     } else if (first !== '{' && !FORWARDERS.has(rel)) {
-      found.push({ rule: 1, line: lineOf(text, start), detail: 'showConfirmation called with a value, not a literal' })
+      found.push({ rule: 1, line: lineOf(text, start), detail: 'a confirmation called with a value, not a literal' })
     }
   }
 
   // Rule 3 covers every options literal handed to a confirmation, including
   // a ConfirmFn passed down the item families (requestConfirmation, confirm).
-  const optionCalls = /(?<![\w.])(?:showConfirmation|requestConfirmation|confirm)\s*\(\s*\{/g
+  const optionCalls = /\b(?:requestConfirmation|confirm)\s*\(\s*\{/g
   for (const match of text.matchAll(optionCalls)) {
     const start = match.index ?? 0
     const literal = readBraces(text, start + match[0].length - 1)
@@ -178,7 +177,7 @@ describe('destructive confirmation chokepoint', () => {
 
   it('scans the tree', () => {
     expect(files.length).toBeGreaterThan(500)
-    expect(files.some((f) => f.rel === 'lib/chat-utils.ts')).toBe(true)
+    expect(files.some((f) => f.rel === 'web/src/app/ui/dialog.service.ts')).toBe(true)
   })
 
   it('every confirmation call follows rules 1, 2, 3 and 5', () => {
@@ -188,7 +187,7 @@ describe('destructive confirmation chokepoint', () => {
     expect(offenders).toEqual([])
   })
 
-  it('a red button lives only in the three confirmation components (rule 4)', () => {
+  it('a red button lives only in the confirmation components (rule 4)', () => {
     const baseline = Object.fromEntries(Object.entries(RED_BASELINE).map(([file, { count }]) => [file, count]))
     expect(compareWithBaseline(countRedButtons(files), baseline)).toEqual({ added: [], grown: [], shrunk: [], gone: [] })
   })
@@ -205,42 +204,43 @@ describe('destructive confirmation chokepoint', () => {
   })
 
   describe('the rules catch what they should', () => {
-    const rules = (text: string, rel = 'components/example.tsx') =>
+    const rules = (text: string, rel = 'web/src/app/example.ts') =>
       findConfirmationViolations(rel, text).map((f) => f.rule)
 
     it('rule 1: a value instead of a literal', () => {
-      expect(rules('await showConfirmation(message)')).toEqual([1])
-      expect(rules('await showConfirmation(options)', 'components/item-browser/ItemControlDialogShell.tsx')).toEqual([])
-      expect(rules('export function showConfirmation(message: string): Promise<boolean>')).toEqual([])
+      expect(rules('await this.dialogs.confirm(message)')).toEqual([1])
+      expect(rules('await this.dialogs.confirm(options)', 'web/src/app/surfaces/item-browser/item-control-shell.ts')).toEqual([])
+      expect(rules('await inject(DialogService).confirm(message)')).toEqual([1])
+      expect(rules('confirm(message: string): Promise<boolean>;')).toEqual([])
     })
 
     it('rule 2: a delete on the plain string form', () => {
-      expect(rules("await showConfirmation('Are you sure you want to delete this chat?')")).toEqual([2])
-      expect(rules('await showConfirmation(`Strike ${name} from the list?`)')).toEqual([2])
-      expect(rules("await showConfirmation('Open the settings page?')")).toEqual([])
+      expect(rules("await this.dialogs.confirm('Are you sure you want to delete this chat?')")).toEqual([2])
+      expect(rules('await this.dialogs.confirm(`Strike ${name} from the list?`)')).toEqual([2])
+      expect(rules("await this.dialogs.confirm('Open the settings page?')")).toEqual([])
     })
 
     it('rule 3: a destructive verb without the danger tone', () => {
-      expect(rules("showConfirmation({ body: 'x', confirmLabel: 'Delete chat' })")).toEqual([3])
+      expect(rules("this.dialogs.confirm({ body: 'x', confirmLabel: 'Delete chat' })")).toEqual([3])
       expect(rules("requestConfirmation({ body: 'x', confirmLabel: 'Discard changes' })")).toEqual([3])
       expect(rules("confirm({ body, confirmLabel: n === 1 ? 'Delete file' : 'Delete files' })")).toEqual([3])
-      expect(rules("showConfirmation({ body: 'x', confirmLabel: 'Delete chat', tone: 'danger' })")).toEqual([])
-      expect(rules("showConfirmation({ body: 'x', confirmLabel: 'Save anyway' })")).toEqual([])
+      expect(rules("this.dialogs.confirm({ body: 'x', confirmLabel: 'Delete chat', tone: 'danger' })")).toEqual([])
+      expect(rules("this.dialogs.confirm({ body: 'x', confirmLabel: 'Save anyway' })")).toEqual([])
     })
 
     it('rule 4: a red button outside the doors', () => {
       expect(
         countRedButtons([
-          { rel: 'components/x.tsx', text: '<button className="qt-button qt-button-destructive">Delete</button>' },
-          { rel: 'components/y.tsx', text: 'var(--qt-button-destructive-bg)' },
-          { rel: 'components/ui/DestructiveActions.tsx', text: 'className="qt-button-destructive"' },
+          { rel: 'web/src/app/x.ts', text: '<button class="qt-button qt-button-destructive">Delete</button>' },
+          { rel: 'web/src/app/y.ts', text: 'var(--qt-button-destructive-bg)' },
+          { rel: 'web/src/app/ui/destructive-actions.ts', text: 'class="qt-button-destructive"' },
         ]),
-      ).toEqual({ 'components/x.tsx': 1 })
+      ).toEqual({ 'web/src/app/x.ts': 1 })
     })
 
     it('rule 5: an Undo toast action', () => {
-      expect(rules("showSuccessToast('Deleted', { action: { label: 'Undo', onClick: restore } })")).toEqual([5])
-      expect(rules("showErrorToast('Failed', { action: { label: 'Retry', onClick: retry } })")).toEqual([])
+      expect(rules("this.toasts.success('Deleted', { action: { label: 'Undo', onClick: restore } })")).toEqual([5])
+      expect(rules("this.toasts.error('Failed', { action: { label: 'Retry', onClick: retry } })")).toEqual([])
     })
   })
 })

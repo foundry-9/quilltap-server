@@ -217,6 +217,83 @@ describe('handleEmbeddingGenerate — HELP_DOC entity type', () => {
     expect(vector).toHaveLength(2)
   })
 
+  // After a restore onto an instance whose help pages were indexed under
+  // another profile, every section still holds that profile's vector. The
+  // partial reindex that repairs the mismatch clears nothing, so with no fresh
+  // vector to compare with, the old ones were all reused and the page kept a
+  // vector of the old width for good: the repair ran again at every start.
+  it('re-embeds every section when all stored vectors are of another width than the profile states', async () => {
+    const doc = { id: 'doc-1', title: 'Welcome', content: 'Hello.' }
+    const repos = makeRepos(
+      { findById: jest.fn().mockResolvedValue(doc) },
+      {},
+      {},
+      {
+        findByDocId: jest.fn().mockResolvedValue([
+          chunkRow('c0', 0, new Float32Array([1, 0, 0, 0])),  // an earlier profile's width
+          chunkRow('c1', 1, new Float32Array([0, 1, 0, 0])),  // the same
+        ]),
+      }
+    )
+    repos.embeddingProfiles.findById.mockResolvedValue({ ...LIVE_PROFILE, dimensions: 2 })
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+    mockGenerateEmbeddingForUser.mockResolvedValue({ ...embeddingResult, embedding: new Float32Array([0, 1]) })
+
+    await handleEmbeddingGenerate(makeJob('HELP_DOC', 'doc-1'))
+
+    expect(mockGenerateEmbeddingForUser).toHaveBeenCalledTimes(2)
+    expect(repos.helpDocChunks.updateEmbedding).toHaveBeenCalledWith('c0', new Float32Array([0, 1]))
+    expect(repos.helpDocChunks.updateEmbedding).toHaveBeenCalledWith('c1', new Float32Array([0, 1]))
+    const [, vector] = (repos.helpDocs.updateEmbedding as jest.Mock).mock.calls[0]
+    expect(vector).toHaveLength(2)
+  })
+
+  it('goes by the truncated width when the profile truncates its vectors', async () => {
+    const doc = { id: 'doc-1', title: 'Welcome', content: 'Hello.' }
+    const repos = makeRepos(
+      { findById: jest.fn().mockResolvedValue(doc) },
+      {},
+      {},
+      {
+        findByDocId: jest.fn().mockResolvedValue([
+          chunkRow('c0', 0, new Float32Array([1, 0])),        // the truncated width, reused
+          chunkRow('c1', 1, new Float32Array([1, 0, 0, 0])),  // the provider's full width, stale
+        ]),
+      }
+    )
+    repos.embeddingProfiles.findById.mockResolvedValue({ ...LIVE_PROFILE, dimensions: 4, truncateToDimensions: 2 })
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+    mockGenerateEmbeddingForUser.mockResolvedValue({ ...embeddingResult, embedding: new Float32Array([0, 1]) })
+
+    await handleEmbeddingGenerate(makeJob('HELP_DOC', 'doc-1'))
+
+    expect(mockGenerateEmbeddingForUser).toHaveBeenCalledTimes(1)
+    expect(repos.helpDocChunks.updateEmbedding).not.toHaveBeenCalledWith('c0', expect.anything())
+    expect(repos.helpDocChunks.updateEmbedding).toHaveBeenCalledWith('c1', new Float32Array([0, 1]))
+  })
+
+  it('still reuses stored vectors when the profile states no width and nothing is freshly made', async () => {
+    const doc = { id: 'doc-1', title: 'Welcome', content: 'Hello.' }
+    const repos = makeRepos(
+      { findById: jest.fn().mockResolvedValue(doc) },
+      {},
+      {},
+      {
+        findByDocId: jest.fn().mockResolvedValue([
+          chunkRow('c0', 0, new Float32Array([1, 0, 0])),
+          chunkRow('c1', 1, new Float32Array([0, 1, 0])),
+        ]),
+      }
+    )
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+
+    await handleEmbeddingGenerate(makeJob('HELP_DOC', 'doc-1'))
+
+    expect(mockGenerateEmbeddingForUser).not.toHaveBeenCalled()
+    const [, vector] = (repos.helpDocs.updateEmbedding as jest.Mock).mock.calls[0]
+    expect(vector).toHaveLength(3)
+  })
+
   function twoSectionDoc() {
     const doc = { id: 'doc-1', title: 'Welcome', content: 'Hello.' }
     const repos = makeRepos(
@@ -418,6 +495,33 @@ describe('handleEmbeddingGenerate — MOUNT_CHUNK entity type', () => {
       expect.stringContaining('NaN')
     )
     expect(repos.docMountChunks.updateEmbedding).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    'NanoGPT embedding failed: Rate limit exceeded',
+    'NanoGPT embedding failed: The operation was aborted due to timeout',
+    'NanoGPT embedding failed: fetch failed',
+    'OpenAI embedding failed: Service down for maintenance',
+    'Azure embedding failed: tenant quota, try later',
+  ])('retries a passing failure whose message only holds the letters "nan": %s', async (message) => {
+    const chunk = { id: 'chunk-1', mountPointId: 'mp-1', content: 'Some content.' }
+    const repos = makeRepos({}, { findById: jest.fn().mockResolvedValue(chunk) })
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+    mockGenerateEmbeddingForUser.mockRejectedValue(new Error(message))
+
+    await expect(handleEmbeddingGenerate(makeJob('MOUNT_CHUNK', 'chunk-1'))).rejects.toThrow(message)
+  })
+
+  it.each([
+    'NanoGPT returned a non-finite (NaN/Inf) embedding',
+    'Out of range float values are not JSON compliant: nan',
+  ])('does not retry a vector that is not a number: %s', async (message) => {
+    const chunk = { id: 'chunk-1', mountPointId: 'mp-1', content: 'Some content.' }
+    const repos = makeRepos({}, { findById: jest.fn().mockResolvedValue(chunk) })
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+    mockGenerateEmbeddingForUser.mockRejectedValue(new Error(message))
+
+    await expect(handleEmbeddingGenerate(makeJob('MOUNT_CHUNK', 'chunk-1'))).resolves.toBeUndefined()
   })
 
   it('marks status as failed and rethrows when embedding generation fails for MOUNT_CHUNK', async () => {

@@ -2,10 +2,9 @@
  * Operator intervention — the wire shapes the hold dialog reads.
  *
  * Client-safe: types only. The server builds these in
- * `app/api/v1/chats/[id]/custom-tools/interventions.ts`; the dialog
- * (`components/chat/CustomToolInterventionDialog.tsx`) renders them. The
- * client never computes a run itself — every edit asks the server to
- * recompute (`?action=intervention-preview`).
+ * `server/routes/v1/chats/[id]/custom-tools/interventions.ts`; the dialog
+ * renders them. The client never computes a run itself — every edit asks the
+ * server to recompute (`?action=intervention-preview`).
  */
 
 import type {
@@ -17,7 +16,7 @@ import type {
   Visibility,
   When,
 } from '../custom-tool.types';
-import type { RunSpan } from '../custom-tools';
+import type { RunSpan } from '../run-span.types';
 
 /** One declared effect, as this run resolved it. */
 export interface InterventionEffectView {

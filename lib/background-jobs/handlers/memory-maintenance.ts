@@ -3,12 +3,12 @@
  *
  * Runs `runMaintenance` for one character in the forked child: fold
  * near-duplicates → consolidate → demote → retire → mirror, each skippable by
- * settings. Consolidation, demotion and retirement buffer and commit with the
- * job; the near-duplicate fold commits in the parent over host-RPC. Every
- * effect waits for the commit: the dispatcher's hooks invalidate the frozen
- * archives, publish `memories`, write the `Commonplace/` mirror from the
- * committed rows (bug 208) and record the summary this handler hands back
- * (`setJobResult`) in the parent's ledger.
+ * settings. Demotion and retirement buffer and commit with the job; the
+ * near-duplicate fold and consolidation commit in the parent over host-RPC,
+ * which writes the `Commonplace/` mirror from the committed rows (bug 208).
+ * The other effects wait for the job's commit: the dispatcher's hooks
+ * invalidate the frozen archives, publish `memories` and record the summary
+ * this handler hands back (`setJobResult`) in the parent's ledger.
  *
  * A consolidation model call lost to a timeout does not fail the job — that
  * would discard every other cluster's digests with it; its rows stay
@@ -33,12 +33,11 @@ export const MAINTENANCE_JOB_TIME_BUDGET_MS = 7 * 60 * 1000;
 
 /**
  * Test flag: fail the job after every phase has planned and buffered its
- * writes, so the batch never commits. Used to show that a failed run leaves no
- * `Commonplace/` file behind. Honoured only outside production
+ * writes, so the batch never commits. Honoured only outside production
  * (`NODE_ENV !== 'production'`): a stray variable in a deployment is ignored,
  * with a warning, rather than failing every run. Note that the near-duplicate
- * fold has already committed in the parent by then; only the job's own batch
- * is lost.
+ * fold and consolidation have already committed in the parent by then; only
+ * the job's own batch is lost.
  */
 export const MAINTENANCE_FAIL_AFTER_PLAN_ENV = 'QUILLTAP_TEST_MAINTENANCE_FAIL_AFTER_PLAN';
 

@@ -89,16 +89,28 @@ describe('viewTargetFor', () => {
     await expect(viewTargetFor(resolved('gone.pdf') as never)).resolves.toBeNull()
   })
 
-  it('shows text a database store cannot save read-only, but leaves it to the editor on disk', async () => {
-    mockFindLink.mockResolvedValue({ ...PDF_LINK, relativePath: 'notes.yaml', fileName: 'notes.yaml', fileType: 'blob' })
+  it('leaves every text file to the editor in either kind of store (#768)', async () => {
+    mockFindLink.mockResolvedValue({ ...PDF_LINK, relativePath: 'notes.yaml', fileName: 'notes.yaml', fileType: 'txt' })
     TEXT.add('.yaml')
     try {
-      await expect(viewTargetFor(resolved('notes.yaml') as never)).resolves.toMatchObject({ fileName: 'notes.yaml' })
+      await expect(viewTargetFor(resolved('notes.yaml') as never)).resolves.toBeNull()
       await expect(
         viewTargetFor(resolved('notes.yaml', { mountType: 'filesystem', absolutePath: '/x/notes.yaml' }) as never),
       ).resolves.toBeNull()
     } finally {
       TEXT.delete('.yaml')
+    }
+  })
+
+  it('shows an SVG a database store kept as a blob read-only, and edits one it keeps as a document', async () => {
+    TEXT.add('.svg')
+    try {
+      mockFindLink.mockResolvedValue({ ...PDF_LINK, relativePath: 'big.svg', fileName: 'big.svg', fileType: 'blob' })
+      await expect(viewTargetFor(resolved('big.svg') as never)).resolves.toMatchObject({ fileName: 'big.svg', fileType: 'blob' })
+      mockFindLink.mockResolvedValue({ ...PDF_LINK, relativePath: 'flow.svg', fileName: 'flow.svg', fileType: 'txt' })
+      await expect(viewTargetFor(resolved('flow.svg') as never)).resolves.toBeNull()
+    } finally {
+      TEXT.delete('.svg')
     }
   })
 })

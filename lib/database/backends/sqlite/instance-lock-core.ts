@@ -474,7 +474,7 @@ export function isPidAlive(pid: number): boolean {
 
 /**
  * Command names a Quilltap server runs under: Node, Electron, the Quilltap
- * app, or the name Next.js gives its server process.
+ * app, or `next-server`, the name a 4.x server's process has.
  */
 const QUILLTAP_PROCESS_PATTERN = /node|electron|quilltap|next-server/i;
 

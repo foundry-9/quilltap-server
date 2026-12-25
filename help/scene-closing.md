@@ -72,7 +72,7 @@ Only the latest close can be removed. Open its divider and click **Remove**. The
 
 If you remove a close right after filing it, Quilltap may ask you to wait, because the close's memories are still being written. Try again in a moment, once that work has finished. Entries it filed to a history stay; delete them from the history's card if you want them gone.
 
-Editing, swiping or deleting messages inside a closed stretch is allowed and files nothing again.
+Editing or swiping messages inside a closed stretch is allowed and files nothing again. The memories the close wrote stay as they are, also when the chat's memories are regenerated. If you delete a message and choose to delete its memories, a close's memory attached to that message goes with it.
 
 ## Effect on Long Chats
 

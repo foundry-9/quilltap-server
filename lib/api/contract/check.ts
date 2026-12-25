@@ -16,8 +16,9 @@
  * 3. Otherwise: 400 `{ error: 'Unknown action: <name>', availableActions }`,
  *    listing the verb's declared names (`[]` when it has none). A bare
  *    `?action=` is an unknown action named ''.
- * 4. A path that matches no route passes (the caller logs it). Next.js sends a
- *    request only to a route file whose pattern matches, and every route file
+ * 4. A path that matches no route passes (the caller logs it). The router
+ *    (`server/http/router.ts`) sends a request only to a route file whose
+ *    pattern matches, and every route file
  *    has an entry, so only a test with an invented URL reaches this.
  *
  * Data only: the caller turns the refusal into a response.

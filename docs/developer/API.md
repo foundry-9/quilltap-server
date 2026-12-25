@@ -22,6 +22,7 @@ This file has two parts. The [endpoint reference](#endpoint-reference) at the en
 - **No login.** Quilltap has one user per instance, and every request acts as that user. `GET /api/v1/session` answers with that user. What keeps other web pages out is the request-origin check (`checkRequestOrigin`, `lib/api/request-origin.ts`): an unknown `Host` is refused, a cross-site or cross-origin browser request is refused, and the API never sends CORS headers. The server binds `127.0.0.1` unless `QUILLTAP_HOST` / `--host` says otherwise.
 - **Route shape.** A collection is `/api/v1/<resource>` (`GET` lists, `POST` creates); an item is `/api/v1/<resource>/[id]` (`GET`, `PUT` or `PATCH`, `DELETE`); a server feature is `/api/v1/system/<feature>`. Some URL names differ from the feature's house name (`mount-points` is the Scriptorium, `brahma-console` is Brahma); the [resource table](#resources) gives each mapping.
 - **Actions.** An operation that is not plain CRUD is a `?action=<name>` on its route: `POST /api/v1/characters/[id]?action=favorite`, `GET /api/v1/characters/[id]?action=export`. Each verb declares its own actions. With no `?action=`, a verb does its default (the `—` row in the reference); a verb with no default answers a request without an action with `400` `Action parameter required`. An action the verb does not declare is a `400` with `error: "Unknown action: <name>"` and `availableActions` (the verb's declared names, `[]` when it takes none). That check runs before the handler and before the start-up wait, so an invented action never reaches a default that creates, deletes or restores, and it is a `400` even on a locked or starting server.
+- **The server.** Every `/api/**` request is answered by Quilltap's own router over the route files in `server/routes/` (`server/http/router.ts`). A path no route answers is a `404` with the error body; a verb a route does not export is a `405` with an `Allow` header; a trailing slash is answered as the path without it, not redirected; an `OPTIONS` is a `204`. A JSON or text answer of 1 KB or more is compressed (gzip, or Brotli when the client prefers it) when the client accepts it; an event stream never is. Every answer carries the security headers (`server/http/security-headers.ts`) unless it set the header itself, as the stored-bytes routes do with their sandbox policy.
 - **Bodies.** JSON bodies are sent with `Content-Type: application/json`. Uploads are `multipart/form-data`; the [notes](#notes-by-resource) name the fields where a route takes one. A body that fails its schema is a `400` (see below).
 
 ## Compatibility
@@ -61,7 +62,7 @@ Status codes in use:
 - `404` Not Found
 - `409` Conflict: a name already taken, or a write that lost a race (with a `code` where the route has one)
 - `410` Gone: a retired route (`/api/v1/system/pepper-vault`)
-- `423` Locked: the database is waiting for its passphrase; the body carries `unlockUrl`
+- `423` Locked: the database is waiting for its passphrase; the body carries `unlockUrl`. A request let in before a lock gets the same answer if the lock cuts it off
 - `429` Too Many Requests: only the failed-passphrase throttle on `POST /api/v1/system/unlock`; there is no general rate limiter
 - `500` Internal Server Error
 - `503` Service Unavailable: start-up has not finished, the instance still needs first-run setup, start-up has stopped for good, or a store it needs is unavailable. A start-up that has stopped (an instance-lock conflict, a version-guard block, the `failed` phase) is answered at once with `{ error: 'Start-up stopped', reason, errorMessage, statusUrl }`, where `reason` is `lock-conflict`, `version-blocked` or `failed`, plus `instanceLockConflict` or `versionGuardBlock` as `GET /api/v1/system/startup-status` gives them. A start-up that is still running is waited for up to 30 seconds. If its database migrations have still not run by then, the answer is `503` `{ error: 'Start-up in progress', phase, statusUrl }` with a `Retry-After` header (seconds), so the client tries again; once they have run, the request is let through (#611). The context-free routes (`/api/health`, `/api/v1/system/status`, `/api/v1/system/startup-status`, `/api/v1/system/unlock`, the theme list, one theme's metadata and its `?action=tokens`, and the other `createContextFreeHandler` routes) do not pass this gate (the theme routes' writes and their registry and export actions do), so the start-up screen can still say why
@@ -87,8 +88,8 @@ A few operations marked `bytes` stream NDJSON instead (an export, `extract-memor
 - `GET /api/health` is in the registry for the reference, but is not wrapped by the request middleware: it answers `200` when the database, file storage and table structure are healthy and `503`, `423` or `409` by start-up state otherwise.
 - `/api/plugin-routes/[...path]` dispatches to routes that plugins declare; its shape is each plugin's. An unknown path answers `404` and a verb the route does not declare `405`; a handler file that fails to load, or a declared verb it does not export, `503`; a handler that throws, `500`; each with `error` as the category and `message` as the sentence. Before a route is looked up, every request (every verb, OPTIONS and `requiresAuth: false` routes included) passes the middleware's readiness gate, `checkServerReadiness()`: it waits for start-up, and answers `423` `{ error: 'Locked', unlockUrl: '/unlock', pepperState }` while the instance is locked, `503` `{ error: 'Setup required', setupUrl: '/setup', pepperState }` while it needs setup and `503` `{ error: 'Start-up stopped', … }` once start-up has stopped for good, as a `/api/v1/` route does; the `?action=` registry check does not apply. The handler file is required by the plugin loader (`loadPluginRouteHandler`), lent the SDK and `zod`, and kept until the plugin's version changes. No session is asked for and nothing answers `401`: the handler is passed the single user's id ([PLUGIN_MANIFEST.md](PLUGIN_MANIFEST.md#apiroutes)).
 - `/api/themes/assets/[...path]` and `/api/themes/fonts/[...path]` serve installed theme bundles' images, licence files and fonts, as `bundle:<themeId>/<path>`. Only files the theme's manifest references are served. Failing a registered bundle, they serve a theme draft with that id when the request's `?v=` equals the draft's manifest version, with `Cache-Control: no-cache` (`lib/themes/drafts/serve.ts`). Anything else is a `404`.
-- `/api/v1/system/realtime/stream` (WebSocket, upgraded by `server.ts` into `lib/realtime/ws.ts`) carries invalidation hints, never data. A frame is `{ "v": 1, "topic": "chats", "id": "chat-uuid", "at": 1787763506398 }`: `topic` is a `lib/query/keys.ts` namespace from `REALTIME_TOPICS` (`lib/schemas/realtime.types.ts`), `id` is present only for a row-scoped change, and `at` is server milliseconds for log correlation only. Clients must ignore topics they don't recognise. The client sends only `{"type":"ping"}`, answered `{"type":"pong"}`; there is no subscribe, and every event goes to every client. The bus debounces per `topic:id` on a 250 ms trailing edge, so clients must tolerate duplicates and gaps, and on (re)connect a client invalidates every prefix it knows. The upgrade is checked by `lib/realtime/upgrade-auth.ts` (a live session, the instance not locked, and the request-origin check); a refusal closes with `1008`.
-- `/api/v1/terminals/[id]/stream` (WebSocket, upgraded by `server.ts` into `lib/terminal/ws.ts`) is a terminal session's input and output.
+- `/api/v1/system/realtime/stream` (WebSocket, upgraded by `server/main.ts` into `lib/realtime/ws.ts`) carries invalidation hints, never data. A frame is `{ "v": 1, "topic": "chats", "id": "chat-uuid", "at": 1787763506398 }`: `topic` is a `lib/query/keys.ts` namespace from `REALTIME_TOPICS` (`lib/schemas/realtime.types.ts`), `id` is present only for a row-scoped change, and `at` is server milliseconds for log correlation only. Clients must ignore topics they don't recognise. The client sends only `{"type":"ping"}`, answered `{"type":"pong"}`; there is no subscribe, and every event goes to every client. The bus debounces per `topic:id` on a 250 ms trailing edge, so clients must tolerate duplicates and gaps, and on (re)connect a client invalidates every prefix it knows. The upgrade is checked by `lib/realtime/upgrade-auth.ts` (a live session, the instance not locked, and the request-origin check); a refusal closes with `1008`.
+- `/api/v1/terminals/[id]/stream` (WebSocket, upgraded by `server/main.ts` into `lib/terminal/ws.ts`) is a terminal session's input and output.
 
 ## The status and schema endpoints
 
@@ -220,6 +221,8 @@ Routes: [`brahma-console`](#brahma-console). Engine: `lib/services/brahma-consol
 - A context ref is `{ kind: 'chat' | 'project' | 'store', id }` or `{ kind: 'general' }`. A `store` id is a `doc_mount_points.id`; a `chat` must be a Salon or autonomous conversation. Every ref must resolve, or the request is a 400. Creating a chat requires at least one connection profile; `connectionProfileId` defaults to the default profile.
 - `PATCH /api/v1/brahma-console/[id]?action=set-context` replaces the whole list and takes effect from the next turn; it is a 400 on a chat not in Writing Assistant mode. `GET /api/v1/brahma-console/[id]` answers `contextRefs` (as stored) and `context` (resolved); both are null outside Writing Assistant mode.
 
+- `POST /api/v1/brahma-console/[id]?action=stop-turn` stops the reply being written through the Salon's own door (`lib/chat/turn-control.ts`): the run keeps what had streamed as its reply, keeps the tool rows it has, and starts no further tool or model call. It answers `{ stopped, settled }` once the run has ended or after 15 s; `stopped: 0` means nothing was running. Dropping the request does not stop a run, which goes on to its end.
+
 #### Attachments
 
 - `POST /api/v1/brahma-console?action=upload` takes multipart field `file` (the Salon's size limit, any type). It is not bound to a chat: the file is stored flat at `Brahma/<free name>` in Quilltap General, and the attachment id is the mount-file link id (`lib/brahma-console/attachments.ts`). Images are transcoded as everywhere, so the stored name follows the stored bytes.
@@ -241,7 +244,7 @@ Routes: [`calliope`](#calliope). Same console engine as Brahma (`lib/services/co
 
 #### Conversations
 
-A conversation (`chatType: 'calliope'`) is about one theme draft (`chats.themeDraftId`) and is deleted with its draft. It has no memory and no Concierge, and is kept out of global search. `POST /api/v1/calliope` is a 404 when the draft does not exist; the profile defaults to Calliope's own setting, then the default profile. Reference pictures upload, discard and delete exactly as the Console's attachments do, under `Calliope/` in Quilltap General (`lib/console-engine/attachments.ts`).
+A conversation (`chatType: 'calliope'`) is about one theme draft (`chats.themeDraftId`) and is deleted with its draft. It has no memory and no Concierge, and is kept out of global search. `POST /api/v1/calliope` is a 404 when the draft does not exist; the profile defaults to Calliope's own setting, then the default profile. Reference pictures upload, discard and delete exactly as the Console's attachments do, under `Calliope/` in Quilltap General (`lib/console-engine/attachments.ts`). `POST /api/v1/calliope/[id]?action=stop-turn` stops her reply as the Console's does.
 
 #### Proposals
 
@@ -421,7 +424,7 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 #### Participants
 
 - `controlledBy` on `add-participant` is durable seat ownership; `connectionProfileId` is required for `llm` and ignored for `user`. It is distinct from impersonation (below).
-- `hasHistoryAccess` defaults to `false`. `joinScenario`, when history access is off, becomes a Host announcement targeted at the new participant.
+- `hasHistoryAccess` defaults to `false` for a new seat. `joinScenario`, when history access is off, becomes a Host announcement targeted at the new participant. Adding back a removed character takes both fields again: `hasHistoryAccess` left out keeps the stored value; with it off, the chat begins for the seat at its return; and `joinScenario` is announced with or without history access.
 - `outfitSelection` modes: `default`, `manual` (`slots`, optionally `wornBundleIds`), `llm_choose`, `none`. Omitted on a fresh add, the default rule applies; omitted on reactivating a removed participant, their previous outfit is kept.
 - The seat arrives through `seatArrival` (`lib/chat/opening/arrival.ts`), as an opener does: outfit, inventory, identity stack, Host welcome, Aurora's outfit whisper, avatar refresh when the chat generates avatars.
 - `narrate: true` creates the seat at once and answers `text/event-stream` of `greenRoom` frames ending `{ greenRoom: { event: 'done' } }`; validation errors still answer JSON. Without it the action answers `{ participant, chat }` after arrival.
@@ -454,11 +457,13 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 
 #### Bulk re-attribution
 
-- `bulk-reattribute` permanently deletes every memory extracted from the moved messages. `sourceParticipantId: null` selects unassigned messages; `roleFilter` defaults to `both`. Answers `{ messagesUpdated, memoriesDeleted }`.
+- `bulk-reattribute` permanently deletes the memories extracted from the moved messages, except keystones, automatic episodes and the memories of a closed scene (`outlivesItsLine`). `sourceParticipantId: null` selects the operator's own lines (`isOperatorsOwnLine`: a `USER` message with no seat, not a Staff message or an announcement); `roleFilter` defaults to `both`. Answers `{ messagesUpdated, memoriesDeleted }`.
 
 #### Stopping, raising a hand, turns
 
-- `stop-turn` (`lib/chat/turn-control.ts`) sets a rotating room (not autonomous) `isPaused: true` first, then stops listening to the provider, keeps the prose streamed so far as the reply (tools already run are kept, reasoning dropped), and closes with `chainComplete` reason `stopped`. It answers once the stream settles or after 15 s; `stopped: 0` means no stream was open in this process.
+- `turn-queue`, `turn-dequeue`, `turn-query`, `turn-skip-user` and `turn-nudge` answer `state.queue`, the whole queue in order, and `GET /api/v1/chats/[id]` carries it as `turnQueue` (a JSON string, like `cycleOrderParticipantIds`). A character leaves the queue when it has had its turn. `turn-skip-user` keeps the queue, apart from the seat skipped.
+- `GET /api/v1/chats/[id]` and the `transcript` action of `/api/v1/messages` carry `runOpen`: a reply is being written now, on whichever page's stream. The Console's `GET /api/v1/brahma-console/[id]` (`chat.runOpen`) and the message lists of Calliope and the help chats carry it too, and the realtime topic `chatRuns` says when a run has ended. A send that would start a second run in the same conversation answers 409 with `code: 'RUN_OPEN'` and stores nothing. A whisper, and a request to open a chat, wait instead.
+- `stop-turn` (`lib/chat/turn-control.ts`) sets a rotating room (not autonomous) `isPaused: true` first, then stops listening to the provider, keeps the prose streamed so far as the reply (tools already run are kept, reasoning dropped), and closes with `chainComplete` reason `stopped`. A regeneration keeps nothing (see [Swipes](#swipes)). It answers once the stream settles or after 15 s; `stopped: 0` means no stream was open in this process.
 - `raise-hand` (`raised` defaults to `true`) asks the next LLM turn, in a trailing Turn note, whether to `[YIELD]`; the stream reports a `handAnswered` event, and a yield ends the chain with `chainComplete` reason `yielded` (not paused). `active: false` means no stream was open, so the floor is already the operator's.
 - `turn-query` is a `POST` because answering it redraws and stores a spent rotation.
 - `turnMode: 'turns'` chains the rotation only until the cycle closes (every present seat has spoken or passed), then queues memory extraction and ends with `chainComplete` reason `turn_complete`.
@@ -467,7 +472,7 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 
 - In `turnMode: 'storyteller'`, every public operator post opens a round instead of drawing a reply. The send (`POST /api/v1/messages?chatId=`) records the post, then streams a `storytellerRound` frame (the board), one `storytellerBid` per seat as bids land, `roundOpen { roundId }`, and `chainComplete` reason `round_open`. Bids still out after 45 s reach the board through the `storytellerRounds` realtime topic. A whisper or `@Name:` query opens no round; a continue-mode send runs one turn with no chain.
 - `?action=storyteller-round` returns the open or running round, else the latest closed one (whose `bids` are empty).
-- `storyteller-run`: seats run in rotation order unless `keepOrder: true` (then `participantIds` order, which also orders a simultaneous round's Act / Destroy tail). Only seats with bid status `bid` may be chosen, and a `destroy`-tier bid only alone (`400`); a round no longer open is `409`. The SSE stream sends `turnStart` before each sequential speaker, the turn's events, `turnComplete`, and one `chainComplete` (`user_turn`, `yielded`, or `stopped` with `paused: true`). With `simultaneous`, Simple and Lookup turns run concurrently (at most 4 per connection profile) and their frames carry `seat: { participantId, concurrent: true }`; Act and Destroy turns follow one at a time. Each turn runs under its bid's effect ceiling and stores the bid on its reply (`chat_messages.storytellerBid`).
+- `storyteller-run`: seats run in rotation order unless `keepOrder: true` (then `participantIds` order, which also orders a simultaneous round's Act / Destroy tail). Only seats with bid status `bid` may be chosen, and a `destroy`-tier bid only alone (`400`); a round no longer open is `409`, and so, with `code: 'RUN_OPEN'`, is a selection sent while a reply is still being written in the chat. The SSE stream sends `turnStart` before each sequential speaker, the turn's events, `turnComplete`, and one `chainComplete` (`user_turn`, `yielded`, or `stopped` with `paused: true`). With `simultaneous`, Simple and Lookup turns run concurrently (at most 4 per connection profile) and their frames carry `seat: { participantId, concurrent: true }`; Act and Destroy turns follow one at a time. Each turn runs under its bid's effect ceiling and stores the bid on its reply (`chat_messages.storytellerBid`).
 - `storyteller-ask` adds one late bid for a seat that stayed quiet or failed; `storyteller-lie` closes the round with nobody chosen.
 
 #### Impersonation
@@ -506,8 +511,8 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 #### Memory extraction
 
 - `queue-memories` queues one `MEMORY_EXTRACTION` job per turn (`listExtractionTurns`: one per user message, one per closing character line in an autonomous room, one for a greeting-only chat). It runs on a seat's profile, else the cheap profile; `400` when neither exists or the chat has no turns. Existing memories are not wiped.
-- `reextract-memories` returns the same `400`s before touching anything, then enqueues one `MEMORY_REGENERATE_CHAT` job, which retires the chat's memories (`retireChatMemories`; manual, cold and digest rows spared), clears the fold cursors and re-enqueues every turn plus the fold catch-ups. Deduplicated per chat while one is pending or running.
-- `extract-memories-dry-run` (behind `quilltap dev memory-diff`) runs the live pipeline (`runExtractionDryRun`) without writing: every turn through the turn passes, then both fold passes; admission embeds and decides without writing. `?concurrency=N` (default 4, max 32). Streams NDJSON lines: `start`, `candidate` (with `decision`, `extractionPass`, and `turnIndex` or `foldPass`), `turn`, `turn-error`, `fold`, `ping`, `done`, `fatal`.
+- `reextract-memories` returns the same `400`s before touching anything, then enqueues one `MEMORY_REGENERATE_CHAT` job, which retires the chat's memories (`retireChatMemories`; manual, keystone, cold and scene-close rows and digests with a surviving member spared, and the automatic episodes up to the last remembered scene close kept), clears the fold cursors and re-enqueues every turn plus the fold catch-ups. Deduplicated per chat while one is pending or running.
+- `extract-memories-dry-run` (behind `quilltap dev memory-diff`) runs the live pipeline (`runExtractionDryRun`) without writing: every turn through the turn passes, then both fold passes (the episode pass resumes after the last remembered scene close, as a regenerate's does); admission embeds and decides without writing. `?concurrency=N` (default 4, max 32). Streams NDJSON lines: `start`, `candidate` (with `decision`, `extractionPass`, and `turnIndex` or `foldPass`), `turn`, `turn-error`, `fold`, `ping`, `done`, `fatal`.
 
 #### Recall replay
 
@@ -535,7 +540,7 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 
 #### Held runs (operator intervention)
 
-- When `customToolIntervention` is on and an intervenable tool is reached by `run_custom` or a trigger phrase, the run is dealt and held inside the turn until the operator settles it (`app/api/v1/chats/[id]/custom-tools/interventions.ts`). The final run is always recomputed server-side from the frozen snapshot, never taken from the client.
+- When `customToolIntervention` is on and an intervenable tool is reached by `run_custom` or a trigger phrase, the run is dealt and held inside the turn until the operator settles it (`server/routes/v1/chats/[id]/custom-tools/interventions.ts`). The final run is always recomputed server-side from the frozen snapshot, never taken from the client.
 - `?action=interventions` lists pending holds, oldest first. `llmSkipped: true` replaces `llm` when nothing in the run reads the oracle's answer.
 - `intervention-preview` writes nothing. `intervention-reask` drops a pinned `llmAnswer`; a researched consult is posed with the original seat and rolling character and the request waits for it; `400` when the tool consults no oracle. `intervention-resolve` takes `decision` `{ kind: 'deal', overrides }`, `{ kind: 'as-rolled' }` or `{ kind: 'veto' }`.
 - `overrides` is a strict object (`lib/pascal/intervention/overrides.ts`); an override naming a field the author hid is a `400`. `404` for an unknown hold; `409` when it is already settled (first resolution wins).
@@ -543,6 +548,7 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 #### Autonomous rooms
 
 - Routes: `/api/v1/chats/[id]/autonomous-room`. Every action requires `chatType === 'autonomous'`; other chats answer `400`.
+- The room's `GET`, and each row of `GET /api/v1/system/autonomous-rooms`, carry `runPausedAt`: when the run was paused, or `null`.
 - `start` refuses while `runState` is `running`. `pause` leaves the next scheduled tick to re-evaluate. `stop` bumps `currentRunId`, so a queued turn job exits through the stale-run guard. `resume` keeps the turn and token counters and the existing `currentRunId`.
 - `update-settings` applies to a running run on its next turn; `null` clears a field. A changed cron recomputes `scheduleNextRunAt`, and an invalid cron is a `400`. `clampedDestructive: true` means the user-level destructive-tool policy forced the room's flag off.
 
@@ -576,7 +582,8 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 - Open documents are `chat_documents` rows that record the store by id, so they survive a store rename. A returned `document` has `mountPoint` (the store id, to send back) and `mountPointName` (current name, for display), both null outside a store.
 - An unknown chat is `400 Chat not found`. Mutating actions post a Librarian announcement and return it as `librarianMessage` (or null).
 - `open-document` with no `filePath` creates a blank document in `targetFolder`; a missing named file is a 404. It sets the chat's `documentMode` (default `split`); `close-document` without an id closes the earliest-opened, and `documentMode` returns to `normal` when the last one closes. `delete-document` deletes the file itself.
-- `write-document`: a stale `mtime` is a 409; a read-only file is a 400; a store being converted is a 423 with the reason in `error` (also for `open-document` creating a file, `rename-document` and `delete-document`). `diffContent` makes the Librarian announce the save.
+- `write-document`: a stale `mtime` is a 409; with `createOnly: true` the write makes a new file (`mtime` is not read) and a name anything holds is a 409 with nothing written; a read-only file, or a path the store refuses (a traversal, a link out of the store, a path under a file), is a 400 with the reason; a store being converted is a 423 with the reason in `error` (also for `open-document` creating a file, `rename-document` and `delete-document`). `diffContent` makes the Librarian announce the save.
+- Every document action answers a path the store refuses with a 400 and a plain reason (`Could not read notes.md/a.md: part of that path is a file, not a folder`), and an unexpected failure with a 500 that carries at most the system's error code (`Failed to read document (EACCES)`). Neither names a place on the server's disk; the server's log has the whole error.
 - `rename-document`: `newTitle` is the new basename in the same directory (old extension kept when omitted; separators rejected). Other chats' recent-document rows follow the rename.
 - `resolve-document` never returns bytes; it gates clickable `qtap://` links. Its `mountPointId` lets the link open by id whatever name the address used. Any resolution failure answers `{ exists: false, kind: 'other', mountPointId: null }`. The `self` mount resolves only when the chat has exactly one character participant.
 - Read-only files: Document Mode edits text only. For any other store file, `open-document` and `read-document` return empty `content`, no `mtime`, and a `viewer` (`DocumentViewTarget`, `lib/folder-browser/document-actions.ts`; decided by `viewTargetFor` in `lib/documents/core/view-target.ts`). The client shows the bytes through `GET /api/v1/mount-points/[id]/files/[...path]` with `raw=1` (and `?action=render-html` for `.docx`). Files outside a store have no viewer.
@@ -592,13 +599,13 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 
 - `GET /api/v1/chats/[id]/files` lists uploads and generated images newest first; `type` is `chatFile` or `generatedImage`.
 - `POST /api/v1/chats/[id]/files` is multipart: `file` (required), `resolution` (`replace`, `rename` or `skip`) and `conflictingFileId` for resolving a duplicate. A duplicate is answered with 200 `{ duplicate: true, conflictType, existingFile, newFile }`, not an error.
-- `?action=attach-mount-file` takes `mountPointId` and `relativePath` (both required, 400 when missing). Blob-backed files attach from their blob row; native-text files with no blob row (`.md` / `.txt` / `.json` in a database store) are served to the Librarian as documents. A path with neither is refused; a missing file is a 404.
+- `?action=attach-mount-file` takes `mountPointId` and `relativePath` (both required, 400 when missing). Blob-backed files attach from their blob row; native-text files with no blob row (`.md` / `.txt` / `.json` in a database store) are served to the Librarian as documents. An SVG the store keeps as a document is attached as the picture it is, with a description, like a blob. A path with neither is refused; a missing file is a 404.
 - `GET /api/v1/chats/[id]/qtap-target` takes `scope`, `filePath` and `mountPoint`, resolves them with the same access rules as Document Mode, and streams the raw bytes with the resolved content type; 404 when the target does not resolve. Global `qtap://` image links use it outside the Salon.
 
 #### Messages under a chat
 
 - `POST /api/v1/chats/[id]/messages` streams a turn exactly as `POST /api/v1/messages` does (see [`messages`](#notes-messages)); the logic lives in the chat message orchestrator service.
-- `?action=retry-uncensored` regenerates an assistant message as a new swipe with the same semantics as `POST /api/v1/messages/[id]?action=swipe` (context strictly before the target, informs re-applied and never consumed) on the Concierge's uncensored text understudy (`resolveUncensoredTextUnderstudy`, excluding the responder's profile and every profile on the target's trail). The swipe's `routeTrail` keeps the original's refused/failed rows and ends on the understudy with `via: 'concierge'`. It never changes the chat's Concierge state. Without `stream=1` it answers 201 `{ message }`; with it, the swipe stream. 400 for a non-assistant or Staff message; 409 `{ error: 'locked' }` on a Locked chat; 409 `{ error: 'no-understudy' }` when no uncensored text profile is available.
+- `?action=retry-uncensored` regenerates an assistant message as a new swipe with the same semantics as `POST /api/v1/messages/[id]?action=swipe` (context strictly before the target, informs re-applied and never consumed) on the Concierge's uncensored text understudy (`resolveUncensoredTextUnderstudy`, excluding the responder's profile and every profile on the target's trail). The swipe's `routeTrail` keeps the original's refused/failed rows and ends on the understudy with `via: 'concierge'`. It never changes the chat's Concierge state. Without `stream=1` it answers 201 `{ message }`; with it, the swipe stream. 400 for a non-assistant or Staff message; 409 with `code: 'RUN_OPEN'` while any run is open in the chat, an opening included; 409 `{ error: 'locked' }` on a Locked chat; 409 `{ error: 'no-understudy' }` when no uncensored text profile is available.
 
 ### Notes: connection-profiles
 
@@ -611,21 +618,23 @@ Whether a profile runs a thinking turn is decided per profile by `evaluateThinki
 #### Failover
 
 - `fallbackProfileId` names another profile to try when a call fails outright (auth, rate limit, network, missing model, 5xx, empty response, moderation refusal). It must exist and must not be a `transport: 'courier'` profile; on `PUT` it may not be the profile itself. Cycles are legal: chains never recurse, so A→B, B→A stops after two attempts. Deleting a profile nulls this field on every profile that named it.
-- `allowTierFallback` (default `false`) allows one further attempt, after the profile and its fallback both fail, with an automatically chosen profile of the same or better `modelClass`, preferring a different provider. In a dangerous-routed context the candidate must also be `isDangerousCompatible`.
+- `allowTierFallback` (default `false`) allows one further attempt, after the profile and its fallback both fail, with an automatically chosen profile at least as capable, preferring a different provider. The rule is `standInRefusal` (`lib/llm/model-capability.ts`): never a profile marked `isCheap` for one that is not; `capability` compared when both state one; otherwise `modelClass`, where a missing class matches only a missing class. In a dangerous-routed context the candidate must also be `isDangerousCompatible`.
 - Any single call is capped at three attempts. Each attempt appears on the chat SSE stream as `stage: 'failing-over'`, and the final error names every profile tried and how it failed.
 
 #### Validation
 
-- The `POST` body is `ConnectionProfileCreateSchema` (`lib/llm/connection-profile-input.ts`), strict. `name`, `provider` and `modelName` are trimmed and required. `''` clears `apiKeyId`, `baseUrl`, `fallbackProfileId` and `modelClass`; `maxContext` of `0` or `''` means none; numeric strings are accepted for number fields. A sent `sortIndex` is ignored on create (the profile is appended).
+- The `POST` body is `ConnectionProfileCreateSchema` (`lib/llm/connection-profile-input.ts`), strict. `name`, `provider` and `modelName` are trimmed and required. `''` clears `apiKeyId`, `baseUrl`, `fallbackProfileId`, `modelClass`, `modelClassSource` and `capability`; `maxContext` of `0` or `''` means none; numeric strings are accepted for number fields. A sent `sortIndex` is ignored on create (the profile is appended).
 - A name already in use is a `409`.
+- `capability` is `light`, `workhorse`, `flagship` or `null` (not stated). `modelClassSource` is `derived`, `chosen` or `null` (unknown), and what is stored is settled by `settleModelClassSource` (`lib/llm/model-classes.ts`): no class means no source; a source sent with the write is kept; a class that changes with no source is `chosen`; a class written unchanged keeps the stored source.
 - `PUT` takes any subset plus `sortIndex`. An absent key is left alone and `null` clears a nullable column; `null` for `maxImagesPerRequest` or `toolResultVerbatimTurns` means "not sent".
 - A `courier` profile, whenever the transport after the write is `courier`, has `apiKeyId`, `baseUrl`, tools, web search, image upload and `isDangerousCompatible` forced off and `pseudoToolMode` forced to `auto`.
+- `GET /api/v1/connection-profiles/[id]?action=context-window` answers `{ contextWindow, source, description }`: the window the profile's requests are budgeted against, where it came from (`ContextWindowInForceSource`, `lib/api/contract/responses/profiles.ts`), and one sentence for the form. For an Ollama profile with no window of its own it asks the server, but never loads a model.
 - A bad `fallbackProfileId` is a `400` (`checkConnectionFallback`, checked first). An `apiKeyId` that names no key is a `404`, and a key saved for another provider is a `400` `API key provider does not match profile provider`: the key rule every profile kind shares (`lib/profiles/key-reference.ts`). A `courier` profile's key is not checked, since it is forced off.
 
 #### Tags and auto-configure
 
 - `GET /api/v1/connection-profiles/[id]` returns tags in the `{ tagId, tag }` envelope from `enrichWithTags`. `GET /api/v1/connection-profiles/[id]?action=get-tags` returns flat `{ tags: [{ id, name, visualStyle }] }` in the profile's tag order, via `resolveEditorTags` (shared by every entity's `get-tags`).
-- `POST /api/v1/connection-profiles/[id]?action=auto-configure` takes no body and saves `maxContext`, `maxTokens`, `modelClass`, `isDangerousCompatible`, and `temperature` / `max_tokens` / `top_p` merged into `parameters`. Answers `{ profile, autoConfigureResult }`, where the result also lists `searchSources`.
+- `POST /api/v1/connection-profiles/[id]?action=auto-configure` takes no body and saves `maxContext`, `maxTokens`, `modelClass` (with `modelClassSource: 'derived'`), `capability` when the analysis judged one, `isDangerousCompatible`, and `temperature` / `max_tokens` / `top_p` merged into `parameters`. Answers `{ profile, autoConfigureResult }`, where the result also lists `searchSources`.
 
 ### Notes: custom-tools
 
@@ -662,9 +671,11 @@ These actions use the same document core as the chat-scoped document actions (`l
 - `accessible-stores` answers `{ stores, projectLibrary: null, generalLibrary }`; Quilltap General is held back from `stores` as `generalLibrary`, and character vaults are labelled by their character.
 - `recent-documents` draws on `chat_documents` history, dedupes by file identity and drops `project`-scoped rows.
 - `open-document` with no `filePath` creates a collision-safe "Untitled Document.md" in `targetFolder`. The answer's `document.mountPoint` is always the store id, whatever reference was sent, so a tab survives a store rename; `mountPointName` is the current name. A read-only store file comes back with a `viewer` instead of editable content. A named file that is missing is a `404`.
-- `resolve-document` backs `qtap://` links rendered outside any chat (`components/providers/qtap-link-provider.tsx`). It answers `{ exists, kind, mountPointId }`; an unresolvable path (including `self`) is `{ exists: false, kind: 'other', mountPointId: null }`.
-- `write-document` is mtime-checked: `409` when the file changed since it was read, `400` for a read-only store file. Writes to a document store schedule re-index, embedding and a stats refresh.
+- `resolve-document` backs `qtap://` links rendered outside any chat (`web/src/app/surfaces/qtap-links/`). It answers `{ exists, kind, mountPointId }`; an unresolvable path (including `self`) is `{ exists: false, kind: 'other', mountPointId: null }`.
+- `read-diagram-source` takes `{ href }`, a Markdown image link's target, and answers `{ engine, source }`: the source text of the diagram file (`.svg`, `.mmd`, `.mermaid`, `.dot`, `.gv`) it names, so the Salon and the Scriptorium can draw `![flow](qtap://Notes/flow.mmd)` as the diagram (#768). A `qtap://` target is resolved and read as the operator; an `http(s)` URL is fetched on the server through `safeFetch` (public addresses only), never by the browser. The source is capped at 1 MB. A relative target (`../diagrams/flow.mmd`, #769) is read when the body also carries `document: { scope, mountPoint, filePath }`, the document that holds the link (`mountPoint` is the store's id, so a renamed store still resolves): the path is joined to that document's folder, contained by `resolveInside` so it cannot leave the document's own store, and read by the same resolver and read as a `qtap://` target. Without `document` a relative target is not a diagram link. A link that is not a diagram file's, too large, not UTF-8 or (relative) climbing out of its store is a `422`, one that names nothing readable a `404`, a failed or refused fetch a `502`; `code` says which (`not-a-diagram-link`, `too-large`, `not-text`, `outside-store`, `not-found`, `fetch-failed`), and the renderer then shows the plain link.
+- `write-document` is mtime-checked: `409` when the file changed since it was read; with `createOnly: true` it makes a new file instead (`mtime` is not read), and `409` means something already holds the name and nothing was written; `400` for a read-only store file, or for a path the store refuses (a traversal, a link out of the store, a path under a file), with the reason. Writes to a document store schedule re-index, embedding and a stats refresh.
 - `rename-document` keeps the directory, inherits the old extension and rejects separators; `409` if the destination exists.
+- Every action answers a path the store refuses with a `400` and a plain reason, and an unexpected failure with a `500` that carries at most the system's error code (`Failed to delete document (EACCES)`). Neither names a place on the server's disk; the server's log has the whole error.
 - A write, create, rename or delete refused because the store is disabled or being converted is a `423` with the store's reason in `error` (`lib/documents/operator-doc-http.ts`), because `409` already means a content or name conflict on these routes.
 
 ### Notes: embedding-profiles
@@ -760,7 +771,7 @@ A character is eligible for help chats when it has help tools enabled (`defaultH
 
 #### Page context
 
-`PATCH /api/v1/help-chats/[id]?action=update-context` also adds a system message to the chat noting the navigation.
+`PATCH /api/v1/help-chats/[id]?action=update-context` also adds a system message to the chat noting the navigation. `POST /api/v1/help-chats/[id]?action=stop-turn` stops the reply being written as the Console's does; with more than one character, no further one is asked.
 
 #### Streaming
 
@@ -884,7 +895,7 @@ Routes: [`memories`](#memories). Rules: [memory.md](rules/memory.md).
 
 #### Regenerate all
 
-`POST ?action=regenerate-all` first deletes every PENDING/PROCESSING `MEMORY_REGENERATE_ALL`, `MEMORY_REGENERATE_CHAT` and `MEMORY_EXTRACTION` job, then enqueues a fresh fan-out. The cheap profiles are resolved up front and carried in the job payload.
+`POST ?action=regenerate-all` first deletes every PENDING/PROCESSING `MEMORY_REGENERATE_ALL`, `MEMORY_REGENERATE_CHAT` and `MEMORY_EXTRACTION` job (a scene close's own extraction jobs, `pass: 'scene-close'`, are left), then enqueues a fresh fan-out. The cheap profiles are resolved up front and carried in the job payload.
 
 #### Settings actions
 
@@ -896,7 +907,7 @@ Routes: [`messages`](#messages).
 
 #### Transcript
 
-`GET /api/v1/messages?action=transcript` is the Salon's authoritative transcript read, the same projection embedded in `GET /api/v1/chats/[id]` (attachments resolved, simple messages pre-rendered to HTML, off-scene author cards), built by `lib/chat/transcript-projection.ts`. A realtime `{ topic: 'chats', id }` hint drives it. When `knownVersion` still matches the chat's `transcriptVersion` the answer is only `{ unchanged: true, version }`; otherwise it is `{ unchanged: false, version, messages, offSceneCharacters, count }`.
+`GET /api/v1/messages?action=transcript` is the Salon's authoritative transcript read, the same projection embedded in `GET /api/v1/chats/[id]` (attachments resolved, simple messages pre-rendered to HTML, off-scene author cards), built by `lib/chat/transcript-projection.ts`. A realtime `{ topic: 'chats', id }` hint drives it. When `knownVersion` still matches the chat's `transcriptVersion` the answer is only `{ unchanged: true, version, runOpen }`; otherwise it is `{ unchanged: false, version, runOpen, messages, offSceneCharacters, count }`.
 
 #### Sending and the stream
 
@@ -920,7 +931,7 @@ data: {"kind":"chainComplete","reason":"user_turn","nextSpeakerId":null,"chainDe
 
 #### Swipes
 
-`POST /api/v1/messages/[id]?action=swipe` with `swipeIndex` switches the group to that existing variant; without it, it generates a new one (201 `{ message }`). With `stream=1` (generating only) it streams `status` (stages `gathering`, `sending`, `regenerating`, `saving`), `content` deltas, cumulative `reasoning`, and finally `swipeDone` with the persisted swipe, or `error`. A failure before the stream opens (unknown, non-assistant or Staff message) is an ordinary JSON error, so check `res.ok` before reading the body as a stream.
+`POST /api/v1/messages/[id]?action=swipe` with `swipeIndex` switches the group to that existing variant; without it, it generates a new one (201 `{ message }`). With `stream=1` (generating only) it streams `status` (stages `gathering`, `sending`, `regenerating`, `saving`), `content` deltas, cumulative `reasoning`, and finally `swipeDone` with the persisted swipe, or `error`. A failure before the stream opens (unknown, non-assistant or Staff message) is an ordinary JSON error, so check `res.ok` before reading the body as a stream. So is the 409 `RUN_OPEN` for a chat where a run is open, an opening included. A regeneration is itself a run: `runOpen` reports it and `stop-turn` ends it. A stopped one files nothing and closes with `error`, `errorType: 'stopped'`.
 
 #### Editing and deleting
 
@@ -994,7 +1005,7 @@ Create, `PATCH`, `scan`, `convert` and `deconvert` go through `lib/mount-index/s
 
 #### Sync
 
-`POST /api/v1/mount-points/[id]?action=sync` mirrors a database store and a server-local directory both ways (engine: `lib/mount-index/sync/`). It compares by SHA-256 first and `lastModified` second, copies whichever side changed, and reports a `conflict` (changing nothing) when the `.quilltap-sync.json` manifest shows both changed. It creates the directory if absent, never a store. `prefer: store|disk` resolves every difference that way without a clock; `propagateDeletes: false` suppresses deletes; `useManifest: false` neither reads nor writes the manifest, so first-run rules apply and nothing is deleted. Refused with `409` for a non-database store, an archived character's vault, a store converting or scanning, a sync already running on the store, or a manifest belonging to another store; a store whose last conversion ended in `error` can sync. Each report action has a `kind` (`create`, `modify`, `delete`, `touch`, `describe`, `mkdir`, `rmdir`, `conflict`, `skip`) and the `side` that changes (`null` for `conflict` and `skip`). The sync writes through the normal chokepoints, so the store's hooks re-index; it never touches chunks or vectors. This schema is the source of truth for the `quilltap stores sync` CLI flags.
+`POST /api/v1/mount-points/[id]?action=sync` mirrors a database store and a server-local directory both ways (engine: `lib/mount-index/sync/`). It compares by SHA-256 first and `lastModified` second, copies whichever side changed, and reports a `conflict` (changing nothing) when the `.quilltap-sync.json` manifest shows both changed, or one side edited what the other deleted. The manifest keeps the last agreed entry of a conflicted path, so later runs report the conflict again until it is resolved. It creates the directory if absent, never a store. `prefer: store|disk` resolves every content difference that way without a clock, and restores a file the other side deleted, but never deletes an edited one; `propagateDeletes: false` suppresses deletes; `useManifest: false` neither reads nor writes the manifest, so first-run rules apply and nothing is deleted. Refused with `409` for a non-database store, an archived character's vault, a store converting or scanning, a sync already running on the store, or a manifest belonging to another store; a store whose last conversion ended in `error` can sync. What is on disk but could not be read (no permission, text that is not UTF-8) is never a deletion: neither side is touched at or beneath it, and the report carries a `skip` with `outcome: 'failed'` for each such path, counted in `summary.failed`. A target directory that cannot be listed is a `400`, and a store whose list comes up short of its row count a `500`; neither changes anything. Each report action has a `kind` (`create`, `modify`, `delete`, `touch`, `describe`, `mkdir`, `rmdir`, `conflict`, `skip`) and the `side` that changes (`null` for `conflict` and `skip`). The sync writes through the normal chokepoints, so the store's hooks re-index; it never touches chunks or vectors. This schema is the source of truth for the `quilltap stores sync` CLI flags.
 
 #### Reindex and embed
 
@@ -1006,9 +1017,9 @@ Create, `PATCH`, `scan`, `convert` and `deconvert` go through `lib/mount-index/s
 - `GET /api/v1/mount-points/[id]/files` lists files without `extractedText`, plus folders (on-disk directories for folder stores, so empty ones show; `doc_mount_folders` for database stores). Each file carries `linkGroupId` (non-null for a deliberate hard link) and `linkCount`; `linkCount > 1` with a null `linkGroupId` is dedup sharing, which forks on the next write. From 4.18 each file also carries `meta` (`LinkMetaSummary`: `category`, `source`, `width`, `height`, `generationModeration`, `tags`, `isAvatarRoll`), joined from the link's `doc_mount_link_meta` row in the same query, or `null` for a file Quilltap wrote no meta for (a document, a file indexed from a folder).
 - `GET /api/v1/mount-points/[id]/files/[...path]` is the canonical per-file read. Any file can be read as `base64`; `offset`/`limit` apply to UTF-8 reads only. `raw=1` (or `Accept: application/octet-stream`) streams bytes with `X-File-Sha256`. `?action=links` lists the file itself first; `grouped` marks hard-link group members. `?action=render-html` replaces link targets other than `http(s):`, `mailto:` and `#anchor` with `#`; clients must still sanitize. Any non-.docx file is a `400`.
 - `PUT /api/v1/mount-points/[id]/files/[...path]` goes through `storeMountFile`. An existing file is refused `409 DEST_EXISTS` unless `force` is true; the check is against the stored path, so on a database store a bitmap sent as `pic.png` (stored as `pic.webp`) collides with an existing `pic.webp`. `expected_mtime` without `force` still refuses an existing file; send both to replace a file you opened with a conflict check (a mismatch is `409 CONFLICT`). Large binaries can go as `multipart/form-data` with a `file` field plus optional `expected_mtime` and `force`. The answer's `relativePath` and `sha256` describe what was stored. `PUT`, `PATCH` and `DELETE` here take no actions: any `?action=` is a `400`.
-- `PATCH` on a file: `description` applies to binary blobs only (at most 10,000 characters).
+- `PATCH` on a file: `description` applies to binary blobs and to an SVG kept as a document (at most 10,000 characters); on any other text document it is a `400`, as it is with a `rename` that takes such an SVG away from `.svg`.
 - `POST /api/v1/mount-points/[id]/folders` normalizes the path against traversal; it is `409 CONFLICT` for a disabled or converting store or an unreachable `basePath`. Any `?action=` is a `400`.
-- `POST /api/v1/mount-points/[id]/blobs` (multipart: `file` and `path` required, `description` optional) always stores bytes in the mount-index database, even for folder stores, so persisted `<img>` URLs keep resolving. Bitmaps are transcoded to WebP; PDF and DOCX text is extracted and chunked. New clients should prefer `PUT .../files/[...path]`. Any `?action=` is a `400`.
+- `POST /api/v1/mount-points/[id]/blobs` (multipart: `file` and `path` required, `description` optional: left out, the caption of a file being replaced is kept; sent empty, it is cleared) always stores bytes in the mount-index database, even for folder stores, so persisted `<img>` URLs keep resolving. Bitmaps are transcoded to WebP; PDF and DOCX text is extracted and chunked. It answers `{ blob }`, or `{ document }` for a text file that the store keeps as a document. New clients should prefer `PUT .../files/[...path]`. Any `?action=` is a `400`.
 - `GET /api/v1/mount-points/[id]/blobs/[...path]` carries the blob's `relativePath`, so Markdown like `![alt](images/avatar.webp)` resolves against it. With no blob at the path it falls back to text documents. It sends `Cache-Control: private, max-age=3600` and `X-Blob-Sha256`. A malformed percent-encoded path is a `400` on every method.
 - `DELETE` on a blob path looks where the store's real storage kind says, and falls back to deleting a matching text document with its chunks and file row.
 
@@ -1046,7 +1057,13 @@ With a `version`, exactly that version is installed, an older one included. With
 
 #### The list
 
-`GET /api/v1/plugins` answers `{ plugins, stats, errors, count }`. Each plugin carries the registry's facts (`name`, `title`, `version`, `enabled`, `capabilities`, `source`, `packageName`, `contract` and `sdkVersion` from its stamp, `hasConfigSchema`), `registryErrors` (a capability registry's refusals) and `loadErrors` (why the last load could not take it although it is switched on: its module failed to load, or lacked an export a capability needs; `getPluginLoadFailures()`, `lib/plugins/loader.ts`). `errors` are the plugins the scan refused (`{ name, error, source, packageName }`). `stats.errors` counts only those; the Plugins card's Errors count and the settings attention strip add the switched-on plugins with `loadErrors` (`pluginProblemCount`, `lib/hooks/use-plugins.ts`). `quilltap plugins ls` reads it.
+`GET /api/v1/plugins` answers `{ plugins, stats, errors, count }`. Each plugin carries the registry's facts (`name`, `title`, `version`, `enabled`, `capabilities`, `source`, `packageName`, `contract` and `sdkVersion` from its stamp, `hasConfigSchema`), `registryErrors` (a capability registry's refusals) and `loadErrors` (why the last load could not take it although it is switched on: its module failed to load, or lacked an export a capability needs; `getPluginLoadFailures()`, `lib/plugins/loader.ts`). `errors` are the plugins the scan refused (`{ name, error, source, packageName }`). `stats.errors` counts only those; the Plugins card's Errors count and the settings attention strip add the switched-on plugins with `loadErrors` (`pluginProblemCount`, `lib/query/entity-lists.ts`). `quilltap plugins ls` reads it.
+
+#### Configuration and stored secrets
+
+`GET /api/v1/plugins/[name]?action=get-config` answers `{ pluginName, pluginTitle, configSchema, config, hasUserConfig }`. `config` is the configuration a tool call gets (the manifest's defaults, the tool plugin's own defaults, then the saved settings), with one difference: a stored secret is never in it. A field the manifest types as `password` or marks `secret: true`, and any stored key the manifest does not declare, is answered as the placeholder `__stored_secret__` when it holds a value. A blank value, and a value equal to the plugin's default, are answered as they are.
+
+`POST ?action=set-config` validates `config` against the schema and merges it over what is stored. A secret field sent as the placeholder is left as it is stored (the placeholder itself is never stored, and no default is applied); any other value replaces the stored one, and an empty string clears it. Its answer's `config` is the same masked configuration `get-config` answers. There is no action that returns a stored secret.
 
 #### Enable and disable
 
@@ -1091,7 +1108,7 @@ The project tier sits in the wardrobe lookup order character vault, group stores
 - Answers `{ providers, count }`: LLM providers first, then search providers, told apart by `type` (`llm` or `search`). `?capability=chat|image|embedding|search` keeps only the providers that serve that kind (`count` counts what is returned); any other value is a `400`.
 - Every entry also carries the catalogue's facts: `kinds` (the kinds it serves: `chat`, `image`, `embedding` from the plugin's parts, `search` for a search plugin), `runsLocally` (it runs models on the user's own hardware: Ollama and llama.cpp), `legacyNames` (older names stored rows may still carry; `GOOGLE_IMAGEN` for Google), `attachmentSupport` (the plugin's declaration of what a chat request may carry, or `null` without a chat part), `imageModels` (the plugin's declared image models, or its image provider's own model list as `{ id, name }` when it declares none) and `embeddingModels` (its declared embedding models). A search entry has `runsLocally: false`, `legacyNames: []`, `attachmentSupport: null` and empty model lists.
 - A legacy name is resolved when the catalogue is asked about it (`getProviderFacts`); stored rows keep the name they were saved with, and the list never shows a legacy name as a provider of its own.
-- Every entry carries `icon`: the plugin's icon data, or `null`. The badge (`components/providers/ProviderIcon.tsx`) draws the `abbreviation` on a neutral tile when it is `null`.
+- Every entry carries `icon`: the plugin's icon data, or `null`. The badge (`web/src/app/ui/provider-icon.ts`) draws the `abbreviation` on a neutral tile when it is `null`.
 - LLM entries also carry `capabilities`, `optionsSchema` (the plugin's `getProviderOptionsSchema()` output, or `null`), `thinkingTurnRule` and `managesModels`. Search entries carry none of these.
 - `thinkingTurnRule` (`{ optionKey, enabledValues, disabledValues }` or `null`) names the `parameters` key that turns reasoning on or off. It is declarative so the browser's connection-profile editor gets the same answer as the server, to warn when `multiCharacterPrefill` is on for a thinking model.
 - `managesModels` is true when the provider's own server can download, load, unload and delete models (the `POST /api/v1/models` actions).
@@ -1210,15 +1227,15 @@ Global, literal-string, word-boundary replacements that the Lexical composer plu
 
 #### Backup
 
-`POST /api/v1/system/backup` accepts an optional `{ compact: true }`; a malformed body is treated as absent. A compact archive nulls memory embeddings and omits `conversation-chunks.json`, `tfidf-vocabularies.json`, `embedding-status.json` and `doc-mount-chunks.json`, and the manifest records `compact: true`; restoring it enqueues a full `EMBEDDING_REINDEX_ALL`. A restore reads an older archive's `vector-entries.json` only to backfill a memory that has no vector. The answer carries a `backupId` for `GET /api/v1/system/backup/[id]`.
+`POST /api/v1/system/backup` accepts an optional `{ compact: true }`; a malformed body is treated as absent. A compact archive nulls memory embeddings and omits `conversation-chunks.json`, `tfidf-vocabularies.json`, `embedding-status.json` and `doc-mount-chunks.json`, and the manifest records `compact: true`; restoring it enqueues a full `EMBEDDING_REINDEX_ALL`. The answer's `manifest.warnings` names whatever could not be read and so is not in the archive (a store table, a stored file's bytes); it is absent when the backup is whole, and the restore preview returns the same list as `warnings`. A restore reads an older archive's `vector-entries.json` only to backfill a memory that has no vector. The answer carries a `backupId` for `GET /api/v1/system/backup/[id]`.
 
 #### Restore
 
-Restore is upload-then-reference, which avoids the Next.js `FormData` body limit, a second upload and buffering the zip in memory.
+Restore is upload-then-reference, which avoids a multipart body limit, a second upload and buffering the zip in memory.
 
-- `POST /api/v1/system/restore?action=upload` takes the zip as a raw body (`Content-Type: application/octet-stream`), not multipart, and streams it to a temp file. It answers `{ uploadId, size }`; `400` with no body, `500` if the file could not be written (the partial file is removed). Uploads unused for an hour are discarded on the next request to this route, and they live in process memory, so a restart forgets them.
+- `POST /api/v1/system/restore?action=upload` takes the zip as a raw body (`Content-Type: application/octet-stream`), not multipart, and streams it to a temp file. It answers `{ uploadId, size }`; `400` with no body, `500` if the file could not be written (the partial file is removed). Uploads unused for an hour are deleted by a sweep that runs each minute, and their ids live in process memory, so a restart forgets them.
 - `?action=preview` answers `{ preview }`, a `RestoreSummary` (`lib/backup/types.ts`) counted from the backup and kept for the restore. `npmPluginNames` lists plugins the backup holds, which a restore never installs; `userInstalledThemes` is always 0 in a preview. An unknown or expired `uploadId` is `400` (`"Upload not found or expired"`); an unreadable zip is `500`.
-- `POST /api/v1/system/restore` with no action restores; an unknown `?action=` is a `400`, never a restore. The summary's `embeddingProfilesNeedingKey` names the embedding profiles that need an API key and have none once the restore is done (a backup leaves keys out); their embedding jobs are held until a key is saved (#648). `keepArchivedCharacterBundles` (default `true`, replace mode only) spares archived-character `.qtap` bundles (`files/<id>/` with their `bundle.json` sidecars) from the wipe; their tombstone character rows are still replaced, so a spared bundle is importable, not rehydratable. The temp upload is deleted when the restore ends, success or not, so a retry needs a new upload.
+- `POST /api/v1/system/restore` with no action restores; an unknown `?action=` is a `400`, never a restore. The summary's `embeddingProfilesNeedingKey` names the embedding profiles that need an API key and have none once the restore is done (a backup leaves keys out); their embedding jobs are held until a key is saved (#648). `keepArchivedCharacterBundles` (default `true`, replace mode only) spares archived-character `.qtap` bundles (`files/<id>/` with their `bundle.json` sidecars) from the wipe; their tombstone character rows are still replaced, so a spared bundle is importable, not rehydratable. The temp upload is deleted when the restore succeeds. After a failure it is kept for another hour, so the same `uploadId` can be tried again; a lock deletes it.
 
 #### Data directory
 
@@ -1230,8 +1247,9 @@ These routes work before the app is operational (locked mode, first-run setup). 
 
 - `?action=setup` generates the pepper, writes `.dbkey` and encrypts existing plaintext databases (main, LLM logs, mount index). It suspends the database with `suspendDatabase()` (`lib/database/manager.ts`) around the conversion and resumes it, so a `200` means the app is usable; never close the SQLite clients directly here, which leaves the backend caching a shut handle. If any database fails to close cleanly, nothing is converted and the conversion is left to the next start. The pepper is returned exactly once, even when `requiresRestart: true` (converted but not reopenable in-process; no data lost).
 - `?action=unlock` also migrates a legacy pepper vault.
-- `?action=lock` needs the `resolved` state and a user passphrase (`400` otherwise). It stops the job child first (`suspendProcessor`: running jobs get up to four seconds, and an unfinished one is requeued and retried after unlock), so the request can take a few seconds. It then suspends the main, LLM-logs and mount-index handles while keeping the backend instance and its column metadata, and clears the pepper from memory. The instance lock (`data/quilltap.lock`) and its heartbeat are kept while locked. The matching unlock calls `resumeDatabase()` and `resumeProcessor`, needs no restart and does not rerun start-up; an unlock of a server that started locked runs the deferred start-up instead.
-- `?action=change-passphrase` requires the `resolved` state.
+- `?action=lock` needs the `resolved` state and a user passphrase (`400` otherwise). While something that must finish is running (making or restoring a backup, a `.qtap` import or export, deleting all data, start-up after an unlock) it answers `409` with code `LOCK_MUST_WAIT` and a sentence naming it; with `{ "auto": true }` in the body, as the idle timer sends, it waits instead and locks when that ends, so the request can stay open for as long. It ends every terminal first (`ptyManager.suspend`: SIGHUP, SIGKILL after three seconds, each socket told `exit` and closed; none opens again until the unlock) and, beside them, every run in progress (`stopRunsForLock`, `lib/process/stoppable-runs.ts`: every other request past the readiness gate, the streams they answer with and the work they leave behind; each gets up to five seconds to save what it had and ends its stream), deletes the backups waiting for download and the uploads waiting for a restore (`discardTemporaryArchives`; their ids then answer as expired ones do), then stops the job child (`suspendProcessor`: running jobs get up to four seconds, and an unfinished one is requeued and retried after unlock), so the request can take a few seconds. It then suspends the main, LLM-logs and mount-index handles while keeping the backend instance and its column metadata, and clears the pepper from memory. The instance lock (`data/quilltap.lock`) and its heartbeat are kept while locked. The matching unlock calls `resumeDatabase()`, `resumeProcessor`, `ptyManager.resume` and `allowRunsAfterUnlock`, needs no restart and does not rerun start-up; an unlock of a server that started locked runs the deferred start-up instead.
+- `?action=change-passphrase` requires the `resolved` state. A wrong old passphrase is a `401`. It shares one attempt throttle with `unlock`: while a wait is in force either answers `429` with a `Retry-After` header and `details.retryAfterSeconds`.
+- The key actions run one at a time, in the order they were asked for (`createKeyedLock`), so a lock and an unlock never overlap.
 
 #### Migration warnings
 
@@ -1421,7 +1439,7 @@ Deleting a draft removes only its folder; a theme installed from it stays instal
 
 Built-in tools come from `BUILT_IN_TOOL_PICKER` (`lib/tools/tool-picker.ts`): every declared tool has an entry, either listed (name, description, category, definition, availability requirement) or unlisted with a reason; the tool-definitions snapshot test fails on a declared tool with no entry. Unlisted are the Brahma Console and research-kit tools, Calliope's theme tools, `request_full_context` (always offered, never switchable), `submit_final_response`, and five executable tools no surface offers (`doc_move_folder` and the four `doc_*_blob` tools).
 
-- With `chatId`, each tool carries `available` and, when unavailable, `unavailableReason`.
+- With `chatId`, each tool carries `available` and, when unavailable, `unavailableReason`. A tool that a character's last turn left out because the model's context window had no room for it also carries `withheldForRoom: [{ characterName, modelName }]`; this is kept in server memory, so a chat with no turn since the start has none.
 - Plugin tools are included with `source: "plugin"`.
 - With `includeSchemas=true`, each tool carries its `parameters` JSON Schema.
 
@@ -1518,7 +1536,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `aa4d304777264270e1ed3099c8ec1a6d5ebb328e176d5b89d1e0188585cdf3ab`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `5e5691264563950b97bd26f044a7570e90bd7bdc3cc07742481ce50abda0c359`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -1682,6 +1700,7 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 |---|---|---|---|---|---|
 | GET | — | read | Get one chat's details: mode and resolved Writing Assistant context |  | json |
 | POST | `save-output` | write | Save a Writing Assistant output to a document store as Markdown; 409 when a file is there unless overwriting |  | json |
+| POST | `stop-turn` | write | Stop the reply being written, keeping what streamed; answers how many runs it stopped |  | json |
 | PATCH | — | write | Rename the chat |  | json |
 | PATCH | `set-context` | write | Replace a Writing Assistant conversation's context |  | json |
 | PATCH | `set-model` | write | Switch the chat's connection profile |  | json |
@@ -1727,6 +1746,7 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | GET | — | read | Get one conversation's details |  | json |
 | POST | `discard` | write | Discard a proposal |  | json |
 | POST | `keep` | write | Keep a proposal: re-judge it against the draft, record the decision and return its operations; 409 when stale |  | json |
+| POST | `stop-turn` | write | Stop the reply being written, keeping what streamed; answers how many runs it stopped |  | json |
 | POST | `try` | read | Get a proposal's result for the live preview: its tokens and scoped custom CSS; records nothing |  | json |
 | PATCH | — | write | Rename the conversation |  | json |
 | PATCH | `set-model` | write | Switch the conversation's connection profile |  | json |
@@ -2190,7 +2210,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 | POST | `update-tool-settings` | write | Set the chat's disabled tools and tool groups |  | json |
 | POST | `visit` | write | Opening housekeeping: re-queue lost chunk embeddings, close lost terminal sessions, announce the operator's mail |  | json |
 | POST | `wardrobe-rollback` | write | Return a character to a recorded outfit |  | json |
-| POST | `write-document` | write | Save a document's content from the editor; the Librarian announces it when a diff is sent |  | json |
+| POST | `write-document` | write | Save a document's content from the editor; the Librarian announces it when a diff is sent. With createOnly, make a new file, refused when anything holds the name |  | json |
 | PUT | — | write | Update the chat's settings, participants, Concierge state or turn mode |  | json |
 | PUT | `set-state` | write | Replace the chat's own state |  | json |
 | PATCH | `turn` | write | Record the last participant to take a turn |  | json |
@@ -2345,6 +2365,7 @@ Connection profiles: an LLM provider, model, key and settings that chats and cha
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | Get one connection profile with its key information and tags |  | json |
+| GET | `context-window` | read | The context window the profile's requests are budgeted against, and where it came from; for an Ollama profile that states none, looks at the server (never loads a model) |  | json |
 | GET | `get-tags` | read | Get the profile's tags for the editor |  | json |
 | POST | `add-tag` | write | Tag the profile |  | json |
 | POST | `auto-configure` | write | Fill in the profile's settings from catalogs, web search and the default LLM and save them; calls the LLM provider |  | json |
@@ -2440,11 +2461,12 @@ Document Mode operations on open documents (here the chat-less editor), not the 
 | GET | `accessible-stores` | read | List every enabled document store and the General library for the document picker |  | json |
 | POST | `delete-document` | destructive | Delete a document's file |  | json |
 | POST | `open-document` | write | Open a document, or create a blank one when no path is given, and record it in recent history |  | json |
+| POST | `read-diagram-source` | read | Read the source of a diagram file a Markdown image links to: a qtap:// target as the operator, a path relative to the document that holds the link, or an http(s) URL fetched on the server with a byte cap |  | json |
 | POST | `read-document` | read | Read a document's content for the editor |  | json |
 | POST | `recent-documents` | read | List recently opened documents across all chats |  | json |
 | POST | `rename-document` | write | Rename a document's file and update recent history |  | json |
 | POST | `resolve-document` | read | Report whether a qtap:// target exists and what kind of thing it is |  | json |
-| POST | `write-document` | write | Write a document's content; refused when the file changed since it was read |  | json |
+| POST | `write-document` | write | Write a document's content; refused when the file changed since it was read. With createOnly, make a new file, refused when anything holds the name |  | json |
 
 ### `embedding-profiles`
 
@@ -2738,6 +2760,7 @@ Help chats: conversations with help-enabled characters about the page the user i
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | Get one help chat with its participants and message count |  | json |
+| POST | `stop-turn` | write | Stop the reply being written, keeping what streamed; answers how many runs it stopped |  | json |
 | PATCH | — | write | Rename a help chat |  | json |
 | PATCH | `update-context` | write | Change the help chat's page and note the navigation in the chat |  | json |
 | DELETE | — | destructive | Delete a help chat |  | json |
@@ -2951,11 +2974,11 @@ Logs of the requests sent to LLM providers and their responses.
 | POST | `maintain` | write | Run memory maintenance: a dry run reports in-process (may call the LLM provider); otherwise enqueues a job per character |  | json |
 | POST | `maintenance-config` | write | Update the memory maintenance settings; per-phase toggles merge into the stored ones |  | json |
 | POST | `recall-config` | write | Update the recall relevance settings |  | json |
-| POST | `regenerate-all` | destructive | Cancel any regenerate sweep in flight and enqueue a fresh one that wipes and re-extracts every chat-linked memory |  | json |
+| POST | `regenerate-all` | destructive | Cancel any regenerate sweep in flight (a scene close's own extraction jobs are left) and enqueue a fresh one that wipes and re-extracts each chat's extracted memories; manual, keystone, cold and scene-close memories and digests with surviving members are kept |  | json |
 | POST | `repair` | write | Find links to missing memories and memories without embeddings; a live run scrubs the links and queues embedding jobs |  | json |
 | POST | `search` | read | Search a character's memories, cold rows included, without stamping access; calls the embedding provider |  | json |
 | PUT | `embeddings` | read | Reload a character's vector index from its memory rows and report the counts |  | json |
-| DELETE | — | destructive | Delete a chat's extracted memories; manual and cold memories and digests with surviving members are kept |  | json |
+| DELETE | — | destructive | Delete a chat's extracted memories; manual, keystone, cold and scene-close memories and digests with surviving members are kept |  | json |
 
 - `GET` query: `characterId` string; `chatId` string; `messageId` string; `search` string; `minImportance` string; `source` string; `tier` string; `keystone` string; `sortBy` string; `sortOrder` string; `limit` string; `offset` string
 - `GET` response: `MemoryListResponse`
@@ -3127,10 +3150,11 @@ Provider models: the cached model lists, the one door that lists and probes a pr
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | Serve the bytes of the blob or text document at a path |  | bytes |
-| PATCH | — | write | Set the description of the blob at a path |  | json |
+| PATCH | — | write | Set the description of the blob, or the SVG kept as a document, at a path |  | json |
 | DELETE | — | destructive | Delete the blob or text document at a path, through `deleteStoredFile` for an indexed file; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate` |  | json |
 
 - `GET` query: `download` string
+- `PATCH` body: `description` string, required
 - `DELETE` query: `dissociate` string
 
 #### `/api/v1/mount-points/[id]/files`
@@ -3152,6 +3176,7 @@ Provider models: the cached model lists, the one door that lists and probes a pr
 
 - `GET` query: `encoding` 'utf-8' | 'base64'; `offset` integer; `limit` integer; `raw` boolean; `download` string
 - `PUT` response: `MountFileWrittenResponse`
+- `PATCH` body: `description` string; `rename` string
 - `DELETE` query: `dissociate` string
 
 #### `/api/v1/mount-points/[id]/folders`
@@ -3212,8 +3237,8 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | Get one plugin's manifest facts, enabled flag and capabilities |  | json |
-| GET | `get-config` | read | Get a plugin's config schema and effective configuration |  | json |
-| POST | `set-config` | write | Validate and save a plugin's configuration against its config schema |  | json |
+| GET | `get-config` | read | Get a plugin's config schema and effective configuration; a stored secret is answered as a placeholder |  | json |
+| POST | `set-config` | write | Validate and save a plugin's configuration against its config schema; a secret sent as its placeholder is kept as stored |  | json |
 | PUT | — | write | Enable or disable a plugin, save the choice and reload the plugins |  | json |
 
 - `POST ?action=set-config` body: `config` Record<string, any>, required
@@ -3794,7 +3819,7 @@ The server itself: start-up, unlock, backup and restore, background jobs, plugin
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| POST | — | destructive | Restore an uploaded backup, replacing this instance's data or as a new account; removes the upload |  | json |
+| POST | — | destructive | Restore an uploaded backup, replacing this instance's data or as a new account; removes the upload once it succeeds |  | json |
 | POST | `preview` | read | Preview what an uploaded backup holds |  | json |
 | POST | `upload` | write | Upload a backup zip as a raw binary body and hold it an hour for preview and restore |  | json |
 
@@ -3848,7 +3873,7 @@ The server itself: start-up, unlock, backup and restore, background jobs, plugin
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | Get the database key state, whether a passphrase is set, and the auto-lock minutes |  | json |
-| POST | `change-passphrase` | write | Change the database key passphrase and re-encrypt archive bundles |  | json |
+| POST | `change-passphrase` | write | Change the database key passphrase and re-encrypt archive bundles; throttled |  | json |
 | POST | `lock` | write | Lock the application: suspend jobs and close the databases |  | json |
 | POST | `setup` | write | First-run setup: create the database key under a passphrase and encrypt existing databases |  | json |
 | POST | `store` | write | Store the environment pepper in a .dbkey file under a passphrase |  | json |

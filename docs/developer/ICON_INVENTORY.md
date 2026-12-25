@@ -1,6 +1,6 @@
 # Icon inventory & canonical name contract
 
-**Status:** Phase 1 (the `<Icon>` system), the Phase 2 sidebar pilot, **and the Phase 2b app-wide sweep are all complete.** Every icon-bearing component file has been migrated to `<Icon>`; the only inline `<svg>` left in `components/` are the genuine non-icon graphics catalogued in §4. The canonical name list below (signed off 2026-06-09, plus the 14 names the sweep surfaced — see §2.1) is the permanent public contract that `.qtap-theme` bundles target. Renaming an icon after themes ship overrides for it is a breaking change; add freely, rename with care.
+**Status:** Complete. Every icon in the app is drawn by `<qt-icon name>` (`web/src/app/ui/icon.ts`). The scan (§1), the list of graphics left alone (§4) and the batches (§5) record the sweep of June 2026, made in the React app the Angular one replaced in 5.0; the files they name are gone. The canonical name list below (signed off 2026-06-09, plus the 14 names the sweep surfaced — see §2.1) is the permanent public contract that `.qtap-theme` bundles target. Renaming an icon after themes ship overrides for it is a breaking change; add freely, rename with care.
 
 Source of truth for the *implemented* set: [`lib/icons/registry.ts`](../../lib/icons/registry.ts) (**91 icons**). Adding/renaming an icon = edit that file, drop the default SVG in `public/images/icons/`, and run `npm run generate:icon-css`.
 
@@ -174,7 +174,7 @@ All batches landed (each verified with `npx tsc` + the §4 audit; orphaned local
 - **Batch 4:** `components/characters/*` + `character/*` + `wardrobe/*` + `memory/*` + `scenarios/*` + `setup-wizard/*`.
 - **Batch 5:** `components/images/*` + `help-chat/*` + `profile/*` + `search/*` + `tags/*` + `homepage/*` + `terminal/*` + `state/*` + `import/*` + `quick-hide/*` + `new-chat/*` + `layout/autonomous-room-badges.tsx`.
 
-Implementation note (cascade): `_icons.css` is imported **first** in `app/styles/qt-components/_index.css` so the `.qt-icon { width/height: 1em }` base is the weakest sizing in `@layer components` — call-site `w-*`/`h-*` utilities and any `qt-*` class that sizes an icon (e.g. `.qt-collapsible-card-chevron`) both win, so no icon is frozen at 1em.
+Implementation note (cascade): `_icons.css` is imported **first** in `web/src/styles/qt-components/_index.css` so the `.qt-icon { width/height: 1em }` base is the weakest sizing in `@layer components` — call-site `w-*`/`h-*` utilities and any `qt-*` class that sizes an icon (e.g. `.qt-collapsible-card-chevron`) both win, so no icon is frozen at 1em.
 
 To add an icon later: add a registry entry, author `public/images/icons/<name>.svg` (24×24, monochrome `currentColor`), run `npm run generate:icon-css`.
 

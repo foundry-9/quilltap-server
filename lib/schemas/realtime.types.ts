@@ -30,6 +30,20 @@ export const REALTIME_TOPICS = [
   'autonomousRooms',
   /** Chats: list membership, detail, per-chat background/state. */
   'chats',
+  /**
+   * A run (a reply being written) has ended in a conversation, whichever kind:
+   * a Salon chat, a Console or Calliope conversation, a help chat. Scoped by
+   * chat id. A page that shows a run it does not hold the stream of reads the
+   * conversation again (`lib/chat/turn-control.ts`).
+   */
+  'chatRuns',
+  /**
+   * The chat lists only: a chat created, deleted, renamed or moved between
+   * projects (`ChatsRepository`). Collection-wide. Kept apart from `chats`,
+   * whose bare form sweeps every open Salon tab and whose row form is
+   * published on every message.
+   */
+  'chatLists',
   /** Projects, including their story backgrounds. */
   'projects',
   /** Characters and their prompts/photos. */

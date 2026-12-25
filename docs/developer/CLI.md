@@ -506,7 +506,7 @@ The core stays pure. `lib/cli-core/inputs.json` lists every file the bundle may 
 fails, in both modes, when esbuild's inputs differ from it, and
 `__tests__/unit/cli/cli-core-purity.test.ts` walks the imports from the entry and fails on anything
 but a Node built-in, a type or another listed file, and on the logger, the repositories, instance
-settings, Next.js, React or zod. There is no logger stub: a module the core reaches that logs takes
+settings or zod. There is no logger stub: a module the core reaches that logs takes
 a `log` argument. To add a module, check that it meets that rule (split the pure part out if it does
 not), add an `export … from` line and its files to `inputs.json`, and rebuild.
 `__tests__/unit/cli/cli-no-hand-twins.test.ts` scans the CLI's own JavaScript and fails when a
@@ -590,9 +590,9 @@ trip per kind in a temp folder whose `node_modules` holds the in-tree SDK built 
 (`helpers/plugin-sdk-install.js`, no network); `plugin-kit-templates.test.ts`,
 `plugin-kit-check.test.ts` and `load-module-sdk-from-node-modules.test.ts` in
 `__tests__/unit/lib/cli-core/`; the reload action in
-`__tests__/unit/app/api/v1/plugins/reload-action.test.ts`. The server verbs:
+`__tests__/unit/server/routes/v1/plugins/reload-action.test.ts`. The server verbs:
 `plugin-server-commands.test.js` against a stand-in server (`helpers/server-stub.js`); the list's
-fields in `__tests__/unit/app/api/v1/plugins/list-plugins.test.ts` and
+fields in `__tests__/unit/server/routes/v1/plugins/list-plugins.test.ts` and
 `__tests__/unit/lib/plugins/loader-load-failures.test.ts`.
 
 ## Migrations: a generated list for the installed CLI

@@ -176,7 +176,6 @@
     {"from":"lib/progressions/prompt-section.ts","to":"lib/chat/context/core-whisper-trigger.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/realtime/upgrade-auth.ts","to":"lib/api/request-origin.ts","fromLayer":"data","toLayer":"api"},
     {"from":"lib/realtime/upgrade-auth.ts","to":"lib/startup/startup-state.ts","fromLayer":"data","toLayer":"orchestration"},
-    {"from":"lib/repositories/locator.ts","to":"lib/background-jobs/child/child-repositories-proxy.ts","fromLayer":"data","toLayer":"orchestration"},
     {"from":"lib/repositories/locator.ts","to":"lib/startup/startup-state.ts","fromLayer":"data","toLayer":"orchestration"},
     {"from":"lib/research/brief.ts","to":"lib/tools/handlers/brahma-lookup-handler.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/research/chat-state.ts","to":"lib/chat/speaker-names.ts","fromLayer":"domain","toLayer":"orchestration"},
@@ -188,7 +187,6 @@
     {"from":"lib/schemas/character.types.ts","to":"lib/characters/kind.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/schemas/character.types.ts","to":"lib/characters/physical-description-limits.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/schemas/character.types.ts","to":"lib/markdown/diagrams.ts","fromLayer":"data","toLayer":"domain"},
-    {"from":"lib/schemas/common.types.ts","to":"lib/themes/types.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/schemas/disguise.types.ts","to":"lib/characters/physical-description-limits.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/schemas/disguise.types.ts","to":"lib/disguises/folders.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/schemas/help-doc-chunk.types.ts","to":"lib/embedding/float32-conversion.ts","fromLayer":"data","toLayer":"domain"},
@@ -225,10 +223,7 @@
     {"from":"lib/wardrobe/wear-history.ts","to":"lib/api/middleware/enrichment.ts","fromLayer":"domain","toLayer":"api"},
     {"from":"lib/wardrobe/wearable-ref.ts","to":"lib/pascal/placeholders.ts","fromLayer":"domain","toLayer":"orchestration"}
   ],
-  "appLeaf": [],
   "staticCycles": [
-    ["components/alert-dialog.tsx","components/prompt-dialog.tsx","components/ui/BaseModal.tsx","lib/alert.tsx"],
-    ["components/providers/quick-hide-provider.tsx","components/providers/session-provider.tsx","components/providers/tag-style-provider.tsx","components/providers/theme-provider.tsx","components/providers/theme/ThemeProvider.tsx","components/providers/theme/useSubsystemBackgroundStyle.ts","components/providers/theme/useSubsystemInfo.ts","components/providers/theme/useTheme.ts","components/theme-inspect/InspectProvider.tsx"],
     ["lib/background-jobs/host/job-dispatcher.ts","lib/background-jobs/host/processor-host.ts"],
     ["lib/llm/model-catalog.ts","lib/llm/pricing-fetcher.ts"],
     ["lib/llm/output-ceiling.ts","lib/plugins/provider-registry.ts","lib/tokens/token-counter.ts"],

@@ -4,10 +4,10 @@
  * optional first run at start, start / stop / is-running. This is that shape
  * once.
  *
- * The timer state is a {@link processSingleton}: Next can evaluate a module
- * once per bundle, and a second copy of a scheduler module (the unlock route
- * re-imports instrumentation from a route bundle) must find the first copy's
- * timer running rather than start a second one. The timers are `unref`'d, a
+ * The timer state is a {@link processSingleton}: a module can be evaluated
+ * once per bundle copy in one process, and a second copy of a scheduler
+ * module must find the first copy's timer running rather than start a second
+ * one. The timers are `unref`'d, a
  * run never overlaps the one before it, and each scheduler is a shutdown drain
  * (`registerShutdownDrain`): at shutdown it stops and waits for a run in
  * progress, since some runs write to the databases.
@@ -76,8 +76,8 @@ interface RegisteredScheduler {
 
 /**
  * Every scheduler in the process, and whether they are held for a lock. A
- * process singleton like each scheduler's own state, so the lock route's
- * bundle sees the schedulers instrumentation started.
+ * process singleton like each scheduler's own state, so any copy of the
+ * lock route sees the schedulers start-up started.
  */
 const registry = processSingleton('jobs.intervalSchedulerRegistry', () => ({
   schedulers: new Map<string, RegisteredScheduler>(),

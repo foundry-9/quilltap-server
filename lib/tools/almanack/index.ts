@@ -39,6 +39,7 @@ import {
   emptyDatabaseSecurity,
   emptyMigrationState,
 } from './phase1-premises';
+import { collectServerInfo, emptyServerInfo } from './phase1-server';
 import {
   collectApiKeyTypes,
   collectApiKeyUsage,
@@ -68,6 +69,7 @@ import {
   collectDatabaseStats,
   collectEmbeddingPipeline,
   collectFeatureConfig,
+  collectHistoryRecords,
   collectInstanceSettings,
   collectMemoryBreakdown,
   collectSalonRecords,
@@ -82,6 +84,7 @@ import {
   emptyChatStats,
   emptyDatabaseStats,
   emptyEmbeddingPipeline,
+  emptyHistoryRecords,
   emptyMemoryResult,
   emptySalonRecords,
   emptyStorageStats,
@@ -93,6 +96,7 @@ import { collectPersonae, emptyPersonae } from './phase5-personae';
 import { collectWireRecords, emptyWireRecords } from './phase6-wire-records';
 import { renderAlmanackMarkdown } from './render';
 import type { AlmanackReportData } from './types';
+import { throwIfRunStopped } from '@/lib/process/stoppable-runs';
 
 export { renderAlmanackMarkdown } from './render';
 export { ALMANACK_PHASES, ALMANACK_NAME, ALMANACK_TITLE } from './phases';
@@ -102,6 +106,8 @@ const moduleLogger = logger.child({ module: 'almanack' });
 
 /** Announce entry into a phase on the progress channel (1-based index). */
 function announce(progress: OperationProgressEmitter, key: AlmanackPhaseKey): void {
+  // Between phases, so a lock never leaves a report bound from empty sections.
+  throwIfRunStopped();
   const index = ALMANACK_PHASES.findIndex(p => p.key === key);
   if (index < 0) return;
   progress.phase(key, index + 1, ALMANACK_PHASE_COUNT, ALMANACK_PHASES[index].label);
@@ -127,7 +133,8 @@ export async function generateAlmanackData(
   // `collectRuntimeEnvironment` is synchronous and reads only `os`/`process`,
   // so it needs no fallback shape of its own.
   const runtimeEnvironment = collectRuntimeEnvironment();
-  const [databaseSecurity, backupStatus, migrationState] = await Promise.all([
+  const [server, databaseSecurity, backupStatus, migrationState] = await Promise.all([
+    collect('server', emptyServerInfo(), () => collectServerInfo()),
     collect('databaseSecurity', emptyDatabaseSecurity(), () => collectDatabaseSecurity()),
     collect('backupStatus', [], () => collectBackupStatus()),
     collect('migrationState', emptyMigrationState(), () => collectMigrationState()),
@@ -174,6 +181,7 @@ export async function generateAlmanackData(
     chatStats,
     chatBreakdown,
     salonRecords,
+    historyRecords,
     autonomousRooms,
     memoryResult,
     characterBreakdown,
@@ -188,6 +196,7 @@ export async function generateAlmanackData(
     collect('chatStats', emptyChatStats(), () => collectChatStats(userId)),
     collect('chatBreakdown', emptyChatBreakdown(), () => collectChatBreakdown(userId)),
     collect('salonRecords', emptySalonRecords(), () => collectSalonRecords()),
+    collect('historyRecords', emptyHistoryRecords(), () => collectHistoryRecords()),
     collect('autonomousRooms', emptyAutonomousRooms(), () => collectAutonomousRooms(userId)),
     collect('memoryBreakdown', emptyMemoryResult(), () => collectMemoryBreakdown()),
     collect('characterBreakdown', emptyCharacterBreakdown(), () =>
@@ -230,6 +239,7 @@ export async function generateAlmanackData(
     generatedAt: new Date().toISOString(),
 
     runtimeEnvironment,
+    server,
     databaseSecurity,
     backupStatus,
     migrationState,
@@ -253,6 +263,7 @@ export async function generateAlmanackData(
     chatStats,
     chatBreakdown,
     salonRecords,
+    historyRecords,
     autonomousRooms,
     memoryBreakdown: memoryResult.breakdown,
     characterBreakdown,

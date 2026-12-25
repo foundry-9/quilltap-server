@@ -8,6 +8,9 @@
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { createLLMProvider, type LLMMessage } from '@/lib/llm'
 import { buildToolsForProvider, checkModelSupportsTools, type DocToolsMode, type ResearchKitMode } from '@/lib/tools'
+import { resolveToolMode } from '@/lib/tools/pseudo-tool-support'
+import { fitToolsToBudget } from '@/lib/tools/tool-budget'
+import { getRecommendedContextAllocation, learnContextWindow } from '@/lib/llm/model-context-data'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { normalizeContentBlockFormat } from '@/lib/llm/message-formatter'
 import { computeRequestPrefixHashes } from '@/lib/llm/cache-prefix-hashes'
@@ -19,6 +22,7 @@ import { extractFinishReason } from '@/lib/llm/extract-finish-reason'
 import { detectToolCalls } from '@/lib/chat/tool-executor'
 import { withStallWatchdog } from '@/lib/llm/stream-watchdog'
 import { currentTurnStopSignal } from '@/lib/chat/turn-control'
+import { currentRunStopSignal, RunStoppedError } from '@/lib/process/stoppable-runs'
 import { resolveCustomToolRoster, type RosterContext, type DiscoveredCustomTool } from '@/lib/pascal/custom-tools'
 import type { ConnectionProfile, ImageProfile, MessageEvent } from '@/lib/schemas/types'
 import type { LLMLogType } from '@/lib/schemas/llm-log.types'
@@ -50,6 +54,8 @@ import {
   type ToolOffer,
 } from '@/lib/tools/effects'
 import { getErrorMessage } from '@/lib/error-utils'
+import { countToolSchemaTokens } from '@/lib/tokens/token-counter'
+import { ContextWindowExceededError, fitRequestToWindow } from './turn-fit'
 
 const logger = createServiceLogger('StreamingService')
 
@@ -317,6 +323,13 @@ export interface BuildToolsOptions {
    * `submit_final_response` under agent mode; every flag above is ignored.
    */
   onlyTools?: readonly UniversalTool[]
+  /**
+   * The most tokens the tool schemas may take. Absent, it is the profile's
+   * own tool budget (`getRecommendedContextAllocation(...).toolSchemas`).
+   * `0` sends no tools: the turn's last resort when a request would not
+   * otherwise fit the model's window.
+   */
+  toolBudgetTokens?: number
 }
 
 export interface BuiltTools {
@@ -334,6 +347,11 @@ export interface BuiltTools {
    * above the ceiling is refused with the ceiling's own message).
    */
   offer: ToolOffer
+  /**
+   * Names of the tools left out because the slate cost more than the model's
+   * tool budget (`lib/tools/tool-budget.ts`); empty when everything fit.
+   */
+  withheldForBudget: string[]
 }
 
 /**
@@ -405,7 +423,7 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
   // Profile-level tool override - a profile that allows no tools gets none
   if (!profileAllowsTools(connectionProfile)) {
     logger.debug('Profile allows no tools; the offer is empty', { userId, profileId: connectionProfile.id })
-    return { tools: [], modelSupportsNativeTools, useNativeWebSearch, customToolEffects, pluginToolEffects, offer: offeredTools([]) }
+    return { tools: [], modelSupportsNativeTools, useNativeWebSearch, customToolEffects, pluginToolEffects, offer: offeredTools([]), withheldForBudget: [] }
   }
 
   // Fetch user's plugin tool configurations from database, keyed by each
@@ -554,18 +572,59 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
     })
   }
 
-  const offer = offeredTools(tools.map(toolNameOf).filter((name): name is string => !!name))
+  // The names the flags and switches left standing, before the ceiling.
+  const standingNames = tools.map(toolNameOf).filter((name): name is string => !!name)
+
+  if (effectCeiling) {
+    tools = applyEffectCeilingToTools(tools, effectCeiling, { customToolEffects, pluginToolEffects })
+  }
+
+  // Cut the slate to the model's tool budget (`lib/tools/tool-budget.ts`).
+  // Only schemas that will be sent cost anything: under a text protocol the
+  // tools are described in the system prompt, which has a budget of its own.
+  let withheldForBudget: string[] = []
+  const sendsSchemas = resolveToolMode(modelSupportsNativeTools, connectionProfile.pseudoToolMode ?? undefined) === 'native'
+  if (sendsSchemas && tools.length > 0) {
+    const budgetTokens = options.toolBudgetTokens ?? getRecommendedContextAllocation(
+      connectionProfile.provider,
+      connectionProfile.modelName,
+      connectionProfile,
+    ).toolSchemas
+    const fitted = fitToolsToBudget(tools, budgetTokens, connectionProfile.provider)
+    if (fitted.withheld.length > 0) {
+      logger.info('Tool slate cut to the model\'s tool budget', {
+        userId,
+        profileId: connectionProfile.id,
+        provider: connectionProfile.provider,
+        modelName: connectionProfile.modelName,
+        budgetTokens,
+        requestedTokens: fitted.requestedTokens,
+        keptTokens: fitted.keptTokens,
+        kept: fitted.kept.map(toolNameOf),
+        withheld: fitted.withheld,
+      })
+      tools = fitted.kept
+      withheldForBudget = fitted.withheld
+    } else {
+      logger.debug('Tool slate fits the model\'s tool budget', {
+        profileId: connectionProfile.id,
+        budgetTokens,
+        requestedTokens: fitted.requestedTokens,
+      })
+    }
+  }
+
+  // A tool left out for room is not offered: the executor refuses a call to
+  // it, as it would for a tool the seat never held.
+  const withheld = new Set(withheldForBudget)
+  const offer = offeredTools(standingNames.filter(name => !withheld.has(name)))
   logger.debug('Tool offer built', {
     userId,
     offered: offer.kind === 'offered' ? [...offer.names] : [],
     effectCeiling,
   })
 
-  if (effectCeiling) {
-    tools = applyEffectCeilingToTools(tools, effectCeiling, { customToolEffects, pluginToolEffects })
-  }
-
-  return { tools, modelSupportsNativeTools, useNativeWebSearch, customToolEffects, pluginToolEffects, offer }
+  return { tools, modelSupportsNativeTools, useNativeWebSearch, customToolEffects, pluginToolEffects, offer, withheldForBudget }
 }
 
 /**
@@ -598,7 +657,7 @@ export async function* streamMessage(
   )
 
   // Cast messages to LLMMessage[] - the role type is constrained to valid values
-  const llmMessages = messages.map(m => ({
+  const builtMessages = messages.map(m => ({
     role: m.role as 'system' | 'user' | 'assistant' | 'tool',
     content: m.content,
     // Provenance is for the transport budget alone; a plugin never sees it.
@@ -611,6 +670,57 @@ export async function* streamMessage(
     toolCalls: m.toolCalls,
     cacheControl: m.cacheControl,
   })) as LLMMessage[]
+
+  // The door (#771): every request of every surface is measured here against
+  // the window of the profile it is sent on. Tool results are shortened until
+  // it fits; one that still does not fit is refused, and nothing is sent. A
+  // window only the server knows is asked for before anything is refused on it.
+  await learnContextWindow(connectionProfile.provider, connectionProfile.modelName, connectionProfile, currentTurnStopSignal() ?? currentRunStopSignal())
+  let llmMessages: LLMMessage[]
+  try {
+    const fitted = fitRequestToWindow({
+      messages: builtMessages,
+      toolSchemaTokens: tools.length > 0 ? countToolSchemaTokens(tools, connectionProfile.provider) : 0,
+      profile: connectionProfile,
+    })
+    llmMessages = fitted.messages
+    if (fitted.shortenedResults > 0) {
+      logger.warn('Shortened tool results so the request fits the model context window', {
+        chatId,
+        characterId,
+        logType,
+        provider: connectionProfile.provider,
+        model: connectionProfile.modelName,
+        shortenedResults: fitted.shortenedResults,
+        estimatedInputTokens: fitted.fit.estimatedInputTokens,
+        hardInputLimit: fitted.fit.hardInputLimit,
+      })
+    } else {
+      logger.debug('Request measured at the door', {
+        chatId,
+        logType,
+        model: connectionProfile.modelName,
+        verdict: fitted.fit.verdict,
+        estimatedInputTokens: fitted.fit.estimatedInputTokens,
+        hardInputLimit: fitted.fit.hardInputLimit,
+      })
+    }
+  } catch (error) {
+    if (error instanceof ContextWindowExceededError) {
+      logger.warn('Request does not fit the model context window; not sent', {
+        chatId,
+        characterId,
+        logType,
+        provider: connectionProfile.provider,
+        model: connectionProfile.modelName,
+        estimatedInputTokens: error.fit.estimatedInputTokens,
+        toolSchemaTokens: error.fit.toolSchemaTokens,
+        hardInputLimit: error.fit.hardInputLimit,
+        modelContextLimit: error.fit.totalLimit,
+      })
+    }
+    throw error
+  }
 
   const turnsWithThinkingBlocks = llmMessages.filter(m => m.thinkingBlocks && m.thinkingBlocks.length > 0).length
   if (turnsWithThinkingBlocks > 0) {
@@ -689,6 +799,12 @@ export async function* streamMessage(
 
   let exhausted = false
   let failure: string | undefined
+  // The operator's hard stop for the Salon stream this call belongs to — every
+  // chat-message call site (primary, retries, failover, tool-loop
+  // continuations, Carina inside the turn) inherits it from here. The lock
+  // fires the same signal. Outside a Salon stream only the lock can stop it.
+  const turnStop = currentTurnStopSignal()
+  const runStop = currentRunStopSignal()
   try {
     // A provider that answers with headers and then goes silent would otherwise
     // hold this `for await` open forever — the SDK's own timeout stops at the
@@ -715,10 +831,7 @@ export async function* streamMessage(
         provider: connectionProfile.provider,
         modelName: connectionProfile.modelName,
         logContext: { context: 'streaming.service', userId, chatId, characterId, messageId },
-        // The operator's hard stop for the Salon stream this call belongs to —
-        // every chat-message call site (primary, retries, failover, tool-loop
-        // continuations, Carina inside the turn) inherits it from here.
-        abortSignal: currentTurnStopSignal(),
+        abortSignal: turnStop ?? runStop,
       }
     )) {
       chunkCount++
@@ -761,6 +874,9 @@ export async function* streamMessage(
       }
       yield chunk
     }
+    // A Salon turn knows its own stop and keeps what streamed. Any other caller
+    // would take a reply cut short for a whole one, so it is told.
+    if (!turnStop && runStop?.aborted) throw new RunStoppedError()
     exhausted = true
   } catch (error) {
     failure = getErrorMessage(error)
@@ -1151,19 +1267,25 @@ export function encodeConfirmationResultEvent(
 }
 
 /**
- * Safely enqueue data to a stream controller
- * Returns true if successful, false if the controller is already closed
+ * Write a frame to a stream, or drop it when the stream has closed. Returns
+ * whether it was written.
+ *
+ * Every frame of a turn goes through here. A client that has gone away (a page
+ * reload, a dropped connection) leaves a closed controller, on which a bare
+ * `enqueue` throws; the turn must not take that for a failure of its own. It
+ * runs to its end and saves everything. Only a stop ends it early
+ * (`lib/chat/turn-control.ts`).
  */
 export function safeEnqueue(
-  controller: ReadableStreamDefaultController<Uint8Array>,
+  controller: { enqueue: (data: Uint8Array) => void },
   data: Uint8Array
 ): boolean {
   try {
     controller.enqueue(data)
     return true
-  } catch (error) {
-    // Controller is already closed (client disconnected, timeout, etc.)
-
+  } catch {
+    // Not logged: this is every frame of a run whose client has gone. The
+    // stream's own `cancel` says so once.
     return false
   }
 }

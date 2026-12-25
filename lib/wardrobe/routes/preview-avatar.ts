@@ -24,11 +24,11 @@
  * Response: { fileId, url, mimeType, prompt, rerouted, trail }
  */
 
-import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { badRequest, errorResponse, serverError } from '@/lib/api/responses';
 import { buildCharacterAvatarPrompt } from '@/lib/image-gen/avatar-prompt';
 import { outwardOf, OPERATOR_VIEWER } from '@/lib/characters/outward';
@@ -64,7 +64,7 @@ const previewAvatarSchema = z.object({
 const NO_IMAGE_PROFILE_MESSAGE =
   'No image profile is configured. Set one in Settings → Images before generating avatars.';
 
-const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestContext) => {
+const handlePreviewAvatar = async (req: Request, { user, repos }: RequestContext) => {
   let parsed: z.infer<typeof previewAvatarSchema>;
   try {
     parsed = previewAvatarSchema.parse(await req.json());
@@ -165,7 +165,7 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
     return errorResponse(
       refused
         ? 'The image provider declined to draw this portrait'
-        : `Image generation failed: ${getErrorMessage(error)}`,
+        : `Image generation failed: ${publicErrorMessage(error)}`,
       // 422 is a content refusal; anything else is the provider failing.
       refused ? 422 : 502,
       { details: { trail, refused } },
@@ -248,7 +248,7 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
 
     // The preview is addressed by the link the vault write created (refactor
     // 4.17, Phase 3).
-    return NextResponse.json({
+    return Response.json({
       fileId: written.linkId,
       albumLinkId,
       url: storedFileUrl(written.linkId),
@@ -272,6 +272,6 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
  * the route registers with the activity registry — the toolbar's "Img" chip
  * stays lit for the whole preview, prompt build and provider wait included.
  */
-export function handlePreviewAvatarAction(req: NextRequest, ctx: RequestContext) {
+export function handlePreviewAvatarAction(req: Request, ctx: RequestContext) {
   return trackActivity('image', () => handlePreviewAvatar(req, ctx));
 }

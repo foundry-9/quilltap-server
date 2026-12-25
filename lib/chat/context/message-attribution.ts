@@ -57,22 +57,64 @@ export interface PresenceWindow {
   to: string | null
 }
 
+/** A row that may carry a Host's word on a seat's coming and going. */
+interface PresenceRow {
+  createdAt?: string | null
+  hostEvent?: MessageWithParticipant['hostEvent']
+}
+
 /**
- * Filter messages based on participant's history access
- * If hasHistoryAccess is false, only include messages after the participant joined
+ * Where the chat begins for a seat: the moment it joined, or null when it has
+ * access to the history and reads everything.
+ *
+ * A seat that was removed and came back begins at its return, like a newcomer.
+ * The seat keeps its row and its `createdAt`, so the return is read from the
+ * Host's rows, as presence is everywhere else. With the row of the return
+ * missing, the removal stands in for it.
+ *
+ * `events` is the chat's transcript, oldest first, up to the turn being built,
+ * with the Host's rows in it.
  */
-export function filterMessagesByHistoryAccess(
-  messages: MessageWithParticipant[],
-  participant: ChatParticipantBase
-): MessageWithParticipant[] {
-  // If participant has full history access, return all messages
-  if (participant.hasHistoryAccess) {
-
-    return messages
+export function historyCutFor(
+  participant: Pick<ChatParticipantBase, 'id' | 'hasHistoryAccess' | 'createdAt'>,
+  events: ReadonlyArray<object>,
+): string | null {
+  if (participant.hasHistoryAccess) return null
+  let cut = participant.createdAt
+  let removed = false
+  for (const { createdAt, hostEvent } of events as ReadonlyArray<PresenceRow>) {
+    if (!createdAt || hostEvent?.participantId !== participant.id || !hostEvent.toStatus) continue
+    if (hostEvent.toStatus === 'removed') {
+      removed = true
+      cut = createdAt
+    } else if (removed) {
+      removed = false
+      cut = createdAt
+    }
   }
+  if (cut !== participant.createdAt) {
+    logger.debug('[MessageAttribution] The seat left and came back; its history begins at its return', {
+      participantId: participant.id,
+      joinedAt: participant.createdAt,
+      cut,
+    })
+  }
+  return cut
+}
 
-  // Otherwise, filter to only messages after the participant joined
-  const participantJoinTime = new Date(participant.createdAt).getTime()
+/**
+ * The messages a seat may read: all of them with no cut, else those from the
+ * cut ({@link historyCutFor}) on, and every established fact.
+ */
+export function filterMessagesByHistoryAccess<
+  T extends Pick<MessageWithParticipant, 'createdAt' | 'isEstablishedFact'>,
+>(
+  messages: T[],
+  historyCut: string | null
+): T[] {
+  if (historyCut === null) return messages
+
+  const participantJoinTime = new Date(historyCut).getTime()
 
   let factsKept = 0
   const filteredMessages = messages.filter(msg => {
@@ -92,7 +134,7 @@ export function filterMessagesByHistoryAccess(
 
   if (factsKept > 0) {
     logger.debug('[MessageAttribution] Kept pre-join established facts past the history-access cut', {
-      participantId: participant.id,
+      historyCut,
       factsKept,
     })
   }

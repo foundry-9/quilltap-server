@@ -28,7 +28,7 @@ To chat you need at least one character and at least one connection profile. A c
 There are three ways to open the New Chat dialog.
 
 1. **From the menu.** Open **Conversations** and choose **New Chat…**.
-2. **From the chat list.** Open **Conversations**, choose **Chats**, and press **New Chat**. The same page has **New Autonomous Room** and **Import SillyTavern Chat** buttons.
+2. **From the chat list.** Open **Conversations**, choose **Chats**, and press **New Chat**. The same page has **New Autonomous Room** and **Import SillyTavern Chat** buttons. The list updates by itself when a chat is created, deleted, renamed or moved to another project somewhere else, such as in a second window or by an import.
 3. **From a character.** Open the character and press **Start Chat**. The character is already chosen for you.
 
 In the dialog:
@@ -96,6 +96,7 @@ The reason is shown beside the button. It is one of these:
 - **Choose at least one character to chat as.** Under **Chat as…**, nobody is ticked. Tick a character, or choose **Autonomous room**.
 - **Add at least one character for the AI to play.** Every character is ticked. Untick one, or add another character.
 - **An autonomous room needs at least two characters.**
+- **Pray mend what cannot be read first…** A number on the **Autonomous Room** card cannot be read, for example `100k`. The fields are named. Correct them or clear them. See [Autonomous Rooms](autonomous-rooms.md).
 - **Choose a connection profile for…** One of the AI's characters has no connection profile.
 
 ## Chats where you play nobody
@@ -152,6 +153,21 @@ Then the opening line streams in like any other reply, written with the characte
 - Under a character's name there may be a row of small icons showing what the character is carrying. Hover over one for its name and description. See [Inventory](inventory.md).
 - Messages from the system, such as memory notices, image announcements and dice rolls, appear in the transcript too. They are posted by named helpers such as the Host, the Librarian and Pascal.
 - Timestamps show when messages were sent.
+
+## The Call Board: announcements beside a wide chat
+
+Most system messages (scene and cast changes, outfits, avatars, backgrounds, project notes, document changes and terminal notices) are short notices you rarely need to read in full. When the chat is at least 960 pixels wide, Quilltap moves them out of the conversation into a column on the right called the **Call Board**. The conversation column then holds only the messages themselves.
+
+- **Where each notice sits.** Each notice is shown beside the message that came right after it, level with that message, and scrolls with the chat. Notices posted after the last message wait at the bottom of the column until the next message arrives.
+- **Open a notice.** Each notice is a one-line bar with the poster's name, what kind of notice it is, and the time. Click it to open it in place, where it has the same buttons as any message (copy, view source, edit, delete and the rest). Only one notice is open at a time, so opening one closes the other. The chat does not jump when you open or close one.
+- **Long runs of notices.** When more than five notices come before one message, the first four are shown, followed by an **and N more** line. Click it to see them all, and click **Show fewer** to shorten the list again.
+- **Open larger.** An open notice from the Librarian about a document change, or any notice that shows a diff (the lines that were removed and added), has an **Open larger** button. It opens the same notice in a wide window over the chat, so long lines and diffs are easier to read.
+- **Terminals.** A terminal that Ariel opened is too wide for the column. Its notice shows whether the session is running and an **Open the terminal** button, which opens the terminal in a wide window over the chat. Closing that window leaves the session running. If the terminal is already showing in the chat's terminal pane, the button reads **Go to the terminal pane** instead.
+- **Fold it away.** Click the arrow button at the top of the column (**Fold the Call Board away**) to shrink it to a thin strip. The strip shows a small count beside each message that has notices. Its border is colored by the most important notice in the group. Click a count, or the arrow button (**Show the Call Board**), to bring the column back. Quilltap remembers your choice for every chat in this browser.
+
+Some system messages always stay in the conversation at full width, because you need to read them: Carina's answers to side questions, delivered letters, Pascal's roll results and established facts.
+
+When the chat is narrower than 960 pixels (a smaller window, an open document or terminal beside the chat, a wide sidebar, or a split workspace), the Call Board is not shown. The notices appear in the conversation as small bars, packed into rows, and you click one to expand it there.
 
 ## The composer
 
@@ -269,7 +285,7 @@ Timestamps use the chat's own clock: fictional time if the chat uses it, otherwi
 
 ## Importing a SillyTavern chat
 
-On the **Chats** page, press **Import SillyTavern Chat**. Choose a SillyTavern `.jsonl` file, match each speaker to a Quilltap character, and the chat is created. Each message is credited to the character you matched its speaker to. If the message carries the model's reasoning or the model's name, those come across too. Two speakers matched to the same character share that character's place in the chat.
+On the **Chats** page, press **Import SillyTavern Chat**. Choose a SillyTavern `.jsonl` file, match each speaker to a Quilltap character, and the chat is created. **Back** returns to the file step and keeps your matches unless you choose another file. Each message is credited to the character you matched its speaker to. If the message carries the model's reasoning or the model's name, those come across too. Two speakers matched to the same character share that character's place in the chat.
 
 If you tick **Analyze messages for memories**, a final dialog offers to read the whole conversation for the Commonplace Book, turn by turn, for every character in the chat. It uses whichever connection profile the chat would use. The dialog shows how many turns there are and how many were queued, and the work then runs in the background.
 
@@ -306,6 +322,7 @@ Quilltap then:
 - Copies the Librarian's latest summary and every message after it into the new chat, so characters continue mid-thought.
 - Names any character from the old chat who did not come along, at the end of the carried history, so the others know they are gone. Their own lines are left out of the carryover. Other people's lines to them are kept. See [The Host's Introductions](salon-host-introductions.md).
 - Keeps the turn order, whose turn it is and whether the chat is paused.
+- Gives every character you did not tick under **Chat as…** to the AI, also one you had taken over in the old chat.
 - Keeps the old chat's moderation posture. You can change it in the dialog.
 - Keeps each travelling character's disguise, and who was in on it. See [Disguises](disguises.md).
 
@@ -356,7 +373,7 @@ Hover over a line for the profile name, provider, model, why it was asked and wh
 
 An open chat updates itself. When anything is written to it, such as a reply, a whisper, a notice from a helper, or an edit, every open window on that chat refreshes. This means:
 
-- A reply is not lost if your connection drops while it is being written. Reload or reconnect and it appears.
+- A reply is not lost if your connection drops, or you reload the page, while it is being written. Quilltap finishes it, along with any replies due after it from other characters, and it appears when you reload or reconnect. If the reply is still being written when the page opens, the chat shows that, **Stop** works, and **Send** waits until the reply has been saved. Only one reply is written at a time: a message sent from another window meanwhile is refused, and its words stay in the composer. To end a reply early, use **Stop** (see [Raising a Hand and Stopping a Reply](interrupting.md)).
 - Notices that arrive later, such as a new portrait or a new background image, show up as soon as they are written.
 - A chat open in a background tab is current when you return to it.
 - If you open the same chat in two windows or on two devices, a message sent in one appears in the other.

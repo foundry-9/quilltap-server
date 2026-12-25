@@ -59,7 +59,7 @@ function closeStartupHoldings(reason: string): void {
  * Make start-up's holdings the process teardown (unless one is already
  * registered), point the lock heartbeat's
  * lock-loss exit at the lifecycle's tear-down-and-exit, and install the stop
- * and fatal handlers (once per process; `server.ts` normally has already).
+ * and fatal handlers (once per process; `server/main.ts` normally has already).
  * Call it right after start-up claims the lock.
  */
 export function registerStartupTeardown(): void {

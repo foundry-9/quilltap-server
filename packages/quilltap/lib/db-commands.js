@@ -1645,9 +1645,8 @@ async function backupOneDb(key, sourcePath, destDir, ctx, json = false) {
     return { target: target.label, source: sourcePath, sourceSize, dest: destPath, ok: false, error: 'destination exists' };
   }
 
-  // Open source RW. We need write capability for `wal_checkpoint(TRUNCATE)`
-  // and `BEGIN EXCLUSIVE`. The lock is held only for the duration of the
-  // file copy itself.
+  // Open source RW: `BEGIN EXCLUSIVE` needs it. The lock is held only for the
+  // duration of the file copy itself.
   let src;
   try {
     src = opener(ctx.dataDir, ctx.pepper, { readonly: false });
@@ -1657,19 +1656,33 @@ async function backupOneDb(key, sourcePath, destDir, ctx, json = false) {
   }
 
   // The SQLite3 Multiple Ciphers build in this driver does not expose `sqlcipher_export`
-  // and the SQLite online-backup API refuses cross-cipher copies. We
-  // instead take a brief exclusive lock, force a WAL checkpoint, and copy
-  // the encrypted .db file at the byte level — the pages are already
-  // encrypted in the source, so the destination inherits the key.
+  // and the SQLite online-backup API refuses cross-cipher copies. Two ways
+  // are left, and the journal decides:
+  //
+  //  - With a rollback journal (the default) every commit is in the .db file.
+  //    We take a brief exclusive lock and copy the file at the byte level: the
+  //    pages are already encrypted, so the destination inherits the key.
+  //  - With a write-ahead log (SQLITE_WAL_MODE=true) recent commits are in the
+  //    log and not in the .db file, and no checkpoint can run inside the lock.
+  //    `VACUUM INTO`, which the server's own backups use, reads through the
+  //    log, keeps the key, and in this mode holds up no writer.
   const t0 = Date.now();
   let inTxn = false;
   try {
-    src.exec('BEGIN EXCLUSIVE');
-    inTxn = true;
-    try { src.pragma('wal_checkpoint(TRUNCATE)'); } catch { /* best effort */ }
-    fs.copyFileSync(sourcePath, destPath);
-    src.exec('COMMIT');
-    inTxn = false;
+    if (String(src.pragma('journal_mode', { simple: true })).toLowerCase() === 'wal') {
+      say('  write-ahead log in use: copying through SQLite, so that it is included');
+      src.exec(`VACUUM INTO '${destPath.replace(/'/g, "''")}'`);
+    } else {
+      src.exec('BEGIN EXCLUSIVE');
+      inTxn = true;
+      const wholeSize = src.pragma('page_count', { simple: true }) * src.pragma('page_size', { simple: true });
+      fs.copyFileSync(sourcePath, destPath);
+      if (fileSize(destPath) < wholeSize) {
+        throw new Error(`the copy is ${fileSize(destPath)} bytes and the database is ${wholeSize}`);
+      }
+      src.exec('COMMIT');
+      inTxn = false;
+    }
   } catch (err) {
     if (inTxn) { try { src.exec('ROLLBACK'); } catch {} }
     try { src.close(); } catch {}

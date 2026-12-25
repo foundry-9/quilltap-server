@@ -54,7 +54,7 @@ export function parseWardrobeProposal(
     parsed = parseLLMJsonObject<unknown>(content, llmJsonDebug('wardrobe-proposal'))
   } catch {
     moduleLogger.error('[Wardrobe Proposal] Failed to parse LLM response as JSON', {
-      contentPreview: content.substring(0, 200),
+      contentLength: content.length,
     })
     throw new Error('The AI returned an invalid response. Please try again.')
   }
@@ -86,7 +86,7 @@ export function parseWardrobeProposal(
         clampWardrobeImagePrompt(typeof item.imagePrompt === 'string' ? item.imagePrompt : '') ||
         clampWardrobeImagePrompt(title)
       if (typeof item.imagePrompt !== 'string' || !item.imagePrompt.trim()) {
-        moduleLogger.debug('[Wardrobe Proposal] Model omitted an imagePrompt; the title stands in', { title })
+        moduleLogger.debug('[Wardrobe Proposal] Model omitted an imagePrompt; the title stands in', { titleLength: title.length })
       }
 
       return {

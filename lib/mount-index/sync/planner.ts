@@ -14,9 +14,16 @@
  *   - **A difference is resolved by the newer side**, unless the base shows
  *     both sides moved since the last agreement — that is a `conflict`,
  *     reported and skipped. `--prefer store|disk` overrides both.
+ *   - **Edited on one side and deleted on the other is a conflict,** and so is
+ *     a vault keystone deleted on disk. `--prefer` with the side that still
+ *     has the file copies it back; with the other it stays a conflict, because
+ *     no preference deletes an edited file.
  *   - **A deletion propagates only when the base proves it.** With no base —
  *     a first run — an entry missing on one side is created there. The sync
  *     never deletes something it has no record of.
+ *   - **What could not be read is not absent.** A disk path that is there and
+ *     has no entry (`held`) is left as it is on both sides, with everything
+ *     beneath it: no deletion, and no copy written over it.
  *   - **`createdAt` takes the older of the two.** A file's creation date must
  *     not move later merely because a copy of it was made.
  *
@@ -25,7 +32,8 @@
 
 import { CHARACTER_VAULT_KEYSTONES as LAYOUT_KEYSTONES } from '@/lib/characters/vault/layout';
 import * as posixPath from 'path/posix';
-import { descriptionSha256, descriptionsEqual } from './sidecar';
+import { carriesCaption, textFileTypeFor } from '@/lib/mount-index/text-file-types';
+import { descriptionSha256, descriptionsEqual, sidecarPathFor } from './sidecar';
 import {
   MTIME_TOLERANCE_MS,
   hasSidecar,
@@ -51,10 +59,43 @@ export const CHARACTER_VAULT_KEYSTONES: readonly string[] = [
   'wardrobe/instructions.md',
 ];
 
+/** Disk paths that are there but have no entry, and how the keys around them stand. */
+export class HeldPaths {
+  private readonly keys: ReadonlySet<string>;
+  private readonly ancestors = new Set<string>();
+
+  constructor(relativePaths: Iterable<string> = []) {
+    this.keys = new Set(Array.from(relativePaths, p => p.toLowerCase()));
+    for (const key of this.keys) {
+      for (const parent of parentsOf(key)) this.ancestors.add(parent);
+    }
+  }
+
+  /** True when `path` is held, or lies beneath a folder that is. */
+  covers(path: string): boolean {
+    if (this.keys.size === 0) return false;
+    const key = path.toLowerCase();
+    return this.keys.has('.') || this.keys.has(key) || parentsOf(key).some(parent => this.keys.has(parent));
+  }
+
+  /** True when something held lies beneath the folder `path`. */
+  isWithin(path: string): boolean {
+    return this.ancestors.has(path.toLowerCase());
+  }
+}
+
+/** `a/b/c.md` → `a`, `a/b`. */
+function parentsOf(key: string): string[] {
+  const segments = key.split('/');
+  return segments.slice(1).map((_, i) => segments.slice(0, i + 1).join('/'));
+}
+
 export interface PlanInput {
   store: SyncEntryMap;
   disk: SyncEntryMap;
   base: Map<string, ManifestEntry>;
+  /** What is on disk and in no entry of `disk`. The caller reports each one. */
+  held: HeldPaths;
   options: SyncOptions;
   /** True for a `storeType = 'character'` store: keystone deletions are refused. */
   isCharacterVault: boolean;
@@ -114,7 +155,7 @@ function humanGap(aIso: string, bIso: string): string {
 // ============================================================================
 
 export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: string[] } {
-  const { store, disk, base, options, isCharacterVault, canSetDiskBirthtime } = input;
+  const { store, disk, base, held, options, isCharacterVault, canSetDiskBirthtime } = input;
   const warnings: string[] = [];
   const actions: SyncAction[] = [];
 
@@ -130,7 +171,20 @@ export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: s
   /** Paths whose store-side content this plan rewrites; their group siblings are stale on disk. */
   const storeRewrites = new Set<string>();
 
+  // A directory on one side where the other has a file: whatever lies beneath
+  // is the conflict's too, and not a set of deletions.
+  const clashing = new Set<string>();
+  for (const [key, s] of store) {
+    const d = disk.get(key);
+    if (d && d.kind !== s.kind) clashing.add(key);
+  }
+  const clashes = new HeldPaths(clashing);
+
   for (const key of keys) {
+    if (held.covers(key)) continue;
+    if (clashes.covers(key) && !clashing.has(key)) continue;
+    const captionHeld = held.covers(sidecarPathFor(key));
+
     const s = store.get(key);
     const d = disk.get(key);
     const b = base.get(key);
@@ -157,28 +211,21 @@ export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: s
     if (s && !d) {
       const storeChanged = !b || b.sha256 !== s.sha256;
       if (!b) {
-        push(sink, materialise('disk', s, olderCreatedAt(s.createdAt, null)), options);
-        // A newly-materialised binary takes its caption with it; the
-        // both-sides path below never sees this entry.
-        if (hasSidecar(s.fileType) && (s.description ?? '').length > 0) {
-          push(sink, {
-            kind: 'describe', side: 'disk', relativePath: s.relativePath, entryKind: 'file',
-            description: s.description, lastModified: s.descriptionUpdatedAt ?? s.lastModified,
-            outcome: 'planned',
-          }, options);
-        }
+        pushRestore(sink, 'disk', s, captionHeld, options);
       } else if (storeChanged && kind === 'file') {
         // Edited in the store, deleted on disk. Either answer discards work.
-        sink.push(conflictAction(
+        if (options.prefer === 'store') pushRestore(sink, 'disk', s, captionHeld, options);
+        else sink.push(conflictAction(
           s.relativePath, kind,
-          'edited in the store and deleted on disk'
+          'edited in the store and deleted on disk; delete it in the store too, or --prefer store to restore it'
         ));
       } else if (!options.propagateDeletes) {
         sink.push(skipAction(s.relativePath, kind, 'deleted on disk (--no-delete)'));
       } else if (isCharacterVault && isKeystone(s.relativePath)) {
-        sink.push(conflictAction(
+        if (options.prefer === 'store') pushRestore(sink, 'disk', s, captionHeld, options);
+        else sink.push(conflictAction(
           s.relativePath, kind,
-          'a character vault keystone cannot be deleted by a sync'
+          'a character vault keystone cannot be deleted by a sync; --prefer store to restore it'
         ));
       } else {
         push(sink, removal('store', s, 'deleted on disk since last sync'), options);
@@ -189,24 +236,17 @@ export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: s
     if (d && !s) {
       const diskChanged = !b || b.sha256 !== d.sha256;
       if (!b) {
-        push(sink, materialise('store', d, olderCreatedAt(null, d.createdAt)), options);
-        // The sidecar beside a file being adopted into the store is its
-        // caption; the link it belongs to does not exist until the create
-        // above lands, so the applier resolves it by path.
-        if ((d.description ?? '').length > 0 && !isTextPath(d.relativePath)) {
-          push(sink, {
-            kind: 'describe', side: 'store', relativePath: d.relativePath, entryKind: 'file',
-            description: d.description, lastModified: d.descriptionUpdatedAt ?? d.lastModified,
-            outcome: 'planned',
-          }, options);
-        }
+        pushRestore(sink, 'store', d, captionHeld, options);
       } else if (diskChanged && kind === 'file') {
-        sink.push(conflictAction(
+        if (options.prefer === 'disk') pushRestore(sink, 'store', d, captionHeld, options);
+        else sink.push(conflictAction(
           d.relativePath, kind,
-          'edited on disk and deleted in the store'
+          'edited on disk and deleted in the store; delete it on disk too, or --prefer disk to restore it'
         ));
       } else if (!options.propagateDeletes) {
         sink.push(skipAction(d.relativePath, kind, 'deleted in the store (--no-delete)'));
+      } else if (kind === 'folder' && held.isWithin(key)) {
+        sink.push(skipAction(d.relativePath, kind, 'deleted in the store, but it holds something the sync leaves alone'));
       } else {
         push(sink, removal('disk', d, 'deleted in the store since last sync'), options);
       }
@@ -278,13 +318,15 @@ export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: s
     }
 
     // ---- descriptions --------------------------------------------------
-    planDescription(s, d, b, options, fileActions, warnings);
+    if (!captionHeld) planDescription(s, d, b, options, fileActions, warnings);
   }
 
   // A store-side rewrite fans out to the writer's hard-link group, so the
   // siblings' disk copies are stale the moment this run lands. Refresh them in
   // the SAME run rather than leaving the operator to invoke the verb twice.
   planGroupFanOut(store, disk, storeRewrites, options, fileActions, warnings);
+
+  keepFoldersInUse(folderActions, fileActions);
 
   // Deletions go last, children before parents, so an `rmdir` finds an empty
   // directory. Everything else runs parents-first.
@@ -310,13 +352,13 @@ export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: s
 // ============================================================================
 
 /**
- * A disk-side guess at whether a path will land in the store as a text
- * document rather than a blob. The store walk knows the real `fileType`, but
- * on a first-run adoption there is no store entry yet, and only a blob can
- * carry a caption.
+ * A disk-side answer to whether a path will land in the store as a file that
+ * may carry a caption. The store walk knows the real `fileType`, but on a
+ * first-run adoption there is no store entry yet: every text file becomes a
+ * document, which has none, except an SVG, which has one either way.
  */
-function isTextPath(relativePath: string): boolean {
-  return /\.(md|markdown|txt|json|jsonl|ndjson)$/i.test(relativePath);
+function willCarryCaption(relativePath: string): boolean {
+  return carriesCaption({ relativePath, fileType: textFileTypeFor(relativePath) ?? 'blob' });
 }
 
 function isKeystone(relativePath: string): boolean {
@@ -374,6 +416,41 @@ function removal(side: SyncSide, from: SyncEntry, reason: string): SyncAction {
     linkId: from.linkId,
     outcome: 'planned',
   };
+}
+
+/**
+ * Copy an entry to the side that has none, with its caption. A binary carries
+ * its description along: the both-sides path never sees this entry. The link a
+ * caption belongs to does not exist until the create lands, so the store's
+ * applier resolves it by path.
+ */
+function pushRestore(
+  sink: SyncAction[], side: SyncSide, from: SyncEntry, captionHeld: boolean, options: SyncOptions
+): void {
+  const createdAt = side === 'disk' ? olderCreatedAt(from.createdAt, null) : olderCreatedAt(null, from.createdAt);
+  push(sink, materialise(side, from, createdAt), options);
+  const captioned = side === 'disk' ? hasSidecar(from) : willCarryCaption(from.relativePath);
+  if (captionHeld || !captioned || (from.description ?? '').length === 0) return;
+  push(sink, {
+    kind: 'describe', side, relativePath: from.relativePath, entryKind: 'file',
+    description: from.description, lastModified: from.descriptionUpdatedAt ?? from.lastModified,
+    outcome: 'planned',
+  }, options);
+}
+
+/**
+ * A folder deleted on one side stays on the other while a file in it does: one
+ * that is a conflict, or one this run copies across. It is not empty, and its
+ * removal would only fail.
+ */
+function keepFoldersInUse(folderActions: SyncAction[], fileActions: SyncAction[]): void {
+  const staying = new HeldPaths(
+    fileActions.filter(a => a.kind === 'conflict' || a.kind === 'create').map(a => a.relativePath)
+  );
+  folderActions.forEach((action, i) => {
+    if (action.kind !== 'rmdir' || !staying.isWithin(action.relativePath)) return;
+    folderActions[i] = skipAction(action.relativePath, 'folder', 'deleted on the other side, but a file in it stays');
+  });
 }
 
 /** `--direction` filters the plan; a filtered-out action becomes a `skip` line. */
@@ -446,7 +523,7 @@ function planDescription(
   sink: SyncAction[],
   warnings: string[]
 ): void {
-  if (!hasSidecar(s.fileType)) {
+  if (!hasSidecar(s)) {
     if ((s.description ?? '').length > 0) {
       sink.push(skipAction(s.relativePath, 'file', 'description on a text document is not synced'));
     }
@@ -543,7 +620,8 @@ function planDescription(
  * converges without a second invocation.
  *
  * Two members of one group edited differently on disk in one run cannot both
- * win — the group is one file — so both are refused.
+ * win — the group is one file — so both are refused, and neither is written.
+ * Edited alike, they are one edit, written once.
  */
 function planGroupFanOut(
   store: SyncEntryMap,
@@ -566,7 +644,14 @@ function planGroupFanOut(
   for (const [groupId, members] of byGroup) {
     const written = members.filter(m => storeRewrites.has(m));
     if (written.length === 0) continue;
-    if (written.length > 1) {
+    const alike = new Set(written.map(key => disk.get(key)?.sha256)).size === 1;
+    // One write stands for them all, or none does.
+    const dropped = new Set(alike ? written.slice(1) : written);
+    for (let i = sink.length - 1; i >= 0; i--) {
+      const { kind, side, relativePath } = sink[i];
+      if (kind === 'modify' && side === 'store' && dropped.has(relativePath.toLowerCase())) sink.splice(i, 1);
+    }
+    if (!alike) {
       for (const key of written) {
         const entry = store.get(key)!;
         sink.push(conflictAction(
@@ -580,10 +665,13 @@ function planGroupFanOut(
 
     const source = store.get(written[0])!;
     for (const key of members) {
-      if (key === written[0]) continue;
+      if (written.includes(key)) continue;
       const sibling = store.get(key);
       const onDisk = disk.get(key);
       if (!sibling || !onDisk) continue;
+      // It differs from the store already, so it has a verdict of its own: a
+      // conflict must not be written over because another path was edited.
+      if (onDisk.sha256 !== sibling.sha256) continue;
       // The sibling's store copy is about to become the written bytes; its
       // disk copy must follow, sourced from the path that actually changed.
       push(sink, {

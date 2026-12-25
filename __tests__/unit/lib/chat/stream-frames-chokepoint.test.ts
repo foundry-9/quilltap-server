@@ -29,7 +29,7 @@ const SCAN_DIRS = [
 /** Single files on those surfaces' path: the shared one-shot run response. */
 const SCAN_FILES = ['lib/api/agent-run-stream.ts']
 /** Where the retired untagged-bag dialect must not come back. */
-const LEGACY_SCAN_DIRS = ['lib', 'app', 'components']
+const LEGACY_SCAN_DIRS = ['lib', 'server', 'web/src']
 const LEGACY_FORBIDDEN = [/\blegacyFrameEncoder\b/, /\btoLegacyBag\b/]
 
 const FORBIDDEN = [/data: \$\{/, /\btagSseChunk\b/, /\btaggingController\b/]
@@ -52,7 +52,7 @@ describe('Salon stream-frame chokepoint', () => {
     expect(offenders).toEqual([])
   })
 
-  it('nothing in lib/, app/ or components/ speaks the untagged-bag dialect', () => {
+  it('nothing in lib/, server/ or web/src/ speaks the untagged-bag dialect', () => {
     const files = scan(LEGACY_SCAN_DIRS)
     expect(files.length).toBeGreaterThan(500)
 

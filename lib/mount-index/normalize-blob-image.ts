@@ -28,9 +28,12 @@
  *   converted (Calliope Live, Spec D, decision 11). The rule is keyed on
  *   store and path here, never a flag a caller remembers to pass.
  *
- * One writer transcodes before it reaches `linkBlobContent`: `storeMountFile`,
- * which needs the final extension to pick a free path. It calls
- * {@link transcodeBlobForStore}, which applies the same exemption.
+ * Two writers ask what will be stored before they reach `linkBlobContent`:
+ * `storeMountFile`, which needs the final extension to pick a free path, and
+ * the album saves (`lib/photos/album-picture.ts`), which need that and the
+ * stored hash, to refuse a picture the album already holds. They ask
+ * {@link transcodeBlobForStore}, which applies the same exemption, and hand its
+ * answer on; `linkBlobContent` has nothing left to convert in it.
  * `doc_write_blob` used to as well; it now hands its bytes to the pipeline and
  * gates the paths `possibleStoredBlobPaths` names instead (#427).
  *
@@ -69,8 +72,8 @@ async function keepsOriginalImage(mountPointId: string | undefined, relativePath
 }
 
 /**
- * The pre-link transcode for the pipeline (`storeMountFile`), which needs the
- * final extension before it calls `linkBlobContent`: `transcodeToWebP`, except
+ * What the store will keep of these bytes, for a writer that needs the final
+ * extension or hash before it calls `linkBlobContent` (see the module doc): `transcodeToWebP`, except
  * that a theme draft's image comes back untouched.
  */
 export async function transcodeBlobForStore(input: {

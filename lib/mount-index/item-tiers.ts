@@ -15,6 +15,7 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 /** The four item families. Their realtime topic and log context. */
 export type ItemFamilyKind = 'wardrobe' | 'inventory' | 'atlas' | 'disguises';
@@ -66,7 +67,7 @@ export async function readTiers<R>(
           records.push(...(await tier.read(mountPointId)));
         } catch (error) {
           const message = getErrorMessage(error);
-          unread.push({ mountPointId, error: message });
+          unread.push({ mountPointId, error: publicErrorMessage(error) });
           logger.warn('[ItemStore] Failed to read a tier mount; skipping it', {
             kind,
             mountPointId,

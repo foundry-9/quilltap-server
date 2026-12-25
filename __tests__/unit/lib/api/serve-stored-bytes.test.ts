@@ -13,7 +13,6 @@ jest.mock('@/lib/logger', () => {
   return { logger: mock }
 })
 
-import { NextRequest } from 'next/server'
 import {
   STORED_BYTES_CSP,
   STORED_PDF_CSP,
@@ -22,7 +21,7 @@ import {
   servedDisposition,
   storedBytesHeaders,
 } from '@/lib/api/serve-stored-bytes'
-import { GET as blobsGet } from '@/app/api/v1/mount-points/[id]/blobs/[...path]/route'
+import { GET as blobsGet } from '@/server/routes/v1/mount-points/[id]/blobs/[...path]/route'
 import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
 import {
@@ -127,7 +126,7 @@ describe('GET /api/v1/mount-points/[id]/blobs/[...path]', () => {
       readData: jest.fn().mockResolvedValue(Buffer.from('<b>x</b>')),
     }
     return blobsGet(
-      new NextRequest(`http://localhost:3000/api/v1/mount-points/m-1/blobs/notes/${name}${query}`),
+      new Request(`http://localhost:3000/api/v1/mount-points/m-1/blobs/notes/${name}${query}`),
       { params: Promise.resolve({ id: 'm-1', path: ['notes', name] }) } as never
     )
   }

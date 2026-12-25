@@ -228,6 +228,135 @@ describe('renderAlmanackMarkdown', () => {
     })
   })
 
+  describe('the server', () => {
+    it('says who can reach the server and which setting chose the address', () => {
+      const md = renderAlmanackMarkdown(makeAlmanackFixture())
+      expect(md).toContain(
+        '- **Listening On**: 0.0.0.0:3000 (reachable from the network; set by QUILLTAP_HOST)',
+      )
+      expect(md).toContain('- **Background Job Process**: running, 2 job(s) in flight')
+      expect(md).toContain('- **Open Browser Connections**: 3')
+      expect(md).toContain('- **SQLite Library**: 3.50.4')
+    })
+
+    it('says a loopback address is this machine only, and brackets an IPv6 address', () => {
+      const base = makeAlmanackFixture()
+      const md = renderAlmanackMarkdown(
+        makeAlmanackFixture({
+          server: {
+            ...base.server,
+            bindAddress: '::1',
+            bindSource: 'default',
+            loopbackOnly: true,
+            jobChild: { running: true, crashed: false, inFlight: 0 },
+          },
+        }),
+      )
+      expect(md).toContain('- **Listening On**: [::1]:3000 (this machine only; the default)')
+      expect(md).toContain('- **Background Job Process**: running, idle')
+    })
+
+    it('says a job child that gave up needs a restart', () => {
+      const base = makeAlmanackFixture()
+      const md = renderAlmanackMarkdown(
+        makeAlmanackFixture({
+          server: {
+            ...base.server,
+            port: null,
+            sqliteVersion: null,
+            jobChild: { running: false, crashed: true, inFlight: 0 },
+          },
+        }),
+      )
+      expect(md).toContain(
+        '- **Background Job Process**: stopped after repeated crashes (restart Quilltap to start it again)',
+      )
+      expect(md).toContain('0.0.0.0 (port unknown: PORT is not a port number)')
+      expect(md).toContain('- **SQLite Library**: unknown')
+    })
+  })
+
+  describe('plugins', () => {
+    it('lists a refused plugin with its reason, and the contract this build loads', () => {
+      const md = renderAlmanackMarkdown(makeAlmanackFixture())
+      expect(md).toContain('- **Refused at the last scan**: 1')
+      expect(md).toContain('- **Plugin contract**: 1 (@quilltap/plugin-sdk 1.2.3)')
+      expect(md).toContain('#### Refused Plugins')
+      // The reason's pipe is escaped, so it cannot add a column to the table.
+      expect(md).toContain(
+        '| qtap-plugin-antique | Built for an older plugin contract \\| its author must publish a new build |',
+      )
+    })
+
+    it('leaves the refused table out when nothing was refused', () => {
+      const base = makeAlmanackFixture()
+      const md = renderAlmanackMarkdown(
+        makeAlmanackFixture({ plugins: { ...base.plugins, refused: [] } }),
+      )
+      expect(md).toContain('- **Refused at the last scan**: 0')
+      expect(md).not.toContain('#### Refused Plugins')
+    })
+  })
+
+  describe('running histories and scene closes', () => {
+    it('reports what was filed and what waits for review', () => {
+      const md = renderAlmanackMarkdown(makeAlmanackFixture())
+      expect(md).toContain('### Running Histories & Scene Closes')
+      expect(md).toContain('- **Running histories**: 3 (2 project, 1 group; daily sweep on for 2)')
+      expect(md).toContain(
+        '- **History entries filed**: 41 (38 by the daily sweep, 3 by a scene close; 5 waiting for review, 2 discarded)',
+      )
+      expect(md).toContain('- **Standing-fact proposals**: 4 (1 waiting for review)')
+      expect(md).toContain('- **Scene closes**: 9 filed, 2 dismissed (in 6 chats)')
+      expect(md).toContain('- **Memories written by a scene close**: 23')
+    })
+
+    it('prints a bare zero for an instance that keeps no history', () => {
+      const base = makeAlmanackFixture()
+      const md = renderAlmanackMarkdown(
+        makeAlmanackFixture({
+          historyRecords: {
+            ...base.historyRecords,
+            histories: { total: 0, byOwnerKind: [], sweepEnabled: 0, lastSweptAt: null },
+          },
+        }),
+      )
+      expect(md).toContain('- **Running histories**: 0\n')
+      expect(md).toContain('- **Last history sweep**: N/A')
+    })
+  })
+
+  describe('the newer instance settings', () => {
+    it('prints the history, parallel-call, search and Log settings', () => {
+      const md = renderAlmanackMarkdown(makeAlmanackFixture())
+      expect(md).toContain(
+        '- **Running history**: drafting model pinned, standing facts capped at 1200 words, 7 entries in Recent History',
+      )
+      expect(md).toContain('- **Calls made at once**: 3 in a chat, 6 by the character generators')
+      expect(md).toContain('- **Web search provider**: `BRAVE`')
+      expect(md).toContain('- **Log retention**: 90 days')
+    })
+
+    it('words the unset and zero values as what they mean', () => {
+      const base = makeAlmanackFixture()
+      const md = renderAlmanackMarkdown(
+        makeAlmanackFixture({
+          instanceSettings: {
+            ...base.instanceSettings,
+            history: { profilePinned: false, standingFactsCapWords: 1000, recentEntries: 0 },
+            webSearchProvider: null,
+            characterLogRetentionDays: 0,
+          },
+        }),
+      )
+      expect(md).toContain(
+        "- **Running history**: drafting model each chat's own, standing facts capped at 1000 words, Recent History off",
+      )
+      expect(md).toContain('- **Web search provider**: automatic (the first one ready)')
+      expect(md).toContain('- **Log retention**: every line kept')
+    })
+  })
+
   it('escapes pipes so a stray one cannot shear a table in half', () => {
     const base = makeAlmanackFixture()
     const md = renderAlmanackMarkdown(

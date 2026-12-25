@@ -6,7 +6,7 @@
 
 import { describe, it, expect } from '@jest/globals'
 import { normalizeFolderPath, validateFolderPath } from '@/lib/files/folder-utils'
-import { normalizeAndValidateFolderPath } from '@/app/api/v1/files/shared'
+import { normalizeAndValidateFolderPath } from '@/server/routes/v1/files/shared'
 
 const TRAVERSAL = 'Path traversal (..) is not allowed'
 

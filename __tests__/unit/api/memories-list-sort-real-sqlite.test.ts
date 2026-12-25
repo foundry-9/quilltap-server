@@ -65,7 +65,7 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({}));
 jest.mock('@/lib/instance-settings', () => ({}));
 jest.mock('@/lib/concierge/resolver', () => ({}));
 
-import { GET } from '@/app/api/v1/memories/route';
+import { GET } from '@/server/routes/v1/memories/route';
 import { MemoriesRepository } from '@/lib/database/repositories/memories.repository';
 
 // The jest moduleNameMapper mocks bare `better-sqlite3`; require the real
@@ -113,7 +113,7 @@ beforeEach(async () => {
 afterEach(() => mockDb.close());
 
 function req(query: string): never {
-  return { nextUrl: { searchParams: new URLSearchParams(query) } } as never;
+  return { url: `http://localhost/api/test?${new URLSearchParams(query)}` } as never;
 }
 
 async function ids(query: string): Promise<{ ids: string[]; body: { count: number; totalCount: number } }> {

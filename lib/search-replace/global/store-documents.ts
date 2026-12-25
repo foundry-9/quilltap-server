@@ -239,20 +239,33 @@ async function listCandidates(wanted: ReadonlySet<ReplaceTargetId>): Promise<Sto
   return listing;
 }
 
+/** A file on disk whose text cannot be written back whole; counted and left alone. */
+class NotUtf8Error extends Error {}
+
 /**
  * The document's text as the store holds it now, with the mtime a write must
- * name. Null when what is at the path is not a document (an uploaded blob's
+ * name. A file that is not valid UTF-8 throws {@link NotUtf8Error}. Null when what is at the path is not a document (an uploaded blob's
  * text is not the file's own bytes and is never written back).
  */
 async function readThroughCore(candidate: Candidate) {
   const resolved = await resolveOperatorDocPathInStore(candidate.store.id, candidate.relativePath);
   const read = await readDocument(resolved);
   if (read.source !== 'document') return null;
+  if (read.notUtf8) {
+    log.debug('Left a file that is not valid UTF-8 out of search and replace', {
+      mountPointId: candidate.store.id,
+      relativePath: candidate.relativePath,
+    });
+    throw new NotUtf8Error();
+  }
   return { resolved, content: read.content, mtime: read.mtime };
 }
 
 const UNPARSEABLE_NOTE = (count: number) =>
   `${count.toLocaleString('en-US')} ${count === 1 ? 'file holds' : 'files hold'} the term but could not be read as the JSON ${count === 1 ? 'its name says it is' : 'their names say they are'}, and ${count === 1 ? 'was' : 'were'} left alone.`;
+
+const NOT_UTF8_NOTE = (count: number) =>
+  `${count.toLocaleString('en-US')} ${count === 1 ? 'file is' : 'files are'} not saved as UTF-8 text and ${count === 1 ? 'was' : 'were'} left alone, whether or not ${count === 1 ? 'it holds' : 'they hold'} the term.`;
 
 const FRONT_MATTER_NOTE = (count: number) =>
   `In ${count.toLocaleString('en-US')} ${count === 1 ? 'file' : 'files'} the front matter holds the term but is not valid YAML; it was left as it is and only the body was rewritten.`;
@@ -269,6 +282,7 @@ export const storeDocumentsHandler: ReplaceTargetHandler<StoreDocumentTargetId> 
     const tallies = new Map(ids.map((id) => [id, new PreviewTally(id)]));
     const unparseable = new Map<StoreDocumentTargetId, number>();
     const badFrontMatter = new Map<StoreDocumentTargetId, number>();
+    const notUtf8 = new Map<StoreDocumentTargetId, number>();
     const listing = await listCandidates(wanted);
 
     for (const candidate of listing.candidates) {
@@ -294,6 +308,10 @@ export const storeDocumentsHandler: ReplaceTargetHandler<StoreDocumentTargetId> 
         const location = documentLabel(candidate);
         tally.add(rewrite.count, rewrite.excerpts.map((excerpt) => ({ location, excerpt })));
       } catch (error) {
+        if (error instanceof NotUtf8Error) {
+          notUtf8.set(candidate.classId, (notUtf8.get(candidate.classId) ?? 0) + 1);
+          continue;
+        }
         tally.note(`${documentLabel(candidate)} could not be read (${errorText(error)}).`);
         log.warn('Could not read a document for the search-and-replace preview', {
           mountPointId: candidate.store.id,
@@ -305,6 +323,7 @@ export const storeDocumentsHandler: ReplaceTargetHandler<StoreDocumentTargetId> 
 
     return ids.map((id) => {
       const tally = tallies.get(id)!;
+      if (notUtf8.get(id)) tally.note(NOT_UTF8_NOTE(notUtf8.get(id)!));
       if (unparseable.get(id)) tally.note(UNPARSEABLE_NOTE(unparseable.get(id)!));
       if (badFrontMatter.get(id)) tally.note(FRONT_MATTER_NOTE(badFrontMatter.get(id)!));
       for (const note of listing.notes) tally.note(note);
@@ -317,6 +336,7 @@ export const storeDocumentsHandler: ReplaceTargetHandler<StoreDocumentTargetId> 
     const tallies = new Map(ids.map((id) => [id, new OutcomeTally(id)]));
     const unparseable = new Map<StoreDocumentTargetId, number>();
     const badFrontMatter = new Map<StoreDocumentTargetId, number>();
+    const notUtf8 = new Map<StoreDocumentTargetId, number>();
     const listing = await listCandidates(wanted);
 
     // A database store's text came with its listing, so only the documents
@@ -374,15 +394,19 @@ export const storeDocumentsHandler: ReplaceTargetHandler<StoreDocumentTargetId> 
             }
           }
         } catch (error) {
-          const reason = error instanceof DocumentConflictError
-            ? 'it changed while the replace was running and was left as it is'
-            : errorText(error);
-          tally.fail(`${documentLabel(candidate)}: ${reason}`);
-          log.warn('Could not replace text in a store document', {
-            mountPointId: candidate.store.id,
-            relativePath: candidate.relativePath,
-            error: errorText(error),
-          });
+          if (error instanceof NotUtf8Error) {
+            notUtf8.set(candidate.classId, (notUtf8.get(candidate.classId) ?? 0) + 1);
+          } else {
+            const reason = error instanceof DocumentConflictError
+              ? 'it changed while the replace was running and was left as it is'
+              : errorText(error);
+            tally.fail(`${documentLabel(candidate)}: ${reason}`);
+            log.warn('Could not replace text in a store document', {
+              mountPointId: candidate.store.id,
+              relativePath: candidate.relativePath,
+              error: errorText(error),
+            });
+          }
         }
       }
       report(ids[0], i + 1, toVisit.length);
@@ -390,6 +414,7 @@ export const storeDocumentsHandler: ReplaceTargetHandler<StoreDocumentTargetId> 
 
     return ids.map((id) => {
       const tally = tallies.get(id)!;
+      if (notUtf8.get(id)) tally.note(NOT_UTF8_NOTE(notUtf8.get(id)!));
       if (unparseable.get(id)) tally.note(UNPARSEABLE_NOTE(unparseable.get(id)!));
       if (badFrontMatter.get(id)) tally.note(FRONT_MATTER_NOTE(badFrontMatter.get(id)!));
       for (const note of listing.notes) tally.note(note);

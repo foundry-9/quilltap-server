@@ -1,0 +1,166 @@
+import type { CreateDocumentStoreData, DocumentStore, UpdateDocumentStoreData } from '@/lib/library/document-stores';
+
+import { clearBody, pressKey } from '../../testing/dom';
+import { jsonResponse } from '../../testing/query-harness';
+import { ConvertStoreDialog } from './convert-store-dialog';
+import { CreateStoreDialog } from './create-store-dialog';
+import { DirectoryPicker } from './directory-picker';
+import { EditStoreDialog } from './edit-store-dialog';
+import { button, buttons, dialog, field, mountScriptorium, store, text, type } from './spec-harness';
+
+const path = () => document.querySelector<HTMLInputElement>('[aria-label="Directory path"]')!;
+
+afterEach(() => {
+  clearBody();
+  vi.unstubAllGlobals();
+});
+
+describe('qt-create-store-dialog', () => {
+  async function show() {
+    const bed = await mountScriptorium(CreateStoreDialog);
+    const sent: CreateDocumentStoreData[] = [];
+    bed.fixture.componentInstance.submitted.subscribe((data) => sent.push(data));
+    return { ...bed, sent };
+  }
+
+  it('sends the patterns as lists', async () => {
+    const { sent } = await show();
+    type(field('Name'), 'Field Notes');
+    type(path(), '/papers');
+    type(field('Exclude Patterns (optional)'), ' .git , , drafts ');
+    button('Add Store').click();
+    expect(sent).toEqual([
+      {
+        name: 'Field Notes',
+        basePath: '/papers',
+        mountType: 'filesystem',
+        storeType: 'documents',
+        includePatterns: ['*.md', '*.txt', '*.pdf', '*.docx'],
+        excludePatterns: ['.git', 'drafts'],
+      },
+    ]);
+  });
+
+  it('is not sent without a name', async () => {
+    const { sent } = await show();
+    type(path(), '/papers');
+    button('Add Store').click();
+    expect(sent).toEqual([]);
+  });
+
+  it('asks before Escape discards what was typed, and not when nothing was (#853)', async () => {
+    const { fixture, until } = await show();
+    let closed = 0;
+    fixture.componentInstance.closed.subscribe(() => closed++);
+    pressKey('Escape', field('Name'));
+    expect(closed).toBe(1);
+    type(field('Name'), 'Field Notes');
+    await until(() => expect(field<HTMLInputElement>('Name').value).toBe('Field Notes'));
+    pressKey('Escape', field('Name'));
+    await until(() => expect(button('Discard changes')).toBeTruthy());
+    expect(closed).toBe(1);
+    button('Discard changes').click();
+    await until(() => expect(closed).toBe(2));
+  });
+});
+
+describe('qt-edit-store-dialog', () => {
+  async function show(fields: Partial<DocumentStore> = {}) {
+    const bed = await mountScriptorium(EditStoreDialog, {
+      inputs: { store: store({ name: 'Notes', mountType: 'obsidian', enabled: false, ...fields }) },
+    });
+    const sent: UpdateDocumentStoreData[] = [];
+    bed.fixture.componentInstance.submitted.subscribe((data) => sent.push(data));
+    return { ...bed, sent };
+  }
+
+  it('sends only the name of a disabled Obsidian store when that is all that changed (#169)', async () => {
+    const { sent } = await show();
+    expect(field<HTMLInputElement>('Obsidian Vault').checked).toBe(true);
+    expect(field<HTMLInputElement>('Enabled').checked).toBe(false);
+    type(field('Name'), 'Travel Notes');
+    button('Save Changes').click();
+    expect(sent).toEqual([{ name: 'Travel Notes' }]);
+  });
+
+  it('sends a cleared pattern field as an empty list', async () => {
+    const { sent } = await show();
+    type(field('Exclude Patterns'), '');
+    field<HTMLInputElement>('Enabled').click();
+    field<HTMLInputElement>('Filesystem').click();
+    button('Save Changes').click();
+    expect(sent).toEqual([{ mountType: 'filesystem', enabled: true, excludePatterns: [] }]);
+  });
+
+  it('offers a database’s store neither path nor patterns, and says what it used to be called', async () => {
+    const { sent } = await show({ mountType: 'database', basePath: '', formerNames: ['Jottings', 'Scraps'] });
+    expect(path()).toBeNull();
+    expect(document.querySelector('[name="includePatterns"]')).toBeNull();
+    expect(text(dialog())).toContain('Formerly “Jottings”, “Scraps”. Addresses written under an old name');
+    expect(text(dialog())).toContain("within Quilltap's own ledgers, and so has no path and no patterns.");
+    button('Save Changes').click();
+    expect(sent).toEqual([{}]);
+  });
+
+  it('asks before Escape discards an edit (#853)', async () => {
+    const { fixture, until } = await show();
+    let closed = 0;
+    fixture.componentInstance.closed.subscribe(() => closed++);
+    expect(text(dialog())).toContain("To gather these documents into Quilltap's own ledgers, close this dialog and use Convert.");
+    expect(text(dialog())).toContain("Disabled stores won't be scanned or searched");
+    type(field('Name'), 'Travel Notes');
+    pressKey('Escape', field('Name'));
+    await until(() => expect(button('Keep editing')).toBeTruthy());
+    expect(closed).toBe(0);
+    button('Keep editing').click();
+    await until(() => expect(buttons('Keep editing')).toHaveLength(0));
+    expect(field<HTMLInputElement>('Name').value).toBe('Travel Notes');
+  });
+});
+
+describe('qt-convert-store-dialog', () => {
+  it('sets the path off from the words with a space on each side (#853)', async () => {
+    await mountScriptorium(ConvertStoreDialog, { inputs: { store: store({ basePath: '/papers/field-notes' }) } });
+    expect(dialog()!.textContent).toContain('will be read from /papers/field-notes and stored inside');
+  });
+});
+
+describe('qt-directory-picker', () => {
+  const HOME = { path: '/home/ottoline', parent: '/home', directories: [{ name: 'papers', path: '/home/ottoline/papers' }] };
+  const PAPERS = { path: '/home/ottoline/papers', parent: '/home/ottoline', directories: [] };
+
+  const show = (value = '', routes = {}) =>
+    mountScriptorium(DirectoryPicker, {
+      inputs: { value },
+      routes: {
+        'GET /api/v1/system/directories': HOME,
+        'GET /api/v1/system/directories?path=%2Fhome%2Fottoline%2Fpapers': PAPERS,
+        ...routes,
+      },
+    });
+
+  it('walks from home into a folder and takes it', async () => {
+    const { fixture, until, element } = await show();
+    button('Browse').click();
+    await until(() => expect(text(element)).toContain('Select: /home/ottoline'));
+    button('papers').click();
+    await until(() => expect(text(element)).toContain('No subdirectories'));
+    expect(button('Go to parent directory')).toBeTruthy();
+    button('Select').click();
+    await until(() => expect(path().value).toBe('/home/ottoline/papers'));
+    expect(fixture.componentInstance.value()).toBe('/home/ottoline/papers');
+    expect(buttons('Select')).toHaveLength(0);
+  });
+
+  it('starts from the folder typed, says why it cannot be read, and Cancel changes nothing', async () => {
+    const { fixture, until, element } = await show('/nowhere', {
+      'GET /api/v1/system/directories?path=%2Fnowhere': () => jsonResponse({ error: 'There is no such folder.' }, 404),
+    });
+    button('Browse').click();
+    await until(() => expect(text(element.querySelector('.qt-text-destructive'))).toBe('There is no such folder.'));
+    expect(text(element)).toContain('Navigate to a folder');
+    button('Cancel').click();
+    await until(() => expect(buttons('Cancel')).toHaveLength(0));
+    expect(fixture.componentInstance.value()).toBe('/nowhere');
+  });
+});

@@ -38,7 +38,7 @@ export const REGION_END = '<!-- api-reference:end -->';
 
 /**
  * `/api/v1/` paths the prose may name that are not route files, so not in the
- * registry: WebSocket upgrades `server.ts` hands to its own handlers.
+ * registry: WebSocket upgrades `server/main.ts` hands to its own handlers.
  */
 export const OUTSIDE_REGISTRY: ReadonlyArray<{ path: string; why: string }> = [
   { path: '/api/v1/system/realtime/stream', why: 'the realtime WebSocket (lib/realtime/ws.ts)' },

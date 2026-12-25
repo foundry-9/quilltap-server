@@ -23,17 +23,25 @@
  *
  *  3. A bare component class nobody defined (`qt-button-danger` for
  *     `qt-button-destructive`, `qt-input-sm` before it existed). In
- *     `app/` and `components/` markup, every `qt-*` class must be defined by
+ *     `web/src/` markup, every `qt-*` class must be defined by
  *     the app's CSS (a `::highlight(qt-…)` name counts), be a catalogued theme
  *     hook or state class (`lib/themes/hooks/` — those may exist purely for
  *     themes to target), or be one of the MARKERS below, each with its reason.
  *     A marker that is no longer written, or has since been defined or
  *     catalogued, fails too, so the list cannot rot.
  *
+ * A class is a class whether a template writes `class="qt-x"`, `[class.qt-x]`
+ * or an `[ngClass]` key.
+ * A component's or directive's selector is prefixed `qt-` too (`qt-modal`,
+ * `[qtShortcut]`), and is an element or attribute name, not a class: rule 3
+ * leaves alone every name some Angular selector declares.
+ * `--also <file>` (repeatable) reads one more file as if it were
+ * markup; the gate's self-test plants a violation with it.
+ *
  * SCOPE. Rules 1 and 2 cover the four *utility* families — `qt-bg-`,
  * `qt-text-`, `qt-border-`, `qt-shadow-` — plus any `qt-*` token carrying a
  * variant prefix, whatever its family, across the repo's source. Rule 3 covers
- * bare classes in `app/` and `components/` (tests and stories aside). A name
+ * bare classes in `web/src/` and the shared helpers it draws from (specs aside). A name
  * built from a template literal (`qt-foo-${kind}`) is not a whole class name
  * and is not checked.
  *
@@ -50,6 +58,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { HOOK_CATALOGUE } from '../lib/themes/hooks/index.ts'
 import { catalogueClassNames } from '../lib/themes/hooks/lint.ts'
+import { allElements, readAngularFile } from '../web/scripts/lib/templates.ts'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -57,7 +66,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const GUARDED_FAMILIES = /^qt-(bg|text|border|shadow)-/
 
 /** Source trees whose className strings the app is responsible for. */
-const SOURCE_GLOBS = ['*.tsx', '*.ts', '*.jsx']
+const SOURCE_GLOBS = ['*.ts']
 const SKIPPED_PREFIXES = ['packages/', 'plugins/', 'scripts/', 'node_modules/']
 
 /**
@@ -102,8 +111,6 @@ const MARKERS = {
   'qt-courier-bubble-paste': 'wrapper; its label and textarea carry the look',
   'qt-speaking-as-avatar': 'anchor on the composer avatar, laid out by utilities',
   'qt-doc-pane-inner': 'inner wrapper of a styled pane, laid out by utilities',
-  'qt-doc-vertical-pane-top': 'position marker on a styled qt-doc-vertical-pane',
-  'qt-doc-vertical-pane-bottom': 'position marker on a styled qt-doc-vertical-pane',
   'qt-code-editor-tooltip-line': 'one message line inside the styled tooltip',
   'qt-mention-typeahead-listbox': 'anchor on the mention menu (styled as qt-typeahead-menu)',
   'qt-doc-reference-typeahead-listbox': 'anchor on the document-reference menu (styled as qt-typeahead-menu)',
@@ -112,7 +119,6 @@ const MARKERS = {
   'qt-lexical-token': 'base of the Lexical code-highlight token map; each kind carries the colour',
   'qt-mermaid': 'class mermaid gives the SVG it renders',
   'qt-roleplay-plain': 'the "no style" value stored in roleplay templates',
-  'qt-style-options-unmarked': 'roleplay template editor: the "unmarked" option anchor',
 }
 
 /** A whole class name in markup: not a custom property, not a template-literal prefix. */
@@ -120,6 +126,29 @@ const BARE = /(?<![\w:/-])(qt-[a-z0-9]+(?:--?[a-z0-9]+)*)(-?\$\{|-\*|-(?![a-z0-9
 
 /** `::highlight(qt-…)` names are defined by CSS too. */
 const HIGHLIGHT = /::highlight\((qt-[a-z0-9-]+)\)/g
+
+/**
+ * Roots whose markup rule 3 reads: the Angular app, the Lexical theme (the class
+ * each node type gets) and the diagram renderers.
+ */
+const MARKUP_ROOTS = ['web/src', 'lib/editor/lexical/theme.ts', 'lib/ui/diagrams']
+
+/** `--also <file>`: extra files read as markup, by absolute or working-directory path. */
+function alsoFiles() {
+  const out = []
+  for (let i = 2; i < process.argv.length; i++) {
+    if (process.argv[i] === '--also' && process.argv[i + 1]) out.push(path.resolve(process.argv[++i]))
+  }
+  return out
+}
+
+/** The files of `list` as `{ label, source }`, then the `--also` files. */
+function withAlso(list) {
+  return [
+    ...list.map((file) => ({ label: file, source: readFileSync(path.join(REPO_ROOT, file), 'utf8') })),
+    ...alsoFiles().map((file) => ({ label: file, source: readFileSync(file, 'utf8') })),
+  ]
+}
 
 function tracked(globs) {
   // A tracked file deleted in the working tree (not yet committed) is gone.
@@ -131,7 +160,7 @@ function tracked(globs) {
 /** Every `qt-*` class the app's own stylesheets define. */
 function definedClasses() {
   const defined = new Set()
-  for (const file of tracked(['*.css']).filter((f) => f.startsWith('app/'))) {
+  for (const file of tracked(['*.css']).filter((f) => f.startsWith('web/src/'))) {
     const css = readFileSync(path.join(REPO_ROOT, file), 'utf8')
     for (const match of css.matchAll(SELECTOR)) {
       defined.add(match[1].replaceAll('\\', ''))
@@ -144,9 +173,8 @@ function definedClasses() {
 /** Every guarded `qt-*` token the app's markup reaches for, with its sites. */
 function usedClasses() {
   const used = new Map()
-  for (const file of tracked(SOURCE_GLOBS)) {
-    if (SKIPPED_PREFIXES.some((p) => file.startsWith(p))) continue
-    const source = readFileSync(path.join(REPO_ROOT, file), 'utf8')
+  const sources = tracked(SOURCE_GLOBS).filter((file) => !SKIPPED_PREFIXES.some((p) => file.startsWith(p)))
+  for (const { label: file, source } of withAlso(sources)) {
     source.split('\n').forEach((line, i) => {
       if (line.includes('qt-class-exception')) return
       // `--qt-foo` is a custom property, not a class.
@@ -164,14 +192,29 @@ function usedClasses() {
 /** Rule 3: every bare `qt-*` class in app markup, with its sites. */
 function bareClasses() {
   const used = new Map()
-  for (const file of tracked(['app', 'components'])) {
-    if (!/\.(tsx?|jsx)$/.test(file)) continue
-    if (/(^|\/)__tests__\//.test(file) || /\.(test|spec|stories)\.[jt]sx?$/.test(file)) continue
-    const source = readFileSync(path.join(REPO_ROOT, file), 'utf8')
+  const markup = withAlso(
+    tracked(MARKUP_ROOTS)
+      .filter((file) => file.endsWith('.ts'))
+      .filter((file) => !/(^|\/)__tests__\//.test(file) && !/\.(test|spec)\.ts$/.test(file)),
+  )
+  // Angular names that are not classes: a selector (an element or attribute
+  // name), and an element's id, which `for` and `aria-labelledby` then repeat.
+  const selectors = new Set()
+  for (const { label, source } of markup) {
+    if (!source.includes('@Component') && !source.includes('@Directive')) continue
+    for (const unit of readAngularFile(label, source).units) {
+      for (const name of (unit.selector ?? '').match(/qt-[a-z0-9-]+/g) ?? []) selectors.add(name)
+      for (const element of allElements(unit)) {
+        for (const name of (element.attrs.id ?? '').match(/qt-[a-z0-9-]+/g) ?? []) selectors.add(name)
+      }
+    }
+  }
+  for (const { label: file, source } of markup) {
     source.split('\n').forEach((line, i) => {
       if (line.includes('qt-class-exception')) return
       for (const match of line.replaceAll(/--qt-[a-z0-9-]+/g, '').matchAll(BARE)) {
         if (match[2]) continue // a prefix: qt-foo-${…}, qt-foo-*, qt-foo- at a line end
+        if (selectors.has(match[1])) continue
         if (!used.has(match[1])) used.set(match[1], [])
         used.get(match[1]).push(`${file}:${i + 1}`)
       }
@@ -197,7 +240,7 @@ if (undefinedBare.length > 0) {
   console.error(
     `\ncheck-qt-classes: ${undefinedBare.length} bare qt-* class(es) in app markup, used in ${total} place(s),\n` +
       `are defined by no CSS, catalogued as no theme hook, and listed as no marker.\n` +
-      `Use a class that exists, define it in app/styles/qt-components/, or — if it is an\n` +
+      `Use a class that exists, define it in web/src/styles/qt-components/, or — if it is an\n` +
       `anchor with no look of its own — add it to MARKERS in scripts/check-qt-classes.mjs\n` +
       `with its reason.\n`
   )
@@ -228,7 +271,7 @@ const total = missing.reduce((n, [, sites]) => n + sites.length, 0)
 console.error(
   `\ncheck-qt-classes: ${missing.length} qt-* class name(s) used in ${total} place(s) resolve to no CSS rule.\n` +
     `These render as nothing at all — no error, no warning, just an element that keeps\n` +
-    `whatever it inherited. Define them in app/styles/qt-components/_utilities.css,\n` +
+    `whatever it inherited. Define them in web/src/styles/qt-components/_utilities.css,\n` +
     `or change the markup to a class that exists.\n` +
     `A variant form (hover:, focus:, disabled:, …) needs its own hand-written escaped\n` +
     `selector — Tailwind generates none for classes declared in @layer utilities.\n`

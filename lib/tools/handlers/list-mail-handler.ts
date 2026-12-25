@@ -14,7 +14,8 @@ import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
 import { listMailbox } from '@/lib/post-office/mailbox';
 import { formatLetterActions, formatLetterHeading } from '@/lib/post-office/instructions';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 export type { ListMailToolOutput };
 
@@ -76,7 +77,7 @@ export async function executeListMailTool(
       count: letters.length,
     };
   } catch (error) {
-    const msg = getErrorMessage(error, 'Unexpected error in list_mail handler');
+    const msg = publicErrorMessage(error, 'Unexpected error in list_mail handler');
     moduleLogger.error(
       'list_mail handler threw unexpectedly',
       { chatId: context.chatId },

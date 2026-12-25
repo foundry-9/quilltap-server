@@ -63,8 +63,9 @@ The save chip in the header tells you what is happening:
 - **Editing — saved when you leave the field**: you are mid-edit, and nothing is lost.
 - **Saving…**: a save is in progress.
 - **Could not save *Field* — Retry**: something failed. Your text stays in the field, the field is outlined, and **Retry** sends it again. Quilltap does not throw your text away.
+- ***Field* not saved — it wants mending first**: everything else is stored, but this field holds something Quilltap cannot save.
 
-**The name is required.** If you empty the Name field, it is not saved and shows an error until you enter a name.
+**A field that cannot be saved waits alone.** The field shows the reason below it, and every other field still saves. It is saved as soon as you correct it. If you leave the page first, the change to that one field is lost. This happens with an empty name, a name over 100 characters, custom pronouns with a part left empty or over 20 characters, a birthday that is not a real date, and an image prompt over its limit.
 
 ### Undo and version history
 
@@ -276,7 +277,7 @@ Each prompt box shows a character counter just below it:
 - **Short Prompt** (350), **Medium Prompt** (500), **Long Prompt** (750), and **Complete Prompt** (1,000) are increasingly detailed versions.
 - **Full Description** has no limit. It is the complete free-form account, from which you can write the shorter ones.
 
-The counters guide you, and they do not block saving. Keeping the Head & Shoulders prompt above the collar also helps avoid image providers refusing a portrait.
+A prompt over its limit is not saved until you shorten it. The field says so, and the other fields still save. Keeping the Head & Shoulders prompt above the collar also helps avoid image providers refusing a portrait.
 
 ### Humanoid
 

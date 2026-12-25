@@ -6,7 +6,7 @@
  * appears once, in the retired-type set behind `isRetiredChatEventType`
  * (`lib/schemas/chat.types.ts`), which import and restore use to skip such a
  * row in an old file. A quoted `'context-summary'` anywhere else under
- * `lib/`, `app/` or `components/` is a writer, a reader or a second copy of
+ * `lib/`, `server/` or `web/src/` is a writer, a reader or a second copy of
  * the predicate coming back.
  *
  * Production sources only: tests may still build such a row to prove it is
@@ -15,7 +15,7 @@
 
 import { readSourceFiles } from '../../../helpers/source-tree'
 
-const ROOTS = ['lib', 'app', 'components']
+const ROOTS = ['lib', 'server', 'web/src']
 const PREDICATE_FILE = 'lib/schemas/chat.types.ts'
 const LITERAL = /['"]context-summary['"]/g
 

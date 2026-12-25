@@ -438,6 +438,13 @@ function codeForStatus(status) {
   if (status === 404) return import_plugin_sdk6.PLUGIN_ERROR_CODES.MODEL_NOT_FOUND;
   return void 0;
 }
+function noAnswerReason(error) {
+  if (!(error instanceof Error)) return String(error);
+  const cause = error.cause;
+  if (!cause || typeof cause !== "object") return error.message;
+  const details = [cause.code, cause.message].filter((part) => typeof part === "string" && part !== "");
+  return details.length > 0 ? `${error.message} (${details.join(": ")})` : error.message;
+}
 function retryAfterMs(response) {
   const header = response.headers.get("retry-after");
   if (!header) return void 0;
@@ -470,7 +477,7 @@ function createOpenAIStyleEmbeddingProvider(config) {
         signal: callSignal("embedding")
       });
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = noAnswerReason(error);
       log.error(`${providerName} ${what} failed`, { context, error: reason });
       throw pluginError(import_plugin_sdk6.PLUGIN_ERROR_CODES.NETWORK, `${providerName} ${what} failed: ${reason}`, { cause: error });
     }

@@ -9,7 +9,7 @@
  * evaluated, and a plugin saved as on, or with no saved choice and a default
  * of on, is.
  *
- * A process that runs start-up (`register()` in `instrumentation.ts`) also
+ * A process that runs start-up (`runServerStartup()`, from `server/main.ts`) also
  * holds back the full load until its database migrations have run: after an
  * unlock, start-up runs again while the server answers requests, and the
  * saved choices are read only from a migrated database. A full load whose
@@ -84,7 +84,7 @@ jest.mock('@/lib/repositories/factory', () => ({
   }),
 }));
 
-import { GET as getThemeAsset } from '@/app/api/themes/assets/[...path]/route';
+import { GET as getThemeAsset } from '@/server/routes/themes/assets/[...path]/route';
 import { initializePlugins, isPluginSystemInitialized, resetPluginSystem } from '@/lib/startup/plugin-initialization';
 import { scanPlugins, type LoadedPlugin } from '@/lib/plugins/manifest-loader';
 import { initializeThemeRegistry } from '@/lib/themes/theme-registry';
@@ -173,7 +173,7 @@ function setMigrationsPending(pending: boolean): void {
 /** Ask for a theme asset the way the unlock page does. */
 function requestThemeAsset() {
   const url = 'http://localhost/api/themes/assets/bundle:fixture-theme/preview.png';
-  const req = { nextUrl: new URL(url), url };
+  const req = { url };
   return getThemeAsset(req as never, { params: Promise.resolve({ path: ['bundle:fixture-theme', 'preview.png'] }) });
 }
 
@@ -260,7 +260,7 @@ describe('the first load after the unlock', () => {
     setLocked(true);
     await requestThemeAsset();
     setLocked(false);
-    // The instrumentation's own load once the passphrase is given.
+    // Start-up's own load once the passphrase is given.
     await initializePlugins();
   }
 

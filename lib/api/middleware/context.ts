@@ -5,13 +5,12 @@
  * Ensures server readiness before processing requests.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getServerSession, type ExtendedSession } from '@/lib/auth/session';
 import { getRepositoriesSafe, type RepositoryContainer } from '@/lib/repositories/factory';
 import { startupState, type StartupStop } from '@/lib/startup/startup-state';
 import { logger } from '@/lib/logger';
-import { validationError, serverError, badRequest, errorResponse, glyphSvgErrorResponse } from '@/lib/api/responses';
+import { validationError, serverError, badRequest, errorResponse, glyphSvgErrorResponse, type ApiResponse } from '@/lib/api/responses';
 import { guardRequestBodyParsers, RequestBodyParseError } from '@/lib/api/request-body';
 import type { User } from '@/lib/schemas/types';
 import { ProjectStoreUnavailableError } from '@/lib/projects/project-store/schema';
@@ -20,6 +19,7 @@ import { CharacterVaultUnavailableError } from '@/lib/characters/vault/layout';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { refuseUndeclaredAction } from './actions';
 import { toError } from '@/lib/error-utils';
+import { runStoppable, RunStoppedError, wasCurrentRunInterrupted } from '@/lib/process/stoppable-runs';
 
 const contextLogger = logger.child({ module: 'api-context-middleware' });
 
@@ -28,8 +28,8 @@ const contextLogger = logger.child({ module: 'api-context-middleware' });
  * This ensures plugins and providers are fully loaded.
  */
 async function ensureServerReady(): Promise<void> {
-  // Without a resolved key, startup stops before readiness (instrumentation
-  // returns early) and only the operator can move it on — through /setup or
+  // Without a resolved key, startup stops before readiness (start-up halts
+  // at the passphrase gate) and only the operator can move it on — through /setup or
   // /unlock. Waiting out the 30s below would hold the browser's connections
   // open for nothing and starve the very navigation to those pages, so refuse
   // at once.
@@ -138,28 +138,59 @@ export interface RequestContext {
   session: ExtendedSession;
 }
 
-/**
- * Type for route handlers with context
- */
-export type ContextHandler<T = NextResponse> = (
-  request: NextRequest,
-  context: RequestContext
-) => Promise<T>;
-
-/**
- * Type for route handlers with context and route params
- */
-export type ContextParamsHandler<P = Record<string, string | string[]>, T = NextResponse> = (
-  request: NextRequest,
-  context: RequestContext,
-  params: P
-) => Promise<T>;
-
 // ============================================================================
 // Internal helpers
 // ============================================================================
 
-type ContextBuildResult = { context: RequestContext } | { response: NextResponse };
+type ContextBuildResult = { context: RequestContext } | { response: ApiResponse };
+
+/** The answer to a request a locked instance will not serve, or a lock cut short. */
+function lockedResponse(): ApiResponse {
+  return errorResponse('Locked', 423, { extra: { unlockUrl: '/unlock', pepperState: 'needs-passphrase' } });
+}
+
+/**
+ * Serve a request that has passed the readiness gate as a run the lock can stop
+ * (`lib/process/stoppable-runs.ts`). The gate looks once, when the request
+ * arrives; this covers it until it answers. At a lock, a request that ends in
+ * time with its work done sends its answer; one that failed or gave something
+ * up because it was stopped, that is still going when the lock stops waiting, or that arrives
+ * while the lock is under way, answers the same **423** as the gate. A stream
+ * it answers with is a run of its own.
+ */
+export async function runGatedRequest<T extends Response>(
+  what: string,
+  run: () => Promise<T>,
+): Promise<T | ApiResponse> {
+  let cutOff!: (response: ApiResponse) => void;
+  const cut = new Promise<ApiResponse>((resolve) => { cutOff = resolve; });
+  let wasCut = false;
+
+  const served = runStoppable<T | ApiResponse>(`request ${what}`, async (signal) => {
+    const response = await run();
+    if (wasCut) {
+      contextLogger.debug('Discarding the answer of a request the lock cut off', { what, status: response?.status });
+      await response?.body?.cancel().catch(() => undefined);
+      return lockedResponse();
+    }
+    // A route that caught the stop and answered with less than was asked
+    // for did not do its work either.
+    if (signal.aborted && (response?.status >= 400 || wasCurrentRunInterrupted())) {
+      contextLogger.debug('A request was cut short by a lock', { what, status: response.status });
+      return lockedResponse();
+    }
+    return response;
+  }, {
+    close: () => {
+      wasCut = true;
+      cutOff(lockedResponse());
+    },
+  }).catch((error: unknown) => {
+    if (error instanceof RunStoppedError) return lockedResponse();
+    throw error;
+  });
+  return Promise.race([served, cut]);
+}
 
 /**
  * The readiness gate every request that runs app or plugin code passes first:
@@ -174,11 +205,11 @@ type ContextBuildResult = { context: RequestContext } | { response: NextResponse
  * not run by then the answer is **503** `{ error: 'Start-up in progress',
  * phase, statusUrl }` with `Retry-After`, otherwise the request is let
  * through (#611). Returns that early response, or null when the request may go on.
- * Any other error is thrown. `buildRequestContext` (every `/api/v1/` route with a
+ * Any other error is thrown. `serveWithContext` (every `/api/v1/` route with a
  * context) and `/api/plugin-routes/[...path]` both call it; it is the one
  * copy of the gate.
  */
-export async function checkServerReadiness(): Promise<NextResponse | null> {
+export async function checkServerReadiness(): Promise<ApiResponse | null> {
   try {
     await ensureServerReady();
   } catch (error) {
@@ -206,7 +237,7 @@ export async function checkServerReadiness(): Promise<NextResponse | null> {
       // Locked (passphrase pending) answers 423, like /api/health; a key that
       // still needs first-run setup keeps its 503.
       if (error.pepperState === 'needs-passphrase') {
-        return errorResponse('Locked', 423, { extra: { unlockUrl: '/unlock', pepperState: error.pepperState } });
+        return lockedResponse();
       }
       return errorResponse('Setup required', 503, { extra: { setupUrl: '/setup', pepperState: error.pepperState } });
     }
@@ -226,7 +257,7 @@ export async function checkServerReadiness(): Promise<NextResponse | null> {
 export async function whenServerReady<T extends Response>(
   what: string,
   run: () => Promise<T>,
-): Promise<T | NextResponse> {
+): Promise<T | ApiResponse> {
   const notReady = await checkServerReadiness();
   if (notReady) {
     contextLogger.debug('Refusing a context-free request until the instance is ready', {
@@ -235,18 +266,16 @@ export async function whenServerReady<T extends Response>(
     });
     return notReady;
   }
-  return run();
+  return runGatedRequest(what, run);
 }
 
 /**
- * Shared context-building logic: ensures server readiness, validates the
- * session, and resolves the user record. Returns either a ready context or an
- * early-exit response — callers check which they got before proceeding.
+ * Shared context-building logic, for a request past the readiness gate:
+ * validates the session and resolves the user record. Returns either a ready
+ * context or an early-exit response — callers check which they got before
+ * proceeding.
  */
 async function buildRequestContext(): Promise<ContextBuildResult> {
-  const notReady = await checkServerReadiness();
-  if (notReady) return { response: notReady };
-
   const session = await getServerSession();
 
   if (!session?.user?.id) {
@@ -270,27 +299,25 @@ async function buildRequestContext(): Promise<ContextBuildResult> {
 // ============================================================================
 
 /**
- * Wrap an API route handler with context
+ * The readiness gate, then the request as a run ({@link runGatedRequest}): its
+ * context, then its handler, whose errors become responses.
  */
-export async function withContext<T>(
-  handler: ContextHandler<T>
-): Promise<T | NextResponse> {
-  const result = await buildRequestContext();
-  if ('response' in result) return result.response;
-  return handler({} as NextRequest, result.context);
+async function serveWithContext(
+  request: Request,
+  handler: (context: RequestContext) => Promise<ApiResponse>
+): Promise<ApiResponse> {
+  const notReady = await checkServerReadiness();
+  if (notReady) return notReady;
+  return runGatedRequest(`${request.method} ${pathOf(request)}`, async () => {
+    const result = await buildRequestContext();
+    if ('response' in result) return result.response;
+    return handleRouteError(request, () => handler(result.context));
+  });
 }
 
-/**
- * Wrap an API route handler with context and params
- */
-export async function withContextParams<P extends Record<string, string | string[]>, T>(
-  request: NextRequest,
-  params: P,
-  handler: ContextParamsHandler<P, T>
-): Promise<T | NextResponse> {
-  const result = await buildRequestContext();
-  if ('response' in result) return result.response;
-  return handler(request, result.context, params);
+/** The request's path for a log line, without its query. */
+function pathOf(request: Request): string {
+  return request.url?.split('?')[0].replace(/^[a-z]+:\/\/[^/]+/i, '') ?? '';
 }
 
 /**
@@ -298,15 +325,16 @@ export async function withContextParams<P extends Record<string, string | string
  * ZodErrors and unparseable request bodies become 400s; everything else becomes 500.
  */
 async function handleRouteError(
-  request: NextRequest,
-  handlerFn: () => Promise<NextResponse>
-): Promise<NextResponse> {
+  request: Request,
+  handlerFn: () => Promise<ApiResponse>
+): Promise<ApiResponse> {
   // Tag the request's own body parsers so a malformed body is told apart
   // from any other SyntaxError the handler might raise (#221).
   guardRequestBodyParsers(request);
   try {
     return await handlerFn();
   } catch (error) {
+    if (error instanceof RunStoppedError) return lockedResponse();
     if (error instanceof z.ZodError) {
       return validationError(error);
     }
@@ -368,16 +396,14 @@ async function handleRouteError(
  */
 export function createContextHandler(
   handler: (
-    request: NextRequest,
+    request: Request,
     context: RequestContext
-  ) => Promise<NextResponse>
-): (request: NextRequest) => Promise<NextResponse> {
-  return async (request: NextRequest) => {
+  ) => Promise<ApiResponse>
+): (request: Request) => Promise<ApiResponse> {
+  return async (request: Request) => {
     const refused = refuseUndeclaredAction(request);
     if (refused) return refused;
-    const result = await buildRequestContext();
-    if ('response' in result) return result.response;
-    return handleRouteError(request, () => handler(request, result.context));
+    return serveWithContext(request, (requestContext) => handler(request, requestContext));
   };
 }
 
@@ -390,21 +416,19 @@ export function createContextHandler(
  */
 export function createContextParamsHandler<P extends Record<string, string | string[]>>(
   handler: (
-    request: NextRequest,
+    request: Request,
     context: RequestContext,
     params: P
-  ) => Promise<NextResponse>
+  ) => Promise<ApiResponse>
 ): (
-  request: NextRequest,
+  request: Request,
   context: { params: Promise<P> }
-) => Promise<NextResponse> {
-  return async (request: NextRequest, context: { params: Promise<P> }) => {
+) => Promise<ApiResponse> {
+  return async (request: Request, context: { params: Promise<P> }) => {
     const refused = refuseUndeclaredAction(request);
     if (refused) return refused;
-    const result = await buildRequestContext();
-    if ('response' in result) return result.response;
-    const params = await context.params;
-    return handleRouteError(request, () => handler(request, result.context, params));
+    return serveWithContext(request, async (requestContext) =>
+      handler(request, requestContext, await context.params));
   };
 }
 
@@ -414,16 +438,16 @@ export function createContextParamsHandler<P extends Record<string, string | str
  * (the unlock and setup routes, start-up status, the theme list). It only
  * refuses an undeclared `?action=` (the 400 every other route gives) and then
  * runs the handler as it is: no start-up wait, no session, no error mapping.
- * The handler's parameters after the request are kept, so Next.js sees the
- * same route context; a handler that took no request is given one.
+ * The handler's parameters after the request are kept, so the router's route
+ * context reaches it; a handler that took no request is given one.
  */
-export function createContextFreeHandler<F extends (request: NextRequest, ...rest: never[]) => Promise<Response>>(
+export function createContextFreeHandler<F extends (request: Request, ...rest: never[]) => Promise<Response>>(
   handler: F
-): (request: NextRequest, ...rest: RestAfterRequest<Parameters<F>>) => ReturnType<F> {
-  return (request: NextRequest, ...rest: RestAfterRequest<Parameters<F>>) => {
+): (request: Request, ...rest: RestAfterRequest<Parameters<F>>) => ReturnType<F> {
+  return (request: Request, ...rest: RestAfterRequest<Parameters<F>>) => {
     const refused = refuseUndeclaredAction(request);
     if (refused) return Promise.resolve(refused) as ReturnType<F>;
-    return (handler as unknown as (request: NextRequest, ...rest: unknown[]) => ReturnType<F>)(request, ...rest);
+    return (handler as unknown as (request: Request, ...rest: unknown[]) => ReturnType<F>)(request, ...rest);
   };
 }
 

@@ -1,7 +1,7 @@
 /**
  * Renders the generated theme stylesheets from the token registry:
- * `app/styles/_theme-defaults.css` (semantic tier) and
- * `app/styles/qt-components/_variables.css` (component tier).
+ * `web/src/styles/_theme-defaults.css` (semantic tier) and
+ * `web/src/styles/qt-components/_variables.css` (component tier).
  *
  * Pure: the registry in, the file's exact text out. The generator
  * (`scripts/generate-theme-variables.ts`) writes it; the lint gate
@@ -21,8 +21,8 @@ import { THEME_CHOICES } from './choices';
 import { tailwindTokenMap } from './tailwind';
 import type { TokenDef, TokenGroupDef } from './types';
 
-export const THEME_VARIABLES_CSS_PATH = 'app/styles/qt-components/_variables.css';
-export const THEME_DEFAULTS_CSS_PATH = 'app/styles/_theme-defaults.css';
+export const THEME_VARIABLES_CSS_PATH = 'web/src/styles/qt-components/_variables.css';
+export const THEME_DEFAULTS_CSS_PATH = 'web/src/styles/_theme-defaults.css';
 export const THEME_VARIABLES_REGENERATE_COMMAND = 'npm run generate:theme-variables';
 
 const RULE = '='.repeat(74);
@@ -154,7 +154,7 @@ function renderChoiceBlocks(groups: readonly TokenGroupDef[]): string[] {
   return out;
 }
 
-/** app/styles/qt-components/_variables.css: the component tier and the font stacks. */
+/** web/src/styles/qt-components/_variables.css: the component tier and the font stacks. */
 export function renderThemeVariablesCss(groups: readonly TokenGroupDef[]): string {
   const variableGroups = groups.filter((g) => sheetOf(g) === 'variables');
   const { shared, dark } = renderBlocks(variableGroups);
@@ -218,7 +218,7 @@ function renderOptionalReset(groups: readonly TokenGroupDef[]): string[] {
   ];
 }
 
-/** app/styles/_theme-defaults.css: the semantic tier. */
+/** web/src/styles/_theme-defaults.css: the semantic tier. */
 export function renderThemeDefaultsCss(groups: readonly TokenGroupDef[]): string {
   const { shared, dark } = renderBlocks(groups.filter((g) => sheetOf(g) === 'theme-defaults'));
   const map = tailwindTokenMap(groups.flatMap((g) => g.tokens));

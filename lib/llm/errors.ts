@@ -1,3 +1,4 @@
+import { PLUGIN_ERROR_CODES } from '@quilltap/plugin-sdk';
 import { getErrorMessage } from '@/lib/error-utils';
 
 // LLM Provider Error Handling
@@ -80,6 +81,53 @@ export class ContentLimitError extends LLMProviderError {
 }
 
 /**
+ * How a rate limit reads when the error carries no status, code or type: a
+ * plugin's `<Provider> API error: 429 …`, an SDK's `429 …`, a JSON body, or the
+ * words themselves. A bare 429 anywhere else may be a number of tokens.
+ */
+const RATE_LIMIT_MESSAGE_PATTERNS = [
+  /^\s*429\b/,
+  /\berror:?\s*\(?429\b/i,
+  /"(?:code|status)"\s*:\s*429\b/,
+  /rate[\s_-]?limit/i,
+  /too many requests/i,
+  /\bRESOURCE_EXHAUSTED\b/,
+]
+
+/** The `code` or `type` a provider's error has for a rate limit: the plugin contract's, OpenAI's, Anthropic's. */
+const RATE_LIMIT_KINDS: ReadonlySet<unknown> = new Set([
+  PLUGIN_ERROR_CODES.RATE_LIMIT,
+  'rate_limit_exceeded',
+  'rate_limit_error',
+])
+
+const PLUGIN_CODES: ReadonlySet<unknown> = new Set(Object.values(PLUGIN_ERROR_CODES))
+
+/**
+ * Did the provider say "too often"? A limit on tokens per minute is a rate
+ * limit like any other: the request may be of an ordinary size, and another
+ * model or a later try can answer it. So the kind and the status are read
+ * first, and the wording (which names tokens and limits, as an over-long
+ * prompt's does) only for an error that carries neither.
+ */
+export function isRateLimitError(error: unknown): boolean {
+  if (error instanceof TokenLimitError || error instanceof ContentLimitError) return false
+  if (error && typeof error === 'object') {
+    const { status, code, type } = error as { status?: unknown; code?: unknown; type?: unknown }
+    if (RATE_LIMIT_KINDS.has(code) || RATE_LIMIT_KINDS.has(type)) return true
+    if (typeof status === 'number') return status === 429
+  }
+  const message = getErrorMessage(error)
+  return RATE_LIMIT_MESSAGE_PATTERNS.some((pattern) => pattern.test(message))
+}
+
+/** Has the error said what it is, so that its wording must not be read for a size limit? */
+function saysAnotherKind(error: unknown): boolean {
+  return isRateLimitError(error)
+    || (!!error && typeof error === 'object' && PLUGIN_CODES.has((error as { code?: unknown }).code))
+}
+
+/**
  * Patterns that indicate a token limit error across different providers
  */
 const TOKEN_LIMIT_ERROR_PATTERNS = [
@@ -113,6 +161,7 @@ export function isTokenLimitError(error: unknown): boolean {
   if (error instanceof TokenLimitError) {
     return true
   }
+  if (saysAnotherKind(error)) return false
 
   const message = getErrorMessage(error)
   return TOKEN_LIMIT_ERROR_PATTERNS.some(pattern => pattern.test(message))
@@ -182,6 +231,7 @@ export function isContentLimitError(error: unknown): boolean {
   if (error instanceof ContentLimitError) {
     return true
   }
+  if (saysAnotherKind(error)) return false
 
   const message = getErrorMessage(error)
   return CONTENT_LIMIT_ERROR_PATTERNS.some(({ pattern }) => pattern.test(message))

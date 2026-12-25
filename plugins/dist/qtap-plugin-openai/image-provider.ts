@@ -14,6 +14,7 @@ import type OpenAI from 'openai';
 import type { ImageProvider, ImageGenParams, ImageGenResponse, GeneratedImage } from '@quilltap/plugin-sdk';
 import { createPluginLogger, downloadImage, toModerationRejection, type ModerationRejectionError } from '@quilltap/plugin-sdk/runtime';
 import { openAIClient } from '@quilltap/plugin-sdk/openai-compatible';
+import { openAIBaseUrl } from './base-url';
 import {
   ARBITRARY_SIZE_RULES,
   OPENAI_IMAGE_MODEL_IDS,
@@ -213,7 +214,7 @@ export class OpenAIImageProvider implements ImageProvider {
   }
 
   async generateImage(params: ImageGenParams, apiKey: string): Promise<ImageGenResponse> {
-    const client = openAIClient({ apiKey, call: 'image' });
+    const client = openAIClient({ apiKey, baseURL: openAIBaseUrl(), call: 'image' });
 
     const modelName = params.model ?? 'dall-e-3';
     const caps = findImageModel(modelName);
@@ -364,7 +365,7 @@ export class OpenAIImageProvider implements ImageProvider {
 
   async validateApiKey(apiKey: string): Promise<boolean> {
     try {
-      const client = openAIClient({ apiKey, call: 'keyCheck' });
+      const client = openAIClient({ apiKey, baseURL: openAIBaseUrl(), call: 'keyCheck' });
       await client.models.list();
       return true;
     } catch (error) {
@@ -389,7 +390,7 @@ export class OpenAIImageProvider implements ImageProvider {
       return [...this.supportedModels];
     }
 
-    const client = openAIClient({ apiKey, call: 'modelList' });
+    const client = openAIClient({ apiKey, baseURL: openAIBaseUrl(), call: 'modelList' });
     const response = await client.models.list();
     const imageModels = response.data
       .map((m) => m.id)

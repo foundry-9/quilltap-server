@@ -3,7 +3,7 @@
  *
  * Owns the open-tab set, their assignment to the left/right pane, the active
  * tab per pane, the focused pane, and the split ratio. Kept deliberately pure
- * (no React, no `crypto`, no `localStorage`) so it can be exhaustively unit
+ * (no framework, no `crypto`, no `localStorage`) so it can be exhaustively unit
  * tested — every id the reducer needs is supplied in the action by the caller.
  *
  * @module lib/workspace/workspace-reducer
@@ -145,9 +145,9 @@ export function focusedPaneId(state: WorkspaceState): PaneId {
 /**
  * Whether a tab's view is on screen. Wide, or narrow and unsplit, that is its
  * pane's active tab; narrow and split, only the focused pane is drawn, so the
- * other pane's active tab is hidden too (still mounted). This is the
- * `visible` every view reads (`useWorkspaceTabVisible`), so a hidden pane's
- * Salon answers no chord and shows no overlay.
+ * other pane's active tab is hidden too (still mounted). This is the `visible`
+ * every view reads, so a hidden pane's Salon answers no chord and shows no
+ * overlay.
  */
 export function isTabShown(state: WorkspaceState, tabId: string, narrow: boolean): boolean {
   if (!isActiveInItsPane(state, tabId)) return false
@@ -283,6 +283,15 @@ function payloadEqual(a: unknown, b: unknown): boolean {
 }
 
 /**
+ * Whether the payload asks for something new rather than naming a thing to
+ * show. Asked twice, it is two requests: the open tab is given the second
+ * payload too, though it reads the same, and its view answers it.
+ */
+function asksForNew(kind: TabKind, payload: unknown): boolean {
+  return kind === 'custom-tools' && (payload as { create?: boolean } | undefined)?.create === true
+}
+
+/**
  * Remove a set of tab ids, repair active references, collapse an emptied right
  * pane, promote the right pane into the left if the left empties, and reset to
  * a fresh home tab if everything is gone.
@@ -338,7 +347,8 @@ export function workspaceReducer(
             : undefined
         let tabs = state.tabs
         if (
-          (action.payload !== undefined && !payloadEqual(existing.payload, action.payload)) ||
+          (action.payload !== undefined &&
+            (asksForNew(action.kind, action.payload) || !payloadEqual(existing.payload, action.payload))) ||
           (derivedTitle !== undefined && derivedTitle !== existing.title)
         ) {
           tabs = {

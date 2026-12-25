@@ -487,7 +487,6 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
               table: this.name,
               column: key,
               valueLength: value.length,
-              valuePreview: value.substring(0, 80),
             });
           }
           result[key] = parsed === null ? undefined : parsed;
@@ -731,7 +730,7 @@ export class SQLiteBackend implements DatabaseBackend {
    * start-up's provisional one), point the instance-lock heartbeat's lock-loss
    * exit at the lifecycle's tear-down-and-exit, and
    * install the process's stop and fatal handlers (once per process;
-   * `server.ts` normally has already). Parent only.
+   * `server/main.ts` normally has already). Parent only.
    */
   private registerProcessTeardown(): void {
     registerDatabaseTeardown((reason) => this.closeAll(reason));
@@ -1003,7 +1002,7 @@ export class SQLiteBackend implements DatabaseBackend {
       }
     } catch (error) {
       logger.error('Raw query failed', {
-        query,
+        sqlLength: query.length,
         error: getErrorMessage(error),
       });
       throw error;

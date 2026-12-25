@@ -2,7 +2,6 @@
  * Unit tests for Quilltap Import Service
  *
  * Tests the import functionality including:
- * - Export file parsing and validation
  * - Import preview generation
  * - Import execution with all three conflict strategies (skip, overwrite, duplicate)
  * - ID remapping and relationship reconciliation
@@ -62,8 +61,6 @@ jest.mock('@/lib/logger', () => ({
 
 // Import after mocking
 import {
-  parseExportFile,
-  validateExportFormat,
   previewImport,
   executeImport,
 } from '@/lib/import/quilltap-import-service';
@@ -97,92 +94,6 @@ describe('quilltap-import-service', () => {
     configureCreate(mockUserRepos.embeddingProfiles.create);
     configureCreate(mockUserRepos.projects.create);
     configureCreate(mockGlobalRepos.roleplayTemplates.create);
-  });
-
-  // ============================================================================
-  // parseExportFile() Tests
-  // ============================================================================
-
-  describe('parseExportFile()', () => {
-    it('should parse valid JSON export', () => {
-      const exportData = createMockQuilltapExport();
-      const jsonString = JSON.stringify(exportData);
-
-      const result = parseExportFile(jsonString);
-
-      expect(result.manifest.format).toBe('quilltap-export');
-      expect(result.manifest.version).toBe('1.0');
-    });
-
-    it('should throw for invalid JSON', () => {
-      const invalidJson = '{ invalid json }';
-
-      expect(() => parseExportFile(invalidJson)).toThrow('Invalid export file');
-    });
-
-    it('should throw for non-object JSON', () => {
-      const arrayJson = '["not", "an", "object"]';
-
-      expect(() => parseExportFile(arrayJson)).toThrow('Invalid export file');
-    });
-
-    it('should throw for null JSON', () => {
-      const nullJson = 'null';
-
-      expect(() => parseExportFile(nullJson)).toThrow('Invalid export file');
-    });
-  });
-
-  // ============================================================================
-  // validateExportFormat() Tests
-  // ============================================================================
-
-  describe('validateExportFormat()', () => {
-    it('should accept valid export format', () => {
-      const exportData = createMockQuilltapExport();
-
-      expect(() => validateExportFormat(exportData)).not.toThrow();
-    });
-
-    it('should reject missing manifest', () => {
-      const data = { data: {} };
-
-      expect(() => validateExportFormat(data)).toThrow('Missing or invalid manifest');
-    });
-
-    it('should reject wrong format identifier', () => {
-      const data = {
-        manifest: { format: 'wrong-format', version: '1.0' },
-        data: {},
-      };
-
-      expect(() => validateExportFormat(data)).toThrow("Invalid format: expected 'quilltap-export'");
-    });
-
-    it('should reject unsupported version', () => {
-      const data = {
-        manifest: { format: 'quilltap-export', version: '2.0' },
-        data: {},
-      };
-
-      expect(() => validateExportFormat(data)).toThrow('Unsupported version: 2.0');
-    });
-
-    it('should reject missing data section', () => {
-      const data = {
-        manifest: { format: 'quilltap-export', version: '1.0' },
-      };
-
-      expect(() => validateExportFormat(data)).toThrow('Missing or invalid data section');
-    });
-
-    it('should reject null input', () => {
-      expect(() => validateExportFormat(null)).toThrow('Export data must be a JSON object');
-    });
-
-    it('should reject non-object input', () => {
-      expect(() => validateExportFormat('string')).toThrow('Export data must be a JSON object');
-    });
   });
 
   // ============================================================================
@@ -1710,7 +1621,8 @@ describe('quilltap-import-service', () => {
 
       // Check that participants were remapped
       expect(mockUserRepos.chats.update).toHaveBeenCalled();
-      const updateCall = mockUserRepos.chats.update.mock.calls[0]!;
+      // (the turn rotation is written back first, in an update of its own).
+      const updateCall = mockUserRepos.chats.update.mock.calls.find(([, patch]) => patch.participants)!;
       expect(updateCall[1].participants![0].roleplayTemplateId).toBe(newTemplateId);
     });
 

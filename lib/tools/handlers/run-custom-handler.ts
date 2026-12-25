@@ -18,6 +18,7 @@
 import { turnContainersOf, type WardrobeTurnContainers } from '@/lib/wardrobe/turn-containers';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { toolFailureText } from '@/lib/tool-failure';
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveCustomToolRoster, type DiscoveredCustomTool } from '@/lib/pascal/custom-tools';
 import { runCustomTool, type RunCustomToolOutcome } from '@/lib/pascal/run-service';
@@ -158,7 +159,7 @@ export async function executeRunCustomTool(
       return reportFailure(
         context,
         toolName,
-        `the rolling character's vault could not be read: ${getErrorMessage(error)}`,
+        `the rolling character's vault could not be read: ${toolFailureText(error, 'run_custom')}`,
         // No definition in hand yet, so its `defaultVisibility` is unknowable:
         // only an explicit `private: true` can whisper this one.
         isPrivate === true
@@ -208,10 +209,10 @@ export async function executeRunCustomTool(
       private: isPrivate,
       characterId: context.characterId ?? null,
       metadata,
-      // A private roll is whispered to the rolling character alone: every
-      // other participant's context excludes it. The human operator sees it
+      // A private roll is whispered to the rolling character alone: every other
+      // participant's context excludes it. The human operator sees it
       // regardless — Pascal is one of the operator-facing senders the Salon's
-      // whisper filter exempts (see app/salon/[id]/whisper-visibility.ts).
+      // whisper filter exempts (see lib/ui/salon/whisper-visibility.ts).
       whisperTargetIds: context.callerParticipantId ? [context.callerParticipantId] : null,
       invokedBy: 'llm',
       mayHold: true,
@@ -221,7 +222,7 @@ export async function executeRunCustomTool(
     });
   } catch (error) {
     const whisper = isPrivate ?? entry.definition.defaultVisibility === 'whisper';
-    return reportFailure(context, toolName, getErrorMessage(error), whisper);
+    return reportFailure(context, toolName, toolFailureText(error, 'run_custom'), whisper);
   }
 
   if (outcome.ok === 'vetoed') {

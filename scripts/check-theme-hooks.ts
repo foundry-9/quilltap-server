@@ -4,10 +4,14 @@
  * Fails on:
  *  1. a malformed catalogue (`lib/themes/hooks/`);
  *  2. a catalogued hook, state class or variant attribute no longer in the
- *     markup (`.ts` / `.tsx` under `app/` and `components/`);
- *  3. a literal variant value in TSX that the catalogue does not list;
+ *     markup (`web/src/`, and `lib/ui/`, where a shared helper chooses a class);
+ *  3. a literal variant value in that markup that the catalogue does not list,
+ *     however the template writes it, and a hook the catalogue removed
+ *     (`web/scripts/lib/theme-hooks.ts`);
  *  4. a stale `docs/developer/THEME_HOOKS.md`;
  *  5. a bundled theme's `styles.css` targeting anything that is not a hook.
+ *
+ * `--web-root <dir>` reads that folder in place of `web/src/`.
  *
  * Installed themes are only warned about, when they load. Pass `--verbose`
  * to list every bundled-theme finding.
@@ -19,25 +23,35 @@ import path from 'node:path'
 import { HOOK_CATALOGUE } from '../lib/themes/hooks'
 import { renderThemeHooksDoc, THEME_HOOKS_DOC_PATH } from '../lib/themes/hooks/doc'
 import { lintCatalogue, lintMarkup, lintThemeSelectors, type SourceFile } from '../lib/themes/hooks/lint'
+import { webSourceFiles } from '../web/scripts/lib/files'
+import { lintAngularMarkup } from '../web/scripts/lib/theme-hooks'
 
 const root = process.cwd()
 const verbose = process.argv.includes('--verbose')
 
-function markupFiles(): SourceFile[] {
-  const listed = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'app', 'components'], {
+/** The class helpers under `lib/ui/` that the templates take their classes from. */
+function sharedFiles(): SourceFile[] {
+  const listed = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'lib/ui'], {
     cwd: root,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   })
   return listed
     .split('\n')
-    .filter((file) => /\.(ts|tsx)$/.test(file))
-    .filter((file) => !/(^|\/)__tests__\//.test(file) && !/\.(test|spec|stories)\.tsx?$/.test(file))
+    .filter((file) => file.endsWith('.ts'))
+    .filter((file) => !/(^|\/)__tests__\//.test(file) && !/\.(test|spec)\.ts$/.test(file))
     .filter((file) => existsSync(path.join(root, file)))
     .map((file) => ({ path: file, content: readFileSync(path.join(root, file), 'utf8') }))
 }
 
-const failures = [...lintCatalogue(HOOK_CATALOGUE), ...lintMarkup(HOOK_CATALOGUE, markupFiles())]
+const webFiles = webSourceFiles(root)
+const failures = [
+  ...lintCatalogue(HOOK_CATALOGUE),
+  ...lintMarkup(HOOK_CATALOGUE, [...webFiles, ...sharedFiles()]),
+]
+// The template reader sees bindings the text rule cannot; a plain attribute is seen by both, and said once.
+const said = new Set(failures.map((issue) => `${issue.file}:${issue.line} ${issue.message}`))
+failures.push(...lintAngularMarkup(HOOK_CATALOGUE, webFiles).filter((issue) => !said.has(`${issue.file}:${issue.line} ${issue.message}`)))
 
 const docPath = path.join(root, THEME_HOOKS_DOC_PATH)
 const expectedDoc = renderThemeHooksDoc(HOOK_CATALOGUE)
@@ -95,4 +109,4 @@ if (failures.length > 0) {
   }
   process.exit(1)
 }
-console.log(`Theme hook catalogue: ${HOOK_CATALOGUE.hooks.length} hooks, version ${HOOK_CATALOGUE.version}, markup in step.`)
+console.log(`Theme hook catalogue: ${HOOK_CATALOGUE.hooks.length} hooks, version ${HOOK_CATALOGUE.version}, markup (${webFiles.length} files) in step.`)

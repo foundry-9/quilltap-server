@@ -10,8 +10,9 @@
  * caller). In order, it:
  *
  *   1. resolves the requested ids to rows and, under `keep: 'manual'`, spares
- *      what a policy path must never remove (MANUAL rows, cold rows, and a
- *      digest while any of its members survives — decision 4, bug 201);
+ *      what a policy path must never remove (MANUAL rows, cold rows, a scene
+ *      close's memories, and a digest while any of its members survives —
+ *      decision 4, bug 201);
  *   2. retires, with its last member, any digest whose `consolidatedFrom` the
  *      retirement would empty (invariant 8) — except under `reason:
  *      'retention'`, whose purpose is to let a digest outlive the cold members
@@ -84,7 +85,9 @@ export interface RetireOptions {
   reason: RetireReason
   /**
    * `'manual'`: spare what a policy path must never remove — MANUAL rows,
-   * cold rows, and a digest while any of its members survives. Omitted, every
+   * cold rows, a scene close's memories (the operator confirmed them, and
+   * extraction never writes them back), and a digest while any of its members
+   * survives. Omitted, every
    * requested row is retired (the per-row purge, cascades of a whole owner).
    */
   keep?: 'manual'
@@ -97,7 +100,7 @@ export interface RetireReport {
   retiredIds: string[]
   /** Requested rows left in place under `keep: 'manual'`. */
   spared: number
-  sparedBy: Record<PolicyProtection, number>
+  sparedBy: Record<PolicyProtection | 'scene-close', number>
   /** Digests retired because the retirement emptied their `consolidatedFrom`. */
   digestsRetiredWithLastMember: number
   vectorsRemoved: number
@@ -119,6 +122,7 @@ interface RetireRow {
   supersededById: string | null
   /** 1 for a keystone (SQLite boolean). */
   keystone: number | null
+  sceneCloseId: string | null
 }
 
 /** Warn when one retirement rewrites more neighbours than a cascade normally would. */
@@ -133,7 +137,7 @@ function emptyReport(requested: number): RetireReport {
     retired: 0,
     retiredIds: [],
     spared: 0,
-    sparedBy: { keystone: 0, manual: 0, digest: 0, cold: 0 },
+    sparedBy: { keystone: 0, manual: 0, digest: 0, cold: 0, 'scene-close': 0 },
     digestsRetiredWithLastMember: 0,
     vectorsRemoved: 0,
     statusRowsRemoved: 0,
@@ -158,7 +162,7 @@ async function resolveRows(ids: readonly string[]): Promise<RetireRow[]> {
   for (const chunk of chunkArray([...ids], SQLITE_VARIABLE_CHUNK_SIZE)) {
     rows.push(
       ...(await rawQuery<RetireRow[]>(
-        `SELECT id, characterId, source, tier, aboutCharacterId, consolidatedFrom, supersededById, keystone
+        `SELECT id, characterId, source, tier, aboutCharacterId, consolidatedFrom, supersededById, keystone, sceneCloseId
            FROM memories WHERE id IN (${chunk.map(() => '?').join(',')})`,
         chunk,
       )),
@@ -213,7 +217,8 @@ async function applyKeepManual(
       keystone: !!row.keystone,
     })
     if (!protection) {
-      doomed.push(row)
+      if (row.sceneCloseId) report.sparedBy['scene-close']++
+      else doomed.push(row)
     } else if (protection === 'digest') {
       sparedDigests.push(row)
     } else {
@@ -587,24 +592,39 @@ export async function scrubDanglingMemoryLinks(links: DanglingMemoryLinks): Prom
   return report
 }
 
+/** The chat's memories a wipe asks for: all it sourced, less the ones the caller keeps. */
+async function chatWipeIds(chatId: string, keepIds: readonly string[]): Promise<string[]> {
+  const keep = new Set(keepIds)
+  const memories = await getRepositories().memories.findByChatId(chatId)
+  return [...new Set(memories.map((m) => m.id))].filter((id) => !keep.has(id))
+}
+
 /**
  * Wipe what extraction wrote for a chat (`DELETE /memories?chatId=`,
  * `MEMORY_REGENERATE_CHAT`): every memory the chat sourced, under `keep:
- * 'manual'` — a regenerate never destroys a hand-written row, a cold row, or a
- * digest that still has a member (bug 201, decision 4). The per-row delete
- * remains the way to purge any of them.
+ * 'manual'` — a regenerate never destroys a hand-written row, a cold row, a
+ * scene close's memory, or a digest that still has a member (bug 201,
+ * decision 4). The per-row delete remains the way to purge any of them.
+ *
+ * `keepIds`: rows the caller's rebuild would not write again
+ * (`planEpisodeRebuild`), left in place.
  */
-export async function retireChatMemories(chatId: string): Promise<RetireReport> {
-  const memories = await getRepositories().memories.findByChatId(chatId)
-  const report = await retireMemories(memories.map((m) => m.id), { reason: 'chat-wipe', keep: 'manual' })
+export async function retireChatMemories(chatId: string, options: { keepIds?: readonly string[] } = {}): Promise<RetireReport> {
+  const ids = await chatWipeIds(chatId, options.keepIds ?? [])
+  const report = await retireMemories(ids, { reason: 'chat-wipe', keep: 'manual' })
   if (report.spared > 0) {
-    log.info('Chat wipe spared manual, cold and digest rows', {
+    log.info('Chat wipe spared manual, cold, scene-close and digest rows', {
       chatId,
       spared: report.spared,
       sparedBy: report.sparedBy,
     })
   }
-  log.debug('Wiped a chat\'s extracted memories', { chatId, retired: report.retired, spared: report.spared })
+  log.debug('Wiped a chat\'s extracted memories', {
+    chatId,
+    retired: report.retired,
+    spared: report.spared,
+    kept: options.keepIds?.length ?? 0,
+  })
   return report
 }
 
@@ -613,9 +633,8 @@ export async function retireChatMemories(chatId: string): Promise<RetireReport> 
  * retiring anything: the extraction dry run searches past them, so it decides
  * as a regenerate would on a wiped book.
  */
-export async function previewChatWipe(chatId: string): Promise<Set<string>> {
-  const memories = await getRepositories().memories.findByChatId(chatId)
-  const ids = [...new Set(memories.map((m) => m.id))]
+export async function previewChatWipe(chatId: string, options: { keepIds?: readonly string[] } = {}): Promise<Set<string>> {
+  const ids = await chatWipeIds(chatId, options.keepIds ?? [])
   if (ids.length === 0) return new Set()
   const { doomed } = await planRetirement(ids, { reason: 'chat-wipe', keep: 'manual' }, emptyReport(ids.length))
   log.debug('Previewed a chat wipe', { chatId, rows: ids.length, wouldRetire: doomed.size })

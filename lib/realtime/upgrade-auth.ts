@@ -1,7 +1,7 @@
 /**
  * Shared WebSocket upgrade authentication
  *
- * A raw `upgrade` request never reaches Next's route pipeline, so none of the
+ * A raw `upgrade` request never reaches `handleRequest`, so none of the
  * usual middleware has looked at it by the time a handler gets a socket. Both
  * WebSocket handlers — the terminal PTY stream and the realtime invalidation
  * stream — gate on this one helper rather than each inventing its own check.
@@ -20,8 +20,8 @@
  *  - **Same origin, known host.** Browsers do not apply CORS to WebSocket
  *    upgrades, so a page on any other origin can open a socket against a
  *    localhost server and read whatever it streams. The request goes through
- *    `checkRequestOrigin` (`lib/api/request-origin.ts`), the gate `proxy.ts`
- *    applies to HTTP: an unknown `Host` (DNS rebinding) or a cross-site
+ *    `checkRequestOrigin` (`lib/api/request-origin.ts`), the gate `handleRequest`
+ *    (`server/app.ts`) applies to HTTP: an unknown `Host` (DNS rebinding) or a cross-site
  *    `Origin` is refused. A *missing* origin is allowed: that is a non-browser
  *    client (`wscat`, the integration tests, the Electron shell's own probes),
  *    which is not the threat this check exists for.
@@ -93,6 +93,11 @@ export async function authenticateUpgrade(req: IncomingMessage): Promise<Upgrade
     if (!session?.user?.id) {
       log.warn('Rejecting WebSocket upgrade — no session', { url: req.url });
       return { ok: false, reason: 'no session' };
+    }
+    // A lock can finish while the session is being looked up.
+    if (startupState.isLockedMode()) {
+      log.debug('Rejecting WebSocket upgrade — instance locked during the check', { url: req.url });
+      return { ok: false, reason: 'instance is locked' };
     }
     log.debug('WebSocket upgrade authenticated', { url: req.url, userId: session.user.id });
     return { ok: true, userId: session.user.id };

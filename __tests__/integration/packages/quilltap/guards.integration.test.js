@@ -31,10 +31,14 @@ let port;
 const requests = [];
 
 /** Run the binary without blocking this process (the stub server lives here). */
-function run(argv, { env = {}, input = '' } = {}) {
+function run(argv, { env = {} } = {}) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [BIN, ...argv], {
       env: { ...process.env, NO_COLOR: '1', HOME: fixture.root, USERPROFILE: fixture.root, APPDATA: fixture.root, ...env },
+      // Off a terminal, and with no pipe to close: the CLI asks nothing and
+      // never reads its stdin, so on a busy machine it had exited before the
+      // end of an empty input was written, which failed the test with EPIPE.
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';
     let stderr = '';
@@ -45,7 +49,6 @@ function run(argv, { env = {}, input = '' } = {}) {
       try { json = JSON.parse(stdout); } catch { json = null; }
       resolve({ status, stdout, stderr, json });
     });
-    child.stdin.end(input);
   });
 }
 

@@ -8,7 +8,6 @@
  * so the forwarded field set can't drift between them.
  */
 
-import { NextResponse } from 'next/server'
 import type { z } from 'zod'
 import type { SendMessageOptions } from './types'
 import { sendMessageSchema, continueMessageSchema } from './orchestrator.service'
@@ -65,6 +64,6 @@ export function buildContinueMessageOptions(
 }
 
 /** Wrap a chat-message stream in the standard SSE response. */
-export function sseStreamResponse(stream: ReadableStream<Uint8Array>): NextResponse {
-  return new NextResponse(stream, { headers: { ...SSE_HEADERS } })
+export function sseStreamResponse(stream: ReadableStream<Uint8Array>): Response {
+  return new Response(stream, { headers: { ...SSE_HEADERS } })
 }

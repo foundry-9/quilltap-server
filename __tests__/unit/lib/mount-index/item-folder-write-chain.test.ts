@@ -1,11 +1,11 @@
 /**
  * The item-folder write chain is process-wide.
  *
- * Next.js evaluates a module once per bundle, so a lock held in a
- * module-level `Map` is one lock per copy: a Wardrobe or Inventory write made
- * through one bundle's copy of `item-folder-ops` would not wait for a write to
- * the same folder made through another's. The chain must live in a process
- * singleton (`createKeyedLock`, bug 235), which every copy shares.
+ * Next.js evaluated a module once per bundle, so a lock held in a module-level
+ * `Map` was one lock per copy: a Wardrobe or Inventory write made through one
+ * bundle's copy of `item-folder-ops` would not wait for a write to the same
+ * folder made through another's. The chain must live in a process singleton
+ * (`createKeyedLock`, bug 235), which every copy shares.
  */
 
 type RunSerialized = <T>(key: string, fn: () => Promise<T>) => Promise<T>

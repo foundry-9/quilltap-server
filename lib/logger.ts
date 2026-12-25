@@ -3,7 +3,7 @@
  * Provides consistent logging format across the application
  */
 
-import { LogTransport, ConsoleTransport, getFileTransport } from '@/lib/logging/transports';
+import { LogTransport, ConsoleTransport, getFileTransport, ParentChannelTransport } from '@/lib/logging/transports';
 import { env } from '@/lib/env';
 import { getLogsDir, isDockerEnvironment } from '@/lib/paths';
 import { hasParentChannel, isJobChild } from '@/lib/process/runtime';
@@ -66,13 +66,10 @@ function initializeTransports(): LogTransport[] {
 }
 
 /**
- * The job child's transport. Lazily required, so the parent process never
- * loads child-only code.
+ * The job child's transport. Only the child makes one; the server loads the
+ * class with the other transports and never constructs it.
  */
 function createParentChannelTransport(): LogTransport {
-  const { ParentChannelTransport } = require('@/lib/logging/transports/parent-channel') as {
-    ParentChannelTransport: new () => LogTransport;
-  };
   return new ParentChannelTransport();
 }
 

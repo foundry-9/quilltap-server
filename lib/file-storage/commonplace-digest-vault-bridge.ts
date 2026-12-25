@@ -9,9 +9,9 @@
  * files back as canon (`cheap-llm-tasks/canon.ts`).
  *
  * Parent-only. The mirror describes committed digests, so it is written after
- * the batch that created them commits — by `lib/memory/commonplace-mirror.ts`,
- * from the job dispatcher's commit hook or an in-process run — never from the
- * forked job child, whose writes are still only buffered (bug 208). Called in
+ * they are committed — by `lib/memory/commonplace-mirror.ts`, from the parent's
+ * side of a consolidation job or an in-process run — never from the forked job
+ * child (bug 208). Called in
  * the child, it writes nothing and reports `skippedReason: 'job-child'`.
  *
  * Archived characters are tombstones: their vault stays live and writable, so
@@ -63,6 +63,8 @@ export interface WriteCommonplaceDigestsResult {
   /** Files removed because their bucket no longer holds a hot digest. */
   removed?: number;
   skipped: number;
+  /** Of the skipped, files a write or a removal failed on. */
+  failed?: number;
   /** Why the whole mirror was skipped, when it was. */
   skippedReason?: 'archived' | 'missing-character' | 'no-vault' | 'job-child';
 }
@@ -139,6 +141,7 @@ export async function writeCommonplaceDigestsToVault(
         }
       } catch (error) {
         result.skipped++;
+        result.failed = (result.failed ?? 0) + 1;
         logger.warn('Failed to remove an emptied Commonplace mirror', {
           context,
           characterId: input.holderCharacterId,
@@ -179,6 +182,7 @@ export async function writeCommonplaceDigestsToVault(
         });
       } catch (error) {
         result.skipped++;
+        result.failed = (result.failed ?? 0) + 1;
         logger.warn('Failed to write a Commonplace digest mirror', {
           context,
           characterId: input.holderCharacterId,
@@ -188,6 +192,7 @@ export async function writeCommonplaceDigestsToVault(
       }
     }
   } catch (error) {
+    result.failed = (result.failed ?? 0) + 1;
     logger.warn('Commonplace mirror failed', {
       context,
       characterId: input.holderCharacterId,

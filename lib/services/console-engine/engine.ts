@@ -20,6 +20,10 @@
  * chat with the new engine. The stream is stream frames
  * (`lib/chat/stream-frames.ts`), written through the Salon's encoders.
  *
+ * A turn runs under a turn-control handle (`lib/chat/turn-control.ts`), so the
+ * operator's Stop and the lock reach it in the same way. It does not depend on
+ * its client: when that goes away, the turn still runs to its end.
+ *
  * @module lib/services/console-engine/engine
  */
 
@@ -45,9 +49,13 @@ import {
   resolveLoopUsesTextBlockTools,
   runToolLoopCore,
 } from '@/lib/services/agent-loop/tool-loop-core'
+import { stripTextBlockMarkersFromResponse } from '@/lib/services/chat-message/pseudo-tool.service'
 import { triggerContextSummaryCheck } from '@/lib/services/chat-message/memory-trigger.service'
 import { resolveToolResultVerbatimTurns } from '@/lib/llm/connection-profile-utils'
 import { applyImageTransportBudget } from '@/lib/chat/image-transport-budget'
+import { fitHistoryToWindow } from '@/lib/services/chat-message/turn-fit'
+import { learnContextWindow } from '@/lib/llm/model-context-data'
+import { countToolSchemaTokens } from '@/lib/tokens/token-counter'
 import type { FallbackResult, ImageDescriptionOptions } from '@/lib/chat/file-attachment-fallback'
 import { loadConsoleTurnAttachments, composeAttachmentContent } from './turn-attachments'
 import { researchGuardFor } from './loop-guard'
@@ -55,6 +63,8 @@ import type { ConsolePersona, ConsoleRepos, ConsoleTurnPlanBase } from './person
 import { profileAllowsTools } from './tool-profile'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
+import { currentTurnStopSignal, isCurrentTurnStopped, runWithTurnControl } from '@/lib/chat/turn-control'
+import { isCurrentRunStopped, runDetached, RunStoppedError } from '@/lib/process/stoppable-runs'
 
 const logger = createServiceLogger('ConsoleEngine')
 
@@ -165,7 +175,7 @@ export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
 
   return new ReadableStream({
     async start(controller) {
-      try {
+      const turn = async (): Promise<void> => {
         const chat = await repos.chats.findById(chatId)
         if (!chat) throw new Error('Chat not found')
         if (chat.chatType !== persona.chatType) throw new Error(`Not a ${persona.label} chat`)
@@ -205,9 +215,20 @@ export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
         // Fire async background tasks — context-summary check (for auto-titling
         // of the past-chats list) and cost tracking. NEVER memory extraction:
         // a console forms no persistent memories.
-        triggerAsyncTasks(repos, chatId, userId, connectionProfile)
+        // A stopped turn asks no further model.
+        if (!isCurrentTurnStopped()) {
+          runDetached('console-after-turn', () => triggerAsyncTasks(repos, chatId, userId, connectionProfile))
+        }
 
         safeClose(controller)
+      }
+
+      try {
+        // A run the operator or the lock can stop: what streamed is kept as the reply.
+        await runWithTurnControl(chatId, turn, {
+          label: `console:${persona.surface}`,
+          close: () => safeClose(controller),
+        })
       } catch (error) {
         logger.error('Console message error', {
           persona: persona.label,
@@ -224,6 +245,9 @@ export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
         } catch { /* stream may already be closed */ }
         safeClose(controller)
       }
+    },
+    cancel() {
+      logger.debug('Console client went away; the turn goes on without it', { persona: persona.label, chatId })
     },
   })
 }
@@ -372,6 +396,37 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
     })).messages
   }
 
+  // The console sends its whole transcript, uncompressed. When that has
+  // outgrown the model's window the oldest turns are left out of the request
+  // (#771); the stored conversation is untouched.
+  await learnContextWindow(connectionProfile.provider, connectionProfile.modelName, connectionProfile, currentTurnStopSignal())
+  const fittedHistory = fitHistoryToWindow({
+    messages: conversationMessages,
+    toolSchemaTokens: !useTextBlockTools && modelSupportsNativeTools && tools.length > 0
+      ? countToolSchemaTokens(tools, connectionProfile.provider)
+      : 0,
+    profile: connectionProfile,
+  })
+  if (fittedHistory.droppedMessages > 0) {
+    logger.info('Console turn left its oldest messages out to fit the model context window', {
+      persona: persona.label,
+      chatId,
+      model: connectionProfile.modelName,
+      droppedMessages: fittedHistory.droppedMessages,
+      sentMessages: fittedHistory.messages.length,
+      estimatedInputTokens: fittedHistory.fit.estimatedInputTokens,
+      safeInputLimit: fittedHistory.fit.safeInputLimit,
+    })
+    conversationMessages = fittedHistory.messages
+  } else {
+    logger.debug('Console transcript fits the model context window whole', {
+      persona: persona.label,
+      chatId,
+      estimatedInputTokens: fittedHistory.fit.estimatedInputTokens,
+      safeInputLimit: fittedHistory.fit.safeInputLimit,
+    })
+  }
+
   // Reasoning ("thinking") accumulators — DISPLAY ONLY. Each agent turn is its
   // own streamMessage call, so the provider's cumulative `reasoningContent`
   // resets per turn; we fold completed turns into `priorReasoning` and emit the
@@ -383,6 +438,9 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
   let priorReasoning = ''
   let runReasoning = ''
   let unsavedReasoning = ''
+  // The prose of the model call in progress: all there is of a reply that is
+  // stopped. Earlier calls' prose is on their own saved messages.
+  let streamedText = ''
 
   // The research kit's soft guards (checkpoint, declared sufficiency, repeated
   // miss, repeated error) — only for the research kinds. Each adds one message
@@ -424,6 +482,7 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
     controller,
     encoder,
     statusContext: { characterName: persona.label, characterId: '' },
+    signal: currentTurnStopSignal(),
     logLabel: persona.surface,
     hooks: {
       // Live-forward reasoning: the run-level cumulative chain, which the
@@ -433,6 +492,7 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
         safeEnqueue(controller, encodeReasoningChunk(encoder, runReasoning))
       },
       onContent: (text) => {
+        streamedText += text
         safeEnqueue(controller, encodeContentChunk(encoder, text))
       },
       // Fold this turn's reasoning into the run-level chain so the next turn's
@@ -484,6 +544,7 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
           toolCount: toolCalls.length,
         })
         unsavedReasoning = ''
+        streamedText = ''
       },
       afterToolResults: async (toolResult) => {
         await saveToolMessages(
@@ -494,9 +555,48 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
         )
       },
     },
+  }).catch((error: unknown) => {
+    if (error instanceof RunStoppedError) return { kind: 'aborted' as const }
+    throw error
   })
-  // The console takes no abort signal, so the loop always runs to an answer.
-  if (loop.kind !== 'done') throw new Error('Console tool loop ended without an answer')
+  // Stopped, by the operator or by the lock. As with a stopped Salon turn, what
+  // reached the screen is the reply, and the thinking goes.
+  if (loop.kind !== 'done') {
+    const kept = (useTextBlockTools ? stripTextBlockMarkersFromResponse(streamedText) : streamedText).trim()
+    const byLock = isCurrentRunStopped()
+    logger.info('Console turn stopped; keeping what streamed', {
+      persona: persona.label,
+      chatId,
+      by: byLock ? 'lock' : 'operator',
+      chars: kept.length,
+    })
+    if (!kept) {
+      // The operator knows why the reply ended; a lock has to say so.
+      if (byLock) throw new RunStoppedError()
+      return
+    }
+    const stoppedMessage: MessageEvent = {
+      type: 'message',
+      id: crypto.randomUUID(),
+      role: 'ASSISTANT',
+      content: kept,
+      provider: connectionProfile.provider,
+      modelName: connectionProfile.modelName,
+      attachments: [],
+      createdAt: new Date().toISOString(),
+    }
+    await repos.chats.addMessage(chatId, stoppedMessage)
+    safeEnqueue(controller, encodeDoneEvent(encoder, {
+      messageId: stoppedMessage.id,
+      usage: null,
+      cacheUsage: null,
+      attachmentResults: null,
+      toolsExecuted: false,
+      provider: connectionProfile.provider,
+      modelName: connectionProfile.modelName,
+    }))
+    return
+  }
 
   const agentTurnCount = loop.turns
   const lastToolResultText = loop.lastToolResultText

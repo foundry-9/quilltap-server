@@ -30,12 +30,14 @@ import path from 'path';
 import { promises as fs } from 'fs';
 import { createHash } from 'crypto';
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import type { DocMountFile, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { FileOpError } from './file-op-error';
-import { normaliseRelativePath, detectNativeText, mimeForExtension, detectBlobFileType, isExtractableBlobPath, isValidUtf8 } from './path-utils';
+import { normaliseRelativePath, detectNativeText, mimeForExtension, detectBlobFileType, isExtractableBlobPath, textDocumentTypeOf } from './path-utils';
 import { destExists, writeFsFileBytes, resolveFsAbsolute } from './file-ops';
+import { isSvgFilePath } from './text-file-types';
 import { normaliseBlobRelativePath } from './blob-transcode';
 import { transcodeBlobForStore } from './normalize-blob-image';
 import { convertBufferToPlainText } from './converters';
@@ -49,6 +51,7 @@ import { guardStoreWrite } from './store-write-guard';
 import { isJobChild } from '@/lib/process/runtime';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { getErrorMessage } from '@/lib/error-utils';
+import { runDetached } from '@/lib/process/stoppable-runs';
 
 const logger = createServiceLogger('MountIndex:StoreFile');
 
@@ -236,11 +239,11 @@ export async function extractBlobText(args: {
         extractedText: null,
         extractedTextSha256: null,
         extractionStatus: 'failed',
-        extractionError: msg,
+        extractionError: publicErrorMessage(err),
       }, linkId);
       await repos.docMountFileLinks.update(linkId, {
         conversionStatus: 'skipped',
-        conversionError: msg,
+        conversionError: publicErrorMessage(err),
         plainTextLength: null,
         chunkCount: 0,
       });
@@ -347,18 +350,18 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   // ---------------------------------------------------------------------------
   // A text file that is not valid UTF-8 (Latin-1, a stray byte) cannot be a
   // document: decoding it replaces what it cannot read, and the store would
-  // hold different bytes from the ones it was given. It is kept whole as a
-  // blob below.
-  const nativeText = detectNativeText(rel);
-  const decodesCleanly = nativeText ? isValidUtf8(input.data) : false;
-  if (nativeText && !decodesCleanly) {
-    logger.debug('storeMountFile: text file is not valid UTF-8; storing its bytes as a blob', {
+  // hold different bytes from the ones it was given. Nor can a standalone SVG
+  // over the size cap (#768). Either is kept whole as a blob below.
+  const namedText = detectNativeText(rel);
+  const nativeText = textDocumentTypeOf(rel, input.data);
+  if (namedText && !nativeText) {
+    logger.debug('storeMountFile: text-named file cannot be a document (not UTF-8, or an SVG over the cap); storing its bytes as a blob', {
       mountPointId: mp.id,
       relativePath: rel,
       bytes: input.data.length,
     });
   }
-  if (treatNativeTextAsDocument && nativeText && decodesCleanly && mp.mountType === 'database') {
+  if (treatNativeTextAsDocument && nativeText && mp.mountType === 'database') {
     if (strategy === 'error-if-exists' && (await databaseDocumentExists(mp.id, rel)) && !input.force) {
       throw new FileOpError(`Destination already exists: ${rel}. Use force to overwrite.`, 'DEST_EXISTS');
     }
@@ -366,7 +369,26 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     // writeDatabaseDocument upserts + enforces the expectedMtime check (throws
     // DatabaseStoreError 'CONFLICT' → 409 via fileOpStatus), chunks what it
     // wrote and emits the event.
-    const { mtime } = await writeDatabaseDocument(mp.id, rel, text, input.expectedMtime);
+    // An SVG is a picture as well as text: it keeps the caption, name and type
+    // it came with, as it would as a blob. As there, an omitted one is "no
+    // opinion", and an overwrite keeps what the link has.
+    const linkFacts = isSvgFilePath(rel)
+      ? {
+          ...(input.description !== undefined ? { description: input.description } : {}),
+          ...(input.originalFileName ? { originalFileName: input.originalFileName } : {}),
+          originalMimeType: input.originalMimeType || mimeForExtension(rel),
+        }
+      : null;
+    if (linkFacts) {
+      logger.debug('storeMountFile: storing an SVG as a document, with its caption and origin', {
+        mountPointId: mp.id,
+        relativePath: rel,
+        captionGiven: input.description !== undefined,
+      });
+    }
+    const { mtime } = linkFacts
+      ? await writeDatabaseDocument(mp.id, rel, text, input.expectedMtime, { linkFacts })
+      : await writeDatabaseDocument(mp.id, rel, text, input.expectedMtime);
 
     // The document is already chunked (`writeDatabaseDocument` does it inline
     // in this process); a second pass here deleted and rebuilt the same
@@ -473,7 +495,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   emitDocumentWritten({ mountPointId: mp.id, relativePath: finalPath });
 
   if (enqueueEmbedding && hasExtractedText) {
-    reindexSingleFile(mp.id, finalPath, '')
+    runDetached('document-reindex', () => reindexSingleFile(mp.id, finalPath, '')
       .then(() => Promise.all([
         enqueueEmbeddingJobsForMountPoint(mp.id),
         repos.docMountPoints.refreshStats(mp.id),
@@ -484,7 +506,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
           relativePath: finalPath,
           error: getErrorMessage(err),
         });
-      });
+      }));
   } else {
     repos.docMountPoints.refreshStats(mp.id).catch(() => { /* best-effort */ });
   }

@@ -11,6 +11,7 @@
  * @module backup/restore/delete-service
  */
 
+import type { DeleteSummary } from '@/lib/backup/delete-summary';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { retireMemories } from '@/lib/memory/retire';
@@ -304,37 +305,7 @@ export async function deleteUserData(
   });
 }
 
-/**
- * Summary of deleted data counts
- */
-export interface DeleteSummary {
-  characters: number;
-  chats: number;
-  tags: number;
-  /** Stored files (document-store links with meta) the deletion removes. */
-  files: number;
-  memories: number;
-  apiKeys: number;
-  /**
-   * Archived-character bundles (`files/<id>/` with a `bundle.json` sidecar)
-   * present at the time of the operation. In a preview this is the count on hand; after a
-   * deletion it is the count kept (when `keepArchivedCharacterBundles`) or
-   * wiped (when not) — read alongside `archiveBundlesKept`.
-   */
-  archiveBundles: number;
-  /** True when the operation spared the archive bundles. */
-  archiveBundlesKept: boolean;
-  projects: number;
-  profiles: {
-    connection: number;
-    image: number;
-    embedding: number;
-  };
-  templates: {
-    prompt: number;
-    roleplay: number;
-  };
-}
+export type { DeleteSummary };
 
 /**
  * Deletes all user data including API keys.

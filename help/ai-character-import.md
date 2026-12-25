@@ -125,7 +125,7 @@ A summoned character is created as a roleplay character. If you want an assistan
 
 **The profile list is empty.** You have no connection profiles. Create one in Settings first.
 
-**An uploaded file is rejected.** Only `.txt`, `.md` and `.pdf` files are accepted. For anything else, copy the text and paste it into the **Freeform Text** box.
+**An uploaded file is rejected.** Only `.txt`, `.md` and `.pdf` files are accepted. For anything else, copy the text and paste it into the **Freeform Text** box. When you add several files and one fails, the others are still added, and a message names the one that failed.
 
 **A part shows a warning.** That part failed or was cut off. The rest of the character is usable. Open the character after import and fill in the missing field by hand, or use **Add More & Regenerate** to run the failed part again before importing.
 
