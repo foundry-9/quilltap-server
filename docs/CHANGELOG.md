@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Following a link to the same theme draft a second time opens the draft again instead of leaving the Theme Editor on its list of drafts or on another draft
 - Editing, deleting, regenerating or re-attributing a message that a chat's summary covers now also removes the old summary from the participants' vaults, so the changed text is no longer searchable or readable there.
 ### 5.0.1
 

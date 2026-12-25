@@ -20,6 +20,7 @@ import {
   type ProsperoTabPayload,
   type ScriptoriumTabPayload,
   type TabKind,
+  type ThemeEditorTabPayload,
   type WorkspaceState,
   type WorkspaceTab,
 } from './types'
@@ -290,9 +291,10 @@ function payloadEqual(a: unknown, b: unknown): boolean {
  * Whether the payload is a request rather than only the name of what the tab
  * shows. Asked twice, it is two requests: the open tab is given the second
  * payload too, though it reads the same, and its view answers it. The Workbench
- * is asked for a fresh draft; the list surfaces are asked to drill into an
- * entry, which the person may since have stepped back from (or swapped for
- * another) without the payload changing (#891).
+ * is asked for a fresh draft; the list surfaces, and the Atelier with its list
+ * of theme drafts, are asked to drill into an entry, which the person may since
+ * have stepped back from (or swapped for another) without the payload changing
+ * (#891, #1039).
  */
 function isRepeatableRequest(kind: TabKind, payload: unknown): boolean {
   switch (kind) {
@@ -304,6 +306,8 @@ function isRepeatableRequest(kind: TabKind, payload: unknown): boolean {
       return Boolean((payload as ScriptoriumTabPayload | undefined)?.storeId)
     case 'aurora':
       return Boolean((payload as AuroraTabPayload | undefined)?.groupId)
+    case 'theme-editor':
+      return Boolean((payload as ThemeEditorTabPayload | undefined)?.draftId)
     default:
       return false
   }

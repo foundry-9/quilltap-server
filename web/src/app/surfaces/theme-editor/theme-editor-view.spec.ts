@@ -325,6 +325,36 @@ describe('editing a draft', () => {
     expect(named<HTMLInputElement>('input', 'Name').value).toBe('Other');
   });
 
+  it('opens the same draft again when asked twice, from the list or from another draft (#1039)', async () => {
+    const other = draftDetail({ id: 'other', manifest: { name: 'Other' } });
+    drafts = [...drafts, { ...drafts[0], id: 'other', name: 'Other' }];
+    first = ({ method, url }) => (method === 'GET' && url === `${BASE}/other` ? { json: { draft: other } } : undefined);
+    const name = () => named<HTMLInputElement>('input', 'Name').value;
+    const view = await atelier('my-theme');
+
+    view.button('All drafts').click();
+    await view.settled();
+    expect(hasNamed('ul', 'Theme drafts')).toBe(true);
+    view.payload.set({ draftId: 'my-theme' });
+    await view.settled();
+    expect(name()).toBe('My Theme');
+
+    view.button('All drafts').click();
+    await view.settled();
+    view.button('Open Other').click();
+    await view.settled();
+    expect(name()).toBe('Other');
+    view.payload.set({ draftId: 'my-theme' });
+    await view.settled();
+    expect(name()).toBe('My Theme');
+
+    // Asked for while it is already open, its editor is left as it stands.
+    const field = named<HTMLInputElement>('input', 'Name');
+    view.payload.set({ draftId: 'my-theme' });
+    await view.settled();
+    expect(named<HTMLInputElement>('input', 'Name')).toBe(field);
+  });
+
   it('keeps an open draft when it cannot be refreshed', async () => {
     const view = await atelier('my-theme');
     const name = named<HTMLInputElement>('input', 'Name');

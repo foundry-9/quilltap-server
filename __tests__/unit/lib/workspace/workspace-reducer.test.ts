@@ -143,7 +143,8 @@ describe('OPEN_TAB', () => {
     ['prospero', { projectId: 'p-1' }],
     ['scriptorium', { storeId: 's-1' }],
     ['aurora', { groupId: 'g-1' }],
-  ] as const)('gives an open %s tab a second request for the same entry (#891)', (kind, payload) => {
+    ['theme-editor', { draftId: 'd-1' }],
+  ] as const)('gives an open %s tab a second request for the same entry (#891, #1039)', (kind, payload) => {
     const first = reduce(createInitialState('home'), open('a', kind, { payload }))
     const second = reduce(first, open('ignored', kind, { payload: { ...payload } }))
     // A new tab object, so the view answers the link again; the same tab otherwise.
