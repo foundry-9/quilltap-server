@@ -53,8 +53,19 @@ export const CONSOLIDATION_MIN_MAX_TOKENS = 4000
 export const CONSOLIDATION_EMPTY_ANSWER_REASON =
   'empty answer: the model returned no text (a reasoning model may have spent the whole output budget thinking)'
 
-/** Longest member text shown to the model, in characters. */
+/**
+ * Longest member text shown to the model, in characters. A member's own row
+ * keeps its full text, so a cut here loses nothing stored.
+ */
 const MEMBER_CONTENT_CHAR_CAP = 1200
+
+/**
+ * Longest existing digest a revision may be asked for, in characters. The
+ * answer replaces the stored text, so the digest is always shown whole
+ * (#904); one longer than this is not sent at all (`lib/memory/consolidation.ts`
+ * skips its cluster), because the rewrite might not fit the output budget.
+ */
+export const CONSOLIDATION_MAX_DIGEST_CHARS = 12_000
 
 // ============================================================================
 // Schema — single source of truth for the model's answer
@@ -83,6 +94,12 @@ export const ConsolidationContradictionSchema = z.object({
 })
 
 export const ConsolidationOutputSchema = z.object({
+  /**
+   * Whether the FIRST digest is the revision of the EXISTING DIGEST. False
+   * leaves the stored digest untouched and makes every digest a new one
+   * (#905). Omitted counts as true; meaningless without an existing digest.
+   */
+  revisesExisting: z.boolean().nullish(),
   digests: z.array(ConsolidationDigestSchema),
   keepStandalone: z.array(z.string().trim().min(1)).default([]),
   contradictions: z.array(ConsolidationContradictionSchema).default([]),
@@ -100,6 +117,8 @@ export type ConsolidationOutput = z.infer<typeof ConsolidationOutputSchema>
 
 /** A validated answer, still in handle space. */
 export interface ValidatedConsolidation {
+  /** False only when the model said its first digest does not revise the existing one. */
+  revisesExisting: boolean
   digests: ConsolidationDigestOutput[]
   /** Explicit `keepStandalone` plus every input listed nowhere. */
   keepStandalone: string[]
@@ -177,6 +196,7 @@ export function validateConsolidationOutput(
   return {
     ok: true,
     value: {
+      revisesExisting: output.revisesExisting !== false,
       digests: output.digests,
       keepStandalone: [...standalone, ...unlisted],
       contradictions,
@@ -222,18 +242,23 @@ THE RULES OF THE BINDERY
 - A note too distinct to fold with any other goes in "keepStandalone"; it
   stays in the book untouched. Do not make a one-note digest merely to
   rephrase a note.
-- If an EXISTING DIGEST is given, your FIRST digest is its revision: keep
+- If an EXISTING DIGEST is given and any note belongs with it, set
+  "revisesExisting" to true and make your FIRST digest its revision: keep
   everything it says that no newer note overturns, and fold in the notes
-  that belong with it. If no note belongs with it, return no digests that
-  claim to revise it — put those notes in "keepStandalone" or in digests of
-  their own after the first.
+  that belong with it. Notes that do not belong with it go in
+  "keepStandalone" or in digests of their own after the first.
+- If NO note belongs with the EXISTING DIGEST, set "revisesExisting" to
+  false. The old entry then stays in the book exactly as it stands, and
+  every digest you return is a new one; do not repeat the old entry in them.
 - EPISODE clusters (the CONTEXT says so) record things that happened. Their
   digests are "episodic", past tense, and the prose itself names the place
   and the date. Never turn an episode into a standing fact.
 - Voice follows the VOICE line in the CONTEXT: first person ("I …") when
   the subject is the holder; otherwise third person, past or present tense
   as fits, using names, never bare pronouns.
-- Keep each digest to one tight paragraph — two to five sentences.
+- Keep each digest to one tight paragraph — two to five sentences. The
+  revision of a longer EXISTING DIGEST may run as long as it must: never
+  drop what it says merely to be brief.
 - An offense and its later repair are one thread. When the notes hold a
   hurt and a later apology, forgiveness, or amends for it, bind them into
   one entry that leads with the resolution and keeps the history in a
@@ -250,8 +275,10 @@ EVERY HANDLE APPEARS EXACTLY ONCE: in one digest's "memberIds", or in
 "keepStandalone". Never in two places. Use only the handles given.
 ("resolvedIds" is a separate list and may repeat handles from either.)
 
-OUTPUT — a single JSON object, no prose, no code fences:
+OUTPUT — a single JSON object, no prose, no code fences. "revisesExisting"
+comes first; it is false when no EXISTING DIGEST was given:
 {
+  "revisesExisting": true | false,
   "digests": [
     {
       "content":    "the bound entry, in the VOICE given",
@@ -325,9 +352,14 @@ function voiceLine(input: ConsolidationCallInput): string {
   }
 }
 
-function oneLine(text: string): string {
-  const flat = text.replace(/\s*\n\s*/g, ' ').trim()
-  return truncateText(flat, MEMBER_CONTENT_CHAR_CAP)
+/** Text on one line, whole. */
+function flatten(text: string): string {
+  return text.replace(/\s*\n\s*/g, ' ').trim()
+}
+
+/** A member note on one line, held to {@link MEMBER_CONTENT_CHAR_CAP}. */
+function memberLine(text: string): string {
+  return truncateText(flatten(text), MEMBER_CONTENT_CHAR_CAP)
 }
 
 /** Build the user message for one cluster. Exported for tests and the dry-run report. */
@@ -352,13 +384,14 @@ export function buildConsolidationUserMessage(input: ConsolidationCallInput): st
     lines.push(input.canonBlock.trim(), '')
   }
   if (input.existingDigest?.trim()) {
-    lines.push('EXISTING DIGEST', oneLine(input.existingDigest), '')
+    // Never cut: the answer replaces the stored text (#904).
+    lines.push('EXISTING DIGEST', flatten(input.existingDigest), '')
   }
   lines.push('NOTES (oldest first)')
   for (const m of input.members) {
     const when = memoryDateStamp(m.when, input.timeZone ? { timeZone: input.timeZone } : undefined) ?? 'undated'
     lines.push(
-      `${m.handle} | ${when} | ${m.importance.toFixed(2)} | ${m.reinforcementCount} | ${oneLine(m.content)}`,
+      `${m.handle} | ${when} | ${m.importance.toFixed(2)} | ${m.reinforcementCount} | ${memberLine(m.content)}`,
     )
   }
   return lines.join('\n')
@@ -416,6 +449,8 @@ export async function consolidateMemoryCluster(
     clusterKind: input.clusterKind,
     members: handles.length,
     hasExistingDigest: !!input.existingDigest,
+    existingDigestChars: input.existingDigest?.length ?? 0,
+    membersCut: input.members.filter((m) => flatten(m.content).length > MEMBER_CONTENT_CHAR_CAP).length,
     provider: selection.provider,
     model: selection.modelName,
     maxTokens,

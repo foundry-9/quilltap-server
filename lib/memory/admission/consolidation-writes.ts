@@ -26,6 +26,10 @@
  *    `removeRelatedMemoryIds`, and `lastReinforcedAt` only moves forward. A
  *    new digest is the sanctioned direct insert
  *    (docs/developer/rules/memory.md), built from the re-read rows.
+ *  - **A superseder must be hot.** A contradicted row goes cold only under one of
+ *    this batch's digests or a row that is hot when re-read; otherwise it
+ *    stays as it is (or goes under the digest that folded it), so a fact
+ *    always keeps a hot row (#906).
  *  - **Gone ids are dropped.** A link target, a tier-move row or a re-aim
  *    target that no longer exists is left out, so no retired id is written
  *    back into `relatedMemoryIds` or `consolidatedFrom`.
@@ -47,6 +51,7 @@ import { calculateReinforcedImportance } from '../scoring'
 import { RESOLVED_KEYWORD } from '../recall/tags'
 import {
   DIGEST_REINFORCEMENT_CAP,
+  supersessionResolver,
   type ConsolidationWritePlan,
   type PlannedDigestCreate,
   type PlannedDigestUpdate,
@@ -82,19 +87,6 @@ function uniq(ids: Iterable<string>): string[] {
   return Array.from(new Set(ids))
 }
 
-/** Follow the run's supersession map to the row that finally stands. */
-function remapper(supersededBy: ReadonlyMap<string, string>): (id: string) => string {
-  return (id) => {
-    let current = id
-    for (let hop = 0; hop < 5; hop++) {
-      const next = supersededBy.get(current)
-      if (!next || next === current) break
-      current = next
-    }
-    return current
-  }
-}
-
 function referenceTimeIso(row: Memory): string {
   const created = row.createdAt
   return row.lastReinforcedAt && row.lastReinforcedAt > created ? row.lastReinforcedAt : created
@@ -128,24 +120,41 @@ function staleReason(
   return null
 }
 
-/** One cluster's writes, under the lock. Returns the ids it touched, or null when stale. */
+/** Why rows may not go cold under `target`, which is not one of the batch's digests; null when they may. */
+function supersederRefusal(
+  characterId: string,
+  target: Memory | undefined,
+  moving: ReadonlySet<string>,
+): 'superseder-missing' | 'superseder-cold' | null {
+  if (!target || target.characterId !== characterId) return 'superseder-missing'
+  if ((target.tier ?? 'hot') !== 'hot' || moving.has(target.id)) return 'superseder-cold'
+  return null
+}
+
+/**
+ * One cluster's writes, under the lock. Returns the ids it touched, or null
+ * when stale. `supersededBy` is the run's working copy of the plan's map: a
+ * row this batch does not send cold is taken out of it, so no link is re-aimed
+ * away from that row.
+ */
 async function applyBatch(
   request: ApplyConsolidationRequest,
   clusterIndex: number,
-  remap: (id: string) => string,
+  supersededBy: Map<string, string>,
 ): Promise<{ touched: string[]; rewired: number } | null> {
   const { characterId, plan, nowIso } = request
+  const remap = supersessionResolver(supersededBy)
   const repos = getRepositories()
   const creates = plan.creates.filter((d) => d.clusterIndex === clusterIndex)
   const updates = plan.updates.filter((d) => d.clusterIndex === clusterIndex)
-  const moves = plan.tierMoves.filter((m) => m.clusterIndex === clusterIndex)
+  const plannedMoves = plan.tierMoves.filter((m) => m.clusterIndex === clusterIndex)
   const marks = plan.resolvedMarks.filter((m) => m.clusterIndex === clusterIndex)
   const batchDigestIds = new Set([...creates, ...updates].map((d) => d.id))
 
   const readIds = uniq([
     ...creates.flatMap((d) => d.memberIds),
     ...updates.flatMap((d) => [d.id, ...d.memberIds]),
-    ...moves.flatMap((m) => [m.supersededById, ...m.ids]),
+    ...plannedMoves.flatMap((m) => [m.supersededById, ...m.ids]),
     ...marks.map((m) => m.id),
   ])
   const fresh = new Map((await repos.memories.findByIds(readIds)).map((m) => [m.id, m]))
@@ -158,6 +167,38 @@ async function applyBatch(
       reason: stale,
     })
     return null
+  }
+
+  // A superseder may have gone cold, or gone, since the read. Rows that would
+  // go under it fall back to the digest that folded them, or stay as they are.
+  const digestOfMember = new Map([...creates, ...updates].flatMap((d) => d.memberIds.map((id) => [id, d.id] as const)))
+  const moving = new Set(plannedMoves.flatMap((m) => m.ids))
+  const moves: Array<{ supersededById: string; ids: string[] }> = []
+  for (const { supersededById, ids } of plannedMoves) {
+    const refusal = batchDigestIds.has(supersededById)
+      ? null
+      : supersederRefusal(characterId, fresh.get(supersededById), moving)
+    if (!refusal) {
+      moves.push({ supersededById, ids })
+      continue
+    }
+    for (const id of ids) {
+      const digestId = digestOfMember.get(id)
+      if (digestId) {
+        supersededBy.set(id, digestId)
+        moves.push({ supersededById: digestId, ids: [id] })
+      } else {
+        supersededBy.delete(id)
+      }
+      log.debug('Contradiction move skipped: its superseder is not a hot row', {
+        characterId,
+        clusterIndex,
+        memoryId: id,
+        supersededById,
+        reason: refusal,
+        digestId: digestId ?? null,
+      })
+    }
   }
 
   const touched = new Set<string>()
@@ -268,14 +309,8 @@ async function applyBatch(
   // ── Members and contradicted rows go cold under what stands.
   for (const move of moves) {
     const ids = move.ids.filter((id) => goingCold.has(id))
-    const target = remap(move.supersededById)
     if (ids.length === 0) continue
-    if (!(await exists([target])).has(target)) {
-      log.debug('Tier move skipped: its superseder is gone', { characterId, supersededById: target, rows: ids.length })
-      for (const id of ids) goingCold.delete(id)
-      continue
-    }
-    await memoryIndex.setTier(characterId, ids, 'cold', { supersededById: target, consolidatedAt: nowIso })
+    await memoryIndex.setTier(characterId, ids, 'cold', { supersededById: move.supersededById, consolidatedAt: nowIso })
     for (const id of ids) touched.add(id)
   }
 
@@ -322,13 +357,13 @@ export async function applyConsolidationPlan(request: ApplyConsolidationRequest)
     throw new Error('applyConsolidationPlan runs in the parent; the job child writes through host-RPC (applyConsolidation)')
   }
   const { characterId, plan, nowIso } = request
-  const remap = remapper(plan.supersededBy)
+  const supersededBy = new Map(plan.supersededBy)
   const clusterCount = plan.digestsByCluster.length
   const result: AppliedConsolidation = { landedClusters: [], staleClusters: [], rows: [], linksRewired: 0 }
   const touched = new Set<string>()
 
   for (let c = 0; c < clusterCount; c++) {
-    const applied = await withAdmissionLock(characterId, () => applyBatch(request, c, remap))
+    const applied = await withAdmissionLock(characterId, () => applyBatch(request, c, supersededBy))
     if (!applied) {
       result.staleClusters.push(c)
       continue

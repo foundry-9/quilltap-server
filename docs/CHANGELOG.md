@@ -6,6 +6,9 @@
 
 #### Fixes
 
+- Memory consolidation no longer loses the end of a long digest. When it revised a digest longer than 1,200 characters, the model saw only the first 1,200 and its answer replaced the whole text. The model now sees the whole digest, and a digest longer than 12,000 characters is left unchanged.
+- Memory consolidation no longer overwrites an existing digest with a summary of unrelated new notes. When the model finds that none of the new notes belong with the digest, the digest is left as it was and the new notes are handled separately.
+- Memory consolidation can no longer archive every memory of a fact when it handles contradictions. If the model says two notes each replace the other, or names an already archived note as the newer one, the active note now stays active.
 - Asking for a character's portrait again with a different outfit or image model, while the first request was still waiting in the queue, was reported as queued but ignored, so the portrait showed the first outfit. The waiting request now takes the newer outfit and model.
 - With summary classification turned on, a long chat with only a few user messages was never classified, and every ten-minute scan queued another summary task for it, sometimes with a paid model call. Such a chat is now classified from its messages, and only one summary task per chat waits at a time.
 - A character's line added to a turn while that turn's memories were already being made could be left out of the memories. It now gets a follow-up task that reads only the new lines.

@@ -90,7 +90,7 @@ import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service'
 import { memoryIndex } from '../index-store'
 import { mirrorCommonplaceForSubjects } from '../commonplace-mirror'
 import { selectCheapLLMFromProfiles } from '@/lib/llm/cheap-llm-user-selection'
-import { consolidateMemoryCluster, validateConsolidationOutput } from '../cheap-llm-tasks/consolidation-tasks'
+import { consolidateMemoryCluster, validateConsolidationOutput, CONSOLIDATION_MAX_DIGEST_CHARS } from '../cheap-llm-tasks/consolidation-tasks'
 import type { Memory } from '@/lib/schemas/types'
 
 const HOLDER = 'holder-1'
@@ -388,6 +388,73 @@ describe('the consolidate phase', () => {
     expect(memoryIndex.setTier).not.toHaveBeenCalled()
     // The lone self row is still stamped; the failed cluster's rows are not.
     expect(repos.memories.markConsidered.mock.calls[0][1]).toEqual(['self-1'])
+  })
+
+  describe('a cluster around an existing digest', () => {
+    function withDigest(content: string): Memory {
+      const digest = mem('digest-1', { source: 'CONSOLIDATED', content, embedding: at(2), consolidatedFrom: ['cold'] })
+      repos.memories.findByCharacterIdInBatches.mockImplementation(async function* () {
+        yield [...corpus, digest]
+      })
+      liveRows = () => [...corpus, digest]
+      return digest
+    }
+
+    it('#904: a digest too long to revise is not sent, and nothing is written for its cluster', async () => {
+      withDigest('x'.repeat(CONSOLIDATION_MAX_DIGEST_CHARS + 1))
+      const report = await runConsolidation(HOLDER, { now: NOW })
+      expect(consolidateMemoryCluster).not.toHaveBeenCalled()
+      expect(report.clusters[0]).toMatchObject({ existingDigestId: 'digest-1', status: 'failed', error: expect.stringContaining('too long to revise') })
+      expect(report.stats.clustersFailed).toBe(1)
+      expect(repos.memories.create).not.toHaveBeenCalled()
+      expect(repos.memories.updateForCharacter).not.toHaveBeenCalled()
+      expect(memoryIndex.setTier).not.toHaveBeenCalled()
+      expect(repos.memories.markConsidered.mock.calls[0][1]).toEqual(['self-1'])
+    })
+
+    const answer = (revisesExisting: boolean, contradictions: unknown[] = []) =>
+      (consolidateMemoryCluster as jest.Mock).mockImplementation(async (input: any) => {
+        const handles = input.members.map((m: any) => m.handle)
+        return {
+          success: true,
+          result: validateConsolidationOutput(
+            {
+              revisesExisting,
+              digests: [{ content: 'Laura sails on Sundays.', summary: 'laura sails', importance: 0.6, memberIds: handles.slice(0, 1) }],
+              contradictions,
+            },
+            handles,
+          ),
+        }
+      })
+
+    it('#905: an answer about new notes only leaves the digest text alone', async () => {
+      withDigest('Laura keeps the charts.')
+      answer(false)
+      const report = await runConsolidation(HOLDER, { now: NOW })
+      expect((consolidateMemoryCluster as jest.Mock).mock.calls[0][0].existingDigest).toBe('Laura keeps the charts.')
+      expect(repos.memories.create).toHaveBeenCalledTimes(1)
+      expect(repos.memories.updateForCharacter).not.toHaveBeenCalled()
+      expect(memoryIndex.upsert).not.toHaveBeenCalled()
+      expect(report.stats).toMatchObject({ digestsCreated: 1, digestsUpdated: 0 })
+    })
+
+    it('an answer that revises the digest still lands on its row', async () => {
+      withDigest('Laura keeps the charts.')
+      answer(true)
+      await runConsolidation(HOLDER, { now: NOW })
+      expect(repos.memories.create).not.toHaveBeenCalled()
+      expect((memoryIndex.upsert as jest.Mock).mock.calls[0][1][0].id).toBe('digest-1')
+    })
+
+    it('#906: contradictions left alone are neither counted nor reported as applied', async () => {
+      withDigest('Laura keeps the charts.')
+      answer(true, [{ olderId: 'm2', newerId: 'm3' }, { olderId: 'm3', newerId: 'm2' }])
+      const report = await runConsolidation(HOLDER, { now: NOW })
+      expect(report.stats.contradictionsApplied).toBe(0)
+      expect(report.clusters[0].contradictions).toEqual([])
+      expect(report.stats.membersSuperseded).toBe(1)
+    })
   })
 
   it('drops a cluster whose digest cannot be embedded', async () => {
