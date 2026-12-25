@@ -450,15 +450,24 @@ async function runToolCall(
       // Every plugin's saved settings, keyed by registry key and found through
       // the plugin that owns each (#578). The registry hands each plugin it
       // consults only its own settings, or its own defaults.
-      let savedConfigs = new Map<string, Record<string, unknown>>();
+      let savedConfigs: Map<string, Record<string, unknown>>;
       try {
         savedConfigs = await loadSavedToolConfigs();
       } catch (configError) {
-        logger.warn('Failed to load tool config, using defaults', {
+        // No plugin is consulted, not even to find the tool's owner: it would
+        // be handed its defaults as if nothing had been saved (#1080).
+        logger.warn('Failed to load plugin tool configs; plugin tool call not run', {
           context: 'tool-executor',
           toolName: toolCall.name,
+          chatId,
           error: getErrorMessage(configError),
         });
+        return {
+          toolName: toolCall.name,
+          success: false,
+          result: null,
+          error: `The saved settings for plugin tools could not be read, so '${toolCall.name}' was not run. Try again.`,
+        };
       }
       logger.debug('Plugin tool call: saved tool settings read', {
         context: 'tool-executor',

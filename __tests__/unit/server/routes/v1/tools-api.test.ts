@@ -17,6 +17,7 @@ jest.mock('../../../../../lib/plugins/tool-registry', () => ({
     getConfiguredToolDefinitions: mockGetConfiguredToolDefinitions,
     getAllPluginMetadata: mockGetAllPluginMetadata,
     getAllPlugins: mockGetAllPlugins,
+    getPluginNames: jest.fn(() => []),
   },
 }))
 
@@ -42,7 +43,8 @@ beforeEach(() => {
 
   setupAuthMocks(mockGetServerSession as jest.Mock, mockRepos)
 
-  mockRepos.pluginConfigs.findByUserId.mockResolvedValue([] as any)
+  // The strict read behind `loadSavedToolConfigs`; without it the route takes its failed-read branch
+  Object.assign(mockRepos.pluginConfigs, { findAllOrThrow: jest.fn(async () => []) })
 
   mockGetConfiguredToolDefinitions.mockResolvedValue([])
   mockGetAllPluginMetadata.mockReturnValue([])

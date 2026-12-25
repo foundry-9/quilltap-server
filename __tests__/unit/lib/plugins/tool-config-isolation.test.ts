@@ -63,12 +63,12 @@ function recordingPlugin(
 
 /** The `plugin_configs` rows, for the tool-config reader and the route's repositories. */
 function savedRows(rows: Array<{ pluginName: string; config: Record<string, unknown> }>) {
-  const findAll = jest.fn(async () => rows.map((row) => ({ ...row, enabled: true })));
+  const findAllOrThrow = jest.fn(async () => rows.map((row) => ({ ...row, enabled: true })));
   const findByPlugin = jest.fn(async (name: string) => {
     const row = rows.find((r) => r.pluginName === name);
     return row ? { ...row, enabled: true } : null;
   });
-  return { findAll, findByPlugin };
+  return { findAllOrThrow, findByPlugin };
 }
 
 /** Each distinct configuration a plugin was handed. */

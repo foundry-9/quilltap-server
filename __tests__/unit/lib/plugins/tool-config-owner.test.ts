@@ -42,12 +42,12 @@ function echoPlugin(toolName: string, tools: string[]): { plugin: ToolPlugin; ex
 
 /** The plugin configuration rows, as `plugin_configs` holds them. */
 function savedRows(rows: Array<{ pluginName: string; config: Record<string, unknown> }>) {
-  const findAll = jest.fn(async () => rows.map((row) => ({ ...row, enabled: true })));
+  const findAllOrThrow = jest.fn(async () => rows.map((row) => ({ ...row, enabled: true })));
   const findByPlugin = jest.fn(async (name: string) => {
     const row = rows.find((r) => r.pluginName === name);
     return row ? { ...row, enabled: true } : null;
   });
-  jest.mocked(getRepositories).mockReturnValue({ pluginConfigs: { findAll, findByPlugin } } as never);
+  jest.mocked(getRepositories).mockReturnValue({ pluginConfigs: { findAllOrThrow, findByPlugin } } as never);
 }
 
 const context = { chatId: 'chat-1', userId: 'user-1', toolOffer: OPERATOR_TOOL_OFFER };
@@ -162,7 +162,7 @@ describe('one door for saved tool configuration', () => {
 
   it('only tool-configs.ts reads every saved plugin configuration for the tool registry', () => {
     expect(
-      offenders(/pluginConfigs\.findAll\(/, [
+      offenders(/pluginConfigs\.findAll(OrThrow)?\(/, [
         'lib/plugins/tool-configs.ts',
         // Not tool lookups: the on/off switches, and whole-instance export and backup.
         'lib/plugins/enablement.ts',

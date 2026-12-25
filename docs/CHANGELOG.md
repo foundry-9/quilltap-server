@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- A failed read of the saved plugin settings is no longer treated as "nothing saved": plugin tools are left out of that turn, MCP connections stay open, and a plugin tool call says the settings could not be read
 - In an autonomous room, `keep_image` no longer reports an error for a picture it saved. The picture's text is searchable, and a second try in the same turn answers that the picture is already kept instead of filing it again
 - The setup wizard's last step no longer says a provider's address is not kept when a saved embedding or image profile still holds it
 - The embedding profile editor no longer lists the same Ollama model twice (`name` and `name:latest`) after Fetch Installed Models, and a saved profile keeps the model name it was saved under, so saving it does not start a needless re-embedding.

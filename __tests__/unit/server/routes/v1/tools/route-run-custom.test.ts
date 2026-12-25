@@ -30,6 +30,10 @@ jest.mock('@/lib/plugins/tool-registry', () => ({
   toolRegistry: { getAllPlugins: jest.fn(() => []) },
 }))
 
+jest.mock('@/lib/plugins/tool-configs', () => ({
+  loadSavedToolConfigs: jest.fn(async () => new Map()),
+}))
+
 jest.mock('@/lib/tools/handlers/web-search-handler', () => ({
   isWebSearchConfigured: jest.fn(async () => false),
 }))
@@ -44,9 +48,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockCtx = {
     user: { id: 'user-1' },
-    repos: {
-      pluginConfigs: { findByUserId: jest.fn().mockResolvedValue([]) },
-    },
+    repos: {},
   }
 })
 

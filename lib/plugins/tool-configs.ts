@@ -27,11 +27,17 @@ const logger = createServiceLogger('ToolConfigs');
  * key (`metadata.toolName`). A plugin with nothing saved (no row, or only its
  * on/off switch's empty row), or whose owner the registry does not know, is
  * absent. Hand the map to the registry, which gives each plugin only its own
- * entry over its defaults (`toolRegistry.configFor`). Throws when the configurations cannot be
- * read; each caller decides what a failed read means.
+ * entry over its defaults (`toolRegistry.configFor`).
+ *
+ * Throws when the configurations cannot be read. A caller that catches this
+ * must then call no plugin at all: an empty map would hand every plugin its
+ * defaults, as if nothing had been saved, and the MCP connector closes its
+ * connections when it is handed an empty server list (#1080).
+ *
+ * @throws whatever the read threw
  */
 export async function loadSavedToolConfigs(): Promise<Map<string, Record<string, unknown>>> {
-  const rows = await getRepositories().pluginConfigs.findAll();
+  const rows = await getRepositories().pluginConfigs.findAllOrThrow();
   const byPlugin = new Map(rows.map((row) => [row.pluginName, row.config as Record<string, unknown>]));
 
   const configs = new Map<string, Record<string, unknown>>();
