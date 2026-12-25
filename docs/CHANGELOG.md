@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- A tab left open while the instance was locked tried to reconnect about once a second and reloaded its data each time, only to be refused. It now waits longer between attempts, up to 30 seconds, and reloads its data only after the server accepts the connection.
 - With several tabs open after an auto-lock, unlocking in one tab made the others refuse the correct passphrase and count it as a wrong attempt until they were reloaded. Entering a passphrase in another tab now takes that tab back into the app. The unlock page also no longer counts server errors or "try again later" answers as wrong passphrases.
 - `GET /api/health` no longer answers `200` "healthy" when the database cannot be read, when start-up has failed, or just after an unlock while start-up is still running. It answers `503` in each case, and after a failed start-up the body gives the reason.
 - Saving a default aesthetic, a project aesthetic or a character's depiction guidelines through the API with a truncated or invalid request body no longer deletes the saved file and reports success. The request is now refused with a 400 and the file is left alone; sending `content` as an empty string still clears it.

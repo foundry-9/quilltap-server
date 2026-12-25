@@ -11,9 +11,14 @@
  *
  * Behaviour worth knowing:
  *   - **Reconnect is expected, not exceptional.** Backoff runs 1 s → 30 s with
- *     jitter, and every successful open fires the `onOpen` callbacks so the
- *     provider can sweep-invalidate. A dropped connection therefore costs
+ *     jitter, and every accepted connection fires the `onOpen` callbacks so
+ *     the provider can sweep-invalidate. A dropped connection therefore costs
  *     latency, never correctness.
+ *   - **An open socket is not yet an accepted one.** The server can only refuse
+ *     (a locked instance, no session) after the handshake, so the browser's
+ *     `open` event fires for refused sockets too. The connection counts once
+ *     the server sends its ready frame, or a hint; until then the status stays
+ *     `connecting` and the backoff keeps growing.
  *   - **Hidden tabs don't thrash.** While `document.hidden`, a failed connect
  *     stops retrying; becoming visible reconnects immediately rather than
  *     waiting out the backoff.
@@ -27,6 +32,7 @@
 import {
   REALTIME_STREAM_PATH,
   RealtimeEventSchema,
+  RealtimeReadySchema,
   type RealtimeEvent,
 } from '@/lib/schemas/realtime.types'
 
@@ -35,7 +41,7 @@ export type RealtimeStatus = 'idle' | 'connecting' | 'connected'
 export interface RealtimeSubscriber {
   /** A hint arrived. */
   onEvent: (event: RealtimeEvent) => void
-  /** The socket (re)opened — the caller should catch up on anything it missed. */
+  /** The server accepted the (re)opened socket — the caller should catch up on anything it missed. */
   onOpen?: () => void
 }
 
@@ -127,8 +133,11 @@ function connect(): void {
   }
   socket = ws
 
-  ws.onopen = () => {
-    if (socket !== ws) return
+  // Whether the server has accepted this socket (see the module comment).
+  let accepted = false
+  const markAccepted = (): void => {
+    if (accepted) return
+    accepted = true
     attempt = 0
     setStatus('connected')
     pingTimer = setInterval(() => {
@@ -147,8 +156,14 @@ function connect(): void {
   ws.onmessage = (message) => {
     if (socket !== ws) return
     try {
-      const parsed = RealtimeEventSchema.safeParse(JSON.parse(String(message.data)))
+      const frame: unknown = JSON.parse(String(message.data))
+      if (RealtimeReadySchema.safeParse(frame).success) {
+        markAccepted()
+        return
+      }
+      const parsed = RealtimeEventSchema.safeParse(frame)
       if (!parsed.success) return
+      markAccepted()
       for (const subscriber of [...subscribers]) subscriber.onEvent(parsed.data)
     } catch {
       // Malformed frame — ignore rather than tear down a healthy socket.

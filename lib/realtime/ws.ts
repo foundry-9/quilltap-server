@@ -3,8 +3,12 @@
  *
  * Serves the multiplexed invalidation stream at
  * `/api/v1/system/realtime/stream`. Structurally a twin of the terminal
- * handler minus the PTY: authenticate, attach to the bus, answer pings,
- * detach on the way out.
+ * handler minus the PTY: authenticate, attach to the bus, say so, answer
+ * pings, detach on the way out.
+ *
+ * The handshake is already complete when this runs, so a refused client has
+ * seen its socket open. The ready frame is what tells it the socket was
+ * accepted; it goes to accepted sockets only.
  *
  * There is no subscription protocol. A single-user instance has a handful of
  * tabs and every event is a few dozen bytes, so the bus broadcasts to all of
@@ -18,7 +22,7 @@ import type { IncomingMessage } from 'http';
 import type { WebSocket } from 'ws';
 
 import { logger } from '@/lib/logger';
-import { RealtimeClientMessageSchema } from '@/lib/schemas/realtime.types';
+import { REALTIME_READY_FRAME, RealtimeClientMessageSchema } from '@/lib/schemas/realtime.types';
 import { attachRealtimeSocket, realtimeListenerCount } from './bus';
 import { authenticateUpgrade, WS_CLOSE_POLICY_VIOLATION } from './upgrade-auth';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -69,4 +73,14 @@ export async function handleRealtimeUpgrade(
     wsLogger.warn('[Realtime WS] Socket error', { error: err.message });
     detach();
   });
+
+  try {
+    ws.send(JSON.stringify(REALTIME_READY_FRAME));
+    wsLogger.debug('[Realtime WS] Ready frame sent');
+  } catch (err) {
+    // The close handler will clean up.
+    wsLogger.debug('[Realtime WS] Failed to send the ready frame', {
+      error: getErrorMessage(err),
+    });
+  }
 }
