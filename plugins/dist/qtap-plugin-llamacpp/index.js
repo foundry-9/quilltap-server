@@ -291,6 +291,10 @@ function toResponseFormat(params) {
   }
   return { type: "json_object" };
 }
+function resolveFinishReason(reported, hasToolCalls) {
+  if (reported === "length") return "length";
+  return hasToolCalls ? "tool_calls" : reported ?? "stop";
+}
 var LlamaCppProvider = class {
   constructor(baseUrl) {
     this.supportsFileAttachments = true;
@@ -420,7 +424,7 @@ var LlamaCppProvider = class {
       this.logTimings(context, params.model, data.timings);
       return {
         content,
-        finishReason: toolCalls ? "tool_calls" : choice?.finish_reason ?? "stop",
+        finishReason: resolveFinishReason(choice?.finish_reason, !!toolCalls),
         usage: normalized.usage,
         raw: data,
         attachmentResults,
@@ -545,7 +549,7 @@ var LlamaCppProvider = class {
         reader.releaseLock();
       }
       const finalToolCalls = toolCalls.filter(Boolean);
-      const finalFinishReason = finalToolCalls.length > 0 ? "tool_calls" : finishReason ?? "stop";
+      const finalFinishReason = resolveFinishReason(finishReason, finalToolCalls.length > 0);
       const normalized = normalizeLlamaCppUsage(wireUsage, timings);
       this.logTimings(context, lastModel, timings);
       logger2.debug("llama.cpp stream finished", {

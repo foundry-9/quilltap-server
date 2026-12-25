@@ -452,6 +452,25 @@ describe('llama.cpp provider', () => {
       ])
     })
 
+    it('reports length, not tool_calls, when the reply was cut off in its second call (#949)', async () => {
+      const calls = [
+        { index: 0, id: 'a1', type: 'function', function: { name: 'roll_dice', arguments: '{"sides":20}' } },
+        { index: 1, id: 'a2', type: 'function', function: { name: 'roll_dice', arguments: '{"si' } },
+      ]
+      fetchMock.mockResolvedValue(sseResponse([delta({ tool_calls: calls }), delta({}, 'length'), '[DONE]']))
+      const chunks = await collect()
+      const raw = chunks[chunks.length - 1].rawResponse as any
+      expect(raw.choices[0].finish_reason).toBe('length')
+      expect(raw.choices[0].message.tool_calls).toHaveLength(2)
+
+      const reply = (finish: string) =>
+        jsonResponse({ choices: [{ finish_reason: finish, message: { role: 'assistant', content: null, tool_calls: calls } }] })
+      fetchMock.mockResolvedValue(reply('length'))
+      expect((await provider.sendMessage(baseParams, '')).finishReason).toBe('length')
+      fetchMock.mockResolvedValue(reply('stop'))
+      expect((await provider.sendMessage(baseParams, '')).finishReason).toBe('tool_calls')
+    })
+
     it('ignores keep-alive comments and unparseable lines', async () => {
       const text = ': ping\n\ndata: {not json\n\ndata: ' + JSON.stringify(delta({ content: 'ok' }, 'stop')) + '\n\ndata: [DONE]\n\n'
       const bytes = new TextEncoder().encode(text)

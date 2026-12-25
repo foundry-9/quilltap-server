@@ -36,7 +36,7 @@ In a chat with several characters, each character gets the behavior that suits i
 
 ## The step limit
 
-Each round of tool use counts toward a limit, set by **Maximum Agent Turns** (see below). A round can contain several tool calls. The counter starts at zero with each message you send. When the limit is reached, Quilltap makes one more call that tells the character to finish now: an assistant is told to call `submit_final_response` with its best answer, and a roleplay character is told to write its turn. This prevents runaway loops and guarantees you get a reply. (With Agent Mode off, the 5-round limit just ends the tool use, with no extra call.)
+Each round of tool use counts toward a limit, set by **Maximum Agent Turns** (see below). A round can contain several tool calls. The counter starts at zero with each message you send. If the character has written its reply by the time it reaches the limit, that reply is the end of the turn. If it is still asking for tools, or has written nothing, Quilltap makes one more call that tells it to finish now: an assistant is told to call `submit_final_response` with its best answer, and a roleplay character is told to write its turn. This prevents runaway loops and guarantees you get a reply. (With Agent Mode off, the 5-round limit just ends the tool use, with no extra call.)
 
 ## Turn Agent Mode on or off
 

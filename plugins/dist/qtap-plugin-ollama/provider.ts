@@ -36,6 +36,21 @@ function isThinkRejection(errorText: string): boolean {
 }
 
 /**
+ * The finish reason of a reply, in the OpenAI words the host reads. Ollama
+ * says why it stopped in `done_reason`; `length` means the reply reached its
+ * output limit, and it wins over a tool call because the host must not run
+ * calls from a reply that was cut off.
+ */
+export function ollamaFinishReason(
+  data: { done?: unknown; done_reason?: unknown },
+  hasToolCalls: boolean
+): 'length' | 'tool_calls' | 'stop' {
+  if (data.done_reason === 'length') return 'length';
+  if (hasToolCalls) return 'tool_calls';
+  return data.done ? 'stop' : 'length';
+}
+
+/**
  * A tool call's arguments in the shape Ollama's `/api/chat` accepts: an
  * object. Quilltap carries tool calls in the OpenAI shape, where `arguments`
  * is a JSON string, and Ollama refuses a string there with a 400 ("Value
@@ -267,9 +282,18 @@ export class OllamaProvider implements TextProvider {
           inlineChars: inlineReasoning.length,
         });
       }
+      const hasToolCalls = Array.isArray(data.message?.tool_calls) && data.message.tool_calls.length > 0;
+      const finishReason = ollamaFinishReason(data, hasToolCalls);
+      logger.debug('Ollama response finished', {
+        context: 'OllamaProvider.sendMessage',
+        model: params.model,
+        finishReason,
+        doneReason: data.done_reason,
+        hasToolCalls,
+      });
       return {
         content,
-        finishReason: data.done ? 'stop' : 'length',
+        finishReason,
         usage: {
           promptTokens: data.prompt_eval_count ?? 0,
           completionTokens: data.eval_count ?? 0,
@@ -464,8 +488,18 @@ export class OllamaProvider implements TextProvider {
 
                 // Build rawResponse object in OpenAI format for tool detection
                 // This allows the tool-executor to parse tool calls
+                const finishReason = ollamaFinishReason(data, toolCalls.length > 0);
+                logger.debug('Ollama stream finished', {
+                  context: 'OllamaProvider.streamMessage',
+                  model: lastModel,
+                  finishReason,
+                  doneReason: data.done_reason,
+                  toolCallCount: toolCalls.length,
+                });
                 const rawResponse: any = {
                   model: lastModel,
+                  // Where the host's finish-reason reader looks.
+                  choices: [{ finish_reason: finishReason }],
                   message: {
                     role: 'assistant',
                     content: totalContent,

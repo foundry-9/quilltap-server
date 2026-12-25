@@ -210,6 +210,11 @@ var logger = (0, import_runtime2.createPluginLogger)("qtap-plugin-ollama");
 function isThinkRejection(errorText) {
   return /think/i.test(errorText);
 }
+function ollamaFinishReason(data, hasToolCalls) {
+  if (data.done_reason === "length") return "length";
+  if (hasToolCalls) return "tool_calls";
+  return data.done ? "stop" : "length";
+}
 function toOllamaToolArguments(args, toolName) {
   if (args && typeof args === "object" && !Array.isArray(args)) {
     return args;
@@ -375,9 +380,18 @@ var OllamaProvider = class {
           inlineChars: inlineReasoning.length
         });
       }
+      const hasToolCalls = Array.isArray(data.message?.tool_calls) && data.message.tool_calls.length > 0;
+      const finishReason = ollamaFinishReason(data, hasToolCalls);
+      logger.debug("Ollama response finished", {
+        context: "OllamaProvider.sendMessage",
+        model: params.model,
+        finishReason,
+        doneReason: data.done_reason,
+        hasToolCalls
+      });
       return {
         content,
-        finishReason: data.done ? "stop" : "length",
+        finishReason,
         usage: {
           promptTokens: data.prompt_eval_count ?? 0,
           completionTokens: data.eval_count ?? 0,
@@ -520,8 +534,18 @@ var OllamaProvider = class {
                     inlineChars: inlineReasoningSeen
                   });
                 }
+                const finishReason = ollamaFinishReason(data, toolCalls.length > 0);
+                logger.debug("Ollama stream finished", {
+                  context: "OllamaProvider.streamMessage",
+                  model: lastModel,
+                  finishReason,
+                  doneReason: data.done_reason,
+                  toolCallCount: toolCalls.length
+                });
                 const rawResponse = {
                   model: lastModel,
+                  // Where the host's finish-reason reader looks.
+                  choices: [{ finish_reason: finishReason }],
                   message: {
                     role: "assistant",
                     content: totalContent

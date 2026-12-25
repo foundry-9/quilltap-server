@@ -517,6 +517,131 @@ describe('native-tool-loop.service', () => {
     expect(opts.streaming.fullResponse).toBe('let me try a smaller write')
   })
 
+  describe('the last allowed round (#928)', () => {
+    const call = (id: string) => [{ name: 'doc_open_file', arguments: {}, callId: id }]
+
+    /** Tools in two rounds; `lastReply` is what the model streams after the second. */
+    function scriptTwoRounds(lastReply: string, lastRaw: unknown = { id: 'raw-1' }) {
+      mockDetectToolCalls.mockReturnValue([]).mockReturnValueOnce(call('tc-0')).mockReturnValueOnce(call('tc-1'))
+      mockProcessToolCalls.mockResolvedValue({
+        toolMessages: [{ toolName: 'doc_open_file', content: 'ok', callId: 'cb', success: true }],
+        generatedImagePaths: [],
+      })
+      nextStreamMessageScripts = [
+        [{ done: true, usage: null, rawResponse: { id: 'raw-0' } }],
+        [...(lastReply ? [{ content: lastReply }] : []), { done: true, usage: null, rawResponse: lastRaw }],
+        [{ content: 'Ada closes the ledger.' }, { done: true, usage: null, rawResponse: { id: 'force-raw' } }],
+      ]
+    }
+
+    const run = async (flavor: string) => {
+      const opts = makeBaseOpts({ agentMode: { enabled: true, maxTurns: 2, enabledSource: 'chat', flavor } as any })
+      await runNativeToolLoop(opts as any)
+      return opts
+    }
+
+    it.each(['in-character', 'research'])('%s: a reply already given there ends the turn', async (flavor) => {
+      scriptTwoRounds('Ada shuts the ledger.')
+      const opts = await run(flavor)
+
+      expect(streamMessageCalls).toHaveLength(2)
+      expect(opts.streaming.fullResponse).toBe('Ada shuts the ledger.')
+      expect(opts.streaming.rawResponse).toEqual({ id: 'raw-1' })
+      expect(mockEncodeStatusEvent).not.toHaveBeenCalledWith(
+        expect.anything(), expect.objectContaining({ stage: 'agent_force_final' }))
+    })
+
+    it('prose that asks for one more tool still gets the final pass', async () => {
+      scriptTwoRounds('Ada reaches for the ledger. ')
+      mockDetectToolCalls.mockReturnValueOnce(call('tc-2'))
+      const opts = await run('in-character')
+
+      expect(streamMessageCalls).toHaveLength(3)
+      expect(mockProcessToolCalls).toHaveBeenCalledTimes(2)
+      expect(opts.streaming.fullResponse).toBe('Ada reaches for the ledger. Ada closes the ledger.')
+    })
+
+    it('prose with a half-written tool call still gets the final pass', async () => {
+      scriptTwoRounds('Ada reaches for the ledger. ', {
+        choices: [{
+          finish_reason: 'length',
+          message: { tool_calls: [{ id: 'tc-2', type: 'function', function: { name: 'doc_open_file', arguments: '{"pa' } }] },
+        }],
+      })
+      await run('in-character')
+      expect(streamMessageCalls).toHaveLength(3)
+    })
+
+    it('an empty reply still gets the final pass', async () => {
+      scriptTwoRounds('')
+      const opts = await run('in-character')
+      expect(streamMessageCalls).toHaveLength(3)
+      expect(opts.streaming.fullResponse).toBe('Ada closes the ledger.')
+    })
+  })
+
+  it('truncation guard: a sole half-written call, which the parser skips, is answered and retried (#949)', async () => {
+    mockDetectToolCalls.mockReturnValue([])
+    nextStreamMessageScripts = [[
+      { content: 'smaller this time' },
+      { done: true, usage: null, rawResponse: { choices: [{ finish_reason: 'stop' }] } },
+    ]]
+
+    const opts = makeBaseOpts({
+      streaming: makeStreaming({
+        rawResponse: {
+          choices: [{
+            finish_reason: 'length',
+            message: { tool_calls: [{ id: 'tc-1', type: 'function', function: { name: 'doc_write_file', arguments: '{"content":"Once' } }] },
+          }],
+        },
+      }),
+    })
+    await runNativeToolLoop(opts as any)
+
+    expect(mockProcessToolCalls).not.toHaveBeenCalled()
+    expect(opts.toolMessages).toHaveLength(1)
+    expect(opts.toolMessages[0]).toMatchObject({ toolName: 'doc_write_file', success: false, callId: 'tc-1' })
+    expect(opts.toolMessages[0]?.content).toContain('cut off')
+    expect(streamMessageCalls).toHaveLength(1)
+    const messages = streamMessageCalls[0]!.messages as Array<Record<string, any>>
+    expect(messages[1]!.toolCalls[0].function).toEqual({ name: 'doc_write_file', arguments: '{}' })
+    expect(messages[2]).toMatchObject({ role: 'tool', toolCallId: 'tc-1' })
+    expect(opts.streaming.fullResponse).toBe('smaller this time')
+  })
+
+  it('truncation guard: a whole call beside a half-written one is not run either (#949)', async () => {
+    const raw = {
+      choices: [{
+        finish_reason: 'length',
+        delta: {
+          toolCalls: [
+            { id: 'tc-1', type: 'function', function: { name: 'roll_dice', arguments: '{"sides":6}' } },
+            { id: 'tc-2', type: 'function', function: { name: 'doc_write_file', arguments: '{"content":"Once' } },
+          ],
+        },
+      }],
+    }
+    mockDetectToolCalls.mockReturnValue([]).mockReturnValueOnce([{ name: 'roll_dice', arguments: { sides: 6 }, callId: 'tc-1' }])
+    nextStreamMessageScripts = [[{ content: 'again' }, { done: true, usage: null, rawResponse: { id: 'r' } }]]
+
+    const opts = makeBaseOpts({ streaming: makeStreaming({ rawResponse: raw }) })
+    await runNativeToolLoop(opts as any)
+
+    expect(mockProcessToolCalls).not.toHaveBeenCalled()
+    expect(opts.toolMessages.map((tm) => [tm.callId, tm.success])).toEqual([['tc-1', false], ['tc-2', false]])
+  })
+
+  it('truncation guard: cut-off prose with no tool call ends the turn as it stands', async () => {
+    mockDetectToolCalls.mockReturnValue([])
+    const opts = makeBaseOpts({
+      streaming: makeStreaming({ fullResponse: 'Once upon', rawResponse: { choices: [{ finish_reason: 'length' }] } }),
+    })
+    await runNativeToolLoop(opts as any)
+    expect(streamMessageCalls).toHaveLength(0)
+    expect(opts.streaming.fullResponse).toBe('Once upon')
+  })
+
   it('truncation guard: a Responses-API cut-off (finish_reason max_output_tokens) is NOT executed (#228)', async () => {
     // The OpenAI and Grok plugins hand the host a chat-completion-shaped raw
     // response whose finish_reason is the Responses API's own
