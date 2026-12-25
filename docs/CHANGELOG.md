@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- The Almanack's Wire Records section now says "could not be read" for each LLM-log figure or table whose query failed, instead of showing zero tokens or "No logged requests", and keeps the figures that worked. A failed column check no longer claims that the database predates the per-row profile columns
 - Renaming a file or folder in the Library, or a folder in the Wardrobe, Inventory, Disguises or Atlas browsers, no longer silently drops a second name typed while the first rename is still being saved. The box is read-only, and Rename is not offered again, until the rename is answered.
 - A refused save in the Settings prompt dialog now shows its error beside the buttons, where a long prompt cannot scroll it out of sight, and screen readers announce it
 - Closing the "Close the scene" dialog while the amended standing facts are being drafted now cancels that request, so a late failure no longer shows an error message

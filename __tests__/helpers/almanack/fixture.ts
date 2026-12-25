@@ -780,6 +780,7 @@ export function makeAlmanackFixture(
           failures: 8,
         },
       ],
+      connectionMediansRead: true,
       imageProfileWindow: [
         {
           label: 'Lantern (OpenAI)',
@@ -795,6 +796,7 @@ export function makeAlmanackFixture(
           failures: 6,
         },
       ],
+      imageMediansRead: true,
       cacheByProvider: [
         {
           label: 'anthropic',

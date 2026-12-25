@@ -799,6 +799,11 @@ export interface CacheRow {
   tokenHitRatio: number;
 }
 
+/**
+ * The wire records. A figure or table that is `null` is one whose own query
+ * failed (a damaged page, a row with malformed JSON) in a database that could
+ * otherwise be read; `0` and `[]` mean there really is nothing.
+ */
 export interface WireRecordsInfo {
   /**
    * False when the LLM-logs database could not be read. Every figure here but
@@ -807,18 +812,26 @@ export interface WireRecordsInfo {
   available: boolean;
   totalEntries: number;
   /** Lines in The Log (`log_entries`), which shares this database and its retention. */
-  logEntries: number;
-  tokenUsage: { promptTokens: number; completionTokens: number; totalTokens: number };
+  logEntries: number | null;
+  tokenUsage: { promptTokens: number; completionTokens: number; totalTokens: number } | null;
   loggingEnabled: boolean;
   retentionDays: number;
-  /** False when the 4.9 attribution columns aren't present, so joins are approximate. */
-  exactProfileAttribution: boolean;
-  byType: WireTypeRow[];
+  /**
+   * False when the 4.9 attribution columns aren't present, null when the check
+   * for them failed. Joins are approximate either way.
+   */
+  exactProfileAttribution: boolean | null;
+  byType: WireTypeRow[] | null;
   connectionProfileLifetime: ProfileLifetimeRow[];
-  connectionProfileWindow: ProfileWindowRow[];
-  imageProfileWindow: ProfileWindowRow[];
-  cacheByProvider: CacheRow[];
-  cacheByProfile: CacheRow[];
+  connectionProfileWindow: ProfileWindowRow[] | null;
+  /** False when the medians' own query failed, so every median in the table above is missing. */
+  connectionMediansRead: boolean;
+  imageProfileWindow: ProfileWindowRow[] | null;
+  /** As `connectionMediansRead`, for the image profiles. */
+  imageMediansRead: boolean;
+  cacheByProvider: CacheRow[] | null;
+  /** Also null when `exactProfileAttribution` is: which profile a row belongs to is then unknown. */
+  cacheByProfile: CacheRow[] | null;
 }
 
 // ============================================================================
