@@ -14,6 +14,8 @@
  *   so two fields dirtied inside one window travel together.
  * - **One request in flight.** A flush asked for while one is out waits for
  *   it, then sends whatever is still pending — never two overlapping writes.
+ * - **Going back during a save is an edit.** While a field `isSending`, its old
+ *   value is drafted like any other, so it is sent after the request it undoes.
  * - **Failure keeps the text.** A failed save leaves its drafts in place,
  *   marks them failed, and reports the first one's label; `retry()` resends.
  *   Nothing is reverted.
@@ -60,7 +62,7 @@ export interface AutosaveEngineOptions {
 
 interface Draft {
   value: unknown
-  /** Bumped on every setDraft, so a save only clears the value it sent. */
+  /** Unique within the engine, so a save only clears the very draft it sent. */
   version: number
 }
 
@@ -69,7 +71,11 @@ export class AutosaveEngine {
   private readonly failed = new Set<string>()
   private readonly listeners = new Set<() => void>()
   private timer: unknown = null
+  /** The last version given out. Never restarts, not even when a draft is discarded. */
+  private lastVersion = 0
   private inFlight: Promise<void> | null = null
+  /** The fields the request in flight carries. */
+  private sending: ReadonlySet<string> = new Set()
   private again = false
   private immediates = 0
   private lastFailedKey: string | null = null
@@ -116,6 +122,11 @@ export class AutosaveEngine {
     return this.options.validate(key, draft.value)
   }
 
+  /** True while the request in flight carries a value for this field. */
+  isSending(key: string): boolean {
+    return this.sending.has(key)
+  }
+
   hasPending(): boolean {
     return this.drafts.size > 0
   }
@@ -124,14 +135,17 @@ export class AutosaveEngine {
 
   /** Record what the user has on screen. `idle` schedules a send after the idle delay. */
   setDraft(key: string, value: unknown, opts: { idle?: boolean } = {}): void {
-    const prev = this.drafts.get(key)
-    this.drafts.set(key, { value, version: (prev?.version ?? 0) + 1 })
+    this.drafts.set(key, { value, version: ++this.lastVersion })
     this.failed.delete(key)
     if (opts.idle) this.schedule(this.idleMs)
     this.emit()
   }
 
-  /** Forget a draft without sending it (the value went back to what is stored). */
+  /**
+   * Forget a draft without sending it (the value went back to what is stored).
+   * Not for a field that `isSending`: the request in flight is about to change
+   * what is stored, so the old value must be drafted and sent after it.
+   */
   discard(key: string): void {
     if (!this.drafts.delete(key)) return
     this.failed.delete(key)
@@ -162,6 +176,7 @@ export class AutosaveEngine {
     const sent = new Map(sendable.map(([key, draft]) => [key, draft.version]))
     const patch = Object.fromEntries(sendable.map(([key, draft]) => [key, draft.value]))
 
+    this.sending = new Set(sent.keys())
     this.inFlight = (async () => {
       try {
         await this.options.save(patch, opts)
@@ -178,6 +193,7 @@ export class AutosaveEngine {
         this.lastFailedKey = [...sent.keys()][0] ?? null
       } finally {
         this.inFlight = null
+        this.sending = new Set()
       }
       if (this.again) {
         this.again = false

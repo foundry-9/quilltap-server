@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Undoing an edit on a character page while that edit was still being saved no longer keeps the edit. Previously the page said everything was saved, but the edit had been stored and could reappear when you left the field. Now the original text is saved after the first save finishes, and anything typed after the undo is kept.
 - Saving or deleting one of a character's progressions no longer puts back old values of the others. If a custom tool had changed another progression after the page loaded, the save overwrote that change with no message. The page now reads the character again before it writes, and an open character page also updates when a custom tool changes the character's fact sheet or progressions.
 - Dealing a held custom tool roll no longer overwrites edits made to chat, project, group or general state, or to the character's fact sheet, while the roll was waiting. The same applies to edits made while a tool's oracle was answering. Only the keys the roll writes are changed.
 - In an autonomous room, a second custom tool or `state` call in the same turn no longer undoes the first one's change to chat, project or group state.

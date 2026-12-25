@@ -1,7 +1,11 @@
 import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 
-import type { AutosaveFieldState } from './character-autosave';
-import { heldValue } from './field-bindings';
+import { queryKeys } from '@/lib/query/keys';
+
+import { configureQueryTestBed, createTestQueryClient, inContext, jsonResponse, routedFetch } from '../../testing/query-harness';
+import { injectCharacterAutosave, type AutosaveFieldState } from './character-autosave';
+import { heldValue, markdownBinding, textBinding } from './field-bindings';
 
 const settled: AutosaveFieldState = { hasDraft: false, draft: undefined, failed: false, invalid: null };
 const drafted = (draft: unknown): AutosaveFieldState => ({ ...settled, hasDraft: true, draft });
@@ -40,5 +44,152 @@ describe('heldValue', () => {
     discarded.set(1);
     state.set({ ...settled });
     expect(shown()).toBe('Ada');
+  });
+});
+
+describe('undoing an edit around its save', () => {
+  const ID = 'c1';
+  const PUT_URL = `/api/v1/characters/${ID}`;
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /** The real save model and engine, over PUTs held until `land` or `refuse`. */
+  function setup() {
+    const held: ((answer: Response) => void)[] = [];
+    const { fetchImpl, requests } = routedFetch({
+      [`PUT ${PUT_URL}`]: () => new Promise<Response>((resolve) => held.push(resolve)),
+    });
+    vi.stubGlobal('fetch', fetchImpl);
+    const client = createTestQueryClient();
+    configureQueryTestBed(client);
+    const key = queryKeys.characters.detail(ID);
+    client.setQueryDefaults(key, { gcTime: Infinity });
+    client.setQueryData(key, { character: { id: ID, title: 'the rival', personality: 'Calm' } });
+    const autosave = inContext(() => injectCharacterAutosave(() => ID));
+    const cached = () => client.getQueryData<{ character: { title: string; personality: string } }>(key)!.character;
+    // What the page last drew; it follows the cache only when `draw` is called.
+    const row = signal(cached());
+    const answer = (status: number): void => held.shift()!(jsonResponse({}, status));
+    return {
+      autosave,
+      cached,
+      row,
+      draw: () => row.set(cached()),
+      land: () => answer(200),
+      refuse: () => answer(500),
+      sent: () => requests.map((request) => request.body),
+    };
+  }
+
+  it('sends the old prose after the save it undoes, and shows it throughout', async () => {
+    const { autosave, cached, row, draw, land, sent } = setup();
+    const field = markdownBinding(autosave, 'personality', () => row().personality, signal(0));
+    field.focus!();
+    field.change('Calm, mostly');
+    const saving = autosave.flush();
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+
+    field.change('Calm');
+    expect(field.value()).toBe('Calm');
+    land();
+    await saving;
+    draw();
+    expect(cached().personality).toBe('Calm, mostly');
+    expect(field.value()).toBe('Calm');
+
+    // The idle delay sends it; nobody has to leave the field.
+    await vi.waitFor(() => expect(sent()).toEqual([{ personality: 'Calm, mostly' }, { personality: 'Calm' }]));
+    land();
+    await vi.waitFor(() => expect(autosave.status()).toEqual({ state: 'saved' }));
+    draw();
+    expect(cached().personality).toBe('Calm');
+    expect(field.value()).toBe('Calm');
+  });
+
+  it('sends the old short text when the field is left before the first save lands', async () => {
+    const { autosave, cached, row, draw, land, sent } = setup();
+    const field = textBinding(autosave, 'title', () => row().title);
+    field.change('the ally');
+    void autosave.flush();
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+
+    field.change('the rival');
+    field.commit!();
+    land();
+    await vi.waitFor(() => expect(sent()).toEqual([{ title: 'the ally' }, { title: 'the rival' }]));
+    land();
+    await vi.waitFor(() => expect(autosave.status()).toEqual({ state: 'saved' }));
+    draw();
+    expect(cached().title).toBe('the rival');
+    expect(field.value()).toBe('the rival');
+  });
+
+  it('keeps what is typed after an undo, whatever the keystroke count', async () => {
+    const { autosave, row, draw, land, sent } = setup();
+    const field = textBinding(autosave, 'title', () => row().title);
+    field.change('the ally');
+    const saving = autosave.flush();
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    field.change('the rival');
+    field.change('the stranger');
+    land();
+    await saving;
+    draw();
+    expect(field.value()).toBe('the stranger');
+    void autosave.flush();
+    await vi.waitFor(() => expect(sent()).toEqual([{ title: 'the ally' }, { title: 'the stranger' }]));
+    land();
+  });
+
+  it('sends the old text when the save has landed but its row is not drawn yet', async () => {
+    const { autosave, row, draw, land, sent } = setup();
+    const field = textBinding(autosave, 'title', () => row().title);
+    field.change('the ally');
+    expect(field.value()).toBe('the ally');
+    const saving = autosave.flush();
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    land();
+    await saving;
+    expect(field.value()).toBe('the ally');
+
+    field.change('the rival');
+    draw();
+    expect(field.value()).toBe('the rival');
+    void autosave.flush();
+    await vi.waitFor(() => expect(sent()).toEqual([{ title: 'the ally' }, { title: 'the rival' }]));
+    land();
+  });
+
+  it('keeps the old text to be sent again when the save it undoes fails', async () => {
+    const { autosave, row, refuse, land, sent } = setup();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const field = textBinding(autosave, 'title', () => row().title);
+    field.change('the ally');
+    const saving = autosave.flush();
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    field.change('the rival');
+    refuse();
+    await saving;
+    expect(field.value()).toBe('the rival');
+    void autosave.engine.retry();
+    await vi.waitFor(() => expect(sent()).toEqual([{ title: 'the ally' }, { title: 'the rival' }]));
+    land();
+    await vi.waitFor(() => expect(autosave.status()).toEqual({ state: 'saved' }));
+  });
+
+  it('sends nothing for an undo with no save in flight', async () => {
+    const { autosave, row, sent } = setup();
+    const field = textBinding(autosave, 'title', () => row().title);
+    field.change('the ally');
+    field.change('the rival');
+    expect(autosave.status()).toEqual({ state: 'saved' });
+    expect(field.value()).toBe('the rival');
+    field.commit!();
+    await autosave.flush();
+    expect(sent()).toEqual([]);
   });
 });
