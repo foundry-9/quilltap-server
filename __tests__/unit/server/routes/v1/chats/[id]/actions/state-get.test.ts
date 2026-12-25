@@ -14,11 +14,13 @@ jest.mock('@/lib/repositories/factory');
 
 jest.mock('@/lib/mount-index/general-state', () => ({
   readGeneralState: jest.fn(),
+  // The cascade's reader, answering what the test gave `readGeneralState`.
+  readGeneralStateTier: jest.fn(),
 }));
 
 import { handleGetState } from '@/server/routes/v1/chats/[id]/actions/state';
 import { ProjectStoreUnavailableError } from '@/lib/projects/project-store/schema';
-import { readGeneralState } from '@/lib/mount-index/general-state';
+import { readGeneralStateTier, readGeneralState } from '@/lib/mount-index/general-state';
 
 const getRepositoriesMock = jest.requireMock('@/lib/repositories/factory').getRepositories as jest.Mock;
 const readGeneralStateMock = readGeneralState as jest.MockedFunction<typeof readGeneralState>;
@@ -55,6 +57,7 @@ function setupFactory(opts: {
 beforeEach(() => {
   jest.clearAllMocks();
   readGeneralStateMock.mockResolvedValue({});
+  jest.mocked(readGeneralStateTier).mockImplementation(async () => ({ state: await readGeneralStateMock(), readable: true }));
 });
 
 describe('handleGetState — project-store resilience', () => {

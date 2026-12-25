@@ -59,6 +59,13 @@ export async function ensureGeneralStateFile(): Promise<boolean> {
   return true;
 }
 
+/** General state as read, and whether the file could be used at all. */
+export interface GeneralStateTier {
+  state: Record<string, unknown>;
+  /** False when `state` is `{}` only because the file could not be read or used (#1046). */
+  readable: boolean;
+}
+
 /**
  * Read general state. Returns `{}` when the mount is not yet provisioned, the
  * document is missing, or its body is unparseable — the last case warns but
@@ -66,15 +73,24 @@ export async function ensureGeneralStateFile(): Promise<boolean> {
  * behaviour (state is not the keystone document).
  */
 export async function readGeneralState(): Promise<Record<string, unknown>> {
+  return (await readGeneralStateTier()).state;
+}
+
+/**
+ * {@link readGeneralState} for a caller that must tell an empty tier from one
+ * it could not read: a failed read, an unparseable body and a body that is not
+ * an object are `readable: false`; a missing file or mount is just empty.
+ */
+export async function readGeneralStateTier(): Promise<GeneralStateTier> {
   const mountPointId = await getGeneralMountPointId();
   if (!mountPointId) {
-    return {};
+    return { state: {}, readable: true };
   }
 
   try {
     const content = await readDatabaseDocumentIfExists(mountPointId, GENERAL_STATE_JSON_PATH);
     if (content === null) {
-      return {};
+      return { state: {}, readable: true };
     }
     // The one verdict on a state.json body, shared with the group/project
     // store overlay and the Almanack's content-problems check.
@@ -84,21 +100,21 @@ export async function readGeneralState(): Promise<Record<string, unknown>> {
         mountPointId,
         error: reading.error,
       });
-      return {};
+      return { state: {}, readable: false };
     }
     if (reading.kind === 'not-object') {
       logger.warn('[GeneralState] state.json is not a JSON object; defaulting to {}', {
         mountPointId,
       });
-      return {};
+      return { state: {}, readable: false };
     }
-    return reading.state;
+    return { state: reading.state, readable: true };
   } catch (error) {
-    logger.warn('[GeneralState] state.json unparseable; defaulting to {}', {
+    logger.warn('[GeneralState] state.json could not be read; defaulting to {}', {
       mountPointId,
       error: getErrorMessage(error),
     });
-    return {};
+    return { state: {}, readable: false };
   }
 }
 

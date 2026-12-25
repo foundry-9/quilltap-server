@@ -34,6 +34,12 @@
  * earlier effect that minted a fresh key at the chat tier pins later writes of
  * that key there too.
  *
+ * A tier the cascade could not read (`cascade.unreadableTiers`) ends the
+ * search: the key may live there, so an effect whose key was not found in a
+ * tier above it is skipped with a warning rather than written lower down or
+ * minted at the chat tier, where it would hide the real value (#1046). The
+ * unreadable tier itself is never written.
+ *
  * Known consequence, documented rather than fixed: with two or more applicable
  * groups the cascade's group tier contributes nothing (the exactly-one rule),
  * so a key living only in group state is invisible to this search and the
@@ -47,9 +53,11 @@
  * the caller hands over. State tiers and character metadata are whole-object
  * replaces, so a stale base puts old values back. The run service therefore
  * reads the bases again just before calling here in the parent
- * (`freshEffectBases`, #929). In the job child it does not: there an earlier
- * buffered state write is seen through the child proxy's state overlay
- * (#967), and the fact sheet is carried forward by `onMetadataWritten`.
+ * (`freshEffectBases`, #929). In the job child it does not: there every run
+ * reads its own bases through the child proxy, whose whole-object overlay
+ * answers with the state (#967) and the fact sheet (#1045) an earlier run in
+ * the job buffered. The triggered tools of one reply share one reading of the
+ * character, so there `onMetadataWritten` carries the sheet forward.
  *
  * ## Wardrobe gestures go after the writes, inventory gestures after those
  *
@@ -155,8 +163,8 @@ export interface ApplyCustomToolEffectsParams {
   metadataSnapshot: Record<string, unknown>;
   /**
    * Handed the whole fact sheet after it was written, so an entrance that runs
-   * several tools in a row gives the next one the sheet this one left. It
-   * cannot be re-read: in the job child the write is still buffered.
+   * several tools from one reading of the character gives the next one the
+   * sheet this one left.
    */
   onMetadataWritten?: (sheet: Record<string, unknown>) => void;
   /**
@@ -413,6 +421,16 @@ async function applyWriteEffects(
     }
 
     const tier = resolveTier(tiers, cascade, String(first));
+    if (!tier) {
+      logger.warn('Custom tool state effect skipped — its key may live in a state tier that could not be read', {
+        context: CONTEXT,
+        chatId,
+        tool: toolName,
+        target: target.raw,
+        unreadableTiers: cascade.unreadableTiers,
+      });
+      continue;
+    }
     const store = tiers[tier];
     const previous = getAtPath(store, target.path);
     setAtPath(store, target.path, value);
@@ -648,18 +666,23 @@ function normaliseInstant(value: unknown): string | null {
 /**
  * "Write where it lives": the first tier, in cascade-precedence order, whose
  * top-level object already carries the key. Found nowhere → the chat tier.
+ * Null when the search meets an unreadable tier first: where the key lives is
+ * then unknown. That is asked before the tier's keys are, because a group tier
+ * can hold the one group that loaded while another did not.
  */
 function resolveTier(
   tiers: Record<EffectTier, Record<string, unknown>>,
   cascade: StateCascadeResult,
   firstSegment: string
-): EffectTier {
+): EffectTier | null {
+  const unreadable = new Set<EffectTier>(cascade.unreadableTiers);
   const searchable: EffectTier[] = ['chat'];
   if (cascade.projectId) searchable.push('project');
-  if (cascade.groupTier.status === 'single') searchable.push('group');
+  if (cascade.groupTier.status === 'single' || unreadable.has('group')) searchable.push('group');
   searchable.push('general');
 
   for (const tier of searchable) {
+    if (unreadable.has(tier)) return null;
     if (Object.prototype.hasOwnProperty.call(tiers[tier], firstSegment)) return tier;
   }
   return 'chat';

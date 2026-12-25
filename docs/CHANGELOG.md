@@ -6,6 +6,8 @@
 
 #### Fixes
 
+- In an autonomous room, a second custom tool run in one turn no longer undoes the first one's change to a character's metadata or progressions, and it now sees that change.
+- When project, group or general state cannot be read, or its state.json is not valid JSON, a custom tool's state effect whose key might live there is now skipped with a warning instead of being saved to the chat.
 - The header of an open chat kept the old title after the chat was renamed automatically or in another window. It now changes without a new message.
 - A file uploading in the chat composer now shows its name with a button to cancel it, so a stuck or mistaken upload no longer holds Send. Cancel in the file conflict dialog also works while the chosen answer is uploading.
 - Uploading an `.svg` over one kept in a photo album in a database store now reports it as a picture (`kind` and `fileType` of `blob`, or `{ blob }` from the blobs route) instead of a text document. The stored file was always correct.

@@ -109,7 +109,7 @@ beforeEach(() => {
   getRepositoriesMock.mockReturnValue({
     chats: { findById: jest.fn(async () => ({ id: CHAT_ID, chatType: 'salon' })) },
   })
-  ;(resolveStateCascade as jest.Mock).mockResolvedValue({ merged: {}, chatState: {}, projectState: {}, groupState: {}, generalState: {} })
+  ;(resolveStateCascade as jest.Mock).mockResolvedValue({ merged: {}, chatState: {}, projectState: {}, groupState: {}, generalState: {}, unreadableTiers: [] })
   applyMock.mockResolvedValue([{ target: 'state.tries', next: 1, tier: 'chat' }])
   postMock.mockResolvedValue({ id: 'pascal-msg' })
 })

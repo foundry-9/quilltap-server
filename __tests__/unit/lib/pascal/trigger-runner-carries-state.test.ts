@@ -8,7 +8,7 @@
 jest.mock('@/lib/repositories/factory');
 jest.mock('@/lib/database/repositories', () => ({ getRepositories: jest.fn() }));
 jest.mock('@/lib/mount-index/general-state', () => ({
-  readGeneralState: jest.fn(async () => ({})),
+  readGeneralStateTier: jest.fn(async () => ({ state: {}, readable: true })),
   writeGeneralState: jest.fn(),
 }));
 jest.mock('@/lib/pascal/custom-tools', () => ({

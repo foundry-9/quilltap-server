@@ -41,6 +41,7 @@ jest.mock('@/lib/mount-index/database-store', () => {
 import {
   ensureGeneralStateFile,
   readGeneralState,
+  readGeneralStateTier,
   readGeneralStateUnreadable,
   writeGeneralState,
 } from '@/lib/mount-index/general-state';
@@ -139,6 +140,32 @@ describe('readGeneralState', () => {
     getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
     readDatabaseDocumentMock.mockResolvedValue('{"weather":"foggy"}');
     expect(await readGeneralState()).toEqual({ weather: 'foggy' });
+  });
+});
+
+describe('readGeneralStateTier (#1046)', () => {
+  it('is readable, and empty, when unprovisioned or absent', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(null);
+    expect(await readGeneralStateTier()).toEqual({ state: {}, readable: true });
+    getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
+    readDatabaseDocumentMock.mockResolvedValue(null);
+    expect(await readGeneralStateTier()).toEqual({ state: {}, readable: true });
+  });
+
+  it('answers a usable body', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
+    readDatabaseDocumentMock.mockResolvedValue('{"weather":"foggy"}');
+    expect(await readGeneralStateTier()).toEqual({ state: { weather: 'foggy' }, readable: true });
+  });
+
+  it('is unreadable for a failed read, invalid JSON and a body that is not an object', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
+    readDatabaseDocumentMock.mockRejectedValueOnce(new Error('index locked'));
+    expect(await readGeneralStateTier()).toEqual({ state: {}, readable: false });
+    readDatabaseDocumentMock.mockResolvedValueOnce('{ weather: "foggy" }');
+    expect(await readGeneralStateTier()).toEqual({ state: {}, readable: false });
+    readDatabaseDocumentMock.mockResolvedValueOnce('[1,2,3]');
+    expect(await readGeneralStateTier()).toEqual({ state: {}, readable: false });
   });
 });
 
