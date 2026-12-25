@@ -286,6 +286,7 @@ async function readConversation(
     const opaqueAnywhere = chatIsOpaqueAnywhere(chat.participants, (id) => transparency.get(id));
 
     const view = buildResearchTranscript({
+      chat,
       events,
       callerParticipantId,
       opaqueAnywhere,

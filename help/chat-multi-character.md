@@ -178,7 +178,7 @@ A whisper is a private message that only its sender and its recipient can see.
 
 ## Memory Recap at the Start
 
-The first time a character speaks in a chat, whether at the start or after joining, Quilltap gives them a short first-person summary titled "What You Remember," drawn from their Commonplace Book. A low-cost model writes it from memories of different importance. It comes after the character's personality notes, so they arrive already aware of their history with the others.
+The first time a character speaks in a chat, whether at the start or after joining, Quilltap gives them a short first-person summary titled "What You Remember," drawn from their Commonplace Book. A low-cost model writes it from memories of different importance. It comes after the character's personality notes, so they arrive already aware of their history with the others. It also lists some of their recent conversations, each with the opening of that chat's summary. For a chat they joined without its history, the list shows only the title and ID if the summary covers what was said before they joined.
 
 ## Tips for Running a Good Scene
 

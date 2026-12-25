@@ -449,7 +449,7 @@ Choose `"instance"` with care. Anyone who can run the tool can ask it about anyt
 
 Besides your prompt, the researcher is given the title of the chat, the tool's name, who ran it, and the recent conversation: up to the last 30 messages, and no more than about 12,000 characters. This is how it can answer a question like "and who was her father?" that only makes sense in context.
 
-It sees the conversation as the character who ran the tool sees it. Whispers that character sent or received are included. Whispers between other people are not. If no character ran the tool, only public messages are included. Tool calls and model reasoning are never included.
+It sees the conversation as the character who ran the tool sees it. Whispers that character sent or received are included. Whispers between other people are not. If the character joined the chat without **Include chat history in context**, the researcher reads it only from when they joined, apart from established facts. If no character ran the tool, only public messages are included. Tool calls and model reasoning are never included.
 
 Of the Staff's posts, only the ones that are part of the scene are included: the Host's scene-setting and any change to it, established facts, Pascal's earlier results, answers to inline `@Name` questions, and announcements you wrote yourself. The Staff's background notes are left out: project and store information, recalled memories, identity and outfit notes, document notices and the like. They are not conversation, and they would use up the allowance.
 

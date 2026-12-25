@@ -30,6 +30,11 @@ jest.mock('@/lib/chat/opening/arrival', () => ({
   seatArrival: (...args: unknown[]) => seatArrival(...args),
 }))
 
+const withdrawUnreadableSummaryCopies = jest.fn()
+jest.mock('@/lib/chat/summary-vault-copies', () => ({
+  withdrawUnreadableSummaryCopies: (...args: unknown[]) => withdrawUnreadableSummaryCopies(...args),
+}))
+
 import { postHostJoinScenarioAnnouncement } from '@/lib/services/host-notifications/writer'
 
 const { handleAddParticipantAction } = require('@/server/routes/v1/chats/[id]/actions/participants')
@@ -104,6 +109,8 @@ describe('add-participant → the one arrival', () => {
     )
     expect((await res.json()).participant).toMatchObject({ status: 'active', hasHistoryAccess, joinScenario: 'In from the rain.' })
     expect(postHostJoinScenarioAnnouncement).toHaveBeenCalledWith({ chatId, characterName: 'Echo', targetParticipantId: partB, joinScenario: 'In from the rain.' })
+    // Without the history, a summary written while it was away is taken from its vault.
+    expect(withdrawUnreadableSummaryCopies).toHaveBeenCalledTimes(hasHistoryAccess ? 0 : 1)
     // The note comes after the welcome, which is where the seat's history begins.
     expect(order).toEqual(['arrival', 'note'])
   })

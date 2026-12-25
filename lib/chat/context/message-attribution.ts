@@ -113,14 +113,21 @@ export function historyCutFor(
  * continuation: there a seat's date is set on purpose, and a cast of nothing
  * but late joiners is possible.
  *
+ * A seat that has left and not come back keeps the reach of its last stay: the
+ * removal would otherwise stand in for a return and hide the stay itself.
+ *
  * `events` is the chat's whole transcript, oldest first.
  */
 export function lateJoinCutFor(
   chat: { participants: ReadonlyArray<Pick<ChatParticipantBase, 'createdAt'>> },
-  seat: Pick<ChatParticipantBase, 'id' | 'hasHistoryAccess' | 'createdAt'>,
+  seat: Pick<ChatParticipantBase, 'id' | 'hasHistoryAccess' | 'createdAt'> & Partial<Pick<ChatParticipantBase, 'status'>>,
   events: ReadonlyArray<object>,
 ): string | null {
-  const cut = historyCutFor(seat, events)
+  const farewell = seat.status === 'removed'
+    ? (events as ReadonlyArray<PresenceRow>).findLastIndex(
+        ({ hostEvent }) => hostEvent?.participantId === seat.id && hostEvent.toStatus === 'removed')
+    : -1
+  const cut = historyCutFor(seat, farewell >= 0 ? events.slice(0, farewell) : events)
   if (cut === null || cut !== seat.createdAt) return cut
   const joinedAt = Date.parse(seat.createdAt)
   if (chat.participants.some(p => Date.parse(p.createdAt) < joinedAt)) return cut

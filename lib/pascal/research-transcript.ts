@@ -7,7 +7,9 @@
  * means. This module decides which messages it sees and renders them:
  *
  * - **Which messages.** With a caller seat, the seat's own view: public
- *   messages plus the whispers it sent or received (`filterWhisperMessages`).
+ *   messages plus the whispers it sent or received, from where the chat's
+ *   history begins for it (`heardBySeat`, the rule `read_conversation` and
+ *   `search` use).
  *   With no seat — an operator's run with no character, or a trigger run
  *   nobody made — public messages only: the answer posts to the room, so a
  *   wider view would let whispered content surface in a public result.
@@ -35,7 +37,7 @@
  * @module lib/pascal/research-transcript
  */
 
-import { filterWhisperMessages } from '@/lib/chat/context/message-attribution';
+import { heardBySeat, type ReachChat } from '@/lib/chat/context/seat-reach';
 import { modelFacingBody } from '@/lib/chat/context/opaque-anywhere';
 import { resolveAnnouncerName } from '@/lib/chat/context/announcement-attribution';
 import { isEstablishedFact } from '@/lib/chat/established-fact';
@@ -64,6 +66,8 @@ export const OPAQUE_STAFF_SPEAKER = 'Narration';
 export const WHISPERED_SUFFIX = ' (whispered)';
 
 export interface ResearchTranscriptInput {
+  /** The chat, for what its caller seat may read. */
+  chat: ReachChat;
   /** The chat's events, oldest first, as the repository returns them. */
   events: ReadonlyArray<ChatEvent>;
   /** The seat that ran the tool; null for a run with no character seat. */
@@ -149,7 +153,7 @@ export function buildResearchTranscript(input: ResearchTranscriptInput): Researc
   const messages = withoutSupersededSwipes(input.events.filter(isMessage));
   // The seat's view, or the room's.
   const seen = callerParticipantId
-    ? filterWhisperMessages(messages, callerParticipantId)
+    ? messages.filter(heardBySeat(input.chat, callerParticipantId, input.events))
     : messages.filter((m) => !isPrivate(m));
 
   const lines: TranscriptLine[] = [];

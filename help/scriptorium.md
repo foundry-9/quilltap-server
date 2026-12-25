@@ -50,7 +50,7 @@ Reads the rendered Markdown of a conversation. With no `conversationId` it reads
 
 The `scene` parameter takes the id of a closed scene, which a memory written by [Closing a Scene](scene-closing.md) shows beside it. It reads just that scene's part of the conversation, and it works only for a character who took part in that chat.
 
-A character reads a conversation the way it heard it. Whispers (private messages sent to particular characters) that it neither sent nor received are left out, including the private notes the Commonplace Book (character memory) gives other characters. Messages keep their numbers, so the numbers can skip where a whisper was left out.
+A character reads a conversation the way it heard it. Whispers (private messages sent to particular characters) that it neither sent nor received are left out, including the private notes the Commonplace Book (character memory) gives other characters. A character who joined the chat, or came back to it, without **Include chat history in context** reads it only from that point, apart from established facts. Messages and interchanges keep their numbers, so the numbers can start late or skip where something was left out, and the interchange number in a `search` result is the one to ask `read_conversation` for. The `search` tool follows the same rule.
 
 ### upsert_annotation
 
@@ -101,7 +101,7 @@ The results of `search` and `read_conversation` are always private to the charac
 
 ## Conversation summaries in character vaults
 
-Quilltap keeps a running summary of each conversation. Whenever the summary is updated, a copy is saved in the vault of every character in the chat, in a folder named `Conversation Summaries`. Quilltap creates the folder when it is first needed.
+Quilltap keeps a running summary of each conversation. Whenever the summary is updated, a copy is saved in the vault of every character in the chat, in a folder named `Conversation Summaries`. Quilltap creates the folder when it is first needed. A character who joined without **Include chat history in context** gets no copy if the summary covers anything said before they joined. See [Chat Sidebar](chat-participants.md).
 
 Each file starts with frontmatter that records the conversation's ID, its cast, the number of messages (only real messages from you and the characters, not announcements or whispers) and the times of the first and last messages. Because the ID is stored, each update replaces the earlier copy even if you renamed the conversation, so you do not collect stale duplicates. If you delete a conversation, its summary is removed from every vault. The copies are also removed when you edit, delete, regenerate or re-attribute a message that the summary covers, because Quilltap then discards the summary. New copies are saved when the conversation goes on and is next summarized.
 

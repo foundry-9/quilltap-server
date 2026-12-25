@@ -165,9 +165,22 @@ The same starting point applies when you bring back a removed character (they ke
 
 A character you removed is listed in the **Add Character to Chat** dialog again. Add them the same way as anyone else. Your choices apply to the return:
 
-- With **Include chat history in context** off, the character reads the chat from the moment they came back. They do not see what was said while they were away, or during their earlier stay. This applies to the messages only: what they remember from before stays in their memory. They are also not given the chat's running summary if it covers anything said before they came back.
+- With **Include chat history in context** off, the character reads the chat from the moment they came back. They do not see what was said while they were away, or during their earlier stay. What they remember from before stays in their memory. They are also not given the chat's running summary if it covers anything said before they came back.
 - With it on, they see everything said in the chat.
 - The **How did they join?** note is whispered to them either way.
+
+### What a character without the history can find out later
+
+The limit also applies in these places outside the character's own replies:
+
+- The `read_conversation` and `search` tools show them this chat only from when they joined or came back. An [established fact](deus-ex-machina.md) is the exception, because every character knows it.
+- When they run a [custom tool](custom-tools.md) that researches its answer, the researcher reads this chat only from the same point.
+- The chat's running summary is not saved in the `Conversation Summaries` folder of their vault (the character's private store of files) if it covers anything said before they joined. A copy saved earlier is removed when the character is added back without the history, or when the summary is next updated.
+- When they start a new chat, their reminder of recent conversations gives this chat's title and ID without a summary.
+
+The character's own memories are not changed. To give them the summary, they need **Include chat history in context** on.
+
+A copy saved by version 5.0.1 or earlier stays in the vault until the chat is next summarized. To remove it now, use [Regenerate Conversation Summaries](conversation-summary-regenerate.md).
 
 ### History access after Continue Elsewhere
 

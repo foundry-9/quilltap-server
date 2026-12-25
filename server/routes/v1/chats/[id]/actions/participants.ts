@@ -28,6 +28,7 @@ import { convertAutonomousRoomForOperator } from '@/lib/services/chat-message/au
 import { AUTONOMOUS_ROOM_CONVERSION_REQUIRED } from '@/lib/api/operator-seat';
 import { compileIdentityStackForParticipant } from '@/lib/services/system-prompt-compiler/compiler';
 import { seatArrival } from '@/lib/chat/opening/arrival';
+import { withdrawUnreadableSummaryCopies } from '@/lib/chat/summary-vault-copies';
 import type { GreenRoomNarrator } from '@/lib/chat/opening/narrator';
 import { openNarrationStream } from '@/lib/chat/opening/narrator-frames';
 import { sseStreamResponse } from '@/lib/services/chat-message';
@@ -326,6 +327,8 @@ export async function handleAddParticipantAction(
         hasJoinNote: !!validatedData.joinScenario,
       });
       if (gate.converted) await announceRoomConverted(chatId, reactivatedCharacterName);
+      // Its vault may hold a summary written while it was away.
+      if (!reactivatedParticipant?.hasHistoryAccess) await withdrawUnreadableSummaryCopies(updatedChat);
 
       // The returning seat arrives as every seat does. It keeps what it had
       // on unless the caller sent a new outfit.

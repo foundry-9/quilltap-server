@@ -54,6 +54,7 @@ describe('read-conversation-handler', () => {
     mockGetRepositories.mockReturnValue({
       chats: {
         findById: mockFindChatById,
+        getMessages: async () => [],
       },
       conversationAnnotations: {
         findByChatId: mockFindAnnotationsByChatId,

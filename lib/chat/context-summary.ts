@@ -21,7 +21,8 @@ import { createContextSummaryEvent, createTitleGenerationEvent } from '@/lib/ser
 import { estimateMessageCost } from '@/lib/services/cost-estimation.service'
 import { enqueueTitleUpdate } from '@/lib/background-jobs/queue-service'
 import { postLibrarianSummaryAnnouncement, SUMMARY_CONTENT_PREFIX } from '@/lib/services/librarian-notifications/writer'
-import { writeConversationSummaryToVaults, removeConversationSummariesFromVaults, computeConversationStats } from '@/lib/file-storage/conversation-summary-vault-bridge'
+import { removeConversationSummariesFromVaults } from '@/lib/file-storage/conversation-summary-vault-bridge'
+import { mirrorSummaryToVaults } from '@/lib/chat/summary-vault-copies'
 import { refreshRelevantConversationsOnFold } from '@/lib/services/commonplace-notifications/relevant-conversations-refresh'
 import { buildExtractionContext, runFoldPass } from '@/lib/memory/extraction'
 import { loadSpeakerNames, speakerLabel, type SpeakerNames } from '@/lib/chat/speaker-names'
@@ -667,25 +668,17 @@ async function runContextSummaryFold(
       logger.error('[Context Summary] Failed to post broadcast summary whisper:', { chatId }, e instanceof Error ? e : new Error(String(e)))
     }
 
-    // Mirror the fresh summary into every participant character's vault under
-    // "Conversation Summaries/" (Commonplace Book retrieval — Part A). The UUID
+    // Mirror the fresh summary into the participant characters' vaults under
+    // "Conversation Summaries/" (Commonplace Book retrieval — Part A), except
+    // for one that has no access to the history it covers (#1024). The UUID
     // in the file's frontmatter lets this replace its own prior file across
     // renames. Best-effort: a vault-write failure must never fail the summary.
     try {
-      const participantCharacterIds = Array.from(
-        new Set(chat.participants.map(p => p.characterId))
-      )
-      const stats = computeConversationStats(allChatMessages)
-      await writeConversationSummaryToVaults({
-        chatId,
-        chatTitle: chat.title,
+      await mirrorSummaryToVaults({
+        chat: { ...chat, summaryAnchorMessageIds },
         summary: newSummary,
         summaryGeneration: newGeneration,
-        participantCharacterIds,
-        messageCount: stats.messageCount,
-        firstMessageAt: stats.firstMessageAt,
-        lastMessageAt: stats.lastMessageAt,
-        updatedAt: new Date().toISOString(),
+        events: allChatMessages,
       })
     } catch (e) {
       logger.error('[Context Summary] Failed to mirror summary into character vaults:', { chatId }, e instanceof Error ? e : new Error(String(e)))
@@ -1065,17 +1058,11 @@ export async function rewriteContextSummary(
   // Mirror the rewritten text into the participants' vaults, as a fold does.
   // Best-effort: the chat row is the summary of record.
   try {
-    const stats = computeConversationStats(await repos.chats.getMessages(chatId))
-    await writeConversationSummaryToVaults({
-      chatId,
-      chatTitle: chat.title,
+    await mirrorSummaryToVaults({
+      chat,
       summary: newSummary,
       summaryGeneration: chat.compactionGeneration ?? 0,
-      participantCharacterIds: Array.from(new Set(chat.participants.map(p => p.characterId))),
-      messageCount: stats.messageCount,
-      firstMessageAt: stats.firstMessageAt,
-      lastMessageAt: stats.lastMessageAt,
-      updatedAt: new Date().toISOString(),
+      events: await repos.chats.getMessages(chatId),
     })
   } catch (e) {
     logger.error('[Context Summary] Failed to mirror a rewritten summary into character vaults:', { chatId }, e instanceof Error ? e : new Error(String(e)))

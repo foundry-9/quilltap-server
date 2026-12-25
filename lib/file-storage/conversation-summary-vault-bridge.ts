@@ -100,8 +100,10 @@ export interface WriteConversationSummaryInput {
   summary: string;
   /** `chat.compactionGeneration` after the fold that produced this summary. */
   summaryGeneration: number;
-  /** All participant character ids (both llm- and user-controlled). */
+  /** The characters (llm- and user-controlled) whose vaults get the file. */
   participantCharacterIds: string[];
+  /** Everybody the file names as the cast, when that is more than who gets it. */
+  castCharacterIds?: string[];
   messageCount: number;
   firstMessageAt: string | null;
   lastMessageAt: string | null;
@@ -197,8 +199,9 @@ async function findExistingSummaryPaths(
 }
 
 /**
- * Write (or replace) the conversation's summary file in every participant
- * character's vault. Best-effort per character: one bad vault never aborts the
+ * Write (or replace) the conversation's summary file in the vault of each
+ * character given. Who may have one is decided by the caller,
+ * `mirrorSummaryToVaults` (`lib/chat/summary-vault-copies.ts`). Best-effort per character: one bad vault never aborts the
  * rest, and a failure never propagates to the caller (the summary itself is
  * already persisted on the chat row by the time we run).
  */
@@ -211,7 +214,7 @@ export async function writeConversationSummaryToVaults(
     return;
   }
 
-  const cast = await resolveCast(input.participantCharacterIds);
+  const cast = await resolveCast(input.castCharacterIds ?? input.participantCharacterIds);
   const body = buildSummaryFile(input, cast);
   const desiredName = summaryFileName(input.chatId, input.chatTitle);
 

@@ -58,6 +58,7 @@ jest.mock('@/lib/services/librarian-notifications/writer', () => ({
 
 jest.mock('@/lib/file-storage/conversation-summary-vault-bridge', () => ({
   writeConversationSummaryToVaults: jest.fn(),
+  removeConversationSummariesFromVaults: jest.fn(),
   computeConversationStats: jest.fn(() => ({ messageCount: 0, firstMessageAt: null, lastMessageAt: null })),
 }))
 
@@ -76,12 +77,13 @@ import {
   checkAndGenerateSummaryIfNeeded,
   generateContextSummary,
   partitionMessagesIntoTurns,
+  rewriteContextSummary,
   turnsFolded,
   withoutWhispers,
 } from '@/lib/chat/context-summary'
 import { runFoldPass } from '@/lib/memory/extraction'
 import { postLibrarianSummaryAnnouncement } from '@/lib/services/librarian-notifications/writer'
-import { writeConversationSummaryToVaults } from '@/lib/file-storage/conversation-summary-vault-bridge'
+import { removeConversationSummariesFromVaults, writeConversationSummaryToVaults } from '@/lib/file-storage/conversation-summary-vault-bridge'
 import { getRepositories } from '@/lib/repositories/factory'
 import { foldChatSummary, generateTitleFromSummary } from '@/lib/memory/cheap-llm-tasks'
 
@@ -204,6 +206,44 @@ it('keeps whispers out of the summary, the post to the room and every vault copy
   const stored = (update.mock.calls as unknown[][])[0][1] as { summaryAnchorMessageIds: string[]; lastSummaryTurn: number }
   expect(stored.summaryAnchorMessageIds).toEqual(turns(5).map(m => m.id))
   expect(stored.lastSummaryTurn).toBe(5)
+})
+
+it('gives no vault copy to a character who joined without the history, and takes away an old one (#1024)', async () => {
+  const at = (minute: number) => `2026-09-21T10:${String(minute).padStart(2, '0')}:00.000Z`
+  const messages = turns(10).map((m, i) => ({ ...m, createdAt: at(i + 1) }))
+  const seat = (id: string, characterId: string, joined: number, hasHistoryAccess: boolean) =>
+    ({ id, type: 'CHARACTER', status: 'active', characterId, hasHistoryAccess, createdAt: at(joined) })
+  primeRepos(messages, {
+    // The anchors the fold replaces reach no further than the seat's arrival.
+    summaryAnchorMessageIds: [],
+    participants: [
+      seat('p-charlie', 'char-charlie', 0, false),
+      seat('p-friday', 'char-friday', 5, true),
+      seat('p-basil', 'char-basil', 5, false),
+    ],
+  })
+
+  expect((await generateContextSummary(options())).success).toBe(true)
+
+  const vault = (writeConversationSummaryToVaults as jest.Mock).mock.calls[0][0]
+  expect(vault.participantCharacterIds).toEqual(['char-charlie', 'char-friday'])
+  expect(vault.castCharacterIds).toEqual(['char-charlie', 'char-friday', 'char-basil'])
+  expect(removeConversationSummariesFromVaults).toHaveBeenCalledWith({ chatId: 'chat-1', participantCharacterIds: ['char-basil'] })
+})
+
+it('applies the same rule when the summary is rewritten in place', async () => {
+  const messages = turns(3).map((m, i) => ({ ...m, createdAt: `2026-09-21T10:0${i + 1}:00.000Z` }))
+  primeRepos(messages, {
+    contextSummary: 'The silver goes on Friday.',
+    summaryAnchorMessageIds: ['u1', 'a1'],
+    participants: [
+      { id: 'p-charlie', characterId: 'char-charlie', hasHistoryAccess: false, createdAt: '2026-09-21T10:00:00.000Z' },
+      { id: 'p-basil', characterId: 'char-basil', hasHistoryAccess: false, createdAt: '2026-09-21T10:04:00.000Z' },
+    ],
+  })
+  expect(await rewriteContextSummary('chat-1', s => s.replace('silver', 'brass'))).toBe(true)
+  expect((writeConversationSummaryToVaults as jest.Mock).mock.calls[0][0].participantCharacterIds).toEqual(['char-charlie'])
+  expect(removeConversationSummariesFromVaults).toHaveBeenCalledWith({ chatId: 'chat-1', participantCharacterIds: ['char-basil'] })
 })
 
 it('still hands the whispers to the memory passes, which sort them by character', async () => {

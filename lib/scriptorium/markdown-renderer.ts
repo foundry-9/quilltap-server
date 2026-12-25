@@ -78,7 +78,7 @@ function splitOversizeText(text: string, budget: number): string[] {
 interface RawInterchange {
   ordinal: number
   content: string
-  /** The metadata header, present only on interchange 0 (else ''). */
+  /** The metadata header, present only on the first rendered interchange (else ''). */
   metadataPrefix: string
   entries: Array<{ id: string; displayName: string; block: string }>
   participantNames: string[]
@@ -234,7 +234,8 @@ export function renderConversationMarkdown(
      * Messages the reader may not see (whispers they were no party to). Each
      * still takes its number, so `### Message N` — the index annotations are
      * keyed by — means the same message in every reader's view; it is simply
-     * not rendered, and it starts no interchange.
+     * not rendered. Interchanges keep their whole-chat numbers the same way,
+     * so the number a `search` hit reports is the one to read here (#1024).
      */
     hiddenMessageIds?: ReadonlySet<string>
   } = {},
@@ -249,11 +250,14 @@ export function renderConversationMarkdown(
     createdAt: string
     /** The message's number in the whole conversation. */
     index: number
+    /** The number of its interchange in the whole conversation. */
+    interchange: number
   }> = []
 
   const liveVariants = liveSwipeVariantIds(messages.filter((m) => m.type === 'message'))
   let superseded = 0
   let numbered = 0
+  let interchange = -1
   for (const m of messages) {
     if (m.type !== 'message') continue
     const role = (m.role || '').toUpperCase()
@@ -267,6 +271,9 @@ export function renderConversationMarkdown(
       superseded++
       continue
     }
+    // A new interchange starts at each USER message, or at the very first
+    // message — hidden or not, so that every reader counts alike.
+    if (role === 'USER' || interchange < 0) interchange++
     if (options.hiddenMessageIds?.has(m.id)) continue
     visibleMessages.push({
       id: m.id,
@@ -275,6 +282,7 @@ export function renderConversationMarkdown(
       participantId: m.participantId,
       createdAt: m.createdAt,
       index,
+      interchange,
     })
   }
 
@@ -294,7 +302,7 @@ export function renderConversationMarkdown(
     return 'Assistant'
   }
 
-  // Group into interchanges: a new interchange starts at each USER message.
+  // Group into interchanges, by the whole-conversation number given above.
   // We keep each interchange's per-message `entries` alongside the joined
   // `content` so an oversize interchange can be re-split at message boundaries
   // later (enforceChunkBudget) without re-deriving the message blocks.
@@ -306,7 +314,6 @@ export function renderConversationMarkdown(
     lines: string[]
     entries: Array<{ id: string; displayName: string; block: string }>
   } | null = null
-  let interchangeIndex = 0
 
   const finalizeInterchange = (ic: NonNullable<typeof currentInterchange>) => {
     rawInterchanges.push({
@@ -322,19 +329,17 @@ export function renderConversationMarkdown(
   for (const msg of visibleMessages) {
     const displayName = resolveDisplayName(msg.role, msg.participantId, msg.createdAt)
 
-    // Start a new interchange at each USER message, or for the very first message
-    if (msg.role === 'USER' || currentInterchange === null) {
+    if (currentInterchange === null || currentInterchange.ordinal !== msg.interchange) {
       // Finalize previous interchange if any
       if (currentInterchange !== null) {
         finalizeInterchange(currentInterchange)
-        interchangeIndex++
       }
 
       currentInterchange = {
-        ordinal: interchangeIndex,
+        ordinal: msg.interchange,
         messageIds: [],
         participantNames: new Set(),
-        lines: [`## Interchange ${interchangeIndex}`, ''],
+        lines: [`## Interchange ${msg.interchange}`, ''],
         entries: [],
       }
     }

@@ -179,6 +179,13 @@ describe('writeConversationSummaryToVaults', () => {
     expect(body).toContain('They went on a quest.');
   });
 
+  it('names the whole cast in the file when not everybody is given one (#1024)', async () => {
+    await writeConversationSummaryToVaults({ ...baseWriteInput, participantCharacterIds: ['c1'], castCharacterIds: ['c1', 'c2'] });
+
+    expect(mockWriteDatabaseDocument).toHaveBeenCalledTimes(1);
+    expect(parseFrontmatter(mockWriteDatabaseDocument.mock.calls[0][2]).data).toMatchObject({ characterIds: ['c1', 'c2'] });
+  });
+
   it('replaces a prior file for the same conversation even under a different name', async () => {
     const priorContent = serializeFrontmatter({ conversationId: 'chat-123' }) + '\nold summary\n';
     mockListDatabaseFiles.mockResolvedValue([
