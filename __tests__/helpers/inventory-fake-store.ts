@@ -161,6 +161,11 @@ export function repositories() {
       }),
     },
     docMountFileLinks: {
+      findByMountPointAndPath: jest.fn(async (mp: string, path: string) => {
+        const found = Array.from(state.docs.keys()).map(split)
+          .find((d) => d.mp === mp && d.path.toLowerCase() === path.toLowerCase());
+        return found ? { id: key(found.mp, found.path), relativePath: found.path } : null;
+      }),
       findByMountPointId: jest.fn(async (mp: string) =>
         Array.from(state.docs.keys()).map(split).filter((d) => d.mp === mp).map((d) => ({ id: key(d.mp, d.path), relativePath: d.path })),
       ),

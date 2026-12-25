@@ -210,6 +210,7 @@ function mockRepoPaths(
       ),
     );
   getRepositoriesMock.mockReturnValue({
+    docMountFileLinks: { findByMountPointAndPath: async () => null },
     docMountDocuments: {
       findManyByMountPointsAndPath,
       findManyByMountPointsInFolder,

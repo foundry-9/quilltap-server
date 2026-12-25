@@ -93,20 +93,23 @@ export function makeScenarioStores(seed: {
   const removeScenario = jest.fn(async () => true)
   const characterUpdate = jest.fn(async () => ({}))
 
+  const findByMountPointAndPath = async (mountPointId: string, relativePath: string) => {
+    // NOCASE, as the real lookup is; the row answers with its stored path.
+    for (const [key, content] of files) {
+      const [mount, stored] = key.split('|')
+      if (mount === mountPointId && sameStorePath(stored, relativePath)) {
+        return docFor(mountPointId, stored, content)
+      }
+    }
+    return null
+  }
+
   const repos = {
     docMountDocuments: {
-      findByMountPointAndPath: jest.fn(async (mountPointId: string, relativePath: string) => {
-        // NOCASE, as the real lookup is; the row answers with its stored path.
-        for (const [key, content] of files) {
-          const [mount, stored] = key.split('|')
-          if (mount === mountPointId && sameStorePath(stored, relativePath)) {
-            return docFor(mountPointId, stored, content)
-          }
-        }
-        return null
-      }),
+      findByMountPointAndPath: jest.fn(findByMountPointAndPath),
       findManyByMountPointsInFolder,
     },
+    docMountFileLinks: { findByMountPointAndPath: jest.fn(findByMountPointAndPath) },
     characters: {
       findByIdRaw: jest.fn(async (id: string) => characters.find((c) => c.id === id) ?? null),
       findAllRaw: jest.fn(async () => characters),

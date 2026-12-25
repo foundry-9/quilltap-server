@@ -90,6 +90,10 @@ beforeEach(() => {
     characters: {
       findByIdRaw: jest.fn(async (id: string) => characters.get(id) ?? null),
     },
+    docMountFileLinks: {
+      findByMountPointAndPath: jest.fn(async (vaultId: string, relativePath: string) =>
+        vault(vaultId).has(relativePath) ? { relativePath } : null),
+    },
   } as never);
 
   jest.mocked(writeDatabaseDocument).mockImplementation(async (vaultId, relativePath, content) => {

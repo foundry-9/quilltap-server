@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Saving a wardrobe item, prompt, subprompt, scenario or other item no longer replaces an uploaded file of the same name in its folder that is stored whole rather than as a document, such as a Markdown file that is not UTF-8. The upload is left alone, and the item is saved under the next free name, for example `Gloves-1.md`. A new General, project or group scenario with that name is refused instead, as it is when another scenario has the name.
 - Changing only the capitalization of a General, project or group scenario's name (for example, "beach" to "Beach") now works. Before, it was refused with a message that a scenario with that name already existed.
 - A character's picture in one chat no longer goes back to an older one when an avatar being generated for a different chat finishes. Each avatar change now updates only its own chat's entry.
 - Deleting a tag that an archived character carries now works. Before, the delete failed with a message that the character is archived, after already removing the tag from some other characters.
