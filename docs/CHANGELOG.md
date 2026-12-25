@@ -2,6 +2,13 @@
 
 ## Recent Changes
 
+### 5.0.1
+
+#### Fixes
+
+- A provider account that has reached its spending limit or run out of credit now triggers the connection profile's fallback. Anthropic reports both as HTTP 400, which was read as a malformed request, so the fallback was never tried and the turn failed.
+- When a character's turn fails partway through a round and the chat is paused, the notice names the character and gives the provider's reason, and stays up for 15 seconds. It also appears in chats where every character is AI-controlled. The server log records the character too.
+
 ### 5.0.0
 
 #### Features

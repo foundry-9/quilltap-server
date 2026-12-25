@@ -33,6 +33,7 @@ const {
   TokenLimitError,
   ContentLimitError,
   isRateLimitError,
+  isUsageLimitError,
   isTokenLimitError,
   isContentLimitError,
   isRecoverableRequestError,
@@ -43,6 +44,7 @@ const {
   TokenLimitError: new (provider: string, requestedTokens?: number, maxTokens?: number, message?: string) => TokenLimitErrorType
   ContentLimitError: new (provider: string, limitType: ContentLimitType, limitValue?: number, maxValue?: number, message?: string) => ContentLimitErrorType
   isRateLimitError: (error: unknown) => boolean
+  isUsageLimitError: (error: unknown) => boolean
   isTokenLimitError: (error: unknown) => boolean
   isContentLimitError: (error: unknown) => boolean
   isRecoverableRequestError: (error: unknown) => boolean
@@ -150,6 +152,28 @@ describe('Error Detection Functions', () => {
 
     it('another coded failure is not read for a size limit either', () => {
       expect(isRecoverableRequestError(Object.assign(new Error('invalid token: limit'), { code: 'AUTH' }))).toBe(false)
+    })
+  })
+
+  describe('isUsageLimitError', () => {
+    it.each<[string, unknown]>([
+      ['Anthropic, a spend limit as a 400', Object.assign(new Error('400 You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.'), { status: 400, type: 'invalid_request_error' })],
+      ['Anthropic, no credit', new Error('400 Your credit balance is too low to access the Anthropic API.')],
+      ['OpenAI, by code', Object.assign(new Error('no'), { code: 'insufficient_quota' })],
+      ['OpenAI, in words', new Error('You exceeded your current quota, please check your plan and billing details.')],
+      ['a 402, by status', Object.assign(new Error('no'), { status: 402 })],
+      ['a 402 that names tokens', new Error('OpenRouter API error: 402 - more credits needed; maximum of 100 tokens affordable')],
+    ])('%s', (_name, error) => {
+      expect(isUsageLimitError(error)).toBe(true)
+      expect(isRecoverableRequestError(error)).toBe(false)
+    })
+
+    it.each<[string, unknown]>([
+      ['a malformed request', new Error('400 Bad Request: unknown field')],
+      ['a prompt too long', new Error('prompt is too long: 200,402 tokens > 200000 maximum')],
+      ['Quilltap’s own size limit', new TokenLimitError('OpenAI', 210000, 200000, 'insufficient quota')],
+    ])('is not %s', (_name, error) => {
+      expect(isUsageLimitError(error)).toBe(false)
     })
   })
 

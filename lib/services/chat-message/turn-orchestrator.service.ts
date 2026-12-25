@@ -582,11 +582,17 @@ async function runChain({
         break
       }
     } catch (chainError) {
+      const failure = {
+        characterName: decision.characterName ?? null,
+        reason: getErrorMessage(chainError),
+      }
       logger.error('[TurnOrchestrator] Chain error, stopping', {
         chatId,
         chainDepth,
         userId,
-        error: getErrorMessage(chainError),
+        participantId: decision.participantId,
+        characterName: failure.characterName,
+        error: failure.reason,
       })
 
       // Safety stop: pause so a failing provider cannot be re-polled turn after
@@ -599,6 +605,7 @@ async function runChain({
         nextSpeakerId: null,
         chainDepth,
         paused: true,
+        failure,
       }))
       break
     }

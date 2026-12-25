@@ -11,6 +11,7 @@ import { readGreenRoomFramesWith, readTurnStreamWith, type TurnStreamCallbacks }
 import {
   appendMessageOnce,
   assistantMessageFromDone,
+  failedTurnToastText,
   isHandUp,
   SalonSendError,
   sendFailureToastText,
@@ -19,6 +20,7 @@ import {
   type RaisedHandStatus,
   type StorytellerStreamEvent,
   type TurnError,
+  type TurnFailure,
 } from '@/lib/ui/salon/stream-helpers';
 import type { AttachedFile, Message, PendingToolResult } from '@/lib/ui/salon/types';
 
@@ -92,6 +94,9 @@ const STILL_SPEAKING_KEEP_TEXT = 'One moment — the room is still speaking. You
 /** How long a stopped stream has to drain its closing frames, or a stopped message to reach the server, before it is let go. */
 const STOP_DRAIN_MS = 3000;
 
+
+/** Long enough to read a provider's sentence. */
+const FAILED_TURN_TOAST_MS = 15_000;
 
 /** The answer, or an error with the server's sentence (or `fallback`) when it refused. */
 async function accepted(response: Promise<Response>, fallback: string): Promise<Response> {
@@ -811,7 +816,7 @@ export class TurnStreams {
   }
 
   /** Say why the room has gone quiet, where it would otherwise look broken (bugs 123 and 137, #672). */
-  private announceQuietRoom(event: { reason: string; paused: boolean; heldUserTurn?: boolean }): void {
+  private announceQuietRoom(event: { reason: string; paused: boolean; heldUserTurn?: boolean; failure?: TurnFailure }): void {
     if (event.reason === 'turn_complete') {
       if (this.roundCloseAnnounced) return;
       this.roundCloseAnnounced = true;
@@ -831,11 +836,12 @@ export class TurnStreams {
       this.toasts.info('Your remark is in the record. The room stays paused — nudge a character for a single turn, or press Resume.');
       return;
     }
-    if (this.host.isPaused() || isAllLLMChat(this.host.participantsAsBase())) return;
+    // A failure is news even where the pause it caused has already been read back.
     if (event.reason === 'error') {
-      this.toasts.warning('A character\'s turn failed, so auto-responses are paused. Press Resume in the sidebar to carry on.');
-    } else {
-      this.toasts.info('Auto-responses are paused. Press Resume in the sidebar to let the others answer.');
+      this.toasts.warning(failedTurnToastText(event.failure), FAILED_TURN_TOAST_MS);
+      return;
     }
+    if (this.host.isPaused() || isAllLLMChat(this.host.participantsAsBase())) return;
+    this.toasts.info('Auto-responses are paused. Press Resume in the sidebar to let the others answer.');
   }
 }
