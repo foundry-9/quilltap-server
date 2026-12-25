@@ -1603,15 +1603,20 @@ async function readWriteSource(filename, content) {
 /**
  * Judge a write the server reports: where it stored the bytes and whether
  * their sha256 is a real mismatch. A database-backed store transcodes bitmaps
- * to WebP, so it reports a different stored path and the sha256 of the stored
- * bytes. That is the store doing its job, not corruption: only a mismatch at
- * the path we asked for is one. The two paths are compared as the server reads
- * them, so another spelling of the same path (`./today.md`) is not a
- * conversion. Shared by the `--base64` and multipart writes, `copy` and `move`.
+ * to WebP, so it reports the sha256 of the stored bytes. That is the store
+ * doing its job, not corruption: only a mismatch without a conversion is one.
+ * The server says whether it converted the bytes (`converted`), because the
+ * path does not always: a large lossless WebP is re-compressed under its own
+ * name (#1097). An older server does not say, and there a different stored path
+ * is the sign. The two paths are compared as the server reads them, so another
+ * spelling of the same path (`./today.md`) is not a conversion. Shared by the
+ * `--base64` and multipart writes, `copy` and `move`.
  */
-function judgeStoredWrite(requestedPath, storedPath, storedSha, sourceSha) {
+function judgeStoredWrite(requestedPath, storedPath, storedSha, sourceSha, converted) {
   const stored = storedPath || requestedPath;
-  const transcoded = cleanStorePath(stored) !== cleanStorePath(requestedPath);
+  const transcoded = typeof converted === 'boolean'
+    ? converted
+    : cleanStorePath(stored) !== cleanStorePath(requestedPath);
   return { storedPath: stored, transcoded, mismatch: storedSha !== sourceSha && !transcoded };
 }
 
@@ -1704,7 +1709,7 @@ async function handleWrite(flags, positional) {
   const r = unwrap(http.body);
   // Same judgement for both routes.
   const { storedPath, transcoded, mismatch } = judgeStoredWrite(
-    relativePath, flags.base64 ? r.relativePath : r.destPath, r.sha256, sourceSha
+    relativePath, flags.base64 ? r.relativePath : r.destPath, r.sha256, sourceSha, r.converted
   );
   if (mismatch) {
     throw new CliError('ERROR', `Checksum mismatch: source ${sourceSha} != dest ${r.sha256}`, {
@@ -2046,8 +2051,10 @@ async function handleFileOp(flags, positional, action) {
   });
   if (!http.ok) throw refusal(`${action} failed`, http);
   const r = unwrap(http.body);
-  // A picture that went from a folder into a database-backed store was converted.
-  const { storedPath, transcoded, mismatch } = judgeStoredWrite(dstPath, r.destPath, r.destSha256, r.sourceSha256);
+  // A picture that passed through a database-backed store's writer may have been converted.
+  const { storedPath, transcoded, mismatch } = judgeStoredWrite(
+    dstPath, r.destPath, r.destSha256, r.sourceSha256, r.converted
+  );
   if (mismatch) {
     throw new CliError('ERROR', `Checksum mismatch: source ${r.sourceSha256} != dest ${r.destSha256}`, {
       details: { sourceSha256: r.sourceSha256, destSha256: r.destSha256 },

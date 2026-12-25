@@ -15,13 +15,16 @@
  *     one, re-embedding the file and losing its caption;
  *   - a document open in a chat lost its path when the file was renamed;
  *   - an image written into the database is stored as WebP under a `.webp`
- *     name, and the answer named the path and sha that were asked for.
+ *     name, and the answer named the path and sha that were asked for;
+ *   - a large lossless WebP is re-compressed under its own name, and nothing in
+ *     the answer said so (#1097).
  */
 
 import path from 'path';
 import os from 'os';
 import fs from 'fs/promises';
-import { createHash, randomUUID } from 'crypto';
+import { createHash, randomBytes, randomUUID } from 'crypto';
+import sharp from 'sharp';
 
 // Load the real binding by ABSOLUTE root path (see TESTING_GUIDE.md).
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
@@ -55,11 +58,16 @@ jest.mock('@/lib/mount-index/realtime', () => ({ publishMountChange: jest.fn() }
 jest.mock('@/lib/documents/core', () => ({ sweepChatDocumentsAfterMove: jest.fn(async () => 1) }));
 
 // An image is "converted" by a stand-in: any `image/png` comes back as WebP.
+// A WebP goes through the real transcoder, which decides by its bytes.
 jest.mock('@/lib/mount-index/normalize-blob-image', () => {
   const { createHash: hash } = jest.requireActual('crypto') as typeof import('crypto');
   const asWebp = (data: Buffer) => Buffer.concat([Buffer.from('WEBP:'), data]);
   return {
     transcodeBlobForStore: jest.fn(async (input: { data: Buffer; mimeType: string }) => {
+      if (input.mimeType === 'image/webp') {
+        const real = jest.requireActual('@/lib/mount-index/blob-transcode') as typeof import('@/lib/mount-index/blob-transcode');
+        return real.transcodeToWebP(input.data, input.mimeType);
+      }
       if (input.mimeType !== 'image/png') {
         return {
           data: input.data,
@@ -85,6 +93,7 @@ import { DocMountDocumentsRepository } from '@/lib/database/repositories/doc-mou
 import { DocMountChunksRepository } from '@/lib/database/repositories/doc-mount-chunks.repository';
 import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-blobs.repository';
 import { copyFile, linkFile, moveFile, writeFile } from '@/lib/mount-index/file-ops';
+import { LOSSLESS_WEBP_REENCODE_MIN_BYTES } from '@/lib/mount-index/blob-transcode';
 import { processMountFile } from '@/lib/mount-index/scanner';
 import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
 import { reindexAfterDatabaseWrite } from '@/lib/mount-index/post-write-reindex';
@@ -507,7 +516,78 @@ describe('an image written into the database', () => {
 
     expect(result).toMatchObject({ sourceSha256: sha(png), destPath: 'art/map.webp' });
     expect(result.destSha256).not.toBe(result.sourceSha256);
+    expect(result.converted).toBe(true);
     expect(await exists(source)).toBe(false);
+  });
+});
+
+describe('a WebP written into the database (#1097)', () => {
+  /** Noise, so that a lossless encoding stays large. */
+  const noise = (width: number, height: number) =>
+    sharp(randomBytes(width * height * 3), { raw: { width, height, channels: 3 } });
+  let large: Buffer;
+  let small: Buffer;
+  let lossy: Buffer;
+
+  beforeAll(async () => {
+    large = await noise(768, 512).webp({ lossless: true }).toBuffer();
+    small = await noise(64, 64).webp({ lossless: true }).toBuffer();
+    lossy = await noise(1536, 1024).webp({ quality: 90 }).toBuffer();
+    expect(large.length).toBeGreaterThanOrEqual(LOSSLESS_WEBP_REENCODE_MIN_BYTES);
+    expect(small.length).toBeLessThan(LOSSLESS_WEBP_REENCODE_MIN_BYTES);
+    expect(lossy.length).toBeGreaterThanOrEqual(LOSSLESS_WEBP_REENCODE_MIN_BYTES);
+  });
+
+  it('a large lossless one is reported as converted by write, copy and move, under the name asked for', async () => {
+    const written = await writeFile({ mountPointId: DB_A, relativePath: 'written.webp', data: large });
+    expect(written).toMatchObject({ destPath: 'written.webp', converted: true });
+    expect(written.sha256).not.toBe(sha(large));
+    expect(sha((await blobs.readDataByFileId(linkAt(DB_A, 'written.webp')!.fileId))!)).toBe(written.sha256);
+
+    const source = await put(FS_A, 'map.webp', large);
+    const ends = { sourceMountPointId: FS_A, sourcePath: 'map.webp', destMountPointId: DB_A };
+    const answer = { sourceSha256: sha(large), destSha256: written.sha256, converted: true };
+    expect(await copyFile({ ...ends, destPath: 'copied.webp' })).toMatchObject({ ...answer, destPath: 'copied.webp' });
+    expect(await exists(source)).toBe(true);
+    expect(await moveFile({ ...ends, destPath: 'moved.webp' })).toMatchObject({ ...answer, destPath: 'moved.webp' });
+    expect(await exists(source)).toBe(false);
+  });
+
+  it('a forced copy between two database stores reports it too, and a plain one, which only links, does not', async () => {
+    // Sync keeps the disk's bytes, so a store can hold a large lossless picture.
+    await links.linkBlobContent({
+      mountPointId: DB_A, relativePath: 'synced.webp', fileName: 'synced.webp', folderId: null, fileType: 'blob',
+      originalFileName: 'synced.webp', originalMimeType: 'image/webp', storedMimeType: 'image/webp',
+      sha256: sha(large), data: large, normalizeImages: false,
+    });
+    await writeFile({ mountPointId: DB_B, relativePath: 'taken.webp', data: small });
+    const ends = { sourceMountPointId: DB_A, sourcePath: 'synced.webp', destMountPointId: DB_B };
+
+    const forced = await copyFile({ ...ends, destPath: 'taken.webp', force: true });
+    expect(forced).toMatchObject({ strategy: 'byte-copy', destPath: 'taken.webp', sourceSha256: sha(large), converted: true });
+    expect(forced.destSha256).not.toBe(sha(large));
+
+    expect(await copyFile({ ...ends, destPath: 'linked.webp' })).toMatchObject({
+      strategy: 'db-link', sourceSha256: sha(large), destSha256: sha(large), converted: false,
+    });
+  });
+
+  it.each(['small', 'lossy'] as const)('a %s one is stored as it is, and not reported as converted', async (kind) => {
+    const data = kind === 'small' ? small : lossy;
+    expect(await writeFile({ mountPointId: DB_A, relativePath: 'written.webp', data })).toMatchObject({
+      destPath: 'written.webp', sha256: sha(data), converted: false,
+    });
+    await put(FS_A, 'map.webp', data);
+    const ends = { sourceMountPointId: FS_A, sourcePath: 'map.webp', destMountPointId: DB_A };
+    const answer = { sourceSha256: sha(data), destSha256: sha(data), converted: false };
+    expect(await copyFile({ ...ends, destPath: 'copied.webp' })).toMatchObject(answer);
+    expect(await moveFile({ ...ends, destPath: 'moved.webp' })).toMatchObject(answer);
+  });
+
+  it('a folder keeps a large lossless one byte for byte, and says so', async () => {
+    expect(await writeFile({ mountPointId: FS_A, relativePath: 'map.webp', data: large })).toMatchObject({
+      sha256: sha(large), converted: false,
+    });
   });
 });
 

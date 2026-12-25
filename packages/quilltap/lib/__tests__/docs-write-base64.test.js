@@ -13,6 +13,8 @@
  *   - a sha mismatch at the path we asked for is still an error;
  *   - the multipart write (no `--base64`) judges a transcode the same way;
  *   - `copy` and `move` judge the server's checksums that way too (#1035);
+ *   - a conversion the server reports (`converted`) is one even when the path
+ *     did not change, and one it denies is not (#1097);
  *   - another spelling of the stored path (`./today.md`) is sent cleaned and is
  *     not a conversion (#1034);
  *   - `delete` on a path the server answers 404 for is a no-op, not a failure.
@@ -260,6 +262,46 @@ describe('docs write to a path in another spelling', () => {
   });
 });
 
+// A large lossless WebP is re-compressed under the name it came with, so only
+// the server's `converted` tells that from a corrupted write (#1097).
+describe('docs write of a picture converted under its own name', () => {
+  const ROUTES = [['multipart', [], 'destPath'], ['--base64', ['--base64'], 'relativePath']];
+  let src;
+
+  beforeEach(() => {
+    src = path.join(tmpDir, 'map.webp');
+    fs.writeFileSync(src, 'lossless-bytes');
+  });
+
+  it.each(ROUTES)('%s: is a success, and says the store converted it', async (_label, flags, field) => {
+    fetchStub(200, { [field]: 'art/map.webp', sha256: 'f'.repeat(64), sizeBytes: 5, converted: true });
+    expect(await run(['write', ...flags, MOUNT_ID, 'art/map.webp', src])).toBeNull();
+    expect(stdout.join('\n')).toContain('[stored as art/map.webp; the store converted it]');
+  });
+
+  it.each(ROUTES)('%s: --json says transcoded', async (_label, flags, field) => {
+    fetchStub(200, { [field]: 'map.webp', sha256: 'f'.repeat(64), sizeBytes: 5, converted: true });
+    const out = await invoke(['docs', 'write', '--json', ...flags, MOUNT_ID, 'map.webp', src, '--port', '3999']);
+    expect(out.transcoded).toBe(true);
+  });
+
+  it.each(ROUTES)('%s: a different sha256 with no conversion reported is an error', async (_label, flags, field) => {
+    for (const said of [{}, { converted: false }]) {
+      fetchStub(200, { [field]: 'map.webp', sha256: 'f'.repeat(64), sizeBytes: 5, ...said });
+      const err = await run(['write', ...flags, MOUNT_ID, 'map.webp', src]);
+      expect(err).toMatchObject({ code: 'ERROR', exitCode: 1 });
+      expect(err.message).toContain('Checksum mismatch');
+    }
+  });
+
+  it.each(ROUTES)('%s: an unconverted one gets no note', async (_label, flags, field) => {
+    const sha = crypto.createHash('sha256').update('lossless-bytes').digest('hex');
+    fetchStub(200, { [field]: 'map.webp', sha256: sha, sizeBytes: 14, converted: false });
+    expect(await run(['write', ...flags, MOUNT_ID, 'map.webp', src])).toBeNull();
+    expect(stdout.join('\n')).not.toContain('converted');
+  });
+});
+
 describe.each(['copy', 'move'])('docs %s, the checksums the server reports', (verb) => {
   const answer = (destPath, destSha256) => ({
     strategy: 'byte-copy', sourcePath: 'photo.png', destPath, sourceSha256: 'a'.repeat(64), destSha256, sizeBytes: 5,
@@ -276,6 +318,17 @@ describe.each(['copy', 'move'])('docs %s, the checksums the server reports', (ve
     const err = await run([verb, MOUNT_ID, 'photo.png', MOUNT_ID, './art//photo.png']);
     expect(err).toMatchObject({ code: 'ERROR', exitCode: 1 });
     expect(err.message).toContain('Checksum mismatch');
+  });
+
+  it('a conversion the server reports at the same path is a success, with the note (#1097)', async () => {
+    fetchStub(200, { ...answer('map.webp', 'f'.repeat(64)), converted: true });
+    expect(await run([verb, MOUNT_ID, 'map.webp', MOUNT_ID, 'map.webp'])).toBeNull();
+    expect(stdout.join('\n')).toContain('[stored as map.webp; the store converted it]');
+  });
+
+  it('a mismatch the server says is no conversion is an error', async () => {
+    fetchStub(200, { ...answer('map.webp', 'f'.repeat(64)), converted: false });
+    expect(await run([verb, MOUNT_ID, 'map.webp', MOUNT_ID, 'map.webp'])).toMatchObject({ code: 'ERROR', exitCode: 1 });
   });
 
   it('an unconverted file says nothing about a conversion', async () => {

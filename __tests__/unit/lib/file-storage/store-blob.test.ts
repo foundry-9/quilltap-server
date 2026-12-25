@@ -43,7 +43,7 @@ beforeEach(() => {
 describe('writeStoreBlob', () => {
   const stored = {
     mountPointId: 'mp-1', relativePath: 'chat/pic (2).webp', kind: 'blob' as const, fileType: 'blob' as const,
-    sha256: 'abc', sizeBytes: 10, storedMimeType: 'image/webp', mtime: 1, fileId: 'content-1', linkId: 'link-1', blobId: 'blob-1',
+    sha256: 'abc', converted: true, sizeBytes: 10, storedMimeType: 'image/webp', mtime: 1, fileId: 'content-1', linkId: 'link-1', blobId: 'blob-1',
   };
 
   it('stores the bytes as a blob and answers with the key and the link', async () => {

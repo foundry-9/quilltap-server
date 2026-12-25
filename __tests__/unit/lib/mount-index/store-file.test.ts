@@ -218,6 +218,25 @@ describe('storeMountFile — binary blobs', () => {
     expect(result.kind).toBe('blob');
     expect(result.blobId).toBe('blob-1');
     expect(result.relativePath).toBe('images/portrait.webp');
+    expect(result.converted).toBe(true);
+  });
+
+  it('reports a WebP re-compressed under its own name as converted, and one kept as it was as not (#1097)', async () => {
+    const given = Buffer.from('lossless-bytes');
+    const write = () => storeMountFile({
+      mountPointId: MOUNT_ID, relativePath: 'images/map.webp', data: given,
+      originalMimeType: 'image/webp', collisionStrategy: 'overwrite', enqueueEmbedding: false,
+    });
+
+    transcodeMock.mockResolvedValue({
+      data: Buffer.from('lossy'), storedMimeType: 'image/webp', sizeBytes: 5, sha256: 'sha-lossy',
+    });
+    expect(await write()).toMatchObject({ relativePath: 'images/map.webp', sha256: 'sha-lossy', converted: true });
+
+    transcodeMock.mockResolvedValue({
+      data: given, storedMimeType: 'image/webp', sizeBytes: given.length, sha256: 'sha-given',
+    });
+    expect(await write()).toMatchObject({ relativePath: 'images/map.webp', sha256: 'sha-given', converted: false });
   });
 
   it('error-if-exists refuses a bitmap whose transcoded path (.webp) is already occupied (#396)', async () => {

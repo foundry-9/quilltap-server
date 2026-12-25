@@ -24,7 +24,9 @@
  * bitmap image as WebP under a `.webp` name, as it does for an upload. Every
  * operation therefore reports the path and sha256 of what was stored
  * (`destPath`, `destSha256`) beside the sha256 of what was read
- * (`sourceSha256`); the two shas differ only for such an image.
+ * (`sourceSha256`); the two shas differ only for such an image. `converted`
+ * says when that happened, because the path does not always: a large lossless
+ * WebP is re-compressed under the name it already has (#1097).
  *
  * Order is the safety rule for a move: the destination is written and checked
  * before the source is touched.
@@ -76,6 +78,8 @@ export interface FileOpResult {
   sourceSha256: string;
   /** Of the bytes as the destination holds them. */
   destSha256: string;
+  /** True when the destination re-encoded a picture, so the two shas differ. */
+  converted: boolean;
   sizeBytes: number;
   sourcePath: string;
   /** The path the destination holds them at (a converted image's is renamed). */
@@ -395,7 +399,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
       destRelativePath: destRel,
       bindGroup: false,
     });
-    written = { relativePath: destRel, sha256: sourceInfo.sha256, sizeBytes: sourceInfo.sizeBytes };
+    written = { relativePath: destRel, sha256: sourceInfo.sha256, converted: false, sizeBytes: sourceInfo.sizeBytes };
     strategy = 'db-link';
   } else if (sourceIsFs && destIsFs) {
     // FS -> FS: a copy, never a hard link. A hard link is one file under two
@@ -417,7 +421,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
     }
     // Index the new path so search/list pick it up.
     await indexFsDestination(destMount, destAbs, destRel, 'a copy');
-    written = { relativePath: destRel, sha256: destSha, sizeBytes: destBytes.length };
+    written = { relativePath: destRel, sha256: destSha, converted: false, sizeBytes: destBytes.length };
     strategy = 'byte-copy';
   } else {
     // Cross-storage (FS <-> DB): byte copy through the destination's writer.
@@ -445,6 +449,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
     strategy,
     sourceSha256: sourceSha,
     destSha256: written.sha256,
+    converted: written.converted,
     sizeBytes: written.sizeBytes,
     sourcePath: sourceRel,
     destPath: written.relativePath,
@@ -509,7 +514,7 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
       { mountPointId: sourceMount.id, relativePath: sourceRel },
       { mountPointId: destMount.id, relativePath: destRel },
     );
-    written = { relativePath: destRel, sha256: sourceInfo.sha256, sizeBytes: sourceInfo.sizeBytes };
+    written = { relativePath: destRel, sha256: sourceInfo.sha256, converted: false, sizeBytes: sourceInfo.sizeBytes };
     strategy = 'db-link';
   } else if (sourceIsFs && destIsFs) {
     const sourceAbs = sourceInfo.absolutePath!;
@@ -551,7 +556,7 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     const destSha = sha256OfBuffer(destBytes);
     // A rename moves the file itself; what is at the destination is the source.
     sourceSha = destSha;
-    written = { relativePath: destRel, sha256: destSha, sizeBytes: destBytes.length };
+    written = { relativePath: destRel, sha256: destSha, converted: false, sizeBytes: destBytes.length };
     strategy = renamed ? 'rename' : 'byte-copy';
   } else {
     // Cross-storage move: write the destination, and only when that has
@@ -612,6 +617,7 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     strategy,
     sourceSha256: sourceSha,
     destSha256: written.sha256,
+    converted: written.converted,
     sizeBytes: written.sizeBytes,
     sourcePath: sourceRel,
     destPath: written.relativePath,
@@ -779,6 +785,7 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     strategy,
     sourceSha256: sourceSha,
     destSha256: destSha,
+    converted: false,
     sizeBytes,
     sourcePath: sourceRel,
     destPath: destRel,
@@ -797,6 +804,8 @@ interface WrittenDest {
   relativePath: string;
   /** Of the bytes as held. */
   sha256: string;
+  /** True when the store re-encoded a picture: `sha256` is not of the bytes given. */
+  converted: boolean;
   sizeBytes: number;
 }
 
@@ -882,7 +891,7 @@ async function writeDestBytes(
 ): Promise<WrittenDest> {
   if (isFilesystemMount(destMount)) {
     const onDisk = await writeFsFileBytes(destMount, destRel, bytes, { replace: opts.overwrite });
-    return { relativePath: destRel, sha256: onDisk.sha256, sizeBytes: onDisk.sizeBytes };
+    return { relativePath: destRel, sha256: onDisk.sha256, converted: false, sizeBytes: onDisk.sizeBytes };
   }
 
   const { storeMountFile } = await import('./store-file');
@@ -899,9 +908,15 @@ async function writeDestBytes(
     askedFor: destRel,
     storedAt: stored.relativePath,
     kind: stored.kind,
+    converted: stored.converted,
     sizeBytes: stored.sizeBytes,
   });
-  return { relativePath: stored.relativePath, sha256: stored.sha256, sizeBytes: stored.sizeBytes };
+  return {
+    relativePath: stored.relativePath,
+    sha256: stored.sha256,
+    converted: stored.converted,
+    sizeBytes: stored.sizeBytes,
+  };
 }
 
 /**
@@ -1047,6 +1062,8 @@ export interface WriteOpts {
 export interface WriteResult {
   /** Of the bytes as stored. */
   sha256: string;
+  /** True when the store re-encoded a picture: `sha256` is not of the bytes given. */
+  converted: boolean;
   sizeBytes: number;
   /** The path they were stored at (a converted image's is renamed). */
   destPath: string;
@@ -1080,6 +1097,7 @@ async function writeFileUnpublished(opts: WriteOpts): Promise<WriteResult> {
   const written = await writeDestBytes(mp, rel, opts.data, { overwrite });
   return {
     sha256: written.sha256,
+    converted: written.converted,
     sizeBytes: written.sizeBytes,
     destPath: written.relativePath,
     mountPointId: mp.id,

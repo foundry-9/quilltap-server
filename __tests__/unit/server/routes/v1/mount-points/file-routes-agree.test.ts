@@ -116,7 +116,7 @@ const idParams = () => Promise.resolve({ id: 'store-1' });
 
 const STORED = {
   mountPointId: 'store-1', relativePath: 'notes/a.md', kind: 'document', fileType: 'markdown',
-  sha256: 'abc', sizeBytes: 3, storedMimeType: 'text/markdown', mtime: 1,
+  sha256: 'abc', converted: false, sizeBytes: 3, storedMimeType: 'text/markdown', mtime: 1,
 };
 
 beforeEach(() => {
@@ -151,6 +151,12 @@ describe('PUT .../files/<path> (#396)', () => {
     const body = await res.json();
     expect(body.relativePath).toBe('pic.webp');
     expect(body.sha256).toBe('webp-sha');
+  });
+
+  it.each([true, false])('says whether the store converted the bytes: %s (#1097)', async (converted) => {
+    storeMock.mockResolvedValue({ ...STORED, relativePath: 'map.webp', kind: 'blob', fileType: 'blob', converted });
+    const res = await PUT(jsonReq(`${BASE}/files/map.webp`, 'PUT', { content: 'eA==', encoding: 'base64' }), filesParams('map.webp') as any);
+    expect((await res.json()).converted).toBe(converted);
   });
 
   it('?action=typo is a 400 and writes nothing', async () => {

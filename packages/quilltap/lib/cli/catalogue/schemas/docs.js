@@ -317,14 +317,14 @@ module.exports = {
   StoreWrite: {
     type: 'object',
     required: ['sha256', 'sourceSha256', 'transcoded'],
-    properties: { sha256: str, sourceSha256: str, transcoded: { type: 'boolean' }, sizeBytes: int },
+    properties: { sha256: str, sourceSha256: str, transcoded: { type: 'boolean' }, converted: { type: 'boolean' }, sizeBytes: int },
   },
   StoreDelete: { type: 'object', required: ['deleted'], properties: { deleted: { type: 'boolean' }, path: str } },
   StoreMkdir: serverAnswer,
   StoreFileOp: {
     type: 'object',
     required: ['sourceSha256', 'destSha256'],
-    properties: { sourcePath: str, destPath: str, sourceSha256: str, destSha256: str, strategy: str, sizeBytes: int },
+    properties: { sourcePath: str, destPath: str, sourceSha256: str, destSha256: str, converted: { type: 'boolean' }, strategy: str, sizeBytes: int },
   },
   StoreLink: serverAnswer,
   StoreRmdir: serverAnswer,

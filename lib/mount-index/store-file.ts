@@ -120,6 +120,12 @@ export interface StoreFileResult {
   kind: 'document' | 'blob' | 'filesystem';
   fileType: DocMountFile['fileType'];
   sha256: string;
+  /**
+   * True when the store re-encoded a picture, so `sha256` is not of the bytes
+   * given. The path alone does not say so: a large lossless WebP is
+   * re-compressed under the name it came with (#1097).
+   */
+  converted: boolean;
   sizeBytes: number;
   storedMimeType: string;
   mtime: number;
@@ -306,6 +312,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       // so a freshly-written .md/.txt isn't mislabelled as 'blob'.
       fileType: link?.fileType ?? detectNativeText(rel) ?? detectBlobFileType(rel),
       sha256: fsResult.sha256,
+      converted: false,
       sizeBytes: fsResult.sizeBytes,
       storedMimeType: input.originalMimeType || mimeForExtension(rel),
       mtime: fsResult.mtime,
@@ -396,6 +403,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       kind: keptAsPicture ? 'blob' : 'document',
       fileType: link?.fileType ?? nativeText,
       sha256: link?.sha256 ?? createHash('sha256').update(text, 'utf-8').digest('hex'),
+      converted: false,
       sizeBytes,
       storedMimeType: mimeForExtension(rel),
       mtime,
@@ -417,6 +425,9 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
         sizeBytes: input.data.length,
         sha256: sha256OfBuffer(input.data),
       };
+
+  // A transcoder that declines hands back the very buffer it was given.
+  const converted = transcoded.data !== input.data;
 
   let finalPath = normaliseBlobRelativePath(rel, transcoded.storedMimeType);
 
@@ -478,6 +489,13 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     : false;
 
   emitDocumentWritten({ mountPointId: mp.id, relativePath: finalPath });
+  logger.debug('storeMountFile: stored a database blob', {
+    mountPointId: mp.id,
+    relativePath: finalPath,
+    converted,
+    bytesGiven: input.data.length,
+    bytesStored: transcoded.sizeBytes,
+  });
 
   if (enqueueEmbedding && hasExtractedText) {
     runDetached('document-reindex', () => reindexSingleFile(mp.id, finalPath, '')
@@ -502,6 +520,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     kind: 'blob',
     fileType: mirrorFileType,
     sha256: transcoded.sha256,
+    converted,
     sizeBytes: transcoded.sizeBytes,
     storedMimeType: transcoded.storedMimeType,
     mtime: Date.now(),
