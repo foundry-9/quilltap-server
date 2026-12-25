@@ -11,7 +11,7 @@
 import { runCharacterRename } from '@/lib/services/character-rename.service'
 import type { RenameRequest } from '@/lib/services/character-rename.service'
 import { enqueueConversationRender } from '@/lib/background-jobs/queue-service'
-import { updateMemory } from '@/lib/memory/admission'
+import { updateMemory, type MemoryEditPatch, type MemoryEditPlanner } from '@/lib/memory/admission'
 import { getRepositories } from '@/lib/repositories/factory'
 import {
   beginGlobalReplace,
@@ -189,7 +189,8 @@ describe('runCharacterRename — execute', () => {
       description: 'Morgan the brave',
     }))
     // Memories through updateMemory (re-embed, frozen archive, realtime), never a bare row write
-    expect(updateMemoryMock).toHaveBeenCalledWith('char-1', 'mem-1', { content: 'Morgan is kind' }, { userId: 'user-1' })
+    expect(updateMemoryMock).toHaveBeenCalledWith('char-1', 'mem-1', expect.any(Function), { userId: 'user-1' })
+    expect((updateMemoryMock.mock.calls[0][2] as MemoryEditPlanner)(memory)).toEqual({ content: 'Morgan is kind' })
     expect(memoryUpdate).not.toHaveBeenCalled()
     expect(chatUpdate).toHaveBeenCalledWith('chat-1', { title: 'Morgan session' })
     // Messages through the repository's validated bulk door, spoken rows only
@@ -214,8 +215,11 @@ describe('runCharacterRename — execute', () => {
       chats: [chat],
       messagesByChat: { 'chat-1': [createMockMessage({ id: 'm1', content: 'Daciana and Dac' })] },
     })
+    const memoryPatches: Array<MemoryEditPatch | null> = []
     // Each write lands in the stored row, so the next pass reads what the last one wrote.
-    updateMemoryMock.mockImplementation(async (_characterId, _id, patch) => {
+    updateMemoryMock.mockImplementation(async (_characterId, _id, plan) => {
+      const patch = (plan as MemoryEditPlanner)(memories[0])
+      memoryPatches.push(patch)
       memories[0] = { ...memories[0], ...patch } as typeof before
       return { ok: true } as never
     })
@@ -227,8 +231,7 @@ describe('runCharacterRename — execute', () => {
       repos
     )
 
-    expect(updateMemoryMock).toHaveBeenNthCalledWith(1, 'char-1', 'mem-1', { content: 'Morgan, called Dac' }, { userId: 'user-1' })
-    expect(updateMemoryMock).toHaveBeenNthCalledWith(2, 'char-1', 'mem-1', { content: 'Morgan, called Mo' }, { userId: 'user-1' })
+    expect(memoryPatches).toEqual([{ content: 'Morgan, called Dac' }, { content: 'Morgan, called Mo' }])
     expect(replaceInMessagesMock.mock.calls.map((call) => [call[1], call[2]])).toEqual([['Daciana', 'Morgan'], ['Dac', 'Mo']])
   })
 
@@ -336,7 +339,8 @@ describe('runCharacterRename — giving the server a turn', () => {
 
     await runCharacterRename(character, renameDaciana({ dryRun: false }), 'user-1', repos)
 
-    expect(updateMemoryMock.mock.calls.map((call) => call[2])).toEqual([{ content: 'Morgan sings alto' }])
+    expect(updateMemoryMock).toHaveBeenCalledTimes(1)
+    expect((updateMemoryMock.mock.calls[0][2] as MemoryEditPlanner)(memories[0])).toEqual({ content: 'Morgan sings alto' })
   })
 
   it('rewrites a title as it stands when written, and leaves one that no longer matches or is gone', async () => {

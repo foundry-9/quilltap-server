@@ -114,6 +114,8 @@ Until the queued jobs finish, a search by meaning may still find a record by its
 
 **A memory "could not be embedded".** The embedding provider did not answer for that memory, so it was left unchanged. After five such failures in a row, Quilltap stops rewriting memories and says how many it did not attempt. Check your embedding profile, then run the same search and replace again. Records already changed no longer match, so only the rest are done.
 
+**A memory "kept changing while it was being saved".** If you or a character edits a memory while Search & Replace is embedding it, Quilltap starts again from the edited text, so the edit is kept. If the memory changes three times in a row, it is left unchanged and listed as an error. Run the same search and replace again.
+
 **A document "changed while the replace was running".** Something else saved that document during the replace, such as you in Document Mode or a character using a document tool, so it was left alone rather than overwriting that save. Run the search again to pick it up.
 
 **"…could not be read as the JSON its name says it is".** A `.json` file holds the term but is not valid JSON. It is skipped. Fix the file in the Scriptorium, or change it by hand.

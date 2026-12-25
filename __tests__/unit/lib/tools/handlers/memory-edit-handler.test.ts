@@ -154,4 +154,10 @@ describe('edit_memory', () => {
     expect(out.success).toBe(false)
     expect(out.error).toMatch(/mem-x/)
   })
+
+  it('says nothing was changed when the memory kept changing meanwhile (#1076)', async () => {
+    ;(requestMemoryEdit as jest.Mock).mockResolvedValue({ ok: false, reason: 'changed-meanwhile', message: 'It kept changing.' })
+    const out = await executeEditMemoryTool({ ...whole(), summary: 'changed' }, ctx)
+    expect(out).toEqual({ success: false, error: 'It kept changing. Nothing was changed.' })
+  })
 })

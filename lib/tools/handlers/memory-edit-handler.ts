@@ -173,7 +173,10 @@ export async function executeEditMemoryTool(
         }
       case 'keystone-refused':
       case 'embedding-failed':
+      case 'changed-meanwhile':
         return { success: false, error: `${result.message} Nothing was changed.` }
+      case 'nothing-to-change':
+        return { success: true, id: next.id, changed: [] }
     }
   }
 

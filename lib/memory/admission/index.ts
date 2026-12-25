@@ -54,5 +54,6 @@ export {
   editMemoryOnHost,
   type MemoryEditRequest,
   type MemoryEditPatch,
+  type MemoryEditPlanner,
   type UpdateMemoryResult,
 } from './update-memory'

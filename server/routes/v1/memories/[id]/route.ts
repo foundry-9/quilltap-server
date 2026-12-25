@@ -8,7 +8,7 @@
 
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { badRequest, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, conflict, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
 import type { MemoryUpdatedResponse } from '@/lib/api/contract/responses/memories';
 import { scheduleRefit, handleEntityDeletion } from '@/lib/embedding/embedding-job-scheduler';
 import { retireMemories } from '@/lib/memory/retire';
@@ -101,6 +101,13 @@ export const PUT = createContextParamsHandler<{ id: string }>(
           `The memory was not saved because its new text could not be embedded. ${result.message}`,
           502
         );
+      }
+      if (result.reason === 'changed-meanwhile') {
+        logger.warn('[Memories API v1] Memory edit refused: the memory kept changing', {
+          memoryId,
+          characterId: existingMemory.characterId,
+        });
+        return conflict(`The memory was not saved. ${result.message} Try saving it again.`);
       }
       if (result.reason === 'keystone-refused') {
         return badRequest(result.message);

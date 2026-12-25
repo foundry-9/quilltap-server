@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- An edit to a memory is no longer lost when Search & Replace, a character rename or another edit is embedding the same memory at that moment, and the stored vector always matches the final text. If a memory keeps changing while it is being saved, nothing is written and the save reports it.
 - A file added in the Brahma Console or Calliope while a message is being sent now stays in the message box for the next message instead of disappearing
 - An attachment in the Brahma Console or Calliope can no longer be removed, and its file deleted, while the message that carries it is being sent
 - The CLI's `stores` previews, `stores ls` and `stores tree` read a typed path by the server's own rule, so `./today.md`, `notes//today.md` and `notes\today.md` find the stored file, a path that leaves the store is refused with exit 2, and `stores write` no longer reports such a path as converted or skips its checksum check

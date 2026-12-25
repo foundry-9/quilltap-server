@@ -1,7 +1,7 @@
 /**
  * PUT /api/v1/memories/[id]: when the edited text cannot be re-embedded the
  * edit is refused with 502 and a clear message, rather than a 200 over a
- * stale vector.
+ * stale vector. When the memory kept changing meanwhile, 409 (#1076).
  */
 
 let mockCtx: any
@@ -23,6 +23,7 @@ jest.spyOn(Response, 'json').mockImplementation(((body: unknown, init?: { status
 jest.mock('@/lib/api/responses', () => ({
   notFound: (what: string) => ({ status: 404, body: { error: `${what} not found` } }),
   badRequest: (msg: string) => ({ status: 400, body: { error: msg } }),
+  conflict: (msg: string) => ({ status: 409, body: { error: msg } }),
   serverError: (msg: string) => ({ status: 500, body: { error: msg } }),
   errorResponse: (msg: string, status = 500) => ({ status, body: { error: msg } }),
 }))
@@ -61,6 +62,16 @@ describe('PUT /api/v1/memories/[id] with a failing embedder', () => {
     expect(res.status).toBe(502)
     expect(res.body.error).toMatch(/not saved.*embedded/i)
     expect(res.body.error).toContain('provider down')
+    expect(scheduleRefit).not.toHaveBeenCalled()
+  })
+
+  it('answers 409, not 404, when the memory kept changing while it was embedded', async () => {
+    mockUpdateMemory.mockResolvedValue({ ok: false, reason: 'changed-meanwhile', message: 'It kept changing.' })
+    const res: any = await PUT({ json: async () => ({ content: 'new words' }) } as any, {
+      params: Promise.resolve({ id: MEMORY_ID }),
+    } as any)
+    expect(res.status).toBe(409)
+    expect(res.body.error).toContain('It kept changing.')
     expect(scheduleRefit).not.toHaveBeenCalled()
   })
 })

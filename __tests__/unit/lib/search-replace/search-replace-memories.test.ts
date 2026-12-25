@@ -102,12 +102,14 @@ describe('executeSearchReplace — memories (bug 233)', () => {
     expect(mockEdit).toHaveBeenCalledWith(
       'char-1',
       'mem-1',
-      expect.objectContaining({
-        content: 'Lauren keeps the key under the mat.',
-        summary: 'Lauren hides the key',
-      }),
+      expect.any(Function),
       { userId: 'u1' }
     );
+    // The plan is handed over as a function of the row about to be written (#1076).
+    expect(mockEdit.mock.calls[0][2](laura)).toMatchObject({
+      content: 'Lauren keeps the key under the mat.',
+      summary: 'Lauren hides the key',
+    });
     expect(result.memoriesUpdated).toBe(2);
     expect(result.errors).toEqual([]);
   });
@@ -218,7 +220,7 @@ describe('rewriteMemories — giving the server a turn', () => {
 
     expect(kinds).toEqual(['changed', 'gone', 'gone', 'changed']);
     expect(mockEdit.mock.calls.map((call) => call[1])).toEqual(['mem-0', 'mem-3']);
-    expect(mockEdit.mock.calls[0][2].content).toBe('Lauren moved the key to the shed.');
+    expect(mockEdit.mock.calls[0][2](now[0]).content).toBe('Lauren moved the key to the shed.');
   });
 });
 

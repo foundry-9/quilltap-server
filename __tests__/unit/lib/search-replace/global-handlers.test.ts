@@ -13,7 +13,7 @@ import { charactersHandler } from '@/lib/search-replace/global/characters';
 import { createTextMatcher } from '@/lib/search-replace/text-matcher';
 import { replaceInChatMessages } from '@/lib/search-replace/replace-chat-messages';
 import { rewriteContextSummary } from '@/lib/chat/context-summary';
-import { updateMemory } from '@/lib/memory/admission';
+import { updateMemory, type MemoryEditPlanner } from '@/lib/memory/admission';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { ReplaceTargetId } from '@/lib/search-replace/targets';
 
@@ -239,13 +239,16 @@ describe('memories', () => {
 
     const [outcome] = await memoriesHandler.apply(run, wanted('memories'), noReport);
 
-    expect(updateMemory).toHaveBeenCalledWith(
-      'char-1',
-      'm1',
-      { content: 'She grew up in New Town.', summary: 'Raised in New Town', keywords: ['New Town'] },
-      { userId: 'user-1' },
-    );
-    expect(updateMemory).toHaveBeenCalledWith('char-1', 'm2', { keywords: ['New Town'] }, { userId: 'user-1' });
+    expect(updateMemory).toHaveBeenCalledWith('char-1', 'm1', expect.any(Function), { userId: 'user-1' });
+    expect(updateMemory).toHaveBeenCalledWith('char-1', 'm2', expect.any(Function), { userId: 'user-1' });
+    const planFor = (call: number, row: unknown) =>
+      (jest.mocked(updateMemory).mock.calls[call][2] as MemoryEditPlanner)(row as never);
+    expect(planFor(0, memory('m1'))).toEqual({
+      content: 'She grew up in New Town.',
+      summary: 'Raised in New Town',
+      keywords: ['New Town'],
+    });
+    expect(planFor(1, memory('m2', { content: 'Elsewhere.', summary: 'Elsewhere' }))).toEqual({ keywords: ['New Town'] });
     expect(outcome).toMatchObject({ recordsChanged: 2, occurrences: 4, reembedded: 1, errorCount: 0 });
   });
 

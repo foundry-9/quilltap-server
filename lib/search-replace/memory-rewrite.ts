@@ -16,7 +16,10 @@
  * The loop yields to the event loop before each memory (a keywords-only change,
  * or an embedder that runs in this process, awaits nothing that would), and
  * reads the memory again before rewriting it: a long run is planned from a list
- * read at its start, and that text may have been edited since (#966).
+ * read at its start, and that text may have been edited since (#966). The text
+ * can also change while the rewrite is being embedded, so `updateMemory` is
+ * handed the plan as a function and calls it on the row it is about to write
+ * (#1076).
  *
  * @module search-replace/memory-rewrite
  */
@@ -44,7 +47,7 @@ export type MemoryRewriteEvent =
   | { kind: 'gone'; memory: Memory }
   /** Left as it was: `updateMemory` refused the edit. */
   | { kind: 'refused'; memory: Memory; reason: string }
-  /** The write threw. */
+  /** The write threw, or the memory kept changing while it was being embedded. */
   | { kind: 'error'; memory: Memory; message: string };
 
 export interface MemoryRewriteRun {
@@ -83,8 +86,13 @@ export async function rewriteMemories(
     let event: MemoryRewriteEvent;
     try {
       const current = await getRepositories().memories.findByIdForCharacter(memory.characterId, memory.id);
-      const plan = current ? planMemoryRewrite(current, matcher) : null;
-      const outcome = plan ? await updateMemory(memory.characterId, memory.id, plan.patch, { userId }) : null;
+      let plan = current ? planMemoryRewrite(current, matcher) : null;
+      const outcome = plan
+        ? await updateMemory(memory.characterId, memory.id, (row) => {
+            plan = planMemoryRewrite(row, matcher);
+            return plan?.patch ?? null;
+          }, { userId })
+        : null;
       if (!plan || !outcome) {
         event = { kind: 'gone', memory };
         log.debug('Memory no longer has anything to rewrite', { memoryId: memory.id, found: !!current });
@@ -107,6 +115,9 @@ export async function rewriteMemories(
       } else if (outcome.reason === 'not-found') {
         event = { kind: 'gone', memory };
         log.debug('Memory gone before it could be rewritten', { memoryId: memory.id });
+      } else if (outcome.reason === 'changed-meanwhile') {
+        event = { kind: 'error', memory, message: outcome.message };
+        log.warn('Memory left unchanged: it kept changing while it was being rewritten', { memoryId: memory.id });
       } else {
         event = { kind: 'refused', memory, reason: outcome.reason };
         log.warn('Memory left unchanged', { memoryId: memory.id, reason: outcome.reason });

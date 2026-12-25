@@ -44,6 +44,9 @@ import { publishRealtime } from '@/lib/realtime/bus'
 import { writeCommonplaceDigestsToVault } from '@/lib/file-storage/commonplace-digest-vault-bridge'
 import { outlivesItsLine } from '@/lib/memory/origin-keywords'
 import { calculateReinforcedImportance } from '@/lib/memory/scoring/reinforced-importance'
+import { embeddedMemoryHash } from '@/lib/database/embedded-text-hash'
+import { rewriteMemories, type MemoryRewriteEvent } from '@/lib/search-replace/memory-rewrite'
+import { createTextMatcher } from '@/lib/search-replace/text-matcher'
 
 type Row = Record<string, any>
 
@@ -107,10 +110,16 @@ function setup(rows: Row[]) {
     findByIdRaw: jest.fn(async (id: string) => name(id)),
   }
   jest.mocked(getRepositories).mockReturnValue({ memories, characters } as never)
-  // The index writes the text and its vector in one row update.
+  // The index writes the text and its vector in one row update, and only while
+  // the row still holds the text the caller read (`expectedTextHash`).
   jest.mocked(memoryIndex.upsert).mockImplementation(async (characterId, entries) => {
     const rows = []
     for (const e of entries) {
+      const row = byId.get(e.id)
+      if (row && e.expectedTextHash !== undefined && embeddedMemoryHash(row as never) !== e.expectedTextHash) {
+        rows.push(null)
+        continue
+      }
       rows.push(await memories.updateForCharacter(characterId, e.id, { ...(e.alongside ?? {}), embedding: e.embedding }))
     }
     return rows as never
@@ -143,7 +152,12 @@ describe('updateMemory (bug 203)', () => {
     // The edited text (not the stored one) is what gets embedded.
     expect(generateEmbeddingForUser).toHaveBeenCalledWith('old\n\nnew text', undefined, { lexicalText: 'old\n\nnew text' })
     expect(memoryIndex.upsert).toHaveBeenCalledWith('holder', [
-      { id: 'm1', embedding: NEW_VECTOR, alongside: { content: 'new text' } },
+      {
+        id: 'm1',
+        embedding: NEW_VECTOR,
+        alongside: { content: 'new text' },
+        expectedTextHash: embeddedMemoryHash({ summary: 'old', content: 'old text' }),
+      },
     ])
     expect(byId.get('m1')!.content).toBe('new text')
     expect(byId.get('m1')!.embedding).toBe(NEW_VECTOR)
@@ -372,6 +386,146 @@ describe('updateMemory (bug 203)', () => {
       expect((await updateMemory('holder', 'k0', { keystone: false }, { userId: 'u1' })).ok).toBe(true)
       expect(byId.get('k0')!.keystone).toBe(false)
     })
+  })
+})
+
+// #1076: the provider can take a while, and the row may be edited meanwhile.
+describe('a memory that changes while its edit is being embedded', () => {
+  beforeEach(() => jest.clearAllMocks())
+
+  /** Run `change` during each embedding call; the vector answered names the text it was made from. */
+  const whileEmbedding = (...changes: Array<() => void>) => {
+    const vectors = new Map<unknown, string>()
+    jest.mocked(generateEmbeddingForUser).mockImplementation((async (text: string) => {
+      const embedding = new Float32Array([1])
+      vectors.set(embedding, text)
+      await new Promise((resolve) => setImmediate(resolve))
+      changes.shift()?.()
+      return { embedding }
+    }) as never)
+    return vectors
+  }
+  const marlow = { ...base, id: 'm1', content: 'Marlow keeps the key.', summary: 'The key', keywords: ['key'] }
+  const replaceMarlow = async (row: Row) => {
+    const events: MemoryRewriteEvent[] = []
+    await rewriteMemories([row] as never, createTextMatcher('Marlow', 'Harlow'), 'u1', (event) => { events.push(event) })
+    return events
+  }
+
+  it('replaces the term in the text as it was corrected meanwhile, and counts what it wrote', async () => {
+    const { byId } = setup([marlow])
+    const vectors = whileEmbedding(() => {
+      byId.get('m1')!.content = 'Marlow lost the key. Poor Marlow.'
+    })
+
+    const events = await replaceMarlow(marlow)
+
+    const row = byId.get('m1')!
+    expect(row.content).toBe('Harlow lost the key. Poor Harlow.')
+    expect(vectors.get(row.embedding)).toBe('The key\n\nHarlow lost the key. Poor Harlow.')
+    expect(events).toMatchObject([{ kind: 'changed', plan: { occurrences: 2 }, reembedded: true }])
+  })
+
+  it('keeps a keywords-only edit, with the term replaced in the new list and nothing embedded twice', async () => {
+    const row = { ...marlow, keywords: ['Marlow'] }
+    const { byId } = setup([row])
+    whileEmbedding(() => { byId.get('m1')!.keywords = ['Marlow', 'lighthouse'] })
+
+    await replaceMarlow(row)
+
+    expect(byId.get('m1')).toMatchObject({ content: 'Harlow keeps the key.', keywords: ['Harlow', 'lighthouse'] })
+    expect(generateEmbeddingForUser).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves a memory whose term was edited away meanwhile', async () => {
+    const { byId } = setup([marlow])
+    whileEmbedding(() => { byId.get('m1')!.content = 'Someone keeps the key.' })
+    expect(await replaceMarlow(marlow)).toMatchObject([{ kind: 'gone' }])
+    expect(byId.get('m1')!.content).toBe('Someone keeps the key.')
+  })
+
+  it('reports a memory that never settles as an error', async () => {
+    const { byId } = setup([marlow])
+    let n = 0
+    const change = () => { byId.get('m1')!.content = `Marlow, take ${++n}` }
+    whileEmbedding(change, change, change, change)
+    expect(await replaceMarlow(marlow)).toMatchObject([{ kind: 'error', message: expect.stringContaining('kept changing') }])
+    expect(byId.get('m1')!.content).toBe('Marlow, take 3')
+  })
+
+  it('keeps both edits when they change different fields, and embeds the final text', async () => {
+    const { byId } = setup([{ ...base, id: 'm1' }])
+    const vectors = whileEmbedding(() => { byId.get('m1')!.content = 'corrected text' })
+
+    // The editor sends the content too, unchanged: that is not an edit of it.
+    const result = await updateMemory('holder', 'm1', { summary: 'new', content: 'old text' }, { userId: 'u1' })
+
+    expect(result.ok).toBe(true)
+    const row = byId.get('m1')!
+    expect(row).toMatchObject({ summary: 'new', content: 'corrected text' })
+    expect(vectors.get(row.embedding)).toBe('new\n\ncorrected text')
+  })
+
+  // The editor sends its whole form: a field left as it was is not an edit of it.
+  it.each<[string, Row, Row]>([
+    ['importance', { importance: 0.5 }, { importance: 0.9, reinforcedImportance: 0.95 }],
+    ['a keystone mark set', { keystone: false }, { keystone: true }],
+    ['a keystone mark cleared', { keystone: true }, { keystone: false }],
+    ['the subject', { aboutCharacterId: null }, { aboutCharacterId: 'subject-2' }],
+    ['the chat', { chatId: null }, { chatId: 'chat-2' }],
+    ['tags', { tags: ['t1'] }, { tags: ['t1', 't2'] }],
+    ['links', { relatedMemoryIds: ['m2'] }, { relatedMemoryIds: ['m2', 'm3'] }],
+  ])('keeps a change made meanwhile to a field the edit sent back as it was: %s', async (_field, sent, changed) => {
+    const { byId } = setup([{ ...base, id: 'm1', ...sent }, { ...base, id: 'm2' }, { ...base, id: 'm3' }])
+    whileEmbedding(() => { Object.assign(byId.get('m1')!, changed) })
+
+    const result = await updateMemory('holder', 'm1', { content: 'new', ...sent }, { userId: 'u1' })
+
+    expect(result.ok).toBe(true)
+    expect(byId.get('m1')).toMatchObject({ content: 'new', ...changed })
+  })
+
+  it('still wins on a field it did change', async () => {
+    const { byId } = setup([{ ...base, id: 'm1', importance: 0.5 }])
+    whileEmbedding(() => { byId.get('m1')!.importance = 0.9 })
+    await updateMemory('holder', 'm1', { content: 'new', importance: 0.7 }, { userId: 'u1' })
+    expect(byId.get('m1')).toMatchObject({ content: 'new', importance: 0.7 })
+  })
+
+  it('does not take a write refused for changed text as a memory that is gone', async () => {
+    const { byId } = setup([{ ...base, id: 'm1' }])
+    const honest = jest.mocked(memoryIndex.upsert).getMockImplementation()!
+    // Changed between the read before the write and the write itself.
+    jest.mocked(memoryIndex.upsert).mockImplementationOnce(async (...args) => {
+      byId.get('m1')!.content = 'corrected text'
+      return honest(...args)
+    })
+    const result = await updateMemory('holder', 'm1', { summary: 'new' }, { userId: 'u1' })
+    expect(result.ok).toBe(true)
+    expect(byId.get('m1')).toMatchObject({ summary: 'new', content: 'corrected text' })
+    expect(generateEmbeddingForUser).toHaveBeenLastCalledWith('new\n\ncorrected text', undefined, expect.anything())
+  })
+
+  it('answers not-found when the memory is deleted meanwhile', async () => {
+    const { byId } = setup([{ ...base, id: 'm1' }])
+    whileEmbedding(() => { byId.delete('m1') })
+    expect(await updateMemory('holder', 'm1', { summary: 'new' }, { userId: 'u1' })).toEqual({ ok: false, reason: 'not-found' })
+    expect(memoryIndex.upsert).not.toHaveBeenCalled()
+  })
+
+  it('gives up after three embeddings and writes nothing', async () => {
+    const { byId, memories } = setup([{ ...base, id: 'm1' }])
+    let n = 0
+    const change = () => { byId.get('m1')!.content = `text ${++n}` }
+    whileEmbedding(change, change, change, change)
+
+    const result = await updateMemory('holder', 'm1', { summary: 'new' }, { userId: 'u1' })
+
+    expect(result).toMatchObject({ ok: false, reason: 'changed-meanwhile' })
+    expect(generateEmbeddingForUser).toHaveBeenCalledTimes(3)
+    expect(memories.updateForCharacter).not.toHaveBeenCalled()
+    expect(byId.get('m1')).toMatchObject({ summary: 'old', content: 'text 3' })
+    expect(publishRealtime).not.toHaveBeenCalled()
   })
 })
 
