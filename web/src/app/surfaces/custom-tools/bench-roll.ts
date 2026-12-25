@@ -69,6 +69,9 @@ function linesOf(effect: Effect, roll: BenchRoll): EffectLine[] {
   template: `
     @let dealt = roll();
     <div class="qt-pascal-result text-sm py-1" [class]="tone()">
+      @if (earlier()) {
+        <p class="text-xs qt-text-secondary italic">An earlier roll</p>
+      }
       <p>🎲 <strong>{{ heading() }}</strong></p>
       <p>{{ dealt.message }}</p>
       @if (dealt.diceBreakdown) {
@@ -98,8 +101,8 @@ function linesOf(effect: Effect, roll: BenchRoll): EffectLine[] {
 })
 export class BenchRollBubble {
   readonly roll = input.required<BenchRoll>();
-  /** An older roll, set back behind the newest. */
-  readonly faded = input(false);
+  /** An older roll, labeled as such: it is still read, so it is never dimmed. */
+  readonly earlier = input(false);
 
   protected readonly heading = computed(() => {
     const { chipLabel, dealtDraft } = this.roll();
@@ -107,7 +110,7 @@ export class BenchRollBubble {
   });
   protected readonly tone = computed(() => {
     const { state, visibility } = this.roll();
-    return `qt-pascal-result--${state} ${this.faded() ? 'opacity-60' : ''} ${visibility === 'whisper' ? 'qt-chat-message-whisper' : ''}`;
+    return `qt-pascal-result--${state} ${visibility === 'whisper' ? 'qt-chat-message-whisper' : ''}`;
   });
   protected readonly reckoning = computed(() => {
     const { dealtDraft, metadataTested, outcomeIndex, raw, state, value } = this.roll();

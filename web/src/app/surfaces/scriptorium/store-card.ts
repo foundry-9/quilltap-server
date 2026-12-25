@@ -26,7 +26,6 @@ const MOUNT_BADGES: Record<DocumentStore['mountType'], { look: string; label: st
     <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
     <div
       class="qt-entity-card cursor-pointer hover:qt-border-primary/50 transition-colors"
-      [class]="store().enabled ? '' : 'opacity-60'"
       (click)="onCardClick($event)"
     >
       <div class="flex items-start justify-between mb-3">

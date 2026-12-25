@@ -16,7 +16,7 @@ Choosing **Browse all scenarios…** does not select anything. It opens a window
 
 ## Finding a scene
 
-- **Owners on the left.** Owners are grouped into **General**, **Projects**, **Groups**, and **Characters**, each with a count. An owner with no scenarios is greyed out and labeled "Nothing filed here yet." Owners the chat already offers carry an **in this chat** tag. Click a group name to collapse or expand it.
+- **Owners on the left.** Owners are grouped into **General**, **Projects**, **Groups**, and **Characters**, each with a count. An owner with no scenarios is shown in quieter text with a count of 0. Click it and the list says "Nothing filed here yet." Owners the chat already offers carry an **in this chat** tag. Click a group name to collapse or expand it.
 - **One owner or all.** Click an owner to see only its scenarios. Click **Every shelf** to see all of them again.
 - **Search.** Type in **Search every shelf…**. It matches scenario names, descriptions, the opening text of each scenario, and owner names, across every owner at once, whichever owner is selected. If nothing matches, the window says "Nothing on that shelf answers to the name."
 - **Sorting.** Each owner's scenarios are sorted by title, then file name, ignoring a leading "The".
@@ -47,7 +47,7 @@ Chats begun before this tracking existed, and scenes you typed by hand, show no 
 **The scenario I want is not there.**
 It may be in another kind of document store, which the browser does not cover. It may also be archived (tick **Show archived**), or its owner may be an archived character, which the browser skips.
 
-**An owner is greyed out.**
+**An owner shows a count of 0.**
 It has no scenarios yet. Add one on that owner's page.
 
 **"The shelves could not be reached."**

@@ -126,16 +126,16 @@ function saveUrl(target: SaveImageTarget): string {
         @if (chosen(); as image) {
           <div class="flex items-start gap-3">
             <img [src]="srcOf(image.filepath)" [alt]="image.filename" width="96" height="96" class="qt-chat-attachment-image" />
-            <div class="text-sm opacity-80 break-all">{{ image.filename }}</div>
+            <div class="text-sm qt-text-secondary break-all">{{ image.filename }}</div>
           </div>
         }
 
         <div>
           <label for="save-image-album" class="qt-label">Album</label>
           @if (albums.isPending()) {
-            <div class="text-sm opacity-70">Loading albums…</div>
+            <div class="text-sm qt-text-secondary">Loading albums…</div>
           } @else if (albums.data() && groups().length === 0) {
-            <div class="text-sm opacity-70">{{ noneText() }}</div>
+            <div class="text-sm qt-text-secondary">{{ noneText() }}</div>
           } @else if (groups().length > 0) {
             <select #album id="save-image-album" class="qt-input w-full" (change)="picked.set(album.value)">
               @for (group of groups(); track group.kind) {
@@ -150,7 +150,7 @@ function saveUrl(target: SaveImageTarget): string {
         </div>
 
         <div>
-          <label for="save-image-caption" class="qt-label">Caption <span class="opacity-60">(optional)</span></label>
+          <label for="save-image-caption" class="qt-label">Caption <span class="qt-text-secondary">(optional)</span></label>
           <input
             #note
             id="save-image-caption"

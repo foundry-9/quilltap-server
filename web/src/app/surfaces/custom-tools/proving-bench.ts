@@ -92,7 +92,7 @@ const isBlankSheet = (text: string): boolean => text.replace(/\s/g, '') === '{}'
         }
       </div>
       @for (roll of rolls(); track roll) {
-        <qt-bench-roll [roll]="roll" [faded]="$index > 0" />
+        <qt-bench-roll [roll]="roll" [earlier]="$index > 0" />
       }
     </section>
 

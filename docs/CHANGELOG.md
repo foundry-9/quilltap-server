@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Some text was dimmed below readable contrast: status lines in the Save Image dialog, the Unverified and Incompatible theme badges, editor placeholders, inherited Inventory fields, empty owners in the scenario browser, disabled document store cards, older rolls in Pascal's Workbench, character optimizer steps, unselected cues in the wardrobe image-prompt optimizer, and the Skip for Now button during setup. This text now keeps the theme's own colors. Inherited fields are shown in italics, and older rolls are labeled "An earlier roll".
 - Duplicating or copying an Inventory instance that shows its archetype's picture no longer produces a copy with no picture. The copy shows the archetype's picture and follows later changes to it. Deleting an instance's last own picture now also falls back to the archetype's picture instead of leaving the instance with none.
 - Searching the open chat ("This conversation") now finds text that contains underscores, asterisks or backticks, such as `config_path` or `2 * 3`, and a query typed with its formatting marks, such as `*fine*`. Before, these searches found nothing.
 - Search results for chats and messages now name the characters in the chat. The line was always missing before. Characters who have been removed from the chat are not named.

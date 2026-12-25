@@ -35,7 +35,8 @@ describe('qt-store-card', () => {
     });
     expect(badges()).toBe('Character Database 33% embedded Disabled');
     expect(text(element)).toContain('Database-backed — no path');
-    expect(element.querySelector('.qt-entity-card')!.classList.contains('opacity-60')).toBe(true);
+    // The badge says it; the card's text is never dimmed (#981).
+    expect(element.querySelector('.qt-entity-card')!.className).not.toContain('opacity');
     expect(button('Deconvert')).toBeTruthy();
   });
 
