@@ -154,7 +154,7 @@ describe('handleMemoryExtraction (per-turn)', () => {
 
     expect(repositories.connections.findById).toHaveBeenCalledWith('profile-1');
     expect(mockBuildContext).toHaveBeenCalledTimes(1);
-    expect(mockBuildContext).toHaveBeenCalledWith('chat-1', SINGLE_USER_ID, { connectionProfile: PROFILE, backfill: false });
+    expect(mockBuildContext).toHaveBeenCalledWith('chat-1', SINGLE_USER_ID, { connectionProfile: PROFILE, summaryReaders: expect.any(Function), backfill: false });
     expect(mockRunTurn).toHaveBeenCalledTimes(1);
     expect(mockRunTurn).toHaveBeenCalledWith(ctx, {
       turnOpenerMessageId: 'user-msg-1',
@@ -186,7 +186,7 @@ describe('handleMemoryExtraction (per-turn)', () => {
       const job = rereadJob(1);
       await handleMemoryExtraction(job as any);
       expect(retireTurnMemoriesBeforeReread).toHaveBeenCalledWith(job.payload);
-      expect(mockBuildContext).toHaveBeenCalledWith('chat-1', SINGLE_USER_ID, { connectionProfile: PROFILE, backfill: true });
+      expect(mockBuildContext).toHaveBeenCalledWith('chat-1', SINGLE_USER_ID, { connectionProfile: PROFILE, summaryReaders: expect.any(Function), backfill: true });
       expect(mockRunTurn).toHaveBeenCalledTimes(1);
       expect(enqueueMemoryExtraction).not.toHaveBeenCalled();
     });

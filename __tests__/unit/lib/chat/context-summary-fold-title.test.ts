@@ -218,6 +218,13 @@ describe('generateContextSummary — one transcript read feeds both fold passes 
     expect(buildExtractionContext).toHaveBeenCalledTimes(1)
     const transcript = buildExtractionContext.mock.calls[0][2].messages
     expect(transcript).toHaveLength(24)
+    // The chat goes in with the new summary's anchors: they decide which
+    // holders are shown that summary (#1092).
+    const anchored = (repos.chats.update as jest.Mock).mock.calls
+      .map((c: unknown[]) => (c[1] as { summaryAnchorMessageIds?: string[] }).summaryAnchorMessageIds)
+      .find(Boolean)
+    expect(anchored!.length).toBeGreaterThan(0)
+    expect(buildExtractionContext.mock.calls[0][2].chat.summaryAnchorMessageIds).toEqual(anchored)
     expect(runFoldPass.mock.calls.map((c: unknown[]) => c[1])).toEqual(['episode-fold', 'other-fold'])
     const ctx = buildExtractionContext.mock.results[0].value
     for (const call of runFoldPass.mock.calls) expect(call[0]).toBe(await ctx)

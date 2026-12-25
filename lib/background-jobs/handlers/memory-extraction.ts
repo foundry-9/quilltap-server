@@ -51,6 +51,7 @@ import {
 } from '../queue-service';
 import { laneOfJob } from '../job-lanes';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { summaryReaders } from '@/lib/chat/context/seat-reach';
 import { getErrorMessage } from '@/lib/error-utils';
 
 /**
@@ -123,7 +124,7 @@ export async function extractionContextForJob(
   const connectionProfile = await getRepositories().connections.findById(connectionProfileId);
   if (!connectionProfile) throw new Error(`Connection profile not found: ${connectionProfileId}`);
   try {
-    return await buildExtractionContext(chatId, SINGLE_USER_ID, { connectionProfile, ...extra });
+    return await buildExtractionContext(chatId, SINGLE_USER_ID, { connectionProfile, summaryReaders, ...extra });
   } catch (error) {
     if (error instanceof ExtractionContextError && error.reason === 'no-chat') {
       logger.warn('[MemoryExtraction] Chat not found at job execution; skipping', { jobId: job.id, chatId });

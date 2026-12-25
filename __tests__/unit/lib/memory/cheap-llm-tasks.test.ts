@@ -80,7 +80,7 @@ function fakeOtherTurnContext(cast: CastMember[], userCharacter: CastMember | nu
     userCharacter,
     canonFor: async () => ({ block: 'CANON', source: 'identity' }),
     inAutonomousRoom: false,
-    orienting: {},
+    orientingFor: async () => ({}),
   } as unknown as ExtractionContext
 }
 

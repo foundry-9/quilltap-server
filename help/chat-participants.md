@@ -151,7 +151,7 @@ When any character's status changes, the other AI characters are told in their n
 1. Open the Participants drawer and click **Add Character**.
 2. In the **Add Character to Chat** dialog, search with **Search characters...** and click a character. Characters already in the chat are not listed. NPCs are listed under their own divider.
 3. Under **Controlled By**, choose **User (you will type for this character)** or one of your connection profiles. The dialog picks the character's default profile for you.
-4. Optionally tick **Include chat history in context**. It is off by default. When it is off, the new character sees only messages from when they joined, and is not given the chat's running summary if it covers anything said before that. When it is on, they also see everything said before.
+4. Optionally tick **Include chat history in context**. It is off by default. When it is off, the new character sees only messages from when they joined, and is not given the chat's running summary if it covers anything said before that. Quilltap also leaves such a summary out when it writes that character's memories of the chat. When it is on, they also see everything said before.
 5. Optionally fill in **How did they join?**. The Host whispers this note privately to the new character alone, and nobody else sees it. For a character who has not been in the chat before, the note is used only when **Include chat history in context** is off.
 6. Choose a starting outfit. See [Multi-Character Chats](chat-multi-character.md) for the five outfit choices.
 7. If the character can reach any disguises, an **Arrives as** row appears under the outfit. Leave it on **As themself**, or choose a disguise for them to arrive in. See [Disguises](disguises.md).

@@ -74,7 +74,7 @@ export function otherTurnPass(): ExtractionPass {
             subjects: subjects.map(s => s.input),
             cap,
             inAutonomousRoom: ctx.inAutonomousRoom,
-            orienting: ctx.orienting,
+            orienting: await ctx.orientingFor(observer.characterId),
             clock,
           }),
           parse: raw => {

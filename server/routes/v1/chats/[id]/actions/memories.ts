@@ -20,6 +20,7 @@
  */
 
 import { requestUrl } from '@/lib/api/request-url';
+import { summaryReaders } from '@/lib/chat/context/seat-reach';
 import { logger } from '@/lib/logger';
 import { badRequest, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { enqueueMemoryExtractionBatch, enqueueMemoryRegenerateChat, ensureProcessorRunning } from '@/lib/background-jobs';
@@ -218,6 +219,7 @@ export async function handleExtractMemoriesDryRun(
     extraction = await buildExtractionContext(chatId, user.id, {
       chat,
       connectionProfileId,
+      summaryReaders,
       dryRun: true,
       backfill: true,
       cursors: memoryCursorStore(chatId, episodes.resumeAfterMessageId ? { 'episode-fold': episodes.resumeAfterMessageId } : {}),

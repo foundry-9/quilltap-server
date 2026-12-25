@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Memory extraction no longer shows the chat's running summary to the model when it writes memories for a character who joined without the chat history and the summary covers events from before they joined
 - Rebuild Summary now removes the old summary's message from the chat and its copies from the characters' vaults right away, instead of leaving them until the new summary is written.
 - Saving a memory in the editor no longer undoes changes made to that memory while the editor was open: only the fields you edited are saved, and if one of those was also changed elsewhere the save is refused with a message
 - `doc_read_file` no longer says an `.svg` kept as a picture (over 1 MB, or not text) is not found when it has no album record or automatic description. It returns the caption you typed, or says the file is a picture with no text to read. `doc_str_replace`, `doc_insert_text` and `doc_copy_file` give the same reason when they refuse.

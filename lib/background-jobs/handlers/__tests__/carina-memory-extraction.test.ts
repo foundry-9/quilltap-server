@@ -131,6 +131,7 @@ describe('handleCarinaMemoryExtraction', () => {
     expect(buildExtractionContext).toHaveBeenCalledWith('chat-1', SINGLE_USER_ID, {
       connectionProfile: MOCK_PROFILE,
       extraCharacterIds: ['char-1'],
+      summaryReaders: expect.any(Function),
     });
     expect(runCarinaExtraction).toHaveBeenCalledTimes(1);
     const [ctx, message, answererId] = jest.mocked(runCarinaExtraction).mock.calls[0];

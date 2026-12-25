@@ -7,9 +7,10 @@
  * learn of the earlier events, not only about the turns of the chat itself. The
  * turn's own context applies it with `historyCutFor` and `withoutSummaryPastCut`;
  * the readers named above ask here, so that they all answer alike. A new way for
- * a character to read a chat asks here too. (Memory extraction does not: it
- * writes from the turn, with the running summary as background.) The cut is `lateJoinCutFor`, which knows that
- * the seats of an imported transcript did not join it late.
+ * a character to read a chat asks here too. Memory extraction asks
+ * `summaryReaders` before it shows the running summary as background to the
+ * model writing a character's memories (#1092). The cut is `lateJoinCutFor`,
+ * which knows that the seats of an imported transcript did not join it late.
  */
 
 import { isEstablishedFact } from '@/lib/chat/established-fact'
