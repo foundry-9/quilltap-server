@@ -11,9 +11,10 @@ import {
 
 import { errorSentence } from '@/lib/api/contract/errors';
 import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
+import { pollUntilInstanceReady } from '@/lib/query/instance-ready';
 import { clearUnlockReturn, readAutoLockReturn, readUnlockReturn } from '@/lib/ui/startup/auto-lock';
 
-import { injectUnlockStateReader, isInstanceReadyState } from '../data/instance-ready';
+import { injectUnlockState, injectUnlockStateReader, isInstanceReadyState } from '../data/instance-ready';
 import { PageNavigator } from './page-navigator';
 
 type DbKeyState = UnlockStateResponse['state'] | 'loading';
@@ -38,6 +39,9 @@ let nextFieldId = 0;
  * left for it (`lib/ui/startup/auto-lock.ts`). Three wrong passphrases stop the form.
  * Any other refusal is not a wrong passphrase: the page asks the key's state
  * again, and returns to the app if another tab has unlocked it meanwhile.
+ *
+ * While the form shows, stopped or not, the page also watches the key's state,
+ * so an unlock in another tab brings this one back without a submit (#1069).
  */
 @Component({
   selector: 'qt-unlock-page',
@@ -107,6 +111,8 @@ export class UnlockPage {
   private readonly readUnlockState = injectUnlockStateReader();
   private readonly passphraseField = viewChild<ElementRef<HTMLInputElement>>('passphraseField');
   private cancelled = false;
+  /** The page has already asked to go: the first way out is the only one. */
+  private leaving = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   protected readonly maxAttempts = MAX_UNLOCK_ATTEMPTS;
@@ -120,6 +126,12 @@ export class UnlockPage {
   protected readonly retrying = signal(false);
   /** Whether an auto-lock brought the page here: it left an address to return to. */
   protected readonly isAutoLockReturn = !!readAutoLockReturn();
+
+  /** The key's state, asked for while the form shows (before that, `checkState` asks). */
+  private readonly watched = injectUnlockState(() => ({
+    enabled: this.state() === 'needs-passphrase',
+    refetchInterval: pollUntilInstanceReady,
+  }));
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
@@ -137,10 +149,23 @@ export class UnlockPage {
       }
     });
 
+    // Another tab unlocked the instance while the form was showing.
+    effect(() => {
+      if (this.state() === 'needs-passphrase' && isInstanceReadyState(this.watched.data()?.state)) {
+        this.returnToApp();
+      }
+    });
+
     void this.checkState();
   }
 
+  /**
+   * Go back to the app, once. The watch can hear of this page's own unlock
+   * before its answer arrives, and the return address is read only once.
+   */
   private returnToApp(): void {
+    if (this.leaving || this.cancelled) return;
+    this.leaving = true;
     const returnUrl = readUnlockReturn() || '/';
     clearUnlockReturn();
     // A full page load, so every piece of client state starts again.
@@ -199,7 +224,7 @@ export class UnlockPage {
 
       if (!res.ok && res.status !== 401) {
         if (await this.unlockedElsewhere()) {
-          if (!this.cancelled) this.returnToApp();
+          this.returnToApp();
           return;
         }
         this.error.set(errorSentence(data) ?? 'Failed to unlock. The server may have gone on holiday.');

@@ -86,7 +86,8 @@ When a passphrase is set, Quilltap shows an unlock screen at startup and after a
 A tab that was already open when Quilltap restarted, or was locked from another tab, goes to the unlock screen by itself. This can take up to five minutes, because an open tab checks with the server every five minutes; reload the page to get there at once. After you enter the passphrase, the tab returns to where it was. Text you had not saved is lost.
 
 - Five wrong attempts in a row are free. From the fifth wrong attempt on, you must wait before trying again. The wait starts at 2 seconds, doubles with each further wrong attempt, and tops out at 15 minutes. A correct passphrase resets it. The count is shared by everyone using this instance. Entering the wrong old passphrase when you change your passphrase counts too.
-- If you have several tabs open and have already unlocked Quilltap in one of them, entering a passphrase in another tab takes that tab back into the app. It does not count as a wrong attempt.
+- If you have several tabs open at the unlock screen, unlock Quilltap in one of them. The others return to the app by themselves within a few seconds. A tab in the background may wait until you switch to it.
+- After three wrong passphrases, the unlock screen in that tab stops accepting more. Reload the page to try again, or unlock Quilltap in another tab.
 - If the server is still starting when the screen first loads, the screen keeps retrying every couple of seconds until the server answers, then shows the passphrase field.
 - Until the passphrase is entered, the rest of the app refuses requests immediately.
 
