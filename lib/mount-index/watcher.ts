@@ -43,7 +43,6 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import {
   detectFileType,
-  indexedFileType,
   matchesPattern,
   processMountFile,
   removeMountFile,
@@ -180,11 +179,6 @@ processSingleton('mount-index.watcher.dbStoreEventBridge', () => {
 // HELPERS
 // ============================================================================
 
-/** Whether the store indexes this path at all: the scanner's one gate. */
-function shouldProcess(relativePath: string, mountPoint: DocMountPoint): boolean {
-  return indexedFileType(mountPoint, relativePath) !== null;
-}
-
 function scheduleEmbedding(watcher: MountWatcher): void {
   watcher.pendingEmbedding = true;
   if (watcher.embeddingTimer) {
@@ -224,8 +218,8 @@ async function handleAddOrChange(
   absolutePath: string,
   relativePath: string
 ): Promise<void> {
-  if (!shouldProcess(relativePath, watcher.mountPoint)) return;
-
+  // What the store indexes is `processMountFile`'s to decide, for every type:
+  // it also keeps the entry of a picture a Deconvert left behind (#1032).
   const outcome = await processMountFile(watcher.mountPoint, absolutePath, relativePath);
 
   switch (outcome.status) {
@@ -421,7 +415,8 @@ function isExcluded(relativePath: string, mountPoint: DocMountPoint): boolean {
 /**
  * The polling snapshot: walk the store and stat every file the scanner would
  * index. Files it would never index are left out, so they cost nothing per
- * walk. Throws when the store's folder is missing or unreadable: an empty
+ * walk; an edit to a picture that has an index entry waits for the next scan
+ * here. Throws when the store's folder is missing or unreadable: an empty
  * answer would say that every file had been deleted. The polling loop then
  * keeps the walk before and tries again.
  */

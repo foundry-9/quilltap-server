@@ -380,6 +380,30 @@ describe('a forced copy onto a folder file that is there', () => {
   });
 });
 
+describe('a forced write over a picture a Deconvert left indexed (#1032)', () => {
+  it('records the new bytes under the same link', async () => {
+    const old = Buffer.from('the old picture');
+    await put(FS_A, 'art/map.webp', old);
+    const before = await links.linkFilesystemFile({
+      mountPointId: FS_A, relativePath: 'art/map.webp', fileName: 'map.webp', fileType: 'blob',
+      sha256: sha(old), fileSizeBytes: old.length, lastModified: new Date().toISOString(), conversionStatus: 'skipped',
+    });
+    const next = Buffer.from('another picture altogether');
+
+    await writeFile({ mountPointId: FS_A, relativePath: 'art/map.webp', data: next, force: true });
+
+    expect(await links.findByMountPointAndPath(FS_A, 'art/map.webp')).toMatchObject({
+      id: before.id, sha256: sha(next), fileSizeBytes: next.length, conversionStatus: 'skipped',
+    });
+  });
+
+  it('gives a picture with no entry none', async () => {
+    await writeFile({ mountPointId: FS_A, relativePath: 'art/map.webp', data: Buffer.from('a picture') });
+
+    expect(linkAt(FS_A, 'art/map.webp')).toBeUndefined();
+  });
+});
+
 describe('a move between two folders', () => {
   it('takes the index entry along, chunks and caption with it', async () => {
     const { abs, link } = await putIndexed(FS_A, 'plan.md', 'the plan, long enough to chunk');

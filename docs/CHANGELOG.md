@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- After a database-backed store is deconverted to a folder, a picture edited or replaced there no longer keeps showing its old thumbnail or full-size image. Entries that are already out of date are corrected by the next scan.
 - A tag color picked in Settings just before closing, reloading or hiding the page is now saved instead of lost
 - When one tag's style fails to save, an unsaved style change on another tag no longer disappears or gets undone by the list refresh
 - A memory digest too long to revise no longer uses up one of a consolidation run's clusters, so other clusters are consolidated even when Clusters per run is low; the report still lists the long digest

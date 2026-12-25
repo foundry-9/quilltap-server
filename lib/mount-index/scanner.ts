@@ -419,8 +419,11 @@ async function recordIndexedFile(
  * This is the one way a file on disk is indexed: the scan, the watcher, the
  * store's file operations and the document core's re-chunk after a write
  * (`reindexSingleFile`) all come here. A path the store does not index
- * ({@link indexedFileType}) is `unsupported`, whoever asks. Indexers of the
- * same file run one after another (`withIndexPathLock`).
+ * ({@link indexedFileType}) is `unsupported`, whoever asks, with one
+ * exception: a picture or other file the indexer cannot read that already has
+ * an entry (a Deconvert leaves them) has that entry's hash kept true to the
+ * disk ({@link refreshUnreadableFile}). Indexers of the same file run one
+ * after another (`withIndexPathLock`).
  *
  * Idempotent: if the on-disk sha256 matches the stored record, returns
  * { status: 'unchanged' } without touching the database. `force` (the
@@ -443,11 +446,88 @@ export async function processMountFile(
   options: { force?: boolean } = {},
 ): Promise<ProcessFileOutcome> {
   const fileType = indexedFileType(mountPoint, relativePath);
-  if (!fileType) return { status: 'unsupported' };
+  if (!fileType) {
+    // A type the indexer reads was turned away by the store's patterns, and a
+    // database-backed store has no file on disk: neither has anything to refresh.
+    if (mountPoint.mountType === 'database' || detectFileType(relativePath)) return { status: 'unsupported' };
+    return withIndexPathLock(mountPoint.id, relativePath, () =>
+      refreshUnreadableFile(mountPoint, absolutePath, relativePath),
+    );
+  }
 
   return withIndexPathLock(mountPoint.id, relativePath, () =>
     indexFileOnDisk(mountPoint, absolutePath, relativePath, fileType, !!options.force),
   );
+}
+
+/**
+ * {@link processMountFile}'s pass over a file of a type the indexer cannot
+ * read (a picture, a recording), behind its indexing lock.
+ *
+ * A folder-backed store does not index such a file, so one with no entry stays
+ * `unsupported` and is not read. A store that was deconverted keeps the
+ * entries its files had in the database, though, and what is served by an
+ * entry's id trusts its sha256: the thumbnail's cache key and both `ETag`s. So
+ * an entry that names a file on disk follows the file's bytes (#1032). Only
+ * the content row, size and date change: the caption, the link's own text and
+ * its chunks were never derived from the bytes, and nothing is extracted. An
+ * entry whose bytes the store keeps in the database is not the disk's to change.
+ */
+async function refreshUnreadableFile(
+  mountPoint: DocMountPoint,
+  absolutePath: string,
+  relativePath: string,
+): Promise<ProcessFileOutcome> {
+  const repos = getRepositories();
+  const existing = await repos.docMountFileLinks.findByMountPointAndPath(mountPoint.id, relativePath);
+  if (existing?.source !== 'filesystem') return { status: 'unsupported' };
+
+  const stat = await fs.stat(absolutePath);
+  if (isEvictedCloudPlaceholder(stat)) return { status: 'in-cloud' };
+
+  const bytes = await fs.readFile(absolutePath);
+  const sha256 = sha256OfBuffer(bytes);
+  // Nothing is converted here, so `failed` can only be a scan's note that it
+  // could not read the file. It has been read now.
+  const failedBefore = existing.conversionStatus === 'failed';
+  const conversion = failedBefore
+    ? { conversionStatus: existing.plainTextLength ? 'converted' as const : 'skipped' as const, conversionError: null }
+    : { conversionStatus: existing.conversionStatus, conversionError: existing.conversionError ?? null };
+
+  if (existing.sha256 === sha256) {
+    if (failedBefore) {
+      await repos.docMountFileLinks.update(existing.id, { ...conversion });
+      logger.debug('Cleared the failure of an indexed file that can be read again', {
+        mountPointId: mountPoint.id,
+        relativePath,
+      });
+    }
+    return { status: 'unchanged' };
+  }
+
+  await repos.docMountFileLinks.linkFilesystemFile({
+    mountPointId: mountPoint.id,
+    relativePath,
+    fileName: path.basename(relativePath),
+    fileType: existing.fileType,
+    sha256,
+    fileSizeBytes: bytes.length,
+    lastModified: stat.mtime.toISOString(),
+    ...conversion,
+    plainTextLength: existing.plainTextLength ?? null,
+    chunkCount: existing.chunkCount ?? 0,
+    allowEmbed: existing.allowEmbed,
+    allowCharacterRead: existing.allowCharacterRead,
+    allowCharacterWrite: existing.allowCharacterWrite,
+  });
+  logger.debug('Recorded the new bytes of an indexed file the indexer does not read', {
+    mountPointId: mountPoint.id,
+    relativePath,
+    linkId: existing.id,
+    fromSha256: existing.sha256,
+    toSha256: sha256,
+  });
+  return { status: 'modified', chunksCreated: 0 };
 }
 
 /** {@link processMountFile}'s pass over one file, behind its indexing lock. */

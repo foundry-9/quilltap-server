@@ -127,7 +127,7 @@ To index such a file, open it or tell the provider to keep it downloaded (**Keep
 
 ## Network drives and unreliable file events
 
-Some network shares do not report file changes. Quilltap falls back to polling by itself when a filesystem refuses to report changes. To force polling, set the environment variable `QUILLTAP_WATCHER_POLLING=1` before starting Quilltap. Polling works everywhere but uses a little more CPU. If the store's folder goes away while Quilltap is running, for example because a drive is unplugged, the store keeps its list of files and picks up any changes when the folder comes back.
+Some network shares do not report file changes. Quilltap falls back to polling by itself when a filesystem refuses to report changes. To force polling, set the environment variable `QUILLTAP_WATCHER_POLLING=1` before starting Quilltap. Polling works everywhere but uses a little more CPU. With polling, a change to a picture that **Deconvert** wrote into the folder is picked up by the next scan, so click **Scan** if you still see the old picture. If the store's folder goes away while Quilltap is running, for example because a drive is unplugged, the store keeps its list of files and picks up any changes when the folder comes back.
 
 ## Browsing a store
 

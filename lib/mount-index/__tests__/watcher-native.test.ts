@@ -28,7 +28,6 @@ jest.mock('@/lib/mount-index/scanner', () => {
   const actual = jest.requireActual('@/lib/mount-index/scanner');
   return {
     detectFileType: actual.detectFileType,
-    indexedFileType: actual.indexedFileType,
     matchesPattern: actual.matchesPattern,
     processMountFile: jest.fn(),
     removeMountFile: jest.fn(),
@@ -259,6 +258,30 @@ describe('realtime hints for outside changes', () => {
 
     expect(mockPublish).toHaveBeenCalledTimes(1);
     expect(mockPublish).toHaveBeenCalledWith(mp.id);
+  });
+
+  it('hands an edited picture to the indexer, and announces it when its entry changed (#1032)', async () => {
+    const mp = makeMountPoint();
+    const listener = await attachTracked(mp);
+    mockLstat.mockResolvedValue(fileStat);
+    mockProcess.mockResolvedValue({ status: 'modified', chunksCreated: 0 });
+
+    listener('change', 'images/lighthouse.webp');
+    await jest.advanceTimersByTimeAsync(1100);
+
+    expect(mockProcess).toHaveBeenCalledWith(mp, `${BASE}/images/lighthouse.webp`, 'images/lighthouse.webp');
+    expect(mockPublish).toHaveBeenCalledWith(mp.id);
+  });
+
+  it('says nothing of a picture that has no entry', async () => {
+    const listener = await attachTracked(makeMountPoint());
+    mockLstat.mockResolvedValue(fileStat);
+    mockProcess.mockResolvedValue({ status: 'unsupported' });
+
+    listener('change', 'images/lighthouse.webp');
+    await jest.advanceTimersByTimeAsync(1100);
+
+    expect(mockPublish).not.toHaveBeenCalled();
   });
 
   it('announces a removed file and a folder that arrived or left', async () => {
