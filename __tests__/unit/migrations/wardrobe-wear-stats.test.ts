@@ -1,13 +1,15 @@
 /**
- * The wear ledger's two migrations against a real SQLite database: the table
- * (with its COALESCE unique index) and the one-time seed from every chat's
- * current equipped outfits.
+ * The wear ledger's migrations against a real SQLite database: the table (with
+ * its COALESCE unique index), the one-time seed from every chat's current
+ * equipped outfits, and the createdAt index for a table made without it.
  *
  * Guards:
  *   - migrations/scripts/add-wardrobe-wear-stats-table-v1.ts
  *   - migrations/scripts/seed-wardrobe-wear-stats-v1.ts
+ *   - migrations/scripts/add-wardrobe-wear-stats-created-at-index-v1.ts
  */
 
+import fs from 'fs';
 import path from 'path';
 
 jest.mock('@/lib/logger', () => {
@@ -52,6 +54,13 @@ import {
   seedWardrobeWearStatsMigration,
   wearsFromEquippedOutfit,
 } from '../../../migrations/scripts/seed-wardrobe-wear-stats-v1';
+import { addWardrobeWearStatsCreatedAtIndexMigration } from '../../../migrations/scripts/add-wardrobe-wear-stats-created-at-index-v1';
+import {
+  WARDROBE_WEAR_STATS_CREATED_AT_INDEX_DDL,
+  WARDROBE_WEAR_STATS_TABLE,
+} from '../../../lib/database/backends/sqlite/wardrobe-wear-stats-ddl';
+import { generateDDL } from '../../../lib/database/schema-translator';
+import { WardrobeWearStatsRowSchema } from '../../../lib/schemas/wardrobe-wear.types';
 
 const { reportProgress } = jest.requireMock('../../../migrations/lib/progress') as { reportProgress: jest.Mock };
 
@@ -138,5 +147,48 @@ describe('wardrobe wear ledger migrations', () => {
     ]);
     expect(wearsFromEquippedOutfit(null)).toEqual([]);
     expect(wearsFromEquippedOutfit('[]')).toEqual([]);
+  });
+
+  describe('the createdAt index (#987)', () => {
+    const INDEX = 'idx_wardrobe_wear_stats_createdAt';
+
+    const storedSql = (): string | undefined =>
+      db.prepare(`SELECT "sql" FROM sqlite_master WHERE type = 'index' AND name = ?`).get(INDEX)?.sql;
+
+    it('comes with the table on a table made now', async () => {
+      await addWardrobeWearStatsTableMigration.run();
+      expect(storedSql()).toBeDefined();
+      expect(await addWardrobeWearStatsCreatedAtIndexMigration.shouldRun()).toBe(false);
+    });
+
+    it('is added once to a table made without it, spelled as a new instance has it', async () => {
+      await addWardrobeWearStatsTableMigration.run();
+      // The table as earlier releases left it.
+      db.exec(`DROP INDEX "${INDEX}"`);
+
+      expect(await addWardrobeWearStatsCreatedAtIndexMigration.shouldRun()).toBe(true);
+      const result = await addWardrobeWearStatsCreatedAtIndexMigration.run();
+      expect(result).toMatchObject({ success: true, itemsAffected: 1 });
+      expect(await addWardrobeWearStatsCreatedAtIndexMigration.shouldRun()).toBe(false);
+
+      const again = await addWardrobeWearStatsCreatedAtIndexMigration.run();
+      expect(again).toMatchObject({ success: true, itemsAffected: 0 });
+
+      const snapshot = fs.readFileSync(
+        path.join(process.cwd(), 'migrations', 'bootstrap', 'current-schema.generated.json'),
+        'utf8',
+      );
+      expect(snapshot).toContain(JSON.stringify(storedSql()));
+    });
+
+    it('is the statement the repository layer generates for the table', () => {
+      expect(generateDDL(WARDROBE_WEAR_STATS_TABLE, WardrobeWearStatsRowSchema)).toContain(
+        WARDROBE_WEAR_STATS_CREATED_AT_INDEX_DDL,
+      );
+    });
+
+    it('has nothing to do while the table does not exist', async () => {
+      expect(await addWardrobeWearStatsCreatedAtIndexMigration.shouldRun()).toBe(false);
+    });
   });
 });

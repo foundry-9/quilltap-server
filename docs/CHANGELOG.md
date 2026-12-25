@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- An instance upgraded from an earlier release could lack an index on the wardrobe wear table that a new instance has. A migration now adds it. Nothing visible changes.
 - The help pages said a character set to **Absent** sees a different chat history. That was wrong, and the pages now say what happens: absence only skips the character's turns, and when you set it back to **Active** it can read what was said while it was away, except whispers meant for others.
 - The Almanack no longer reports a damaged LLM logs database as an empty, old one. The wire records section now says the database could not be read and leaves out the figures that depend on it. Each connection profile's lifetime usage is still shown.
 - The Almanack shows the right median latency for each model after a connection profile's model is changed. Before, every row of that profile showed one median taken over all of its models. An image profile's median now covers the same calls as its average.

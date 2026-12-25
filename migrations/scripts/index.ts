@@ -347,6 +347,8 @@ import { convertSvgBlobsToDocumentsMigration } from './convert-svg-blobs-to-docu
 import { addProfileCapabilityFieldsMigration } from './add-profile-capability-fields-v1';
 // The Courier: chat_messages.pendingExternalDelivery, the informs and mail alerts a parked turn owes (#870)
 import { addCourierPendingDeliveryFieldMigration } from './add-courier-pending-delivery-field-v1';
+// wardrobe_wear_stats: the createdAt index an upgraded instance could lack (#987)
+import { addWardrobeWearStatsCreatedAtIndexMigration } from './add-wardrobe-wear-stats-created-at-index-v1';
 // Impersonated lines: impersonationVoiceRewrite (on/off) → impersonationVoiceMode (off / ask / always)
 import { impersonationVoiceModeMigration } from './impersonation-voice-mode';
 // Add textReplacementsEnabled column to chat_settings (Layer 1.5 master toggle)
@@ -1167,6 +1169,8 @@ export const migrations: Migration[] = [
   addProfileCapabilityFieldsMigration,
   // The Courier: chat_messages.pendingExternalDelivery, the informs and mail alerts a parked turn owes (#870)
   addCourierPendingDeliveryFieldMigration,
+  // wardrobe_wear_stats: the createdAt index an upgraded instance could lack (#987)
+  addWardrobeWearStatsCreatedAtIndexMigration,
 ];
 
 export {
@@ -1689,5 +1693,6 @@ export {
   convertSvgBlobsToDocumentsMigration,
   addProfileCapabilityFieldsMigration,
   addCourierPendingDeliveryFieldMigration,
+  addWardrobeWearStatsCreatedAtIndexMigration,
 };
 

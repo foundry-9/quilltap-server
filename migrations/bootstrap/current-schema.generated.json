@@ -298,7 +298,8 @@
     "normalize-upgraded-schema-v1",
     "convert-svg-blobs-to-documents-v1",
     "add-profile-capability-fields-v1",
-    "add-courier-pending-delivery-field-v1"
+    "add-courier-pending-delivery-field-v1",
+    "add-wardrobe-wear-stats-created-at-index-v1"
   ],
   "databases": {
     "main": {
@@ -876,6 +877,12 @@
         },
         {
           "type": "index",
+          "name": "idx_wardrobe_wear_stats_createdAt",
+          "table": "wardrobe_wear_stats",
+          "sql": "CREATE INDEX \"idx_wardrobe_wear_stats_createdAt\" ON \"wardrobe_wear_stats\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
           "name": "idx_memories_character_tier",
           "table": "memories",
           "sql": "CREATE INDEX \"idx_memories_character_tier\" ON \"memories\" (\"characterId\", \"tier\")"
@@ -1215,12 +1222,6 @@
           "name": "idx_memory_extraction_cursors_createdAt",
           "table": "memory_extraction_cursors",
           "sql": "CREATE INDEX \"idx_memory_extraction_cursors_createdAt\" ON \"memory_extraction_cursors\" (\"createdAt\" DESC)"
-        },
-        {
-          "type": "index",
-          "name": "idx_wardrobe_wear_stats_createdAt",
-          "table": "wardrobe_wear_stats",
-          "sql": "CREATE INDEX \"idx_wardrobe_wear_stats_createdAt\" ON \"wardrobe_wear_stats\" (\"createdAt\" DESC)"
         },
         {
           "type": "index",
