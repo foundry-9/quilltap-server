@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Following a link to a group while a character is open in the Characters tab now shows the group instead of leaving it hidden behind the character, and Back returns to the list
 - When a console or one-shot tool run hits the output limit in the middle of a tool call, none of that reply's calls run; the model is told the reply was cut off and asked again
 - The help chat and Carina no longer run or lose tool calls from a reply that hit the output limit; the model is told and asked again, and the help chat shows a message when a turn ends with nothing written or its last reply is cut off before writing anything
 - Continue Elsewhere no longer shows a character without history access what was said before it joined the old chat, or a copied summary that covers it

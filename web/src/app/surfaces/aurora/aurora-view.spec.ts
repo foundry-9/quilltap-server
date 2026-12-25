@@ -1,3 +1,4 @@
+import { computed, inject, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { DEFAULT_SUBSYSTEM_DEFINITIONS } from '@/lib/foundry/subsystem-defaults';
@@ -9,6 +10,7 @@ import { clearBody, pressKey, pressMouse, settle } from '../../testing/dom';
 import { jsonResponse, type RouteAnswer } from '../../testing/query-harness';
 import { HIDES_BY_TAGS } from '../../ui/quick-hide-rule';
 import { WorkspaceBackdropRegistry, provideSubsystemBackdropReporter } from '../../workspace/workspace-backdrop';
+import { WorkspaceTabRef } from '../../workspace/workspace-tab';
 import { WorkspaceService } from '../../workspace/workspace.service';
 import { DisguisesDialog } from '../disguises/disguises-dialog';
 import { AuroraView } from './aurora-view';
@@ -168,6 +170,69 @@ describe('qt-aurora-view', () => {
 
     button('← Back to Characters').click();
     await bed.until(() => expect(shelf()).toContain('Ada'));
+  });
+
+  it('puts a group a link asks for in place of the open character, and Back returns to the shelf (#1038)', async () => {
+    const bed = await show({
+      routes: {
+        'GET /api/v1/characters/c1': { character: ADA },
+        'GET /api/v1/characters/c1?action=stats': { stats: null, groups: [], vault: null },
+        'GET /api/v1/characters?controlledBy=user': { characters: [] },
+        'GET /api/v1/groups/g1': { group: group('g1', 'The Regatta Set') },
+      },
+    });
+    // The second time round, the link asks for the group it asked for before.
+    for (let round = 0; round < 2; round++) {
+      card('Ada').click();
+      await bed.until(() => expect(text(document.querySelector('h1'))).toBe('Ada'));
+      bed.payload.set({ groupId: 'g1' });
+      await bed.until(() => expect(field<HTMLInputElement>('Group Name *').value).toBe('The Regatta Set'));
+      expect(bed.element.querySelector('qt-character-page')).toBeNull();
+      expect(dialog()).toBeNull();
+
+      button('Go back').click();
+      await bed.until(() => expect(shelf()).toContain('Ada'));
+      expect(bed.element.querySelector('qt-character-page')).toBeNull();
+    }
+  });
+
+  it('keeps a character open when its name becomes the title of a tab that once followed a group link (#1038)', async () => {
+    const bed = await show({
+      routes: {
+        'GET /api/v1/characters/c1': { character: ADA },
+        'GET /api/v1/characters/c1?action=stats': { stats: null, groups: [], vault: null },
+        'GET /api/v1/characters?controlledBy=user': { characters: [] },
+        'GET /api/v1/groups/g1': { group: group('g1', 'The Regatta Set') },
+      },
+      providers: [
+        {
+          // The workspace's own tab, which the character page renames.
+          provide: WorkspaceTabRef,
+          useFactory: (): WorkspaceTabRef => {
+            const workspace = inject(WorkspaceService);
+            const id = workspace.openTab('aurora', { groupId: 'g1' });
+            return { id, tab: computed(() => workspace.tabs()[id]!), visible: signal(true) };
+          },
+        },
+      ],
+    });
+    const tab = TestBed.inject(WorkspaceTabRef).tab;
+    const groupShown = () => expect(field<HTMLInputElement>('Group Name *').value).toBe('The Regatta Set');
+    await bed.until(groupShown);
+    button('Go back').click();
+    await bed.until(() => expect(shelf()).toContain('Ada'));
+
+    const before = tab().title;
+    card('Ada').click();
+    await bed.until(() => expect(tab().title).not.toBe(before));
+    await settle(bed.fixture);
+    expect(bed.element.querySelector('qt-group-detail')).toBeNull();
+    expect(bed.element.querySelector('qt-character-page')).not.toBeNull();
+
+    // The same link, followed again, still leads to the group.
+    bed.workspace.openTab('aurora', { groupId: 'g1' });
+    await bed.until(groupShown);
+    expect(bed.element.querySelector('qt-character-page')).toBeNull();
   });
 
   it('deletes with the choices made and says what went', async () => {
