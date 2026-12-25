@@ -206,6 +206,7 @@ export async function handleRetryImageUncensored(
     success: true,
     content: `Generated ${generatedImages.length} image(s)`,
     arguments: stored.arguments,
+    imageIds: generatedImages.map((img) => img.id),
     metadata: {
       provider: result.provider,
       model: result.model,

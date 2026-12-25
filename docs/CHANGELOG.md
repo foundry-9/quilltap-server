@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- When a character made more than one picture in a single reply, every image tool card showed all of the pictures, including the card of a call that had failed. Each card now shows only the pictures its own call made, and a failed call's card shows none. Replies saved before this fix are not changed.
 - An open document store view now refreshes when a background job, such as an autonomous turn, moves or deletes a document or folder in that store. Before, the view could keep showing the old contents.
 - A tab left open while the instance was locked tried to reconnect about once a second and reloaded its data each time, only to be refused. It now waits longer between attempts, up to 30 seconds, and reloads its data only after the server accepts the connection.
 - With several tabs open after an auto-lock, unlocking in one tab made the others refuse the correct passphrase and count it as a wrong attempt until they were reloaded. Entering a passphrase in another tab now takes that tab back into the app. The unlock page also no longer counts server errors or "try again later" answers as wrong passphrases.

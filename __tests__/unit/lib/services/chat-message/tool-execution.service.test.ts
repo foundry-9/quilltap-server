@@ -632,7 +632,7 @@ describe('tool-execution.service', () => {
 })
 
 describe('saveToolMessages — generated pictures on their link meta (refactor 4.17 Phase 7)', () => {
-  it('files the first tool message as a subject of each picture\'s link and tags it for the character', async () => {
+  it('files a call\'s own tool message as a subject of its picture\'s link and tags it for the character', async () => {
     const addLink = jest.fn().mockResolvedValue(undefined)
     const addTag = jest.fn().mockResolvedValue(undefined)
     const addSubject = jest.fn().mockResolvedValue(true)
@@ -649,7 +649,7 @@ describe('saveToolMessages — generated pictures on their link meta (refactor 4
     const { firstToolMessageId } = await saveToolMessages(
       repos,
       'chat-uuid',
-      [{ toolName: 'generate_image', success: true, content: 'drawn', arguments: {}, callId: 'call-1' } as ToolMessage],
+      [{ toolName: 'generate_image', success: true, content: 'drawn', arguments: {}, callId: 'call-1', imageIds: ['link-img-1'] } as ToolMessage],
       images,
       'character-uuid',
       'participant-uuid',
@@ -661,5 +661,81 @@ describe('saveToolMessages — generated pictures on their link meta (refactor 4
     // The link meta is the only record (refactor 4.17 Phase 8 part 2): no `files` row edit.
     expect(addLink).not.toHaveBeenCalled()
     expect(addTag).not.toHaveBeenCalled()
+  })
+})
+
+describe('each picture belongs to the call that made it (#931)', () => {
+  const mockedExecute = toolExecutor.executeToolCallWithContext as jest.MockedFunction<typeof toolExecutor.executeToolCallWithContext>
+  type ExecuteResult = Awaited<ReturnType<typeof toolExecutor.executeToolCallWithContext>>
+  type SavedRow = { id: string; content: string; attachments: string[] }
+
+  const picture = (id: string) => ({ id, filename: `${id}.webp`, filepath: `/api/v1/files/${id}`, mimeType: 'image/webp', size: 1 })
+
+  /** Run the calls, save what they came to, and hand back the rows and filings. */
+  async function runAndSave(results: Array<{ toolName: string; success: boolean; result: unknown; error?: string }>) {
+    for (const result of results) mockedExecute.mockResolvedValueOnce(result as ExecuteResult)
+    const controller = { enqueue: jest.fn() } as unknown as Parameters<typeof processToolCalls>[2]
+    const calls = results.map((r, i) => ({ name: r.toolName, arguments: {}, callId: `call-${i}` }))
+    const { toolMessages, generatedImagePaths } = await processToolCalls(
+      calls, {} as Parameters<typeof processToolCalls>[1], controller, new TextEncoder(),
+    )
+
+    const addMessage = jest.fn().mockResolvedValue(undefined)
+    const addSubject = jest.fn().mockResolvedValue(true)
+    const addTag = jest.fn().mockResolvedValue(true)
+    const repos = { chats: { addMessage }, docMountLinkMeta: { addSubject, addTag } } as unknown as Parameters<typeof saveToolMessages>[0]
+    const saved = await saveToolMessages(repos, 'chat-uuid', toolMessages, generatedImagePaths, 'character-uuid', 'participant-uuid')
+    const rows = addMessage.mock.calls.map(call => call[1] as SavedRow)
+    return { saved, rows, toolMessages, addSubject, addTag }
+  }
+
+  beforeEach(() => {
+    mockedExecute.mockReset()
+  })
+
+  it('gives each successful row its own picture, and the search and the failed call none', async () => {
+    const { saved, rows, toolMessages, addSubject, addTag } = await runAndSave([
+      { toolName: 'search', success: true, result: { formattedText: 'nothing found' } },
+      { toolName: 'generate_image', success: true, result: [picture('pic-a')] },
+      { toolName: 'generate_image', success: false, result: null, error: 'refused' },
+      { toolName: 'generate_image', success: true, result: [picture('pic-b')] },
+    ])
+
+    expect(rows.map(r => r.attachments)).toEqual([[], ['pic-a'], [], ['pic-b']])
+    expect(addSubject.mock.calls).toEqual([['pic-a', rows[1].id], ['pic-b', rows[3].id]])
+    expect(addTag.mock.calls).toEqual([['pic-a', 'character-uuid'], ['pic-b', 'character-uuid']])
+    expect(toolMessages[0]).not.toHaveProperty('imageIds')
+    expect(saved).toEqual({ firstToolMessageId: rows[0].id, generatedImageIds: ['pic-a', 'pic-b'] })
+  })
+
+  it('files a picture two calls attached under both rows, and tags it once', async () => {
+    const { rows, addSubject, addTag } = await runAndSave([
+      { toolName: 'show_image', success: true, result: [picture('pic-a')] },
+      { toolName: 'show_image', success: true, result: [picture('pic-a')] },
+    ])
+
+    expect(rows.map(r => r.attachments)).toEqual([['pic-a'], ['pic-a']])
+    expect(addSubject.mock.calls).toEqual([['pic-a', rows[0].id], ['pic-a', rows[1].id]])
+    expect(addTag).toHaveBeenCalledTimes(1)
+  })
+
+  it('still tags a picture no row claims, but files it under no unrelated row', async () => {
+    const addSubject = jest.fn().mockResolvedValue(true)
+    const addTag = jest.fn().mockResolvedValue(true)
+    const repos = {
+      chats: { addMessage: jest.fn().mockResolvedValue(undefined) },
+      docMountLinkMeta: { addSubject, addTag },
+    } as unknown as Parameters<typeof saveToolMessages>[0]
+
+    await saveToolMessages(
+      repos,
+      'chat-uuid',
+      [{ toolName: 'search', success: true, content: 'nothing found' }],
+      [picture('pic-a')] as unknown as GeneratedImage[],
+      'character-uuid',
+    )
+
+    expect(addSubject).not.toHaveBeenCalled()
+    expect(addTag).toHaveBeenCalledWith('pic-a', 'character-uuid')
   })
 })
