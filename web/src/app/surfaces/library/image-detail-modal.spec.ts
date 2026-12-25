@@ -134,6 +134,116 @@ describe('ImageDetailModal', () => {
     await vi.waitFor(() => expect(requests.at(-1)?.url).toBe('/api/v1/characters/char-2/photos/album-2'));
   });
 
+  describe('an album write that overlaps a lookup (#1051)', () => {
+    const BERTRAM = { characterId: 'char-1', characterName: 'Bertram', linkId: 'album-1' };
+    const albums = (...links: object[]) => ({ data: { characterGalleryLinks: links } });
+    const listed = () => [...dialog().querySelectorAll('.qt-panel span.flex-1')].map((span) => span.textContent);
+    const offered = () => [...dialog().querySelectorAll('option')].slice(1).map((option) => option.textContent);
+
+    /** Opens on a picture whose album lookups after the first, and whose album writes, are answered by hand. */
+    async function overlap(first: object) {
+      const lookups: ((answer: object) => void)[] = [];
+      const writes: ((answer: object) => void)[] = [];
+      let asked = 0;
+      const write = () => new Promise<object>((resolve) => writes.push(resolve));
+      const opened = open({
+        'GET /api/v1/images/link-1': () => (asked++ === 0 ? first : new Promise<object>((resolve) => lookups.push(resolve))),
+        'GET /api/v1/images/link-2': albums(),
+        'POST /api/v1/characters/char-1/photos': write,
+        'DELETE /api/v1/characters/char-1/photos/album-1': write,
+      });
+      await vi.waitFor(() => expect(dialog().querySelector('select')).not.toBeNull());
+      const { fixture, requests } = opened;
+      return {
+        ...opened,
+        lookups,
+        writes,
+        saveToBertram: async () => {
+          const select = dialog().querySelector('select')!;
+          select.value = 'char-1';
+          select.dispatchEvent(new Event('change'));
+          await vi.waitFor(() => expect(writes).toHaveLength(1));
+        },
+        awayAndBack: async () => {
+          fixture.componentRef.setInput('image', NEXT_IMAGE);
+          await vi.waitFor(() => expect(requests.some((r) => r.url === '/api/v1/images/link-2')).toBe(true));
+          fixture.componentRef.setInput('image', IMAGE);
+          await vi.waitFor(() => expect(lookups).toHaveLength(1));
+        },
+      };
+    }
+
+    it('lists a saved album though the lookup read the albums before the save', async () => {
+      const { fixture, said, lookups, writes, saveToBertram, awayAndBack } = await overlap(albums());
+      await saveToBertram();
+      await awayAndBack();
+      writes[0]({ linkId: 'album-1' });
+      await vi.waitFor(() => expect(said()).toEqual(["Saved to Bertram's photo album"]));
+      lookups[0](albums());
+      await vi.waitFor(() => expect(lookups).toHaveLength(2));
+      lookups[1](albums(BERTRAM));
+      await vi.waitFor(() => expect(listed()).toEqual(['Bertram']));
+      await fixture.whenStable();
+      expect(listed()).toEqual(['Bertram']);
+      expect(offered()).toEqual(['Wilhelmina']);
+    });
+
+    it('does not list an album the picture was taken out of though the lookup read it before', async () => {
+      const { fixture, said, lookups, writes, awayAndBack } = await overlap(albums(BERTRAM));
+      await vi.waitFor(() => expect(button('×')).toBeTruthy());
+      button('×').click();
+      await vi.waitFor(() => expect(writes).toHaveLength(1));
+      await awayAndBack();
+      writes[0]({ success: true });
+      await vi.waitFor(() => expect(said()).toEqual(["Removed from Bertram's photo album"]));
+      lookups[0](albums(BERTRAM));
+      await vi.waitFor(() => expect(lookups).toHaveLength(2));
+      lookups[1](albums());
+      await vi.waitFor(() => expect(offered()).toEqual(['Bertram', 'Wilhelmina']));
+      await fixture.whenStable();
+      expect(listed()).toEqual([]);
+    });
+
+    it('keeps the saved album when the lookup asked again fails', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const { said, lookups, writes, saveToBertram, awayAndBack } = await overlap(albums());
+      await saveToBertram();
+      await awayAndBack();
+      writes[0]({ linkId: 'album-1' });
+      await vi.waitFor(() => expect(said()).toHaveLength(1));
+      await vi.waitFor(() => expect(lookups).toHaveLength(2));
+      lookups[1](new Response(JSON.stringify({ error: 'Out of sorts' }), { status: 500 }));
+      await vi.waitFor(() => expect(listed()).toEqual(['Bertram']));
+      expect(warn).toHaveBeenCalledWith('Image album lookup failed', expect.objectContaining({ imageId: 'link-1' }));
+      warn.mockRestore();
+    });
+
+    it('lists the album once, and asks no more, when the lookup was answered with it before the save was', async () => {
+      const { fixture, said, lookups, writes, saveToBertram, awayAndBack } = await overlap(albums());
+      await saveToBertram();
+      await awayAndBack();
+      lookups[0](albums(BERTRAM));
+      await vi.waitFor(() => expect(listed()).toEqual(['Bertram']));
+      writes[0]({ linkId: 'album-1' });
+      await vi.waitFor(() => expect(said()).toHaveLength(1));
+      await fixture.whenStable();
+      const { links } = fixture.componentInstance as unknown as { links: () => readonly object[] };
+      expect(links()).toEqual([BERTRAM]);
+      expect(lookups).toHaveLength(1);
+    });
+
+    it('asks nothing more once the viewer is closed', async () => {
+      const { fixture, said, lookups, writes, saveToBertram, awayAndBack } = await overlap(albums());
+      await saveToBertram();
+      await awayAndBack();
+      fixture.componentRef.setInput('open', false);
+      await fixture.whenStable();
+      writes[0]({ linkId: 'album-1' });
+      await vi.waitFor(() => expect(said()).toHaveLength(1));
+      expect(lookups).toHaveLength(1);
+    });
+  });
+
   it('sets the avatar by link and tells its caller, and the button becomes the mark (#853)', async () => {
     let cast = CAST;
     const { fixture, requests, said } = open({
