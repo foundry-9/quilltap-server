@@ -65,7 +65,7 @@ The `package.json` stamp matters as much as the manifest's: when Quilltap instal
 | `CONTRACT_MISMATCH` | A different contract number | "Update Quilltap." when the plugin is newer, "Rebuild it against @quilltap/plugin-sdk 1.x." when older |
 | `SDK_TOO_NEW` | Built against a newer SDK than the one Quilltap lends | "Update Quilltap." |
 
-A plugin built against an older SDK of the same major loads: Quilltap 4.17 lends `@quilltap/plugin-sdk` 1.1.0, Quilltap 4.18 lends 1.2.0 and Quilltap 5.0 lends 1.2.1, and a plugin stamped `"sdkVersion": "1.0.0"` loads and runs on any of them, since a minor version only adds. A plugin stamped 1.2.0 is refused (`SDK_TOO_NEW`) by a Quilltap that lends 1.1.0 or 1.0.0. The whole version is compared, patch number included, so a plugin stamped 1.2.1 is refused by a Quilltap that lends 1.2.0.
+A plugin built against an older SDK of the same major loads: Quilltap 4.17 lends `@quilltap/plugin-sdk` 1.1.0, Quilltap 4.18 lends 1.2.0, Quilltap 5.0.0 lends 1.2.1 and Quilltap 5.0.1 lends 1.2.2, and a plugin stamped `"sdkVersion": "1.0.0"` loads and runs on any of them, since a minor version only adds. A plugin stamped 1.2.0 is refused (`SDK_TOO_NEW`) by a Quilltap that lends 1.1.0 or 1.0.0. The whole version is compared, patch number included, so a plugin stamped 1.2.1 is refused by a Quilltap that lends 1.2.0.
 
 `compatibility.quilltapVersion` and `quilltapMaxVersion` no longer exist. The stamp replaces them, and the schema rejects `compatibility`.
 

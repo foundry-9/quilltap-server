@@ -241,7 +241,9 @@ plan: build the image from the tree under test with that exact command.
    `--log-opt max-size=…` (or set `LOG_OUTPUT=file`).
 8. **`isDockerEnvironment()` treats any host with an `/app` directory as Docker**
    (`lib/paths.ts:90-93`, mirrored in `packages/plugin-sdk/src/runtime/host-rewrite.ts`). On such a host it
-   would force `/app/quilltap` and rewrite localhost URLs.
+   would force `/app/quilltap` and rewrite localhost URLs. Fixed (#944): only
+   `DOCKER_CONTAINER=true` and `/.dockerenv` count now, in both copies, and every
+   stage of the Dockerfiles that runs the server sets the variable.
 9. **Smaller notes:**
    - The iCloud prefetch is skipped in the container (11.1).
    - `db-encryption-state.ts` doesn't retry `EDEADLK`.

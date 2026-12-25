@@ -142,6 +142,10 @@
 - Saving a document while a character was editing the same one in an autonomous room no longer loses your change. When the turn ends, the character's edit is added to your text if the two touched different parts. If they touched the same place, or cannot be combined safely, your text is kept and the Librarian posts a note in the chat saying the character's edit was not saved.
 - Editing or replacing an SVG kept in a photo album no longer erases its album record. The drawing changes, and the album keeps its caption, its tags and the note of who saved it.
 - Re-indexing a document store with the force option no longer removes a kept SVG from search. Its album record, including its tags, scene and caption, stays searchable.
+#### Docs
+
+- The developer docs (the rules files, `API.md`, `DDL.md`, `BACKGROUND_JOBS_CHILD.md`, the plugin, theme, CLI and testing guides, `BACKUP-RESTORE.md` and `DEPLOYMENT.md`) describe the chokepoints and behavior changed by the 5.0.1 fixes.
+
 ### 5.0.0
 
 #### Features

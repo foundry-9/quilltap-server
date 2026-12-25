@@ -256,7 +256,7 @@ Report a tool failure as `{ success: false, error }`. If you throw instead, the 
 
 ## Dynamic tools and `dispose`
 
-`getToolDefinitions` is async, so a tool plugin can discover its tools. MCP (`plugins/dist/qtap-plugin-mcp/index.ts`) connects to the servers in its configuration, offers their tools, reports each tool's effect from the server's configured effect, groups them with `getToolHierarchy`, and reconnects on `onConfigurationChange`. Its `dispose()` closes every connection, so a plugin that is switched off or upgraded does not leave sockets behind. Anything that holds a connection, timer or child process needs a `dispose`.
+`getToolDefinitions` is async, so a tool plugin can discover its tools. MCP (`plugins/dist/qtap-plugin-mcp/index.ts`) connects to the servers in its configuration, offers their tools, reports each tool's effect from the server's configured effect, and groups them with `getToolHierarchy`. The host does not call `onConfigurationChange` when settings are saved, so MCP compares the configuration it is handed at each use and sets its connections up again when any setting changed; the same step retries servers that are down, with back-off. Its `dispose()` closes every connection, so a plugin that is switched off or upgraded does not leave sockets behind. Anything that holds a connection, timer or child process needs a `dispose`.
 
 ## Build, test, link, publish
 

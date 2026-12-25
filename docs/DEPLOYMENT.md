@@ -316,9 +316,16 @@ docker exec quilltap quilltap db integrity
 ### Application Health Check
 
 ```bash
-curl http://localhost:3000/api/health
+curl -i http://localhost:3000/api/health
 # Expected response: 200 OK
 ```
+
+| Status | Meaning |
+|---|---|
+| `200` | Start-up has finished, and the database, file storage and table structure are healthy. |
+| `503` | Start-up is still running (also just after an unlock) or has failed, or a check found a problem. The JSON body says which. |
+| `423` | The instance is locked and waiting for its passphrase. |
+| `409` | Start-up stopped because another process holds the database, or because a newer version of Quilltap has already used it. |
 
 ### Container Status
 
