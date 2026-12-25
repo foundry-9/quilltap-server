@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Editing a hard-linked file in another program now updates the search index for all of its names, in every store they are in. Making a new link to a file that was edited outside Quilltap also updates the names it already had.
 - The Atelier no longer reports your own save as a change made elsewhere, or drops later edits, when the save was written but its answer was lost.
 - An imported theme or color mode now appears as soon as the import ends, without reloading the page.
 - - In an autonomous room, `doc_write_file` without `expected_mtime` no longer overwrites a change you saved to the document during the turn. The write is refused and the Librarian says so in the chat.

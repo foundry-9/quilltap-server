@@ -53,14 +53,17 @@ import { normaliseRelativePath } from './path-utils';
 import { sameStorePath } from './store-path-fold';
 import { copyDatabaseFile, deleteDatabaseDocument, moveDatabaseFile } from './database-store';
 import { assertBasePathAvailable, BasePathUnavailableError } from './base-path-availability';
-import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
+import { resolveFsAbsolute } from './resolve-fs-absolute';
+import { reindexLinkGroupSiblings } from './link-groups';
 import { guardStoreWrite } from './store-write-guard';
 import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
 
-// Re-exported so existing `import { FileOpError } from '@/lib/mount-index/file-ops'`
-// call sites keep working after the class moved to its own leaf module.
+// Re-exported so existing imports from '@/lib/mount-index/file-ops' keep
+// working: both live in leaf modules of their own, so that a module this one
+// imports (`link-groups.ts`) can use them too.
 export { FileOpError };
+export { resolveFsAbsolute };
 export type { FileOpErrorCode } from './file-op-error';
 
 const logger = createServiceLogger('MountIndex:FileOps');
@@ -109,35 +112,6 @@ async function loadMount(mountPointId: string): Promise<DocMountPoint> {
 
 function isFilesystemMount(mp: DocMountPoint): boolean {
   return mp.mountType === 'filesystem' || mp.mountType === 'obsidian';
-}
-
-export function resolveFsAbsolute(mp: DocMountPoint, relativePath: string): string {
-  if (!mp.basePath) {
-    throw new FileOpError(
-      `Filesystem mount has no basePath configured: ${mp.id}`,
-      'INVALID_PATH'
-    );
-  }
-  // Containment is checked on the symlink-resolved path as well as the
-  // lexical one, so a link inside the mount cannot carry a read or write to a
-  // location outside it. The lexical path is returned so stored link paths
-  // keep the mount's own spelling of its base.
-  try {
-    return resolveInsideSync(mp.basePath, relativePath, { realpath: true });
-  } catch (err) {
-    if (err instanceof PathOutsideBaseError) {
-      logger.warn('Refusing mount path outside its base', {
-        mountPointId: mp.id,
-        relativePath,
-        reason: err.reason,
-      });
-      throw new FileOpError(
-        `Path escapes mount boundary: ${relativePath}`,
-        'INVALID_PATH'
-      );
-    }
-    throw err;
-  }
 }
 
 /**
@@ -743,8 +717,9 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     await indexFsDestination(destMount, destAbs, destRel, 'a hard link');
     // A source the index has not caught up with is brought up to date, so the
     // two rows bound below describe the same bytes.
-    if (!sourceInfo.linkId || sourceSha !== sourceInfo.sha256) {
-      const indexedPath = sourceInfo.indexedPath ?? sourceRel;
+    const indexedPath = sourceInfo.indexedPath ?? sourceRel;
+    const sourceWasStale = Boolean(sourceInfo.linkId) && sourceSha !== sourceInfo.sha256;
+    if (!sourceInfo.linkId || sourceWasStale) {
       logger.debug('Re-indexing the source of a hard link: its index entry was missing or out of date', {
         sourceMountPointId: sourceMount.id,
         sourcePath: indexedPath,
@@ -771,6 +746,17 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
         sourcePath: sourceRel,
         destMountPointId: destMount.id,
         destPath: destRel,
+      });
+    }
+    // The names the source already had hold the same edited bytes, and their
+    // entries are as far behind as the source's was (#1036). The watcher will
+    // find the source up to date, so nothing else comes back for them.
+    if (sourceWasStale) {
+      const siblings = await reindexLinkGroupSiblings(sourceMount.id, indexedPath);
+      logger.debug('Brought the other names of a hard-linked source up to date', {
+        sourceMountPointId: sourceMount.id,
+        sourcePath: indexedPath,
+        siblings,
       });
     }
     strategy = 'fs-link';

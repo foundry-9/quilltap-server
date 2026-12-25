@@ -86,7 +86,9 @@ import { DocMountChunksRepository } from '@/lib/database/repositories/doc-mount-
 import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-blobs.repository';
 import { copyFile, linkFile, moveFile, writeFile } from '@/lib/mount-index/file-ops';
 import { processMountFile } from '@/lib/mount-index/scanner';
+import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
 import { reindexAfterDatabaseWrite } from '@/lib/mount-index/post-write-reindex';
+import { publishMountChange } from '@/lib/mount-index/realtime';
 import { sweepChatDocumentsAfterMove } from '@/lib/documents/core';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 
@@ -533,6 +535,28 @@ describe('a hard link in a folder store (#942)', () => {
     expect(source.id).toBe(link.id);
     expect(source.linkGroupId).toBeTruthy();
     expect(linkAt(FS_A, 'b.md')!.linkGroupId).toBe(source.linkGroupId);
+  });
+
+  it('brings the names the source already had up to date too, in every store (#1036)', async () => {
+    const { abs } = await putIndexed(FS_A, 'a.md', 'first draft');
+    await linkAToB();
+    await linkFile({ sourceMountPointId: FS_A, sourcePath: 'a.md', destMountPointId: FS_B, destPath: 'far.md' });
+    await fs.writeFile(abs, 'second draft, longer');
+    const now = sha('second draft, longer');
+    expect(await indexedSha('b.md')).not.toBe(now);
+    // As the real one does for a folder store.
+    jest.mocked(reindexSingleFile).mockImplementation(async (mountPointId, relativePath, absolutePath) => {
+      await processMountFile(stores.get(mountPointId)!, absolutePath, relativePath);
+    });
+    jest.mocked(publishMountChange).mockClear();
+
+    await linkFile({ sourceMountPointId: FS_A, sourcePath: 'a.md', destMountPointId: FS_A, destPath: 'c.md' });
+
+    expect(await indexedSha('a.md')).toBe(now);
+    expect(await indexedSha('b.md')).toBe(now);
+    expect(await indexedSha('c.md')).toBe(now);
+    expect((await links.findByMountPointAndPath(FS_B, 'far.md'))?.sha256).toBe(now);
+    expect(publishMountChange).toHaveBeenCalledWith(FS_B);
   });
 
   it('indexes and binds a source that was never indexed', async () => {

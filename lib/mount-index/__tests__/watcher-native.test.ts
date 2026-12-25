@@ -40,6 +40,10 @@ jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
   enqueueEmbeddingJobsForMountPoint: jest.fn().mockResolvedValue(0),
 }));
 
+jest.mock('@/lib/mount-index/link-groups', () => ({
+  reindexLinkGroupSiblings: jest.fn().mockResolvedValue(0),
+}));
+
 jest.mock('@/lib/mount-index/db-store-events', () => ({
   onDocumentWritten: jest.fn(),
   onDocumentDeleted: jest.fn(),
@@ -62,6 +66,7 @@ import {
   removeMountFile,
   walkDirectory,
 } from '@/lib/mount-index/scanner';
+import { reindexLinkGroupSiblings } from '@/lib/mount-index/link-groups';
 import { getRepositories } from '@/lib/repositories/factory';
 import { publishMountChange } from '@/lib/mount-index/realtime';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
@@ -242,6 +247,31 @@ describe('document-store watcher domain', () => {
     await detachMountPoint(mp.id);
 
     expect(handle.close).toHaveBeenCalled();
+  });
+});
+
+describe('an outside edit to a hard-linked file (#1036)', () => {
+  async function change(status: string) {
+    const mp = makeMountPoint();
+    const listener = await attachTracked(mp);
+    mockLstat.mockResolvedValue(fileStat);
+    mockProcess.mockResolvedValue({ status, chunksCreated: 1 });
+    listener('change', 'notes/plan.md');
+    await jest.advanceTimersByTimeAsync(1100);
+    expect(mockProcess).toHaveBeenCalledTimes(1);
+    return mp;
+  }
+
+  it('is carried to the file\'s other names', async () => {
+    const mp = await change('modified');
+
+    expect((reindexLinkGroupSiblings as jest.Mock).mock.calls).toEqual([[mp.id, 'notes/plan.md']]);
+  });
+
+  it.each(['new', 'unchanged', 'in-cloud', 'empty', 'unsupported'])('asks for nothing when the file is %s', async (status) => {
+    await change(status);
+
+    expect(reindexLinkGroupSiblings).not.toHaveBeenCalled();
   });
 });
 

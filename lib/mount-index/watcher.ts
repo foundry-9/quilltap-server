@@ -56,6 +56,7 @@ import {
   onDocumentDeleted,
   onDocumentMoved,
 } from './db-store-events';
+import { reindexLinkGroupSiblings } from './link-groups';
 import { publishMountChange } from './realtime';
 import { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import {
@@ -248,6 +249,18 @@ async function handleAddOrChange(
       await updateMountPointTotals(watcher.mountPoint.id);
       scheduleEmbedding(watcher);
       schedulePublish(watcher);
+      if (outcome.status === 'modified') {
+        // A hard-linked file's other names hold the same new bytes, but the OS
+        // may report the edit for this name only (#1036). Re-indexing writes
+        // nothing to disk, and an event that does come for a sibling finds it
+        // unchanged, so this cannot go round in circles.
+        const siblings = await reindexLinkGroupSiblings(watcher.mountPoint.id, relativePath);
+        logger.debug('Mount watcher carried an outside edit to the hard-linked names', {
+          mountPointId: watcher.mountPoint.id,
+          relativePath,
+          siblings,
+        });
+      }
       return;
   }
 }
