@@ -169,6 +169,12 @@ A character you removed is listed in the **Add Character to Chat** dialog again.
 - With it on, they see everything said in the chat.
 - The **How did they join?** note is whispered to them either way.
 
+### History access after Continue Elsewhere
+
+If you move the chat with **Continue Elsewhere**, a character without the history keeps that limit in the new chat. They see the copied messages only from when they joined, and not the copied summary if it covers anything said before that. When the copied history starts at a summary they may not see, messages from before that summary are not copied, even ones they heard. Their memories of them stay.
+
+A character with **Include chat history in context** on sees everything that was copied. So does a character who was not in the old chat, or who had been removed from it, when you add them in the New Chat dialog.
+
 ### Creating a one-off NPC
 
 Click **Create New NPC** in the character grid. Fill in:

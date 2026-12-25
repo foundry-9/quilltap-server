@@ -323,7 +323,7 @@ Quilltap then:
 
 - Creates a new chat with your choices.
 - Posts a Host notice at the top of the new chat linking back, and one in the old chat linking forward.
-- Copies the Librarian's latest summary and every message after it into the new chat, so characters continue mid-thought.
+- Copies the Librarian's latest summary and every message after it into the new chat, so characters continue mid-thought. A character who was added to the old chat without **Include chat history in context** still does not see what was said before they joined, nor a summary that covers it. A character who is new to the cast sees everything that was copied.
 - Names any character from the old chat who did not come along, at the end of the carried history, so the others know they are gone. Their own lines are left out of the carryover. Other people's lines to them are kept. See [The Host's Introductions](salon-host-introductions.md).
 - Keeps the turn order, whose turn it is and whether the chat is paused.
 - Gives every character you did not tick under **Chat as…** to the AI, also one you had taken over in the old chat.
