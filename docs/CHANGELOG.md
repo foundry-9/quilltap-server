@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- End-to-end audits: removed the known-finding row for the Character Optimizer's proposal caption, which has passed the contrast check since #1042.
 - A character added to a chat without its history no longer gets the summary of earlier events in its vault or in later chats' recaps, and `read_conversation`, `search` and researched custom tools show it the chat only from when it joined. Interchange numbers in `read_conversation` now match the ones `search` reports
 - Two characters with the same name in one chat no longer overwrite each other's annotation on a message while both keep that name; the second write is refused.
 - A settings change, a profile change or an import in one window now refreshes the settings and the profile lists in every other open window, so a later save there no longer puts back old values.

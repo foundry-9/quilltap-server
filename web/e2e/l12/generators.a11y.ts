@@ -22,12 +22,6 @@ const BOTH = "Reported by L12.";
 
 const KNOWN: readonly KnownFinding[] = [
   {
-    state: 'the optimizer, a proposal',
-    rule: 'color-contrast',
-    target: /qt-text-brand/,
-    reason: `The caption over the proposed wording is the brand colour at 70%, 3.44:1. ${BOTH}`,
-  },
-  {
     state: /^the optimizer, (a proposal|amending)$/,
     rule: 'target-size',
     target: /^\.(w-|qt-bg-primary|hover)/,
