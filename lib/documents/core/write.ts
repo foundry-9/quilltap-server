@@ -111,7 +111,8 @@ export function afterDocumentWrite(resolved: ResolvedPath): void {
  * `expectedMtime` is given, then {@link afterDocumentWrite} — which re-chunks
  * only a write to disk ({@link storeWriterOwnsChunking}). A stale
  * mtime surfaces as a {@link DocumentConflictError} carrying the writer's
- * message. Creates parent folders (disk) or folder rows (database) as needed.
+ * message; an edit that passes one passes `mergeBase` too, for the write the
+ * job child only buffers. Creates parent folders (disk) or folder rows (database) as needed.
  * Refused, before anything is written, when the store is being converted or
  * is disabled ({@link guardDocumentWrite}), and when the file there is not
  * valid UTF-8 (`DocumentEncodingError`): whatever text the caller holds was
@@ -125,7 +126,7 @@ export async function writeDocument(
 ): Promise<{ mtime: number }> {
   await guardDocumentWrite(resolved, 'write', 'writeDocument', opts);
   if (await heldInAnotherEncoding(resolved)) throw encodingRefusal(resolved, 'writeDocument');
-  return writeThroughStore(resolved, content, expectedMtime, false);
+  return writeThroughStore(resolved, content, expectedMtime, false, opts.mergeBase);
 }
 
 /**
@@ -138,12 +139,15 @@ async function writeThroughStore(
   content: string,
   expectedMtime: number | undefined,
   createOnly: boolean,
+  mergeBase?: string | null,
 ): Promise<{ mtime: number }> {
   let mtime: number;
   try {
     ({ mtime } = createOnly
       ? await writeFileWithMtimeCheck(resolved, content, expectedMtime, { createOnly: true })
-      : await writeFileWithMtimeCheck(resolved, content, expectedMtime));
+      : mergeBase !== undefined
+        ? await writeFileWithMtimeCheck(resolved, content, expectedMtime, { mergeBase })
+        : await writeFileWithMtimeCheck(resolved, content, expectedMtime));
   } catch (error) {
     if (isMtimeConflict(error)) {
       logger.debug('writeDocument: mtime conflict', {

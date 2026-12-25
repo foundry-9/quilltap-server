@@ -1003,12 +1003,16 @@ const runFileWriteSerialized = createKeyedLock('doc-edit.fileWriteChains');
  * write's own transaction in a database store), so a file that arrives in
  * between is never written over. A held path throws with the code
  * `PATH_TAKEN` and nothing written.
+ *
+ * `mergeBase` goes with a write to a database store that may only be buffered
+ * (`DocumentWriteOptions.mergeBase`); a write to disk lands at once and has no
+ * use for it.
  */
 export async function writeFileWithMtimeCheck(
   target: ResolvedPath,
   content: string,
   expectedMtime?: number,
-  opts: { createOnly?: boolean } = {}
+  opts: { createOnly?: boolean; mergeBase?: string | null } = {}
 ): Promise<{ mtime: number }> {
   if (isDatabaseBacked(target)) {
     if (!target.mountPointId) {
@@ -1017,6 +1021,11 @@ export async function writeFileWithMtimeCheck(
     if (opts.createOnly) {
       return await writeDatabaseDocument(target.mountPointId, target.relativePath, content, expectedMtime, {
         createOnly: true,
+      });
+    }
+    if (opts.mergeBase !== undefined) {
+      return await writeDatabaseDocument(target.mountPointId, target.relativePath, content, expectedMtime, {
+        mergeBase: opts.mergeBase,
       });
     }
     return await writeDatabaseDocument(

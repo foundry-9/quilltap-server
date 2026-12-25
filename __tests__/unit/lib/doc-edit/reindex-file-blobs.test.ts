@@ -49,7 +49,11 @@ jest.mock('@/lib/mount-index/chunker', () => {
   const chunkDocument = jest.fn().mockReturnValue([
     { chunkIndex: 0, content: 'Hello chunk', tokenCount: 2, headingContext: null },
   ]);
-  return { chunkDocument, chunkStoreFile: (_path: string, text: string) => chunkDocument(text) };
+  return {
+    chunkDocument,
+    // As the real one: a diagram file's source keeps no chunks.
+    chunkStoreFile: (path: string, text: string) => (/\.(svg|mmd|dot)$/.test(path) ? [] : chunkDocument(text)),
+  };
 });
 
 jest.mock('@/lib/repositories/factory');
@@ -140,6 +144,7 @@ describe('reindexSingleFile (blob extractedText branch)', () => {
       extractedTextSha256: 'c'.repeat(64),
       extractionStatus: 'converted',
       updatedAt: '2026-04-18T00:00:00.000Z',
+      lastModified: '2026-04-19T00:00:00.000Z',
     };
     repos.docMountBlobs.findByMountPointAndPath.mockResolvedValue(blob);
 
@@ -157,7 +162,8 @@ describe('reindexSingleFile (blob extractedText branch)', () => {
         conversionStatus: 'converted',
         plainTextLength: blob.extractedText.length,
         chunkCount: 1,
-        lastModified: blob.updatedAt,
+        // The link's own time, which an editor may be holding.
+        lastModified: blob.lastModified,
       })
     );
 
@@ -168,6 +174,44 @@ describe('reindexSingleFile (blob extractedText branch)', () => {
       MOUNT_ID,
       [expect.objectContaining({ content: 'Hello chunk' })],
     );
+  });
+
+  // #953: a kept `.svg` is a blob whose link text is its album record.
+  it('chunks the album record of a kept SVG', async () => {
+    const record = '---\ntags: [harbor]\n---\nA chart of the harbor, kept by Rosalind.';
+    repos.docMountBlobs.findByMountPointAndPath.mockResolvedValue({
+      id: 'blob-svg', mountPointId: MOUNT_ID, relativePath: 'photos/chart.svg',
+      extractedText: record, extractionStatus: 'converted',
+      updatedAt: '2026-04-18T00:00:00.000Z', lastModified: '2026-04-19T00:00:00.000Z',
+    });
+
+    await reindexSingleFile(MOUNT_ID, 'photos/chart.svg', '');
+
+    expect(jest.requireMock('@/lib/mount-index/chunker').chunkDocument).toHaveBeenCalledWith(record);
+    expect(repos.docMountChunks.replaceForLink).toHaveBeenCalledWith(
+      EXISTING_LINK_ID, MOUNT_ID, [expect.objectContaining({ content: 'Hello chunk' })],
+    );
+    expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(
+      EXISTING_LINK_ID, expect.objectContaining({ chunkCount: 1, lastModified: '2026-04-19T00:00:00.000Z' }),
+    );
+  });
+
+  it('keeps no chunks of a diagram\'s own source, in a document or an uploaded blob', async () => {
+    repos.docMountDocuments.findByMountPointAndPath.mockResolvedValueOnce({
+      content: '<svg xmlns="http://www.w3.org/2000/svg"/>', lastModified: '2026-04-18T00:00:00.000Z',
+    });
+    await reindexSingleFile(MOUNT_ID, 'art/logo.svg', '');
+
+    repos.docMountBlobs.findByMountPointAndPath.mockResolvedValue({
+      id: 'blob-mmd', extractedText: 'flowchart TD\n  A --> B', extractionStatus: 'converted',
+      updatedAt: '2026-04-18T00:00:00.000Z', lastModified: '2026-04-18T00:00:00.000Z',
+    });
+    await reindexSingleFile(MOUNT_ID, 'art/kettle.mmd', '');
+
+    expect(repos.docMountChunks.replaceForLink.mock.calls).toEqual([
+      [EXISTING_LINK_ID, MOUNT_ID, []],
+      [EXISTING_LINK_ID, MOUNT_ID, []],
+    ]);
   });
 
   it('skips reindex when blob has no extractedText', async () => {

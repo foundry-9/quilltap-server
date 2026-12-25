@@ -18,8 +18,9 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { chunkStoreFile } from '@/lib/mount-index/chunker';
+import { chunkDocument, chunkStoreFile } from '@/lib/mount-index/chunker';
 import { indexedFileType, processMountFile } from '@/lib/mount-index/scanner';
+import { isExtractableBlobPath } from '@/lib/mount-index/path-utils';
 import { withIndexPathLock } from '@/lib/mount-index/index-path-lock';
 import { policyFor } from '@/lib/doc-edit/document-policy';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
@@ -83,9 +84,16 @@ export type DatabaseReindexOutcome =
  * Re-chunk one document of a database-backed store from the bytes the index
  * holds for it. Runs behind the file's indexing lock.
  *
- * Two possible text sources:
+ * Possible text sources:
  *   1. doc_mount_documents.content — native text formats (.md/.txt/.json/...)
- *   2. doc_mount_blobs.extractedText — derived plain text for pdf/docx
+ *   2. the blob link's extractedText — derived plain text for pdf/docx, and an
+ *      uploaded text file's own text
+ *   3. the same column on a link whose path nothing is extracted from
+ *      (`isExtractableBlobPath`; of the indexed types, an `.svg`) — the
+ *      picture's album record. It is Markdown about the picture and not the
+ *      diagram's source, so it is chunked as the album save chunks it
+ *      (`lib/photos/chunk-extracted-text.ts`), where `chunkStoreFile` would
+ *      answer nothing for a diagram's path.
  */
 async function reindexDatabaseDocument(
   mountPointId: string,
@@ -96,6 +104,7 @@ async function reindexDatabaseDocument(
 
   let plainText: string;
   let lastModifiedIso: string;
+  let isPictureRecord = false;
   const doc = await repos.docMountDocuments.findByMountPointAndPath(mountPointId, relativePath);
   if (doc) {
     plainText = doc.content;
@@ -107,7 +116,10 @@ async function reindexDatabaseDocument(
       return { status: 'textless' };
     }
     plainText = blob.extractedText;
-    lastModifiedIso = blob.updatedAt;
+    // The link's own time, not the shared bytes' row's: an editor holding the
+    // mtime its save returned must still match it after this pass.
+    lastModifiedIso = blob.lastModified;
+    isPictureRecord = !isExtractableBlobPath(relativePath);
   }
 
   // The file row + link of a database-backed store are written by the content
@@ -132,7 +144,7 @@ async function reindexDatabaseDocument(
     return { status: 'no-link' };
   }
 
-  const chunks = chunkStoreFile(relativePath, plainText);
+  const chunks = isPictureRecord ? chunkDocument(plainText) : chunkStoreFile(relativePath, plainText);
 
   // Per-document policy (`policyFor`): closed under `Disguises/`; elsewhere
   // the markdown frontmatter — `plainText` IS the raw markdown here
@@ -162,6 +174,7 @@ async function reindexDatabaseDocument(
     mountPointId,
     relativePath,
     fileType,
+    pictureRecord: isPictureRecord,
     chunks: chunks.length,
   });
   return { status: 'rechunked', chunks: chunks.length };

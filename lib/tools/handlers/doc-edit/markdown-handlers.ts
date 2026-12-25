@@ -131,7 +131,7 @@ export async function handleUpdateFrontmatter(
     return { success: false, error: diagramNotMarkdownError(input.path) };
   }
 
-  const { content } = await readDocumentForEdit(resolved);
+  const { content, mtime: readMtime } = await readDocumentForEdit(resolved);
 
   // A glyph SVG the character was shown as a placeholder (doc_read_frontmatter)
   // and handed back is written as it was, not as the placeholder.
@@ -141,7 +141,7 @@ export async function handleUpdateFrontmatter(
     content,
   );
 
-  const { mtime } = await writeDocument(resolved, newContent);
+  const { mtime } = await writeDocument(resolved, newContent, readMtime, { mergeBase: content });
 
   const editedUri = await uriForResolvedPath(resolved);
   const displayTitle = path.basename(input.path);
@@ -255,7 +255,7 @@ export async function handleUpdateHeading(
     return { success: false, error: diagramNotMarkdownError(input.path) };
   }
 
-  const { content } = await readDocumentForEdit(resolved);
+  const { content, mtime: readMtime } = await readDocumentForEdit(resolved);
 
   try {
     const heading = findHeadingSection(content, headingArg, levelArg);
@@ -266,7 +266,7 @@ export async function handleUpdateHeading(
       input.preserve_subheadings !== false
     );
 
-    const { mtime } = await writeDocument(resolved, newContent);
+    const { mtime } = await writeDocument(resolved, newContent, readMtime, { mergeBase: content });
 
     const editedUri = await uriForResolvedPath(resolved);
     const displayTitle = path.basename(input.path);

@@ -36,6 +36,7 @@ jest.mock('@/lib/repositories/factory', () => {
 
 import {
   postLibrarianWriteAnnouncement,
+  postLibrarianEditRefusedAnnouncement,
   postLibrarianMoveAnnouncement,
   postLibrarianCopyAnnouncement,
   postLibrarianBlobWriteAnnouncement,
@@ -93,6 +94,22 @@ describe('Librarian doc-change announcements', () => {
       change: { kind: 'created', body: 'x' },
     });
     expect(lastMessage().systemKind).toBe('created-by-user');
+  });
+
+  it('an edit that was not saved is told under the store\'s current name, and never for a hidden document', async () => {
+    const refused = {
+      chatId: 'c-1', displayTitle: 'Plan.md', filePath: 'Drafts/Plan.md',
+      mountPoint: '11111111-1111-4111-8111-111111111111',
+    };
+    await postLibrarianEditRefusedAnnouncement({ ...refused, hiddenFromCharacters: true });
+    expect(addMessage).not.toHaveBeenCalled();
+
+    await postLibrarianEditRefusedAnnouncement(refused);
+    const msg = lastMessage();
+    expect(msg.systemKind).toBe('edit-refused');
+    expect(msg.content).toContain('"Plan.md" in the document store "Novel"');
+    expect(msg.content).toContain('qtap://Novel/Drafts/Plan.md');
+    expect(msg.opaqueContent).toMatch(/^Edit not saved: .*Read the document again/);
   });
 
   it('write/edited with a real diff → edited-by-character, embeds the diff', async () => {

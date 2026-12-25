@@ -368,7 +368,12 @@ export async function handleWriteFile(
   }
 
   // The core writes, then re-indexes whenever the path lands in a store.
-  const { mtime } = await writeDocument(resolved, contentToWrite, input.expected_mtime);
+  // A whole-file replacement is never merged into a document that changed after
+  // the caller read it; `mergeBase: null` has the refusal told when the write
+  // is only buffered here.
+  const { mtime } = input.expected_mtime === undefined
+    ? await writeDocument(resolved, contentToWrite)
+    : await writeDocument(resolved, contentToWrite, input.expected_mtime, { mergeBase: null });
 
   const writtenUri = await uriForResolvedPath(resolved);
 
@@ -456,7 +461,7 @@ export async function handleStrReplace(
     return { success: false, error: `File is not a supported text format: ${input.path}` };
   }
 
-  const { content } = await readDocumentForEdit(resolved);
+  const { content, mtime: readMtime } = await readDocumentForEdit(resolved);
 
   const matchResult = findUniqueMatch(content, input.find, {
     caseSensitive: input.case_sensitive !== false,
@@ -506,7 +511,7 @@ export async function handleStrReplace(
     content,
   );
 
-  const { mtime } = await writeDocument(resolved, newContent);
+  const { mtime } = await writeDocument(resolved, newContent, readMtime, { mergeBase: content });
 
   const lineNumber = getLineNumber(content, matchResult.index);
 
@@ -576,7 +581,7 @@ export async function handleInsertText(
     };
   }
 
-  const { content } = await readDocumentForEdit(resolved);
+  const { content, mtime: readMtime } = await readDocumentForEdit(resolved);
 
   let insertOffset: number;
   let description: string;
@@ -631,7 +636,7 @@ export async function handleInsertText(
     content,
   );
 
-  const { mtime } = await writeDocument(resolved, newContent);
+  const { mtime } = await writeDocument(resolved, newContent, readMtime, { mergeBase: content });
 
   const lineNumber = getLineNumber(newContent, insertOffset);
 

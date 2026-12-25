@@ -18,6 +18,8 @@
  *   - 'created-by-*'         → a `doc_write_file` that brought a new file into being (reports its contents)
  *   - 'edited-by-*'          → an in-place content edit (`doc_write_file` overwrite, `doc_str_replace`,
  *                              `doc_insert_text`, `doc_update_frontmatter`, `doc_update_heading`) — includes a diff
+ *   - 'edit-refused'         → an edit announced earlier in a background turn that was not saved, because the
+ *                              document had changed by the time the turn's writes were applied
  *   - 'moved-by-*'           → `doc_move_file` / `doc_move_folder` (move or rename)
  *   - 'copied-by-*'          → `doc_copy_file` (cross-store copy)
  *   - 'blob-written-by-*'    → `doc_write_blob` (a binary asset filed)
@@ -665,6 +667,45 @@ export function buildWriteOpaqueContent(params: LibrarianWriteAnnouncement): str
   }
   const fenced = '```diff\n' + truncateForAnnouncement(change.diff, uri) + '\n```';
   return `Document edited: "${displayTitle}" in ${where} at ${who} (${uri}):\n\n${fenced}`;
+}
+
+/**
+ * An edit made in a background turn that could not be saved: the document had
+ * been changed by someone else before the turn's writes were applied, and the
+ * edit could not be put onto the new text (`applyDocumentWrite`, job dispatcher).
+ * The turn's own `edited-by-character` note is already in the chat, so this
+ * one takes it back.
+ */
+export interface LibrarianEditRefusedAnnouncement {
+  chatId: string;
+  displayTitle: string;
+  filePath: string;
+  /** The store's id or name; printed by its current name. */
+  mountPoint: string;
+  /** When true, suppress the announcement (the document is character_read:false). */
+  hiddenFromCharacters?: boolean;
+}
+
+export function buildEditRefusedContent(params: LibrarianEditRefusedAnnouncement): string {
+  const { displayTitle, filePath, mountPoint } = params;
+  const pathDetails = librarianUri('document_store', mountPoint, filePath);
+  return `The Librarian regrets to report that an alteration lately announced to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} was never, in the event, bound into the volume. Another hand had been at work upon it in the interval, and a librarian does not scribble over fresh ink. The text on the shelf stands as that other hand left it; pray read it afresh before attempting the change again (${pathDetails}).`;
+}
+
+export function buildEditRefusedOpaqueContent(params: LibrarianEditRefusedAnnouncement): string {
+  const { displayTitle, filePath, mountPoint } = params;
+  const pathDetails = librarianUri('document_store', mountPoint, filePath);
+  return `Edit not saved: an edit to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not saved, because the document had been changed by someone else in the meantime. The text on file was kept as it was. Read the document again before editing it (${pathDetails}).`;
+}
+
+export async function postLibrarianEditRefusedAnnouncement(
+  given: LibrarianEditRefusedAnnouncement,
+): Promise<MessageEvent | null> {
+  const params = await withAnnouncedStore(given);
+  if (params.hiddenFromCharacters) return null;
+  return postLibrarianMessage(
+    params.chatId, buildEditRefusedContent(params), buildEditRefusedOpaqueContent(params), 'edit-refused',
+  );
 }
 
 export interface LibrarianMoveAnnouncement {

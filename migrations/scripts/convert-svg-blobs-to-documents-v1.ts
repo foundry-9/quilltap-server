@@ -24,8 +24,8 @@
  *   - **Left a blob**, and logged, when its link carries text
  *     (`extractedText`): it is a picture kept in an album, or one Quilltap
  *     described. The text is the save's record (who kept it, its tags, the
- *     scene it was kept in) and is stored nowhere else, and a document write
- *     clears it and the search chunks built from it. No `.svg` link's text is
+ *     scene it was kept in) and is stored nowhere else, and a document link
+ *     has nowhere to keep it, so a write there leaves the file a blob. No `.svg` link's text is
  *     ever extracted from the file itself (`EXTRACTABLE_BLOB_EXTENSIONS`
  *     leaves `.svg` out), so any text there is such a record. A hard link of
  *     such a file stays with it, since a write through one member moves them

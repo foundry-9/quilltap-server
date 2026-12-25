@@ -42,6 +42,11 @@ import path from 'path';
 import { normalizeLinkBlobImage, type NormalizableBlobInput } from '@/lib/mount-index/normalize-blob-image';
 import { setMountChunkInvalidationListener } from '@/lib/mount-index/mount-chunk-cache';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
+import { mergeDocumentEdit } from '@/lib/doc-edit/merge-edit';
+import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
+import { policyFor } from '@/lib/doc-edit/document-policy';
+import { parseJsonOr } from '@/lib/utils/safe-json';
+import { sha256OfString } from '@/lib/utils/sha256';
 import type { ConciergeDangerDetails } from '@/lib/services/concierge-notifications/writer';
 
 const log = logger.child({ module: 'jobs:dispatcher' });
@@ -348,7 +353,7 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
   }
 
   try {
-    await applyWritesAtomically(msg.jobId, msg.writes, job?.type);
+    await applyWritesAtomically(msg.jobId, msg.writes, job?.type, chatIdOf(job));
     await repos.backgroundJobs.markCompleted(msg.jobId, claimedAttempts);
     log.info('Job completed', { jobId: msg.jobId, type: job?.type, writeCount: msg.writes.length });
     publishRealtime('jobs');
@@ -416,6 +421,12 @@ async function reconcileFailedAutonomousTurnIfNeeded(
   }
 }
 
+/** The chat a job worked for, when its payload names one. */
+function chatIdOf(job: BackgroundJob | undefined): string | undefined {
+  const chatId = (job?.payload as { chatId?: unknown } | undefined)?.chatId;
+  return typeof chatId === 'string' && chatId ? chatId : undefined;
+}
+
 // Serialize apply calls. With several jobs in flight, multiple finish around
 // the same time and the parent receives several `job-result` messages
 // nearly simultaneously. Each tries to `BEGIN IMMEDIATE` on the same
@@ -429,6 +440,7 @@ async function applyWritesAtomically(
   jobId: string,
   writes: ChildWritePayload[],
   jobType: string | undefined,
+  chatId: string | undefined,
 ): Promise<void> {
   if (writes.length === 0) return;
 
@@ -445,7 +457,7 @@ async function applyWritesAtomically(
   try { await prev; } catch { /* previous apply's error was already handled */ }
 
   try {
-    await applyWritesUnsafe(jobId, writes, jobType);
+    await applyWritesUnsafe(jobId, writes, jobType, chatId);
   } finally {
     release();
   }
@@ -471,12 +483,16 @@ async function applyWritesAtomically(
  *     then main. Any partition failure throws → the job is marked FAILED and the
  *     existing retry path re-runs the handler.
  *
+ * `chatId` is the chat the job worked for: where an edit that could not be
+ * saved is reported ({@link reportRefusedDocumentWrites}).
+ *
  * Exported for unit testing (`__tests__/job-dispatcher-apply.test.ts`).
  */
 export async function applyWritesUnsafe(
   jobId: string,
   writes: ChildWritePayload[],
   jobType?: string,
+  chatId?: string,
 ): Promise<void> {
   const parts = partitionWrites(writes);
   // Memory-id-keyed writes (`memories.update`) name no character; resolve
@@ -486,12 +502,13 @@ export async function applyWritesUnsafe(
   // Commonplace mirror can be refreshed once the delete has committed.
   const deletedDigestBuckets = await lookupDeletedDigestBuckets(writes, jobId);
 
+  let refused: RefusedDocumentWrite[];
   if (isMainPrimaryJobType(jobType)) {
     await applyPartition('main', getRawDatabase(), parts.main, jobId);
-    await applySecondaryBestEffort('mountIndex', getRawMountIndexDatabase(), parts.mountIndex, jobId);
+    refused = await applySecondaryBestEffort('mountIndex', getRawMountIndexDatabase(), parts.mountIndex, jobId);
     await applySecondaryBestEffort('llmLogs', getRawLLMLogsDatabase(), parts.llmLogs, jobId);
   } else {
-    await applyPartition('mountIndex', getRawMountIndexDatabase(), parts.mountIndex, jobId);
+    refused = await applyPartition('mountIndex', getRawMountIndexDatabase(), parts.mountIndex, jobId);
     await applyPartition('llmLogs', getRawLLMLogsDatabase(), parts.llmLogs, jobId);
     await applyPartition('main', getRawDatabase(), parts.main, jobId);
   }
@@ -515,6 +532,10 @@ export async function applyWritesUnsafe(
   // cannot build them from a write it has only buffered. Awaited inside the
   // apply chain for the same reason as the checks above.
   await rechunkDocumentsAfterCommit(writes, jobId);
+
+  // Edits the parent could not put onto a document that had changed: the tool
+  // told the model they were saved, so the chat is told they were not.
+  await reportRefusedDocumentWrites(refused, chatId, jobId);
 }
 
 /** The buffered write that stores a database document and repoints its link. */
@@ -579,6 +600,174 @@ async function rechunkDocumentsAfterCommit(writes: ChildWritePayload[], jobId: s
   } catch (err) {
     log.error('Could not finish indexing documents after a committed batch', {
       jobId,
+      error: getErrorMessage(err),
+    });
+  }
+}
+
+/** A buffered document edit the parent did not save, the document having changed. */
+interface RefusedDocumentWrite {
+  mountPointId: string;
+  relativePath: string;
+  /** What the document holds now; null when it could not be read as text. */
+  currentContent: string | null;
+}
+
+/** The buffered `linkDocumentContent` input, as far as the replay reads it. */
+interface BufferedDocumentInput {
+  mountPointId: string;
+  relativePath: string;
+  fileType: string;
+  content: string;
+  expectedMtime?: number;
+  mergeBase?: string | null;
+}
+
+type ReadCurrentText = (mountPointId: string, relativePath: string) => Promise<string | null>;
+
+/**
+ * The reader {@link applyDocumentWrite} needs, loaded before the partition's
+ * transaction opens (a dynamic import inside it would yield the event loop),
+ * and only for a batch that may need it. A document's text, or that of an
+ * uploaded text file or a kept `.svg`, which is a blob.
+ */
+async function loadCurrentTextReader(writes: ChildWritePayload[]): Promise<ReadCurrentText | null> {
+  const mayMerge = writes.some(w => w.method === DOCUMENT_CONTENT_WRITE
+    && (w.args[0] as BufferedDocumentInput | undefined)?.mergeBase !== undefined);
+  if (!mayMerge) return null;
+  const { readDatabaseBlobForDocument } = await import('@/lib/mount-index/database-store');
+  return async (mountPointId, relativePath) => {
+    const doc = await getRepositories().docMountDocuments.findByMountPointAndPath(mountPointId, relativePath);
+    if (doc) return doc.content;
+    const blob = await readDatabaseBlobForDocument(mountPointId, relativePath);
+    return blob && blob.source === 'blob-bytes' && !blob.notUtf8 ? blob.content : null;
+  };
+}
+
+/** Whether text is valid JSON, which never parses to `undefined`. */
+function parsesAsJson(text: string): boolean {
+  return parseJsonOr<unknown>(text, undefined) !== undefined;
+}
+
+/** Whether a document with this text may be changed by a character ({@link policyFor}). */
+function openToCharacters(input: BufferedDocumentInput, text: string): boolean {
+  const policy = policyFor(input.relativePath, input.fileType, text);
+  return policy.characterRead && policy.characterWrite;
+}
+
+/** The edit put onto the current text, or null when the two cannot both stand. */
+function mergeBufferedEdit(input: BufferedDocumentInput, current: string): string | null {
+  if (typeof input.mergeBase !== 'string') return null;
+  // Closed to characters since the edit was made: the tool would refuse it now.
+  if (openToCharacters(input, input.mergeBase) && !openToCharacters(input, current)) return null;
+  const merged = mergeDocumentEdit(input.mergeBase, input.content, current);
+  if (!merged.ok) return null;
+  // Two clean line edits can still leave a JSON file, or the front matter
+  // (the same new key added in two places), broken between them.
+  if (input.relativePath.toLowerCase().endsWith('.json')
+    && parsesAsJson(input.content) && parsesAsJson(current) && !parsesAsJson(merged.content)) return null;
+  if (parseFrontmatter(input.content).data && parseFrontmatter(current).data
+    && !parseFrontmatter(merged.content).data) return null;
+  return merged.content;
+}
+
+/**
+ * Replay one buffered document write. The child wrote against the document as
+ * it read it; the user, or another room, may have saved it since (#869). The
+ * repository then answers `{ mtimeConflict }` with nothing written, and an
+ * answer dropped here would lose an edit the model was told had been saved.
+ *
+ * So the edit is put onto the current text when the two touch different lines
+ * ({@link mergeDocumentEdit}), and otherwise the document is left as it is
+ * and the refusal handed back to be told. A second edit of the same document
+ * in the batch was made from the first's text and carries the first's
+ * timestamp; after a merge or a refusal it no longer matches either, and is
+ * merged from its own base in turn.
+ *
+ * Synchronous database work only: it runs inside the partition's transaction.
+ */
+async function applyDocumentWrite(
+  w: ChildWritePayload,
+  readCurrentText: ReadCurrentText | null,
+  jobId: string,
+): Promise<RefusedDocumentWrite | null> {
+  const answer = await applyRepositoryWrite(w) as { mtimeConflict?: boolean; currentMtime?: number } | null | undefined;
+  if (!answer?.mtimeConflict) return null;
+
+  const input = w.args[0] as BufferedDocumentInput;
+  const where = { jobId, mountPointId: input.mountPointId, relativePath: input.relativePath };
+  if (!readCurrentText || input.mergeBase === undefined) {
+    // Not a tool's edit: a writer that asked for "only if unchanged" got it.
+    log.warn('A buffered document write was refused: the document changed meanwhile', where);
+    return null;
+  }
+
+  const current = await readCurrentText(input.mountPointId, input.relativePath);
+  const merged = current === null ? null : mergeBufferedEdit(input, current);
+  if (merged !== null) {
+    if (merged === current) {
+      log.debug('A buffered document edit was already in the changed document', where);
+      return null;
+    }
+    const again = await applyRepositoryWrite({
+      ...w,
+      args: [{
+        ...input,
+        content: merged,
+        contentSha256: sha256OfString(merged),
+        plainTextLength: merged.length,
+        fileSizeBytes: Buffer.byteLength(merged, 'utf-8'),
+        // Not the child's older stamp: this revision is made now.
+        lastModified: new Date().toISOString(),
+        expectedMtime: answer.currentMtime,
+      }],
+    }) as { mtimeConflict?: boolean } | null | undefined;
+    if (!again?.mtimeConflict) {
+      log.debug('Put a buffered document edit onto the document as it stands', where);
+      return null;
+    }
+  }
+  log.warn('A buffered document edit was not saved: the document changed meanwhile and the edits overlap', where);
+  return { mountPointId: input.mountPointId, relativePath: input.relativePath, currentContent: current };
+}
+
+/**
+ * Tell the job's chat, once per document, that an edit announced there was
+ * not saved. A job with no chat has nobody to tell, and a document hidden from
+ * characters is never named in one; the refusal is in the log either way.
+ * Best-effort: the batch is already committed.
+ */
+async function reportRefusedDocumentWrites(
+  refused: RefusedDocumentWrite[],
+  chatId: string | undefined,
+  jobId: string,
+): Promise<void> {
+  if (refused.length === 0) return;
+  if (!chatId) {
+    log.warn('Document edits were refused in a job with no chat to tell', { jobId, documents: refused.length });
+    return;
+  }
+  try {
+    const { postLibrarianEditRefusedAnnouncement, contentHiddenFromCharacters } = await import(
+      '@/lib/services/librarian-notifications/writer'
+    );
+    const told = new Set<string>();
+    for (const { mountPointId, relativePath, currentContent } of refused) {
+      const key = `${mountPointId}\u0000${foldStorePath(relativePath)}`;
+      if (told.has(key)) continue;
+      told.add(key);
+      await postLibrarianEditRefusedAnnouncement({
+        chatId,
+        displayTitle: path.posix.basename(relativePath),
+        filePath: relativePath,
+        mountPoint: mountPointId,
+        hiddenFromCharacters: contentHiddenFromCharacters(currentContent ?? '', relativePath),
+      });
+    }
+  } catch (err) {
+    log.error('Could not report refused document edits after a committed batch', {
+      jobId,
+      chatId,
       error: getErrorMessage(err),
     });
   }
@@ -737,7 +926,8 @@ function watchForEventLoopYield(): () => boolean {
 /**
  * Apply one partition's writes inside a single hand-driven transaction on the
  * given connection. Throws on any failure (after rolling the partition back and
- * undoing file renames). A no-op for an empty partition.
+ * undoing file renames). A no-op for an empty partition. Returns the document
+ * edits that were not saved ({@link applyDocumentWrite}), once committed.
  *
  * We drive BEGIN/COMMIT/ROLLBACK by hand rather than using better-sqlite3's
  * `db.transaction(fn)` wrapper because the repository methods are async (the
@@ -750,8 +940,8 @@ async function applyPartition(
   db: Database | null,
   writes: ChildWritePayload[],
   jobId: string,
-): Promise<void> {
-  if (writes.length === 0) return;
+): Promise<RefusedDocumentWrite[]> {
+  if (writes.length === 0) return [];
   if (!db) {
     throw new Error(
       `Cannot apply ${partition} writes for job ${jobId}: database connection is not initialized`,
@@ -766,6 +956,8 @@ async function applyPartition(
 
   // Real I/O first, so the transaction body is synchronous work only.
   writes = await preNormalizeWrites(writes, jobId);
+  const readCurrentText = await loadCurrentTextReader(writes);
+  const refused: RefusedDocumentWrite[] = [];
 
   db.exec('BEGIN IMMEDIATE');
   // A replayed write drops its store's cached chunks before this transaction
@@ -791,6 +983,12 @@ async function applyPartition(
         continue;
       }
 
+      if (w.method === DOCUMENT_CONTENT_WRITE) {
+        const refusal = await applyDocumentWrite(w, readCurrentText, jobId);
+        if (refusal) refused.push(refusal);
+        continue;
+      }
+
       const result = applyRepositoryWrite(w);
       if (result && typeof (result as { then?: unknown }).then === 'function') {
         await result;
@@ -804,6 +1002,7 @@ async function applyPartition(
       });
     }
     db.exec('COMMIT');
+    return refused;
   } catch (err) {
     try { db.exec('ROLLBACK'); } catch { /* may already be rolled back */ }
     // Undo any file renames that completed before the throw.
@@ -826,10 +1025,10 @@ async function applySecondaryBestEffort(
   db: Database | null,
   writes: ChildWritePayload[],
   jobId: string,
-): Promise<void> {
-  if (writes.length === 0) return;
+): Promise<RefusedDocumentWrite[]> {
+  if (writes.length === 0) return [];
   try {
-    await applyPartition(partition, db, writes, jobId);
+    return await applyPartition(partition, db, writes, jobId);
   } catch (err) {
     log.error('Secondary partition failed after main commit; effect dropped, chat preserved', {
       jobId,
@@ -837,6 +1036,7 @@ async function applySecondaryBestEffort(
       writeCount: writes.length,
       error: getErrorMessage(err),
     });
+    return [];
   }
 }
 
