@@ -6,6 +6,9 @@
 
 #### Fixes
 
+- A character's picture in one chat no longer goes back to an older one when an avatar being generated for a different chat finishes. Each avatar change now updates only its own chat's entry.
+- Deleting a tag that an archived character carries now works. Before, the delete failed with a message that the character is archived, after already removing the tag from some other characters.
+- Editing, adding or deleting one of a character's system prompts no longer changes which prompt is the default when a hand-edited prompt file is also marked as the default.
 - Create Group, Describe (a file's description), the roleplay template form, and the wardrobe's Import from Image and Import from Instructions closed on Escape without asking and lost what you had entered. They now ask before discarding changes and ignore outside clicks while there is something to lose. With nothing changed, they close at once. Describe and Import from Image also stay open while they are saving or importing.
 - Replacing a picture at the same path (a forced upload in a store browser, a sync, or an edit in a folder-backed store) left its thumbnail showing the old picture in Atlas rows, Inventory glyphs and mention chips. Thumbnails are now cached by the file's content, so the new picture shows the next time the thumbnail loads, including in browsers that had kept the old one. The daily cleanup removes thumbnails of replaced pictures and the ones cached by earlier versions.
 - Deleting a folder in the avatar picker now counts every file inside it in the confirmation. Before, files that are not pictures were deleted without being mentioned.

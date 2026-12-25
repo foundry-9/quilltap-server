@@ -9,7 +9,7 @@ import {
   signal,
 } from '@angular/core';
 
-import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-prompt';
+import { resolveDefaultSystemPromptId } from '@/lib/schemas/default-system-prompt';
 import { STAFF_AVATARS } from '@/lib/chat/staff-display-names';
 import { CONCIERGE_STATES, type ConciergeState } from '@/lib/concierge/chat-override';
 import {

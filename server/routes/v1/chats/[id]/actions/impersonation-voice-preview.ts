@@ -25,7 +25,7 @@ import { resolveProviderForDangerousContent } from '@/lib/services/dangerous-con
 import { impersonationVoicePreviewSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
-import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-prompt';
+import { resolveDefaultSystemPromptId } from '@/lib/schemas/default-system-prompt';
 import { getInstanceSettings } from '@/lib/instance-settings';
 
 export async function handleImpersonationVoicePreview(

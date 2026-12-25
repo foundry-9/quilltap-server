@@ -276,6 +276,74 @@ describe('the default prompt column moves with the flag', () => {
 });
 
 /**
+ * The column and the flags disagree (a hand-edited prompt file). Readers take
+ * the column first, so a write that settled the list from the flags alone
+ * moved the default to the flagged prompt (#913).
+ */
+describe('a prompt write keeps the default the column names over a stale flag', () => {
+  /** A, B and C, with the column on B and only A's file flagged. */
+  async function disagreeing() {
+    const a = (await repo.addSystemPrompt(CHAR_ID, { name: 'A', content: 'a', isDefault: true }))!;
+    const b = (await repo.addSystemPrompt(CHAR_ID, { name: 'B', content: 'b', isDefault: false }))!;
+    const c = (await repo.addSystemPrompt(CHAR_ID, { name: 'C', content: 'c', isDefault: false }))!;
+    row.defaultSystemPromptId = b.id;
+    expect(fm('Prompts/A.md').isDefault).toBe(true);
+    return { a, b, c };
+  }
+
+  async function expectDefault(id: string) {
+    expect(row.defaultSystemPromptId).toBe(id);
+    const read = await repo.findById(CHAR_ID);
+    expect(read!.systemPrompts.filter((p) => p.isDefault).map((p) => p.id)).toEqual([id]);
+  }
+
+  it('editing an unrelated prompt', async () => {
+    const { b, c } = await disagreeing();
+    const before = vault.get('Prompts/A.md')!.content;
+    await repo.updateSystemPrompt(CHAR_ID, c.id, { content: 'changed' });
+    await expectDefault(b.id);
+    // Only the edited prompt's own file is written.
+    expect(vault.get('Prompts/A.md')!.content).toBe(before);
+  });
+
+  it('editing the flagged prompt, which loses its stale flag', async () => {
+    const { a, b } = await disagreeing();
+    const updated = await repo.updateSystemPrompt(CHAR_ID, a.id, { content: 'changed' });
+    expect(updated!.isDefault).toBe(false);
+    expect(fm('Prompts/A.md').isDefault).toBeUndefined();
+    await expectDefault(b.id);
+  });
+
+  it('adding a prompt', async () => {
+    const { b } = await disagreeing();
+    await repo.addSystemPrompt(CHAR_ID, { name: 'D', content: 'd', isDefault: false });
+    await expectDefault(b.id);
+  });
+
+  it('deleting an unrelated prompt, or the flagged one', async () => {
+    const { a, b, c } = await disagreeing();
+    await repo.deleteSystemPrompt(CHAR_ID, c.id);
+    await expectDefault(b.id);
+    await repo.deleteSystemPrompt(CHAR_ID, a.id);
+    await expectDefault(b.id);
+  });
+
+  it('deleting the default itself hands over to the flagged prompt', async () => {
+    const { a, b } = await disagreeing();
+    await repo.deleteSystemPrompt(CHAR_ID, b.id);
+    await expectDefault(a.id);
+  });
+
+  it('promoting another prompt settles the flags and the column on it', async () => {
+    const { c } = await disagreeing();
+    await repo.updateSystemPrompt(CHAR_ID, c.id, { isDefault: true });
+    expect(fm('Prompts/A.md').isDefault).toBeUndefined();
+    expect(fm('Prompts/C.md').isDefault).toBe(true);
+    await expectDefault(c.id);
+  });
+});
+
+/**
  * The column sync writes one column. The row it holds was read before the
  * vault writes; writing the whole merged row back rewound anything changed in
  * between (a rename, `archivedAt`).

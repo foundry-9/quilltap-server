@@ -8,7 +8,7 @@
  * @module lib/ui/new-chat/form-fields
  */
 
-import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-prompt'
+import { resolveDefaultSystemPromptId } from '@/lib/schemas/default-system-prompt'
 import type { ConciergeState } from '@/lib/concierge/chat-override'
 import type { SavedScenarioTarget } from '@/lib/ui/scenario/saved-target'
 import type {

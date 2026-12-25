@@ -102,13 +102,10 @@ async function bindAvatarToChat(
     source,
   });
 
-  const existingOverrides = character.avatarOverrides || [];
-  const filteredOverrides = existingOverrides.filter(o => o.chatId !== chatId);
-  filteredOverrides.push({ chatId, imageId: linkId });
-
-  await repos.characters.update(character.id, {
-    avatarOverrides: filteredOverrides,
-  });
+  // Likewise one chat's entry, merged against the live row: `character` was
+  // read before the image call, so writing its whole list back would undo any
+  // face another chat was given meanwhile (#900).
+  await repos.characters.setChatAvatarOverride(character.id, chatId, linkId);
 }
 
 /**
