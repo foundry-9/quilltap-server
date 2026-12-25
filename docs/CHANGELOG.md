@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- An `.svg` file attached to a chat, the Brahma Console or Calliope, added to a project's files, or imported from a Files export is now kept as an editable diagram file, as one uploaded in the Scriptorium already was. Before, it was stored as a picture that could not be edited as code or searched with `doc_grep`. A model now receives an attached `.svg` as its code. Files over 1 MB, or not plain text, are still kept as pictures.
 - The default aesthetic, project aesthetic and character depiction guidelines editors now show an error with Retry when the server cannot read the saved text, instead of opening empty and saving over it
 - Files attached in the Brahma Console or for Calliope but never sent no longer stay in Quilltap General for good. The daily maintenance deletes them a week after upload, and keeps any file that was sent, moved, renamed or edited, or that you put in the folder yourself. Files left behind before this version are not removed.
 - `quilltap stores delete` and `POST /api/v1/mount-points/[id]?action=delete-file` no longer delete a file that is in use as a portrait, chat avatar or message attachment. The command lists the uses and exits 7; `--dissociate` (`dissociate: true` in the API) clears them and deletes the file.

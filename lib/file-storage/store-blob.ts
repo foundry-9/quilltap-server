@@ -20,6 +20,8 @@
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { storeMountFile } from '@/lib/mount-index/store-file';
+import { convertWrittenSvgBlobs } from '@/lib/mount-index/svg-blob-conversion';
+import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
 import { buildMountBlobStorageKey } from './mount-blob-key';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { LinkMetaWrite } from '@/lib/schemas/mount-index.types';
@@ -31,7 +33,13 @@ const LOG_CONTEXT = 'file-storage.store-blob';
 // Write
 // ============================================================================
 
-/** A blob as stored: where it is, and what the bytes on record are. */
+/**
+ * A blob as stored: where it is, and what the bytes on record are.
+ *
+ * For an SVG that `svgAsDocument` made a document, `storageKey` and `blobId`
+ * describe the write only: the blob they name is gone. The rest still holds,
+ * and `linkId` is the stored file's id either way.
+ */
 export interface StoredBlob {
   /** `mount-blob:<mountPointId>:<blobId>`, the blob's key. */
   storageKey: string;
@@ -72,6 +80,16 @@ export interface WriteStoreBlobInput extends LinkMetaWrite {
    */
   indexText?: boolean;
   /**
+   * Keep a plain `.svg` (UTF-8 XML of at most 1 MB) as a document, as every
+   * other write into a store does, so it can be drawn, edited and searched
+   * (#1014). Set by the two bridges that carry a person's uploads and an
+   * import's files; the consoles' attachments, which do not come through here,
+   * make the same conversion. Off for a picture Quilltap files for itself (a background,
+   * an avatar, a wardrobe picture), and for `doc_write_blob`, which refuses to
+   * overwrite a document and whose reader finds only blobs.
+   */
+  svgAsDocument?: boolean;
+  /**
    * Write even though the store is disabled; a conversion in flight still
    * refuses (`guardStoreWrite`, #424). Quilltap's own writers set it (a
    * generated image, an avatar, a restored or imported upload), because they
@@ -99,7 +117,9 @@ export async function writeStoreBlob(input: WriteStoreBlobInput): Promise<Stored
     description: input.description,
     collisionStrategy: input.collision,
     // Stays a blob even when it is text: the bridges' callers read it back as
-    // bytes, never as a document.
+    // bytes, never as a document. An SVG is converted below instead: the
+    // document branch has no `unique-suffix`, and would write over a drawing
+    // of the same name.
     treatNativeTextAsDocument: false,
     transcodeImages: true,
     extractText: indexText,
@@ -113,6 +133,17 @@ export async function writeStoreBlob(input: WriteStoreBlobInput): Promise<Stored
   // The link's meta and subjects, written with it, here in the parent
   // (refactor 4.17 Phase 7).
   await writeLinkMeta(stored.linkId, input);
+  if (input.svgAsDocument && isSvgFilePath(stored.relativePath)) {
+    // Awaited, so that it is settled before a caller has the picture described.
+    // It never throws: an SVG that cannot be a document stays a picture.
+    const { converted, failed } = await convertWrittenSvgBlobs([stored.linkId]);
+    logger.debug('Asked for a stored SVG to be kept as a document', {
+      context: LOG_CONTEXT,
+      linkId: stored.linkId,
+      converted: converted > 0,
+      failed: failed > 0,
+    });
+  }
 
   logger.debug('Stored a blob in a document store', {
     context: LOG_CONTEXT,

@@ -11,6 +11,7 @@ import {
 } from '@/lib/file-storage/store-blob';
 import { getRepositories } from '@/lib/repositories/factory';
 import { storeMountFile } from '@/lib/mount-index/store-file';
+import { convertWrittenSvgBlobs } from '@/lib/mount-index/svg-blob-conversion';
 
 jest.mock('@/lib/logger', () => {
   const logger: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
@@ -18,6 +19,7 @@ jest.mock('@/lib/logger', () => {
   return { logger };
 });
 jest.mock('@/lib/mount-index/store-file', () => ({ storeMountFile: jest.fn() }));
+jest.mock('@/lib/mount-index/svg-blob-conversion', () => ({ convertWrittenSvgBlobs: jest.fn() }));
 
 /** What marks the job child (`lib/process/runtime.ts`). */
 const JOB_CHILD_ENV = 'QUILLTAP_JOB_CHILD';
@@ -138,6 +140,45 @@ describe('writeStoreBlob', () => {
         else process.env[JOB_CHILD_ENV] = previous;
       }
       expect(upsertLinkMeta).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('an SVG kept as a document (#1014)', () => {
+    const drawing = { ...stored, relativePath: 'chat/Map (2).SVG', storedMimeType: 'image/svg+xml' };
+    const write = (extra: Partial<Parameters<typeof writeStoreBlob>[0]> = {}) => writeStoreBlob({
+      mountPointId: 'mp-1', relativePath: 'chat/Map.SVG', content: Buffer.from('<svg/>'), contentType: 'image/svg+xml',
+      collision: 'unique-suffix', ...extra,
+    });
+
+    beforeEach(() => {
+      jest.mocked(storeMountFile).mockReset().mockResolvedValue(drawing);
+      jest.mocked(convertWrittenSvgBlobs).mockReset().mockResolvedValue({ converted: 1, failed: 0 });
+    });
+
+    it('converts the link it wrote, once its meta is in place', async () => {
+      const order: string[] = [];
+      jest.mocked(getRepositories).mockReturnValue({
+        docMountLinkMeta: { upsertLinkMeta: jest.fn(async () => { order.push('meta'); }) },
+      } as never);
+      jest.mocked(convertWrittenSvgBlobs).mockImplementation(async () => { order.push('convert'); return { converted: 1, failed: 0 }; });
+
+      const result = await write({ svgAsDocument: true, meta: { category: 'IMAGE', source: 'UPLOADED', tags: [] } as never });
+
+      expect(convertWrittenSvgBlobs).toHaveBeenCalledWith(['link-1']);
+      expect(order).toEqual(['meta', 'convert']);
+      expect(result).toMatchObject({ linkId: 'link-1', relativePath: 'chat/Map (2).SVG', sha256: 'abc' });
+    });
+
+    it('asks for no conversion unless the bridge wants one, or for any other file', async () => {
+      await write();
+      jest.mocked(storeMountFile).mockResolvedValue(stored);
+      await write({ svgAsDocument: true });
+      expect(convertWrittenSvgBlobs).not.toHaveBeenCalled();
+    });
+
+    it('still answers when the conversion failed: the file is a picture', async () => {
+      jest.mocked(convertWrittenSvgBlobs).mockResolvedValue({ converted: 0, failed: 1 });
+      await expect(write({ svgAsDocument: true })).resolves.toMatchObject({ linkId: 'link-1', blobId: 'blob-1' });
     });
   });
 

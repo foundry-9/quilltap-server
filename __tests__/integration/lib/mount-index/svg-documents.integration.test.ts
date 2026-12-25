@@ -14,6 +14,7 @@ jest.mock('better-sqlite3', () => ({
 }));
 jest.unmock('@/lib/database/manager');
 jest.unmock('@/lib/repositories/factory');
+jest.unmock('@/lib/file-storage/user-uploads-bridge');
 jest.unmock('@/lib/plugins/provider-validation');
 jest.mock('@/lib/logger', () => {
   const makeLogger = (): Record<string, unknown> => ({
@@ -73,6 +74,11 @@ import { startupState } from '@/lib/startup/startup-state';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { moveFile } from '@/lib/mount-index/file-ops';
 import { syncMountPoint } from '@/lib/mount-index/sync';
+import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
+import { loadChatFilesForLLM, uploadChatFile, type ChatFileUploadResult } from '@/lib/chat-files';
+import { describeConsoleAttachments, discardConsoleAttachment, storeConsoleAttachment } from '@/lib/console-engine/attachments';
+import { getConsoleUploads } from '@/lib/instance-settings';
+import { autoDescribeChatImageAttachment } from '@/lib/photos/auto-describe-attachment';
 import { projectChatTranscript } from '@/lib/chat/transcript-projection';
 import { listChatGallery } from '@/lib/photos/chat-gallery';
 import { saveLinkToCharacterGallery } from '@/lib/photos/character-gallery-service';
@@ -270,6 +276,103 @@ describe('where pictures are read', () => {
     const [sent] = jest.mocked(generateImageDescription).mock.calls[0]!;
     expect(Buffer.from(sent.data!, 'base64')).toEqual(svg(5));
     expect((await linkAt(storeId, 'art/plain.svg')).description).toBe('A circle on a plain ground');
+  });
+});
+
+describe('one uploaded through the storage bridges (#1014)', () => {
+  const CHAT_2 = '00000000-0000-4000-8000-000000000070';
+  const linkOf = async (id: string) => (await getRepositories().docMountFileLinks.findByIdWithContent(id))!;
+  const upload = async (data: Buffer, name = 'Harbour.svg') => {
+    const file = new File([new Uint8Array(data)], name, { type: 'image/svg+xml' });
+    const result = await uploadChatFile(file, CHAT_2, SINGLE_USER_ID) as ChatFileUploadResult;
+    expect(result.mimeType).toBe('image/svg+xml');
+    return linkOf(result.id);
+  };
+
+  beforeAll(async () => {
+    await getRepositories().chats.create({ userId: SINGLE_USER_ID, title: 'U', participants: [], tags: [] } as never, { id: CHAT_2 } as never);
+  });
+
+  beforeEach(() => {
+    // The upload's own background description: nothing, so each test says when one is written.
+    jest.mocked(generateImageDescription).mockReset().mockResolvedValue({ type: 'unsupported', error: 'no profile' } as never);
+  });
+
+  it('is a document filed for the chat, still shown as a picture, and survives a description and an edit', async () => {
+    const repos = getRepositories();
+    const link = await upload(svg(40));
+    expect(link).toMatchObject({ fileType: 'txt', originalFileName: 'Harbour.svg', originalMimeType: 'image/svg+xml' });
+    expect((await repos.docMountDocuments.findByMountPointAndPath(link.mountPointId, link.relativePath))!.content).toBe(svg(40).toString());
+    expect(await repos.docMountBlobs.findByFileId(link.fileId)).toBeNull();
+    expect((await repos.docMountLinkMeta.findByLinkIds([link.id])).get(link.id)).toMatchObject({ category: 'IMAGE', source: 'UPLOADED' });
+    expect((await repos.docMountLinkMeta.findLinksBySubjects([CHAT_2])).get(CHAT_2)).toContain(link.id);
+
+    await repos.chats.addMessage(CHAT_2, {
+      type: 'message', id: '00000000-0000-4000-8000-000000000071', role: 'USER', content: 'Here.',
+      attachments: [link.id], createdAt: new Date().toISOString(),
+    } as never);
+    const transcript = await projectChatTranscript(CHAT_2, (await repos.chats.findById(CHAT_2))!, repos);
+    expect(transcript.messages[0]!.attachments).toEqual([expect.objectContaining({ id: link.id, mimeType: 'image/svg+xml' })]);
+    expect((await listChatGallery(CHAT_2, repos)).map((entry) => entry.id)).toContain(link.id);
+
+    jest.mocked(generateImageDescription).mockResolvedValue({ type: 'image_description', imageDescription: 'A harbour' } as never);
+    const described = await autoDescribeChatImageAttachment({ linkId: link.id, userId: SINGLE_USER_ID, repos });
+    expect(described.linksUpdated).toBe(1);
+    expect(await linkOf(link.id)).toMatchObject({ description: 'A harbour', chunkCount: 0 });
+    expect((await linkOf(link.id)).extractedText ?? '').toBe('');
+
+    await writeDatabaseDocument(link.mountPointId, link.relativePath, svg(41).toString());
+    expect(await linkOf(link.id)).toMatchObject({ fileType: 'txt', description: 'A harbour' });
+  });
+
+  it('keeps both of two drawings with one name', async () => {
+    const first = await upload(svg(42), 'Twin.svg');
+    const second = await upload(svg(43), 'Twin.svg');
+    expect(second.relativePath).not.toBe(first.relativePath);
+    const contentOf = async (link: typeof first) =>
+      (await getRepositories().docMountDocuments.findByMountPointAndPath(link.mountPointId, link.relativePath))!.content;
+    expect([await contentOf(first), await contentOf(second)]).toEqual([svg(42).toString(), svg(43).toString()]);
+  });
+
+  it('stays a picture when it is over 1 MB or not UTF-8', async () => {
+    const large = Buffer.concat([svg(44), Buffer.from(`<!--${'x'.repeat(1024 * 1024)}-->`)]);
+    const noise = Buffer.concat([Buffer.from('<svg>'), Buffer.from([0xff, 0xfe]), Buffer.from('</svg>')]);
+    for (const [data, name] of [[large, 'Large.svg'], [noise, 'Noise.svg']] as const) {
+      const link = await upload(data, name);
+      expect(link.fileType).toBe('blob');
+      expect(await getRepositories().docMountBlobs.readDataByFileId(link.fileId)).toEqual(data);
+    }
+  });
+});
+
+describe('one attached in a console (#1014)', () => {
+  const attachTo = (folder: string, bytes: Buffer, filename: string) =>
+    storeConsoleAttachment({ folder, bytes, filename, mimeType: 'image/svg+xml', userId: SINGLE_USER_ID });
+
+  it.each(['Brahma', 'Calliope'])('is a document in %s/, sent as its code, shown as a picture, and still its ledger entry\'s', async (folder) => {
+    const repos = getRepositories();
+    const attachment = await attachTo(folder, svg(50), 'Sundial.svg');
+    expect(attachment).toMatchObject({ path: `${folder}/Sundial.svg`, mimeType: 'text/plain', isImage: false });
+    const link = (await repos.docMountFileLinks.findByIdWithContent(attachment.id))!;
+    expect(link).toMatchObject({ fileType: 'txt', relativePath: attachment.path, originalFileName: 'Sundial.svg' });
+    expect((await repos.docMountDocuments.findByMountPointAndPath(link.mountPointId, link.relativePath))!.content).toBe(svg(50).toString());
+    expect(await repos.docMountBlobs.findByFileId(link.fileId)).toBeNull();
+    // The unsent-upload sweep deletes a file only while these still match.
+    expect((await getConsoleUploads())[attachment.id]).toMatchObject({ folder, path: link.relativePath, sha256: link.sha256 });
+
+    const [sent] = await loadChatFilesForLLM([attachment.id], { provider: 'OPENAI' });
+    expect(sent).toMatchObject({ mimeType: 'text/plain', data: svg(50).toString('base64') });
+    expect((await describeConsoleAttachments([attachment.id])).get(attachment.id)).toMatchObject({ isImage: true, missing: false });
+
+    expect((await attachTo(folder, svg(51), 'Sundial.svg')).path).toBe(`${folder}/Sundial-2.svg`);
+    await expect(discardConsoleAttachment(folder, attachment.id)).resolves.toBe('deleted');
+  });
+
+  it('stays a picture when it is over 1 MB', async () => {
+    const large = Buffer.concat([svg(52), Buffer.from(`<!--${'x'.repeat(1024 * 1024)}-->`)]);
+    const attachment = await attachTo('Brahma', large, 'Large.svg');
+    expect(attachment).toMatchObject({ mimeType: 'image/svg+xml', isImage: true });
+    expect((await getRepositories().docMountFileLinks.findByIdWithContent(attachment.id))!.fileType).toBe('blob');
   });
 });
 

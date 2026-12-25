@@ -83,7 +83,8 @@ interface WriteUserUploadInput extends LinkMetaWrite {
  * provisioning via `getUserUploadsStore()`; this throws otherwise. Image
  * bytes that sharp can decode are transcoded to WebP — same policy as the
  * other bridges. Non-image uploads (PDFs, text, archives) are stored as-is,
- * and their text is indexed so the doc tools and search can read them.
+ * and their text is indexed so the doc tools and search can read them. A plain
+ * `.svg` becomes a document (`svgAsDocument`).
  */
 export async function writeUserUploadToMountStore(
   input: WriteUserUploadInput
@@ -110,6 +111,7 @@ export async function writeUserUploadToMountStore(
     ...linkMetaWriteOf(input),
     collision: 'unique-suffix',
     indexText: true,
+    svgAsDocument: true,
     // Restore, import and stray-file recovery put files back through here, so
     // a disabled Uploads store still takes them; only a conversion in flight
     // refuses (#424).

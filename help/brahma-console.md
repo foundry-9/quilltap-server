@@ -104,11 +104,13 @@ The message box accepts attachments in both ordinary and Writing Assistant conve
 
 1. Click the paperclip beside the message box to choose files, or paste an image or file from the clipboard, or drag and drop files onto the message box.
 2. Each file appears as a small chip above the message box (a thumbnail for pictures, a name for other files). A chip shows **Uploading…** until the file is saved. The send button waits until every chip is ready.
-3. To remove a file before sending, click the cross on its chip.
+3. To remove a file before sending, click the cross on its chip. Once you click **Send**, the cross on each file in that message is off until the message has gone. If the message could not be sent, the files stay and you can remove them again.
+
+You can add another file while a message is on its way. It is not part of that message. Its chip stays above the message box for the next one.
 
 A message may be attachments only, with no text.
 
-Files follow the same rules as in the Salon. A model that can see receives images as images. A model that cannot see receives a written description instead. If you switch to such a model partway through, earlier pictures are described from then on. A text file is read in full. The model is also told where each file is stored so it can reopen the original with its document tools.
+Files follow the same rules as in the Salon. A model that can see receives images as images. A model that cannot see receives a written description instead. If you switch to such a model partway through, earlier pictures are described from then on. A text file is read in full. An `.svg` file of up to 1 MB that is ordinary text is sent as its code, not as an image (see [Diagrams](diagrams.md)). The model is also told where each file is stored so it can reopen the original with its document tools.
 
 **Where the files go.** Every attachment is saved in a folder called **Brahma**, at the top of **Quilltap General** (the built-in document store). Name clashes get a number (a second `notes.md` becomes `notes-2.md`). A pasted picture with no name is named by date and time, such as `pasted-20261112-143005.png`. In the transcript a picture appears as a thumbnail that opens full screen. Other files appear as a chip that opens the stored copy. A file that has since been removed appears as a struck-through chip.
 
