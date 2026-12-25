@@ -8,7 +8,10 @@
  *
  *   1. applies the patch to the cached row at once (optimistic), so every
  *      reader of `queryKeys.settings.chat` shows it without waiting;
- *   2. on success, writes the server's row into the cache (no refetch);
+ *   2. on success, writes the server's row into the cache. The save also comes
+ *      back as a `settings` realtime hint, as another window's does, and the
+ *      row is read again then; a read caught in flight by a save's answer is
+ *      started afresh, for it may predate the save;
  *   3. on failure, rolls the cached row back, re-reads it, and reports the
  *      server's sentence through {@link DataFeedback}; a failed save is never
  *      console-only.
@@ -100,8 +103,12 @@ export function injectChatSettingsMutation(options?: {
       console.error('[injectChatSettingsMutation] settings save failed', { keys: Object.keys(patch), error: message });
       feedback.error(message);
     },
-    onSuccess: (settings: ChatSettings) => {
+    onSuccess: async (settings: ChatSettings) => {
+      const key = { queryKey: queryKeys.settings.chat };
+      const reading = queryClient.isFetching(key) > 0;
+      if (reading) await queryClient.cancelQueries(key);
       queryClient.setQueryData(queryKeys.settings.chat, settings);
+      if (reading) void queryClient.invalidateQueries(key);
       onSaved?.(settings);
     },
   }));

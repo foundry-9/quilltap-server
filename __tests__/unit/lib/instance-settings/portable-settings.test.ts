@@ -17,7 +17,7 @@ jest.mock('@/lib/database/manager', () => ({
 }))
 
 jest.mock('@/lib/logger', () => ({
-  logger: { warn: jest.fn(), info: jest.fn(), debug: jest.fn(), error: jest.fn() },
+  logger: { warn: jest.fn(), info: jest.fn(), debug: jest.fn(), error: jest.fn(), child: jest.fn().mockReturnThis() },
 }))
 
 import { listPortableInstanceSettings, isPortableInstanceSettingKey } from '@/lib/instance-settings'

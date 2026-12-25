@@ -7,7 +7,7 @@
  * A subclass supplies its collection, schema and the noun its log lines and
  * error messages use.
  *
- * Two rules live here for all three kinds:
+ * Three rules live here for all three kinds:
  *
  *  - **The name rule.** A name is unique within its kind, compared with
  *    `normalizeProfileName` (trimmed, every case folded). `findByName` and
@@ -17,12 +17,18 @@
  *  - **One default.** `makeDefault` sets one profile as the default and clears
  *    every other in one statement. There is no unique index on `isDefault`
  *    (spec §8 item 13); this method is the door.
+ *  - **Every write is announced.** A created, changed or deleted row publishes
+ *    the `profiles` realtime topic, so another window's lists follow (#1064).
+ *    It sits in the `_create` / `_update` / `_delete` bodies every public write
+ *    ends in, an import's included. The usage counters move with every model
+ *    call and do not go through them.
  */
 
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { normalizeProfileName } from '@/lib/profiles/names';
-import { TaggableBaseRepository } from './base.repository';
+import { publishRealtime } from '@/lib/realtime/bus';
+import { CreateOptions, TaggableBaseRepository } from './base.repository';
 import { TaggableEntity, TypedQueryFilter } from '../interfaces';
 import { runAtomicallyOnMainDb } from './main-db';
 
@@ -54,6 +60,33 @@ export abstract class DefaultableProfileRepository<
     super(collectionName, schema);
     this.noun = options.noun;
     this.onFinderFailure = options.onFinderFailure;
+  }
+
+  /** Tell every open window that this kind's list changed. A no-op in the job child. */
+  private announce(change: 'created' | 'updated' | 'deleted' | 'made default', id: string): void {
+    logger.debug(`Announcing a ${this.noun} change`, { change, id });
+    publishRealtime('profiles');
+  }
+
+  protected override async _create(
+    data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>,
+    options?: CreateOptions
+  ): Promise<T> {
+    const created = await super._create(data, options);
+    this.announce('created', created.id);
+    return created;
+  }
+
+  protected override async _update(id: string, data: Partial<T>): Promise<T | null> {
+    const updated = await super._update(id, data);
+    if (updated) this.announce('updated', id);
+    return updated;
+  }
+
+  protected override async _delete(id: string): Promise<boolean> {
+    const deleted = await super._delete(id);
+    if (deleted) this.announce('deleted', id);
+    return deleted;
   }
 
   /**
@@ -138,6 +171,7 @@ export abstract class DefaultableProfileRepository<
             .run(id, this.getCurrentTimestamp(), id, id).changes
         );
         logger.debug(`Made default ${this.noun}`, { id, changed });
+        if (changed > 0) this.announce('made default', id);
         return changed;
       },
       `Error making default ${this.noun}`,

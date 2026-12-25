@@ -238,6 +238,8 @@ export const queryKeys = {
     capabilities: ['scenario-builder', 'capabilities'] as const,
   },
   settings: {
+    /** Prefix of every settings read; the `settings` realtime topic refreshes it. */
+    all: ['settings'] as const,
     chat: ['settings', 'chat'] as const,
     textReplacements: ['settings', 'text-replacements'] as const,
     generalState: ['settings', 'general-state'] as const,

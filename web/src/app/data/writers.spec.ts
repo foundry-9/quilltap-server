@@ -133,6 +133,40 @@ describe('the shared writers', () => {
       await settled(() => expect(writer.saving()).toBe(false));
     });
 
+    it('does not let a read begun before the save land over its answer, and reads again (#1064)', async () => {
+      queryClient.setQueryData(queryKeys.settings.chat, ROW);
+      const saved = { ...ROW, autoDetectRng: true, updatedAt: '2026-02-02T00:00:00.000Z' };
+      const later = { ...saved, composerSpellcheck: false };
+      const reads: Array<(response: Response) => void> = [];
+      let answerSave!: (response: Response) => void;
+      vi.stubGlobal('fetch', (_url: string, init?: RequestInit) =>
+        new Promise<Response>((resolve) => {
+          if (init?.method === 'PUT') answerSave = resolve;
+          else reads.push(resolve);
+        }),
+      );
+      inContext(() => injectChatSettings());
+      TestBed.tick();
+      reads.length = 0;
+
+      const writer = inContext(() => injectChatSettingsMutation());
+      const pending = writer.save({ autoDetectRng: true });
+      await vi.waitFor(() => expect(answerSave).toBeDefined());
+      // A hint arrives while the save is out: the row is read as it was before it.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.settings.chat });
+      await vi.waitFor(() => expect(reads).toHaveLength(1));
+
+      answerSave(jsonResponse(saved));
+      expect(await pending).toBe(true);
+      reads[0]!(jsonResponse(ROW));
+      await vi.waitFor(() => expect(reads).toHaveLength(2));
+      expect(readChatSettings(queryClient)).toEqual(saved);
+
+      // The read the hint asked for is made afresh, so nothing newer is missed.
+      reads[1]!(jsonResponse(later));
+      await vi.waitFor(() => expect(readChatSettings(queryClient)).toEqual(later));
+    });
+
     it('rolls the row back, re-reads it and reports the server sentence on failure', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       queryClient.setQueryData(queryKeys.settings.chat, ROW);

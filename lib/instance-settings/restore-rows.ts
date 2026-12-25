@@ -28,6 +28,7 @@ import { publicErrorMessage } from '@/lib/public-error-text';
 import { logger } from '@/lib/logger';
 import { PREFERENCE_KEYS, classOfInstanceSettingKey } from './keys';
 import type { StoredSettingRow } from './preference-rows';
+import { publishSettingsChanged } from './realtime';
 
 /**
  * Rewrites the ids inside one archived value for the restoring instance: the
@@ -84,6 +85,7 @@ export async function restoreInstanceSettingRows(
     logger.debug('[InstanceSettings] Restore carried no instance settings');
     return result;
   }
+  const changedKeys: string[] = [];
   runAtomicallyOnMainDb('Instance settings restore', (db) => {
     const upsert = db.prepare(UPSERT);
     const insertIfAbsent = db.prepare(INSERT_IF_ABSENT);
@@ -100,6 +102,7 @@ export async function restoreInstanceSettingRows(
         const changes = (keepExisting ? insertIfAbsent : upsert).run(row.key, value).changes;
         if (changes > 0) {
           result.written++;
+          if (keyClass !== 'state') changedKeys.push(row.key);
         } else {
           result.kept++;
           logger.debug('[InstanceSettings] Restore kept the instance’s own preference', { key: row.key });
@@ -118,6 +121,7 @@ export async function restoreInstanceSettingRows(
     skippedState: result.skippedState,
     failed: result.failed.length,
   });
+  if (changedKeys.length > 0) publishSettingsChanged(changedKeys);
   return result;
 }
 
@@ -132,5 +136,6 @@ export async function deleteInstancePreferences(): Promise<number> {
     (db) => db.prepare(`DELETE FROM "instance_settings" WHERE "key" IN ${keys.sql}`).run(...keys.params).changes,
   );
   logger.debug('[InstanceSettings] Deleted the instance preferences', { deleted });
+  if (deleted > 0) publishSettingsChanged(PREFERENCE_KEYS);
   return deleted;
 }

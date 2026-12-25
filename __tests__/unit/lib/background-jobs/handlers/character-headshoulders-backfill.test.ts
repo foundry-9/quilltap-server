@@ -6,7 +6,7 @@ import { createLLMProvider } from '@/lib/llm/plugin-factory'
 import { generateField } from '@/lib/services/character-wizard.service'
 
 jest.mock('@/lib/logger', () => ({
-  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn().mockReturnThis() },
 }))
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))

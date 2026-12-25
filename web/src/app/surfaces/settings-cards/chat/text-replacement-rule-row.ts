@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, input, linkedSignal, output, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 
 import { type TextReplacementRule } from '@/lib/schemas/text-replacement.types';
 
+import { draftOf } from '../../../data/draft';
 import { CONTROLLED } from '../shared/controlled';
 
 /**
@@ -20,7 +21,7 @@ import { CONTROLLED } from '../shared/controlled';
       aria-label="Replace this text"
       maxlength="100"
       [disabled]="disabled()"
-      [qtValue]="from()"
+      [qtValue]="from.value()"
       (qtValueChange)="from.set($event)"
       (qtCommit)="commitFrom()"
       enterCommits
@@ -31,7 +32,7 @@ import { CONTROLLED } from '../shared/controlled';
       aria-label="With this text"
       maxlength="1000"
       [disabled]="disabled()"
-      [qtValue]="to()"
+      [qtValue]="to.value()"
       (qtValueChange)="to.set($event)"
       (qtCommit)="commitTo()"
       enterCommits
@@ -73,18 +74,21 @@ export class TextReplacementRuleRow {
   readonly patched = output<Partial<TextReplacementRule>>();
   readonly deleted = output<void>();
 
-  // The row belongs to one rule for as long as it is drawn, and keeps what was typed when a save is refused.
-  protected readonly from = linkedSignal({ source: () => this.rule().id, computation: () => untracked(this.rule).fromText });
-  protected readonly to = linkedSignal({ source: () => this.rule().id, computation: () => untracked(this.rule).toText });
+  // The row belongs to one rule for as long as it is drawn. A field nobody has
+  // typed in follows the stored rule, so leaving it cannot write back what
+  // another window has replaced (#1064); one that was typed in keeps its text,
+  // through a refused save too.
+  protected readonly from = draftOf(() => this.rule().fromText);
+  protected readonly to = draftOf(() => this.rule().toText);
 
   protected commitFrom(): void {
-    const fromText = this.from().trim();
+    const fromText = this.from.value().trim();
+    this.from.set(fromText);
     if (fromText && fromText !== this.rule().fromText) this.patched.emit({ fromText });
-    else this.from.set(fromText);
   }
 
   protected commitTo(): void {
-    const toText = this.to();
+    const toText = this.to.value();
     if (toText && toText !== this.rule().toText) this.patched.emit({ toText });
   }
 }

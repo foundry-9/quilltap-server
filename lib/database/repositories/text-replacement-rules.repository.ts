@@ -7,6 +7,10 @@
  * Single-user model — no userId scoping. Conflict detection on
  * `(fromText, caseSensitive)` happens here; the route translates the typed
  * error to a 409.
+ *
+ * The rules are a settings read (`queryKeys.settings.textReplacements`), so
+ * every write that changes them publishes the `settings` realtime topic
+ * (#1064).
  */
 
 import { logger } from '@/lib/logger';
@@ -15,6 +19,7 @@ import {
   TextReplacementRuleSchema,
   TextReplacementRuleInput,
 } from '@/lib/schemas/text-replacement.types';
+import { publishRealtime } from '@/lib/realtime/bus';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { runAtomicallyOnMainDb } from './main-db';
 import { documentToRow } from '../backends/sqlite/json-columns';
@@ -75,7 +80,9 @@ export class TextReplacementRulesRepository extends AbstractBaseRepository<TextR
     return this.safeQuery(
       async () => {
         await this.assertNoConflict(data.fromText, data.caseSensitive, null);
-        return this._create(data, options);
+        const created = await this._create(data, options);
+        this.announce('created');
+        return created;
       },
       'Error creating text replacement rule',
       { fromText: data.fromText, caseSensitive: data.caseSensitive },
@@ -104,7 +111,9 @@ export class TextReplacementRulesRepository extends AbstractBaseRepository<TextR
           await this.assertNoConflict(nextFromText, nextCaseSensitive, id);
         }
 
-        return this._update(id, updateData);
+        const updated = await this._update(id, updateData);
+        if (updated) this.announce('updated');
+        return updated;
       },
       'Error updating text replacement rule',
       { ruleId: id },
@@ -113,7 +122,11 @@ export class TextReplacementRulesRepository extends AbstractBaseRepository<TextR
 
   async delete(id: string): Promise<boolean> {
     return this.safeQuery(
-      async () => this._delete(id),
+      async () => {
+        const deleted = await this._delete(id);
+        if (deleted) this.announce('deleted');
+        return deleted;
+      },
       'Error deleting text replacement rule',
       { ruleId: id },
       false,
@@ -172,6 +185,7 @@ export class TextReplacementRulesRepository extends AbstractBaseRepository<TextR
           before,
           after: created.length,
         });
+        if (before > 0 || created.length > 0) this.announce('replaced');
 
         return created;
       },
@@ -182,6 +196,12 @@ export class TextReplacementRulesRepository extends AbstractBaseRepository<TextR
   // ============================================================================
   // Internals
   // ============================================================================
+
+  /** Tell every open window that the rules changed. */
+  private announce(change: 'created' | 'updated' | 'deleted' | 'replaced'): void {
+    logger.debug('Announcing a text replacement rule change', { change });
+    publishRealtime('settings');
+  }
 
   private async assertNoConflict(
     fromText: string,

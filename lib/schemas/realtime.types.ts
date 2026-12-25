@@ -121,6 +121,21 @@ export const REALTIME_TOPICS = [
    * the history cards on project and group pages re-read.
    */
   'histories',
+  /**
+   * Instance-wide settings: a preference or a setting key of
+   * `instance_settings`, or a text-replacement rule, published by their writers
+   * (`lib/instance-settings/`, `TextReplacementRulesRepository`), an import's
+   * and a restore's writes included. Never published for a `state` key.
+   * Collection-wide: the settings cards save a nested object whole, so a window
+   * that went on showing an old one would write it back (#1064).
+   */
+  'settings',
+  /**
+   * Connection, image and embedding profiles: one created, edited, deleted or
+   * made the default (`DefaultableProfileRepository`). Collection-wide. The
+   * usage counters, which move with every model call, do not publish.
+   */
+  'profiles',
 ] as const;
 
 export type RealtimeTopic = (typeof REALTIME_TOPICS)[number];

@@ -50,6 +50,7 @@ import {
   type StoredSettingRow,
 } from './preference-rows';
 import { isPortableInstanceSettingKey } from './portable';
+import { publishSettingsChanged } from './realtime';
 import {
   BrahmaConsoleSettingsSchema,
   type BrahmaConsoleSettings,
@@ -144,12 +145,14 @@ async function readSetting(key: string): Promise<string | null> {
   }
 }
 
+/** Write one key, and tell every open window unless it is a `state` key. */
 async function writeSetting(key: string, value: string): Promise<void> {
   await rawQuery(
     'INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?) ' +
       'ON CONFLICT("key") DO UPDATE SET "value" = excluded."value"',
     [key, value],
   );
+  if (classOfInstanceSettingKey(key) !== 'state') publishSettingsChanged([key]);
 }
 
 /**
@@ -845,8 +848,8 @@ export async function getInstanceSettings(): Promise<InstanceSettings> {
  * A one-column field is replaced whole (a nested object included); the
  * fields of a group key are written one by one over what is stored. Each
  * value is validated against its schema first, and every touched key is
- * written in one transaction; writes for the instance are serialized. Parent
- * only: in the job child it throws {@link InstanceSettingsWriteInChildError}.
+ * written in one transaction; writes for the instance are serialized. Every
+ * open window is then told to read its settings again. Parent only: in the job child it throws {@link InstanceSettingsWriteInChildError}.
  */
 export async function updateInstanceSettings(patch: InstanceSettingsPatch): Promise<InstanceSettings> {
   const fields = Object.keys(patch);
@@ -857,7 +860,7 @@ export async function updateInstanceSettings(patch: InstanceSettingsPatch): Prom
   const validated = InstanceSettingsPatchSchema.parse(patch) as InstanceSettingsPatch;
   logger.debug('[InstanceSettings] Updating instance settings', { fields });
   const { runAtomicallyOnMainDb } = await loadMainDb();
-  return settingsWriteChain('instance', async () =>
+  const updated = await settingsWriteChain('instance', async () =>
     runAtomicallyOnMainDb('Instance settings', (db) => {
       const select = db.prepare(SELECT_PREFERENCES);
       const stored = new Map(
@@ -881,6 +884,8 @@ export async function updateInstanceSettings(patch: InstanceSettingsPatch): Prom
       return assembleInstanceSettings(select.all(...PREFERENCE_KEY_LIST.params) as StoredSettingRow[]);
     }),
   );
+  if (fields.length > 0) publishSettingsChanged(fields);
+  return updated;
 }
 
 export {
