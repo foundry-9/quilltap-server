@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- A restored chat tab, or its terminal tab, could keep showing the chat's old title until you opened it, for example after Quilltap had renamed the chat automatically. Chat and terminal tabs now show the chat's current title as soon as the workspace loads, and they follow later renames without being opened.
 - Following a link to a project, group or document store now opens it even when you followed the same link before. Previously, if you had since gone back to the list or opened a different project, group or store from it, the tab stayed where it was.
 - `quilltap start --host <address>` with one specific network address now prints, waits for and opens that address instead of `http://localhost:<port>`, so `-o` opens the browser. Later `quilltap` commands also find a server started this way, because the instance lock now records the address the server listens on. Before, they failed with `SERVER_UNREACHABLE` unless you passed `--server-url`.
 - Starting the server with `PORT` set but empty (for example `PORT=${PORT}` in a Compose file with the variable unset) made it listen on a random port while the lock file and the Almanack said 3000. An empty or blank `PORT` now means 3000. `PORT=0`, which also picked a random port, is now refused at start-up like any other value that is not a port number.

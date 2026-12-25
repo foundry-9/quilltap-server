@@ -11,6 +11,7 @@
 import {
   DestroyRef,
   Injectable,
+  computed,
   effect,
   inject,
   linkedSignal,
@@ -82,13 +83,18 @@ export function onTabActivated(callback: () => void): void {
  * A view tells its tab what it shows: `tabTitle(() => entityTabTitle('salon', chat()?.title))`.
  * The tab follows every rename the view learns. Does nothing outside the
  * workspace or while the title is empty; the reducer ignores an unchanged one.
+ *
+ * It speaks only when the title itself changes: `keepChatTabTitles` can learn
+ * of a rename first, and a view that still holds the old title must not put it
+ * back when something else it reads changes.
  */
 export function tabTitle(title: () => string | null | undefined): void {
   const tabId = injectWorkspaceTabId();
   if (!tabId) return;
   const workspace = inject(WorkspaceService);
+  const current = computed(title);
   effect(() => {
-    const next = title();
+    const next = current();
     if (!next) return;
     untracked(() => workspace.setTabTitle(tabId, next));
   });

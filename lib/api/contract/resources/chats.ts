@@ -77,7 +77,7 @@ export const chats = defineResource({
         }),
         actions: {
           'casting-defaults': read('Resolve the defaults a prospective cast would get, before the chat is created', { query: castingDefaultsQuery }),
-          existing: read('Which of the given chat ids exist; the workspace drops saved tabs for chats that do not', { query: existingChatsQuery }),
+          existing: read('Which of the given chat ids exist, and their titles; the workspace drops saved tabs for chats that do not and names its chat tabs from the rest', { query: existingChatsQuery }),
         },
       },
       POST: {

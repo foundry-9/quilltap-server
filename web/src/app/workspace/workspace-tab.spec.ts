@@ -32,6 +32,8 @@ const TAB_ID = 'tab-chat';
 // What the views below read; reset after each test.
 const visible = signal(true);
 const title = signal<string | null | undefined>(null);
+/** Something else the title function reads, as a Salon's reads its whole chat. */
+const otherwise = signal(0);
 const payloadId = signal<string | undefined>(undefined);
 const guardAnswer = signal(true);
 const activations = { count: 0 };
@@ -58,7 +60,10 @@ class View {
   readonly drilldown: InTabDrilldown = inTabDrilldown(() => payloadId());
 
   constructor() {
-    tabTitle(() => title());
+    tabTitle(() => {
+      otherwise();
+      return title();
+    });
     onTabActivated(() => {
       activations.count += 1;
     });
@@ -162,6 +167,15 @@ describe('what a view asks of its workspace tab', () => {
       title.set(undefined);
       render();
       expect(tabNow()?.title).toBe('The Glasshouse Affair');
+    });
+
+    it('does not put its title back over a newer one when only something else changes (#995)', () => {
+      title.set('The Glasshouse Affair');
+      start(View);
+      workspace.setTabTitle(TAB_ID, 'The Orangery Affair');
+      otherwise.update((n) => n + 1);
+      render();
+      expect(tabNow()?.title).toBe('The Orangery Affair');
     });
 
     it('does nothing outside the workspace', () => {
