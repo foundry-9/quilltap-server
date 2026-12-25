@@ -16,11 +16,11 @@ type Document = Record<string, unknown>;
  * `{ [field]: number }` and a PUT that takes the same shape and echoes what it
  * stored.
  *
- * It commits on blur or Enter. An entry out of bounds or not a number goes
- * back without comment (the bounds are in the copy); an unchanged one is
- * tidied ("30.7" to "30") and nothing is sent; a changed one is saved, and a
- * refused save shows the server's sentence inline and as a toast, then goes
- * back.
+ * It commits on blur or Enter. An entry left blank, out of bounds or not a
+ * number goes back without comment (the bounds are in the copy; a blank is
+ * never a 0); an unchanged one is tidied ("30.7" to "30") and nothing is sent;
+ * a changed one is saved, and a refused save shows the server's sentence inline
+ * and as a toast, then goes back.
  *
  * Projected: `[intro]`, the paragraph above; `[footnote]`, the small print
  * beneath. A warning for the value in the field is a template passed as
@@ -147,8 +147,13 @@ export class InstanceNumberSetting {
     },
   }));
 
-  /** The number in the field as it stands: NaN while it is not one. */
-  readonly entered = computed(() => Number(this.draft() ?? this.stored()));
+  /** The number in the field as it stands: NaN while it is blank or not one. */
+  readonly entered = computed(() => {
+    const draft = this.draft();
+    if (draft === null) return this.stored();
+    // Number('') is 0, which a dial whose minimum is 0 would take for an entry.
+    return draft.trim() === '' ? NaN : Number(draft);
+  });
   /** The GET's whole answer, for facts sent beside the field. */
   readonly data = computed(() => this.query.data());
 
@@ -164,7 +169,7 @@ export class InstanceNumberSetting {
   });
 
   protected commit(): void {
-    const value = Math.floor(Number(this.draft() ?? this.stored()));
+    const value = Math.floor(this.entered());
     const max = this.max();
     if (!Number.isFinite(value) || value < this.min() || (max !== undefined && value > max) || value === this.stored()) {
       this.draft.set(null);

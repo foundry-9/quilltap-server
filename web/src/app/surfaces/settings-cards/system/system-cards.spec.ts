@@ -75,6 +75,26 @@ describe('a numeric dial on an instance setting', () => {
     expect(sent(requests, 'PUT', URL)).toEqual([]);
   });
 
+  it.each([
+    { name: 'the Log’s retention', card: CharacterLogCard, url: '/api/v1/settings/character-log', field: 'retentionDays', label: 'Keep Log lines for' },
+    { name: 'the histories’ recent entries', card: RunningHistoryCard, url: '/api/v1/settings/history', field: 'recentEntries', label: 'Show up to' },
+  ])('takes a blank for no change, and a typed 0 for 0, where 0 is allowed: $name', async ({ card, url, field, label }) => {
+    const { requests, until } = await mounted<unknown>(card, {
+      'GET /api/v1/connection-profiles': { profiles: [] },
+      [`GET ${url}`]: { [field]: 12 },
+      [`PUT ${url}`]: ({ body }: RecordedRequest) => body,
+    });
+    await until(() => expect(control(label).value).toBe('12'));
+    type(control(label), '');
+    blur(control(label));
+    await until(() => expect(control(label).value).toBe('12'));
+    expect(sent(requests, 'PUT', url)).toEqual([]);
+    type(control(label), '0');
+    blur(control(label));
+    await until(() => expect(sent(requests, 'PUT', url)).toEqual([{ [field]: 0 }]));
+    await until(() => expect(control(label).value).toBe('0'));
+  });
+
   it('says what the server said, in place and aloud, and goes back', async () => {
     const { element, until } = await mounted(DataRetentionCard, {
       [`GET ${URL}`]: { staleChatDays: 45 },

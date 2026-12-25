@@ -129,6 +129,8 @@ export class MemoryExtractionGrainCard {
     const typed = this.floorDraft();
     if (typed === null) return;
     this.floorDraft.set(null);
+    // Number('') is 0, which would let every observation through.
+    if (typed.trim() === '') return;
     const perTurnOtherFloor = Number(typed);
     if (!Number.isFinite(perTurnOtherFloor) || perTurnOtherFloor < 0 || perTurnOtherFloor > 1) {
       this.grain.error.set('The per-turn floor must be between 0 and 1');
@@ -141,6 +143,7 @@ export class MemoryExtractionGrainCard {
     const typed = this.perSubjectDraft();
     if (typed === null) return;
     this.perSubjectDraft.set(null);
+    if (typed.trim() === '') return;
     const foldCandidatesPerSubject = Number(typed);
     if (!Number.isInteger(foldCandidatesPerSubject) || foldCandidatesPerSubject < 1) {
       this.grain.error.set('Candidates per subject must be a whole number of at least 1');
