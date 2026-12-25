@@ -157,7 +157,7 @@ Every `.svg` file of up to 1 MB that is ordinary text is kept as a diagram file,
 
 When you upgrade to this version, Quilltap turns the `.svg` files already in your database-backed stores into diagram files by the same rule. Each keeps its name, its place and its description, and anything that showed it as a picture still does. An `.svg` kept in a photo album, or one Quilltap has described and indexed for search, is not turned into a diagram file: it stays a picture, with the note of who kept it and its tags.
 
-An `.svg` that arrives later in a backup, a `.qtap` file or a character archive made before this version is not converted: it stays a picture. To make one editable, upload the same file to the same place again. The upload replaces the picture with a diagram file, and anything that showed it still does. A drawing that is kept in a photo album is the exception: it stays a picture.
+An `.svg` that arrives later is turned into a diagram file by the same rule, when you restore a backup, import document stores or characters from a `.qtap` file, or bring back an archived character. Quilltap 5.0.0 did not do this. If you restored or imported an older `.svg` with that version and it is still a picture, upload the same file to the same place again. The upload replaces the picture with a diagram file, and anything that showed it still does. A drawing that is kept in a photo album is the exception: it stays a picture.
 
 You can still edit the code of an `.svg` that is kept in a photo album, or replace the file. The drawing changes, and the album keeps its caption, its tags and the note of who saved it.
 
@@ -255,7 +255,7 @@ That is expected. Diagram files have no headings or front matter. The character 
 
 ### An .svg file opens as a picture and cannot be edited
 
-It is larger than 1 MB, or it is not plain text, so Quilltap keeps it as a picture. See **SVG Files** above.
+It is larger than 1 MB, it is not plain text, or it is kept in a photo album or was described by Quilltap, so Quilltap keeps it as a picture. A file that was restored or imported with Quilltap 5.0.0 can also still be a picture. See **SVG Files** above.
 
 ### Do diagrams count as images for Quick-Hide?
 

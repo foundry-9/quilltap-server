@@ -6,6 +6,12 @@
 
 #### Fixes
 
+- Summon From Lore: the example chat is now added to your chats when you import the character, and is included in the `.qtap` file. It was generated and counted on the review page, then left out. If the model writes nothing usable for it, that step is now marked as failed.
+- Backups made by a server that was not started through npm (Docker, for example) now record the version that made them. They recorded version 2.0.0.
+- Backups and `.qtap` chat exports now include a chat's records of what its background tasks used in tokens and cost, so the detailed cost breakdown of a restored or imported chat is no longer empty. These records are not counted as messages.
+- The restore summary no longer says that restored embeddings did not match when only the instance's own help pages need re-indexing. It now says that the help pages are being re-indexed.
+- Restoring with **Replace Existing Data** from a backup that could not read part of your data is now refused until you confirm that you accept losing the missing parts, which the dialog lists. Nothing is deleted before that. Backups made before 5.0.1 do not carry this information and restore as before.
+- Plain `.svg` files that arrive in a backup, a document-store or character `.qtap` file, or a character archive made before 5.0 are now turned into diagram files that can be edited as text. They stayed pictures. Drawings kept in a photo album still stay pictures.
 - After you edited or deleted a memory, background work such as autonomous rooms could go on ranking the memory by its old text, or let a deleted memory use up a recall slot, until something else refreshed that character's memories. Background work now picks up the change right away.
 - Editing or reinforcing a memory while it was being re-embedded could leave it with the search vector of its old text, so it was recalled by what it used to say until the next edit or reindex. A vector is now saved only if the memory still has the text it was made from.
 - If reading a character's memory index failed once, Quilltap treated that character as having no indexed memories until the index was reloaded: recall fell back to text search, and new memories were added as duplicates instead of reinforcing existing ones. A failed read is no longer kept, and the next use reads the index again.

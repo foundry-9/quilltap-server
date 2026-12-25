@@ -16,7 +16,7 @@ import type {
   ChatMetadata,
   Memory,
   RoleplayTemplate,
-  MessageEvent,
+  ChatEvent,
   Project,
   Group,
 } from '@/lib/schemas/types';
@@ -26,6 +26,7 @@ import { withConciergeModeFromLegacy } from '@/lib/concierge/chat-override';
 import { type ImportOptions, type IdMappingState, type ImportCounts, countsFrom, noteWritten } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { archivedRotationOf } from '@/lib/backup/chat-rotation';
+import { countChatMessages, isMessageRow } from '@/lib/backup/chat-rows';
 import { remintChatMessageIds, remapImportedMessageId, type RemintedChatMessages } from './message-id-remap';
 import { importResolver } from './reconcile';
 import { remapEntity, type IdTarget } from '@/lib/backup/id-fields';
@@ -240,11 +241,12 @@ export async function importGroups(
  * given, or under their source ids otherwise. For a reminted chat each
  * source → new pair is recorded in `idMaps.messages` only once its insert
  * succeeds, so a sidecar can never be pointed at a message that is not here.
- * Returns the count inserted.
+ * Returns the count of messages inserted; a system event (what a background
+ * task spent) goes in beside them and is not counted.
  */
 async function addImportedMessages(
   newChatId: string,
-  chat: ChatMetadata & { messages: MessageEvent[] },
+  chat: ChatMetadata & { messages: ChatEvent[] },
   reminted: RemintedChatMessages | null,
   idMaps: IdMappingState,
   repos: RepositoryContainer,
@@ -266,14 +268,15 @@ async function addImportedMessages(
     });
   }
   const toInsert = (reminted ? reminted.messages : sourceMessages).map(
-    (message) => remapEntity('message', message, resolveCharacters, CHARACTER_TARGETS).row as MessageEvent
+    (message) => remapEntity('message', message, resolveCharacters, CHARACTER_TARGETS).row as ChatEvent
   );
   const landed = reminted ? new Map<string, string>() : null;
   if (landed) idMaps.messages.set(chat.id, landed);
   moduleLogger.debug('Importing chat messages', {
     sourceChatId: chat.id,
     newChatId,
-    messageCount: toInsert.length,
+    messageCount: countChatMessages(toInsert),
+    rowCount: toInsert.length,
     remintedMessageIds: Boolean(reminted),
     droppedMessageRefs: reminted?.droppedRefs ?? 0,
   });
@@ -282,7 +285,7 @@ async function addImportedMessages(
   for (const [index, message] of toInsert.entries()) {
     try {
       await repos.chats.addMessage(newChatId, message);
-      added++;
+      if (isMessageRow(message)) added++;
       const sourceId = sourceMessages[index]?.id;
       if (landed && sourceId && !landed.has(sourceId)) landed.set(sourceId, message.id);
     } catch (msgError) {
@@ -302,7 +305,7 @@ async function addImportedMessages(
 }
 
 export async function importChats(
-  chats: (ChatMetadata & { messages: MessageEvent[] })[],
+  chats: (ChatMetadata & { messages: ChatEvent[] })[],
   options: ImportOptions,
   idMaps: IdMappingState,
   repos: RepositoryContainer,

@@ -420,7 +420,7 @@ describe('remintChatMessageIds', () => {
       [message(REPLY_A, { swipeGroupId: REPLY_A })] as never,
       () => 'new'
     )
-    expect(messages[0].swipeGroupId).toBe(REPLY_A)
+    expect(messages[0]).toMatchObject({ swipeGroupId: REPLY_A })
   })
 
   it('reads Courier checkpoints carried as a JSON string', () => {

@@ -34,7 +34,7 @@
  */
 
 import { randomUUID } from 'crypto';
-import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
+import type { ChatMetadata, ChatEvent } from '@/lib/schemas/types';
 import { isRetiredChatEventType } from '@/lib/schemas/types';
 import type { IdMappingState } from './types';
 import { BUNDLE_CURSOR_FIELDS, type BundleCursorFields } from '@/lib/memory/extraction/cursor-bundle';
@@ -55,7 +55,7 @@ export type ChatMessageRefPatch = Partial<Pick<ChatMetadata, MessageRefFields>> 
 
 export interface RemintedChatMessages {
   /** The bundle's messages, each under a fresh id. Order is preserved. */
-  messages: MessageEvent[];
+  messages: ChatEvent[];
   /** Chat-row fields to spread over the chat before `create`. Only fields present on the source chat appear. */
   chatPatch: ChatMessageRefPatch;
   /**
@@ -94,7 +94,7 @@ function readJsonObject(value: unknown): Record<string, unknown> | null {
  */
 export function remintChatMessageIds(
   chat: Partial<Pick<ChatMetadata, MessageRefFields>> & BundleCursorFields,
-  bundleMessages: MessageEvent[],
+  bundleMessages: ChatEvent[],
   mintId: () => string = randomUUID
 ): RemintedChatMessages {
   const messages = bundleMessages.filter((message) => !isRetiredChatEventType(message.type));
@@ -112,7 +112,7 @@ export function remintChatMessageIds(
   const messageTargets = { side: 'import' as const, targets: MESSAGE_TARGETS };
 
   const reminted = messages.map((message, index) => ({
-    ...(remapEntity('message', message, resolveMessage, messageTargets).row as MessageEvent),
+    ...(remapEntity('message', message, resolveMessage, messageTargets).row as ChatEvent),
     id: newIds[index],
   }));
 

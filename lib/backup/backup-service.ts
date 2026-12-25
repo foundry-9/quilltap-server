@@ -40,14 +40,17 @@ import type {
   SerializedConversationChunk,
   SerializedDocMountChunk,
 } from './types';
-import type { ChatEvent } from '@/lib/schemas/types';
 import type { DocMountBlobMetadata } from '@/lib/schemas/mount-index.types';
 import { getErrorMessage } from '@/lib/error-utils';
+import packageJson from '@/package.json';
+import { BackupGaps } from './unread-parts';
+import { countChatMessages } from './chat-rows';
 
 const execFileAsync = promisify(execFile);
 
-// Get app version from package.json
-const APP_VERSION = process.env.npm_package_version || '2.0.0';
+// Read from package.json itself: npm sets `npm_package_version` only in a
+// process it started, and `node server.js` is not one.
+const APP_VERSION = packageJson.version;
 
 const moduleLogger = logger.child({ module: 'backup:backup-service' });
 
@@ -85,10 +88,10 @@ const TABLE_CONTENTS: Record<string, string> = {
 /**
  * Turn a failed read into what the backup says of it. A table that was never
  * made holds nothing (an instance without a document store); any other failure
- * leaves the backup short, and `warnings` says so: the manifest carries it, and
+ * leaves the backup short, and `gaps` says so: the manifest carries it, and
  * so does the answer to whoever asked for the backup.
  */
-function noteUnreadTable(table: string, error: unknown, warnings: string[]): void {
+function noteUnreadTable(table: string, error: unknown, gaps: BackupGaps): void {
   const message = getErrorMessage(error);
   if (/no such table/i.test(message)) {
     moduleLogger.debug('Table not provisioned; nothing to back up from it', { table });
@@ -96,8 +99,9 @@ function noteUnreadTable(table: string, error: unknown, warnings: string[]): voi
   }
   moduleLogger.error('Could not read a table for the backup', { table, error: message });
   const contents = TABLE_CONTENTS[table] ?? `the table "${table}"`;
-  warnings.push(
+  gaps.unreadPart(
     `Not in this backup, because it could not be read: ${contents}. Restoring the backup in replace mode would remove that for good`,
+    { kind: 'table', name: table, contents },
   );
 }
 
@@ -105,16 +109,16 @@ function noteUnreadTable(table: string, error: unknown, warnings: string[]): voi
  * Dump every row of a mount-index-database table. Returns [] when the table
  * was never made: backups remain useful even on instances that never
  * provisioned a document store. A table that could not be read is [] too, and
- * a line in `warnings`.
+ * an entry in `gaps`.
  */
-function dumpMountIndexTable<T = Record<string, unknown>>(table: string, warnings: string[]): T[] {
+function dumpMountIndexTable<T = Record<string, unknown>>(table: string, gaps: BackupGaps): T[] {
   if (isMountIndexDegraded()) return []; // said once, by collectUserData
   const db = getRawMountIndexDatabase();
   if (!db) return [];
   try {
     return db.prepare(`SELECT * FROM "${table}"`).all() as T[];
   } catch (error) {
-    noteUnreadTable(table, error, warnings);
+    noteUnreadTable(table, error, gaps);
     return [];
   }
 }
@@ -124,11 +128,11 @@ function dumpMountIndexTable<T = Record<string, unknown>>(table: string, warning
  * Returns [] if the table is missing (very old databases pre-dating the
  * instance_settings provisioning migration).
  */
-function dumpInstanceSettings(warnings: string[]): InstanceSettingRow[] {
+function dumpInstanceSettings(gaps: BackupGaps): InstanceSettingRow[] {
   try {
     return dumpInstanceSettingRowsSync() ?? [];
   } catch (error) {
-    noteUnreadTable('instance_settings', error, warnings);
+    noteUnreadTable('instance_settings', error, gaps);
     return [];
   }
 }
@@ -137,7 +141,7 @@ function dumpInstanceSettings(warnings: string[]): InstanceSettingRow[] {
  * Every doc-mount blob row without its bytes. The bytes are read one blob at a
  * time while they are staged ({@link readDocMountBlobBytes}).
  */
-function listDocMountBlobs(warnings: string[]): DocMountBlobMetadata[] {
+function listDocMountBlobs(gaps: BackupGaps): DocMountBlobMetadata[] {
   if (isMountIndexDegraded()) return [];
   const db = getRawMountIndexDatabase();
   if (!db) return [];
@@ -146,7 +150,7 @@ function listDocMountBlobs(warnings: string[]): DocMountBlobMetadata[] {
       `SELECT id, fileId, sha256, sizeBytes, storedMimeType, createdAt, updatedAt FROM "doc_mount_blobs"`
     ).all() as DocMountBlobMetadata[];
   } catch (error) {
-    noteUnreadTable('doc_mount_blobs', error, warnings);
+    noteUnreadTable('doc_mount_blobs', error, gaps);
     return [];
   }
 }
@@ -163,7 +167,7 @@ function readDocMountBlobBytes(id: string): Buffer | null {
 /**
  * Collects all user data from database repositories
  */
-async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; warnings: string[] }> {
+async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; gaps: BackupGaps }> {
   const repos = getRepositories();
   const globalRepos = getRepositories();
 
@@ -213,11 +217,19 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
   const characters = ownedCharacters.rows;
   const projects = ownedProjects.rows;
   const groups = ownedGroups.rows;
-  const warnings = [
-    unreadableStoreWarning('character', ownedCharacters.unreadable),
-    unreadableStoreWarning('project', ownedProjects.unreadable),
-    unreadableStoreWarning('group', ownedGroups.unreadable),
-  ].filter((warning): warning is string => warning !== null);
+  const gaps = new BackupGaps();
+  for (const [name, { unreadable }] of [
+    ['character', ownedCharacters],
+    ['project', ownedProjects],
+    ['group', ownedGroups],
+  ] as const) {
+    gaps.unreadPart(unreadableStoreWarning(name, unreadable), {
+      kind: 'owner-store',
+      name,
+      count: unreadable.length,
+      contents: `the document stores of ${unreadable.length} ${name}${unreadable.length === 1 ? '' : 's'}`,
+    });
+  }
   // Wardrobe items live in document stores (`Wardrobe/*.md`), which the backup
   // carries as documents; the legacy `wardrobeItems` array stays empty so old
   // restorers still read the format.
@@ -232,23 +244,24 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
   // official store: live for the doc tools, and described by no row since
   // the files table's retirement (4.19), so listed from disk.
   const legacyProjectFiles = await listLegacyProjectFiles(projects.map((project) => project.id));
-  // Collect messages for each chat
+  // Collect the transcript of each chat: its messages, and its system events
+  // (what each background task spent), which the restore replays beside them.
   // The fold passes' cursors for every chat, in one read.
   const bundleCursors = await loadBundleCursors();
   const chats: ChatWithMessages[] = await Promise.all(
     chatMetadatas.map(async (chat) => {
       const messages = await repos.chats.getMessages(chat.id);
-      // Filter to only include message events (not context-summary events)
-      const messageEvents = messages.filter(
-        (event): event is ChatEvent & { type: 'message' } => event.type === 'message'
-      );
       // The fold passes' cursors ride on the chat under their legacy field names.
       return {
         ...(await withBundleCursorFields(chat, bundleCursors)),
-        messages: messageEvents,
+        messages,
       } as ChatWithMessages;
     })
   );
+  moduleLogger.debug('Collected chat transcripts for backup', {
+    chats: chats.length,
+    systemEvents: chats.reduce((sum, chat) => sum + chat.messages.filter((event) => event.type === 'system').length, 0),
+  });
 
   // Collect memories for all characters
   const memoriesArrays = await Promise.all(
@@ -354,15 +367,23 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
   let ledgerSkipped = 0;
   const disguiseTimeline = await globalRepos.disguiseTimeline.findAll({ onSkipped: (n) => { ledgerSkipped = n; } });
   moduleLogger.debug('Collected disguise ledger for backup', { rowCount: disguiseTimeline.length, skipped: ledgerSkipped });
-  const ledgerWarning = unreadableRowsWarning('disguise ledger row', ledgerSkipped);
-  if (ledgerWarning) warnings.push(ledgerWarning);
+  gaps.unreadPart(unreadableRowsWarning('disguise ledger row', ledgerSkipped), {
+    kind: 'rows',
+    name: 'chat_disguise_timeline',
+    count: ledgerSkipped,
+    contents: `${ledgerSkipped} disguise ledger row${ledgerSkipped === 1 ? '' : 's'}`,
+  });
 
   // Held mail: instance-wide letters waiting for a disguise to be worn.
   let heldMailSkipped = 0;
   const heldMail = await globalRepos.heldMail.findAll({ onSkipped: (n) => { heldMailSkipped = n; } });
   moduleLogger.debug('Collected held mail for backup', { rowCount: heldMail.length, skipped: heldMailSkipped });
-  const heldMailWarning = unreadableRowsWarning('held letter', heldMailSkipped);
-  if (heldMailWarning) warnings.push(heldMailWarning);
+  gaps.unreadPart(unreadableRowsWarning('held letter', heldMailSkipped), {
+    kind: 'rows',
+    name: 'held_mail',
+    count: heldMailSkipped,
+    contents: `${heldMailSkipped} held letter${heldMailSkipped === 1 ? '' : 's'}`,
+  });
 
   // The Log: instance-wide lines in the LLM logs database (no userId), so the
   // whole table is the user's. Empty while the logs DB is degraded.
@@ -370,31 +391,34 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
   moduleLogger.debug('Collected Log entries for backup', { rowCount: logEntries.length });
 
   if (isMountIndexDegraded()) {
-    warnings.push('The document stores could not be opened, so no store, document or stored picture is in this backup; restoring it in replace mode would remove them for good');
+    gaps.unreadPart(
+      'The document stores could not be opened, so no store, document or stored picture is in this backup; restoring it in replace mode would remove them for good',
+      { kind: 'mount-index', contents: 'the document stores, with every document and stored picture in them' },
+    );
   }
   // Scriptorium / document store tables live in a separate mount-index
   // database. We dump them with raw SELECTs because most repositories don't
   // expose a "give me everything" helper, and bulk export wants the latter.
-  const docMountPoints = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountPoint>('doc_mount_points', warnings);
-  const docMountFolders = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountFolder>('doc_mount_folders', warnings);
-  const docMountFiles = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountFile>('doc_mount_files', warnings);
-  const docMountFileLinks = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountFileLink>('doc_mount_file_links', warnings);
-  const docMountDocuments = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountDocument>('doc_mount_documents', warnings);
-  const projectDocMountLinks = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').ProjectDocMountLink>('project_doc_mount_links', warnings);
+  const docMountPoints = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountPoint>('doc_mount_points', gaps);
+  const docMountFolders = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountFolder>('doc_mount_folders', gaps);
+  const docMountFiles = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountFile>('doc_mount_files', gaps);
+  const docMountFileLinks = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountFileLink>('doc_mount_file_links', gaps);
+  const docMountDocuments = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountDocument>('doc_mount_documents', gaps);
+  const projectDocMountLinks = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').ProjectDocMountLink>('project_doc_mount_links', gaps);
   // Group join tables live alongside the project link table in the mount-index
   // DB. group_doc_mount_links holds a group's *additional* linked stores (the
   // official store is recorded on the group row as officialMountPointId);
   // group_character_members is the group↔character membership.
-  const groupDocMountLinks = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').GroupDocMountLink>('group_doc_mount_links', warnings);
-  const groupCharacterMembers = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').GroupCharacterMember>('group_character_members', warnings);
+  const groupDocMountLinks = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').GroupDocMountLink>('group_doc_mount_links', gaps);
+  const groupCharacterMembers = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').GroupCharacterMember>('group_character_members', gaps);
   // Retired files.id → link (refactor 4.17 Phase 4). Permanent, so it travels
   // with the store's links; restore puts it back as it was.
-  const docMountLinkAliases = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountLinkAlias>('doc_mount_link_aliases', warnings);
+  const docMountLinkAliases = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountLinkAlias>('doc_mount_link_aliases', gaps);
   // What a files row knew, beside its link (refactor 4.17 Phase 7): meta and
   // subjects travel with the links; restore puts them back as they were.
   // `tags` stays the JSON text SQLite holds; the reader parses it.
-  const docMountLinkMeta = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountLinkMeta>('doc_mount_link_meta', warnings);
-  const docMountLinkSubjects = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountLinkSubject>('doc_mount_link_subjects', warnings);
+  const docMountLinkMeta = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountLinkMeta>('doc_mount_link_meta', gaps);
+  const docMountLinkSubjects = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountLinkSubject>('doc_mount_link_subjects', gaps);
   // Chunk embeddings are BLOBs in SQLite; the raw rows come back with Buffer
   // values for the embedding column. Normalise into number[] so JSON can hold
   // them without base64 plumbing.
@@ -409,7 +433,7 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
     embedding: Buffer | null;
     createdAt: string;
     updatedAt: string;
-  }>('doc_mount_chunks', warnings);
+  }>('doc_mount_chunks', gaps);
   const docMountChunks: SerializedDocMountChunk[] = docMountChunkRows.map((row) => ({
     id: row.id,
     linkId: row.linkId,
@@ -425,14 +449,14 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
 
   // Blob metadata is collected here; the bytes are staged to disk below in
   // createBackup() so we don't carry every PDF/image in memory.
-  const docMountBlobs = listDocMountBlobs(warnings);
+  const docMountBlobs = listDocMountBlobs(gaps);
 
   // Snapshot instance_settings: the instance-wide preferences (folded from
   // the chat_settings row in 4.17, so no chat-settings.json is written), the
   // settings, and the mount-point routing keys (Lantern backgrounds, Quilltap
   // Uploads, General) without which the restored instance would re-provision
   // new mount points and break every reference held by chats/projects.
-  const instanceSettings = dumpInstanceSettings(warnings);
+  const instanceSettings = dumpInstanceSettings(gaps);
 
   // Strip encrypted API key data from connection profiles for security
   // API keys are encrypted with user-specific keys and can't be restored to another account
@@ -504,7 +528,7 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
     heldMail,
     logEntries,
   };
-  return { data, warnings };
+  return { data, gaps };
 }
 
 /**
@@ -553,9 +577,9 @@ function countUserInstalledThemes(): number {
 function createManifest(
   userId: string,
   data: Omit<BackupData, 'manifest'>,
-  options?: { compact?: boolean; warnings?: string[] }
+  options?: { compact?: boolean }
 ): BackupManifest {
-  const totalMessages = data.chats.reduce((sum, chat) => sum + chat.messages.length, 0);
+  const totalMessages = data.chats.reduce((sum, chat) => sum + countChatMessages(chat.messages), 0);
 
   return {
     version: '1.0',
@@ -564,7 +588,6 @@ function createManifest(
     userId,
     appVersion: APP_VERSION,
     ...(options?.compact && { compact: true }),
-    ...(options?.warnings && options.warnings.length > 0 && { warnings: options.warnings }),
     counts: {
       characters: data.characters.length,
       chats: data.chats.length,
@@ -727,15 +750,9 @@ export async function createBackup(
   }
 
   // Collect all user data
-  const { data: collected, warnings: readWarnings } = await collectUserData();
+  const { data: collected, gaps } = await collectUserData();
   const data = options?.compact ? compactBackupData(collected) : collected;
-  const manifest = createManifest(userId, data, { ...options, warnings: readWarnings });
-  /** What turns out, while staging, not to be in the archive: the manifest is written last. */
-  const addWarning = (warning: string) => {
-    moduleLogger.warn('The backup is not whole', { userId, warning });
-    manifest.warnings = [...(manifest.warnings ?? []), warning];
-  };
-  for (const warning of readWarnings) moduleLogger.warn('The backup is not whole', { userId, warning });
+  const manifest = createManifest(userId, data, options);
   if (options?.compact) {
     moduleLogger.debug('Compact backup — embeddings and derived tables omitted', {
       userId,
@@ -868,7 +885,11 @@ export async function createBackup(
 
     const bundlesLeftOut = (data.archiveBundles?.length ?? 0) - archiveBundlesStaged;
     if (bundlesLeftOut > 0) {
-      addWarning(`${bundlesLeftOut} archived character bundle${bundlesLeftOut === 1 ? '' : 's'} could not be read and ${bundlesLeftOut === 1 ? 'is' : 'are'} not in this backup`);
+      const bundles = `${bundlesLeftOut} archived character bundle${bundlesLeftOut === 1 ? '' : 's'}`;
+      gaps.unreadPart(
+        `${bundles} could not be read and ${bundlesLeftOut === 1 ? 'is' : 'are'} not in this backup`,
+        { kind: 'archive-bundles', count: bundlesLeftOut, contents: bundles },
+      );
     }
     moduleLogger.debug('Staged archive bundles', { archiveBundlesStaged, totalBundles: data.archiveBundles?.length ?? 0 });
 
@@ -899,7 +920,11 @@ export async function createBackup(
     manifest.counts.legacyProjectFiles = legacyProjectFilesStaged.length;
     const legacyLeftOut = (data.legacyProjectFiles?.length ?? 0) - legacyProjectFilesStaged.length;
     if (legacyLeftOut > 0) {
-      addWarning(`${legacyLeftOut} file${legacyLeftOut === 1 ? '' : 's'} in a project's own folder could not be read and ${legacyLeftOut === 1 ? 'is' : 'are'} not in this backup`);
+      const files = `${legacyLeftOut} file${legacyLeftOut === 1 ? '' : 's'} in a project's own folder`;
+      gaps.unreadPart(
+        `${files} could not be read and ${legacyLeftOut === 1 ? 'is' : 'are'} not in this backup`,
+        { kind: 'project-files', count: legacyLeftOut, contents: files },
+      );
     }
     moduleLogger.debug('Staged legacy project files', {
       staged: legacyProjectFilesStaged.length,
@@ -940,10 +965,14 @@ export async function createBackup(
         blobsStaged++;
       }
       if (unread > 0) {
-        addWarning(`${unread} stored picture${unread === 1 ? '' : 's'} or other file${unread === 1 ? '' : 's'} could not be read and ${unread === 1 ? 'is' : 'are'} not in this backup; restoring it in replace mode would remove ${unread === 1 ? 'it' : 'them'} for good`);
+        const files = `${unread} stored picture${unread === 1 ? '' : 's'} or other file${unread === 1 ? '' : 's'}`;
+        gaps.unreadPart(
+          `${files} could not be read and ${unread === 1 ? 'is' : 'are'} not in this backup; restoring it in replace mode would remove ${unread === 1 ? 'it' : 'them'} for good`,
+          { kind: 'stored-files', count: unread, contents: files },
+        );
       }
       if (gone > 0) {
-        addWarning(`${gone} stored file${gone === 1 ? ' was' : 's were'} deleted while the backup was being made and ${gone === 1 ? 'is' : 'are'} not in it`);
+        gaps.note(`${gone} stored file${gone === 1 ? ' was' : 's were'} deleted while the backup was being made and ${gone === 1 ? 'is' : 'are'} not in it`);
       }
       manifest.counts.docMountBlobs = blobsStaged;
       moduleLogger.debug('Staged doc-mount blob bytes', { blobsStaged, totalBlobs: listedBlobs.length });
@@ -996,7 +1025,9 @@ export async function createBackup(
       }
     }
 
-    // Write manifest last (after all data is staged)
+    // Write manifest last (after all data is staged): only now is it known
+    // everything the archive turned out not to hold.
+    Object.assign(manifest, gaps.manifestFields());
     await writeJsonFile(path.join(stagingDir, 'manifest.json'), manifest);
 
     // Create the zip using shell `zip -r`

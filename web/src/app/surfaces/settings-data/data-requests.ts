@@ -89,11 +89,16 @@ export async function previewUploadedBackup(uploadId: string): Promise<RestorePr
   return preview;
 }
 
-/** Restore the uploaded backup. `replace` deletes everything the instance holds first. */
+/**
+ * Restore the uploaded backup. `replace` deletes everything the instance holds
+ * first; the server refuses it for a backup that is missing parts unless
+ * `acceptMissing` says the operator agreed to lose them.
+ */
 export async function restoreUploadedBackup(
   uploadId: string,
   mode: RestoreMode,
   keepArchiveBundles: boolean,
+  acceptMissing: boolean,
 ): Promise<RestoreSummary> {
   const { summary } = await apiFetch<{ summary: RestoreSummary }>('/api/v1/system/restore', {
     method: 'POST',
@@ -102,6 +107,7 @@ export async function restoreUploadedBackup(
       uploadId,
       mode: mode === 'replace' ? 'replace' : 'new-account',
       keepArchivedCharacterBundles: keepArchiveBundles,
+      ...(acceptMissing && { acceptMissingData: true }),
     }),
   });
   return summary;

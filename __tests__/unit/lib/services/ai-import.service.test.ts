@@ -10,6 +10,7 @@ import {
 } from '@/lib/llm/llm-json';
 import {
   assembleQtapExport,
+  normalizeGeneratedChat,
   normalizeGeneratedMemories,
   restampStructuralFields,
 } from '@/lib/services/ai-import.service';
@@ -477,6 +478,81 @@ describe('ai-import.service', () => {
       expect(pd.shortPrompt).toMatch(/(hair|eyes|skin)$/);
       expect(pd.completePrompt.length).toBeLessThanOrEqual(1000);
       expect(pd.fullDescription).toBe('## Overview\nA painter.');
+    });
+  });
+
+  // The step ran, the review page counted its lines, and the file held none (#914).
+  describe('the example chat', () => {
+    const basics = { name: 'Philippa Thistlewood' };
+    const talk = {
+      title: 'Tea on the Observatory Roof',
+      messages: [
+        { role: 'ASSISTANT' as const, content: 'Mind the telescope.' },
+        { role: 'USER' as const, content: 'Is that Saturn?' },
+      ],
+    };
+    const assemble = (chats: unknown, includeChats = true) =>
+      assembleQtapExport({ character_basics: basics, chats: chats as never }, false, includeChats, '5.0.1');
+    const chatsOf = (bundle: ReturnType<typeof assemble>) =>
+      (bundle.data as unknown as { chats?: Array<Record<string, any>> }).chats;
+
+    it('is in the assembled export, seated with the character, dated in the past, and valid', () => {
+      const bundle = assemble(talk);
+      expect(validateQtapExport(bundle)).toEqual({ valid: true, errors: [] });
+      expect(bundle.manifest.counts).toMatchObject({ characters: 1, chats: 1, messages: 2 });
+
+      const characterId = (bundle.data as { characters: Array<{ id: string }> }).characters[0].id;
+      const [chat] = chatsOf(bundle)!;
+      const [seat] = chat.participants;
+      expect(seat.characterId).toBe(characterId);
+      expect(seat.id).not.toBe(characterId);
+      expect(chat._participantInfo[0].participantId).toBe(seat.id);
+      expect(chat.messages.map((line: any) => line.participantId)).toEqual([seat.id, undefined]);
+      const times = chat.messages.map((line: any) => Date.parse(line.createdAt));
+      expect(times[0]).toBeLessThan(times[1]);
+      expect(times[1]).toBeLessThanOrEqual(Date.now());
+    });
+
+    it.each([
+      ['it was not asked for', talk, false],
+      ['its lines are not a list', { title: 'Odd', messages: 'none' }, true],
+      ['no line is usable', { title: 'Odd', messages: [{ role: 'NARRATOR', content: 'Dusk.' }, { role: 'USER', content: ' ' }, null] }, true],
+    ])('is left out, and nothing throws, when %s', (_what, chats, include) => {
+      const bundle = assemble(chats, include);
+      expect(bundle.data).not.toHaveProperty('chats');
+      expect(bundle.manifest.counts).toEqual({ characters: 1 });
+      expect(validateQtapExport(bundle).valid).toBe(true);
+    });
+
+    it('is normalized: roles in any case, unusable lines dropped, a missing title made', () => {
+      expect(normalizeGeneratedChat({ messages: [{ role: 'assistant', content: 'Hello.' }, { role: 'USER' }, 7] }, 'Philippa')).toEqual({
+        title: 'Example chat with Philippa',
+        messages: [{ role: 'ASSISTANT', content: 'Hello.' }],
+      });
+      expect(normalizeGeneratedChat([talk], 'Philippa')).toEqual(talk);
+      expect(normalizeGeneratedChat(talk.messages, 'Philippa')?.messages).toEqual(talk.messages);
+      expect(normalizeGeneratedChat({}, 'Philippa')).toBeNull();
+      expect(normalizeGeneratedChat(null, 'Philippa')).toBeNull();
+    });
+
+    it('has the ids and dates a repair stripped put back, its lines still naming its seat', () => {
+      const now = '2026-01-01T00:00:00.000Z';
+      const bundle = assemble(talk);
+      expect(restampStructuralFields(bundle.data, now)).toBe(0);
+
+      const [chat] = chatsOf(bundle)!;
+      const [seat] = chat.participants;
+      const { characterId, participantId } = seat;
+      chat.participants = [{ participantId, type: 'CHARACTER' }];
+      chat.messages = chat.messages.map(({ role, content }: any) => ({ type: 'message', role, content }));
+      delete chat.createdAt;
+
+      expect(restampStructuralFields(bundle.data, now)).toBeGreaterThan(0);
+      expect(chat.createdAt).toBe(now);
+      expect(chat.participants[0]).toMatchObject({ id: participantId, characterId, createdAt: now, updatedAt: now });
+      expect(chat.messages[0]).toMatchObject({ participantId, createdAt: now, id: expect.any(String) });
+      expect(chat.messages[1].participantId).toBeUndefined();
+      expect(validateQtapExport(bundle)).toEqual({ valid: true, errors: [] });
     });
   });
 });

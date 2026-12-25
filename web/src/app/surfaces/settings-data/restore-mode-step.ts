@@ -1,12 +1,14 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 
+import type { BackupUnreadPart } from '@/lib/backup/types';
 import type { RestoreMode } from '@/lib/ui/restore/types';
 
 import { ErrorBox } from './error-box';
 
 /**
  * How a backup comes back: beside what is here, or in its place, which needs
- * its own box ticked.
+ * its own box ticked, and a second one when the backup is missing parts of
+ * what the replacing would delete.
  */
 @Component({
   selector: 'qt-restore-mode-step',
@@ -67,6 +69,32 @@ import { ErrorBox } from './error-box';
             <span class="text-sm qt-text-destructive">I understand this action cannot be undone</span>
           </label>
         </div>
+        @if (missing().length > 0) {
+          <div class="qt-bg-destructive/10 border qt-border-destructive rounded-lg p-4">
+            <p class="qt-text-destructive mb-2">This trunk was packed with a few items missing</p>
+            <p class="text-sm qt-text-primary">
+              When the backup was made, the following could not be read, and so did not make the journey:
+            </p>
+            <ul class="list-disc list-inside text-sm qt-text-primary my-2">
+              @for (part of missing(); track $index) {
+                <li>{{ part.contents }}</li>
+              }
+            </ul>
+            <p class="qt-text-xs qt-text-secondary mb-3">
+              Replacing will sweep away whatever of theirs you possess at present, and this backup has nothing to set in the empty places. Importing as new data disturbs none of it.
+            </p>
+            <label class="flex items-start gap-2 cursor-pointer">
+              <input
+                #lose
+                type="checkbox"
+                class="mt-0.5 w-4 h-4 qt-text-destructive rounded qt-focus-ring"
+                [checked]="missingAccepted()"
+                (change)="missingAcceptedChange.emit(lose.checked)"
+              />
+              <span class="text-sm qt-text-destructive">I accept that these will be deleted and that this backup cannot bring them back</span>
+            </label>
+          </div>
+        }
         <div class="qt-bg-muted/50 border qt-border-default rounded-lg p-4 space-y-2">
           <label class="flex items-start gap-2 cursor-pointer">
             <input
@@ -93,10 +121,13 @@ import { ErrorBox } from './error-box';
 export class RestoreModeStep {
   readonly mode = input.required<RestoreMode>();
   readonly confirmed = input.required<boolean>();
+  readonly missing = input.required<readonly BackupUnreadPart[]>();
+  readonly missingAccepted = input.required<boolean>();
   readonly keepBundles = input.required<boolean>();
   readonly error = input.required<string | null>();
 
   readonly modeChange = output<RestoreMode>();
   readonly confirmedChange = output<boolean>();
+  readonly missingAcceptedChange = output<boolean>();
   readonly keepBundlesChange = output<boolean>();
 }

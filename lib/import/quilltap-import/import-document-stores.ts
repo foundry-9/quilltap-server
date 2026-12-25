@@ -27,6 +27,7 @@ import { type ImportOptions, type IdMappingState, type DocumentStoreImportCounts
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
 import { emptyStore } from '@/lib/mount-index/delete-store-cascade';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
+import { convertWrittenSvgBlobs, svgConversionWarning } from '@/lib/mount-index/svg-blob-conversion';
 import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -414,7 +415,9 @@ export async function importDocumentStores(
     }
   }
 
-  // Blobs — universal across mount types.
+  // Blobs — universal across mount types. The `.svg` ones written here are
+  // looked at again below, once everything known of them is in place.
+  const writtenSvgLinkIds: string[] = [];
   for (const blob of blobs) {
     const targetMountId = idMap.get(blob.mountPointId);
     if (!targetMountId) continue;
@@ -453,6 +456,7 @@ export async function importDocumentStores(
       if (blob.linkId) {
         idMaps.storedFiles.set(blob.linkId, created.linkId);
       }
+      if (isSvgFilePath(blob.relativePath)) writtenSvgLinkIds.push(created.linkId);
       // Restore the extractedText sidecar on imports from 4.3-dev+ exports.
       // Older exports omit these fields; keep the blob in the default 'none'
       // state so on-upload extraction has nothing to re-run.
@@ -480,6 +484,15 @@ export async function importDocumentStores(
   // (or a rehydrate kept) takes meta; one whose store was skipped is left as
   // it is here.
   counts.linkMeta = await importStoreLinkMeta(linkMeta, idMaps, warnings);
+
+  // A bundle made before 5.0 carries every `.svg` as a blob. The ones that are
+  // plain text become documents here, as the upgrade makes them: its migration
+  // will not run again for these (#1002). The bytes, the link's id and its
+  // dates stay as the bundle has them. `counts.blobs` counts what the bundle
+  // carried, however it is kept.
+  const svgs = await convertWrittenSvgBlobs(writtenSvgLinkIds);
+  const svgWarning = svgConversionWarning(svgs.failed);
+  if (svgWarning) warnings.push(`${svgWarning}.`);
 
   // Project ↔ mount-point links — remap both IDs through the respective
   // maps. Projects are imported earlier in the pipeline so idMaps.projects

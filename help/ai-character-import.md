@@ -36,7 +36,7 @@ Several short documents work well together, for example a wiki page for the back
 
 - **Connection Profile**: the provider and model that will do the work. Your default profile is selected for you. The list shows each profile's name, provider and model. If the list says no profiles were found, create one first in Settings (see [Connection Profiles](connection-profiles.md)). A more capable model gives better results.
 - **Generate Memories**: on by default. The model extracts key facts and experiences from your source as Commonplace Book memories (the character's long-term memory), so the character knows them in chat.
-- **Generate Example Chat**: off by default. The model writes a short sample conversation that shows how the character talks.
+- **Generate Example Chat**: off by default. The model writes a short sample conversation that shows how the character talks. When you import the character, the conversation is added to your chats. The new character is its only participant: the lines on the other side belong to no one until you add a character of your own and play as them. The conversation is also in the `.qtap` file, if you export one.
 
 Click **Generate Character** to start.
 

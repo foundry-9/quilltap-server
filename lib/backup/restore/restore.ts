@@ -81,9 +81,12 @@ import { publicErrorMessage } from '@/lib/public-error-text';
 import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { insertUnderPolicy, OutcomeTally, type InsertOutcome } from '../insert-policy';
 import { archivedRotationOf } from '../chat-rotation';
+import { isMessageRow } from '../chat-rows';
+import { assertReplaceKeepsNothingUnread } from '../unread-parts';
 import { decodeIndexKeyedEmbedding } from './index-keyed-embedding';
 import { makeStoreClaimMap, type StoreClaim, type StoreOwnerKind } from './store-claims';
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
+import { convertWrittenSvgBlobs, svgConversionWarning } from '@/lib/mount-index/svg-blob-conversion';
 import { reconcileStoreNames } from '@/lib/mount-index/reconcile-store-names';
 import { reconcileChatDocumentStores } from '@/lib/chat-documents/store-ref';
 import type { Character } from '@/lib/schemas/types';
@@ -197,7 +200,12 @@ export async function restore(
     // For replace mode, delete existing data first. Archived-character
     // bundles survive by default (spec §4.7) — the restore replaces the
     // tombstone rows, so what's kept is a loose, importable bundle.
+    //
+    // What the backup says it could not read would be deleted with nothing to
+    // put in its place, so such a restore is refused here, before the wipe,
+    // unless the operator has accepted the loss (#1001).
     if (mode === 'replace') {
+      assertReplaceKeepsNothingUnread(parsedData.manifest, options.acceptMissingData === true);
       await deleteUserData({
         keepArchivedCharacterBundles: options.keepArchivedCharacterBundles !== false,
       });
@@ -339,6 +347,7 @@ export async function restore(
 
     // 7. Chats (with messages)
     let messagesRestored = 0;
+    let systemEventsRestored = 0;
     const chatTally = new OutcomeTally();
     for (const chat of data.chats) {
       await restoreRow(chatTally, 'chat', chat.title, chat.id, async () => {
@@ -366,10 +375,14 @@ export async function restore(
             skipped: messages.length - keptMessages.length,
           });
         }
+        // A system event (what a background task spent) is replayed beside the
+        // messages; `addMessage` leaves the chat's own totals alone for it, and
+        // it is not counted as a message here either (#989).
         for (const message of keptMessages) {
           try {
             await repos.chats.addMessage(createdChat.id, message);
-            messagesRestored++;
+            if (isMessageRow(message)) messagesRestored++;
+            else systemEventsRestored++;
           } catch (msgError) {
             moduleLogger.warn('Failed to restore message', { chatId: chat.id, error: getErrorMessage(msgError) });
             warnings.push(`Failed to restore message in chat "${chat.title}": ${publicErrorMessage(msgError)}`);
@@ -399,6 +412,7 @@ export async function restore(
         }
       });
     }
+    moduleLogger.debug('Restored chat transcripts', { messages: messagesRestored, systemEvents: systemEventsRestored });
 
     // 9. Memories
     // IDs are preserved during creation, so characterId/aboutCharacterId already point
@@ -1605,6 +1619,19 @@ export async function restore(
       moduleLogger.warn('Failed to re-address restored file references', { error });
     }
 
+    // 22q. SVG drawings. A backup made before 5.0 holds every `.svg` as a
+    // picture; the ones that are plain text become documents, as the upgrade
+    // makes them, since its migration will not run again for these (#1002).
+    // After 22p, whose fold still finds files through their blob ids, which
+    // the conversion can collect. Only the links this restore wrote are asked
+    // about; a newer backup has none to convert.
+    const svgs = await convertWrittenSvgBlobs([
+      ...(data.docMountFileLinks || []).map((link) => link.id),
+      ...replayedFileRows.map((row) => row.linkId),
+    ]);
+    const svgWarning = svgConversionWarning(svgs.failed);
+    if (svgWarning) warnings.push(svgWarning);
+
     // 23. NPM plugins. A restore never installs plugin code: the backup's
     // plugins/npm/ directory is left in the archive, and the operator is told
     // which plugins it held so they can reinstall them from the Foundry.
@@ -1750,9 +1777,15 @@ export async function restore(
           'semantic search will be repaired on the next startup.'
       );
     } else if (reconcileResult.reindexEnqueued) {
+      // The help pages are this instance's own, never the backup's: when they
+      // alone are out of step, nothing restored was (#990).
+      const { memories, conversationChunks, mountChunks } = reconcileResult.mismatched;
       warnings.push(
-        'Some restored embeddings did not match this instance\'s embedding profile; ' +
-          're-indexing has been queued and search will warm back up as it completes.'
+        memories + conversationChunks + mountChunks > 0
+          ? 'Some restored embeddings did not match this instance\'s embedding profile; ' +
+              're-indexing has been queued and search will warm back up as it completes.'
+          : 'This instance\'s own help pages are being re-indexed to match its embedding profile; ' +
+              'searching the help will warm back up as that completes.'
       );
     }
 

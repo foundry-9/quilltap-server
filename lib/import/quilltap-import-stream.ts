@@ -43,7 +43,7 @@ import type {
 import type {
   Tag,
   Memory,
-  MessageEvent,
+  ChatEvent,
   ConversationAnnotation,
   PromptTemplate,
   ProviderModel,
@@ -303,7 +303,7 @@ export async function assembleExportFromStream(
           });
           break;
         }
-        parent.messages.push(msg.data as MessageEvent);
+        parent.messages.push(msg.data as ChatEvent);
         break;
       }
 

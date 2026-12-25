@@ -14,7 +14,7 @@ import type {
   ImageProfile,
   EmbeddingProfile,
   Memory,
-  MessageEvent,
+  ChatEvent,
   RoleplayTemplate,
   Project,
   Group,
@@ -212,7 +212,8 @@ export interface ExportedCharacter extends Character {
  * Chat with messages and resolved participant information
  */
 export interface ExportedChat extends ChatMetadata, BundleCursorFields {
-  messages: MessageEvent[];
+  /** The chat's whole transcript: its messages, and its system events. */
+  messages: ChatEvent[];
   _participantInfo?: Array<{
     participantId: string;
     characterName?: string;
@@ -270,6 +271,11 @@ export interface CharactersExportData {
    * characters' vaults. Optional — older bundles carry none.
    */
   heldMail?: import('@/lib/schemas/held-mail.types').HeldMailRow[];
+  /**
+   * The example chat Summon From Lore writes for the character it made. No
+   * other characters export carries chats.
+   */
+  chats?: ExportedChat[];
 }
 
 /**
@@ -925,10 +931,11 @@ export interface QtapChatRecord {
   data: Omit<ExportedChat, 'messages'>;
 }
 
+/** One row of a chat's transcript: a message, or (from 5.0.1) a `system` event. */
 export interface QtapChatMessageRecord {
   kind: 'chat_message';
   chatId: string;
-  data: import('@/lib/schemas/types').MessageEvent;
+  data: ChatEvent;
 }
 
 /**
