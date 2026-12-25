@@ -6,6 +6,8 @@
 
 #### Fixes
 
+- Editing a line or regenerating a reply while another memory job for the same turn was waiting or running no longer loses the line's memories: the turn is read whole again, after any running job, and nothing is counted twice.
+- Rebuild Summary no longer waits behind all other queued work when the danger scan had already queued the chat's summary: a waiting job is raised to the lane of the newer request it absorbs, and is never lowered.
 - The Character Optimizer, AI Wizard and Summon From Lore no longer cut off and resend a long answer after five minutes; a call now fails only when the model goes silent, the connection closes early, or the answer runs far past its size limit
 - Category badges now meet the 4.5:1 text contrast minimum on cards, in the search dialog and in the outfit component picker, in the default theme and every bundled theme, and the theme contrast check now measures badges on those surfaces
 - Following a link to a group while a character is open in the Characters tab now shows the group instead of leaving it hidden behind the character, and Back returns to the list

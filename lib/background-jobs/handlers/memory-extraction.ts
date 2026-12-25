@@ -8,7 +8,9 @@
  *  - `'turn'` (the default) — the turn the payload's opener (and, in
  *    autonomous rooms, anchor) locate, through `self-turn` and `other-turn`.
  *    A live turn's jobs run one at a time: one that finds another ahead of it
- *    queues itself again for later and ends (#956).
+ *    queues itself again for later and ends (#956). A `reread` (an edited
+ *    line, a swipe re-roll) waits the same way, and retires what the job ahead
+ *    wrote before it reads the turn whole (#1009).
  *  - `'other-fold'` / `'episode-fold'` — a fold pass's catch-up over the
  *    chat's backlog past that pass's cursor. A job that leaves slices unread
  *    enqueues its successor, keyed on the cursor it advanced to.
@@ -38,6 +40,7 @@ import { createMemoryExtractionEvent } from '@/lib/services/system-events.servic
 import { estimateMessageCost } from '@/lib/services/cost-estimation.service';
 import { logger } from '@/lib/logger';
 import { withRecallLines } from '@/lib/memory/recall/deliver';
+import { retireTurnMemoriesBeforeReread } from '@/lib/services/chat-message/message-edit-impact';
 import {
   enqueueMemoryExtraction,
   memoryExtractionPassOf,
@@ -148,7 +151,12 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
   // that would extract its lines a second time.
   const waitUntil = pass === 'turn' ? await turnExtractionWaitUntil(job) : null;
   if (waitUntil) {
-    const followUpJobId = await enqueueMemoryExtraction(payload, { scheduledAt: waitUntil, lane: laneOfJob(job) });
+    const followUpJobId = await enqueueMemoryExtraction(payload, {
+      scheduledAt: waitUntil,
+      lane: laneOfJob(job),
+      // A reread's follow-up is always a job of its own; see requeueRereadAfterRetiring.
+      ...(payload.reread ? { skipDedupCheck: true } : {}),
+    });
     logger.debug('[MemoryExtraction] Another job of this turn is ahead; deferred to a follow-up', {
       jobId: job.id,
       chatId: payload.chatId,
@@ -158,6 +166,7 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
     });
     return;
   }
+  if (pass === 'turn' && payload.reread && await requeueRereadAfterRetiring(job, payload)) return;
   const ctx = await extractionContextForJob(job, payload.chatId, payload.connectionProfileId, {
     backfill: payload.backfill === true,
   });
@@ -236,6 +245,42 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
   // debug panel shows what the turn's extraction did.
   await finishExtractionJob(job, ctx, result, { taskLabel: 'memory-extraction', debugMessageId: result.sourceMessageId });
   await recordTurnReadThrough(job, result.sourceMessageId);
+}
+
+/**
+ * Before a turn is read whole again for a rewritten line: retire what another
+ * job of the turn wrote after the line's memories were retired. True when it
+ * retired any; the reading is then a follow-up job's (#1009).
+ *
+ * It cannot be this job's. The deletions are buffered until it completes while
+ * admission runs at once in the parent, so new memories would be folded into
+ * rows about to be deleted. The follow-up keeps `reread`: should yet another
+ * job of the turn run in between, it is waited for and cleared up after in the
+ * same way. It is given the attempts this job has left, since a retry that
+ * retires its own first attempt's memories must not start the count afresh.
+ *
+ * It is always a new row, never a waiting job's payload replaced. In the job
+ * child that replacement is a buffered compare-and-set: a waiting job claimed
+ * before the parent applies it keeps its old payload, and the reread would be
+ * lost with the retirement committed. A live job left waiting is harmless, as
+ * the two run one at a time ({@link turnExtractionWaitUntil}).
+ */
+async function requeueRereadAfterRetiring(job: BackgroundJob, payload: MemoryExtractionPayload): Promise<boolean> {
+  const retired = await retireTurnMemoriesBeforeReread(payload);
+  if (retired === 0) return false;
+  const followUpJobId = await enqueueMemoryExtraction(payload, {
+    lane: laneOfJob(job),
+    maxAttempts: Math.max(1, job.maxAttempts - job.attempts + 1),
+    skipDedupCheck: true,
+  });
+  logger.debug('[MemoryExtraction] Retired what an earlier job of the turn wrote; a follow-up reads it whole', {
+    jobId: job.id,
+    chatId: payload.chatId,
+    turnOpenerMessageId: payload.turnOpenerMessageId,
+    memoriesRetired: retired,
+    followUpJobId,
+  });
+  return true;
 }
 
 /**

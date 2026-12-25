@@ -66,7 +66,7 @@ import { enqueueMemoryExtraction } from '@/lib/background-jobs/queue-service';
 import { AUTOMATIC_EPISODE_KEYWORD } from '@/lib/memory/extraction/parse';
 import { FOLD_MEMORY_KEYWORD } from '@/lib/memory/recall/tags';
 import { retireChatMemories } from '@/lib/memory/retire';
-import { regenerateEditedMessageMemories } from '@/lib/services/chat-message/message-edit-impact';
+import { regenerateEditedMessageMemories, retireTurnMemoriesBeforeReread } from '@/lib/services/chat-message/message-edit-impact';
 import { POST as memoriesPost } from '@/server/routes/v1/memories/route';
 
 let instance: RealInstance;
@@ -171,6 +171,14 @@ it('re-drawing the memories of an edited line replaces the turn\'s own and keeps
   expect(result.memoriesRetired).toBe(1);
   expect(result.jobId).toBeTruthy();
   expect(await remaining(ids)).toEqual(['fold', 'episode', 'close']);
+
+  // A job of the turn that was running meanwhile wrote one more: the reread
+  // retires it before it reads, and keeps the same rows (#1009).
+  const job = (await repos().backgroundJobs.findById(result.jobId!))!;
+  const late = await memory(chatId, a2, 'Ada likes lanterns.', { keywords: ['lanterns'] });
+  expect(await retireTurnMemoriesBeforeReread(job.payload as any)).toBe(1);
+  expect(await remaining({ ...ids, late })).toEqual(['fold', 'episode', 'close']);
+  expect(await retireTurnMemoriesBeforeReread(job.payload as any)).toBe(0);
 });
 
 it('regenerating everything clears the extraction queue but leaves a queued scene close', async () => {

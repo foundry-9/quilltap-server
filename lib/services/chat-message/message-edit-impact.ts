@@ -26,7 +26,8 @@
  * {@link regenerateEditedMessageMemories} retires the old memories through
  * `retireMemories` and enqueues the path's own job to form them afresh from
  * the edited text. It must run *after* the edit is written — the job reads
- * the transcript when it runs.
+ * the transcript when it runs. {@link retireTurnMemoriesBeforeReread} is that
+ * job's own first step, for what another job of the turn wrote meanwhile.
  */
 
 import { getRepositories } from '@/lib/repositories/factory'
@@ -35,6 +36,7 @@ import {
   enqueueCarinaMemoryExtraction,
   enqueueEstablishedFactMemories,
   enqueueMemoryExtraction,
+  type MemoryExtractionPayload,
 } from '@/lib/background-jobs/queue-service'
 import { ensureProcessorRunning } from '@/lib/background-jobs/processor'
 import { resolveChatExtractionProfileId } from '@/lib/memory/extraction'
@@ -302,6 +304,8 @@ export async function regenerateEditedMessageMemories(
         connectionProfileId: connectionProfileId!,
         // Read the turn whole, past the live cursor, and outside the rate limit.
         backfill: true,
+        // Not to be absorbed by a job of the turn that reads only its newer lines (#1009).
+        reread: { messageIds: [target.id], reason },
       })
       break
     case 'carina':
@@ -327,4 +331,53 @@ export async function regenerateEditedMessageMemories(
     jobId,
   })
   return { memoriesRetired: report.retired, jobId }
+}
+
+/**
+ * Retire what the turn of a rewritten line has gained since
+ * {@link regenerateEditedMessageMemories} retired its memories: a job of the
+ * turn that was running then may have read the old text, and wrote memories
+ * for the newer lines that a whole read would count again (#1009). Called by
+ * the reread job before it reads. Returns how many were retired; 0 when the
+ * chat or the turn is gone.
+ */
+export async function retireTurnMemoriesBeforeReread(payload: MemoryExtractionPayload): Promise<number> {
+  const { chatId, reread } = payload
+  if (!reread) return 0
+  const repos = getRepositories()
+  const chat = await repos.chats.findById(chatId)
+  if (!chat) {
+    logger.debug('[MessageEdit] Chat gone before its turn was read again; nothing to retire', { chatId })
+    return 0
+  }
+  const messages = (await repos.chats.getMessages(chatId)).filter((m): m is MessageEvent => m.type === 'message')
+
+  // The opener and the anchor stand in for a rewritten line deleted since.
+  const lineIds = [...reread.messageIds, payload.turnOpenerMessageId, payload.extractionAnchorMessageId]
+  const sourceMessageIds = new Set<string>()
+  let locator: ExtractionTurnLocator | null = null
+  for (const target of messages.filter(m => lineIds.includes(m.id))) {
+    const source = locateMemorySource(messages, target, chat.chatType)
+    if (
+      source?.kind !== 'turn' ||
+      (source.locator.turnOpenerMessageId ?? null) !== (payload.turnOpenerMessageId ?? null) ||
+      (source.locator.extractionAnchorMessageId ?? null) !== (payload.extractionAnchorMessageId ?? null)
+    ) continue
+    locator = source.locator
+    source.sourceMessageIds.forEach(id => sourceMessageIds.add(id))
+  }
+  if (!locator) {
+    logger.debug('[MessageEdit] The rewritten line\'s turn is no longer there; nothing to retire', { chatId, messageIds: reread.messageIds })
+    return 0
+  }
+
+  const memoryIds = await findSourcedMemoryIds({ kind: 'turn', locator, sourceMessageIds: [...sourceMessageIds] })
+  const retired = memoryIds.length > 0 ? (await retireMemories(memoryIds, { reason: reread.reason })).retired : 0
+  logger.debug('[MessageEdit] Checked the turn for memories written since the line was rewritten', {
+    chatId,
+    messageIds: reread.messageIds,
+    turnOpenerMessageId: payload.turnOpenerMessageId,
+    retired,
+  })
+  return retired
 }
