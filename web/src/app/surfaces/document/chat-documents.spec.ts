@@ -92,6 +92,7 @@ class Shelf {
 let shelf: Shelf;
 const error = vi.fn();
 const success = vi.fn();
+const dismiss = vi.fn();
 const chat = signal<DocumentModeChat | null>(null);
 let heard: unknown[];
 
@@ -101,6 +102,7 @@ beforeEach(() => {
   chat.set(null);
   error.mockClear();
   success.mockClear();
+  dismiss.mockClear();
   vi.stubGlobal('fetch', shelf.fetch);
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -113,7 +115,7 @@ afterEach(() => {
 });
 
 function connected(): ChatDocuments {
-  TestBed.configureTestingModule({ providers: [ChatDocuments, { provide: ToastService, useValue: { error, success } }] });
+  TestBed.configureTestingModule({ providers: [ChatDocuments, { provide: ToastService, useValue: { error, success, dismiss } }] });
   const docs = TestBed.inject(ChatDocuments);
   docs.connect({ chatId: () => 'chat-1', chat, onLibrarianMessage: (message) => heard.push(message) });
   TestBed.tick();
@@ -280,6 +282,60 @@ describe('closing, renaming and deleting', () => {
     expect(shelf.of('write-document')).toEqual([]);
     expect(docs.focusedDocId()).toBe('doc:b.md');
     expect(heard.at(-1)).toEqual({ id: 'deleted' });
+  });
+
+  it('says why a rename was refused, and takes that down once one succeeds (#884)', async () => {
+    const { docs, id } = await opened();
+    shelf.refusals.set('rename-document', jsonResponse({ error: 'A file named b.md already exists.' }, 409));
+    await docs.renameDocument(id, 'b.md');
+    expect(error.mock.calls).toEqual([['A file named b.md already exists.', { id: expect.any(String) }]]);
+    expect(entryOf(docs, 'a.md').document).toMatchObject({ filePath: 'a.md', displayTitle: 'a.md' });
+    expect(dismiss).not.toHaveBeenCalled();
+
+    shelf.refusals.clear();
+    await docs.renameDocument(id, 'c.md');
+    expect(entryOf(docs, 'c.md')).toBeDefined();
+    expect(dismiss).toHaveBeenCalledWith(error.mock.calls[0]![1].id);
+  });
+
+  it('writes what is typed during a refused rename to the old path (#884)', async () => {
+    const { docs, id } = await opened();
+    shelf.refusals.set('rename-document', jsonResponse({ error: 'A file named b.md already exists.' }, 409));
+    const release = shelf.hold('rename-document');
+    const renaming = docs.renameDocument(id, 'b.md');
+    await vi.waitFor(() => expect(shelf.of('rename-document')).toHaveLength(1));
+    type(docs, 'a.md', 'one two');
+    const saving = docs.saveDocument(id);
+    release();
+    await Promise.all([renaming, saving]);
+    expect(shelf.files.get('a.md')!.content).toBe('one two');
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
+  it('says why a delete was refused, and keeps the document open (#884)', async () => {
+    const { docs, id } = await opened();
+    shelf.refusals.set('delete-document', jsonResponse({ error: 'The file is locked.' }, 423));
+    await docs.deleteDocument(id);
+    expect(error.mock.calls).toEqual([['The file is locked.', { id: expect.any(String) }]]);
+    expect(entryOf(docs, 'a.md')).toBeDefined();
+    expect(docs.documentMode()).toBe('split');
+
+    shelf.refusals.clear();
+    await docs.deleteDocument(id);
+    expect(docs.openDocs()).toEqual([]);
+    expect(dismiss).toHaveBeenCalledWith(error.mock.calls[0]![1].id);
+  });
+
+  it('still autosaves unsaved text after a refused delete (#884)', async () => {
+    vi.useFakeTimers();
+    const { docs, id } = await opened();
+    type(docs, 'a.md', 'one two');
+    shelf.refusals.set('delete-document', jsonResponse({ error: 'The file is locked.' }, 423));
+    await docs.deleteDocument(id);
+    expect(shelf.of('write-document')).toEqual([]);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DEBOUNCE_MS);
+    expect(shelf.files.get('a.md')!.content).toBe('one two');
+    expect(entryOf(docs, 'a.md').isDirty).toBe(false);
   });
 });
 
