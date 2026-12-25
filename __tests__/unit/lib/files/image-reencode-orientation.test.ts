@@ -108,7 +108,7 @@ describe('a photograph still in its own format (a folder on disk)', () => {
   })
 
   it('gets an upright thumbnail', async () => {
-    const { buffer } = await generateThumbnail({ id: 'link', read: () => sidewaysPhoto(400, 200) }, 100)
+    const { buffer } = await generateThumbnail({ id: 'link', sha256: 'a'.repeat(64), read: () => sidewaysPhoto(400, 200) }, 100)
     expect(await redOnTop(buffer)).toBe(true)
   })
 })

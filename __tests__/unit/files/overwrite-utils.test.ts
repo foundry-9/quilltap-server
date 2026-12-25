@@ -101,7 +101,7 @@ describe('findAndPrepareOverwrite', () => {
     });
     expect(result?.replaced.linkId).toBe('l2');
     // A picture's cached thumbnails go with it.
-    expect(cleanupThumbnails).toHaveBeenCalledWith('l2');
+    expect(cleanupThumbnails).toHaveBeenCalledWith('l2', 'abc');
   });
 
   it('a project-less upload looks in Quilltap Uploads uploads/ (images/ for a picture)', async () => {

@@ -96,7 +96,7 @@ async function removeStoredLink(link: DocMountFileLinkWithContent, dissociated: 
   }
 
   if (canGenerateThumbnail(storedMimeTypeOf(link))) {
-    cleanupThumbnails(link.id).catch((error) => {
+    cleanupThumbnails(link.id, link.sha256).catch((error) => {
       logger.warn('Could not clean up a deleted stored file\'s thumbnails', { ...at, error: getErrorMessage(error) });
     });
   }

@@ -77,7 +77,7 @@ export async function removeReplacedStoredFile(record: StoredFileRecord): Promis
       deleted: result.deleted,
     });
     if (canGenerateThumbnail(storedMimeTypeOf(record.link))) {
-      await cleanupThumbnails(record.linkId).catch((error: unknown) => {
+      await cleanupThumbnails(record.linkId, record.link.sha256).catch((error: unknown) => {
         logger.warn('Failed to clean up thumbnails of a replaced file — continuing', {
           context: LOG_CONTEXT,
           linkId: record.linkId,

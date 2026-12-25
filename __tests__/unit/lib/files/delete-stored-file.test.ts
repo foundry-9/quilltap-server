@@ -203,7 +203,7 @@ describe('deleteStoredFile', () => {
     expect(state.links.has('link-1')).toBe(false)
     // Uses are cleared, then the caller's own step, then the link goes.
     expect(order).toEqual(['dissociate', 'dissociate', 'beforeRemove', 'delete'])
-    expect(cleanupThumbnails).toHaveBeenCalledWith('link-1')
+    expect(cleanupThumbnails).toHaveBeenCalledWith('link-1', 'a'.repeat(64))
   })
 
   it('deletes an unused link and clears its thumbnails by the link id', async () => {
@@ -215,7 +215,7 @@ describe('deleteStoredFile', () => {
       status: 'deleted', linkId: 'link-1', mountPointId: 'mp-uploads', relativePath: 'photos/kept.webp', dissociated: false,
     })
     expect(state.links.has('link-1')).toBe(false)
-    expect(cleanupThumbnails).toHaveBeenCalledWith('link-1')
+    expect(cleanupThumbnails).toHaveBeenCalledWith('link-1', 'a'.repeat(64))
   })
 
   it('deletes only the link it is named; a second link to the same bytes stays', async () => {
