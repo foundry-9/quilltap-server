@@ -35,6 +35,7 @@ import { elementId } from '../element-id';
             #name
             [id]="id + '-name'"
             type="text"
+            maxlength="100"
             class="qt-input"
             placeholder="e.g., Romantic, Companion, Professional"
             [value]="form.name"
@@ -61,11 +62,17 @@ import { elementId } from '../element-id';
       </div>
 
       <ng-container qtModalFooter>
-        <div class="flex justify-end gap-3">
-          <button type="button" class="qt-button-secondary" (click)="closed.emit()">Cancel</button>
-          <button type="button" class="qt-button-primary" [disabled]="saving() || incomplete()" (click)="submit()">
-            {{ saving() ? 'Saving...' : editing() ? 'Update' : 'Create' }}
-          </button>
+        <div class="w-full space-y-3">
+          <!-- In the footer, which stays put: a long prompt scrolls the body away. -->
+          @if (error(); as message) {
+            <div role="alert" class="qt-alert-error">{{ message }}</div>
+          }
+          <div class="flex justify-end gap-3">
+            <button type="button" class="qt-button-secondary" (click)="closed.emit()">Cancel</button>
+            <button type="button" class="qt-button-primary" [disabled]="saving() || incomplete()" (click)="submit()">
+              {{ saving() ? 'Saving...' : editing() ? 'Update' : 'Create' }}
+            </button>
+          </div>
         </div>
       </ng-container>
     </qt-modal>
@@ -77,6 +84,8 @@ export class PromptModal implements OnInit {
   /** An existing prompt is being edited, not a new one made. */
   readonly editing = input(false);
   readonly saving = input(false);
+  /** Why the last save was refused, told here because the dialog covers the page (#878). */
+  readonly error = input<string | null>(null);
   readonly closed = output<void>();
   readonly submitted = output<PromptFormData>();
 

@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- When a character's system prompt could not be saved, the error appeared on the page behind the open dialog, so the dialog seemed to do nothing. The error now appears inside the dialog, above the buttons, and your text stays in place. The name field also stops at the 100-character limit. If you cancel a save that is still running and open another prompt, the first save finishing no longer closes the second dialog.
 - In the Wardrobe dialog opened from a chat, **Try on** no longer drops outfit changes staged for other characters. It dresses the current character, applies the other characters' staged changes as **Done** does, and stays open with an error if one of them is refused.
 - An outfit marked as default whose pieces have all been archived is no longer worn at the start of a chat, and no longer seeds the Starting Outfit panel or the Outfit Builder. Previously the character arrived in the archived pieces.
 - The Atlas, Brahma Console, Inventory and Wardrobe tabs now each have a page heading that screen readers can find. The tabs look the same as before.

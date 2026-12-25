@@ -20,10 +20,10 @@ The section holds three cards: **System Prompts**, **Subprompts** and **Scenario
 ## Add a Prompt
 
 1. In the **System Prompts** card, click **+ Add Prompt**. If the character has no prompts yet, click **Create First Prompt**.
-2. Type a **Name** (required), such as "Romantic" or "Companion".
+2. Type a **Name** (required, up to 100 characters), such as "Romantic" or "Companion".
 3. Write the **Content** (required). The editor supports markdown.
 4. Tick **Set as default prompt** if this should be the default.
-5. Click **Create**.
+5. Click **Create**. If the prompt cannot be saved, the dialog stays open with your text and shows the reason above the buttons.
 
 You can also click **Import Template** and pick a starting text. The list has **Sample Prompts** (built in) and **My Templates** (ones you made under the **Prompts** card in Settings, in the Characters & Prompts group; see [Prompts](prompts.md)). Choosing one opens the Create Prompt dialog with the name and text filled in, ready to edit. Nothing is saved until you click **Create**.
 
