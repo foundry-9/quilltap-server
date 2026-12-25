@@ -93,7 +93,7 @@ If a value does not suit the token's kind, the row says so, in the same words th
 
 ## Contrast checks
 
-A token that colors text, or a focus ring, is measured against the background it sits on. The row shows each pair with its ratio. The targets are at least 4.5 to 1 for text and 3 to 1 for a focus ring or a border. A row that falls short says so. A pair the Atelier cannot measure, such as one on a gradient or an image, is marked **Unchecked** rather than passed, so judge it by eye.
+A token that colors text, or a focus ring, is measured against the background it sits on. The row shows each pair with its ratio. A wardrobe badge is measured twice, on the page and on a card, because its tinted background lets the color underneath show through. The targets are at least 4.5 to 1 for text and 3 to 1 for a focus ring or a border. A row that falls short says so. A pair the Atelier cannot measure, such as one on a gradient or an image, is marked **Unchecked** rather than passed, so judge it by eye.
 
 A low contrast pair is a warning only. It never stops you from saving or installing. Fix one by making either color of the pair lighter or darker, then check the other mode too, because a pair that passes in light mode can fail in dark.
 
@@ -122,7 +122,7 @@ Every change is saved as you go. The Atelier shows **All changes saved** when it
 
 If a save fails, the header says **Could not save — your changes are kept** and shows a **Retry** button. The Atelier also tries again by itself every so often, and with your next change. Until the save succeeds, **Install**, the two exports and changes to fonts, pictures and files wait, because they work from the saved draft. If you go back to the list or close the tab while a save is failing, the Atelier asks first, because leaving then loses the unsaved changes.
 
-If the same draft is open in two tabs and you edit both, the second save notices the draft has changed, loads the newer version and tells you. Nothing is silently overwritten. The same happens when the draft's files are changed elsewhere, for example in Document Mode, while you add a font or picture.
+A draft can also be changed somewhere else while you have it open: in a second tab, or in Document Mode. If you have unsaved changes when that happens, your next save notices, loads the newer version, sets your unsaved changes aside and shows a message saying so. Nothing done elsewhere is silently overwritten. The same check is made when you add or remove a font, picture or file. If you have no unsaved changes, the Atelier simply shows the newer version. Either way, a change made elsewhere to the tokens clears the Undo history, because the earlier steps no longer lead to what is on screen.
 
 ## Fonts
 

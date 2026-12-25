@@ -649,6 +649,293 @@ describe('a save that fails', () => {
   });
 });
 
+/** A draft on a stand-in server that keeps the real one's revisions: a stale one is refused, and each save makes a new one. */
+describe('edits that cross with a save or with another writer', () => {
+  type Held = { request: Asked; answer: (status?: number) => void };
+  let held: Held[];
+  /** Whether saves wait to be answered. */
+  let holding: boolean;
+  let made: number;
+
+  const card = () => named<HTMLInputElement>('input', 'Card, light value');
+  const status = (view: Atelier) => words(view.element.querySelector('qt-draft-header [aria-live]'));
+  const saves = () => asked.filter(({ method, url }) => method === 'PUT' || url.endsWith('set-manifest'));
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 900));
+  const colours = (value: string): ThemeTokensDocument => ({ primitives: {}, tokens: { '--theme-card': value }, choices: {} });
+  const refetch = async (view: Atelier) => {
+    await view.client.invalidateQueries({ queryKey: queryKeys.themeDrafts.all });
+    await view.settled();
+  };
+
+  /** What the server does with a save when it answers it. */
+  function perform({ url, body }: Asked): Response {
+    const stale = () => new Response(JSON.stringify({ error: 'stale' }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+    made += 1;
+    if (url.endsWith('set-manifest')) {
+      if (body['manifestRevision'] !== current.manifestRevision) return stale();
+      current = { ...current, manifest: { ...current.manifest, ...(body['fields'] as object) }, manifestRevision: `m${made}` };
+    } else if (body['css'] !== undefined) {
+      if (body['stylesRevision'] !== current.styles?.revision) return stale();
+      current = { ...current, styles: { path: 'styles.css', text: body['css'] as string, revision: `s${made}` } };
+    } else {
+      if (body['revision'] !== current.revision) return stale();
+      current = { ...current, tokens: body['tokens'] as ThemeTokensDocument, revision: `r${made}` };
+    }
+    return new Response(JSON.stringify({ draft: current }), { headers: { 'Content-Type': 'application/json' } });
+  }
+
+  beforeEach(() => {
+    held = [];
+    holding = false;
+    made = 0;
+    current = draftDetail({ tokens: colours('#111111'), manifest: { id: 'my-theme', name: 'My Theme', description: 'Plain', version: '0.1.0' } });
+    const ordinary = fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method !== 'PUT' && !url.endsWith('set-manifest')) return ordinary(input, init);
+      const request: Asked = { method: init!.method!, url, body: JSON.parse(String(init!.body)), keepalive: init?.keepalive ?? false };
+      asked.push(request);
+      if (!holding) return perform(request);
+      return new Promise<Response>((resolve) => {
+        held.push({
+          request,
+          answer: (failing) => resolve(failing ? new Response(JSON.stringify({ error: 'The ink ran dry' }), { status: failing }) : perform(request)),
+        });
+      });
+    });
+  });
+
+  const saveHeld = (count = 1) => vi.waitFor(() => expect(held).toHaveLength(count), { timeout: 3000 });
+  const answered = async (view: Atelier, which: number, failing?: number) => {
+    held[which].answer(failing);
+    await view.settled();
+  };
+
+  async function typeIn(view: Atelier, label: 'Name' | 'Description', value: string, leave = true): Promise<void> {
+    const field = named<HTMLInputElement | HTMLTextAreaElement>(label === 'Name' ? 'input' : 'textarea', label);
+    type(field, value);
+    await view.settled();
+    if (!leave) return;
+    field.dispatchEvent(new Event('blur'));
+    await view.settled();
+  }
+
+  it('sends nothing for an edit undone before its save goes out', async () => {
+    const view = await atelier('my-theme');
+    await commit(view, 'Card, light value', '#aa3344');
+    view.button('Undo').click();
+    await view.settled();
+    await pause();
+    expect(saves()).toHaveLength(0);
+    expect(card().value).toBe('#111111');
+  });
+
+  it('saves an Undo made while the save of the edit is on its way', async () => {
+    const view = await atelier('my-theme');
+    holding = true;
+    await commit(view, 'Card, light value', '#aa3344');
+    await saveHeld();
+    view.button('Undo').click();
+    await view.settled();
+    await answered(view, 0);
+    expect(card().value).toBe('#111111');
+    await saveHeld(2);
+    expect(card().value).toBe('#111111');
+    await answered(view, 1);
+    expect(current.tokens).toEqual(colours('#111111'));
+    expect(card().value).toBe('#111111');
+    expect(status(view)).toBe('All changes saved');
+    expect(view.toast.warning).not.toHaveBeenCalled();
+    await pause();
+    expect(saves()).toHaveLength(2);
+  });
+
+  it('saves an Undo pressed in the very moment the save of the edit lands', async () => {
+    const view = await atelier('my-theme');
+    holding = true;
+    await commit(view, 'Card, light value', '#aa3344');
+    await saveHeld();
+    // The answer is taken in before the page is next drawn.
+    holding = false;
+    held[0].answer();
+    view.button('Undo').click();
+    await view.settled();
+    expect(card().value).toBe('#111111');
+    await vi.waitFor(() => expect(current.tokens).toEqual(colours('#111111')), { timeout: 3000 });
+    expect(view.toast.warning).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing more when an Undo is redone before the save is answered', async () => {
+    const view = await atelier('my-theme');
+    holding = true;
+    await commit(view, 'Card, light value', '#aa3344');
+    await saveHeld();
+    view.button('Undo').click();
+    await view.settled();
+    view.button('Redo').click();
+    await view.settled();
+    await answered(view, 0);
+    await pause();
+    expect(saves()).toHaveLength(1);
+    expect(card().value).toBe('#aa3344');
+  });
+
+  it('does not send an undone colour again when the save of it fails', async () => {
+    const view = await atelier('my-theme');
+    holding = true;
+    await commit(view, 'Card, light value', '#aa3344');
+    await saveHeld();
+    view.button('Undo').click();
+    await view.settled();
+    await answered(view, 0, 500);
+    expect(card().value).toBe('#111111');
+    holding = false;
+    view.button('Retry').click();
+    await view.settled();
+    expect(saves().slice(1).map(({ body }) => body['tokens'])).toEqual([colours('#111111')]);
+    expect(status(view)).toBe('All changes saved');
+  });
+
+  it('saves two steps undone after the first of them was saved', async () => {
+    const view = await atelier('my-theme');
+    await commit(view, 'Card, light value', '#aa3344');
+    await vi.waitFor(() => expect(saves()).toHaveLength(1), { timeout: 3000 });
+    await view.settled();
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await commit(view, 'Card, light value', '#bb4455');
+    while (!view.button('Undo').disabled) {
+      view.button('Undo').click();
+      await view.settled();
+    }
+    await vi.waitFor(() => expect(current.tokens).toEqual(colours('#111111')), { timeout: 3000 });
+    await view.settled();
+    expect(card().value).toBe('#111111');
+    expect(view.toast.warning).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Name', 'name', 'My Theme'],
+    ['Description', 'description', 'Plain'],
+  ] as const)('saves a %s put back while the save of it is on its way', async (label, key, original) => {
+    const view = await atelier('my-theme');
+    holding = true;
+    await typeIn(view, label, 'Another');
+    await saveHeld();
+    await typeIn(view, label, original);
+    await answered(view, 0);
+    const field = named<HTMLInputElement>(label === 'Name' ? 'input' : 'textarea', label);
+    expect(field.value).toBe(original);
+    await saveHeld(2);
+    await answered(view, 1);
+    expect(current.manifest?.[key]).toBe(original);
+    expect(field.value).toBe(original);
+    expect(view.toast.warning).not.toHaveBeenCalled();
+  });
+
+  it('sets aside what was edited while a save was found stale', async () => {
+    const view = await atelier('my-theme');
+    holding = true;
+    await commit(view, 'Card, light value', '#aa3344');
+    await saveHeld();
+    await commit(view, 'Card, light value', '#bb4455');
+    current = { ...current, tokens: colours('#999999'), revision: 'outside' };
+    holding = false;
+    await answered(view, 0);
+    expect(view.toast.warning).toHaveBeenCalledWith(expect.stringMatching(CHANGED));
+    expect(card().value).toBe('#999999');
+    await pause();
+    expect(saves()).toHaveLength(1);
+    expect(current.tokens).toEqual(colours('#999999'));
+
+    // The version taken is the one followed from here on.
+    current = { ...current, tokens: colours('#777777'), revision: 'outside-2' };
+    await refetch(view);
+    expect(card().value).toBe('#777777');
+  });
+
+  it('finds out a change that was read before the pending save went out', async () => {
+    const view = await atelier('my-theme');
+    await commit(view, 'Card, light value', '#aa3344');
+    current = { ...current, tokens: colours('#999999'), revision: 'outside' };
+    await refetch(view);
+    expect(card().value).toBe('#aa3344');
+    await vi.waitFor(() => expect(view.toast.warning).toHaveBeenCalledWith(expect.stringMatching(CHANGED)), { timeout: 3000 });
+    await view.settled();
+    expect(saves().map(({ body }) => body['revision'])).toEqual(['rev-1']);
+    expect(current.tokens).toEqual(colours('#999999'));
+    expect(card().value).toBe('#999999');
+  });
+
+  it('finds out a rename made elsewhere while a name was being typed', async () => {
+    const view = await atelier('my-theme');
+    await typeIn(view, 'Name', 'Mine', false);
+    current = { ...current, manifest: { ...current.manifest, name: 'Theirs' }, manifestRevision: 'outside' };
+    await refetch(view);
+    await typeIn(view, 'Name', 'Mine too');
+    await vi.waitFor(() => expect(view.toast.warning).toHaveBeenCalledWith(expect.stringMatching(CHANGED)), { timeout: 3000 });
+    await view.settled();
+    expect(current.manifest?.['name']).toBe('Theirs');
+    expect(named<HTMLInputElement>('input', 'Name').value).toBe('Theirs');
+  });
+
+  it('saves a name typed while the manifest changed in other things', async () => {
+    const view = await atelier('my-theme');
+    await typeIn(view, 'Name', 'Mine', false);
+    current = { ...current, manifest: { ...current.manifest, version: '0.1.1' }, manifestRevision: 'installed' };
+    await refetch(view);
+    await typeIn(view, 'Name', 'Mine too');
+    await vi.waitFor(() => expect(current.manifest?.['name']).toBe('Mine too'), { timeout: 3000 });
+    expect(current.manifest?.['version']).toBe('0.1.1');
+    expect(view.toast.warning).not.toHaveBeenCalled();
+  });
+
+  it('sends what was edited during a save under the revision that save made', async () => {
+    const view = await atelier('my-theme');
+    holding = true;
+    await commit(view, 'Card, light value', '#aa3344');
+    await saveHeld();
+    await commit(view, 'Card, light value', '#bb4455');
+    await answered(view, 0);
+    await saveHeld(2);
+    expect(held[1].request.body).toMatchObject({ revision: 'r1', tokens: colours('#bb4455') });
+    await answered(view, 1);
+    expect(current.tokens).toEqual(colours('#bb4455'));
+    expect(view.toast.warning).not.toHaveBeenCalled();
+  });
+
+  it('does not write over a stylesheet changed elsewhere, learnt of from the save of a colour', async () => {
+    current = { ...current, styles: { path: 'styles.css', text: '', revision: 's0' } };
+    const view = await atelier('my-theme');
+    named('button', 'Custom CSS', named('nav', 'Sections')).click();
+    await view.settled();
+    holding = true;
+    await commit(view, 'Card, light value', '#aa3344');
+    await saveHeld();
+    const editor = view.fixture.debugElement.query(By.directive(CodeEditor)).componentInstance as CodeEditor;
+    editor.insertAtCursor('.mine{}');
+    editor.flush();
+    await view.settled();
+    current = { ...current, styles: { path: 'styles.css', text: '.theirs{}', revision: 'outside' } };
+    holding = false;
+    await answered(view, 0);
+    await vi.waitFor(() => expect(view.toast.warning).toHaveBeenCalledWith(expect.stringMatching(CHANGED)), { timeout: 3000 });
+    expect(current.styles?.text).toBe('.theirs{}');
+    expect(current.tokens).toEqual(colours('#aa3344'));
+  });
+
+  it('does not offer to undo across a version taken from elsewhere', async () => {
+    const view = await atelier('my-theme');
+    await commit(view, 'Card, light value', '#aa3344');
+    await vi.waitFor(() => expect(saves()).toHaveLength(1), { timeout: 3000 });
+    await view.settled();
+    expect(view.button('Undo').disabled).toBe(false);
+    current = { ...current, tokens: colours('#999999'), revision: 'outside' };
+    await refetch(view);
+    expect(card().value).toBe('#999999');
+    expect(view.button('Undo').disabled).toBe(true);
+  });
+});
+
 describe('install and export', () => {
   it('wait while the draft has errors, which are listed', async () => {
     current = draftDetail({ issues: [{ severity: 'error', message: 'A token is wrong' }, { severity: 'warning', message: 'A token is odd' }] });

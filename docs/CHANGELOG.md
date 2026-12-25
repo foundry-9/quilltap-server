@@ -6,6 +6,8 @@
 
 #### Fixes
 
+- In the Atelier, undoing a change while it was still being saved no longer brings the undone value back. The restored value stays on screen and is the one saved, for tokens, the name, the description and custom CSS.
+- The Atelier no longer silently overwrites changes made to a theme draft elsewhere, such as in Document Mode or a second tab, while it has unsaved edits. It loads the newer version, sets the unsaved edits aside and says so. Undo is also no longer offered across a version that came from elsewhere, because it would have erased that version.
 - Removing an attachment in the Brahma Console or Calliope before it finished uploading left the file stored in Quilltap General. The file is now deleted as soon as its upload finishes.
 - Closing the search dialog right after typing no longer leaves the old search waiting. Before, reopening the dialog could search for the earlier term, even when it opened with a different one. It now starts fresh and searches only for the text in the box.
 - A roleplay template's line-prefix and tag-prefix formatting buttons now work inside a list. Before, pressing one with the cursor in a list item did nothing; now it adds the prefix to that item only, and pressing a line-prefix button again removes it.
