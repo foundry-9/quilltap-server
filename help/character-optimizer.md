@@ -69,7 +69,7 @@ During the third stage the optimizer makes one pass for each subject. Several pa
 6. Aliases.
 7. Any entirely new system prompts.
 
-Giving each subject its own pass uses more model calls, but each scenario and prompt is judged on its own terms. If one pass fails, the others still finish. The passes do not depend on each other, so the order they finish in does not matter; the suggestions are always presented in the order listed above. To change how many passes run at once, see [Character Generation](character-generation.md).
+Giving each subject its own pass uses more model calls, but each scenario and prompt is judged on its own terms. If one pass fails, the others still finish, and the dialog lists each failed pass and the reason above the suggestions. If every pass fails, the run ends with an error and the first reason. The passes do not depend on each other, so the order they finish in does not matter; the suggestions are always presented in the order listed above. To change how many passes run at once, see [Character Generation](character-generation.md).
 
 A line under the progress bar shows how many memories were used, for example "142 memoirs matched; top 30 selected for analysis". When the analysis finishes, a summary lists the patterns it found (under **Observed Behavioural Tendencies**), or, for a run from instructions alone, the changes your instructions call for (under **Changes Called For**). A suggestion only appears if the model rates it as a noticeable change.
 
@@ -107,9 +107,9 @@ If the character has a vault, the setup form includes **Save as suggestions in t
 
 `Suggestions/refinement-<YYYYMMDD-HHMMSS>.md`
 
-The file begins with details about the run, then lists your instructions (if any), the analysis summary and the patterns found. Each proposal follows, under these headings: General Fields, Scenario Refinements, Physical Description, Wardrobe, Aliases, System Prompt Refinements and Proposed New System Prompts. Each proposal shows the current and proposed text, a significance score, the rationale and the supporting memories.
+The file begins with details about the run, then lists your instructions (if any), the analysis summary and the patterns found. Each proposal follows, under these headings: General Fields, Scenario Refinements, Physical Description, Wardrobe, Aliases, System Prompt Refinements and Proposed New System Prompts. Each proposal shows the current and proposed text, a significance score, the rationale and the supporting memories. If any passes failed, a last section, **Passes That Did Not Finish**, lists each one and the reason. Those parts of the character were not reviewed.
 
-When the run finishes, the dialog shows **Suggestions Inscribed** and the file path.
+When the run finishes, the dialog shows **Suggestions Inscribed** and the file path, along with any passes that failed.
 
 This is useful when you want to talk the changes over with the character in a chat. A character that can read its own vault can open the file with `doc_read_file` (see [System Transparency](character-system-transparency.md) for when that is allowed). To use a proposal later, edit the character yourself, or run the optimizer again in normal mode.
 
@@ -164,11 +164,13 @@ The optimizer also will not remove a system prompt's guidance on listening and t
 
 **Commence Refinement is greyed out.** You have no connection profile, or the Commonplace Book is unticked and the instructions box is empty.
 
-**The optimizer found no suggestions.** The model judged that the profile already matches the memories, or that no change was significant. Try more memories, a different filter, or write instructions.
+**The optimizer found no suggestions.** The model judged that the profile already matches the memories, or that no change was significant. Try more memories, a different filter, or write instructions. If some passes failed, the dialog names them instead, because those parts of the character were not reviewed.
+
+**A message says the model ran out of room.** The model reached its output limit before it finished an answer, so Quilltap discarded that answer instead of showing you a cut-off suggestion. Suggestions from the other passes are not affected. Quilltap already allows more room for longer text, so this usually means the model's own output limit is too small for the field, or that the model spent most of its room on reasoning before it answered. Use a model with a larger output limit, or lower the reasoning setting in the connection profile, and run again. You can also shorten a very long prompt or scenario by hand first.
 
 **The run is slow.** It makes one model call for each pass, and a character with many scenarios and prompts has many passes. A slower model takes longer. With a hosted provider, raising the number of passes that run at once can shorten the wait; with a model on your own computer it usually does not. See [Character Generation](character-generation.md).
 
-**Several passes fail with rate-limit errors.** Your provider is refusing that many requests at once. Lower the number in [Character Generation](character-generation.md) and run again. The dialog cannot be closed while a run is in progress.
+**Several passes fail with rate-limit errors.** The dialog names the passes that failed. Your provider is refusing that many requests at once. Lower the number in [Character Generation](character-generation.md) and run again. The dialog cannot be closed while a run is in progress.
 
 **A suggestion has the wrong tone.** Use **Edit & Accept** and fix the wording.
 

@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- The Character Optimizer no longer drops or cuts long suggestions without saying so. When a model hit its output limit, the run could end with "no refinements" or offer a cut-off replacement as if it were complete. Quilltap now gives each pass room for the length of the text it reviews and for the model's reasoning, discards an answer that was cut off, and names the passes that failed, with the reasons, in the dialog and in the saved suggestions file. If every pass fails, the run ends with an error.
 - The dry run of a memory regeneration (`quilltap dev memory-diff`) no longer misses matches in long chats. The chat's own memories, which the regeneration would remove, could crowd a matching memory from another chat out of the search, so the dry run reported a new memory where the real run would reinforce the existing one.
 - Attaching a generated picture with no caption from a document store to a chat no longer calls a vision model to describe it. Quilltap uses the prompt that generated the picture and leaves the picture's caption empty.
 - After importing a `.qtap` file, the Settings page and other open lists kept showing the old values, and changing a setting could overwrite the imported ones. Quilltap now reloads open lists and settings as soon as an import ends, including an import that stops partway. An imported theme or color mode still needs a page reload to appear.
