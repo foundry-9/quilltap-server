@@ -22,6 +22,7 @@ import {
 } from '@/lib/services/chat-message';
 import { retireMemories } from '@/lib/memory/retire';
 import { invalidateContextSummaryIfMessageCovered } from '@/lib/chat/context-summary';
+import { triggerConversationRender } from '@/lib/services/chat-message/memory-trigger.service';
 import {
   assessMessageEditImpact,
   regenerateEditedMessageMemories,
@@ -131,7 +132,7 @@ async function handleEditImpact(repos: any, messageId: string): Promise<ApiRespo
 // =============================================================================
 
 export const PUT = createContextParamsHandler<{ id: string }>(
-  async (req, { repos }, { id: messageId }) => {
+  async (req, { user, repos }, { id: messageId }) => {
     const body = await req.json();
     const { content, regenerateMemories } = editMessageSchema.parse(body);
     const result = await findMessageInUserChats(repos, messageId);
@@ -162,6 +163,10 @@ export const PUT = createContextParamsHandler<{ id: string }>(
     // Phase 4: invalidate the context summary if this message was part of
     // the set that fed it.
     await invalidateContextSummaryIfMessageCovered(result.chat.id, [messageId]);
+
+    // The search chunks still hold the old text until the chat is rendered
+    // again. Never throws: the edit stands whether or not the job is queued.
+    await triggerConversationRender(repos, { chatId: result.chat.id, userId: user.id });
 
     logger.info('[Messages API v1] Message edited', {
       messageId,
@@ -206,7 +211,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  async (req, { repos }, { id: messageId }) => {
+  async (req, { user, repos }, { id: messageId }) => {
     try {
       // Parse query params for memory handling
       const { searchParams } = requestUrl(req);
@@ -278,6 +283,9 @@ const result = await findMessageInUserChats(repos, messageId);
       // Phase 4: invalidate the context summary if any deleted message was
       // part of the set that fed it.
       await invalidateContextSummaryIfMessageCovered(result.chat.id, messageIdsToDelete);
+
+      // The search chunks still hold the deleted text until the next render.
+      await triggerConversationRender(repos, { chatId: result.chat.id, userId: user.id });
 
       logger.info('[Messages API v1] Message deleted', {
         messageId,
@@ -479,7 +487,7 @@ async function handleSwitchSwipe(
 
 async function handleReattributeAction(
   req: Request,
-  { repos }: { user: { id: string }; repos: any },
+  { user, repos }: { user: { id: string }; repos: any },
   messageId: string
 ): Promise<ApiResponse> {
   const body = await req.json();
@@ -542,6 +550,9 @@ async function handleReattributeAction(
     chatId: result.chat.id,
     summaryCleared,
   });
+
+  // The search chunks still name the old speaker until the next render.
+  await triggerConversationRender(repos, { chatId: result.chat.id, userId: user.id });
 
   logger.info('[Messages API v1] Message re-attributed successfully', {
     messageId,

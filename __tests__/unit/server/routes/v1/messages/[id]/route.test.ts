@@ -86,11 +86,16 @@ jest.mock('@/lib/services/chat-message', () => ({
 jest.mock('@/lib/chat/context-summary', () => ({
   invalidateContextSummaryIfMessageCovered: jest.fn().mockResolvedValue(undefined),
 }))
+// The real trigger runs over a fake queue, so a queue failure is swallowed by it.
+jest.mock('@/lib/background-jobs/queue-service', () => ({
+  enqueueConversationRender: jest.fn().mockResolvedValue({ jobId: 'job-1', isNew: true }),
+}))
 
 import { PUT, DELETE, POST } from '@/server/routes/v1/messages/[id]/route'
 import { regenerateMessageAsSwipe } from '@/lib/services/chat-message/regenerate-swipe.service'
 import { getActionParam } from '@/lib/api/middleware'
 import { invalidateContextSummaryIfMessageCovered } from '@/lib/chat/context-summary'
+import { enqueueConversationRender } from '@/lib/background-jobs/queue-service'
 
 const MESSAGE_ID = 'msg-1'
 const CHAT_ID = 'chat-1'
@@ -349,6 +354,71 @@ describe('POST /api/v1/messages/[id]?action=reattribute', () => {
     expect((await reattribute()).status).toBe(404)
 
     expect(invalidate).not.toHaveBeenCalled()
+  })
+})
+
+/** #954: the search chunks kept the old text until the chat's next turn. */
+describe('the conversation render after a stored line changes (#954)', () => {
+  const TARGET = '33333333-3333-4333-8333-333333333333'
+  const enqueue = enqueueConversationRender as jest.Mock
+  const reattribute = () => POST(
+    { json: async () => ({ newParticipantId: TARGET }), url: 'http://localhost/api/test' } as never,
+    params,
+  )
+  const CHANGES: Array<[string, () => Promise<unknown>, 'updateMessage' | 'deleteMessagesByIds']> = [
+    ['an edit', () => PUT(putReq('edited'), params), 'updateMessage'],
+    ['a delete', () => DELETE(deleteReq(), params), 'deleteMessagesByIds'],
+    ['a re-attribution', reattribute, 'updateMessage'],
+  ]
+
+  function prime(chats: Record<string, any> = {}) {
+    ;(getActionParam as jest.Mock).mockReturnValue('reattribute')
+    const repos: any = buildRepos({
+      chats: { findById: jest.fn().mockResolvedValue({ id: CHAT_ID, participants: [{ id: 'p1' }, { id: TARGET }] }), ...chats },
+      memories: { findBySourceMessageId: jest.fn().mockResolvedValue([]) },
+    })
+    mockCtx = { user: { id: OWNER_ID }, repos }
+    return repos
+  }
+
+  it.each(CHANGES)('%s queues one render of the chat, after the rows are written', async (_name, change, write) => {
+    const repos = prime()
+
+    const res: any = await change()
+
+    expect(res.status).toBe(200)
+    expect(enqueue).toHaveBeenCalledTimes(1)
+    expect(enqueue).toHaveBeenCalledWith({ chatId: CHAT_ID })
+    expect(enqueue.mock.invocationCallOrder[0]).toBeGreaterThan(repos.chats[write].mock.invocationCallOrder[0])
+  })
+
+  it.each(CHANGES)('%s stands when the render cannot be queued', async (_name, change, write) => {
+    const repos = prime()
+    enqueue.mockRejectedValueOnce(new Error('queue is shut'))
+
+    const res: any = await change()
+
+    expect(res.status).toBe(200)
+    expect(repos.chats[write]).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(CHANGES)('%s of an unknown message queues nothing', async (_name, change) => {
+    prime({ findChatIdForMessage: jest.fn().mockResolvedValue(null) })
+
+    const res: any = await change()
+
+    expect(res.status).toBe(404)
+    expect(enqueue).not.toHaveBeenCalled()
+  })
+
+  it('a delete that stops to ask about memories queues nothing', async () => {
+    const repos = prime()
+    repos.memories.countBySourceMessageIds.mockResolvedValue(2)
+
+    const res: any = await DELETE(deleteReq(), params)
+
+    expect(res.body.requiresConfirmation).toBe(true)
+    expect(enqueue).not.toHaveBeenCalled()
   })
 })
 

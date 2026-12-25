@@ -26,9 +26,14 @@ jest.mock('@/lib/chat/context-summary', () => ({
   invalidateContextSummaryIfMessageCovered: jest.fn(async () => true),
 }));
 
+jest.mock('@/lib/services/chat-message/memory-trigger.service', () => ({
+  triggerConversationRender: jest.fn(async () => undefined),
+}));
+
 import { handleBulkReattribute } from '@/server/routes/v1/chats/[id]/actions/bulk';
 import { retireMemories } from '@/lib/memory/retire';
 import { invalidateContextSummaryIfMessageCovered } from '@/lib/chat/context-summary';
+import { triggerConversationRender } from '@/lib/services/chat-message/memory-trigger.service';
 
 const CHAT_ID = '11111111-1111-4111-8111-111111111111';
 const SOURCE = '22222222-2222-4222-8222-222222222222';
@@ -62,7 +67,7 @@ function makeCtx(messages: unknown[], failIds: string[] = []) {
   const memories = {
     findBySourceMessageId: jest.fn(async (id: string) => (id === 'm1' ? [{ id: 'mem-1' }, ...SETTLED] : [])),
   };
-  return { ctx: { repos: { chats, memories } } as never, chats, memories };
+  return { ctx: { user: { id: 'user-1' }, repos: { chats, memories } } as never, chats, memories };
 }
 
 /** Stamped with the line, not formed from it alone: they stay. */
@@ -141,6 +146,35 @@ describe('handleBulkReattribute', () => {
       await run(ctx);
 
       expect(invalidate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the conversation render (#954)', () => {
+    const render = triggerConversationRender as jest.Mock;
+    const run = (ctx: never) => handleBulkReattribute(
+      makeReq({ sourceParticipantId: SOURCE, targetParticipantId: TARGET, roleFilter: 'both' }),
+      CHAT_ID,
+      makeChat(),
+      ctx
+    );
+
+    it('is queued once, after every row is written', async () => {
+      const { ctx, chats } = makeCtx([msg('m1', SOURCE), msg('m2', SOURCE)]);
+
+      await run(ctx);
+
+      expect(render).toHaveBeenCalledTimes(1);
+      expect(render).toHaveBeenCalledWith(expect.anything(), { chatId: CHAT_ID, userId: 'user-1' });
+      expect(render.mock.invocationCallOrder[0]).toBeGreaterThan(
+        Math.max(...chats.updateMessage.mock.invocationCallOrder)
+      );
+    });
+
+    it('is not queued when no row moved', async () => {
+      await run(makeCtx([msg('m2', TARGET)]).ctx);
+      await run(makeCtx([msg('m1', SOURCE)], ['m1']).ctx);
+
+      expect(render).not.toHaveBeenCalled();
     });
   });
 

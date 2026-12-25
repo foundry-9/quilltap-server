@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Search could keep finding the old text of a message after you edited, regenerated, deleted or re-attributed it, until the chat's next turn. The conversation's search record is now refreshed in the background right after each of these changes, and deleting a chat's last message clears its record.
 - Regenerating a character's earlier message in a chat with several characters no longer uses up that character's turn. Before, a character still due to speak in the current round was passed over for that round. Now the round's order stays as it was.
 - Spin the bottle and conversation annotations no longer give away a disguised character's real name. The bottle result and any new annotation use the disguise's name, and a character can still edit an earlier annotation after putting on, changing or taking off a disguise. One character that cannot be read no longer makes the whole spin fail.
 - Moving a message to another speaker, one at a time or with Bulk Replace, no longer leaves the chat's running summary crediting the old speaker. If the summary already covered the message, it is discarded and written again as the chat goes on.

@@ -9,6 +9,7 @@ import { badRequest, type ApiResponse } from '@/lib/api/responses';
 import { isOperatorsOwnLine } from '@/lib/chat/chat-activity';
 import { invalidateContextSummaryIfMessageCovered } from '@/lib/chat/context-summary';
 import { retireMemories } from '@/lib/memory/retire';
+import { triggerConversationRender } from '@/lib/services/chat-message/memory-trigger.service';
 import { bulkReattributeSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import { outlivesItsLine } from '@/lib/services/chat-message/message-edit-impact';
@@ -22,7 +23,7 @@ export async function handleBulkReattribute(
   req: Request,
   chatId: string,
   chat: ChatMetadata,
-  { repos }: RequestContext
+  { user, repos }: RequestContext
 ): Promise<ApiResponse> {
   const body = await req.json();
   const validatedData = bulkReattributeSchema.parse(body);
@@ -135,6 +136,11 @@ export async function handleBulkReattribute(
     moved: movedIds.length,
     summaryCleared,
   });
+
+  // The search chunks still name the old speaker until the next render.
+  if (movedIds.length > 0) {
+    await triggerConversationRender(repos, { chatId, userId: user.id });
+  }
 
   const messagesUpdated = movedIds.length;
 
