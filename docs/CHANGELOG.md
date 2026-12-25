@@ -6,6 +6,10 @@
 
 #### Fixes
 
+- Asking for a character's portrait again with a different outfit or image model, while the first request was still waiting in the queue, was reported as queued but ignored, so the portrait showed the first outfit. The waiting request now takes the newer outfit and model.
+- With summary classification turned on, a long chat with only a few user messages was never classified, and every ten-minute scan queued another summary task for it, sometimes with a paid model call. Such a chat is now classified from its messages, and only one summary task per chat waits at a time.
+- A character's line added to a turn while that turn's memories were already being made could be left out of the memories. It now gets a follow-up task that reads only the new lines.
+- A background task that failed once and then succeeded on a retry kept showing the earlier error, such as "Quilltap shut down before the job finished". The error is now cleared when the task succeeds.
 - Saving a document while a character was editing the same one in an autonomous room no longer loses your change. When the turn ends, the character's edit is added to your text if the two touched different parts. If they touched the same place, or cannot be combined safely, your text is kept and the Librarian posts a note in the chat saying the character's edit was not saved.
 - Editing or replacing an SVG kept in a photo album no longer erases its album record. The drawing changes, and the album keeps its caption, its tags and the note of who saved it.
 - Re-indexing a document store with the force option no longer removes a kept SVG from search. Its album record, including its tags, scene and caption, stays searchable.

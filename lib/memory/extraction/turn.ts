@@ -30,6 +30,12 @@ export interface TurnLocator {
    * backfill read the whole turn.
    */
   extractAfterMessageId?: string | null
+  /**
+   * A live job's fallback for a chat whose `turn` cursor has moved on to a
+   * later turn: how far an earlier job of this turn read it, or null. Asked
+   * only then (#956).
+   */
+  earlierReadThrough?: () => Promise<string | null>
 }
 
 export interface TurnExtractionResult extends PassResult {
@@ -124,6 +130,28 @@ async function liveTurnBound(ctx: ExtractionContext): Promise<string | null> {
 }
 
 /**
+ * The transcript a live job reads: past `cursor`, or, when the cursor stands in
+ * a later turn and so says nothing about this one, past what an earlier job of
+ * this turn read. With neither, the turn whole.
+ */
+async function liveTurnTranscript(ctx: ExtractionContext, locator: TurnLocator, cursor: string | null): Promise<TurnTranscript> {
+  const transcript = await turnTranscriptFor(ctx, { ...locator, extractAfterMessageId: cursor })
+  const last = transcript.latestAssistantMessageId
+  if (!cursor || !last || !locator.earlierReadThrough) return transcript
+  const messages = await ctx.messages()
+  const at = (id: string) => messages.findIndex(m => m.id === id)
+  if (at(cursor) <= at(last)) return transcript
+  const readThrough = await locator.earlierReadThrough()
+  logger.debug('[Memory] The turn cursor stands in a later turn', {
+    chatId: ctx.chat.id,
+    turnOpenerMessageId: transcript.turnOpenerMessageId,
+    cursor,
+    readThrough,
+  })
+  return readThrough ? turnTranscriptFor(ctx, { ...locator, extractAfterMessageId: readThrough }) : transcript
+}
+
+/**
  * Move the `turn` cursor to the turn's latest line, never backwards: a
  * regenerate's turns, and an autonomous room's speakers, can commit out of
  * order. A dry run moves nothing.
@@ -146,13 +174,13 @@ async function advanceTurnCursor(ctx: ExtractionContext, messageId: string | nul
  * once its passes have run.
  */
 export async function runTurnExtraction(ctx: ExtractionContext, locator: TurnLocator): Promise<TurnExtractionResult> {
-  const extractAfterMessageId = locator.extractAfterMessageId ?? (await liveTurnBound(ctx))
-  const transcript = await turnTranscriptFor(ctx, { ...locator, extractAfterMessageId })
-  if (extractAfterMessageId && transcript.priorSlices?.length) {
+  const transcript = locator.extractAfterMessageId
+    ? await turnTranscriptFor(ctx, locator)
+    : await liveTurnTranscript(ctx, locator, await liveTurnBound(ctx))
+  if (transcript.priorSlices?.length) {
     logger.debug('[Memory] Turn read past lines already extracted', {
       chatId: ctx.chat.id,
       turnOpenerMessageId: transcript.turnOpenerMessageId,
-      extractAfterMessageId,
       priorSpeakers: transcript.priorSlices.length,
       newSpeakers: transcript.characterSlices.length,
     })

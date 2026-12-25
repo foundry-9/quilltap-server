@@ -12,8 +12,9 @@
  * error came after it). The trigger
  * resolves the turn opener (the most recent non-system USER message),
  * enqueues a single MEMORY_EXTRACTION job keyed on
- * (chatId, turnOpenerMessageId), and lets the queue dedupe handle any
- * accidental re-fires within the same turn.
+ * (chatId, turnOpenerMessageId), and lets the queue dedupe handle re-fires
+ * within the same turn: a waiting job covers them, and a line spoken while the
+ * job runs gets a follow-up that reads only the new lines.
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger'

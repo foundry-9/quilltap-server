@@ -29,7 +29,7 @@ At the top of the card are three totals and a row of counts:
 - **Completed**: how many tasks have finished and are still on record.
 - A line of counts: **processing**, **pending**, **failed**, and, when there are any, **paused** and **dead**.
 
-Below that, **Queue Items** lists each active task with its name (for example Memory Extraction, Title Update or Story Background), a station badge, the character it concerns if any, how many attempts it has used out of its maximum, when it is scheduled, and a rough token estimate. A task that has an error shows the error in red.
+Below that, **Queue Items** lists each active task with its name (for example Memory Extraction, Title Update or Story Background), a station badge, the character it concerns if any, how many attempts it has used out of its maximum, when it is scheduled, and a rough token estimate. A task that has an error shows the error in red. The error is cleared once a later attempt succeeds.
 
 The list shows only tasks that are running, pending, paused, or failed with attempts left. Finished tasks are counted in the **Completed** total but are not listed. A task that has failed all its attempts is **dead**: it is counted but not listed, and it is removed from the record after 30 days. Completed tasks are removed after 7 days.
 

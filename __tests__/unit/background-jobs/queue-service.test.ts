@@ -6,6 +6,10 @@ import {
   enqueueMemoryExtraction,
   enqueueMemoryExtractionBatch,
   enqueueCharacterAvatarGeneration,
+  enqueueContextSummary,
+  recordTurnReadThrough,
+  turnExtractionWaitUntil,
+  turnReadThrough,
   enqueueDeduped,
   enqueueEmbeddingGenerate,
   enqueueSceneStateTracking,
@@ -59,6 +63,7 @@ type MockBackgroundJobRepo = {
   findAbsorbers: jest.Mock;
   update: jest.Mock;
   markReleasedFromHold: jest.Mock;
+  updateQueuedPayload: jest.Mock;
   cleanupOldJobsByStatus: jest.Mock;
 };
 
@@ -84,6 +89,7 @@ beforeEach(() => {
       queued.filter(j => j.type === type && statuses.includes(j.status))),
     update: jest.fn().mockResolvedValue({}),
     markReleasedFromHold: jest.fn().mockResolvedValue(true),
+    updateQueuedPayload: jest.fn().mockResolvedValue(true),
     cleanupOldJobsByStatus: jest.fn().mockResolvedValue({ completed: 3, dead: 1 }),
   };
 
@@ -355,6 +361,203 @@ describe('held avatar refreshes', () => {
     expect(await cancelHeldAvatarRefreshes('chat-1')).toBe(1);
     expect(backgroundJobs.cancel).toHaveBeenCalledWith('held-a');
     expect(backgroundJobs.cancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('an avatar request that differs from the waiting one (#901)', () => {
+  const slots = (top: string[]) => ({ top, bottom: [], footwear: [], accessories: [], hair: [] });
+  const base = { chatId: 'chat-1', characterId: 'char-1' };
+  const first = { ...base, imageProfileId: 'profile-x', equippedSlotsOverride: slots(['shirt']), force: true };
+  const waiting = (payload: Record<string, unknown>, status = 'PENDING') =>
+    [{ id: 'waiting', type: 'CHARACTER_AVATAR_GENERATION', status, payload }];
+
+  it('replaces the waiting payload when the profile and the outfit change', async () => {
+    queued = waiting(first);
+    const second = { ...first, imageProfileId: 'profile-y', equippedSlotsOverride: slots(['coat']) };
+
+    expect(await enqueueCharacterAvatarGeneration(second)).toEqual({ jobId: 'waiting', isNew: false });
+
+    expect(backgroundJobs.updateQueuedPayload).toHaveBeenCalledTimes(1);
+    expect(backgroundJobs.updateQueuedPayload).toHaveBeenCalledWith('waiting', 'PENDING', second);
+    expect(backgroundJobs.create).not.toHaveBeenCalled();
+  });
+
+  it('the latest press wins when it carries no fitting-room outfit', async () => {
+    queued = waiting(first);
+    const second = { ...base, imageProfileId: 'profile-x', force: true };
+    await enqueueCharacterAvatarGeneration(second);
+    expect(backgroundJobs.updateQueuedPayload).toHaveBeenCalledWith('waiting', 'PENDING', second);
+  });
+
+  it('writes nothing for the same request, whatever the order of its slots', async () => {
+    queued = waiting(first);
+    const { top, ...rest } = first.equippedSlotsOverride;
+    await enqueueCharacterAvatarGeneration({ ...first, equippedSlotsOverride: { ...rest, top } });
+    queued = waiting({ ...base, imageProfileId: 'profile-x', force: true });
+    await enqueueCharacterAvatarGeneration({ ...base, imageProfileId: 'profile-x', force: true, equippedSlotsOverride: null });
+
+    expect(backgroundJobs.updateQueuedPayload).not.toHaveBeenCalled();
+    expect(backgroundJobs.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['was claimed in between', () => backgroundJobs.updateQueuedPayload.mockResolvedValue(false)],
+    ['cannot be written', () => backgroundJobs.updateQueuedPayload.mockRejectedValue(new Error('disk full'))],
+  ])('queues a new job when the waiting one %s', async (_label, arrange) => {
+    arrange();
+    queued = waiting(first);
+    const second = { ...first, imageProfileId: 'profile-y' };
+
+    expect(await enqueueCharacterAvatarGeneration(second)).toEqual({ jobId: 'job-123', isNew: true });
+    expect(backgroundJobs.create).toHaveBeenCalledWith(expect.objectContaining({ payload: second }));
+  });
+
+  it("takes the job child's buffered write (undefined) as done", async () => {
+    backgroundJobs.updateQueuedPayload.mockResolvedValue(undefined);
+    queued = waiting(first);
+    expect((await enqueueCharacterAvatarGeneration({ ...first, imageProfileId: 'profile-y' })).isNew).toBe(false);
+    expect(backgroundJobs.create).not.toHaveBeenCalled();
+  });
+
+  it('keeps a waiting reroll when an automatic request arrives, and turns an automatic one into a reroll', async () => {
+    const automatic = { ...base, imageProfileId: 'profile-y' };
+    queued = waiting(first);
+    expect((await enqueueCharacterAvatarGeneration(automatic)).jobId).toBe('waiting');
+    expect(backgroundJobs.updateQueuedPayload).not.toHaveBeenCalled();
+
+    queued = waiting(automatic);
+    await enqueueCharacterAvatarGeneration({ ...automatic, force: true });
+    expect(backgroundJobs.updateQueuedPayload).toHaveBeenCalledWith('waiting', 'PENDING', { ...automatic, force: true });
+  });
+
+  it('a held refresh takes a changed image profile and stays held', async () => {
+    const held = { ...base, imageProfileId: 'profile-x', awaitingTurn: true };
+    queued = waiting(held, 'HELD');
+    await enqueueCharacterAvatarGeneration({ ...held, imageProfileId: 'profile-y' });
+    expect(backgroundJobs.updateQueuedPayload).toHaveBeenCalledWith('waiting', 'HELD', { ...held, imageProfileId: 'profile-y' });
+  });
+});
+
+describe('enqueueContextSummary (#924)', () => {
+  const payload = { chatId: 'c1', connectionProfileId: 'p', forceRegenerate: false };
+  const waiting = (status: string) => [{ id: 'summary', type: 'CONTEXT_SUMMARY', status, payload }];
+
+  it('a queued summary for the chat absorbs the request', async () => {
+    queued = waiting('PENDING');
+    expect(await enqueueContextSummary(payload)).toBe('summary');
+    expect(backgroundJobs.create).not.toHaveBeenCalled();
+  });
+
+  it('a running one, another chat, or an ordinary fold beside a full rebuild does not', async () => {
+    queued = waiting('PROCESSING');
+    expect(await enqueueContextSummary(payload)).toBe('job-123');
+    queued = waiting('PENDING');
+    expect(await enqueueContextSummary({ ...payload, chatId: 'c2' })).toBe('job-123');
+    expect(await enqueueContextSummary({ ...payload, forceRegenerate: true })).toBe('job-123');
+  });
+});
+
+describe('a turn that gets another line while its extraction runs (#956)', () => {
+  const live = { chatId: 'c1', turnOpenerMessageId: 'u1', extractionAnchorMessageId: null, connectionProfileId: 'p' };
+  const job = (id: string, status: string, overrides: Record<string, unknown> = {}) => ({
+    id,
+    type: 'MEMORY_EXTRACTION',
+    status,
+    payload: live as Record<string, unknown>,
+    attempts: 1,
+    maxAttempts: 3,
+    createdAt: '2026-07-14T09:00:00.000Z',
+    startedAt: '2026-07-14T09:00:01.000Z',
+    scheduledAt: '2026-07-14T09:00:00.000Z',
+    ...overrides,
+  });
+
+  it('gets a job of its own beside a running one, and is absorbed by a waiting one', async () => {
+    queued = [job('running', 'PROCESSING')];
+    expect(await enqueueMemoryExtraction(live)).toBe('job-123');
+    queued.push(job('waiting', 'PENDING'));
+    expect(await enqueueMemoryExtraction(live)).toBe('waiting');
+    expect(backgroundJobs.create).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['an anchored turn', { turnOpenerMessageId: null, extractionAnchorMessageId: 'a1' }],
+    ['a backfill', { backfill: true }],
+    ['a fold', { turnOpenerMessageId: null, pass: 'episode-fold' as const, cursor: 'm9' }],
+  ])('%s is still absorbed by its running job', async (_label, overrides) => {
+    const payload = { ...live, ...overrides };
+    queued = [job('running', 'PROCESSING', { payload })];
+    expect(await enqueueMemoryExtraction(payload)).toBe('running');
+  });
+
+  describe('how far the turn was read, once a later turn has moved the cursor', () => {
+    it('is noted on the finished job, and not for an anchored turn', async () => {
+      const mine = job('mine', 'PROCESSING');
+      await recordTurnReadThrough(mine as any, 'line-1');
+      expect(backgroundJobs.update).toHaveBeenCalledWith('mine', { payload: { ...live, readThroughMessageId: 'line-1' } });
+
+      backgroundJobs.update.mockClear();
+      await recordTurnReadThrough(mine as any, null);
+      await recordTurnReadThrough(job('anchored', 'PROCESSING', { payload: { ...live, extractionAnchorMessageId: 'a1' } }) as any, 'a1');
+      expect(backgroundJobs.update).not.toHaveBeenCalled();
+    });
+
+    it("is the latest finished job's note, of this turn only", async () => {
+      const done = (id: string, completedAt: string, payload: Record<string, unknown>) =>
+        job(id, 'COMPLETED', { completedAt, payload: { ...live, ...payload } });
+      const mine = job('mine', 'PROCESSING');
+      queued = [
+        done('newer', '2026-07-14T09:03:00.000Z', { readThroughMessageId: 'line-2' }),
+        done('older', '2026-07-14T09:02:00.000Z', { readThroughMessageId: 'line-1' }),
+        done('deferral', '2026-07-14T09:04:00.000Z', {}),
+        done('later-turn', '2026-07-14T09:05:00.000Z', { turnOpenerMessageId: 'u2', readThroughMessageId: 'line-9' }),
+        mine,
+      ];
+      expect(await turnReadThrough(mine as any)).toBe('line-2');
+      queued = [mine];
+      expect(await turnReadThrough(mine as any)).toBeNull();
+      backgroundJobs.findAbsorbers.mockRejectedValueOnce(new Error('db gone'));
+      expect(await turnReadThrough(mine as any)).toBeNull();
+    });
+  });
+
+  describe('turnExtractionWaitUntil', () => {
+    const mine = job('mine', 'PROCESSING', { createdAt: '2026-07-14T09:00:05.000Z', startedAt: '2026-07-14T09:00:06.000Z' });
+    const wait = (others: typeof queued, self = mine) => {
+      queued = [self, ...others];
+      return turnExtractionWaitUntil(self as any);
+    };
+
+    it('waits for a job of the turn that started earlier, and not the other way round', async () => {
+      const earlier = job('earlier', 'PROCESSING');
+      expect((await wait([earlier]))!.getTime()).toBeGreaterThan(Date.now());
+      expect(await wait([mine], earlier)).toBeNull();
+    });
+
+    it('orders running jobs by when they started, so a retried older job waits', async () => {
+      const retried = job('retried', 'PROCESSING', { startedAt: '2026-07-14T09:05:00.000Z' });
+      expect(await wait([retried])).toBeNull();
+      expect(await wait([mine], retried)).not.toBeNull();
+    });
+
+    it('waits past the retry of an older failed job, but not for one out of attempts', async () => {
+      const retryAt = new Date(Date.now() + 240_000).toISOString();
+      expect((await wait([job('failed', 'FAILED', { scheduledAt: retryAt })]))!.getTime()).toBeGreaterThan(Date.parse(retryAt));
+      expect(await wait([job('failed', 'FAILED', { attempts: 3 })])).toBeNull();
+    });
+
+    it('does not wait for itself, another turn, or a fold', async () => {
+      expect(await wait([])).toBeNull();
+      expect(await wait([job('other-turn', 'PROCESSING', { payload: { ...live, turnOpenerMessageId: 'u0' } })])).toBeNull();
+      expect(await wait([job('fold', 'PROCESSING', { payload: { ...live, pass: 'episode-fold' } })])).toBeNull();
+    });
+
+    it('never holds back a backfill, and runs when the queue cannot be read', async () => {
+      const payload = { ...live, backfill: true };
+      expect(await wait([job('earlier', 'PROCESSING', { payload })], { ...mine, payload })).toBeNull();
+      backgroundJobs.findAbsorbers.mockRejectedValueOnce(new Error('db gone'));
+      expect(await wait([job('earlier', 'PROCESSING')])).toBeNull();
+    });
   });
 });
 

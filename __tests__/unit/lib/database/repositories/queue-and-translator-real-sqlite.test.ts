@@ -163,6 +163,32 @@ describe('finished jobs are reaped (#194)', () => {
   });
 });
 
+describe("a waiting job's payload is replaced only while it waits (#901)", () => {
+  const newer = { chatId: 'c1', imageProfileId: 'profile-y', equippedSlotsOverride: { top: ['coat'] } };
+
+  it.each(['PENDING', 'HELD'] as const)('writes the payload of a %s row and nothing else', async (status) => {
+    const repo = new BackgroundJobsRepository();
+    const job = await newJob(repo, { status, payload: { chatId: 'c1', imageProfileId: 'profile-x' } });
+
+    expect(await repo.updateQueuedPayload(job.id, status, newer)).toBe(true);
+
+    const after = await repo.findById(job.id);
+    expect(after?.payload).toEqual(newer);
+    expect(after).toMatchObject({ status, attempts: job.attempts, scheduledAt: job.scheduledAt });
+  });
+
+  it('leaves a job that was claimed or released since it was read', async () => {
+    const repo = new BackgroundJobsRepository();
+    const running = await newJob(repo, { status: 'PROCESSING' });
+    const released = await newJob(repo);
+
+    expect(await repo.updateQueuedPayload(running.id, 'PENDING', newer)).toBe(false);
+    expect(await repo.updateQueuedPayload(released.id, 'HELD', newer)).toBe(false);
+
+    for (const id of [running.id, released.id]) expect((await repo.findById(id))?.payload).toEqual({ chatId: 'c1' });
+  });
+});
+
 describe('memory text search is literal (#192)', () => {
   async function seed(repo: MemoriesRepository, content: string, keywords: string[] = []) {
     return repo.create({
