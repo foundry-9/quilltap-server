@@ -439,17 +439,20 @@ function pushRestore(
 }
 
 /**
- * A folder deleted on one side stays on the other while a file in it does: one
- * that is a conflict, or one this run copies across. It is not empty, and its
- * removal would only fail.
+ * A folder deleted on one side stays on the other while something in it does: a
+ * conflict, what this run copies across, or what it leaves alone (a new file
+ * that `--direction` holds back). It is not empty, and its removal would only
+ * fail, on every run.
  */
 function keepFoldersInUse(folderActions: SyncAction[], fileActions: SyncAction[]): void {
   const staying = new HeldPaths(
-    fileActions.filter(a => a.kind === 'conflict' || a.kind === 'create').map(a => a.relativePath)
+    [...folderActions, ...fileActions]
+      .filter(a => ['conflict', 'create', 'mkdir', 'skip'].includes(a.kind))
+      .map(a => a.relativePath)
   );
   folderActions.forEach((action, i) => {
     if (action.kind !== 'rmdir' || !staying.isWithin(action.relativePath)) return;
-    folderActions[i] = skipAction(action.relativePath, 'folder', 'deleted on the other side, but a file in it stays');
+    folderActions[i] = skipAction(action.relativePath, 'folder', 'deleted on the other side, but something in it stays');
   });
 }
 

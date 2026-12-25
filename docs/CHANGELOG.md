@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- `quilltap stores sync` no longer copies a deleted file back after a run that held the deletion back. When `--no-delete` or `--direction` skipped a deletion, or the deletion failed, the next run took the surviving copy for a new file and restored it. The record of the last run now remembers the deletion, and a later run that is able to carry it over does so. If the surviving copy was edited in the meantime, that run reports a conflict. A deleted folder that still holds a new file or folder which `--direction` keeps from being copied is now skipped instead of being reported as a failed removal.
 - The addresses of theme images and fonts are now percent-decoded once instead of twice. An address whose theme name contains a percent sign now gets a "not found" answer instead of a server error or another theme's file. Theme names cannot contain a percent sign, so existing themes load as before.
 - Ticking **Use automatic naming** in a chat's Rename dialog could produce a title that gave away what was said in a whisper, because whispers were sent to the model that writes the title. Whispers are now left out, as they already were when Quilltap checks a title on its own.
 - `quilltap dev recall-replay` read every stored version of a regenerated reply, so its result could differ from what the live turn would recall. It now reads only the newest version, as a live turn does. In an autonomous room, replaying a turn whose line was regenerated also no longer counts that turn's own recalled memories as recently used.

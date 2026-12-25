@@ -52,7 +52,7 @@ quilltap stores sync <store|qtap://store/> <path> [options]
 | `--dry-run` | Print the plan. Change nothing on either side. |
 | `--direction <which>` | `both` (default), `to-disk` or `to-store`. With a one-way direction, changes in the other direction show as `skip` lines. |
 | `--prefer <which>` | Which side wins when file contents differ: `newer` (default), `store` or `disk`. `store` or `disk` also settles conflicts. |
-| `--no-delete` | Never carry a deletion to the other side. |
+| `--no-delete` | Do not carry any deletion to the other side in this run. A later run without the flag still can. |
 | `--no-manifest` | Ignore the record of the last run and treat this as a first run. |
 | `--json` | Print the plan and results as JSON (in `data`, or in `error.details` when the run failed or left a conflict). |
 | `-p, --port <n>` | Server port. The default is the port recorded in the instance's lock by its running server. A value that is not a port number (1 to 65535) stops the command with exit status 2. |
@@ -68,7 +68,9 @@ The folder holds a small file, `.quilltap-sync.json`, in which the tool records 
 
 So on a first run, or with `--no-manifest`, a file that exists on only one side is **created** on the other side and never deleted. Deletions are carried over only when the record proves them. If a file was edited on one side and deleted on the other, that is a conflict, and neither side changes. Until you settle it, the record keeps what the file was when both sides last agreed, so the next run does not mistake it for a new file. The record belongs to one store. If you point the tool at a folder whose record belongs to a different store, it refuses.
 
-To be safe, use `--no-delete`, which never carries a deletion over. A file you deleted on one side is not remembered after such a run: the next run, with or without `--no-delete`, copies it back from the other side. The same happens after a run in which `--direction` held the deletion back, or in which the deletion failed. To remove it for good, delete it on both sides.
+To be safe, use `--no-delete`. That run carries no deletion over, and shows a `skip` line for each file or folder it held back. (A `.description.md` file you deleted is written again from the description in the store.) The record still remembers the deletion, so the next run without `--no-delete` carries it over. The same is true when `--direction` held a deletion back, or when a deletion failed: a later run that is able to carry it over does so. If the copy that is left has been edited in the meantime, the later run reports a conflict instead of deleting it.
+
+If you deleted a file by mistake and want it back, use `--no-delete` until you have restored it. Copy it back from the other side yourself, or run the sync once with `--no-manifest`, which copies every file that exists on only one side to the other side. On a `--no-manifest` run the newer copy wins wherever the two sides differ, so settle any conflicts first.
 
 The record file never enters the store.
 
@@ -182,7 +184,9 @@ quilltap stores sync Lore ~/Documents/lore --prefer store            # the files
 
 **Files exist on one side but never appear on the other.** Check three things: whether the name starts with a dot, whether `--direction` limits the run to one way, and whether the report has a `skip` line for the file.
 
-**A file I deleted came back.** On a first run, or with `--no-manifest`, the tool cannot tell a deletion from a new file, so it re-creates the file. The same is true after a run that did not carry the deletion over (because of `--no-delete` or `--direction`, or because the deletion failed). Delete the file again and run a second time, or delete it on both sides.
+**A file I deleted came back.** On a first run, or with `--no-manifest`, the tool cannot tell a deletion from a new file, so it re-creates the file. Delete the file again and run the sync without `--no-manifest`, or delete it on both sides.
+
+**A file I deleted is still on the other side.** Look for its `skip` or `FAILED` line in the report. If `--no-delete` or `--direction` held the deletion back, run the sync again without that option. If the deletion failed, fix the cause that the line gives and run it again. A folder cannot be removed while it still holds something the sync ignores, such as a `.DS_Store` file on disk. Remove that yourself first.
 
 ## In-Chat Navigation
 

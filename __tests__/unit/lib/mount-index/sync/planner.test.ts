@@ -147,6 +147,19 @@ describe('present on one side only, with a manifest', () => {
     const { actions } = plan(mapOf(folder('drafts')), mapOf(), base);
     expect(shape(actions)).toEqual(['rmdir store drafts']);
   });
+
+  it.each([
+    ['a new file', file('drafts/new.md')],
+    ['a new folder', folder('drafts/new')],
+  ])('keeps a deleted folder that holds %s which --direction holds back', (_what, added) => {
+    const base = baseOf({ 'drafts': { kind: 'folder' }, 'drafts/old.md': { kind: 'file', sha256: SHA_A } });
+    const { actions } = plan(
+      mapOf(), mapOf(folder('drafts'), file('drafts/old.md'), added), base, opts({ direction: 'to-disk' })
+    );
+    expect(actions.filter(a => a.relativePath === 'drafts').map(a => a.kind)).toEqual(['skip']);
+    expect(shape(actions)).toContain('delete disk drafts/old.md');
+    expect(actions.some(a => a.kind === 'rmdir')).toBe(false);
+  });
 });
 
 describe('present on both sides with different bytes', () => {
