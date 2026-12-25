@@ -590,20 +590,21 @@ describe('coerceSuggestionArray', () => {
     expect(coerceSuggestionArray(suggestion)).toEqual([suggestion])
   })
 
-  it('returns an empty array for anything unusable', () => {
-    expect(coerceSuggestionArray(null)).toEqual([])
-    expect(coerceSuggestionArray(undefined)).toEqual([])
-    expect(coerceSuggestionArray('not json')).toEqual([])
-    expect(coerceSuggestionArray(42)).toEqual([])
-    expect(coerceSuggestionArray({ note: 'no amendments warranted' })).toEqual([])
+  it.each([[[]], [{ suggestions: [] }], [{ items: [] }], [{}]])('reads %j as nothing to suggest', (input) => {
+    expect(coerceSuggestionArray(input)).toEqual([])
   })
 
-  it('never returns a value the array pipeline would choke on', () => {
-    // The bug: a non-array reached `.filter(...)` and aborted the whole run.
-    for (const input of [null, 'x', 7, { suggestions: [suggestion] }, suggestion, [suggestion]]) {
-      expect(Array.isArray(coerceSuggestionArray(input))).toBe(true)
-      expect(() => coerceSuggestionArray(input).filter(Boolean)).not.toThrow()
-    }
+  it.each([
+    [null],
+    [undefined],
+    ['not json'],
+    [42],
+    [true],
+    [{ note: 'no amendments warranted' }],
+    [{ suggestions: 'none' }],
+    [{ changes: [suggestion] }],
+  ])('says that %j is not a list of suggestions (#1066)', (input) => {
+    expect(coerceSuggestionArray(input)).toBeNull()
   })
 })
 
