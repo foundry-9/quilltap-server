@@ -37,6 +37,7 @@ import {
   writeDatabaseDocument,
 } from '@/lib/mount-index/database-store';
 import { sanitizeFileName } from '@/lib/mount-index/character-vault';
+import { sameStorePath } from '@/lib/mount-index/store-path-fold';
 import {
   SCENARIOS_FOLDER,
   buildScenarioFileContent,
@@ -286,9 +287,19 @@ function storeLocation(
       const newPath = `${SCENARIOS_FOLDER}/${cleaned}.md`;
       if (newPath !== resolved) {
         if (!(await findDoc(resolved))) throw new ScenarioNotFoundError(resolved);
-        if (await findDoc(newPath)) throw new ScenarioConflictError(cleaned);
+        // The store looks paths up NOCASE, so on a case-only rename the probe
+        // would find the very file being renamed and call it a conflict (#938).
+        const caseOnly = sameStorePath(resolved, newPath);
+        if (!caseOnly && (await findDoc(newPath))) throw new ScenarioConflictError(cleaned);
         await moveDatabaseDocument(mountPointId, resolved, newPath);
-        logger.debug('[ScenarioLocation] Renamed scenario', { scope, id, mountPointId, from: resolved, to: newPath });
+        logger.debug('[ScenarioLocation] Renamed scenario', {
+          scope,
+          id,
+          mountPointId,
+          from: resolved,
+          to: newPath,
+          caseOnly,
+        });
       }
       const renamed = await read(newPath);
       if (!renamed) throw new ScenarioNotFoundError(newPath);

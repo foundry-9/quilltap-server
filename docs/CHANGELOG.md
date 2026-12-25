@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Changing only the capitalization of a General, project or group scenario's name (for example, "beach" to "Beach") now works. Before, it was refused with a message that a scenario with that name already existed.
 - A character's picture in one chat no longer goes back to an older one when an avatar being generated for a different chat finishes. Each avatar change now updates only its own chat's entry.
 - Deleting a tag that an archived character carries now works. Before, the delete failed with a message that the character is archived, after already removing the tag from some other characters.
 - Editing, adding or deleting one of a character's system prompts no longer changes which prompt is the default when a hand-edited prompt file is also marked as the default.
