@@ -6,9 +6,10 @@
  * share it without rendering anything.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import type { Message } from './types'
 import type { StorytellerBid, StorytellerRound } from '@/lib/schemas/storyteller.types'
-import type { DoneFrame, PostedFrame } from '@/lib/chat/stream-frame-schema'
+import type { ChainCompleteFrame, DoneFrame, PostedFrame } from '@/lib/chat/stream-frame-schema'
 
 /** Storyteller frames the Salon's board reads off a send's stream. */
 export type StorytellerStreamEvent =
@@ -127,6 +128,23 @@ export function sendFailureToastText(message: string, restored: boolean): string
   const trimmed = message.trimEnd()
   const sentence = /[.!?…]$/.test(trimmed) ? trimmed : `${trimmed}.`
   return `${sentence} ${SUBMISSION_RESTORED_NOTE}`
+}
+
+/** Whose turn failed and why, as the chain's last frame reports it. */
+export type TurnFailure = NonNullable<ChainCompleteFrame['failure']>
+
+/** The longest provider message a toast repeats. */
+const FAILURE_REASON_MAX_LENGTH = 300
+
+/** The notice for a room paused by a failed turn: who failed, and what the provider said. */
+export function failedTurnToastText(failure?: TurnFailure): string {
+  const whose = failure?.characterName ? `${failure.characterName}'s turn` : 'A character\'s turn'
+  const opening = `${whose} failed, so auto-responses are paused.`
+  const closing = 'Press Resume in the sidebar to carry on.'
+  const said = failure?.reason.replace(/\s+/g, ' ').trim()
+  if (!said) return `${opening} ${closing}`
+  const reason = truncateText(said, FAILURE_REASON_MAX_LENGTH, { ellipsis: '…', trimEnd: true })
+  return `${opening} The reason given: ${/[.!?…)]$/.test(reason) ? reason : `${reason}.`} ${closing}`
 }
 
 /**

@@ -100,7 +100,7 @@ The same pause is available as a Pause/Resume button in the collapsed chat sideb
 
 ### When a turn fails
 
-If a character's turn fails completely (its connection profile errors, and every fallback in its chain fails too), Quilltap pauses the chat instead of trying the same failing connection again and again. A notice says so. Fix the connection profile (or pick another on the character's card), then choose **Normal** to continue, or nudge someone for a single turn.
+If a character's turn fails completely (its connection profile errors, and every fallback in its chain fails too), Quilltap pauses the chat instead of trying the same failing connection again and again. A notice names the character and gives the reason the provider sent, such as a usage limit that has been reached. Fix the connection profile (or pick another on the character's card), then choose **Normal** to continue, or nudge someone for a single turn.
 
 ## Characters you control
 

@@ -121,9 +121,49 @@ export function isRateLimitError(error: unknown): boolean {
   return RATE_LIMIT_MESSAGE_PATTERNS.some((pattern) => pattern.test(message))
 }
 
+/** The `code` or `type` a provider's error has when the account has run out: OpenAI's, Anthropic's. */
+const USAGE_LIMIT_KINDS: ReadonlySet<unknown> = new Set([
+  'insufficient_quota',
+  'billing_hard_limit_reached',
+  'billing_error',
+])
+
+/**
+ * How a spent account reads. Several providers send it as a plain 400
+ * (Anthropic: "You have reached your specified API usage limits", "Your credit
+ * balance is too low"), so the words are read whatever the status is.
+ */
+const USAGE_LIMIT_MESSAGE_PATTERNS = [
+  /\b(?:reached|exceeded|hit)\b.{0,60}\b(?:usage|spend(?:ing)?|billing)[\s_-](?:hard[\s_-])?limits?\b/i,
+  /\bcredit balance is too low\b/i,
+  /\binsufficient[\s_-](?:quota|credits?|balance|funds)\b/i,
+  /\bexceeded your current quota\b/i,
+  /\bbilling_hard_limit_reached\b/,
+  /\bbilling_error\b/,
+  /^\s*402\b/,
+  /\berror:?\s*\(?402\b/i,
+  /"(?:code|status)"\s*:\s*402\b/,
+]
+
+/**
+ * Did the provider say the account has run out — a spend limit reached, or no
+ * credit left? The request itself was sound, so another provider can answer
+ * it, though the HTTP status is often one that means a malformed request.
+ */
+export function isUsageLimitError(error: unknown): boolean {
+  if (error instanceof TokenLimitError || error instanceof ContentLimitError) return false
+  if (error && typeof error === 'object') {
+    const { status, code, type } = error as { status?: unknown; code?: unknown; type?: unknown }
+    if (status === 402 || USAGE_LIMIT_KINDS.has(code) || USAGE_LIMIT_KINDS.has(type)) return true
+  }
+  const message = getErrorMessage(error)
+  return USAGE_LIMIT_MESSAGE_PATTERNS.some((pattern) => pattern.test(message))
+}
+
 /** Has the error said what it is, so that its wording must not be read for a size limit? */
 function saysAnotherKind(error: unknown): boolean {
   return isRateLimitError(error)
+    || isUsageLimitError(error)
     || (!!error && typeof error === 'object' && PLUGIN_CODES.has((error as { code?: unknown }).code))
 }
 
