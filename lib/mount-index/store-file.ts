@@ -112,7 +112,11 @@ export interface StoreFileResult {
   /** The path actually written (may differ from the input after transcode
    *  extension rewrite or a `unique-suffix` collision bump). */
   relativePath: string;
-  /** How the bytes were stored. */
+  /**
+   * How the store holds the file after the write. An `.svg` written over a
+   * picture with an album record stays a `blob`, though its bytes could have
+   * been a document (#1008).
+   */
   kind: 'document' | 'blob' | 'filesystem';
   fileType: DocMountFile['fileType'];
   sha256: string;
@@ -122,7 +126,7 @@ export interface StoreFileResult {
   /** Present for database mounts (document + blob paths). */
   fileId?: string;
   linkId?: string;
-  /** Present for the blob path; callers build their own storageKey from it. */
+  /** Present when `kind` is `blob`; callers build their own storageKey from it. */
   blobId?: string;
 }
 
@@ -374,17 +378,30 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
 
     const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, rel);
     const sizeBytes = Buffer.byteLength(text, 'utf-8');
+    // The link says what the store holds: text written over a picture with an
+    // album record leaves it a picture (`linkDocumentContent`).
+    const keptAsPicture = link?.fileType === 'blob';
+    const blobId = keptAsPicture ? (await repos.docMountBlobs.findByFileId(link.fileId))?.id : undefined;
+    if (keptAsPicture) {
+      logger.debug('storeMountFile: the picture here has an album record; its bytes were replaced and it is still a blob', {
+        mountPointId: mp.id,
+        relativePath: rel,
+        linkId: link.id,
+        blobId,
+      });
+    }
     return {
       mountPointId: mp.id,
       relativePath: rel,
-      kind: 'document',
-      fileType: nativeText,
+      kind: keptAsPicture ? 'blob' : 'document',
+      fileType: link?.fileType ?? nativeText,
       sha256: link?.sha256 ?? createHash('sha256').update(text, 'utf-8').digest('hex'),
       sizeBytes,
       storedMimeType: mimeForExtension(rel),
       mtime,
       fileId: link?.fileId,
       linkId: link?.id,
+      ...(blobId ? { blobId } : {}),
     };
   }
 

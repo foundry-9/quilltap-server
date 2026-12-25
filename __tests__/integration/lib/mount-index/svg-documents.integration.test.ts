@@ -81,7 +81,7 @@ import { streamExportRecords } from '@/lib/export/ndjson-writer';
 import { importDocumentStores } from '@/lib/import/quilltap-import/import-document-stores';
 import { createIdMappingState } from '@/lib/import/quilltap-import/types';
 import { GET as LIST_CHAT_FILES, POST as ATTACH } from '@/server/routes/v1/chats/[id]/files/route';
-import { PATCH as FILES_PATCH } from '@/server/routes/v1/mount-points/[id]/files/[...path]/route';
+import { PATCH as FILES_PATCH, PUT as FILES_PUT } from '@/server/routes/v1/mount-points/[id]/files/[...path]/route';
 import { PATCH as BLOBS_PATCH } from '@/server/routes/v1/mount-points/[id]/blobs/[...path]/route';
 import { POST as BLOBS_POST } from '@/server/routes/v1/mount-points/[id]/blobs/route';
 
@@ -191,6 +191,58 @@ describe('where pictures are read', () => {
     const link = (await repos.docMountFileLinks.findByIdWithContent(saved.linkId))!;
     expect(link).toMatchObject({ fileType: 'blob', originalMimeType: 'image/svg+xml', description: 'Kept' });
     expect(await repos.docMountBlobs.readDataByFileId(link.fileId)).toEqual(svg(4));
+  });
+
+  it('answers as a picture when a new drawing is written over the one in the album (#1008)', async () => {
+    const repos = getRepositories();
+    const albumId = (global as Record<string, unknown>).__albumStoreId as string;
+    const sourceId = await putSvg('art/crest.svg', svg(20));
+    const character = await repos.characters.create({ userId: SINGLE_USER_ID, name: 'Ottoline Fenwick' } as never);
+    const saved = await saveLinkToCharacterGallery({ characterId: character.id, sourceLinkId: sourceId, caption: 'The crest', repos });
+    const kept = (await repos.docMountFileLinks.findByIdWithContent(saved.linkId))!;
+    const { relativePath, extractedText } = kept;
+    expect(extractedText).toBeTruthy();
+    const blobAt = async () => (await repos.docMountBlobs.findByMountPointAndPath(albumId, relativePath))!;
+    const expectKept = async (data: Buffer) => {
+      const link = (await repos.docMountFileLinks.findByIdWithContent(kept.id))!;
+      expect(link).toMatchObject({ relativePath, fileType: 'blob', extractedText, description: 'The crest' });
+      expect(await repos.docMountBlobs.readDataByFileId(link.fileId)).toEqual(data);
+    };
+
+    const stored = await storeMountFile({
+      mountPointId: albumId, relativePath, data: svg(21), collisionStrategy: 'overwrite', enqueueEmbedding: false,
+    });
+    expect(stored).toMatchObject({ kind: 'blob', fileType: 'blob', linkId: kept.id, blobId: (await blobAt()).id });
+    await expectKept(svg(21));
+
+    const post = async (mountPointId: string, p: string, data: Buffer) => {
+      const form = new FormData();
+      form.set('file', new File([new Uint8Array(data)], 'Crest.svg', { type: 'image/svg+xml' }));
+      form.set('path', p);
+      const res = await BLOBS_POST(
+        new Request(`${BASE}/mount-points/${mountPointId}/blobs`, { method: 'POST', body: form }),
+        { params: Promise.resolve({ id: mountPointId }) },
+      );
+      expect(res.status).toBe(201);
+      return res.json();
+    };
+    const uploaded = await post(albumId, relativePath, svg(22));
+    expect(uploaded).not.toHaveProperty('document');
+    expect(uploaded).toMatchObject({ blob: { id: (await blobAt()).id, relativePath } });
+    await expectKept(svg(22));
+
+    const put = await FILES_PUT(
+      json('PUT', `/mount-points/${albumId}/files/${relativePath}`, { content: svg(23).toString('utf-8'), encoding: 'utf-8', force: true }),
+      { params: Promise.resolve({ id: albumId, path: relativePath.split('/') }) },
+    );
+    expect(put.status).toBe(200);
+    expect(await put.json()).toMatchObject({ kind: 'blob', fileType: 'blob', mimeType: 'image/svg+xml' });
+    await expectKept(svg(23));
+
+    // One with no record is still a document.
+    const plain = await post(storeId, 'art/crest.svg', svg(24));
+    expect(plain).toMatchObject({ document: { fileType: 'txt' } });
+    expect(plain).not.toHaveProperty('blob');
   });
 
   const attach = async (relativePath: string) => {

@@ -98,6 +98,7 @@ beforeEach(() => {
     docMountBlobs: {
       updateExtractedText: jest.fn().mockResolvedValue(null),
       findByMountPointAndPath: jest.fn().mockResolvedValue({ id: 'blob-1' }),
+      findByFileId: jest.fn().mockResolvedValue({ id: 'blob-1' }),
     },
   };
   getRepositoriesMock.mockReturnValue(repos);
@@ -123,6 +124,32 @@ describe('storeMountFile — native-text documents', () => {
     expect(result.fileType).toBe('markdown');
     expect(result.mtime).toBe(1700000000000);
     expect(result.fileId).toBe('file-1');
+  });
+
+  it('answers what the store holds when an .svg is written: a blob where the picture was kept as one (#1008)', async () => {
+    writeDocMock.mockResolvedValue({ mtime: 5 });
+    const write = () => storeMountFile({
+      mountPointId: MOUNT_ID,
+      relativePath: 'photos/chart.svg',
+      data: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+      collisionStrategy: 'overwrite',
+      enqueueEmbedding: false,
+    });
+
+    repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue({
+      id: 'link-1', fileId: 'file-1', sha256: 'abc', fileType: 'blob',
+    });
+    expect(await write()).toMatchObject({
+      kind: 'blob', fileType: 'blob', blobId: 'blob-1', linkId: 'link-1', fileId: 'file-1', sha256: 'abc', mtime: 5,
+    });
+    expect(repos.docMountBlobs.findByFileId).toHaveBeenCalledWith('file-1');
+
+    for (const link of [{ id: 'link-1', fileId: 'file-1', sha256: 'abc', fileType: 'txt' }, null]) {
+      repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue(link);
+      const result = await write();
+      expect(result).toMatchObject({ kind: 'document', fileType: 'txt' });
+      expect(result).not.toHaveProperty('blobId');
+    }
   });
 
   it('passes expectedMtime through for optimistic concurrency', async () => {
