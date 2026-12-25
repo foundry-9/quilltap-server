@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- After importing a `.qtap` file, the Settings page and other open lists kept showing the old values, and changing a setting could overwrite the imported ones. Quilltap now reloads open lists and settings as soon as an import ends, including an import that stops partway. An imported theme or color mode still needs a page reload to appear.
 - Settings, Tags: when a tag style could not be saved, the unsaved style stayed on screen and on every tag badge until the list was next refreshed. The tag now goes back to its last saved style, with the error message. A color picked just before leaving the Tags card was shown but never saved; it is now saved as you leave.
 - The Default Aesthetics fields in Settings and in projects, and a character's Depiction guidelines, no longer open as an empty, editable box when the saved text fails to load. Typing there could replace the stored text. The field now shows the error and a Retry button, and nothing can be saved until the text has been read.
 - In the Atelier, undoing a change while it was still being saved no longer brings the undone value back. The restored value stays on screen and is the one saved, for tokens, the name, the description and custom CSS.

@@ -15,7 +15,7 @@ To find them, go to **Settings**, open the **Data & Maintenance** group, and use
 Each export contains exactly one kind of thing. The list in the dialog is:
 
 - **Characters**, with their vaults (a character's own set of documents and images: portrait, photo album, mail, wardrobe, summaries). Memories can ride along (see below).
-- **Chats**: histories, messages, annotations and Document Mode panes. Memories can ride along.
+- **Chats**: histories, messages, annotations, Document Mode panes and each chat's records of what its background tasks used in tokens and cost. Memories can ride along.
 - **Roleplay Templates** and **Prompt Templates**: your own. The built-in ones are not exported.
 - **Connection Profiles**, **Image Profiles** and **Embedding Profiles**: API keys are never included.
 - **Tags**, **Projects** and **Groups**.
@@ -62,7 +62,7 @@ Older single-object JSON exports from before version 4.3 still import. Very larg
 6. Choose a **Conflict Strategy** (explained below).
 7. If the file has memories, **Import associated memories** appears and is ticked for you. Untick it to leave the memories out.
 8. Click **Import**. Large imports can take several minutes. Keep the tab open.
-9. The **Import Complete** screen lists how many items of each kind were added and skipped, and any **Warnings**.
+9. The **Import Complete** screen lists how many items of each kind were added and skipped, and any **Warnings**. Lists and settings you already have open update to match what was imported. You do not need to reload the page, except to see an imported theme or color mode.
 
 ## Conflict strategy
 
