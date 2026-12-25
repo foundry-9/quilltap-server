@@ -18,9 +18,7 @@ import { WorkspaceService } from './workspace.service';
  * views have been drawn (#995).
  *
  * A view names its own tab, but a restored tab draws no view until it first
- * comes to the front, and an open Salon does not re-read its chat when the
- * chat is retitled for it. So the workspace asks for the open tabs' chats
- * itself (`GET /api/v1/chats?action=existing`, the read `closeDeadChatTabs`
+ * comes to the front. So the workspace asks for the open tabs' chats itself (`GET /api/v1/chats?action=existing`, the read `closeDeadChatTabs`
  * makes at start-up). The key sits under `queryKeys.chats.lists`, which the
  * `chatLists` topic refreshes on every retitle. A failed read renames nothing,
  * and a chat missing from the answer is left alone.

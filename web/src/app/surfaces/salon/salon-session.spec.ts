@@ -65,6 +65,111 @@ describe('reading the chat', () => {
   });
 });
 
+// Issue 1040: the header kept the old title until the chat was next read whole.
+describe('a chat retitled elsewhere', () => {
+  const RETITLED = 'Tea at the Lighthouse';
+  const KNOWN = `${TRANSCRIPT}&knownVersion=4`;
+  const open = async () => {
+    const server = new SalonServer([message('m-1', 'USER', 'Good morning.')], { transcriptVersion: 4 } as object);
+    return { server, ...(await openSalon(BareSalon)) };
+  };
+  const wholeReads = (server: SalonServer) => server.requests.filter((r) => r.method === 'GET' && r.path === `/api/v1/chats/${CHAT_ID}`).length;
+  const held = () => {
+    let release!: (answer: unknown) => void;
+    const answer = new Promise<unknown>((resolve) => (release = resolve));
+    return { answer, release };
+  };
+
+  it.each(['chatLists', 'chats'])('shows the new title on a %s hint, without reading the chat whole', async (topic) => {
+    const { server, session, realtime, until } = await open();
+    server.answers[KNOWN] = { unchanged: true, version: 4, title: RETITLED };
+    realtime.hint(topic);
+    await until(() => expect(session.chat()?.title).toBe(RETITLED));
+    expect(ids(session)).toEqual(['m-1']);
+    expect(wholeReads(server)).toBe(1);
+  });
+
+  it('shows the title that comes with new lines', async () => {
+    const { server, session, realtime, until } = await open();
+    server.answers[KNOWN] = { version: 5, title: RETITLED, messages: [...server.chat.messages, message('m-2', 'ASSISTANT', 'Is it?')] };
+    realtime.hint('chats');
+    await until(() => expect(ids(session)).toEqual(['m-1', 'm-2']));
+    expect(session.chat()?.title).toBe(RETITLED);
+  });
+
+  it('keeps the title when the answer has none', async () => {
+    const { server, session, realtime, until } = await open();
+    server.answers[KNOWN] = { unchanged: true, version: 4, runOpen: true };
+    realtime.hint('chatLists');
+    await until(() => expect(session.data.runOpen()).toBe(true));
+    expect(session.chat()?.title).toBe('Tea at Four');
+  });
+
+  it('does not undo a rename made here while the transcript was being read, and asks again', async () => {
+    const { server, session, realtime, until } = await open();
+    const first = held();
+    let reads = 0;
+    server.answers[KNOWN] = () => (++reads === 1 ? first.answer : { unchanged: true, version: 4, title: RETITLED });
+    realtime.hint('chats');
+    await until(() => expect(reads).toBe(1));
+    await session.data.changing(Promise.resolve());
+    session.data.chat.update((chat) => chat && { ...chat, title: 'My own' });
+    const shown: Array<string | undefined> = [];
+    const set = session.data.chat.update.bind(session.data.chat);
+    vi.spyOn(session.data.chat, 'update').mockImplementation((change) => {
+      set(change);
+      shown.push(session.chat()?.title);
+    });
+    first.release({ unchanged: true, version: 4, title: 'Tea at Four' });
+    await until(() => expect(session.chat()?.title).toBe(RETITLED));
+    expect(shown).not.toContain('Tea at Four');
+    expect(reads).toBe(2);
+  });
+
+  it('waits for a change still being written, then asks once more', async () => {
+    const { server, session, realtime, until } = await open();
+    let reads = 0;
+    server.answers[KNOWN] = () => ({ unchanged: true, version: 4, title: RETITLED, runOpen: ++reads > 0 });
+    const write = held();
+    const changing = session.data.changing(write.answer);
+    realtime.hint('chatLists');
+    await until(() => expect(session.data.runOpen()).toBe(true));
+    expect(session.chat()?.title).toBe('Tea at Four');
+    expect(reads).toBe(1);
+    write.release(null);
+    await changing;
+    await until(() => expect(session.chat()?.title).toBe(RETITLED));
+    expect(reads).toBe(2);
+  });
+
+  it('is not undone by a read of the whole chat that set out before', async () => {
+    const { server, session, realtime, until } = await open();
+    const whole = held();
+    server.answers[`GET /api/v1/chats/${CHAT_ID}`] = () => whole.answer;
+    server.answers[KNOWN] = { unchanged: true, version: 4, title: RETITLED };
+    const reading = session.data.fetchChat();
+    await until(() => expect(wholeReads(server)).toBe(2));
+    realtime.hint('chatLists');
+    await until(() => expect(session.chat()?.title).toBe(RETITLED));
+    whole.release({ chat: { ...server.chat, isPaused: true } });
+    await reading;
+    expect(session.chat()).toMatchObject({ title: RETITLED, isPaused: true });
+  });
+
+  it('is not undone by a transcript read that set out before the chat was read whole', async () => {
+    const { server, session, realtime, until } = await open();
+    const early = held();
+    server.answers[KNOWN] = () => early.answer;
+    realtime.hint('chats');
+    await until(() => expect(server.asked('GET', '/api/v1/messages')).toHaveLength(1));
+    server.chat = { ...server.chat, title: RETITLED };
+    await session.data.fetchChat();
+    early.release({ unchanged: true, version: 4, title: 'Tea at Four', runOpen: true });
+    await until(() => expect(session.data.runOpen()).toBe(true));
+    expect(session.chat()?.title).toBe(RETITLED);
+  });
+});
+
 describe('opening a chat that was only cast', () => {
   it('raises the curtain once, narrated in the Green Room', async () => {
     const turn = new HeldTurn();

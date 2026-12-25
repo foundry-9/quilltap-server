@@ -84,6 +84,9 @@ async function handleListMessages(req: Request, { repos }: RequestContext): Prom
  * memory hints at the same `chats` topic, and a Commonplace whisper alone can
  * run to 17 KB — so a hint storm must cost round trips, not payloads.
  *
+ * Both answers carry the chat's title: a retitle adds no line and moves no
+ * counter, so an open chat learns of it from the "unchanged" answer (#1040).
+ *
  * Omit `knownVersion` (or pass one that no longer matches) to get the full
  * projection back, identical to the transcript embedded in
  * `GET /api/v1/chats/[id]` because both come from `projectChatTranscript`.
@@ -117,7 +120,7 @@ async function handleTranscript(req: Request, { repos }: RequestContext): Promis
 
     if (knownVersion !== null && Number.isInteger(knownVersion) && knownVersion === version) {
       logger.debug('[Messages API v1] Transcript unchanged', { chatId, version });
-      return successResponse({ unchanged: true, version, runOpen });
+      return successResponse({ unchanged: true, version, runOpen, title: chat.title });
     }
 
     const { messages, offSceneCharacters } = await projectChatTranscript(
@@ -137,6 +140,7 @@ async function handleTranscript(req: Request, { repos }: RequestContext): Promis
       unchanged: false,
       version,
       runOpen,
+      title: chat.title,
       messages,
       offSceneCharacters,
       count: messages.length,

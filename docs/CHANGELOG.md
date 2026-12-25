@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- The header of an open chat kept the old title after the chat was renamed automatically or in another window. It now changes without a new message.
 - A file uploading in the chat composer now shows its name with a button to cancel it, so a stuck or mistaken upload no longer holds Send. Cancel in the file conflict dialog also works while the chosen answer is uploading.
 - Uploading an `.svg` over one kept in a photo album in a database store now reports it as a picture (`kind` and `fileType` of `blob`, or `{ blob }` from the blobs route) instead of a text document. The stored file was always correct.
 - Submitting the reply to a waiting Courier turn in an imported chat now marks its one-time inform as used, so the character is not given the same passage again
