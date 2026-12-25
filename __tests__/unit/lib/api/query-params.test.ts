@@ -83,8 +83,8 @@ describe('readPagination', () => {
     expect(readPagination(req('https://x.test/a'), { defaultLimit: 500, maxLimit: 100 }).limit).toBe(100)
   })
 
-  it('prefers nextUrl when present', () => {
-    const r = { nextUrl: new URL('https://x.test/a?limit=7') } as unknown as Request
+  it('reads the limit from a bare request carrying only a url', () => {
+    const r = { url: 'https://x.test/a?limit=7' } as unknown as Request
     expect(readPagination(r, opts).limit).toBe(7)
   })
 

@@ -1,5 +1,5 @@
 /**
- * The request-origin gate shared by proxy.ts and the WebSocket upgrade.
+ * The request-origin gate shared by the HTTP gate (server/app.ts) and the WebSocket upgrade.
  */
 
 import {

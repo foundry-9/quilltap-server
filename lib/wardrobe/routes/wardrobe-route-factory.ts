@@ -38,11 +38,10 @@
  * @module lib/wardrobe/routes/wardrobe-route-factory
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, withActionDispatch } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
-import { badRequest, conflict, created, notFound, successResponse } from '@/lib/api/responses';
+import { badRequest, conflict, created, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { readIncludeArchived } from '@/lib/api/query-params';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { WardrobeComponentCycleError } from '@/lib/wardrobe/vault-writes';
@@ -161,7 +160,7 @@ export function createWardrobeCollectionHandlers<
   const preamble = itemRoutePreamble(WARDROBE_ROUTE_KIND, config);
   const { labels, resolveLocation, probe, errorResponse } = preamble;
 
-  async function handleGetInstructions(_req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleGetInstructions(_req: Request, ctx: RequestContext, params: P) {
     // A read probe: a tier with no store yet simply has no instructions.
     const probed = await probe(ctx, params);
     if (!probed.ok) return probed.response;
@@ -177,7 +176,7 @@ export function createWardrobeCollectionHandlers<
     });
   }
 
-  async function handlePostInstructions(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handlePostInstructions(req: Request, ctx: RequestContext, params: P) {
     const body = await parseWardrobeInstructionsBody(req);
     const resolved = await resolveLocation(ctx, params, true);
     if (!resolved.ok) {
@@ -244,11 +243,11 @@ export function createWardrobeCollectionHandlers<
     });
   }
 
-  async function handleMoveItems(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleMoveItems(req: Request, ctx: RequestContext, params: P) {
     return handleFileItems('move', moveWardrobeItemsSchema.parse(await req.json()), ctx, params);
   }
 
-  async function handleCopyItems(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleCopyItems(req: Request, ctx: RequestContext, params: P) {
     return handleFileItems('copy', copyWardrobeItemsSchema.parse(await req.json()), ctx, params);
   }
 
@@ -262,7 +261,7 @@ export function createWardrobeCollectionHandlers<
    * (`resolveOperatorProjectTier`: `?projectId=`, else `?chatId=`'s project).
    * A read: nothing is provisioned.
    */
-  async function listCharacterPool(req: NextRequest, ctx: RequestContext, location: WardrobeLocation) {
+  async function listCharacterPool(req: Request, ctx: RequestContext, location: WardrobeLocation) {
     const characterId = location.characterId as string;
     const search = new URL(req.url).searchParams;
     const includeArchived = readIncludeArchived(req);
@@ -295,7 +294,7 @@ export function createWardrobeCollectionHandlers<
    * tier's titles (archived ones included). A composite's component ids are
    * copied verbatim; the members are not cloned. Goes through `createItem`.
    */
-  async function handleDuplicate(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleDuplicate(req: Request, ctx: RequestContext, params: P) {
     const { itemId } = duplicateWardrobeItemSchema.parse(await req.json());
     const resolved = await resolveLocation(ctx, params, false);
     if (!resolved.ok) return resolved.response;
@@ -341,7 +340,7 @@ export function createWardrobeCollectionHandlers<
    * pieces of those that are outfits (`changePronounGuidance`). An id not in
    * this tier is a 400 before anything is written.
    */
-  async function handlePronounGuidance(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handlePronounGuidance(req: Request, ctx: RequestContext, params: P) {
     const body = changePronounGuidanceSchema.parse(await req.json());
     const resolved = await resolveLocation(ctx, params, false);
     if (!resolved.ok) return resolved.response;
@@ -373,14 +372,14 @@ export function createWardrobeCollectionHandlers<
    * The image-prompt optimizer, on every tier. The review is a read probe
    * (never provisions); applying writes to the tier's store.
    */
-  async function handleOptimize(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleOptimize(req: Request, ctx: RequestContext, params: P) {
     const body = await req.json().catch(() => ({}));
     const probed = await probe(ctx, params);
     if (!probed.ok) return probed.response;
     return handleOptimizeImagePrompts(body, ctx, probed.location);
   }
 
-  async function handleApply(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleApply(req: Request, ctx: RequestContext, params: P) {
     const body = await req.json();
     const resolved = await resolveLocation(ctx, params, false);
     if (!resolved.ok) return resolved.response;
@@ -479,7 +478,7 @@ export function createWardrobeItemHandlers<P extends Params & { itemId: string }
     params: P,
   ): Promise<
     | { ok: true; location: WardrobeLocation; item: WardrobeItem }
-    | { ok: false; response: NextResponse }
+    | { ok: false; response: ApiResponse }
   > {
     const resolved = await resolveLocation(ctx, params, false);
     if (!resolved.ok) return resolved;
@@ -488,7 +487,7 @@ export function createWardrobeItemHandlers<P extends Params & { itemId: string }
     return { ok: true, location: resolved.location, item };
   }
 
-  async function handleGetWearHistory(_req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleGetWearHistory(_req: Request, ctx: RequestContext, params: P) {
     const found = await findItem(ctx, params);
     if (!found.ok) return found.response;
     const payload = await buildWearHistoryPayload(params.itemId, ctx.repos);

@@ -27,7 +27,9 @@ import { type ImportOptions, type IdMappingState, type DocumentStoreImportCounts
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
 import { emptyStore } from '@/lib/mount-index/delete-store-cascade';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
+import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { sha256OfString } from '@/lib/utils/sha256';
 import { withImportedItemFileGlyph } from './import-glyphs';
 
@@ -52,6 +54,22 @@ function bundledFileName(fileName: unknown, relativePath: string): string {
 }
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
+
+/** The caption and origin a bundle carries for an SVG document (5.0 bundles), each when it is there. */
+function bundledSvgFacts(
+  doc: ExportedDocumentStoreDocument,
+  relativePath: string,
+): Pick<ExportedDocumentStoreDocument, 'description' | 'originalFileName' | 'originalMimeType'> {
+  if (!isSvgFilePath(relativePath)) return {};
+  const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
+  const facts = {
+    description: text(doc.description),
+    originalFileName: text(doc.originalFileName),
+    originalMimeType: text(doc.originalMimeType),
+  };
+  moduleLogger.debug('Importing an SVG document with its caption and origin', { hasCaption: !!facts.description });
+  return facts;
+}
 
 /**
  * A store that reads a directory on this machine (filesystem or Obsidian)
@@ -214,7 +232,7 @@ export async function importDocumentStores(
       counts.mountPoints++;
     } catch (error) {
       const msg = getErrorMessage(error);
-      warnings.push(`Failed to import mount point "${mp.name}": ${msg}`);
+      warnings.push(`Failed to import mount point "${mp.name}": ${publicErrorMessage(error)}`);
       moduleLogger.warn('Failed to import mount point', { name: mp.name, error: msg });
     }
   }
@@ -247,7 +265,7 @@ export async function importDocumentStores(
         mountPointId: targetMountId,
         error: msg,
       });
-      warnings.push(`Skipped folder "${String(folder.path)}": ${msg}`);
+      warnings.push(`Skipped folder "${String(folder.path)}": ${publicErrorMessage(error)}`);
       continue;
     }
 
@@ -292,8 +310,8 @@ export async function importDocumentStores(
       rememberFolder(created.id);
       counts.folders++;
     } catch (error) {
-      const msg = getErrorMessage(error);
-      warnings.push(`Failed to import folder "${folderPath}": ${msg}`);
+      moduleLogger.warn('Part of an imported document store was left out', { error: getErrorMessage(error) });
+      warnings.push(`Failed to import folder "${folderPath}": ${publicErrorMessage(error)}`);
     }
   }
 
@@ -361,6 +379,7 @@ export async function importDocumentStores(
         contentSha256: changed ? sha256OfString(content) : doc.contentSha256,
         plainTextLength: changed ? content.length : doc.plainTextLength,
         fileSizeBytes: Buffer.byteLength(content, 'utf-8'),
+        ...bundledSvgFacts(doc, relativePath),
         ...(options.preserveIds
           ? { fileId: doc.fileId ?? undefined, linkId: doc.linkId ?? undefined }
           : {}),
@@ -375,8 +394,8 @@ export async function importDocumentStores(
       }
       counts.documents++;
     } catch (error) {
-      const msg = getErrorMessage(error);
-      warnings.push(`Failed to import document "${doc.relativePath}": ${msg}`);
+      moduleLogger.warn('Part of an imported document store was left out', { error: getErrorMessage(error) });
+      warnings.push(`Failed to import document "${doc.relativePath}": ${publicErrorMessage(error)}`);
     }
   }
 
@@ -389,8 +408,8 @@ export async function importDocumentStores(
       try {
         await globalRepos.docMountFileLinks.bindLinkGroup(anchor, memberId);
       } catch (error) {
-        const msg = getErrorMessage(error);
-        warnings.push(`Failed to restore hard link for group "${exportedGroupId}": ${msg}`);
+        moduleLogger.warn('Part of an imported document store was left out', { error: getErrorMessage(error) });
+        warnings.push(`Failed to restore hard link for group "${exportedGroupId}": ${publicErrorMessage(error)}`);
       }
     }
   }
@@ -451,8 +470,8 @@ export async function importDocumentStores(
       }
       counts.blobs++;
     } catch (error) {
-      const msg = getErrorMessage(error);
-      warnings.push(`Failed to import blob "${blob.relativePath}": ${msg}`);
+      moduleLogger.warn('Part of an imported document store was left out', { error: getErrorMessage(error) });
+      warnings.push(`Failed to import blob "${blob.relativePath}": ${publicErrorMessage(error)}`);
     }
   }
 
@@ -491,9 +510,9 @@ export async function importDocumentStores(
       existingLinkKeys.add(key);
       counts.projectLinks++;
     } catch (error) {
-      const msg = getErrorMessage(error);
+      moduleLogger.warn('Part of an imported document store was left out', { error: getErrorMessage(error) });
       warnings.push(
-        `Failed to link project ${targetProjectId} to mount point ${targetMountId}: ${msg}`
+        `Failed to link project ${targetProjectId} to mount point ${targetMountId}: ${publicErrorMessage(error)}`
       );
     }
   }
@@ -575,7 +594,7 @@ async function importStoreLinkMeta(
       written = (await getRepositories().docMountLinkMeta.addRows(meta, subjects)).meta;
     } catch (error) {
       const msg = getErrorMessage(error);
-      warnings.push(`Failed to import the details of document-store files: ${msg}`);
+      warnings.push(`Failed to import the details of document-store files: ${publicErrorMessage(error)}`);
       moduleLogger.warn('Failed to import store link meta', { records: records.length, error: msg });
     }
   }

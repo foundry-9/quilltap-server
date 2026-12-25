@@ -1,0 +1,49 @@
+/*
+ * Quilltap's one stylesheet entry. `angular.json` builds it, and
+ * scripts/lib/compile-app-css.mjs compiles it for the theme snapshot.
+ *
+ * Tailwind reads the templates under ./app and the lib/ helpers that hand them
+ * utility names, and nothing else: a doc that merely mentions a class must not
+ * become CSS. A lib/ file that starts to return utilities is named here.
+ */
+@import "tailwindcss" source(none);
+@source "./app";
+@source "../../lib/avatar-styles.ts";
+@source "../../lib/ui/avatar.ts";
+
+/* The app's font faces. */
+@import "./styles/_app-fonts.css";
+
+/*
+ * Semantic theme tokens (--theme-*): colours, radii, type and spacing scales,
+ * effects, on :root and .dark. Generated from lib/themes/registry/ by
+ * `npm run generate:theme-variables` — edit the registry, not the CSS. The
+ * default theme's design notes are in styles/qt-components/_base.css.
+ */
+@import "./styles/_theme-defaults.css";
+
+/*
+ * Tailwind token map (`@theme inline`, so themes can switch at run time) and
+ * the class-based dark variant. They live in their own file so
+ * scripts/lib/qt-components-css.mjs compiles the qt-* layer (for Calliope's
+ * styled-by table) against exactly the same map.
+ */
+@import "./styles/theme-tokens.css";
+
+/* The app's base rules: the default border colour, the body's ground. */
+@import "./styles/_app-base.css";
+
+/*
+ * Quilltap Component System (qt-* classes): semantic component classes for
+ * consistent, themeable UI.
+ */
+@import "./styles/qt-components/_index.css";
+
+/*
+ * The app's own rules that are not qt-* classes: the toast's entry animation,
+ * the named highlights, the narrow-viewport overflow guard.
+ */
+@import "./styles/_app-rules.css";
+
+/* The terminal's screen. */
+@import "@xterm/xterm/css/xterm.css";

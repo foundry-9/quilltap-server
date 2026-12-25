@@ -19,6 +19,7 @@ import {
   databaseDocumentExists,
   databaseFolderExists,
 } from '@/lib/mount-index/database-store';
+import { DocumentEncodingError } from './errors';
 
 /** What {@link readDocument} found, and where the text came from. */
 export interface DocumentRead {
@@ -33,6 +34,12 @@ export interface DocumentRead {
   source: 'document' | 'blob-bytes' | 'blob-text';
   /** The blob's stored MIME type, for `blob-text`. */
   storedMimeType?: string;
+  /**
+   * The file's bytes are not valid UTF-8: `content` has a replacement
+   * character for whatever did not decode. It may be shown, and never written
+   * back ({@link readDocumentForEdit}, and `writeDocument` refuses it).
+   */
+  notUtf8?: true;
 }
 
 /**
@@ -61,8 +68,42 @@ export async function readDocument(resolved: ResolvedPath): Promise<DocumentRead
       size: blob.size,
       source: blob.source,
       ...(blob.storedMimeType ? { storedMimeType: blob.storedMimeType } : {}),
+      ...(blob.notUtf8 ? { notUtf8: true as const } : {}),
     };
   }
+}
+
+/**
+ * {@link readDocument} for a caller about to change the text and write it
+ * back: a file that is not valid UTF-8 is a {@link DocumentEncodingError}.
+ */
+export async function readDocumentForEdit(resolved: ResolvedPath): Promise<DocumentRead> {
+  const read = await readDocument(resolved);
+  if (read.notUtf8) throw encodingRefusal(resolved, 'readDocumentForEdit');
+  return read;
+}
+
+/**
+ * Whether the file at the path is there and is not valid UTF-8, so that no
+ * text read from it can be written over it. False when nothing is there.
+ */
+export async function heldInAnotherEncoding(resolved: ResolvedPath): Promise<boolean> {
+  try {
+    return (await readDocument(resolved)).notUtf8 === true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    throw error;
+  }
+}
+
+/** The refusal, logged. */
+export function encodingRefusal(resolved: ResolvedPath, door: string): DocumentEncodingError {
+  logger.info(`${door}: refused to edit a file that is not valid UTF-8`, {
+    mountPointId: resolved.mountPointId,
+    relativePath: resolved.relativePath,
+  });
+  return new DocumentEncodingError(resolved.relativePath);
 }
 
 /** What {@link readDocumentBytes} found. */
@@ -125,16 +166,31 @@ export async function statDocument(resolved: ResolvedPath): Promise<'file' | 'fo
 }
 
 /**
- * Whether a document is at a path. A database store answers for its documents
- * alone; on disk, anything at the path counts (a directory too). An uploaded
- * blob is not a document here — a caller about to create, copy or move a file
- * to the path asks {@link pathTaken} instead.
+ * Whether a file a link can point at is at a path: a document, or an uploaded
+ * file (a picture, a PDF). A database store answers for its documents and its
+ * uploaded files, not its folders; on disk, anything at the path counts (a
+ * directory too). An uploaded file has a link row and no document, in a
+ * database store and in a filesystem-backed one alike, so the link row answers
+ * for it. A caller about to create, copy or move a file to the path asks
+ * {@link pathTaken} instead.
  */
 export async function documentExists(resolved: ResolvedPath): Promise<boolean> {
-  if (resolved.mountType === 'database') {
-    return (await statDocument(resolved)) === 'file';
+  const occupant = await statDocument(resolved);
+  if (resolved.mountType === 'database' ? occupant === 'file' : occupant !== null) {
+    return true;
   }
-  return (await statDocument(resolved)) !== null;
+  if (!resolved.mountPointId) return false;
+  const link = await getRepositories().docMountFileLinks.findByMountPointAndPath(
+    resolved.mountPointId,
+    resolved.relativePath,
+  );
+  const uploaded = link?.fileType === 'blob';
+  logger.debug('documentExists: no document at the path; asked the link row for an uploaded file', {
+    mountPointId: resolved.mountPointId,
+    relativePath: resolved.relativePath,
+    uploaded,
+  });
+  return uploaded;
 }
 
 /**

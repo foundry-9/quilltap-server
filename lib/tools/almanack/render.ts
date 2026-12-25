@@ -75,6 +75,24 @@ function onOff(value: boolean): string {
   return value ? 'on' : 'off';
 }
 
+/** `host:port`, with an IPv6 address bracketed so its colons are not read as the port's. */
+function formatListenAddress(address: string, port: number | null): string {
+  const host = address.includes(':') ? `[${address}]` : address;
+  return port === null ? `${host} (port unknown: PORT is not a port number)` : `${host}:${port}`;
+}
+
+const BIND_SOURCE_LABELS: Record<string, string> = {
+  default: 'the default',
+  QUILLTAP_HOST: 'set by QUILLTAP_HOST',
+  HOSTNAME: 'set by HOSTNAME',
+};
+
+function formatJobChild(jobChild: AlmanackReportData['server']['jobChild']): string {
+  if (jobChild.crashed) return 'stopped after repeated crashes (restart Quilltap to start it again)';
+  if (!jobChild.running) return 'not running';
+  return jobChild.inFlight > 0 ? `running, ${jobChild.inFlight} job(s) in flight` : 'running, idle';
+}
+
 function formatHours(ms: number): string {
   const hours = ms / 3_600_000;
   return `${Number.isInteger(hours) ? hours : hours.toFixed(1)} h`;
@@ -138,6 +156,14 @@ function renderPremises(push: Push, data: AlmanackReportData): void {
   if (data.runtimeEnvironment.shellCapabilities.length > 0) {
     push(`- **Shell Capabilities**: ${data.runtimeEnvironment.shellCapabilities.join(', ')}`);
   }
+  push(
+    `- **Listening On**: ${formatListenAddress(data.server.bindAddress, data.server.port)} ` +
+      `(${data.server.loopbackOnly ? 'this machine only' : 'reachable from the network'}; ` +
+      `${BIND_SOURCE_LABELS[data.server.bindSource] ?? data.server.bindSource})`,
+  );
+  push(`- **Background Job Process**: ${formatJobChild(data.server.jobChild)}`);
+  push(`- **Open Browser Connections**: ${data.server.liveConnections}`);
+  push(`- **SQLite Library**: ${data.server.sqliteVersion ?? 'unknown'}`);
   push(`- **Total Memory**: ${formatBytes(data.runtimeEnvironment.totalMemoryBytes)}`);
   push(`- **Free Memory**: ${formatBytes(data.runtimeEnvironment.freeMemoryBytes)}`);
   push(
@@ -198,6 +224,10 @@ function renderMachinery(push: Push, data: AlmanackReportData): void {
   push(`- **Disabled**: ${data.plugins.disabled.length}`);
   push(`- **Installed from npm**: ${data.plugins.npmInstalled}`);
   push(`- **Bundled with the app**: ${data.plugins.bundled}`);
+  push(`- **Refused at the last scan**: ${data.plugins.refused.length}`);
+  push(
+    `- **Plugin contract**: ${data.plugins.hostContract} (@quilltap/plugin-sdk ${data.plugins.sdkVersion})`,
+  );
   push(`- **Plugin config rows**: ${data.plugins.pluginConfigRows}`);
   push(`- **Per-character plugin data rows**: ${data.plugins.characterPluginDataRows}`, '');
 
@@ -228,6 +258,21 @@ function renderMachinery(push: Push, data: AlmanackReportData): void {
         plugin.installedFromNpm ? 'npm' : 'bundled',
         cell(plugin.capabilities.join(', ')),
       ]),
+    );
+    push('');
+  }
+
+  if (data.plugins.refused.length > 0) {
+    push('#### Refused Plugins', '');
+    push(
+      'Found by the last scan and not loaded. A refused plugin is in neither list above,',
+      'and nothing it provides is available.',
+      '',
+    );
+    table(
+      push,
+      ['Plugin', 'Reason'],
+      data.plugins.refused.map(row => [cell(row.plugin), cell(row.reason)]),
     );
     push('');
   }
@@ -569,6 +614,36 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
   push(`- **Letters held for a disguise**: ${sr.heldMail}`);
   push(`- **Memory-extraction cursors**: ${sr.extractionCursors.toLocaleString()}`, '');
 
+  const hr = data.historyRecords;
+  push('### Running Histories & Scene Closes', '');
+  const ownerKinds = hr.histories.byOwnerKind.map(r => `${r.count} ${r.ownerKind}`).join(', ');
+  push(
+    `- **Running histories**: ${hr.histories.total}` +
+      (hr.histories.total > 0
+        ? ` (${ownerKinds}; daily sweep on for ${hr.histories.sweepEnabled})`
+        : ''),
+  );
+  push(`- **Last history sweep**: ${formatDateTime(hr.histories.lastSweptAt)}`);
+  push(
+    `- **History entries filed**: ${hr.entries.total.toLocaleString()} ` +
+      `(${hr.entries.fromSweeps.toLocaleString()} by the daily sweep, ` +
+      `${hr.entries.fromCloses.toLocaleString()} by a scene close; ` +
+      `${hr.entries.unreviewed} waiting for review, ${hr.entries.discarded} discarded)`,
+  );
+  push(
+    `- **Standing-fact proposals**: ${hr.standingProposals.total.toLocaleString()} ` +
+      `(${hr.standingProposals.pending} waiting for review)`,
+  );
+  push(`- **History sweep cursors**: ${hr.sweepCursors.toLocaleString()}`);
+  push(
+    `- **Scene closes**: ${hr.sceneCloses.filed.toLocaleString()} filed, ` +
+      `${hr.sceneCloses.dismissed.toLocaleString()} dismissed (in ${hr.sceneCloses.chats} chats)`,
+  );
+  push(
+    `- **Memories written by a scene close**: ${hr.memoriesFromSceneCloses.toLocaleString()}`,
+    '',
+  );
+
   push('### Autonomous Rooms', '');
   if (data.autonomousRooms.total === 0) {
     push('*No autonomous rooms*', '');
@@ -691,6 +766,32 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
   push(
     `- **Calliope's assistant**: up to ${data.instanceSettings.calliope.maxAgentTurns} agent turns, ` +
       `model ${data.instanceSettings.calliope.profilePinned ? 'pinned' : 'not set'}`,
+  );
+  push(
+    `- **Running history**: drafting model ${
+      data.instanceSettings.history.profilePinned ? 'pinned' : "each chat's own"
+    }, standing facts capped at ${data.instanceSettings.history.standingFactsCapWords} words, ` +
+      (data.instanceSettings.history.recentEntries === 0
+        ? 'Recent History off'
+        : `${data.instanceSettings.history.recentEntries} entries in Recent History`),
+  );
+  push(
+    `- **Calls made at once**: ${data.instanceSettings.chatParallelCalls} in a chat, ` +
+      `${data.instanceSettings.characterGenerationParallelCalls} by the character generators`,
+  );
+  push(
+    `- **Web search provider**: ${
+      data.instanceSettings.webSearchProvider
+        ? `\`${data.instanceSettings.webSearchProvider}\``
+        : 'automatic (the first one ready)'
+    }`,
+  );
+  push(
+    `- **Log retention**: ${
+      data.instanceSettings.characterLogRetentionDays === 0
+        ? 'every line kept'
+        : `${data.instanceSettings.characterLogRetentionDays} days`
+    }`,
   );
   push(
     `- **Taboo phrases**: ${data.instanceSettings.tabooPhrases} _(a count; the phrases are never printed)_`,
@@ -1437,7 +1538,7 @@ function renderWireRecords(push: Push, data: AlmanackReportData): void {
   push(`- **Total tokens**: ${data.wireRecords.tokenUsage.totalTokens.toLocaleString()}`);
   push(
     `- **Lines in the Log**: ${data.wireRecords.logEntries.toLocaleString()} ` +
-      '_(kept in this database and pruned on the same retention window)_',
+      '_(kept in this database, on a retention window of their own: see Log retention)_',
     '',
   );
 

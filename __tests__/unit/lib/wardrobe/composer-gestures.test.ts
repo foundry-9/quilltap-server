@@ -1,8 +1,7 @@
 /**
- * The composer gestures every staging surface shares (`useComposerHandlers`):
- * the wardrobe dialog's Live tab and Outfit Builder, and the chat-start
- * composer. One implementation, so the three can't disagree on what a click
- * does.
+ * The composer gestures every staging surface shares: the wardrobe dialog's
+ * Live tab and Outfit Builder, and the chat-start composer. One implementation,
+ * so the three can't disagree on what a click does.
  */
 
 import {

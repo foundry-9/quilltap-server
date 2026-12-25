@@ -21,8 +21,10 @@
 
 import { loadSeatNameTerms } from '@/lib/characters/outward/seat-names'
 import { loadOutwardCast, seatViewer } from '@/lib/characters/outward'
+import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import { createServiceLogger } from '@/lib/logging/create-logger'
-import { takeRaisedHand, waitForEarlierTurns } from '@/lib/chat/turn-control'
+import { isWhisperableChat } from '@/lib/chat/turn-manager'
+import { currentTurnStopSignal, hasRunToWaitFor, RUN_OPEN_CODE, RUN_OPEN_MESSAGE, takeRaisedHand, waitForEarlierTurns } from '@/lib/chat/turn-control'
 import { collectAttachmentMimeTypes } from '@/lib/chat/image-transport-budget'
 import { frameEstablishedFact } from '@/lib/chat/established-fact'
 import { WHISPER_MARK, WHISPER_MARK_SHARED } from '@/lib/chat/context/whisper-privacy'
@@ -31,7 +33,6 @@ import { z } from 'zod'
 import { refusedFileIdsField } from '@/lib/schemas/stored-file-fields'
 
 import { getRepositories } from '@/lib/repositories/factory'
-import type { MessageEvent } from '@/lib/schemas/types'
 
 import type { SendMessageOptions, ToolMessage, GeneratedImage, ProcessMessageResult, StreamingState } from './types'
 
@@ -74,7 +75,10 @@ import { finalizeMessageResponse, runStorytellerRoundHousekeeping } from './mess
 import { dispatchCourierTransport } from './courier-transport.service'
 import { getConciergeState } from '@/lib/concierge/chat-override'
 import { triggerAfterTurnsHousekeeping } from './memory-trigger.service'
-import { countMessagesTokens } from '@/lib/tokens/token-counter'
+import { recordToolRoom } from '@/lib/tools/tool-room-record'
+import { postProsperoToolRoomNotice, postWindowSkipNotices } from '@/lib/services/prospero-notifications/writer'
+import { ContextWindowExceededError, describeWindowOverflow, measureTurnFit, settleTurnFit, type TurnFit } from './turn-fit'
+import { isContextWindowKnown, learnContextWindow } from '@/lib/llm/model-context-data'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { runPreContextPreCompute } from './pre-compute.service'
 import { makePreservePartialOnError, runPrimaryStream } from './primary-stream.service'
@@ -246,7 +250,7 @@ export async function handleSendMessage(
       && options.neverPauseForUser !== true
       && (await repos.chats.findById(chatId))?.turnMode === 'storyteller'
 
-    await executeTurnChain({
+    const chain = await executeTurnChain({
       repos,
       chatId,
       userId,
@@ -276,13 +280,18 @@ export async function handleSendMessage(
       singleTurn: options.singleTurn === true || isWhisper || storytellerSingleTurn,
     })
 
+    // Background tasks this stream ran in this process (compression, the
+    // turn's own cheap calls) and could not send for size: told once (#772).
+    await postWindowSkipNotices()
+
     // Once after the first turn and any chain: scene tracking and the
-    // Scriptorium render, when a character actually spoke.
-    if (result.hasContent) {
+    // Scriptorium render, when a character actually spoke — the first one asked
+    // may have passed, and another spoken after it.
+    if (chain.spoke) {
       await triggerAfterTurnsHousekeeping(repos, {
         chatId,
         userId,
-        sceneTracking: result.sceneTrackingContext,
+        sceneTracking: chain.housekeeping,
       })
     }
   })
@@ -339,7 +348,7 @@ function openChatStream(
       await triggerAfterTurnsHousekeeping(repos, { chatId, userId, sceneTracking: spoken.sceneTrackingContext })
     }
     safeEnqueue(controller, encodeChainCompleteEvent(encoder, { reason: 'user_turn', nextSpeakerId: null, chainDepth: 0 }))
-  })
+  }, { opening: true })
 }
 
 /**
@@ -426,8 +435,9 @@ export async function handleStorytellerRun(
   userId: string,
   request: { roundId: string; participantIds: string[]; order: StorytellerOrder; keepOrder?: boolean }
 ): Promise<ReadableStream<Uint8Array>> {
-  const { planStorytellerRun, runStorytellerRound } = await import('@/lib/storyteller/round.service')
+  const { planStorytellerRun, runStorytellerRound, StorytellerRoundError } = await import('@/lib/storyteller/round.service')
   const { round, turns } = await planStorytellerRun({ chatId, ...request })
+  if (hasRunToWaitFor(chatId)) throw new StorytellerRoundError(RUN_OPEN_MESSAGE, 409, RUN_OPEN_CODE)
 
   return openTurnStream(chatId, async (controller, encoder, ledger) => {
     const outcome = await runStorytellerRound({
@@ -731,7 +741,8 @@ async function processMessage(
     ? (await loadAllParticipantData(repos, chat, character)).participantCharacters
     : new Map()
 
-  const existingMessages = await repos.chats.getMessages(chatId)
+  // The chat as it stands: of a regenerated reply, only the newest version.
+  const existingMessages = withoutSupersededSwipes(await repos.chats.getMessages(chatId))
 
   // The names this seat answers to, through the outward door: who counts as
   // having addressed it. The other seats' names come too, so a name that is
@@ -838,6 +849,9 @@ async function processMessage(
   // ==========================================================================
   // Tools are always sent with every LLM prompt to ensure consistent availability.
   status('loading_tools', `Loading tools for ${shownName}...`)
+  // Everything from here on is planned against the model's window. One that
+  // only an Ollama server knows is asked for now, not guessed at.
+  await learnContextWindow(streamingState.effectiveProfile.provider, streamingState.effectiveProfile.modelName, streamingState.effectiveProfile, currentTurnStopSignal())
   const slateParams: TurnToolSlateParams = {
     repos,
     chat,
@@ -850,11 +864,17 @@ async function processMessage(
     imageProfile,
     compressionEnabled,
     offerSubmitFinalResponse: agentMode.enabled && agentMode.flavor === 'research',
-    isMultiCharacter,
+    offerWhisper: isWhisperableChat(chat.participants),
     storytellerCeiling: storytellerTurn?.effectCeiling,
   }
   // Reassigned once if the provider refuses native tools (the text-tool retry below).
   let slate = await resolveTurnToolSlate(slateParams)
+  if (slate.withheldForBudget.length > 0) {
+    status(
+      'warning',
+      `${streamingState.effectiveProfile.modelName} has a small context window, so ${shownName} holds ${slate.tools.length} of ${slate.tools.length + slate.withheldForBudget.length} tools this turn.`
+    )
+  }
   const isEffectiveCourier = streamingState.effectiveProfile.transport === 'courier'
 
   // ==========================================================================
@@ -997,7 +1017,7 @@ async function processMessage(
     existingMessages,
     fileProcessing.attachmentsToSend
   )
-  let { builtContext, formattedMessages } = await messageContextFor(slate, turnExtras)
+  let { builtContext, formattedMessages, seatConversation } = await messageContextFor(slate, turnExtras)
   stopKeepAlive()
 
   // Prevents "Calculating context budget..." from lingering through pre-send setup.
@@ -1063,6 +1083,99 @@ async function processMessage(
     })
   }
 
+  // The request is whole: does it fit the model's window? A request past the
+  // hard limit is never sent. It is rebuilt once with no tools (dry, as the
+  // text-tool retry below is), and refused when that is still too large.
+  status('validating', `Validating context for ${shownName}...`)
+  const fitFor = (forSlate: TurnToolSlate, extras: ReturnType<typeof collectTurnExtras>) => {
+    const fit = measureTurnFit({
+      messages: formattedMessages,
+      toolSchemaTokens: extras.toolSchemaTokens,
+      budget: builtContext.budget,
+      windowKnown: isContextWindowKnown(streamingState.effectiveProfile.provider, streamingState.effectiveProfile.modelName, streamingState.effectiveProfile),
+    })
+    logTurnFit(fit, {
+      chatId,
+      characterName: character.name,
+      streaming: streamingState,
+      toolCount: forSlate.actualTools.length,
+      reservedOutgoingTokens: extras.reservedTokens,
+      compressionApplied: builtContext.compressionApplied ?? false,
+    })
+    return fit
+  }
+  const refuseOversized = (fit: TurnFit): never => {
+    throw new ContextWindowExceededError(
+      describeWindowOverflow(fit, {
+        modelName: streamingState.effectiveProfile.modelName,
+        profileName: streamingState.effectiveProfile.name,
+      }),
+      fit,
+    )
+  }
+  // The gate itself is `settleTurnFit`; what it is given here is how this
+  // turn is measured and how it is rebuilt with no tools.
+  const rebuildWithoutTools = async (fit: TurnFit) => {
+    logger.warn('Request does not fit the model window with tools; rebuilding the turn with none', {
+      chatId,
+      characterId: character.id,
+      model: streamingState.effectiveProfile.modelName,
+      estimatedInputTokens: fit.estimatedInputTokens,
+      toolSchemaTokens: fit.toolSchemaTokens,
+      hardInputLimit: fit.hardInputLimit,
+    })
+    status('warning', `No room for tools in ${streamingState.effectiveProfile.modelName}'s context window; ${shownName} answers without them this turn.`)
+    slateParams.noRoomForTools = true
+    slate = await resolveTurnToolSlate(slateParams)
+    turnExtras = turnExtrasFor(slate)
+    const firstTranscript = builtContext.transcript
+    ;({ builtContext, formattedMessages, seatConversation } = await runDry(`no-tools-rebuild:${chatId}`, () =>
+      messageContextFor(slate, turnExtras, { repos: dryRepositories(repos), transcript: firstTranscript })))
+    toolContext = toolContextFor(slate, builtContext)
+    spliceTurnExtras(formattedMessages, turnExtras)
+  }
+  // A bid over the limit is declined, never rebuilt: one call, nothing saved.
+  let { fit: turnFit } = await settleTurnFit({
+    measure: () => fitFor(slate, turnExtras),
+    hasTools: () => slate.actualTools.length > 0,
+    rebuildWithoutTools,
+    ...(isBid ? { mayRebuild: false } : { refuse: refuseOversized }),
+  })
+  if (turnFit.verdict === 'over') {
+    return {
+      isMultiCharacter,
+      hasContent: false,
+      messageId: null,
+      userParticipantId,
+      isPaused: chat.isPaused,
+      bid: { ok: false, reason: `The request does not fit ${streamingState.effectiveProfile.modelName}'s context window.` },
+    }
+  }
+  // A slate cut for room (or dropped whole, above) is told to the room, where
+  // it stays: once when it starts, and again only when it changes (#777). The
+  // Tools dialog reads the record to mark each tool this turn had no room for.
+  if (!isBid) {
+    recordToolRoom(chatId, {
+      characterId: character.id,
+      characterName: character.name,
+      modelName: streamingState.effectiveProfile.modelName,
+      withheld: slate.withheldForBudget,
+    })
+    // Every character in the room reads it: the name the seat goes by now.
+    await postProsperoToolRoomNotice(chatId, {
+      characterName: shownName,
+      modelName: streamingState.effectiveProfile.modelName,
+      kept: extractToolNames(slate.tools),
+      withheld: slate.withheldForBudget,
+    }, existingMessages)
+  }
+  if (turnFit.verdict === 'tight') {
+    status(
+      'warning',
+      `Context (~${Math.round(turnFit.estimatedInputTokens / 1000)}k tokens) is close to ${streamingState.effectiveProfile.modelName}'s limit; the reply may be cut short.`
+    )
+  }
+
   // A storyteller bid: one call, nothing saved or streamed.
   if (isBid && bidOffer) {
     const bid = await callForBid({
@@ -1089,18 +1202,6 @@ async function processMessage(
   if (fileProcessing.fallbackResults.length > 0) {
     safeEnqueue(controller, encodeFallbackInfo(encoder, fileProcessing.fallbackResults))
   }
-
-  status('validating', `Validating context for ${shownName}...`)
-  warnIfOverSafeInputLimit({
-    chatId,
-    character,
-    streaming: streamingState,
-    formattedMessages,
-    builtContext,
-    turnExtras,
-    toolCount: slate.actualTools.length,
-    status,
-  })
 
   // ==========================================================================
   // 6. Generate — the stream, the tool loops, empty-response recovery
@@ -1175,10 +1276,19 @@ async function processMessage(
     slate = await resolveTurnToolSlate({ ...slateParams, nativeToolsUnavailable: true })
     turnExtras = turnExtrasFor(slate)
     const firstTranscript = builtContext.transcript
-    ;({ builtContext, formattedMessages } = await runDry(`text-tool-retry:${chatId}`, () =>
+    ;({ builtContext, formattedMessages, seatConversation } = await runDry(`text-tool-retry:${chatId}`, () =>
       messageContextFor(slate, turnExtras, { repos: dryRepositories(repos), transcript: firstTranscript })))
     toolContext = toolContextFor(slate, builtContext)
     spliceTurnExtras(formattedMessages, turnExtras)
+    // The text-tool instructions now ride in the prompt: measure again. This
+    // rebuild is the only one the retry gets, so an oversized one is refused.
+    ;({ fit: turnFit } = await settleTurnFit({
+      measure: () => fitFor(slate, turnExtras),
+      hasTools: () => slate.actualTools.length > 0,
+      rebuildWithoutTools,
+      refuse: refuseOversized,
+      mayRebuild: false,
+    }))
     logger.info('Retrying the turn with text tools after a native-tool refusal', {
       chatId,
       characterId: character.id,
@@ -1321,7 +1431,7 @@ async function processMessage(
       encoder,
       streaming: streamingState,
       compression: {
-        existingMessages: existingMessages as MessageEvent[],
+        seatConversation,
         content,
         builtContext,
         compressionEnabled,
@@ -1394,49 +1504,41 @@ function buildStorytellerSection(params: {
 }
 
 /**
- * Pre-send check: does the assembled payload fit the model's window? The whole
- * payload is measured — the tool schemas ride beside the messages and count
- * against the same window — against the budget's own `safeInputLimit`, the
- * number the builder packed to, so this can't fire on a context filled exactly
- * as instructed. It warns rather than refuses: the provider decides.
+ * Log a turn's fit (`measureTurnFit`): debug when it fits, a warning with the
+ * whole breakdown when it is tight or over.
  */
-function warnIfOverSafeInputLimit(params: {
+function logTurnFit(fit: TurnFit, context: {
   chatId: string
-  character: { name: string }
+  characterName: string
   streaming: StreamingState
-  formattedMessages: Array<{ role: string; content: string }>
-  builtContext: Awaited<ReturnType<typeof buildMessageContext>>['builtContext']
-  turnExtras: ReturnType<typeof collectTurnExtras>
   toolCount: number
-  status: TurnStatusEmitter
+  reservedOutgoingTokens: number
+  compressionApplied: boolean
 }): void {
-  const { builtContext, turnExtras, streaming } = params
-  const messageTokens = countMessagesTokens(
-    params.formattedMessages.map(m => ({ content: m.content, role: m.role }))
-  )
-  const estimatedInputTokens = messageTokens + turnExtras.toolSchemaTokens
-  const { safeInputLimit } = builtContext.budget
-  if (estimatedInputTokens <= safeInputLimit) return
-
-  logger.warn('Context exceeds model safe input limit, payload may be rejected', {
-    chatId: params.chatId,
-    characterName: params.character.name,
-    provider: streaming.effectiveProfile.provider,
-    model: streaming.effectiveProfile.modelName,
-    estimatedInputTokens,
-    messageTokens,
-    toolSchemaTokens: turnExtras.toolSchemaTokens,
-    toolCount: params.toolCount,
-    safeInputLimit,
-    modelContextLimit: builtContext.budget.totalLimit,
-    responseReserve: builtContext.budget.responseReserve,
-    safetyMargin: builtContext.budget.safetyMargin,
-    reservedOutgoingTokens: turnExtras.reservedTokens,
-    compressionApplied: builtContext.compressionApplied ?? false,
-    overage: estimatedInputTokens - safeInputLimit,
-  })
-  params.status(
-    'warning',
-    `Context (~${Math.round(estimatedInputTokens / 1000)}k tokens) may exceed ${streaming.effectiveProfile.modelName} limit (~${Math.round(safeInputLimit / 1000)}k tokens)`
+  const details = {
+    chatId: context.chatId,
+    characterName: context.characterName,
+    provider: context.streaming.effectiveProfile.provider,
+    model: context.streaming.effectiveProfile.modelName,
+    verdict: fit.verdict,
+    estimatedInputTokens: fit.estimatedInputTokens,
+    messageTokens: fit.messageTokens,
+    toolSchemaTokens: fit.toolSchemaTokens,
+    toolCount: context.toolCount,
+    safeInputLimit: fit.safeInputLimit,
+    hardInputLimit: fit.hardInputLimit,
+    modelContextLimit: fit.totalLimit,
+    reservedOutgoingTokens: context.reservedOutgoingTokens,
+    compressionApplied: context.compressionApplied,
+  }
+  if (fit.verdict === 'fits') {
+    logger.debug('Request fits the model safe input limit', details)
+    return
+  }
+  logger.warn(
+    fit.verdict === 'over'
+      ? 'Request exceeds the model context window and will not be sent as built'
+      : 'Request exceeds the model safe input limit; sending with less room for the reply',
+    { ...details, overage: fit.estimatedInputTokens - fit.safeInputLimit },
   )
 }

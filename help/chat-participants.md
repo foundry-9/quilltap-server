@@ -125,14 +125,14 @@ The slider runs from 10% to 100% in steps of 10%. A higher value makes the chara
 
 - **Nudge** makes a character speak now. Nudge works even if they already spoke this round.
 - **Queue** adds the character to a speaking list. While someone else is speaking, the button reads **Queue** instead of **Nudge**, because Quilltap does not interrupt a reply in progress. Queued characters show their position, and the button becomes **Dequeue**.
-- On your own seat, the buttons are **Queue** and **Skip**. **Skip** passes your turn to the next character. It is greyed out when it is not your turn.
+- On every seat you play, the buttons are **Queue** and **Skip**. That covers each of your own characters, if you have several in the chat, and any character you are impersonating. **Skip** passes that character's turn to the next one. It is greyed out when it is not their turn, and when everyone else has already passed (see [Turn Skipping](turn-skipping.md)).
 
 These take the first line. The second line holds, left to right:
 
 - The **status dropdown** sets **Active**, **Silent** or **Absent** (see below).
 - The **speech bubble icon** (**Whisper to** the character) opens a private message dialog. It appears only when three or more participants are active.
-- The **person icon** has the tooltip "Speak as" the character. It starts impersonating them. While you are impersonating, the tooltip reads "Stop speaking as" the character.
-- The **X** button removes the character (see below).
+- The **person icon** has the tooltip "Speak as" the character. It starts impersonating them. While you are impersonating, the tooltip reads "Stop speaking as" the character. Your own characters do not have it.
+- The **X** button removes the character (see below). Your own characters do not have it.
 
 ## Participation Status: Active, Silent, Absent, Removed
 
@@ -142,7 +142,7 @@ The status dropdown on each card has three choices.
 - **Silent.** The character still gets turns, but their instructions tell them to observe without speaking aloud. They may show thoughts, reactions and actions. Their messages appear with a dotted border and muted colors.
 - **Absent.** The character is away from the scene. Turns skip them, and their card is dimmed.
 
-Removing a character is a separate action (the X button). A removed character leaves the chat. They cannot be whispered to, and they know nothing of events after they left. Their earlier messages stay visible, and you can add them back later as a fresh participant.
+Removing a character is a separate action (the X button). A removed character leaves the chat. They cannot be whispered to, and they know nothing of events after they left. Their earlier messages stay visible, and you can add them back later. See **Bringing a character back** below.
 
 When any character's status changes, the other AI characters are told in their next turn. The Host (the part of Quilltap that narrates room events) also posts a chip in the chat.
 
@@ -152,7 +152,7 @@ When any character's status changes, the other AI characters are told in their n
 2. In the **Add Character to Chat** dialog, search with **Search characters...** and click a character. Characters already in the chat are not listed. NPCs are listed under their own divider.
 3. Under **Controlled By**, choose **User (you will type for this character)** or one of your connection profiles. The dialog picks the character's default profile for you.
 4. Optionally tick **Include chat history in context**. It is off by default. When it is off, the new character sees only messages from when they joined. When it is on, they also see everything said before.
-5. Optionally fill in **How did they join?**. The Host whispers this note privately to the new character alone, and nobody else sees it.
+5. Optionally fill in **How did they join?**. The Host whispers this note privately to the new character alone, and nobody else sees it. For a character who has not been in the chat before, the note is used only when **Include chat history in context** is off.
 6. Choose a starting outfit. See [Multi-Character Chats](chat-multi-character.md) for the five outfit choices.
 7. If the character can reach any disguises, an **Arrives as** row appears under the outfit. Leave it on **As themself**, or choose a disguise for them to arrive in. See [Disguises](disguises.md).
 8. Click **Add Character**.
@@ -160,6 +160,14 @@ When any character's status changes, the other AI characters are told in their n
 The dialog closes, and the Green Room, a panel above the chat, narrates the arrival: the wardrobe choice, what the character packed, the Host's welcome, and a note from Aurora (the characters system) about what they are wearing. If the chat generates avatars, the character's portrait is updated to match the outfit.
 
 The same starting point applies when you bring back a removed character (they keep what they were wearing unless you choose otherwise) and when you use **Merge In...** (merged characters arrive dressed as they were in the other conversation).
+
+### Bringing a character back
+
+A character you removed is listed in the **Add Character to Chat** dialog again. Add them the same way as anyone else. Your choices apply to the return:
+
+- With **Include chat history in context** off, the character reads the chat from the moment they came back. They do not see what was said while they were away, or during their earlier stay. This applies to the messages only: what they remember from before stays in their memory, and the chat's running summary may still tell them what happened.
+- With it on, they see everything said in the chat.
+- The **How did they join?** note is whispered to them either way.
 
 ### Creating a one-off NPC
 

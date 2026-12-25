@@ -25,6 +25,7 @@ import { provideRepositoryBuilder, _resetCachedRepositoriesForTesting } from './
 export {
   getRepositories,
   getRepositoriesSafe,
+  provideChildRepositories,
   type RepositoryContainer,
 } from './locator';
 

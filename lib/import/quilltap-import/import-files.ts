@@ -43,10 +43,13 @@ import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
 import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import type { ExportedFileWithBytes, ExportedLibraryFileWithBytes } from '@/lib/export/types';
 import type { LegacyFileRow } from '@/lib/files/legacy-file-row';
+import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
+import { captionTargetOf, writeCaption } from '@/lib/mount-index/link-caption';
 import type { ImportOptions, IdMappingState } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { findStoredFilesBySha256, type StoredFileRecord } from '@/lib/files/stored-file-records';
 import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge';
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
@@ -277,9 +280,8 @@ interface ExistingStoredFile {
   linkId: string;
   /** The content hash of that link's bytes. */
   sha256: string | null;
-  /** That link's content (`doc_mount_files.id`) and caption. */
-  contentId: string | null;
-  description: string | null;
+  /** The link itself, with its caption. */
+  link: DocMountFileLinkWithContent;
 }
 
 /** What already holds the bundle's file here (see {@link ExistingStoredFile}), or null. */
@@ -302,7 +304,7 @@ async function findExistingStoredFile(
   if (file.shape === 'file') {
     moduleLogger.debug('An older file record is already here through its alias', { bundleId: file.bundleId, linkId: link.id });
   }
-  return { id: file.bundleId, linkId: link.id, sha256: link.sha256, contentId: link.fileId, description: link.description ?? null };
+  return { id: file.bundleId, linkId: link.id, sha256: link.sha256, link };
 }
 
 /**
@@ -426,10 +428,10 @@ async function importIncomingStoredFile(
         await repos.docMountLinkMeta.upsertLinkMeta(linkId, { meta: write.meta });
         if (write.subjects.length > 0) await repos.docMountLinkMeta.addSubjects(linkId, write.subjects);
       }
-      // The bundle's caption too, on the link's blob.
-      if (file.description && file.description !== existing.description && existing.contentId) {
-        const blob = await repos.docMountBlobs.findByFileId(existing.contentId);
-        if (blob) await repos.docMountBlobs.updateDescription(blob.id, file.description, linkId);
+      // The bundle's caption too, on the link.
+      if (file.description && file.description !== existing.link.description) {
+        const target = await captionTargetOf(existing.link, repos);
+        if (target) await writeCaption(target, file.description, repos);
       }
       idMaps.storedFiles.set(file.bundleId, linkId);
       const theirs = file.dataBase64 ? sha256OfBuffer(Buffer.from(file.dataBase64, 'base64')) : null;
@@ -448,8 +450,9 @@ async function importIncomingStoredFile(
       // Document Stores bundle imported first, another instance's export of
       // the same file): use that link rather than file a second copy (#659).
       // `duplicate` asks for copies, so it always writes. The bundle's meta
-      // fills a link that has none, or replaces it under `overwrite`; its
-      // subjects are added either way.
+      // and caption fill a link that has none, or replace them under
+      // `overwrite` (an empty caption replaces nothing); its subjects are added
+      // either way.
       const targetStoreId = options.conflictStrategy !== 'duplicate' ? await targetStoreIdFor(projectId) : null;
       if (targetStoreId) {
         const same = await findSameContent(sha256OfBuffer(bytes), targetStoreId, repos, state.written);
@@ -459,9 +462,10 @@ async function importIncomingStoredFile(
             await repos.docMountLinkMeta.upsertLinkMeta(same.linkId, { meta: write.meta });
           }
           if (write && write.subjects.length > 0) await repos.docMountLinkMeta.addSubjects(same.linkId, write.subjects);
-          if (file.description && !same.link.description && same.link.fileId) {
-            const blob = await repos.docMountBlobs.findByFileId(same.link.fileId);
-            if (blob) await repos.docMountBlobs.updateDescription(blob.id, file.description, same.linkId);
+          const replaceCaption = options.conflictStrategy === 'overwrite' && file.description !== same.link.description;
+          if (file.description && (!same.link.description || replaceCaption)) {
+            const target = await captionTargetOf(same.link, repos);
+            if (target) await writeCaption(target, file.description, repos);
           }
           idMaps.storedFiles.set(file.bundleId, same.linkId);
           state.reusedByContent += 1;
@@ -566,7 +570,7 @@ export async function importFiles(
     } catch (error) {
       warnings.push(
         `Failed to import file "${file.fileName}": ${
-          getErrorMessage(error)
+          publicErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import file', {

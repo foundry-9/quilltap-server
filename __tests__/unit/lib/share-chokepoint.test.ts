@@ -4,14 +4,15 @@
  * Sharing has three routes (the Electron shell's `window.quilltap.share`, the
  * browser's `navigator.share`, or none), a browser quirk that needs a second
  * press, and a rule that a Share control is hidden wherever it cannot work.
- * `lib/share-utils.ts` holds all of that; components reach it through the
- * `useShare` hook. A second caller of the raw APIs would show a button that
- * does nothing in the shell, or skip the bridge and fail there outright.
+ * `lib/share-utils.ts` holds all of that; components reach it through the share
+ * service (`web/src/app/ui/share.ts`). A second caller of the raw APIs would
+ * show a button that does nothing in the shell, or skip the bridge and fail
+ * there outright.
  */
 
 import { readSourceFiles } from '../../helpers/source-tree'
 
-const SCAN_DIRS = ['app', 'components', 'hooks', 'lib']
+const SCAN_DIRS = ['server', 'web/src', 'lib']
 const DOOR = 'lib/share-utils.ts'
 
 const RAW_SHARE = /navigator\s*\??\.\s*(share|canShare)\b|quilltap\s*[?!]?\s*\.\s*share\b/

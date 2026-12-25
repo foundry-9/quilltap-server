@@ -9,8 +9,8 @@
  * wrappers answer an undeclared action with a 400 before any handler runs
  * (`check.ts`). Design: docs/developer/features/complete/refactor-4-17-api-contract.md §5.1–§5.4, §5.9.
  *
- * Data and types only: nothing here touches the database, the file system or
- * Next.js, so the server, the client and the scripts can all import it.
+ * Data and types only: nothing here touches the database or the file system, so
+ * the server, the client and the scripts can all import it.
  */
 
 import type { ZodType } from 'zod';
@@ -93,7 +93,7 @@ export interface VerbSpec {
 /** One route: the verbs its `route.ts` exports. */
 export type RouteSpec = { readonly [V in Verb]?: VerbSpec };
 
-/** A route map: path (the route file's directory under `app/`, brackets as written) → route. */
+/** A route map: path (`/api` and the route file's directory under `server/routes/`, brackets as written) → route. */
 export type RouteMap = { readonly [path: string]: RouteSpec };
 
 export interface ResourceSpec<R extends RouteMap = RouteMap> {

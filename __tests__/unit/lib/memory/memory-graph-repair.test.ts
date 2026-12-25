@@ -84,7 +84,7 @@ function col(id: string, name: string): unknown {
 beforeEach(() => {
   db = new Database(':memory:')
   db.exec(`CREATE TABLE memories (
-    id TEXT PRIMARY KEY, characterId TEXT NOT NULL, relatedMemoryIds TEXT DEFAULT '[]',
+    id TEXT PRIMARY KEY, characterId TEXT NOT NULL, sceneCloseId TEXT, relatedMemoryIds TEXT DEFAULT '[]',
     consolidatedFrom TEXT DEFAULT '[]', supersededById TEXT, tier TEXT, embedding TEXT, updatedAt TEXT,
     source TEXT DEFAULT 'AUTO', aboutCharacterId TEXT, keystone INTEGER NOT NULL DEFAULT 0)`)
   ;(getRawDatabase as jest.Mock).mockReturnValue(db)

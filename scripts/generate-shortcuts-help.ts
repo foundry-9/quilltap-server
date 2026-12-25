@@ -3,7 +3,7 @@
  *
  * Regenerates `help/keyboard-shortcuts.md` from the shortcut registry
  * (`lib/keyboard/shortcuts.ts`), the one list of Quilltap's keyboard
- * shortcuts. The `?` dialog (`components/keyboard/ShortcutsDialog.tsx`) reads
+ * shortcuts. The `?` dialog (`web/src/app/workspace/shortcuts-dialog.ts`) reads
  * the same registry, so the page and the dialog never disagree.
  *
  * Run after adding, removing or rebinding a shortcut, or changing its words:

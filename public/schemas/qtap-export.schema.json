@@ -606,6 +606,18 @@
           "minimum": 1,
           "description": "Per-chat override of the global coreWhisper.interval setting (assistant turns between periodic whispers). Null = inherit."
         },
+        "turnQueue": {
+          "type": "string",
+          "description": "The seats waiting to speak, first to speak first: a JSON array of participant ids, stored as text. An import puts it back after the messages; an id that names no participant of this chat is dropped."
+        },
+        "spokenThisCycleParticipantIds": {
+          "type": "string",
+          "description": "The participants who have spoken in the current rotation cycle: a JSON array of participant ids, stored as text. Put back on import as turnQueue is; when absent, it is worked out from the messages."
+        },
+        "cycleOrderParticipantIds": {
+          "type": "string",
+          "description": "The participants still to speak in the current cycle, in the order drawn: a JSON array of participant ids, stored as text. Empty when the cycle is spent. Put back on import as turnQueue is."
+        },
         "otherExtractionWatermarkMessageId": {
           "type": ["string", "null"],
           "description": "The other-fold extraction pass's cursor: the message id it has read this chat up to. Absent/null = never. Stored in memory_extraction_cursors, carried on the chat under this name. A message-id reference, remapped with the messages."
@@ -1391,7 +1403,7 @@
         },
         "allowTierFallback": {
           "type": "boolean",
-          "description": "Whether, once this profile and its named understudy have both failed, one further candidate of the same or better modelClass quality may be drafted automatically. Defaults to false."
+          "description": "Whether, once this profile and its named understudy have both failed, one further candidate at least as capable (by capability; by modelClass when either profile states none) may be drafted automatically. A profile marked isCheap is never drafted for one that is not. Defaults to false."
         },
         "sortIndex": { "type": "integer", "minimum": 0 },
         "tags": { "type": "array", "items": { "$ref": "#/$defs/UUID" } },
@@ -1411,8 +1423,18 @@
         "messageCount": { "type": "integer", "minimum": 0, "description": "Legacy (before 4.14.2); imported as chatCallCount." },
         "modelClass": {
           "type": ["string", "null"],
-          "enum": ["Compact", "Standard", "Extended", "Deep", null],
-          "description": "Model capability tier classification"
+          "enum": ["Compact", "Standard", "Extended", "Expansive", "Deep", null],
+          "description": "Model size class: the smallest class whose context window and output limit hold the model's. Not a measure of capability. Expansive was added in 5.0."
+        },
+        "modelClassSource": {
+          "type": ["string", "null"],
+          "enum": ["derived", "chosen", null],
+          "description": "Where modelClass came from (5.0+): derived from the model's limits, or chosen by the operator. null means unknown, or no class. A bundle that omits the key has its class judged on import from maxContext and maxTokens: a class those limits derive is re-derived and marked derived; any other is kept and marked chosen."
+        },
+        "capability": {
+          "type": ["string", "null"],
+          "enum": ["light", "workhorse", "flagship", null],
+          "description": "How capable the model is (5.0+): light (small, fast, inexpensive), workhorse (capable general-purpose) or flagship (a maker's strongest line). null means not stated. Compared when a stand-in is drafted for a failed profile."
         },
         "maxContext": {
           "type": ["integer", "null"],
@@ -1964,7 +1986,10 @@
         "linkGroupId": {
           "description": "Deliberate hard-link group. Documents sharing a linkGroupId are one file at several paths: a write through any of them repoints all of them. Absent/null for ordinary independent documents. Note that two documents with identical content are NOT linked — content rows are deduplicated by sha256, and only this field records intent.",
           "oneOf": [{ "$ref": "#/$defs/UUID" }, { "type": "null" }]
-        }
+        },
+        "description": { "type": "string", "description": "An SVG document's caption. Optional and additive: present only for a `.svg` that has one; exports before 5.0 omit it." },
+        "originalFileName": { "type": "string", "minLength": 1, "description": "The name an SVG document was first stored under. Optional, `.svg` only; exports before 5.0 omit it." },
+        "originalMimeType": { "type": "string", "minLength": 1, "description": "The MIME type an SVG document was first stored with. Optional, `.svg` only; exports before 5.0 omit it." }
       }
     },
 

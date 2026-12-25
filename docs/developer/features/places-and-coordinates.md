@@ -247,7 +247,7 @@ A position with no effective timeline is comparable with any timeline. Not compa
 
 ### The editors
 
-The Atlas entry editor and the scenario editor each gain a collapsed **Place** section, one shared component (`components/places/PlaceFields.tsx`), styled with `qt-*` classes.
+The Atlas entry editor and the scenario editor each gain a collapsed **Place** section, one shared component (`web/src/app/surfaces/places/place-fields.ts`), styled with `qt-*` classes.
 
 - **Where it is.** A three-way choice: *Not recorded* / *Latitude and longitude* / *Relative to another place*. Latitude and longitude show two number fields and a globe picker that defaults to Earth. Relative shows an origin picker (the Atlas entries and scenarios in reach that have a frame), `x` and `y` labelled with the origin's unit, and the origin's note beneath, so the operator can see what 0,0 means.
 - **More.** A disclosure with timeline, height above sea level, height above ground, `z` and velocity, each empty by default.
@@ -258,7 +258,7 @@ User-facing labels are written in the house voice when built. Server state goes 
 
 ## What it touches
 
-- **New:** `lib/schemas/place.types.ts`, `lib/places/` (math, guard, formatting, server lookup), `components/places/PlaceFields.tsx`.
+- **New:** `lib/schemas/place.types.ts`, `lib/places/` (math, guard, formatting, server lookup), `web/src/app/surfaces/places/place-fields.ts`.
 - **Changed:** `lib/schemas/atlas.types.ts`, `lib/atlas/item-mutations.ts`, the Atlas entry editor; the scenario parsers, `lib/scenarios/location.ts`, the character-tier scenario writer, the scenario editor.
 - **Export, import, backup.** Both carriers are files in document stores and travel with them. Phase 2 and Phase 3 each confirm a round trip through export and import, and through a backup and restore, keeps `place` intact, including a ref whose origin is in the same archive.
 - **Docs:** a *Places* section in [item-families.md](../rules/item-families.md) naming `lib/places/` as the one door; [API.md](../API.md) for the new field on the Atlas and scenario payloads; `help/` pages for the Atlas and for scenarios; `docs/CHANGELOG.md`; the roadmap's Maps line.

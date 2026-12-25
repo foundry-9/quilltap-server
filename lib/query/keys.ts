@@ -2,11 +2,11 @@
  * Query-key factory — the single source of truth for TanStack Query cache
  * identity.
  *
- * RULE: components and hooks must NEVER pass raw string/array keys to
- * `useQuery`/`invalidateQueries`. Always go through `queryKeys`. This is what
- * makes targeted, prefix-based invalidation reliable instead of brittle
- * URL string-matching — e.g. `invalidateQueries({ queryKey: queryKeys.characters.all })`
- * invalidates every list and detail under `['characters']`.
+ * RULE: components must NEVER pass raw string/array keys to
+ * `injectQuery`/`invalidateQueries`. Always go through `queryKeys`. This is what makes
+ * targeted, prefix-based invalidation reliable instead of brittle URL string-matching —
+ * e.g. `invalidateQueries({ queryKey: queryKeys.characters.all })` invalidates every
+ * list and detail under `['characters']`.
  *
  * Convention per entity:
  *   all:    the broadest prefix — invalidate this to refetch everything for the entity.
@@ -25,6 +25,8 @@ type Filters = Readonly<Record<string, unknown>> | undefined
 export const queryKeys = {
   characters: {
     all: ['characters'] as const,
+    /** Prefix of every `list(filters)` key: the collection reads, not the per-character ones. */
+    lists: ['characters', 'list'] as const,
     list: (filters?: Filters) => ['characters', 'list', filters ?? {}] as const,
     detail: (id: string) => ['characters', 'detail', id] as const,
     prompts: (id: string) => ['characters', id, 'prompts'] as const,
@@ -247,6 +249,8 @@ export const queryKeys = {
   },
   connectionProfiles: {
     all: ['connection-profiles'] as const,
+    /** The window in force and its source (`?action=context-window`). Nested under `all`, so a profile write refreshes it. */
+    contextWindow: (id: string) => ['connection-profiles', id, 'context-window'] as const,
   },
   embeddingProfiles: {
     all: ['embedding-profiles'] as const,
@@ -272,9 +276,9 @@ export const queryKeys = {
   },
   /**
    * A provider's model lists through the provider door (`POST /api/v1/models`,
-   * `lib/hooks/use-provider-models.ts`): one per capability, provider, stored
-   * key, address and source. Never an unsaved key: a list is asked with a
-   * stored key or none.
+   * `web/src/app/surfaces/settings-providers/provider-models.ts`): one per
+   * capability, provider, stored key, address and source. Never an unsaved key:
+   * a list is asked with a stored key or none.
    */
   providerModels: {
     all: ['provider-models'] as const,
@@ -323,6 +327,8 @@ export const queryKeys = {
     unlock: ['system', 'unlock'] as const,
     /** The startup gate and loading screen's poll (`/api/v1/system/startup-status`). */
     startupStatus: ['system', 'startup-status'] as const,
+    /** Which Quilltap this is (`GET /api/v1/system/status`); the Angular shell reads its version. */
+    status: ['system', 'status'] as const,
   },
   tools: {
     all: ['tools'] as const,
@@ -504,6 +510,18 @@ export const queryKeys = {
     all: ['documents'] as const,
     accessibleStores: () => ['documents', 'accessible-stores'] as const,
     recentDocuments: () => ['documents', 'recent-documents'] as const,
+    /**
+     * The source of a diagram file a Markdown image links to
+     * (`?action=read-diagram-source`, #768). A relative link (#769) is keyed
+     * by the document it is resolved against as well.
+     */
+    diagramSource: (
+      href: string,
+      document?: { scope: string; mountPoint?: string | null; filePath: string } | null,
+    ) =>
+      document
+        ? (['documents', 'diagram-source', href, document.scope, document.mountPoint ?? null, document.filePath] as const)
+        : (['documents', 'diagram-source', href] as const),
   },
   files: {
     all: ['files'] as const,
@@ -682,6 +700,9 @@ export const queryKeys = {
   brahmaConsole: {
     all: ['brahma-console'] as const,
     pastChats: ['brahma-console', 'past-chats'] as const,
+    /** One conversation's engine, mode and sources. */
+    chat: (chatId: string) => ['brahma-console', 'chat', chatId] as const,
+    messages: (chatId: string) => ['brahma-console', 'messages', chatId] as const,
   },
   /** Calliope's conversations about a theme draft (`/api/v1/calliope`). */
   calliope: {

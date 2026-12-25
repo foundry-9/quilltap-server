@@ -18,7 +18,8 @@ import { postalIdentityFor, resolveMailRecipient } from '@/lib/post-office/addre
 import { composeAndDeliverLetter } from '@/lib/post-office/deliver';
 import { getRepositories } from '@/lib/repositories/factory';
 import { docStoreUriFor } from '@/lib/doc-edit/uri-producers';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 export type { SendMailToolOutput };
 
@@ -126,7 +127,7 @@ export async function executeSendMailTool(
       path: result.path,
     };
   } catch (error) {
-    const msg = getErrorMessage(error, 'Unexpected error in send_mail handler');
+    const msg = publicErrorMessage(error, 'Unexpected error in send_mail handler');
     moduleLogger.error(
       'send_mail handler threw unexpectedly',
       { chatId: context.chatId },

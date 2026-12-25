@@ -17,15 +17,14 @@
  * 7. 'complete' - All initialization complete
  * 8. 'failed' - Initialization failed (server still runs but may have issues)
  *
- * NOTE: State is stored in `global` to persist across Next.js module reloads.
- * This is critical because instrumentation.ts runs in a separate context from
- * API routes, and module-local state would not be shared between them.
+ * NOTE: State is stored in `global` so every copy of this module in the
+ * process shares it: start-up runs in the copy `server/main.ts` holds, and the
+ * development server re-runs a changed module for the API routes.
  */
 
 import { logger } from '@/lib/logger';
 import type { PluginUpdateCheck } from '@/lib/plugins/version-checker';
 import type { DbKeyState } from './dbkey';
-import type { InstanceLockErrorKind } from '@/lib/database/backends/sqlite/instance-lock';
 
 /**
  * @deprecated Use DbKeyState from './dbkey' instead
@@ -43,30 +42,11 @@ export type StartupPhase =
   | 'complete'
   | 'failed';
 
-/** Version guard block details for UI display */
-export interface VersionGuardBlock {
-  currentVersion: string;
-  highestVersion: string;
-}
-
-/**
- * Why the instance lock stopped start-up — the InstanceLockError's `kind`:
- * `held` names a live holder; `unreadable` and `incomplete` have none.
- */
-export type InstanceLockConflictKind = InstanceLockErrorKind;
-
-/** Instance lock conflict details for UI display */
-export interface InstanceLockConflict {
-  kind: InstanceLockConflictKind;
-  /** The server's own account of why it stopped (the InstanceLockError message). */
-  message: string;
-  /** The holder's details. Placeholders unless `kind` is `held`. */
-  pid: number;
-  hostname: string;
-  environment: string;
-  startedAt: string;
-  lockPath: string;
-}
+// What stopped start-up, as a screen shows it (the version guard's block, the
+// instance lock's conflict), lives in `startup-stops.types.ts`, a module with
+// no server import, so the browser's health check can name the shapes.
+import type { InstanceLockConflict, InstanceLockConflictKind, VersionGuardBlock } from './startup-stops.types';
+export type { InstanceLockConflict, InstanceLockConflictKind, VersionGuardBlock };
 
 /** Why start-up stopped for good: the names `/api/health` reports. */
 export type StartupStopReason = 'lock-conflict' | 'version-blocked' | 'failed';
@@ -88,8 +68,8 @@ interface StartupStateData {
   phase: StartupPhase;
   migrationsComplete: boolean;
   /**
-   * True from the start of this process's start-up (`register()` in
-   * `instrumentation.ts`, run again after an unlock) until its database
+   * True from the start of this process's start-up (`runServerStartup()`
+   * from `server/main.ts`, run again after an unlock) until its database
    * migrations and the embedding repair have run. A start-up that stops
    * before then (the version guard, an instance lock conflict, an error
    * thrown before the migrations finish) leaves it set. A process that never runs start-up (the job
@@ -148,7 +128,7 @@ declare global {
 
 /**
  * Get or create the global startup state
- * Using global ensures state persists across Next.js module reloads
+ * Using global ensures state persists across module reloads
  */
 function getGlobalState(): StartupStateData {
   if (!global.__quilltapStartupState) {
@@ -604,9 +584,9 @@ export const startupState = {
    * If startup hasn't completed migrations yet, this will wait
    * Returns true if migrations are complete, false if timed out
    *
-   * Note: With the new migration system, migrations run in instrumentation.ts
-   * before the server starts accepting requests. This wait is now primarily
-   * a safety check for edge cases.
+   * Note: migrations run in start-up (`run-migrations`), before the server's
+   * listener opens. This wait is now primarily a safety check for edge cases
+   * (the start-up that runs again after an unlock, with the listener open).
    */
   async waitForMigrations(maxWaitMs: number = 30000): Promise<boolean> {
     const state = getGlobalState();

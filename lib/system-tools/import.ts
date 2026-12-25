@@ -1,12 +1,11 @@
 /**
  * System Tools — Quilltap (`.qtap`) import: preview and execute.
  *
- * Served by `app/api/v1/system/tools/route.ts`:
+ * Served by `server/routes/v1/system/tools/route.ts`:
  *   POST ?action=import-preview  - preview an upload (multipart `file`, or JSON `{ exportData }`)
  *   POST ?action=import-execute  - run the import (multipart `file` + `options`, or JSON `{ exportData, options }`)
  */
 
-import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
 import { badRequest, serverError, successResponse } from '@/lib/api/responses';
@@ -20,6 +19,8 @@ import {
 import { peekFormat, readNdjsonLines, collectLegacyJson } from '@/lib/import/ndjson-reader';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { runStoppable } from '@/lib/process/stoppable-runs';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 // ============================================================================
 // Schemas
@@ -73,7 +74,7 @@ const MAX_LEGACY_IMPORT_BYTES = 450 * 1024 * 1024;
 /**
  * Load a `.qtap` upload as a `QuilltapExport`, detecting streaming NDJSON vs
  * legacy monolithic JSON transparently. `input` may be either a `File`
- * (multipart upload) or a `NextRequest` whose body is the raw `.qtap` bytes.
+ * (multipart upload) or a `Request` whose body is the raw `.qtap` bytes.
  */
 async function loadQtapFromUpload(
   input: { stream(): ReadableStream<Uint8Array> } | ReadableStream<Uint8Array>
@@ -120,7 +121,7 @@ function validateExportFile(data: unknown): boolean {
 // Handlers
 // ============================================================================
 
-export async function handleImportPreview(req: NextRequest, context: RequestContext) {
+export async function handleImportPreview(req: Request, context: RequestContext) {
   const { user } = context;
 
   try {
@@ -148,7 +149,7 @@ export async function handleImportPreview(req: NextRequest, context: RequestCont
           userId: user.id,
           error: getErrorMessage(err),
         });
-        return badRequest(getErrorMessage(err, 'Failed to read export file'));
+        return badRequest(publicErrorMessage(err, 'Failed to read export file'));
       }
     } else {
       // Legacy JSON-body path — kept for older clients. The frontend uploads
@@ -179,7 +180,7 @@ export async function handleImportPreview(req: NextRequest, context: RequestCont
   }
 }
 
-export async function handleImportExecute(req: NextRequest, context: RequestContext) {
+export async function handleImportExecute(req: Request, context: RequestContext) {
   const { user } = context;
 
   try {
@@ -209,7 +210,7 @@ export async function handleImportExecute(req: NextRequest, context: RequestCont
           userId: user.id,
           error: getErrorMessage(err),
         });
-        return badRequest(getErrorMessage(err, 'Failed to read export file'));
+        return badRequest(publicErrorMessage(err, 'Failed to read export file'));
       }
 
       let rawOptions: unknown;
@@ -240,12 +241,12 @@ export async function handleImportExecute(req: NextRequest, context: RequestCont
       importMemories: importMemories || false,
     });
 
-    const result = await executeImport(user.id, exportData, {
+    const result = await runStoppable('import', () => executeImport(user.id, exportData, {
       conflictStrategy: mappedConflictStrategy,
       includeMemories: importMemories || false,
       includeRelatedEntities: false,
       selectedIds: selectedIds ?? undefined,
-    });
+    }), { mustFinish: 'an import is running' });
 
     logger.info('[System Tools v1] Import completed', {
       userId: user.id,

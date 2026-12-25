@@ -2,7 +2,7 @@
  * The Library's Search & Replace: what the page sends and what it is told.
  *
  * Client-safe types only. The request is validated by the schema in the
- * route (`app/api/v1/search-replace/route.ts`).
+ * route (`server/routes/v1/search-replace/route.ts`).
  *
  * Also the scoped search and replace's request and result (one chat or one
  * character: `search-replace-service.ts`, the Salon's and Aurora's modal).

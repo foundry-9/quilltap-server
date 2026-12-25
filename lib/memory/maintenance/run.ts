@@ -8,15 +8,16 @@
  * every phase the same way and writes nothing (invariant 10).
  *
  * **Where the writes land.** In the job child (the `MEMORY_MAINTENANCE`
- * handler) the consolidation, demotion and retirement writes buffer and commit
- * with the job; the near-duplicate fold goes to the parent over host-RPC, under
- * admission's lock. In the parent (a manual run from the Memories API) every
+ * handler) the demotion and retirement writes buffer and commit with the job;
+ * the near-duplicate fold and consolidation go to the parent over host-RPC,
+ * under admission's lock. In the parent (a manual run from the Memories API) every
  * write lands as it is made.
  *
  * **All effects after commit.** In the child this run announces nothing: the
  * dispatcher's commit hook invalidates the frozen archives, publishes
- * `memories`, writes the `Commonplace/` mirror from the committed rows (bug
- * 208) and records the outcome in the parent's ledger. In the parent the
+ * `memories` and records the outcome in the parent's ledger, and the parent
+ * writes the `Commonplace/` mirror from the committed rows when it has applied
+ * the consolidation plan (bug 208). In the parent the
  * writes have already committed when the run finishes, so it does the same
  * itself ({@link announceMaintenance}).
  *
@@ -361,7 +362,7 @@ export async function runMaintenance(
     const deferred = !dryRun && isJobChild()
     const filesWritten = dryRun || deferred ? 0 : await mirrorCommonplaceForSubjects(characterId, touchedSubjects, now.toISOString())
     report.mirror = { subjects: touchedSubjects, filesWritten, deferredToCommit: deferred }
-    if (deferred) log.debug('Commonplace mirror deferred to the commit hook', { characterId, subjects: touchedSubjects.length })
+    if (deferred) log.debug('Commonplace mirror left to the parent, which applied the digests', { characterId, subjects: touchedSubjects.length })
   })
 
   finish()

@@ -17,8 +17,7 @@
  *
  * **It only ever points.** Nothing here proposes a fix, because the right fix
  * depends on what the writer meant and a guess would be wrong as often as it is
- * right. The adapter (`components/chat/lexical/plugins/PunctuationLintPlugin.tsx`)
- * paints the returned ranges and never touches the text.
+ * right. The adapter paints the returned ranges and never touches the text.
  *
  * **This file imports nothing**, for the same reason `lib/smart-typography/`
  * does: quilltap-v5 copies the engine and rewrites only the editor adapter. An

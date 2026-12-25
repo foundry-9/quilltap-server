@@ -24,6 +24,7 @@
 import { sqlInList } from '@/lib/database/backends/sqlite/in-list';
 import { runAtomicallyOnMainDb } from '@/lib/database/repositories/main-db';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { logger } from '@/lib/logger';
 import { PREFERENCE_KEYS, classOfInstanceSettingKey } from './keys';
 import type { StoredSettingRow } from './preference-rows';
@@ -104,7 +105,7 @@ export async function restoreInstanceSettingRows(
           logger.debug('[InstanceSettings] Restore kept the instance’s own preference', { key: row.key });
         }
       } catch (error) {
-        result.failed.push({ key: row.key, error: getErrorMessage(error) });
+        result.failed.push({ key: row.key, error: publicErrorMessage(error) });
         logger.warn('[InstanceSettings] Failed to restore an instance setting', { key: row.key, error: getErrorMessage(error) });
       }
     }

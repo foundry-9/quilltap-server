@@ -1,14 +1,13 @@
 /**
  * System Tools — the background-job queue view and its controls.
  *
- * Served by `app/api/v1/system/tools/route.ts`:
+ * Served by `server/routes/v1/system/tools/route.ts`:
  *   GET  ?action=tasks-queue      - queue status, active jobs, processor status
  *   POST ?action=tasks-queue-start / tasks-queue-stop - start / stop the processor
  *   GET  ?action=job-concurrency  - the global concurrency cap
  *   POST ?action=job-concurrency  - set the global concurrency cap (1-32)
  */
 
-import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
 import { serverError, successResponse } from '@/lib/api/responses';
@@ -19,6 +18,7 @@ import { laneForPriority } from '@/lib/background-jobs/job-lanes';
 import { startProcessor, stopProcessor, getProcessorStatus, wakeProcessor } from '@/lib/background-jobs/processor';
 import { getMaxConcurrentJobs, setMaxConcurrentJobs } from '@/lib/instance-settings';
 import { toError } from '@/lib/error-utils';
+import { publicJob } from '@/lib/background-jobs/public-job';
 
 // ============================================================================
 // Schemas
@@ -128,7 +128,7 @@ export function sortInClaimOrder(jobs: BackgroundJob[], now: string): void {
 // Handlers
 // ============================================================================
 
-export async function handleTasksQueue(_req: NextRequest, context: RequestContext) {
+export async function handleTasksQueue(_req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   try {
@@ -213,7 +213,7 @@ export async function handleTasksQueue(_req: NextRequest, context: RequestContex
         maxAttempts: job.maxAttempts,
         scheduledAt: job.scheduledAt,
         startedAt: job.startedAt,
-        lastError: job.lastError,
+        lastError: publicJob(job).lastError,
         estimatedTokens,
         chatId: payload.chatId as string | undefined,
         characterName,
@@ -261,7 +261,7 @@ export async function handleTasksQueue(_req: NextRequest, context: RequestContex
  * `?action=tasks-queue-stop`; `mode` comes from the action.
  */
 export function handleTasksQueueControl(mode: 'start' | 'stop') {
-  return async (req: NextRequest, context: RequestContext) => {
+  return async (req: Request, context: RequestContext) => {
   const { user } = context;
 
   try {
@@ -298,7 +298,7 @@ export function handleTasksQueueControl(mode: 'start' | 'stop') {
   };
 }
 
-export async function handleJobConcurrency(_req: NextRequest, context: RequestContext) {
+export async function handleJobConcurrency(_req: Request, context: RequestContext) {
   const { user } = context;
   try {
     logger.debug('[System Tools v1] Reading job concurrency cap', { userId: user.id });
@@ -314,7 +314,7 @@ export async function handleJobConcurrency(_req: NextRequest, context: RequestCo
   }
 }
 
-export async function handleJobConcurrencyControl(req: NextRequest, context: RequestContext) {
+export async function handleJobConcurrencyControl(req: Request, context: RequestContext) {
   const { user } = context;
   // A missing or malformed body is an absent cap, which the schema refuses.
   const body: unknown = await req.json().catch(() => ({}));

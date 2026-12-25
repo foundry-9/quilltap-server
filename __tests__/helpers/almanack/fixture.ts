@@ -35,6 +35,15 @@ export function makeAlmanackFixture(
       dataDirectory: '/tmp/quilltap-fixture',
       timezone: 'UTC',
     },
+    server: {
+      bindAddress: '0.0.0.0',
+      bindSource: 'QUILLTAP_HOST',
+      loopbackOnly: false,
+      port: 3000,
+      jobChild: { running: true, crashed: false, inFlight: 2 },
+      liveConnections: 3,
+      sqliteVersion: '3.50.4',
+    },
     databaseSecurity: {
       passphraseProtected: true,
       databases: [
@@ -94,6 +103,14 @@ export function makeAlmanackFixture(
       bundled: 1,
       pluginConfigRows: 4,
       characterPluginDataRows: 12,
+      hostContract: 1,
+      sdkVersion: '1.2.3',
+      refused: [
+        {
+          plugin: 'qtap-plugin-antique',
+          reason: 'Built for an older plugin contract | its author must publish a new build',
+        },
+      ],
     },
     apiKeyTypes: ['Anthropic API Key'],
     providers: [
@@ -245,6 +262,22 @@ export function makeAlmanackFixture(
       disguiseTimeline: { entries: 37, chats: 9 },
       heldMail: 2,
       extractionCursors: 700,
+    },
+    historyRecords: {
+      histories: {
+        total: 3,
+        byOwnerKind: [
+          { ownerKind: 'project', count: 2 },
+          { ownerKind: 'group', count: 1 },
+        ],
+        sweepEnabled: 2,
+        lastSweptAt: '2026-08-05T04:00:00.000Z',
+      },
+      entries: { total: 41, fromSweeps: 38, fromCloses: 3, unreviewed: 5, discarded: 2 },
+      standingProposals: { total: 4, pending: 1 },
+      sweepCursors: 17,
+      sceneCloses: { filed: 9, dismissed: 2, chats: 6 },
+      memoriesFromSceneCloses: 23,
     },
     autonomousRooms: {
       total: 30,
@@ -438,6 +471,11 @@ export function makeAlmanackFixture(
       memoryExtractionMode: { otherPass: 'hybrid' },
       brahmaConsole: { maxAgentTurns: 25, inlineProfileSet: true },
       calliope: { maxAgentTurns: 20, profilePinned: false },
+      history: { profilePinned: true, standingFactsCapWords: 1200, recentEntries: 7 },
+      characterGenerationParallelCalls: 6,
+      chatParallelCalls: 3,
+      webSearchProvider: 'BRAVE',
+      characterLogRetentionDays: 90,
       tabooPhrases: 6,
       lastMaintenanceSweepAt: '2026-08-05T03:00:00.000Z',
     },

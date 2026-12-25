@@ -21,7 +21,9 @@ The backup creates a ZIP file containing:
 **Data (JSON files)**
 - All characters and their metadata (including user-controlled characters)
 - Character plugin data (per-character, per-plugin metadata such as Commonplace Book entries)
-- Chat history, messages, and impersonation state
+- Chat history, messages, impersonation state, and each chat's turn rotation
+  (the turn queue, who has spoken this cycle, and the order still to come),
+  which a restore writes back after it has replayed the messages
 - Conversation annotations (per-message annotations added during roleplay)
 - Tags
 - Memories (including inter-character relationships)
@@ -43,7 +45,10 @@ The backup creates a ZIP file containing:
   (one-time markers, maintenance stamps, the workspace id) writes only the
   three store pointers, remapped to the restored stores (4.20); the receiving
   instance keeps its own state. An older backup's chat-settings record is
-  folded into these keys on restore.
+  folded into these keys on restore. Either kind of restore clears
+  `commonplace_mirrors_rewritten_v1` unless the backup carries it as done, and
+  then rewrites the restored `Commonplace/` vault files in the background once it
+  has finished; if that fails, the next start tries again (5.0).
 - Text replacement rules (the global find→replace list)
 - Folder structure
 
@@ -106,6 +111,11 @@ a restore queues a full re-index)
   app and rebuilt from disk at startup whenever a document's content hash
   changes, so restoring a copy would only pin stale text
 - The background job queue and terminal sessions — transient runtime state
+- A chat's `system` event rows (one per background model call, such as a title or
+  a memory extraction, and one per change of a participant's status). No screen
+  shows them. The chat's own token and cost totals are columns of the chat and
+  come back; only the per-event list of `GET /api/v1/chats/[id]?action=cost&detailed=true`,
+  and the totals it adds up from the rows, are smaller after a restore
 - `migrations_state` / `migrations_metadata` — the receiving instance keeps its
   own migration history
 
@@ -115,24 +125,26 @@ For automation or scripting, you can use the backup API directly:
 
 ```bash
 # Create a backup (returns backupId for download)
-curl -X POST https://your-quilltap/api/v1/system/backup \
-  -H "Cookie: your-session-cookie"
+curl -X POST http://localhost:3000/api/v1/system/backup
 
 # Download the backup (use the backupId from the previous response)
-curl https://your-quilltap/api/v1/system/backup/{backupId} \
-  -H "Cookie: your-session-cookie" \
+curl http://localhost:3000/api/v1/system/backup/{backupId} \
   -o quilltap-backup.zip
 
-# Preview a backup before restoring
-curl -X POST "https://your-quilltap/api/v1/system/restore?action=preview" \
-  -H "Cookie: your-session-cookie" \
-  -F "file=@quilltap-backup.zip"
+# Upload a backup to restore (returns uploadId)
+curl -X POST "http://localhost:3000/api/v1/system/restore?action=upload" \
+  -H "Content-Type: application/octet-stream" \
+  -T quilltap-backup.zip
 
-# Restore from backup
-curl -X POST https://your-quilltap/api/v1/system/restore \
-  -H "Cookie: your-session-cookie" \
-  -F "file=@quilltap-backup.zip" \
-  -F "mode=replace"
+# Preview it before restoring
+curl -X POST "http://localhost:3000/api/v1/system/restore?action=preview" \
+  -H "Content-Type: application/json" \
+  -d '{"uploadId": "<uploadId>"}'
+
+# Restore it (mode is "replace" or "new-account")
+curl -X POST http://localhost:3000/api/v1/system/restore \
+  -H "Content-Type: application/json" \
+  -d '{"uploadId": "<uploadId>", "mode": "replace"}'
 ```
 
 ---
@@ -145,27 +157,24 @@ For server administrators who need direct database access or want additional bac
 
 Quilltap keeps its data in three encrypted SQLite databases in the instance's `data/` folder: the main database (`quilltap.db`), the document-store index (`quilltap-mount-index.db`) and the LLM request logs (`quilltap-llm-logs.db`). All three are opened with the key in `quilltap.dbkey`. The main database includes tables for:
 
-- `users` - User accounts and authentication data
+- `users` - The instance's one user record (Quilltap has no login)
 - `characters` - Character definitions and metadata (includes `controlledBy` for LLM/user control)
-- `chats` - Chat metadata, message history, and impersonation state
-- `files` - File metadata (actual files stored on local filesystem)
+- `chats`, `chat_messages` - Chat metadata and impersonation state, and message history
 - `tags` - Tag definitions
 - `memories` - Character memory data with inter-character relationships
-- `connectionProfiles` - LLM connection configurations
-- `embeddingProfiles` - Embedding provider configurations
-- `imageProfiles` - Image generation configurations
+- `connection_profiles` - LLM connection configurations
+- `embedding_profiles` - Embedding provider configurations
+- `image_profiles` - Image generation configurations
+- `doc_mount_points`, `doc_mount_file_links`, `doc_mount_link_meta` (in `quilltap-mount-index.db`) - Document stores, the files in them, and what is recorded about each file (the older `files` table was dropped in 4.19)
 - `llm_logs` (in `quilltap-llm-logs.db`) - LLM request/response logs for debugging and monitoring
 
 ### File Storage
 
-Files are stored on the local filesystem:
-
-- `users/{userId}/files/` - User-uploaded files
-- `users/{userId}/images/` - Generated and uploaded images
+Uploaded files and generated images are kept inside `quilltap-mount-index.db`, in database-backed document stores. The instance's `files/` folder holds thumbnails, archived-character bundles and loose files. Documents of filesystem and Obsidian stores stay in their own folders and need a backup of their own.
 
 **Important:**
 
-- `data/quilltap.dbkey` — the one `.dbkey` file, holding the encrypted database key (pepper). All three databases open with it; without it, none of them can be opened. Note the `data/` subdirectory: the key file sits alongside the `.db` files, not in the base directory. See [Database Encryption](DATABASE_ENCRYPTION.md) for details.
+- `data/quilltap.dbkey` — the one `.dbkey` file, holding the encrypted database key (pepper). All three databases open with it; without it, none of them can be opened. Note the `data/` subdirectory: the key file sits alongside the `.db` files, not in the base directory. See [Database Encryption](developer/DATABASE_ENCRYPTION.md) for details.
 - The instance's base directory (`QUILLTAP_DATA_DIR`, or the platform default): the databases live in its `data/` folder and the files in its `files/` folder
 
 ## Regular Backups
@@ -230,11 +239,12 @@ tar -czf quilltap-files-$(date +%Y%m%d).tar.gz /path/to/quilltap/files/
 **Docker Environment:**
 
 ```bash
-# Backup SQLite database from Docker volume
-docker cp quilltap-app:/app/quilltap/data/quilltap.db ./quilltap-$(date +%Y%m%d).db
+# Snapshot the three databases, then copy the snapshot out of the container
+docker exec quilltap quilltap db backup --out /tmp/snapshot
+docker cp quilltap:/tmp/snapshot ./quilltap-$(date +%Y%m%d)
 
-# Or backup the entire data directory
-docker cp quilltap-app:/app/quilltap/data ./quilltap-data-backup-$(date +%Y%m%d)/
+# Keep the key that opens them with it
+docker cp quilltap:/app/quilltap/data/quilltap.dbkey ./quilltap-$(date +%Y%m%d)/
 ```
 
 ## Backup Best Practices
@@ -292,15 +302,18 @@ docker stop quilltap
 # Kill the npm dev process
 ```
 
-**Restore SQLite database:**
+**Restore the databases** (all three from the same snapshot, since they refer to each other):
 
 ```bash
-# From uncompressed backup
-cp quilltap-backup-YYYYMMDD.db /path/to/quilltap.db
+# From a `quilltap db backup` snapshot folder
+cp quilltap-YYYYMMDD/quilltap*.db /path/to/quilltap/data/
 
-# From compressed archive
-tar -xzf quilltap-backup-YYYYMMDD.db.tar.gz -C /path/to/
-cp quilltap.db /path/to/quilltap.db
+# From the archive the daily script makes
+tar -xzf quilltap_TIMESTAMP.db.tar.gz
+cp quilltap_TIMESTAMP/quilltap*.db /path/to/quilltap/data/
+
+# Leftovers of write-ahead logging must not meet the restored files
+rm -f /path/to/quilltap/data/quilltap*.db-wal /path/to/quilltap/data/quilltap*.db-shm
 ```
 
 **Restore files:**
@@ -324,8 +337,10 @@ npm run dev
 # Stop container
 docker stop quilltap
 
-# Restore SQLite database file
-docker cp ./quilltap-backup-YYYYMMDD.db quilltap:/app/quilltap/data/quilltap.db
+# Restore the three database files
+for db in quilltap quilltap-mount-index quilltap-llm-logs; do
+  docker cp ./quilltap-YYYYMMDD/$db.db quilltap:/app/quilltap/data/$db.db
+done
 
 # Restart
 docker start quilltap
@@ -418,7 +433,7 @@ chmod 600 /secure/location/quilltap.dbkey
 
 There is one `.dbkey` file per instance, and every database opens with it. If you find a `quilltap-llm-logs.dbkey` beside it, that is a leftover from before 4.8.1 — nothing reads it, and it may hold an out-of-date copy of the key, so do not treat it as a spare. Back up `quilltap.dbkey`.
 
-If you set a custom passphrase on the `.dbkey` file, you must also remember the passphrase. See [Database Encryption](DATABASE_ENCRYPTION.md) for details.
+If you set a custom passphrase on the `.dbkey` file, you must also remember the passphrase. See [Database Encryption](developer/DATABASE_ENCRYPTION.md) for details.
 
 ### Corrupted SQLite Database
 
@@ -551,10 +566,11 @@ echo "Latest backup is current: $AGE days old"
    chmod 600 /app/quilltap/data/quilltap.dbkey
    ```
 
-4. **Restore SQLite database:**
+4. **Restore the three databases:**
 
    ```bash
-   cp /backups/quilltap/quilltap_LATEST.db /app/quilltap/data/quilltap.db
+   tar -xzf /backups/quilltap/quilltap_LATEST.db.tar.gz -C /tmp
+   cp /tmp/quilltap_LATEST/quilltap*.db /app/quilltap/data/
    ```
 
 5. **Restore files (if backed up separately):**
@@ -608,11 +624,10 @@ echo "$(date): Backup completed. Size: $(du -h $BACKUP_FILE)" >> $BACKUP_DIR/bac
 
 ### Backup is Too Large
 
-SQLite backups are typically smaller than MongoDB backups due to the single-file format. If backups are large:
+The databases are encrypted, so compressing them saves almost nothing. If they are large, compact them with the server stopped:
 
 ```bash
-# Use compression (recommended)
-tar -czf quilltap-backup-$(date +%Y%m%d).db.tar.gz /path/to/quilltap.db
+npx quilltap db optimize --write --data-dir /path/to/quilltap
 
 # Monitor backup file size
 du -h quilltap-backup-*.db*
@@ -645,12 +660,13 @@ To confirm a restore landed:
 npx quilltap db sql "SELECT COUNT(*) FROM doc_mount_points;" --database mounts
 npx quilltap db sql "SELECT COUNT(*) FROM doc_mount_file_links;" --database mounts
 
-# User file rows in the main database
-npx quilltap db sql "SELECT COUNT(*) FROM files;"
+# What is recorded about uploaded and generated files, in the same database
+npx quilltap db sql "SELECT COUNT(*) FROM doc_mount_link_meta;" --database mounts
 ```
 
 A restored archive that held document stores must come back with non-zero
-counts in all three. Zeros in the first two are the signature of the
+counts in the first two, and in the third if it held uploaded or generated
+files. Zeros in the first two are the signature of the
 pre-4.8 defect.
 
 ### Verification Failures

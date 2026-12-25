@@ -73,7 +73,7 @@ If you press **Nudge** while a reply is still arriving, a message says "One mome
 
 **Queue** adds a character to the end of a speaking list. Queued characters speak in the order queued, before the normal order resumes. A numbered badge shows the position in the queue, and the sidebar header shows how many are queued ("2 in queue").
 
-The queue stays until it is used or cleared. Queued characters are removed from the queue when they speak.
+The queue is saved with the chat, so it is still there after you reload the page. It stays until it is used or cleared. Queued characters are removed from the queue when they take their turn. **Next Round** and **Skip** call on the first queued character. If you skip the turn of a character you control that is in the queue itself, it leaves the queue. A character that is **Absent** is passed over.
 
 ### Dequeue
 

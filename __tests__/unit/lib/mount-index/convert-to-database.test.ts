@@ -225,7 +225,7 @@ describe('convertMountPointToDatabase', () => {
 
     await expect(
       convertMountPointToDatabase(store({ basePath: path.join(workDir, 'unmounted') })),
-    ).rejects.toThrow(/unmounted/);
+    ).rejects.toThrow("The store's folder does not exist.");
 
     expect(count('doc_mount_file_links WHERE id IN (?, ?)', onDisk.id, held.id)).toBe(2);
     expect(linkSource(onDisk.id)).toBe('filesystem');

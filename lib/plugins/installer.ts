@@ -813,33 +813,6 @@ export async function getInstalledPlugins(
   return plugins;
 }
 
-/**
- * Checks if a plugin is installed
- *
- * @param packageName - Plugin package name
- * @returns True if installed in any scope
- */
-export async function isPluginInstalled(
-  packageName: string
-): Promise<{ installed: boolean; scope?: 'bundled' | 'site' }> {
-  // Convert scoped package names to safe directory names for path lookups
-  const safeDirName = packageNameToDir(packageName);
-
-  // Check bundled (bundled plugins use package name directly as directory)
-  const bundledPath = path.join(PLUGINS_DIST_DIR, packageName, 'manifest.json');
-  if (await fs.access(bundledPath).then(() => true).catch(() => false)) {
-    return { installed: true, scope: 'bundled' };
-  }
-
-  // Check site (npm-installed plugins use safe directory name, but node_modules uses package name)
-  const sitePath = path.join(getPluginsNpmDir(), safeDirName, 'node_modules', packageName, 'manifest.json');
-  if (await fs.access(sitePath).then(() => true).catch(() => false)) {
-    return { installed: true, scope: 'site' };
-  }
-
-  return { installed: false };
-}
-
 // ============================================================================
 // HELPERS
 // ============================================================================

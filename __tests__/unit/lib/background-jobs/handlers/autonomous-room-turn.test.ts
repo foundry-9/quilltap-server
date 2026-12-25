@@ -7,6 +7,8 @@ import {
   MIN_AUTONOMOUS_CONTEXT_TOKENS,
 } from '@/lib/background-jobs/handlers/autonomous-room-turn'
 import type { ChatMetadataBase } from '@/lib/schemas/types'
+import { encodeFrame, type StreamFrame } from '@/lib/chat/stream-frames'
+import { openTurnStream } from '@/lib/services/chat-message/turn-stream'
 import { getRepositories } from '@/lib/repositories/factory'
 import { handleSendMessage } from '@/lib/services/chat-message/orchestrator.service'
 import {
@@ -152,15 +154,12 @@ const baseChat = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 })
 
-/**
- * Minimal duck-typed ReadableStream that satisfies the handler's `drainStream`
- * loop (Jest's jsdom env doesn't expose the real Web Streams API).
- */
-const drainableStream = () => ({
-  getReader: () => ({
-    read: async () => ({ done: true, value: undefined }),
-    releaseLock: () => {},
-  }),
+/** A turn's stream with these frames in it; with none, one that just closes. */
+const drainableStream = (...frames: StreamFrame[]) => new ReadableStream<Uint8Array>({
+  start(controller) {
+    for (const frame of frames) controller.enqueue(encodeFrame(new TextEncoder(), frame))
+    controller.close()
+  },
 })
 
 beforeEach(() => {
@@ -330,6 +329,58 @@ describe('handleAutonomousRoomTurn — counter bookkeeping', () => {
       u => 'runTurnsConsumed' in u && typeof u.runTurnsConsumed === 'number',
     )
     expect(updatesWithTurns).toHaveLength(0)
+  })
+
+  describe('a turn that fails inside its stream', () => {
+    const emptyDone: StreamFrame = {
+      kind: 'done', outcome: 'empty', messageId: null, usage: null, cacheUsage: null, attachmentResults: null,
+      toolsExecuted: false, emptyResponseReason: 'The provider returned nothing.',
+    }
+    async function runTurn(stream: ReadableStream<Uint8Array>, duringTurn?: Record<string, unknown>) {
+      const { state, repos } = createBufferedRepos({ chat: baseChat(), jobId: 'job-1', chatId: 'chat-1' })
+      mockGetRepositories.mockReturnValue(repos as never)
+      mockHandleSendMessage.mockImplementationOnce(async () => {
+        // What the operator did in the parent while the turn ran.
+        Object.assign(state.committed, duringTurn)
+        return stream
+      })
+      await handleAutonomousRoomTurn(baseJob() as never)
+      return state.chatUpdates
+    }
+
+    it('stops the room in the error state at once, with the provider’s reason, and queues no turn', async () => {
+      const updates = await runTurn(openTurnStream('chat-1', async () => { throw new Error('401 invalid api key') }))
+      expect(updates).toEqual([
+        expect.objectContaining({ runState: 'error', runStateMessage: 'turn_error:401 invalid api key', runEndedAt: expect.any(String) }),
+      ])
+      expect(mockEnqueueAutonomousRoomTurn).not.toHaveBeenCalled()
+    })
+
+    it('does the same when every model asked came back with nothing', async () => {
+      const updates = await runTurn(drainableStream(emptyDone))
+      expect(updates).toEqual([
+        expect.objectContaining({ runState: 'error', runStateMessage: 'turn_error:The provider returned nothing.' }),
+      ])
+      expect(mockEnqueueAutonomousRoomTurn).not.toHaveBeenCalled()
+    })
+
+    it('goes on after a reply and after a pass', async () => {
+      for (const outcome of ['finished', 'skipped'] as const) {
+        mockEnqueueAutonomousRoomTurn.mockClear()
+        const updates = await runTurn(drainableStream({ ...emptyDone, outcome, emptyResponseReason: undefined }))
+        expect(updates.some((u) => u.runState === 'error')).toBe(false)
+        expect(mockEnqueueAutonomousRoomTurn).toHaveBeenCalledTimes(1)
+      }
+    })
+
+    it.each([
+      ['paused', { runState: 'paused' }],
+      ['stopped', { runState: 'stopped', currentRunId: 'run-B' }],
+    ])('leaves a room the operator %s during the turn as they left it', async (_what, duringTurn) => {
+      const updates = await runTurn(openTurnStream('chat-1', async () => { throw new Error('network') }), duringTurn)
+      expect(updates).toEqual([])
+      expect(mockEnqueueAutonomousRoomTurn).not.toHaveBeenCalled()
+    })
   })
 
   it('does NOT trip budgetExhausted on the first turn of a fresh run with a small turn cap', async () => {
@@ -869,5 +920,18 @@ describe('handleAutonomousRoomTurn — autonomous context cap wiring', () => {
 
     const opts = mockHandleSendMessage.mock.calls[0][3]
     expect(opts.autonomousContextCap).toBeUndefined()
+  })
+})
+
+describe('handleAutonomousRoomTurn — a seat marked as the operator’s', () => {
+  it('ends the run with a reason instead of picking the silent seat for ever', async () => {
+    const { state, repos } = createBufferedRepos({
+      chat: baseChat({ impersonatingParticipantIds: ['p1'] }), jobId: 'job-1', chatId: 'chat-1',
+    })
+    mockGetRepositories.mockReturnValue(repos as never)
+    await handleAutonomousRoomTurn(baseJob() as never)
+    expect(mockHandleSendMessage).not.toHaveBeenCalled()
+    expect(mockEnqueueAutonomousRoomTurn).not.toHaveBeenCalled()
+    expect(state.chatUpdates.at(-1)).toMatchObject({ runState: 'error', runStateMessage: expect.stringMatching(/^turn_error:.*play/) })
   })
 })

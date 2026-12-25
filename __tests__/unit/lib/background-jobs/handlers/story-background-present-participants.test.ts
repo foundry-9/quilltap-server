@@ -7,7 +7,7 @@
  * must filter on `isParticipantPresent`.
  */
 import { queueStoryBackgroundIfEnabled } from '@/lib/chat/auto-title'
-import { handleRegenerateBackground } from '@/app/api/v1/chats/[id]/actions/story-background'
+import { handleRegenerateBackground } from '@/server/routes/v1/chats/[id]/actions/story-background'
 import { enqueueStoryBackgroundGeneration } from '@/lib/background-jobs/queue-service'
 import type { ChatMetadata, InstanceSettings } from '@/lib/schemas/types'
 import type { RequestContext } from '@/lib/api/middleware'

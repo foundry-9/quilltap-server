@@ -11,7 +11,6 @@
  *
  *   - types.ts                  — shared types + public preview/options/result interfaces
  *   - legacy-presets.ts         — fold pre-rework outfit presets into composites
- *   - validation.ts             — parse + validate the export file
  *   - import-profiles.ts        — connection/image/embedding profile importers
  *   - import-characters.ts      — character + wardrobe + plugin-data importers
  *   - import-entities.ts        — tag/roleplay/project/chat/memory importers
@@ -37,11 +36,6 @@ export type {
   ImportOptions,
   ImportResult,
 } from './quilltap-import/types';
-
-export {
-  parseExportFile,
-  validateExportFormat,
-} from './quilltap-import/validation';
 
 export { previewImport } from './quilltap-import/preview';
 

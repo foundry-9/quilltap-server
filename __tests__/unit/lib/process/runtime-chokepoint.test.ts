@@ -2,7 +2,7 @@
  * "Am I the job child?" and "do I have a channel to the parent?" have one
  * door: `lib/process/runtime.ts`.
  *
- * - Nothing in `lib/`, `app/`, `components/`, `hooks/` or the root entry files
+ * - Nothing in `lib/`, `server/`, `web/src/` or the root entry files
  *   outside `runtime.ts` reads `process.env.QUILLTAP_JOB_CHILD` (dotted or
  *   bracketed), writes a `QUILLTAP_JOB_CHILD:` key, or tests
  *   `typeof process.send`. Comments may name the variable.
@@ -11,9 +11,9 @@
  * - The predicates read the environment at each call, never at module load,
  *   because tests set the variable per case.
  *
- * `process.env.NEXT_RUNTIME === 'nodejs'` in `instrumentation.ts` and
- * `typeof window` are out of scope on purpose (refactor-4-17-layering.md §8
- * point 9).
+ * `typeof window` is out of scope on purpose (refactor-4-17-layering.md §8
+ * point 9). The other exception it named, the `NEXT_RUNTIME` guard in
+ * `instrumentation.ts`, went with that file in the 5.0 port's V4.
  */
 
 import {
@@ -26,10 +26,10 @@ import {
 import { listSourceFiles, readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
 const RUNTIME_MODULE = 'lib/process/runtime.ts'
-const SCAN_ROOTS = ['lib', 'app', 'components', 'hooks']
-const EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs', '.cjs']
+const SCAN_ROOTS = ['lib', 'server', 'web/src']
+const EXTENSIONS = ['.ts', '.mts', '.js', '.mjs', '.cjs']
 
-/** The source files at the repository root (`instrumentation.ts`, `server.ts`, `proxy.ts`, …), less Jest's own. */
+/** The source files at the repository root (`vite.config.mts`, `eslint.config.mjs`, …), less Jest's own. */
 function rootEntryFiles(): string[] {
   return listSourceFiles({ roots: ['.'], extensions: EXTENSIONS }).filter(
     (rel) => !rel.includes('/') && !rel.startsWith('jest.'),
@@ -60,8 +60,8 @@ describe('runtime-role chokepoint', () => {
         RUNTIME_MODULE,
         'lib/background-jobs/host/processor-host.ts',
         'lib/logger.ts',
-        'instrumentation.ts',
-        'server.ts',
+        'server/main.ts',
+        'vite.config.mts',
       ]),
     )
   })

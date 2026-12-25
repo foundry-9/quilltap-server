@@ -384,6 +384,216 @@ describe('edits converge in both directions', () => {
   });
 });
 
+/**
+ * Every conflict the sync can report, run three times: it stays that conflict
+ * and touches neither side until a person resolves it, and then it settles.
+ */
+describe('a conflict stays a conflict until a person resolves it', () => {
+  const OLD = new Date('2020-01-01T00:00:00.000Z');
+  const shaAt = async (relativePath: string) =>
+    (await links.findByMountPointAndPath(MOUNT_ID, relativePath))?.sha256;
+  const age = (relativePath: string) => fs.utimes(path.join(dir, relativePath), OLD, OLD);
+
+  /** Run three times: each run reports `conflicts` alone, and `unchanged` holds after each. */
+  async function stays(conflicts: string[], unchanged: () => Promise<void>, over: Partial<SyncOptions> = {}, storeOver: Partial<DocMountPoint> = {}) {
+    for (let i = 0; i < 3; i++) {
+      const report = await syncMountPoint(store(storeOver), options(over));
+      expect(report.actions.filter(a => a.kind !== 'skip').map(a => `${a.kind} ${a.relativePath}`).sort()).toEqual(conflicts.map(p => `conflict ${p}`).sort());
+      expect(report.summary).toMatchObject({ conflicts: conflicts.length, failed: 0 });
+      await unchanged();
+    }
+  }
+  const settles = async (over: Partial<SyncOptions> = {}) => {
+    const report = await syncMountPoint(store(), options(over));
+    expect(report.summary).toMatchObject({ conflicts: 0, failed: 0 });
+    const next = await syncMountPoint(store(), options());
+    expect(next.summary).toMatchObject({ created: 0, modified: 0, deleted: 0, described: 0, conflicts: 0, failed: 0 });
+  };
+
+  it.each(['store', 'disk'] as const)('both sides edited; --prefer %s settles it', async (prefer) => {
+    await seedDoc('ch.md', 'the original');
+    await syncMountPoint(store(), options());
+    await seedDoc('ch.md', 'edited in the store');
+    await writeDisk('ch.md', 'edited on disk');
+    await age('ch.md');
+    await stays(['ch.md'], async () => {
+      expect(await readDisk('ch.md')).toBe('edited on disk');
+      expect(await shaAt('ch.md')).toBe(shaOf('edited in the store'));
+    });
+    await settles({ prefer });
+    expect(await readDisk('ch.md')).toBe(prefer === 'store' ? 'edited in the store' : 'edited on disk');
+  });
+
+  it('both sides edited: making them the same by hand settles it', async () => {
+    await seedDoc('ch.md', 'the original');
+    await syncMountPoint(store(), options());
+    await seedDoc('ch.md', 'edited in the store');
+    await writeDisk('ch.md', 'edited on disk');
+    await syncMountPoint(store(), options());
+    await writeDisk('ch.md', 'edited in the store');
+    await settles();
+  });
+
+  it('a one-way run that skips an edit does not forget the last agreement', async () => {
+    await seedDoc('ch.md', 'the original');
+    await syncMountPoint(store(), options());
+    await writeDisk('ch.md', 'edited on disk');
+    await age('ch.md');
+    await syncMountPoint(store(), options({ direction: 'to-disk' }));
+    await seedDoc('ch.md', 'edited in the store');
+    await stays(['ch.md'], async () => { expect(await readDisk('ch.md')).toBe('edited on disk'); });
+  });
+
+  it('edited in the store and deleted on disk, its folder too', async () => {
+    await seedDoc('notes/ch.md', 'the original');
+    const { ensureFolderPath } = await import('@/lib/mount-index/folder-paths');
+    await ensureFolderPath(MOUNT_ID, 'notes');
+    await syncMountPoint(store(), options());
+    await seedDoc('notes/ch.md', 'edited in the store');
+    await fs.rm(path.join(dir, 'notes'), { recursive: true });
+    const unchanged = async () => {
+      expect(await exists('notes')).toBe(false);
+      expect(await shaAt('notes/ch.md')).toBe(shaOf('edited in the store'));
+    };
+    await stays(['notes/ch.md'], unchanged);
+    // The side that deleted it is never a reason to delete an edited file.
+    await stays(['notes/ch.md'], unchanged, { prefer: 'disk' });
+    await settles({ prefer: 'store' });
+    expect(await readDisk('notes/ch.md')).toBe('edited in the store');
+  });
+
+  it('edited on disk and deleted in the store', async () => {
+    const link = await seedDoc('ch.md', 'the original');
+    await syncMountPoint(store(), options());
+    await writeDisk('ch.md', 'edited on disk');
+    await links.deleteWithGC(link.id);
+    const unchanged = async () => {
+      expect(await readDisk('ch.md')).toBe('edited on disk');
+      expect(await shaAt('ch.md')).toBeUndefined();
+    };
+    await stays(['ch.md'], unchanged);
+    await stays(['ch.md'], unchanged, { prefer: 'store' });
+    await settles({ prefer: 'disk' });
+    expect(await shaAt('ch.md')).toBe(shaOf('edited on disk'));
+  });
+
+  it('edited on one side and deleted on the other: deleting the edited copy settles it', async () => {
+    await seedDoc('ch.md', 'the original');
+    await syncMountPoint(store(), options());
+    const link = await seedDoc('ch.md', 'edited in the store');
+    await fs.rm(path.join(dir, 'ch.md'));
+    await syncMountPoint(store(), options());
+    await links.deleteWithGC(link.id);
+    await settles();
+    expect(await exists('ch.md')).toBe(false);
+  });
+
+  it('a vault keystone deleted on disk; --prefer store puts it back', async () => {
+    await seedDoc('identity.md', 'who she is');
+    await syncMountPoint(store({ storeType: 'character' }), options());
+    await fs.rm(path.join(dir, 'identity.md'));
+    await stays(['identity.md'], async () => {
+      expect(await exists('identity.md')).toBe(false);
+      expect(await shaAt('identity.md')).toBe(shaOf('who she is'));
+    }, {}, { storeType: 'character' });
+    await syncMountPoint(store({ storeType: 'character' }), options({ prefer: 'store' }));
+    expect(await readDisk('identity.md')).toBe('who she is');
+  });
+
+  it.each([['both edited', true], ['differing with one clock, on a first run', false]])('a caption %s', async (_label, both) => {
+    await seedBlob('harbour.png', PNG, 'the first caption');
+    if (both) await syncMountPoint(store(), options());
+    const link = (await links.findByMountPointAndPath(MOUNT_ID, 'harbour.png'))!;
+    if (both) {
+      const blob = await new DocMountBlobsRepository().findByFileId(link.fileId);
+      await new DocMountBlobsRepository().updateDescription(blob!.id, 'the store caption', link.id);
+    } else {
+      await writeDisk('harbour.png', PNG);
+    }
+    await writeDisk('harbour.png.description.md', 'the disk caption');
+    if (!both) {
+      const at = new Date(link.descriptionUpdatedAt ?? link.lastModified);
+      await fs.utimes(path.join(dir, 'harbour.png.description.md'), at, at);
+      await fs.utimes(path.join(dir, 'harbour.png'), new Date(link.lastModified), new Date(link.lastModified));
+    }
+    const kept = both ? 'the store caption' : 'the first caption';
+    for (let i = 0; i < 3; i++) {
+      const report = await syncMountPoint(store(), options());
+      expect(report.summary.conflicts).toBe(1);
+      expect((await readDisk('harbour.png.description.md')).trim()).toBe('the disk caption');
+      expect((await links.findByMountPointAndPath(MOUNT_ID, 'harbour.png'))!.description).toBe(kept);
+    }
+    await settles({ prefer: 'disk' });
+    expect((await links.findByMountPointAndPath(MOUNT_ID, 'harbour.png'))!.description).toBe('the disk caption');
+  });
+
+  it('a one-way run that does not write a caption out does not take it for cleared later', async () => {
+    await seedBlob('harbour.png', PNG, 'the caption');
+    await writeDisk('harbour.png', PNG);
+    await syncMountPoint(store(), options({ direction: 'to-store' }));
+    await syncMountPoint(store(), options());
+    expect((await links.findByMountPointAndPath(MOUNT_ID, 'harbour.png'))!.description).toBe('the caption');
+  });
+
+  describe('two hard-linked paths', () => {
+    beforeEach(async () => {
+      const a = await seedDoc('a.md', 'the original');
+      const b = await seedDoc('b.md', 'the original');
+      await links.bindLinkGroup(a.id, b.id);
+      await syncMountPoint(store(), options());
+      expect((await syncMountPoint(store(), options())).actions).toEqual([]);
+    });
+
+    it('edited differently on disk; making them the same settles it', async () => {
+      await writeDisk('a.md', 'one way');
+      await writeDisk('b.md', 'the other way');
+      await stays(['a.md', 'b.md'], async () => {
+        expect(await readDisk('a.md')).toBe('one way');
+        expect(await readDisk('b.md')).toBe('the other way');
+        expect(await shaAt('a.md')).toBe(shaOf('the original'));
+      });
+      await writeDisk('b.md', 'one way');
+      await settles();
+      expect(await shaAt('a.md')).toBe(shaOf('one way'));
+      expect(await shaAt('b.md')).toBe(shaOf('one way'));
+    });
+
+    it('a conflict at one path is not written over when the other is edited', async () => {
+      await seedDoc('b.md', 'edited in the store'); // both paths, in the store
+      await writeDisk('b.md', 'edited on disk');
+      await syncMountPoint(store(), options()); // a.md takes the store's text; b.md is a conflict
+      await writeDisk('a.md', 'edited again on disk');
+      const report = await syncMountPoint(store(), options());
+      expect(report.actions.find(x => x.relativePath === 'b.md')!.kind).toBe('conflict');
+      expect(await readDisk('b.md')).toBe('edited on disk');
+    });
+  });
+
+  it('a folder in the store where the disk has a file: nothing beneath it is touched', async () => {
+    await seedDoc('maps/coast.md', 'the coast');
+    const { ensureFolderPath } = await import('@/lib/mount-index/folder-paths');
+    await ensureFolderPath(MOUNT_ID, 'maps');
+    await syncMountPoint(store(), options());
+    await fs.rm(path.join(dir, 'maps'), { recursive: true });
+    await writeDisk('maps', 'now a file');
+    await stays(['maps'], async () => {
+      expect(await readDisk('maps')).toBe('now a file');
+      expect(await shaAt('maps/coast.md')).toBe(shaOf('the coast'));
+    });
+    await fs.rm(path.join(dir, 'maps'));
+    await settles();
+    expect(await readDisk('maps/coast.md')).toBe('the coast');
+  });
+
+  it('a store document whose own name is a description file’s', async () => {
+    await seedDoc('notes.md.description.md', 'an odd name');
+    await stays(['notes.md.description.md'], async () => {
+      expect(await exists('notes.md.description.md')).toBe(false);
+      expect(await shaAt('notes.md.description.md')).toBe(shaOf('an odd name'));
+    });
+  });
+});
+
 describe('deletions', () => {
   it('propagates a disk deletion into the store, but only once the base proves it', async () => {
     await seedDoc('gone.md', 'body');
@@ -429,6 +639,98 @@ describe('deletions', () => {
 
     expect(await exists('harbour.png')).toBe(false);
     expect(await exists('harbour.png.description.md')).toBe(false);
+  });
+});
+
+describe('what could not be read is never a deletion', () => {
+  const LATIN = Buffer.from('cr\xe8me br\xfbl\xe9e\n', 'latin1');
+  const held = async (relativePath: string) => (await links.findByMountPointAndPath(MOUNT_ID, relativePath)) !== null;
+  const failed = (actions: SyncAction[]) => actions.filter(a => a.outcome === 'failed').map(a => a.relativePath);
+
+  beforeEach(async () => {
+    await seedDoc('letter.md', 'a letter');
+    await seedDoc('maps/coast.md', 'the coast');
+    await seedBlob('harbour.png', PNG, 'A map of the harbour.');
+    await syncMountPoint(store(), options());
+    expect(await exists('letter.md')).toBe(true);
+  });
+
+  it('keeps the store’s copy of a file re-saved in another encoding, and says so', async () => {
+    await writeDisk('letter.md', LATIN);
+
+    const report = await syncMountPoint(store(), options());
+
+    expect(await held('letter.md')).toBe(true);
+    expect(await fs.readFile(path.join(dir, 'letter.md'))).toEqual(LATIN);
+    expect(failed(report.actions)).toEqual(['letter.md']);
+    expect(report.actions[0].error).toMatch(/not valid UTF-8.*left as it is on both sides/);
+    expect(report.summary).toMatchObject({ deleted: 0, failed: 1 });
+  });
+
+  it('remembers the last agreement, so the file converted to UTF-8 is an edit and not a clash', async () => {
+    await writeDisk('letter.md', LATIN);
+    await syncMountPoint(store(), options());
+    await writeDisk('letter.md', 'crème brûlée\n');
+    await fs.utimes(path.join(dir, 'letter.md'), new Date(0), new Date(0)); // older than the store's copy
+
+    const report = await syncMountPoint(store(), options());
+
+    expect(shape(report.actions)).toEqual(['modify store letter.md']);
+  });
+
+  it('never writes over an unreadable file on a first run', async () => {
+    await writeDisk('letter.md', LATIN);
+    await syncMountPoint(store(), options({ useManifest: false }));
+    expect(await fs.readFile(path.join(dir, 'letter.md'))).toEqual(LATIN);
+  });
+
+  it('leaves a caption alone when its sidecar is not valid UTF-8', async () => {
+    await writeDisk('harbour.png.description.md', LATIN);
+    const report = await syncMountPoint(store(), options());
+    expect((await links.findByMountPointAndPath(MOUNT_ID, 'harbour.png'))!.description).toBe('A map of the harbour.');
+    expect(failed(report.actions)).toEqual(['harbour.png.description.md']);
+  });
+
+  it('keeps a document whose file on disk became a symbolic link, or is now excluded', async () => {
+    await fs.rm(path.join(dir, 'letter.md'));
+    await fs.symlink(path.join(dir, 'maps/coast.md'), path.join(dir, 'letter.md'));
+    const report = await syncMountPoint(store({ excludePatterns: ['coast.md', 'maps'] }), options());
+    expect(report.summary.deleted).toBe(0);
+    expect(await held('letter.md')).toBe(true);
+    expect(await held('maps/coast.md')).toBe(true);
+  });
+
+  // Permissions do not bind root, and Windows has none of these.
+  const withoutPermissions = process.platform === 'win32' || process.getuid?.() === 0 ? it.skip : it;
+
+  withoutPermissions.each([['a file', 'letter.md', 0o000], ['a folder', 'maps', 0o000]])(
+    'keeps what the store has under %s that cannot be opened', async (_label, relativePath, mode) => {
+      const absolute = path.join(dir, relativePath);
+      const before = (await fs.stat(absolute)).mode;
+      await fs.chmod(absolute, mode);
+      let report;
+      try { report = await syncMountPoint(store(), options()); } finally { await fs.chmod(absolute, before); }
+      expect(report.summary.deleted).toBe(0);
+      expect(failed(report.actions)).toEqual([relativePath]);
+      expect(await held('letter.md')).toBe(true);
+      expect(await held('maps/coast.md')).toBe(true);
+      expect(shape((await syncMountPoint(store(), options())).actions)).toEqual([]);
+    });
+
+  withoutPermissions('refuses to run at all when the target cannot be listed', async () => {
+    await fs.chmod(dir, 0o300);
+    try {
+      await expect(syncMountPoint(store(), options())).rejects.toMatchObject({ code: 'TARGET_UNREADABLE' });
+    } finally {
+      await fs.chmod(dir, 0o755);
+    }
+    expect(await held('letter.md')).toBe(true);
+  });
+
+  it('deletes nothing on disk when the store’s own list could not be read', async () => {
+    jest.spyOn(links, 'findByMountPointId').mockResolvedValue([]); // what the read answers on an error
+    await expect(syncMountPoint(store(), options())).rejects.toThrow(/could be read from the index/);
+    expect(await exists('letter.md')).toBe(true);
   });
 });
 

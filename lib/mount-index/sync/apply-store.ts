@@ -3,7 +3,7 @@
  *
  * Every write here goes through an existing chokepoint — `linkDocumentContent`
  * / `linkBlobContent`, `ensureFolderPath`, `deleteDatabaseFolder`,
- * `deleteWithGC`, `updateDescription` — and the sync issues no SQL of its own.
+ * `deleteWithGC`, `writeCaption` — and the sync issues no SQL of its own.
  * That is what buys it the store's own post-write behaviour for free: folder
  * rows, hard-link fan-out, the re-chunk pass, and the debounced embedding
  * scheduler all run exactly as they do for any other write, because they *are*
@@ -34,12 +34,14 @@ import path from 'path';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { sha256OfBuffer, sha256OfString } from '@/lib/utils/sha256';
-import { detectNativeText, isExtractableBlobPath, isValidUtf8, mimeForExtension } from '@/lib/mount-index/path-utils';
+import { isExtractableBlobPath, mimeForExtension, textDocumentTypeOf } from '@/lib/mount-index/path-utils';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { deleteDatabaseFolder } from '@/lib/mount-index/database-store';
 import { reindexAfterDatabaseWrite } from '@/lib/mount-index/post-write-reindex';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { extractBlobText } from '@/lib/mount-index/store-file';
+import { writeCaption } from '@/lib/mount-index/link-caption';
+import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
 import type { DocMountFile } from '@/lib/schemas/mount-index.types';
 import type { SyncAction } from './types';
 
@@ -84,8 +86,8 @@ export async function writeStoreFile(
   const folderId = folderDir !== '.' ? await ensureFolderPath(mountPointId, folderDir) : null;
   const createdAt = times.createdAt ?? undefined;
 
-  const nativeText = detectNativeText(relativePath);
-  if (nativeText && isValidUtf8(bytes)) {
+  const nativeText = textDocumentTypeOf(relativePath, bytes);
+  if (nativeText) {
     const content = bytes.toString('utf-8');
     const contentSha256 = sha256OfString(content);
     await repos.docMountFileLinks.linkDocumentContent({
@@ -208,11 +210,12 @@ export async function applyStoreAction(
       if (!link) throw new Error(`No link to describe at ${action.relativePath}`);
       // The three-arg form: the two-arg one picks an arbitrary link off the
       // file row, which for a hard-linked image is the wrong location's caption.
-      await repos.docMountBlobs.updateDescription(
-        await blobIdFor(link.fileId, action.relativePath),
-        action.description ?? '',
-        link.id
-      );
+      // An SVG may be a document rather than a blob; its caption is the
+      // link's all the same.
+      const blobId = isSvgFilePath(link.relativePath)
+        ? (await repos.docMountBlobs.findByFileId(link.fileId))?.id ?? null
+        : await blobIdFor(link.fileId, action.relativePath);
+      await writeCaption({ linkId: link.id, blobId }, action.description ?? '', repos);
       return;
     }
 

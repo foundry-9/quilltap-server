@@ -55,6 +55,8 @@ import {
   collectChatBreakdown,
   collectCharacterBreakdown,
   collectEmbeddingPipeline,
+  collectHistoryRecords,
+  emptyHistoryRecords,
 } from '@/lib/tools/almanack/phase3-ledgers';
 
 const USER = 'user-1';
@@ -211,5 +213,83 @@ describe('collectEmbeddingPipeline — stored vector widths', () => {
     const result = await collectEmbeddingPipeline(USER);
 
     expect(result.storedDimensions).toEqual([{ table: 'memories', dimensions: 16, vectors: 3 }]);
+  });
+});
+
+// --- Running histories and scene closes (4.19) -------------------------------
+
+describe('collectHistoryRecords', () => {
+  function createHistoryTables(): void {
+    db.exec(`
+      CREATE TABLE "histories" (
+        "id" TEXT PRIMARY KEY, "ownerKind" TEXT NOT NULL, "ownerId" TEXT,
+        "sweepEnabled" INTEGER NOT NULL DEFAULT 0, "lastSweptAt" TEXT
+      );
+      CREATE TABLE "history_filings" (
+        "id" TEXT PRIMARY KEY, "historyId" TEXT NOT NULL, "kind" TEXT NOT NULL,
+        "origin" TEXT NOT NULL, "status" TEXT NOT NULL
+      );
+      CREATE TABLE "history_sweep_cursors" ("id" TEXT PRIMARY KEY);
+      CREATE TABLE "chat_scene_closes" (
+        "id" TEXT PRIMARY KEY, "chatId" TEXT NOT NULL, "kind" TEXT NOT NULL
+      );
+      CREATE TABLE "memories" ("id" TEXT PRIMARY KEY, "sceneCloseId" TEXT);
+    `);
+  }
+
+  it('counts histories, their filings by kind and status, and scene closes', async () => {
+    createHistoryTables();
+    db.exec(`
+      INSERT INTO "histories" VALUES
+        ('h1', 'project', 'p1', 1, '2026-08-01T04:00:00.000Z'),
+        ('h2', 'project', 'p2', 0, NULL),
+        ('h3', 'group', 'g1', 1, '2026-08-03T04:00:00.000Z'),
+        ('h4', 'general', NULL, 0, NULL);
+      INSERT INTO "history_filings" VALUES
+        ('f1', 'h1', 'entry', 'sweep', 'unreviewed'),
+        ('f2', 'h1', 'entry', 'sweep', 'reviewed'),
+        ('f3', 'h1', 'entry', 'sweep', 'discarded'),
+        ('f4', 'h3', 'entry', 'close', 'reviewed'),
+        ('f5', 'h1', 'standing-proposal', 'sweep', 'pending'),
+        ('f6', 'h3', 'standing-proposal', 'close', 'accepted');
+      INSERT INTO "history_sweep_cursors" VALUES ('h1:c1'), ('h1:c2'), ('h3:c1');
+      INSERT INTO "chat_scene_closes" VALUES
+        ('s1', 'c1', 'filed'), ('s2', 'c1', 'filed'), ('s3', 'c2', 'dismissed');
+      INSERT INTO "memories" VALUES ('m1', 's1'), ('m2', 's1'), ('m3', NULL);
+    `);
+
+    const records = await collectHistoryRecords();
+
+    expect(records.histories).toEqual({
+      total: 4,
+      byOwnerKind: [
+        { ownerKind: 'project', count: 2 },
+        { ownerKind: 'general', count: 1 },
+        { ownerKind: 'group', count: 1 },
+      ],
+      sweepEnabled: 2,
+      lastSweptAt: '2026-08-03T04:00:00.000Z',
+    });
+    // A standing-facts proposal is not an entry, whatever its status.
+    expect(records.entries).toEqual({
+      total: 4,
+      fromSweeps: 3,
+      fromCloses: 1,
+      unreviewed: 1,
+      discarded: 1,
+    });
+    expect(records.standingProposals).toEqual({ total: 2, pending: 1 });
+    expect(records.sweepCursors).toBe(3);
+    expect(records.sceneCloses).toEqual({ filed: 2, dismissed: 1, chats: 2 });
+    expect(records.memoriesFromSceneCloses).toBe(2);
+  });
+
+  it('reads as empty, not as a failure, on a database from before the tables existed', async () => {
+    await expect(collectHistoryRecords()).resolves.toEqual(emptyHistoryRecords());
+  });
+
+  it('reads as empty when the tables exist and nothing has been filed', async () => {
+    createHistoryTables();
+    await expect(collectHistoryRecords()).resolves.toEqual(emptyHistoryRecords());
   });
 });

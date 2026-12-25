@@ -19,6 +19,8 @@
  * `findModelEntry` (`model-entry.ts`): no substring matching.
  */
 
+import type { ContextWindowInForce, ContextWindowInForceSource } from '@/lib/api/contract/responses/profiles'
+import { OLLAMA_UNSTATED_CONTEXT_WINDOW, ensureOllamaWindow, ollamaUnstatedWindow, peekLearnedOllamaWindow } from './ollama-window'
 import { Provider } from '@/lib/schemas/types'
 import { FALLBACK_PRICING } from './pricing'
 import { getDeclaredContextWindow, getStaticModelInfo } from '@/lib/plugins/provider-registry'
@@ -170,6 +172,19 @@ export function getModelContextLimit(
  */
 export interface ContextWindowSource {
   maxContext?: number | null
+  /** The profile's provider parameters; for Ollama an explicit `num_ctx` here is the window. */
+  parameters?: unknown
+  /** The profile's server; for an Ollama profile that states no window, the one whose own figure is used. */
+  baseUrl?: string | null
+}
+
+export { OLLAMA_UNSTATED_CONTEXT_WINDOW }
+
+/** An explicit positive `num_ctx` in a profile's provider parameters, if any. */
+function explicitNumCtx(parameters: unknown): number | undefined {
+  if (!parameters || typeof parameters !== 'object') return undefined
+  const value = (parameters as Record<string, unknown>).num_ctx
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
 }
 
 /**
@@ -188,6 +203,14 @@ export interface ContextWindowSource {
  * `getModelContextLimit` directly, or the budget and the compression trigger
  * end up working from two different windows.
  *
+ * **For Ollama this is also the `num_ctx` every request carries**, so the
+ * window budgeted is the window the server loads (#770): an explicit `num_ctx`
+ * in the profile's parameters, else Max Context (`profileParams` sends either),
+ * else the window learned from the profile's server (#778,
+ * `lib/llm/ollama-window.ts`, which puts it on the request at the provider
+ * door), and until that is known the looked-up figure capped at
+ * {@link OLLAMA_UNSTATED_CONTEXT_WINDOW}.
+ *
  * @param provider The LLM provider
  * @param modelName The model name/identifier
  * @param profile Connection profile whose `maxContext` overrides the lookup
@@ -198,11 +221,111 @@ export function resolveContextWindow(
   modelName: string,
   profile?: ContextWindowSource | null
 ): number {
+  // Ollama is loaded with what the request says. An explicit `num_ctx` in the
+  // profile's parameters is sent as it is, so it is the window.
+  if (provider === 'OLLAMA') {
+    const numCtx = explicitNumCtx(profile?.parameters)
+    if (numCtx !== undefined) return numCtx
+  }
+
   if (profile?.maxContext != null && profile.maxContext > 0) {
     return profile.maxContext
   }
 
-  return getModelContextLimit(provider, modelName)
+  const looked = getModelContextLimit(provider, modelName)
+  // With nothing stated, Ollama is given the window its server would load
+  // (learned at the provider door), and a modest one until that is known.
+  return provider === 'OLLAMA' ? ollamaUnstatedWindow(profile?.baseUrl, modelName, looked) : looked
+}
+
+/** Does the profile leave its window to an Ollama server? */
+function windowIsTheServers(provider: Provider, profile?: ContextWindowSource | null): boolean {
+  return provider === 'OLLAMA'
+    && explicitNumCtx(profile?.parameters) === undefined
+    && !(profile?.maxContext != null && profile.maxContext > 0)
+}
+
+/**
+ * Is {@link resolveContextWindow}'s answer the window, or only a guess to plan
+ * with? It is a guess for an Ollama profile that states none, until its server
+ * has been asked. A request may be trimmed to a guess, and never refused on
+ * one: the server may hold far more.
+ */
+export function isContextWindowKnown(
+  provider: Provider,
+  modelName: string,
+  profile?: ContextWindowSource | null,
+): boolean {
+  return !windowIsTheServers(provider, profile) || peekLearnedOllamaWindow(profile?.baseUrl, modelName) !== null
+}
+
+/**
+ * Ask for a window that is not known yet, before a request is planned or
+ * measured against it (#778's asking, `ensureOllamaWindow`, which the provider
+ * door would make in any case before it sends). Nothing to do for a window the
+ * profile states or a table gives. Never throws: a server that cannot be asked
+ * leaves the window unknown. `signal` gives up the waiting, not the asking.
+ */
+export async function learnContextWindow(
+  provider: Provider,
+  modelName: string,
+  profile?: ContextWindowSource | null,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (!windowIsTheServers(provider, profile) || signal?.aborted) return
+  const asked = ensureOllamaWindow(profile?.baseUrl, modelName)
+  if (!signal) {
+    await asked
+    return
+  }
+  let giveUp = () => {}
+  const stopped = new Promise<void>((resolve) => { giveUp = resolve })
+  signal.addEventListener('abort', giveUp, { once: true })
+  try {
+    await Promise.race([asked, stopped])
+  } finally {
+    signal.removeEventListener('abort', giveUp)
+  }
+}
+
+/**
+ * The window in force for a profile, with its source, for the profile form
+ * (#778). Reads what {@link resolveContextWindow} reads and never asks a
+ * server; `contextWindow` is always that function's answer.
+ */
+export function describeContextWindow(
+  provider: Provider,
+  modelName: string,
+  profile?: ContextWindowSource | null,
+): ContextWindowInForce {
+  const contextWindow = resolveContextWindow(provider, modelName, profile)
+  const size = `${contextWindow.toLocaleString('en-US')} tokens`
+  const answer = (source: ContextWindowInForceSource, description: string) => ({ contextWindow, source, description })
+
+  if (provider === 'OLLAMA' && explicitNumCtx(profile?.parameters) !== undefined) {
+    return answer('num-ctx', `Window in force: ${size}, from num_ctx in this profile's parameters.`)
+  }
+  if (profile?.maxContext != null && profile.maxContext > 0) {
+    return answer('max-context', `Window in force: ${size}, from Max Context.`)
+  }
+  if (provider === 'OLLAMA') {
+    const learned = peekLearnedOllamaWindow(profile?.baseUrl, modelName)
+    if (!learned) {
+      return answer('server-unasked', `Window in force: ${size} until the Ollama server has been asked what it loads this model with, which happens on the first request.`)
+    }
+    if (learned.source === 'modelfile') {
+      return answer('server-modelfile', `Window in force: ${size}, from num_ctx in the model's Modelfile on the Ollama server.`)
+    }
+    if (learned.source === 'loaded') {
+      return answer('server-loaded', `Window in force: ${size}, the Ollama server's own default for this model.`)
+    }
+    const said = learned.serverFigure ? ` The server's own figure was ${learned.serverFigure.toLocaleString('en-US')}.` : ''
+    return answer('server-floor', `Window in force: ${size}, the least Quilltap asks Ollama for.${said}`)
+  }
+  const looked = lookupModelContextLimit(provider, modelName)
+  return looked.source === 'plugin-table' || looked.source === 'host-table'
+    ? answer('model-table', `Window in force: ${size}, from Quilltap's model tables.`)
+    : answer('provider-default', `Window in force: ${size}, a default: this model is not in Quilltap's tables. Set Max Context, or run Auto-Configure, if it can hold more.`)
 }
 
 /**
@@ -211,6 +334,39 @@ export function resolveContextWindow(
  * real tokenizer.
  */
 export const CONTEXT_SAFETY_MARGIN_RATIO = 0.10
+
+/**
+ * The least room a reply is left when the input runs past
+ * {@link computeSafeInputLimit}: below this the request is not sent.
+ */
+export const MIN_RESPONSE_ROOM_TOKENS = 1024
+
+/**
+ * The most each fixed part of a request may take of the safe input limit.
+ * The budgets below have floors (4,000 tokens of system prompt, 2,000 of
+ * memories) that suit a large window and add up to more than a small one
+ * holds; these shares cap them, so the parts of a request always sum to less
+ * than the input budget and the rest is left for the conversation (#770).
+ * On a window of about 32,000 tokens or more the caps on the system prompt,
+ * memories and knowledge change nothing.
+ */
+export const INPUT_BUDGET_SHARES = {
+  systemPrompt: 0.40,
+  toolSchemas: 0.25,
+  memories: 0.10,
+  knowledge: 0.05,
+} as const
+
+/**
+ * The line a request is refused above: the window less the safety margin and
+ * {@link MIN_RESPONSE_ROOM_TOKENS}. Between the safe input limit and this
+ * line a request still goes out, with less room for its reply; the token
+ * counts are estimates, and a turn is not refused on a near miss.
+ */
+export function computeHardInputLimit(totalLimit: number): number {
+  const safetyMargin = Math.ceil(totalLimit * CONTEXT_SAFETY_MARGIN_RATIO)
+  return Math.max(1000, totalLimit - safetyMargin - MIN_RESPONSE_ROOM_TOKENS)
+}
 
 /**
  * The ceiling the outgoing payload must fit under: window, less the response
@@ -288,6 +444,8 @@ export function getRecommendedContextAllocation(
   systemPrompt: number
   memories: number
   knowledge: number
+  /** The most the tool schemas may take; a larger slate is cut to it (`fitToolsToBudget`). */
+  toolSchemas: number
   conversationSummary: number
   recentMessages: number
   responseReserve: number
@@ -302,18 +460,24 @@ export function getRecommendedContextAllocation(
   // wardrobe, tool instructions, status reminders, mentioned-characters
   // dossier) routinely runs 4–10k tokens, and the previous 5%/1000-floor
   // budget caused recently-appended sections to be lopped off the end.
-  const systemPrompt = Math.max(4000, Math.floor(totalLimit * 0.20))
-  const memories = Math.max(2000, Math.floor(totalLimit * 0.04))
-  // Knowledge: per-turn recall of relevant files from the responding
-  // character's vault Knowledge/ folder. Floor of 800 fits roughly one full
-  // inline file (≤500-token body + frontmatter + framing) or several
-  // pointer entries; 2% of total context lets larger windows scale up.
-  const knowledge = Math.max(800, Math.floor(totalLimit * 0.02))
-  const conversationSummary = Math.max(1000, Math.floor(totalLimit * 0.02))
   const responseReserve = totalLimit >= 200000 ? 8192
     : totalLimit >= 100000 ? 4096
     : totalLimit >= 32000 ? 4096
     : 2048
+  const safeInputLimit = computeSafeInputLimit(totalLimit, responseReserve)
+  // A floor suits a large window; on a small one it is capped at the part's
+  // share of the input budget (INPUT_BUDGET_SHARES).
+  const share = (ratio: number) => Math.floor(safeInputLimit * ratio)
+  const systemPrompt = Math.min(Math.max(4000, Math.floor(totalLimit * 0.20)), share(INPUT_BUDGET_SHARES.systemPrompt))
+  const memories = Math.min(Math.max(2000, Math.floor(totalLimit * 0.04)), share(INPUT_BUDGET_SHARES.memories))
+  // Knowledge: per-turn recall of relevant files from the responding
+  // character's vault Knowledge/ folder. Floor of 800 fits roughly one full
+  // inline file (≤500-token body + frontmatter + framing) or several
+  // pointer entries; 2% of total context lets larger windows scale up.
+  const knowledge = Math.min(Math.max(800, Math.floor(totalLimit * 0.02)), share(INPUT_BUDGET_SHARES.knowledge))
+  const conversationSummary = Math.max(1000, Math.floor(totalLimit * 0.02))
+  // Tool schemas ride beside the messages and count against the same window.
+  const toolSchemas = share(INPUT_BUDGET_SHARES.toolSchemas)
   const recentMessages = totalLimit >= 200000 ? totalLimit * 0.6
     : totalLimit >= 100000 ? totalLimit * 0.55
     : totalLimit >= 32000 ? totalLimit * 0.5
@@ -324,11 +488,12 @@ export function getRecommendedContextAllocation(
     systemPrompt,
     memories,
     knowledge,
+    toolSchemas,
     conversationSummary,
     recentMessages,
     responseReserve,
     safetyMargin: Math.ceil(totalLimit * CONTEXT_SAFETY_MARGIN_RATIO),
-    safeInputLimit: computeSafeInputLimit(totalLimit, responseReserve),
+    safeInputLimit,
   }
 }
 

@@ -25,6 +25,7 @@ import {
   ContentLimitError,
   TokenLimitError,
   isContentLimitError,
+  isRateLimitError,
   isTokenLimitError,
   isToolUnsupportedError,
 } from '@/lib/llm/errors'
@@ -162,6 +163,10 @@ export function classifyFallbackTrigger(error: unknown): FallbackTrigger | null 
   const coded = triggerFromPluginErrorCode(error)
   if (coded) return coded
 
+  // A rate limit by its status, its kind or its words, before its wording can
+  // be read as a prompt too long: "tokens per minute" is still a rate limit.
+  if (isRateLimitError(error)) return 'rate-limit'
+
   // Non-triggers next: these are checked before the message patterns
   // because several of them arrive *as* LLMProviderError subclasses.
   if (error instanceof TokenLimitError || error instanceof ContentLimitError) return null
@@ -170,6 +175,9 @@ export function classifyFallbackTrigger(error: unknown): FallbackTrigger | null 
 
   const name = error instanceof Error ? error.name : ''
   if (name === 'ZodError') return null
+  // Quilltap's own refusal to send a request larger than the model's window
+  // (`fitRequestToWindow`). Checked by name: the class lives a layer above.
+  if (name === 'ContextWindowExceededError') return null
 
   const message = getErrorMessage(error, '')
 
@@ -187,7 +195,7 @@ export function classifyFallbackTrigger(error: unknown): FallbackTrigger | null 
   if (PROVIDER_ERROR_PATTERNS.some((p) => p.test(message))) return 'provider-error'
 
   if (/\b401\b|unauthoriz|invalid api key|authentication/i.test(message)) return 'auth'
-  if (/\b429\b|rate limit|too many requests/i.test(message)) return 'rate-limit'
+  if (/\b429\b/.test(message)) return 'rate-limit'
   if (/model.*(not found|does not exist|unknown)/i.test(message)) return 'model-missing'
   // Anthropic's SDK says it differently: `404 {"type":"not_found_error",
   // "message":"model: claude-…"}` — no "not found" after "model" (#223).

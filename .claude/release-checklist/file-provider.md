@@ -11,10 +11,10 @@ Files changed since the last release:
 ```bash
 LAST_TAG=$(scripts/last-release-tag.sh)  # rel/X.Y.Z on main-line branches, X.Y.Z on bugfix; never a dev tag
 echo "Auditing changes since ${LAST_TAG:-<no tag found>}"
-git diff --name-only "${LAST_TAG}"..HEAD -- '*.ts' '*.tsx' 2>/dev/null | sort -u
+git diff --name-only "${LAST_TAG}"..HEAD -- '*.ts' 2>/dev/null | sort -u
 ```
 
-With `--whole-tree`, audit the whole `lib/`, `app/`, and `packages/` trees instead.
+With `--whole-tree`, audit the whole `lib/`, `server/` and `packages/` trees instead.
 
 ## Audit (read-only)
 
@@ -22,7 +22,7 @@ With `--whole-tree`, audit the whole `lib/`, `app/`, and `packages/` trees inste
 2. Grep the in-scope files for raw filesystem access:
    ```bash
    grep -rnE "require\('fs'\)|from '(node:)?fs'|from '(node:)?fs/promises'|fs\.(readFile|writeFile|mkdir|readdir|unlink|stat|createReadStream|createWriteStream)|path\.join\(" \
-     lib app packages --include='*.ts' --include='*.tsx'
+     lib server packages --include='*.ts'
    ```
 3. For each hit, decide whether it is **legitimate** or a **violation**:
    - **Legitimate:** the file *is* a file-provider implementation/interface, a generic provider instance, migration scripts under `migrations/`, CLI internals under `packages/quilltap/`, build tooling, or tests.

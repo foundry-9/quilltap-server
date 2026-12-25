@@ -13,6 +13,7 @@ import type OpenAI from 'openai';
 import type { TextProvider, LLMParams, LLMResponse, StreamChunk, LLMMessage, TokenUsage, CacheUsage } from '@quilltap/plugin-sdk';
 import { createPluginLogger, normalizeCacheUsage } from '@quilltap/plugin-sdk/runtime';
 import { openAIClient } from '@quilltap/plugin-sdk/openai-compatible';
+import { openAIBaseUrl } from './base-url';
 import {
   isOpenAIChatModel,
   isOpenAIReasoningModel,
@@ -596,7 +597,7 @@ export class OpenAIProvider implements TextProvider {
   async sendMessage(params: LLMParams, apiKey: string): Promise<LLMResponse> {
     // The turn's own budget: a caller-supplied one is a ceiling with no
     // retries; without one, five minutes and the SDK's two retries.
-    const client = openAIClient({ apiKey, call: { requestTimeoutMs: params.requestTimeoutMs } });
+    const client = openAIClient({ apiKey, baseURL: openAIBaseUrl(), call: { requestTimeoutMs: params.requestTimeoutMs } });
     const { input, instructions, attachmentResults } = this.formatMessagesForResponsesAPI(params.messages);
 
     const baseParams = this.buildBaseRequestParams(params, input, instructions);
@@ -621,7 +622,7 @@ export class OpenAIProvider implements TextProvider {
   async *streamMessage(params: LLMParams, apiKey: string): AsyncGenerator<StreamChunk> {
     // The turn's own budget: a caller-supplied one is a ceiling with no
     // retries; without one, five minutes and the SDK's two retries.
-    const client = openAIClient({ apiKey, call: { requestTimeoutMs: params.requestTimeoutMs } });
+    const client = openAIClient({ apiKey, baseURL: openAIBaseUrl(), call: { requestTimeoutMs: params.requestTimeoutMs } });
     const { input, instructions, attachmentResults } = this.formatMessagesForResponsesAPI(params.messages);
     const baseParams = this.buildBaseRequestParams(params, input, instructions);
 
@@ -690,7 +691,7 @@ export class OpenAIProvider implements TextProvider {
 
   async validateApiKey(apiKey: string): Promise<boolean> {
     try {
-      const client = openAIClient({ apiKey, call: 'keyCheck' });
+      const client = openAIClient({ apiKey, baseURL: openAIBaseUrl(), call: 'keyCheck' });
       await client.models.list();
       return true;
     } catch (error) {
@@ -701,7 +702,7 @@ export class OpenAIProvider implements TextProvider {
 
   async getAvailableModels(apiKey: string): Promise<string[]> {
     try {
-      const client = openAIClient({ apiKey, call: 'modelList' });
+      const client = openAIClient({ apiKey, baseURL: openAIBaseUrl(), call: 'modelList' });
       const models = await client.models.list();
       // Responses API-compatible chat models, by family and version (gpt-4 and
       // later, every o-series) so a new generation lists without a code change.

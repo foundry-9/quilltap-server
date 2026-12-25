@@ -17,6 +17,7 @@ import { getInstalledPlugins } from './installer';
 import { getPublishedVersions } from './registry-client';
 import { chooseInstallableVersion, type PublishedVersion, type RefusedVersion } from './published-versions';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 // ============================================================================
 // TYPES
@@ -285,7 +286,7 @@ export async function runUpdateCheck(): Promise<UpdateCheckReport> {
     } catch (error) {
       // Record it and carry on with the other plugins
       const message = getErrorMessage(error);
-      failed.push({ packageName, currentVersion: plugin.version, error: message });
+      failed.push({ packageName, currentVersion: plugin.version, error: publicErrorMessage(error) });
       logger.warn('Error checking update for plugin', { context, plugin: packageName, error: message });
     }
   }

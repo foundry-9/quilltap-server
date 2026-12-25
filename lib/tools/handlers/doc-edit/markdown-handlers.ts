@@ -8,6 +8,7 @@
  */
 
 import path from 'path';
+import { isDiagramFilePath } from '@/lib/markdown/diagrams';
 import {
   resolveDocEditPath,
   isTextFile,
@@ -19,7 +20,7 @@ import {
   type DocEditScope,
 } from '@/lib/doc-edit';
 import { postLibrarianWriteAnnouncement, contentHiddenFromCharacters } from '@/lib/services/librarian-notifications/writer';
-import { readDocument, writeDocument } from '@/lib/documents/core';
+import { readDocument, readDocumentForEdit, writeDocument } from '@/lib/documents/core';
 
 import type { DocReadFrontmatterInput, DocReadFrontmatterOutput } from '../../doc-read-frontmatter-tool';
 import type { DocUpdateFrontmatterInput, DocUpdateFrontmatterOutput } from '../../doc-update-frontmatter-tool';
@@ -38,8 +39,17 @@ import {
   managedFieldNoteFor,
   publishedMountPoint,
 } from './shared';
-import { getErrorMessage } from '@/lib/error-utils';
+import { toolFailureText } from '@/lib/tool-failure';
 import { glyphHiddenUnifiedDiff, hideGlyphSvg, restoreHiddenGlyphSvg } from '@/lib/doc-edit/glyph-redaction';
+
+/**
+ * A diagram file (`.svg`, `.mmd`, `.dot`, …) is a text document but not
+ * Markdown: it has no front matter and no headings, so these tools refuse it
+ * and point at the text tools (#768).
+ */
+function diagramNotMarkdownError(filePath: string): string {
+  return `${filePath} is a diagram file, not Markdown: it has no front matter or headings. Use doc_read_file, doc_str_replace or doc_insert_text to work on its source.`;
+}
 
 // --- doc_read_frontmatter ---
 
@@ -57,6 +67,9 @@ export async function handleReadFrontmatter(
 
   if (!isTextFile(resolved.relativePath)) {
     return { success: false, error: `File is not a supported text format: ${input.path}` };
+  }
+  if (isDiagramFilePath(resolved.relativePath)) {
+    return { success: false, error: diagramNotMarkdownError(input.path) };
   }
 
   const uri = await uriForResolvedPath(resolved);
@@ -114,8 +127,11 @@ export async function handleUpdateFrontmatter(
   if (!isTextFile(resolved.relativePath)) {
     return { success: false, error: `File is not a supported text format: ${input.path}` };
   }
+  if (isDiagramFilePath(resolved.relativePath)) {
+    return { success: false, error: diagramNotMarkdownError(input.path) };
+  }
 
-  const { content } = await readDocument(resolved);
+  const { content } = await readDocumentForEdit(resolved);
 
   // A glyph SVG the character was shown as a placeholder (doc_read_frontmatter)
   // and handed back is written as it was, not as the placeholder.
@@ -180,6 +196,9 @@ export async function handleReadHeading(
   if (!isTextFile(resolved.relativePath)) {
     return { success: false, error: `File is not a supported text format: ${input.path}` };
   }
+  if (isDiagramFilePath(resolved.relativePath)) {
+    return { success: false, error: diagramNotMarkdownError(input.path) };
+  }
 
   const uri = await uriForResolvedPath(resolved);
   const { content } = await readDocument(resolved);
@@ -204,7 +223,7 @@ export async function handleReadHeading(
   } catch (error) {
     return {
       success: false,
-      error: getErrorMessage(error),
+      error: toolFailureText(error, 'handleReadHeading'),
     };
   }
 }
@@ -232,8 +251,11 @@ export async function handleUpdateHeading(
   if (!isTextFile(resolved.relativePath)) {
     return { success: false, error: `File is not a supported text format: ${input.path}` };
   }
+  if (isDiagramFilePath(resolved.relativePath)) {
+    return { success: false, error: diagramNotMarkdownError(input.path) };
+  }
 
-  const { content } = await readDocument(resolved);
+  const { content } = await readDocumentForEdit(resolved);
 
   try {
     const heading = findHeadingSection(content, headingArg, levelArg);
@@ -274,7 +296,7 @@ export async function handleUpdateHeading(
   } catch (error) {
     return {
       success: false,
-      error: getErrorMessage(error),
+      error: toolFailureText(error, 'handleUpdateHeading'),
     };
   }
 }

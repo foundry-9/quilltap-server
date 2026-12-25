@@ -18,6 +18,8 @@
  * from version 3.3.0-dev.127 (the last version before this feature).
  */
 
+import fs from 'fs';
+import path from 'path';
 import semver from 'semver';
 import { logger } from '@/lib/logger';
 import { getDbKeyPath } from '@/lib/startup/dbkey';
@@ -298,8 +300,6 @@ function storeMinServerVersionInDbKeys(version: string, log: ReturnType<typeof l
  */
 function getAppVersion(): string {
   try {
-    const fs = require('fs');
-    const path = require('path');
     const pkgPath = path.join(process.cwd(), 'package.json');
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
     return pkg.version || 'unknown';

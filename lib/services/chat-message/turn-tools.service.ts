@@ -75,6 +75,8 @@ export interface TurnToolSlate extends ProfileToolFormat {
   toolOffer: ToolOffer
   /** The operator changed tool settings since the last turn (the tool-change notice fires). */
   toolSettingsChanged: boolean
+  /** Tools left out because the slate cost more than the model's tool budget (`BuiltTools.withheldForBudget`). */
+  withheldForBudget: string[]
 }
 
 export interface TurnToolSlateParams {
@@ -93,7 +95,11 @@ export interface TurnToolSlateParams {
    * (an assistant character). An in-character turn is never offered it.
    */
   offerSubmitFinalResponse: boolean
-  isMultiCharacter: boolean
+  /**
+   * Offer `whisper`: the chat has someone to whisper past (`isWhisperableChat`,
+   * #775). A one-to-one chat with one played seat and one model seat has not.
+   */
+  offerWhisper: boolean
   /** A storyteller turn starts at its bid's tier. */
   storytellerCeiling?: ToolEffect
   /**
@@ -108,6 +114,12 @@ export interface TurnToolSlateParams {
    * instructions.
    */
   nativeToolsUnavailable?: boolean
+  /**
+   * The request did not fit the model's window with tools on it: resolve the
+   * slate with no tools at all (a tool budget of nothing), for the one
+   * rebuild the turn makes before it refuses.
+   */
+  noRoomForTools?: boolean
 }
 
 /**
@@ -143,6 +155,7 @@ export async function resolveTurnToolSlate(params: TurnToolSlateParams): Promise
       pluginToolEffects: new Map(),
       toolOffer: offeredTools([]),
       toolSettingsChanged,
+      withheldForBudget: [],
     }
   }
 
@@ -177,7 +190,7 @@ export async function resolveTurnToolSlate(params: TurnToolSlateParams): Promise
     disabledTools,
     disabledToolGroups: chat.disabledToolGroups ?? [],
     agentModeEnabled: params.offerSubmitFinalResponse,
-    isMultiCharacter: params.isMultiCharacter,
+    isMultiCharacter: params.offerWhisper,
     helpToolsEnabled,
     canDressThemselves,
     canCreateOutfits,
@@ -187,6 +200,7 @@ export async function resolveTurnToolSlate(params: TurnToolSlateParams): Promise
     askCarinaEnabled,
     customToolContext: customToolRosterFor(chat, userId, character, chatSettings),
     effectCeiling,
+    ...(params.noRoomForTools ? { toolBudgetTokens: 0 } : {}),
   }
   const builtForProfile = await buildTools({ ...buildOptions, connectionProfile: profile, apiKey: params.apiKey })
   const built = params.nativeToolsUnavailable
@@ -208,7 +222,7 @@ export async function resolveTurnToolSlate(params: TurnToolSlateParams): Promise
     const textOptions = determineTextBlockToolOptions(
       imageProfileId,
       profile.allowWebSearch,
-      params.isMultiCharacter,
+      params.offerWhisper,
       !!chat.projectId,
       helpToolsEnabled,
       canDressThemselves,
@@ -233,7 +247,9 @@ export async function resolveTurnToolSlate(params: TurnToolSlateParams): Promise
     toolCount: built.tools.length,
     resolvedToolMode,
     effectCeiling,
+    offerWhisper: params.offerWhisper,
     toolSettingsChanged,
+    withheldForBudget: built.withheldForBudget,
   })
 
   const formatToolsFor: FormatToolsFor = async (candidate) => {
@@ -273,6 +289,7 @@ export async function resolveTurnToolSlate(params: TurnToolSlateParams): Promise
     pluginToolEffects: built.pluginToolEffects,
     toolOffer: built.offer,
     toolSettingsChanged,
+    withheldForBudget: built.withheldForBudget,
   }
 }
 

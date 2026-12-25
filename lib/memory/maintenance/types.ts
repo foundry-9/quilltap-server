@@ -9,7 +9,7 @@
  */
 
 import type { MemoryConsolidationSettings } from '@/lib/schemas/settings.types'
-import type { ConsolidationReport } from '../consolidation'
+import type { ConsolidationReport } from '../consolidation.types'
 
 /** The phases, in the order they always run. */
 export const MAINTENANCE_PHASES = ['fold-near-duplicates', 'consolidate', 'demote', 'retire', 'mirror'] as const

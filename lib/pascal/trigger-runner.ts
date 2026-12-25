@@ -192,6 +192,16 @@ async function runTriggered(params: RunTriggeredCustomToolsParams): Promise<Mess
         private: undefined,
         characterId: speaker.characterId,
         metadata,
+        // The sheet is written whole, so the next tool starts from what this
+        // one left; from the first reading it would put this one's changes back.
+        onMetadataWritten: (sheet) => {
+          metadata = sheet;
+          logger.debug('Triggered custom tool changed the fact sheet; later tools start from it', {
+            context: CONTEXT,
+            chatId,
+            tool: hit.tool,
+          });
+        },
         characterName,
         whisperTargetIds,
         invokedBy: 'trigger',

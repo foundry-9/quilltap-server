@@ -23,7 +23,8 @@ import { parseLLMJsonObject } from '@/lib/llm/llm-json';
 import { logger } from '@/lib/logger';
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution';
 import { mapLimited } from '@/lib/utils/map-limited';
-import type { WardrobeItem, WardrobeItemType } from '@/lib/schemas/wardrobe.types';
+import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
+import type { PromptRecommendation } from './prompt-optimizer.types';
 import {
   clampWardrobeImagePrompt,
   WARDROBE_IMAGE_PROMPT_MAX_LENGTH,
@@ -43,21 +44,7 @@ const OPTIMIZER_CONCURRENCY = 2;
 /** Generous for a batch of a dozen short JSON entries. */
 const OPTIMIZER_MAX_TOKENS = 3000;
 
-/** Why an item's cue is recommended for change. */
-export type PromptRecommendationKind = 'fill' | 'revise' | 'shorten';
-
-export interface PromptRecommendation {
-  itemId: string;
-  title: string;
-  types: WardrobeItemType[];
-  /** The stored cue; null when blank. */
-  currentPrompt: string | null;
-  /** The recommended cue, already clamped to the cap. */
-  proposedPrompt: string;
-  kind: PromptRecommendationKind;
-  /** The model's one-line reason (or ours, for a mechanical shorten). */
-  reason: string;
-}
+export type { PromptRecommendation, PromptRecommendationKind } from './prompt-optimizer.types';
 
 export interface PromptOptimizationResult {
   /** How many items were examined. */

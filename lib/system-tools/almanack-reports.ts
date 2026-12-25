@@ -2,7 +2,7 @@
  * System Tools — The Almanack (the system report): generate, progress, list,
  * get and delete.
  *
- * Served by `app/api/v1/system/tools/route.ts`:
+ * Served by `server/routes/v1/system/tools/route.ts`:
  *   POST ?action=capabilities-report-generate  - generate and save a new Almanack
  *   GET  ?action=capabilities-report-progress  - live phase progress (SSE)
  *   GET  ?action=capabilities-report-list      - list saved Almanacks
@@ -14,13 +14,14 @@
  * would break saved links and bookmarks to buy nothing.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
 import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { generateAndSaveAlmanack } from '@/lib/tools/almanack';
+import { runStoppable } from '@/lib/process/stoppable-runs';
 import type { CoreProgressEvent } from '@/lib/progress/operation-progress';
 import { operationProgressSseResponse } from '@/lib/progress/operation-progress-sse';
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
@@ -89,8 +90,8 @@ export const almanackDeleteBodySchema = z.object({
  * mid-run and still re-attach: the new reader replays the backlog, including a
  * terminal `done`/`error` if the run already finished.
  */
-export async function handleCapabilitiesReportProgress(req: NextRequest, context: RequestContext) {
-  const id = req.nextUrl.searchParams.get('id');
+export async function handleCapabilitiesReportProgress(req: Request, context: RequestContext) {
+  const id = requestUrl(req).searchParams.get('id');
   if (!id) {
     return badRequest('Missing progress id');
   }
@@ -103,7 +104,7 @@ export async function handleCapabilitiesReportProgress(req: NextRequest, context
   return operationProgressSseResponse<CoreProgressEvent>(id, req);
 }
 
-export async function handleCapabilitiesReportGenerate(req: NextRequest, context: RequestContext) {
+export async function handleCapabilitiesReportGenerate(req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   // Optional correlation id for the progress side-channel. Mirrors the
@@ -122,7 +123,7 @@ export async function handleCapabilitiesReportGenerate(req: NextRequest, context
   try {
     logger.info('[System Tools v1] Generating Almanack', { userId: user.id, tracked: !!progressId });
 
-    const result = await generateAndSaveAlmanack(user.id, {
+    const result = await runStoppable('almanack-report', () => generateAndSaveAlmanack(user.id, {
       progressId,
       // The report is its link (refactor 4.17 Phase 8 part 2): its meta was
       // written with its bytes, and its link id is what list, get and delete
@@ -131,7 +132,7 @@ export async function handleCapabilitiesReportGenerate(req: NextRequest, context
         logger.debug('[System Tools v1] Almanack filed as its link', { userId: user.id, linkId: mountLinkId });
         return mountLinkId;
       },
-    });
+    }));
 
     logger.info('[System Tools v1] Almanack generated successfully', {
       userId: user.id,
@@ -158,7 +159,7 @@ export async function handleCapabilitiesReportGenerate(req: NextRequest, context
   }
 }
 
-export async function handleCapabilitiesReportList(_req: NextRequest, context: RequestContext) {
+export async function handleCapabilitiesReportList(_req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   try {
@@ -188,11 +189,11 @@ export async function handleCapabilitiesReportList(_req: NextRequest, context: R
   }
 }
 
-export async function handleCapabilitiesReportGet(req: NextRequest, context: RequestContext) {
+export async function handleCapabilitiesReportGet(req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   try {
-    const { searchParams } = req.nextUrl;
+    const { searchParams } = requestUrl(req);
     const reportId = searchParams.get('reportId');
     const download = searchParams.get('download') === 'true';
 
@@ -223,7 +224,7 @@ export async function handleCapabilitiesReportGet(req: NextRequest, context: Req
     });
 
     if (download) {
-      return new NextResponse(new Uint8Array(buffer), {
+      return new Response(new Uint8Array(buffer), {
         status: 200,
         headers: {
           'Content-Type': 'text/markdown',
@@ -249,7 +250,7 @@ export async function handleCapabilitiesReportGet(req: NextRequest, context: Req
   }
 }
 
-export async function handleCapabilitiesReportDelete(req: NextRequest, context: RequestContext) {
+export async function handleCapabilitiesReportDelete(req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   try {

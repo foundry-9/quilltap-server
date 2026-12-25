@@ -202,10 +202,10 @@ SillyTavern uses a "Story String" concept where the entire prompt structure is d
 Template processing is handled by the `lib/templates/processor.ts` module:
 
 - `processTemplate(template, context)` - Processes a single template string
-- `buildTemplateContext(character, userCharacter, scenario)` - Builds the context object
-- `processCharacterTemplates(character, userCharacter, scenario)` - Processes all character fields
+- `buildTemplateContext({ character, userCharacter, scenario })` - Builds the context object
+- `processCharacterTemplates({ character, userCharacter, scenario })` - Processes all character fields
 
-Templates are processed during chat initialization in `lib/chat/initialize.ts`. The `{{user}}` variable is populated from the user-controlled character's name (or the default conversation partner if configured on the character).
+A character's scripted first message is processed when the chat opens (`lib/services/chat-message/orchestrator.service.ts`); its other fields are processed when its system prompt is built (`lib/chat/context/system-prompt-builder.ts`). The `{{user}}` variable is populated from the user-controlled character's name (or the default conversation partner if configured on the character).
 
 ### Performance Considerations
 

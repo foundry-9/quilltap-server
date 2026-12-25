@@ -27,7 +27,7 @@ import { LLM_LOGS_CONNECTION, MOUNT_INDEX_CONNECTION, type ConnectionSpec } from
 // HMR-Safe Global State
 // ============================================================================
 
-// Module-local state is lost when Turbopack/HMR reloads a file, and is
+// Module-local state is lost when the dev server re-runs a file, and is
 // duplicated when the same source compiles into more than one server bundle;
 // `globalThis` keeps one handle and one flag per database across both. Tests
 // assign these names directly; never rename them.

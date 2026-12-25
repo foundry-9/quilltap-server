@@ -405,7 +405,7 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
           flushReasoningSegment(streaming)
           currentResponse += chunk.content
           streaming.fullResponse += chunk.content
-          controller.enqueue(encodeContentChunk(encoder, chunk.content))
+          safeEnqueue(controller, encodeContentChunk(encoder, chunk.content))
         }
 
         if (chunk.done) {
@@ -477,7 +477,7 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
           if (chunk.content) {
             flushReasoningSegment(streaming)
             streaming.fullResponse += chunk.content
-            controller.enqueue(encodeContentChunk(encoder, chunk.content))
+            safeEnqueue(controller, encodeContentChunk(encoder, chunk.content))
           }
 
           if (chunk.done) {

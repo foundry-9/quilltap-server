@@ -31,6 +31,9 @@ const GUARD =
   'and changes nothing: on a terminal it asks whether to go ahead; elsewhere it exits 2 (WRITE_REQUIRED, the ' +
   'preview in error.details), or 0 with --dry-run.';
 
+/** The same, for a verb that is destructive only under --force. */
+const FORCE_GUARD = `With --force, ${GUARD.charAt(0).toLowerCase()}${GUARD.slice(1)}`;
+
 module.exports = [
   {
     name: 'stores',
@@ -280,7 +283,7 @@ module.exports = [
       { name: 'base64', type: 'boolean', summary: 'Send the bytes as base64 JSON (the file browser\'s route)' },
     ],
     ['quilltap stores write Notes today.md --instance Sandbox < draft.md', 'quilltap stores write Notes today.md draft.md --force --write --instance Sandbox', 'quilltap stores write Notes todo.md --content "Wind the chronometer." --instance Sandbox'], 'StoreWrite',
-    { raises: { force: 'destructive' }, details: `Without --force an existing file is refused (exit 7, DEST_EXISTS). --force overwrites it, which is destructive. ${GUARD}` }),
+    { raises: { force: 'destructive' }, details: `Without --force an existing file is refused (exit 7, DEST_EXISTS). --force overwrites it, which is destructive. ${FORCE_GUARD}` }),
   serverVerb('delete', 'Delete a file (a missing file is not an error)', '<store> <path> [--write | --dry-run]', [MOUNT, PATH], [],
     ['quilltap stores delete Notes today.md --dry-run --instance Sandbox', 'quilltap stores delete Notes today.md --write --instance Sandbox'], 'StoreDelete',
     { effect: 'destructive', details: `Deleting is permanent. ${GUARD}` }),
@@ -293,7 +296,7 @@ module.exports = [
     [MOUNT, PATH, { name: 'dstStore', complete: 'store', summary: 'Destination store' }, { name: 'dstPath', summary: 'Destination path' }],
     [{ name: 'force', type: 'boolean', summary: 'Overwrite the destination (destructive: needs --write)' }],
     ['quilltap stores copy Notes today.md Archive 2026-05/today.md --instance Sandbox'], 'StoreFileOp',
-    { raises: { force: 'destructive' }, details: `Without --force an existing destination is refused (exit 7). --force overwrites it, which is destructive. ${GUARD}` }),
+    { raises: { force: 'destructive' }, details: `Without --force an existing destination is refused (exit 7). --force overwrites it, which is destructive. ${FORCE_GUARD}` }),
   serverVerb('link', 'Hard-link a file: one file, two paths', '<srcStore> <srcPath> <dstStore> <dstPath>',
     [MOUNT, PATH, { name: 'dstStore', complete: 'store', summary: 'Destination store' }, { name: 'dstPath', summary: 'Destination path' }], [],
     ['quilltap stores link Notes today.md Archive 2026-05/today.md --instance Sandbox'], 'StoreLink'),
@@ -309,11 +312,14 @@ module.exports = [
     grammar: '<store|qtap://store/> <path> [--dry-run] [--direction both|to-disk|to-store] [--prefer newer|store|disk] [--no-delete] [--no-manifest]',
     details:
       'The two sides are compared by SHA-256 first and by modification time second. Whichever side changed is ' +
-      'copied to the other; when both changed since the last run it is a conflict and is left alone. The directory ' +
+      'copied to the other; when both changed since the last run, or one side edited what the other deleted, it is a ' +
+      'conflict and neither side changes. --prefer store or disk settles a difference in contents; for a file deleted ' +
+      'on one side, naming the side that still has it copies it back, and no preference deletes an edited file. The directory ' +
       'is created if it is missing; a store is never created. Names beginning with a dot are skipped on both sides, ' +
       'except .quilltap-sync.json, the record of the last run. A binary file\'s description travels beside it as ' +
       '<file>.description.md. The server must be running; <path> is resolved on the server (under Docker it must ' +
-      'sit inside a bind mount). Exit status: 0 clean, 1 an error or a failed action, 7 an unresolved conflict ' +
+      'sit inside a bind mount). What is on disk but cannot be read is never taken for a deletion: it is left alone on ' +
+      'both sides and counted as failed. Exit status: 0 clean, 1 an error or a failed action, 7 an unresolved conflict ' +
       '(SYNC_CONFLICT); --dry-run uses the same codes. With --json, data is the server\'s report (summary, actions, ' +
       'warnings); on a failure or a conflict the report is the error\'s details.',
     args: [
@@ -323,7 +329,7 @@ module.exports = [
     flags: [
       { name: 'dry-run', type: 'boolean', summary: 'Plan and print; change nothing on either side' },
       { name: 'direction', type: 'string', value: 'which', complete: ['both', 'to-disk', 'to-store'], summary: 'both (default), to-disk or to-store' },
-      { name: 'prefer', type: 'string', value: 'which', complete: ['newer', 'store', 'disk'], summary: 'Resolve conflicts: newer (default), store or disk' },
+      { name: 'prefer', type: 'string', value: 'which', complete: ['newer', 'store', 'disk'], summary: 'Which side wins when contents differ: newer (default; a conflict stays one), store or disk (also settle conflicts)' },
       { name: 'no-delete', type: 'boolean', summary: 'Never carry a deletion to the other side' },
       { name: 'no-manifest', type: 'boolean', summary: 'Ignore .quilltap-sync.json (first-run rules every time)' },
     ],

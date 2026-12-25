@@ -46,12 +46,12 @@ The image runs with `LOG_OUTPUT=console` by default, so **the server's logs are 
 | # | Check | How | Expect |
 |---|---|---|---|
 | 1.1 | Health | `curl $API/api/health` | 200, all services healthy |
-| 1.2 | Runs as non-root | `docker exec quilltap id` | `uid=1001(nextjs)` |
-| 1.3 | Bind mount type and ownership | `docker exec quilltap sh -c 'mount \| grep quilltap; ls -la /app/quilltap/data'` | virtiofs, files owned by nextjs; host side shows them as your user |
+| 1.2 | Runs as non-root | `docker exec quilltap id` | `uid=1001(quilltap)` |
+| 1.3 | Bind mount type and ownership | `docker exec quilltap sh -c 'mount \| grep quilltap; ls -la /app/quilltap/data'` | virtiofs, files owned by quilltap; host side shows them as your user |
 | 1.4 | Write through the bind | `docker exec quilltap touch /app/quilltap/files/.w && ls -ln $V4/files/.w` | file appears on host |
-| 1.5 | Process tree | `docker exec quilltap sh -c 'for p in /proc/[0-9]*; do tr "\0" " " <$p/cmdline; echo; done'` | `node server.js` as PID 1, `child-entry.js` job child |
+| 1.5 | Process tree | `docker exec quilltap sh -c 'for p in /proc/[0-9]*; do tr "\0" " " <$p/cmdline; echo; done'` | `node server.js` as PID 1, `dist/server/child-entry.mjs` job child |
 | 1.6 | Binaries present/absent | `docker exec quilltap sh -c 'which bash zip unzip git curl npx perl'` | only bash, zip, unzip |
-| 1.7 | Home directory | `docker exec quilltap ls -ld /home/nextjs` | **does not exist** (image uses `--no-create-home`); see findings |
+| 1.7 | Home directory | `docker exec quilltap ls -ld /home/quilltap` | **does not exist** (image uses `--no-create-home`); see findings |
 
 ## 2. Native modules
 
@@ -103,7 +103,7 @@ bind-mounted at the same path (`quilltap stores docker-mounts` plans those binds
 | 5.7 | Sync to an unbound path | `?action=sync` with `targetPath: /tmp/y` | same risk as 5.6; check for a warning |
 | 5.8 | Bound store via start script | `npm run start:docker -- --recreate` with a filesystem store enabled; `docker inspect` mounts | store path bind-mounted path-identically and scannable |
 | 5.9 | Store created with a container path, then run natively | stop the container, run the host server on V4test | store at `/app/quilltap/...` is unreachable on the host (expected; note the message) |
-| 5.10 | Directory picker | open the picker in the store dialog (or `GET /api/v1/system/browse-directory`) | **currently 400 "Path does not exist: /home/nextjs"** — see findings |
+| 5.10 | Directory picker | open the picker in the store dialog (or `GET /api/v1/system/browse-directory`) | opens at `/app/quilltap` (finding 4, fixed) |
 
 ## 6. Backup and restore
 
@@ -132,7 +132,7 @@ bind-mounted at the same path (`quilltap stores docker-mounts` plans those binds
 
 | # | Check | How | Expect |
 |---|---|---|---|
-| 8.1 | Default data dir | `docker exec quilltap quilltap lock status` and `quilltap db tables` | **currently looks in `/home/nextjs/.quilltap`** and says no lock / DB not found — see findings |
+| 8.1 | Default data dir | `docker exec quilltap quilltap lock status` and `quilltap db tables` | ACTIVE, and the tables, with no flags (finding 3, fixed) |
 | 8.2 | Explicit data dir | `docker exec quilltap quilltap lock status --data-dir /app/quilltap` | ACTIVE |
 | 8.3 | Theme scaffold without npm | `docker exec -w /tmp quilltap quilltap themes create Sunset`, then `quilltap themes validate /tmp/sunset` | writes `/tmp/sunset/` (`theme.json`, `tokens.json`) with no npm or npx; validates with no errors or warnings |
 

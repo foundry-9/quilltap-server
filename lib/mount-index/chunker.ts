@@ -1,4 +1,5 @@
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { isDiagramFilePath } from '@/lib/markdown/diagrams';
 
 const logger = createServiceLogger('MountIndex:Chunker');
 
@@ -252,4 +253,21 @@ export function chunkDocument(text: string, options?: ChunkOptions): ChunkResult
     }
     return tail;
   }
+}
+
+/**
+ * The chunks a store file is indexed with: its text chunked, except a diagram
+ * file (`.svg`, `.mmd`, `.dot`, …; `isDiagramFilePath`), which keeps none. A
+ * diagram's source is markup, not knowledge: it is never embedded, and search
+ * and a character's context would only be handed tags and coordinates. It is
+ * still a document — `doc_grep` reads its text, and the doc tools edit it
+ * (#768). Both indexers (the scanner and the database-store re-chunk) ask
+ * here, so a diagram keeps no chunks in either kind of store.
+ */
+export function chunkStoreFile(relativePath: string, text: string): ChunkResult[] {
+  if (isDiagramFilePath(relativePath)) {
+    logger.debug('Not chunking a diagram file', { relativePath, length: text.length });
+    return [];
+  }
+  return chunkDocument(text);
 }

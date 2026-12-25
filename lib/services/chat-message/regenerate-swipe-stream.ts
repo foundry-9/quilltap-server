@@ -13,9 +13,9 @@
  * @module services/chat-message/regenerate-swipe-stream
  */
 
-import type { NextResponse } from 'next/server'
 import { logger } from '@/lib/logger'
-import { regenerateMessageAsSwipe, type RegenerateSwipeOptions } from './regenerate-swipe.service'
+import type { MessageEvent } from '@/lib/schemas/types'
+import { regenerateMessageAsSwipe, SwipeStoppedError, type RegenerateSwipeOptions } from './regenerate-swipe.service'
 import {
   encodeContentChunk,
   encodeReasoningChunk,
@@ -26,17 +26,34 @@ import {
 } from './streaming.service'
 import { sseStreamResponse } from './request-helpers'
 import { encodeFrame } from '@/lib/chat/stream-frames'
+import { runWithTurnControl } from '@/lib/chat/turn-control'
 import { getErrorMessage, toError } from '@/lib/error-utils'
+
+/**
+ * Regenerate a line as a registered run of its chat (`lib/chat/turn-control.ts`):
+ * a page that loads meanwhile is told a reply is being written, the operator's
+ * Stop reaches it, and nothing is sent beside it. The routes call this, streamed
+ * or not, right after `refuseSecondRun`, and never the generator itself.
+ */
+export function runSwipeRegeneration(
+  options: RegenerateSwipeOptions,
+  close?: () => void,
+): Promise<MessageEvent> {
+  return runWithTurnControl(options.chat.id, () => regenerateMessageAsSwipe(options), {
+    label: 'regenerate-swipe',
+    close,
+  })
+}
 
 export function streamSwipeRegeneration(
   options: Omit<RegenerateSwipeOptions, 'onProgress'>,
   logContext: string,
-): NextResponse {
+): Response {
   const encoder = new TextEncoder()
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       try {
-        const newSwipe = await regenerateMessageAsSwipe({
+        const newSwipe = await runSwipeRegeneration({
           ...options,
           onProgress: (event) => {
             if (event.kind === 'status') {
@@ -47,10 +64,14 @@ export function streamSwipeRegeneration(
               safeEnqueue(controller, encodeReasoningChunk(encoder, event.reasoning))
             }
           },
-        })
+        }, () => safeClose(controller))
 
         safeEnqueue(controller, encodeFrame(encoder, { kind: 'swipeDone', message: newSwipe }))
       } catch (error) {
+        if (error instanceof SwipeStoppedError) {
+          safeEnqueue(controller, encodeErrorEvent(encoder, 'Stopped', 'stopped', error.message))
+          return
+        }
         logger.error(
           `${logContext} Streaming swipe generation failed`,
           { messageId: options.targetMessage.id, chatId: options.chat.id },

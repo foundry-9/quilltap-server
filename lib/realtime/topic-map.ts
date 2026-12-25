@@ -55,6 +55,8 @@ export const ALL_REALTIME_PREFIXES: readonly QueryKeyPrefix[] = [
   queryKeys.themeDrafts.all,
   queryKeys.histories.all,
   queryKeys.chats.sceneClosesAll,
+  queryKeys.brahmaConsole.all,
+  queryKeys.calliope.all,
 ]
 
 /**
@@ -136,6 +138,19 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
           ]
         : [queryKeys.chats.all]
 
+    case 'chatRuns':
+      // The consoles' conversations. The Salon and Help hold theirs outside the
+      // cache, and listen for the topic themselves.
+      return id
+        ? [queryKeys.brahmaConsole.chat(id), queryKeys.brahmaConsole.messages(id), queryKeys.calliope.messages(id)]
+        : [queryKeys.brahmaConsole.all, queryKeys.calliope.all]
+
+    case 'chatLists':
+      // The set of chats changed, or a chat's title or project did (#866).
+      // Only the collection reads: a row hint on `chats` is published on
+      // every message, and `chats.all` would refetch every open Salon tab.
+      return [queryKeys.chats.lists]
+
     case 'storytellerRounds':
       // Scoped by chat id: the board for that chat re-reads its round.
       return id ? [queryKeys.chats.storytellerRound(id)] : [queryKeys.chats.all]
@@ -162,6 +177,11 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
             queryKeys.projects.detail(id),
             queryKeys.projects.state(id),
             queryKeys.projects.background(id),
+            // The lists show a project's name, glyph and counts, and the
+            // project's own chat list changes when a chat joins, leaves or is
+            // renamed (#866). Other projects' own queries are left alone.
+            queryKeys.projects.chats(id),
+            queryKeys.projects.lists,
           ]
         : [queryKeys.projects.all]
 
@@ -173,6 +193,11 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
             queryKeys.characters.subprompts(id),
             queryKeys.characters.photos(id),
             queryKeys.characters.stats(id),
+            // The lists show a row's name, title, picture, tags and favourite
+            // mark, so a change to one character is a change to every list
+            // that holds it (#786). The other characters' own queries are left
+            // alone.
+            queryKeys.characters.lists,
           ]
         : [queryKeys.characters.all]
 
@@ -184,11 +209,11 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
 
     case 'inventory':
       // An object file was written — through any Inventory location (the
-      // operator's dialog, a character's inventory_* tool, a Pascal effect),
-      // or by a job child's buffered write; an open dialog's lists, folders
-      // and archetype pickers re-read, and so does every Carrying-now pane,
-      // which shows the objects resolved. The dialog leaves its own writes'
-      // refresh to this (`lib/hooks/use-inventory.ts`).
+      // operator's dialog, a character's inventory_* tool, a Pascal effect), or
+      // by a job child's buffered write; an open dialog's lists, folders and
+      // archetype pickers re-read, and so does every Carrying-now pane, which
+      // shows the objects resolved. The dialog leaves its own writes' refresh
+      // to this.
       return [
         queryKeys.inventory.lists,
         queryKeys.inventory.folderLists,
@@ -221,7 +246,7 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
       // (the operator's dialog, a character's wardrobe_* tool, a Pascal
       // effect), or by a job child's buffered write; an open browser's lists
       // and folder trees re-read. The browser leaves its own folder writes'
-      // refresh to this (`lib/hooks/use-item-folders.ts`).
+      // refresh to this.
       return [queryKeys.wardrobe.lists, queryKeys.wardrobe.folderLists]
 
     case 'mountPoints':

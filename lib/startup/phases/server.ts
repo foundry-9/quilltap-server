@@ -2,10 +2,11 @@
  * The server's start-up phase table.
  *
  * `SERVER_STARTUP_PHASES` is the server's start-up, run by `runServerStartup`
- * (`../run-phases.ts`) from `register()` in `instrumentation.ts`, at boot and
- * again after an unlock. The array order is the run order. Each phase is one
- * block of the start-up `register()` used to hold, never split and never
- * merged, so a throw stops or continues the same work it always did.
+ * (`../run-phases.ts`) from `server/main.ts` before the listener opens, and
+ * again from the unlock route after a start that stopped at the passphrase.
+ * The array order is the run order. Each phase is one block of the start-up
+ * that `register()` in the former `instrumentation.ts` held, never split and
+ * never merged, so a throw stops or continues the same work it always did.
  *
  * This module loads before the database key is provisioned: it imports types
  * and `lib/error-utils.ts` (which imports nothing), and each `run` loads what
@@ -21,6 +22,13 @@ import { getErrorMessage } from '@/lib/error-utils';
 import type { StartupContext, StartupPhase } from './types';
 
 const SERVER = ['server'] as const;
+
+/**
+ * The `context` field of the server start-up's own log lines and of a phase
+ * error the runner logs (`errorLogContext`). Was `'instrumentation.register'`
+ * until the 5.0 port's V4 moved the call out of `instrumentation.ts`.
+ */
+export const SERVER_STARTUP_LOG_CONTEXT = 'startup.server';
 
 /** The context every phase after `boot-progress` has. */
 function booted(ctx: StartupContext) {
@@ -50,17 +58,14 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     roles: SERVER,
     onError: 'propagate',
     async run() {
-      if (process.env.SKIP_ENV_VALIDATION !== 'true' &&
-          process.env.NEXT_PHASE !== 'phase-production-build') {
-        try {
-          const { materializeDataDirFiles } = await import('@/lib/startup/materialize-cloud-files');
-          await materializeDataDirFiles();
-        } catch (err) {
-          console.warn(
-            '[startup] cloud-file pre-materialization failed (continuing):',
-            getErrorMessage(err),
-          );
-        }
+      try {
+        const { materializeDataDirFiles } = await import('@/lib/startup/materialize-cloud-files');
+        await materializeDataDirFiles();
+      } catch (err) {
+        console.warn(
+          '[startup] cloud-file pre-materialization failed (continuing):',
+          getErrorMessage(err),
+        );
       }
     },
   },
@@ -74,45 +79,41 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     needs: ['materialize-cloud-files'],
     onError: 'propagate',
     async run() {
-      let dbKeyState: string = 'needs-setup';
-      if (process.env.SKIP_ENV_VALIDATION !== 'true' &&
-          process.env.NEXT_PHASE !== 'phase-production-build') {
-        const { provisionDbKey } = await import('@/lib/startup/dbkey');
-        dbKeyState = await provisionDbKey();
+      const { provisionDbKey } = await import('@/lib/startup/dbkey');
+      let dbKeyState: string = await provisionDbKey();
 
-        // If dbkey returned needs-setup, check if there's an old pepper_vault
-        // table in the plaintext DB that we can extract from
-        if (dbKeyState === 'needs-setup') {
-          try {
-            const { getSQLiteDatabasePath } = await import('@/lib/paths');
-            const fs = await import('fs');
-            const dbPath = getSQLiteDatabasePath();
+      // If dbkey returned needs-setup, check if there's an old pepper_vault
+      // table in the plaintext DB that we can extract from
+      if (dbKeyState === 'needs-setup') {
+        try {
+          const { getSQLiteDatabasePath } = await import('@/lib/paths');
+          const fs = await import('fs');
+          const dbPath = getSQLiteDatabasePath();
 
-            if (fs.default.existsSync(dbPath)) {
-              // Try to extract pepper from old pepper_vault using legacy system
-              const { provisionPepper } = await import('@/lib/startup/pepper-vault');
-              const legacyState = await provisionPepper();
+          if (fs.default.existsSync(dbPath)) {
+            // Try to extract pepper from old pepper_vault using legacy system
+            const { provisionPepper } = await import('@/lib/startup/pepper-vault');
+            const legacyState = await provisionPepper();
 
-              if (legacyState === 'resolved' || legacyState === 'needs-vault-storage') {
-                // Successfully extracted pepper from old vault — write .dbkey file
-                const { storeEnvPepperInDbKey, overrideDbKeyState } = await import('@/lib/startup/dbkey');
-                // Override the state to allow storage
-                overrideDbKeyState('needs-vault-storage');
-                storeEnvPepperInDbKey('');
-                dbKeyState = 'resolved';
-              } else if (legacyState === 'needs-unlock') {
-                // Old vault has a passphrase — user needs to unlock via old system first
-                dbKeyState = 'needs-passphrase';
-              }
+            if (legacyState === 'resolved' || legacyState === 'needs-vault-storage') {
+              // Successfully extracted pepper from old vault — write .dbkey file
+              const { storeEnvPepperInDbKey, overrideDbKeyState } = await import('@/lib/startup/dbkey');
+              // Override the state to allow storage
+              overrideDbKeyState('needs-vault-storage');
+              storeEnvPepperInDbKey('');
+              dbKeyState = 'resolved';
+            } else if (legacyState === 'needs-unlock') {
+              // Old vault has a passphrase — user needs to unlock via old system first
+              dbKeyState = 'needs-passphrase';
             }
-          } catch {
-            // Legacy extraction failed — fall through to normal setup flow
           }
+        } catch {
+          // Legacy extraction failed — fall through to normal setup flow
         }
-
-        // Store state temporarily on global for transfer to startupState after import
-        (global as any).__quilltapPepperState = dbKeyState;
       }
+
+      // Store state temporarily on global for transfer to startupState after import
+      (global as any).__quilltapPepperState = dbKeyState;
     },
   },
 
@@ -164,15 +165,14 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
         startupState.setPhase('locked');
         startupProgress.setCurrent('subsystem:locked');
         logger.info('Server entering locked mode — passphrase required to proceed', {
-          context: 'instrumentation.register',
+          context: SERVER_STARTUP_LOG_CONTEXT,
           dbKeyState: startupState.getPepperState(),
         });
         return 'halt';
       }
 
       logger.info('Server starting - initializing services', {
-        context: 'instrumentation.register',
-        runtime: process.env.NEXT_RUNTIME,
+        context: SERVER_STARTUP_LOG_CONTEXT,
         nodeVersion: process.version,
       });
     },
@@ -227,7 +227,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       const baseDir = baseDirInfo.path;
 
       logger.info('Quilltap data directory configuration', {
-        context: 'instrumentation.register',
+        context: SERVER_STARTUP_LOG_CONTEXT,
         baseDir,
         source: baseDirInfo.source,
         sourceDescription: baseDirInfo.sourceDescription,
@@ -235,7 +235,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       });
 
       logger.info('Phase 0: Ensuring data directories exist', {
-        context: 'instrumentation.register',
+        context: SERVER_STARTUP_LOG_CONTEXT,
         platform,
         baseDir,
       });
@@ -284,11 +284,11 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       const { findUnmovedLegacyHomeData } = await import('@/lib/paths');
       const legacy = findUnmovedLegacyHomeData();
       if (!legacy) {
-        logger.debug('No unmoved pre-2.8 instance in the home folder', { context: 'instrumentation.register' });
+        logger.debug('No unmoved pre-2.8 instance in the home folder', { context: SERVER_STARTUP_LOG_CONTEXT });
         return;
       }
       logger.warn('A pre-2.8 instance is still in the home folder and was not copied; it is moved by hand', {
-        context: 'instrumentation.register',
+        context: SERVER_STARTUP_LOG_CONTEXT,
         legacyBaseDir: legacy.legacyBaseDir,
         currentBaseDir: legacy.currentBaseDir,
       });
@@ -338,7 +338,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
           for (const dbPath of [mainDbPath, llmLogsDbPath, mountIndexDbPath]) {
             const outcome = sweepPreEncryptionBackup(dbPath, pepper);
             logger.debug('Phase -0.5b: pre-encryption copy sweep', {
-              context: 'instrumentation.register',
+              context: SERVER_STARTUP_LOG_CONTEXT,
               dbPath,
               outcome,
             });
@@ -352,23 +352,23 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
           const state = getDatabaseEncryptionState(mainDbPath);
           if (state === 'unknown') {
             logger.warn('Skipping main database encryption check — header read failed; will retry on next restart', {
-              context: 'instrumentation.register',
+              context: SERVER_STARTUP_LOG_CONTEXT,
               dbPath: mainDbPath,
             });
           } else if (state === 'plaintext') {
             logger.info('Phase -0.5b: Converting main database to encrypted format', {
-              context: 'instrumentation.register',
+              context: SERVER_STARTUP_LOG_CONTEXT,
               dbPath: mainDbPath,
             });
 
             try {
               convertDatabaseToEncrypted(mainDbPath, pepper);
               logger.info('Main database encryption conversion complete', {
-                context: 'instrumentation.register',
+                context: SERVER_STARTUP_LOG_CONTEXT,
               });
             } catch (convErr) {
               logger.error('Main database encryption conversion FAILED', {
-                context: 'instrumentation.register',
+                context: SERVER_STARTUP_LOG_CONTEXT,
                 error: getErrorMessage(convErr),
               });
               // Fatal — can't proceed with inconsistent encryption state
@@ -383,23 +383,23 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
           const state = getDatabaseEncryptionState(llmLogsDbPath);
           if (state === 'unknown') {
             logger.warn('Skipping LLM logs encryption check — header read failed; will retry on next restart', {
-              context: 'instrumentation.register',
+              context: SERVER_STARTUP_LOG_CONTEXT,
               dbPath: llmLogsDbPath,
             });
           } else if (state === 'plaintext') {
             logger.info('Phase -0.5b: Converting LLM logs database to encrypted format', {
-              context: 'instrumentation.register',
+              context: SERVER_STARTUP_LOG_CONTEXT,
               dbPath: llmLogsDbPath,
             });
 
             try {
               convertDatabaseToEncrypted(llmLogsDbPath, pepper);
               logger.info('LLM logs database encryption conversion complete', {
-                context: 'instrumentation.register',
+                context: SERVER_STARTUP_LOG_CONTEXT,
               });
             } catch (convErr) {
               logger.warn('LLM logs database encryption conversion failed — continuing', {
-                context: 'instrumentation.register',
+                context: SERVER_STARTUP_LOG_CONTEXT,
                 error: getErrorMessage(convErr),
               });
               // Non-fatal for LLM logs — they're expendable
@@ -412,23 +412,23 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
           const state = getDatabaseEncryptionState(mountIndexDbPath);
           if (state === 'unknown') {
             logger.warn('Skipping mount index encryption check — header read failed; will retry on next restart', {
-              context: 'instrumentation.register',
+              context: SERVER_STARTUP_LOG_CONTEXT,
               dbPath: mountIndexDbPath,
             });
           } else if (state === 'plaintext') {
             logger.info('Phase -0.5b: Converting mount index database to encrypted format', {
-              context: 'instrumentation.register',
+              context: SERVER_STARTUP_LOG_CONTEXT,
               dbPath: mountIndexDbPath,
             });
 
             try {
               convertDatabaseToEncrypted(mountIndexDbPath, pepper);
               logger.info('Mount index database encryption conversion complete', {
-                context: 'instrumentation.register',
+                context: SERVER_STARTUP_LOG_CONTEXT,
               });
             } catch (convErr) {
               logger.warn('Mount index database encryption conversion failed — continuing', {
-                context: 'instrumentation.register',
+                context: SERVER_STARTUP_LOG_CONTEXT,
                 error: getErrorMessage(convErr),
               });
               // Non-fatal for mount index — it can be rebuilt
@@ -454,7 +454,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
 
       if (versionGuardResult.blocked) {
         logger.error('Version guard: database was modified by a newer Quilltap version', {
-          context: 'instrumentation.register',
+          context: SERVER_STARTUP_LOG_CONTEXT,
           currentVersion: versionGuardResult.currentVersion,
           highestVersion: versionGuardResult.highestVersion,
         });
@@ -501,7 +501,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       const migrationRunner = new MigrationRunner();
 
       logger.info('Running startup migrations', {
-        context: 'instrumentation.register',
+        context: SERVER_STARTUP_LOG_CONTEXT,
       });
 
       const { storeCurrentVersion } = await import('@/lib/startup/version-guard');
@@ -516,7 +516,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
 
       if (!migrationResult.success) {
         logger.error('Migrations failed - cannot start server', {
-          context: 'instrumentation.register',
+          context: SERVER_STARTUP_LOG_CONTEXT,
           failedMigrations: migrationResult.failed,
           error: migrationResult.error,
           migrationsRun: migrationResult.migrationsRun,
@@ -528,7 +528,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       }
 
       logger.info('Migrations completed successfully', {
-        context: 'instrumentation.register',
+        context: SERVER_STARTUP_LOG_CONTEXT,
         migrationsRun: migrationResult.migrationsRun,
         migrationsSkipped: migrationResult.migrationsSkipped,
         deferred: migrationResult.deferred,
@@ -607,7 +607,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
           const npmPlugins = await getInstalledPlugins('site');
           if (npmPlugins.length === 0) {
             logger.debug('No npm-installed plugins; skipping the update check', {
-              context: 'instrumentation.register',
+              context: SERVER_STARTUP_LOG_CONTEXT,
             });
             startupState.clearPluginUpdateCheckPending();
             return;
@@ -618,7 +618,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
           startupState.setPluginUpdateCheck(check);
 
           logger.info('Plugin update check complete', {
-            context: 'instrumentation.register',
+            context: SERVER_STARTUP_LOG_CONTEXT,
             checked: npmPlugins.length,
             available: check.available.map(u => `${u.packageName}@${u.currentVersion} -> ${u.latestVersion}`),
             needsNewerQuilltap: check.needsNewerQuilltap.map(u => `${u.packageName}@${u.latestVersion} (${u.needsQuilltapVersion})`),
@@ -626,7 +626,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
         } catch (pluginUpdateError) {
           startupState.clearPluginUpdateCheckPending();
           logger.warn('Plugin update check failed; nothing was changed', {
-            context: 'instrumentation.register',
+            context: SERVER_STARTUP_LOG_CONTEXT,
             error: getErrorMessage(pluginUpdateError),
           });
         }
@@ -650,7 +650,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
 
       if (result.success) {
         logger.info('Plugin system initialized successfully', {
-          context: 'instrumentation.register',
+          context: SERVER_STARTUP_LOG_CONTEXT,
           total: result.stats.total,
           enabled: result.stats.enabled,
           disabled: result.stats.disabled,
@@ -658,7 +658,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
         });
       } else {
         logger.error('Plugin system initialization failed', {
-          context: 'instrumentation.register',
+          context: SERVER_STARTUP_LOG_CONTEXT,
           stats: result.stats,
           errors: result.errors,
         });
@@ -828,7 +828,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
         })
         .catch((backfillError) => {
           logger.warn('Error during character vault backfill or physical-file migration', {
-            context: 'instrumentation.register',
+            context: SERVER_STARTUP_LOG_CONTEXT,
             error: getErrorMessage(backfillError),
           });
         });
@@ -857,7 +857,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       const mountScanSettled = scanAllMountPoints({ only: 'database' })
         .catch((scanError) => {
           logger.warn('Document mount point scan failed', {
-            context: 'instrumentation.register',
+            context: SERVER_STARTUP_LOG_CONTEXT,
             error: getErrorMessage(scanError),
           });
         })
@@ -869,7 +869,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
         })
         .catch((backfillError) => {
           logger.warn('Uploaded-blob text backfill could not start', {
-            context: 'instrumentation.register',
+            context: SERVER_STARTUP_LOG_CONTEXT,
             error: getErrorMessage(backfillError),
           });
         });
@@ -880,7 +880,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
         .then(() => scanAllMountPoints({ only: 'filesystem', reportStartupProgress: false }))
         .catch((scanError) => {
           logger.warn('Filesystem document store scan failed', {
-            context: 'instrumentation.register',
+            context: SERVER_STARTUP_LOG_CONTEXT,
             error: getErrorMessage(scanError),
           });
         });
@@ -1019,7 +1019,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       const seeded = await ensureGeneralStateFile();
       if (seeded) {
         logger.info('Seeded general state.json in the Quilltap General mount', {
-          context: 'instrumentation.register',
+          context: SERVER_STARTUP_LOG_CONTEXT,
         });
       }
     },
@@ -1048,7 +1048,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
         })
         .catch(async (settleError) => {
           logger.warn('Error settling legacy file references; it runs again next boot', {
-            context: 'instrumentation.register',
+            context: SERVER_STARTUP_LOG_CONTEXT,
             error: getErrorMessage(settleError),
           });
         });
@@ -1087,7 +1087,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
         await reconcileAutonomousRunsAtStartup();
       } catch (reconcileError) {
         logger.warn('Failed to reconcile autonomous-room runs at startup, continuing', {
-          context: 'instrumentation.register',
+          context: SERVER_STARTUP_LOG_CONTEXT,
           error: getErrorMessage(reconcileError),
         });
       }
@@ -1100,7 +1100,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
         await reconcileStaleOpeningsAtStartup(getRepositories());
       } catch (openingError) {
         logger.warn('Failed to reconcile broken-off chat openings at startup, continuing', {
-          context: 'instrumentation.register',
+          context: SERVER_STARTUP_LOG_CONTEXT,
           error: getErrorMessage(openingError),
         });
       }
@@ -1113,13 +1113,13 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       // as a side effect; a read no longer writes, so boot starts it.
       const { ensureProcessorRunning } = await import('@/lib/background-jobs/processor');
       ensureProcessorRunning();
-      logger.debug('Background-job processor started at boot', { context: 'instrumentation.register' });
+      logger.debug('Background-job processor started at boot', { context: SERVER_STARTUP_LOG_CONTEXT });
 
       // Start mount point watchers for real-time Scriptorium re-indexing
       const { startMountWatchers } = await import('@/lib/mount-index/watcher');
       startMountWatchers().catch((watcherError) => {
         logger.warn('Mount point watchers failed to start', {
-          context: 'instrumentation.register',
+          context: SERVER_STARTUP_LOG_CONTEXT,
           error: getErrorMessage(watcherError),
         });
       });
@@ -1129,7 +1129,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       registerWatcherShutdownDrain();
 
       logger.info('Background schedulers and filesystem watchers started', {
-        context: 'instrumentation.register',
+        context: SERVER_STARTUP_LOG_CONTEXT,
       });
     },
   },
@@ -1153,7 +1153,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       );
       reconcileConversationRendering().catch((reconcileError) => {
         logger.warn('Conversation render reconciliation failed', {
-          context: 'instrumentation.register',
+          context: SERVER_STARTUP_LOG_CONTEXT,
           error: getErrorMessage(reconcileError),
         });
       });
@@ -1219,7 +1219,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       );
       reconcileEmbeddingDimensions().catch((dimReconcileError) => {
         logger.warn('Embedding dimension reconciliation failed', {
-          context: 'instrumentation.register',
+          context: SERVER_STARTUP_LOG_CONTEXT,
           error: getErrorMessage(dimReconcileError),
         });
       });
@@ -1257,6 +1257,31 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     },
   },
 
+  // Rewrite the vault files that mirror each character's memory digests, once
+  // per instance: from 4.13 to 4.20 maintenance saved digests without writing
+  // them. After the vault backfill has settled, because the files go into the
+  // vaults, and after the job processor, because a rewritten file queues its
+  // embedding. Fire-and-forget, and not held by the UI gate: only memory
+  // extraction reads these files. One settings read once it has been done.
+  {
+    id: 'rewrite-commonplace-mirrors',
+    roles: SERVER,
+    needs: ['character-vault-backfill', 'schedulers-and-watchers'],
+    onError: warn('Failed to import the Commonplace mirror rewrite'),
+    async run(ctx) {
+      const { logger } = booted(ctx);
+      const { rewriteCommonplaceMirrorsOnce } = await import('@/lib/startup/rewrite-commonplace-mirrors');
+      void Promise.allSettled([ctx.vaultBackfillSettled])
+        .then(() => rewriteCommonplaceMirrorsOnce())
+        .catch((rewriteError) => {
+          logger.warn('Commonplace mirror rewrite failed; it runs again next boot', {
+            context: SERVER_STARTUP_LOG_CONTEXT,
+            error: getErrorMessage(rewriteError),
+          });
+        });
+    },
+  },
+
   // Mark start-up complete. `markReady()` falls between the state phase and
   // the label, so both stay in `run`.
   {
@@ -1271,7 +1296,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       startupProgress.setCurrent('subsystem:ready');
 
       logger.info('All services initialized successfully', {
-        context: 'instrumentation.register',
+        context: SERVER_STARTUP_LOG_CONTEXT,
         migrationsComplete: startupState.areMigrationsComplete(),
       });
     },

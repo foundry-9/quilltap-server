@@ -26,7 +26,7 @@ export interface EnsuredFolderMemo {
   path: string;
 }
 
-// Process-wide (#643): Next.js may evaluate this module once per bundle, and a
+// Process-wide (#643): a process may evaluate this module more than once, and a
 // scope entered through one copy must be visible to every other copy.
 const folderCacheStore = processSingleton('jobs.child.folderCache.scope', () => new AsyncLocalStorage<Map<string, EnsuredFolderMemo>>());
 

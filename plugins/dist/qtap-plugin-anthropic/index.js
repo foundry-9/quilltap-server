@@ -501,7 +501,7 @@ var init_timeout = __esm({
 var VERSION;
 var init_version = __esm({
   "node_modules/@anthropic-ai/sdk/version.mjs"() {
-    VERSION = "1.23.0";
+    VERSION = "1.25.0";
   }
 });
 
@@ -679,11 +679,11 @@ function getDefaultFetch() {
   throw new Error("`fetch` is not defined as a global; Either pass `fetch` to the client, `new Anthropic({ fetch })` or polyfill the global, `globalThis.fetch = fetch`");
 }
 function makeReadableStream(...args2) {
-  const ReadableStream = globalThis.ReadableStream;
-  if (typeof ReadableStream === "undefined") {
+  const ReadableStream2 = globalThis.ReadableStream;
+  if (typeof ReadableStream2 === "undefined") {
     throw new Error("`ReadableStream` is not defined as a global; You will need to polyfill it, `globalThis.ReadableStream = ReadableStream`");
   }
-  return new ReadableStream(...args2);
+  return new ReadableStream2(...args2);
 }
 function ReadableStreamFrom(iterable) {
   let iter = Symbol.asyncIterator in iterable ? iterable[Symbol.asyncIterator]() : iterable[Symbol.iterator]();
@@ -2097,6 +2097,17 @@ var init_log = __esm({
   }
 });
 
+// node_modules/@anthropic-ai/sdk/internal/request-state.mjs
+var attemptAborts, continuedCalls, selfTimedResponses, lastFetches;
+var init_request_state = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/request-state.mjs"() {
+    attemptAborts = /* @__PURE__ */ new WeakMap();
+    continuedCalls = /* @__PURE__ */ new WeakSet();
+    selfTimedResponses = /* @__PURE__ */ new WeakSet();
+    lastFetches = /* @__PURE__ */ new WeakMap();
+  }
+});
+
 // node_modules/@anthropic-ai/sdk/core/streaming.mjs
 async function* _iterSSEMessages(response, controller, idleTimeout) {
   if (!response.body) {
@@ -2195,6 +2206,7 @@ var init_streaming = __esm({
     init_log();
     init_error();
     init_request_signal();
+    init_request_state();
     Stream = /* @__PURE__ */ (() => {
       class Stream2 {
         constructor(iterator, controller, client) {
@@ -2217,6 +2229,8 @@ var init_streaming = __esm({
         static fromSSEResponse(response, controller, client, errorOptions, streamIdleTimeout) {
           let consumed = false;
           const logger2 = client ? loggerFor(client) : console;
+          if (selfTimedResponses.has(response))
+            streamIdleTimeout = null;
           async function* iterator() {
             if (consumed) {
               throw new AnthropicError("Cannot iterate over a consumed stream, use `.tee()` to split the stream.");
@@ -2999,15 +3013,6 @@ var init_trace_headers = __esm({
   "node_modules/@anthropic-ai/sdk/internal/trace-headers.mjs"() {
     init_tracing();
     init_log();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/internal/request-state.mjs
-var attemptAborts, continuedCalls;
-var init_request_state = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/request-state.mjs"() {
-    attemptAborts = /* @__PURE__ */ new WeakMap();
-    continuedCalls = /* @__PURE__ */ new WeakSet();
   }
 });
 
@@ -4209,6 +4214,7 @@ function applyMiddleware(fetchFn, middleware, options, client) {
     const ctx = createMiddlewareContext(options, client, request.url);
     if (client && options) {
       ctx._request = (request2, next2) => requestThroughNext(client, options, built, request2, next2);
+      ctx._streamIdleTimeout = options.streamIdleTimeout === void 0 ? client.streamIdleTimeout : options.streamIdleTimeout;
     }
     let next = fetchStep;
     for (let i = middleware.length - 1; i >= 0; i--) {
@@ -5114,7 +5120,7 @@ var init_files = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/shared.mjs
-var ClaudeCodeKeyCreatorNotMemberError, ClaudeCodeVersionTooOldError, CMEKKeyDisabledError, CMEKKeyNetworkBlockedError, InferenceGeoRequiredError, OrganizationOnHoldError, OrganizationTypeNotSupportedError, OrganizationURLFetchDisabledError, ParentOrganizationRequiredError, RequestBodyEncodingInvalidError, RequestBodyEncodingUnsupportedError, RequestJSONValuesLimitExceededError, UnsupportedCharsetError, WorkspaceHumanReviewDisabledError, LinkedOrganizationBillingUnavailableError, LinkedOrganizationSpendLimitReachedError, LinkedBillingRequiredError, OrganizationMediaURLsDisabledError, SandboxEgressRestrictedError, SkillNameTakenError, RequestBodyTooLargeAfterDecodingError, ContractSpendLimitReachedError, EnforcedSpendLimitReachedError, RampLimitExceededError, CMEKContextUnavailableError, CMEKKeyUnreachableError, StorageNotReadyError;
+var ClaudeCodeKeyCreatorNotMemberError, ClaudeCodeVersionTooOldError, CMEKKeyDisabledError, CMEKKeyNetworkBlockedError, CMEKNotApprovedError, InferenceGeoRequiredError, OrganizationOnHoldError, OrganizationTypeNotSupportedError, OrganizationURLFetchDisabledError, ParentOrganizationRequiredError, RequestBodyEncodingInvalidError, RequestBodyEncodingUnsupportedError, RequestJSONValuesLimitExceededError, UnsupportedCharsetError, WorkspaceHumanReviewDisabledError, LinkedOrganizationBillingUnavailableError, LinkedOrganizationSpendLimitReachedError, LinkedBillingRequiredError, OrganizationMediaURLsDisabledError, SandboxEgressRestrictedError, SkillNameTakenError, RequestBodyTooLargeAfterDecodingError, ContractSpendLimitReachedError, EnforcedSpendLimitReachedError, RampLimitExceededError, CMEKContextUnavailableError, CMEKKeyUnreachableError, StorageNotReadyError;
 var init_shared = __esm({
   "node_modules/@anthropic-ai/sdk/resources/shared.mjs"() {
     init_error();
@@ -5141,6 +5147,12 @@ var init_shared = __esm({
       }
       CMEKKeyNetworkBlockedError2._errorName = "CMEKKeyNetworkBlockedError";
       return CMEKKeyNetworkBlockedError2;
+    })();
+    CMEKNotApprovedError = /* @__PURE__ */ (() => {
+      class CMEKNotApprovedError2 extends BadRequestError {
+      }
+      CMEKNotApprovedError2._errorName = "CMEKNotApprovedError";
+      return CMEKNotApprovedError2;
     })();
     InferenceGeoRequiredError = /* @__PURE__ */ (() => {
       class InferenceGeoRequiredError2 extends BadRequestError {
@@ -7335,22 +7347,26 @@ var init_items = __esm({
     init_path();
     Items = class extends APIResource {
       /**
-       * Read one message that Anthropic flagged for your organization to review, with
-       * its request and response.
+       * Get a message that Anthropic flagged for your organization to review, including
+       * its request and response. If the message was recorded with a user profile, send
+       * the profile's ID in the `anthropic-user-profile-id` header.
        *
-       * A message that the API key can't read, or that isn't flagged, returns the same
-       * 404 as one that doesn't exist. For a message recorded with a user profile, send
-       * that profile's ID in the `anthropic-user-profile-id` header. A flagged message
-       * can also return 404 if it belongs to another organization than the key's own, or
-       * to your end customer's user profile or Workspace.
+       * In a Claude Console organization, use an OAuth token with the
+       * `flagged_messages:read` scope. Its user or service account must have the Admin
+       * role.
        *
-       * If your encryption key or storage bucket refuses the read, the API returns a 400
-       * with `cmek_key_disabled`, `storage_bucket_unreadable` or
-       * `customer_storage_refusal_unattributed` in `error.details.error_code`.
+       * For a Compliance Access Key, use the `read:compliance_review_items` scope. If
+       * the key belongs to a parent organization or to an organization under one, you
+       * can use `read:compliance_user_data` or `read:org_audit` instead.
        *
-       * The API key must have the `read:compliance_review_items`,
-       * `read:compliance_user_data` or `read:org_audit` scope. A key of an organization
-       * with no parent organization must have `read:compliance_review_items`.
+       * You'll get the same 404 whether the message doesn't exist, isn't flagged or
+       * can't be read with your credential. You may also get a 404 if a flagged message
+       * is outside your credential's organization or belongs to your end customer's user
+       * profile or Workspace.
+       *
+       * If your encryption key or storage bucket refuses the read, you'll get a 400 with
+       * `error.details.error_code` set to `cmek_key_disabled`,
+       * `storage_bucket_unreadable` or `customer_storage_refusal_unattributed`.
        *
        * @example
        * ```ts
@@ -9581,8 +9597,8 @@ var init_node3 = __esm({
         throw new SecureFSError("escapes-root", path3);
       }
       /** The whole file, or undefined if there is none. */
-      async read(path3, limits2) {
-        return withFile(stateOf(this), path3, (handle) => readCapped(handle, limits2.maxBytes ?? Infinity, path3)).catch(absent);
+      async read(path3, limits3) {
+        return withFile(stateOf(this), path3, (handle) => readCapped(handle, limits3.maxBytes ?? Infinity, path3)).catch(absent);
       }
       /** The file in chunks, or undefined if there is none. It is closed when use ends. */
       async readStream(path3, use) {
@@ -9708,14 +9724,14 @@ var init_node3 = __esm({
        * Writes a whole directory in this one, or nothing. One name, from anyone. Refuses if it exists at the start.
        * maxEntries counts what the call creates, not what is handed in.
        */
-      async writeTree(name, entries, limits2) {
+      async writeTree(name, entries, limits3) {
         const state = stateOf(this);
-        let entriesLeft = limits2.maxEntries ?? Infinity;
+        let entriesLeft = limits3.maxEntries ?? Infinity;
         const count2 = () => {
           if (--entriesLeft < 0)
             throw new SecureFSError("limit-exceeded", name);
         };
-        const budget = { bytes: limits2.maxTotalBytes ?? Infinity };
+        const budget = { bytes: limits3.maxTotalBytes ?? Infinity };
         const floor = await lookup(state, [parseName(name)], name, { followLeaf: false, changes: true }, async ({ dir, names }) => {
           if (await fsp.lstat(dir.at(name)).catch(ignore("ENOENT")))
             throw new SecureFSError("exists", name);
@@ -12086,8 +12102,8 @@ function betaGlobTool(ctx) {
       if ((await root.stat(dir))?.kind !== "dir")
         return "no matches";
       const matches = [];
-      const limits2 = { ifUnlistable: "skip", maxEntries: null, maxDepth: WALK_MAX_DEPTH };
-      await root.walk(dir, limits2, (entry) => {
+      const limits3 = { ifUnlistable: "skip", maxEntries: null, maxDepth: WALK_MAX_DEPTH };
+      await root.walk(dir, limits3, (entry) => {
         if (SKIPPED_WHEN_SEARCHING.test(entry.path))
           return "skip";
         const file = path2.posix.relative(dir, entry.path);
@@ -12235,8 +12251,8 @@ async function runWalkGrep(pattern, root, rel, searchPath, signal) {
     if ((await root.stat(rel))?.kind === "file")
       return grepPath(rel);
     let remaining = WALK_MAX_ENTRIES;
-    const limits2 = { ifUnlistable: "skip", maxEntries: null, maxDepth: WALK_MAX_DEPTH };
-    return root.walk(rel, limits2, async (entry) => {
+    const limits3 = { ifUnlistable: "skip", maxEntries: null, maxDepth: WALK_MAX_DEPTH };
+    return root.walk(rel, limits3, async (entry) => {
       if (SKIPPED_WHEN_SEARCHING.test(entry.path))
         return "skip";
       if (remaining-- <= 0 || stop2.signal.aborted)
@@ -14945,6 +14961,39 @@ var init_message_stream_utils = __esm({
   }
 });
 
+// node_modules/@anthropic-ai/sdk/lib/internal/incomplete-content.mjs
+function toIncompleteContent(block) {
+  switch (block.type) {
+    case "text":
+      return [
+        { ...block, type: "incomplete_text", citations: block.citations?.length ? block.citations : null }
+      ];
+    case "thinking": {
+      const { signature, ...thinking } = block;
+      return [{ ...thinking, type: "incomplete_thinking" }];
+    }
+    case "tool_use":
+      return [
+        { ...withPartialJSON(block), type: "incomplete_tool_use", toolset_name: block.toolset_name ?? null }
+      ];
+    case "server_tool_use":
+      return [{ ...withPartialJSON(block), type: "incomplete_server_tool_use" }];
+    case "mcp_tool_use":
+      return [{ ...withPartialJSON(block), type: "incomplete_mcp_tool_use" }];
+    default:
+      return [];
+  }
+}
+function withPartialJSON(block) {
+  const { id, input, ...call } = withLazyInput(block, "");
+  return { ...call, tool_use_id: id, partial_json: block[JSON_BUF_PROPERTY] ?? "" };
+}
+var init_incomplete_content = __esm({
+  "node_modules/@anthropic-ai/sdk/lib/internal/incomplete-content.mjs"() {
+    init_message_stream_utils();
+  }
+});
+
 // node_modules/@anthropic-ai/sdk/lib/BetaMessageStream.mjs
 function tracksToolInput(content) {
   return content.type === "tool_use" || content.type === "server_tool_use" || content.type === "mcp_tool_use";
@@ -14960,6 +15009,7 @@ var init_BetaMessageStream = __esm({
     init_streaming3();
     init_beta_parser();
     init_beta_messages_request();
+    init_incomplete_content();
     init_tracing2();
     init_message_stream_utils();
     BetaMessageStream = /* @__PURE__ */ (() => {
@@ -15362,6 +15412,8 @@ var init_BetaMessageStream = __esm({
             return;
           switch (event.type) {
             case "content_block_delta": {
+              if (event.replayed)
+                break;
               const content = messageSnapshot.content.at(-1);
               switch (event.delta.type) {
                 case "text_delta": {
@@ -15421,7 +15473,13 @@ var init_BetaMessageStream = __esm({
               break;
             }
             case "content_block_stop": {
-              this._emit("contentBlock", messageSnapshot.content.at(-1));
+              if (event.incomplete) {
+                const block = messageSnapshot.incomplete_content?.at(-1);
+                if (block)
+                  this._emit("incompleteContentBlock", block);
+              } else {
+                this._emit("contentBlock", messageSnapshot.content.at(-1));
+              }
               break;
             }
             case "message_start": {
@@ -15495,6 +15553,8 @@ var init_BetaMessageStream = __esm({
               }
               return snapshot;
             case "content_block_start":
+              if (snapshot.incomplete_content)
+                snapshot.incomplete_content = [];
               snapshot.content.push(event.content_block);
               if (event.content_block.type === "fallback") {
                 snapshot.model = event.content_block.to.model;
@@ -15562,6 +15622,10 @@ var init_BetaMessageStream = __esm({
               return snapshot;
             }
             case "content_block_stop": {
+              if (event.incomplete) {
+                snapshot.incomplete_content = snapshot.content.splice(event.index, 1).flatMap(toIncompleteContent);
+                return snapshot;
+              }
               const snapshotContent = snapshot.content.at(event.index);
               if (snapshotContent && tracksToolInput(snapshotContent) && JSON_BUF_PROPERTY in snapshotContent) {
                 let input;
@@ -15751,6 +15815,498 @@ var init_run = __esm({
   }
 });
 
+// node_modules/@anthropic-ai/sdk/lib/internal/BetaToolRunnerStream.mjs
+var _BetaToolRunnerStream_instances, _BetaToolRunnerStream_onToolCall, _BetaToolRunnerStream_emitted, _BetaToolRunnerStream_readers, _BetaToolRunnerStream_toolCalls, _BetaToolRunnerStream_closed, _BetaToolRunnerStream_ready, _BetaToolRunnerStream_startsCalls, _BetaToolRunnerStream_track, _BetaToolRunnerStream_release, _BetaToolRunnerStream_removeReader, BetaToolRunnerStream;
+var init_BetaToolRunnerStream = __esm({
+  "node_modules/@anthropic-ai/sdk/lib/internal/BetaToolRunnerStream.mjs"() {
+    init_tslib();
+    init_BetaMessageStream();
+    BetaToolRunnerStream = /* @__PURE__ */ (() => {
+      class BetaToolRunnerStream2 extends BetaMessageStream {
+        constructor(params, onToolCall, client) {
+          super(params, { client });
+          _BetaToolRunnerStream_instances.add(this);
+          _BetaToolRunnerStream_onToolCall.set(this, void 0);
+          _BetaToolRunnerStream_emitted.set(this, 0);
+          _BetaToolRunnerStream_readers.set(this, []);
+          _BetaToolRunnerStream_toolCalls.set(this, []);
+          _BetaToolRunnerStream_closed.set(this, void 0);
+          _BetaToolRunnerStream_ready.set(this, []);
+          _BetaToolRunnerStream_startsCalls.set(this, true);
+          __classPrivateFieldSet(this, _BetaToolRunnerStream_onToolCall, onToolCall, "f");
+        }
+        /** The `tool_use` blocks that have finished streaming, in the model's order */
+        get toolCalls() {
+          return __classPrivateFieldGet(this, _BetaToolRunnerStream_toolCalls, "f");
+        }
+        /** Adds the calls of the turn that the reply resumes. The reply's own calls wait with them. */
+        addWaitingCalls(toolUses) {
+          __classPrivateFieldGet(this, _BetaToolRunnerStream_toolCalls, "f").push(...toolUses);
+          if (toolUses.length)
+            __classPrivateFieldSet(this, _BetaToolRunnerStream_startsCalls, false, "f");
+        }
+        _deliverEvent(event, snapshot) {
+          var _a2;
+          __classPrivateFieldSet(this, _BetaToolRunnerStream_emitted, (_a2 = __classPrivateFieldGet(this, _BetaToolRunnerStream_emitted, "f"), _a2++, _a2), "f");
+          const block = event.type === "content_block_stop" ? snapshot?.content[event.index] : void 0;
+          const closed = block?.type === "tool_use" ? block : void 0;
+          if (closed) {
+            __classPrivateFieldGet(this, _BetaToolRunnerStream_toolCalls, "f").push(closed);
+          }
+          super._deliverEvent(event, snapshot);
+          __classPrivateFieldGet(this, _BetaToolRunnerStream_instances, "m", _BetaToolRunnerStream_track).call(this, event, closed);
+          __classPrivateFieldGet(this, _BetaToolRunnerStream_instances, "m", _BetaToolRunnerStream_release).call(this);
+        }
+        [(_BetaToolRunnerStream_onToolCall = /* @__PURE__ */ new WeakMap(), _BetaToolRunnerStream_emitted = /* @__PURE__ */ new WeakMap(), _BetaToolRunnerStream_readers = /* @__PURE__ */ new WeakMap(), _BetaToolRunnerStream_toolCalls = /* @__PURE__ */ new WeakMap(), _BetaToolRunnerStream_closed = /* @__PURE__ */ new WeakMap(), _BetaToolRunnerStream_ready = /* @__PURE__ */ new WeakMap(), _BetaToolRunnerStream_startsCalls = /* @__PURE__ */ new WeakMap(), _BetaToolRunnerStream_instances = /* @__PURE__ */ new WeakSet(), Symbol.asyncIterator)]() {
+          const iterator = super[Symbol.asyncIterator]();
+          const reader = { handled: __classPrivateFieldGet(this, _BetaToolRunnerStream_emitted, "f") };
+          __classPrivateFieldGet(this, _BetaToolRunnerStream_readers, "f").push(reader);
+          let holdsEvent = false;
+          return {
+            next: async () => {
+              if (holdsEvent) {
+                holdsEvent = false;
+                reader.handled++;
+                __classPrivateFieldGet(this, _BetaToolRunnerStream_instances, "m", _BetaToolRunnerStream_release).call(this);
+              }
+              try {
+                const result = await iterator.next();
+                holdsEvent = !result.done;
+                if (result.done) {
+                  __classPrivateFieldGet(this, _BetaToolRunnerStream_instances, "m", _BetaToolRunnerStream_removeReader).call(this, reader);
+                }
+                return result;
+              } catch (error) {
+                __classPrivateFieldGet(this, _BetaToolRunnerStream_instances, "m", _BetaToolRunnerStream_removeReader).call(this, reader);
+                throw error;
+              }
+            },
+            return: async () => {
+              const result = iterator.return?.();
+              __classPrivateFieldGet(this, _BetaToolRunnerStream_instances, "m", _BetaToolRunnerStream_removeReader).call(this, reader);
+              return await result ?? { value: void 0, done: true };
+            }
+          };
+        }
+      }
+      _BetaToolRunnerStream_track = function _BetaToolRunnerStream_track2(event, closed) {
+        if (!__classPrivateFieldGet(this, _BetaToolRunnerStream_startsCalls, "f")) {
+          return;
+        }
+        if (event.type === "content_block_start" && event.content_block.type === "fallback") {
+          __classPrivateFieldSet(this, _BetaToolRunnerStream_startsCalls, false, "f");
+          __classPrivateFieldSet(this, _BetaToolRunnerStream_closed, void 0, "f");
+          return;
+        }
+        const movedOn = event.type === "content_block_start" || event.type === "message_delta" && event.delta.stop_reason === "tool_use";
+        if (__classPrivateFieldGet(this, _BetaToolRunnerStream_closed, "f") && movedOn) {
+          __classPrivateFieldGet(this, _BetaToolRunnerStream_ready, "f").push({ toolUse: __classPrivateFieldGet(this, _BetaToolRunnerStream_closed, "f"), event: __classPrivateFieldGet(this, _BetaToolRunnerStream_emitted, "f") });
+          __classPrivateFieldSet(this, _BetaToolRunnerStream_closed, void 0, "f");
+        }
+        if (closed) {
+          __classPrivateFieldSet(this, _BetaToolRunnerStream_closed, closed, "f");
+        }
+      }, _BetaToolRunnerStream_release = function _BetaToolRunnerStream_release2() {
+        if (this.errored || this.controller.signal.aborted) {
+          return;
+        }
+        const handled = Math.min(__classPrivateFieldGet(this, _BetaToolRunnerStream_emitted, "f"), ...__classPrivateFieldGet(this, _BetaToolRunnerStream_readers, "f").map((reader) => reader.handled));
+        while (__classPrivateFieldGet(this, _BetaToolRunnerStream_ready, "f")[0] && __classPrivateFieldGet(this, _BetaToolRunnerStream_ready, "f")[0].event <= handled) {
+          __classPrivateFieldGet(this, _BetaToolRunnerStream_onToolCall, "f").call(this, __classPrivateFieldGet(this, _BetaToolRunnerStream_ready, "f").shift().toolUse);
+        }
+      }, _BetaToolRunnerStream_removeReader = function _BetaToolRunnerStream_removeReader2(reader) {
+        const index = __classPrivateFieldGet(this, _BetaToolRunnerStream_readers, "f").indexOf(reader);
+        if (index >= 0) {
+          __classPrivateFieldGet(this, _BetaToolRunnerStream_readers, "f").splice(index, 1);
+          __classPrivateFieldGet(this, _BetaToolRunnerStream_instances, "m", _BetaToolRunnerStream_release).call(this);
+        }
+      };
+      return BetaToolRunnerStream2;
+    })();
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/lib/internal/middleware-utils.mjs
+function toIterationUsage(type, model, u) {
+  return {
+    type,
+    model,
+    input_tokens: u?.input_tokens ?? 0,
+    output_tokens: u?.output_tokens ?? 0,
+    cache_read_input_tokens: u?.cache_read_input_tokens ?? 0,
+    cache_creation_input_tokens: u?.cache_creation_input_tokens ?? 0,
+    cache_creation: u?.cache_creation ?? null
+  };
+}
+function backfill(primary, fallback) {
+  const out = { ...fallback ?? {}, ...primary ?? {} };
+  for (const k of Object.keys(out)) {
+    if (out[k] == null && fallback?.[k] != null)
+      out[k] = fallback[k];
+  }
+  return out;
+}
+function applyDelta(block, delta) {
+  switch (delta.type) {
+    case "text_delta": {
+      block.text = (block.text ?? "") + delta.text;
+      break;
+    }
+    case "input_json_delta": {
+      block._partial_json = (block._partial_json ?? "") + delta.partial_json;
+      break;
+    }
+    case "citations_delta":
+      block.citations = [...block.citations ?? [], delta.citation];
+      break;
+    case "thinking_delta": {
+      block.thinking = (block.thinking ?? "") + delta.thinking;
+      break;
+    }
+    case "signature_delta": {
+      block.signature = delta.signature;
+      break;
+    }
+    case "compaction_delta": {
+      block.content = delta.content;
+      if ("encrypted_content" in delta) {
+        block.encrypted_content = delta.encrypted_content;
+      }
+      break;
+    }
+    default:
+      /* @__PURE__ */ ((_) => {
+      })(delta);
+  }
+}
+function toPrefillBlocks(responseBlocks) {
+  return responseBlocks.map((b) => {
+    if (typeof b?._partial_json !== "string")
+      return b;
+    const { _partial_json, ...block } = b;
+    return { ...block, input: safeJSON(_partial_json) ?? block.input };
+  });
+}
+var init_middleware_utils = __esm({
+  "node_modules/@anthropic-ai/sdk/lib/internal/middleware-utils.mjs"() {
+    init_values();
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/lib/internal/resumption.mjs
+function resumptionToken({ stop_details }) {
+  const resumption = stop_details && "resumption" in stop_details ? stop_details.resumption : void 0;
+  return resumption?.type === "available" ? resumption.token : void 0;
+}
+function sendsToken({ resumption }) {
+  return resumption?.type === "enabled" && !!resumption.token;
+}
+function joinLastTurn(messages) {
+  const earlier = [...messages];
+  const content = [];
+  for (let last = earlier.at(-1); last?.role === "assistant"; last = earlier.at(-1)) {
+    content.unshift(...toBlocks(last.content));
+    earlier.pop();
+  }
+  return content.length ? [...earlier, { role: "assistant", content }] : earlier;
+}
+function toBlocks(content) {
+  if (typeof content !== "string")
+    return content;
+  return content ? [{ type: "text", text: content }] : [];
+}
+function lastBlockType(messages) {
+  const content = messages.at(-1)?.content;
+  const last = Array.isArray(content) ? content.at(-1) : void 0;
+  return last?.type ?? "";
+}
+function withContainerID(container, id) {
+  return isObj(container) ? { ...container, id } : id;
+}
+var init_resumption = __esm({
+  "node_modules/@anthropic-ai/sdk/lib/internal/resumption.mjs"() {
+    init_values();
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/lib/internal/auto-resume/join-responses.mjs
+async function joinMessages(turn, first, resume) {
+  let last = first;
+  turn.join(first.data);
+  while (await turn.startResume(last.response)) {
+    last = await resume();
+    turn.join(last.data);
+  }
+  return last === first ? first : { ...last, data: turn.message };
+}
+async function* joinStreams(turn, first, resume) {
+  let part = new StreamPart(turn, void 0);
+  let streamed = first;
+  for (; ; ) {
+    let resuming = false;
+    try {
+      for await (const event of streamed.events) {
+        yield* part.feed(event);
+        if (event.type !== "message_stop")
+          continue;
+        resuming = await part.startResume(streamed.response);
+        if (!resuming)
+          yield* part.ending();
+      }
+    } catch (error) {
+      if (!resuming)
+        throw error;
+    }
+    if (!resuming)
+      break;
+    part = new StreamPart(turn, part.held);
+    streamed = await resume();
+  }
+  yield* part.ending();
+}
+var _StreamPart_instances, _StreamPart_turn, _StreamPart_indexOffset, _StreamPart_message, _StreamPart_content, _StreamPart_incomplete, _StreamPart_block, _StreamPart_tail, _StreamPart_startBlock, _StreamPart_stopBlock, _StreamPart_shift, _StreamPart_lastDelta_get, _StreamPart_applyMessageDelta, StreamPart;
+var init_join_responses = __esm({
+  "node_modules/@anthropic-ai/sdk/lib/internal/auto-resume/join-responses.mjs"() {
+    init_tslib();
+    init_message_stream_utils();
+    init_incomplete_content();
+    init_middleware_utils();
+    StreamPart = /* @__PURE__ */ (() => {
+      class StreamPart2 {
+        constructor(turn, held) {
+          _StreamPart_instances.add(this);
+          _StreamPart_turn.set(this, void 0);
+          _StreamPart_indexOffset.set(this, void 0);
+          _StreamPart_message.set(this, void 0);
+          _StreamPart_content.set(this, []);
+          _StreamPart_incomplete.set(this, []);
+          _StreamPart_block.set(this, void 0);
+          _StreamPart_tail.set(this, []);
+          this.held = held;
+          __classPrivateFieldSet(this, _StreamPart_turn, turn, "f");
+          __classPrivateFieldSet(this, _StreamPart_indexOffset, turn.blockCount, "f");
+        }
+        feed(event) {
+          switch (event.type) {
+            case "message_start":
+              __classPrivateFieldSet(this, _StreamPart_message, { ...event.message }, "f");
+              if (!__classPrivateFieldGet(this, _StreamPart_turn, "f").resumes)
+                return [event];
+              if (!event.message.stop_reason)
+                return [];
+              return event.message.content.flatMap((content_block, index) => [
+                ...__classPrivateFieldGet(this, _StreamPart_instances, "m", _StreamPart_startBlock).call(this, { type: "content_block_start", index, content_block }),
+                ...__classPrivateFieldGet(this, _StreamPart_instances, "m", _StreamPart_stopBlock).call(this, { type: "content_block_stop", index, incomplete: false })
+              ]);
+            case "message_delta":
+              __classPrivateFieldGet(this, _StreamPart_instances, "m", _StreamPart_applyMessageDelta).call(this, event);
+              __classPrivateFieldGet(this, _StreamPart_tail, "f").push(event);
+              return [];
+            case "message_stop":
+              if (__classPrivateFieldGet(this, _StreamPart_turn, "f").resumes && __classPrivateFieldGet(this, _StreamPart_message, "f")?.stop_reason && !__classPrivateFieldGet(this, _StreamPart_tail, "f").length) {
+                const { container, context_management, stop_details, stop_reason, stop_sequence, usage } = __classPrivateFieldGet(this, _StreamPart_message, "f");
+                const delta = { container, stop_details, stop_reason, stop_sequence };
+                __classPrivateFieldGet(this, _StreamPart_tail, "f").push({ type: "message_delta", context_management, delta, usage });
+              }
+              __classPrivateFieldGet(this, _StreamPart_tail, "f").push(event);
+              return [];
+            case "content_block_start":
+              return __classPrivateFieldGet(this, _StreamPart_instances, "m", _StreamPart_startBlock).call(this, event);
+            case "content_block_delta":
+              applyDelta(__classPrivateFieldGet(this, _StreamPart_block, "f"), event.delta);
+              return this.held && event.replayed ? [] : [__classPrivateFieldGet(this, _StreamPart_instances, "m", _StreamPart_shift).call(this, event)];
+            case "content_block_stop":
+              return __classPrivateFieldGet(this, _StreamPart_instances, "m", _StreamPart_stopBlock).call(this, event);
+            default:
+              return [event];
+          }
+        }
+        release() {
+          const { held } = this;
+          this.held = void 0;
+          return held ? [held] : [];
+        }
+        async startResume(response) {
+          if (!__classPrivateFieldGet(this, _StreamPart_instances, "a", _StreamPart_lastDelta_get))
+            return false;
+          __classPrivateFieldGet(this, _StreamPart_turn, "f").join({ ...__classPrivateFieldGet(this, _StreamPart_message, "f"), content: __classPrivateFieldGet(this, _StreamPart_content, "f"), incomplete_content: __classPrivateFieldGet(this, _StreamPart_incomplete, "f") });
+          return __classPrivateFieldGet(this, _StreamPart_turn, "f").startResume(response);
+        }
+        ending() {
+          const delta = __classPrivateFieldGet(this, _StreamPart_instances, "a", _StreamPart_lastDelta_get);
+          const tail = __classPrivateFieldGet(this, _StreamPart_tail, "f").splice(0);
+          if (!__classPrivateFieldGet(this, _StreamPart_turn, "f").resumes || !delta)
+            return [...this.release(), ...tail];
+          const { container, usage } = __classPrivateFieldGet(this, _StreamPart_turn, "f").message;
+          const last = { ...delta, delta: { ...delta.delta, container }, usage };
+          return [...this.release(), ...tail.slice(0, -2), last, tail.at(-1)];
+        }
+      }
+      _StreamPart_turn = /* @__PURE__ */ new WeakMap(), _StreamPart_indexOffset = /* @__PURE__ */ new WeakMap(), _StreamPart_message = /* @__PURE__ */ new WeakMap(), _StreamPart_content = /* @__PURE__ */ new WeakMap(), _StreamPart_incomplete = /* @__PURE__ */ new WeakMap(), _StreamPart_block = /* @__PURE__ */ new WeakMap(), _StreamPart_tail = /* @__PURE__ */ new WeakMap(), _StreamPart_instances = /* @__PURE__ */ new WeakSet(), _StreamPart_startBlock = function _StreamPart_startBlock2(event) {
+        const isFirst = !__classPrivateFieldGet(this, _StreamPart_block, "f");
+        __classPrivateFieldSet(this, _StreamPart_block, { ...event.content_block }, "f");
+        __classPrivateFieldSet(this, _StreamPart_incomplete, [], "f");
+        if (event.content_block.type === "fallback") {
+          __classPrivateFieldGet(this, _StreamPart_message, "f").model = event.content_block.to.model;
+        } else if (this.held && isFirst) {
+          return [];
+        }
+        return [...this.release(), __classPrivateFieldGet(this, _StreamPart_instances, "m", _StreamPart_shift).call(this, event)];
+      }, _StreamPart_stopBlock = function _StreamPart_stopBlock2(event) {
+        const stop2 = __classPrivateFieldGet(this, _StreamPart_instances, "m", _StreamPart_shift).call(this, event);
+        if (!event.incomplete) {
+          this.held = void 0;
+          __classPrivateFieldGet(this, _StreamPart_content, "f").push(...toPrefillBlocks([__classPrivateFieldGet(this, _StreamPart_block, "f")]));
+          return [stop2];
+        }
+        this.held = stop2;
+        const { _partial_json, ...block } = __classPrivateFieldGet(this, _StreamPart_block, "f");
+        __classPrivateFieldSet(this, _StreamPart_incomplete, toIncompleteContent("input" in block ? withLazyInput(block, _partial_json ?? "") : block), "f");
+        return [];
+      }, _StreamPart_shift = function _StreamPart_shift2(event) {
+        return { ...event, index: event.index + __classPrivateFieldGet(this, _StreamPart_indexOffset, "f") };
+      }, _StreamPart_lastDelta_get = function _StreamPart_lastDelta_get2() {
+        const [delta, stop2] = __classPrivateFieldGet(this, _StreamPart_tail, "f").slice(-2);
+        return delta?.type === "message_delta" && stop2?.type === "message_stop" ? delta : void 0;
+      }, _StreamPart_applyMessageDelta = function _StreamPart_applyMessageDelta2({ type, delta, usage, ...fields }) {
+        const message = __classPrivateFieldGet(this, _StreamPart_message, "f");
+        const { container, ...stop2 } = delta;
+        __classPrivateFieldSet(this, _StreamPart_message, {
+          ...message,
+          ...Object.fromEntries(Object.entries({ ...fields, container }).filter(([, value]) => value != null)),
+          ...stop2,
+          usage: backfill(usage, message.usage)
+        }, "f");
+      };
+      return StreamPart2;
+    })();
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/lib/internal/auto-resume/ResumedTurn.mjs
+function addCounts(total, usage) {
+  const summed = { ...total };
+  for (const [key, value] of Object.entries(usage)) {
+    const previous = total[key];
+    if (isObj(value)) {
+      summed[key] = addCounts(isObj(previous) ? previous : {}, value);
+    } else if (typeof value === "number") {
+      summed[key] = (typeof previous === "number" ? previous : 0) + value;
+    } else {
+      summed[key] = value ?? previous ?? null;
+    }
+  }
+  return summed;
+}
+var _ResumedTurn_limits, _ResumedTurn_request, _ResumedTurn_content, _ResumedTurn_container, _ResumedTurn_iterations, _ResumedTurn_usageByModel, _ResumedTurn_resumesTaken, ResumedTurn;
+var init_ResumedTurn = __esm({
+  "node_modules/@anthropic-ai/sdk/lib/internal/auto-resume/ResumedTurn.mjs"() {
+    init_tslib();
+    init_request_state();
+    init_values();
+    init_middleware_utils();
+    init_resumption();
+    ResumedTurn = /* @__PURE__ */ (() => {
+      class ResumedTurn2 {
+        constructor(limits3, request) {
+          _ResumedTurn_limits.set(this, void 0);
+          _ResumedTurn_request.set(this, void 0);
+          _ResumedTurn_content.set(this, []);
+          _ResumedTurn_container.set(this, null);
+          _ResumedTurn_iterations.set(this, []);
+          _ResumedTurn_usageByModel.set(this, /* @__PURE__ */ new Map());
+          _ResumedTurn_resumesTaken.set(this, {});
+          __classPrivateFieldSet(this, _ResumedTurn_limits, limits3, "f");
+          __classPrivateFieldSet(this, _ResumedTurn_request, request, "f");
+        }
+        get blockCount() {
+          return __classPrivateFieldGet(this, _ResumedTurn_content, "f").length;
+        }
+        get resumes() {
+          return Object.values(__classPrivateFieldGet(this, _ResumedTurn_resumesTaken, "f")).reduce((sum, count2) => sum + count2, 0);
+        }
+        join(message) {
+          const { model, usage } = message;
+          __classPrivateFieldSet(this, _ResumedTurn_content, [...__classPrivateFieldGet(this, _ResumedTurn_content, "f"), ...message.content], "f");
+          __classPrivateFieldSet(this, _ResumedTurn_container, message.container ?? __classPrivateFieldGet(this, _ResumedTurn_container, "f"), "f");
+          const iterations = [...usage.iterations ?? [toIterationUsage("message", model, usage)]];
+          let current = model;
+          for (const [i, item] of [...iterations.entries()].reverse()) {
+            if (item.type !== "message" && item.type !== "fallback_message")
+              continue;
+            current = item.model ?? current;
+            if (item.type === "message")
+              iterations[i] = { ...item, model: current };
+          }
+          __classPrivateFieldSet(this, _ResumedTurn_iterations, [...__classPrivateFieldGet(this, _ResumedTurn_iterations, "f"), ...iterations], "f");
+          const total = addCounts(__classPrivateFieldGet(this, _ResumedTurn_usageByModel, "f").get(model) ?? {}, { ...usage });
+          __classPrivateFieldGet(this, _ResumedTurn_usageByModel, "f").set(model, total);
+          this.message = {
+            ...message,
+            content: __classPrivateFieldGet(this, _ResumedTurn_content, "f"),
+            container: __classPrivateFieldGet(this, _ResumedTurn_container, "f"),
+            usage: { ...total, iterations: __classPrivateFieldGet(this, _ResumedTurn_iterations, "f") }
+          };
+        }
+        /** Whether to resume the turn, which stopped early in `response`. Counts the resume. */
+        async startResume(response) {
+          var _a2;
+          const { message } = this;
+          const { maxResumes = Infinity, shouldResume } = __classPrivateFieldGet(this, _ResumedTurn_limits, "f");
+          if (resumptionToken(message) === void 0 || this.resumes >= maxResumes)
+            return false;
+          const stopReason = message.stop_reason;
+          const taken = (_a2 = __classPrivateFieldGet(this, _ResumedTurn_resumesTaken, "f"))[stopReason] ?? (_a2[stopReason] = 0);
+          const context2 = {
+            message,
+            request: __classPrivateFieldGet(this, _ResumedTurn_request, "f"),
+            requestID: response.headers.get("request-id"),
+            resumesTaken: { ...__classPrivateFieldGet(this, _ResumedTurn_resumesTaken, "f") }
+          };
+          continuedCalls.add(__classPrivateFieldGet(this, _ResumedTurn_request, "f"));
+          if (shouldResume && !await shouldResume(context2))
+            return false;
+          __classPrivateFieldGet(this, _ResumedTurn_resumesTaken, "f")[stopReason] = taken + 1;
+          return true;
+        }
+        /** The body of the request that resumes a turn started with `body`. */
+        nextBody(body) {
+          const next = {
+            ...body,
+            resumption: { ...body.resumption, type: "enabled", token: resumptionToken(this.message) }
+          };
+          if (__classPrivateFieldGet(this, _ResumedTurn_content, "f").length) {
+            const content = __classPrivateFieldGet(this, _ResumedTurn_content, "f");
+            const end = joinLastTurn([...body.messages.slice(-1), { role: "assistant", content }]);
+            next.messages = [...body.messages.slice(0, -1), ...end];
+          }
+          if (__classPrivateFieldGet(this, _ResumedTurn_container, "f"))
+            next.container = withContainerID(body.container, __classPrivateFieldGet(this, _ResumedTurn_container, "f").id);
+          return next;
+        }
+      }
+      _ResumedTurn_limits = /* @__PURE__ */ new WeakMap(), _ResumedTurn_request = /* @__PURE__ */ new WeakMap(), _ResumedTurn_content = /* @__PURE__ */ new WeakMap(), _ResumedTurn_container = /* @__PURE__ */ new WeakMap(), _ResumedTurn_iterations = /* @__PURE__ */ new WeakMap(), _ResumedTurn_usageByModel = /* @__PURE__ */ new WeakMap(), _ResumedTurn_resumesTaken = /* @__PURE__ */ new WeakMap();
+      return ResumedTurn2;
+    })();
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/lib/internal/auto-resume/middleware.mjs
+function autoResumeOptions(client) {
+  for (let i = client.middleware.length - 1; i >= 0; i--) {
+    const options = limits2.get(client.middleware[i]);
+    if (options)
+      return options;
+  }
+  return void 0;
+}
+var limits2;
+var init_middleware2 = __esm({
+  "node_modules/@anthropic-ai/sdk/lib/internal/auto-resume/middleware.mjs"() {
+    limits2 = /* @__PURE__ */ new WeakMap();
+  }
+});
+
 // node_modules/@anthropic-ai/sdk/resources/beta/messages/index.mjs
 var init_messages = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/messages/index.mjs"() {
@@ -15847,32 +16403,89 @@ var init_api_keys = __esm({
           })
         });
       }
+    };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/academy/enrollments.mjs
+var Enrollments;
+var init_enrollments = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/academy/enrollments.mjs"() {
+    init_resource();
+    init_pagination();
+    init_headers();
+    init_tracing();
+    Enrollments = class extends APIResource {
       /**
-       * Only an Admin API key can be deleted. Archive any other API key instead.
+       * List the Academy Enrollments of the organization's members. Each one shows a
+       * member's progress in one Claude Academy course.
        *
-       * Requires an API key that acts as a user or service account.
+       * The list includes only current members' enrollments that count toward the
+       * organization. An enrollment usually counts toward the organization that the
+       * member was signed in to when they enrolled. An enrollment can leave the list
+       * without notice, such as when a member leaves the organization or deletes their
+       * Claude Academy data.
        *
-       * @throws {SandboxEgressRestrictedError}
+       * **Accepted credentials:** an Admin API key with the `read:academy` scope.
+       *
+       * This endpoint is available to Claude Enterprise organizations only. It is not
+       * available to Claude Platform (Claude Console) organizations, or to organizations
+       * with HIPAA readiness enabled.
        *
        * @example
        * ```ts
-       * const betaDeletedAPIKey =
-       *   await client.beta.organization.apiKeys.delete(
-       *     'api_key_id',
-       *   );
+       * // Automatically fetches more pages as needed.
+       * for await (const betaAcademyEnrollment of client.beta.organization.academy.enrollments.list()) {
+       *   // ...
+       * }
        * ```
        */
-      delete(apiKeyID, options) {
-        return this._client.delete(path`/v1/organizations/api_keys/${apiKeyID}`, {
+      list(params = {}, options) {
+        const { betas, ...query } = params ?? {};
+        return this._client.getAPIList("/v1/organizations/academy/enrollments", PageCursor, {
+          query,
           ...options,
+          headers: buildHeaders([
+            { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
+            options?.headers
+          ]),
           __qualifiers: { beta: "true" },
-          __span: startAPICallSpan(this._client, "anthropic.organization.api_keys.delete", options, {
-            route: "/v1/organizations/api_keys/{api_key_id}",
-            attributes: { "anthropic.organization.api_key.id": apiKeyID }
+          __span: startAPICallSpan(this._client, "anthropic.organization.academy.enrollments.list", options, {
+            route: "/v1/organizations/academy/enrollments",
+            queryParams: [
+              "limit",
+              "order",
+              "order_by",
+              "page",
+              "updated_at[gt]",
+              "updated_at[gte]",
+              "updated_at[lt]",
+              "updated_at[lte]"
+            ]
           })
         });
       }
     };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/academy/academy.mjs
+var Academy;
+var init_academy = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/academy/academy.mjs"() {
+    init_resource();
+    init_enrollments();
+    init_enrollments();
+    Academy = /* @__PURE__ */ (() => {
+      class Academy3 extends APIResource {
+        constructor() {
+          super(...arguments);
+          this.enrollments = new Enrollments(this._client);
+        }
+      }
+      Academy3.Enrollments = Enrollments;
+      return Academy3;
+    })();
   }
 });
 
@@ -20003,6 +20616,482 @@ var init_slack_workspaces = __esm({
   }
 });
 
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/credentials.mjs
+var Credentials;
+var init_credentials = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/credentials.mjs"() {
+    init_resource();
+    init_pagination();
+    init_headers();
+    init_tracing();
+    init_path();
+    Credentials = class extends APIResource {
+      /**
+       * Add a credential to a Bundle. Sessions that use the Bundle can then reach the
+       * credential's hosts and paths with any HTTP method. Claude Tag adds the
+       * credential to those requests. In an Anthropic-hosted environment, this does not
+       * apply to Claude's fetch tool or to API requests and Git operations on GitHub.
+       * The secret is not tried against the service, and no response returns it. The
+       * request can be sent again after a timeout or a 5xx: it returns 409 if the
+       * credential was stored.
+       *
+       * @throws {BetaBundleAttachmentNotSupportedError}
+       * @throws {BetaBundleOnCallError}
+       * @throws {BetaCMEKNotRuledOutError}
+       * @throws {BetaCMEKOperationUnsupportedError}
+       * @throws {BetaCredentialAuthRequiredError}
+       * @throws {BetaCredentialHostNotAllowedError}
+       * @throws {BetaCredentialHostRestrictedError}
+       * @throws {BetaCredentialLimitExceededError}
+       * @throws {BetaAPIKeyScopeMissingError}
+       * @throws {BetaClaudeTagWritesNotEnabledError}
+       * @throws {BetaComplianceConfigurationRestrictedError}
+       * @throws {BetaOrganizationLevelScopedAPIKeyRequiredError}
+       * @throws {BetaRemoteSessionsNotEnabledError}
+       * @throws {BetaCredentialAlreadyExistsError}
+       * @throws {BetaCredentialHostInUseError}
+       *
+       * @example
+       * ```ts
+       * const betaClaudeTagBundleCredential =
+       *   await client.beta.organization.claudeTag.bundles.credentials.create(
+       *     'capp_011CZkZjLP1cWxj5EtMmdgbq',
+       *     {
+       *       allowed_hosts: ['api.example.com'],
+       *       auth: {
+       *         type: 'bearer',
+       *         headers: [
+       *           {
+       *             name: 'Authorization',
+       *             value: 'Bearer YOUR_TOKEN',
+       *           },
+       *         ],
+       *       },
+       *       display_name: 'Internal billing API',
+       *     },
+       *   );
+       * ```
+       */
+      create(bundleID, params, options) {
+        const { betas, ...body } = params;
+        return this._client.post(path`/v1/organizations/claude_tag/bundles/${bundleID}/credentials`, {
+          body,
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "experimental-claude-tag-2026-10-21"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __sensitiveProperties: [["auth", "token_endpoint"]],
+          __span: startAPICallSpan(this._client, "anthropic.organization.claude_tag.bundles.credentials.create", options, {
+            route: "/v1/organizations/claude_tag/bundles/{bundle_id}/credentials",
+            attributes: { "anthropic.organization.claude_tag.bundle.id": bundleID },
+            createdIDAttribute: "anthropic.organization.claude_tag.bundle.credential.id"
+          })
+        });
+      }
+      /**
+       * Get one credential of a Bundle. No secret is returned.
+       *
+       * @throws {BetaAPIKeyScopeMissingError}
+       * @throws {BetaClaudeTagWritesNotEnabledError}
+       * @throws {BetaComplianceConfigurationRestrictedError}
+       * @throws {BetaOrganizationLevelScopedAPIKeyRequiredError}
+       *
+       * @example
+       * ```ts
+       * const betaClaudeTagBundleCredential =
+       *   await client.beta.organization.claudeTag.bundles.credentials.retrieve(
+       *     'apc_01SvpyRQK3nN6eH9uhRA7n1q',
+       *     { bundle_id: 'capp_011CZkZjLP1cWxj5EtMmdgbq' },
+       *   );
+       * ```
+       */
+      retrieve(credentialID, params, options) {
+        const { bundle_id, betas } = params;
+        return this._client.get(path`/v1/organizations/claude_tag/bundles/${bundle_id}/credentials/${credentialID}`, {
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "experimental-claude-tag-2026-10-21"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __sensitiveProperties: [["auth", "token_endpoint"]],
+          __span: startAPICallSpan(this._client, "anthropic.organization.claude_tag.bundles.credentials.retrieve", options, {
+            route: "/v1/organizations/claude_tag/bundles/{bundle_id}/credentials/{credential_id}",
+            attributes: {
+              "anthropic.organization.claude_tag.bundle.id": bundle_id,
+              "anthropic.organization.claude_tag.bundle.credential.id": credentialID
+            }
+          })
+        });
+      }
+      /**
+       * Change a credential of a Bundle. It keeps its identifier. If any field is
+       * refused, no field is stored. A field left out is unchanged. You must include the
+       * secret if the update lets the credential match requests that it did not match
+       * before or changes a setting in `auth`. A credential whose `read_only` is true is
+       * changed in claude.ai.
+       *
+       * @throws {BetaBundleAttachmentNotSupportedError}
+       * @throws {BetaBundleOnCallError}
+       * @throws {BetaCMEKNotRuledOutError}
+       * @throws {BetaCMEKOperationUnsupportedError}
+       * @throws {BetaCredentialAuthRequiredError}
+       * @throws {BetaCredentialHostNotAllowedError}
+       * @throws {BetaCredentialHostRestrictedError}
+       * @throws {BetaCredentialLimitExceededError}
+       * @throws {BetaCredentialReadOnlyError}
+       * @throws {BetaAPIKeyScopeMissingError}
+       * @throws {BetaClaudeTagWritesNotEnabledError}
+       * @throws {BetaComplianceConfigurationRestrictedError}
+       * @throws {BetaOrganizationLevelScopedAPIKeyRequiredError}
+       * @throws {BetaRemoteSessionsNotEnabledError}
+       * @throws {BetaCredentialAlreadyExistsError}
+       * @throws {BetaCredentialHostInUseError}
+       * @throws {BetaSlackChannelSetUpSettingsConflictError}
+       *
+       * @example
+       * ```ts
+       * const betaClaudeTagBundleCredential =
+       *   await client.beta.organization.claudeTag.bundles.credentials.update(
+       *     'apc_01SvpyRQK3nN6eH9uhRA7n1q',
+       *     {
+       *       bundle_id: 'capp_011CZkZjLP1cWxj5EtMmdgbq',
+       *       display_name: 'Internal billing API',
+       *     },
+       *   );
+       * ```
+       */
+      update(credentialID, params, options) {
+        const { bundle_id, betas, ...body } = params;
+        return this._client.post(path`/v1/organizations/claude_tag/bundles/${bundle_id}/credentials/${credentialID}`, {
+          body,
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "experimental-claude-tag-2026-10-21"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __sensitiveProperties: [["auth", "token_endpoint"]],
+          __span: startAPICallSpan(this._client, "anthropic.organization.claude_tag.bundles.credentials.update", options, {
+            route: "/v1/organizations/claude_tag/bundles/{bundle_id}/credentials/{credential_id}",
+            attributes: {
+              "anthropic.organization.claude_tag.bundle.id": bundle_id,
+              "anthropic.organization.claude_tag.bundle.credential.id": credentialID
+            }
+          })
+        });
+      }
+      /**
+       * List the credentials a Bundle holds, newest first by `created_at`. No secret is
+       * returned.
+       *
+       * @throws {BetaAPIKeyScopeMissingError}
+       * @throws {BetaClaudeTagWritesNotEnabledError}
+       * @throws {BetaComplianceConfigurationRestrictedError}
+       * @throws {BetaOrganizationLevelScopedAPIKeyRequiredError}
+       *
+       * @example
+       * ```ts
+       * // Automatically fetches more pages as needed.
+       * for await (const betaClaudeTagBundleCredential of client.beta.organization.claudeTag.bundles.credentials.list(
+       *   'capp_011CZkZjLP1cWxj5EtMmdgbq',
+       * )) {
+       *   // ...
+       * }
+       * ```
+       */
+      list(bundleID, params = {}, options) {
+        const { betas, ...query } = params ?? {};
+        return this._client.getAPIList(path`/v1/organizations/claude_tag/bundles/${bundleID}/credentials`, PageCursor, {
+          query,
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "experimental-claude-tag-2026-10-21"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __sensitiveProperties: [["data", "auth", "token_endpoint"]],
+          __span: startAPICallSpan(this._client, "anthropic.organization.claude_tag.bundles.credentials.list", options, {
+            route: "/v1/organizations/claude_tag/bundles/{bundle_id}/credentials",
+            queryParams: ["limit", "page"],
+            attributes: { "anthropic.organization.claude_tag.bundle.id": bundleID }
+          })
+        });
+      }
+      /**
+       * Delete a credential and the access to hosts that it gave. Claude Tag stops
+       * sending it within about a minute. This does not revoke the secret at the
+       * service. You cannot undo a deletion.
+       *
+       * @throws {BetaBundleAttachmentNotSupportedError}
+       * @throws {BetaBundleOnCallError}
+       * @throws {BetaCredentialReadOnlyError}
+       * @throws {BetaAPIKeyScopeMissingError}
+       * @throws {BetaClaudeTagCredentialsNotEnabledError}
+       * @throws {BetaClaudeTagWritesNotEnabledError}
+       * @throws {BetaComplianceConfigurationRestrictedError}
+       * @throws {BetaOrganizationLevelScopedAPIKeyRequiredError}
+       * @throws {BetaSlackChannelSetUpSettingsConflictError}
+       *
+       * @example
+       * ```ts
+       * const betaClaudeTagDeletedBundleCredential =
+       *   await client.beta.organization.claudeTag.bundles.credentials.delete(
+       *     'apc_01SvpyRQK3nN6eH9uhRA7n1q',
+       *     { bundle_id: 'capp_011CZkZjLP1cWxj5EtMmdgbq' },
+       *   );
+       * ```
+       */
+      delete(credentialID, params, options) {
+        const { bundle_id, betas } = params;
+        return this._client.delete(path`/v1/organizations/claude_tag/bundles/${bundle_id}/credentials/${credentialID}`, {
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "experimental-claude-tag-2026-10-21"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __span: startAPICallSpan(this._client, "anthropic.organization.claude_tag.bundles.credentials.delete", options, {
+            route: "/v1/organizations/claude_tag/bundles/{bundle_id}/credentials/{credential_id}",
+            attributes: {
+              "anthropic.organization.claude_tag.bundle.id": bundle_id,
+              "anthropic.organization.claude_tag.bundle.credential.id": credentialID
+            }
+          })
+        });
+      }
+    };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/domains.mjs
+var Domains;
+var init_domains = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/domains.mjs"() {
+    init_resource();
+    init_pagination();
+    init_headers();
+    init_tracing();
+    init_path();
+    Domains = class extends APIResource {
+      /**
+       * Allow or block requests in the sessions that can use a Bundle. In an
+       * Anthropic-hosted environment, this does not apply to Claude's fetch tool or to
+       * API requests and Git operations on GitHub. A Bundle attached closer to the
+       * channel can override a block. Allowing a named host covers only `GET`, `HEAD`,
+       * and `OPTIONS` by default and stops other methods that only the environment
+       * allowed. The request can be sent again after a timeout or a 5xx: it returns 409
+       * if the Bundle Domain was stored.
+       *
+       * @throws {BetaBundleAttachmentNotSupportedError}
+       * @throws {BetaBundleOnCallError}
+       * @throws {BetaCMEKNotRuledOutError}
+       * @throws {BetaCMEKOperationUnsupportedError}
+       * @throws {BetaCredentialHostRestrictedError}
+       * @throws {BetaDomainLimitExceededError}
+       * @throws {BetaAPIKeyScopeMissingError}
+       * @throws {BetaClaudeTagWritesNotEnabledError}
+       * @throws {BetaComplianceConfigurationRestrictedError}
+       * @throws {BetaOrganizationLevelScopedAPIKeyRequiredError}
+       * @throws {BetaRemoteSessionsNotEnabledError}
+       * @throws {BetaDomainAlreadyExistsError}
+       *
+       * @example
+       * ```ts
+       * const betaClaudeTagBundleDomain =
+       *   await client.beta.organization.claudeTag.bundles.domains.create(
+       *     'capp_011CZkZjLP1cWxj5EtMmdgbq',
+       *     {
+       *       action: { type: 'allow' },
+       *       match: { hosts: ['example.com'] },
+       *     },
+       *   );
+       * ```
+       */
+      create(bundleID, params, options) {
+        const { betas, ...body } = params;
+        return this._client.post(path`/v1/organizations/claude_tag/bundles/${bundleID}/domains`, {
+          body,
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "experimental-claude-tag-2026-10-21"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __span: startAPICallSpan(this._client, "anthropic.organization.claude_tag.bundles.domains.create", options, {
+            route: "/v1/organizations/claude_tag/bundles/{bundle_id}/domains",
+            attributes: { "anthropic.organization.claude_tag.bundle.id": bundleID },
+            createdIDAttribute: "anthropic.organization.claude_tag.bundle.domain.id"
+          })
+        });
+      }
+      /**
+       * Get one Bundle Domain.
+       *
+       * @throws {BetaAPIKeyScopeMissingError}
+       * @throws {BetaClaudeTagWritesNotEnabledError}
+       * @throws {BetaComplianceConfigurationRestrictedError}
+       * @throws {BetaOrganizationLevelScopedAPIKeyRequiredError}
+       *
+       * @example
+       * ```ts
+       * const betaClaudeTagBundleDomain =
+       *   await client.beta.organization.claudeTag.bundles.domains.retrieve(
+       *     'apr_01SvpyRQK3nN6eH9uhRA7n1q',
+       *     { bundle_id: 'capp_011CZkZjLP1cWxj5EtMmdgbq' },
+       *   );
+       * ```
+       */
+      retrieve(domainID, params, options) {
+        const { bundle_id, betas } = params;
+        return this._client.get(path`/v1/organizations/claude_tag/bundles/${bundle_id}/domains/${domainID}`, {
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "experimental-claude-tag-2026-10-21"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __span: startAPICallSpan(this._client, "anthropic.organization.claude_tag.bundles.domains.retrieve", options, {
+            route: "/v1/organizations/claude_tag/bundles/{bundle_id}/domains/{domain_id}",
+            attributes: {
+              "anthropic.organization.claude_tag.bundle.id": bundle_id,
+              "anthropic.organization.claude_tag.bundle.domain.id": domainID
+            }
+          })
+        });
+      }
+      /**
+       * Change a Bundle Domain. It keeps its identifier. A field left out is unchanged,
+       * also inside `match`. A change of `action` must also send `ports`, `methods`, and
+       * `path_patterns`.
+       *
+       * @throws {BetaBundleAttachmentNotSupportedError}
+       * @throws {BetaBundleOnCallError}
+       * @throws {BetaCMEKNotRuledOutError}
+       * @throws {BetaCMEKOperationUnsupportedError}
+       * @throws {BetaCredentialHostRestrictedError}
+       * @throws {BetaDomainLimitExceededError}
+       * @throws {BetaDomainReadOnlyError}
+       * @throws {BetaAPIKeyScopeMissingError}
+       * @throws {BetaClaudeTagWritesNotEnabledError}
+       * @throws {BetaComplianceConfigurationRestrictedError}
+       * @throws {BetaOrganizationLevelScopedAPIKeyRequiredError}
+       * @throws {BetaRemoteSessionsNotEnabledError}
+       * @throws {BetaDomainAlreadyExistsError}
+       * @throws {BetaSlackChannelSetUpSettingsConflictError}
+       *
+       * @example
+       * ```ts
+       * const betaClaudeTagBundleDomain =
+       *   await client.beta.organization.claudeTag.bundles.domains.update(
+       *     'apr_01SvpyRQK3nN6eH9uhRA7n1q',
+       *     {
+       *       bundle_id: 'capp_011CZkZjLP1cWxj5EtMmdgbq',
+       *       match: { hosts: ['example.com', '*.example.com'] },
+       *     },
+       *   );
+       * ```
+       */
+      update(domainID, params, options) {
+        const { bundle_id, betas, ...body } = params;
+        return this._client.post(path`/v1/organizations/claude_tag/bundles/${bundle_id}/domains/${domainID}`, {
+          body,
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "experimental-claude-tag-2026-10-21"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __span: startAPICallSpan(this._client, "anthropic.organization.claude_tag.bundles.domains.update", options, {
+            route: "/v1/organizations/claude_tag/bundles/{bundle_id}/domains/{domain_id}",
+            attributes: {
+              "anthropic.organization.claude_tag.bundle.id": bundle_id,
+              "anthropic.organization.claude_tag.bundle.domain.id": domainID
+            }
+          })
+        });
+      }
+      /**
+       * List the hosts that a Bundle allows or blocks, newest first by `created_at`.
+       *
+       * @throws {BetaAPIKeyScopeMissingError}
+       * @throws {BetaClaudeTagWritesNotEnabledError}
+       * @throws {BetaComplianceConfigurationRestrictedError}
+       * @throws {BetaOrganizationLevelScopedAPIKeyRequiredError}
+       *
+       * @example
+       * ```ts
+       * // Automatically fetches more pages as needed.
+       * for await (const betaClaudeTagBundleDomain of client.beta.organization.claudeTag.bundles.domains.list(
+       *   'capp_011CZkZjLP1cWxj5EtMmdgbq',
+       * )) {
+       *   // ...
+       * }
+       * ```
+       */
+      list(bundleID, params = {}, options) {
+        const { betas, ...query } = params ?? {};
+        return this._client.getAPIList(path`/v1/organizations/claude_tag/bundles/${bundleID}/domains`, PageCursor, {
+          query,
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "experimental-claude-tag-2026-10-21"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __span: startAPICallSpan(this._client, "anthropic.organization.claude_tag.bundles.domains.list", options, {
+            route: "/v1/organizations/claude_tag/bundles/{bundle_id}/domains",
+            queryParams: ["limit", "page"],
+            attributes: { "anthropic.organization.claude_tag.bundle.id": bundleID }
+          })
+        });
+      }
+      /**
+       * Delete a Bundle Domain. Requests that it allowed or blocked are then decided by
+       * what else covers them.
+       *
+       * @throws {BetaBundleAttachmentNotSupportedError}
+       * @throws {BetaBundleOnCallError}
+       * @throws {BetaDomainReadOnlyError}
+       * @throws {BetaAPIKeyScopeMissingError}
+       * @throws {BetaClaudeTagWritesNotEnabledError}
+       * @throws {BetaComplianceConfigurationRestrictedError}
+       * @throws {BetaOrganizationLevelScopedAPIKeyRequiredError}
+       * @throws {BetaSlackChannelSetUpSettingsConflictError}
+       *
+       * @example
+       * ```ts
+       * const betaClaudeTagDeletedBundleDomain =
+       *   await client.beta.organization.claudeTag.bundles.domains.delete(
+       *     'apr_01SvpyRQK3nN6eH9uhRA7n1q',
+       *     { bundle_id: 'capp_011CZkZjLP1cWxj5EtMmdgbq' },
+       *   );
+       * ```
+       */
+      delete(domainID, params, options) {
+        const { bundle_id, betas } = params;
+        return this._client.delete(path`/v1/organizations/claude_tag/bundles/${bundle_id}/domains/${domainID}`, {
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "experimental-claude-tag-2026-10-21"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __span: startAPICallSpan(this._client, "anthropic.organization.claude_tag.bundles.domains.delete", options, {
+            route: "/v1/organizations/claude_tag/bundles/{bundle_id}/domains/{domain_id}",
+            attributes: {
+              "anthropic.organization.claude_tag.bundle.id": bundle_id,
+              "anthropic.organization.claude_tag.bundle.domain.id": domainID
+            }
+          })
+        });
+      }
+    };
+  }
+});
+
 // node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/plugins.mjs
 var Plugins2;
 var init_plugins2 = __esm({
@@ -20363,6 +21452,10 @@ var Bundles;
 var init_bundles = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/bundles.mjs"() {
     init_resource();
+    init_credentials();
+    init_credentials();
+    init_domains();
+    init_domains();
     init_plugins2();
     init_plugins2();
     init_repositories();
@@ -20379,11 +21472,54 @@ var init_bundles = __esm({
           super(...arguments);
           this.plugins = new Plugins2(this._client);
           this.repositories = new Repositories(this._client);
+          this.credentials = new Credentials(this._client);
+          this.domains = new Domains(this._client);
           this.targets = new Targets(this._client);
         }
         /**
-         * Get one Bundle. What the Bundle grants is not returned. Get Bundle Plugins and
-         * Get Bundle Repositories return its Plugins and repositories.
+         * Create a Bundle. The new Bundle grants nothing and is not attached to anything.
+         * Two Bundles can have the same `display_name`, so sending the request again
+         * creates a second Bundle. After a timeout or a 5xx error, wait briefly, then list
+         * the Bundles before you send the request again. The request returns 400 if the
+         * organization already has 400 or more Bundles.
+         *
+         * @throws {BetaBundleLimitExceededError}
+         * @throws {BetaCMEKNotRuledOutError}
+         * @throws {BetaCMEKOperationUnsupportedError}
+         * @throws {BetaAPIKeyScopeMissingError}
+         * @throws {BetaClaudeTagWritesNotEnabledError}
+         * @throws {BetaComplianceConfigurationRestrictedError}
+         * @throws {BetaOrganizationLevelScopedAPIKeyRequiredError}
+         * @throws {BetaRemoteSessionsNotEnabledError}
+         *
+         * @example
+         * ```ts
+         * const betaClaudeTagBundle =
+         *   await client.beta.organization.claudeTag.bundles.create({
+         *     display_name: 'display_name',
+         *   });
+         * ```
+         */
+        create(params, options) {
+          const { betas, ...body } = params;
+          return this._client.post("/v1/organizations/claude_tag/bundles", {
+            body,
+            ...options,
+            headers: buildHeaders([
+              { "anthropic-beta": [...betas ?? [], "experimental-claude-tag-2026-10-21"].toString() },
+              options?.headers
+            ]),
+            __qualifiers: { beta: "true" },
+            __span: startAPICallSpan(this._client, "anthropic.organization.claude_tag.bundles.create", options, {
+              route: "/v1/organizations/claude_tag/bundles",
+              createdIDAttribute: "anthropic.organization.claude_tag.bundle.id"
+            })
+          });
+        }
+        /**
+         * Get one Bundle. What the Bundle grants is not returned. Get Bundle Plugins, Get
+         * Bundle Repositories, List Bundle Credentials, and List Bundle Domains return its
+         * Plugins, repositories, credentials (without any secret), and domains.
          *
          * @throws {BetaAPIKeyScopeMissingError}
          * @throws {BetaClaudeTagWritesNotEnabledError}
@@ -20414,18 +21550,22 @@ var init_bundles = __esm({
           });
         }
         /**
-         * Change a Bundle's instructions. The update is partial: a field left out is
-         * unchanged, and `instructions` sent as null or as an empty string clears them.
-         * The later of two updates wins. Sessions that start after the change use the new
-         * instructions; sessions already running keep the ones they started with. Some
-         * Bundles are managed in claude.ai, and an update of one returns 400.
+         * Change a Bundle's name, description, or instructions. The update is partial: a
+         * field left out is unchanged. To clear `description` or `instructions`, send null
+         * or an empty string. The later of two updates wins. Sessions that start after the
+         * change use the new instructions; sessions already running keep the ones they
+         * started with. Some Bundles are managed in claude.ai, and an update of one
+         * returns 400.
          *
          * @throws {BetaBundleAttachmentNotSupportedError}
          * @throws {BetaBundleOnCallError}
+         * @throws {BetaCMEKNotRuledOutError}
+         * @throws {BetaCMEKOperationUnsupportedError}
          * @throws {BetaAPIKeyScopeMissingError}
          * @throws {BetaClaudeTagWritesNotEnabledError}
          * @throws {BetaComplianceConfigurationRestrictedError}
          * @throws {BetaOrganizationLevelScopedAPIKeyRequiredError}
+         * @throws {BetaRemoteSessionsNotEnabledError}
          * @throws {BetaSlackChannelSetUpSettingsConflictError}
          *
          * @example
@@ -20489,6 +21629,8 @@ var init_bundles = __esm({
       }
       Bundles2.Plugins = Plugins2;
       Bundles2.Repositories = Repositories;
+      Bundles2.Credentials = Credentials;
+      Bundles2.Domains = Domains;
       Bundles2.Targets = Targets;
       return Bundles2;
     })();
@@ -20496,7 +21638,7 @@ var init_bundles = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/claude-tag.mjs
-var BetaBundleAttachmentNotSupportedError, BetaBundleOnCallError, BetaPluginLimitExceededError, BetaPluginNotAvailableError, BetaRepositoryLimitExceededError, BetaRepositoryNotAvailableError, BetaRepositoryReadOnlyError, BetaRepositoryRenamedError, BetaRepositoryWritableError, BetaSlackChannelSetUpSettingsRefusedError, BetaAPIKeyScopeMissingError, BetaClaudeTagWritesNotEnabledError, BetaComplianceConfigurationRestrictedError, BetaOrganizationLevelScopedAPIKeyRequiredError, BetaSlackChannelSetUpEnvironmentNotFoundError, BetaSlackChannelSetUpSettingsConflictError, ClaudeTag;
+var BetaBundleAttachmentNotSupportedError, BetaBundleLimitExceededError, BetaBundleOnCallError, BetaDomainLimitExceededError, BetaDomainReadOnlyError, BetaPluginLimitExceededError, BetaPluginNotAvailableError, BetaRepositoryLimitExceededError, BetaRepositoryNotAvailableError, BetaRepositoryReadOnlyError, BetaRepositoryRenamedError, BetaRepositoryWritableError, BetaSlackChannelSetUpSettingsRefusedError, BetaAPIKeyScopeMissingError, BetaClaudeTagCredentialsNotEnabledError, BetaClaudeTagWritesNotEnabledError, BetaComplianceConfigurationRestrictedError, BetaOrganizationLevelScopedAPIKeyRequiredError, BetaSlackChannelSetUpEnvironmentNotFoundError, BetaDomainAlreadyExistsError, BetaSlackChannelSetUpSettingsConflictError, ClaudeTag;
 var init_claude_tag = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/claude-tag.mjs"() {
     init_resource();
@@ -20513,11 +21655,29 @@ var init_claude_tag = __esm({
       BetaBundleAttachmentNotSupportedError2._errorName = "BetaBundleAttachmentNotSupportedError";
       return BetaBundleAttachmentNotSupportedError2;
     })();
+    BetaBundleLimitExceededError = /* @__PURE__ */ (() => {
+      class BetaBundleLimitExceededError2 extends BadRequestError {
+      }
+      BetaBundleLimitExceededError2._errorName = "BetaBundleLimitExceededError";
+      return BetaBundleLimitExceededError2;
+    })();
     BetaBundleOnCallError = /* @__PURE__ */ (() => {
       class BetaBundleOnCallError2 extends BadRequestError {
       }
       BetaBundleOnCallError2._errorName = "BetaBundleOnCallError";
       return BetaBundleOnCallError2;
+    })();
+    BetaDomainLimitExceededError = /* @__PURE__ */ (() => {
+      class BetaDomainLimitExceededError2 extends BadRequestError {
+      }
+      BetaDomainLimitExceededError2._errorName = "BetaDomainLimitExceededError";
+      return BetaDomainLimitExceededError2;
+    })();
+    BetaDomainReadOnlyError = /* @__PURE__ */ (() => {
+      class BetaDomainReadOnlyError2 extends BadRequestError {
+      }
+      BetaDomainReadOnlyError2._errorName = "BetaDomainReadOnlyError";
+      return BetaDomainReadOnlyError2;
     })();
     BetaPluginLimitExceededError = /* @__PURE__ */ (() => {
       class BetaPluginLimitExceededError2 extends BadRequestError {
@@ -20573,6 +21733,12 @@ var init_claude_tag = __esm({
       BetaAPIKeyScopeMissingError2._errorName = "BetaAPIKeyScopeMissingError";
       return BetaAPIKeyScopeMissingError2;
     })();
+    BetaClaudeTagCredentialsNotEnabledError = /* @__PURE__ */ (() => {
+      class BetaClaudeTagCredentialsNotEnabledError2 extends PermissionDeniedError {
+      }
+      BetaClaudeTagCredentialsNotEnabledError2._errorName = "BetaClaudeTagCredentialsNotEnabledError";
+      return BetaClaudeTagCredentialsNotEnabledError2;
+    })();
     BetaClaudeTagWritesNotEnabledError = /* @__PURE__ */ (() => {
       class BetaClaudeTagWritesNotEnabledError2 extends PermissionDeniedError {
       }
@@ -20597,6 +21763,12 @@ var init_claude_tag = __esm({
       BetaSlackChannelSetUpEnvironmentNotFoundError2._errorName = "BetaSlackChannelSetUpEnvironmentNotFoundError";
       return BetaSlackChannelSetUpEnvironmentNotFoundError2;
     })();
+    BetaDomainAlreadyExistsError = /* @__PURE__ */ (() => {
+      class BetaDomainAlreadyExistsError2 extends ConflictError {
+      }
+      BetaDomainAlreadyExistsError2._errorName = "BetaDomainAlreadyExistsError";
+      return BetaDomainAlreadyExistsError2;
+    })();
     BetaSlackChannelSetUpSettingsConflictError = /* @__PURE__ */ (() => {
       class BetaSlackChannelSetUpSettingsConflictError2 extends ConflictError {
       }
@@ -20613,7 +21785,10 @@ var init_claude_tag = __esm({
         }
       }
       ClaudeTag2.BetaBundleAttachmentNotSupportedError = BetaBundleAttachmentNotSupportedError;
+      ClaudeTag2.BetaBundleLimitExceededError = BetaBundleLimitExceededError;
       ClaudeTag2.BetaBundleOnCallError = BetaBundleOnCallError;
+      ClaudeTag2.BetaDomainLimitExceededError = BetaDomainLimitExceededError;
+      ClaudeTag2.BetaDomainReadOnlyError = BetaDomainReadOnlyError;
       ClaudeTag2.BetaPluginLimitExceededError = BetaPluginLimitExceededError;
       ClaudeTag2.BetaPluginNotAvailableError = BetaPluginNotAvailableError;
       ClaudeTag2.BetaRepositoryLimitExceededError = BetaRepositoryLimitExceededError;
@@ -20623,10 +21798,12 @@ var init_claude_tag = __esm({
       ClaudeTag2.BetaRepositoryWritableError = BetaRepositoryWritableError;
       ClaudeTag2.BetaSlackChannelSetUpSettingsRefusedError = BetaSlackChannelSetUpSettingsRefusedError;
       ClaudeTag2.BetaAPIKeyScopeMissingError = BetaAPIKeyScopeMissingError;
+      ClaudeTag2.BetaClaudeTagCredentialsNotEnabledError = BetaClaudeTagCredentialsNotEnabledError;
       ClaudeTag2.BetaClaudeTagWritesNotEnabledError = BetaClaudeTagWritesNotEnabledError;
       ClaudeTag2.BetaComplianceConfigurationRestrictedError = BetaComplianceConfigurationRestrictedError;
       ClaudeTag2.BetaOrganizationLevelScopedAPIKeyRequiredError = BetaOrganizationLevelScopedAPIKeyRequiredError;
       ClaudeTag2.BetaSlackChannelSetUpEnvironmentNotFoundError = BetaSlackChannelSetUpEnvironmentNotFoundError;
+      ClaudeTag2.BetaDomainAlreadyExistsError = BetaDomainAlreadyExistsError;
       ClaudeTag2.BetaSlackChannelSetUpSettingsConflictError = BetaSlackChannelSetUpSettingsConflictError;
       ClaudeTag2.SlackChannels = SlackChannels;
       ClaudeTag2.SlackWorkspaces = SlackWorkspaces;
@@ -22708,7 +23885,7 @@ var init_data_controls = __esm({
        * controls. The `admin`, `owner` and `primary_owner` roles can. An Admin API key
        * gets a `403` error.
        *
-       * @throws {BetaCMEKNotApprovedError}
+       * @throws {CMEKNotApprovedError}
        * @throws {BetaExternalKeyNotFoundError}
        * @throws {BetaExternalKeyProviderMismatchError}
        * @throws {BetaGCPProjectNotVerifiedError}
@@ -25014,6 +26191,8 @@ var init_organization = __esm({
     init_users2();
     init_webhooks2();
     init_webhooks2();
+    init_academy();
+    init_academy();
     init_analytics();
     init_analytics();
     init_apps2();
@@ -25116,6 +26295,7 @@ var init_organization = __esm({
           this.rbacRoles = new RBACRoles2(this._client);
           this.plugins = new Plugins3(this._client);
           this.pluginMarketplaces = new PluginMarketplaces(this._client);
+          this.academy = new Academy(this._client);
           this.connectors = new Connectors2(this._client);
           this.connectorRequests = new ConnectorRequests(this._client);
           this.connectorRequestBlocks = new ConnectorRequestBlocks(this._client);
@@ -25205,6 +26385,7 @@ var init_organization = __esm({
       Organization3.RBACRoles = RBACRoles2;
       Organization3.Plugins = Plugins3;
       Organization3.PluginMarketplaces = PluginMarketplaces;
+      Organization3.Academy = Academy;
       Organization3.Connectors = Connectors2;
       Organization3.BetaConnectorPreviouslyRemovedError = BetaConnectorPreviouslyRemovedError;
       Organization3.BetaConnectorRequiresSetupError = BetaConnectorRequiresSetupError;
@@ -25223,7 +26404,10 @@ var init_organization = __esm({
       Organization3.ClaudeCode = ClaudeCode;
       Organization3.ClaudeTag = ClaudeTag;
       Organization3.BetaBundleAttachmentNotSupportedError = BetaBundleAttachmentNotSupportedError;
+      Organization3.BetaBundleLimitExceededError = BetaBundleLimitExceededError;
       Organization3.BetaBundleOnCallError = BetaBundleOnCallError;
+      Organization3.BetaDomainLimitExceededError = BetaDomainLimitExceededError;
+      Organization3.BetaDomainReadOnlyError = BetaDomainReadOnlyError;
       Organization3.BetaPluginLimitExceededError = BetaPluginLimitExceededError;
       Organization3.BetaPluginNotAvailableError = BetaPluginNotAvailableError;
       Organization3.BetaRepositoryLimitExceededError = BetaRepositoryLimitExceededError;
@@ -25233,10 +26417,12 @@ var init_organization = __esm({
       Organization3.BetaRepositoryWritableError = BetaRepositoryWritableError;
       Organization3.BetaSlackChannelSetUpSettingsRefusedError = BetaSlackChannelSetUpSettingsRefusedError;
       Organization3.BetaAPIKeyScopeMissingError = BetaAPIKeyScopeMissingError;
+      Organization3.BetaClaudeTagCredentialsNotEnabledError = BetaClaudeTagCredentialsNotEnabledError;
       Organization3.BetaClaudeTagWritesNotEnabledError = BetaClaudeTagWritesNotEnabledError;
       Organization3.BetaComplianceConfigurationRestrictedError = BetaComplianceConfigurationRestrictedError;
       Organization3.BetaOrganizationLevelScopedAPIKeyRequiredError = BetaOrganizationLevelScopedAPIKeyRequiredError;
       Organization3.BetaSlackChannelSetUpEnvironmentNotFoundError = BetaSlackChannelSetUpEnvironmentNotFoundError;
+      Organization3.BetaDomainAlreadyExistsError = BetaDomainAlreadyExistsError;
       Organization3.BetaSlackChannelSetUpSettingsConflictError = BetaSlackChannelSetUpSettingsConflictError;
       return Organization3;
     })();
@@ -27364,15 +28550,15 @@ var init_user_profiles = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/beta/vaults/credentials.mjs
-var Credentials;
-var init_credentials = __esm({
+var Credentials2;
+var init_credentials2 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/vaults/credentials.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
     init_tracing();
     init_path();
-    Credentials = class extends APIResource {
+    Credentials2 = class extends APIResource {
       /**
        * Create a Credential
        *
@@ -27625,8 +28811,8 @@ var Vaults;
 var init_vaults = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/vaults/vaults.mjs"() {
     init_resource();
-    init_credentials();
-    init_credentials();
+    init_credentials2();
+    init_credentials2();
     init_pagination();
     init_headers();
     init_tracing();
@@ -27635,7 +28821,7 @@ var init_vaults = __esm({
       class Vaults2 extends APIResource {
         constructor() {
           super(...arguments);
-          this.credentials = new Credentials(this._client);
+          this.credentials = new Credentials2(this._client);
         }
         /**
          * Create a Vault
@@ -27816,7 +29002,7 @@ var init_vaults = __esm({
           });
         }
       }
-      Vaults2.Credentials = Credentials;
+      Vaults2.Credentials = Credentials2;
       return Vaults2;
     })();
   }
@@ -27836,108 +29022,29 @@ var init_beta2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/BetaToolRunnerStream.mjs
-var _BetaToolRunnerStream_instances, _BetaToolRunnerStream_onToolCall, _BetaToolRunnerStream_emitted, _BetaToolRunnerStream_readers, _BetaToolRunnerStream_toolCalls, _BetaToolRunnerStream_closed, _BetaToolRunnerStream_ready, _BetaToolRunnerStream_fallback, _BetaToolRunnerStream_track, _BetaToolRunnerStream_release, _BetaToolRunnerStream_removeReader, BetaToolRunnerStream;
-var init_BetaToolRunnerStream = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/BetaToolRunnerStream.mjs"() {
-    init_tslib();
-    init_BetaMessageStream();
-    BetaToolRunnerStream = /* @__PURE__ */ (() => {
-      class BetaToolRunnerStream2 extends BetaMessageStream {
-        constructor(params, onToolCall, client) {
-          super(params, { client });
-          _BetaToolRunnerStream_instances.add(this);
-          _BetaToolRunnerStream_onToolCall.set(this, void 0);
-          _BetaToolRunnerStream_emitted.set(this, 0);
-          _BetaToolRunnerStream_readers.set(this, []);
-          _BetaToolRunnerStream_toolCalls.set(this, []);
-          _BetaToolRunnerStream_closed.set(this, void 0);
-          _BetaToolRunnerStream_ready.set(this, []);
-          _BetaToolRunnerStream_fallback.set(this, false);
-          __classPrivateFieldSet(this, _BetaToolRunnerStream_onToolCall, onToolCall, "f");
-        }
-        /** The `tool_use` blocks that have finished streaming, in the model's order */
-        get toolCalls() {
-          return __classPrivateFieldGet(this, _BetaToolRunnerStream_toolCalls, "f");
-        }
-        _deliverEvent(event, snapshot) {
-          var _a2;
-          __classPrivateFieldSet(this, _BetaToolRunnerStream_emitted, (_a2 = __classPrivateFieldGet(this, _BetaToolRunnerStream_emitted, "f"), _a2++, _a2), "f");
-          const block = event.type === "content_block_stop" ? snapshot?.content[event.index] : void 0;
-          const closed = block?.type === "tool_use" ? block : void 0;
-          if (closed) {
-            __classPrivateFieldGet(this, _BetaToolRunnerStream_toolCalls, "f").push(closed);
-          }
-          super._deliverEvent(event, snapshot);
-          __classPrivateFieldGet(this, _BetaToolRunnerStream_instances, "m", _BetaToolRunnerStream_track).call(this, event, closed);
-          __classPrivateFieldGet(this, _BetaToolRunnerStream_instances, "m", _BetaToolRunnerStream_release).call(this);
-        }
-        [(_BetaToolRunnerStream_onToolCall = /* @__PURE__ */ new WeakMap(), _BetaToolRunnerStream_emitted = /* @__PURE__ */ new WeakMap(), _BetaToolRunnerStream_readers = /* @__PURE__ */ new WeakMap(), _BetaToolRunnerStream_toolCalls = /* @__PURE__ */ new WeakMap(), _BetaToolRunnerStream_closed = /* @__PURE__ */ new WeakMap(), _BetaToolRunnerStream_ready = /* @__PURE__ */ new WeakMap(), _BetaToolRunnerStream_fallback = /* @__PURE__ */ new WeakMap(), _BetaToolRunnerStream_instances = /* @__PURE__ */ new WeakSet(), Symbol.asyncIterator)]() {
-          const iterator = super[Symbol.asyncIterator]();
-          const reader = { handled: __classPrivateFieldGet(this, _BetaToolRunnerStream_emitted, "f") };
-          __classPrivateFieldGet(this, _BetaToolRunnerStream_readers, "f").push(reader);
-          let holdsEvent = false;
-          return {
-            next: async () => {
-              if (holdsEvent) {
-                holdsEvent = false;
-                reader.handled++;
-                __classPrivateFieldGet(this, _BetaToolRunnerStream_instances, "m", _BetaToolRunnerStream_release).call(this);
-              }
-              try {
-                const result = await iterator.next();
-                holdsEvent = !result.done;
-                if (result.done) {
-                  __classPrivateFieldGet(this, _BetaToolRunnerStream_instances, "m", _BetaToolRunnerStream_removeReader).call(this, reader);
-                }
-                return result;
-              } catch (error) {
-                __classPrivateFieldGet(this, _BetaToolRunnerStream_instances, "m", _BetaToolRunnerStream_removeReader).call(this, reader);
-                throw error;
-              }
-            },
-            return: async () => {
-              const result = iterator.return?.();
-              __classPrivateFieldGet(this, _BetaToolRunnerStream_instances, "m", _BetaToolRunnerStream_removeReader).call(this, reader);
-              return await result ?? { value: void 0, done: true };
-            }
-          };
-        }
-      }
-      _BetaToolRunnerStream_track = function _BetaToolRunnerStream_track2(event, closed) {
-        if (__classPrivateFieldGet(this, _BetaToolRunnerStream_fallback, "f")) {
-          return;
-        }
-        if (event.type === "content_block_start" && event.content_block.type === "fallback") {
-          __classPrivateFieldSet(this, _BetaToolRunnerStream_fallback, true, "f");
-          __classPrivateFieldSet(this, _BetaToolRunnerStream_closed, void 0, "f");
-          return;
-        }
-        const movedOn = event.type === "content_block_start" || event.type === "message_delta" && event.delta.stop_reason === "tool_use";
-        if (__classPrivateFieldGet(this, _BetaToolRunnerStream_closed, "f") && movedOn) {
-          __classPrivateFieldGet(this, _BetaToolRunnerStream_ready, "f").push({ toolUse: __classPrivateFieldGet(this, _BetaToolRunnerStream_closed, "f"), event: __classPrivateFieldGet(this, _BetaToolRunnerStream_emitted, "f") });
-          __classPrivateFieldSet(this, _BetaToolRunnerStream_closed, void 0, "f");
-        }
-        if (closed) {
-          __classPrivateFieldSet(this, _BetaToolRunnerStream_closed, closed, "f");
-        }
-      }, _BetaToolRunnerStream_release = function _BetaToolRunnerStream_release2() {
-        if (this.errored || this.controller.signal.aborted) {
-          return;
-        }
-        const handled = Math.min(__classPrivateFieldGet(this, _BetaToolRunnerStream_emitted, "f"), ...__classPrivateFieldGet(this, _BetaToolRunnerStream_readers, "f").map((reader) => reader.handled));
-        while (__classPrivateFieldGet(this, _BetaToolRunnerStream_ready, "f")[0] && __classPrivateFieldGet(this, _BetaToolRunnerStream_ready, "f")[0].event <= handled) {
-          __classPrivateFieldGet(this, _BetaToolRunnerStream_onToolCall, "f").call(this, __classPrivateFieldGet(this, _BetaToolRunnerStream_ready, "f").shift().toolUse);
-        }
-      }, _BetaToolRunnerStream_removeReader = function _BetaToolRunnerStream_removeReader2(reader) {
-        const index = __classPrivateFieldGet(this, _BetaToolRunnerStream_readers, "f").indexOf(reader);
-        if (index >= 0) {
-          __classPrivateFieldGet(this, _BetaToolRunnerStream_readers, "f").splice(index, 1);
-          __classPrivateFieldGet(this, _BetaToolRunnerStream_instances, "m", _BetaToolRunnerStream_release).call(this);
-        }
-      };
-      return BetaToolRunnerStream2;
-    })();
+// node_modules/@anthropic-ai/sdk/lib/internal/threads/tool-runner-params.mjs
+function splitToolRunnerParams(params) {
+  const { stream: stream2, max_iterations, runToolsEagerly, thread, ...threadParams } = params;
+  if (thread !== void 0 && thread !== false) {
+    throw new TypeError("`thread` cannot be set in the params of a tool runner. The runner sets it for each request itself. To run without a message thread, pass `thread: false`.");
+  }
+  return { settings: { stream: stream2, max_iterations, runToolsEagerly }, thread, threadParams };
+}
+function toolDefinition(tool) {
+  if (!("run" in tool)) {
+    return tool;
+  }
+  const apiKeys = BETA_CLIENT_TOOL_UNION_KEYS;
+  const fields = "toJSON" in tool && typeof tool.toJSON === "function" ? tool.toJSON() : tool;
+  return {
+    ...Object.fromEntries(Object.entries(fields).filter(([key]) => apiKeys.includes(key))),
+    ...wasCreatedByStainlessHelper(tool) && { [SDK_HELPER_SYMBOL]: tool[SDK_HELPER_SYMBOL] }
+  };
+}
+var init_tool_runner_params = __esm({
+  "node_modules/@anthropic-ai/sdk/lib/internal/threads/tool-runner-params.mjs"() {
+    init_stainless_helper_header();
+    init_beta2();
   }
 });
 
@@ -27948,11 +29055,17 @@ function isUnfinishedStopReason(stopReason) {
 function createOnlyJSON(fields) {
   return { system: JSON.stringify(fields.system), tools: JSON.stringify(fields.tools) };
 }
+function containerID(container) {
+  return typeof container === "string" ? container : container?.id;
+}
 function withThreadsBeta(headers) {
   const callerBetas = buildHeaders([headers]).values.get("anthropic-beta");
   if (callerBetas === null)
     return headers;
   return buildHeaders([headers, { "anthropic-beta": appendHeaderValue(callerBetas, MESSAGE_THREADS_BETA) }]);
+}
+function sentToken({ resumption }) {
+  return resumption?.type === "enabled" ? resumption.token : void 0;
 }
 function replayReason(error) {
   const errorCode = errorDetails(error)?.["error_code"];
@@ -27998,6 +29111,13 @@ function withoutCacheControl(value) {
   }
   return copy;
 }
+function toolCalls(messages, { skipBeforeFallback }) {
+  const last = joinLastTurn(messages).at(-1);
+  if (last?.role !== "assistant" || typeof last.content === "string")
+    return [];
+  const start = skipBeforeFallback ? last.content.map((block) => block.type).lastIndexOf("fallback") + 1 : 0;
+  return last.content.slice(start).filter((block) => block.type === "tool_use");
+}
 function startsWith2(messages, prefix) {
   return prefix.length <= messages.length && prefix.every((message, i) => sameMessage(message, messages[i]));
 }
@@ -28014,7 +29134,7 @@ function toMessageList(input) {
     return [];
   return isReadonlyArray(input) ? input : [input];
 }
-var _ThreadState_instances, _ThreadState_fields, _ThreadState_stored, _ThreadState_staged, _ThreadState_anchor, _ThreadState_turn, _ThreadState_logger, _ThreadState_lastReply_get, _ThreadState_repeatsLastReply, _ThreadState_startNewThread, _ThreadState_retryPartialTurn, _ThreadState_dropsRefusedTurn, _ThreadState_storeTurn, _ThreadState_adoptContainer, _ThreadState_checkCreateOnly, _ThreadState_requestOptions, Turn, ThreadState, UNFINISHED_STOP_REASONS, MESSAGE_THREADS_BETA, CREATE_ONLY_FIELDS, REPLAY_ERROR_CODES;
+var _ThreadState_instances, _ThreadState_fields, _ThreadState_stored, _ThreadState_staged, _ThreadState_cutOffResume, _ThreadState_anchor, _ThreadState_turn, _ThreadState_turnNumber, _ThreadState_updatedAtTurn, _ThreadState_logger, _ThreadState_lastReply_get, _ThreadState_repeatsLastReply, _ThreadState_isChanged, _ThreadState_startNewThread, _ThreadState_restoreToken, _ThreadState_retryPartialTurn, _ThreadState_dropsRefusedTurn, _ThreadState_storeTurn, _ThreadState_takeBackStop, _ThreadState_isTokenStale_get, _ThreadState_withResumption, _ThreadState_adoptContainer, _ThreadState_checkCreateOnly, _ThreadState_requestOptions, Turn, ThreadState, UNFINISHED_STOP_REASONS, MESSAGE_THREADS_BETA, CREATE_ONLY_FIELDS, REPLAY_ERROR_CODES;
 var init_ThreadState = __esm({
   "node_modules/@anthropic-ai/sdk/lib/internal/threads/ThreadState.mjs"() {
     init_tslib();
@@ -28022,15 +29142,20 @@ var init_ThreadState = __esm({
     init_headers();
     init_stainless_helper_header();
     init_values();
+    init_resumption();
+    init_tool_runner_params();
     Turn = class {
-      constructor(fields, ownMessages, ownCreateOnly, threading) {
+      constructor(fields, sentWith, ownMessages, ownCreateOnly, threading) {
         this.fields = fields;
+        this.sentWith = sentWith;
         this.ownMessages = ownMessages;
         this.ownCreateOnly = ownCreateOnly;
         this.deferredMessages = [];
         this.replacementHistory = null;
+        this.storedBeforeStop = null;
+        this.clearedToken = null;
         this.createOnly = threading ? createOnlyJSON(fields) : null;
-        const { system, tools, ...otherFields } = fields;
+        const { system, tools, resumption, ...otherFields } = fields;
         this.otherFields = JSON.stringify(Object.entries(definedEntries(otherFields)).sort(([a], [b]) => a < b ? -1 : 1));
       }
     };
@@ -28041,8 +29166,13 @@ var init_ThreadState = __esm({
           _ThreadState_fields.set(this, void 0);
           _ThreadState_stored.set(this, []);
           _ThreadState_staged.set(this, []);
+          _ThreadState_cutOffResume.set(this, null);
           _ThreadState_anchor.set(this, void 0);
           _ThreadState_turn.set(this, null);
+          _ThreadState_turnNumber.set(this, 0);
+          _ThreadState_updatedAtTurn.set(this, /* @__PURE__ */ new Map());
+          this.hasResumptionBeta = false;
+          this.toolCalls = /* @__PURE__ */ new Map();
           _ThreadState_logger.set(this, void 0);
           const { messages, unsupportedRequestBehavior, ...fields } = params;
           rejectThreadField(fields);
@@ -28052,6 +29182,10 @@ var init_ThreadState = __esm({
           __classPrivateFieldSet(this, _ThreadState_anchor, threading ? { type: "create", replacesLostThread: false } : { type: "never_threaded" }, "f");
           __classPrivateFieldSet(this, _ThreadState_logger, logger2, "f");
           this.push(messages ?? []);
+        }
+        /** Whether the conversation started as a thread, even if it has stopped threading. */
+        get isThread() {
+          return __classPrivateFieldGet(this, _ThreadState_anchor, "f").type !== "never_threaded";
         }
         /** Whether turns send a `thread` field at all. */
         get threading() {
@@ -28094,6 +29228,13 @@ var init_ThreadState = __esm({
         /** Apply the given request fields and request options to all later turns. */
         update(fields = {}, options = {}) {
           rejectThreadField(fields);
+          for (const field of Object.keys(definedEntries(fields))) {
+            if (field === "tools" && !__classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_isChanged).call(this, field, fields))
+              continue;
+            __classPrivateFieldGet(this, _ThreadState_updatedAtTurn, "f").set(field, __classPrivateFieldGet(this, _ThreadState_turnNumber, "f"));
+          }
+          if (options.headers !== void 0)
+            __classPrivateFieldGet(this, _ThreadState_updatedAtTurn, "f").set("headers", __classPrivateFieldGet(this, _ThreadState_turnNumber, "f"));
           __classPrivateFieldSet(this, _ThreadState_fields, { ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...definedEntries(fields) }, "f");
           this.options = { ...this.options, ...definedEntries(options) };
           for (const field of CREATE_ONLY_FIELDS) {
@@ -28114,6 +29255,11 @@ var init_ThreadState = __esm({
           });
           if (!this.threading)
             fork.stopThreading();
+          __classPrivateFieldSet(fork, _ThreadState_cutOffResume, __classPrivateFieldGet(this, _ThreadState_cutOffResume, "f"), "f");
+          fork.hasResumptionBeta = this.hasResumptionBeta;
+          fork.toolCalls = new Map(this.toolCalls);
+          __classPrivateFieldSet(fork, _ThreadState_turnNumber, __classPrivateFieldGet(this, _ThreadState_turnNumber, "f"), "f");
+          __classPrivateFieldSet(fork, _ThreadState_updatedAtTurn, new Map(__classPrivateFieldGet(this, _ThreadState_updatedAtTurn, "f")), "f");
           if (__classPrivateFieldGet(this, _ThreadState_turn, "f")?.replacementHistory) {
             __classPrivateFieldSet(fork, _ThreadState_staged, __classPrivateFieldGet(this, _ThreadState_turn, "f").replacementHistory.map((param) => ({ param, reply: null })), "f");
           } else {
@@ -28126,6 +29272,10 @@ var init_ThreadState = __esm({
         }
         /** Replace the request fields with those of `params`, so a field it leaves out is gone, then `setMessages()`. */
         setParams({ messages, ...fields }) {
+          for (const field of Object.keys({ ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...fields })) {
+            if (__classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_isChanged).call(this, field, fields))
+              __classPrivateFieldGet(this, _ThreadState_updatedAtTurn, "f").set(field, __classPrivateFieldGet(this, _ThreadState_turnNumber, "f"));
+          }
           __classPrivateFieldSet(this, _ThreadState_fields, fields, "f");
           if (__classPrivateFieldGet(this, _ThreadState_turn, "f"))
             __classPrivateFieldGet(this, _ThreadState_turn, "f").ownCreateOnly = {};
@@ -28154,12 +29304,18 @@ var init_ThreadState = __esm({
               __classPrivateFieldSet(this, _ThreadState_anchor, { type: "create", replacesLostThread: false }, "f");
           }
           __classPrivateFieldSet(this, _ThreadState_staged, [], "f");
-          const replies = new Map(entries.filter((entry) => entry.reply).map((entry) => [entry.param.content, entry]));
+          const key = ({ role, content }) => JSON.stringify([role, content]);
+          let replies;
           for (const message of messages.slice(__classPrivateFieldGet(this, _ThreadState_stored, "f").length)) {
             if (__classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_repeatsLastReply).call(this, message))
               continue;
+            let recorded;
+            if (message.role === "assistant") {
+              replies ?? (replies = new Map(entries.filter((entry) => entry.reply).map((entry) => [key(entry.param), entry])));
+              recorded = replies.get(key(message));
+            }
             __classPrivateFieldGet(this, _ThreadState_staged, "f").push({
-              ...replies.get(message.content) ?? { reply: null },
+              ...recorded ?? { reply: null },
               param: toMessageParam(message)
             });
           }
@@ -28170,6 +29326,7 @@ var init_ThreadState = __esm({
         }
         /** Stage `messages` and start the turn that sends them with the overrides `fields`, in flight until `endTurn()`. */
         startTurn(messages, fields) {
+          var _a2;
           if (__classPrivateFieldGet(this, _ThreadState_turn, "f")) {
             throw new AnthropicError("Another `send()`, `parse()` or `stream()` is already in progress on this thread");
           }
@@ -28178,18 +29335,34 @@ var init_ThreadState = __esm({
           this.push(messages);
           const ownMessages = __classPrivateFieldGet(this, _ThreadState_staged, "f").slice(alreadyStaged);
           __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_retryPartialTurn).call(this);
+          const overrides = __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_withResumption).call(this, definedEntries(fields));
+          if (overrides.resumption === void 0 && __classPrivateFieldGet(this, _ThreadState_instances, "a", _ThreadState_isTokenStale_get))
+            overrides.resumption = { type: "enabled" };
           const ownCreateOnly = {};
           if (fields.system !== void 0)
             ownCreateOnly.system = fields.system;
           if (fields.tools !== void 0)
             ownCreateOnly.tools = fields.tools;
-          return __classPrivateFieldSet(this, _ThreadState_turn, new Turn({ ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...definedEntries(fields) }, ownMessages, ownCreateOnly, this.threading), "f");
+          const { headers, ...sent } = { ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...overrides };
+          const lastComplete = __classPrivateFieldGet(this, _ThreadState_stored, "f").filter((entry) => entry.reply && !entry.partial).at(-1)?.reply;
+          if (!sendsToken(sent) && !(lastComplete && resumptionToken(lastComplete)))
+            this.toolCalls = /* @__PURE__ */ new Map();
+          const { fallback_credit_token, ...carried } = overrides;
+          __classPrivateFieldSet(this, _ThreadState_turnNumber, (_a2 = __classPrivateFieldGet(this, _ThreadState_turnNumber, "f"), _a2++, _a2), "f");
+          return __classPrivateFieldSet(this, _ThreadState_turn, new Turn(sent, { ...carried, resumption: sent.resumption ?? null }, ownMessages, ownCreateOnly, this.threading), "f");
         }
         /**
-         * Mark `turn` finished, take back the messages its call staged if no reply to them started, and apply the history
+         * Mark `turn` finished, take back the messages its call staged if no reply to them was kept, and apply the history
          * edits deferred during it.
          */
         endTurn(turn) {
+          if (turn.storedBeforeStop !== null) {
+            __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_takeBackStop).call(this, turn);
+            if (!turn.ownMessages.length)
+              __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_restoreToken).call(this, turn);
+            if (this.previousMessageId !== null)
+              __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_startNewThread).call(this, "resume_failed");
+          }
           __classPrivateFieldSet(this, _ThreadState_turn, null, "f");
           __classPrivateFieldSet(this, _ThreadState_staged, __classPrivateFieldGet(this, _ThreadState_staged, "f").filter((entry) => !turn.ownMessages.includes(entry)), "f");
           if (turn.replacementHistory)
@@ -28232,25 +29405,48 @@ var init_ThreadState = __esm({
         }
         /**
          * Record a turn whose stream ended after `message_start` and before `message_stop`. The next turn starts a new
-         * thread because the server holds either the whole reply or none of it. `completedBlocks` is how many content
-         * blocks received `content_block_stop`.
+         * thread because the server holds either the whole reply or none of it.
          */
-        recordPartialReply(snapshot, completedBlocks) {
+        recordPartialReply(turn, snapshot, completedBlocks) {
+          __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_takeBackStop).call(this, turn);
+          const token = sentToken(turn.fields);
+          if (token && token === sentToken(__classPrivateFieldGet(this, _ThreadState_fields, "f"))) {
+            __classPrivateFieldSet(this, _ThreadState_cutOffResume, { token, messageCount: __classPrivateFieldGet(this, _ThreadState_stored, "f").length + __classPrivateFieldGet(this, _ThreadState_staged, "f").length }, "f");
+          }
           if (__classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_dropsRefusedTurn).call(this, snapshot))
             return;
-          __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_storeTurn).call(this, partialReply(snapshot, completedBlocks), { partial: true });
+          __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_restoreToken).call(this, turn);
+          if (turn.fields.resumption === null)
+            turn.sentWith.resumption = { type: "disabled" };
+          __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_storeTurn).call(this, turn, partialReply(snapshot, completedBlocks), { partial: true });
           if (this.previousMessageId !== null) {
             __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_startNewThread).call(this, "stream_ended_before_message_stop");
           }
+        }
+        retryResumableTurn({ autoResumes }) {
+          const last = __classPrivateFieldGet(this, _ThreadState_stored, "f").at(-1);
+          if (!last?.reply)
+            return;
+          const { resumption } = last.sentWith;
+          if (resumption ? resumption.type === "enabled" : autoResumes)
+            __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_retryPartialTurn).call(this);
+        }
+        dropStaleToken() {
+          if (__classPrivateFieldGet(this, _ThreadState_instances, "a", _ThreadState_isTokenStale_get))
+            __classPrivateFieldSet(this, _ThreadState_fields, { ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), resumption: { type: "enabled" } }, "f");
         }
         /**
          * Record `message` as the reply of `turn`, for the next turn to continue from. The server does not store a reply
          * that a fallback model wrote, so the turn after one starts a new thread.
          */
         recordReply(turn, message) {
+          this.hasResumptionBeta = message.incomplete_content != null;
+          if (sendsToken(__classPrivateFieldGet(this, _ThreadState_fields, "f")))
+            __classPrivateFieldSet(this, _ThreadState_fields, { ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), resumption: { type: "enabled" } }, "f");
+          __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_takeBackStop).call(this, turn);
           if (__classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_dropsRefusedTurn).call(this, message))
             return;
-          __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_storeTurn).call(this, message, { partial: false });
+          __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_storeTurn).call(this, turn, message, { partial: false });
           if (__classPrivateFieldGet(this, _ThreadState_anchor, "f").type === "create") {
             __classPrivateFieldSet(this, _ThreadState_fields, { ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...turn.ownCreateOnly }, "f");
           }
@@ -28269,22 +29465,81 @@ var init_ThreadState = __esm({
             __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_adoptContainer).call(this, message.container.id);
           }
         }
+        /** Record `message`, the turn so far, for `turn` to resume from a token. The next reply replaces it. */
+        recordStop(turn, message) {
+          __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_takeBackStop).call(this, turn);
+          const storedBeforeStop = __classPrivateFieldGet(this, _ThreadState_stored, "f").length;
+          const token = sentToken(__classPrivateFieldGet(this, _ThreadState_fields, "f"));
+          this.recordReply(turn, message);
+          if (token && token === sentToken(turn.fields)) {
+            turn.clearedToken = { token, replacedWith: __classPrivateFieldGet(this, _ThreadState_fields, "f").resumption };
+          }
+          turn.storedBeforeStop = storedBeforeStop;
+          turn.sentWith = __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_withResumption).call(this, { resumption: { type: "enabled" }, headers: turn.sentWith.headers });
+          const { headers, ...fields } = turn.sentWith;
+          turn.fields = { ...turn.fields, ...fields };
+        }
+        get hasToken() {
+          return this.nextToken !== void 0 || sendsToken(__classPrivateFieldGet(this, _ThreadState_fields, "f"));
+        }
+        get isPaused() {
+          return this.hasToken || this.endingReply?.stop_reason === "pause_turn";
+        }
+        get nextTurnSendsToken() {
+          return sendsToken({ ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...__classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_withResumption).call(this, {}) });
+        }
+        get nextTurnDropsToken() {
+          return __classPrivateFieldGet(this, _ThreadState_staged, "f").length > 0 && __classPrivateFieldGet(this, _ThreadState_instances, "a", _ThreadState_isTokenStale_get);
+        }
+        get nextToken() {
+          return this.endingReply ? resumptionToken(this.endingReply) : void 0;
+        }
+        get endingReply() {
+          const last = __classPrivateFieldGet(this, _ThreadState_staged, "f").at(-1) ?? __classPrivateFieldGet(this, _ThreadState_stored, "f").at(-1);
+          const isDropped = !__classPrivateFieldGet(this, _ThreadState_staged, "f").length && last?.reply && last.partial;
+          return (isDropped ? __classPrivateFieldGet(this, _ThreadState_stored, "f").at(-2) : last)?.reply ?? null;
+        }
+        /**
+         * The tool calls of the turn that `message` ends, with those from before a resume. With the resumption beta, the API
+         * skips the calls before a `fallback` block, and rejects results for them.
+         */
+        callsToAnswer(message) {
+          const entries = [...__classPrivateFieldGet(this, _ThreadState_stored, "f"), ...__classPrivateFieldGet(this, _ThreadState_staged, "f")];
+          let entry = entries.pop();
+          while (entry && !sameMessage(message, entry.param))
+            entry = entries.pop();
+          const resumed = entry?.reply && sendsToken(entry.sentWith) ? entries : [];
+          return toolCalls([...resumed.map(({ param }) => param), toMessageParam(message)], {
+            skipBeforeFallback: this.hasResumptionBeta
+          });
+        }
+        /** The tool calls of the turn that the one in flight resumes. */
+        get waitingCalls() {
+          if (!__classPrivateFieldGet(this, _ThreadState_turn, "f") || !sendsToken(__classPrivateFieldGet(this, _ThreadState_turn, "f").sentWith))
+            return [];
+          return toolCalls([...__classPrivateFieldGet(this, _ThreadState_stored, "f"), ...__classPrivateFieldGet(this, _ThreadState_staged, "f")].map(({ param }) => param), { skipBeforeFallback: true });
+        }
         /**
          * The `create()` arguments of `turn` except `stream`: request fields, betas, the `thread` field with the delta or
          * full history, and request options.
          */
-        buildCreateArguments(turn, options, { stream: stream2 }) {
+        buildCreateArguments(turn, { resolveHeaders = (headers) => headers, ...options }, { stream: stream2 }) {
           __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_checkCreateOnly).call(this, turn.createOnly);
           const anchor = __classPrivateFieldGet(this, _ThreadState_anchor, "f");
           let stored = anchor.type === "continue" ? [] : __classPrivateFieldGet(this, _ThreadState_stored, "f").map((entry) => entry.param);
           if (anchor.type !== "never_threaded") {
-            const answered = __classPrivateFieldGet(this, _ThreadState_stored, "f").map((entry) => entry.reply !== null).lastIndexOf(true) + 1;
+            const isAnswer = __classPrivateFieldGet(this, _ThreadState_stored, "f").map((entry) => entry.reply !== null);
+            while (sendsToken(turn.fields) && isAnswer.at(-1))
+              isAnswer.pop();
+            const answered = isAnswer.lastIndexOf(true) + 1;
             stored = stored.map((message, i) => i < answered ? withoutCacheControl(message) : message);
           }
           const params = {
             ...turn.fields,
             messages: [...stored, ...__classPrivateFieldGet(this, _ThreadState_staged, "f").map((entry) => entry.param)]
           };
+          if (sendsToken(params))
+            params.messages = joinLastTurn(params.messages);
           if (this.threading && !params.betas?.includes(MESSAGE_THREADS_BETA)) {
             params.betas = [...params.betas ?? [], MESSAGE_THREADS_BETA];
           }
@@ -28295,6 +29550,7 @@ var init_ThreadState = __esm({
             for (const field of CREATE_ONLY_FIELDS)
               delete params[field];
           }
+          options.headers = resolveHeaders(params.resumption ? turn.sentWith.headers : options.headers);
           return { params, options: __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_requestOptions).call(this, options, { stream: stream2 }) };
         }
         /** Throws if the thread refuses a turn with the overrides `fields`, as that turn would before it is sent. */
@@ -28304,7 +29560,7 @@ var init_ThreadState = __esm({
           __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_checkCreateOnly).call(this, createOnlyJSON({ ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...definedEntries(fields) }));
         }
       }
-      _ThreadState_fields = /* @__PURE__ */ new WeakMap(), _ThreadState_stored = /* @__PURE__ */ new WeakMap(), _ThreadState_staged = /* @__PURE__ */ new WeakMap(), _ThreadState_anchor = /* @__PURE__ */ new WeakMap(), _ThreadState_turn = /* @__PURE__ */ new WeakMap(), _ThreadState_logger = /* @__PURE__ */ new WeakMap(), _ThreadState_instances = /* @__PURE__ */ new WeakSet(), _ThreadState_lastReply_get = function _ThreadState_lastReply_get2() {
+      _ThreadState_fields = /* @__PURE__ */ new WeakMap(), _ThreadState_stored = /* @__PURE__ */ new WeakMap(), _ThreadState_staged = /* @__PURE__ */ new WeakMap(), _ThreadState_cutOffResume = /* @__PURE__ */ new WeakMap(), _ThreadState_anchor = /* @__PURE__ */ new WeakMap(), _ThreadState_turn = /* @__PURE__ */ new WeakMap(), _ThreadState_turnNumber = /* @__PURE__ */ new WeakMap(), _ThreadState_updatedAtTurn = /* @__PURE__ */ new WeakMap(), _ThreadState_logger = /* @__PURE__ */ new WeakMap(), _ThreadState_instances = /* @__PURE__ */ new WeakSet(), _ThreadState_lastReply_get = function _ThreadState_lastReply_get2() {
         for (const entries of [__classPrivateFieldGet(this, _ThreadState_staged, "f"), __classPrivateFieldGet(this, _ThreadState_stored, "f")]) {
           for (let i = entries.length - 1; i >= 0; i--) {
             if (entries[i].reply)
@@ -28313,13 +29569,28 @@ var init_ThreadState = __esm({
         }
         return null;
       }, _ThreadState_repeatsLastReply = function _ThreadState_repeatsLastReply2(message) {
-        if ("id" in message)
-          return message.id === __classPrivateFieldGet(this, _ThreadState_instances, "a", _ThreadState_lastReply_get)?.id;
+        if ("id" in message && message.id === __classPrivateFieldGet(this, _ThreadState_instances, "a", _ThreadState_lastReply_get)?.id)
+          return true;
         const last = __classPrivateFieldGet(this, _ThreadState_staged, "f").at(-1) ?? __classPrivateFieldGet(this, _ThreadState_stored, "f").at(-1);
-        return last?.reply != null && sameMessage(message, last.param);
+        if (!last?.reply || "id" in message && !sendsToken(last.sentWith))
+          return false;
+        return sameMessage(message, last.param);
+      }, _ThreadState_isChanged = function _ThreadState_isChanged2(field, fields) {
+        if (field === "container") {
+          const id = containerID(fields.container);
+          return id != null && id !== containerID(__classPrivateFieldGet(this, _ThreadState_fields, "f").container);
+        }
+        const json = (from) => JSON.stringify(field === "tools" ? from.tools?.map(toolDefinition) : from[field]);
+        return fields[field] !== __classPrivateFieldGet(this, _ThreadState_fields, "f")[field] && json(fields) !== json(__classPrivateFieldGet(this, _ThreadState_fields, "f"));
       }, _ThreadState_startNewThread = function _ThreadState_startNewThread2(reason) {
         __classPrivateFieldGet(this, _ThreadState_logger, "f").info(`Replaying the full message history under a new thread: reason=${reason} previous_message_id=${this.previousMessageId}`);
         __classPrivateFieldSet(this, _ThreadState_anchor, { type: "create", replacesLostThread: reason === "thread_not_found" }, "f");
+      }, _ThreadState_restoreToken = function _ThreadState_restoreToken2({ clearedToken }) {
+        if (!clearedToken || clearedToken.replacedWith !== __classPrivateFieldGet(this, _ThreadState_fields, "f").resumption)
+          return;
+        const { token } = clearedToken;
+        __classPrivateFieldSet(this, _ThreadState_fields, { ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), resumption: { type: "enabled", token } }, "f");
+        __classPrivateFieldSet(this, _ThreadState_cutOffResume, { token, messageCount: __classPrivateFieldGet(this, _ThreadState_stored, "f").length + __classPrivateFieldGet(this, _ThreadState_staged, "f").length }, "f");
       }, _ThreadState_retryPartialTurn = function _ThreadState_retryPartialTurn2() {
         const tail = __classPrivateFieldGet(this, _ThreadState_stored, "f").at(-1);
         if (__classPrivateFieldGet(this, _ThreadState_staged, "f").length || !tail || tail.reply && !tail.partial)
@@ -28332,16 +29603,48 @@ var init_ThreadState = __esm({
         __classPrivateFieldSet(this, _ThreadState_staged, __classPrivateFieldGet(this, _ThreadState_stored, "f").splice(turnStart), "f");
         __classPrivateFieldGet(this, _ThreadState_logger, "f").info(`Re-sending the turn whose reply ended before \`message_stop\`: partial_reply_id=${tail.reply?.id ?? null}`);
       }, _ThreadState_dropsRefusedTurn = function _ThreadState_dropsRefusedTurn2(reply) {
-        if (reply.stop_reason !== "refusal" || __classPrivateFieldGet(this, _ThreadState_anchor, "f").type === "never_threaded")
+        if (reply.stop_reason !== "refusal" || !this.isThread)
           return false;
         if (this.previousMessageId !== null)
           __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_startNewThread).call(this, "refusal");
         return true;
-      }, _ThreadState_storeTurn = function _ThreadState_storeTurn2(reply, { partial }) {
+      }, _ThreadState_storeTurn = function _ThreadState_storeTurn2({ sentWith }, reply, { partial }) {
         __classPrivateFieldGet(this, _ThreadState_stored, "f").push(...__classPrivateFieldGet(this, _ThreadState_staged, "f"));
         __classPrivateFieldSet(this, _ThreadState_staged, [], "f");
+        const turnNumber = __classPrivateFieldGet(this, _ThreadState_turnNumber, "f");
         if (reply)
-          __classPrivateFieldGet(this, _ThreadState_stored, "f").push({ param: toMessageParam(reply), reply, partial });
+          __classPrivateFieldGet(this, _ThreadState_stored, "f").push({ param: toMessageParam(reply), reply, partial, sentWith, turnNumber });
+      }, _ThreadState_takeBackStop = function _ThreadState_takeBackStop2(turn) {
+        if (turn.storedBeforeStop === null)
+          return;
+        __classPrivateFieldSet(this, _ThreadState_staged, __classPrivateFieldGet(this, _ThreadState_stored, "f").splice(turn.storedBeforeStop).slice(0, -1), "f");
+        turn.storedBeforeStop = null;
+      }, _ThreadState_isTokenStale_get = function _ThreadState_isTokenStale_get2() {
+        const cutOff = __classPrivateFieldGet(this, _ThreadState_cutOffResume, "f");
+        return !!cutOff && cutOff.token === sentToken(__classPrivateFieldGet(this, _ThreadState_fields, "f")) && this.messages.length > cutOff.messageCount;
+      }, _ThreadState_withResumption = function _ThreadState_withResumption2(overrides) {
+        const last = __classPrivateFieldGet(this, _ThreadState_staged, "f").at(-1) ?? __classPrivateFieldGet(this, _ThreadState_stored, "f").at(-1);
+        const fields = { ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...overrides };
+        const { compaction, resumption = { type: "enabled" } } = fields;
+        if (!last?.reply || compaction || resumption?.type !== "enabled" || resumption.token)
+          return overrides;
+        const { container, stop_details, stop_reason } = last.reply;
+        const token = resumptionToken(last.reply);
+        const isDisabled = stop_reason === "pause_turn" && (stop_details != null || fields.resumption);
+        if (token === void 0 && !isDisabled)
+          return overrides;
+        const hasOnlyReplyID = container && [container.id, { id: container.id }].some((bare) => JSON.stringify(bare) === JSON.stringify(__classPrivateFieldGet(this, _ThreadState_fields, "f").container));
+        const isUpdated = (field) => !__classPrivateFieldGet(this, _ThreadState_turn, "f") && !(field === "container" && hasOnlyReplyID) && (__classPrivateFieldGet(this, _ThreadState_updatedAtTurn, "f").get(field) ?? 0) >= last.turnNumber;
+        const resumed = {
+          ...Object.fromEntries(Object.entries(last.sentWith).filter(([field]) => !isUpdated(field))),
+          ...overrides,
+          resumption: token === void 0 ? { type: "disabled" } : { ...resumption, token }
+        };
+        const named = isUpdated("container") ? fields.container : overrides.container;
+        if (container && !containerID(named)) {
+          resumed.container = withContainerID({ ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...resumed }.container, container.id);
+        }
+        return resumed;
       }, _ThreadState_adoptContainer = function _ThreadState_adoptContainer2(containerId) {
         const { container } = __classPrivateFieldGet(this, _ThreadState_fields, "f");
         if (container == null) {
@@ -28384,19 +29687,6 @@ var init_ThreadState = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/threads/tool-runner-params.mjs
-function splitToolRunnerParams(params) {
-  const { stream: stream2, max_iterations, runToolsEagerly, thread, ...threadParams } = params;
-  if (thread !== void 0 && thread !== false) {
-    throw new TypeError("`thread` cannot be set in the params of a tool runner. The runner sets it for each request itself. To run without a message thread, pass `thread: false`.");
-  }
-  return { settings: { stream: stream2, max_iterations, runToolsEagerly }, thread, threadParams };
-}
-var init_tool_runner_params = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/threads/tool-runner-params.mjs"() {
-  }
-});
-
 // node_modules/@anthropic-ai/sdk/lib/tools/BetaToolRunner.mjs
 function sameMessages(a, b) {
   return a.length === b.length && a.every((message, i) => sameMessage(message, b[i]));
@@ -28430,17 +29720,6 @@ function withoutCompactionIncompatibleParams(params) {
   }
   return kept;
 }
-function toolDefinition(tool) {
-  if (!("run" in tool)) {
-    return tool;
-  }
-  const apiKeys = BETA_CLIENT_TOOL_UNION_KEYS;
-  const fields = "toJSON" in tool && typeof tool.toJSON === "function" ? tool.toJSON() : tool;
-  return {
-    ...Object.fromEntries(Object.entries(fields).filter(([key]) => apiKeys.includes(key))),
-    ...wasCreatedByStainlessHelper(tool) && { [SDK_HELPER_SYMBOL]: tool[SDK_HELPER_SYMBOL] }
-  };
-}
 function turnParams(thread) {
   const { tools } = thread._state.params;
   return tools ? { tools: tools.map(toolDefinition) } : {};
@@ -28457,16 +29736,12 @@ function withToolDefinitions(messages) {
 function addsRunnableTool(message) {
   return message.role === "system" && Array.isArray(message.content) && message.content.some((block) => block.type === "tool_addition" && block.tool.type === "tool_definition" && "run" in block.tool.definition);
 }
-async function generateToolResponse(params, runnable, available, lastMessage, requestOptions, calls, client, toolOtelContext) {
-  if (!lastMessage || lastMessage.role !== "assistant" || !lastMessage.content || typeof lastMessage.content === "string") {
-    return null;
-  }
-  const toolUseBlocks = lastMessage.content.filter((content) => content.type === "tool_use");
-  if (toolUseBlocks.length === 0) {
+async function generateToolResponse(params, runnable, available, toolUses, requestOptions, calls, client, toolOtelContext) {
+  if (toolUses.length === 0) {
     return null;
   }
   const sequences = /* @__PURE__ */ new Map();
-  const toolResults = await Promise.all(toolUseBlocks.map(async (toolUse) => {
+  const toolResults = await Promise.all(toolUses.map(async (toolUse) => {
     const call = calls?.get(toolUse.id);
     const started = call?.status === "started" ? call.result : void 0;
     if (toolUse.toolset_name) {
@@ -28554,9 +29829,6 @@ function lastAssistantMessage(messages) {
   }
   return void 0;
 }
-function hasToolUse(message) {
-  return Array.isArray(message?.content) && message.content.some((block) => block.type === "tool_use");
-}
 function definitionFamily(tool) {
   return (tool.type ?? "custom").replace(/_\d{8}$/, "").replace(/_toolset$/, "");
 }
@@ -28638,15 +29910,17 @@ function determineNextStepFromStopReason(stopReason) {
     case "end_turn":
     case "stop_sequence":
     case "max_tokens":
+    case "server_timeout":
     case "model_context_window_exceeded":
     case "refusal":
+    case "schema_enforcement_failed":
       return "stop";
     default:
       checkNever(stopReason);
       return "stop";
   }
 }
-var _BetaToolRunner_instances, _BetaToolRunner_consumed, _BetaToolRunner_mutated, _BetaToolRunner_thread, _BetaToolRunner_settings, _BetaToolRunner_options, _BetaToolRunner_helperHeader, _BetaToolRunner_messagesWithoutReply, _BetaToolRunner_message, _BetaToolRunner_stream, _BetaToolRunner_toolResponse, _BetaToolRunner_completion, _BetaToolRunner_iterationCount, _BetaToolRunner_toolRunnerOtelContext, _BetaToolRunner_compaction, _BetaToolRunner_calls, _BetaToolRunner_lastStopReason, _BetaToolRunner_toolOverrides, _BetaToolRunner_pendingToolChanges, _BetaToolRunner_withToolRunnerSpan, _BetaToolRunner_send, _BetaToolRunner_turnOptions, _BetaToolRunner_streamThatStartsTools, _BetaToolRunner_startedCallsSettled, _BetaToolRunner_compact, _BetaToolRunner_compactionThread, _BetaToolRunner_runnableTools, _BetaToolRunner_availableToolNames, _BetaToolRunner_recordRemovalsFromHistory, _BetaToolRunner_compactAfterFinalTurn, _BetaToolRunner_generateToolResponse, _BetaToolRunner_toolsetFamilies, _BetaToolRunner_toolsetParams, _BetaToolRunner_flushPendingToolChanges, _BetaToolRunner_pendingToolChangesMessage, USE_A_NEW_RUNNER, REMOVE_WITH_A_NEW_RUNNER, BetaToolRunner, MESSAGES_CHANGED_WHILE_COMPACTING;
+var _BetaToolRunner_instances, _BetaToolRunner_consumed, _BetaToolRunner_mutated, _BetaToolRunner_thread, _BetaToolRunner_settings, _BetaToolRunner_options, _BetaToolRunner_helperHeader, _BetaToolRunner_messagesWithoutReply, _BetaToolRunner_message, _BetaToolRunner_stream, _BetaToolRunner_toolResponse, _BetaToolRunner_completion, _BetaToolRunner_iterationCount, _BetaToolRunner_toolRunnerOtelContext, _BetaToolRunner_compaction, _BetaToolRunner_calls, _BetaToolRunner_lastStopReason, _BetaToolRunner_toolOverrides, _BetaToolRunner_pendingToolChanges, _BetaToolRunner_withToolRunnerSpan, _BetaToolRunner_send, _BetaToolRunner_turnOptions, _BetaToolRunner_streamThatStartsTools, _BetaToolRunner_carryOverCalls, _BetaToolRunner_startedCallsSettled, _BetaToolRunner_compact, _BetaToolRunner_compactionThread, _BetaToolRunner_runnableTools, _BetaToolRunner_availableToolNames, _BetaToolRunner_recordRemovalsFromHistory, _BetaToolRunner_compactAfterFinalTurn, _BetaToolRunner_generateToolResponse, _BetaToolRunner_toolsetFamilies, _BetaToolRunner_toolsetParams, _BetaToolRunner_flushPendingToolChanges, _BetaToolRunner_pendingToolChangesMessage, USE_A_NEW_RUNNER, REMOVE_WITH_A_NEW_RUNNER, BetaToolRunner, MESSAGES_CHANGED_WHILE_COMPACTING;
 var init_BetaToolRunner = __esm({
   "node_modules/@anthropic-ai/sdk/lib/tools/BetaToolRunner.mjs"() {
     init_tslib();
@@ -28657,8 +29931,9 @@ var init_BetaToolRunner = __esm({
     init_sanitize();
     init_errors2();
     init_error();
-    init_beta2();
     init_BetaToolRunnerStream();
+    init_middleware2();
+    init_resumption();
     init_tracing();
     init_tracing2();
     init_headers();
@@ -28742,8 +30017,10 @@ var init_BetaToolRunner = __esm({
                 if (__classPrivateFieldGet(this, _BetaToolRunner_settings, "f").max_iterations && __classPrivateFieldGet(this, _BetaToolRunner_iterationCount, "f") >= __classPrivateFieldGet(this, _BetaToolRunner_settings, "f").max_iterations) {
                   break;
                 }
+                __classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._state.retryResumableTurn({ autoResumes: !!autoResumeOptions(__classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._client) });
+                __classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._state.dropStaleToken();
                 __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_flushPendingToolChanges).call(this);
-                if (__classPrivateFieldGet(this, _BetaToolRunner_compaction, "f").status === "scheduled" && determineNextStepFromStopReason(__classPrivateFieldGet(this, _BetaToolRunner_lastStopReason, "f")) !== "resume") {
+                if (__classPrivateFieldGet(this, _BetaToolRunner_compaction, "f").status === "scheduled" && determineNextStepFromStopReason(__classPrivateFieldGet(this, _BetaToolRunner_lastStopReason, "f")) !== "resume" && !__classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._state.isPaused) {
                   yield* __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_compact).call(this, __classPrivateFieldGet(this, _BetaToolRunner_compaction, "f").config);
                   continue;
                 }
@@ -28751,6 +30028,7 @@ var init_BetaToolRunner = __esm({
                 __classPrivateFieldSet(this, _BetaToolRunner_toolResponse, void 0, "f");
                 __classPrivateFieldSet(this, _BetaToolRunner_iterationCount, (_a2 = __classPrivateFieldGet(this, _BetaToolRunner_iterationCount, "f"), _a2++, _a2), "f");
                 __classPrivateFieldSet(this, _BetaToolRunner_message, void 0, "f");
+                const continuedReply = __classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._state.endingReply;
                 yield* __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_send).call(this, __classPrivateFieldGet(this, _BetaToolRunner_thread, "f"));
                 const callerMessages = __classPrivateFieldGet(this, _BetaToolRunner_messagesWithoutReply, "f");
                 __classPrivateFieldSet(this, _BetaToolRunner_messagesWithoutReply, void 0, "f");
@@ -28772,11 +30050,15 @@ var init_BetaToolRunner = __esm({
                     __classPrivateFieldGet(this, _BetaToolRunner_stream, "f")?.abort();
                     __classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._state.checkNextTurn(turnParams(__classPrivateFieldGet(this, _BetaToolRunner_thread, "f")));
                     __classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._state.setMessages(callerMessages);
+                    if (__classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._state.nextTurnSendsToken) {
+                      return __classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._state.endingReply === continuedReply ? "retry" : "continue";
+                    }
                     toAnswer = callerMessages.at(-1);
                   }
-                  if (hasToolUse(toAnswer))
+                  const toolUses = toAnswer ? __classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._state.callsToAnswer(toAnswer) : [];
+                  if (toolUses.length)
                     __classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._state.checkNextTurn(turnParams(__classPrivateFieldGet(this, _BetaToolRunner_thread, "f")));
-                  const toolMessage = await __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_generateToolResponse).call(this, toAnswer, __classPrivateFieldGet(this, _BetaToolRunner_options, "f").signal, __classPrivateFieldGet(this, _BetaToolRunner_toolRunnerOtelContext, "f"));
+                  const toolMessage = await __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_generateToolResponse).call(this, toolUses, __classPrivateFieldGet(this, _BetaToolRunner_options, "f").signal, __classPrivateFieldGet(this, _BetaToolRunner_toolRunnerOtelContext, "f"));
                   if (toolMessage) {
                     const history = __classPrivateFieldGet(this, _BetaToolRunner_thread, "f").messages;
                     const answered = history.map((message) => message.role).lastIndexOf("assistant") + 1;
@@ -28790,11 +30072,23 @@ var init_BetaToolRunner = __esm({
                   }
                   return "continue";
                 });
+                if (next === "retry")
+                  continue;
                 if (next === "stop") {
                   yield* __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_compactAfterFinalTurn).call(this);
                   break;
                 }
+                if (__classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._state.nextToken !== void 0 && autoResumeOptions(__classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._client)) {
+                  loggerFor(__classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._client).debug("The paused turn was not resumed; ending the tool runner loop.");
+                  break;
+                }
               } finally {
+                const leftLoopBody = __classPrivateFieldGet(this, _BetaToolRunner_messagesWithoutReply, "f") !== void 0;
+                for (const toolUse of leftLoopBody ? this.deferredToolCalls : []) {
+                  const content = "The tool call was not run.";
+                  const result = toolUse.toolset_name ? toolsetResultBlock(toolUse, content, true) : { type: "tool_result", tool_use_id: toolUse.id, content, is_error: true };
+                  __classPrivateFieldGet(this, _BetaToolRunner_calls, "f")?.set(toolUse.id, { status: "skipped", result });
+                }
                 failedReply = __classPrivateFieldGet(this, _BetaToolRunner_stream, "f")?.ended && __classPrivateFieldGet(this, _BetaToolRunner_stream, "f").errored && !__classPrivateFieldGet(this, _BetaToolRunner_stream, "f").aborted ? __classPrivateFieldGet(this, _BetaToolRunner_message, "f") : void 0;
                 __classPrivateFieldGet(this, _BetaToolRunner_stream, "f")?.abort();
                 __classPrivateFieldSet(this, _BetaToolRunner_stream, void 0, "f");
@@ -28874,7 +30168,7 @@ var init_BetaToolRunner = __esm({
           if (!message) {
             return null;
           }
-          return __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_generateToolResponse).call(this, message, signal, callerOtelContext);
+          return __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_generateToolResponse).call(this, __classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._state.callsToAnswer(message), signal, callerOtelContext);
         }
         /**
          * Hold a tool call of the current reply until you are done with the reply, which is when it runs without
@@ -28910,7 +30204,8 @@ var init_BetaToolRunner = __esm({
          * The tool calls of the current reply that `deferToolCall()` is holding, in the model's order, as their
          * `tool_use` blocks. A call is in the list once its block has finished streaming, so read the list when you
          * are done with the stream. A call that has started is not in it. It is empty without
-         * `runToolsEagerly`.
+         * `runToolsEagerly`. When the reply resumes a turn that already has tool calls, those are in the list too, and no
+         * call runs while the reply streams.
          *
          * Held calls are listed whatever the reply's `stop_reason`, because `generateToolResponse()` runs them
          * whatever it is. After `max_tokens` the input of the last call can be cut off.
@@ -29125,6 +30420,7 @@ var init_BetaToolRunner = __esm({
         const { tools } = thread._state.params;
         if (__classPrivateFieldGet(this, _BetaToolRunner_settings, "f").stream) {
           __classPrivateFieldSet(this, _BetaToolRunner_stream, __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_withToolRunnerSpan).call(this, () => __classPrivateFieldGet(this, _BetaToolRunner_settings, "f").runToolsEagerly ? __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_streamThatStartsTools).call(this, thread) : thread.stream(void 0, turnParams(thread), __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_turnOptions).call(this, thread))), "f");
+          __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_carryOverCalls).call(this, thread);
           if (tools)
             thread.update({ tools });
           if (thread === __classPrivateFieldGet(this, _BetaToolRunner_thread, "f"))
@@ -29135,6 +30431,7 @@ var init_BetaToolRunner = __esm({
           yield __classPrivateFieldGet(this, _BetaToolRunner_stream, "f");
         } else {
           __classPrivateFieldSet(this, _BetaToolRunner_message, __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_withToolRunnerSpan).call(this, () => thread.send(void 0, turnParams(thread), __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_turnOptions).call(this, thread))), "f");
+          __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_carryOverCalls).call(this, thread);
           if (tools)
             thread.update({ tools });
           if (thread === __classPrivateFieldGet(this, _BetaToolRunner_thread, "f"))
@@ -29143,10 +30440,12 @@ var init_BetaToolRunner = __esm({
         }
       }, _BetaToolRunner_turnOptions = function _BetaToolRunner_turnOptions2(thread) {
         const { headers = thread._state.options.headers } = __classPrivateFieldGet(this, _BetaToolRunner_options, "f");
-        return { ...__classPrivateFieldGet(this, _BetaToolRunner_options, "f"), headers: buildHeaders([__classPrivateFieldGet(this, _BetaToolRunner_helperHeader, "f"), headers]) };
+        const built = buildHeaders([__classPrivateFieldGet(this, _BetaToolRunner_helperHeader, "f"), headers]);
+        return {
+          ...__classPrivateFieldGet(this, _BetaToolRunner_options, "f"),
+          resolveHeaders: (own = headers) => own === headers ? built : buildHeaders([__classPrivateFieldGet(this, _BetaToolRunner_helperHeader, "f"), own])
+        };
       }, _BetaToolRunner_streamThatStartsTools = function _BetaToolRunner_streamThatStartsTools2(thread) {
-        const calls = /* @__PURE__ */ new Map();
-        __classPrivateFieldSet(this, _BetaToolRunner_calls, calls, "f");
         const toolsets = /* @__PURE__ */ new Map();
         const onToolCall = (toolUse) => {
           const known = calls.has(toolUse.id);
@@ -29178,7 +30477,23 @@ var init_BetaToolRunner = __esm({
         };
         const stream2 = new BetaToolRunnerStream(thread._state.params, onToolCall, thread._client);
         thread._stream(stream2, void 0, turnParams(thread), __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_turnOptions).call(this, thread));
+        const calls = thread._state.toolCalls;
+        __classPrivateFieldSet(this, _BetaToolRunner_calls, calls, "f");
+        stream2.addWaitingCalls(thread._state.waitingCalls);
         return stream2;
+      }, _BetaToolRunner_carryOverCalls = function _BetaToolRunner_carryOverCalls2(thread, toolUses = thread._state.waitingCalls) {
+        const calls = thread._state.toolCalls;
+        for (const [id, call] of calls) {
+          if (call.status === "skipped")
+            calls.set(id, { status: "started", result: Promise.resolve(call.result) });
+          if (call.status === "started")
+            call.result.catch(() => calls.set(id, { status: "held" }));
+        }
+        if (toolUses.length)
+          __classPrivateFieldSet(this, _BetaToolRunner_calls, calls, "f");
+        for (const { id } of toolUses)
+          if (!calls.has(id))
+            calls.set(id, { status: "held" });
       }, _BetaToolRunner_startedCallsSettled = /** Waits for the calls of the last streamed reply that have started, whether or not their results were sent. */
       async function _BetaToolRunner_startedCallsSettled2() {
         const started = [...__classPrivateFieldGet(this, _BetaToolRunner_calls, "f")?.values() ?? []].filter((call) => call.status === "started");
@@ -29255,24 +30570,33 @@ var init_BetaToolRunner = __esm({
         if (__classPrivateFieldGet(this, _BetaToolRunner_compaction, "f").status !== "scheduled") {
           return;
         }
-        if (hasToolUse(__classPrivateFieldGet(this, _BetaToolRunner_thread, "f").messages.at(-1))) {
-          loggerFor(__classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._client).warn("The pending compaction was skipped because the last turn ended with tool calls that were not run. Call `compactBeforeNextTurn()` again if you continue the conversation.");
+        const state = __classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._state;
+        const last = state.messages.at(-1);
+        const endsMidTurn = state.hasResumptionBeta && /(thinking|_tool_use|_tool_result)$/.test(lastBlockType(joinLastTurn(state.messages)));
+        if (state.hasToken || endsMidTurn || last && state.callsToAnswer(last).length) {
+          loggerFor(__classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._client).warn("The pending compaction was skipped because the last turn was cut short. Call `compactBeforeNextTurn()` again if you continue the conversation.");
           __classPrivateFieldSet(this, _BetaToolRunner_compaction, { status: "idle" }, "f");
           return;
         }
         yield* __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_compact).call(this, __classPrivateFieldGet(this, _BetaToolRunner_compaction, "f").config);
-      }, _BetaToolRunner_generateToolResponse = async function _BetaToolRunner_generateToolResponse2(lastMessage, signal, toolOtelContext) {
+      }, _BetaToolRunner_generateToolResponse = async function _BetaToolRunner_generateToolResponse2(toolUses, signal, toolOtelContext) {
+        if (!__classPrivateFieldGet(this, _BetaToolRunner_calls, "f") && __classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._state.hasResumptionBeta) {
+          __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_carryOverCalls).call(this, __classPrivateFieldGet(this, _BetaToolRunner_thread, "f"), toolUses);
+          await __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_startedCallsSettled).call(this);
+        }
         if (__classPrivateFieldGet(this, _BetaToolRunner_toolResponse, "f") !== void 0) {
           return __classPrivateFieldGet(this, _BetaToolRunner_toolResponse, "f");
         }
-        __classPrivateFieldSet(this, _BetaToolRunner_toolResponse, generateToolResponse(__classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_toolsetParams).call(this), __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_runnableTools).call(this), __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_availableToolNames).call(this), lastMessage, { ...__classPrivateFieldGet(this, _BetaToolRunner_options, "f"), signal }, __classPrivateFieldGet(this, _BetaToolRunner_calls, "f"), __classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._client, toolOtelContext), "f");
+        __classPrivateFieldSet(this, _BetaToolRunner_toolResponse, generateToolResponse(__classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_toolsetParams).call(this), __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_runnableTools).call(this), __classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_availableToolNames).call(this), toolUses, { ...__classPrivateFieldGet(this, _BetaToolRunner_options, "f"), signal }, __classPrivateFieldGet(this, _BetaToolRunner_calls, "f"), __classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._client, toolOtelContext), "f");
         return __classPrivateFieldGet(this, _BetaToolRunner_toolResponse, "f");
       }, _BetaToolRunner_toolsetFamilies = function _BetaToolRunner_toolsetFamilies2() {
         return new Set(__classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_toolsetParams).call(this).tools.filter(isRunnableToolset).map(toolsetFamily));
       }, _BetaToolRunner_toolsetParams = function _BetaToolRunner_toolsetParams2() {
         return { ...this.params, tools: __classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._state.params.tools ?? [] };
       }, _BetaToolRunner_flushPendingToolChanges = function _BetaToolRunner_flushPendingToolChanges2() {
-        if (__classPrivateFieldGet(this, _BetaToolRunner_lastStopReason, "f") === "pause_turn" || __classPrivateFieldGet(this, _BetaToolRunner_pendingToolChanges, "f").length === 0) {
+        const state = __classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._state;
+        const isPaused = __classPrivateFieldGet(this, _BetaToolRunner_lastStopReason, "f") === "pause_turn" || state.isPaused && !state.nextTurnDropsToken;
+        if (isPaused || __classPrivateFieldGet(this, _BetaToolRunner_pendingToolChanges, "f").length === 0) {
           return;
         }
         __classPrivateFieldGet(this, _BetaToolRunner_thread, "f").append(__classPrivateFieldGet(this, _BetaToolRunner_instances, "m", _BetaToolRunner_pendingToolChangesMessage).call(this));
@@ -29301,11 +30625,15 @@ var init_BetaMessageThread = __esm({
   "node_modules/@anthropic-ai/sdk/lib/threads/BetaMessageThread.mjs"() {
     init_api_promise();
     init_error();
+    init_streaming();
     init_parse();
     init_log();
     init_beta_parser();
     init_BetaMessageStream();
     init_BetaToolRunner();
+    init_join_responses();
+    init_middleware2();
+    init_ResumedTurn();
     init_beta_messages_request();
     init_ThreadState();
     BetaMessageThread = class _BetaMessageThread {
@@ -29346,7 +30674,8 @@ var init_BetaMessageThread = __esm({
       }
       /**
        * Send the staged messages and `messages` as one turn and resolve to the reply. `params` and `options` apply to this
-       * turn only. Throws while another `send()` / `parse()` / `stream()` on this thread is in progress.
+       * turn only. With `resumption` enabled, a later call that resumes the turn reuses its `params` and `headers` unless
+       * they are replaced. Throws while another `send()` / `parse()` / `stream()` on this thread is in progress.
        */
       send(messages, params = {}, options = {}) {
         return this._send(messages, params, options, (reply) => reply);
@@ -29362,21 +30691,41 @@ var init_BetaMessageThread = __esm({
       }
       /** @internal */
       _send(messages, params, options, parseReply) {
-        const turn = this._state.startTurn(toMessageList(messages), params);
+        const turn = this._state.startTurn(toMessageList(messages), { ...params, headers: options.headers });
         const received = (async () => {
           try {
-            const { request, props } = await this._createWithRecovery(turn, options, { stream: false });
-            const reply = await request;
-            this._state.recordReply(turn, reply);
-            return { props, reply };
+            const reply = await this._receiveReply(turn, options);
+            this._state.recordReply(turn, reply.data);
+            return reply;
           } finally {
             this._state.endTurn(turn);
           }
         })();
-        return new APIPromise(this._client, received.then(({ props }) => props), async () => {
-          const { props, reply } = await received;
-          return addResponseIDs(parseReply(reply), props.response);
+        return new APIPromise(this._client, received, async () => {
+          const { data, response } = await received;
+          return addResponseIDs(parseReply(data), response);
         });
+      }
+      /** @internal The reply to `turn`, with the output of every request that resumed it. */
+      async _receiveReply(turn, options) {
+        const send2 = async () => {
+          const { request, props } = await this._createWithRecovery(turn, options, { stream: false });
+          const data = await request;
+          return { ...props, data };
+        };
+        const first = await send2();
+        const resumed = this._startResumedTurn(first);
+        if (!resumed)
+          return first;
+        return joinMessages(resumed, first, () => {
+          this._state.recordStop(turn, resumed.message);
+          return send2();
+        });
+      }
+      /** @internal The turn that `props` started, if the client has `betaAutoResumeMiddleware` to resume it. */
+      _startResumedTurn({ options }) {
+        const limits3 = this._state.isThread ? autoResumeOptions(this._client) : void 0;
+        return limits3 && new ResumedTurn(limits3, options);
       }
       /** Like `send()`, and returns the reply's stream. The turn is in progress until the stream ends or is aborted. */
       stream(messages, params = {}, options = {}) {
@@ -29392,18 +30741,24 @@ var init_BetaMessageThread = __esm({
        * and is free for the next turn when the request ends or `stream` is aborted, before the final events fire.
        */
       _stream(stream2, messages, turnParams2, turnOptions) {
-        const turn = this._state.startTurn(toMessageList(messages), turnParams2);
+        const turn = this._state.startTurn(toMessageList(messages), {
+          ...turnParams2,
+          headers: turnOptions.headers
+        });
         let received;
         let completedBlocks = 0;
         let stopped = false;
+        let resumed;
         stream2.on("streamEvent", (event, snapshot) => {
           if (stopped)
             return;
           received = snapshot;
           if (event.type === "content_block_stop")
-            completedBlocks += 1;
+            completedBlocks = snapshot.content.length;
           if (event.type === "message_stop") {
             stopped = true;
+            if (resumed?.resumes)
+              snapshot.id = resumed.message.id;
             this._state.recordReply(turn, snapshot);
             this._state.endTurn(turn);
           }
@@ -29413,11 +30768,27 @@ var init_BetaMessageThread = __esm({
             return;
           stopped = true;
           if (received)
-            this._state.recordPartialReply(received, completedBlocks);
+            this._state.recordPartialReply(turn, received, completedBlocks);
           this._state.endTurn(turn);
         };
         stream2.controller.signal.addEventListener("abort", endEarly, { once: true });
-        const createTurn = (_body, options) => new APIPromise(this._client, this._createWithRecovery(turn, { ...turnOptions, signal: options?.signal }, { stream: true }).then(({ props }) => props));
+        const createTurn = (_body, options) => {
+          const send2 = () => this._createWithRecovery(turn, { ...turnOptions, signal: options?.signal }, { stream: true });
+          return new APIPromise(this._client, send2().then(({ props }) => props))._thenUnwrap((events2, props) => {
+            const started = this._startResumedTurn(props);
+            if (!started)
+              return events2;
+            resumed = started;
+            const joined = joinStreams(started, { response: props.response, events: events2 }, async () => {
+              if (options?.signal?.aborted)
+                throw new APIUserAbortError();
+              this._state.recordStop(turn, started.message);
+              const { request, props: props2 } = await send2();
+              return { response: props2.response, events: await request };
+            });
+            return new Stream(() => joined, stream2.controller, this._client);
+          });
+        };
         stream2._start(createTurn, this._state.params, { signal: turnOptions.signal ?? this._state.options.signal }, endEarly);
       }
       /**
@@ -29462,7 +30833,7 @@ var init_BetaMessageThread = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/beta/messages/messages.mjs
-var Messages, BETA_CLIENT_TOOL_UNION_KEYS;
+var BetaResumptionRequestChangedError, BetaResumptionTokenInvalidError, BetaResumptionTokenRequiredError, BetaResumptionTokenUnusableError, BetaResumptionTokenCheckUnavailableError, Messages, BETA_CLIENT_TOOL_UNION_KEYS;
 var init_messages2 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/messages/messages.mjs"() {
     init_batches();
@@ -29482,6 +30853,37 @@ var init_messages2 = __esm({
     init_BetaToolRunner();
     init_ToolError();
     init_batches();
+    init_error();
+    BetaResumptionRequestChangedError = /* @__PURE__ */ (() => {
+      class BetaResumptionRequestChangedError2 extends BadRequestError {
+      }
+      BetaResumptionRequestChangedError2._errorName = "BetaResumptionRequestChangedError";
+      return BetaResumptionRequestChangedError2;
+    })();
+    BetaResumptionTokenInvalidError = /* @__PURE__ */ (() => {
+      class BetaResumptionTokenInvalidError2 extends BadRequestError {
+      }
+      BetaResumptionTokenInvalidError2._errorName = "BetaResumptionTokenInvalidError";
+      return BetaResumptionTokenInvalidError2;
+    })();
+    BetaResumptionTokenRequiredError = /* @__PURE__ */ (() => {
+      class BetaResumptionTokenRequiredError2 extends BadRequestError {
+      }
+      BetaResumptionTokenRequiredError2._errorName = "BetaResumptionTokenRequiredError";
+      return BetaResumptionTokenRequiredError2;
+    })();
+    BetaResumptionTokenUnusableError = /* @__PURE__ */ (() => {
+      class BetaResumptionTokenUnusableError2 extends BadRequestError {
+      }
+      BetaResumptionTokenUnusableError2._errorName = "BetaResumptionTokenUnusableError";
+      return BetaResumptionTokenUnusableError2;
+    })();
+    BetaResumptionTokenCheckUnavailableError = /* @__PURE__ */ (() => {
+      class BetaResumptionTokenCheckUnavailableError2 extends OverloadedError {
+      }
+      BetaResumptionTokenCheckUnavailableError2._errorName = "BetaResumptionTokenCheckUnavailableError";
+      return BetaResumptionTokenCheckUnavailableError2;
+    })();
     Messages = /* @__PURE__ */ (() => {
       class Messages3 extends APIResource {
         constructor() {
@@ -29529,7 +30931,7 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
          * @example
          * ```ts
          * const message = await client.beta.messages.parse({
-         *   model: 'claude-sonnet-5-5',
+         *   model: 'claude-sonnet-5-6',
          *   max_tokens: 1024,
          *   messages: [{ role: 'user', content: 'What is 2+2?' }],
          *   output_format: zodOutputFormat(z.object({ answer: z.number() })),
@@ -29579,6 +30981,10 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
          * @throws {RequestBodyEncodingInvalidError}
          * @throws {RequestBodyEncodingUnsupportedError}
          * @throws {RequestJSONValuesLimitExceededError}
+         * @throws {BetaResumptionRequestChangedError}
+         * @throws {BetaResumptionTokenInvalidError}
+         * @throws {BetaResumptionTokenRequiredError}
+         * @throws {BetaResumptionTokenUnusableError}
          * @throws {ToolNameConflictError}
          * @throws {ToolReferenceUnresolvedError}
          * @throws {BetaOrganizationMCPServersDisabledError}
@@ -29586,6 +30992,7 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
          * @throws {RequestBodyTooLargeAfterDecodingError}
          * @throws {EnforcedSpendLimitReachedError}
          * @throws {CompactionUnavailableError}
+         * @throws {BetaResumptionTokenCheckUnavailableError}
          *
          * @example
          * ```ts
@@ -29648,7 +31055,7 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
          *
          * @example
          * ```ts
-         * const thread = client.beta.messages.thread({ model: 'claude-opus-5', max_tokens: 1024 });
+         * const thread = client.beta.messages.thread({ model: 'claude-opus-5-6', max_tokens: 1024 });
          * const first = await thread.send({ role: 'user', content: 'Hello, Claude' });
          * const second = await thread.send({ role: 'user', content: 'How are you?' });
          * ```
@@ -29657,6 +31064,11 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
           return new BetaMessageThread(this._client, params, options);
         }
       }
+      Messages3.BetaResumptionRequestChangedError = BetaResumptionRequestChangedError;
+      Messages3.BetaResumptionTokenInvalidError = BetaResumptionTokenInvalidError;
+      Messages3.BetaResumptionTokenRequiredError = BetaResumptionTokenRequiredError;
+      Messages3.BetaResumptionTokenUnusableError = BetaResumptionTokenUnusableError;
+      Messages3.BetaResumptionTokenCheckUnavailableError = BetaResumptionTokenCheckUnavailableError;
       Messages3.Batches = Batches;
       Messages3.BetaToolRunner = BetaToolRunner;
       Messages3.ToolError = ToolError;
@@ -29684,7 +31096,7 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
 });
 
 // node_modules/@anthropic-ai/sdk/resources/beta/beta.mjs
-var BetaCMEKNotApprovedError, BetaCMEKNotRuledOutError, BetaCMEKOperationUnsupportedError, BetaExternalKeyNotFoundError, BetaExternalKeyProviderMismatchError, BetaGCPProjectNotVerifiedError, BetaMCPServerNameInvalidError, BetaOrganizationNotEnrolledInBetaError, BetaRegionNotSupportedError, BetaRequestBodyTimeoutError, BetaStorageNotApprovedError, BetaIPNotInAllowedRangeError, BetaOrganizationMCPServersDisabledError, BetaRemoteSessionsNotEnabledError, BetaGCPProjectControlledByAnotherOrganizationError, BetaStorageInUseError, Beta;
+var BetaCMEKNotRuledOutError, BetaCMEKOperationUnsupportedError, BetaCredentialAuthRequiredError, BetaCredentialHostNotAllowedError, BetaCredentialHostRestrictedError, BetaCredentialLimitExceededError, BetaCredentialReadOnlyError, BetaExternalKeyNotFoundError, BetaExternalKeyProviderMismatchError, BetaGCPProjectNotVerifiedError, BetaMCPServerNameInvalidError, BetaOrganizationNotEnrolledInBetaError, BetaRegionNotSupportedError, BetaRequestBodyTimeoutError, BetaStorageNotApprovedError, BetaIPNotInAllowedRangeError, BetaOrganizationMCPServersDisabledError, BetaRemoteSessionsNotEnabledError, BetaCredentialAlreadyExistsError, BetaCredentialHostInUseError, BetaGCPProjectControlledByAnotherOrganizationError, BetaStorageInUseError, Beta;
 var init_beta3 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/beta.mjs"() {
     init_resource();
@@ -29723,12 +31135,6 @@ var init_beta3 = __esm({
     init_vaults();
     init_vaults();
     init_error();
-    BetaCMEKNotApprovedError = /* @__PURE__ */ (() => {
-      class BetaCMEKNotApprovedError2 extends BadRequestError {
-      }
-      BetaCMEKNotApprovedError2._errorName = "BetaCMEKNotApprovedError";
-      return BetaCMEKNotApprovedError2;
-    })();
     BetaCMEKNotRuledOutError = /* @__PURE__ */ (() => {
       class BetaCMEKNotRuledOutError2 extends BadRequestError {
       }
@@ -29740,6 +31146,36 @@ var init_beta3 = __esm({
       }
       BetaCMEKOperationUnsupportedError2._errorName = "BetaCMEKOperationUnsupportedError";
       return BetaCMEKOperationUnsupportedError2;
+    })();
+    BetaCredentialAuthRequiredError = /* @__PURE__ */ (() => {
+      class BetaCredentialAuthRequiredError2 extends BadRequestError {
+      }
+      BetaCredentialAuthRequiredError2._errorName = "BetaCredentialAuthRequiredError";
+      return BetaCredentialAuthRequiredError2;
+    })();
+    BetaCredentialHostNotAllowedError = /* @__PURE__ */ (() => {
+      class BetaCredentialHostNotAllowedError2 extends BadRequestError {
+      }
+      BetaCredentialHostNotAllowedError2._errorName = "BetaCredentialHostNotAllowedError";
+      return BetaCredentialHostNotAllowedError2;
+    })();
+    BetaCredentialHostRestrictedError = /* @__PURE__ */ (() => {
+      class BetaCredentialHostRestrictedError2 extends BadRequestError {
+      }
+      BetaCredentialHostRestrictedError2._errorName = "BetaCredentialHostRestrictedError";
+      return BetaCredentialHostRestrictedError2;
+    })();
+    BetaCredentialLimitExceededError = /* @__PURE__ */ (() => {
+      class BetaCredentialLimitExceededError2 extends BadRequestError {
+      }
+      BetaCredentialLimitExceededError2._errorName = "BetaCredentialLimitExceededError";
+      return BetaCredentialLimitExceededError2;
+    })();
+    BetaCredentialReadOnlyError = /* @__PURE__ */ (() => {
+      class BetaCredentialReadOnlyError2 extends BadRequestError {
+      }
+      BetaCredentialReadOnlyError2._errorName = "BetaCredentialReadOnlyError";
+      return BetaCredentialReadOnlyError2;
     })();
     BetaExternalKeyNotFoundError = /* @__PURE__ */ (() => {
       class BetaExternalKeyNotFoundError2 extends BadRequestError {
@@ -29807,6 +31243,18 @@ var init_beta3 = __esm({
       BetaRemoteSessionsNotEnabledError2._errorName = "BetaRemoteSessionsNotEnabledError";
       return BetaRemoteSessionsNotEnabledError2;
     })();
+    BetaCredentialAlreadyExistsError = /* @__PURE__ */ (() => {
+      class BetaCredentialAlreadyExistsError2 extends ConflictError {
+      }
+      BetaCredentialAlreadyExistsError2._errorName = "BetaCredentialAlreadyExistsError";
+      return BetaCredentialAlreadyExistsError2;
+    })();
+    BetaCredentialHostInUseError = /* @__PURE__ */ (() => {
+      class BetaCredentialHostInUseError2 extends ConflictError {
+      }
+      BetaCredentialHostInUseError2._errorName = "BetaCredentialHostInUseError";
+      return BetaCredentialHostInUseError2;
+    })();
     BetaGCPProjectControlledByAnotherOrganizationError = /* @__PURE__ */ (() => {
       class BetaGCPProjectControlledByAnotherOrganizationError2 extends ConflictError {
       }
@@ -29842,9 +31290,13 @@ var init_beta3 = __esm({
           this.organization = new Organization(this._client);
         }
       }
-      Beta2.BetaCMEKNotApprovedError = BetaCMEKNotApprovedError;
       Beta2.BetaCMEKNotRuledOutError = BetaCMEKNotRuledOutError;
       Beta2.BetaCMEKOperationUnsupportedError = BetaCMEKOperationUnsupportedError;
+      Beta2.BetaCredentialAuthRequiredError = BetaCredentialAuthRequiredError;
+      Beta2.BetaCredentialHostNotAllowedError = BetaCredentialHostNotAllowedError;
+      Beta2.BetaCredentialHostRestrictedError = BetaCredentialHostRestrictedError;
+      Beta2.BetaCredentialLimitExceededError = BetaCredentialLimitExceededError;
+      Beta2.BetaCredentialReadOnlyError = BetaCredentialReadOnlyError;
       Beta2.BetaExternalKeyNotFoundError = BetaExternalKeyNotFoundError;
       Beta2.BetaExternalKeyProviderMismatchError = BetaExternalKeyProviderMismatchError;
       Beta2.BetaGCPProjectNotVerifiedError = BetaGCPProjectNotVerifiedError;
@@ -29856,10 +31308,17 @@ var init_beta3 = __esm({
       Beta2.BetaIPNotInAllowedRangeError = BetaIPNotInAllowedRangeError;
       Beta2.BetaOrganizationMCPServersDisabledError = BetaOrganizationMCPServersDisabledError;
       Beta2.BetaRemoteSessionsNotEnabledError = BetaRemoteSessionsNotEnabledError;
+      Beta2.BetaCredentialAlreadyExistsError = BetaCredentialAlreadyExistsError;
+      Beta2.BetaCredentialHostInUseError = BetaCredentialHostInUseError;
       Beta2.BetaGCPProjectControlledByAnotherOrganizationError = BetaGCPProjectControlledByAnotherOrganizationError;
       Beta2.BetaStorageInUseError = BetaStorageInUseError;
       Beta2.Models = Models;
       Beta2.Messages = Messages;
+      Beta2.BetaResumptionRequestChangedError = BetaResumptionRequestChangedError;
+      Beta2.BetaResumptionTokenInvalidError = BetaResumptionTokenInvalidError;
+      Beta2.BetaResumptionTokenRequiredError = BetaResumptionTokenRequiredError;
+      Beta2.BetaResumptionTokenUnusableError = BetaResumptionTokenUnusableError;
+      Beta2.BetaResumptionTokenCheckUnavailableError = BetaResumptionTokenCheckUnavailableError;
       Beta2.Agents = Agents;
       Beta2.Environments = Environments;
       Beta2.BetaEnvironmentArchivedError = BetaEnvironmentArchivedError;
@@ -31068,7 +32527,7 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
          * @example
          * ```ts
          * const message = await client.messages.parse({
-         *   model: 'claude-sonnet-5-5',
+         *   model: 'claude-sonnet-5-6',
          *   max_tokens: 1024,
          *   messages: [{ role: 'user', content: 'What is 2+2?' }],
          *   output_config: {
@@ -31091,7 +32550,7 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
          * @example
          * ```ts
          * const stream = client.messages.stream({
-         *   model: 'claude-sonnet-5-5',
+         *   model: 'claude-sonnet-5-6',
          *   max_tokens: 1024,
          *   messages: [{ role: 'user', content: 'What is 2+2?' }],
          *   output_config: {
@@ -31295,28 +32754,6 @@ var init_api_keys2 = __esm({
                 "status",
                 "workspace_id"
               ]
-            })
-          });
-        }
-        /**
-         * Only an Admin API key can be deleted. Archive any other API key instead.
-         *
-         * Requires an API key that acts as a user or service account.
-         *
-         * @throws {SandboxEgressRestrictedError}
-         *
-         * @example
-         * ```ts
-         * const deletedAPIKey =
-         *   await client.organization.apiKeys.delete('api_key_id');
-         * ```
-         */
-        delete(apiKeyID, options) {
-          return this._client.delete(path`/v1/organizations/api_keys/${apiKeyID}`, {
-            ...options,
-            __span: startAPICallSpan(this._client, "anthropic.organization.api_keys.delete", options, {
-              route: "/v1/organizations/api_keys/{api_key_id}",
-              attributes: { "anthropic.organization.api_key.id": apiKeyID }
             })
           });
         }
@@ -32137,6 +33574,81 @@ var init_users3 = __esm({
       }
       Users5.CannotRemoveLastMemberError = CannotRemoveLastMemberError;
       return Users5;
+    })();
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/organization/academy/enrollments.mjs
+var Enrollments2;
+var init_enrollments2 = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/organization/academy/enrollments.mjs"() {
+    init_resource();
+    init_pagination();
+    init_tracing();
+    Enrollments2 = class extends APIResource {
+      /**
+       * List the Academy Enrollments of the organization's members. Each one shows a
+       * member's progress in one Claude Academy course.
+       *
+       * The list includes only current members' enrollments that count toward the
+       * organization. An enrollment usually counts toward the organization that the
+       * member was signed in to when they enrolled. An enrollment can leave the list
+       * without notice, such as when a member leaves the organization or deletes their
+       * Claude Academy data.
+       *
+       * **Accepted credentials:** an Admin API key with the `read:academy` scope.
+       *
+       * This endpoint is available to Claude Enterprise organizations only. It is not
+       * available to Claude Platform (Claude Console) organizations, or to organizations
+       * with HIPAA readiness enabled.
+       *
+       * @example
+       * ```ts
+       * // Automatically fetches more pages as needed.
+       * for await (const academyEnrollment of client.organization.academy.enrollments.list()) {
+       *   // ...
+       * }
+       * ```
+       */
+      list(query = {}, options) {
+        return this._client.getAPIList("/v1/organizations/academy/enrollments", PageCursor, {
+          query,
+          ...options,
+          __span: startAPICallSpan(this._client, "anthropic.organization.academy.enrollments.list", options, {
+            route: "/v1/organizations/academy/enrollments",
+            queryParams: [
+              "limit",
+              "order",
+              "order_by",
+              "page",
+              "updated_at[gt]",
+              "updated_at[gte]",
+              "updated_at[lt]",
+              "updated_at[lte]"
+            ]
+          })
+        });
+      }
+    };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/organization/academy/academy.mjs
+var Academy2;
+var init_academy2 = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/organization/academy/academy.mjs"() {
+    init_resource();
+    init_enrollments2();
+    init_enrollments2();
+    Academy2 = /* @__PURE__ */ (() => {
+      class Academy3 extends APIResource {
+        constructor() {
+          super(...arguments);
+          this.enrollments = new Enrollments2(this._client);
+        }
+      }
+      Academy3.Enrollments = Enrollments2;
+      return Academy3;
     })();
   }
 });
@@ -35763,6 +37275,8 @@ var init_organization2 = __esm({
     init_rate_limits3();
     init_users3();
     init_users3();
+    init_academy2();
+    init_academy2();
     init_analytics2();
     init_analytics2();
     init_federation2();
@@ -35833,6 +37347,7 @@ var init_organization2 = __esm({
           this.plugins = new Plugins5(this._client);
           this.pluginMarketplaces = new PluginMarketplaces2(this._client);
           this.telemetryDestinations = new TelemetryDestinations2(this._client);
+          this.academy = new Academy2(this._client);
         }
         /**
          * Retrieve information about the organization associated with the authenticated
@@ -35900,6 +37415,7 @@ var init_organization2 = __esm({
       Organization3.RegistrationPendingError = RegistrationPendingError;
       Organization3.PluginMarketplaces = PluginMarketplaces2;
       Organization3.TelemetryDestinations = TelemetryDestinations2;
+      Organization3.Academy = Academy2;
       return Organization3;
     })();
   }
@@ -36447,6 +37963,7 @@ var init_error_classes = __esm({
     init_user_profiles2();
     init_environments2();
     init_work();
+    init_messages2();
     init_connector_request_blocks();
     init_external_storage();
     init_ip_allowlist();
@@ -36470,6 +37987,7 @@ var init_error_classes = __esm({
       ["400 available_tools_limit_exceeded", AvailableToolsLimitExceededError],
       ["400 baa_confirmation_required", BAAConfirmationRequiredError],
       ["400 bundle_attachment_not_supported", BetaBundleAttachmentNotSupportedError],
+      ["400 bundle_limit_exceeded", BetaBundleLimitExceededError],
       ["400 bundle_on_call", BetaBundleOnCallError],
       ["400 cannot_invite_emails_with_unverified_domains", CannotInviteEmailsWithUnverifiedDomainsError],
       ["400 cannot_remove_last_member", CannotRemoveLastMemberError],
@@ -36480,7 +37998,7 @@ var init_error_classes = __esm({
       ["400 cmek_feature_unsupported", BetaCMEKFeatureUnsupportedError],
       ["400 cmek_key_disabled", CMEKKeyDisabledError],
       ["400 cmek_key_network_blocked", CMEKKeyNetworkBlockedError],
-      ["400 cmek_not_approved", BetaCMEKNotApprovedError],
+      ["400 cmek_not_approved", CMEKNotApprovedError],
       ["400 cmek_not_ruled_out", BetaCMEKNotRuledOutError],
       ["400 cmek_operation_unsupported", BetaCMEKOperationUnsupportedError],
       ["400 compaction_block_ambiguous", CompactionBlockAmbiguousError],
@@ -36497,7 +38015,14 @@ var init_error_classes = __esm({
       ["400 connector_request_denied", BetaConnectorRequestDeniedError],
       ["400 connector_requires_setup", BetaConnectorRequiresSetupError],
       ["400 connector_unavailable", BetaConnectorUnavailableError],
+      ["400 credential_auth_required", BetaCredentialAuthRequiredError],
+      ["400 credential_host_not_allowed", BetaCredentialHostNotAllowedError],
+      ["400 credential_host_restricted", BetaCredentialHostRestrictedError],
+      ["400 credential_limit_exceeded", BetaCredentialLimitExceededError],
+      ["400 credential_read_only", BetaCredentialReadOnlyError],
       ["400 document_text_limit_exceeded", DocumentTextLimitExceededError],
+      ["400 domain_limit_exceeded", BetaDomainLimitExceededError],
+      ["400 domain_read_only", BetaDomainReadOnlyError],
       ["400 email_domain_not_allowed", EmailDomainNotAllowedError],
       ["400 environment_archived", BetaEnvironmentArchivedError],
       ["400 external_key_in_workspace_policy", ExternalKeyInWorkspacePolicyError],
@@ -36556,6 +38081,10 @@ var init_error_classes = __esm({
       ["400 request_body_encoding_unsupported", RequestBodyEncodingUnsupportedError],
       ["400 request_body_timeout", BetaRequestBodyTimeoutError],
       ["400 request_json_values_limit_exceeded", RequestJSONValuesLimitExceededError],
+      ["400 resumption_request_changed", BetaResumptionRequestChangedError],
+      ["400 resumption_token_invalid", BetaResumptionTokenInvalidError],
+      ["400 resumption_token_required", BetaResumptionTokenRequiredError],
+      ["400 resumption_token_unusable", BetaResumptionTokenUnusableError],
       ["400 scan_failed", ScanFailedError],
       ["400 settings_document_limit_exceeded", BetaSettingsDocumentLimitExceededError],
       ["400 settings_history_limit_exceeded", BetaSettingsHistoryLimitExceededError],
@@ -36602,6 +38131,7 @@ var init_error_classes = __esm({
       ["403 cannot_sign_out_membership_admin", BetaCannotSignOutMembershipAdminError],
       ["403 cannot_sign_out_owner", BetaCannotSignOutOwnerError],
       ["403 cannot_sign_out_privileged_member", BetaCannotSignOutPrivilegedMemberError],
+      ["403 claude_tag_credentials_not_enabled", BetaClaudeTagCredentialsNotEnabledError],
       ["403 claude_tag_writes_not_enabled", BetaClaudeTagWritesNotEnabledError],
       ["403 compliance_configuration_restricted", BetaComplianceConfigurationRestrictedError],
       ["403 environment_create_disabled", BetaEnvironmentCreateDisabledError],
@@ -36627,6 +38157,9 @@ var init_error_classes = __esm({
       ["404 slack_channel_set_up_environment_not_found", BetaSlackChannelSetUpEnvironmentNotFoundError],
       ["404 thread_not_found", ThreadNotFoundError],
       ["409 concurrent_membership_change", ConcurrentMembershipChangeError],
+      ["409 credential_already_exists", BetaCredentialAlreadyExistsError],
+      ["409 credential_host_in_use", BetaCredentialHostInUseError],
+      ["409 domain_already_exists", BetaDomainAlreadyExistsError],
       ["409 external_key_changed", ExternalKeyChangedError],
       ["409 gcp_project_controlled_by_another_organization", BetaGCPProjectControlledByAnotherOrganizationError],
       ["409 ip_allowlist_busy", BetaIPAllowlistBusyError],
@@ -36656,7 +38189,8 @@ var init_error_classes = __esm({
       ["503 registration_pending", RegistrationPendingError],
       ["503 storage_not_ready", StorageNotReadyError],
       ["503 workspace_created_incomplete", WorkspaceCreatedIncompleteError],
-      ["529 compaction_unavailable", CompactionUnavailableError]
+      ["529 compaction_unavailable", CompactionUnavailableError],
+      ["529 resumption_token_check_unavailable", BetaResumptionTokenCheckUnavailableError]
     ]);
   }
 });
@@ -36896,7 +38430,7 @@ var init_token_cache = __esm({
 
 // node_modules/@anthropic-ai/sdk/core/credentials.mjs
 var CREDENTIALS_FILE_VERSION, loadConfigWithSource, getCredentialsPath, getRootConfigPath, supportsLocalConfigFiles, getActiveProfileName, readConfig;
-var init_credentials2 = __esm({
+var init_credentials3 = __esm({
   "node_modules/@anthropic-ai/sdk/core/credentials.mjs"() {
     init_error();
     init_detect_platform();
@@ -37251,7 +38785,7 @@ function userOAuthProvider(config2) {
 }
 var init_user_oauth = __esm({
   "node_modules/@anthropic-ai/sdk/lib/credentials/user-oauth.mjs"() {
-    init_credentials2();
+    init_credentials3();
     init_types();
     init_error();
     init_errors();
@@ -37396,7 +38930,7 @@ var init_credential_chain = __esm({
   "node_modules/@anthropic-ai/sdk/lib/credentials/credential-chain.mjs"() {
     init_errors();
     init_env();
-    init_credentials2();
+    init_credentials3();
     init_types();
     init_bytes();
     init_time();
@@ -38339,6 +39873,9 @@ var init_client = __esm({
             } finally {
               clearTimeout(timeout);
               onFetched?.(performance.now() - fetchStart);
+              const bodyTimeout = ms - (performance.now() - fetchStart);
+              if (requestOptions)
+                lastFetches.set(requestOptions, { controller: attempt, bodyTimeout });
             }
           };
           const innerFetch = requestOptions === void 0 ? timedFetch : (async (innerUrl, innerInit = {}) => {
@@ -38621,9 +40158,13 @@ var init_client = __esm({
       Anthropic2.ConcurrentMembershipChangeError = ConcurrentMembershipChangeError;
       Anthropic2.ChangeOutcomeUnknownError = ChangeOutcomeUnknownError;
       Anthropic2.Beta = Beta;
-      Anthropic2.BetaCMEKNotApprovedError = BetaCMEKNotApprovedError;
       Anthropic2.BetaCMEKNotRuledOutError = BetaCMEKNotRuledOutError;
       Anthropic2.BetaCMEKOperationUnsupportedError = BetaCMEKOperationUnsupportedError;
+      Anthropic2.BetaCredentialAuthRequiredError = BetaCredentialAuthRequiredError;
+      Anthropic2.BetaCredentialHostNotAllowedError = BetaCredentialHostNotAllowedError;
+      Anthropic2.BetaCredentialHostRestrictedError = BetaCredentialHostRestrictedError;
+      Anthropic2.BetaCredentialLimitExceededError = BetaCredentialLimitExceededError;
+      Anthropic2.BetaCredentialReadOnlyError = BetaCredentialReadOnlyError;
       Anthropic2.BetaExternalKeyNotFoundError = BetaExternalKeyNotFoundError;
       Anthropic2.BetaExternalKeyProviderMismatchError = BetaExternalKeyProviderMismatchError;
       Anthropic2.BetaGCPProjectNotVerifiedError = BetaGCPProjectNotVerifiedError;
@@ -38635,12 +40176,15 @@ var init_client = __esm({
       Anthropic2.BetaIPNotInAllowedRangeError = BetaIPNotInAllowedRangeError;
       Anthropic2.BetaOrganizationMCPServersDisabledError = BetaOrganizationMCPServersDisabledError;
       Anthropic2.BetaRemoteSessionsNotEnabledError = BetaRemoteSessionsNotEnabledError;
+      Anthropic2.BetaCredentialAlreadyExistsError = BetaCredentialAlreadyExistsError;
+      Anthropic2.BetaCredentialHostInUseError = BetaCredentialHostInUseError;
       Anthropic2.BetaGCPProjectControlledByAnotherOrganizationError = BetaGCPProjectControlledByAnotherOrganizationError;
       Anthropic2.BetaStorageInUseError = BetaStorageInUseError;
       Anthropic2.ClaudeCodeKeyCreatorNotMemberError = ClaudeCodeKeyCreatorNotMemberError;
       Anthropic2.ClaudeCodeVersionTooOldError = ClaudeCodeVersionTooOldError;
       Anthropic2.CMEKKeyDisabledError = CMEKKeyDisabledError;
       Anthropic2.CMEKKeyNetworkBlockedError = CMEKKeyNetworkBlockedError;
+      Anthropic2.CMEKNotApprovedError = CMEKNotApprovedError;
       Anthropic2.InferenceGeoRequiredError = InferenceGeoRequiredError;
       Anthropic2.OrganizationOnHoldError = OrganizationOnHoldError;
       Anthropic2.OrganizationTypeNotSupportedError = OrganizationTypeNotSupportedError;

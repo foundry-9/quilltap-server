@@ -33,7 +33,7 @@ jest.mock('@/lib/files/stored-file-ref', () => ({
   storedFileUrl: (linkId: string) => `/api/v1/files/${linkId}`,
 }))
 
-const { handleGet } = require('@/app/api/v1/characters/[id]/handlers/get')
+const { handleGet } = require('@/server/routes/v1/characters/[id]/handlers/get')
 
 const CHARACTER = { id: 'char-1', name: 'Ottoline Fenwick', archivedAt: null, defaultImageId: null }
 const CHAT_COUNT = 50
@@ -127,7 +127,7 @@ function oldPage(chats: FixtureChat[], messagesOf: Map<string, FixtureMessage[]>
 
 function chatsRequest(query: string): any {
   const url = `http://localhost/api/v1/characters/${CHARACTER.id}?action=chats${query}`
-  return { url, nextUrl: new URL(url) }
+  return { url }
 }
 
 describe('GET /api/v1/characters/[id]?action=chats (#523)', () => {

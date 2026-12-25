@@ -3,7 +3,6 @@ import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals
 const mockGetCachedCompression = jest.fn()
 const mockInvalidateCompressionCache = jest.fn()
 const mockExtractMemorySearchKeywords = jest.fn()
-const mockExtractVisibleConversation = jest.fn()
 const mockStripToolArtifacts = jest.fn((s: string) => s)
 const mockSearchRecall = jest.fn()
 const mockEmbed = jest.fn()
@@ -34,8 +33,8 @@ jest.mock('@/lib/services/chat-message/compression-cache.service', () => ({
 }))
 
 jest.mock('@/lib/memory/cheap-llm-tasks', () => ({
+  ...(jest.requireActual('@/lib/memory/cheap-llm-tasks') as object),
   extractMemorySearchKeywords: (...args: any[]) => mockExtractMemorySearchKeywords(...args),
-  extractVisibleConversation: (...args: any[]) => mockExtractVisibleConversation(...args),
   stripToolArtifacts: (s: string) => mockStripToolArtifacts(s),
 }))
 
@@ -66,13 +65,16 @@ const baseCharacter = { id: 'char-1', name: 'Alice' } as any
 const baseConciergePolicy = resolveConciergeSettings({ conciergeSettings: { enabled: false } } as any)
 const baseCheapLLM = { provider: 'OPENAI', modelName: 'gpt-4.1-mini' } as any
 
+const line = (content: string, role: 'USER' | 'ASSISTANT', participantId: string | null, more: object = {}) =>
+  ({ type: 'message', id: content, role, content, participantId, createdAt: '2026-11-01T00:00:00.000Z', ...more }) as any
+
 function baseOptions(overrides: Partial<Parameters<typeof runPreContextPreCompute>[0]> = {}) {
   return {
     chatId: 'chat-1',
     userId: 'user-1',
     chat: baseChat,
     character: baseCharacter,
-    characterParticipant: { id: 'p-char' },
+    characterParticipant: { id: 'p-char', hasHistoryAccess: true, createdAt: '2026-11-01T00:00:00.000Z' },
     isMultiCharacter: false,
     isContinueMode: false,
     content: '',
@@ -92,7 +94,6 @@ describe('pre-compute.service', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     jest.useFakeTimers()
-    mockExtractVisibleConversation.mockReturnValue([])
     ;(mockSearchRecall as jest.Mock).mockResolvedValue({ candidates: [], strategy: 'vector', trace: [] })
     ;(mockEmbed as jest.Mock).mockResolvedValue({ embedding: new Float32Array([1, 0]), provider: 'OPENAI', model: 'm', dimensions: 2 })
   })
@@ -105,24 +106,25 @@ describe('pre-compute.service', () => {
     it('returns the cached compression result when compression is enabled and the cache hits', async () => {
       const cached = { result: { compressionDetails: { totalSavings: 123 } }, cachedMessageCount: 4, isFallback: false }
       ;(mockGetCachedCompression as jest.Mock).mockResolvedValue(cached)
-      mockExtractVisibleConversation.mockReturnValue([{ role: 'user', content: 'x' }, { role: 'assistant', content: 'y' }])
 
-      const result = await runPreContextPreCompute(baseOptions({ compressionEnabled: true }))
+      const result = await runPreContextPreCompute(baseOptions({
+        compressionEnabled: true,
+        existingMessages: [line('x', 'USER', 'p-user'), line('y', 'ASSISTANT', 'p-char')],
+      }))
 
-      expect(mockGetCachedCompression).toHaveBeenCalledWith('chat-1', 2, undefined)
+      expect(mockGetCachedCompression).toHaveBeenCalledWith('chat-1', 2, '1:all', undefined)
       expect(result.cachedCompressionResponse).toBe(cached)
     })
 
     it('passes the participantId to the cache lookup in multi-character chats', async () => {
       ;(mockGetCachedCompression as jest.Mock).mockResolvedValue(undefined)
-      mockExtractVisibleConversation.mockReturnValue([])
-
+  
       await runPreContextPreCompute(baseOptions({
         compressionEnabled: true,
         isMultiCharacter: true,
       }))
 
-      expect(mockGetCachedCompression).toHaveBeenCalledWith('chat-1', 0, 'p-char')
+      expect(mockGetCachedCompression).toHaveBeenCalledWith('chat-1', 0, '1:all', 'p-char')
     })
 
     it('invalidates the cache and returns undefined when bypassCompression is true', async () => {
@@ -400,8 +402,7 @@ describe('pre-compute.service', () => {
   describe('keep-alive interval', () => {
     it('arms a keep-alive ping every 15s when compression is enabled and cache misses', async () => {
       ;(mockGetCachedCompression as jest.Mock).mockResolvedValue(undefined)
-      mockExtractVisibleConversation.mockReturnValue([])
-
+  
       const result = await runPreContextPreCompute(baseOptions({ compressionEnabled: true }))
 
       mockSafeEnqueue.mockClear()
@@ -417,8 +418,7 @@ describe('pre-compute.service', () => {
 
     it('does NOT arm a keep-alive when compression is enabled but the cache hit', async () => {
       ;(mockGetCachedCompression as jest.Mock).mockResolvedValue({ result: {}, cachedMessageCount: 0, isFallback: false })
-      mockExtractVisibleConversation.mockReturnValue([])
-
+  
       const result = await runPreContextPreCompute(baseOptions({ compressionEnabled: true }))
 
       mockSafeEnqueue.mockClear()
@@ -440,8 +440,7 @@ describe('pre-compute.service', () => {
 
     it('auto-stops pinging when safeEnqueue reports the stream is closed', async () => {
       ;(mockGetCachedCompression as jest.Mock).mockResolvedValue(undefined)
-      mockExtractVisibleConversation.mockReturnValue([])
-      mockSafeEnqueue.mockImplementation(() => false)
+        mockSafeEnqueue.mockImplementation(() => false)
 
       const result = await runPreContextPreCompute(baseOptions({ compressionEnabled: true }))
 

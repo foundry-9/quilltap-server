@@ -23,7 +23,7 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 /** Names the app's Tailwind token map (`@theme inline`) declares. */
 function tailwindTokenNames(): Set<string> {
-  const css = readFileSync(path.join(REPO_ROOT, 'app/styles/theme-tokens.css'), 'utf8');
+  const css = readFileSync(path.join(REPO_ROOT, 'web/src/styles/theme-tokens.css'), 'utf8');
   const names = new Set<string>();
   for (const block of css.matchAll(/@theme[^{]*\{([\s\S]*?)\}/g)) {
     for (const m of block[1].matchAll(/(--[\w-]+)\s*:/g)) names.add(m[1]);
@@ -163,7 +163,7 @@ describe('theme token registry', () => {
     // An optional token is not declared by the defaults, so without the reset a
     // house-default panel inside a page wearing another theme inherits that
     // theme's value (Calliope Live, Spec H).
-    const css = readFileSync(path.join(REPO_ROOT, 'app/styles/_theme-defaults.css'), 'utf8');
+    const css = readFileSync(path.join(REPO_ROOT, 'web/src/styles/_theme-defaults.css'), 'utf8');
     const block = /:where\(\[data-theme\]:not\(:root\)\) \{([^}]*)\}/.exec(css);
     expect(block).not.toBeNull();
     const reset = [...block![1].matchAll(/(--[\w-]+): initial;/g)].map((m) => m[1]).sort();

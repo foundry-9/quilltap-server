@@ -1,0 +1,141 @@
+/**
+ * System Restore API v1
+ *
+ * POST /api/v1/system/restore?action=upload   - Upload backup file as raw binary stream
+ * POST /api/v1/system/restore?action=preview  - Preview an already-uploaded backup
+ * POST /api/v1/system/restore                 - Restore from an already-uploaded backup
+ *
+ * Uses an upload-then-reference pattern to eliminate double uploads and avoid buffering large files in memory.
+ */
+
+import { createContextHandler } from '@/lib/api/middleware';
+import { dispatchAction } from '@/lib/api/middleware/actions';
+import { restore, previewRestore } from '@/lib/backup/restore-service';
+import { consumeRestoreUpload, findRestoreUpload, receiveRestoreUpload } from '@/lib/backup/temporary-storage';
+import { logger } from '@/lib/logger';
+import { badRequest, serverError, type ApiResponse } from '@/lib/api/responses';
+import { RestorePreviewSchema, RestoreSchema } from '@/lib/api/contract/schemas/system';
+import { API } from '@/lib/api/contract';
+import { toError } from '@/lib/error-utils';
+import { runStoppable } from '@/lib/process/stoppable-runs';
+import { publicErrorMessage } from '@/lib/public-error-text';
+
+// --- Action handlers ---
+
+/**
+ * POST /api/v1/system/restore?action=upload
+ *
+ * Accepts raw binary body (Content-Type: application/octet-stream).
+ * Streams req.body to a temp file on disk (`lib/backup/temporary-storage.ts`).
+ * Returns { uploadId, size }.
+ */
+async function handleUpload(req: Request, userId: string): Promise<ApiResponse> {
+  const body = req.body;
+  if (!body) {
+    return badRequest('No request body');
+  }
+
+  try {
+    const { uploadId, size } = await receiveRestoreUpload(body);
+    logger.info('[System Restore v1] Upload complete', { uploadId, userId, size });
+    return Response.json({ success: true, uploadId, size });
+  } catch (error) {
+    logger.error('[System Restore v1] Upload failed', { userId }, toError(error));
+    return serverError('Failed to upload backup file');
+  }
+}
+
+/**
+ * POST /api/v1/system/restore?action=preview
+ *
+ * Accepts JSON body: { uploadId }
+ * Looks up the temp file and previews it without deleting.
+ */
+async function handlePreview(req: Request): Promise<ApiResponse> {
+  // A malformed body is the middleware's 400.
+  const { uploadId } = RestorePreviewSchema.parse(await req.json());
+
+  const uploadPath = findRestoreUpload(uploadId);
+  if (!uploadPath) {
+    return badRequest('Upload not found or expired');
+  }
+
+  try {
+    const preview = await previewRestore(uploadPath);
+
+    logger.info('[System Restore v1] Preview generated', { uploadId, preview });
+
+    return Response.json({
+      success: true,
+      preview,
+    });
+  } catch (error) {
+    logger.error('[System Restore v1] Error generating preview', { uploadId }, toError(error));
+    return serverError(publicErrorMessage(error, 'Failed to preview backup'));
+  }
+}
+
+/**
+ * POST /api/v1/system/restore (no action)
+ *
+ * Accepts JSON body: { uploadId, mode, keepArchivedCharacterBundles? }
+ * Performs the restore and, once it succeeds, deletes the temp file.
+ */
+async function handleRestore(req: Request): Promise<ApiResponse> {
+  // A malformed body is the middleware's 400. Replace mode spares
+  // archived-character bundles unless the client explicitly opts out
+  // (spec §4.7).
+  const { uploadId, mode, keepArchivedCharacterBundles } = RestoreSchema.parse(await req.json());
+
+  logger.info('[System Restore v1] Starting restore', {
+    uploadId,
+    mode,
+    keepArchivedCharacterBundles,
+  });
+
+  // The upload is deleted once the restore succeeds; after a failure it is kept, so the same id can be tried again.
+  const restored = await runStoppable('restore', () => consumeRestoreUpload(uploadId, (zipPath) => restore(zipPath, {
+    mode,
+    keepArchivedCharacterBundles,
+  })), { mustFinish: 'a backup is being restored' });
+  if (!restored) {
+    return badRequest('Upload not found or expired');
+  }
+  const summary = restored.result;
+
+  logger.info('[System Restore v1] Restore completed', {
+    uploadId,
+    mode,
+    restoreCounts: {
+      characters: summary.characters,
+      chats: summary.chats,
+      messages: summary.messages,
+      tags: summary.tags,
+      files: summary.files,
+      memories: summary.memories,
+    },
+    warnings: summary.warnings.length,
+  });
+
+  return Response.json({
+    success: true,
+    summary,
+  });
+}
+
+/**
+ * POST /api/v1/system/restore
+ */
+export const POST = createContextHandler(async (req, { user }) =>
+  // The fallback runs a full restore, so an unknown action must be a 400
+  // rather than falling through to it — `dispatchAction` guarantees that.
+  dispatchAction(
+    req,
+    API['/api/v1/system/restore'].POST,
+    {
+      upload: () => handleUpload(req, user.id),
+      preview: () => handlePreview(req),
+    },
+    () => handleRestore(req)
+  )
+);

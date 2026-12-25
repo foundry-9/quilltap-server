@@ -36,6 +36,7 @@ import type {
   MessageEvent,
 } from '@/lib/schemas/types';
 import { logger } from '@/lib/logger';
+import { isUserDrivenSeat } from '@/lib/schemas/participant-seats';
 import { computeNextRunFromCron } from '@/lib/services/chat-message/autonomous-room-cron';
 import { estimateRunSpendUSD } from '@/lib/services/cost-estimation.service';
 import type { AutonomousRoomTurnPayload } from '../queue-service';
@@ -49,6 +50,8 @@ import {
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { getErrorMessage } from '@/lib/error-utils';
+import { readFramesWith } from '@/lib/chat/frame-stream';
+import { parseFrame } from '@/lib/chat/stream-frames';
 
 const HANDLER = 'background-jobs.autonomous-room-turn';
 
@@ -349,20 +352,24 @@ function buildMilestoneMessage(
 }
 
 /**
- * Drain `handleSendMessage`'s stream. Autonomous-room turns don't have a
- * client listening; the bytes are persisted via the orchestrator's internal
- * `processMessage` writes, and the stream is just SSE for the UI.
+ * Read a turn's stream to its end and say how the turn failed, or null when it
+ * did not. No client is listening; the turn saves its own rows. But a turn's
+ * stream catches whatever its body throws and tells it as an `error` frame, so
+ * the frames are the only word of a failure.
+ *
+ * An empty reply is a failure too: by the time a turn closes as `empty`, the
+ * same model has been asked again and every stand-in has come back with
+ * nothing, and since nothing was said the same character would be asked again.
  */
-async function drainStream(stream: ReadableStream<Uint8Array>): Promise<void> {
-  const reader = stream.getReader();
-  try {
-    while (true) {
-      const { done } = await reader.read();
-      if (done) return;
+async function drainTurnStream(stream: ReadableStream<Uint8Array>): Promise<string | null> {
+  let failure: string | null = null;
+  await readFramesWith(new Response(stream), (frame) => {
+    if (frame.kind === 'error') failure = frame.details || frame.message;
+    if (frame.kind === 'done' && frame.outcome === 'empty') {
+      failure = frame.emptyResponseReason ?? 'The provider returned an empty reply.';
     }
-  } finally {
-    reader.releaseLock();
-  }
+  }, parseFrame);
+  return failure;
 }
 
 async function transitionRunState(
@@ -635,13 +642,19 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   const respondingParticipantId = selection.nextSpeakerId;
 
   // 6 / 7. Invoke the ordinary message pipeline with the autonomous-room flags.
-  let turnSucceeded = false;
+  let turnFailure: string | null = null;
   try {
+    // No model may answer for a seat marked as the operator's, and a turn that
+    // says nothing advances nothing: the same seat would be drawn for ever.
+    const speaker = chat.participants.find((p) => p.id === respondingParticipantId);
+    if (speaker && isUserDrivenSeat(speaker, chat.impersonatingParticipantIds)) {
+      throw new Error('the next seat to speak is marked as yours to play, and no model may answer for it. Kindly stop speaking as that character, then start the room afresh.');
+    }
     // Wrap the whole turn (generation + stream drain) in the autonomous-run
     // context so every llm_logs row written during it — the turn itself plus
     // any agent-mode tool sub-calls — is tagged with this run's id for
     // per-run budget accounting. Streaming generation and its persistence can
-    // happen as the stream is drained, so drainStream stays inside the scope.
+    // happen as the stream is drained, so the drain stays inside the scope.
     await runWithAutonomousRunId(runId, async () => {
       const stream = await handleSendMessage(repos, chatId, userId, {
         continueMode: true,
@@ -663,22 +676,31 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
         // for rooms without a token budget → unchanged behavior.
         autonomousContextCap: computeAutonomousContextCap(chat),
       });
-      await drainStream(stream);
+      turnFailure = await drainTurnStream(stream);
     });
-    turnSucceeded = true;
   } catch (error) {
-    const errorMessage = getErrorMessage(error);
-    logger.error('Autonomous-room turn: handleSendMessage failed', {
-      context: HANDLER, chatId, runId, respondingParticipantId, error: errorMessage,
-    });
-    await transitionRunState(chatId, 'error', {
-      runEndedAt: new Date().toISOString(),
-      runStateMessage: `turn_error:${errorMessage}`,
-    });
-    return;
+    turnFailure = getErrorMessage(error);
   }
 
-  if (!turnSucceeded) {
+  // One failed turn ends the run. Before a turn fails it has already been
+  // through the retry, the understudy and the fallback chain, so another try
+  // now would meet the same failure — and with no limits set nothing else would
+  // ever end the run.
+  if (turnFailure !== null) {
+    logger.error('Autonomous-room turn: the turn failed; stopping the room', {
+      context: HANDLER, chatId, runId, respondingParticipantId, error: turnFailure,
+    });
+    const failed = await repos.chats.findById(chatId);
+    if (failed?.currentRunId !== runId || failed.runState === 'paused' || failed.runState === 'stopped') {
+      logger.info('Autonomous-room turn: the operator paused or stopped the room during the failed turn; leaving it so', {
+        context: HANDLER, chatId, runId, runState: failed?.runState ?? null,
+      });
+      return;
+    }
+    await transitionRunState(chatId, 'error', {
+      runEndedAt: new Date().toISOString(),
+      runStateMessage: `turn_error:${turnFailure}`,
+    });
     return;
   }
 

@@ -1,5 +1,5 @@
 /**
- * Theme hooks — dialogs (`components/ui/BaseModal.tsx`).
+ * Theme hooks — dialogs.
  *
  * @module lib/themes/hooks/dialog
  */

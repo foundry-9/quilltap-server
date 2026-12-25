@@ -1,5 +1,5 @@
 /**
- * Theme hooks — the tabbed workspace (`components/workspace/`).
+ * Theme hooks — the tabbed workspace.
  *
  * The tab itself (`qt-tab`) is shared with the in-page entity tabs and is
  * catalogued once, under `common` (see `./common.ts`).

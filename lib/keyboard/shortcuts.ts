@@ -1,11 +1,11 @@
 /**
  * The shortcut registry: every keyboard shortcut Quilltap answers, in one list.
  *
- * The handlers (`useShortcut(id, …)` for a document-level shortcut,
+ * The handlers (`shortcut(id, …)` for a document-level shortcut,
  * `matchShortcut(e, id)` inside an element's own key handler), the generated
  * help page (`help/keyboard-shortcuts.md`, from
  * `scripts/generate-shortcuts-help.ts`) and the `?` dialog
- * (`components/keyboard/ShortcutsDialog.tsx`) all read it, so a chord is
+ * (`web/src/app/workspace/shortcuts-dialog.ts`) all read it, so a chord is
  * changed here and nowhere else.
  *
  * `chords` are bound everywhere and the first is the one shown.
@@ -219,8 +219,9 @@ export function boundChords(def: ShortcutDef): readonly string[] {
 }
 
 /**
- * Whether a key event is this shortcut, by any of its chords. For an
- * element's own key handler; a document-level shortcut uses `useShortcut`.
+ * Whether a key event is this shortcut, by any of its chords. For an element's
+ * own key handler; a document-level shortcut uses `shortcut()`
+ * (`web/src/app/workspace/shortcut.ts`).
  */
 export function matchShortcut(e: ChordEvent, id: ShortcutId, mac: boolean = isMacKeyboard()): ChordMatch {
   for (const chord of boundChords(getShortcut(id))) {

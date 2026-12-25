@@ -48,6 +48,8 @@ import { storeAddress, storeOutline } from '@/lib/research/outline'
 import { CONVERSATION_CHAT_TYPES, resolveConversationRef } from '@/lib/research/conversations'
 import { capRecords, searchTerms } from '@/lib/research/text'
 import { getErrorMessage } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
+import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 
 const logger = createServiceLogger('BrahmaLookup')
 
@@ -286,8 +288,8 @@ export async function executeLookupCharacterTool(
       hint: 'For facts not in these fields (an age when there is no birthday, a date, an event), use lookup_memories with character set to this one, then lookup_messages.',
     }
   } catch (error) {
-    const message = getErrorMessage(error)
-    logger.warn('lookup_character failed', { userId: context.userId, error: message })
+    const message = publicErrorMessage(error)
+    logger.warn('lookup_character failed', { userId: context.userId, error: getErrorMessage(error) })
     return { success: false, error: `lookup_character failed: ${message}` }
   }
 }
@@ -384,8 +386,8 @@ export async function executeLookupMemoriesTool(
       (n) => `${n} more memories left out for length; lower \`limit\` or narrow with \`character\` / \`about\`.`,
     )
   } catch (error) {
-    const message = getErrorMessage(error)
-    logger.warn('lookup_memories failed', { userId: context.userId, error: message })
+    const message = publicErrorMessage(error)
+    logger.warn('lookup_memories failed', { userId: context.userId, error: getErrorMessage(error) })
     return { success: false, error: `lookup_memories failed: ${message}` }
   }
 }
@@ -593,8 +595,8 @@ export async function executeLookupMessagesTool(
       (n) => `${n} more hits left out for length; lower \`limit\` or use group_by: "conversation".`,
     )
   } catch (error) {
-    const message = getErrorMessage(error)
-    logger.warn('lookup_messages failed', { userId: context.userId, error: message })
+    const message = publicErrorMessage(error)
+    logger.warn('lookup_messages failed', { userId: context.userId, error: getErrorMessage(error) })
     return { success: false, error: `lookup_messages failed: ${message}` }
   }
 }
@@ -616,11 +618,14 @@ export async function executeReadMessagesTool(
     const chat = await repos.chats.findById(conversation_id)
     if (!chat) return { success: false, error: `No conversation with id ${conversation_id}.` }
 
-    const lines = (await repos.chats.getMessages(conversation_id)).filter(isCharacterAuthoredMessage)
+    const spoken = (await repos.chats.getMessages(conversation_id)).filter(isCharacterAuthoredMessage)
+    const lines = withoutSupersededSwipes(spoken)
     let start: number
     let end: number
     if (around_message_id) {
-      const at = lines.findIndex(m => m.id === around_message_id)
+      // A version a regenerate replaced stands where the newest one does.
+      const group = spoken.find(m => m.id === around_message_id)?.swipeGroupId
+      const at = lines.findIndex(m => m.id === around_message_id || (!!group && m.swipeGroupId === group))
       if (at < 0) {
         return {
           success: false,
@@ -665,8 +670,8 @@ export async function executeReadMessagesTool(
       })),
     }
   } catch (error) {
-    const message = getErrorMessage(error)
-    logger.warn('read_messages failed', { userId: context.userId, error: message })
+    const message = publicErrorMessage(error)
+    logger.warn('read_messages failed', { userId: context.userId, error: getErrorMessage(error) })
     return { success: false, error: `read_messages failed: ${message}` }
   }
 }

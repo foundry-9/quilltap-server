@@ -32,6 +32,7 @@ import {
 import { selectRecentMessages } from '@/lib/chat/context/message-selector'
 import {
   filterMessagesByHistoryAccess,
+  historyCutFor,
   getParticipantName,
   attributeMessagesForCharacter,
   type MessageWithParticipant,
@@ -301,6 +302,31 @@ describe('Model Context Data', () => {
     })
   })
 
+  describe('small-window budget shares (#770)', () => {
+    it('keeps the fixed parts of a request inside an 8,192-token input budget', () => {
+      const a = getRecommendedContextAllocation('OLLAMA', 'some-unknown-9b', { maxContext: 8192 })
+      expect(a.safeInputLimit).toBe(5324)
+      expect(a.systemPrompt).toBe(Math.floor(5324 * 0.40))
+      expect(a.toolSchemas).toBe(Math.floor(5324 * 0.25))
+      expect(a.memories).toBe(Math.floor(5324 * 0.10))
+      expect(a.knowledge).toBe(Math.floor(5324 * 0.05))
+      // What is left is the conversation's: at least a fifth of the input budget.
+      const fixed = a.systemPrompt + a.toolSchemas + a.memories + a.knowledge
+      expect(a.safeInputLimit - fixed).toBeGreaterThanOrEqual(Math.floor(a.safeInputLimit * 0.2))
+    })
+
+    it('leaves the system prompt, memory and knowledge budgets of a large window as they were', () => {
+      const a = getRecommendedContextAllocation('OPENAI', 'gpt-x', { maxContext: 128000 })
+      expect(a.systemPrompt).toBe(Math.floor(128000 * 0.20))
+      expect(a.memories).toBe(Math.floor(128000 * 0.04))
+      expect(a.knowledge).toBe(Math.floor(128000 * 0.02))
+      const b = getRecommendedContextAllocation('OPENAI', 'gpt-x', { maxContext: 32000 })
+      expect(b.systemPrompt).toBe(6400)
+      expect(b.memories).toBe(2000)
+      expect(b.knowledge).toBe(800)
+    })
+  })
+
   describe('computeSafeInputLimit', () => {
     it('holds back the response reserve and a 10% margin', () => {
       // 8192 − 2048 − ceil(819.2) = 5324, the figure the pre-send check has
@@ -327,10 +353,19 @@ describe('Model Context Data', () => {
     })
 
     it('should fall back to the table when maxContext is absent or degenerate', () => {
-      expect(resolveContextWindow('OLLAMA', 'llama3.2:3b')).toBe(131072)
-      expect(resolveContextWindow('OLLAMA', 'llama3.2:3b', null)).toBe(131072)
-      expect(resolveContextWindow('OLLAMA', 'llama3.2:3b', { maxContext: null })).toBe(131072)
-      expect(resolveContextWindow('OLLAMA', 'llama3.2:3b', { maxContext: 0 })).toBe(131072)
+      expect(resolveContextWindow('OPENAI', 'gpt-4-0613')).toBe(8192)
+      expect(resolveContextWindow('OPENAI', 'gpt-4-32k', null)).toBe(32768)
+      expect(resolveContextWindow('OPENAI', 'gpt-4-32k', { maxContext: null })).toBe(32768)
+      expect(resolveContextWindow('OPENAI', 'gpt-4-32k', { maxContext: 0 })).toBe(32768)
+    })
+
+    it('should give an Ollama profile that states no window 8,192 at most (#770)', () => {
+      // The table knows llama3.2:3b as 131,072, but Ollama is loaded with what
+      // the request asks for, and unasked Quilltap asks for a modest window.
+      expect(resolveContextWindow('OLLAMA', 'llama3.2:3b')).toBe(8192)
+      expect(resolveContextWindow('OLLAMA', 'llama3.2:3b', { maxContext: null })).toBe(8192)
+      // A model whose own figure is smaller keeps it.
+      expect(resolveContextWindow('OLLAMA', 'phi3:mini')).toBe(4096)
     })
   })
 
@@ -604,13 +639,39 @@ describe('Context Manager', () => {
 
     it('returns all messages when participant has history access', () => {
       const withAccess = { ...participant, hasHistoryAccess: true }
-      const result = filterMessagesByHistoryAccess(messages, withAccess)
+      const result = filterMessagesByHistoryAccess(messages, historyCutFor(withAccess, messages))
       expect(result).toHaveLength(2)
     })
 
     it('filters out messages that happened before the participant joined', () => {
-      const result = filterMessagesByHistoryAccess(messages, participant)
+      const result = filterMessagesByHistoryAccess(messages, historyCutFor(participant, messages))
       expect(result).toEqual([messages[1]])
+    })
+
+    describe('of a seat that was removed and came back', () => {
+      const host = (day: string, toStatus: 'removed' | 'active' | 'absent', participantId = 'char-1'): MessageWithParticipant =>
+        ({ role: 'ASSISTANT', content: toStatus, createdAt: `2024-01-${day}T00:00:00.000Z`, hostEvent: { participantId, toStatus } })
+      const said = (day: string, content: string): MessageWithParticipant =>
+        ({ role: 'USER', content, participantId: 'user-1', createdAt: `2024-01-${day}T00:00:00.000Z` })
+      const stay = [host('05', 'active'), said('06', 'first stay'), host('07', 'removed'), said('08', 'while away')]
+      const back = [...stay, host('09', 'active'), said('10', 'since the return')]
+      const read = (rows: MessageWithParticipant[], hasHistoryAccess = false) =>
+        filterMessagesByHistoryAccess(rows, historyCutFor({ ...participant, hasHistoryAccess }, rows)).map((m) => m.content)
+
+      it('begins at the return without access to the history, and at the start with it', () => {
+        expect(read(back)).toEqual(['active', 'since the return'])
+        expect(read(back, true)).toHaveLength(back.length)
+      })
+
+      it('begins at the last return, and a seat’s absence or another seat’s return is not one', () => {
+        const again = [...back, host('11', 'removed'), said('12', 'away again'), host('13', 'active'), said('14', 'the last return')]
+        expect(read(again)).toEqual(['active', 'the last return'])
+        expect(read([...back, host('11', 'absent'), host('12', 'active'), host('13', 'removed', 'char-2'), host('14', 'active', 'char-2')])).toContain('since the return')
+      })
+
+      it('begins at the removal when the row of the return is gone', () => {
+        expect(read([...stay, said('10', 'since the return')])).toEqual(['removed', 'while away', 'since the return'])
+      })
     })
   })
 
@@ -1626,6 +1687,69 @@ describe('Context Manager', () => {
     // ------------------------------------------------------------------
     // The trailing sections keep one order on both kinds of turn.
     // ------------------------------------------------------------------
+
+    // ------------------------------------------------------------------
+    // #773: the newest line always rides; recall gives way before the
+    // request goes over safeInputLimit for it.
+    // ------------------------------------------------------------------
+
+    describe('the newest history line on a small window (#773)', () => {
+      const newest = `Iris answers at length: ${'the lamplight shivers on the water '.repeat(60)}`
+
+      const buildTight = (reservedOutgoingTokens: number) => {
+        mockedGetRepositories.mockReturnValue({
+          memories: {
+            findByCharacterAboutCharacters: jest.fn().mockResolvedValue([memory]),
+            findHotDigests: jest.fn().mockResolvedValue([]),
+          },
+          chatInforms: {
+            findPendingForParticipant: jest.fn().mockResolvedValue([]),
+            findConsumedByMessages: jest.fn().mockResolvedValue([]),
+          },
+          chats: { getMessages: jest.fn().mockResolvedValue([]) },
+        } as any)
+        return buildContext({
+          provider: 'OPENAI',
+          modelName: 'gpt-4o',
+          userId: 'user',
+          character: { ...characterA, characterDocumentMountPointId: 'vault-a' } as any,
+          userCharacter: { name: 'Alex', description: 'Curious' },
+          chat: {
+            id: 'chat-1', userId: 'user', participants: allParticipants, title: 'Test Chat',
+            contextSummary: null, sillyTavernMetadata: null, tags: [], messageCount: 2,
+            lastMessageAt: timestamp, lastRenameCheckInterchange: 0, createdAt: timestamp, updatedAt: timestamp,
+          } as any,
+          existingMessages: [{ role: 'ASSISTANT', content: newest, id: 'm2' }],
+          newUserMessage: 'And then?',
+          embeddingProfileId: null,
+          skipMemories: false,
+          minMemoryImportance: 0.3,
+          respondingParticipant: participantA,
+          allParticipants,
+          participantCharacters,
+          messagesWithParticipants: [
+            { role: 'ASSISTANT', content: newest, participantId: 'participant-b', createdAt: timestamp },
+          ],
+          connectionProfile: { maxContext: 8192, maxTokens: 1000 } as any,
+          reservedOutgoingTokens,
+        } as any)
+      }
+
+      it('drops the recalled memories rather than send the newest line over the limit', async () => {
+        // Measure the roomy build, then reserve just enough that the newest
+        // line no longer fits beside the recall — but would without it.
+        // The history is the newest line alone, so five tokens short of the
+        // roomy build's total is five tokens short of room for it.
+        const roomy = await buildTight(0)
+        expect(roomy.messages[roomy.messages.length - 1].content).toContain('Detailed history')
+        const reserve = roomy.budget.safeInputLimit - roomy.tokenUsage.total + 5
+
+        const tight = await buildTight(reserve)
+        expect(tight.messages.some(m => m.content.includes('the lamplight shivers'))).toBe(true)
+        expect(tight.messages[tight.messages.length - 1].content).not.toContain('Detailed history')
+        expect(tight.tokenUsage.total + reserve).toBeLessThanOrEqual(tight.budget.safeInputLimit)
+      })
+    })
 
     describe('trailing sections on a turn with and without a new user message', () => {
       const CORE = 'CORE-WHISPER-SECTION'

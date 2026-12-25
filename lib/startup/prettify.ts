@@ -21,7 +21,7 @@
  */
 const PRETTY_LABELS: Record<string, string> = {
   // ------------------------------------------------------------------------
-  // Subsystem milestones (emitted by instrumentation.ts and friends)
+  // Subsystem milestones (emitted by the start-up phases and friends)
   // ------------------------------------------------------------------------
   'subsystem:booting': 'Stoking the boilers',
   'subsystem:locked': 'Awaiting your passphrase',
@@ -260,6 +260,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'drop-chat-settings-sidebar-width-v1': 'Retiring a measuring tape that never measured anything',
   'split-profile-usage-counters-v1': 'Opening two ledgers for every connection — one for conversation, one for the errands run behind the curtain…',
   'add-profile-fallback-fields-v1': 'Teaching each connection the name of its understudy',
+  'add-profile-capability-fields-v1': 'Asking each connection how strong an arm it has, and re-measuring those fitted for a hat by the tailor…',
   'recompute-chat-last-message-at-v1': 'Re-reading each conversation to find when a soul last actually spoke in it…',
   'collapse-duplicate-folders-v1': 'Sweeping up the duplicate folders that crept into the filing cabinet…',
   'collapse-duplicate-provider-models-v1': 'Striking the twice-printed names from the catalogue of models, each to its proper address…',
@@ -342,6 +343,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'provision-user-uploads-mount-v1': 'Provisioning the Quilltap Uploads mount',
   'migrate-remaining-general-to-uploads-v1': 'Sweeping leftover uploads into the Quilltap Uploads mount',
   'provision-general-mount-v1': 'Provisioning the Quilltap General mount',
+  'convert-svg-blobs-to-documents-v1': 'Unrolling the drawings kept in the stores so that the characters may take up the pen and amend them…',
   'move-general-doc-files-to-store-v1': 'Gathering the loose papers off the general desk and filing them in the Quilltap General store, the originals boxed up for safekeeping…',
 
   // Memory backfills

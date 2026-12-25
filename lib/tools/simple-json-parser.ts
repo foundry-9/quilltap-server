@@ -25,7 +25,7 @@
  * must match the opening tag's exact form; a missing closing tag is recoverable
  * via tier 3.
  *
- * If all three tiers fail the parser logs at `warn` with the raw payload and
+ * If all three tiers fail the parser logs at `warn` with the payload's length and
  * returns an empty array. The strategy then degrades gracefully — the user
  * sees the assistant's prose, the tool simply didn't fire.
  *
@@ -276,7 +276,7 @@ export function parseSimpleJsonCalls(response: string): ParsedSimpleJsonCall[] {
   const parsed = parseLenient(tier1Body, fullMatch)
   if (!parsed) {
     logger.warn('[SimpleJsonParser] All parser tiers failed; dropping tool call', {
-      tagPreview: fullMatch.slice(0, 200),
+      tagLength: fullMatch.length,
     })
     return []
   }

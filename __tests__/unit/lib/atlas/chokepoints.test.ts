@@ -26,7 +26,7 @@ function grep(pattern: string, dirs: string[]): string[] {
   }
 }
 
-const SOURCE = ['lib/*.ts', 'app/*.ts', 'app/*.tsx', 'components/*.tsx', 'components/*.ts', 'hooks/*.ts']
+const SOURCE = ['lib/*.ts', 'server/*.ts', 'web/src/*.ts']
 
 it('nothing outside lib/atlas/vault-writes.ts projects or writes an Atlas file', () => {
   const callers = grep("projectArrayIntoVaultFolder\\([^)]*ATLAS_FOLDER|writeDatabaseDocument\\([^)]*['\"`]Atlas/", SOURCE)
@@ -70,7 +70,7 @@ it('lib/chat reads the Atlas only through the lore module (prompt-section) and f
 })
 
 it('image code reads the Atlas only through lib/atlas/image-reference.ts', () => {
-  const imageDirs = ['lib/image-gen/*.ts', 'lib/tools/handlers/image-generation-handler.ts', 'lib/background-jobs/handlers/*.ts', 'lib/memory/cheap-llm-tasks/*.ts', 'app/api/v1/images/*.ts', 'app/api/v1/image-profiles/*.ts']
+  const imageDirs = ['lib/image-gen/*.ts', 'lib/tools/handlers/image-generation-handler.ts', 'lib/background-jobs/handlers/*.ts', 'lib/memory/cheap-llm-tasks/*.ts', 'server/routes/v1/images/*.ts', 'server/routes/v1/image-profiles/*.ts']
   for (const file of grep("from '@/lib/atlas/", imageDirs)) {
     const imports = readFileSync(path.join(ROOT, file), 'utf8').match(/from '@\/lib\/atlas\/[^']+'/g) ?? []
     for (const spec of imports) expect(spec).toBe("from '@/lib/atlas/image-reference'")

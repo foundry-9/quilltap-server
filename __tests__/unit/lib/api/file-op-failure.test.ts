@@ -69,7 +69,7 @@ describe('fileOpFailure', () => {
 
   it('is the only place a mount-point route maps a file-op error', () => {
     const routes = readSourceFiles({
-      roots: ['app/api/v1/mount-points'],
+      roots: ['server/routes/v1/mount-points'],
       extensions: ['.ts'],
       includeTests: true,
     }).filter(({ rel }) => rel.endsWith('route.ts'))

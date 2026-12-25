@@ -9,7 +9,6 @@
  */
 
 import { z } from 'zod'
-import type { NextRequest } from 'next/server'
 import type { RequestContext } from '@/lib/api/middleware'
 import { successResponse, badRequest, conflict, errorResponse, notFound, serverError } from '@/lib/api/responses'
 import { ItemRefusal } from '@/lib/mount-index/item-refusals'
@@ -28,7 +27,7 @@ import { toError } from '@/lib/error-utils'
  * `copy-to-tier`).
  */
 export function handleWardrobeTransfer(mode: 'move' | 'copy') {
-  return async (req: NextRequest, { user, repos }: RequestContext) => {
+  return async (req: Request, { user, repos }: RequestContext) => {
     try {
       const raw = (await req.json()) as Record<string, unknown>
       const body = wardrobeTransferRequestSchema.parse({ ...raw, action: mode })

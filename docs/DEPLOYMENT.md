@@ -157,6 +157,12 @@ Use an IANA name, not an abbreviation — `America/Chicago`, not `CDT`. ICU can'
 | `LOG_OUTPUT` | Where logs go (`console`, `file`, `both`) | `console` |
 | `NODE_ENV` | Environment | `production` |
 
+### AI providers
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `OPENAI_BASE_URL` | Sends every request of the **OpenAI** provider (chat, images, embeddings, moderation, key checks, model lists), and the OpenAI API key with it, to another server that speaks OpenAI's API, such as a company gateway. Give the API root with its `/v1`. An embedding profile with a base URL of its own uses that instead. Other providers ignore it | `https://api.openai.com/v1` |
+
 ### Themes
 
 | Variable | Description | Default |
@@ -222,7 +228,7 @@ server {
     ssl_certificate /etc/letsencrypt/live/yourdomain.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/yourdomain.com/privkey.pem;
 
-    client_max_body_size 10M;
+    client_max_body_size 0;   # no limit: backups and attachments can be large
 
     location / {
         proxy_pass http://127.0.0.1:3000;
@@ -286,27 +292,23 @@ curl -X POST https://yourdomain.com/api/v1/plugins?action=install \
   -d '{"packageName": "qtap-plugin-example"}'
 ```
 
-After installing, restart the container to activate the plugin:
-
-```bash
-docker restart quilltap
-```
+The plugin is loaded as soon as it is installed; no restart is needed.
 
 ## Data Management
 
 Quilltap stores application data in two places:
 
-1. **SQLite Database File** — All application data in a single file at `/app/quilltap/data/quilltap.db`
-2. **File Storage** — Local filesystem for user files and images
+1. **Three SQLite database files** in `/app/quilltap/data/` — `quilltap.db` (characters, chats, memories, settings), `quilltap-mount-index.db` (document stores, uploaded files and images) and `quilltap-llm-logs.db` (LLM request logs)
+2. **File storage** in `/app/quilltap/files/` — thumbnails, archived characters and other loose files
 
 ### Storage Monitoring
 
 ```bash
-# Check database file size
-docker exec quilltap ls -lh /app/quilltap/data/quilltap.db
+# Check database file sizes
+docker exec quilltap ls -lh /app/quilltap/data
 
-# Check database integrity
-docker exec quilltap sqlite3 /app/quilltap/data/quilltap.db "PRAGMA integrity_check;"
+# Check database integrity (the databases are encrypted, so use the Quilltap CLI)
+docker exec quilltap quilltap db integrity
 ```
 
 ## Monitoring
@@ -414,6 +416,8 @@ docker rm quilltap
 docker run -d --name quilltap ... foundry9/quilltap:previous-version
 ```
 
+An older version refuses to open databases that a newer one has started to change. Before you start the previous image, restore a backup made before the update: all three database files from the same start, out of `data/backups/`. See the [Backup & Restore Guide](BACKUP-RESTORE.md).
+
 ## Container Contents
 
 The production image is built on [Wolfi](https://github.com/wolfi-dev)
@@ -422,6 +426,13 @@ continuously. It replaced `node:24-bookworm-slim` in 4.13 because every finding
 left in the Debian image (util-linux, zlib, ncurses, systemd libraries, gzip, acl)
 had no fix available, and Debian 13 scanned no better. Its package manager is
 `apk`, not `apt-get`.
+
+Node.js is the one thing `apk` does not manage. It is the official Node 24 build
+(the binary from the `node:24-bookworm-slim` image the build stages use), copied
+to `/usr/local/bin/node`. Wolfi's own `nodejs-24` package was used until 5.0, but
+Wolfi stopped updating it in November 2026 and it fell behind Node's security
+releases. A newer Node arrives with a newer Quilltap image; `apk upgrade` inside
+a running container does not change it.
 
 The image is deliberately minimal. Beyond Node.js and the application itself, it
 ships only what a code path actually invokes:
@@ -438,8 +449,8 @@ ships only what a code path actually invokes:
 
 Each was removed to shrink the image's CVE surface, and none is on a code path:
 
-- **npm / npx / corepack / yarn** are not installed (on Wolfi, npm is a separate
-  package). Plugin installation does not use them — Quilltap downloads and
+- **npm / npx / corepack / yarn** are not installed (only the `node` binary is
+  copied into the image). Plugin installation does not use them — Quilltap downloads and
   extracts registry tarballs over HTTP directly, so Settings → Plugins and the
   install API work exactly as before.
 - **perl** is not installed. Nothing in Quilltap invokes it; it used to arrive
@@ -456,7 +467,7 @@ patching the base:
 FROM foundry9/quilltap:latest
 USER root
 RUN apk add --no-cache curl
-USER nextjs
+USER quilltap
 ```
 
 Be aware that you are reintroducing that package's vulnerabilities, and that
@@ -475,8 +486,7 @@ docker logs quilltap
 
 # Common issues:
 # - Port 3000 already in use
-# - Pepper vault needs setup (navigate to /setup)
-# - .env variables missing required values
+# - Encryption key needs setup (open http://localhost:3000/setup)
 # - SQLite database file not writable (check volume permissions)
 
 # Check container is running
@@ -489,7 +499,7 @@ docker ps --filter name=quilltap
 # If SQLite database isn't writable, check ownership
 ls -la /path/to/data/data/
 
-# The container runs as uid 1001 (nextjs user)
+# The container runs as uid 1001 (user quilltap)
 # Ensure your data directory is writable by uid 1001
 sudo chown -R 1001:1001 /path/to/data/
 ```
@@ -503,9 +513,9 @@ docker stats quilltap
 # If high, restart the container
 docker restart quilltap
 
-# The default Node.js heap limit is 2048 MB (set via NODE_OPTIONS).
-# To increase it, override at runtime:
-docker run -e NODE_OPTIONS="--max-old-space-size=4096" quilltap
+# The image sets a Node.js heap limit of 4096 MB (via NODE_OPTIONS).
+# To change it, override at runtime:
+docker run -e NODE_OPTIONS="--max-old-space-size=8192" ... foundry9/quilltap
 ```
 
 ### Data Not Persisting
@@ -515,7 +525,7 @@ docker run -e NODE_OPTIONS="--max-old-space-size=4096" quilltap
 docker inspect quilltap | grep -A 5 Mounts
 
 # Check SQLite database contains data
-docker exec quilltap sqlite3 /app/quilltap/data/quilltap.db "SELECT COUNT(*) FROM users;"
+docker exec quilltap quilltap db count characters
 ```
 
 ## Production Checklist

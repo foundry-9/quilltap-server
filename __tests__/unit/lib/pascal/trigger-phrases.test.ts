@@ -1,11 +1,12 @@
 /**
  * Trigger phrases — the scanner's contract: case-insensitive substrings, one
  * hit per tool, order of appearance, a per-message cap that reports what it
- * dropped, and Carina query lines subtracted.
+ * dropped, and Carina query lines and inline reasoning blocks subtracted.
  */
 
 import {
   scanTriggerPhrases,
+  stripInlineThinking,
   triggersContainedIn,
   MAX_TRIGGER_RUNS_PER_MESSAGE,
 } from '@/lib/pascal/trigger-phrases';
@@ -76,5 +77,52 @@ describe('triggersContainedIn', () => {
     ]);
     expect(triggersContainedIn('nothing here', ['abracadabra'])).toEqual([]);
     expect(triggersContainedIn('abracadabra', undefined)).toEqual([]);
+  });
+});
+
+describe('stripInlineThinking', () => {
+  it('passes text without reasoning tags through unchanged', () => {
+    expect(stripInlineThinking('A plain reply.')).toBe('A plain reply.');
+    expect(stripInlineThinking('')).toBe('');
+  });
+
+  it('cuts closed blocks of every tag name, any case', () => {
+    expect(stripInlineThinking('<think>plan</think>Hello')).toBe('Hello');
+    expect(stripInlineThinking('A <THINKING>hmm</THINKING>B')).toBe('A B');
+    expect(stripInlineThinking('A<reasoning type="x">why</reasoning> B')).toBe('A B');
+  });
+
+  it('cuts several blocks and keeps the words between them', () => {
+    expect(stripInlineThinking('<think>a</think>one <think>b</think>two')).toBe('one two');
+  });
+
+  it('treats an unclosed block as reasoning to the end', () => {
+    expect(stripInlineThinking('Said this. <think>and then I wondered')).toBe('Said this. ');
+  });
+
+  it('treats text before an orphan closing tag as reasoning', () => {
+    expect(stripInlineThinking('quietly weighing it</think>Out loud.')).toBe('Out loud.');
+  });
+
+  it('keeps a stray closing tag after real speech as text', () => {
+    expect(stripInlineThinking('<think>x</think>Hi </think> there')).toBe('Hi </think> there');
+  });
+
+  it('handles nested opening tags', () => {
+    expect(stripInlineThinking('<think>a <think>b</think> c</think>Done')).toBe('Done');
+  });
+});
+
+describe('scanTriggerPhrases and inline reasoning', () => {
+  it('does not fire on a phrase that appears only in a thinking block', () => {
+    const { hits } = scanTriggerPhrases('<think>maybe I should say abracadabra</think>I stay silent.', [
+      tool('spell', ['abracadabra']),
+    ]);
+    expect(hits).toEqual([]);
+  });
+
+  it('still fires on a phrase said outside the thinking block', () => {
+    const { hits } = scanTriggerPhrases('<think>yes, do it</think>Abracadabra!', [tool('spell', ['abracadabra'])]);
+    expect(hits.map((h) => h.tool)).toEqual(['spell']);
   });
 });

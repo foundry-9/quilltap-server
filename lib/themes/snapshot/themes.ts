@@ -2,10 +2,10 @@
  * The theme snapshot's inputs: which themes, which modes, and what CSS each
  * one puts on the page after the app's own stylesheet.
  *
- * A theme's injected CSS is what the engine compiled for it, in injector
- * order (`theme-style-injector.tsx`); font faces are left out, since they
- * declare no custom property on the root element. The default theme injects
- * nothing: the app's generated defaults are its values.
+ * A theme's injected CSS is what the engine compiled for it, in injector order;
+ * font faces are left out, since they declare no custom property on the root
+ * element. The default theme injects nothing: the app's generated defaults are
+ * its values.
  *
  * @module themes/snapshot/themes
  */
@@ -32,7 +32,7 @@ export const SNAPSHOT_FIXTURES_DIR = '__tests__/unit/lib/themes/fixtures/snapsho
 const EXCLUDED_PREFIXES = ['--tw-'];
 
 /** Repo-relative path of the app's Tailwind token map (`@theme inline`). */
-export const THEME_TOKENS_CSS = 'app/styles/theme-tokens.css';
+export const THEME_TOKENS_CSS = 'web/src/styles/theme-tokens.css';
 
 /**
  * Names the app's `@theme` blocks declare. Every other variable whose winning
@@ -64,7 +64,8 @@ export interface ThemeSnapshot {
   errors: string[];
 }
 
-/** The state `<html>` is in for a theme and mode (see app/layout.tsx and applyThemeToDom). */
+/** The state `<html>` is in for a theme and mode (see web/src/index.html and
+ * applyThemeToDom). */
 export function rootStateFor(themeId: string, mode: SnapshotMode): RootElementState {
   return {
     attributes: {
@@ -121,7 +122,7 @@ export function snapshotTheme(
 ): ThemeSnapshot {
   const root = rootStateFor(theme.id, mode);
   Object.assign(root.attributes, theme.rootAttributes ?? {});
-  const result: CascadeResult = resolveRootVariables([{ origin: 'app/globals.css (compiled)', css: appCss }, ...theme.sheets], root);
+  const result: CascadeResult = resolveRootVariables([{ origin: 'web/src/styles.css (compiled)', css: appCss }, ...theme.sheets], root);
   const variables: Record<string, string> = {};
   for (const [name, value] of Object.entries(result.values)) {
     if (EXCLUDED_PREFIXES.some((p) => name.startsWith(p))) continue;

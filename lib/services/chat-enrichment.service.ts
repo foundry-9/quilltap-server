@@ -2,8 +2,8 @@
  * Chat Enrichment Service
  *
  * Consolidates duplicated enrichment functions from:
- * - app/api/chats/route.ts (getCharacterSummary, enrichParticipantSummary)
- * - app/api/chats/[id]/route.ts (getEnrichedCharacter, enrichParticipant)
+ * - server/routes/chats/route.ts (getCharacterSummary, enrichParticipantSummary)
+ * - server/routes/chats/[id]/route.ts (getEnrichedCharacter, enrichParticipant)
  *
  * Provides unified enrichment for chat participants with options for different view modes.
  */

@@ -5,7 +5,7 @@
  * supporting selective entity exports with optional memory inclusion.
  */
 
-import type { BundleCursorFields } from '@/lib/memory/extraction/cursor-bundle';
+import type { BundleCursorFields } from '@/lib/memory/extraction/cursor-bundle.types';
 import type {
   Character,
   ChatMetadata,
@@ -42,9 +42,8 @@ import type { InstanceSettingIdKind } from '@/lib/instance-settings/keys';
  *     `buildExportDataForType` (its `default` throws)
  *   - `lib/import/quilltap-import/types.ts`: `AnyExportData` field
  *   - `lib/import/quilltap-import/`: importer module, wired into `execute.ts`
- *   - `components/tools/import-export/types.ts`: `ENTITY_TYPE_LABELS`
- *   - `components/tools/import-export/steps/ExportTypeStep.tsx`: `EXPORTABLE_TYPES`
- *   - `app/api/v1/system/tools/route.ts`: `handleExportEntities`
+ *   - `lib/ui/import-export/types.ts`: `ENTITY_TYPE_LABELS` and `EXPORTABLE_TYPES`
+ *   - `server/routes/v1/system/tools/route.ts`: `handleExportEntities`
  *   - `public/schemas/qtap-export.schema.json` + `qtap-export-ndjson.schema.json`
  *
  * Format compatibility: the NDJSON envelope stays `version: 1`. An older build
@@ -455,6 +454,15 @@ export interface ExportedDocumentStoreDocument {
    * export's scope imports as an inert group of one.
    */
   linkGroupId?: string | null;
+  /**
+   * An SVG's caption, and the name and type it was first stored under: what a
+   * blob's record carries, for the one document that is also a picture
+   * (#768). Each is present only when set. Omitted for every other document
+   * and by exports from before 5.0; older builds ignore them.
+   */
+  description?: string;
+  originalFileName?: string;
+  originalMimeType?: string;
 }
 
 export interface ExportedDocumentStoreBlob {

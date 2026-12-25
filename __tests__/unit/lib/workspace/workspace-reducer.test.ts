@@ -127,6 +127,18 @@ describe('OPEN_TAB', () => {
     expect(s.panes.left.order).toEqual(['home', 'a'])
   })
 
+  it('gives an open tab a second request for a new definition, though it reads the same', () => {
+    const first = reduce(createInitialState('home'), open('a', 'custom-tools', { payload: { create: true } }))
+    const again = { create: true }
+    const second = reduce(first, open('ignored', 'custom-tools', { payload: again }))
+    expect(second.panes.left.order).toEqual(['home', 'a'])
+    expect(second.tabs.a.payload).toBe(again)
+
+    // A payload that names a file is one place, however often it is asked for.
+    const file = reduce(createInitialState('home'), open('f', 'custom-tools', { payload: { mountPointId: 'm', path: 'p' } }))
+    expect(reduce(file, open('ignored', 'custom-tools', { payload: { mountPointId: 'm', path: 'p' } })).tabs.f).toBe(file.tabs.f)
+  })
+
   it('opening explicitly into the right pane creates the split', () => {
     const s = reduce(createInitialState('home'), open('a', 'aurora', { pane: 'right' }))
     expect(s.panes.right).not.toBeNull()

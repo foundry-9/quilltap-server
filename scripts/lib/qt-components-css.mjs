@@ -1,11 +1,11 @@
 /**
  * Compiles the app's qt-* component layer to plain CSS, in memory.
  *
- * The app's families (`app/styles/qt-components/*.css`, in `_index.css`
+ * The app's families (`web/src/styles/qt-components/*.css`, in `_index.css`
  * order) are written with Tailwind `@apply`. This module runs them through
  * Tailwind's own compiler (`@tailwindcss/node`'s `compile`, the engine under
  * `@tailwindcss/postcss`) against the same token map the app uses
- * (`app/styles/theme-tokens.css`), with `@reference "tailwindcss"` so
+ * (`web/src/styles/theme-tokens.css`), with `@reference "tailwindcss"` so
  * Tailwind's theme and utilities are available to `@apply` without being
  * emitted, and no candidates scanned from markup. The result is what the app
  * compiles for these rules — including Tailwind v4's `@media (hover: hover)`
@@ -27,9 +27,9 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 
 /** Repo-relative paths. */
-export const QT_COMPONENTS_DIR = 'app/styles/qt-components'
+export const QT_COMPONENTS_DIR = 'web/src/styles/qt-components'
 export const QT_COMPONENTS_INDEX = `${QT_COMPONENTS_DIR}/_index.css`
-export const THEME_TOKENS = 'app/styles/theme-tokens.css'
+export const THEME_TOKENS = 'web/src/styles/theme-tokens.css'
 
 const IMPORT_LINE = /^@import\s+"\.\/([^"]+)";/gm
 
@@ -79,7 +79,7 @@ export async function compileEntry(entry, { base, debug = false } = {}) {
   // `from` inside the repo so autoprefixer reads the same browserslist config
   // (or default) the app's PostCSS run does.
   const result = await postcss([autoprefixer()]).process(css, {
-    from: path.join(base, 'app/globals.css'),
+    from: path.join(base, 'web/src/styles.css'),
     map: false,
   })
   for (const w of result.warnings()) log(debug, `postcss warning: ${w.toString()}`)

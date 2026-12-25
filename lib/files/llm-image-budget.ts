@@ -146,6 +146,7 @@ export async function shrinkImageForLlmTransport(args: {
     let best: Buffer | null = null
     for (const quality of LLM_TRANSPORT_QUALITY_LADDER) {
       const encoded = await sharp(buffer)
+        .autoOrient()
         .resize({
           width: LLM_TRANSPORT_MAX_EDGE,
           height: LLM_TRANSPORT_MAX_EDGE,

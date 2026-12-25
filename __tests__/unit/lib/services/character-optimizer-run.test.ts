@@ -8,6 +8,7 @@
 
 import { runCharacterOptimizer } from '@/lib/services/character-optimizer.service';
 import type { OptimizerProgressEvent } from '@/lib/services/character-optimizer.service';
+import { PHYSICAL_PROMPT_LIMITS } from '@/lib/characters/physical-description-limits';
 import { createLLMProvider } from '@/lib/llm';
 import { isPluginSystemInitialized } from '@/lib/startup';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
@@ -176,5 +177,30 @@ describe('runCharacterOptimizer — memories and instructions', () => {
     expect(firstUser).toContain('Soften her temper.');
     expect(firstUser).toContain('the instructions win');
     expect(events.find((e) => e.type === 'step_complete' && e.step === 'loading')?.memoryCount).toBe(4);
+  });
+
+  it('fits a physical image prompt to its limit before review, and leaves uncapped text alone', async () => {
+    const long = 'auburn hair cut short, grey eyes, '.repeat(60).trim();
+    const suggest = (subId: string) => ({
+      field: 'physicalDescription', subId, currentValue: '', proposedValue: long, rationale: 'r', significance: 0.5, memoryExcerpts: [],
+    });
+    const keys = [...Object.keys(PHYSICAL_PROMPT_LIMITS), 'fullDescription'];
+    const answer = sendMessage.getMockImplementation()!;
+    sendMessage.mockImplementation(async (req: { messages: Array<{ content: string }> }) => {
+      const base = await answer(req);
+      return req.messages[2].content.includes("Focus solely on the character's PHYSICAL DESCRIPTION")
+        ? { ...base, content: JSON.stringify(keys.map(suggest)) }
+        : base;
+    });
+
+    const events = await run(makeRepos(), { useMemories: false, instructions: 'Give her auburn hair.' });
+    const proposed = new Map(events.at(-1)?.suggestions?.map((s) => [s.subId, s.proposedValue]));
+
+    expect(proposed.size).toBe(keys.length);
+    for (const [key, limit] of Object.entries(PHYSICAL_PROMPT_LIMITS)) {
+      expect(proposed.get(key)!.length).toBeLessThanOrEqual(limit);
+      expect(proposed.get(key)).toMatch(/(short|eyes)$/);
+    }
+    expect(proposed.get('fullDescription')).toBe(long);
   });
 });

@@ -31,7 +31,7 @@ A tool appears in the tool lists only if Quilltap has it. It is usable in a part
 - **Search Web** needs **Allow web search tool** on the connection profile (a connection profile is a saved choice of provider, model and options) and a search provider key in Settings, in the **Connections** group, on the **API Keys** card.
 - **Project Info** needs the chat to belong to a project.
 - The document tools (`doc_*`) need the chat's project to have a linked document store.
-- **Whisper** needs more than one active character in the chat.
+- **Whisper** needs someone to whisper past: two or more characters played by AI models, or three or more characters in all. In a chat with just you and one AI character, there is nobody to keep a whisper from, so the tool is not offered.
 - Wardrobe, Inventory and memory-editing tools depend on per-character permissions. Wardrobe and Inventory are on by default. Memory editing is off until you turn it on for the character.
 - The Help tools need **Help tools** turned on for the character, on the character's **Chat Defaults** page (in the **Tools in a new chat** card).
 - **Self-Inventory** is offered only to a character who is set to be transparent (see [Character System Transparency](character-system-transparency.md)).
@@ -54,7 +54,7 @@ The **Tools…** dialog sorts built-in tools into groups. These are the tools an
 | State Manager | Gets, sets or deletes saved values for the chat (chat state). |
 | Ask Carina | Asks a designated answerer character a quick question outside the conversation. See [Carina](carina.md). |
 | Send Mail, List Mail, Read Mail | The Post Office: letters between characters. See [The Post Office](post-office.md). |
-| Whisper | Sends a private message to one character in a multi-character chat. |
+| Whisper | Sends a private message to one character in a chat with at least three people in it. |
 | Self-Inventory | Reports on the character itself. The character can ask for any of these parts: the files in its own vault (the document store Quilltap keeps for it) and its groups' stores, who can read or write them, memory totals and the memories loaded into this turn, how many conversations it has had, the system prompt, the last turn's provider, model and token use, Quilltap's version and release notes, where it is right now (chat, project, groups, other characters present, attached files), and what it holds (wardrobe, Inventory, custom tools). Transparent characters only. |
 | Read Conversation, Annotate Conversation | Reads this or another conversation's transcript and adds or revises the character's own margin notes. |
 | List Terminals, Read Terminal | Read-only view of the chat's terminals. |
@@ -83,6 +83,22 @@ Installed plugins can add tools. They appear as their own group in **Tools…**,
 
 ## What a tool does to your data (effects)
 
+### Small models get a shorter tool list
+
+Tool descriptions are sent to the model with every request, and they take up room in its context window (the amount of text the model can read at once). The full set is about 15,000 tokens, which is more than some local models can read in total. Quilltap therefore gives tools at most a quarter of the room a model has for its input.
+
+When a character's tools need more than that, Quilltap offers a shorter list. It goes through the groups below in order, and through each group in the order written, keeping each tool that still fits. The first group that does not fit completely is the last one it takes tools from.
+
+1. The final-answer tool in Agent Mode, then search, then **Whisper**.
+2. Tools used in play: dice, chat state, wearing and taking off garments, listing garments, listing, equipping, unequipping and giving items, and custom tools.
+3. Tools that reach outside the scene: images, web search, mail, project information, and reading a garment or an item.
+4. Tools that read and keep records: reading documents, conversations and memories, the log, annotations, and plugin tools.
+5. Tools that write or tidy up: editing documents and memories, creating or archiving garments and items, pictures in the album, help and terminals.
+
+On a model with an 8,192-token window, a character keeps search, **Whisper** (in a chat where whispering is possible) and dice, and nothing else.
+
+A status line in the chat says how many tools the character holds that turn. A tool that was left out cannot be called on that turn. A system message from Prospero (the tools and projects side of Quilltap) also appears in the chat, naming the tools the character kept and the ones left out. It is posted when the list changes, not on every turn, and a second message says so when the full list fits again. The **Tools…** dialog marks each tool that was left out on the character's last turn with **(no room)**. How large a window a character needs depends on how many tools it holds. The tools every character holds need a window of about 75,000 tokens. With images, web search, help and memory editing switched on, that rises to about 100,000. In a project with a linked document store, which adds the document tools, it is about 150,000. Plugin tools add to these figures. To choose the list yourself, untick tools in **Tools…** until what remains fits. See [Configuring Chat Tools](tools-settings.md).
+
 Every tool declares an effect: **none** (a calculation), **read** (looks things up, changes nothing), **write** (changes saved data) or **destroy** (deletes something for good). Quilltap uses the effect in two places. [Storyteller Mode](storyteller-mode.md) decides from it which tools a chosen character may use. Autonomous rooms keep deleting tools behind the owner's permission. A plugin tool that does not declare an effect counts as a write.
 
 ## Common questions
@@ -90,6 +106,8 @@ Every tool declares an effect: **none** (a calculation), **read** (looks things 
 **Why did the AI not use a tool I turned on?** A tool being on only means it is offered. The model decides whether to call it. Ask for what you want more directly ("search the web for…").
 
 **How do I see what a tool did?** Unfold the tool's panel in the message. It shows the request and the reply.
+
+**Why does my local model have fewer tools than my other models?** Its context window is small, so Quilltap offers a shorter list. See "Small models get a shorter tool list" above.
 
 **Can I stop the AI from using tools?** Yes. Untick tools or groups in **Tools…**, or untick **Allow tool use** on the connection profile for no tools at all. See [Configuring Chat Tools](tools-settings.md).
 

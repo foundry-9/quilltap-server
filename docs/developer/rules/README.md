@@ -115,7 +115,7 @@ Read before changing anything under `lib/wardrobe/`, `lib/inventory/`, `lib/atla
 
 Read before adding or changing an API route, a WebSocket handler, anything that serves bytes, resolves a stored or model-supplied path, or fetches a URL on the server.
 
-- API architecture
+- API architecture: route files under `server/routes/`, the generated route table
 - The network boundary
 - Untrusted paths, bytes and URLs
 - Child processes
@@ -137,24 +137,27 @@ Read before changing a schema, writing a migration, adding or changing a backgro
 
 ## [Front end](frontend.md)
 
-Read before writing client code that fetches or mutates server state, adds a modal or a settings card, changes first-run setup, or builds a shared UI piece. Styling and themes are in [themes.md](themes.md).
+Read before writing client code: anything under `web/`, or a `lib/` module only the browser uses. Styling and themes are in [themes.md](themes.md).
 
+- The Angular app: `web/`, `angular.json`, `npm run build:web`, `npm run test:web`; end-to-end specs in `web/e2e/` (`npm run test:e2e`)
 - Client data fetching (TanStack Query)
 - Workspace tab views
 - Workspace tab titles
 - The workspace address
 - The chord door
+- The caret and the composer
 - The narrow layout
 - Help links
 - Settings cards and settings links
 - First-run setup
 - Accessibility (WCAG 2.2 AA) and modals
+- Glyphs and emoji fields
 - Sharing
-- `<img>`, not `<Image>`
+- Diagram fences
 
 ## [Themes and styling](themes.md)
 
-Read before changing anything under `lib/themes/`, `lib/icons/`, `themes/bundled/`, `app/styles/`, the theme editor, the specimen gallery, or before adding a CSS class or CSS variable.
+Read before changing anything under `lib/themes/`, `lib/icons/`, `themes/bundled/`, `web/src/styles/`, the theme editor, the specimen gallery, or before adding a CSS class or CSS variable.
 
 - `qt-*` semantic classes
 - Undefined `qt-*` classes (lint gate)
@@ -174,7 +177,7 @@ Read before changing anything under `lib/themes/`, `lib/icons/`, `themes/bundled
 
 ## [Platform and stack](platform.md)
 
-Read before adding a dependency or native module, changing the build, the standalone tarball or Docker, or reaching for a Next.js convention.
+Read before adding a dependency or native module, or changing the server, the build, the standalone tarball or Docker.
 
 - Technology stack
 - The filesystem boundary
@@ -184,7 +187,8 @@ Read before adding a dependency or native module, changing the build, the standa
 - Start-up phases: `SERVER_STARTUP_PHASES` (`lib/startup/phases/`), `runStartupPhases`, `runServerStartup`
 - Shared helpers (`lib/utils/`): `createKeyedLock`, `createSingleFlight`, `createCache`, `writeFileAtomic` (`lib/files/`), `getErrorMessage` and `toError` (`lib/error-utils.ts`), `sleepSync`
 - The CLI's generated bundles
-- Next.js 16
+- The server: `server/main.ts`, `handleRequest` (`server/app.ts`), `server/http/pages.ts` (`PagesSource`); `npm run dev`'s Angular dev server: `server/dev-supervisor.ts`, `server/dev-angular.ts`
+- The server's build and the shipped tree
 - Plugin on/off state
 - Plugin loading
 

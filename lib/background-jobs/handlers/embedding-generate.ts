@@ -36,7 +36,10 @@ type EmbeddingEntityType = 'MEMORY' | 'CONVERSATION_CHUNK' | 'HELP_DOC' | 'MOUNT
 function isPermanentEmbeddingError(message: string): boolean {
   const m = message.toLowerCase();
   return (
-    m.includes('nan') ||
+    // The word, for a model that answered with NaN vectors ("json: unsupported
+    // value: NaN"). Not the letters: a provider's name can hold them
+    // (NanoGPT), and so can "maintenance", and those failures are passing ones.
+    /\bnan\b/.test(m) ||
     m.includes('non-finite') ||
     m.includes('exceeds the context length') ||
     m.includes('maximum context length') ||
@@ -154,7 +157,12 @@ export async function handleEmbeddingGenerate(job: BackgroundJob): Promise<void>
 
   // Route to entity-specific handler
   if (payload.entityType === 'HELP_DOC') {
-    return handleHelpDocEmbedding(job, payload, repos);
+    // The width this profile's vectors are stored at, where the profile states
+    // one (the same figure the dimension reconcile and the partial reindex
+    // compare against). The Built-in profile states none.
+    const declared = profile.truncateToDimensions ?? profile.dimensions ?? null;
+    const declaredWidth = declared && declared > 0 ? declared : null;
+    return handleHelpDocEmbedding(job, payload, repos, declaredWidth);
   }
 
   if (payload.entityType === 'CONVERSATION_CHUNK') {
@@ -376,8 +384,12 @@ interface HelpDocSection {
  * A stored vector is reused, which makes a retry cheap: rows are recreated with
  * null embeddings whenever the doc's content changes and a full reindex clears
  * them, so a populated vector is current for its text. A stored vector whose
- * width differs from a freshly generated one belongs to an earlier profile and
- * is re-embedded rather than averaged in.
+ * width differs from the profile's stated one (`declaredWidth`), or from a
+ * freshly generated one, belongs to an earlier profile and is re-embedded
+ * rather than averaged in. The stated width matters when every section still
+ * holds an earlier profile's vector and nothing is freshly generated to compare
+ * with: the partial reindex that repairs a width mismatch (after a restore, or
+ * at start-up) clears nothing, and without it the page kept its old vectors.
  *
  * A single section's failure is logged and skipped; the rest still stand for
  * the document. If every section fails, the last error is thrown so the job's
@@ -391,7 +403,8 @@ async function embedHelpDocSections(
   job: BackgroundJob,
   payload: EmbeddingGeneratePayload,
   repos: ReturnType<typeof getRepositories>,
-  doc: { id: string; title: string; content: string }
+  doc: { id: string; title: string; content: string },
+  declaredWidth: number | null
 ): Promise<{
   vectors: Float32Array[];
   embedded: number;
@@ -402,13 +415,20 @@ async function embedHelpDocSections(
   lastTransientError: unknown;
 }> {
   const stored = await repos.helpDocChunks.findByDocId(doc.id);
+  // A stored vector is kept only at the width the profile states, when it
+  // states one; one of any other width was made under an earlier profile.
+  const reusable = (embedding: Float32Array | null | undefined): embedding is Float32Array =>
+    !!embedding && embedding.length > 0 && (declaredWidth === null || embedding.length === declaredWidth);
+  const storedOfAnotherWidth = stored.filter(
+    chunk => !!chunk.embedding && chunk.embedding.length > 0 && !reusable(chunk.embedding)
+  ).length;
   const sections: HelpDocSection[] = stored.length > 0
     ? stored.map(chunk => ({
       id: chunk.id,
       chunkIndex: chunk.chunkIndex,
       heading: chunk.heading ?? null,
       content: chunk.content,
-      embedding: chunk.embedding && chunk.embedding.length > 0 ? chunk.embedding : null,
+      embedding: reusable(chunk.embedding) ? chunk.embedding : null,
     }))
     : buildHelpDocChunks(doc.content).map(draft => ({ ...draft, embedding: null }));
 
@@ -418,6 +438,8 @@ async function embedHelpDocSections(
     docId: doc.id,
     sections: sections.length,
     storedRows: stored.length,
+    declaredWidth,
+    storedOfAnotherWidth,
   });
 
   let embedded = 0;
@@ -516,7 +538,8 @@ async function embedHelpDocSections(
 async function handleHelpDocEmbedding(
   job: BackgroundJob,
   payload: EmbeddingGeneratePayload,
-  repos: ReturnType<typeof getRepositories>
+  repos: ReturnType<typeof getRepositories>,
+  declaredWidth: number | null
 ): Promise<void> {
   const doc = await repos.helpDocs.findById(payload.entityId);
   if (!doc) {
@@ -532,7 +555,7 @@ async function handleHelpDocEmbedding(
   }
 
   try {
-    const sections = await embedHelpDocSections(job, payload, repos, doc);
+    const sections = await embedHelpDocSections(job, payload, repos, doc, declaredWidth);
 
     // #457: a section lost to a transient error (one 502 during a re-embed)
     // would otherwise stay unembedded until the next full reindex, quietly

@@ -13,8 +13,8 @@ import { ensureProcessorRunning, getProcessorStatus } from '../processor-host';
 import { startDispatcher, dispatcherWake } from '../job-dispatcher';
 
 const mockFork = jest.fn();
-jest.mock('node:module', () => ({
-  createRequire: () => () => ({ fork: (...args: unknown[]) => mockFork(...args) }),
+jest.mock('child_process', () => ({
+  fork: (...args: unknown[]) => mockFork(...args),
 }));
 jest.mock('../job-dispatcher', () => ({
   startDispatcher: jest.fn(),
@@ -31,12 +31,6 @@ jest.mock('../../activity-registry', () => ({
   applyChildActivityDelta: jest.fn(),
   resetChildActivity: jest.fn(),
 }));
-jest.mock('fs', () => ({
-  __esModule: true,
-  default: { existsSync: () => true },
-  existsSync: () => true,
-}));
-
 function fakeChild(): EventEmitter & { killed: boolean; send: jest.Mock; kill: jest.Mock } {
   const child = new EventEmitter() as EventEmitter & { killed: boolean; send: jest.Mock; kill: jest.Mock };
   child.killed = false;

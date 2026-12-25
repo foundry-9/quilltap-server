@@ -64,6 +64,7 @@ Turning on **Salon Images** hides pictures in the Salon, so a conversation can g
 
 - The story background behind the chat, and its small thumbnail in the header, are removed. Your theme's plain background shows.
 - Avatars in messages, beside the composer, in the participant sidebar and in the Salon's dialogs show an initial or a plain disc instead.
+- The **Concepts Named** list shows icons instead of pictures, and the cards for Atlas entries leave the picture out.
 - Attached images and images made by tools become a grey tile with a closed eye. Click the tile to open the image in the viewer.
 - Images inside a message's text are replaced by the label "Image hidden".
 - The photo gallery in the library file picker shows grey tiles. File names stay visible.

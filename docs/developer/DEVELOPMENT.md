@@ -6,75 +6,22 @@ This document covers the development setup and project structure for Quilltap.
 
 ```text
 quilltap/
-├── app/                      # Next.js App Router entry point
-│   ├── api/                  # Versioned REST API (mostly under api/v1/)
-│   ├── about/                # About page
-│   ├── aurora/               # Character UI (was /characters)
-│   ├── calliope/             # The Atelier theme editor
-│   ├── characters/           # Legacy redirect to /aurora
-│   ├── chats/                # Legacy redirect to /salon
-│   ├── custom-tools/         # Pascal's Workbench (custom pseudo-tool editor)
-│   ├── dashboard/            # Dashboard / home
-│   ├── files/                # Files browser
-│   ├── foundry/              # Legacy redirect to /settings
-│   ├── generate-image/       # Standalone image-generation page
-│   ├── personas/             # User persona management
-│   ├── photos/               # Character photo gallery
-│   ├── profile/              # User profile
-│   ├── projects/             # Legacy redirect to /prospero
-│   ├── prospero/             # Projects / agentic UI (was /projects)
-│   ├── salon/                # Chat UI (was /chats)
-│   ├── scenarios/            # Scenario editing surface
-│   ├── scriptorium/          # Document stores UI
-│   ├── settings/             # The Foundry settings page: ten groups, search, persona lenses
-│   ├── setup/                # First-run setup wizard
-│   ├── styles/               # qt-* utility class stylesheets
-│   ├── tools/                # Tools admin / inspection
-│   ├── unlock/               # Locked-mode unlock screen
-│   ├── workspace/            # Tabbed two-pane workspace shell (the default surface)
-│   ├── globals.css           # Root styles and Tailwind imports
-│   ├── layout.tsx            # Root layout (providers, themes, fonts)
-│   └── page.tsx              # Public landing page
-├── components/               # Reusable UI components
-│   ├── agent-stream/         # Live tool-loop progress (AgentRunLog)
-│   ├── atlas/                # The Atlas: named-thing editors and pickers
-│   ├── brahma-console/       # Brahma Console surface
-│   ├── character/            # Character editor pieces
-│   ├── characters/           # Character list / cards
-│   ├── chat/                 # Salon: chat surface, Lexical composer, tool palette
-│   ├── code-editor/          # Prism-tokenized code editor
-│   ├── custom-tools/         # Pascal's Workbench pieces
-│   ├── dashboard/            # Dashboard cards
-│   ├── files/                # File pickers / file UI
-│   ├── help-chat/            # In-app help chat
-│   ├── homepage/             # Marketing / homepage components
-│   ├── image-profiles/       # Image-profile pieces (options panel, LoRAs, picker)
-│   ├── images/               # Image gallery and tile components
-│   ├── import/               # Import wizard pieces
-│   ├── inventory/            # Pascal's Inventory UI
-│   ├── item-browser/         # Browser shared by Wardrobe, Inventory and Atlas
-│   ├── layout/               # Layout shells, sidebars
-│   ├── library/              # The Library browser: one store browser, a view per screen
-│   ├── markdown-editor/      # Lexical-based editor wrapper
-│   ├── memory/               # Commonplace Book UI
-│   ├── new-chat/             # New-chat dialog and dropdowns
-│   ├── profile/              # User profile pieces
-│   ├── profiles/             # The one profile editor: shell, host, kind bodies
-│   ├── providers/            # React context providers
-│   ├── quick-hide/           # Concierge quick-hide UI
-│   ├── search/               # Search surface
-│   ├── settings/             # Settings card bodies (mapped by id in cards.tsx)
-│   ├── setup-wizard/         # First-run wizard pieces
-│   ├── startup/              # Startup / loading components
-│   ├── state/                # Client-side state components
-│   ├── tabs/                 # Tab navigation
-│   ├── terminal/             # Ariel terminal UI
-│   ├── theme-editor/         # Calliope Atelier pieces
-│   ├── tags/                 # Tag UI
-│   ├── tools/                # Tool palette / tool admin
-│   ├── ui/                   # Generic UI primitives (Avatar, Badge, Button, …)
-│   ├── wardrobe/             # Wardrobe / outfit pieces
-│   └── workspace/            # Workspace shell: panes, tab strip, toolbar bridge
+├── web/                      # The Angular app (built by the Angular CLI from the root package.json)
+│   ├── src/
+│   │   ├── index.html, main.ts, styles.css   # The page, the bootstrap, the one stylesheet entry
+│   │   ├── styles/           # Theme tokens and the qt-* class stylesheets
+│   │   └── app/
+│   │       ├── app.ts, app.routes.ts, app.config.ts   # The root, the few real routes, the providers
+│   │       ├── startup/      # The start-up gate, unlock, first-run setup
+│   │       ├── workspace/    # The shell: rail, tabs, panes, page toolbar, address, shortcuts, tab view map
+│   │       ├── data/         # Doors to server state (TanStack Query), realtime, streams
+│   │       ├── ui/           # Shared pieces: modal, toast, dialogs, icon, glyph, fields…
+│   │       ├── editor/       # The Lexical rich-text editor, the code editor, the Markdown view
+│   │       ├── theme/        # The theme service
+│   │       ├── surfaces/     # One folder per screen or part of one (salon, aurora, settings, library, …)
+│   │       └── testing/      # Helpers for the specs
+│   ├── e2e/                  # End-to-end specs and axe audits (Playwright)
+│   └── scripts/              # The app's own lint gates (npm run lint:web)
 ├── lib/                      # Domain logic and utilities (large; see lib/ for full list)
 │   ├── api/                  # Middleware + response helpers (createContextHandler, withActionDispatch, etc.)
 │   ├── api-keys/             # Pepper Vault API-key storage (Saquel)
@@ -108,8 +55,7 @@ quilltap/
 │   ├── plugins/              # Plugin registry and loader
 │   ├── post-office/          # Suparṇā: inter-character mail
 │   ├── progressions/         # Character progressions: derivation engine and prompt section
-│   ├── prompts/              # Built-in system-prompt templates
-│   ├── query/                # TanStack Query keys, fetcher, provider
+│   ├── query/                # TanStack Query keys, fetcher, the query client
 │   ├── realtime/             # Invalidation bus, WebSocket handler, topic map (hints only, never data)
 │   ├── repositories/         # DB repositories (single source of truth for tables)
 │   ├── schemas/              # Zod schemas and TS types
@@ -123,9 +69,10 @@ quilltap/
 │   ├── terminal/             # Ariel: PTY terminal sessions
 │   ├── themes/               # Theme registry + bundle loader + Ed25519 crypto
 │   ├── tools/                # LLM tool definitions and handlers (doc_*, self_inventory, search, …)
+│   ├── ui/                   # The logic behind the Angular app's components, with no component in it
 │   ├── wardrobe/             # Wardrobe / outfit logic
 │   └── workspace/            # Workspace tab model, deep-link → tab resolution
-├── help/                     # User documentation (Markdown, built to MessagePack)
+├── help/                     # User documentation (Markdown, synced to the database)
 ├── migrations/               # Database migration scripts and migration-only files
 ├── plugins/                  # Plugin source code
 │   └── dist/                 # Each plugin: its source, manifest and built index.js (loaded at runtime)
@@ -134,12 +81,11 @@ quilltap/
 │   └── quilltap/             # The quilltap CLI (npx quilltap)
 ├── themes/                   # Bundled and built themes
 │   └── bundled/              # 6 .qtap-theme bundles (art-deco, earl-grey, great-estate, madmans-box, old-school, rains)
-├── hooks/                    # Custom React hooks
 ├── types/                    # TypeScript type augmentations
 ├── __tests__/                # Jest test files (unit and integration)
 ├── __mocks__/                # Test mocks for auth, providers, etc.
 ├── docs/                     # Documentation (API, deployment, backup guides)
-│   └── developer/features/   # Feature roadmap (with completed/ subdir)
+│   └── developer/features/   # Feature roadmap (with complete/ subdir)
 ├── docker/                   # Docker configuration (entrypoint script)
 ├── first-startup/            # First-startup helper assets
 ├── scripts/                  # Utility scripts (migrations, cleanup, builds)
@@ -148,12 +94,20 @@ quilltap/
 ├── logs/                     # Application log files (created when LOG_OUTPUT includes file; git-ignored)
 ├── Dockerfile                # Production Docker build
 ├── Dockerfile.ci             # CI Docker build
-├── server.ts                 # Custom Node server (`npm run dev`): serves Next.js and hosts the WebSocket upgrades
-├── proxy.ts                  # Local HTTPS proxy helper for dev (Next.js 16+: middleware lives here, not middleware.ts)
-├── instrumentation.ts        # Next.js instrumentation hook
+├── server/                   # The server (`npm run dev` loads server/main.ts through Vite)
+│   ├── main.ts               # Listener, lifecycle, start-up, WebSocket upgrades; hands pages to the Angular app
+│   ├── start.ts              # The start order: the port is free, the pages are prepared, start-up runs, upgrades, listen
+│   ├── listener.ts           # The listener's parts: timeouts, the port, upgrades, the drain
+│   ├── load-env.ts           # First import of main.ts: loads .env* before any lib/ module
+│   ├── app.ts                # handleRequest: origin gate → router or pages → security headers → compression
+│   ├── http/                 # Router, generated route table, Node bridge, pages handler, headers, compression
+│   └── routes/               # The API: one route.ts per URL under /api (mostly v1/)
+├── vite.config.mts           # The server's dev and production build (Vite)
+├── angular.json              # The Angular app's project: build, serve, test
+├── playwright.config.ts      # The end-to-end projects
+├── .swcrc                    # How Jest compiles TypeScript and JavaScript (@swc/jest)
 ├── jest.config.ts            # Jest unit test configuration
 ├── jest.integration.config.ts # Jest integration test configuration
-├── tailwind.config.ts        # Tailwind CSS configuration
 ├── eslint.config.mjs         # ESLint configuration
 ├── eslint-quilltap-plugin.js # Project-local ESLint rules (e.g., the "Quilltap" spelling rule)
 ├── quilltap-spelling.js      # The "Quilltap" misspelling pattern, shared by the ESLint rule and the repo-wide sweep
@@ -166,7 +120,7 @@ quilltap/
 
 ### Prerequisites
 
-- **Node.js 24+** (LTS)
+- **Node.js 24.15 or later** (LTS). The floor is the Angular CLI's (`@angular/cli` 22 wants `^22.22.3 || ^24.15.0 || >=26.0.0`): on an older 24, `npm run build:web`, `npm run dev:web` and `npm run test:web` stop with exit code 3 before they do anything. `engines.node` in the root `package.json` says the same.
 - **SQLite with ChaCha20-Poly1305 encryption** (automatic with better-sqlite3-multiple-ciphers, from SQLite3 Multiple Ciphers) — note that the standard `sqlite3` CLI cannot open Quilltap's encrypted database files; use `npx quilltap db` for direct database access
 - **File storage**: Local filesystem
 
@@ -185,6 +139,15 @@ npm run dev
 ```
 
 The application will be available at [http://localhost:3000](http://localhost:3000)
+
+`npm run dev` runs `server/dev-supervisor.ts`, which starts the development server, `node server/dev.mts` (plain Node, not tsx). That process creates a Vite dev server (`vite.config.mts`) and loads `server/main.ts` through Vite's module runner once: one process serves the API, the pages and both WebSockets on one port.
+
+- **A saved change to a route or a `lib/` module is served by the next request**, with no restart: `server/main.ts` imports `server/app.ts` again for every request, and Vite re-runs the changed module and what imports it. The process keeps its databases, the instance lock, the job child and open terminals. State that must outlive a re-run module goes through `processSingleton` ([platform.md](rules/platform.md#process-wide-state)).
+- **A change to a file `server/dev-restart.ts` lists** (`server/main.ts`, `server/dev.mts`, `vite.config.mts`, `server/externals.json`, and the `server/` files `main.ts` imports) restarts the process: the supervisor stops it with SIGTERM (an ordinary graceful shutdown) and starts it again. If the restarted server fails within ten seconds, the supervisor waits for the next change to a listed file; a fix in any other file does not wake it, so save a listed file (or stop and start `npm run dev`).
+- **Some running things keep the code of the copy that created them until a restart**, because they are made once per process and a re-run module does not replace them: start-up code under `lib/startup/` (held by `main.ts`, takes effect at the next start); the run function of each interval scheduler (`createIntervalScheduler`, until the scheduler is stopped and started again); the job dispatcher's claim-loop and stuck-sweep timers (until the dispatcher is restarted, which a job-child restart for a code change does); the PTY manager instance (`lib/terminal/pty-manager.ts`) and the terminals it holds; the document-event bridge the Scriptorium watcher subscribes once (`lib/mount-index/watcher.ts`), and each store's filesystem watcher.
+- **The job child** runs its own copy of the code from TypeScript (`node --import tsx`). A change under `lib/` or `migrations/` that the child can load (everything outside the layer map's `ui` layer, `server/dev-job-child-source.ts`) restarts it: the claim loop stops, the restart waits for the jobs it is running to finish, however long they take, and then forks a new child. A restart for a code change never fails a job or spends one of its attempts.
+- **The pages come from the Angular dev server**, `ng serve`, which the supervisor starts itself (`server/dev-angular.ts`) on 127.0.0.1, 1,200 above Quilltap's own port (4200 for 3000, 4205 for 3005), and the server relays to; its lines are marked `[ng]`. A save under `web/src` reaches the open page. A restart of the server leaves it running. While it makes its first build, a page says so and tries again by itself. If something already answers at that address, `npm run dev` uses it and starts none. Two servers running at once each have their own, as long as each has its own `PORT` (and data directory). A change to `angular.json` or the supervisor's own files needs `npm run dev` stopped and started. Open Quilltap at its own port, never at that one: the Angular dev server has no API, and a page opened there stays on "Loading…". The terminal says so: the supervisor replaces `ng`'s "Local:" line with Quilltap's address (`ngLineForTerminal`).
+- Ctrl-C, SIGTERM to the supervisor, or closing the terminal (SIGHUP) stops every process, even in the middle of a restart.
 
 The server binds `127.0.0.1` unless `QUILLTAP_HOST` / `--host` says otherwise (the Docker image sets `QUILLTAP_HOST=0.0.0.0`, and `HOSTNAME` beside it). `HOSTNAME` alone counts only when it holds an IP address or `localhost`, so a shell that exports the machine's name does not move the bind (`lib/net/bind-address.ts`). Every API request and WebSocket upgrade passes one origin gate (`checkRequestOrigin`, `lib/api/request-origin.ts`): an unknown `Host` is refused, so testing from another device or a custom host name means adding it to `QUILLTAP_ALLOWED_HOSTS` (or `BASE_URL`). There are no CORS headers. See [help/network-access.md](../../help/network-access.md).
 
@@ -218,12 +181,52 @@ nested-path drops, skipped non-existent paths, and the Windows refusal).
 
 ### Running with the Desktop App (Electron)
 
-The Quilltap desktop app (Electron shell) lives in a separate repository. This repo produces a standalone tarball that the Electron shell consumes. See `npm run build:standalone` for details.
+The Quilltap desktop app (Electron shell) lives in a separate repository. This repo produces the standalone tarball that the shell, and the `quilltap` npm package, download and run; see [Building the release tarball](#building-the-release-tarball).
+
+### The Angular app
+
+The UI is the Angular app in `web/` (`angular.json` is at the repository root; there is one `package.json`). The browser always talks to the Node server, never to the Angular dev server, so there is one origin and nothing to configure on the Angular side.
+
+```bash
+# Development: Quilltap and, as its child, the Angular dev server (ng serve,
+# 127.0.0.1:4200, or 1,200 above PORT). Every non-API request and the reload socket are relayed to it.
+npm run dev
+
+# The Angular dev server by itself, on 4200; a later `npm run dev` on port 3000 uses it
+npm run dev:web
+
+# Production: npm run build makes the plugins, the server (dist/server) and
+# the Angular app (dist/web), which the server answers with as static files
+npm run build
+npm start
+
+# The Angular app alone; neither build removes the other's output
+npm run build:web
+
+# The app's unit specs (Vitest through ng test); web/**/*.spec.ts beside each file
+npm run test:web
+```
+
+| Variable | Meaning |
+|---|---|
+| `QUILLTAP_NG_DEV_URL` | Where `ng serve` listens, in development. Default: 127.0.0.1, 1,200 above `PORT` (`http://127.0.0.1:4200` for 3000; `defaultNgDevUrl` in `server/ng-dev-url.ts`). `npm run dev` starts it there when the address is `http:` on this machine; for any other address it expects one to be running. |
+
+- In production, the server looks for the build's `index.html` in `web/` (the release package's layout) and then `dist/web/` (a checkout, where `ng build` writes it), and will not start without one. The files are listed once at start, so build before starting, and restart after a rebuild.
+- In development a page request answers 503 while the dev server `npm run dev` started is still building, and 502 when it has stopped or none is running; the text says what to do.
+- The Angular CLI refuses a Node below the floor given above. `npm run dev` then starts no Angular dev server: the API answers, and the terminal and every page say which Node is running, which is needed and how to switch.
+- Two servers cannot run against one instance at once: the instance lock refuses the second. Give each its own `QUILLTAP_DATA_DIR` and `PORT`.
+- `ng build` type-checks the app and its templates (`strictTemplates`); `npx tsc` and Jest leave `web/` alone, and `npm run lint` lints it with `angular-eslint`. The rules are in [rules/frontend.md](rules/frontend.md#the-angular-app).
+
+**The primitives gallery.** Open `/gallery` (`http://localhost:3000/gallery`) to see every shared primitive of `web/src/app/ui/` on one page, with buttons that open each dialog, panel and toast. It is a development page: it is a route of its own (`web/src/app/app.routes.ts`), loaded as its own chunk only when asked for. `npx playwright test --project=a11y-angular gallery` runs axe-core over it in a real browser (`web/e2e/foundation/gallery.a11y.ts`), and the spec beside the gallery runs axe in `npm run test:web`.
+
+**The workspace shell.** `/workspace` is the shell (`web/src/app/workspace/`): the rail, the page toolbar, the tabs and the footer. Every other address the app still answers redirects into it (`app.routes.ts`; the list of kept addresses is `web/src/app/workspace/old-route-paths.ts`). `npx playwright test --project=a11y-angular shell` runs axe-core over the shell in a real browser, at rest and with its menus, the shortcut dialog, a split and the narrow drawer open (`web/e2e/foundation/shell.a11y.ts`), against an instance the harness starts for itself.
+
+**The end-to-end harness.** `web/e2e/` holds browser specs (Playwright) that run against the built server on a fresh data folder, and axe audits of the same pages. Build first (`npm run build`), install the browser once (`npx playwright install chromium`), then `npx playwright test --project=angular` (or `a11y-angular`; `npm run test:e2e` runs both). The guide for writing a spec is [web/e2e/README.md](../../web/e2e/README.md).
 
 ### Testing
 
 ```bash
-# Run all tests (unit + integration)
+# Run all tests (unit + integration, then the Angular app's specs)
 npm test
 
 # Run unit tests only
@@ -237,6 +240,13 @@ npm run test:watch
 
 # Run tests with coverage
 npm run test:coverage
+
+# Run the Angular app's unit specs (web/, Vitest through ng test)
+npm run test:web
+
+# Run the end-to-end specs and axe audits (web/e2e/, Playwright;
+# needs `npm run build` and `npx playwright install chromium`)
+npm run test:e2e
 ```
 
 ### Type Checking
@@ -245,16 +255,36 @@ npm run test:coverage
 # Check for TypeScript errors (faster than full build)
 npx tsc
 
-# Type-check __tests__/ and scripts/ against scripts/typecheck-tests.baseline.json,
+# Type-check __tests__/, scripts/, web/e2e/ and web/scripts/ against scripts/typecheck-tests.baseline.json,
 # which may only shrink. It is empty as of 4.18, so any test type error fails.
 npm run typecheck:tests
 
 # After fixing test type errors, lower the baseline and commit it
 npm run typecheck:tests -- --update
 
-# Full build including plugins
+# Full build: the plugins, the server (npm run build:server, which is vite build --app,
+# into dist/server/), then the Angular app (npm run build:web, which is ng build, into dist/web/)
 npm run build
+
+# Run the built server (node dist/server/main.mjs with NODE_ENV=production)
+npm start
 ```
+
+`npm run build:server` writes `dist/server/main.mjs` (the server) and `dist/server/child-entry.mjs` (the background-job child): ES modules with source maps, everything pure JavaScript bundled, and only the packages in `server/externals.json` left to load from `node_modules`, each with its reason. `npm start` runs the build and needs `npm run build` first.
+
+### Building the release tarball
+
+```bash
+# npm run build, then the tree, its portability check and the tarball
+npm run build:standalone          # -> quilltap-standalone-<version>.tar.gz in the repository root (git-ignored)
+
+# Start it the way the npm launcher does, and use it
+node scripts/check-standalone-start.mjs
+```
+
+One tree ships everywhere. `scripts/stage-standalone.mjs` assembles it in `dist/standalone/`: the Angular app (`dist/web/`, as `web/`), `dist/server/`, a `server.js` that imports `dist/server/main.mjs` (`scripts/standalone-server-bootstrap.js`), the packages of `server/externals.json` from a production install made in a temporary folder, and what the server reads from its working directory (the plugins, `help/`, the bundled themes, `first-startup/`, the changelog and release notes). `public/` ships inside `web/` and not on its own. The tarball is that tree; both Dockerfiles copy it and add the image's own native packages. It holds no `better-sqlite3` and no `sharp` or canvas binaries: the launcher and the desktop shell supply their own. It holds no source maps either: `npm run build` writes them to `dist/server/`, and the staging leaves them behind. Rules: [The shipped tree](rules/platform.md#the-shipped-tree).
+
+The start check runs on macOS and Linux and needs npm, the network and the `zip` command. It works in a temporary folder with a home of its own, on a free port of 127.0.0.1, never touches your instances, and removes what it made; `--keep` leaves the folder, logs included. CI runs it on every push and pull request (the **Start check** job). The release workflow runs it on the very tarball it is about to ship, and nothing is published (Docker Hub, the GitHub release, npm) until it has passed.
 
 ### Linting
 
@@ -280,8 +310,8 @@ utility families (`qt-bg-`, `qt-text-`, `qt-border-`, `qt-shadow-`) plus any
 on hover" but an undefined class name, since Tailwind generates variants only for
 utilities it knows about and anything declared inside `@layer utilities` is
 invisible to it. Every state form has to be written out by hand in
-`app/styles/qt-components/_utilities.css`. A bare class in `app/` or
-`components/` markup (`qt-card` and friends) must be defined by the app's CSS (a
+`web/src/styles/qt-components/_utilities.css`. A bare class in the app's
+markup (`qt-card` and friends) must be defined by the app's CSS (a
 `::highlight(qt-…)` name counts), be a catalogued theme hook or state class
 (`lib/themes/hooks/`), or be listed in the script's `MARKERS` with a reason — an
 anchor with no look of its own. A marker that is no longer written, or has since
@@ -289,7 +319,7 @@ been defined or catalogued, fails too. The script reads the hook catalogue, so i
 runs under `tsx`. `lint:fix` does not run this check — use `npm run lint` before
 committing.
 
-`npm run lint` also runs the remaining project gates: `check-css-vars.mjs`, `check-modal-shell.mjs`, the four theme checks (`check-theme-hooks.ts`, `check-theme-variables.ts`, `check-theme-references.ts`, `check-theme-contrast.ts --check`), and two staleness checks for generated CLI files (`build-cli-theme-engine.mjs --check`, `build-cli-migrations.mjs --check`). When the last two fail, rebuild with `npm run build:cli-theme-engine` or `npm run build:cli-migrations`.
+`npm run lint` also runs the remaining project gates: `check-css-vars.mjs`, the four theme checks (`check-theme-hooks.ts`, `check-theme-variables.ts`, `check-theme-references.ts`, `check-theme-contrast.ts --check`), the staleness checks of the generated files (the CLI's bundles, the icon CSS, the API reference, the route table, the shortcuts help page and the rest; each failure names the command that rebuilds it), and the Angular app's own gates (`npm run lint:web`: accessible names, the modal shell, end-to-end selectors). The full list is in [workflow.md](rules/workflow.md#gates).
 
 ### Building Plugins
 
@@ -300,7 +330,7 @@ Plugins must be built before running the application:
 npm run build:plugins
 ```
 
-When you change a plugin, run `npm run build:plugins` and commit the rebuilt bundle with the source. Bundled plugins have no version of their own: the build stamps every `manifest.json` with the host's version (`4.17.0` for all of 4.17-dev), so there is nothing to bump. `npm run lint` runs `tsx scripts/build-plugins.ts --check` and fails, naming the files, when a committed bundle or manifest is stale.
+When you change a plugin, run `npm run build:plugins` and commit the rebuilt bundle with the source. Bundled plugins have no version of their own: the build stamps every `manifest.json` with the host's version (`5.0.0` for all of 5.0-dev), so there is nothing to bump. `npm run lint` runs `tsx scripts/build-plugins.ts --check` and fails, naming the files, when a committed bundle or manifest is stale.
 
 `npm run build:plugins` (`scripts/build-plugins.ts`, with the work in `scripts/lib/plugin-build.ts`) type-checks every plugin once with `tsc -p plugins/tsconfig.json` and fails on any error; the root `npx tsc` excludes `plugins/`, so this is the only check of plugin types. It then bundles every plugin in one esbuild call from the root `node_modules`: a third-party package a plugin imports is a root `devDependencies` entry, listed for that plugin in `VENDOR_PACKAGES`, and the build refuses any other import. `--only <dir>…` bundles only the named plugins. The build refuses to run while any `plugins/dist/*/node_modules` exists; remove them with `rm -rf plugins/dist/*/node_modules`. A new plugin needs only `manifest.json` and `index.ts` (with its other sources beside it) in a `plugins/dist/qtap-plugin-<name>/` directory.
 
@@ -327,29 +357,29 @@ npx quilltap db tables --database logs
 npx quilltap db tables --data-dir /path/to/data
 ```
 
-The encryption key is stored in a `.dbkey` file in the `data/` subdirectory alongside the database files. **Back up the `.dbkey` file alongside your database** — without it, the database cannot be decrypted. An optional passphrase (locked mode) can be set via environment variable to further protect the key file.
+The encryption key is stored in a `.dbkey` file in the `data/` subdirectory alongside the database files. **Back up the `.dbkey` file alongside your database** — without it, the database cannot be decrypted. An optional passphrase (locked mode) can be set on the key file at first run or in Settings.
 
-Quilltap actually maintains **three separate encrypted SQLite databases** alongside the main `quilltap.db`:
+Quilltap maintains **three separate encrypted SQLite databases**:
 
-- **`quilltap.db`** — primary application database (users, characters, chats, messages, files, tags, memories, projects, folders, wardrobe, outfit presets, connection/embedding/image profiles, prompt and roleplay templates, provider models, jobs, plugin configs, vector indices, etc.)
-- **`quilltap-llm-logs.db`** — append-only LLM request/response logs
+- **`quilltap.db`** — primary application database (users, characters, chats, messages, tags, memories, projects, groups, connection/embedding/image profiles, prompt and roleplay templates, provider models, jobs, plugin configs, settings, etc.)
+- **`quilltap-llm-logs.db`** — LLM request/response logs, and the characters' Log
 - **`quilltap-mount-index.db`** — Scriptorium mount-point and document-store index (mount points, files, folders, blobs, chunks, project links)
 
 Schemas drift fast and there are 30+ tables across these three databases, so the canonical schema reference lives in **[DDL.md](DDL.md)** — keep that file up-to-date when migrations land. A quick sense of the moving parts:
 
 - **users** — single-user account
-- **characters / character_plugin_data / wardrobe_items / outfit_presets** — the Aurora character model
+- **characters / character_plugin_data** — the Aurora character model (most of a character, its wardrobe included, is files in its vault)
 - **chats / chat_messages / chat_documents / conversation_annotations / conversation_chunks** — Salon state (instance-wide preferences are `instance_settings` keys)
 - **memories** — Commonplace Book entries (with `aboutCharacterId` for cross-character relationships)
-- **projects / folders** — Prospero project tree
-- **files** — file metadata pointing into the local-filesystem file store
+- **projects / groups** — Prospero projects and character groups
+- **doc_mount_file_links / doc_mount_link_meta / doc_mount_blobs / doc_mount_documents** — stored files and documents, in the mount index
 - **api_keys** — Pepper Vault (Saquel)
-- **connectionProfiles / embeddingProfiles / imageProfiles / providerModels** — provider configuration
-- **promptTemplates / roleplayTemplates** — prompt / roleplay format templates
+- **connection_profiles / embedding_profiles / image_profiles / provider_models** — provider configuration
+- **prompt_templates / roleplay_templates** — prompt / roleplay format templates
 - **background_jobs / embedding_status** — Prospero job queue
 - **tfidf_vocabularies** — TF-IDF search vocabularies (memory vectors live on `memories.embedding`)
 - **plugin_configs / instance_settings / migrations_state / migrations_metadata** — instance plumbing
-- **help_docs** — built MessagePack help index
+- **help_docs** — the help pages, synced from `help/` at start-up (`lib/help/help-doc-sync.ts`)
 
 The SQLite database file location depends on platform:
 
@@ -364,9 +394,9 @@ Override with `QUILLTAP_DATA_DIR` (non-Docker environments).
 
 ### File Storage
 
-Files are stored on the local filesystem only — S3 and other remote backends were retired in v4.x.
+Storage is local only — S3 and other remote backends were retired in v4.x.
 
-- Files live in the platform-specific `files/` directory (e.g., `~/.quilltap/files/` on Linux, `~/Library/Application Support/Quilltap/files/` on macOS)
+- Uploads and generated pictures are blobs in the mount-index database; the instance's `files/` directory (e.g., `~/.quilltap/files/` on Linux, `~/Library/Application Support/Quilltap/files/` on macOS) holds thumbnails, archive bundles and strays. See [FILE_SYSTEM_IMPLEMENTATION.md](FILE_SYSTEM_IMPLEMENTATION.md)
 - No additional configuration required
 - Scriptorium document stores live alongside the file store and are indexed in `quilltap-mount-index.db`
 
@@ -376,11 +406,14 @@ Plugins are self-contained modules in `plugins/dist/qtap-plugin-*/` (source and 
 
 - **LLM Providers** - Connect to AI services (OpenAI, Anthropic, Grok, Google, Ollama, OpenRouter, OpenAI-compatible)
 - **Embedding Providers** - Vector embeddings for memory and semantic search (e.g., the bundled `builtin-embeddings` plugin)
-- **Search Providers** - Web search backends for the `web_search` tool (e.g., `search-serper`, `search-brave`)
+- **Image Providers** - Image generation
+- **Moderation Providers** - Content moderation
+- **Search Providers** - Web search backends for the `search_web` tool (e.g., `search-serper`, `search-brave`)
 - **Tool Providers** - Custom LLM tools (e.g., the `mcp` connector for Model Context Protocol servers)
 - **System Prompts** - Custom system prompt templates for characters
-- **Roleplay Templates** - Message formatting templates
-- **Themes** - Visual theme packs (deprecated as plugins; use `.qtap-theme` bundles instead)
+- **API Routes** - Routes of the plugin's own under `/api/plugin-routes/`
+
+Themes are `.qtap-theme` bundles, not plugins.
 
 See [plugins/README.md](../../plugins/README.md) for the plugin developer guide.
 
@@ -428,29 +461,30 @@ Walk this before every release. In Claude Code, `/release-checklist` walks it: a
 0. **bug-hunt** (optional) — Hunt for unreported bugs across the whole codebase, area by area, and verify each finding. It finds only; the next step decides.
 1. **bugs** — Look at every open bug, work out which can be fixed now, and decide what to do with each: fix it in this release, defer it or close it.
 2. **deps** — Update every dependency to the latest version its range allows (`/npm-update-deps`), across the root project, the packages and the CLI (bundled plugins take their dependencies from the root), and prove nothing broke, so that everything after this is tested on the versions that ship.
-3. **file-provider** — Unless we're implementing an interface or an instance of a generic provider of some kind, we should never directly access the filesystem in this app; we should be using our generic file provider for that
-4. **api-standard** — Ensure that API endpoints adhere to the `/api/v{version}/{entityname}` standard (currently `/api/v1/{entityname}`), with only these non-versioned exceptions: `/api/health`, `/api/plugin-routes/[...path]`, and `/api/themes/*`.
-5. **dead-code** — Run a test for dead code and remove it, and find stubs and `TODO` code left behind. Use `npx knip` if it's helpful. We have a [dead code report](DEAD_CODE_REPORT.md) (in the same directory) and that should be updated.
-6. **debug-logging** — Ensure that the debug logging we always create for new work has been removed unless we still need it.
-7. **qt-classes** — Verify that new UI components that were created adhere to the standard of using `qt-*` theme utility classes
-8. **plugins** — As much as possible, plugins should be self-contained or use `@quilltap/plugin-sdk` to access Quilltap internals; even distributed plugins in `plugins/dist/` should use these, since these plugins are models to independent plugin developers
-9. **backup-restore** — Verify that the backup/restore system includes everything that can be backed up (usually everything but things that are so secret they need to be encrypted, like API keys)
-10. **migrations** — Prove that a new instance still runs no migration (its databases are created at the current schema, #712, and the list of provisioning exceptions has not grown), and that every migration added since the last release is correct and leaves nothing behind: it brings an instance of the last release to exactly a new instance's schema, is tested against rows in the old shape, and leaves no stray table, column, index, file or reference. When the cycle has a data migration, upgrade a copy of a real instance as well and compare its schema with a new instance's (`node scripts/compare-instance-schema.mjs`)
-11. **cli** — Verify that documentation, completions, and tooling for the [Quilltap CLI](../../packages/quilltap/) are up-to-date
-12. **tests** — Create unit tests to expand coverage for any new functionality, and test specifically for the bugs that were fixed when we apply bugfixes (to ensure there are no regression issues going forward). This comes after the steps above so that it covers what they changed.
-13. **packages** — If we updated any packages (in `packages/`), make sure that those are published to npmjs and properly installed in any NPM package.json files that exist throughout the application, including other packages and the primary one at the root level
-14. **ui** — Take a fresh look at the whole UI and its look-and-feel under every bundled theme, in light and dark mode, and verify it meets WCAG 2.2 Level AA (contrast, keyboard and focus, accessible names, reflow, colour-only cues)
-15. **verify** — Run lint, both type-checks, the full unit suite and the integration suites on the result of everything above, and make sure that lint/test/build in Github Actions are working
-16. **startup** — Start a brand-new instance and use it end to end in the browser — first-run setup, the setup wizard with real API keys, a first chat, memory, character creation, tools, projects, images, backup/restore and a restart — and fix whatever a new user would trip over
-17. **docs** — Check the following files to be sure they are up-to-date:
+3. **image-scan** — Build the Docker image from the tree, scan it for known vulnerabilities (`docker scout cves`), trace each finding to where it comes from (a Wolfi package, Node, an npm package, a library inside a prebuilt native package) and fix the ones that have a fix, in `Dockerfile` and `Dockerfile.ci` alike. Best effort: it never blocks a release, findings with no fix are written down privately and reported, and it is skipped where there is no Docker.
+4. **file-provider** — Unless we're implementing an interface or an instance of a generic provider of some kind, we should never directly access the filesystem in this app; we should be using our generic file provider for that
+5. **api-standard** — Ensure that API endpoints adhere to the `/api/v{version}/{entityname}` standard (currently `/api/v1/{entityname}`), with only these non-versioned exceptions: `/api/health`, `/api/plugin-routes/[...path]`, and `/api/themes/*`.
+6. **dead-code** — Run a test for dead code and remove it, and find stubs and `TODO` code left behind. Use `npx knip` if it's helpful. We have a [dead code report](DEAD_CODE_REPORT.md) (in the same directory) and that should be updated.
+7. **debug-logging** — Ensure that the debug logging we always create for new work has been removed unless we still need it.
+8. **qt-classes** — Verify that new UI components that were created adhere to the standard of using `qt-*` theme utility classes
+9. **plugins** — As much as possible, plugins should be self-contained or use `@quilltap/plugin-sdk` to access Quilltap internals; even distributed plugins in `plugins/dist/` should use these, since these plugins are models to independent plugin developers
+10. **backup-restore** — Verify that the backup/restore system includes everything that can be backed up (usually everything but things that are so secret they need to be encrypted, like API keys)
+11. **migrations** — Prove that a new instance still runs no migration (its databases are created at the current schema, #712, and the list of provisioning exceptions has not grown), and that every migration added since the last release is correct and leaves nothing behind: it brings an instance of the last release to exactly a new instance's schema, is tested against rows in the old shape, and leaves no stray table, column, index, file or reference. When the cycle has a data migration, upgrade a copy of a real instance as well and compare its schema with a new instance's (`node scripts/compare-instance-schema.mjs`)
+12. **cli** — Verify that documentation, completions, and tooling for the [Quilltap CLI](../../packages/quilltap/) are up-to-date
+13. **tests** — Create unit tests to expand coverage for any new functionality, and test specifically for the bugs that were fixed when we apply bugfixes (to ensure there are no regression issues going forward). This comes after the steps above so that it covers what they changed.
+14. **packages** — If we updated any packages (in `packages/`), make sure that those are published to npmjs and properly installed in any NPM package.json files that exist throughout the application, including other packages and the primary one at the root level
+15. **ui** — Take a fresh look at the whole UI and its look-and-feel under every bundled theme, in light and dark mode, and verify it meets WCAG 2.2 Level AA (contrast, keyboard and focus, accessible names, reflow, colour-only cues)
+16. **verify** — Run lint, both type-checks, the full unit suite and the integration suites on the result of everything above, and make sure that lint/test/build in Github Actions are working
+17. **startup** — Start a brand-new instance and use it end to end in the browser — first-run setup, the setup wizard with real API keys, a first chat, memory, character creation, tools, projects, images, backup/restore and a restart — and fix whatever a new user would trip over
+18. **docs** — Check the following files to be sure they are up-to-date:
     - [README](../../README.md)
     - [Changelog](../CHANGELOG.md)
     - [API Documentation](API.md)
     - [Developer Documentation](DEVELOPMENT.md)
     - [Claude instructions](../../CLAUDE.md) and the [developer rules](rules/README.md) it points at
-    - [About Page](../../app/about/AboutView.tsx)
-18. **release-notes** — Write the [release notes for this release](../releases/), or bring an existing draft up to date. They **MUST EXIST FOR PRODUCTION RELEASE** and must match the version number in package.json exactly, or the version we are going to release at any rate
-19. Run the **verify** step again if anything but docs changed after it, and review what is still open.
+    - [About Page](../../web/src/app/surfaces/about/about-view.ts)
+19. **release-notes** — Write the [release notes for this release](../releases/), or bring an existing draft up to date. They **MUST EXIST FOR PRODUCTION RELEASE** and must match the version number in package.json exactly, or the version we are going to release at any rate
+20. Run the **verify** step again if anything but docs changed after it, and review what is still open.
 
 ## Git and Github release instructions
 
@@ -463,7 +497,7 @@ Version fields (root `package.json`, `packages/quilltap/package.json` and the RE
 ## Testing Your Changes
 
 1. Check for TypeScript errors: `npx tsc` and `npm run typecheck:tests`
-2. Run relevant tests: `npm run test:unit` and `npm run test:integration`
+2. Run relevant tests: `npm run test:unit` and `npm run test:integration`; for the Angular app, `npm run build:web` and `npm run test:web`
 3. Test the UI manually at `http://localhost:3000`
 4. Check application logs in `logs/combined.log`
 
@@ -473,7 +507,7 @@ Version fields (root `package.json`, `packages/quilltap/package.json` and the RE
 2. Fork the repository
 3. Create a feature branch
 4. Make your changes, recording them in [docs/CHANGELOG.md](../CHANGELOG.md) (plain English) and documenting anything user-visible in `help/*.md`
-5. Run `npx tsc`, `npm run typecheck:tests`, `npm run lint`, `npm run test:unit` and `npm run test:integration`
+5. Run `npx tsc`, `npm run typecheck:tests`, `npm run lint`, `npm run test:unit` and `npm run test:integration`, and for a change to the Angular app `npm run build:web` and `npm run test:web`
 6. Submit a [pull request](https://github.com/foundry-9/quilltap-server/pulls) against `main`
 
 ### Reporting bugs

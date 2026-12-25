@@ -113,7 +113,7 @@ export async function searchRecall(
     } catch (error) {
       logger.warn('[Memory] Semantic search failed, falling back to text search', {
         characterId,
-        query: query.text.substring(0, 100),
+        queryLength: query.text.length,
         error: String(error),
       })
       traceStage(trace, 'gather', { strategy: 'vector', failed: String(error), fallback: 'text' }, label)

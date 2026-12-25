@@ -152,9 +152,9 @@ describe('classifyFallbackTrigger', () => {
         .toBe('moderation-refusal')
     })
 
-    it('a coded rate limit is not mistaken for a token limit by its wording', () => {
+    it('a rate limit counted in tokens is not mistaken for a token limit by its wording, coded or not', () => {
       const message = 'Rate limit reached for tokens per min: Limit 30000'
-      expect(classifyFallbackTrigger(new Error(message))).toBeNull()
+      expect(classifyFallbackTrigger(new Error(message))).toBe('rate-limit')
       expect(classifyFallbackTrigger(pluginError(PLUGIN_ERROR_CODES.RATE_LIMIT, message))).toBe('rate-limit')
     })
 

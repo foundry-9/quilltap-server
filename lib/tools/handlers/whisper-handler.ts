@@ -15,7 +15,8 @@ import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { canReceiveWhisper } from '@/lib/schemas/chat.types';
 import { loadOutwardCast, ROOM_VIEWER, seatViewer } from '@/lib/characters/outward';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 /**
  * Sanitize whisper message content.
@@ -187,7 +188,7 @@ export async function executeWhisperTool(
     }, toError(error));
     return {
       success: false,
-      error: getErrorMessage(error, 'Unknown error during whisper execution'),
+      error: publicErrorMessage(error, 'Unknown error during whisper execution'),
     };
   }
 }

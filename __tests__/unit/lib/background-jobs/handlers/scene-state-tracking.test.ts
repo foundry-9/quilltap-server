@@ -301,6 +301,23 @@ describe('handleSceneStateTracking', () => {
     expect(alice.clothingHash).toBe(matchingHash)
   })
 
+  it('reads on from the last pass, however many replaced versions the count then held', async () => {
+    const line = (id: string, more: object = {}) => ({ type: 'message', id, role: 'ASSISTANT', content: id, participantId: 'p1', createdAt: '2026-01-01T10:00:00.000Z', ...more })
+    // Four rejected versions of one reply: the chat's count was 7 at the last pass, over three lines.
+    const versions = [0, 1, 2, 3, 4].map((n) => line(`v${n}`, { swipeGroupId: 'g', swipeIndex: n }))
+    const events = [line('first'), ...versions, line('third'), line('new-1'), line('new-2')]
+    repos.chats.getMessages.mockResolvedValue(events)
+    const chat = await repos.chats.findById('chat-1')
+    repos.chats.findById.mockResolvedValue({ ...chat, messageCount: 9, sceneState: { location: 'Garden', characters: [] } } as any)
+    const sceneTypesMock = jest.requireMock('@/lib/schemas/chat.types') as { SceneStateSchema: { safeParse: jest.Mock } }
+    sceneTypesMock.SceneStateSchema.safeParse.mockReturnValueOnce({ success: true, data: { updatedAtMessageCount: 7 } })
+
+    await handleSceneStateTracking(buildJob() as any)
+
+    const read = mockExtractRoomConversation.mock.calls.at(-1)![0] as Array<{ id: string }>
+    expect(read.map((m) => m.id)).toEqual(['v4', 'third', 'new-1', 'new-2'])
+  })
+
   it('takes the LLM clothing line and records a new hash when the wardrobe changed', async () => {
     const cachedSlots = { top: ['t1'], bottom: [], footwear: [], accessories: [], hair: [] }
     const liveSlots = { top: ['t1', 't2'], bottom: [], footwear: [], accessories: [], hair: [] }

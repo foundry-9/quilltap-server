@@ -53,6 +53,7 @@ jest.mock('@/lib/services/chat-message/user-identity-resolver.service', () => ({
 
 const regenerateEditedMessageMemories = jest.fn(async (..._args: unknown[]) => ({ memoriesRetired: 1, jobId: 'job-1' as string | null }))
 jest.mock('@/lib/services/chat-message/message-edit-impact', () => ({
+  ...jest.requireActual('@/lib/services/chat-message/message-edit-impact'),
   regenerateEditedMessageMemories: (...args: unknown[]) => regenerateEditedMessageMemories(...args),
 }))
 
@@ -66,6 +67,9 @@ jest.mock('@/lib/memory/retire', () => ({
 }))
 
 import { regenerateMessageAsSwipe } from '@/lib/services/chat-message/regenerate-swipe.service'
+import { runSwipeRegeneration } from '@/lib/services/chat-message/regenerate-swipe-stream'
+import { stopActiveTurns } from '@/lib/chat/turn-control'
+import { allowRunsAfterUnlock, stopRunsForLock } from '@/lib/process/stoppable-runs'
 import { resolveRespondingParticipant } from '@/lib/services/chat-message/participant-resolver.service'
 import type { MessageEvent, ChatMetadataBase } from '@/lib/schemas/types'
 import { getRepositories } from '@/lib/repositories/factory'
@@ -114,7 +118,60 @@ beforeEach(() => {
   jest.mocked(getInstanceSettings).mockResolvedValue({ memoryCascadePreferences: { onSwipeRegenerate: 'DELETE_MEMORIES' } } as never)
 })
 
+describe('a regeneration cut short', () => {
+  const target = makeMessage('msg-abigail', 'ASSISTANT', now + 100, 'p-abigail')
+  const cutShortBy = async (cut: () => void) => {
+    const addMessage = jest.fn(async () => {})
+    const repos = buildRepos({ chats: { addMessage, updateMessage: jest.fn(), update: jest.fn(), getMessages: jest.fn(async () => []) } })
+    // The shared stream ends quietly at a stop, with what had arrived.
+    streamMessage.mockImplementationOnce(async function* () {
+      yield { content: 'A freshly ', done: false }
+      cut()
+    })
+    const run = runSwipeRegeneration({ repos, userId: 'user-1', chat, targetMessage: target, allMessages: [target] })
+    const error = await run.then(() => null, (e: Error) => e)
+    expect(addMessage).not.toHaveBeenCalled()
+    expect(retireMemories).not.toHaveBeenCalled()
+    return error
+  }
+
+  it('by the operator’s Stop files nothing: the original line stands', async () => {
+    expect((await cutShortBy(() => void stopActiveTurns('chat-1')))?.name).toBe('SwipeStoppedError')
+  })
+
+  it('by the lock files nothing, and says why', async () => {
+    let locked: Promise<void> | undefined
+    expect((await cutShortBy(() => { locked = stopRunsForLock() }))?.message).toContain('Quilltap was locked')
+    await locked
+    allowRunsAfterUnlock()
+  })
+})
+
 describe('regenerateMessageAsSwipe', () => {
+  it('clears a running summary that covers any version of the line', async () => {
+    const update = jest.fn(async (_id: string, _changes: Record<string, unknown>) => {})
+    const repos = buildRepos({
+      chats: {
+        addMessage: jest.fn(async () => {}),
+        updateMessage: jest.fn(async () => {}),
+        update,
+        getMessages: jest.fn(async () => []),
+        findById: jest.fn(async () => ({
+          id: 'chat-1', contextSummary: 'Abigail refused.', summaryAnchorMessageIds: ['msg-user', 'msg-abigail-2'], compactionGeneration: 3,
+        })),
+      },
+    })
+    const swipe = (id: string, swipeIndex: number) =>
+      makeMessage(id, 'ASSISTANT', now + 100, 'p-abigail', { swipeGroupId: 'swipe-msg-abigail', swipeIndex })
+    const target = swipe('msg-abigail', 0)
+    // The summary was folded from the second version; the third replaces both.
+    await regenerateMessageAsSwipe({
+      repos, userId: 'user-1', chat, targetMessage: target,
+      allMessages: [makeMessage('msg-user', 'USER', now, 'p-revenant'), target, swipe('msg-abigail-2', 1)],
+    })
+    expect(update).toHaveBeenCalledWith('chat-1', expect.objectContaining({ contextSummary: null, summaryAnchorMessageIds: [], lastSummaryTurn: 0 }))
+  })
+
   // Informs re-apply on a swipe and are never consumed by one. A swipe re-rolls
   // a line that was already spoken, so it must see exactly the passages that
   // line's generation saw — and it must not spend a brand-new passage that was
@@ -367,7 +424,9 @@ describe('regenerateMessageAsSwipe', () => {
 
     it('still retires the replaced line\'s memories when nothing can extract the new one', async () => {
       regenerateEditedMessageMemories.mockResolvedValueOnce({ memoriesRetired: 0, jobId: null })
-      const findBySourceMessageId = jest.fn(async () => [{ id: 'mem-1' }, { id: 'mem-2' }])
+      const findBySourceMessageId = jest.fn(async () => [
+        { id: 'mem-1' }, { id: 'mem-2' }, { id: 'from-a-close', sceneCloseId: 'close-1' }, { id: 'keystone', keystone: true },
+      ])
       const repos = buildRepos({ memories: { findBySourceMessageId } })
       await regenerateMessageAsSwipe({ repos, userId: 'user-1', chat, targetMessage: target, allMessages: [opener, target] })
       expect(findBySourceMessageId).toHaveBeenCalledWith('msg-abigail')

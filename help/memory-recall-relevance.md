@@ -107,6 +107,8 @@ Both lists grow with the model's context window. A model with a small window get
 
 A memory appears in at most one list per turn. The standing list has first claim, then the moment's list, then what the character recalls about the other people present.
 
+On a model with a small context window (about 8,000 tokens), the last message in the conversation sometimes does not fit beside everything else on a turn. The character always gets that message, because a reply to nothing is worse than a reply with less memory. To make room, Quilltap leaves recalled material out of that turn in this order until the message fits: past conversations, memories about the other people present, the moment's list, the retrospective recap, the running recap, knowledge-base excerpts, and lore. The present state of the scene is never left out. Memories that were left out are not marked as used, so they can come back on a later turn.
+
 ## What the model is shown
 
 The memory lines carry only what a character could use: when it happened (and the story time if one is kept), whose life it is about, the memory's own words, a digest's note count, and its keywords. The moment's list says how long ago ("[yesterday]"). The standing list and "Those Closest to You" give the date instead ("[2026-12-03]"), because they stay the same from turn to turn. The date lets the model put two memories in order, so it can tell that "told Tobias about the job offer" came after "Tobias doesn't know yet." A digest that sums up a long-standing fact, rather than one event, has no date. Internal numbers, such as IDs and scores, are not put in the text, because models sometimes read them aloud. They are recorded in the debug information for each reply.

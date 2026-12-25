@@ -54,6 +54,11 @@ These dialogs work this way:
 - **Create Prompt** and **Edit Prompt** on the **Prompts** card in Settings.
 - **Create Connection Profile** and **Edit Connection Profile**. A connection profile is a saved choice of AI provider and model. A provider picked for you when the dialog opens does not count as a change.
 - **New Subprompt** and **Edit Subprompt**.
+- The progression editor and the `metadata.json` editor, on a character's page.
+- The editors for an Atlas entry, an Inventory object and a disguise.
+- **New scenario** and **Edit scenario** on a project's, a group's or the general scenarios shelf.
+- **The Host sets the scene** (the Scenario Builder), until the scene is used or saved as a scenario.
+- **Draft an entry from the lore**, in the Atlas.
 - **Add scenario** and **Edit scenario** on a character's page.
 - **New Wardrobe Item** and **Edit Wardrobe Item**.
 - **Whisper to** a character, in a chat.
@@ -93,7 +98,7 @@ Quilltap has no Trash and no Undo for deletions. When you confirm a delete, the 
 
 ## Messages in the corner
 
-Short messages appear in the bottom-right corner of the screen. They say that something worked ("Subprompt created"), that something needs your attention, or that something failed. Errors are shown in a different color from success messages. They do not block the page.
+Short messages appear in the bottom-right corner of the screen. In a chat they sit above the message box, so they never cover the **Send** button. They say that something worked ("Subprompt created"), that something needs your attention, or that something failed. Errors are shown in a different color from success messages. They do not block the page.
 
 How long a message stays depends on its kind:
 
@@ -116,7 +121,7 @@ Some messages have a button that helps you recover. Clicking it does the thing i
 
 No message offers to undo a delete. The **Deleting is permanent** section above explains why.
 
-If the same message appears again while it is still showing, Quilltap does not show a second copy. The one already showing starts its time over. Some error messages belong to one action, such as **Preview** in the Wardrobe dialog. If you try that action again and it fails again, the new error replaces the old one. If it works, the old error closes by itself. At most five messages show at once. When a sixth arrives, the oldest one that would close on its own goes first. If every message showing is an error, the oldest error goes.
+If the same message appears again while it is still showing, Quilltap does not show a second copy. The one already showing starts its time over. Some error messages belong to one action, such as **Preview** in the Wardrobe dialog. If you try that action again and it fails again, the new error replaces the old one. If it works, the old error closes by itself. At most three messages show at once. When a fourth arrives, the oldest one that would close on its own goes first. If every message showing is an error, the oldest error goes.
 
 If you use a screen reader, it reads each message aloud when it appears. Error messages are read immediately; others are read when the screen reader finishes what it is saying.
 
@@ -138,7 +143,7 @@ When a reply in a chat fails, the reason also stays in the chat, under your mess
 
 **A message disappeared before I could read it.** Success and information messages close after a few seconds; error messages stay until you close them. To keep a message on screen while you read it, move your pointer over it. If a reply in a chat failed, the reason is also under your message in the chat.
 
-**There are too many messages in the corner.** Click the X on each to close it. Errors stay until you do. At most five show at a time.
+**There are too many messages in the corner.** Click the X on each to close it. Errors stay until you do. At most three show at a time.
 
 ## In-Chat Navigation
 

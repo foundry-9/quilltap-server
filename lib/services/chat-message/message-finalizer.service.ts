@@ -16,12 +16,12 @@ import {
   resolveCycleOrder,
   loadRoomCharacters,
   isUsersTurn,
+  isUserDrivenSeat,
   isAllLLMChat,
   loneCharacterHasAnswered,
   turnClosesCycle,
 } from '@/lib/chat/turn-manager'
 import { calculateMaxAvailable, CONTEXT_HISTORY_BUDGET_RATIO } from '@/lib/llm/model-context-data'
-import { extractVisibleConversation } from '@/lib/memory/cheap-llm-tasks'
 import { executeRngTool, formatRngResults } from '@/lib/tools/handlers/rng-handler'
 
 import type { getRepositories } from '@/lib/repositories/factory'
@@ -109,7 +109,7 @@ export async function finalizeMessageResponse({
   effectCeiling,
 }: FinalizeMessageResponseOptions): Promise<ProcessMessageResult> {
   const { fullResponse, effectiveProfile, usage, cacheUsage, attachmentResults, rawResponse, thoughtSignature, reasoningContent, reasoningSegments } = streaming
-  const { existingMessages, content, builtContext, compressionEnabled, cheapLLMSelection, contextCompressionSettings, allProfiles } = compression
+  const { seatConversation, content, builtContext, compressionEnabled, cheapLLMSelection, contextCompressionSettings, allProfiles } = compression
   const { conciergePolicy, chatSettings, participantCharacters, resolvedIdentity, userCharacterId } = triggers
   // A reply the operator hard-stopped is kept as it streamed: nothing here may
   // rewrite it (answer confirmation) or act on its half-finished words (dice,
@@ -365,7 +365,7 @@ export async function finalizeMessageResponse({
   // will fall back to sync compression on demand if no cache is available.
   if (compressionEnabled && cheapLLMSelection && builtContext.originalSystemPrompt && chat.chatType !== 'autonomous') {
     const updatedMessages = [
-      ...extractVisibleConversation(existingMessages),
+      ...seatConversation.messages,
       ...(content && !isContinueMode ? [{
         role: 'user' as const,
         content,
@@ -383,6 +383,7 @@ export async function finalizeMessageResponse({
       chatId,
       participantId: isMultiCharacter ? characterParticipant.id : undefined,
       messages: updatedMessages,
+      scope: seatConversation.scope,
       systemPrompt: builtContext.originalSystemPrompt,
       compressionOptions: {
         enabled: contextCompressionSettings.enabled,
@@ -607,7 +608,7 @@ async function closePersistedReply({
     userParticipantId
   )
 
-  controller.enqueue(encodeDoneEvent(encoder, {
+  safeEnqueue(controller, encodeDoneEvent(encoder, {
     messageId: assistantMessageId,
     participantId: characterParticipant.id,
     usage,
@@ -630,6 +631,7 @@ async function closePersistedReply({
   // (usage-accounting.service.ts) — every tool round-trip and failover attempt
   // of this turn has already been counted against its profile and this chat.
 
+  let memoryExtractionQueued = false
   // A storyteller turn leaves the round's housekeeping to the round's end.
   if (chatSettings && storyteller) {
     logger.debug('Storyteller turn: housekeeping deferred to the end of the round', {
@@ -654,7 +656,11 @@ async function closePersistedReply({
     //   memories. Fire on every character turn instead — each speaker is
     //   the natural extraction point.
     const isAutonomous = chat.chatType === 'autonomous'
+    // - A line that turns out to be the turn's last after all (a pass, a stop
+    //   or an error follows it) is covered by the chain's end
+    //   (`executeTurnChain`), which reads `memoryExtractionQueued`.
     if (turnInfo.isUsersTurn || isAutonomous) {
+      memoryExtractionQueued = true
       await triggerTurnMemoryExtraction(repos, {
         chatId,
         userId,
@@ -696,6 +702,7 @@ async function closePersistedReply({
     userParticipantId,
     isPaused: chat.isPaused,
     closedCycle,
+    memoryExtractionQueued,
     sceneTrackingContext: chatSettings ? {
       connectionProfile,
       memoryChatSettings: {
@@ -944,6 +951,8 @@ export async function calculateNextSpeaker(
     userParticipantId,
     spokenThisCycleParticipantIds: freshChat?.spokenThisCycleParticipantIds ?? chat.spokenThisCycleParticipantIds,
     cycleOrderParticipantIds: freshChat?.cycleOrderParticipantIds ?? chat.cycleOrderParticipantIds,
+    // Whoever the operator has queued goes before the rotation, as in the chain.
+    turnQueue: (freshChat ?? chat).turnQueue,
   })
 
   // Every present seat, user-driven ones included — the rotation is drawn from
@@ -990,10 +999,23 @@ export async function calculateNextSpeaker(
     })
   }
 
+  // A queued seat is named as `queue` whoever plays it; one the operator plays
+  // stops the chain for them all the same.
+  const nextSeat = chat.participants.find(p => p.id === nextSpeakerResult.nextSpeakerId)
+  const queuedForOperator =
+    nextSpeakerResult.reason === 'queue' && !!nextSeat && isUserDrivenSeat(nextSeat, chat.impersonatingParticipantIds)
+  logger.debug('[MessageFinalizer] Next speaker worked out', {
+    chatId,
+    nextSpeakerId: nextSpeakerResult.nextSpeakerId,
+    reason: nextSpeakerResult.reason,
+    queued: turnState.queue.length,
+    queuedForOperator,
+  })
+
   return {
     nextSpeakerId: nextSpeakerResult.nextSpeakerId,
     reason: nextSpeakerResult.reason,
     cycleComplete: nextSpeakerResult.cycleComplete,
-    isUsersTurn: isUsersTurn(nextSpeakerResult) || loneAnswered,
+    isUsersTurn: isUsersTurn(nextSpeakerResult) || loneAnswered || queuedForOperator,
   }
 }

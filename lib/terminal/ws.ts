@@ -6,7 +6,7 @@
  * messages (input, resize, ping) to the PTY manager.
  *
  * Node-pty is imported at module load (not lazy) — the lazy import is handled at the
- * server.ts upgrade dispatch level.
+ * server/main.ts upgrade dispatch level.
  *
  * @module terminal/ws
  */

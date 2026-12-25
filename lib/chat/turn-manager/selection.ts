@@ -8,10 +8,11 @@
 import { turnManagerLogger as logger } from './logger';
 import type { TurnState, TurnSelectionResult } from './types';
 import type { ChatEvent, ChatParticipantBase, Character } from '@/lib/schemas/types';
-import { isParticipantPresent } from '@/lib/schemas/types';
+import { isParticipantPresent } from '@/lib/schemas/participant-seats';
 import { isUserDrivenSeat } from './utils';
 import { computeSpokenThisCycleAfterMessage } from './state';
 import { pickWeightedRandom } from './weighted-random';
+import { parseTurnQueue } from './queue';
 import { parseCycleOrder, pickFromCycleOrder } from './cycle-order';
 
 /**
@@ -203,7 +204,8 @@ export function selectNextSpeakerAfterUserMessage(
   const turnState: TurnState = {
     spokenSinceUserTurn,
     lastSpeakerId: posterParticipantId,
-    queue: parseIds(turnQueueJson),
+    // The poster leaves the queue with this post, as the message write takes them out.
+    queue: parseTurnQueue(turnQueueJson, participants).filter(id => id !== posterParticipantId),
     currentTurnParticipantId: null,
     // The projection reads the stored rotation but never draws one: it is asking
     // a hypothetical ("who would follow this post?"), and a draw made here would

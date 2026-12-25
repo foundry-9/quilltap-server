@@ -2,8 +2,8 @@
  * Memory Regenerate Chat Job Handler
  *
  * Wipes every memory tied to one chat (`retireChatMemories`, which spares
- * MANUAL rows, cold rows and digests with a surviving member) and rebuilds
- * them through the extraction pipeline:
+ * MANUAL rows, cold rows, the memories of a scene close and digests with a
+ * surviving member) and rebuilds them through the extraction pipeline:
  *
  *  - one MEMORY_EXTRACTION turn job per turn (`listExtractionTurns`: one per
  *    USER opener; one per closing ASSISTANT line in an autonomous room; one
@@ -12,7 +12,9 @@
  *  - both fold passes' cursors cleared, so their rows (removed by the wipe)
  *    are rebuilt from the chat's start: an `other-fold` catch-up is enqueued
  *    now (in the `fold` / `hybrid` modes, where it owns the observations of
- *    others), and an `episode-fold` catch-up over the folded history.
+ *    others), and an `episode-fold` catch-up over the folded history — after
+ *    the latest scene close that has memories, whose stretch the live pipeline
+ *    does not read for episodes either (`planEpisodeRebuild`).
  *
  * Each catch-up reads its backlog in slices, advancing its cursor past each
  * and enqueuing its own successor, so the rebuilt fold-grain rows cover the
@@ -23,6 +25,7 @@ import { BackgroundJob, MessageEvent } from '@/lib/schemas/types';
 import { getRepositories } from '@/lib/repositories/factory';
 import { retireChatMemories } from '@/lib/memory/retire';
 import { listExtractionTurns, loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript';
+import { planEpisodeRebuild } from '@/lib/scene-close/regenerate';
 import { getMemoryExtractionModeSettings } from '@/lib/instance-settings';
 import { enqueueMemoryExtraction } from '../queue-service';
 import { logger } from '@/lib/logger';
@@ -55,15 +58,20 @@ export async function handleMemoryRegenerateChat(job: BackgroundJob): Promise<vo
     );
   }
 
-  const wipeResult = await retireChatMemories(payload.chatId);
+  const messages = await loadChatMessageEvents(payload.chatId);
+  const episodes = await planEpisodeRebuild(payload.chatId, messages);
+  const wipeResult = await retireChatMemories(payload.chatId, { keepIds: episodes.keepIds });
   const clearedCursors = await repos.memoryExtractionCursors.clearForChat(payload.chatId);
+  if (episodes.resumeAfterMessageId) {
+    await repos.memoryExtractionCursors.setCursor(payload.chatId, 'episode-fold', episodes.resumeAfterMessageId);
+  }
   logger.debug('[MemoryRegenerateChat] Cleared extraction cursors', {
     jobId: job.id,
     chatId: payload.chatId,
     clearedCursors,
+    episodesResumeAfter: episodes.resumeAfterMessageId,
   });
 
-  const messages = await loadChatMessageEvents(payload.chatId);
   const turns = listExtractionTurns(messages, chat.chatType);
 
   // The wipe removed this chat's rows, and nothing else enqueues extractions

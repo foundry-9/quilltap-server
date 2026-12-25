@@ -307,24 +307,22 @@ describe('callSubstitute, through its three sites', () => {
   })
 
   describe('A16 — the client going away is not a provider failure', () => {
-    it('stops the walk: no further candidate is called and nothing is recorded against the stand-in', async () => {
+    it('reads the stand-in\'s reply to its end, and records nothing against it', async () => {
       const primary = makeProfile({ fallbackProfileId: 'p-openai' })
       const understudy = makeProfile({ id: 'p-openai', name: 'OpenAI Understudy', provider: 'OPENAI', fallbackProfileId: 'p-third' })
       const third = makeProfile({ id: 'p-third', name: 'Third', provider: 'OPENAI' })
       const state = makeState(primary)
-      streamScripts = [answering('Half a sent'), answering('should never be asked')]
+      streamScripts = [answering('A whole sentence.'), answering('should never be asked')]
 
       const result = await attemptHardErrorFailover({
         ...hardErrorOpts(state, [primary, understudy, third]),
         controller: closedController(),
       })
 
-      expect(result.recovered).toBe(false)
-      expect(result.clientGone).toBe(true)
+      expect(result.recovered).toBe(true)
       expect(streamCalls).toHaveLength(1)
       expect(state.routeFailures.map((f) => f.profileId)).toEqual(['p-primary'])
-      // Whatever arrived stays for the partial preserver.
-      expect(state.fullResponse).toBe('Half a sent')
+      expect(state.fullResponse).toBe('A whole sentence.')
     })
   })
 

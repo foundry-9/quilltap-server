@@ -14,8 +14,8 @@
  * 2. For each API key belonging to SINGLE_USER_ID, attempts decryption with old user ID
  * 3. If decryption succeeds, re-encrypts with SINGLE_USER_ID
  *
- * Can also be run manually:
- *   npx tsx migrations/scripts/reencrypt-api-keys.ts --old-user-id <uuid>
+ * Can also be run by hand, outside the migration chain:
+ *   npx tsx scripts/reencrypt-api-keys.ts
  */
 
 import { logger } from '../lib/logger';
@@ -259,37 +259,3 @@ export const reencryptApiKeysMigration: Migration = {
     }
   },
 };
-
-// ============================================================================
-// CLI Runner (for manual execution)
-// ============================================================================
-
-if (require.main === module) {
-  // Parse CLI args
-  const args = process.argv.slice(2);
-  const oldUserIdIndex = args.indexOf('--old-user-id');
-  const specifiedOldUserId = oldUserIdIndex !== -1 ? args[oldUserIdIndex + 1] : null;
-
-  console.log('=== Re-encrypt API Keys Migration ===\n');
-
-  if (specifiedOldUserId) {
-    console.log(`Using specified old user ID: ${specifiedOldUserId}`);
-  }
-
-  (async () => {
-    try {
-      const shouldRun = await reencryptApiKeysMigration.shouldRun();
-      if (!shouldRun) {
-        console.log('Migration does not need to run (no broken API keys found).');
-        process.exit(0);
-      }
-
-      const result = await reencryptApiKeysMigration.run();
-      console.log('\nResult:', result);
-      process.exit(result.success ? 0 : 1);
-    } catch (error) {
-      console.error('Migration failed:', error);
-      process.exit(1);
-    }
-  })();
-}

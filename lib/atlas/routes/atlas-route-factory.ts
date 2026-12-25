@@ -27,12 +27,12 @@
  * @module lib/atlas/routes/atlas-route-factory
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextParamsHandler, withActionDispatch } from '@/lib/api/middleware';
 import type { AtlasCollectionRoute } from '@/lib/api/contract/families/atlas';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
-import { badRequest, created, notFound, successResponse } from '@/lib/api/responses';
+import { badRequest, created, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { readIncludeArchived } from '@/lib/api/query-params';
 import {
   atlasFolderPathBodySchema,
@@ -148,7 +148,7 @@ export function createAtlasCollectionHandlers<
   const preamble = itemRoutePreamble(ATLAS_ROUTE_KIND, config);
   const { labels, resolveLocation, probe, withErrors, folderActions } = preamble;
 
-  async function handleList(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleList(req: Request, ctx: RequestContext, params: P) {
     const probed = await probe(ctx, params);
     if (!probed.ok) return probed.response;
     const location = probed.location;
@@ -165,7 +165,7 @@ export function createAtlasCollectionHandlers<
     return successResponse({ mountPointId: location.mountPointId, entries });
   }
 
-  async function handleOverlaps(_req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleOverlaps(_req: Request, ctx: RequestContext, params: P) {
     const probed = await probe(ctx, params);
     if (!probed.ok) return probed.response;
     const location = probed.location;
@@ -186,7 +186,7 @@ export function createAtlasCollectionHandlers<
     return successResponse({ overlaps });
   }
 
-  async function handleCreate(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleCreate(req: Request, ctx: RequestContext, params: P) {
     // Parse before resolving: an invalid body must never provision a store.
     const body = createAtlasEntrySchema.parse(await req.json());
     const resolved = await resolveLocation(ctx, params, true);
@@ -203,7 +203,7 @@ export function createAtlasCollectionHandlers<
     return created({ entry: withOrigin(location, record) });
   }
 
-  async function handleFileEntries(action: 'move' | 'copy', req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleFileEntries(action: 'move' | 'copy', req: Request, ctx: RequestContext, params: P) {
     const body = fileAtlasEntriesSchema.parse(await req.json());
     const resolved = await resolveLocation(ctx, params, false);
     if (!resolved.ok) return resolved.response;
@@ -221,7 +221,7 @@ export function createAtlasCollectionHandlers<
     return successResponse({ entries: records.map((record) => withOrigin(location, record)) });
   }
 
-  async function handleDuplicate(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleDuplicate(req: Request, ctx: RequestContext, params: P) {
     const body = duplicateAtlasEntrySchema.parse(await req.json());
     const resolved = await resolveLocation(ctx, params, false);
     if (!resolved.ok) return resolved.response;
@@ -233,7 +233,7 @@ export function createAtlasCollectionHandlers<
     return created({ entry: withOrigin(location, record) });
   }
 
-  async function handleImportLorebook(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleImportLorebook(req: Request, ctx: RequestContext, params: P) {
     // Parse before resolving: a file that is not a lorebook must never provision a store.
     const body = importAtlasLorebookSchema.parse(await req.json());
     let book: ParsedLorebook;
@@ -258,12 +258,12 @@ export function createAtlasCollectionHandlers<
     return successResponse({ result });
   }
 
-  async function handleExportLorebook(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleExportLorebook(req: Request, ctx: RequestContext, params: P) {
     const probed = await probe(ctx, params);
     if (!probed.ok) return probed.response;
     const location = probed.location;
     if (!location) return successResponse({ fileName: 'Atlas.json', lorebook: { entries: {} }, count: 0 });
-    const folder = req.nextUrl.searchParams.get('folder');
+    const folder = requestUrl(req).searchParams.get('folder');
     const exported = await exportAtlasLorebook(location, { folder, includeArchived: readIncludeArchived(req) });
     logger.debug(`${logTag} Exported atlas lorebook`, { [logIdKey]: location.id, folder, count: exported.count, context: 'atlas' });
     return successResponse(exported);
@@ -285,8 +285,8 @@ export function createAtlasCollectionHandlers<
       config.contract.POST,
       {
         ...folderActions,
-        'move-items': withErrors((req: NextRequest, ctx: RequestContext, params: P) => handleFileEntries('move', req, ctx, params)),
-        'copy-items': withErrors((req: NextRequest, ctx: RequestContext, params: P) => handleFileEntries('copy', req, ctx, params)),
+        'move-items': withErrors((req: Request, ctx: RequestContext, params: P) => handleFileEntries('move', req, ctx, params)),
+        'copy-items': withErrors((req: Request, ctx: RequestContext, params: P) => handleFileEntries('copy', req, ctx, params)),
         duplicate: withErrors(handleDuplicate),
         'import-lorebook': withErrors(handleImportLorebook),
         ...extraPost,
@@ -309,7 +309,7 @@ export function createAtlasItemHandlers<P extends Params & { entryId: string }>(
   async function findRecord(
     ctx: RequestContext,
     params: P,
-  ): Promise<{ ok: true; location: AtlasLocation; record: AtlasRecord } | { ok: false; response: NextResponse }> {
+  ): Promise<{ ok: true; location: AtlasLocation; record: AtlasRecord } | { ok: false; response: ApiResponse }> {
     const resolved = await resolveLocation(ctx, params, false);
     if (!resolved.ok) return resolved;
     const record = await resolved.location.findEntry(params.entryId);
@@ -317,14 +317,14 @@ export function createAtlasItemHandlers<P extends Params & { entryId: string }>(
     return { ok: true, location: resolved.location, record };
   }
 
-  const GET = createContextParamsHandler<P>(async (_req: NextRequest, ctx: RequestContext, params: P) => {
+  const GET = createContextParamsHandler<P>(async (_req: Request, ctx: RequestContext, params: P) => {
     const found = await findRecord(ctx, params);
     if (!found.ok) return found.response;
     return successResponse({ entry: withOrigin(found.location, found.record) });
   });
 
   const PUT = createContextParamsHandler<P>(
-    withErrors(async (req: NextRequest, ctx: RequestContext, params: P) => {
+    withErrors(async (req: Request, ctx: RequestContext, params: P) => {
       const found = await findRecord(ctx, params);
       if (!found.ok) return found.response;
       const body = updateAtlasEntrySchema.parse(await req.json());
@@ -342,7 +342,7 @@ export function createAtlasItemHandlers<P extends Params & { entryId: string }>(
   );
 
   const DELETE = createContextParamsHandler<P>(
-    withErrors(async (_req: NextRequest, ctx: RequestContext, params: P) => {
+    withErrors(async (_req: Request, ctx: RequestContext, params: P) => {
       const found = await findRecord(ctx, params);
       if (!found.ok) return found.response;
       const result = await deleteAtlasEntry(ctx.repos, found.location, found.record);

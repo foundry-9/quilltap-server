@@ -1,0 +1,235 @@
+/**
+ * Saving a picture to an album, and describing one, on the real link, file,
+ * folder and blob repositories over an in-memory mount index, with the real
+ * path picker and the real WebP conversion.
+ *
+ * `linkBlobContent` converts a bitmap and files it under a `.webp` name, and
+ * re-points whatever link already holds that name. So an album save must take
+ * a name that is free after the conversion, or it replaces another picture.
+ */
+import path from 'path'
+import sharp from 'sharp'
+
+jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn(), getRepositoriesSafe: jest.fn() }))
+jest.mock('@/lib/file-storage/character-vault-bridge', () => ({ getCharacterVaultStore: jest.fn() }))
+jest.mock('@/lib/mount-index/embedding-scheduler', () => ({ enqueueEmbeddingJobsForMountPoint: async () => 0 }))
+jest.mock('@/lib/photos/chunk-extracted-text', () => ({ chunkAndInsertExtractedText: jest.fn(async () => ({})) }))
+jest.mock('@/lib/mount-index/db-store-events', () => ({ emitDocumentWritten: jest.fn() }))
+jest.mock('@/lib/chat/file-attachment-fallback', () => ({ generateImageDescription: jest.fn() }))
+
+import { getRepositories } from '@/lib/repositories/factory'
+import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge'
+import { generateImageDescription } from '@/lib/chat/file-attachment-fallback'
+import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text'
+import { saveToCharacterGallery, saveLinkToCharacterGallery } from '@/lib/photos/character-gallery-service'
+import { saveImageToAlbum } from '@/lib/photos/save-image-to-album'
+import { saveToUserGallery } from '@/lib/photos/user-gallery-service'
+import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge'
+import { emitDocumentWritten } from '@/lib/mount-index/db-store-events'
+import { autoDescribeChatImageAttachment } from '@/lib/photos/auto-describe-attachment'
+import { DocMountFileLinksRepository } from '@/lib/database/repositories/doc-mount-file-links.repository'
+import { DocMountFilesRepository } from '@/lib/database/repositories/doc-mount-files.repository'
+import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount-folders.repository'
+import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-blobs.repository'
+
+const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'))
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const VAULT = id(1)
+const STORE_A = id(2)
+const STORE_B = id(3)
+
+let db: any
+let repos: any
+
+const png = (r: number): Promise<Buffer> =>
+  sharp({ create: { width: 64, height: 48, channels: 3, background: { r, g: 20, b: 90 } } }).png().toBuffer()
+
+beforeEach(async () => {
+  jest.clearAllMocks()
+  db = new Database(':memory:')
+  ;(globalThis as any).__quilltapMountIndexDatabase = db
+  ;(globalThis as any).__quilltapMountIndexDegraded = false
+  repos = {
+    characters: { findById: async () => ({ id: 'c', name: 'Olive' }) },
+    docMountFileLinks: new DocMountFileLinksRepository(),
+    docMountFiles: new DocMountFilesRepository(),
+    docMountFolders: new DocMountFoldersRepository(),
+    docMountBlobs: new DocMountBlobsRepository(),
+    docMountPoints: {
+      refreshStats: async () => {},
+      findById: async (mountPointId: string) => ({ id: mountPointId, name: mountPointId, storeType: 'character' }),
+    },
+    docMountLinkMeta: { findByLinkIds: async () => new Map() },
+  }
+  jest.mocked(getRepositories).mockReturnValue(repos)
+  jest.mocked(getCharacterVaultStore).mockResolvedValue({ mountPointId: VAULT } as never)
+  // The tables are made on first use.
+  await repos.docMountFiles.findBySha256('seed')
+  await repos.docMountFolders.findByMountPointId('seed')
+  await repos.docMountBlobs.findByFileId('seed')
+})
+
+afterEach(() => {
+  db.close()
+  delete (globalThis as any).__quilltapMountIndexDatabase
+  delete (globalThis as any).__quilltapMountIndexDegraded
+})
+
+/** Put a PNG in a store. `asIs` keeps it a PNG, as a synced folder's copy is. */
+function putPng(mountPointId: string, data: Buffer, opts: { description?: string; asIs?: boolean } = {}) {
+  return repos.docMountFileLinks.linkBlobContent({
+    mountPointId,
+    relativePath: 'cover.png',
+    fileName: 'cover.png',
+    folderId: null,
+    originalFileName: 'cover.png',
+    originalMimeType: 'image/png',
+    storedMimeType: 'image/png',
+    sha256: 'recomputed',
+    data,
+    description: opts.description,
+    ...(opts.asIs ? { normalizeImages: false } : {}),
+  })
+}
+
+const albumRows = (): Array<{ id: string; relativePath: string; fileName: string; description: string; sha256: string; storedMimeType: string }> =>
+  db
+    .prepare(
+      `SELECT l.id, l.relativePath, l.fileName, l.description, f.sha256, b.storedMimeType
+         FROM doc_mount_file_links l
+         JOIN doc_mount_files f ON f.id = l.fileId
+         JOIN doc_mount_blobs b ON b.fileId = f.id
+        WHERE l.mountPointId = ? ORDER BY l.relativePath`,
+    )
+    .all(VAULT)
+
+describe('an album save never takes the name of a picture already there', () => {
+  it.each([{ asIs: false }, { asIs: true }])('keeps both pictures saved by link (kept as PNG in their stores: $asIs)', async ({ asIs }) => {
+    const one = await putPng(STORE_A, await png(200), { asIs })
+    const two = await putPng(STORE_B, await png(10), { asIs })
+
+    const first = await saveLinkToCharacterGallery({ characterId: 'c', sourceLinkId: one.link.id, caption: 'first', repos })
+    const second = await saveLinkToCharacterGallery({ characterId: 'c', sourceLinkId: two.link.id, caption: 'second', repos })
+
+    expect(first.linkId).not.toBe(second.linkId)
+    expect(albumRows().map((r) => [r.id, r.relativePath, r.fileName, r.description, r.storedMimeType])).toEqual([
+      [second.linkId, 'photos/cover (2).webp', 'cover (2).webp', 'second', 'image/webp'],
+      [first.linkId, 'photos/cover.webp', 'cover.webp', 'first', 'image/webp'],
+    ])
+    // The answer and the search index name the file as it was stored.
+    expect([first.relativePath, second.relativePath]).toEqual(['photos/cover.webp', 'photos/cover (2).webp'])
+    expect(jest.mocked(chunkAndInsertExtractedText).mock.calls.map(([c]) => c.relativePath)).toEqual([
+      'photos/cover.webp',
+      'photos/cover (2).webp',
+    ])
+  })
+
+  it('keeps the bytes of the first of two uploads with one name', async () => {
+    const upload = async (r: number) =>
+      saveToCharacterGallery({ characterId: 'c', data: await png(r), filename: 'IMG_0001.png', mimeType: 'image/png', repos })
+    await upload(200)
+    const [first] = albumRows()
+    await upload(10)
+
+    expect(albumRows()).toHaveLength(2)
+    expect(db.prepare('SELECT COUNT(*) n FROM doc_mount_blobs WHERE sha256 = ?').get(first.sha256)).toEqual({ n: 1 })
+  })
+
+  it('still refuses the same stored picture twice', async () => {
+    const one = await putPng(STORE_A, await png(200))
+    await saveLinkToCharacterGallery({ characterId: 'c', sourceLinkId: one.link.id, repos })
+
+    await expect(saveLinkToCharacterGallery({ characterId: 'c', sourceLinkId: one.link.id, repos })).rejects.toThrow(
+      "Image already in Olive's photo album at photos/cover.webp",
+    )
+  })
+})
+
+describe('an album holds a picture once, whatever form it is handed in', () => {
+  const albumSaves: Array<[string, (linkId: string) => Promise<{ relativePath: string; sha256: string; linkId: string }>]> = [
+    ['a character album', (sourceLinkId) => saveLinkToCharacterGallery({ characterId: 'c', sourceLinkId, repos })],
+    ['any store album', (fileId) =>
+      saveImageToAlbum({ mountPointId: VAULT, fileId, attribution: { name: 'Olive', id: 'c', role: 'character' } })],
+    ['the user gallery', (linkId) => saveToUserGallery({ linkId, userId: 'u', repos } as never)],
+  ]
+
+  beforeEach(() => {
+    jest.mocked(getUserUploadsStore).mockResolvedValue({ mountPointId: VAULT } as never)
+  })
+
+  it.each(albumSaves)('%s refuses an unconverted PNG it already holds, and names the file as stored', async (_name, save) => {
+    const source = await putPng(STORE_A, await png(200), { asIs: true })
+
+    const saved = await save(source.link.id)
+
+    await expect(save(source.link.id)).rejects.toThrow(/already/)
+    const rows = albumRows()
+    expect(rows).toHaveLength(1)
+    expect(rows[0].storedMimeType).toBe('image/webp')
+    expect(rows[0].relativePath).toMatch(/\.webp$/)
+    expect(saved).toMatchObject({ linkId: rows[0].id, relativePath: rows[0].relativePath, sha256: rows[0].sha256 })
+    // Search and the "document written" event name that file too.
+    expect(jest.mocked(chunkAndInsertExtractedText).mock.calls.map(([c]) => c.relativePath)).toEqual([rows[0].relativePath])
+    expect(emitDocumentWritten).toHaveBeenCalledWith({ mountPointId: VAULT, relativePath: rows[0].relativePath })
+  })
+
+  it('refuses the same PNG uploaded twice', async () => {
+    const upload = async () =>
+      saveToCharacterGallery({ characterId: 'c', data: await png(200), filename: 'cover.png', mimeType: 'image/png', repos })
+    await upload()
+
+    await expect(upload()).rejects.toThrow("Image already in Olive's photo album at photos/cover.webp")
+    expect(albumRows()).toHaveLength(1)
+  })
+
+  it('refuses a picture the album holds unconverted (a synced or restored copy)', async () => {
+    const data = await png(200)
+    await repos.docMountFileLinks.linkBlobContent({
+      mountPointId: VAULT, relativePath: 'photos/old.png', fileName: 'old.png', folderId: null, originalFileName: 'old.png',
+      originalMimeType: 'image/png', storedMimeType: 'image/png', sha256: 'recomputed', data, normalizeImages: false,
+    })
+
+    await expect(
+      saveToCharacterGallery({ characterId: 'c', data, filename: 'cover.png', mimeType: 'image/png', repos }),
+    ).rejects.toThrow("Image already in Olive's photo album at photos/old.png")
+  })
+})
+
+describe('describing an upload', () => {
+  const describeUpload = (linkId: string) => {
+    jest.mocked(generateImageDescription).mockResolvedValue({
+      type: 'image_description',
+      imageDescription: 'A flat reddish rectangle.',
+    } as never)
+    return autoDescribeChatImageAttachment({ linkId, userId: 'u', repos, chatId: 'chat' })
+  }
+  const descriptionOf = (linkId: string) =>
+    (db.prepare('SELECT description FROM doc_mount_file_links WHERE id = ?').get(linkId) as { description: string }).description
+
+  it('leaves the caption on another copy of the picture, and describes the copies without one', async () => {
+    const bytes = await png(77)
+    const captioned = await putPng(STORE_A, bytes, { description: 'Map of the old town' })
+    const upload = await putPng(STORE_B, bytes)
+    expect(captioned.file.id).toBe(upload.file.id)
+
+    const result = await describeUpload(upload.link.id)
+
+    expect(descriptionOf(captioned.link.id)).toBe('Map of the old town')
+    expect(descriptionOf(upload.link.id)).toBe('A flat reddish rectangle.')
+    expect(result.linksUpdated).toBe(1)
+  })
+
+  it('leaves a caption typed on the upload itself while it was being described', async () => {
+    const upload = await putPng(STORE_B, await png(77))
+    jest.mocked(generateImageDescription).mockImplementation(async () => {
+      await repos.docMountFileLinks.update(upload.link.id, { description: 'Typed meanwhile' })
+      return { type: 'image_description', imageDescription: 'A flat reddish rectangle.' } as never
+    })
+
+    const result = await autoDescribeChatImageAttachment({ linkId: upload.link.id, userId: 'u', repos, chatId: 'chat' })
+
+    expect(descriptionOf(upload.link.id)).toBe('Typed meanwhile')
+    expect(result.linksUpdated).toBe(0)
+  })
+})

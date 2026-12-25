@@ -34,6 +34,7 @@ jest.mock('@/lib/llm', () => ({
 }));
 
 jest.mock('@/lib/llm/model-context-data', () => ({
+  ...jest.requireActual('@/lib/llm/model-context-data'),
   getSafeInputLimit: jest.fn().mockReturnValue(100_000),
 }));
 

@@ -414,7 +414,7 @@ async function streamContinuation(args: StreamContinuationArgs): Promise<void> {
     applyReasoningChunk(streaming, chunk, controller, encoder)
     if (chunk.content) {
       rawResponses[idx] += chunk.content
-      controller.enqueue(encodeContentChunk(encoder, chunk.content))
+      safeEnqueue(controller, encodeContentChunk(encoder, chunk.content))
     }
 
     if (chunk.done) {

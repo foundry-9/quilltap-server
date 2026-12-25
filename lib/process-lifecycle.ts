@@ -1,12 +1,13 @@
 /**
  * How the server process stops.
  *
- * This module owns the stop signals (SIGTERM, SIGINT) and the fatal handlers
+ * This module owns the stop signals (SIGTERM, SIGINT, and SIGHUP, which a
+ * closed terminal window sends) and the fatal handlers
  * (`uncaughtException`, `unhandledRejection`), and every way out runs the same
  * steps in the same order:
  *
  *   1. **Drain.** Every registered drain runs, all at once: the HTTP server
- *      stops accepting and lets in-flight requests finish (`server.ts`); the
+ *      stops accepting and lets in-flight requests finish (`server/main.ts`); the
  *      job child finishes its in-flight jobs and the parent applies their
  *      writes (`processor-host.ts`); the filesystem watchers stop, so no
  *      debounce timer reaches for a closed database
@@ -21,14 +22,18 @@
  *      throws.
  *   3. **Exit.** Code 0 when every drain finished in time, 1 otherwise.
  *
- * A second stop signal cuts the drain short. A fatal error skips the drain
+ * A server that cannot have its port leaves the same way, with code 1
+ * (`server/main.ts`).
+ *
+ * A second stop signal cuts the drain short, unless either of the two is
+ * SIGHUP ({@link shutDownGracefully}). A fatal error skips the drain
  * altogether (the process's state is no longer to be trusted), and so do the
  * instance-lock heartbeat when it finds the lock taken, a start-up failure
- * and `server.ts` failing to start: all of them go through
+ * and `server/main.ts` failing to start: all of them go through
  * {@link tearDownAndExit}, which runs the teardown at once and exits 1.
  *
  * Before this module the database client closed the databases and deleted the
- * lock file the moment the signal arrived, while `server.ts` let requests run
+ * lock file the moment the signal arrived, while `server/main.ts` let requests run
  * on for five seconds and the job host gave its child five more: a request in
  * that window reopened the main database with no lock held, and a job that
  * finished during the child's drain had nowhere to write (#411).
@@ -36,9 +41,9 @@
  * The forked job child never installs these handlers: the parent tells it when
  * to stop, over IPC.
  *
- * Light on purpose — it imports only the logger — because `server.ts` imports
- * it, and the standalone build bundles `server.ts` into a file of its own. That
- * copy and the one inside Next's server bundles are two module instances in one
+ * Light on purpose — it imports only the logger — because `server/main.ts` imports
+ * it and holds that copy for the life of the process, while the development
+ * server re-runs a changed module for everyone else: two instances in one
  * process, so every piece of state lives on `globalThis`.
  *
  * @module process-lifecycle
@@ -52,7 +57,7 @@ const log = logger.child({ module: 'process-lifecycle' });
 
 /**
  * How long the drain phase may take before the teardown runs regardless.
- * The five seconds `server.ts` has always allowed in-flight requests.
+ * The five seconds `server/main.ts` has always allowed in-flight requests.
  */
 export const SHUTDOWN_DRAIN_TIMEOUT_MS = 5_000;
 
@@ -65,6 +70,9 @@ export const SHUTDOWN_DRAIN_TIMEOUT_MS = 5_000;
  * is the defence for any launcher that does.)
  */
 export const SIGNAL_REPEAT_WINDOW_MS = 100;
+
+/** What closing the terminal the server runs in sends. */
+const TERMINAL_CLOSED: NodeJS.Signals = 'SIGHUP';
 
 /** Work that must finish before the databases close. Should not reject; a rejection is logged. */
 export type ShutdownDrain = () => Promise<void>;
@@ -221,15 +229,24 @@ async function runDrains(timeoutMs: number): Promise<boolean> {
 
 /**
  * The graceful way out: drain, tear down, exit. What a stop signal runs.
- * A second call while the first is draining forces the exit at once, except
- * a repeat of the first signal within {@link SIGNAL_REPEAT_WINDOW_MS}, which
- * is one stop delivered twice and is ignored.
+ * A second call while the first is draining forces the exit at once, except:
+ *
+ * - a repeat of the first signal within {@link SIGNAL_REPEAT_WINDOW_MS}, which
+ *   is one stop delivered twice and is ignored;
+ * - when the first or the second is SIGHUP. Closing a terminal window reaches
+ *   the server more than once and under two names: from the terminal, from the
+ *   launcher, and from `npm run dev`'s supervisor as SIGTERM, in any order and
+ *   some time apart. It is one stop, and nobody is left at the terminal to ask
+ *   for a faster one; the drain window bounds it.
+ *
+ * `exitCode` is the code after a drain that finished in time.
  */
-export async function shutDownGracefully(reason: string): Promise<void> {
+export async function shutDownGracefully(reason: string, { exitCode = 0 }: { exitCode?: number } = {}): Promise<void> {
   const state = getState();
   if (state.shuttingDown) {
     const sinceStart = Date.now() - (state.shutdownStartedAt ?? 0);
-    if (reason === state.shutdownReason && sinceStart < SIGNAL_REPEAT_WINDOW_MS) {
+    const terminalClosed = reason === TERMINAL_CLOSED || state.shutdownReason === TERMINAL_CLOSED;
+    if (terminalClosed || (reason === state.shutdownReason && sinceStart < SIGNAL_REPEAT_WINDOW_MS)) {
       log.debug('Ignoring a repeat of the stop signal already being handled', { signal: reason, sinceStartMs: sinceStart });
       return;
     }
@@ -244,15 +261,16 @@ export async function shutDownGracefully(reason: string): Promise<void> {
 
   const drained = await runDrains(SHUTDOWN_DRAIN_TIMEOUT_MS);
   runProcessTeardown(reason);
-  log.debug('Exiting after shutdown', { reason, exitCode: drained ? 0 : 1 });
-  process.exit(drained ? 0 : 1);
+  const code = drained ? exitCode : 1;
+  log.debug('Exiting after shutdown', { reason, exitCode: code });
+  process.exit(code);
 }
 
 /**
  * The way out with no drain: tear down at once and exit 1. A fatal error, a
  * second stop signal, a shutdown that failed, the instance lock lost, a
- * start-up that must not serve (`instrumentation.ts`), and `server.ts` failing
- * to start. Nothing else calls `process.exit` on the server's way out.
+ * start-up that must not serve (`lib/startup/exit-after-failed-startup.ts`),
+ * and `server/main.ts` failing to start (a start-up that rejects included). Nothing else calls `process.exit` on the server's way out.
  */
 export function tearDownAndExit(reason: string): void {
   log.debug('Tearing down and exiting at once', { reason, exitCode: 1 });
@@ -354,7 +372,7 @@ export function isRecoverableUnhandledRejection(reason: unknown): boolean {
 
 /**
  * Install the stop-signal and fatal-error handlers, once per process. Called by
- * `server.ts` before Next starts, and by the SQLite backend when it connects
+ * `server/main.ts` before anything starts, and by the SQLite backend when it connects
  * (so a process started some other way still closes its databases). Does
  * nothing in the forked job child.
  */
@@ -376,8 +394,14 @@ export function installProcessLifecycleHandlers(): void {
       tearDownAndExit(`shutdown failed: ${signal}`);
     });
   };
+  // Node opens these two at their first use, and once the terminal has gone
+  // that open never returns: the first warning of a shutdown that a SIGHUP
+  // began would hang the process, with the databases open and the lock held.
+  void process.stdout;
+  void process.stderr;
   process.on('SIGTERM', onSignal);
   process.on('SIGINT', onSignal);
+  process.on(TERMINAL_CLOSED, onSignal);
   process.on('uncaughtException', handleUncaughtException);
   process.on('unhandledRejection', handleUnhandledRejection);
 

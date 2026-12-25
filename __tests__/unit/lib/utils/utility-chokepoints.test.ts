@@ -13,7 +13,7 @@
  *    grown count fails (use the door), and a lower or gone count fails until
  *    the baseline is lowered in the same commit, so it only shrinks.
  *
- * Scanned: `lib app components hooks instrumentation.ts first-startup`, tests
+ * Scanned: `lib app server components hooks first-startup`, tests
  * left out, comments stripped. `lib/char-insert/`, `lib/slash-commands/`,
  * `lib/smart-typography/` and `lib/punctuation-lint/` may not import `@/lib/*`
  * (eslint.config.mjs), so they cannot use a door and are not scanned (§3).
@@ -24,7 +24,7 @@ import { compareWithBaseline, readSourceFiles, stripComments } from '../../../he
 const RULES = 'docs/developer/rules/platform.md, "Shared helpers (`lib/utils/`)"'
 
 const SCAN = {
-  roots: ['lib', 'app', 'components', 'hooks', 'instrumentation.ts', 'first-startup'],
+  roots: ['lib', 'server', 'web/src', 'first-startup'],
   exclude: ['lib/char-insert/', 'lib/slash-commands/', 'lib/smart-typography/', 'lib/punctuation-lint/'],
 }
 
@@ -43,6 +43,8 @@ interface Block {
   find?: (code: string) => Hit[]
   /** The door's own files: never counted. */
   homes?: readonly string[]
+  /** Roots scanned for this block beyond the shared ones (`SCAN`). */
+  extraRoots?: readonly string[]
   /** Files allowed to match, each with its reason. Each must still match. */
   allowed?: Readonly<Record<string, string>>
   /** A tolerant block's per-file counts. Absent: the block is strict. */
@@ -218,12 +220,12 @@ const BLOCKS: Block[] = [
       'lib/themes/schemas.ts': 'canonical (§5.1)',
       'lib/tools/canonicalize.ts': 'canonical (§5.1)',
       // path — file and folder names sort as on disk.
-      'app/api/v1/system/directories/handler.ts': 'path (§5.1)',
+      'server/routes/v1/system/directories/handler.ts': 'path (§5.1)',
       'lib/folder-browser/view.ts': 'path (§5.1)',
-      'components/library/LibraryBrowser.tsx':
+      'web/src/app/surfaces/library/library-listing.ts':
         'path: a store\'s file names, as the folder browser sorts them (§5.1; seen once the pattern widened, §9 Phase 11)',
       // vocabulary — names the code ships.
-      'components/settings/api-keys/ApiKeyModal.tsx': 'vocabulary: provider display names (§9, Phase 2)',
+      'lib/ui/api-keys.ts': 'vocabulary: provider display names (§9, Phase 2)',
     },
     catches: [
       'items.sort((a, b) => a.name.localeCompare(b.name))',
@@ -265,10 +267,13 @@ const BLOCKS: Block[] = [
     homes: ['lib/utils/keyed-lock.ts', 'lib/utils/single-flight.ts'],
     allowed: {
       'lib/embedding/vector-store.ts': 'getStore checks a load against unloads and keeps its own map (§4, §5.2, §7)',
-      'components/chat/diagrams/export-png.ts':
+      'lib/ui/diagrams/export-png.ts':
         'fontDataUrls: a client memo, one per page, that keeps a font and forgets a failure (§7)',
       'lib/logging/transports/file.ts':
         'per-stem write queues on the transport instance, seeded with its init and never cleared (§9, Phase 3)',
+      'web/src/app/surfaces/document/chat-documents.ts': 'the renames under way for one open chat, waited for by its saves',
+      'web/src/app/surfaces/qtap-links/qtap-links.ts': 'a page-long memo: each link target is asked about once',
+      'web/src/app/workspace/workspace.service.ts': 'a close being decided, joined by a second click; the map is the app\'s one workspace\'s',
     },
     catches: [
       'const inFlight = new Map<string, Promise<Result>>()',
@@ -298,7 +303,6 @@ const BLOCKS: Block[] = [
     // own TTL until the file is next changed for another reason (settled 7);
     // the four llm single-flight modules' entry maps among them (§9, Phase 4).
     baseline: {
-      'app/api/v1/system/restore/route.ts': 1,
       'lib/embedding/search-degradation-log.ts': 1,
       'lib/llm/cheap-model-resolver.ts': 1,
       'lib/llm/local-reachability.ts': 2,
@@ -414,15 +418,15 @@ const BLOCKS: Block[] = [
     homes: ['lib/utils/safe-json.ts', 'lib/llm/llm-json.ts'],
     // The private try-parse blocks, moved when their file is touched (settled 7; §9, Phase 8).
     baseline: {
-      'app/api/v1/chats/[id]/actions/retry-image-uncensored.ts': 1,
-      'components/agent-stream/parse-agent-stream.ts': 1,
-      'components/brahma-console/brahma-sql-tool-call.ts': 1,
-      'components/chat/ToolMessage.tsx': 1,
-      'components/custom-tools/ProvingBench.tsx': 1,
+      'server/routes/v1/chats/[id]/actions/retry-image-uncensored.ts': 1,
+      'web/src/app/surfaces/help/help-state.ts': 1,
+      'web/src/app/surfaces/help/help-stream.ts': 1,
+      'web/src/app/ui/floating-dialog.ts': 1,
       'lib/brahma-console/context-remap.ts': 1,
       'lib/calliope/proposals.ts': 2,
       'lib/chat/character-keyed-fields.ts': 1,
-      'lib/chat/stream-frames.ts': 1,
+      'lib/chat/frame-stream.ts': 1,
+      'lib/chat/stream-frame-schema.ts': 1,
       'lib/chat/turn-manager/cycle-order.ts': 1,
       'lib/chat/turn-manager/selection.ts': 1,
       'lib/database/repositories/chat-disguise-timeline.repository.ts': 1,
@@ -476,7 +480,7 @@ const BLOCKS: Block[] = [
     homes: ['lib/utils/fold-name.ts'],
     // Search matching is not identity and keeps its own folds (§5.7).
     allowed: {
-      'app/api/v1/chats/route.ts': 'search: the chat-title filter (§5.7)',
+      'server/routes/v1/chats/route.ts': 'search: the chat-title filter (§5.7)',
       'lib/mentions/mention-typeahead.ts': 'search: mention typeahead (§5.7)',
       'lib/pascal/custom-tool.types.ts': 'search (§5.7)',
       'lib/pascal/trigger-phrases.ts': 'search: trigger phrases (§5.7)',
@@ -509,6 +513,21 @@ const BLOCKS: Block[] = [
     catches: ['function parseIPv4(host: string) {', 'const isNonPublicAddress = (a: string) => false'],
     passes: ["import { isNonPublicAddress } from '@/lib/net/ip-classifier'"],
   },
+  {
+    name: 'node-require',
+    door: "nodeRequire (lib/utils/node-require.ts) for a file on disk or an external package's own file; an import for anything else",
+    // v5-0-server.md §5.8: the server's source is ES modules (Vite's runner,
+    // the Rolldown bundle), where a bare `require` and `module` do not exist.
+    patterns: [/(?<![.\w$])require\s*(?:\(|\.(?:main|resolve|cache)\b)/, /\bcreateRequire\s*\(/],
+    homes: ['lib/utils/node-require.ts'],
+    // The migrations run in the server's process, from its bundle.
+    extraRoots: ['migrations'],
+    allowed: {
+      'lib/cli-core/plugins/templates/index.ts': "the source of a new plugin's test, inside a template string; it runs in the plugin's project",
+    },
+    catches: ["const { x } = require('./child-client')", 'if (require.main === module) {', "createRequire(import.meta.url)('../x.js')"],
+    passes: ["const v = nodeRequire('better-sqlite3/package.json')", 'nativeRequire(modulePath)', "const r = await import('./x')"],
+  },
 ]
 
 // ─── The scan ────────────────────────────────────────────────────────────────
@@ -518,7 +537,10 @@ const FILES = readSourceFiles(SCAN).map((f) => ({ rel: f.rel, code: stripComment
 function scan(block: Block): Map<string, Hit[]> {
   const homes = new Set(block.homes ?? [])
   const found = new Map<string, Hit[]>()
-  for (const { rel, code } of FILES) {
+  const extra = block.extraRoots
+    ? readSourceFiles({ roots: block.extraRoots }).map((f) => ({ rel: f.rel, code: stripComments(f.text) }))
+    : []
+  for (const { rel, code } of [...FILES, ...extra]) {
     if (homes.has(rel)) continue
     const hits = hitsOf(block, code)
     if (hits.length > 0) found.set(rel, hits)
@@ -586,7 +608,7 @@ describe('shared-helper gates', () => {
   it('scans the tree', () => {
     expect(FILES.length).toBeGreaterThan(2000)
     const rels = new Set(FILES.map((f) => f.rel))
-    for (const rel of ['lib/error-utils.ts', 'instrumentation.ts', 'components/chat/ToolMessage.tsx']) {
+    for (const rel of ['lib/error-utils.ts', 'server/main.ts', 'web/src/app/app.ts']) {
       expect(rels.has(rel)).toBe(true)
     }
   })

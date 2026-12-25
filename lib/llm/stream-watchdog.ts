@@ -134,7 +134,8 @@ export async function* withStallWatchdog<T>(
         const next = withTimeout(
           iterator.next(),
           budgetMs,
-          () => new LLMStreamStalledError(budgetMs, chunksReceived, options.provider, options.modelName)
+          () => new LLMStreamStalledError(budgetMs, chunksReceived, options.provider, options.modelName),
+          abortSignal
         )
         result = stopRequested ? await Promise.race([next, stopRequested]) : await next
         if (result === STOPPED) {

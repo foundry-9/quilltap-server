@@ -1,6 +1,6 @@
 # Mobile web interface 4 — Tablets
 
-**Status:** Designed 2026-12-16. Not built. Tracked by #710. Part of the [mobile web interface set](mobile-web-ui.md); read its vocabulary and rules first. Needs the [foundations](mobile-web-ui-foundations.md). T1 and T2 need nothing from the phone specs except the tab switcher (spec 2, S2) and the compact chat controls (spec 3, P2 and P3); if tablets come first, those pieces are built here instead.
+**Status:** Designed 2026-12-16. Not built. **To be re-read against the Angular app before it is started:** the file and component names below are the React app's, deleted in 5.0; [the doors in the Angular app](mobile-web-ui.md#the-doors-in-the-angular-app) gives the new ones. Tracked by #710. Part of the [mobile web interface set](mobile-web-ui.md); read its vocabulary and rules first. Needs the [foundations](mobile-web-ui-foundations.md). T1 and T2 need nothing from the phone specs except the tab switcher (spec 2, S2) and the compact chat controls (spec 3, P2 and P3); if tablets come first, those pieces are built here instead.
 
 A tablet gets every surface (owner's decision 5). It keeps the desktop's shape: the rail, the page toolbar, the tab strip, dialogs as boxes where there is room. What changes is that everything must work with a finger, with an on-screen keyboard that covers a third of the screen, and at a width where two panes do not fit.
 

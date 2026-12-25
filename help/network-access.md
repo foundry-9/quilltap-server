@@ -69,6 +69,8 @@ HTTPS keeps the conversation private on the way, but it does not check who is co
 
 ## Common questions
 
+**Quilltap says "port 3000 on 127.0.0.1 is already in use" and stops.** Two programs cannot listen on the same port. Quilltap may already be running: open `http://localhost:3000` to see. If something else uses the port, stop it, or start Quilltap on another port, for example `quilltap start --port 3005`. To run two instances at once, give each its own port. Quilltap checks the port before it opens your data, so nothing is lost.
+
 **Another device gets "Forbidden" or a blank error.**
 The address it used is probably a name Quilltap does not know. Use the IP address, or add the name to `QUILLTAP_ALLOWED_HOSTS` and restart.
 

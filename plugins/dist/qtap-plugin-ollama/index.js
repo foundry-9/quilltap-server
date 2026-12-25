@@ -210,6 +210,29 @@ var logger = (0, import_runtime2.createPluginLogger)("qtap-plugin-ollama");
 function isThinkRejection(errorText) {
   return /think/i.test(errorText);
 }
+function toOllamaToolArguments(args, toolName) {
+  if (args && typeof args === "object" && !Array.isArray(args)) {
+    return args;
+  }
+  if (typeof args === "string") {
+    const trimmed = args.trim();
+    if (trimmed === "") return {};
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed;
+      }
+    } catch {
+    }
+  }
+  if (args !== void 0 && args !== null) {
+    logger.warn("Tool call arguments are not an object; sending {} to Ollama", {
+      toolName,
+      argumentsType: typeof args
+    });
+  }
+  return {};
+}
 async function fetchWithThinkRetry(send, requestBody, ctx) {
   let response = await send();
   let errorText = "";
@@ -276,7 +299,10 @@ var OllamaProvider = class {
           tool_calls: m.toolCalls.map((tc) => ({
             id: tc.id,
             type: tc.type,
-            function: tc.function
+            function: {
+              name: tc.function.name,
+              arguments: toOllamaToolArguments(tc.function.arguments, tc.function.name)
+            }
           }))
         };
       }
@@ -677,6 +703,13 @@ var NUM_CTX_CEILING = 16384;
 var NUM_CTX_FALLBACK = 8192;
 var numCtxCache = /* @__PURE__ */ new Map();
 var numCtxInflight = /* @__PURE__ */ new Map();
+function refusalReason(body, fallback) {
+  const error = body?.error;
+  if (!error) return fallback;
+  if (typeof error === "string") return error;
+  const message = error.message;
+  return typeof message === "string" && message ? message : JSON.stringify(error);
+}
 var OllamaEmbeddingProvider = class {
   constructor(baseUrl) {
     this.baseUrl = baseUrl || "http://localhost:11434";
@@ -726,7 +759,7 @@ var OllamaEmbeddingProvider = class {
     }
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
-      const errorMessage = error.error || response.statusText;
+      const errorMessage = refusalReason(error, response.statusText);
       logger3.error("Ollama embedding failed", {
         context: "OllamaEmbeddingProvider.generateEmbedding",
         status: response.status,
@@ -772,7 +805,7 @@ var OllamaEmbeddingProvider = class {
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
-      const errorMessage = error.error || response.statusText;
+      const errorMessage = refusalReason(error, response.statusText);
       logger3.error("Ollama embedding failed (legacy endpoint)", {
         context: "OllamaEmbeddingProvider.generateEmbeddingLegacy",
         status: response.status,

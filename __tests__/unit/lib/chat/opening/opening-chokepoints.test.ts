@@ -17,7 +17,7 @@ import { readSourceFiles } from '../../../../helpers/source-tree'
 
 const sources = (dirs: string[]) => readSourceFiles({ roots: dirs })
 
-const CODE = sources(['lib', 'app', 'components', 'hooks'])
+const CODE = sources(['lib', 'server', 'web/src'])
 
 /** Files that call `name(` outside comments' prose (a crude but sufficient read). */
 function callers(name: string): string[] {
@@ -54,16 +54,18 @@ describe('the opening\'s chokepoints', () => {
 
   it('(e) the New Chat dialog never fetches the API by hand', () => {
     const raw = /\bfetch\(\s*[`'"]\/api\/v1\//
-    expect(sources(['components/new-chat']).filter(({ text }) => raw.test(text)).map(({ rel }) => rel)).toEqual([])
+    const dialog = sources(['web/src/app/surfaces/new-chat'])
+    expect(dialog.length).toBeGreaterThan(5)
+    expect(dialog.filter(({ text }) => raw.test(text)).map(({ rel }) => rel)).toEqual([])
   })
 
   it('(f) every chats collection route test mocks at most five modules', () => {
     // The route tests sit directly in the folder; its subfolders are not scanned.
     const heavy = readSourceFiles({
-      roots: ['__tests__/unit/app/api/v1/chats'],
+      roots: ['__tests__/unit/server/routes/v1/chats'],
       extensions: ['.ts'],
       includeTests: true,
-      exclude: [/^__tests__\/unit\/app\/api\/v1\/chats\/[^/]+\//],
+      exclude: [/^__tests__\/unit\/server\/routes\/v1\/chats\/[^/]+\//],
     })
       .filter(({ rel }) => /^route\..*\.test\.ts$/.test(rel.split('/').pop()!))
       .map(({ rel, text }) => ({ name: rel.split('/').pop()!, mocks: (text.match(/^jest\.mock\(/gm) ?? []).length }))

@@ -125,12 +125,12 @@ describe('titles built from the table', () => {
 })
 
 describe('which tabs their views name', () => {
-  /** Kinds named by a view: `useTabTitle(… entityTabTitle('<kind>' …)` or `setTabTitle(…, entityTabTitle('<kind>' …)`. */
-  const PUSH = /\b(?:useTabTitle|setTabTitle)\([^;]*?entityTabTitle\(\s*'([a-z-]+)'/g
+  /** Kinds named by a view: it calls `entityTabTitle('<kind>', …)` for `tabTitle()` or `setTabTitle()`. */
+  const PUSH = /\bentityTabTitle\(\s*'([a-z-]+)'/g
 
   const pushed = new Set<string>()
   beforeAll(() => {
-    for (const file of readSourceFiles({ roots: ['lib', 'app', 'components', 'hooks'] })) {
+    for (const file of readSourceFiles({ roots: ['web/src'] })) {
       for (const m of stripComments(file.text).matchAll(PUSH)) pushed.add(m[1])
     }
   })

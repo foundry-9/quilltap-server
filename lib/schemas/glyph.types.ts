@@ -6,7 +6,7 @@
  * A glyph is the small mark that stands for a thing in a row, chip, badge or
  * card: an SVG, else an emoji, else the surface's fallback. The SVG is
  * sanitised on write by `sanitizeGlyphSvg` (`lib/glyph/svg.ts`) and drawn only
- * by `<Glyph>` (`components/ui/glyph.tsx`), never inlined.
+ * by `<Glyph>`, never inlined.
  *
  * Data layer: imports only `zod`.
  *

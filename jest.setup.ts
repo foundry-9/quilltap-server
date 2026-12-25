@@ -1,13 +1,5 @@
 import fetchMock from 'jest-fetch-mock'
 
-// Testing Library and the jest-dom matchers are loaded only where there is a
-// DOM: the `dom` project (every `.tsx` test) and any `.ts` test that asks for
-// jsdom in its docblock. Most test files run in node and never render, and
-// loading the two libraries cost each of them about 20 ms.
-if (typeof document !== 'undefined') {
-  require('./jest.setup.dom')
-}
-
 fetchMock.enableMocks()
 
 // The memory calendar reads QUILLTAP_TIMEZONE before the system zone. A shell
@@ -62,32 +54,14 @@ jest.mock('@/lib/startup/startup-state', () => ({
   },
 }))
 
-// Mock session provider for tests
-jest.mock('@/components/providers/session-provider', () => ({
-  useSession: jest.fn(() => ({
-    data: null,
-    status: 'unauthenticated',
-    update: jest.fn(),
-  })),
-  useSessionOptional: jest.fn(() => ({
-    data: null,
-    status: 'unauthenticated',
-    update: jest.fn(),
-  })),
-  Providers: ({ children }: any) => children,
-}))
-
 // Mock environment variables for tests
 // Note: NODE_ENV is read-only and set by Jest automatically
 process.env.BASE_URL = process.env.BASE_URL || 'http://localhost:3000'
-process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-for-unit-tests-32-chars-long!!'
-process.env.GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || 'test-google-client-id'
-process.env.GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || 'test-google-client-secret'
 process.env.ENCRYPTION_MASTER_PEPPER = process.env.ENCRYPTION_MASTER_PEPPER || 'test-pepper-for-unit-tests-32-chars-long!'
 process.env.S3_ACCESS_KEY = process.env.S3_ACCESS_KEY || 'test-s3-access-key'
 process.env.S3_SECRET_KEY = process.env.S3_SECRET_KEY || 'test-s3-secret-key'
 
-// Set up globals required for Next.js
+// Web globals, filled in where the environment lacks them
 // Note: We check if they're undefined to avoid conflicts with jsdom's implementation
 if (!globalThis.Request) {
   globalThis.Request = class {
@@ -164,52 +138,6 @@ if (typeof TextEncoder === 'undefined') {
   global.TextEncoder = TextEncoder
   global.TextDecoder = TextDecoder
 }
-
-// Mock cookies for NextRequest
-if (!(globalThis as any).Cookies) {
-  ;(globalThis as any).Cookies = class {
-    get(_name: string) { return null }
-    getAll() { return [] }
-    has(_name: string) { return false }
-    delete(_name: string) {}
-    set(_name: string, _value: string) {}
-    clear() {}
-  }
-}
-
-// Mock next/server Response
-jest.mock('next/server', () => {
-  const actual = jest.requireActual('next/server')
-  
-  class MockNextResponse {
-    status: number
-    statusText: string
-    body: any
-    headers: Headers
-
-    constructor(body?: any, init?: ResponseInit & { statusText?: string }) {
-      this.body = body
-      this.status = init?.status || 200
-      this.statusText = init?.statusText || ''
-      this.headers = init?.headers ? new Headers(init.headers) : new Headers()
-    }
-
-    async json() {
-      return this.body
-    }
-
-    static json = jest.fn((data: any, init?: ResponseInit) => {
-      const response = new MockNextResponse(data, init)
-      return response
-    })
-  }
-
-  return {
-    ...actual,
-    NextResponse: MockNextResponse,
-  }
-})
-
 
 // Mock encryption library (field-level encryption removed; only passphrase-based functions remain)
 jest.mock('@/lib/encryption', () => ({

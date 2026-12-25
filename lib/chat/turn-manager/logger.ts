@@ -1,28 +1,31 @@
 /**
  * Turn Manager Logger
  *
- * Provides a conditional logger that works in both client and server contexts.
- * The server-side logger imports 'fs' which causes issues on the client.
+ * The turn manager runs in the browser too, where the server's logger (which
+ * imports `fs`) cannot go. So its modules log here, to a sink: silent for
+ * debug and the console for warnings until {@link setTurnManagerLogger} is
+ * given another. `./server-logger` gives it the server's.
  */
 
-const isClient = typeof window !== 'undefined';
+import { processSingleton } from '@/lib/utils/process-singleton';
 
-/**
- * Logger interface that works in both client and server environments
- */
-export const turnManagerLogger = {
-  debug: (message: string, data?: Record<string, unknown>) => {
-    if (isClient) {
-      // Debug logs are silent on the client side (too noisy for console)
-    } else {
-      // Debug logging disabled
-    }
+export interface TurnManagerLogger {
+  debug: (message: string, data?: Record<string, unknown>) => void;
+  warn: (message: string, data?: Record<string, unknown>) => void;
+}
+
+const sink = processSingleton<{ current: TurnManagerLogger }>('chat.turnManagerLogger', () => ({
+  current: {
+    debug: () => {},
+    warn: (message, data) => console.warn(`[Turn Manager] ${message}`, data),
   },
-  warn: (message: string, data?: Record<string, unknown>) => {
-    if (isClient) {
-      console.warn(`[Turn Manager] ${message}`, data);
-    } else {
-      import('@/lib/logger').then(mod => mod.logger.warn(message, data));
-    }
-  },
+}));
+
+export function setTurnManagerLogger(next: TurnManagerLogger): void {
+  sink.current = next;
+}
+
+export const turnManagerLogger: TurnManagerLogger = {
+  debug: (message, data) => sink.current.debug(message, data),
+  warn: (message, data) => sink.current.warn(message, data),
 };

@@ -54,26 +54,12 @@ import { describeToolReliability, observeToolReliability, type ToolReliabilitySu
 import { logger } from '@/lib/logger'
 import { withTimeout } from '@/lib/promise-timeout'
 import { getErrorMessage } from '@/lib/error-utils'
+import type { ModelFactSource, ModelFactSourceKind } from '@/lib/llm/model-fact-source.types'
 
 /** The facts a structured source can settle. */
 export type ModelFactField = 'maxContext' | 'maxTokens' | 'supportsTools' | 'supportsImages' | 'supportsThinking'
 
-/** Where a value came from, shown beside it in the profile editor. */
-export type ModelFactSourceKind =
-  | 'observed'
-  | 'provider-catalog'
-  | 'plugin-table'
-  | 'openrouter-public'
-  | 'host-table'
-  | 'derived'
-  | 'estimated'
-  | 'default'
-
-export interface ModelFactSource {
-  kind: ModelFactSourceKind
-  /** Human-readable source, e.g. "NanoGPT's model catalog" */
-  label: string
-}
+export type { ModelFactSource, ModelFactSourceKind }
 
 export interface ModelFacts {
   maxContext?: number

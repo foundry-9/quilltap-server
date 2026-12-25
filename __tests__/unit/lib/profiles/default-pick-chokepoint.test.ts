@@ -3,7 +3,7 @@
  *
  * "Which profile is the default, and what if there is none" is decided by
  * `pickProfileId` / `pickProfile` in `lib/profiles/pick.ts`. A `.find(...)`
- * whose test reads `.isDefault` in `components/` or `app/` is a second
+ * whose test reads `.isDefault` in `web/src/` or `server/` is a second
  * spelling of it and fails here, unless it searches a list that is not
  * profiles. The allowlist names each such file, how many such calls it holds,
  * and why; a count that no longer matches fails too, so the list only
@@ -13,13 +13,12 @@
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
 const ALLOWED: Record<string, { count: number; reason: string }> = {
-  'components/providers/theme/theme-utils.ts': { count: 1, reason: 'themes, not profiles' },
-  'components/chat/LibraryFilePickerModal.tsx': { count: 1, reason: 'photo albums, not profiles' },
-  'components/chat/SaveImageDialog.tsx': { count: 1, reason: 'photo albums, not profiles' },
-  'app/aurora/[id]/CharacterPage.tsx': { count: 1, reason: "a character's system prompts, not profiles" },
-  'app/aurora/[id]/components/ExternalPromptDialog.tsx': { count: 1, reason: "a character's system prompts, not profiles" },
-  'app/api/v1/characters/handlers/post.ts': { count: 1, reason: "a new character's system prompts, not profiles" },
-  'components/setup-wizard/QuickSetup.tsx': {
+  'web/src/app/surfaces/salon/library-file-picker.ts': { count: 1, reason: 'photo albums, not profiles' },
+  'web/src/app/surfaces/salon/save-image-dialog.ts': { count: 1, reason: 'photo albums, not profiles' },
+  'web/src/app/surfaces/character/character-page.ts': { count: 1, reason: "a character's system prompts, not profiles" },
+  'web/src/app/surfaces/character/external-prompt-dialog.ts': { count: 1, reason: "a character's system prompts, not profiles" },
+  'server/routes/v1/characters/handlers/post.ts': { count: 1, reason: "a new character's system prompts, not profiles" },
+  'web/src/app/startup/first-run/quick-setup.ts': {
     count: 1,
     reason: 'asks whether the built-in embedder is the default (a different question), not which profile to start on',
   },
@@ -46,7 +45,7 @@ function findArguments(source: string): string[] {
 
 function defaultFinds(): Map<string, number> {
   const counts = new Map<string, number>()
-  for (const { rel, text } of readSourceFiles({ roots: ['components', 'app'] })) {
+  for (const { rel, text } of readSourceFiles({ roots: ['web/src', 'server'] })) {
     const n = findArguments(stripComments(text)).filter((arg) => /\.isDefault\b/.test(arg)).length
     if (n > 0) counts.set(rel, n)
   }

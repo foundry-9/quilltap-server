@@ -91,6 +91,8 @@ A character whose kind is **Assistant** does not do this. Asked for something it
 
 After it answers, the answerer forms memories of the exchange (what it was asked and what it replied), just as it would for a normal turn. This applies to private questions too. Over time, a character that is asked often builds up a sense of what it is usually asked. The asker, whether you or a character using `ask_carina`, forms no memory from the exchange.
 
+Within the same chat, the answerer also reads its earlier questions and answers when you ask it something new. When there are too many for its model's context window (the amount of text the model can read at once), the oldest are left out. The answers posted in the chat stay there.
+
 ## The ask_carina tool
 
 Characters with tools enabled can ask a Carina question themselves with the `ask_carina` tool, instead of writing `@Name` markup. The tool takes three inputs: `character` (the name), `question`, and `whisper` (true for a private answer, false for a public one; the default is public). The answer is posted into the chat. The asking character also gets it back as a tool result and can use it in its reply. This is mostly useful in autonomous rooms (chats where characters talk among themselves) or multi-character chats, where a character can look something up without interrupting the scene.

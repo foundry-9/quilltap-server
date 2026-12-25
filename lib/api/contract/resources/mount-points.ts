@@ -10,10 +10,12 @@ import {
   createMountPointSchema,
   deconvertSchema,
   deleteFolderSchema,
+  descriptionBodySchema,
   filePathSchema,
   listBlobsQuery,
   moveFileSchema,
   moveFolderSchema,
+  patchBodySchema,
   readBlobQuery,
   readFileQuery,
   scopedWorkSchema,
@@ -75,7 +77,7 @@ export const mountPoints = defineResource({
     },
     '/api/v1/mount-points/[id]/blobs/[...path]': {
       GET: { default: read('Serve the bytes of the blob or text document at a path', { returns: 'bytes', query: readBlobQuery }) },
-      PATCH: { default: write('Set the description of the blob at a path') },
+      PATCH: { default: write('Set the description of the blob, or the SVG kept as a document, at a path', { input: descriptionBodySchema }) },
       DELETE: { default: destructive('Delete the blob or text document at a path, through `deleteStoredFile` for an indexed file; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`', { query: deleteStoredFileQuery }) },
     },
     '/api/v1/mount-points/[id]/files': {
@@ -90,7 +92,7 @@ export const mountPoints = defineResource({
         },
       },
       PUT: { default: write('Write a file from JSON or multipart; a file already there needs `force`', { response: 'MountFileWrittenResponse' }) },
-      PATCH: { default: write('Rename a file, set its description, or both') },
+      PATCH: { default: write('Rename a file, set its description, or both', { input: patchBodySchema }) },
       DELETE: { default: destructive('Delete the file at a path, through `deleteStoredFile` for an indexed file; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`', { query: deleteStoredFileQuery }) },
     },
     '/api/v1/mount-points/[id]/folders': {

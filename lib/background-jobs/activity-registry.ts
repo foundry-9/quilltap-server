@@ -14,7 +14,7 @@
  *
  * Design notes:
  *   - Single-user, single-process server → a `globalThis` counter map is
- *     enough, and survives Next.js dev module reloads.
+ *     enough, and survives dev-server module reloads.
  *   - Counters, not booleans. Overlapping work of different kinds (a
  *     summarizer ticking up in the middle of an image generation) is the
  *     intended reading, and two concurrent images read as `Img 2`.
@@ -89,7 +89,7 @@ function mirrorToParent(kind: ActivityKind, delta: 1 | -1 | 'blip'): void {
  * images for one image; nesting a *different* kind is exactly the overlap the
  * chips are meant to show, so only same-kind nesting is collapsed.
  */
-// Process-wide (#643): Next.js may evaluate this module once per bundle, and a
+// Process-wide (#643): a process may evaluate this module more than once, and a
 // scope entered through one copy must be visible to every other copy.
 const attributed = processSingleton('jobs.activityRegistry.attributed', () => new AsyncLocalStorage<ReadonlySet<ActivityKind>>());
 

@@ -6,12 +6,11 @@
  * @module photos/save-image-response
  */
 
-import type { NextResponse } from 'next/server';
-import { badRequest, errorResponse, successResponse } from '@/lib/api/responses';
+import { badRequest, errorResponse, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { SaveImageToAlbumError, SaveImageToAlbumOutput } from './save-image-to-album';
 
 /** 200 with the saved picture's whereabouts. */
-export function savedImageResponse(saved: SaveImageToAlbumOutput): NextResponse {
+export function savedImageResponse(saved: SaveImageToAlbumOutput): ApiResponse {
   return successResponse({
     saved: true,
     mountPoint: saved.mountPointName,
@@ -29,7 +28,7 @@ export function savedImageResponse(saved: SaveImageToAlbumOutput): NextResponse 
  * when the picture was filed, which the dialog says in those words. Anything
  * else is a 400.
  */
-export function saveImageErrorResponse(error: SaveImageToAlbumError): NextResponse {
+export function saveImageErrorResponse(error: SaveImageToAlbumError): ApiResponse {
   if (error.code === 'ALREADY_SAVED') {
     return errorResponse(error.message, 409, {
       code: error.code,

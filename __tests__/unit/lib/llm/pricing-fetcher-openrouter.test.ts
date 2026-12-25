@@ -5,7 +5,13 @@
  * OpenRouter SDK with no time limit.
  */
 
-import { getModelPricing, getOpenRouterPricingForModel, getProviderPricing } from '@/lib/llm/pricing-fetcher'
+import {
+  findOpenRouterPublicModel,
+  findOpenRouterPublicSiblings,
+  getModelPricing,
+  getOpenRouterPricingForModel,
+  getProviderPricing,
+} from '@/lib/llm/pricing-fetcher'
 import { hasModelCatalog } from '@/lib/plugins/provider-registry'
 import { getRepositories } from '@/lib/repositories/factory'
 
@@ -184,5 +190,22 @@ describe('the public catalog', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe(MODELS_URL)
     expect(init.headers).not.toHaveProperty('Authorization')
+  })
+
+  it("lists a model's siblings: the same maker's other models, never the model itself (#776)", async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => CATALOG })
+
+    const dear = await findOpenRouterPublicModel('SOME_AGGREGATOR', 'vendor/dear')
+    expect(dear?.modelId).toBe('vendor/dear')
+
+    const siblings = await findOpenRouterPublicSiblings(dear!)
+    expect(siblings.map((m) => m.modelId)).toEqual(['vendor/cheap'])
+  })
+
+  it('has no siblings for an id with no maker prefix', async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => CATALOG })
+    const bare = { modelId: 'local-model', provider: 'OLLAMA', name: 'Local', promptCostPer1M: 0, completionCostPer1M: 0 }
+    expect(await findOpenRouterPublicSiblings(bare as never)).toEqual([])
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

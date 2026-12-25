@@ -14,9 +14,9 @@
  * @module lib/atlas/routes/lore-draft
  */
 
-import type { NextRequest, NextResponse } from 'next/server'
+import { requestUrl } from '@/lib/api/request-url';
 import type { RequestContext } from '@/lib/api/middleware'
-import { badRequest, notFound, successResponse, validationError } from '@/lib/api/responses'
+import { badRequest, notFound, successResponse, validationError, type ApiResponse } from '@/lib/api/responses'
 import { readJsonBody } from '@/lib/api/request-body'
 import { logger as rootLogger } from '@/lib/logger'
 import { AtlasScopeSchema } from '@/lib/schemas/atlas.types'
@@ -39,8 +39,8 @@ const projectOf = (target: { scope: string; id?: string | null }): string | null
   target.scope === 'project' ? target.id ?? null : null
 
 /** GET `?action=lore-defaults&scope=&id=` — the profile Brahma would use for a draft filed there. */
-export async function handleAtlasLoreDefaults(req: NextRequest, { repos }: RequestContext): Promise<NextResponse> {
-  const params = req.nextUrl.searchParams
+export async function handleAtlasLoreDefaults(req: Request, { repos }: RequestContext): Promise<ApiResponse> {
+  const params = requestUrl(req).searchParams
   const scope = AtlasScopeSchema.safeParse(params.get('scope') ?? 'general')
   if (!scope.success) return badRequest('scope must be character, group, project or general')
   const rawId = params.get('id')
@@ -57,7 +57,7 @@ export async function handleAtlasLoreDefaults(req: NextRequest, { repos }: Reque
 }
 
 /** POST `?action=draft-from-lore` — run the draft and stream it. */
-export async function handleAtlasLoreDraft(req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {
+export async function handleAtlasLoreDraft(req: Request, { user, repos }: RequestContext): Promise<ApiResponse> {
   const raw = await readJsonBody(req, {})
   const parsed = atlasLoreDraftRequestSchema.safeParse(raw)
   if (!parsed.success) {

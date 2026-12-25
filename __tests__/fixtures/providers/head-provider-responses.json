@@ -1,5 +1,5 @@
 {
-  "$comment": "GET /api/v1/providers and the two ?action=list-providers answers at d71639ce0 (before the provider catalogue), with the bundled plugins loaded in __tests__/helpers/moved-bundled-plugins.ts order. icon and optionsSchema are the first 16 hex digits of the sha256 of their JSON. Pinned by __tests__/unit/app/api/v1/providers/providers-route.test.ts.",
+  "$comment": "GET /api/v1/providers and the two ?action=list-providers answers at d71639ce0 (before the provider catalogue), with the bundled plugins loaded in __tests__/helpers/moved-bundled-plugins.ts order. icon and optionsSchema are the first 16 hex digits of the sha256 of their JSON. Pinned by __tests__/unit/server/routes/v1/providers/providers-route.test.ts.",
   "providers": {
     "count": 14,
     "providers": [

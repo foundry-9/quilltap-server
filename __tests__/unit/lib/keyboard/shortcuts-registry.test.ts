@@ -3,7 +3,7 @@
  * §5.4, §7 Phase 4): ids are unique, no two entries in a scope share a chord,
  * every help slug is a page, no first chord is one a browser or a desktop keeps
  * for itself (#518), and every shortcut outside the composer is bound by
- * exactly one `useShortcut(` or `matchShortcut(` call.
+ * exactly one `shortcut(` or `matchShortcut(` call (`SHARED` aside).
  */
 
 import fs from 'node:fs'
@@ -104,13 +104,17 @@ describe('the shortcut registry', () => {
   })
 
   describe('bindings', () => {
-    const USE = /\buseShortcut\(\s*'([^']+)'/g
+    /** Shortcuts two owners answer, each for its own pane; whichever is not focused passes the key on. */
+    const SHARED: Record<string, readonly string[]> = {
+      'salon.exit-focus': ['web/src/app/surfaces/document/salon-documents.ts', 'web/src/app/surfaces/salon/view.ts'],
+    }
+    const USE = /\bshortcut\(\s*'([^']+)'/g
     const MATCH = /\bmatchShortcut\(\s*[\w.]+\s*,\s*'([^']+)'/g
     let calls: Map<string, string[]>
 
     beforeAll(() => {
       calls = new Map()
-      const files = readSourceFiles({ roots: ['app', 'components', 'hooks', 'lib'], exclude: ['lib/keyboard'] })
+      const files = readSourceFiles({ roots: ['server', 'web/src', 'lib'], exclude: ['lib/keyboard'] })
       for (const file of files) {
         const text = stripComments(file.text)
         for (const re of [USE, MATCH]) {
@@ -120,8 +124,8 @@ describe('the shortcut registry', () => {
     })
 
     it('catches both forms', () => {
-      expect([..."useShortcut('a.b', () => {})".matchAll(USE)].map((m) => m[1])).toEqual(['a.b'])
-      expect([..."matchShortcut(e.nativeEvent, 'a.b')".matchAll(MATCH)].map((m) => m[1])).toEqual(['a.b'])
+      expect([..."shortcut('a.b', () => {})".matchAll(USE)].map((m) => m[1])).toEqual(['a.b'])
+      expect([..."matchShortcut(event, 'a.b')".matchAll(MATCH)].map((m) => m[1])).toEqual(['a.b'])
     })
 
     it('binds every shortcut outside the composer exactly once', () => {
@@ -129,7 +133,8 @@ describe('the shortcut registry', () => {
       for (const def of ALL) {
         if (def.scope === 'composer') continue
         const sites = calls.get(def.id) ?? []
-        if (sites.length !== 1) wrong.push(`${def.id}: ${sites.length} sites ${sites.join(', ')}`)
+        if (def.id in SHARED) expect([...sites].sort()).toEqual(SHARED[def.id])
+        else if (sites.length !== 1) wrong.push(`${def.id}: ${sites.length} sites ${sites.join(', ')}`)
       }
       expect(wrong).toEqual([])
     })

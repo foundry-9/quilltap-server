@@ -1,18 +1,18 @@
 /**
  * System Tools — delete all user data, and its preview.
  *
- * Served by `app/api/v1/system/tools/route.ts`:
+ * Served by `server/routes/v1/system/tools/route.ts`:
  *   GET  ?action=delete-data-preview
  *   POST ?action=delete-data
  */
 
-import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
 import { serverError, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { deleteAllUserData, previewDeleteAllUserData } from '@/lib/backup/restore-service';
 import { toError } from '@/lib/error-utils';
+import { runStoppable } from '@/lib/process/stoppable-runs';
 
 const DELETE_CONFIRMATION = 'DELETE_ALL_MY_DATA';
 
@@ -26,7 +26,7 @@ export const deleteDataBodySchema = z.object({
   keepArchivedCharacterBundles: z.boolean().optional(),
 });
 
-export async function handleDeleteData(req: NextRequest, context: RequestContext) {
+export async function handleDeleteData(req: Request, context: RequestContext) {
   const { user } = context;
 
   try {
@@ -45,7 +45,11 @@ export async function handleDeleteData(req: NextRequest, context: RequestContext
       keepArchivedCharacterBundles,
     });
 
-    const summary = await deleteAllUserData({ keepArchivedCharacterBundles });
+    const summary = await runStoppable(
+      'delete-data',
+      () => deleteAllUserData({ keepArchivedCharacterBundles }),
+      { mustFinish: 'all data is being deleted' },
+    );
 
     logger.info('[System Tools v1] Complete data deletion finished', { userId: user.id, summary });
 
@@ -61,7 +65,7 @@ export async function handleDeleteData(req: NextRequest, context: RequestContext
   }
 }
 
-export async function handleDeleteDataPreview(_req: NextRequest, context: RequestContext) {
+export async function handleDeleteDataPreview(_req: Request, context: RequestContext) {
   const { user } = context;
 
   try {

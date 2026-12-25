@@ -11,7 +11,7 @@ import { createLLMProvider } from '@/lib/llm';
 import { profileParams } from '@/lib/llm/cheap-llm';
 import { buildCharacterCacheKey } from '@/lib/llm/cache-key';
 import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup';
-import { getSafeInputLimit } from '@/lib/llm/model-context-data';
+import { getSafeInputLimit, isContextWindowKnown, learnContextWindow } from '@/lib/llm/model-context-data';
 import { logLLMCall } from '@/lib/services/llm-logging.service';
 import { logger } from '@/lib/logger';
 import {
@@ -161,9 +161,10 @@ export async function generateExternalPrompt(
 
   // Estimate input tokens (rough: 1 token ≈ 4 characters)
   const estimatedInputTokens = Math.ceil((metaSystemPrompt.length + userMessage.length) / 4);
+  await learnContextWindow(profile.provider, profile.modelName, profile);
   const safeInputLimit = getSafeInputLimit(profile.provider, profile.modelName, request.maxTokens, profile);
 
-  if (estimatedInputTokens > safeInputLimit) {
+  if (estimatedInputTokens > safeInputLimit && isContextWindowKnown(profile.provider, profile.modelName, profile)) {
     const errorMsg = `Character data is too large for the selected model's context window at the requested output size. Estimated input: ~${estimatedInputTokens} tokens, safe limit: ~${safeInputLimit} tokens. Try reducing the token limit or selecting a model with a larger context window.`;
     log.warn('Input exceeds safe context limit', {
       characterId,

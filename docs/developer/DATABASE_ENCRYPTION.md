@@ -1,6 +1,6 @@
 # Database Encryption
 
-This document describes Quilltap's database-at-rest encryption system: ChaCha20-Poly1305 page encryption from SQLite3 Multiple Ciphers. For user-facing documentation, see [help/database-protection.md](../help/database-protection.md).
+This document describes Quilltap's database-at-rest encryption system: ChaCha20-Poly1305 page encryption from SQLite3 Multiple Ciphers. For user-facing documentation, see [help/database-protection.md](../../help/database-protection.md).
 
 ## Overview
 
@@ -43,11 +43,11 @@ lib/database/backends/sqlite/
 ├── child-client.ts           # The job child's readonly connection
 └── sqlcipher-key.ts          # applySqlcipherKey() — the one place the pepper becomes a key pragma
 
-app/api/v1/system/unlock/
+server/routes/v1/system/unlock/
 └── route.ts                  # Unlock/setup/change-passphrase API endpoints
 
-components/settings/
-└── ChangePassphraseCard.tsx   # Settings UI for changing the passphrase
+web/src/app/surfaces/settings-cards/system/
+└── encryption-passphrase-card.ts   # Settings UI for changing the passphrase
 
 migrations/scripts/
 ├── drop-api-key-encryption-columns.ts  # Removes legacy per-field encryption columns
@@ -136,7 +136,7 @@ Defined in `lib/startup/dbkey.ts`:
 
 ### Startup Phase Sequence
 
-The startup sequence is the start-up phase table, `lib/startup/phases/server.ts`, run from `register()` in `instrumentation.ts` ([platform.md, "Start-up phases"](rules/platform.md#start-up-phases)):
+The startup sequence is the start-up phase table, `lib/startup/phases/server.ts`, run by `runServerStartup()` from `server/main.ts` before the listener opens ([platform.md, "Start-up phases"](rules/platform.md#start-up-phases)):
 
 #### `provision-db-key`: Database Key Provisioning
 
@@ -233,14 +233,14 @@ After `?action=unlock` successfully decrypts the pepper:
 
 1. `startupState.setPepperState('resolved')` exits locked mode
 2. `resumeDatabase()` reopens the databases if a lock had suspended them, and the job processor is started again
-3. If the server phase was `locked` and there was no suspended database to reopen (the start stopped at the passphrase prompt), `register()` from `instrumentation.ts` is re-invoked via `setImmediate()` to run the start-up phases again from the top (migrations, seeding, plugins)
-4. If the phase was `locked` and a suspended database was reopened (an auto-lock), start-up has already run: the phase goes back to `complete` and `register()` is not called again
+3. If the server phase was `locked` and there was no suspended database to reopen (the start stopped at the passphrase prompt), `runServerStartup()` is called again via `setImmediate()` to run the start-up phases again from the top (migrations, seeding, plugins)
+4. If the phase was `locked` and a suspended database was reopened (an auto-lock), start-up has already run: the phase goes back to `complete` and start-up is not run again
 
 A locked instance keeps its instance lock (`data/quilltap.lock`) and the lock's heartbeat. The process is still running, so no other Quilltap may claim the data directory while it waits for the passphrase.
 
 ## Settings UI
 
-The **Change Passphrase** card is located on the **Data & System** tab in Settings (`/settings?tab=system`). Implemented in `components/settings/ChangePassphraseCard.tsx`.
+The **Encryption Passphrase** card is in the **Security** group of Settings (`/settings?section=encryption-passphrase`). Implemented in `web/src/app/surfaces/settings-cards/system/encryption-passphrase-card.ts`.
 
 - Three password fields: Current Passphrase, New Passphrase, Confirm New Passphrase
 - Client-side validation: new and confirm must match

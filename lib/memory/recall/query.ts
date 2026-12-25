@@ -492,7 +492,7 @@ export async function buildRecallQuery(
       embeddingError = getErrorMessage(error)
       logger.warn('[Recall] Query embedding failed; recall falls back to text search', {
         userId: input.userId,
-        query: text.substring(0, 100),
+        queryLength: text.length,
         error: embeddingError,
       })
     }
@@ -503,7 +503,7 @@ export async function buildRecallQuery(
         } catch (probeError) {
           probes.push({ text: probe, embedding: null })
           logger.debug('[Recall] Probe embedding failed; skipping probe', {
-            probe: probe.substring(0, 80),
+            probeLength: probe.length,
             error: getErrorMessage(probeError),
           })
         }

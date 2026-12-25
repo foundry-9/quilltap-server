@@ -31,6 +31,12 @@ var import_runtime5 = require("@quilltap/plugin-sdk/runtime");
 var import_runtime = require("@quilltap/plugin-sdk/runtime");
 var import_openai_compatible = require("@quilltap/plugin-sdk/openai-compatible");
 
+// plugins/dist/qtap-plugin-openai/base-url.ts
+var OPENAI_API_BASE = "https://api.openai.com/v1";
+function openAIBaseUrl(own) {
+  return (own?.trim() || process.env.OPENAI_BASE_URL?.trim() || OPENAI_API_BASE).replace(/\/+$/, "");
+}
+
 // plugins/dist/qtap-plugin-openai/model-families.ts
 var GPT_RE = /^gpt-(\d+)(?:\.(\d+))?(?![\d.])/;
 var O_SERIES_RE = /^o(\d+)(?![\d.])/;
@@ -634,7 +640,7 @@ var OpenAIProvider = class {
     return new Error(`OpenAI API error: ${response.error?.message ?? "the response failed"}`);
   }
   async sendMessage(params, apiKey) {
-    const client = (0, import_openai_compatible.openAIClient)({ apiKey, call: { requestTimeoutMs: params.requestTimeoutMs } });
+    const client = (0, import_openai_compatible.openAIClient)({ apiKey, baseURL: openAIBaseUrl(), call: { requestTimeoutMs: params.requestTimeoutMs } });
     const { input, instructions, attachmentResults } = this.formatMessagesForResponsesAPI(params.messages);
     const baseParams = this.buildBaseRequestParams(params, input, instructions);
     const requestParams = {
@@ -648,7 +654,7 @@ var OpenAIProvider = class {
     return this.buildLLMResponse(response, attachmentResults);
   }
   async *streamMessage(params, apiKey) {
-    const client = (0, import_openai_compatible.openAIClient)({ apiKey, call: { requestTimeoutMs: params.requestTimeoutMs } });
+    const client = (0, import_openai_compatible.openAIClient)({ apiKey, baseURL: openAIBaseUrl(), call: { requestTimeoutMs: params.requestTimeoutMs } });
     const { input, instructions, attachmentResults } = this.formatMessagesForResponsesAPI(params.messages);
     const baseParams = this.buildBaseRequestParams(params, input, instructions);
     const requestParams = {
@@ -704,7 +710,7 @@ var OpenAIProvider = class {
   }
   async validateApiKey(apiKey) {
     try {
-      const client = (0, import_openai_compatible.openAIClient)({ apiKey, call: "keyCheck" });
+      const client = (0, import_openai_compatible.openAIClient)({ apiKey, baseURL: openAIBaseUrl(), call: "keyCheck" });
       await client.models.list();
       return true;
     } catch (error) {
@@ -714,7 +720,7 @@ var OpenAIProvider = class {
   }
   async getAvailableModels(apiKey) {
     try {
-      const client = (0, import_openai_compatible.openAIClient)({ apiKey, call: "modelList" });
+      const client = (0, import_openai_compatible.openAIClient)({ apiKey, baseURL: openAIBaseUrl(), call: "modelList" });
       const models = await client.models.list();
       const chatModels = models.data.filter((m) => isOpenAIChatModel(m.id)).map((m) => m.id).sort();
       return chatModels;
@@ -1040,7 +1046,7 @@ var OpenAIImageProvider = class {
     return isGptImage ? void 0 : "standard";
   }
   async generateImage(params, apiKey) {
-    const client = (0, import_openai_compatible2.openAIClient)({ apiKey, call: "image" });
+    const client = (0, import_openai_compatible2.openAIClient)({ apiKey, baseURL: openAIBaseUrl(), call: "image" });
     const modelName = params.model ?? "dall-e-3";
     const caps = findImageModel(modelName);
     const isGptImage = this.isGptImageModel(modelName);
@@ -1151,7 +1157,7 @@ var OpenAIImageProvider = class {
   }
   async validateApiKey(apiKey) {
     try {
-      const client = (0, import_openai_compatible2.openAIClient)({ apiKey, call: "keyCheck" });
+      const client = (0, import_openai_compatible2.openAIClient)({ apiKey, baseURL: openAIBaseUrl(), call: "keyCheck" });
       await client.models.list();
       return true;
     } catch (error) {
@@ -1174,7 +1180,7 @@ var OpenAIImageProvider = class {
     if (!apiKey) {
       return [...this.supportedModels];
     }
-    const client = (0, import_openai_compatible2.openAIClient)({ apiKey, call: "modelList" });
+    const client = (0, import_openai_compatible2.openAIClient)({ apiKey, baseURL: openAIBaseUrl(), call: "modelList" });
     const response = await client.models.list();
     const imageModels = response.data.map((m) => m.id).filter((id) => /^(dall-e|gpt-image)/.test(id)).sort();
     if (imageModels.length === 0) {
@@ -1190,12 +1196,11 @@ var OpenAIImageProvider = class {
 
 // plugins/dist/qtap-plugin-openai/embedding-provider.ts
 var import_runtime3 = require("@quilltap/plugin-sdk/runtime");
-var OPENAI_API_BASE = "https://api.openai.com/v1";
 function createOpenAIEmbeddingProvider(baseUrl) {
   return (0, import_runtime3.createOpenAIStyleEmbeddingProvider)({
     providerName: "OpenAI",
     pluginName: "qtap-plugin-openai",
-    baseUrl: baseUrl || OPENAI_API_BASE,
+    baseUrl: openAIBaseUrl(baseUrl),
     listModels: {
       path: "/models",
       filter: (id) => id.includes("embedding"),
@@ -1356,7 +1361,7 @@ function getOpenAIImageOptionsSchema(modelName) {
 var import_runtime4 = require("@quilltap/plugin-sdk/runtime");
 var logger3 = (0, import_runtime4.createPluginLogger)("qtap-plugin-openai:moderation");
 async function postModeration(input, apiKey, baseUrl) {
-  const url = baseUrl ? `${baseUrl.replace(/\/$/, "")}/v1/moderations` : "https://api.openai.com/v1/moderations";
+  const url = `${openAIBaseUrl(baseUrl)}/moderations`;
   logger3.debug("OpenAI moderation request", { context: "postModeration", url, chars: input.length });
   const deadline = (0, import_runtime4.callSignal)("moderation");
   try {

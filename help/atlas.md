@@ -181,7 +181,7 @@ Each entry's name becomes the title and a key, its aliases become the other keys
 
 ## Files and backups
 
-- Entries are ordinary Markdown files in an `Atlas/` folder of the shelf's [document store](mount-points.md). The fields are in the frontmatter and the knowledge is the body. You can edit one in Document Mode, and the browser, the next turn and the chips all see the change at once. A file in `Atlas/` with no `id` in its frontmatter is treated as your own note and left alone.
+- Entries are ordinary Markdown files in an `Atlas/` folder of the shelf's [document store](mount-points.md). The fields are in the frontmatter and the knowledge is the body. You can edit one in Document Mode, and the browser, the next turn and the chips all see the change at once. A file in `Atlas/` with no `id` in its frontmatter is treated as your own note and left alone. An entry that would get the same file name is saved with a number, such as `Lighthouse-1.md`.
 - `Atlas/` in a character's vault is a private folder. It is hidden from the character's own document tools, as `Wardrobe/` and `Inventory/` are.
 - A character's own Atlas entries are not kept when the character is archived.
 - Entries are included in backups and `.qtap` exports as ordinary store documents.

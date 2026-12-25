@@ -110,15 +110,13 @@ async function createFile(params: CreateFileParams): Promise<StoredFileRecord> {
     category,
     linkedTo = [],
     tags = [],
-    width,
-    height,
     generationPrompt,
     generationModel,
     generationRevisedPrompt,
     description,
   } = params;
 
-  let { buffer, originalFilename, mimeType } = params;
+  let { buffer, originalFilename, mimeType, width, height } = params;
 
   const repos = getRepositories();
 
@@ -129,6 +127,10 @@ async function createFile(params: CreateFileParams): Promise<StoredFileRecord> {
       buffer = converted.buffer;
       mimeType = converted.mimeType;
       originalFilename = converted.filename;
+      // The size recorded is the stored picture's: a photograph the
+      // conversion turned upright has its sides the other way round.
+      width = converted.width ?? width;
+      height = converted.height ?? height;
     }
   }
 

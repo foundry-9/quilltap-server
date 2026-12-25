@@ -47,6 +47,7 @@ import { ChatSearchReplaceOps, type GlobalMessageSearchFilters, type GlobalMessa
 import type { MessageReplaceCounts } from '@/lib/search-replace/message-plan';
 import { getRepositories } from '@/lib/repositories/locator';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publishRealtime } from '@/lib/realtime/bus';
 
 /**
  * The chat's Concierge state columns — patch-only on this table (see
@@ -110,6 +111,27 @@ const ORDINARY_CHAT_AUTONOMOUS_FIELDS = {
   budgetExcludeCacheHits: 1,
   runVisibility: null,
 } as const;
+
+/**
+ * Tell every open window that a chat list changed (#866): a chat was made,
+ * removed, renamed or moved between projects. Every such write ends in this
+ * repository (the API, an import, a tool, a title job's replayed write), so
+ * the hint is published here and not by each caller. `chatLists` reaches the
+ * collection reads only; a chat that belongs to a project also changes that
+ * project's own chat list and its count, which the `projects` row hint
+ * reaches. In the job child publishing is a no-op.
+ */
+function publishChatListChanged(
+  change: 'created' | 'deleted' | 'renamed' | 'moved',
+  chatId: string,
+  projectIds: ReadonlyArray<string | null | undefined>,
+): void {
+  logger.debug('Publishing a chatLists hint: a chat list changed', { change, chatId });
+  publishRealtime('chatLists');
+  for (const projectId of new Set(projectIds)) {
+    if (projectId) publishRealtime('projects', projectId);
+  }
+}
 
 /**
  * Chats repository with database abstraction layer backend
@@ -291,6 +313,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
           chatId: chat.id,
           title: data.title,
         });
+        publishChatListChanged('created', chat.id, [chat.projectId]);
 
         return chat;
       },
@@ -307,14 +330,25 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
    * pass updatedAt so the chat's modified timestamp reflects the last message.
    */
   async update(id: string, data: Partial<ChatMetadata>): Promise<ChatMetadata | null> {
+    // What a chat list shows of a chat that is not a message's doing: its
+    // title and its project. A write that names either is compared with the
+    // row, so that the hundred other updates a turn makes publish nothing.
+    const mayChangeLists = data.title !== undefined || data.projectId !== undefined;
     // Preserve existing updatedAt unless the caller explicitly provides it
-    if (!('updatedAt' in data)) {
-      const existing = await this.findById(id);
-      if (existing) {
-        return this._update(id, { ...data, updatedAt: existing.updatedAt });
+    const keepUpdatedAt = !('updatedAt' in data);
+    const existing = keepUpdatedAt || mayChangeLists ? await this.findById(id) : null;
+    const updated = await this._update(
+      id,
+      keepUpdatedAt && existing ? { ...data, updatedAt: existing.updatedAt } : data,
+    );
+    if (updated && existing && mayChangeLists) {
+      const renamed = data.title !== undefined && data.title !== existing.title;
+      const moved = data.projectId !== undefined && (data.projectId ?? null) !== (existing.projectId ?? null);
+      if (renamed || moved) {
+        publishChatListChanged(moved ? 'moved' : 'renamed', id, [existing.projectId, updated.projectId]);
       }
     }
-    return this._update(id, data);
+    return updated;
   }
 
   /**
@@ -351,10 +385,14 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
         // Capture participants before the row is gone so we know which vaults
         // to sweep. Read fails closed — no participants means no cleanup.
         let participantCharacterIds: string[] = [];
+        // The chat's project, whose own chat list loses a row. Unknown to a
+        // bulk caller, which reads nothing first.
+        let projectId: string | null | undefined;
         if (syncVaults) {
           try {
             const chat = await this.findById(id);
             if (chat) {
+              projectId = chat.projectId;
               participantCharacterIds = Array.from(
                 new Set(chat.participants.map(p => p.characterId))
               );
@@ -384,6 +422,8 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
         if (!result) {
           return false;
         }
+
+        publishChatListChanged('deleted', id, [projectId]);
 
         // End the chat's live terminals. The FK cascade has removed their
         // `terminal_sessions` rows, so a shell left running would keep writing

@@ -23,6 +23,7 @@ import { formatWornRelative } from '@/lib/wardrobe/wear-display';
 import { neverWornSummary } from '@/lib/schemas/wardrobe-wear.types';
 import { formatWardrobeImageHandle } from '@/lib/wardrobe/tool-image-generation';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 /** Every wardrobe tool runs in the same context (see `WardrobeToolContext`). */
 export type WardrobeListToolContext = WardrobeToolContext;
@@ -205,7 +206,7 @@ export async function executeWardrobeListTool(
       success: false,
       items: [],
       total_count: 0,
-      error: getErrorMessage(error, 'Unknown error during wardrobe list operation'),
+      error: publicErrorMessage(error, 'Unknown error during wardrobe list operation'),
     };
   }
 }

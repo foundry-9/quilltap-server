@@ -21,14 +21,14 @@
  * `@font-face`, `<video>` and `fetch()` ignore it, so an `attachment` file
  * still works everywhere the app embeds or fetches it.
  *
- * Note: a `Content-Security-Policy` set by `next.config.js` `headers()` for
- * the same path is applied first and Next.js does not replace it with the
- * route's value. The disposition and type rules above do not depend on CSP.
+ * Note: the server's default headers (`server/http/security-headers.ts`) are
+ * added only where a response has not set its own, so this door's policy is
+ * the one sent. The disposition and type rules above do not depend on CSP.
  *
  * @module api/serve-stored-bytes
  */
 
-import { NextResponse } from 'next/server';
+import type { ApiResponse } from '@/lib/api/responses';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
 import { logger as rootLogger } from '@/lib/logger';
 
@@ -220,21 +220,21 @@ export function ifNoneMatchHits(
 }
 
 /** The 304 answer to a matching `If-None-Match`: no body, same validator and cache rule. */
-export function notModifiedResponse(etag: string, cacheControl: string = REVALIDATE_CACHE_CONTROL): NextResponse {
+export function notModifiedResponse(etag: string, cacheControl: string = REVALIDATE_CACHE_CONTROL): ApiResponse {
   logDebug('Stored bytes not modified; answering 304', { etag });
-  return new NextResponse(null, {
+  return new Response(null, {
     status: 304,
     headers: { ETag: etag, 'Cache-Control': cacheControl },
   });
 }
 
-/** A `NextResponse` carrying stored bytes under {@link storedBytesHeaders}. */
+/** A `Response` carrying stored bytes under {@link storedBytesHeaders}. */
 export function serveStoredBytes(
   body: Uint8Array,
   options: StoredBytesHeaderOptions & { status?: number }
-): NextResponse {
+): ApiResponse {
   const { status, ...headerOptions } = options;
-  return new NextResponse(body as unknown as BodyInit, {
+  return new Response(body as unknown as BodyInit, {
     status: status ?? 200,
     headers: storedBytesHeaders({ size: body.byteLength, ...headerOptions }),
   });

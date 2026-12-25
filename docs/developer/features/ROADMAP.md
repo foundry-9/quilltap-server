@@ -12,11 +12,11 @@ New planned work is filed as a GitHub issue with the Enhancement form. A design 
 
 ## Now
 
-Nothing is under way at present.
+- **Quilltap 5.0: a Vite-built Node server and an Angular front end.** The API, start-up and WebSockets have moved from Next.js to a plain Node server built by Vite, and an Angular app with the same screens, wording and theme hooks has replaced the React one, which is deleted. Nothing a user sees is meant to change. What is left is the final package, the documents and the release. Designed in six files, starting at [v5-0.md](v5-0.md).
 
 ## Next
 
-- **Quilltap on phones and tablets** ([#710](https://github.com/foundry-9/quilltap-server/issues/710)). A phone shell for chatting and reading (one bar, a drawer, a tab switcher), every surface usable by touch on a tablet, and installing to the home screen. Designed in five files, starting at [mobile-web-ui.md](mobile-web-ui.md); twenty-seven phases, none started.
+- **Quilltap on phones and tablets** ([#710](https://github.com/foundry-9/quilltap-server/issues/710)). Follows 5.0, and is built in the Angular app; the specs were written against the React app that 5.0 replaced and are re-read first. A phone shell for chatting and reading (one bar, a drawer, a tab switcher), every surface usable by touch on a tablet, and installing to the home screen. Designed in five files, starting at [mobile-web-ui.md](mobile-web-ui.md); twenty-seven phases, none started.
 
 ## Later
 
@@ -54,6 +54,7 @@ The largest goal on this page: Quilltap as a rule-based engine for tabletop role
 
 - **A setup wizard that works on small models.** The wizard should work well enough with simple, low-cost or local models such as Mistral or Qwen.
 - **A website with help and videos.** The application's web page as the home for hosted help and video walkthroughs.
+- **A bridge between two instances** ([#781](https://github.com/foundry-9/quilltap-server/issues/781)). Characters from one running instance visit a chat in another: the host owns the chat and the Salon, the visitors keep their identity, memories and model at home and leave no footprint in the host, and the two instances authenticate to each other. On the scale of a release of its own. An opening spec with the open questions: [instance-bridge.md](instance-bridge.md).
 
 ## Finished specs
 

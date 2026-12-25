@@ -40,7 +40,6 @@ jest.mock('@/lib/files/webp-conversion', () => ({ convertToWebP: jest.fn() }))
 jest.mock('@/lib/photos/photo-album-options', () => ({ listAllPhotoAlbumOptions: jest.fn(async () => []) }))
 jest.mock('@/lib/mount-index/character-vault', () => ({ getArchivedCharacterVaultMountPointIds: jest.fn(async () => []) }))
 
-import { NextRequest, NextResponse } from 'next/server'
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types'
 import { deleteWardrobeItemImageLink } from '@/lib/file-storage/wardrobe-image-bridge'
 import {
@@ -165,11 +164,11 @@ function routeOver(pictures: Module, current: string | null) {
     setCurrent: (repos, _home, id) => pictures.setCurrent(repos as unknown as Repos, id),
     deleteImage: (repos, _home, id) => pictures.remove(repos as unknown as Repos, id),
     errorResponse: (error) => {
-      if (error instanceof ForeignWardrobeImageError) return NextResponse.json({ error: 'Not yours' }, { status: 400 })
+      if (error instanceof ForeignWardrobeImageError) return Response.json({ error: 'Not yours' }, { status: 400 })
       throw error
     },
   }
-  return createItemImagesRoute(kind) as unknown as Record<'GET' | 'POST', (req: NextRequest, ctx: unknown, params: unknown) => Promise<Response>>
+  return createItemImagesRoute(kind) as unknown as Record<'GET' | 'POST', (req: Request, ctx: unknown, params: unknown) => Promise<Response>>
 }
 
 const url = (query: string) => `http://localhost/api/v1/x/${ITEM_ID}/images?${query}`
@@ -188,7 +187,7 @@ describe.each([
   it("lists each picture under its link id and marks the item's current one", async () => {
     const pictures = make('link-mid')
     const { GET } = routeOver(pictures, 'link-mid')
-    const res = await GET(new NextRequest(url('scope=character&id=char-1')), { repos, user: { id: 'u-1' } }, params)
+    const res = await GET(new Request(url('scope=character&id=char-1')), { repos, user: { id: 'u-1' } }, params)
     expect(res.status).toBe(200)
     const body = await res.json()
     // Refactor 4.17 Phase 8: `row-gone` (no link, so no meta) is no longer listed.
@@ -201,7 +200,7 @@ describe.each([
   it("reports an item that still holds a retired row id as current by that row's alias link", async () => {
     const pictures = make('row-mid')
     const { GET } = routeOver(pictures, 'row-mid')
-    const body = await (await GET(new NextRequest(url('scope=character&id=char-1')), { repos, user: { id: 'u-1' } }, params)).json()
+    const body = await (await GET(new Request(url('scope=character&id=char-1')), { repos, user: { id: 'u-1' } }, params)).json()
     expect(body.current).toBe('link-mid')
     // Deleting that picture promotes the next by its link.
     expect(await pictures.remove(repos, 'link-mid')).toBe('link-new')
@@ -212,7 +211,7 @@ describe.each([
     const pictures = make('link-mid')
     const { POST } = routeOver(pictures, 'link-mid')
     const res = await POST(
-      new NextRequest(url('action=set-current&scope=character&id=char-1'), {
+      new Request(url('action=set-current&scope=character&id=char-1'), {
         method: 'POST',
         body: JSON.stringify({ linkId: 'link-new' }),
         headers: { 'content-type': 'application/json' },
@@ -261,14 +260,14 @@ describe.each([
   it('leaves out a picture with neither a recorded link nor an alias, and refuses to make it current', async () => {
     const pictures = make('link-mid')
     const { GET, POST } = routeOver(pictures, 'link-mid')
-    const listed = await GET(new NextRequest(url('scope=character&id=char-1')), { repos, user: { id: 'u-1' } }, params)
+    const listed = await GET(new Request(url('scope=character&id=char-1')), { repos, user: { id: 'u-1' } }, params)
     expect(listed.status).toBe(200)
     // Refactor 4.17 Phase 8: a reference that names nothing is left out of
     // what is shown (it was listed under its row id before).
     expect((await listed.json()).images.map((i: { fileId: string }) => i.fileId)).not.toContain('row-gone')
 
     const res = await POST(
-      new NextRequest(url('action=set-current&scope=character&id=char-1'), {
+      new Request(url('action=set-current&scope=character&id=char-1'), {
         method: 'POST',
         body: JSON.stringify({ linkId: 'row-gone' }),
         headers: { 'content-type': 'application/json' },

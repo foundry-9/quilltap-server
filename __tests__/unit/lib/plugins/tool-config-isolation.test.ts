@@ -14,7 +14,7 @@ import { toolRegistry } from '@/lib/plugins/tool-registry';
 import { executeToolCallWithContext } from '@/lib/chat/tool-executor';
 import { OPERATOR_TOOL_OFFER } from '@/lib/tools/effects';
 import { loadSavedToolConfigs } from '@/lib/plugins/tool-configs';
-import { GET as listTools } from '@/app/api/v1/tools/route';
+import { GET as listTools } from '@/server/routes/v1/tools/route';
 import { createMockRepositoryContainer, setupAuthMocks } from '../fixtures/mock-repositories';
 
 // `getRepositories` is mocked for every suite in jest.setup.ts; each case sets it.
@@ -179,8 +179,8 @@ describe('the tool list hands each plugin only its own settings', () => {
     jest.mocked(getRepositoriesSafe).mockResolvedValue(repos as never);
     setupAuthMocks(jest.mocked(getServerSession) as never, repos);
 
-    const nextUrl = new URL('http://localhost/api/v1/tools?includeSchemas=true');
-    const res = await listTools({ url: nextUrl.toString(), nextUrl, method: 'GET', headers: new Headers() } as never);
+    const toolsUrl = new URL('http://localhost/api/v1/tools?includeSchemas=true');
+    const res = await listTools({ url: toolsUrl.toString(), method: 'GET', headers: new Headers() } as never);
     const data = await res.json();
 
     expect(res.status).toBe(200);

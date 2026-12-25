@@ -8,8 +8,9 @@
  * help-guide categories derive from it, and the help-link test checks every
  * help document's `/settings` link against it.
  *
- * Client-safe and React-free: the card bodies are mapped to components in
- * `components/settings/cards.tsx`, keyed by `SettingsCard.id`.
+ * Client-safe and framework-free: the card bodies are mapped to components in
+ * `web/src/app/surfaces/settings/settings-card-views.ts`, keyed by
+ * `SettingsCard.id`.
  *
  * Design of record: docs/developer/features/complete/settings-redesign.md
  *

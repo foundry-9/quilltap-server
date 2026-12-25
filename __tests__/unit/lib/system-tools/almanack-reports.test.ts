@@ -73,7 +73,7 @@ const repos = {
 }
 
 const context = { user: { id: 'user-1' }, repos } as never
-const getReq = (query: string) => ({ nextUrl: new URL(`http://localhost/api/v1/system/tools?${query}`) }) as never
+const getReq = (query: string) => ({ url: `http://localhost/api/v1/system/tools?${query}` }) as never
 const postReq = (body: unknown) => ({ json: async () => body, text: async () => JSON.stringify(body) }) as never
 
 beforeEach(() => {

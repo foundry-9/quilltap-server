@@ -1,11 +1,11 @@
 /**
  * The catalogue of what the Library's Search & Replace can rewrite.
  *
- * Pure data: no React, no Node built-ins, safe on the client. The tool's page
- * draws its list of classes from it, the API validates a request's `targets`
- * against it, and the server maps every id to the code that scans and
- * rewrites that class (`lib/search-replace/global/registry.ts`, a total
- * record, so an id without an implementation does not compile).
+ * Pure data: no Node built-ins, safe on the client. The tool's page draws its
+ * list of classes from it, the API validates a request's `targets` against it,
+ * and the server maps every id to the code that scans and rewrites that class
+ * (`lib/search-replace/global/registry.ts`, a total record, so an id without an
+ * implementation does not compile).
  *
  * Adding a class is one entry here and one implementation there.
  *

@@ -32,6 +32,7 @@ const {
   LLMProviderError,
   TokenLimitError,
   ContentLimitError,
+  isRateLimitError,
   isTokenLimitError,
   isContentLimitError,
   isRecoverableRequestError,
@@ -41,6 +42,7 @@ const {
   LLMProviderError: new (provider: string, message: string, originalError?: Error) => LLMProviderErrorType
   TokenLimitError: new (provider: string, requestedTokens?: number, maxTokens?: number, message?: string) => TokenLimitErrorType
   ContentLimitError: new (provider: string, limitType: ContentLimitType, limitValue?: number, maxValue?: number, message?: string) => ContentLimitErrorType
+  isRateLimitError: (error: unknown) => boolean
   isTokenLimitError: (error: unknown) => boolean
   isContentLimitError: (error: unknown) => boolean
   isRecoverableRequestError: (error: unknown) => boolean
@@ -115,6 +117,42 @@ describe('LLM Error Types', () => {
 })
 
 describe('Error Detection Functions', () => {
+  describe('a rate limit counted in tokens', () => {
+    // The wording is made up to read like an over-long prompt: the kind and the status decide, not the words.
+    const TOKENS = 'maximum tokens: the request would exceed the token limit'
+    const { APIError } = jest.requireActual<{ APIError: { generate(status: number | undefined, body: object, message: undefined, headers: Headers): Error } }>('@anthropic-ai/sdk/core/error')
+    const { APIError: OpenAIError } = jest.requireActual<{ APIError: typeof APIError }>('openai/core/error')
+    const sdk = (from: typeof APIError, status: number | undefined, error: object) => from.generate(status, { error }, undefined, new Headers())
+
+    it.each<[string, unknown]>([
+      ['Anthropic, by status and type', sdk(APIError, 429, { type: 'rate_limit_error', message: TOKENS })],
+      ['OpenAI, by status and code', sdk(OpenAIError, 429, { code: 'rate_limit_exceeded', type: 'tokens', message: TOKENS })],
+      ['an error with a type and no status, as inside a stream', Object.assign(new Error(TOKENS), { type: 'rate_limit_error' })],
+      ['Google, by status', Object.assign(new Error(`{"error":{"message":"${TOKENS}"}}`), { status: 429 })],
+      ['a plugin’s code', Object.assign(new Error(TOKENS), { code: 'RATE_LIMIT' })],
+      ['a plugin’s sentence', new Error(`OpenRouter API error: 429 - ${TOKENS}`)],
+      ['a body without a status', new Error(`{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"${TOKENS}"}}`)],
+      ['words alone', new Error(`Rate limit reached: ${TOKENS}`)],
+    ])('%s', (_name, error) => {
+      expect(isRateLimitError(error)).toBe(true)
+      expect(isTokenLimitError(error)).toBe(false)
+      expect(isRecoverableRequestError(error)).toBe(false)
+    })
+
+    it.each<[string, unknown]>([
+      ['a prompt too long, by status', sdk(APIError, 400, { type: 'invalid_request_error', message: 'prompt is too long: 210000 tokens > 200000 maximum' })],
+      ['a number of tokens that happens to be 429', new Error('prompt is too long: 200,429 tokens > 200000 maximum')],
+      ['Quilltap’s own', new TokenLimitError('OpenAI', 210000, 200000, 'rate limit')],
+    ])('is not %s', (_name, error) => {
+      expect(isRateLimitError(error)).toBe(false)
+      expect(isTokenLimitError(error)).toBe(true)
+    })
+
+    it('another coded failure is not read for a size limit either', () => {
+      expect(isRecoverableRequestError(Object.assign(new Error('invalid token: limit'), { code: 'AUTH' }))).toBe(false)
+    })
+  })
+
   describe('isTokenLimitError', () => {
     it('returns true for TokenLimitError instance', () => {
       const error = new TokenLimitError('OpenAI', 210000, 200000)

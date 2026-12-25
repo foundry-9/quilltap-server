@@ -18,7 +18,7 @@ export interface ThemeFeatureFlags {
 /**
  * App-owned theme behaviour a theme can switch on (Calliope Live, Spec A).
  * Each is an attribute on <html> that keys rules in
- * app/styles/qt-components/_base.css:
+ * web/src/styles/qt-components/_base.css:
  * - `pageBackground` → `data-qt-page-background`: paint --qt-page-background-image
  *   behind the app and make the page surfaces transparent over it;
  * - `focusRing` → `data-qt-focus-ring`: the app's :focus-visible ring;

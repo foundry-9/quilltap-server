@@ -13,6 +13,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { rewriteContextSummary } from '@/lib/chat/context-summary';
 import { isScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
 import { logger } from '@/lib/logger';
+import { yieldToEventLoop } from '@/lib/utils/sleep';
 import type { ReplaceTargetId } from '../targets';
 import type { TargetOutcome, TargetPreview } from '../types';
 import { chatLabel, listReplaceableChats } from './chats';
@@ -44,6 +45,7 @@ export const chatRowsHandler: ReplaceTargetHandler<ChatRowTargetId> = {
     const summaries = new PreviewTally('summaries');
 
     for (const chat of await listReplaceableChats()) {
+      await yieldToEventLoop();
       const location = chatLabel(chat);
       if (wanted.has('chat-titles')) {
         const count = run.matcher.count(chat.title);
@@ -72,21 +74,29 @@ export const chatRowsHandler: ReplaceTargetHandler<ChatRowTargetId> = {
     const chats = await listReplaceableChats();
 
     for (let i = 0; i < chats.length; i++) {
-      if (run.stopRequested()) break;
+      // As in the messages pass: synchronous writes, so give the server a turn
+      // (and a Stop request a way in) before each chat.
+      await yieldToEventLoop();
+      if (run.stopRequested()) {
+        log.debug('Stopped before the next chat', { done: i, chats: chats.length });
+        break;
+      }
       const chat = chats[i];
 
       // The title first: the summary's copy in each vault is filed under it.
-      if (wanted.has('chat-titles')) {
-        const title = run.matcher.replace(chat.title ?? '');
-        if (title.count > 0) {
-          try {
+      if (wanted.has('chat-titles') && run.matcher.count(chat.title ?? '') > 0) {
+        try {
+          // Read again: the chat may have been renamed since the list was read.
+          const current = await repos.chats.findById(chat.id);
+          const title = run.matcher.replace(current?.title ?? '');
+          if (title.count > 0) {
             await repos.chats.update(chat.id, { title: title.text });
             titles.changed(title.count);
             log.debug('Replaced text in a chat title', { chatId: chat.id, occurrences: title.count });
-          } catch (error) {
-            titles.fail(`${chatLabel(chat)}: ${errorText(error)}`);
-            log.error('Could not replace text in a chat title', { chatId: chat.id, error: errorText(error) });
           }
+        } catch (error) {
+          titles.fail(`${chatLabel(chat)}: ${errorText(error)}`);
+          log.error('Could not replace text in a chat title', { chatId: chat.id, error: errorText(error) });
         }
       }
 

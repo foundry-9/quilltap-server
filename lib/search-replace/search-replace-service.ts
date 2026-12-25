@@ -8,6 +8,7 @@
 import { getRepositories } from '@/lib/repositories/factory';
 import type { MemoryEditPatch } from '@/lib/memory/admission';
 import { logger } from '@/lib/logger';
+import { yieldToEventLoop } from '@/lib/utils/sleep';
 import { createTextMatcher } from './text-matcher';
 import { planMemoryRewrite } from './memory-plan';
 import { embeddingStopNote, rewriteMemories } from './memory-rewrite';
@@ -21,6 +22,7 @@ import type {
   SearchReplaceResult,
 } from './types';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 /**
  * The fields of one memory a search and replace would rewrite: content,
@@ -101,6 +103,8 @@ export async function getSearchReplacePreview(
     if (request.includeMessages) {
       const chatIds = await getChatIdsForScope(request.scope);
       for (const chatId of chatIds) {
+        // Synchronous SQLite reads: let the server answer others between chats.
+        await yieldToEventLoop();
         const count = await repos.chats.countMessagesWithText(chatId, request.searchText);
         if (count > 0) {
           messageMatches += count;
@@ -186,6 +190,8 @@ async function runScopedReplace(
       for (let i = 0; i < chatIds.length; i++) {
         const chatId = chatIds[i];
         onProgress?.('Updating messages', i + 1, chatIds.length);
+        // Synchronous SQLite writes: let the server answer others between chats.
+        await yieldToEventLoop();
 
         try {
           // The shared door: rewrites the rows and queues the archive render
@@ -196,9 +202,8 @@ async function runScopedReplace(
             chatsAffected++;
           }
         } catch (error) {
-          const errorMsg = `Failed to update messages in chat ${chatId}: ${getErrorMessage(error)}`;
-          logger.error(errorMsg);
-          errors.push(errorMsg);
+          logger.error('Failed to update messages in a chat', { chatId, error: getErrorMessage(error) });
+          errors.push(`Failed to update messages in chat ${chatId}: ${publicErrorMessage(error)}`);
         }
       }
     }

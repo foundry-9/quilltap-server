@@ -2,7 +2,7 @@
  * Migration Runner
  *
  * Handles running data migrations at server startup.
- * Migrations MUST complete successfully before Next.js accepts any requests.
+ * Migrations MUST complete successfully before the server accepts any requests.
  * If migrations fail, the process exits with code 1. The exception is a
  * migration marked `resumable`: its failure is logged and deferred to the
  * next boot (see `deferResumable`).

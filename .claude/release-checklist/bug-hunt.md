@@ -17,7 +17,7 @@ One hunter subagent per area, all launched together. Each is read-only. The area
 | Concierge and images | [concierge-and-images.md](../../docs/developer/rules/concierge-and-images.md) | moderation, refusals, image calls and bytes, the Lantern |
 | Document stores | [document-stores.md](../../docs/developer/rules/document-stores.md) | the Scriptorium, stores, what a character can reach |
 | Item families | [item-families.md](../../docs/developer/rules/item-families.md) | Wardrobe, Inventory, Atlas, scenarios |
-| API and security | [api-and-security.md](../../docs/developer/rules/api-and-security.md) | `app/api/`, request origin, served bytes, paths, server-side fetches |
+| API and security | [api-and-security.md](../../docs/developer/rules/api-and-security.md) | `server/routes/`, request origin, served bytes, paths, server-side fetches |
 | Data and jobs | [data-and-jobs.md](../../docs/developer/rules/data-and-jobs.md) | schema, migrations, background jobs, realtime, search, import/export, backup |
 | Front end | [frontend.md](../../docs/developer/rules/frontend.md) | client data fetching, modals, settings, the workspace |
 | Platform, plugins and CLI | [platform.md](../../docs/developer/rules/platform.md) | startup, native modules, `plugins/`, `packages/` |

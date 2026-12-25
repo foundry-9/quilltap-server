@@ -7,7 +7,7 @@
  * is a second door.
  *
  * The scan reads each `.update(` / `.updateChat(` call's argument text (to its
- * matching parenthesis) in app/, lib/ and components/.
+ * matching parenthesis) in server/, lib/ and web/src/.
  */
 
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
@@ -28,7 +28,7 @@ function argumentText(source: string, open: number): string {
 describe('chatType has one writer on an existing chat', () => {
   it('appears in no update call outside the chats repository', () => {
     const offenders: string[] = []
-    for (const { rel, text } of readSourceFiles({ roots: ['app', 'lib', 'components'] })) {
+    for (const { rel, text } of readSourceFiles({ roots: ['server', 'lib', 'web/src'] })) {
       if (ALLOWED.has(rel)) continue
       const source = stripComments(text)
       const calls = /\.(update|updateChat)\(/g

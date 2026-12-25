@@ -14,9 +14,12 @@ jest.mock('@/lib/memory/retire', () => ({
 }))
 jest.mock('@/lib/background-jobs/queue-service', () => ({ enqueueMemoryExtraction: jest.fn(async () => 'job') }))
 jest.mock('@/lib/instance-settings', () => ({ getMemoryExtractionModeSettings: jest.fn() }))
-jest.mock('@/lib/logger', () => ({
-  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-}))
+jest.mock('@/lib/logger', () => {
+  // The handler reaches modules that take a child logger as they load.
+  const logger: Record<string, jest.Mock> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
+  logger.child = jest.fn(() => logger)
+  return { logger }
+})
 
 import { handleMemoryRegenerateChat } from '@/lib/background-jobs/handlers/memory-regenerate-chat'
 import { getRepositories } from '@/lib/repositories/factory'
@@ -50,6 +53,7 @@ function setup(otherPass: 'turn' | 'fold' | 'hybrid', opts: { chatType?: string;
     },
     connections: { findById: findProfile },
     memoryExtractionCursors: { clearForChat },
+    chatSceneCloses: { findByChatId: jest.fn(async () => []) },
   })
 }
 
@@ -65,7 +69,7 @@ describe('memory regenerate — the wipe', () => {
   it('wipes the chat through retireChatMemories and clears its cursors', async () => {
     setup('turn')
     await handleMemoryRegenerateChat(job as never)
-    expect(retireChatMemories).toHaveBeenCalledWith('chat-1')
+    expect(retireChatMemories).toHaveBeenCalledWith('chat-1', { keepIds: [] })
     expect(clearForChat).toHaveBeenCalledWith('chat-1')
   })
 

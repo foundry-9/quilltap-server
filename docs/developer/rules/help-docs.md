@@ -31,7 +31,7 @@ Assume the reader may never have used an LLM application before, and may also be
 
 A help page is a statement of fact about the program. Check each statement against the code before writing it. The old page is a list of topics to cover, not a source of truth.
 
-- Menus and their rows: `lib/navigation/registry.ts`. Settings groups, cards and their addresses: `lib/settings/registry.ts`. Screen labels: the component under `app/` or `components/`. Tools and their parameters: `lib/tools/`. Defaults and limits: the schema or the constant that sets them.
+- Menus and their rows: `lib/navigation/registry.ts`. Settings groups, cards and their addresses: `lib/settings/registry.ts`. Screen labels: the component under `web/src/app/`, and the words it takes from `lib/ui/`. Tools and their parameters: `lib/tools/`. Defaults and limits: the schema or the constant that sets them.
 - Remove anything that is no longer true. Add what is missing. Never invent a control, a default or a behavior. If you cannot confirm a statement, leave it out.
 - Do not document a feature that does not exist yet.
 

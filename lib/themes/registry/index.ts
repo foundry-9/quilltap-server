@@ -2,8 +2,8 @@
  * Theme token registry.
  *
  * The single source of truth for every `--qt-*` and `--theme-*` default the
- * app declares (Calliope Live, Spec A). `app/styles/_theme-defaults.css` (the
- * semantic tier) and `app/styles/qt-components/_variables.css` (the component
+ * app declares (Calliope Live, Spec A). `web/src/styles/_theme-defaults.css` (the
+ * semantic tier) and `web/src/styles/qt-components/_variables.css` (the component
  * tier) are generated from it — edit the group files under `./groups/`, then run
  * `npm run generate:theme-variables`; `npm run lint` fails while the two
  * disagree (`scripts/check-theme-variables.ts`).

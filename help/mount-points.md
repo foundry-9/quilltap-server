@@ -95,13 +95,16 @@ Filesystem and Obsidian stores index four kinds of file:
 
 Database-backed stores accept more:
 
-- Markdown, plain text, JSON and JSONL files are kept as editable text.
+- Text files are kept as editable text: Markdown, plain text, JSON and JSONL, and also YAML, XML, HTML, CSS, CSV, TOML, code files and the other text kinds a character's document tools accept.
+- Diagram files (`.mmd`, `.mermaid`, `.dot`, `.gv` and `.svg`) are kept as editable text too. They are not indexed for search or embedded, but `doc_grep` searches them. An `.svg` larger than 1 MB, or one that is not text, is kept as a picture. See [Diagrams](diagrams.md).
 - PDF and Word files are kept as the original file plus an extracted text copy, which is what gets indexed and searched.
 - Images (PNG, JPEG, GIF, TIFF, HEIC, HEIF and AVIF) are converted to WebP when uploaded, and when they are moved or copied in from a store that reads a folder. WebP images are kept as they are. The exception is [sync](cli-sync.md), which keeps every file exactly as it is on disk.
 - When a character reads a PDF or Word file with `doc_read_file`, it receives the extracted text with a note saying the text was taken from the original file.
 - Any other file type can be uploaded. It is stored as is, with no text, so it does not appear in searches. It is still backed up and can be downloaded.
 
 On a filesystem store, **Upload here** writes the file to disk. If the file is not one of the four indexed kinds, it stays on disk but does not appear in the store's list.
+
+A filesystem store can index other text files, including diagram files, if you add a pattern for them to **Include Patterns** (for example `*.mmd` or `*.yaml`). A store with no include patterns at all indexes every text file. A character's document tools can read and edit a text file on disk either way. A diagram file in a filesystem store is listed but, as in a database-backed store, it is not split into pieces for search.
 
 ## How Quilltap keeps a store current
 
@@ -124,7 +127,7 @@ To index such a file, open it or tell the provider to keep it downloaded (**Keep
 
 ## Network drives and unreliable file events
 
-Some network shares do not report file changes. Quilltap falls back to polling by itself when a filesystem refuses to report changes. To force polling, set the environment variable `QUILLTAP_WATCHER_POLLING=1` before starting Quilltap. Polling works everywhere but uses a little more CPU.
+Some network shares do not report file changes. Quilltap falls back to polling by itself when a filesystem refuses to report changes. To force polling, set the environment variable `QUILLTAP_WATCHER_POLLING=1` before starting Quilltap. Polling works everywhere but uses a little more CPU. If the store's folder goes away while Quilltap is running, for example because a drive is unplugged, the store keeps its list of files and picks up any changes when the folder comes back.
 
 ## Browsing a store
 
@@ -151,7 +154,7 @@ Every file has a ⋮ menu. Which items appear depends on the store and the file:
 - **Move to…** and **Copy to…**: choose a store and a folder. You can make a **New folder…** in the chooser.
 - **Hard link to…**: see "Hard links" below.
 - **Where else this appears…** and **Unlink from its twins**: only on a hard-linked file.
-- **Edit description…**: the searchable description or transcript of an image, PDF or Word file in a database-backed store.
+- **Edit description…**: the description or transcript of an image (an `.svg` drawing included), PDF or Word file in a database-backed store.
 - **Open in Pascal's Workbench**: only for a custom tool definition in the `Tools` folder. See [Pascal's Workbench](pascals-workbench.md).
 - **Delete**.
 
@@ -266,7 +269,7 @@ These settings apply to characters only. You can always see and edit every docum
 For a database-backed store, `quilltap stores sync` can mirror it with an ordinary folder on your computer. You can then edit chapters in your own editor and have the changes carried into Quilltap, and the other way around. See [Keeping a Store and a Directory in Step](cli-sync.md) for the full details. Two rules matter whenever you look inside such a folder:
 
 - **Anything that starts with a dot is ignored in both directions.** A file or folder whose name starts with `.`, or that sits beneath one, is never read, copied or deleted on either side. Your `.git` folder stays out of the store. The one exception is `.quilltap-sync.json`, a small record the sync keeps so it can tell a new file from a deleted one. It never enters the store.
-- **A description travels beside its file.** An image or PDF description is kept on disk in a file named after the whole file plus `.description.md`, so `harbour.png` has `harbour.png.description.md`. Edit that file to change the description, or delete it to clear the description. Descriptions of text documents are not mirrored this way, because a text file's content is its own description.
+- **A description travels beside its file.** An image or PDF description is kept on disk in a file named after the whole file plus `.description.md`, so `harbour.png` has `harbour.png.description.md`. Edit that file to change the description, or delete it to clear the description. An `.svg` drawing has one too. Descriptions of other text documents are not mirrored this way, because a text file's content is its own description.
 
 ## Running Quilltap in Docker
 

@@ -11,7 +11,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import { detectToolCalls, executeToolCallWithContext, type ToolExecutionContext, type LoadedMemoriesContext } from '@/lib/chat/tool-executor'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ToolMessage, GeneratedImage, ToolProcessingResult } from './types'
-import { encodeStatusEvent } from './streaming.service'
+import { encodeStatusEvent, safeEnqueue } from './streaming.service'
 import { encodeFrame } from '@/lib/chat/stream-frames'
 import { planToolCallSteps } from '@/lib/tools/parallel-calls'
 import { getChatParallelCallsSettings } from '@/lib/instance-settings'
@@ -155,7 +155,7 @@ export async function processToolCalls(
   statusContext?: { characterName: string; characterId: string }
 ): Promise<ToolProcessingResult> {
   // Send tool detection info with tool names for proper UI handling
-  controller.enqueue(encodeFrame(encoder, {
+  safeEnqueue(controller, encodeFrame(encoder, {
     kind: 'toolsDetected',
     names: toolCalls.map(tc => tc.name),
     arguments: toolCalls.map(tc => tc.arguments),
@@ -177,7 +177,7 @@ export async function processToolCalls(
 
     // Update status for each tool as it starts executing
     if (statusContext) {
-      controller.enqueue(encodeStatusEvent(encoder, {
+      safeEnqueue(controller, encodeStatusEvent(encoder, {
         stage: 'tool_executing',
         message: `Running ${toolCall.name}...`,
         toolName: toolCall.name,
@@ -246,7 +246,7 @@ export async function processToolCalls(
     // field itself is often null on error. `index` is the call's position in
     // the response, which is how a reader pairs it with its call when results
     // arrive out of order.
-    controller.enqueue(encodeFrame(encoder, {
+    safeEnqueue(controller, encodeFrame(encoder, {
       kind: 'toolResult',
       index: toolIndex,
       name: toolResult.toolName,

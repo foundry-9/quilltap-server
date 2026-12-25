@@ -14,7 +14,9 @@
  * every phase is idempotent against the row besides. A stop (the Salon's Stop
  * button, which reaches the opening because it runs inside the stream's
  * turn-control handle) skips what is left — what was dressed and packed
- * stays — and the chat is opened without its greeting.
+ * stays — and the chat is opened without its greeting. A lock is not a stop:
+ * nobody chose it, so the opening is put back to `'pending'` at the last phase
+ * it finished, and the next open resumes it.
  *
  * One opening per chat at a time, in this process: a second caller waits for
  * the first and finds the chat opened. A send made meanwhile waits too
@@ -33,6 +35,7 @@ import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
 import type { OutfitSelection } from '@/lib/schemas/wardrobe.types'
 import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
+import { isCurrentRunStopped } from '@/lib/process/stoppable-runs'
 import { publishRealtime } from '@/lib/realtime/bus'
 import { createSingleFlight } from '@/lib/utils/single-flight'
 import { compileAllIdentityStacks } from '@/lib/services/system-prompt-compiler/compiler'
@@ -284,7 +287,17 @@ async function walkPhases(input: RunOpeningInput): Promise<void> {
     logger.info('[Opening] Chat opened', { chatId, flavour, stopped })
   }
 
+  /** Broken off by a lock: back to pending, with the phases already done on record. */
+  const leaveForLater = async (at: string) => {
+    logger.info('[Opening] Broken off by a lock; the next open resumes it', { chatId, at })
+    await repos.chats.setOpeningState(chatId, 'pending')
+  }
+
   for (const phase of remaining) {
+    if (isCurrentRunStopped() && !opened) {
+      await leaveForLater(phase.key)
+      return
+    }
     if (isCurrentTurnStopped()) {
       stopped = true
       logger.info('[Opening] Stopped by the operator; the rest of the opening is skipped', { chatId, at: phase.key })
@@ -306,7 +319,14 @@ async function walkPhases(input: RunOpeningInput): Promise<void> {
       }, toError(error))
     }
     logger.debug('[Opening] Phase finished', { chatId, phase: phase.key, elapsedMs: Date.now() - startedAt })
-    if (!opened) await repos.chats.setOpeningState(chatId, 'running', phase.key)
+    if (opened) continue
+    // A phase a lock fell in may have done only part of its work, so it is not
+    // recorded: each is idempotent, and runs again at the resume.
+    if (isCurrentRunStopped()) {
+      await leaveForLater(phase.key)
+      return
+    }
+    await repos.chats.setOpeningState(chatId, 'running', phase.key)
   }
   await markOpened()
 }

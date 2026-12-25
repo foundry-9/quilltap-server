@@ -19,6 +19,7 @@
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
 import { parseStoredSceneState, type SceneState } from '@/lib/schemas/chat.types'
 import { hashEquippedSlots, hasEquippedItems } from '@/lib/wardrobe/outfit-hash'
 import { describeEquippedOutfitTitleOnly } from '@/lib/wardrobe/resolve-equipped'
@@ -89,7 +90,8 @@ export async function buildTurnSceneState(input: TurnSceneStateInput): Promise<T
       },
     }
   } catch (error) {
-    input.warnings.push(`Failed to format current scene state: ${getErrorMessage(error)}`)
+    logger.warn('[CommonplaceWhisper] Failed to format the scene state', { error: getErrorMessage(error) })
+    input.warnings.push(`Failed to format current scene state: ${publicErrorMessage(error)}`)
     return empty
   }
 }

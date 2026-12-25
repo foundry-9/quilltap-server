@@ -33,6 +33,7 @@
 
 import type { ChatParticipantBase, Character } from '@/lib/schemas/types';
 import { getPresentCharacterSeats } from './utils';
+import './server-logger';
 import { turnManagerLogger as logger } from './logger';
 
 /** The narrow slice of the repositories bundle {@link loadRoomCharacters} needs. */

@@ -36,6 +36,7 @@ import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-c
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { runSqlToolInputSchema, type RunSqlOutput } from '../run-sql-tool';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 // Deliberately no "Oracle" in the logger context — see the spec naming note.
 const sqlLogger = logger.child({ context: 'BrahmaSql' });
@@ -67,8 +68,6 @@ const DEFAULT_MAX_ROWS = 200;
 const RESULT_CHAR_BUDGET = 24_000;
 /** What a long text cell is shortened to when the budget is exceeded. */
 const LONG_CELL_CHARS = 600;
-/** How much of the SQL to echo into debug logs (never log full result rows). */
-const SQL_LOG_PREVIEW_CHARS = 200;
 
 /**
  * Write-statement keywords that may never lead or stand alone in a read-only
@@ -510,7 +509,7 @@ export async function executeRunSqlTool(
     sqlLogger.debug('run_sql rejected by pre-scan', {
       userId: context.userId,
       database,
-      sqlPreview: sql.slice(0, SQL_LOG_PREVIEW_CHARS),
+      sqlLength: sql.length,
       reason: preScanError,
     });
     return { success: false, error: preScanError };
@@ -546,12 +545,12 @@ export async function executeRunSqlTool(
   try {
     stmt = db.prepare(sql);
   } catch (error) {
-    const message = getErrorMessage(error);
+    const message = publicErrorMessage(error);
     sqlLogger.debug('run_sql prepare failed', {
       userId: context.userId,
       database,
-      sqlPreview: sql.slice(0, SQL_LOG_PREVIEW_CHARS),
-      error: message,
+      sqlLength: sql.length,
+      error: getErrorMessage(error),
     });
     return { success: false, error: `SQL error: ${message}.${explainSqlError(message, sql, db, database)}` };
   }
@@ -561,7 +560,7 @@ export async function executeRunSqlTool(
     sqlLogger.debug('run_sql rejected: statement is not read-only', {
       userId: context.userId,
       database,
-      sqlPreview: sql.slice(0, SQL_LOG_PREVIEW_CHARS),
+      sqlLength: sql.length,
       readonly: stmt.readonly,
     });
     return { success: false, error: 'Only read-only queries are permitted.' };
@@ -573,7 +572,7 @@ export async function executeRunSqlTool(
     sqlLogger.debug('run_sql rejected: statement opens a withheld table', {
       userId: context.userId,
       database,
-      sqlPreview: sql.slice(0, SQL_LOG_PREVIEW_CHARS),
+      sqlLength: sql.length,
     });
     return { success: false, error: withheld };
   }
@@ -583,12 +582,12 @@ export async function executeRunSqlTool(
   try {
     rawRows = stmt.reader ? (stmt.all() as Array<Record<string, unknown>>) : [];
   } catch (error) {
-    const message = getErrorMessage(error);
+    const message = publicErrorMessage(error);
     sqlLogger.debug('run_sql execution failed', {
       userId: context.userId,
       database,
-      sqlPreview: sql.slice(0, SQL_LOG_PREVIEW_CHARS),
-      error: message,
+      sqlLength: sql.length,
+      error: getErrorMessage(error),
     });
     return { success: false, error: `SQL error: ${message}.${explainSqlError(message, sql, db, database)}` };
   }

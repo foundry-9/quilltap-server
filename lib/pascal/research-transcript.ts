@@ -11,6 +11,7 @@
  *   With no seat — an operator's run with no character, or a trigger run
  *   nobody made — public messages only: the answer posts to the room, so a
  *   wider view would let whispered content surface in a public result.
+ *   Of a regenerated reply, the newest version (`withoutSupersededSwipes`).
  * - **Which text.** A Staff message is read as a model in that chat reads it:
  *   the persona-free body when the chat is opaque anywhere (`modelFacingBody`),
  *   never the operator's display text by default.
@@ -48,6 +49,7 @@ import { staffDisplayName } from '@/lib/chat/staff-display-names';
 import { isHostScenarioPost } from '@/lib/services/host-notifications/scenario-kinds';
 import { toVisibleConversationMessage } from '@/lib/memory/cheap-llm-tasks/chat-tasks';
 import type { ChatEvent, MessageEvent } from '@/lib/schemas/types';
+import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants';
 
 /** Most messages a researched consult is shown. A starting point, to tune. */
 export const RESEARCH_TRANSCRIPT_MESSAGES = 30;
@@ -144,7 +146,7 @@ export function buildResearchTranscript(input: ResearchTranscriptInput): Researc
   const maxMessages = input.maxMessages ?? RESEARCH_TRANSCRIPT_MESSAGES;
   const maxChars = input.maxChars ?? RESEARCH_TRANSCRIPT_CHARS;
 
-  const messages = input.events.filter(isMessage);
+  const messages = withoutSupersededSwipes(input.events.filter(isMessage));
   // The seat's view, or the room's.
   const seen = callerParticipantId
     ? filterWhisperMessages(messages, callerParticipantId)

@@ -22,7 +22,7 @@ This is contract 1. `CONTRACT_VERSION` is `1` and always equals this package's m
 
 A plugin's build stamps its `manifest.json` with `"contract"` and `"sdkVersion"` (`stampManifest`), and its `package.json` with the same under `"quilltap"` (`stampPackageJson`). Quilltap loads a plugin only when `assessContract` passes: the same contract, and an SDK no newer than the one that Quilltap provides. A plugin without the stamps is refused.
 
-A minor version only adds. Quilltap 4.17 provides 1.1.0 and Quilltap 4.18 provides 1.2.0; a plugin built against an older minor loads and runs on a newer one unchanged, and a plugin built against 1.2.0 is refused by a Quilltap that provides only 1.1.0 or 1.0.0. What 1.2.0 added:
+A minor version only adds. Quilltap 4.17 provides 1.1.0, Quilltap 4.18 provides 1.2.0 and Quilltap 5.0 provides 1.2.1 (a patch, which adds nothing); a plugin built against an older version loads and runs on a newer one unchanged, and a plugin built against 1.2.0 is refused by a Quilltap that provides only 1.1.0 or 1.0.0. The whole version is compared, so a plugin built against 1.2.1 is refused by a Quilltap that provides 1.2.0. What 1.2.0 added:
 
 - A `moderation` kind in the call-budget table (`CallKind`, `CALL_BUDGETS_MS`): 15 s, for a moderation plugin's call (`callSignal('moderation')`).
 - `OpenAICompatibleProvider` throws its "requires an API key" error, for a call made with no key where one is required, with the code `AUTH`.

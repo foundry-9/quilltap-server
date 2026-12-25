@@ -141,6 +141,8 @@ If that instance's Quilltap server is running, `link` asks it to reload its plug
 
 After you change the plugin, run `npm run build` and then `link` again: the link is already there, so only the reload happens.
 
+To see what `link` would do first, add `--dry-run`. It checks the plugin and shows the link it would make, or says the link is already there, and then stops: it changes nothing and does not ask the server to reload.
+
 If the instance's `plugins/dev` folder already has a link with that name pointing somewhere else, `link` stops with exit status 7. Add `--force --write` to point it at your folder instead. `link` never replaces a real folder there.
 
 If you run Quilltap in Docker, a link to a folder outside the container does not work. Mount your plugin folder into the container's `plugins/dev` folder instead, under the plugin's name.

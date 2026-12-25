@@ -18,7 +18,8 @@
 .qt-settings-rail-item,
 .qt-settings-persona-chip,
 .qt-collapsible-card-header,
-.qt-chat-announcement-chip {
+.qt-chat-announcement-chip,
+.qt-call-board-entry-header {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   font-size: 0.8125rem;

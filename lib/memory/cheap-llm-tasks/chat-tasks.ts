@@ -10,6 +10,7 @@ import { logger } from '@/lib/logger'
 import { memoryDateStamp } from '@/lib/memory/time'
 import { refreshMemoryTimeZone } from '@/lib/memory/time/calendar-refresh'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
+import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import { executeCheapLLMTask } from './core-execution'
 import { cleanTitle, parseTitleVerdict, type TitleVerdict } from './title-verdict'
 import type { ChatMessage, CheapLLMTaskResult } from './types'
@@ -188,6 +189,8 @@ export function stripToolArtifacts(content: string): string | null {
  * the sharpest case: a folded record comes back as a system block, which is the
  * record reaching the model by the back door, in every turn thereafter.
  *
+ * Of a regenerated reply only the newest version is kept.
+ *
  * @param messages - Any message-like array (ChatEvents, MessageEvents, etc.)
  * @returns Clean ChatMessage[] with only user/assistant conversational text
  */
@@ -195,7 +198,7 @@ export function extractVisibleConversation(
   messages: Array<VisibleConversationCandidate>
 ): ChatMessage[] {
   const result: ChatMessage[] = []
-  for (const m of messages) {
+  for (const m of withoutSupersededSwipes(messages)) {
     const visible = toVisibleConversationMessage(m)
     if (visible) result.push(visible)
   }
@@ -225,6 +228,9 @@ export type VisibleConversationCandidate = {
   systemKind?: string | null
   systemSender?: string | null
   isEstablishedFact?: boolean | null
+  /** Which versions of one line these are; see `lib/chat/swipe-variants.ts`. */
+  swipeGroupId?: string | null
+  swipeIndex?: number | null
   /** Carried onto the output line so the transcript can name the speaker. */
   participantId?: string | null
   /** Carried with the seat, so the speaker is named by the name in force when the line was spoken. */

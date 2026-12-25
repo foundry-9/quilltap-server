@@ -1,12 +1,11 @@
 /**
  * System Tools — AI character import from source material, streamed as SSE.
  *
- * Served by `app/api/v1/system/tools/route.ts`:
+ * Served by `server/routes/v1/system/tools/route.ts`:
  *   POST ?action=ai-import-stream
  */
 
 import { requireLinkIdsField } from '@/lib/api/stored-file-field';
-import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
 import { serverError } from '@/lib/api/responses';
@@ -19,6 +18,8 @@ import type {
   AIImportStepResults,
 } from '@/lib/services/ai-import.service';
 import { getErrorMessage } from '@/lib/error-utils';
+import { runStoppable } from '@/lib/process/stoppable-runs';
+import { publicErrorMessage, withPublicErrors } from '@/lib/public-error-text';
 
 /** Every `AIImportStepName`, as an enum-like object (the mapped type keeps it exhaustive). */
 const AI_IMPORT_STEP_NAMES: { [K in AIImportStepName]: K } = {
@@ -65,7 +66,7 @@ export const aiImportBodySchema = z
     { error: 'Must provide at least one source file or source text' }
   );
 
-export async function handleAIImportStream(req: NextRequest, context: RequestContext) {
+export async function handleAIImportStream(req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   try {
@@ -99,13 +100,15 @@ export async function handleAIImportStream(req: NextRequest, context: RequestCon
       async start(controller) {
         const enqueue = (event: AIImportProgressEvent) => {
           try {
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(withPublicErrors(event))}\n\n`));
           } catch {
             // Stream may be closed
           }
         };
 
-        await runAIImportStreaming(request, user.id, repos, enqueue);
+        await runStoppable('ai-import', () => runAIImportStreaming(request, user.id, repos, enqueue), {
+          close: () => controller.close(),
+        });
 
         try {
           controller.close();
@@ -115,7 +118,7 @@ export async function handleAIImportStream(req: NextRequest, context: RequestCon
       },
     });
 
-    return new NextResponse(stream, {
+    return new Response(stream, {
       headers: {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache',
@@ -129,6 +132,6 @@ export async function handleAIImportStream(req: NextRequest, context: RequestCon
       userId: user.id,
       error: errorMessage,
     });
-    return serverError(errorMessage);
+    return serverError(publicErrorMessage(error, 'AI import failed'));
   }
 }

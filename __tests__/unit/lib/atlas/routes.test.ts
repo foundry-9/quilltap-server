@@ -36,13 +36,12 @@ jest.mock('@/lib/atlas/item-images', () => {
   }
 })
 
-import { NextRequest } from 'next/server'
 import { addCharacter, getFakeRepos, pathsIn, resetStore, GENERAL_MP } from '@/__tests__/helpers/inventory-fake-store'
 import { computeAtlasOverlaps, createAtlasCollectionHandlers, createAtlasItemHandlers } from '@/lib/atlas/routes/atlas-route-factory'
 import { handleAtlasTransfer } from '@/lib/atlas/routes/transfer'
 import { atlasCollectionRoute } from '@/lib/api/contract/families/atlas'
 
-type Handler = (req: NextRequest, ctx: unknown, params: unknown) => Promise<Response>
+type Handler = (req: Request, ctx: unknown, params: unknown) => Promise<Response>
 /** `?action=move-to-tier` / `copy-to-tier`, chosen here from the test body's `action`. */
 const transfer: Handler = async (r, c) =>
   handleAtlasTransfer(((await r.clone().json()) as { action: 'move' | 'copy' }).action)(r, c as never)
@@ -57,7 +56,7 @@ const ctx = () => {
   return { user: { id: 'user-1', name: 'Op' }, repos }
 }
 const req = (url: string, method = 'GET', body?: unknown) =>
-  new NextRequest(`http://localhost${url}`, { method, ...(body !== undefined && { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }) })
+  new Request(`http://localhost${url}`, { method, ...(body !== undefined && { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }) })
 const json = async (res: Response) => ({ status: res.status, body: await res.json() })
 
 beforeEach(() => {

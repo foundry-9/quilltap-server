@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
-import { planSync, CHARACTER_VAULT_KEYSTONES } from '@/lib/mount-index/sync/planner';
+import { HeldPaths, planSync, CHARACTER_VAULT_KEYSTONES } from '@/lib/mount-index/sync/planner';
 import { descriptionSha256 } from '@/lib/mount-index/sync/sidecar';
 import type {
   ManifestEntry,
@@ -73,9 +73,10 @@ function plan(
   base: Map<string, ManifestEntry> = new Map(),
   options: SyncOptions = opts(),
   isCharacterVault = false,
-  canSetDiskBirthtime = true
+  canSetDiskBirthtime = true,
+  held: string[] = []
 ) {
-  return planSync({ store, disk, base, options, isCharacterVault, canSetDiskBirthtime });
+  return planSync({ store, disk, base, held: new HeldPaths(held), options, isCharacterVault, canSetDiskBirthtime });
 }
 
 /** `kind side path` for each action, for compact assertions. */
@@ -421,6 +422,18 @@ describe('descriptions and their sidecars', () => {
     expect(actions).toEqual([]);
   });
 
+  it('gives an SVG kept as a document its sidecar, in both directions', () => {
+    const inStore = file('art/map.svg', { fileType: 'txt', description: 'A map' });
+    const onDisk = file('art/map.svg', { fileType: undefined, description: 'A map' });
+    expect(shape(plan(mapOf(inStore), mapOf()).actions)).toEqual(['create disk art/map.svg', 'describe disk art/map.svg']);
+    expect(shape(plan(mapOf(), mapOf(onDisk)).actions)).toEqual(['create store art/map.svg', 'describe store art/map.svg']);
+  });
+
+  it('plans no caption for a text file adopted with a sidecar, whatever its extension', () => {
+    const onDisk = file('conf/site.yaml', { fileType: undefined, description: 'Settings' });
+    expect(shape(plan(mapOf(), mapOf(onDisk)).actions)).toEqual(['create store conf/site.yaml']);
+  });
+
   it('reports a text document’s description as unsynced rather than losing it quietly', () => {
     const { actions } = plan(
       mapOf(file('README.md', { description: 'a note about this file' })),
@@ -528,8 +541,15 @@ describe('hard-link groups', () => {
       file('b.md', { sha256: SHA_C, lastModified: T2 }),
     );
     const { actions, warnings } = plan(store, disk);
-    expect(actions.filter(a => a.kind === 'conflict')).toHaveLength(2);
+    expect(shape(actions)).toEqual(['conflict — a.md', 'conflict — b.md']); // and neither is written
     expect(warnings.join(' ')).toContain('Hard-link group');
+  });
+
+  it('takes the same edit made at both paths for one', () => {
+    const inStore = (p: string) => file(p, { sha256: SHA_A, lastModified: T0, linkGroupId: GROUP, linkId: `link-${p}` });
+    const onDisk = (p: string) => file(p, { sha256: SHA_B, lastModified: T2 });
+    const { actions } = plan(mapOf(inStore('a.md'), inStore('b.md')), mapOf(onDisk('a.md'), onDisk('b.md')));
+    expect(shape(actions)).toEqual(['modify store a.md']);
   });
 
   it('leaves an ungrouped pair of identical files alone', () => {
@@ -572,5 +592,41 @@ describe('ordering', () => {
       'delete store drafts/old.md',
       'rmdir store drafts',
     ]);
+  });
+});
+
+describe('what is on disk and could not be read', () => {
+  const planHeld = (store: SyncEntryMap, disk: SyncEntryMap, base: Map<string, ManifestEntry>, held: string[]) =>
+    plan(store, disk, base, opts(), false, true, held).actions;
+  const base = baseOf({ 'Maps': { kind: 'folder' }, 'Maps/a.md': { kind: 'file', sha256: SHA_A } });
+
+  it('is not a deletion, for a file or for anything beneath a folder', () => {
+    const store = mapOf(folder('Maps'), file('Maps/a.md'));
+    expect(planHeld(store, mapOf(folder('Maps')), base, ['maps/A.md'])).toEqual([]);
+    expect(planHeld(store, mapOf(), base, ['Maps'])).toEqual([]);
+  });
+
+  it('is never written over by a first run', () => {
+    expect(planHeld(mapOf(file('a.md')), mapOf(), new Map(), ['a.md'])).toEqual([]);
+  });
+
+  it('holds only itself: a sibling is still deleted', () => {
+    const actions = planHeld(mapOf(file('a.md'), file('ab.md')), mapOf(), baseOf({
+      'a.md': { kind: 'file', sha256: SHA_A }, 'ab.md': { kind: 'file', sha256: SHA_A },
+    }), ['a.md']);
+    expect(actions.map(a => `${a.kind} ${a.side} ${a.relativePath}`)).toEqual(['delete store ab.md']);
+  });
+
+  it('keeps the folder it is in when the store has lost that folder', () => {
+    const actions = planHeld(mapOf(), mapOf(folder('Maps')), base, ['Maps/a.md']);
+    expect(actions).toEqual([expect.objectContaining({ kind: 'skip', relativePath: 'Maps' })]);
+  });
+
+  it('leaves a caption alone when its sidecar is the unreadable one', () => {
+    const picture = (description?: string) => file('pic.png', { fileType: 'blob', description });
+    const actions = planHeld(mapOf(picture('A harbour')), mapOf(picture()), baseOf({
+      'pic.png': { kind: 'file', sha256: SHA_A, descriptionSha256: descriptionSha256('A harbour') },
+    }), ['pic.png.description.md']);
+    expect(actions).toEqual([]);
   });
 });

@@ -46,7 +46,7 @@ A full backup includes:
 2. Click **Create Backup**.
 3. Decide whether to tick **Compact backup**. Leave it unticked unless the file size is a problem. The next section explains the choice.
 4. Click **Download Backup**. The button reads **Creating Backup...** while Quilltap builds the file.
-5. Your browser downloads the `.zip`. A message says **Backup downloaded successfully**.
+5. Your browser downloads the `.zip`. A message says **Backup downloaded successfully**. If Quilltap could not read part of your data, the file is still saved, but the dialog stays open and lists what is missing from it. See **If something goes wrong** below.
 6. Move the file somewhere safe, preferably off this computer, such as an external drive or cloud storage.
 
 How long it takes and how large the file is depends on how many chats and files you have. A busy instance can produce a file from tens of megabytes to a gigabyte or more.
@@ -69,7 +69,7 @@ Restoring changes your data, so make a fresh backup of the current state first i
 2. Click **Restore from Backup**. The **Restore Backup** dialog opens.
 3. Click the file box and choose your `.zip` backup, or drag the file onto it. Only `.zip` files are accepted.
 4. Click **Next**. Quilltap uploads the file (the button shows the progress) and then analyzes it.
-5. Check the preview. It shows counts of characters, chats, messages, tags and memories, and lists any plugins the backup carries.
+5. Check the preview. It shows counts of characters, chats, messages, tags and memories, and lists any plugins the backup carries. If anything was left out when the backup was made, the preview lists that too. Read it before you choose **Replace Existing Data**, which removes what the backup does not contain.
 6. Click **Next**, then choose a restore mode (see below).
 7. Click **Start Restore**. The dialog shows **Restoring...**. Keep the browser tab open until it finishes.
 8. When the summary appears, read any warnings, then click **Done** (or close the dialog). The page reloads with the restored data.
@@ -114,12 +114,13 @@ Only the bundle files (each with the small `bundle.json` note that describes it)
 
 ## Restoring an older backup
 
-Backups from older Quilltap versions generally restore on a current version, and a setting a backup does not carry is filled in with the default it would have had on upgrade. Three things to know:
+Backups from older Quilltap versions generally restore on a current version, and a setting a backup does not carry is filled in with the default it would have had on upgrade. A few things to know:
 
 - Backups made before the built-in roleplay templates received fixed identities cannot say which built-in template a chat used. Such chats fall back to the default template, and you can pick another by hand.
 - If you restored an old backup on an earlier Quilltap build and found character vaults unreachable or uploaded files missing, restore the same file again on a current build. The backup was intact. Earlier builds unpacked it incorrectly.
 - Backups made before Quilltap 4.17 point to pictures and attachments in an older way. At the end of the restore, Quilltap matches each restored file to its copy in a document store and updates every portrait, chat attachment, story background and item picture to use that copy, so they keep showing the same picture. A file that the backup did not contain still shows as missing, as it did before.
 - Backups made before Quilltap 4.19 also carry an older list of files. Quilltap folds that list into the files it restores: each file keeps its caption, the project it was filed for, and the folder it was filed under. Some entries on that list cannot come back: a file whose contents are neither in the backup nor already on this computer, and a file that had already been deleted from its document store when the backup was made. Those are left out, and the summary gives one warning with the number of each. A file filed for a project that is not in the backup or on this computer is put in Quilltap Uploads, under `restored/`, and the summary says how many.
+- Backups made before Quilltap 5.0 can contain outdated copies of the memory digests that Quilltap keeps in each character's vault, in the `Commonplace` folder. Quilltap writes these files again in the background, shortly after the restore finishes. You do not need to restart it. The memories themselves are not affected.
 - A backup made by Quilltap 4.19 or later does not contain that older list (`data/files.json`). An earlier Quilltap version cannot restore it. Restore it on 4.19 or later.
 
 ## When to make backups
@@ -136,11 +137,14 @@ Good habits: keep two or three recent backups, put the date in the file name, ke
 **The backup failed.**
 Check that the computer has free disk space, wait for running tasks to finish and try again. The server log has details.
 
+**The dialog says something could not be packed.**
+Quilltap could not read part of its own database, so the file you saved does not contain what the list names, such as the text of your stored documents or some of your pictures. Keep your older backups. Do not restore this file with **Replace Existing Data**, because the missing items would be deleted. Restart Quilltap and make another backup. If the list appears again, a database file may be damaged. See the [Database Protection](database-protection.md) page.
+
 **The backup is very large.**
 Images and uploaded files make up most of the size. Try a compact backup, or delete files you no longer need.
 
 **The restore failed or the file was refused.**
-Check that the file is a Quilltap backup `.zip` and is not damaged or only partly downloaded. A file that Quilltap does not recognize as a backup is refused at the preview step. A `.qtap` file is a different thing. Use Import Data for that.
+Check that the file is a Quilltap backup `.zip` and is not damaged or only partly downloaded. A file that Quilltap does not recognize as a backup is refused at the preview step. A `.qtap` file is a different thing. Use Import Data for that. If the restore itself failed, you can click **Start Restore** again without choosing the file again. Quilltap keeps the uploaded file for an hour after a failed try. If the message says "Upload not found or expired", click **Back** until you reach the first step, then click **Next** to send the file again.
 
 **Characters or chats are missing after a restore.**
 Look at the warnings in the restore summary. If you used **Import as New Data**, the items are added as new copies rather than replacing existing ones.

@@ -33,6 +33,11 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   // `find_documents` / `list_documents` reach it from a tool loop inside a job
   // (inline Brahma, a custom tool's researched consult).
   'docMountFileLinks.scanForResearch': 'read',
+  // Would `create` accept this payload? Checks it in memory and touches no
+  // table; an overwriting import (parent-side) asks before it clears the old row.
+  'characters.assertCreatable': 'read',
+  'projects.assertCreatable': 'read',
+  'groups.assertCreatable': 'read',
 
   // ---- Writes with non-conforming names ------------------------------------
   // Document Mode's open-document rows. Each of these reads the chat's rows

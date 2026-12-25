@@ -13,7 +13,6 @@
  * receive an image) and the one the analysis would use if none is chosen.
  */
 
-import type { NextRequest } from 'next/server'
 import type { RequestContext } from '@/lib/api/middleware'
 import { logger } from '@/lib/logger'
 import { z } from 'zod'
@@ -21,6 +20,7 @@ import { successResponse, badRequest, serverError } from '@/lib/api/responses'
 import { analyzeImageForWardrobeItems } from '@/lib/wardrobe/image-analysis'
 import { listVisionProfiles, resolveVisionProfile } from '@/lib/llm/vision-request'
 import { getErrorMessage } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
 
 const analyzeImageSchema = z.object({
   image: z.string().min(1, 'Image data is required'),
@@ -32,7 +32,7 @@ const analyzeImageSchema = z.object({
 })
 
 /** GET ?action=analyze-image — the vision profiles the dialog may offer. */
-export async function handleAnalyzeImageProfiles(_req: NextRequest, { repos }: RequestContext) {
+export async function handleAnalyzeImageProfiles(_req: Request, { repos }: RequestContext) {
   const [profiles, defaultProfile] = await Promise.all([
     listVisionProfiles(repos),
     // The same resolution the POST uses when no profile is chosen.
@@ -56,7 +56,7 @@ export async function handleAnalyzeImageProfiles(_req: NextRequest, { repos }: R
 }
 
 /** POST ?action=analyze-image — propose wardrobe items from a picture. */
-export async function handleAnalyzeImage(req: NextRequest, { repos, user }: RequestContext) {
+export async function handleAnalyzeImage(req: Request, { repos, user }: RequestContext) {
   const body = await req.json()
   const validated = analyzeImageSchema.parse(body)
 
@@ -100,12 +100,12 @@ export async function handleAnalyzeImage(req: NextRequest, { repos, user }: Requ
       logger.warn('[Wardrobe Image Analysis API] Analysis failed with user-facing error', {
         error: message,
       })
-      return badRequest(message)
+      return badRequest(publicErrorMessage(error))
     }
 
     logger.error('[Wardrobe Image Analysis API] Analysis failed', {},
       error instanceof Error ? error : new Error(String(error))
     )
-    return serverError(message)
+    return serverError(publicErrorMessage(error, 'Image analysis failed'))
   }
 }

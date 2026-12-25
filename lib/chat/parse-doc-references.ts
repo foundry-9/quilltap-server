@@ -3,10 +3,10 @@
  *
  * A reference is `#[path as shown](qtap://Store/path)`: a `#`, the path the
  * operator saw in brackets, and the document's published address as the link
- * target. The composer's chip (`DocumentReferenceNode`) serialises to it, the
- * Markdown transformer reads it back, and the Salon turn pulls the pairs out of
- * the operator's message (`doc-references-section.ts`). All three use this file,
- * so the form is written down once.
+ * target. The composer's document-reference node serialises to it, the Markdown
+ * transformer reads it back, and the Salon turn pulls the pairs out of the
+ * operator's message (`doc-references-section.ts`). All three use this file, so
+ * the form is written down once.
  *
  * Two rules keep a round trip byte-for-byte:
  *

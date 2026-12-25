@@ -19,6 +19,7 @@
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { reindexDatabaseStoreFile } from '@/lib/doc-edit/reindex-file';
 import { resolveFsAbsolute } from './file-ops';
@@ -227,14 +228,13 @@ async function reindexLink(
       ? await reindexDatabaseLink(mountPoint, link, force)
       : await reindexFolderLink(mountPoint, link, force);
   } catch (err) {
-    const error = getErrorMessage(err);
     logger.warn('Reindex failed for link', {
       mountPointId: mountPoint.id,
       linkId: link.id,
       relativePath: link.relativePath,
-      error,
+      error: getErrorMessage(err),
     });
-    return { status: 'failed', error };
+    return { status: 'failed', error: publicErrorMessage(err) };
   }
 }
 

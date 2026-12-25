@@ -66,7 +66,11 @@ export interface RecursiveWatcherSpec {
   polling: {
     /** Defaults to {@link POLL_INTERVAL_MS}. */
     intervalMs?: number;
-    /** Every file the domain cares about, keyed like `normalize`'s output. */
+    /**
+     * Every file the domain cares about, keyed like `normalize`'s output. It
+     * throws when it could not look: a path missing from the answer is taken
+     * for one that left. The next walk is compared with the last good one.
+     */
     snapshot: () => Promise<Map<string, PolledFile>>;
   };
   on: {
@@ -213,6 +217,8 @@ export function createRecursiveWatcher(spec: RecursiveWatcherSpec): RecursiveWat
     const intervalMs = spec.polling.intervalMs ?? POLL_INTERVAL_MS;
     let timer: NodeJS.Timeout | null = null;
     let previous: Map<string, PolledFile> | null = null;
+    /** Set while walks fail, so a folder away for hours is logged once and not every interval. */
+    let failing = false;
 
     const tick = async (): Promise<void> => {
       try {
@@ -229,8 +235,13 @@ export function createRecursiveWatcher(spec: RecursiveWatcherSpec): RecursiveWat
           }
         }
         previous = current;
+        if (failing) log.info('Watcher polling walk works again', ctx);
+        failing = false;
       } catch (err) {
-        log.error('Watcher polling walk failed', { ...ctx, error: getErrorMessage(err) });
+        const fields = { ...ctx, error: getErrorMessage(err) };
+        if (failing) log.debug('Watcher polling walk still failing', fields);
+        else log.error('Watcher polling walk failed', fields);
+        failing = true;
       }
       if (!closed) timer = setTimeout(tick, intervalMs);
     };

@@ -24,7 +24,7 @@ import {
   validateSelfInventoryInput,
   type SelfInventorySection,
 } from '../self-inventory-tool';
-import { getErrorMessage } from '@/lib/error-utils';
+import { toolFailureText } from '@/lib/tool-failure';
 import {
   HIGH_IMPORTANCE_THRESHOLD,
   type SelfInventoryToolContext,
@@ -125,7 +125,7 @@ export async function executeSelfInventoryTool(
       highImportanceCount: 0,
       highImportancePercent: 0,
       threshold: HIGH_IMPORTANCE_THRESHOLD,
-      message: getErrorMessage(err),
+      message: toolFailureText(err, 'self_inventory'),
     }));
   }
 
@@ -143,7 +143,7 @@ export async function executeSelfInventoryTool(
       chatCount: 0,
       earliestCreatedAt: null,
       latestActivityAt: null,
-      message: getErrorMessage(err),
+      message: toolFailureText(err, 'self_inventory'),
     }));
   }
 
@@ -156,7 +156,7 @@ export async function executeSelfInventoryTool(
       systemPrompt: null,
       characterCount: 0,
       approxTokens: null,
-      message: getErrorMessage(err),
+      message: toolFailureText(err, 'self_inventory'),
     }));
   }
 
@@ -175,7 +175,7 @@ export async function executeSelfInventoryTool(
       contextWindow: null,
       utilizationPercent: null,
       loggedAt: null,
-      message: getErrorMessage(err),
+      message: toolFailureText(err, 'self_inventory'),
     }));
   }
 
@@ -184,7 +184,7 @@ export async function executeSelfInventoryTool(
       context.characterId
     ).catch((err) => ({
       available: false as const,
-      message: getErrorMessage(err),
+      message: toolFailureText(err, 'self_inventory'),
     }));
   }
 
@@ -202,7 +202,7 @@ export async function executeSelfInventoryTool(
         releaseNotes: null,
         releaseNotesVersion: null,
         changelog: null,
-        message: getErrorMessage(err),
+        message: toolFailureText(err, 'self_inventory'),
       };
     }
   }

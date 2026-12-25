@@ -19,7 +19,7 @@
  */
 
 import { z } from 'zod';
-import type { NextRequest } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
@@ -221,8 +221,8 @@ export async function writeAestheticForMount(
  * Parse the `kind` query param for an aesthetic editor route. Returns the typed
  * kind, or null when absent/invalid (caller responds with a 400).
  */
-export function parseAestheticKind(req: NextRequest): AestheticKind | null {
-  const kind = req.nextUrl.searchParams.get('kind');
+export function parseAestheticKind(req: Request): AestheticKind | null {
+  const kind = requestUrl(req).searchParams.get('kind');
   return kind === 'lantern' || kind === 'aurora' ? kind : null;
 }
 

@@ -39,13 +39,12 @@ export interface LazyEdge extends FileEdge {
 
 export interface Baseline {
   layer: LayerEdge[]
-  appLeaf: FileEdge[]
   staticCycles: string[][]
   lazyCycleDodges: FileEdge[]
 }
 
 /** The roots the map covers; everything else is unchecked in both directions. */
-export const MAPPED_ROOTS = ['lib', 'app', 'components', 'hooks'] as const
+export const MAPPED_ROOTS = ['lib', 'server', 'web'] as const
 
 export const LAYERS_PATH = path.join(REPO_ROOT, 'architecture', 'layers.json')
 export const BASELINE_PATH = path.join(REPO_ROOT, 'architecture', 'baseline.json')
@@ -125,6 +124,8 @@ export function layerResolver(map: LayerMap): LayerResolver {
 }
 
 export interface Measurement extends Baseline {
+  /** Imports of `web/` (the Angular app) from outside it. There is no baseline for these: none is allowed. */
+  webLeaf: FileEdge[]
   /** Lazy edges that would close a static cycle if hoisted, `lazyByDesign` included. */
   lazyCycleClosing: FileEdge[]
   /** Top-level `lib/` entries that hold any file an import could reach. */
@@ -149,14 +150,16 @@ export function measure(map: LayerMap, graph: ImportGraph): Measurement {
   const resolver = layerResolver(map)
 
   const layer: LayerEdge[] = []
-  const appLeaf: FileEdge[] = []
+  const webLeaf: FileEdge[] = []
   for (const e of graph.edges) {
     const fromLayer = resolver.layerOf(e.from)
     const toLayer = resolver.layerOf(e.to)
     if (fromLayer !== null && toLayer !== null && resolver.rank(toLayer) > resolver.rank(fromLayer)) {
       layer.push({ from: e.from, to: e.to, fromLayer, toLayer })
     }
-    if (e.to.startsWith('app/') && !e.from.startsWith('app/')) appLeaf.push({ from: e.from, to: e.to })
+    if (e.to.startsWith('web/') && !e.from.startsWith('web/')) {
+      webLeaf.push({ from: e.from, to: e.to })
+    }
   }
 
   const staticAdjacency = new Map<string, string[]>()
@@ -184,7 +187,7 @@ export function measure(map: LayerMap, graph: ImportGraph): Measurement {
 
   return {
     layer: uniqueEdges(layer),
-    appLeaf: uniqueEdges(appLeaf),
+    webLeaf: uniqueEdges(webLeaf),
     staticCycles,
     lazyCycleDodges: [],
     lazyCycleClosing: uniqueEdges(lazyCycleClosing),
@@ -203,7 +206,6 @@ export function formatBaseline(b: Baseline): string {
     '{',
     '  "$comment": "Import debts measured against architecture/layers.json by __tests__/unit/architecture/layering.test.ts. Entries may only be removed.",',
     block('layer', b.layer.map((e) => ({ from: e.from, to: e.to, fromLayer: e.fromLayer, toLayer: e.toLayer }))),
-    block('appLeaf', b.appLeaf.map((e) => ({ from: e.from, to: e.to }))),
     block('staticCycles', b.staticCycles),
     block('lazyCycleDodges', b.lazyCycleDodges.map((e) => ({ from: e.from, to: e.to })), true),
     '}',

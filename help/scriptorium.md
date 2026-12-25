@@ -127,11 +127,19 @@ The store browser is the same one the Scriptorium page uses, including search, f
 
 ### Editing
 
-Markdown files open in a rich-text editor, and you can switch to the raw source. If a Markdown file starts with YAML frontmatter, rich mode shows it as a read-only **Document Info** table, and source mode shows the raw `---` block, which you can edit. JSON and CSS files open in a code editor with syntax colors and line numbers. In it, Tab indents and Shift+Tab outdents; to leave the editor with the keyboard, press Escape and then Tab. A JSON or CSS file longer than 100,000 characters opens in the plain text box instead. Any other text file opens in a plain text box, so it is not reformatted. While a character is editing the page, the editor is read-only. When the character's changes land, the text is replaced under you and your place is kept where possible.
+Markdown files open in a rich-text editor, and you can switch to the raw source. A backslash escape such as `\*` and a numeric character reference such as `&#169;` are shown as the character they stand for, and are saved as they were written unless you change that character. If a Markdown file starts with YAML frontmatter, rich mode shows it as a read-only **Document Info** table, and source mode shows the raw `---` block, which you can edit. JSON and CSS files open in a code editor with syntax colors and line numbers. In it, Tab indents and Shift+Tab outdents; to leave the editor with the keyboard, press Escape and then Tab. A JSON or CSS file longer than 100,000 characters opens in the plain text box instead. Any other text file opens in a plain text box, so it is not reformatted. While a character is editing the page, the editor is read-only. When the character's changes land, the text is replaced under you and your place is kept where possible.
 
-In rich mode, press Tab inside a list to nest an item under the one above, and Shift+Tab to lift it back out. The formatting bar has buttons for the same. Elsewhere in the editor, Tab moves focus as usual. The document keeps whatever indentation it already used.
+In rich mode, press Tab inside a list to nest an item under the one above, and Shift+Tab to lift it back out. The formatting bar has buttons for the same. Elsewhere in the editor, Tab moves focus as usual. In a table cell, press Shift+Enter to start a new line. It is saved as `<br>`, because each row of a Markdown table has to stay on one line. The document keeps whatever indentation it already used.
 
-Your changes are saved automatically, 30 seconds after you stop typing, and right away when you click outside the editor, close the tab or window, or switch to another app on a phone or tablet. If a save is refused (for example, because a character changed the file in the meantime), a notice explains why and your text stays in the pane until a save succeeds.
+Your changes are saved automatically, 30 seconds after you stop typing, and right away when you click outside the editor, close the tab or window, or switch to another app on a phone or tablet. If a save is refused, a notice explains why and your text stays in the pane until a save succeeds.
+
+If the file was changed somewhere else while you had unsaved edits (for example, a character edited it, or it is open in another window), Quilltap does not overwrite either version. A notice appears above the text, the status bar reads **Changed elsewhere**, and nothing more is saved until you choose:
+
+- **Keep mine, replace theirs** saves your version over the other one.
+- **Take theirs, discard mine** shows the other version and drops your edits.
+- **Keep both** saves your version as a new file beside the original, such as `notes (my copy).md`, and then shows the other version.
+
+Until you choose, Quilltap will not close or rename the document, and will not close the chat it belongs to.
 
 ### Reading a Markdown document
 
@@ -151,6 +159,10 @@ To rename a document, click its title at the top of the editor, type a new name 
 
 To delete a document, click the trash can button next to **Close**, then confirm. This deletes the file from its store and cannot be undone. The Librarian announces it in the chat.
 
+### Diagram files
+
+A diagram file (`.mmd`, `.mermaid`, `.dot`, `.gv` or `.svg`) opens with its drawing at the top of the pane and its code below. Edit the code and the drawing updates a moment after you stop typing. Edits save the same way as for any other document. See [Diagrams](diagrams.md).
+
 ### Images, PDFs and Word documents
 
 You can open an image, a PDF, a Word document or any other non-text file from a store. It appears in the pane as read-only, with a banner saying so, and the header offers **Download** and **Close**. Where your system can share files, the header also has a Share button, both here and on a text document you are editing; see [Sharing a File or Picture](sharing.md). Images show as themselves, PDFs page by page and Word files as a reading copy.
@@ -162,7 +174,7 @@ The Librarian announces the opening, but the file's contents are not sent to cha
 To draw a character's attention to a file, such as a reference picture or a chapter, use the **Attach file from library** button in the composer's button gutter. Choose a source (General, a gallery, a project, a group store or another store), browse to the file and select it. The Librarian posts a message saying the file is on the table, and the file travels with that message so the next character to speak sees it.
 
 - For an image, a vision-capable model receives the image itself. The message also contains a written description, so models without vision still know what is shown. The first time an image is attached, Quilltap creates the description with your image description profile and saves it with the file, which is a call to that profile's model and may cost money. To choose the profile, open **Settings**, go to the **Images** group and use the **Image Description** card (see [Chat Settings: AI Services](chat-settings-ai-services.md)). Later attachments reuse the saved description at no cost.
-- For a Markdown, plain text or JSON file in a database-backed store, the full text is included.
+- For a text file in a database-backed store (Markdown, plain text, JSON and the other text kinds), the full text is included.
 - The file is read fresh on each turn, so edits you make in Document Mode after attaching are seen the next time a character responds.
 
 ## If something goes wrong

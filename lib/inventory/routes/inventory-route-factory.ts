@@ -30,11 +30,10 @@
  * @module lib/inventory/routes/inventory-route-factory
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, withActionDispatch } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
-import { created, notFound, successResponse } from '@/lib/api/responses';
+import { created, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { readIncludeArchived } from '@/lib/api/query-params';
 import {
   clearInventoryOverrideSchema,
@@ -105,7 +104,7 @@ const INVENTORY_ROUTE_KIND: ItemRouteKind<InventoryLocation> = {
 };
 
 /** The project context a character's request names, for the project tier. */
-function projectContextOf(req: NextRequest): { projectId: string | null; chatId: string | null } {
+function projectContextOf(req: Request): { projectId: string | null; chatId: string | null } {
   const params = new URL(req.url).searchParams;
   return { projectId: params.get('projectId'), chatId: params.get('chatId') };
 }
@@ -129,7 +128,7 @@ export function createInventoryCollectionHandlers<
   // A read probe never provisions a store: a tier with no store has nothing yet.
   const { labels, resolveLocation, probe, withErrors: withInventoryErrors, folderActions } = preamble;
 
-  async function handleList(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleList(req: Request, ctx: RequestContext, params: P) {
     const probed = await probe(ctx, params);
     if (!probed.ok) return probed.response;
     const found = probed.location;
@@ -159,7 +158,7 @@ export function createInventoryCollectionHandlers<
 
   const handleGetFolders = preamble.getFolders;
 
-  async function handleGetArchetypes(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleGetArchetypes(req: Request, ctx: RequestContext, params: P) {
     const probed = await probe(ctx, params);
     if (!probed.ok) return probed.response;
     const found = probed.location;
@@ -170,7 +169,7 @@ export function createInventoryCollectionHandlers<
     return successResponse({ items });
   }
 
-  async function handleCreate(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleCreate(req: Request, ctx: RequestContext, params: P) {
     // Parse before resolving: an invalid body must never provision a store.
     const body = createInventorySchema.parse(await req.json());
     const resolved = await resolveLocation(ctx, params, true);
@@ -189,7 +188,7 @@ export function createInventoryCollectionHandlers<
     return created({ item: serialize(pool ?? (await loadPoolForLocation(ctx.repos, location)), location, record) });
   }
 
-  async function handleInstantiate(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleInstantiate(req: Request, ctx: RequestContext, params: P) {
     const body = instantiateInventorySchema.parse(await req.json());
     const resolved = await resolveLocation(ctx, params, true);
     if (!resolved.ok) return resolved.response;
@@ -213,7 +212,7 @@ export function createInventoryCollectionHandlers<
     return created({ item: { ...item, origin: location.origin } });
   }
 
-  async function handleFileItems(action: 'move' | 'copy', req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleFileItems(action: 'move' | 'copy', req: Request, ctx: RequestContext, params: P) {
     const body = fileInventoryItemsSchema.parse(await req.json());
     const resolved = await resolveLocation(ctx, params, false);
     if (!resolved.ok) return resolved.response;
@@ -233,7 +232,7 @@ export function createInventoryCollectionHandlers<
   }
 
   /** `{ itemId }`: a copy beside the original, titled "(copy)"; refused when not copyable. */
-  async function handleDuplicate(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleDuplicate(req: Request, ctx: RequestContext, params: P) {
     const body = duplicateInventorySchema.parse(await req.json());
     const resolved = await resolveLocation(ctx, params, false);
     if (!resolved.ok) return resolved.response;
@@ -258,8 +257,8 @@ export function createInventoryCollectionHandlers<
       {
         instantiate: withInventoryErrors(handleInstantiate),
         ...folderActions,
-        'move-items': withInventoryErrors((req: NextRequest, ctx: RequestContext, params: P) => handleFileItems('move', req, ctx, params)),
-        'copy-items': withInventoryErrors((req: NextRequest, ctx: RequestContext, params: P) => handleFileItems('copy', req, ctx, params)),
+        'move-items': withInventoryErrors((req: Request, ctx: RequestContext, params: P) => handleFileItems('move', req, ctx, params)),
+        'copy-items': withInventoryErrors((req: Request, ctx: RequestContext, params: P) => handleFileItems('copy', req, ctx, params)),
         duplicate: withInventoryErrors(handleDuplicate),
         ...extraPost,
       },
@@ -281,7 +280,7 @@ export function createInventoryItemHandlers<P extends Params & { itemId: string 
   async function findRecord(
     ctx: RequestContext,
     params: P,
-  ): Promise<{ ok: true; location: InventoryLocation; record: InventoryRecord } | { ok: false; response: NextResponse }> {
+  ): Promise<{ ok: true; location: InventoryLocation; record: InventoryRecord } | { ok: false; response: ApiResponse }> {
     const resolved = await resolveLocation(ctx, params, false);
     if (!resolved.ok) return resolved;
     const record = await resolved.location.findItem(params.itemId);
@@ -295,13 +294,13 @@ export function createInventoryItemHandlers<P extends Params & { itemId: string 
     return successResponse({ item: serialize(pool, location, record) });
   }
 
-  async function handleGetOne(_req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleGetOne(_req: Request, ctx: RequestContext, params: P) {
     const found = await findRecord(ctx, params);
     if (!found.ok) return found.response;
     return respondWith(ctx, found.location, found.record);
   }
 
-  async function handleGetDependents(_req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleGetDependents(_req: Request, ctx: RequestContext, params: P) {
     const found = await findRecord(ctx, params);
     if (!found.ok) return found.response;
     const dependents = found.record.isArchetype ? await findDependents(found.record.id) : [];
@@ -314,7 +313,7 @@ export function createInventoryItemHandlers<P extends Params & { itemId: string 
     return successResponse({ dependents });
   }
 
-  async function handleUpdate(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleUpdate(req: Request, ctx: RequestContext, params: P) {
     const found = await findRecord(ctx, params);
     if (!found.ok) return found.response;
     const body = updateInventorySchema.parse(await req.json());
@@ -341,14 +340,14 @@ export function createInventoryItemHandlers<P extends Params & { itemId: string 
     return respondWith(ctx, found.location, record);
   }
 
-  async function handleClearOverride(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleClearOverride(req: Request, ctx: RequestContext, params: P) {
     const found = await findRecord(ctx, params);
     if (!found.ok) return found.response;
     const body = clearInventoryOverrideSchema.parse(await req.json());
     return respondWith(ctx, found.location, await clearOverrides(found.location, found.record, body.fields));
   }
 
-  async function handleDetach(_req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleDetach(_req: Request, ctx: RequestContext, params: P) {
     const found = await findRecord(ctx, params);
     if (!found.ok) return found.response;
     const record = await detach(ctx.repos, found.location, found.record);
@@ -367,7 +366,7 @@ export function createInventoryItemHandlers<P extends Params & { itemId: string 
   );
 
   // No actions on DELETE: an `?action=` is the request wrapper's 400, never a deletion.
-  const DELETE = createContextParamsHandler<P>(withInventoryErrors(async (req: NextRequest, ctx: RequestContext, params: P) => {
+  const DELETE = createContextParamsHandler<P>(withInventoryErrors(async (req: Request, ctx: RequestContext, params: P) => {
     const found = await findRecord(ctx, params);
     if (!found.ok) return found.response;
     const force = new URL(req.url).searchParams.get('force') === 'true';

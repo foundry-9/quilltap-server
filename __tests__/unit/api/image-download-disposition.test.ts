@@ -16,7 +16,6 @@ jest.mock('@/lib/files/stored-file-ref', () => ({
 }));
 
 import { describe, it, expect, beforeEach } from '@jest/globals';
-import { NextRequest } from 'next/server';
 
 jest.mock('@/lib/logger', () => {
   const noop: Record<string, unknown> = {
@@ -39,8 +38,8 @@ import {
   wantsAttachment,
   dispositionFor,
 } from '@/lib/api/content-disposition';
-import { handleDownloadFile } from '@/app/api/v1/files/[id]/actions/download';
-import { GET as blobsGet } from '@/app/api/v1/mount-points/[id]/blobs/[...path]/route';
+import { handleDownloadFile } from '@/server/routes/v1/files/[id]/actions/download';
+import { GET as blobsGet } from '@/server/routes/v1/mount-points/[id]/blobs/[...path]/route';
 import { getServerSession } from '@/lib/auth/session';
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory';
 import {
@@ -59,8 +58,8 @@ function ctx(fileName: string): RequestContext {
   return { user: { id: 'user-1' }, repos: {} } as unknown as RequestContext;
 }
 
-function request(query = ''): NextRequest {
-  return new NextRequest(`http://localhost:3000/api/v1/files/file-1${query}`);
+function request(query = ''): Request {
+  return new Request(`http://localhost:3000/api/v1/files/file-1${query}`);
 }
 
 beforeEach(() => {
@@ -155,7 +154,7 @@ describe('GET /api/v1/mount-points/[id]/blobs/[...path]', () => {
   async function fetchBlob(query: string): Promise<Response> {
     armBlob();
     return blobsGet(
-      new NextRequest(`http://localhost:3000/api/v1/mount-points/m-1/blobs/photos/${ASCII_NAME}${query}`),
+      new Request(`http://localhost:3000/api/v1/mount-points/m-1/blobs/photos/${ASCII_NAME}${query}`),
       { params: Promise.resolve({ id: 'm-1', path: ['photos', ASCII_NAME] }) } as never,
     );
   }

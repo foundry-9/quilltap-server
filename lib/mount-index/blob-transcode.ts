@@ -6,7 +6,8 @@
  * WebP before storing — this is lossy, but Scriptorium's database-backed
  * store isn't meant as a full-fidelity image repository (use a filesystem
  * store if that matters). Non-image MIME types are passed through untouched
- * so arbitrary binaries can live alongside images in the same store.
+ * so arbitrary binaries can live alongside images in the same store. The
+ * picture is opened by `openForReencode`: turned upright, all frames kept.
  *
  * ## Already-WebP uploads
  *
@@ -22,8 +23,8 @@
  */
 
 import { createHash } from 'crypto';
-import sharp from 'sharp';
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { openForReencode } from '@/lib/files/reencode-source';
 import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:BlobTranscode');
@@ -119,7 +120,7 @@ export async function transcodeToWebP(
   }
 
   try {
-    const webp = await sharp(input, { animated: true })
+    const webp = await (await openForReencode(input))
       .webp({ quality, effort: 4 })
       .toBuffer();
     const sha256 = createHash('sha256').update(webp).digest('hex');

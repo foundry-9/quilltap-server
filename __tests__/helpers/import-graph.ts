@@ -15,8 +15,9 @@
  *  - `require('x')` and `import x = require('x')`
  *    evaluated while the module loads                   → static
  *
- * Specifiers are resolved against the repo root (`@/…`) or the importing file
- * (`./…`, `../…`); package imports and files outside the listed set are dropped.
+ * Specifiers are resolved against the repo root (`@/…`), the Angular app
+ * (`@web/…` is `web/src/app/…`, as `web/tsconfig.json` maps it) or the importing
+ * file (`./…`, `../…`); package imports and files outside the listed set are dropped.
  * Files are listed through the shared walker (`source-tree.ts`), never walked here.
  */
 
@@ -47,11 +48,13 @@ export interface ImportGraph {
 }
 
 /** Extensions a specifier may omit, in the order a bundler tries them. */
-const RESOLVE_EXTENSIONS = ['.ts', '.tsx', '.d.ts', '.js', '.jsx', '.mjs', '.cjs', '.json']
+export const RESOLVE_EXTENSIONS = ['.ts', '.tsx', '.d.ts', '.js', '.jsx', '.mjs', '.cjs', '.json']
 
-function resolveSpecifier(spec: string, fromRel: string, known: ReadonlySet<string>): string | null {
+/** The project file a specifier names, or null for a package or a file outside `known`. */
+export function resolveSpecifier(spec: string, fromRel: string, known: ReadonlySet<string>): string | null {
   let base: string
   if (spec.startsWith('@/')) base = spec.slice(2)
+  else if (spec.startsWith('@web/')) base = `web/src/app/${spec.slice(5)}`
   else if (spec.startsWith('./') || spec.startsWith('../')) base = path.posix.join(path.posix.dirname(fromRel), spec)
   else return null
   base = path.posix.normalize(base)
@@ -153,7 +156,7 @@ export interface ImportGraphOptions {
 }
 
 /** A file's text with its type-only imports elided, as the compiler emits it. */
-function emittedText(rel: string, text: string): string {
+export function emittedText(rel: string, text: string): string {
   return ts.transpileModule(text, {
     fileName: rel,
     reportDiagnostics: false,

@@ -11,8 +11,8 @@ import { readSourceFiles, stripComments as code } from '../../../helpers/source-
 /** The core's callers: every file under these is held to the fence. */
 const CALLER_DIRS = ['lib/tools/handlers/doc-edit']
 const CALLER_FILES = ['lib/documents/operator-doc-actions.ts', 'lib/documents/operator-doc-http.ts']
-/** `app/api/v1/**\/documents*` — the Document Mode routes. */
-const ROUTE_ROOT = 'app/api/v1'
+/** `server/routes/v1/**\/documents*` — the Document Mode routes. */
+const ROUTE_ROOT = 'server/routes/v1'
 
 // Colocated tests are scanned too, as they always were; only `__tests__` folders are skipped.
 const scan = (roots: string[]) =>
@@ -53,8 +53,8 @@ describe('document core chokepoint', () => {
       'lib/tools/handlers/doc-edit/document-ui-handlers.ts',
       'lib/tools/handlers/doc-edit/markdown-handlers.ts',
       'lib/documents/operator-doc-actions.ts',
-      'app/api/v1/documents/route.ts',
-      'app/api/v1/chats/[id]/actions/documents.ts',
+      'server/routes/v1/documents/route.ts',
+      'server/routes/v1/chats/[id]/actions/documents.ts',
     ]))
   })
 

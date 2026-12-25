@@ -1,8 +1,10 @@
 /**
- * Bug 208: the Commonplace vault mirror is written by the parent only after a
- * consolidation job's write batch commits. A batch that fails to commit marks
- * the job FAILED and never reaches the mirror, so the vault never describes a
- * digest that was not saved.
+ * What a maintenance job's committed batch does in the parent: the ledger is
+ * told only after the commit, and a batch that deletes a digest refreshes that
+ * digest's Commonplace file only after the delete is committed (bug 208). The
+ * mirror of the digests a job writes is not the dispatcher's: consolidation is
+ * applied over host-RPC, which mirrors it
+ * (`__tests__/integration/lib/memory/commonplace-mirror-job.integration.test.ts`).
  */
 
 import { handleChildJobResult, settlePostCommitWork } from '../job-dispatcher';
@@ -31,11 +33,9 @@ jest.mock('@/lib/memory/maintenance/ledger', () => ({
   recordMaintenanceOutcome: (...args: unknown[]) => recordMaintenanceOutcome(...(args as [])),
 }));
 
-const mirrorCommonplaceAfterCommit = jest.fn(async () => undefined);
 const digestBucketsDeletedByWrites = jest.fn(async (): Promise<Map<string, Set<string>>> => new Map());
 const mirrorCommonplaceForDeletedDigests = jest.fn(async () => undefined);
 jest.mock('@/lib/memory/commonplace-mirror', () => ({
-  mirrorCommonplaceAfterCommit: (...args: unknown[]) => mirrorCommonplaceAfterCommit(...(args as [])),
   digestBucketsDeletedByWrites: (...args: unknown[]) => digestBucketsDeletedByWrites(...(args as [])),
   mirrorCommonplaceForDeletedDigests: (...args: unknown[]) => mirrorCommonplaceForDeletedDigests(...(args as [])),
 }));
@@ -68,11 +68,7 @@ function consolidationJob(id: string): BackgroundJob {
 }
 
 const writes: ChildWritePayload[] = [
-  {
-    method: 'memories.create',
-    args: [{ characterId: 'holder-1', aboutCharacterId: 'laura-1', source: 'CONSOLIDATED', content: 'Laura keeps the charts.' }, { id: 'digest-1' }],
-  },
-  { method: 'memories.updateTierBulk', args: ['holder-1', ['m1', 'm2'], 'cold', { supersededById: 'digest-1' }] },
+  { method: 'memories.updateTierBulk', args: ['holder-1', ['m1', 'm2'], 'cold'] },
 ];
 
 let repos: any;
@@ -112,8 +108,8 @@ function inFlight(job: BackgroundJob): void {
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-describe('Commonplace mirror after a consolidation job (bug 208)', () => {
-  it('a batch that fails to commit fails the job and writes no mirror', async () => {
+describe('a maintenance job\'s batch', () => {
+  it('a batch that fails to commit fails the job', async () => {
     jest.mocked(getRawDatabase).mockReturnValue(fakeDb({ failCommit: 'disk full' }) as never);
     const job = consolidationJob('job-fail');
     inFlight(job);
@@ -123,10 +119,9 @@ describe('Commonplace mirror after a consolidation job (bug 208)', () => {
 
     expect(repos.backgroundJobs.markFailed).toHaveBeenCalledWith('job-fail', expect.stringContaining('disk full'), 1);
     expect(repos.backgroundJobs.markCompleted).not.toHaveBeenCalled();
-    expect(mirrorCommonplaceAfterCommit).not.toHaveBeenCalled();
   });
 
-  it('a committed batch mirrors from the parent, after commit', async () => {
+  it('a committed batch completes the job', async () => {
     const mainDb = fakeDb();
     jest.mocked(getRawDatabase).mockReturnValue(mainDb as never);
     const job = consolidationJob('job-ok');
@@ -137,7 +132,6 @@ describe('Commonplace mirror after a consolidation job (bug 208)', () => {
 
     expect(mainDb.calls).toEqual(['BEGIN IMMEDIATE', 'COMMIT']);
     expect(repos.backgroundJobs.markCompleted).toHaveBeenCalledWith('job-ok', 1);
-    expect(mirrorCommonplaceAfterCommit).toHaveBeenCalledWith('MEMORY_MAINTENANCE', job.payload, writes);
   });
 
   it('the maintenance summary reaches the parent ledger only after the commit', async () => {
@@ -157,7 +151,7 @@ describe('Commonplace mirror after a consolidation job (bug 208)', () => {
     expect(recordMaintenanceOutcome).toHaveBeenCalledWith(summary);
   });
 
-  it('a job that failed in the child writes no mirror', async () => {
+  it('a job that failed in the child applies none of its writes', async () => {
     jest.mocked(getRawDatabase).mockReturnValue(fakeDb() as never);
     const job = consolidationJob('job-child-fail');
     inFlight(job);
@@ -172,7 +166,7 @@ describe('Commonplace mirror after a consolidation job (bug 208)', () => {
     await flush();
 
     expect(repos.backgroundJobs.markFailed).toHaveBeenCalled();
-    expect(mirrorCommonplaceAfterCommit).not.toHaveBeenCalled();
+    expect(repos.memories.updateTierBulk).not.toHaveBeenCalled();
   });
 });
 
@@ -231,25 +225,6 @@ describe('post-commit hooks and the shutdown drain', () => {
   }
 
   it('settlePostCommitWork waits for a mirror still writing after the job completed', async () => {
-    jest.mocked(getRawDatabase).mockReturnValue(fakeDb() as never);
-    let finishMirror!: () => void;
-    mirrorCommonplaceAfterCommit.mockImplementationOnce(
-      () => new Promise<undefined>((resolve) => { finishMirror = () => resolve(undefined); }),
-    );
-    const job = consolidationJob('job-slow-mirror');
-    inFlight(job);
-
-    await handleChildJobResult({ type: 'job-result', jobId: job.id, ok: true, writes } as never);
-    expect(repos.backgroundJobs.markCompleted).toHaveBeenCalledWith('job-slow-mirror', 1);
-
-    const settled = settlePostCommitWork();
-    expect(await isSettled(settled)).toBe(false);
-
-    finishMirror();
-    await settled;
-  });
-
-  it('settlePostCommitWork waits for the deleted-digest mirror too', async () => {
     jest.mocked(getRawDatabase).mockReturnValue(fakeDb() as never);
     digestBucketsDeletedByWrites.mockResolvedValueOnce(new Map([['holder-1', new Set(['laura-1'])]]));
     let finishMirror!: () => void;

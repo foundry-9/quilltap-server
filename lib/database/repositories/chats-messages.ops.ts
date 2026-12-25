@@ -24,10 +24,12 @@ import { safeQuery } from './safe-query';
 import {
   computeSpokenThisCycleAfterMessage,
   computeCycleOrderAfterMessage,
+  computeTurnQueueAfterMessage,
 } from '@/lib/chat/turn-manager';
 import {
   isCharacterAuthoredMessage,
   CHARACTER_AUTHORED_MESSAGE_FILTER,
+  countsAsVisibleMessage,
 } from '@/lib/chat/chat-activity';
 import { publishRealtime } from '@/lib/realtime/bus';
 
@@ -255,7 +257,7 @@ export class ChatMessagesOps {
    * (type === 'message' with USER or ASSISTANT role, excluding SYSTEM and TOOL)
    */
   private countVisibleMessages(messages: ChatEvent[]): number {
-    return messages.filter(m => m.type === 'message' && m.role !== 'SYSTEM' && m.role !== 'TOOL').length;
+    return messages.filter(countsAsVisibleMessage).length;
   }
 
   /**
@@ -466,6 +468,11 @@ export class ChatMessagesOps {
         );
         if (orderUpdate !== null) {
           updateData.cycleOrderParticipantIds = orderUpdate;
+        }
+        const queueUpdate = computeTurnQueueAfterMessage(validated, chat.turnQueue);
+        if (queueUpdate !== null) {
+          updateData.turnQueue = queueUpdate;
+          logger.debug('A queued seat has spoken and leaves the turn queue', { chatId, turnQueue: queueUpdate });
         }
       }
       await this.commitTranscriptChange(chatId, chat, updateData);

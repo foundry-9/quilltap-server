@@ -11,8 +11,7 @@
  * `extractionPass`; both fold passes report a `fold` event).
  */
 
-import { NextRequest } from 'next/server';
-import { handleExtractMemoriesDryRun } from '@/app/api/v1/chats/[id]/actions/memories';
+import { handleExtractMemoriesDryRun } from '@/server/routes/v1/chats/[id]/actions/memories';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution';
@@ -98,6 +97,7 @@ function buildCtx(project: Record<string, unknown> | null) {
       findById: jest.fn(),
       getMessages: jest.fn(async () => MESSAGES),
     },
+    chatSceneCloses: { findByChatId: jest.fn(async () => []) },
     characters: { findById: jest.fn(async () => ({ id: 'char-1', name: 'Ada', pronouns: null })) },
     projects: { findById: projectsFindById },
   };
@@ -158,7 +158,7 @@ beforeEach(() => {
 });
 
 describe('handleExtractMemoriesDryRun — project context (bug 230)', () => {
-  const req = new NextRequest('http://localhost/api/v1/chats/chat-1?action=extract-memories-dry-run');
+  const req = new Request('http://localhost/api/v1/chats/chat-1?action=extract-memories-dry-run');
 
   it('sends the project description and chat summary, and its candidates carry the project id', async () => {
     const { ctx, projectsFindById } = buildCtx({ id: 'proj-1', description: 'A heist in Edwardian London' });
@@ -191,7 +191,7 @@ describe('handleExtractMemoriesDryRun — project context (bug 230)', () => {
 });
 
 describe('handleExtractMemoriesDryRun — profile and stream', () => {
-  const req = new NextRequest('http://localhost/api/v1/chats/chat-1?action=extract-memories-dry-run&concurrency=2');
+  const req = new Request('http://localhost/api/v1/chats/chat-1?action=extract-memories-dry-run&concurrency=2');
 
   it('runs on a seat profile first, without consulting the cheap profile', async () => {
     const { ctx, repos } = buildCtx(null);

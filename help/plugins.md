@@ -79,9 +79,21 @@ To keep a plugin off from startup, an administrator can set the `SITE_PLUGINS_DI
 2. Change the fields in the window titled "<plugin name> Settings".
 3. Click **Save**. A message confirms "Configuration saved successfully".
 
+If you press Escape after changing a field, Quilltap asks whether to discard your changes first. A click outside the window does not close it while it holds changes. **Cancel** always closes it without saving.
+
 For a tool plugin, the new settings apply from the next chat reply or tool call, to every tool it offers, whatever those tools are called. Before you save anything, the plugin's tools run with the default values the settings window shows.
 
-Fields that hold secrets, such as the MCP connector's server list (which can contain tokens), are left out of exports and backups. Enter them again on a new instance.
+Some fields hold secrets, such as a password, or the MCP connector's server list (which can contain tokens). While you type in one, it is masked. Click **Show** or **Hide** beside the field to reveal or mask what you are typing.
+
+Once you save a secret, Quilltap does not show it again. The saved value stays on the server and is not sent back to the browser, so the settings window cannot display it. The field shows a locked box and a **Replace** button instead:
+
+- To keep the saved value, leave the field alone. Changing other fields and clicking **Save** does not affect it.
+- To enter a new value, click **Replace** and type it. When you click **Save**, the new value replaces the whole saved value. If you save the field empty, the saved value is cleared.
+- If you clicked **Replace** and change your mind, click **Keep Stored** before you save. The saved value stays as it was.
+
+The MCP connector keeps its whole server list in one secret field. This means you cannot look at the saved list or change one server in it. To add, remove or change a server, click **Replace** and enter the complete list again, including each server's tokens. Keep your own copy of the list somewhere safe, such as a password manager.
+
+Secret fields are also left out of exports and backups. Enter them again on a new instance.
 
 The curl tool is an example worth knowing about. Its **Allowed URL Patterns** setting is a list, one pattern per line, such as `api.github.com` or `*.example.com`. If it is empty, the tool blocks every request. A pattern without a port allows only the default port for its scheme. Quilltap itself checks every address curl connects to, including each redirect: a private or local address (such as `localhost`, `127.0.0.1` or `192.168.x.x`) is always refused, even if a pattern allows it, and a redirect is followed only to an allowed address. See [Tools Settings](tools-settings.md).
 

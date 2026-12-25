@@ -7,9 +7,9 @@ import { foldName } from '@/lib/utils/fold-name'
 import { foldItemName } from '@/lib/mount-index/item-rules'
 import { normalizeAtlasAliases } from '@/lib/schemas/atlas.types'
 import { normalizeDisguiseAliases } from '@/lib/schemas/disguise.types'
-import { addAliasTerms } from '@/components/atlas/atlas-alias-input'
-import { addOutfitRef } from '@/components/disguises/disguise-outfit-field'
-import { disguiseNames } from '@/components/disguises/disguise-name-check'
+import { addAliasTerms } from '@/lib/atlas/alias-terms'
+import { addOutfitRef } from '@/lib/ui/disguises/outfit'
+import { disguiseNames } from '@/lib/ui/disguises/name-check'
 
 /** "Café" spelled with a combining accent (NFD) rather than a precomposed é. */
 const CAFE_NFD = 'Cafe\u0301'

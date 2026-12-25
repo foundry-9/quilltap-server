@@ -1,5 +1,5 @@
 /**
- * Theme hooks — the home dashboard (`components/homepage/`).
+ * Theme hooks — the home dashboard.
  *
  * @module lib/themes/hooks/home
  */

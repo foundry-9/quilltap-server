@@ -19,6 +19,7 @@
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { countStoreFolders, countStoreLinks } from '@/lib/mount-index/store-row-counts';
 import { isSidecarPath } from './sidecar';
 import type { SyncEntry, SyncEntryMap } from './types';
 
@@ -38,6 +39,20 @@ export interface StoreWalkResult {
   reservedPaths: string[];
 }
 
+/**
+ * The list reads answer `[]` when they fail and leave out a row they cannot
+ * parse, and the planner reads a file the store does not list as one deleted
+ * there. So each list is held to a count from a read that throws, and a walk
+ * that came up short ends the run.
+ */
+function assertWholeList(mountPoint: DocMountPoint, what: 'files' | 'folders', read: number, listed: number): void {
+  if (read >= listed) return;
+  logger.error('[Sync] The store could not be read whole', { mountPointId: mountPoint.id, what, read, listed });
+  throw new Error(
+    `the store lists ${listed} ${what} but only ${read} could be read from the index. Nothing further was changed`
+  );
+}
+
 export async function walkStore(mountPoint: DocMountPoint): Promise<StoreWalkResult> {
   const repos = getRepositories();
   const entries: SyncEntryMap = new Map();
@@ -45,6 +60,7 @@ export async function walkStore(mountPoint: DocMountPoint): Promise<StoreWalkRes
   const reservedPaths: string[] = [];
 
   const folders = await repos.docMountFolders.findByMountPointId(mountPoint.id);
+  assertWholeList(mountPoint, 'folders', folders.length, countStoreFolders(mountPoint.id));
   for (const folder of folders) {
     if (!folder.path) continue; // the root is the target directory itself
     if (hasDotSegment(folder.path)) continue;
@@ -58,6 +74,7 @@ export async function walkStore(mountPoint: DocMountPoint): Promise<StoreWalkRes
   }
 
   const links = await repos.docMountFileLinks.findByMountPointId(mountPoint.id);
+  assertWholeList(mountPoint, 'files', links.length, countStoreLinks(mountPoint.id));
   for (const link of links) {
     if (hasDotSegment(link.relativePath)) continue;
 

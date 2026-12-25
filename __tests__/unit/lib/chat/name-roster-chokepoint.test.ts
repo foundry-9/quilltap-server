@@ -25,7 +25,7 @@ function grep(pattern: string, dirs: string[]): string[] {
   }
 }
 
-const SOURCE = ['lib/*.ts', 'app/*.ts', 'app/*.tsx', 'components/*.tsx', 'components/*.ts', 'hooks/*.ts']
+const SOURCE = ['lib/*.ts', 'server/*.ts', 'web/src/*.ts']
 
 it('only the roster, the Atlas matcher and the chip markers build a name matcher', () => {
   // The Atlas matcher is the roster's twin for things; the chip markers place

@@ -23,6 +23,7 @@ import {
 import type { ChatWardrobeHistoryRow } from '@/lib/schemas/chat-wardrobe-history.types';
 import { loadToolPool, type WardrobeToolContext } from './wardrobe-handler-shared';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 /** Every wardrobe tool runs in the same context (see `WardrobeToolContext`). */
 export type WardrobeHistoryToolContext = WardrobeToolContext;
@@ -108,12 +109,12 @@ export async function executeWardrobeHistoryTool(
       ...(gapBeforeWindow ? { gap_before_window: true } : {}),
     };
   } catch (error) {
-    const message = getErrorMessage(error);
+    const message = publicErrorMessage(error);
     logger.warn('Wardrobe history read failed', {
       context: CONTEXT,
       chatId: context.chatId,
       characterId: context.characterId,
-      error: message,
+      error: getErrorMessage(error),
     });
     return failure(`Could not read the outfit record: ${message}`);
   }

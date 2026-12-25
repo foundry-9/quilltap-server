@@ -5,8 +5,8 @@
  * @module lib/themes/drafts/api-errors
  */
 
-import type { NextResponse } from 'next/server';
-import { badRequest, conflict, errorResponse, notFound, type ErrorResponse } from '@/lib/api/responses';
+import { badRequest, conflict, errorResponse, notFound, type ErrorResponse, type ApiResponse } from '@/lib/api/responses';
+import { withoutDiskPaths } from '@/lib/public-error-text';
 import {
   DraftFileInUseError,
   DraftManifestInvalidError,
@@ -24,7 +24,7 @@ import { ThemeDraftStoreUnavailableError } from './store';
 import { DraftUploadRefusedError } from './uploads';
 
 /** The response for a known drafts error, or null to let it fall through to a 500. */
-export function draftErrorResponse(error: unknown): NextResponse<ErrorResponse> | null {
+export function draftErrorResponse(error: unknown): ApiResponse<ErrorResponse> | null {
   if (error instanceof ThemeDraftNotFoundError) return notFound('Theme draft');
   if (error instanceof DraftRevisionConflictError) {
     return errorResponse(error.message, 409, { details: { currentRevision: error.currentRevision } });
@@ -33,15 +33,15 @@ export function draftErrorResponse(error: unknown): NextResponse<ErrorResponse> 
     return errorResponse(error.message, 409, { details: { currentManifestRevision: error.currentRevision } });
   }
   if (error instanceof DraftManifestUnreadableError) return conflict(error.message);
-  if (error instanceof DraftManifestInvalidError) return errorResponse(error.message, 422, { details: { errors: error.errors } });
+  if (error instanceof DraftManifestInvalidError) return errorResponse(withoutDiskPaths(error.message), 422, { details: { errors: error.errors.map((text) => withoutDiskPaths(text)) } });
   if (error instanceof DraftFileInUseError) return errorResponse(error.message, 409, { details: { path: error.path, usedBy: error.users } });
   if (error instanceof DraftOperationRefusedError) return badRequest(error.message);
   if (error instanceof DraftUploadRefusedError) return errorResponse(error.message, error.reason === 'limit' ? 413 : 422);
-  if (error instanceof DraftNotInstallableError) return errorResponse(error.message, 422, { details: { errors: error.errors } });
-  if (error instanceof DraftNotExportableError) return errorResponse(error.message, 422, { details: { errors: error.errors } });
+  if (error instanceof DraftNotInstallableError) return errorResponse(withoutDiskPaths(error.message), 422, { details: { errors: error.errors.map((text) => withoutDiskPaths(text)) } });
+  if (error instanceof DraftNotExportableError) return errorResponse(withoutDiskPaths(error.message), 422, { details: { errors: error.errors.map((text) => withoutDiskPaths(text)) } });
   if (error instanceof DraftSourceNotFoundError) return badRequest(error.message);
   if (error instanceof DraftImportRefusedError) {
-    return errorResponse(error.message, error.reason === 'limit' ? 413 : 422, { details: { errors: error.errors, reason: error.reason } });
+    return errorResponse(withoutDiskPaths(error.message), error.reason === 'limit' ? 413 : 422, { details: { errors: error.errors.map((text) => withoutDiskPaths(text)), reason: error.reason } });
   }
   if (error instanceof ThemeDraftStoreUnavailableError) return errorResponse(error.message, 503);
   return null;

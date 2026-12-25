@@ -38,6 +38,7 @@
 import { truncateText } from '@/lib/utils/truncate-text'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getErrorMessage } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
 import { classifyFallbackTrigger } from '@/lib/llm/fallback'
 import type { RouteAttempt, RouteAttemptVia } from '@/lib/schemas/chat.types'
 import type { ImageProfile } from '@/lib/schemas/types'
@@ -397,7 +398,7 @@ export async function generateImageWithConciergeFailover<T>(
           })
         : row(understudy.profile, 'concierge', 'failed', {
             trigger: classifyFallbackTrigger(understudyError) ?? 'provider-error',
-            detail: getErrorMessage(understudyError),
+            detail: publicErrorMessage(understudyError),
           }),
     )
     logger.error('Uncensored understudy also failed a refused image call', {

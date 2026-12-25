@@ -127,6 +127,14 @@ export const readBlobQuery = z.object({
   download: z.string().optional(),
 });
 
+/** The longest caption a store file may carry. */
+export const MAX_FILE_DESCRIPTION_LENGTH = 10_000;
+
+/** The body of a caption-only update: `description` is required. */
+export const descriptionBodySchema = z.object({
+  description: z.string().max(MAX_FILE_DESCRIPTION_LENGTH),
+});
+
 // ============================================================================
 // /api/v1/mount-points/[id]/files/[...path]
 // ============================================================================
@@ -146,6 +154,16 @@ export const readQuerySchema = z.object({
 export const readFileQuery = readQuerySchema.extend({
   download: z.string().optional(),
 });
+
+/** The body of the item `PATCH`: a new path, a caption, or both. */
+export const patchBodySchema = z
+  .object({
+    description: z.string().max(MAX_FILE_DESCRIPTION_LENGTH).optional(),
+    rename: z.string().min(1).optional(),
+  })
+  .refine(v => v.description !== undefined || v.rename !== undefined, {
+    message: 'PATCH requires "description" or "rename"',
+  });
 
 // ============================================================================
 // /api/v1/mount-points/[id]/folders

@@ -2,7 +2,7 @@
  * Theme token registry — types.
  *
  * The registry is the single source of truth for every `--qt-*` and
- * `--theme-*` default the app declares. `app/styles/qt-components/_variables.css`
+ * `--theme-*` default the app declares. `web/src/styles/qt-components/_variables.css`
  * is generated from it (`npm run generate:theme-variables`). Framework-free:
  * importable by the server, the client and scripts.
  *
@@ -86,9 +86,9 @@ export interface TokenDef {
 
 /**
  * Which generated stylesheet a group is written to.
- * `theme-defaults` — app/styles/_theme-defaults.css, `[data-theme]` and `.dark`
+ * `theme-defaults` — web/src/styles/_theme-defaults.css, `[data-theme]` and `.dark`
  *   (specificity 0,1,0);
- * `variables` — app/styles/qt-components/_variables.css, `:root, [data-theme], …`
+ * `variables` — web/src/styles/qt-components/_variables.css, `:root, [data-theme], …`
  *   (0,2,0).
  */
 export type TokenSheet = 'theme-defaults' | 'variables';

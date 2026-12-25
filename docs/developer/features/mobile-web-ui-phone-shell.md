@@ -1,6 +1,6 @@
 # Mobile web interface 2 — The phone's shell
 
-**Status:** Designed 2026-12-16. Not built. Tracked by #710. Part of the [mobile web interface set](mobile-web-ui.md); read its vocabulary and rules first. Needs [foundations](mobile-web-ui-foundations.md) F1, F2 and F5.
+**Status:** Designed 2026-12-16. Not built. **To be re-read against the Angular app before it is started:** the file and component names below are the React app's, deleted in 5.0; [the doors in the Angular app](mobile-web-ui.md#the-doors-in-the-angular-app) gives the new ones. Tracked by #710. Part of the [mobile web interface set](mobile-web-ui.md); read its vocabulary and rules first. Needs [foundations](mobile-web-ui-foundations.md) F1, F2 and F5.
 
 The shell is everything around a tab's content: how the operator moves between places, sees which tab is in front, reaches a screen's actions, and is told what the instance is doing. On a desktop that is the rail, the page toolbar, the tab strip and the footer. On a narrow viewport this spec replaces all four with one row, the **bar**, and three things it opens: the **drawer**, the **tab switcher** and the **More sheet**.
 
@@ -110,7 +110,7 @@ One list, two drawings. The wide toolbar draws each action as an icon button in 
 
 ### S2. The tab switcher
 
-`TabSwitcher` (`components/workspace/TabSwitcher.tsx`) lists every open tab. When narrow it is a screen over the whole window (a window-level surface, `windowLayerProps`), opened by the bar's Open tabs button. At medium width the same list opens as a menu from the strip's All tabs button (spec 4, T1).
+`TabSwitcher` (`components/workspace/TabSwitcher.tsx`) lists every open tab. When narrow it is a screen over the whole window (a window-level surface, marked with `WINDOW_LAYER_ATTR` from `lib/ui/dialog-routing.ts`), opened by the bar's Open tabs button. At medium width the same list opens as a menu from the strip's All tabs button (spec 4, T1).
 
 - **Rows**, one per open tab, in strip order: the left pane's tabs, then the right pane's (choice C6). A tab with a `parentTabId` (a chat's document or terminal) is listed directly under its chat, indented, wherever it sits in the panes. A row shows the kind's icon, the title on up to two lines (the full title, which the strip's `title=` attribute held), a second line naming the kind ("Chat", "Document", "Character"), and a Close button. The tab in front has `aria-current="true"` and is scrolled into view when the switcher opens.
 - **Choosing a row** dispatches `SET_FOCUSED_PANE` for the tab's pane and `SET_ACTIVE` for the tab, then closes the switcher. The saved layout's shape is not changed; a phone never unsplits or merges panes. The operator sees one list.
@@ -220,7 +220,7 @@ The risks to settle in the phase: a traversal arrives as the Navigation API's `n
 
 `app/apple-icon.png` (180 px) for iOS, and `appleWebApp: { capable: true, title: 'Quilltap', statusBarStyle: 'default' }` in `app/layout.tsx`'s `metadata`. No service worker is registered.
 
-**Served early.** The manifest and the icons pass through `proxy.ts` like any path (its matcher excludes only `_next/static` and `_next/image`). They must be answered while the instance is locked and before first-run setup, as `/icon.svg` is; check what the proxy does with `/icon.svg` in each state and make these the same. The page's Content-Security-Policy has `default-src 'self'`, which covers a same-origin manifest.
+**Served early.** The manifest and the icons pass through the origin gate in `handleRequest` (`server/app.ts`) like any path. They must be answered while the instance is locked and before first-run setup, as `/icon.svg` is; check what the server does with `/icon.svg` in each state and make these the same. The page's Content-Security-Policy has `default-src 'self'`, which covers a same-origin manifest.
 
 **In the standalone window** (`(display-mode: standalone)`; `useStandaloneDisplay()` in `hooks/`):
 

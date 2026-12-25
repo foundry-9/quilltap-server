@@ -326,6 +326,17 @@ describe('read_messages', () => {
     expect(ids).toEqual(['l3', 'l4'])
   })
 
+  it('counts a regenerated line once, and finds it by the version it replaced', async () => {
+    const [l0, , l1, l2] = lines as Array<Record<string, unknown>>
+    repos.chats.getMessages.mockResolvedValue([l0, { ...l1, swipeGroupId: 'g', swipeIndex: 0 }, { ...l1, id: 'l1b', content: 'Dear cousin.', swipeGroupId: 'g', swipeIndex: 1 }, l2])
+    const result = await executeReadMessagesTool({ conversation_id: 'chat-a', around_message_id: 'l1', before: 1, after: 1 }, ctx)
+    expect(result).toMatchObject({
+      success: true,
+      conversation: { spokenLines: 3 },
+      messages: [{ messageId: 'l0', index: 0 }, { messageId: 'l1b', index: 1, content: 'Dear cousin.' }, { messageId: 'l2', index: 2 }],
+    })
+  })
+
   it('reports a system notice id as not a spoken line', async () => {
     repos.chats.getMessages.mockResolvedValue(lines)
     const result = await executeReadMessagesTool({ conversation_id: 'chat-a', around_message_id: 'sys' }, ctx)

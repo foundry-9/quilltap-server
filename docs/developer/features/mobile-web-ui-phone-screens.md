@@ -1,6 +1,6 @@
 # Mobile web interface 3 — The phone's screens
 
-**Status:** Designed 2026-12-16. Not built. Tracked by #710. Part of the [mobile web interface set](mobile-web-ui.md); read its vocabulary and rules first. Needs the [foundations](mobile-web-ui-foundations.md) and the [phone shell](mobile-web-ui-phone-shell.md) S1.
+**Status:** Designed 2026-12-16. Not built. **To be re-read against the Angular app before it is started:** the file and component names below are the React app's, deleted in 5.0; [the doors in the Angular app](mobile-web-ui.md#the-doors-in-the-angular-app) gives the new ones. Tracked by #710. Part of the [mobile web interface set](mobile-web-ui.md); read its vocabulary and rules first. Needs the [foundations](mobile-web-ui-foundations.md) and the [phone shell](mobile-web-ui-phone-shell.md) S1.
 
 A phone is a chat companion (owner's decision 2). This spec lays out the screens that job uses: the list of chats, starting one, the chat itself and what opens from it, a document, a character, pictures and files, Help, search, the Console, and unlock. Everything else is limited on a phone and is spec 4's.
 

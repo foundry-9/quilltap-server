@@ -12,6 +12,7 @@
 import { encodeFrame, type GreenRoomEvent } from '@/lib/chat/stream-frames'
 import { safeClose, safeEnqueue } from '@/lib/services/chat-message/streaming.service'
 import type { GreenRoomNarrator } from './narrator'
+import { runStoppable } from '@/lib/process/stoppable-runs'
 import { getErrorMessage } from '@/lib/error-utils'
 
 /** A narrator that writes `greenRoom` frames onto one open stream. */
@@ -47,7 +48,7 @@ export function openNarrationStream(
     async start(controller) {
       const narrator = frameNarrator(controller, encoder)
       try {
-        await body(narrator)
+        await runStoppable('narrated-arrival', () => body(narrator), { close: () => safeClose(controller) })
       } catch (error) {
         narrator.log(getErrorMessage(error, 'Something went wrong backstage.'), 'error')
       }

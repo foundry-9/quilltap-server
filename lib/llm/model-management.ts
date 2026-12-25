@@ -26,12 +26,11 @@ import type {
 } from '@quilltap/plugin-sdk'
 import { providerRegistry, resolveProviderBaseUrl } from '@/lib/plugins/provider-registry'
 import { logger } from '@/lib/logger'
+import { MODEL_MANAGEMENT_ACTIONS, type ModelManagementAction } from '@/lib/llm/model-management-actions'
 
 export type { ManagedModel, ManagedModelStatus, ModelServerState, ProviderModelManager }
 
-/** The actions a caller may ask for on one model. */
-export const MODEL_MANAGEMENT_ACTIONS = ['load', 'unload', 'download', 'remove'] as const
-export type ModelManagementAction = (typeof MODEL_MANAGEMENT_ACTIONS)[number]
+export { MODEL_MANAGEMENT_ACTIONS, type ModelManagementAction }
 
 const MANAGER_METHODS = ['describe', ...MODEL_MANAGEMENT_ACTIONS] as const
 

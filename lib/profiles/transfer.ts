@@ -28,6 +28,7 @@
 
 import { logger } from '@/lib/logger'
 import { getErrorMessage, toError } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
 import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { DefaultableProfile } from '@/lib/database/repositories/defaultable-profile.repository'
@@ -148,7 +149,8 @@ export async function importProfilesOfKind<P extends TransferredProfile>(
       profile = seeded(base, rawProfile, 'bundle')
     } catch (error) {
       ctx.noteFailed()
-      ctx.warnings.push(`Failed to import ${base.noun} "${rawProfile.name}": ${getErrorMessage(error)}`)
+      ctx.warnings.push(`Failed to import ${base.noun} "${rawProfile.name}": ${publicErrorMessage(error)}`)
+      moduleLogger.warn('A profile in the import could not be read', { kind: base.noun, error: getErrorMessage(error) })
       continue
     }
     const fields = bundleFields(profile)
@@ -305,7 +307,7 @@ export async function associateKeysOfKind<P extends TransferredProfile>(
         keyLabel: matchingKey.label,
       })
     } catch (error) {
-      const message = `Failed to auto-associate ${base.noun} "${profile.name}": ${getErrorMessage(error)}`
+      const message = `Failed to auto-associate ${base.noun} "${profile.name}": ${publicErrorMessage(error)}`
       outcome.errors.push(message)
       logger.error(message, { context: run.logContext, profileId: profile.id }, toError(error))
     }

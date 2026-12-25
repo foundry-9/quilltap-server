@@ -1,0 +1,43 @@
+/**
+ * Chats API v1 - Atlas mentions
+ *
+ * GET /api/v1/chats/[id]?action=atlas-mentions — for each Atlas entry the
+ * chat's present cast can reach (the cast view), the message that first names
+ * it — a spoken line or the Host's scenario row — the term as written there,
+ * and its card (name, aliases, graphic prompt, knowledge, tier, picture).
+ *
+ * Drives the Salon's thing chips (`lib/atlas/mentions.ts`).
+ */
+
+import { logger } from '@/lib/logger';
+import { notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
+import type { RequestContext } from '@/lib/api/middleware';
+import { findAtlasMentions, type AtlasMentionMessage } from '@/lib/atlas/mentions';
+import { loadCastAtlasView } from '@/lib/atlas/pool';
+import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
+
+/** GET ?action=atlas-mentions */
+export async function handleGetAtlasMentions(chatId: string, { repos }: RequestContext): Promise<ApiResponse> {
+  const chat = await repos.chats.findById(chatId);
+  if (!chat) return notFound('Chat');
+
+  const view = await loadCastAtlasView(repos, { chat });
+  if (view.entries.length === 0) {
+    logger.debug('[Chats v1] No Atlas entries in reach; no chips', { chatId, context: 'atlas' });
+    return successResponse({ mentions: [] });
+  }
+  const [messages, people] = await Promise.all([
+    repos.chats.getMessages(chatId),
+    repos.characters.findAll(),
+  ]);
+  // The chips are the room's: every seat's outward names are people's.
+  const roomCast = await loadOutwardCast(chat, ROOM_VIEWER, { characters: people, charactersOnly: true });
+  const mentions = findAtlasMentions({
+    messages: messages as AtlasMentionMessage[],
+    entries: view.entries,
+    people: people.map((c) => ({ name: c.name, aliases: c.aliases ?? [] })),
+    cast: roomCast,
+  });
+  logger.debug('[Chats v1] Read Atlas mentions', { chatId, entries: view.entries.length, mentions: mentions.length, context: 'atlas' });
+  return successResponse({ mentions });
+}

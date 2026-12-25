@@ -8,7 +8,7 @@
  * Client-safe: types, and Pascal's own pure number format.
  */
 
-import type { RunSpan } from '../custom-tools';
+import type { RunSpan } from '../run-span.types';
 import { formatValue } from '../expressions';
 
 /** Whether a number falls inside a span, honouring its open ends. */

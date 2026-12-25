@@ -6,5 +6,6 @@
   "lib/cli-core/plugins/templates/names.ts",
   "lib/cli-core/plugins/templates/sources.ts",
   "lib/constants/reserved-tool-names.ts",
-  "lib/error-utils.ts"
+  "lib/error-utils.ts",
+  "lib/utils/node-require.ts"
 ]

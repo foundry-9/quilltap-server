@@ -27,18 +27,18 @@ const CONTAINMENT_SITES = [
   'lib/themes/theme-registry.ts',
   'lib/doc-edit/path-resolver.ts',
   'lib/tools/handlers/doc-edit/text-handlers.ts',
-  'app/api/themes/assets/[...path]/route.ts',
-  'app/api/themes/fonts/[...path]/route.ts',
+  'server/routes/themes/assets/[...path]/route.ts',
+  'server/routes/themes/fonts/[...path]/route.ts',
 ]
 
 const STORED_BYTES_SITES = [
-  'app/api/v1/files/[id]/actions/download.ts',
-  'app/api/v1/mount-points/[id]/blobs/[...path]/route.ts',
-  'app/api/v1/mount-points/[id]/files/[...path]/route.ts',
-  'app/api/v1/chats/[id]/qtap-target/route.ts',
-  'app/api/v1/system/dynamic-backgrounds/route.ts',
-  'app/api/themes/assets/[...path]/route.ts',
-  'app/api/themes/fonts/[...path]/route.ts',
+  'server/routes/v1/files/[id]/actions/download.ts',
+  'server/routes/v1/mount-points/[id]/blobs/[...path]/route.ts',
+  'server/routes/v1/mount-points/[id]/files/[...path]/route.ts',
+  'server/routes/v1/chats/[id]/qtap-target/route.ts',
+  'server/routes/v1/system/dynamic-backgrounds/route.ts',
+  'server/routes/themes/assets/[...path]/route.ts',
+  'server/routes/themes/fonts/[...path]/route.ts',
 ]
 
 function read(rel: string): string {

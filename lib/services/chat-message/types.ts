@@ -5,13 +5,14 @@
  */
 
 import type { StorytellerBidCallOutcome, StorytellerBidRequest, StorytellerTurnContext } from '@/lib/storyteller/types'
-import type { Character, ConnectionProfile, MessageEvent } from '@/lib/schemas/types'
+import type { Character, ConnectionProfile } from '@/lib/schemas/types'
 import type { BuiltContext } from '@/lib/chat/context-manager'
 import type { FallbackResult } from '@/lib/chat/file-attachment-fallback'
 import type { ToolExecutionContext } from '@/lib/chat/tool-executor'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import type { ContextCompressionSettings } from '@/lib/schemas/settings.types'
 import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
+import type { SeatConversation } from './context-builder.service'
 import type { RouteAttempt, RouteAttemptVia } from '@/lib/schemas/chat.types'
 import type { InstanceSettings } from '@/lib/instance-settings'
 
@@ -313,6 +314,8 @@ export interface ProcessMessageResult {
   storytellerHold?: { triggerMessageId: string | null; carina: boolean }
   /** Storyteller: the outcome of a bid build (`options.storytellerBid`). */
   bid?: StorytellerBidCallOutcome
+  /** The turn's memory extraction was queued when this line was saved: it closed the turn. */
+  memoryExtractionQueued?: boolean
   /** Scene tracking context for the orchestrator to trigger after chain completion */
   sceneTrackingContext?: {
     connectionProfile: ConnectionProfile
@@ -456,7 +459,8 @@ export interface StreamingState {
  * Compression-related context for message finalization.
  */
 export interface CompressionContext {
-  existingMessages: MessageEvent[]
+  /** The conversation as the responding seat reads it, before this turn (`buildMessageContext`). */
+  seatConversation: SeatConversation
   content: string
   builtContext: BuiltContext
   compressionEnabled: boolean

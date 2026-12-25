@@ -107,6 +107,15 @@ describe('authenticateUpgrade', () => {
     expect(result).toEqual({ ok: false, reason: 'instance is locked' });
   });
 
+  it('refuses when the lock lands while the session is being looked up', async () => {
+    mockGetServerSession.mockImplementation(async () => {
+      mockIsLockedMode.mockReturnValue(true);
+      return session();
+    });
+    const result = await authenticateUpgrade(req({ host: 'localhost:3000' }));
+    expect(result).toEqual({ ok: false, reason: 'instance is locked' });
+  });
+
   it('refuses when there is no session', async () => {
     mockGetServerSession.mockResolvedValue(null);
     const result = await authenticateUpgrade(req({ host: 'localhost:3000' }));

@@ -102,8 +102,14 @@ jest.mock('@/lib/mount-index/folder-paths', () => ({
 }));
 
 jest.mock('@/lib/mount-index/blob-transcode', () => ({
-  transcodeToWebP: jest.fn(),
-  normaliseBlobRelativePath: jest.fn(),
+  // These bytes are no picture sharp can read, so the store keeps them as given.
+  transcodeToWebP: jest.fn(async (data: Buffer, mimeType: string) => ({
+    data,
+    storedMimeType: mimeType,
+    sizeBytes: data.length,
+    sha256: jest.requireActual('@/lib/utils/sha256').sha256OfBuffer(data),
+  })),
+  normaliseBlobRelativePath: jest.fn((relativePath: string) => relativePath),
 }));
 
 jest.mock('@/lib/file-storage/bridge-path-helpers', () => ({
@@ -366,11 +372,11 @@ describe('photo album handlers', () => {
         : null
     );
     mockRepos.docMountFileLinks.findByMountPointId.mockResolvedValue([]);
-    mockRepos.docMountFileLinks.linkBlobContent.mockResolvedValue({
-      link: buildLink(),
+    mockRepos.docMountFileLinks.linkBlobContent.mockImplementation(async (input: { relativePath: string; sha256: string }) => ({
+      link: buildLink({ relativePath: input.relativePath, sha256: input.sha256 }),
       file: { id: 'file-row-1', sha256: 'a'.repeat(64), fileSizeBytes: 1234, fileType: 'blob', source: 'database' },
       blobId: 'blob-1',
-    });
+    }));
     mockReadBytes.mockResolvedValue({ bytes: IMAGE_BYTES });
   });
 

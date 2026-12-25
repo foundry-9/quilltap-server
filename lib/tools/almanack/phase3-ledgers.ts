@@ -25,14 +25,23 @@ import {
   getMemoryExtractionModeSettings,
   getBrahmaConsoleSettings,
   getCalliopeSettings,
+  getCharacterGenerationSettings,
+  getCharacterLogSettings,
+  getChatParallelCallsSettings,
+  getHistorySettings,
   getTabooSettings,
+  getWebSearchSettings,
   getLastMaintenanceSweepAt,
   getInstanceSettings,
 } from '@/lib/instance-settings';
 import {
   AutonomousRoomSettingsSchema,
+  CharacterGenerationSettingsSchema,
+  CharacterLogSettingsSchema,
+  ChatParallelCallsSettingsSchema,
   DEFAULT_BRAHMA_MAX_AGENT_TURNS,
   DEFAULT_CALLIOPE_MAX_AGENT_TURNS,
+  HistorySettingsSchema,
   MemoryConsolidationSettingsSchema,
   MemoryExtractionModeSettingsSchema,
   MemoryMaintenanceSettingsSchema,
@@ -52,6 +61,7 @@ import type {
   EnhancedDatabaseStats,
   FeatureConfigInfo,
   FolderStats,
+  HistoryRecordsInfo,
   InstanceSettingsInfo,
   MemoryBreakdownInfo,
   SalonRecordsInfo,
@@ -151,6 +161,18 @@ export function emptySalonRecords(): SalonRecordsInfo {
   };
 }
 
+/** No histories kept and no scenes closed. */
+export function emptyHistoryRecords(): HistoryRecordsInfo {
+  return {
+    histories: { total: 0, byOwnerKind: [], sweepEnabled: 0, lastSweptAt: null },
+    entries: { total: 0, fromSweeps: 0, fromCloses: 0, unreviewed: 0, discarded: 0 },
+    standingProposals: { total: 0, pending: 0 },
+    sweepCursors: 0,
+    sceneCloses: { filed: 0, dismissed: 0, chats: 0 },
+    memoriesFromSceneCloses: 0,
+  };
+}
+
 /** No autonomous rooms at all. */
 export function emptyAutonomousRooms(): AutonomousRoomInfo {
   return {
@@ -226,6 +248,7 @@ export function emptyCharacterBreakdown(): CharacterBreakdownInfo {
 export function defaultInstanceSettings(): InstanceSettingsInfo {
   const consolidation = MemoryConsolidationSettingsSchema.parse({});
   const maintenance = MemoryMaintenanceSettingsSchema.parse({});
+  const history = HistorySettingsSchema.parse({});
   return {
     staleChatDays: 30,
     chatsEligibleForNextSweep: 0,
@@ -257,6 +280,15 @@ export function defaultInstanceSettings(): InstanceSettingsInfo {
     memoryExtractionMode: { otherPass: MemoryExtractionModeSettingsSchema.parse({}).otherPass },
     brahmaConsole: { maxAgentTurns: DEFAULT_BRAHMA_MAX_AGENT_TURNS, inlineProfileSet: false },
     calliope: { maxAgentTurns: DEFAULT_CALLIOPE_MAX_AGENT_TURNS, profilePinned: false },
+    history: {
+      profilePinned: false,
+      standingFactsCapWords: history.standingFactsCapWords,
+      recentEntries: history.recentEntries,
+    },
+    characterGenerationParallelCalls: CharacterGenerationSettingsSchema.parse({}).maxParallelCalls,
+    chatParallelCalls: ChatParallelCallsSettingsSchema.parse({}).maxParallelCalls,
+    webSearchProvider: null,
+    characterLogRetentionDays: CharacterLogSettingsSchema.parse({}).retentionDays,
     tabooPhrases: 0,
     lastMaintenanceSweepAt: null,
   };
@@ -618,6 +650,95 @@ export async function collectSalonRecords(): Promise<SalonRecordsInfo> {
   };
 }
 
+/**
+ * Running histories and scene closes (4.19): how many histories are kept and
+ * swept, what they have filed and what still waits for review, and how many
+ * stretches of chat have been closed. Counts only: a filing's leads, facts and
+ * proposed text, and a close's record, are never read.
+ *
+ * One query per table, as in {@link collectSalonRecords}, so a database from
+ * before 4.19 costs this section its lines and nothing else.
+ */
+export async function collectHistoryRecords(): Promise<HistoryRecordsInfo> {
+  const [byOwnerKind, sweep, filings, cursors, closes, memories] = await Promise.all([
+    mainRows<{ ownerKind: string; count: number }>(
+      `SELECT "ownerKind" AS ownerKind, COUNT(*) AS count
+       FROM "histories" GROUP BY "ownerKind" ORDER BY count DESC, "ownerKind"`,
+      [],
+      'ledgers.historiesByOwnerKind',
+    ),
+    mainRow<{ sweepEnabled: number; lastSweptAt: string | null }>(
+      `SELECT SUM(CASE WHEN "sweepEnabled" = 1 THEN 1 ELSE 0 END) AS sweepEnabled,
+              MAX("lastSweptAt")                                   AS lastSweptAt
+       FROM "histories"`,
+      [],
+      'ledgers.historySweeps',
+    ),
+    mainRow<{
+      entries: number;
+      fromSweeps: number;
+      fromCloses: number;
+      unreviewed: number;
+      discarded: number;
+      proposals: number;
+      pendingProposals: number;
+    }>(
+      `SELECT SUM(CASE WHEN "kind" = 'entry' THEN 1 ELSE 0 END)                             AS entries,
+              SUM(CASE WHEN "kind" = 'entry' AND "origin" = 'sweep' THEN 1 ELSE 0 END)      AS fromSweeps,
+              SUM(CASE WHEN "kind" = 'entry' AND "origin" = 'close' THEN 1 ELSE 0 END)      AS fromCloses,
+              SUM(CASE WHEN "kind" = 'entry' AND "status" = 'unreviewed' THEN 1 ELSE 0 END) AS unreviewed,
+              SUM(CASE WHEN "kind" = 'entry' AND "status" = 'discarded' THEN 1 ELSE 0 END)  AS discarded,
+              SUM(CASE WHEN "kind" = 'standing-proposal' THEN 1 ELSE 0 END)                 AS proposals,
+              SUM(CASE WHEN "kind" = 'standing-proposal'
+                        AND "status" = 'pending' THEN 1 ELSE 0 END)                         AS pendingProposals
+       FROM "history_filings"`,
+      [],
+      'ledgers.historyFilings',
+    ),
+    countRows('history_sweep_cursors'),
+    mainRow<{ filed: number; dismissed: number; chats: number }>(
+      `SELECT SUM(CASE WHEN "kind" = 'filed' THEN 1 ELSE 0 END)     AS filed,
+              SUM(CASE WHEN "kind" = 'dismissed' THEN 1 ELSE 0 END) AS dismissed,
+              COUNT(DISTINCT "chatId")                              AS chats
+       FROM "chat_scene_closes"`,
+      [],
+      'ledgers.sceneCloses',
+    ),
+    countRows('memories', 'WHERE "sceneCloseId" IS NOT NULL'),
+  ]);
+
+  const rows = byOwnerKind.map(r => ({ ownerKind: r.ownerKind, count: num(r.count) }));
+  const info: HistoryRecordsInfo = {
+    histories: {
+      total: rows.reduce((sum, r) => sum + r.count, 0),
+      byOwnerKind: rows,
+      sweepEnabled: num(sweep?.sweepEnabled),
+      lastSweptAt: sweep?.lastSweptAt ?? null,
+    },
+    entries: {
+      total: num(filings?.entries),
+      fromSweeps: num(filings?.fromSweeps),
+      fromCloses: num(filings?.fromCloses),
+      unreviewed: num(filings?.unreviewed),
+      discarded: num(filings?.discarded),
+    },
+    standingProposals: { total: num(filings?.proposals), pending: num(filings?.pendingProposals) },
+    sweepCursors: cursors,
+    sceneCloses: {
+      filed: num(closes?.filed),
+      dismissed: num(closes?.dismissed),
+      chats: num(closes?.chats),
+    },
+    memoriesFromSceneCloses: memories,
+  };
+  moduleLogger.debug('Collected history and scene-close records', {
+    histories: info.histories.total,
+    entries: info.entries.total,
+    sceneCloses: info.sceneCloses.filed + info.sceneCloses.dismissed,
+  });
+  return info;
+}
+
 /** The private character rooms: lifecycle, schedule, budgets and visibility. */
 export async function collectAutonomousRooms(userId: string): Promise<AutonomousRoomInfo> {
   const nowIso = new Date().toISOString();
@@ -854,7 +975,7 @@ export async function collectCharacterBreakdown(userId: string): Promise<Charact
  * Written out in full rather than left as a `null` fallback: if the collector
  * fails, the report should say "everything at its default" — which is what an
  * unconfigured instance genuinely looks like — instead of dropping the section.
- * Values mirror the column defaults in `chat_settings`.
+ * Values mirror the defaults in `InstanceSettingsSchema`.
  */
 export function defaultFeatureConfig(): FeatureConfigInfo {
   return {
@@ -954,7 +1075,7 @@ function conciergeFeatureConfig(
   };
 }
 
-/** Every feature dial on `chat_settings`, with its effective value. */
+/** Every feature dial among the instance preferences, with its effective value. */
 export async function collectFeatureConfig(): Promise<FeatureConfigInfo> {
   const chatSettings = await getInstanceSettings();
 
@@ -1111,6 +1232,11 @@ export async function collectInstanceSettings(userId: string): Promise<InstanceS
     brahma,
     calliope,
     taboo,
+    history,
+    characterGeneration,
+    chatParallelCalls,
+    webSearch,
+    characterLog,
   ] = await Promise.all([
       getDataRetentionSettings(),
       resolveStaleChatDays(),
@@ -1124,6 +1250,11 @@ export async function collectInstanceSettings(userId: string): Promise<InstanceS
       getBrahmaConsoleSettings(),
       getCalliopeSettings(),
       getTabooSettings(),
+      getHistorySettings(),
+      getCharacterGenerationSettings(),
+      getChatParallelCallsSettings(),
+      getWebSearchSettings(),
+      getCharacterLogSettings(),
     ]);
   void retention; // resolveStaleChatDays already folds it in
 
@@ -1187,6 +1318,15 @@ export async function collectInstanceSettings(userId: string): Promise<InstanceS
       maxAgentTurns: calliope.maxAgentTurns,
       profilePinned: !!calliope.connectionProfileId,
     },
+    history: {
+      profilePinned: !!history.profileId,
+      standingFactsCapWords: history.standingFactsCapWords,
+      recentEntries: history.recentEntries,
+    },
+    characterGenerationParallelCalls: characterGeneration.maxParallelCalls,
+    chatParallelCalls: chatParallelCalls.maxParallelCalls,
+    webSearchProvider: webSearch.providerName ?? null,
+    characterLogRetentionDays: characterLog.retentionDays,
     // The count alone: a taboo list is, by its nature, words the operator
     // would rather not see repeated.
     tabooPhrases: taboo.phrases.length,

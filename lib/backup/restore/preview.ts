@@ -86,7 +86,8 @@ export async function previewRestore(zipPath: string): Promise<RestoreSummary> {
       disguiseTimeline: data.disguiseTimeline?.length || 0,
       heldMail: data.heldMail?.length || 0,
       logEntries: data.logEntries?.length || 0,
-      warnings: [],
+      // What the backup noted when it was made: worth reading before a replace.
+      warnings: data.manifest?.warnings ?? [],
     };
   } finally {
     await cleanupDir(extractDir);

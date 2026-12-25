@@ -19,7 +19,7 @@ const RAW_FLAG_READ = /systemPrompts\s*\??\.\s*find\(\s*\(?\s*\w+(\s*:[^)]*)?\)?
 describe('default system prompt chokepoint', () => {
   it('no server file picks a character default by the isDefault flag alone', () => {
     const offenders: string[] = []
-    for (const { rel, text } of readSourceFiles({ roots: ['lib', 'app/api'] })) {
+    for (const { rel, text } of readSourceFiles({ roots: ['lib', 'server/routes'] })) {
       if (rel === DOOR) continue
       text.split('\n').forEach((line, i) => {
         if (RAW_FLAG_READ.test(line)) offenders.push(`${rel}:${i + 1}`)

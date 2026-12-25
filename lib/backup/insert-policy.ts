@@ -65,6 +65,12 @@ export interface InsertPolicyOptions<E extends { id: string }> {
   /** The row the incoming one collides with, or null. Omit for "never collides". */
   findExisting?: () => Promise<E | null>;
   create: (request: CreateRequest<E>) => Promise<{ id: string }>;
+  /**
+   * Throw when the incoming row could not be created. Asked before any create,
+   * so an overwrite that recreates never clears the existing row for an
+   * incoming one its schema refuses.
+   */
+  assertCreatable?: () => void;
   /** In-place overwrite. Preferred over remove + create when given. */
   update?: (existing: E) => Promise<unknown>;
   /** Clear the existing row before an overwrite recreates it under its id. */
@@ -103,6 +109,7 @@ export async function insertUnderPolicy<E extends { id: string }>(
     const existing = options.findExisting ? await options.findExisting() : null;
 
     if (!existing) {
+      options.assertCreatable?.();
       const created = await options.create({
         id: options.preserveIds ? incomingId : undefined,
         duplicate: false,
@@ -116,6 +123,7 @@ export async function insertUnderPolicy<E extends { id: string }>(
     }
 
     if (strategy === 'duplicate') {
+      options.assertCreatable?.();
       const created = await options.create({ id: undefined, duplicate: true });
       moduleLogger.debug('Duplicated existing row', { kind, incomingId, existingId: existing.id, createdId: created.id });
       return record({ status: 'created', id: created.id });
@@ -132,6 +140,7 @@ export async function insertUnderPolicy<E extends { id: string }>(
     if (options.update) {
       await options.update(existing);
     } else {
+      options.assertCreatable?.();
       await options.remove?.(existing);
       const created = await options.create({ id: existing.id, duplicate: false, replacing: existing });
       if (created.id !== existing.id) {

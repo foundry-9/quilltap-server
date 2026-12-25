@@ -33,7 +33,7 @@ describe('walkDisk', () => {
     await fs.writeFile(file, 'x');
     const result = await walkDisk(file, []);
     expect(result.entries.size).toBe(0);
-    expect(result.unreadable).toEqual(['.']);
+    expect(result.unreadable).toEqual([expect.objectContaining({ relativePath: '.', kind: 'folder' })]);
     expect(result.warnings[0]).toMatch(/Could not read the target directory/);
   });
 
@@ -131,8 +131,8 @@ describe('walkDisk', () => {
 
     const { entries, unreadable, warnings } = await walkDisk(dir, []);
     expect([...entries.keys()]).toEqual(['ok.bin']);
-    expect(unreadable).toEqual(['bad.md']);
-    expect(warnings[0]).toMatch(/bad\.md has a text extension but is not valid UTF-8/);
+    expect(unreadable).toEqual([expect.objectContaining({ relativePath: 'bad.md', kind: 'file' })]);
+    expect(warnings[0]).toMatch(/bad\.md cannot be synced: it has a text extension but is not valid UTF-8/);
   });
 
   it('accepts multi-byte UTF-8 text', async () => {

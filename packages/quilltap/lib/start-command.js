@@ -3,7 +3,7 @@
 /**
  * `quilltap start` (and bare `quilltap`): download this version's server files
  * into the CLI's cache, link the native modules into them, and fork the
- * Next.js standalone server.
+ * standalone server.
  *
  * The handler resolves when the server exits: with nothing when it exits 0 or
  * dies of a signal, and with a CliError carrying the server's own exit status
@@ -23,7 +23,7 @@ const {
   pruneCache,
 } = require('./download-manager');
 const { serverStartTarget } = require('./db-helpers');
-const { resolveModuleDir, ensureNativeModules } = require('./native-modules');
+const { resolveModuleDir, linkModuleInto, ensureNativeModules } = require('./native-modules');
 const { out } = require('./cli/output');
 const { localBaseUrl, waitForServer } = require('./cli/server-client');
 const { CliError, CliUsageError } = require('./cli/errors');
@@ -69,41 +69,7 @@ function linkNativeModules(standaloneDir) {
     fs.mkdirSync(standaloneNodeModules, { recursive: true });
   }
 
-  const symlinkType = process.platform === 'win32' ? 'junction' : 'dir';
-
-  // Link a single module directory into standaloneDir/node_modules/<name>
-  function linkModule(name, sourceDir) {
-    if (!sourceDir) return;
-    const targetPath = path.join(standaloneNodeModules, name);
-
-    // If already exists and points to the right place, skip
-    if (fs.existsSync(targetPath)) {
-      try {
-        const existing = fs.realpathSync(targetPath);
-        const source = fs.realpathSync(sourceDir);
-        if (existing === source) return; // already linked correctly
-      } catch {
-        // If we can't resolve, remove and re-link
-      }
-      // Remove stale link/dir
-      fs.rmSync(targetPath, { recursive: true, force: true });
-    }
-
-    // Ensure parent directory exists (for scoped packages like @img/sharp-*)
-    const parentDir = path.dirname(targetPath);
-    if (!fs.existsSync(parentDir)) {
-      fs.mkdirSync(parentDir, { recursive: true });
-    }
-
-    try {
-      fs.symlinkSync(sourceDir, targetPath, symlinkType);
-    } catch (err) {
-      // If symlink fails (e.g. permissions), try copying as fallback
-      out().warn('SYMLINK_FAILED', `Could not symlink ${name}: ${err.message}`, {
-        text: `  Warning: Could not symlink ${name}: ${err.message}`,
-      });
-    }
-  }
+  const linkModule = (name, sourceDir) => linkModuleInto(standaloneNodeModules, name, sourceDir);
 
   // Link better-sqlite3-multiple-ciphers as 'better-sqlite3' (the app imports it
   // via npm alias). Prefer the SQLCipher build; fall back to plain better-sqlite3.
@@ -332,7 +298,7 @@ async function start(input, ctx) {
   out().line('  Starting server...');
   out().line('');
 
-  // Fork the Next.js standalone server. It is the one child given the whole
+  // Fork the standalone server. It is the one child given the whole
   // environment: it reads ENCRYPTION_MASTER_PEPPER from it when that is set.
   const child = fork(serverJs, [], {
     cwd: standaloneDir,

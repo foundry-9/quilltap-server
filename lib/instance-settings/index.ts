@@ -763,8 +763,7 @@ const settingsWriteChain = createKeyedLock('instance-settings.update');
  * first write. This module is imported nearly everywhere (every reader of a
  * setting, the job child included) and only the writer needs the SQLite
  * client, which brings the backend's whole module graph with it. A dynamic
- * import, kept so it loads once; not a synchronous `require`, which returns
- * no exports under the Next bundler.
+ * import, kept so it loads once.
  */
 let mainDb: Promise<typeof import('@/lib/database/repositories/main-db')> | null = null;
 function loadMainDb(): Promise<typeof import('@/lib/database/repositories/main-db')> {

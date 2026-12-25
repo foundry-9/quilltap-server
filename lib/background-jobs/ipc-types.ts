@@ -1,7 +1,7 @@
 /**
  * IPC message types for the background-jobs parent ⇄ child channel.
  *
- * The parent (Next.js HTTP) forks a child process that runs all 18 job
+ * The parent (the server process) forks a child process that runs all 18 job
  * handlers. The parent owns the only RW SQLCipher connection and the
  * instance lock; the child opens a readonly SQLCipher connection and
  * accumulates write payloads in a per-job buffer that ships back in the
@@ -267,6 +267,13 @@ export type ChildToParentMessage =
 // ============================================================================
 // Type guards
 // ============================================================================
+
+/** What may be logged of a message no guard accepts: its shape, never its values. */
+export function describeIpcMessage(value: unknown): { messageType: string | null; keys: string[] } {
+  if (!value || typeof value !== 'object') return { messageType: null, keys: [] };
+  const t = (value as { type?: unknown }).type;
+  return { messageType: typeof t === 'string' ? t : null, keys: Object.keys(value) };
+}
 
 export function isChildToParentMessage(value: unknown): value is ChildToParentMessage {
   if (!value || typeof value !== 'object') return false;

@@ -9,7 +9,7 @@ A step brief for [/release-checklist](../commands/release-checklist.md). The coo
 - [API Documentation](../../docs/developer/API.md)
 - [Developer Documentation](../../docs/developer/DEVELOPMENT.md)
 - [Claude instructions](../../CLAUDE.md) and the [developer rules](../../docs/developer/rules/README.md) it points at
-- [About Page](../../app/about/AboutView.tsx)
+- [About Page](../../web/src/app/surfaces/about/about-view.ts)
 
 The release notes are not part of this step: the **release-notes** step, which runs next, writes or revises them from the finished docs.
 
@@ -27,7 +27,7 @@ The release notes are not part of this step: the **release-notes** step, which r
    - **API.md** — matches the actual `/api/v1/` routes. Start from the drift the **api-standard** step listed (the coordinator passes it in).
    - **DEVELOPMENT.md** — dev workflow still accurate. Everything necessary to make changes in this repo and propose them. Links to PRs and Issues in Github.
    - **CLAUDE.md and `docs/developer/rules/`** — CLAUDE.md holds only what applies to every task and stays short. Any new convention or chokepoint introduced this cycle goes in its area's file under [docs/developer/rules/](../../docs/developer/rules/README.md) (and the index there); new house names go in [GLOSSARY.md](../../docs/developer/GLOSSARY.md), with a one-line row in CLAUDE.md's names table.
-   - **about/AboutView.tsx** (content; `page.tsx` is a wrapper) — version, credits, feature blurbs. Must be kept up-to-date for version numbers and libraries on which we rely.
+   - **about/about-view.ts** — version, credits, feature blurbs. Must be kept up-to-date for version numbers and libraries on which we rely.
    - All schemas that are publicly available and accessible, either from the repository or from inside the application, and when you would use them. This includes a schema for `.qtap` files in general, Pascal's custom tools, and so forth.
 3. Also confirm the broader doc set from [update-documentation](../commands/update-documentation.md) is current — user-visible changes need `help/*.md` updates (with `url` frontmatter + matching `help_navigate(...)`), and the docs listed there stay in sync. Consider running `/update-documentation` if a lot changed.
 4. Fix anything stale.

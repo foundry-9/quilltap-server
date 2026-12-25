@@ -24,6 +24,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import {
   computeCycleOrderAfterSkip,
   computeSpokenThisCycleAfterSkip,
+  computeTurnQueueAfterSkip,
   turnClosesCycle,
   detectSkipSentinel,
   detectYieldSentinel,
@@ -416,8 +417,10 @@ async function spendTurnInCycle(
       characterParticipant.id,
       freshChat.cycleOrderParticipantIds,
     )
+    const queueUpdate = computeTurnQueueAfterSkip(characterParticipant.id, freshChat.turnQueue)
     await repos.chats.update(chatId, {
       updatedAt: new Date().toISOString(),
+      ...(queueUpdate !== null ? { turnQueue: queueUpdate } : {}),
       ...(cycleUpdate !== null ? { spokenThisCycleParticipantIds: cycleUpdate } : {}),
       // The turn is spent: the character leaves this cycle's rotation exactly
       // as a spoken line would have taken them out of it.

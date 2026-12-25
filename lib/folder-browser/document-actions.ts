@@ -1,7 +1,7 @@
 /**
  * What a document-store browser offers on each row, decided once from the
  * store's capabilities and the row itself. A row renders the actions it is
- * handed and nothing else, so the gating lives here rather than in JSX.
+ * handed and nothing else, so the gating lives here rather than in a template.
  *
  * `BrowserAction` is the shared vocabulary; the Wardrobe and Inventory rows
  * keep their own richer menus (outfits, kits, equipping) and do not use it.
@@ -16,6 +16,7 @@
  * @module lib/folder-browser/document-actions
  */
 
+import { carriesCaption } from '@/lib/mount-index/text-file-types'
 import { previewKindOf } from './preview-kind'
 
 export type BrowserAction =
@@ -89,17 +90,17 @@ export function isCustomToolDefinition(relativePath: string): boolean {
   return /^tools\/[^/]+\.tool\.json$/i.test(relativePath)
 }
 
-/** Stored as a blob, with an editable description (database stores only). */
+/** Kept in the database, with an editable description: a blob, or an SVG (`carriesCaption`). */
 export function hasDescription(file: BrowserFile): boolean {
-  return file.source === 'database' && ['blob', 'pdf', 'docx'].includes(file.fileType)
+  return file.source === 'database' && carriesCaption(file)
 }
 
 /**
- * The actions a file row offers. `linkTargets` says whether any store
- * (this one included) can take a hard link of it. `share` says whether this
- * page can hand the file to the system's share sheet (`useShare`): that is a
- * fact about the shell or browser, not about the store, so the caller passes
- * it in.
+ * The actions a file row offers. `linkTargets` says whether any store (this one
+ * included) can take a hard link of it. `share` says whether this page can hand
+ * the file to the system's share sheet (`web/src/app/ui/share.ts`): that is a
+ * fact about the shell or browser, not about the store, so the caller passes it
+ * in.
  */
 export function documentFileActions(
   store: BrowserStore,

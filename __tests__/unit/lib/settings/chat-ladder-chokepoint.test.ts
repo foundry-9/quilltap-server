@@ -12,7 +12,7 @@
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 import { LADDER_RUNG_FIELDS } from '@/lib/settings/chat-ladder'
 
-const ROOTS = ['lib', 'app', 'components', 'hooks']
+const ROOTS = ['lib', 'server', 'web/src']
 
 /** The ladder itself. */
 const LADDER = /^lib\/settings\/chat-ladder[^/]*\.ts$/
@@ -24,12 +24,12 @@ const ALLOWED_PREFIXES: Record<string, string> = {
   'lib/backup/': 'backup and restore carry every field',
   'lib/import/': 'import writes them',
   'lib/export/': 'export carries them (the Markdown transcript falls back to the instance timestamp format)',
-  'components/settings/': 'the Settings cards that edit the instance rungs',
-  'app/prospero/': 'the project page that edits the project rungs',
-  'app/aurora/': 'the character page that edits the character rungs',
-  'app/api/v1/projects/': 'the project API that writes them',
-  'app/api/v1/characters/': 'the character API that writes and serves them',
-  'app/api/v1/settings/': 'the settings API that writes the instance rungs',
+  'web/src/app/surfaces/settings-cards/': 'the Settings cards that edit the instance rungs',
+  'web/src/app/surfaces/prospero/': 'the project page that edits the project rungs',
+  'web/src/app/surfaces/character/': 'the character page that edits the character rungs',
+  'server/routes/v1/projects/': 'the project API that writes them',
+  'server/routes/v1/characters/': 'the character API that writes and serves them',
+  'server/routes/v1/settings/': 'the settings API that writes the instance rungs',
   'lib/tools/almanack/': 'the Almanack reports the instance settings themselves, not a chat\'s value',
 }
 
@@ -39,7 +39,8 @@ const ALLOWED_FILES: Record<string, string> = {
   'lib/startup/rekey-project-roleplay-template-pointers.ts': 'a start-up rewrite of stored template ids',
   'lib/tools/handlers/help-settings-handler.ts': 'the help chat reports and edits the instance settings themselves',
   'lib/services/chat-message/orchestrator.service.ts': 'hands the instance timestamp format to buildMessageContext, which resolves it on the ladder',
-  'app/api/v1/chats/[id]/actions/export-markdown.ts': 'the Markdown export (see lib/export/)',
+  'web/src/app/surfaces/new-chat/new-chat-form.ts': 'marks which roleplay template is the default; the value is the New Chat store\'s own, already resolved',
+  'server/routes/v1/chats/[id]/actions/export-markdown.ts': 'the Markdown export (see lib/export/)',
 }
 
 function escape(text: string): string {

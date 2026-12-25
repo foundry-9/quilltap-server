@@ -215,7 +215,7 @@ Choose what ${characterName} should wear for this scene:`,
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
         logger.warn('[OutfitSelection] LLM returned non-object response, using empty slots', {
           chatId,
-          responsePreview: content.trim().substring(0, 200),
+          contentLength: content.length,
         })
         return {
           slots: makeEmptyEquippedSlots(),

@@ -456,6 +456,32 @@ describe('validateDraft', () => {
   })
 })
 
+describe('a parameter default drawn from state or an object', () => {
+  const drawn = (reference: object, type = 'number') =>
+    draftFromDefinition({
+      name: 'lucky',
+      description: 'Try your luck.',
+      parameters: { luck: { type, default: reference } },
+      outcomes: [{ when: true, message: 'Done.', state: 'info' }],
+    })!;
+
+  it('is as good a number as its fallback', () => {
+    for (const reference of [
+      { $state: 'party.luck', fallback: 3 },
+      { $inventory: 'sword.metadata.edge', fallback: 1 },
+    ]) {
+      const draft = drawn(reference);
+      expect(validateDraft(draft)).toEqual([]);
+    }
+  });
+
+  it('must still have a fallback of its type', () => {
+    const draft = drawn({ $state: 'party.luck', fallback: 3 }, 'integer');
+    draft.parameters[0].defaultValue = { $state: 'party.luck', fallback: 1.5 };
+    expect(validateDraft(draft).map((issue) => issue.message)).toEqual(['default must be a whole number']);
+  });
+});
+
 describe('parameter rename and reference finding', () => {
   const document = {
     name: 'opposed',

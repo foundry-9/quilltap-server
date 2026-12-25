@@ -24,6 +24,9 @@ jest.mock('@/lib/instance-settings', () => ({
 jest.mock('@/lib/plugins/provider-registry', () => ({
   providerRegistry: { validateApiKey: jest.fn() },
   getCheapModelConfig: jest.fn(() => ({ defaultModel: 'hosted-cheap' })),
+  // An Ollama selection resolves the window it will ask the server to load.
+  getStaticModelInfo: jest.fn(() => []),
+  getDeclaredContextWindow: jest.fn(() => undefined),
 }))
 // The cheap-LLM ladder leaves out a local profile whose plugin is not loaded
 // (#628); the registry above is a stand-in, so every provider counts as loaded.

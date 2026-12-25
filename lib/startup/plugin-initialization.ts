@@ -3,7 +3,7 @@
  *
  * The plugin load itself is `lib/plugins/loader.ts`; this module is the
  * start-up phases' and routes' door to it, and wires the one part the loader
- * (a domain module) cannot reach: after every reload in the Next.js process,
+ * (a domain module) cannot reach: after every reload in the server process,
  * the background-job child is told the plugins changed, so it reloads its own
  * registries behind its readiness gate.
  *

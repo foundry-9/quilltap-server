@@ -55,6 +55,15 @@ describe('DIAGRAM_FORMATTING_INSTRUCTION', () => {
   })
 })
 
+describe('DIAGRAM_FORMATTING_INSTRUCTION — diagram files (#768)', () => {
+  it('says once that a diagram may be a file of its own, edited with the doc tools', () => {
+    expect(DIAGRAM_FORMATTING_INSTRUCTION).toContain('.mmd (Mermaid)')
+    expect(DIAGRAM_FORMATTING_INSTRUCTION).toContain('.dot (Graphviz)')
+    expect(DIAGRAM_FORMATTING_INSTRUCTION).toContain('.svg file')
+    expect(DIAGRAM_FORMATTING_INSTRUCTION).toContain('doc_ tools')
+  })
+})
+
 describe('buildSystemPrompt — diagram note', () => {
   it('is absent for a character without the flag', () => {
     expect(buildSystemPrompt({ character: character() })).not.toContain(DIAGRAM_MARKER)

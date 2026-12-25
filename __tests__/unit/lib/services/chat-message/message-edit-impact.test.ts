@@ -21,6 +21,7 @@ import {
   enqueueMemoryExtraction,
 } from '@/lib/background-jobs/queue-service'
 import { resolveChatExtractionProfileId } from '@/lib/memory/extraction'
+import { AUTOMATIC_EPISODE_KEYWORD } from '@/lib/memory/extraction/parse'
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
 
 jest.mock('@/lib/logger', () => ({
@@ -253,6 +254,24 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
       chatId: 'chat-1', turnOpenerMessageId: 'u1', backfill: true,
     }))
     expect(result).toEqual({ memoriesRetired: 2, jobId: 'job-1' })
+  })
+
+  it('leaves the rows the turn would not form again: a scene close\'s, an episode, a keystone', async () => {
+    repos.llmLogs.countForChatSince.mockResolvedValue(0)
+    repos.memories.findBySourceMessageId.mockImplementation(async (id: string) =>
+      id === 'a1'
+        ? [
+            { id: 'turn', source: 'AUTO', kind: 'episodic', keywords: ['fair'] },
+            { id: 'close', source: 'AUTO', kind: 'episodic', keywords: [], sceneCloseId: 'close-1' },
+            { id: 'episode', source: 'AUTO', kind: 'episodic', keywords: ['fair', AUTOMATIC_EPISODE_KEYWORD] },
+            { id: 'keystone', source: 'AUTO', kind: 'semantic', keywords: [], keystone: true },
+          ]
+        : [],
+    )
+    // Editing the user's line: the turn's memories sit on the reply.
+    expect((await assessMessageEditImpact(chat(), messages, u1)).memoryCount).toBe(1)
+    await regenerateEditedMessageMemories(chat(), messages, u1)
+    expect(mockRetire).toHaveBeenCalledWith(['turn'], { reason: 'message-edit' })
   })
 
   it('keeps the old memories when there is no profile to form new ones', async () => {

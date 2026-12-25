@@ -1,0 +1,186 @@
+/**
+ * Compression reads what the seat it is for may read, and no more: both the
+ * pass made on the spot and the one made in the background after a reply, whose
+ * summary comes back in the seat's prompt as it stands. The look-up of a stored
+ * summary counts the same rows, or lines would fall between the summary and the
+ * window kept word for word.
+ */
+
+import { createMockCharacter, createMockChat } from '@/__tests__/unit/lib/fixtures/test-factories'
+import { getRepositories } from '@/lib/repositories/factory'
+import { applyContextCompression } from '@/lib/chat/context/compression'
+import { buildMessageContext } from '@/lib/services/chat-message/context-builder.service'
+import { getCachedCompression } from '@/lib/services/chat-message/compression-cache.service'
+import { runPreContextPreCompute } from '@/lib/services/chat-message/pre-compute.service'
+
+jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn(), getRepositoriesSafe: jest.fn() }))
+jest.mock('@/lib/memory/recall/search', () => ({
+  searchRecall: jest.fn(async () => ({ candidates: [], ranked: [], strategy: 'text', trace: [] })),
+}))
+jest.mock('@/lib/embedding/embedding-service', () => ({
+  ...jest.requireActual('@/lib/embedding/embedding-service'),
+  generateEmbeddingForUser: jest.fn().mockRejectedValue(new Error('none')),
+}))
+jest.mock('@/lib/post-office/mailbox', () => ({
+  ...jest.requireActual('@/lib/post-office/mailbox'),
+  collectUnalertedMail: jest.fn(async () => []),
+}))
+
+jest.mock('@/lib/chat/context/compression', () => ({
+  ...jest.requireActual('@/lib/chat/context/compression'),
+  applyContextCompression: jest.fn(),
+}))
+jest.mock('@/lib/services/chat-message/compression-cache.service', () => ({
+  getCachedCompression: jest.fn(),
+  invalidateCompressionCache: jest.fn(),
+}))
+
+const at = (second: number) => `2026-01-01T10:00:${String(second).padStart(2, '0')}.000Z`
+const id = (n: number) => `00000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`
+const [MARA, OLIN, PELL] = [id(70), id(80), id(90)]
+/** Long enough that the history is over the small budget below. */
+const long = (content: string) => `${content} ${'and so on '.repeat(120)}`
+
+const seat = (seatId: string, characterId: string, controlledBy: string, more: object = {}) => ({
+  id: seatId, type: 'CHARACTER', characterId, controlledBy, status: 'active', isActive: true, displayOrder: 0,
+  hasHistoryAccess: true, createdAt: at(0), updatedAt: at(0), ...more,
+})
+const row = (n: number, role: string, content: string, participantId: string | null, extra: object = {}) =>
+  ({ type: 'message', id: id(n), role, content: role === 'TOOL' ? content : long(content), participantId, createdAt: at(n), attachments: [], ...extra })
+
+const ROWS = [
+  row(1, 'USER', 'EARLY-1', PELL),
+  row(2, 'USER', 'FACT', PELL, { isEstablishedFact: true }),
+  row(3, 'USER', 'WHISPER-TO-OLIN', PELL, { targetParticipantIds: [OLIN] }),
+  row(4, 'ASSISTANT', 'WHISPER-BACK', OLIN, { targetParticipantIds: [PELL] }),
+  row(5, 'ASSISTANT', 'OLINS-RECALL', null, { systemSender: 'commonplaceBook', systemKind: 'consolidated', targetParticipantIds: [OLIN] }),
+  row(6, 'TOOL', JSON.stringify({ tool: 'rng', success: true, result: 'EARLY-ROLL' }), null),
+  row(7, 'ASSISTANT', 'EARLY-2', OLIN),
+  row(20, 'USER', 'WHISPER-TO-MARA', PELL, { targetParticipantIds: [MARA] }),
+  ...Array.from({ length: 10 }, (_, i) => row(21 + i, i % 2 ? 'ASSISTANT' : 'USER', `LATER-${i}`, i % 2 ? OLIN : PELL)),
+]
+const HIDDEN = ['WHISPER-TO-OLIN', 'WHISPER-BACK', 'OLINS-RECALL']
+// An old tool result is cut to a stub that names its tool.
+const BEFORE_JOINING = ['EARLY-1', 'rng', 'EARLY-2']
+const newcomer = { hasHistoryAccess: false, createdAt: at(15) }
+
+/** A repository whose lists are empty and whose single reads find nothing. */
+const emptyRepo = () => new Proxy({}, {
+  get: (_target, name) => {
+    if (name === 'then') return undefined
+    const lists = /^(findBy.*(s|Id)|findAll|findPending|findConsumed|findHot|list|search)/.test(String(name))
+    return jest.fn(async () => (lists && !/^findById(Raw)?$/.test(String(name)) ? [] : null))
+  },
+})
+
+
+async function build(rows: object[], mara: object = {}, options: object = {}) {
+  const character = createMockCharacter({ id: 'char-a', name: 'Mara' })
+  const all = new Map<string, unknown>([
+    ['char-a', character],
+    ['char-b', createMockCharacter({ id: 'char-b', name: 'Olin' })],
+    ['char-u', createMockCharacter({ id: 'char-u', name: 'Pell' })],
+  ])
+  const special: Record<string, unknown> = {
+    characters: {
+      findById: async (c: string) => all.get(c) ?? null,
+      findByIdRaw: async (c: string) => all.get(c) ?? null,
+      findByIds: async () => [...all.values()],
+      findAll: async () => [...all.values()],
+    },
+    chats: { getMessages: async () => rows, findById: async () => null, update: async () => null, addMessage: async () => null },
+  }
+  const repos = new Proxy(special, { get: (target, name) => target[name as string] ?? (target[name as string] = emptyRepo()) })
+  jest.mocked(getRepositories).mockReturnValue(repos as never)
+  const participants = [seat(MARA, 'char-a', 'llm', mara), seat(OLIN, 'char-b', 'llm'), seat(PELL, 'char-u', 'user')]
+  return buildMessageContext({
+    repos, userId: 'u', character, characterParticipant: participants[0],
+    chat: createMockChat({ id: id(50), participants: participants as never, contextSummary: null, messageCount: rows.length }),
+    connectionProfile: { id: 'p', provider: 'OPENAI', modelName: 'gpt-4o', maxContext: 6000, parameters: { max_tokens: 1000 } },
+    userCharacter: { name: 'Pell', description: '' }, isMultiCharacter: true, participantCharacters: all,
+    roleplayTemplate: null, chatSettings: null, isContinueMode: true,
+    contextCompressionSettings: { enabled: true, windowSize: 3, compressionTargetTokens: 800, systemPromptTargetTokens: 1000 },
+    cheapLLMSelection: { provider: 'OPENAI', modelName: 'm' },
+    ...options,
+  } as never, rows as never, [])
+}
+
+const textOf = (messages: ReadonlyArray<{ content: string }>) => messages.map(m => m.content).join('\n')
+
+/** The count and the scope the turn looks a stored summary up by. */
+async function lookedUpBy(rows: object[], mara: object = {}) {
+  await runPreContextPreCompute({
+    chatId: id(50), userId: 'u', chat: {}, character: { id: 'char-a', name: 'Mara' },
+    characterParticipant: seat(MARA, 'char-a', 'llm', mara), isMultiCharacter: true, isContinueMode: true, content: '',
+    existingMessages: rows, compressionEnabled: true, bypassCompression: false, cheapLLMSelection: null,
+    allProfiles: [], controller: { enqueue: jest.fn() }, encoder: new TextEncoder(),
+  } as never).then(r => r.stopKeepAlive())
+  const [, count, scope, participantId] = jest.mocked(getCachedCompression).mock.calls.at(-1)!
+  expect(participantId).toBe(MARA)
+  return { count, scope }
+}
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  jest.mocked(getCachedCompression).mockResolvedValue(undefined)
+  jest.mocked(applyContextCompression).mockResolvedValue({ compressionApplied: true, compressedHistory: 'SUMMARY', warnings: [] })
+})
+
+describe('the background pass', () => {
+  it('is given no whisper to another seat, and nobody else\'s recall', async () => {
+    const given = textOf((await build(ROWS)).seatConversation.messages)
+    for (const hidden of HIDDEN) expect(given).not.toContain(hidden)
+    for (const heard of [...BEFORE_JOINING, 'WHISPER-TO-MARA', 'LATER-9']) expect(given).toContain(heard)
+  })
+
+  it('is given nothing from before a newcomer joined, but for what everybody knows', async () => {
+    const given = textOf((await build(ROWS, newcomer)).seatConversation.messages)
+    for (const earlier of [...HIDDEN, ...BEFORE_JOINING]) expect(given).not.toContain(earlier)
+    expect(given).toContain('FACT')
+    expect(given).toContain('LATER-0')
+  })
+
+  it.each([['a seat that reads everything', {}], ['a newcomer', newcomer]])('is looked up by the count it was made with: %s', async (_name, mara) => {
+    const { seatConversation } = await build(ROWS, mara)
+    expect(await lookedUpBy(ROWS, mara)).toEqual({ count: seatConversation.messages.length, scope: seatConversation.scope })
+  })
+
+  it('leaves no recent line out of both the summary and the window', async () => {
+    const madeWith = (await build(ROWS)).seatConversation.messages.length
+    // More hidden rows build up, and three lines everyone hears.
+    const later = [
+      ...ROWS,
+      row(31, 'USER', 'WHISPER-TO-OLIN', PELL, { targetParticipantIds: [OLIN] }),
+      ...[32, 33, 34].map(n => row(n, 'USER', `NEW-${n}`, PELL)),
+    ]
+    const { formattedMessages } = await build(later, {}, {
+      cachedCompressionResult: { compressionApplied: true, compressedHistory: 'SUMMARY', warnings: [] },
+      cachedCompressionMessageCount: madeWith,
+      connectionProfile: { id: 'p', provider: 'OPENAI', modelName: 'gpt-4o', maxContext: 8000, parameters: { max_tokens: 1000 } },
+    })
+    const sent = textOf(formattedMessages)
+    expect(sent).toContain('SUMMARY')
+    // The summary covers all but the last three lines it was made with.
+    expect(sent).not.toContain('LATER-6')
+    for (const line of ['LATER-7', 'LATER-8', 'LATER-9', 'NEW-32', 'NEW-33', 'NEW-34']) expect(sent).toContain(line)
+  })
+})
+
+describe('the pass made on the spot', () => {
+  it('gives a newcomer without the history no summary of what came before', async () => {
+    await build(ROWS, newcomer)
+    expect(applyContextCompression).toHaveBeenCalledTimes(1)
+    const given = textOf(jest.mocked(applyContextCompression).mock.calls[0][0])
+    for (const earlier of [...HIDDEN, ...BEFORE_JOINING]) expect(given).not.toContain(earlier)
+    expect(given).toContain('LATER-0')
+    // Framed once, by the turn.
+    expect(given.match(/FACT/g)).toHaveLength(1)
+  })
+
+  it('gives a seat with the history all of it', async () => {
+    await build(ROWS)
+    const given = textOf(jest.mocked(applyContextCompression).mock.calls[0][0])
+    for (const line of [...BEFORE_JOINING, 'LATER-0']) expect(given).toContain(line)
+    for (const hidden of HIDDEN) expect(given).not.toContain(hidden)
+  })
+})

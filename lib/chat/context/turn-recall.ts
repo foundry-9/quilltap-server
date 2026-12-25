@@ -18,6 +18,7 @@ import { stripToolArtifacts } from '@/lib/memory/cheap-llm-tasks'
 import type { UncensoredFallbackOptions } from '@/lib/memory/cheap-llm-tasks'
 import { getMemoryRecallSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
 import { loadSpeakerNames, type SpeakerNames } from '@/lib/chat/speaker-names'
 import { logger } from '@/lib/logger'
 import { loadOutwardCast, ROOM_VIEWER, seatViewer, type OutwardCharacter } from '@/lib/characters/outward'
@@ -346,7 +347,8 @@ export async function retrieveTurnKnowledge(input: {
       debug: result.debug,
     }
   } catch (error) {
-    input.warnings.push(`Failed to retrieve knowledge: ${getErrorMessage(error)}`)
+    logger.warn('[TurnRecall] Failed to retrieve knowledge', { error: getErrorMessage(error) })
+    input.warnings.push(`Failed to retrieve knowledge: ${publicErrorMessage(error)}`)
     return NO_KNOWLEDGE
   }
 }

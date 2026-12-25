@@ -14,8 +14,8 @@
  *
  * Nothing else may call `navigator.share`, `navigator.canShare` or
  * `window.quilltap.share`; `__tests__/unit/lib/share-chokepoint.test.ts` holds
- * that. Components use the `useShare` hook (`hooks/useShare.ts`), which adds
- * the toasts and the menu anchor.
+ * that. Components use the share service (`web/src/app/ui/share.ts`), which
+ * adds the toasts and the menu anchor.
  *
  * @module lib/share-utils
  */

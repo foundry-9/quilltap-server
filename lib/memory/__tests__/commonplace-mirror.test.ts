@@ -1,7 +1,7 @@
 /**
  * The Commonplace mirror is written from committed rows, in the parent only
- * (bug 208): which buckets a committed batch touched, the digests read back
- * from the database, and the commit hook's gates.
+ * (bug 208): which buckets the written rows touch, and the digests read back
+ * from the database.
  */
 
 jest.mock('@/lib/logger', () => {
@@ -19,9 +19,8 @@ jest.mock('@/lib/file-storage/commonplace-digest-vault-bridge', () => ({
 }))
 
 import {
-  mirrorCommonplaceAfterCommit,
+  mirrorCommonplaceForRows,
   mirrorCommonplaceForSubjects,
-  subjectsTouchedByWrites,
 } from '../commonplace-mirror'
 import { getRepositories } from '@/lib/repositories/factory'
 import { writeCommonplaceDigestsToVault } from '@/lib/file-storage/commonplace-digest-vault-bridge'
@@ -37,11 +36,6 @@ beforeEach(() => {
   delete process.env.QUILLTAP_JOB_CHILD
   repos = {
     memories: {
-      findByIdForCharacter: jest.fn(async (_holder: string, id: string) =>
-        id === 'digest-old'
-          ? { id, source: 'CONSOLIDATED', aboutCharacterId: HOLDER }
-          : { id, source: 'AUTO', aboutCharacterId: LAURA },
-      ),
       findHotDigests: jest.fn(async (_holder: string, subject: string) =>
         subject === 'self'
           ? [{ id: 's1', content: 'I keep the ledgers.', kind: 'semantic', occurredAt: null, reinforcedImportance: 0.7, importance: 0.7 }]
@@ -61,21 +55,6 @@ beforeEach(() => {
 
 afterAll(() => {
   delete process.env.QUILLTAP_JOB_CHILD
-})
-
-describe('subjectsTouchedByWrites', () => {
-  it('collects created digests by data and revised digests by the committed row', async () => {
-    const touched = await subjectsTouchedByWrites([
-      { method: 'memories.create', args: [{ characterId: HOLDER, aboutCharacterId: LAURA, source: 'CONSOLIDATED' }, { id: 'd1' }] },
-      { method: 'memories.create', args: [{ characterId: HOLDER, aboutCharacterId: LAURA, source: 'AUTO' }] }, // not a digest
-      { method: 'memories.create', args: [{ characterId: HOLDER, aboutCharacterId: null, source: 'CONSOLIDATED' }] }, // no-subject: no mirror
-      { method: 'memories.updateForCharacter', args: [HOLDER, 'digest-old', { content: 'x', consolidatedFrom: ['a'] }] },
-      { method: 'memories.updateForCharacter', args: [HOLDER, 'row-1', { relatedMemoryIds: [] }] }, // link rewrite only
-    ])
-    expect(Array.from(touched.keys())).toEqual([HOLDER])
-    expect(Array.from(touched.get(HOLDER)!).sort()).toEqual([HOLDER, LAURA].sort())
-    expect(repos.memories.findByIdForCharacter).toHaveBeenCalledTimes(1)
-  })
 })
 
 describe('mirrorCommonplaceForSubjects', () => {
@@ -110,20 +89,22 @@ describe('mirrorCommonplaceForSubjects', () => {
   })
 })
 
-describe('mirrorCommonplaceAfterCommit', () => {
-  const writes = [
-    { method: 'memories.create', args: [{ characterId: HOLDER, aboutCharacterId: LAURA, source: 'CONSOLIDATED' }] },
-  ]
-
-  it('mirrors a committed maintenance batch', async () => {
-    await mirrorCommonplaceAfterCommit('MEMORY_MAINTENANCE', { characterId: HOLDER }, writes)
+describe('mirrorCommonplaceForRows', () => {
+  it('mirrors the bucket of every digest among the written rows, once each', async () => {
+    const written = await mirrorCommonplaceForRows(HOLDER, [
+      { source: 'CONSOLIDATED', aboutCharacterId: LAURA },
+      { source: 'CONSOLIDATED', aboutCharacterId: LAURA },
+      { source: 'CONSOLIDATED', aboutCharacterId: HOLDER },
+      { source: 'CONSOLIDATED', aboutCharacterId: null }, // no subject: no mirror
+      { source: 'AUTO', aboutCharacterId: GONE }, // a member, not a digest
+    ])
+    expect(written).toBe(2)
+    expect(repos.memories.findHotDigests.mock.calls.map((c: unknown[]) => c[1])).toEqual([LAURA, 'self'])
     expect(writeCommonplaceDigestsToVault).toHaveBeenCalledTimes(1)
   })
 
-  it('ignores other job types and dry runs', async () => {
-    await mirrorCommonplaceAfterCommit('MEMORY_EXTRACTION', { characterId: HOLDER }, writes)
-    await mirrorCommonplaceAfterCommit('MEMORY_MAINTENANCE', { characterId: HOLDER, dryRun: true }, writes)
-    await mirrorCommonplaceAfterCommit(undefined, undefined, writes)
+  it('writes nothing when no digest was touched', async () => {
+    expect(await mirrorCommonplaceForRows(HOLDER, [{ source: 'AUTO', aboutCharacterId: LAURA }])).toBe(0)
     expect(writeCommonplaceDigestsToVault).not.toHaveBeenCalled()
   })
 })

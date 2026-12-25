@@ -29,6 +29,7 @@ jest.mock('@/lib/chat/turn-manager', () => ({
   isAllLLMChat: jest.fn().mockReturnValue(false),
   loneCharacterHasAnswered: jest.requireActual('@/lib/chat/turn-manager/utils').loneCharacterHasAnswered,
   seatlessOperatorRoundAnswered: jest.requireActual('@/lib/chat/turn-manager/operator-round').seatlessOperatorRoundAnswered,
+  parseTurnQueue: jest.requireActual('@/lib/chat/turn-manager/queue').parseTurnQueue,
   shouldPauseForAllLLM: jest.fn().mockReturnValue(false),
   isUserDrivenSeat: (p: { id?: string; controlledBy?: string } | null | undefined, ids?: readonly string[] | null) =>
     p?.controlledBy === 'user' || (Array.isArray(ids) && !!p?.id && ids.includes(p.id)),
@@ -62,6 +63,7 @@ const llmParticipant = {
   characterId: 'char-llm-1',
   controlledBy: 'llm',
   type: 'CHARACTER',
+  status: 'active',
   isActive: true,
 };
 
@@ -70,6 +72,7 @@ const userParticipant = {
   characterId: 'char-user-1',
   controlledBy: 'user',
   type: 'CHARACTER',
+  status: 'active',
   isActive: true,
 };
 
@@ -177,6 +180,17 @@ describe('turn-orchestrator.service', () => {
       const result = await shouldChainNext(repos as any, 'chat-1', 'user-p-1', 0, Date.now());
       expect(result.chain).toBe(false);
       expect(result.reason).toBe('user_turn');
+    });
+
+    it('passes over a queued character who has left the scene', async () => {
+      const repos = createMockRepos();
+      const absent = { ...llmParticipant, id: 'llm-2', status: 'absent', isActive: false };
+      repos.chats.findById.mockResolvedValue(createMockChat({
+        turnQueue: JSON.stringify(['llm-2', 'llm-1']),
+        participants: [llmParticipant, absent],
+      }));
+      const result = await shouldChainNext(repos as any, 'chat-1', 'user-1', 0, Date.now(), DEFAULT_CHAIN_CONFIG);
+      expect(result.participantId).toBe('llm-1');
     });
 
     it('uses selectNextSpeaker when queue is empty', async () => {
@@ -347,6 +361,21 @@ describe('turn-orchestrator.service', () => {
       const result = await shouldChainNext(repos as any, 'chat-1', null, 0, Date.now());
       expect(result.chain).toBe(true);
       expect(result.participantId).toBe('llm-1');
+    });
+
+    it('counts a regenerated reply as one turn towards the pause', async () => {
+      const repos = createMockRepos();
+      repos.chats.findById.mockResolvedValue(createMockChat({ participants: [llmParticipant] }));
+      const version = (id: string, swipeIndex: number) =>
+        ({ type: 'message', id, role: 'ASSISTANT', participantId: 'llm-1', content: id, swipeGroupId: 'g', swipeIndex });
+      repos.chats.getMessages.mockResolvedValue([
+        { type: 'message', id: 'first', role: 'ASSISTANT', participantId: 'llm-1', content: 'first' },
+        version('a', 0), version('b', 1), version('c', 2),
+      ]);
+      (turnManager.isAllLLMChat as jest.Mock).mockReturnValue(true);
+
+      await shouldChainNext(repos as any, 'chat-1', null, 0, Date.now());
+      expect(turnManager.shouldPauseForAllLLM).toHaveBeenCalledWith(2);
     });
 
     it('keeps an autonomous room monologue going even with an operator interjection on file', async () => {

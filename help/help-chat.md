@@ -64,6 +64,10 @@ If you see "No connection profile can run the help character," none of your prof
 
 If no character qualifies, the **Ask** tab says "No eligible help characters. Enable help tools on a character with a tool-capable connection profile." and the message box is disabled. The **Guide** tab still works.
 
+### Stopping a Reply
+
+To end a reply early, click **Stop**, the button that takes the place of **Send** while a help character is answering. What has been written so far is kept. Going back to the list of help chats, or starting another one, stops the reply too. Closing the dialog, reloading the page or losing your connection does not: the reply is finished, and it is in the help chat when you come back to it. If you come back while it is still being written, the help chat shows that, with **Stop**, and **Send** returns when the reply is done.
+
 ## What a Help Character Can Do
 
 A help character has three tools:

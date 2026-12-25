@@ -9,7 +9,6 @@
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';
-import { NextRequest } from 'next/server';
 
 jest.mock('@/lib/logger', () => ({
   logger: { info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -26,7 +25,7 @@ jest.mock('@/lib/post-office/address', () => ({
   disguiseRecipient: (...args: unknown[]) => mockDisguiseRecipient(...args),
 }));
 
-import { handleSendMail } from '@/app/api/v1/chats/[id]/actions/send-mail';
+import { handleSendMail } from '@/server/routes/v1/chats/[id]/actions/send-mail';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
 
@@ -41,8 +40,8 @@ const CHAT = {
   ],
 } as unknown as ChatMetadata;
 
-function createRequest(body: Record<string, unknown>): NextRequest {
-  return new NextRequest('http://localhost:3000/api/v1/chats/chat-1?action=send-mail', {
+function createRequest(body: Record<string, unknown>): Request {
+  return new Request('http://localhost:3000/api/v1/chats/chat-1?action=send-mail', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

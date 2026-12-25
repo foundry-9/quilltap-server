@@ -42,6 +42,7 @@ import { parseVaultMetadata } from '@/lib/characters/vault/parsers';
 export { CharacterArchivedError, validateCharacterArchivePatch } from '@/lib/characters/archive-guard';
 import { CharacterArchivedError, validateCharacterArchivePatch } from '@/lib/characters/archive-guard';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publishRealtime } from '@/lib/realtime/bus';
 
 /**
  * What `update()` takes: any field of the character except the two
@@ -55,6 +56,20 @@ export type CharacterUpdate = Partial<Omit<Character, 'systemPrompts' | 'scenari
  * queued on `key`; never re-enter the same key from `fn`.
  */
 const runSerialized = createKeyedLock('characters.repository.writeChains');
+
+/**
+ * Tell every open window that the set of characters changed, so a character
+ * list re-reads (#786). Every way a character is made or removed ends in this
+ * repository (the API, an import, a restore, the wizard, a cascade delete), so
+ * the hint is published here and not by each caller. Collection-wide: a hint
+ * that carries an id reaches that character's own queries and the lists; a
+ * created or deleted character also changes pickers and counts under the
+ * namespace. In the job child publishing is a no-op.
+ */
+function publishCharacterListChanged(change: 'created' | 'deleted', characterId: string): void {
+  logger.debug('Publishing a characters hint: the set of characters changed', { change, characterId });
+  publishRealtime('characters');
+}
 
 /**
  * A key-level fact-sheet patch found `metadata.json` present but not a JSON
@@ -131,6 +146,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
    */
   protected async afterCreate(character: Character): Promise<void> {
     await reconcileVaultNames('character-created', character.id);
+    publishCharacterListChanged('created', character.id);
   }
 
   /** The vault is named after the character, so a rename renames it. */
@@ -141,6 +157,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
   /** The vault outlives its character; retire its name. */
   protected async afterDelete(id: string): Promise<void> {
     await reconcileVaultNames('character-deleted', id);
+    publishCharacterListChanged('deleted', id);
   }
 
   /** The create-time defaults for the row's own columns. */

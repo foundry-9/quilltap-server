@@ -91,7 +91,7 @@ describe('listSourceFiles', () => {
   })
 
   it('follows .gitignore: build output and ignored folders never appear', () => {
-    const files = listSourceFiles({ roots: ['coverage', 'node_modules', '.next'] })
+    const files = listSourceFiles({ roots: ['coverage', 'node_modules', 'dist'] })
     expect(files).toEqual([])
     expect(listSourceFiles({ roots: ['coverage/__source-tree-probe__'] })).toEqual([])
   })

@@ -24,7 +24,6 @@
 
 import { truncateText } from '@/lib/utils/truncate-text'
 import { logger } from '@/lib/logger';
-import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
 import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
@@ -32,7 +31,6 @@ import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
-import { resolveUniqueRelativePath } from '@/lib/file-storage/bridge-path-helpers';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service';
 import type { getRepositories } from '@/lib/database/repositories';
@@ -44,7 +42,8 @@ import {
   basenameOfRelativePath,
 } from './keep-image-markdown';
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
-import { buildPhotosRelativePath, PHOTOS_FOLDER, isPhotosRelativePath } from './photos-paths';
+import { albumPictureFor, findPhotoLinkerByHashes, freeAlbumPath } from './album-picture';
+import { PHOTOS_FOLDER, isPhotosRelativePath } from './photos-paths';
 import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link-summary';
 import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
 import { findUncensoredImages, withGenerationModeration } from './uncensored-images';
@@ -165,14 +164,14 @@ export async function saveToUserGallery(
   }
 
   const source = await resolveGallerySource(input);
-  const { buffer } = source;
-  const sha256 = sha256OfBuffer(buffer);
+  const picture = await albumPictureFor(target.mountPointId, source.buffer, source.mimeType);
 
-  // Re-save guard: refuse a second save for the same sha256 in the user's
+  // Re-save guard: refuse a second save of the same picture in the user's
   // photos/ folder. Use the link summary helper to find any existing entry.
-  const summary = await getPhotoLinkSummaryBySha256(sha256, repos);
-  const existingInGallery = summary.linkers.find(
-    l => l.mountPointId === target.mountPointId && isPhotosRelativePath(l.relativePath)
+  const existingInGallery = await findPhotoLinkerByHashes(
+    picture.knownHashes,
+    l => l.mountPointId === target.mountPointId && isPhotosRelativePath(l.relativePath),
+    repos
   );
   if (existingInGallery) {
     throw new Error(
@@ -219,25 +218,26 @@ export async function saveToUserGallery(
     mimeType: source.mimeType,
     keptAt,
   });
-  const desiredPath = buildPhotosRelativePath(filename);
-  const relativePath = await resolveUniqueRelativePath(target.mountPointId, desiredPath);
+  const requestedPath = await freeAlbumPath(target.mountPointId, filename, picture);
   const folderId = await ensureFolderPath(target.mountPointId, PHOTOS_FOLDER);
 
   const { link } = await repos.docMountFileLinks.linkBlobContent({
     mountPointId: target.mountPointId,
-    relativePath,
-    fileName: basenameOfRelativePath(relativePath),
+    relativePath: requestedPath,
+    fileName: basenameOfRelativePath(requestedPath),
     folderId,
     originalFileName: source.originalFilename,
     originalMimeType: source.mimeType,
-    storedMimeType: source.mimeType,
-    sha256,
-    data: buffer,
+    storedMimeType: picture.storedMimeType,
+    sha256: picture.sha256,
+    data: picture.data,
     description: caption ?? '',
     extractedText: markdown,
     extractedTextSha256,
     extractionStatus: 'converted',
   });
+  // Where the picture really is, and the hash of the bytes really stored.
+  const { relativePath, sha256 } = link;
 
   await chunkAndInsertExtractedText({
     linkId: link.id,

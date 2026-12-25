@@ -734,10 +734,14 @@ describe('profileParams', () => {
     ).toEqual({ num_ctx: 8192 })
   })
 
-  it('leaves Ollama profiles without maxContext at the server default', () => {
-    const params = { temperature: 0.7 }
-    expect(profileParams({ provider: 'OLLAMA', parameters: params, maxContext: null })).toBe(params)
-    expect(profileParams({ provider: 'OLLAMA', parameters: NO_PARAMETERS, maxContext: null })).toBeUndefined()
+  it('names no window for an Ollama profile that states none: the provider door asks the server (#778)', () => {
+    expect(profileParams({ provider: 'OLLAMA', parameters: { temperature: 0.7 }, maxContext: null, modelName: 'some-unknown-9b' }))
+      .toEqual({ temperature: 0.7 })
+    expect(profileParams({ provider: 'OLLAMA', parameters: NO_PARAMETERS, maxContext: null, modelName: 'some-unknown-9b' }))
+      .toBeUndefined()
+    // A table figure is never asked for unasked.
+    expect(profileParams({ provider: 'OLLAMA', parameters: NO_PARAMETERS, maxContext: null, modelName: 'llama3.1:8b' }))
+      .toBeUndefined()
   })
 
   it('does not mutate the profile parameters object when injecting', () => {

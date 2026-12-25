@@ -198,6 +198,12 @@ export abstract class AbstractStoreBackedRepository<
           [this.pointerField]: null,
         } as Record<string, unknown>;
 
+        // The whole entity is checked before the row is written: the row's own
+        // schema knows none of the store's fields, so a payload refused after
+        // the insert left a hollow row behind. (Without `toEntity` the two
+        // schemas are one, and `_create` checks it before it writes.)
+        if (this.store.toEntity) this.assertPayloadMakesEntity(entityData, options);
+
         // _create validates and writes only the row; the store content stays
         // in memory for the provisioning below.
         const row = await this._create(entityData as Omit<TRow, 'id' | 'createdAt' | 'updatedAt'>, options);
@@ -245,6 +251,39 @@ export abstract class AbstractStoreBackedRepository<
       `Error creating ${lower}`,
       { name: data.name },
     );
+  }
+
+  /**
+   * Throw what {@link create} would throw for a payload its schema refuses,
+   * having written nothing. A caller that must clear an existing row before
+   * creating (an overwriting import) asks this first.
+   */
+  assertCreatable(data: Omit<TEntity, 'id' | 'createdAt' | 'updatedAt'>, options?: CreateOptions): void {
+    const cleaned = this.cleanWrite(data as Partial<TEntity>, options?.id ?? null) as typeof data;
+    this.assertPayloadMakesEntity(
+      { ...this.prepareCreateData(cleaned), [this.pointerField]: null } as Record<string, unknown>,
+      options,
+    );
+  }
+
+  /** Build the row and the full entity in memory; throws when either schema refuses the payload. */
+  private assertPayloadMakesEntity(payload: Record<string, unknown>, options?: CreateOptions): void {
+    const now = this.getCurrentTimestamp();
+    try {
+      const row = this.validate({
+        ...payload,
+        id: options?.id || this.generateId(),
+        createdAt: options?.createdAt || now,
+        updatedAt: options?.updatedAt || now,
+      });
+      this.store.toEntity?.(payload, row);
+    } catch (error) {
+      logger.debug(`${this.store.entityLabel} payload refused before anything was written`, {
+        name: payload.name,
+        error: getErrorMessage(error),
+      });
+      throw error;
+    }
   }
 
   /**

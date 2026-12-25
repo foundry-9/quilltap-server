@@ -1,8 +1,8 @@
 /**
- * Compiles app/globals.css with Tailwind's own compiler the way the app's
+ * Compiles web/src/styles.css with Tailwind's own compiler the way the app's
  * PostCSS pipeline (`@tailwindcss/postcss`) does: imports inlined, `@apply`
- * expanded, and candidates scanned from the same sources (the repository,
- * less what `.gitignore` and the stylesheet's `@source not` exclude). The
+ * expanded, and candidates scanned from the same sources (the stylesheet's
+ * `@source`, the Angular templates). The
  * scan matters: a Tailwind theme variable such as `--radius-xl` is emitted
  * only when something uses it, and app or theme CSS that references it
  * resolves differently without it.
@@ -16,7 +16,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 
-export const APP_ENTRY = 'app/globals.css'
+export const APP_ENTRY = 'web/src/styles.css'
 
 /** Compile the app stylesheet; `root` is the repository root. */
 export async function compileAppCss(root) {

@@ -21,7 +21,8 @@ import {
   type CheapLLMLatencyClass,
 } from '@/lib/memory/cheap-llm-tasks'
 import { logger } from '@/lib/logger'
-import { getErrorMessage, toError } from '@/lib/error-utils'
+import { toError } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
 
 /**
  * Options for context compression
@@ -249,7 +250,7 @@ export async function applyContextCompression(
       })
     }
   } catch (error) {
-    warnings.push(`Error during conversation compression: ${getErrorMessage(error)}`)
+    warnings.push(`Error during conversation compression: ${publicErrorMessage(error)}`)
     logger.error('[ContextCompression] Error compressing conversation history', {
       context: 'context-compression',
     }, toError(error))

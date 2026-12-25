@@ -118,6 +118,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   delete process.env.QUILLTAP_WATCHER_POLLING;
   mockAccess.mockResolvedValue(undefined);
+  mockStat.mockResolvedValue(dirStat); // the store's folder is there
   mockWatch.mockImplementation(() => fakeFsWatcher());
   mockProcess.mockResolvedValue({ status: 'unchanged' });
   mockRemove.mockResolvedValue(false);
@@ -164,6 +165,18 @@ describe('document-store watcher domain', () => {
     await jest.advanceTimersByTimeAsync(800);
 
     expect(mockRemove).toHaveBeenCalledWith(expect.stringMatching(/^mp-/), 'Notes/old.md');
+  });
+
+  it('drops nothing when it is the store\'s own folder that left', async () => {
+    const listener = await attachTracked(makeMountPoint());
+    mockLstat.mockRejectedValue(enoent);
+    mockStat.mockRejectedValue(enoent);
+
+    listener('rename', 'Notes/old.md');
+    listener('rename', 'Notes');
+    await jest.advanceTimersByTimeAsync(800);
+
+    expect(mockRemove).not.toHaveBeenCalled();
   });
 
   it('drops everything indexed beneath a folder that left', async () => {
@@ -294,13 +307,13 @@ describe('polling snapshot', () => {
     await jest.advanceTimersByTimeAsync(0);
 
     expect(mockWatch).not.toHaveBeenCalled();
-    expect(mockWalk).toHaveBeenCalledWith(BASE, [], ['.git']);
+    expect(mockWalk).toHaveBeenCalledWith(BASE, [], ['.git'], '', []);
   });
 
   it('indexes what changed or arrived between walks, and drops what left', async () => {
     process.env.QUILLTAP_WATCHER_POLLING = '1';
     const mtimes: Record<string, number> = { 'kept.md': 1, 'edited.md': 1, 'gone.md': 1 };
-    mockStat.mockImplementation(async (abs: string) => ({
+    mockStat.mockImplementation(async (abs: string) => (abs === BASE ? dirStat : {
       mtimeMs: mtimes[abs.slice(BASE.length + 1)],
       size: 10,
     }));
@@ -328,4 +341,29 @@ describe('polling snapshot', () => {
     expect(mockRemove.mock.calls.map(c => c[1])).toEqual(['gone.md']);
   });
 
+  it('keeps the index while the store\'s folder is away, and picks up where it was when it returns', async () => {
+    process.env.QUILLTAP_WATCHER_POLLING = '1';
+    let away = false;
+    mockStat.mockImplementation(async (abs: string) => {
+      if (away) throw enoent;
+      return abs === BASE ? dirStat : { mtimeMs: 1, size: 10 };
+    });
+    mockLstat.mockImplementation(async () => { throw enoent; });
+    // A walk of a folder that is not there finds nothing and does not throw.
+    mockWalk.mockImplementation(async () => (away ? [] : [file('a.md'), file('b.md')]));
+    const mp = makeMountPoint();
+    attached.push(mp.id);
+    await attachMountPoint(mp);
+    await jest.advanceTimersByTimeAsync(0);
+
+    away = true;
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(mockRemove).not.toHaveBeenCalled();
+
+    away = false;
+    mockWalk.mockResolvedValue([file('a.md')]); // b.md was deleted while it was away
+    await jest.advanceTimersByTimeAsync(2000 + 800);
+    expect(mockProcess).not.toHaveBeenCalled();
+    expect(mockRemove.mock.calls.map(c => c[1])).toEqual(['b.md']);
+  });
 });

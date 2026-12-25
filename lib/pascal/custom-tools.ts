@@ -38,6 +38,22 @@ import {
 } from '@/lib/mount-index/tiered-mount-pool';
 import { orderMounts } from '@/lib/mount-index/reach';
 import { getErrorMessage } from '@/lib/error-utils';
+import type {
+  CustomToolAuditResult,
+  CustomToolRunResult,
+  LlmConsultResult,
+  LlmResearchRecord,
+  MetadataTested,
+  RecordedDraw,
+  ResolvedEffect,
+  ResolvedFiling,
+  ResolvedInventoryGesture,
+  ResolvedParams,
+  ResolvedWardrobeGesture,
+} from './run-result.types';
+import type { RunSpan } from './run-span.types';
+import { rangeRollSpan, transformSpan } from './roll-span';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { parsePath, getAtPath } from '@/lib/state/state-paths';
 import {
   QtapCustomToolSchema,
@@ -114,6 +130,9 @@ import { loadInventoryContext } from '@/lib/inventory/context';
  * entrance that has no state to offer passes `{}`.
  */
 export type CustomToolState = Record<string, unknown>;
+
+export type * from './run-result.types';
+export type { RunSpan } from './run-span.types';
 
 /**
  * Resolve a `$state` reference against the merged state. Pure and total: it
@@ -376,7 +395,7 @@ export async function loadToolsFromMount(
       mountName,
       error: getErrorMessage(error),
     });
-    unread.push({ mountPointId, mountName, definitionPath: `${TOOLS_FOLDER}/`, reason: `listing failed: ${getErrorMessage(error)}` });
+    unread.push({ mountPointId, mountName, definitionPath: `${TOOLS_FOLDER}/`, reason: `listing failed: ${publicErrorMessage(error)}` });
     return { found, errors, unread };
   }
 
@@ -400,7 +419,8 @@ export async function loadToolsFromMount(
         unread.push({ mountPointId, mountName, definitionPath: relativePath, reason: 'listed but not found on open' });
         continue;
       }
-      errors.push({ definitionPath: relativePath, mountPointId, mountName, tier, reason: `could not be read: ${getErrorMessage(error)}`, stage: 'read' });
+      logger.warn('A custom tool could not be read', { context: CONTEXT, mountPointId, definitionPath: relativePath, error: getErrorMessage(error) });
+      errors.push({ definitionPath: relativePath, mountPointId, mountName, tier, reason: `could not be read: ${publicErrorMessage(error)}`, stage: 'read' });
       continue;
     }
 
@@ -693,12 +713,6 @@ export type LlmInvokeResult =
   | { ok: true; output: string; provider?: string; model?: string; research?: LlmResearchRecord }
   | { ok: false; reason: string };
 
-/** What a researched consult leaves on the record: where it looked, and how many tool calls it made. */
-export interface LlmResearchRecord {
-  reach: LlmResearchReach;
-  toolsExecuted: number;
-}
-
 /** What the core tells an invoker about the answer it is prepared to keep. */
 export interface LlmInvokeOptions {
   /**
@@ -724,25 +738,6 @@ export interface LlmInvokeOptions {
  */
 export type LlmInvoker = (prompt: string, options?: LlmInvokeOptions) => Promise<LlmInvokeResult>;
 
-/**
- * The consult as the rest of a run sees it — subjects, templates, and the roll
- * record all read from this one resolution.
- */
-export interface LlmConsultResult {
-  /** Whether the consult produced an answer. */
-  ok: boolean;
-  /** The model's trimmed answer on success; the author's `errorMessage` on failure. */
-  output: string;
-  /** The rendered prompt actually posed — the record of what was asked. */
-  prompt: string;
-  /** Technical failure reason. Logged and recorded, never spoken in the fiction. */
-  reason?: string;
-  provider?: string;
-  model?: string;
-  /** Present when the answer was researched (`llm.research`) rather than asked plainly. */
-  research?: LlmResearchRecord;
-}
-
 /** The pair `when.llm` tests and `{{llm}}` renders. */
 export type LlmSubject = Pick<LlmConsultResult, 'ok' | 'output'>;
 
@@ -752,31 +747,6 @@ export class CustomToolRunError extends Error {
     super(message);
     this.name = 'CustomToolRunError';
   }
-}
-
-/** Resolved parameter values, post-default and post-clamp. */
-export type ResolvedParams = Record<string, number | string | boolean>;
-
-/**
- * The random draw a run used, recorded so a held run can be recomputed with
- * the same luck (operator intervention, spec §3.1). For the range form it is
- * the UNIT draw `u ∈ [0, 1)` that is scaled into `[min, max)` — so a parameter
- * change that moves the bounds keeps a top-10% draw in the top 10% of the new
- * range. For the dice form it is the faces.
- */
-export type RecordedDraw = { form: 'range'; unit: number } | { form: 'dice'; faces: number[] };
-
-/**
- * What a draw could have produced, given the run's resolved parameters: the
- * low and high ends, each inclusive unless flagged. The range form's raw draw
- * is half-open (`[min, max)`); after rounding both ends are reachable values.
- * The hold dialog shows these so the operator knows what they are bending.
- */
-export interface RunSpan {
-  min: number;
-  max: number;
-  minExclusive?: boolean;
-  maxExclusive?: boolean;
 }
 
 /** One effect's operator setting for a held run. Edited fields are literals, never expressions. */
@@ -818,69 +788,6 @@ export interface RunPins {
   chipLabel?: string;
   /** Per effect index (file order). */
   effects?: Record<number, EffectPin>;
-}
-
-/** Everything a run produced — enough to post the message and fill pascalMeta. */
-export interface CustomToolRunResult {
-  tool: string;
-  params: ResolvedParams;
-  rollForm: 'range' | 'dice';
-  notation?: string;
-  raw: number;
-  diceRolls?: number[];
-  value: number;
-  state: OutcomeState;
-  outcomeIndex: number;
-  /** The rendered outcome message, templates substituted. */
-  message: string;
-  /** Dice breakdown, or '' for Form A. */
-  diceBreakdown: string;
-  visibility: Visibility;
-  /**
-   * The metadata keys the winning outcome tested, and what they held when it
-   * was tested. Absent when the winning row consulted no metadata.
-   */
-  metadataTested?: MetadataTested;
-  /**
-   * The LLM consult, when one ran (or a held run was handed one). Absent for a
-   * definition with no `llm` block, and for a table-first run in which nothing
-   * would have read the answer ({@link consultIsRead}) — see `llmSkipped`.
-   */
-  llm?: LlmConsultResult;
-  /**
-   * True when the definition declares a consult and this run did not pose it,
-   * because nothing in the run would read the answer. The bench and the hold
-   * dialog say so; the roll record simply carries no `llm`.
-   */
-  llmSkipped?: boolean;
-  /**
-   * The rendered `chipLabel`, when the definition declares one — rendered once,
-   * here, after outcome selection, with the same subjects as the message. Both
-   * entrances copy it into `pascalMeta`; the Salon chip and the announcement
-   * header read the same string, so they can never disagree.
-   */
-  chipLabel?: string;
-  /**
-   * The definition's effects, resolved (or skipped, with reasons) against this
-   * run. Computed pure — the entrances apply them via
-   * `applyCustomToolEffects`; the Proving Bench only ever shows them.
-   * Absent when the definition declares none.
-   */
-  effects?: ResolvedEffect[];
-  /** The random draw this run used — what a held run replays. */
-  draw: RecordedDraw;
-  /** What the raw draw could have been (dice: the total). Independent of any pin. */
-  rollSpan: RunSpan;
-  /** What the value could have been after modifiers (dice: the total). Independent of any pin. */
-  valueSpan: RunSpan;
-  /**
-   * The consult prompt as rendered for THIS run. Equal to `llm.prompt` on an
-   * ordinary run; on a replay it may differ from the prompt that produced the
-   * answer in use, which is how a held run knows its answer is out of date.
-   */
-  llmPromptRendered?: string;
-  /** When the outcome was pinned: the row the table itself would have picked. */
-  tableOutcomeIndex?: number;
 }
 
 /**
@@ -1071,32 +978,8 @@ function rollRange(
     throw new CustomToolRunError(`${definition.name}: the roll produced a value that is not a finite number`);
   }
 
-  const rollSpan: RunSpan = min === max ? { min, max } : { min, max, maxExclusive: true };
+  const rollSpan = rangeRollSpan(min, max);
   return { raw, value, unit, rollSpan, valueSpan: transformSpan(rollSpan, multiplier, offset, range.round === true) };
-}
-
-/**
- * Carry a raw span through the range form's transform (multiply, offset,
- * round). A negative multiplier swaps the ends, and with them which end is
- * open. Rounding makes both ends reachable values: the largest rounding of a
- * value strictly below `t` is `ceil(t - 0.5)`, the smallest of one strictly
- * above is `Math.round(t)` (which rounds halves up).
- */
-function transformSpan(span: RunSpan, multiplier: number, offset: number, round: boolean): RunSpan {
-  const low = span.min * multiplier + offset;
-  const high = span.max * multiplier + offset;
-  const swapped = multiplier < 0;
-  const out: RunSpan =
-    multiplier === 0
-      ? { min: offset, max: offset }
-      : swapped
-        ? { min: high, max: low, ...(span.maxExclusive ? { minExclusive: true } : {}) }
-        : { min: low, max: high, ...(span.maxExclusive ? { maxExclusive: true } : {}) };
-  if (!round) return out;
-  return {
-    min: Math.round(out.min),
-    max: out.maxExclusive ? Math.ceil(out.max - 0.5) : Math.round(out.max),
-  };
 }
 
 /** A dice notation's reachable totals: every die low, every die high. */
@@ -1151,9 +1034,6 @@ export interface OutcomeSubjects {
    */
   inventory?: InventoryContext | null;
 }
-
-/** The metadata keys a run actually consulted, and what they held at the time. */
-export type MetadataTested = Record<string, number | string | boolean>;
 
 /**
  * Resolve a comparator operand: a literal, or the value of the parameter it
@@ -1576,52 +1456,6 @@ function matchesEffectWhenGroup(when: EffectWhen, subjects: EffectSubjects, tool
   const { outcome: _outcome, ...shared } = when;
   // An outcome-only group has no shared subjects left: it holds on the outcome alone.
   return matchesWhenGroup(shared as WhenObject, subjects, toolName);
-}
-
-/**
- * One effect, resolved by the pure core: the value it would write, the
- * wardrobe gesture it would make, or the reason it was skipped. The entrances
- * (and only they) apply the first two; the Proving Bench shows all three as a
- * dry run.
- */
-export type ResolvedEffect =
-  | { index: number; target: EffectTarget; value: ExprValue }
-  | { index: number; wardrobe: ResolvedWardrobeGesture }
-  | { index: number; inventory: ResolvedInventoryGesture }
-  | { index: number; log: string }
-  | { index: number; file: ResolvedFiling }
-  | { index: number; skipped: string };
-
-/**
- * A filing with its title and content rendered — ready for the applier
- * (`./file-effects`), which resolves the store, names the file and writes it.
- * The folder is the author's literal; nothing here is a path yet.
- */
-export interface ResolvedFiling {
-  store: FileEffectStore;
-  folder: string;
-  /** Rendered and trimmed. May be empty: the applier then titles the document after the tool. */
-  title: string;
-  /** Rendered and trimmed; never empty (an empty document is a skip). */
-  content: string;
-}
-
-/** An Inventory gesture with its object references rendered — ready for the applier. */
-export interface ResolvedInventoryGesture {
-  action: InventoryEffectAction;
-  /** Rendered, trimmed references in file order; empty ones dropped with a debug log. */
-  items: string[];
-  /** pick_up only: equip the new instances (default true). */
-  equip?: boolean;
-}
-
-/** A wardrobe gesture with its item references rendered — ready for the applier. */
-export interface ResolvedWardrobeGesture {
-  action: WardrobeEffectAction;
-  /** Rendered, trimmed item references in file order. Empty strings are dropped here, with a debug log. */
-  items: string[];
-  mode?: WardrobeEffectMode;
-  slot?: WardrobeItemType;
 }
 
 /** True for a resolved effect that would actually write a value. */
@@ -2566,15 +2400,6 @@ export async function executeCustomTool(
     ...(llmPromptRendered !== undefined ? { llmPromptRendered } : {}),
     ...(tableOutcomeIndex !== undefined ? { tableOutcomeIndex } : {}),
   };
-}
-
-/** The Workbench audit: per-outcome hit counts over many simulated draws. */
-export interface CustomToolAuditResult {
-  runs: number;
-  outcomes: Array<{ index: number; hits: number; share: number }>;
-  valueMin: number;
-  valueMax: number;
-  valueMean: number;
 }
 
 /**

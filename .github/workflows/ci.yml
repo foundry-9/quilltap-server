@@ -18,8 +18,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Not a real secret — the build and the test suite only require *a* pepper of
-  # the right shape to exist.
+  # Not a real secret — the test suite only requires *a* pepper of the right
+  # shape to exist.
   ENCRYPTION_MASTER_PEPPER: 'test-pepper-for-ci-environment-32chars!'
 
 jobs:
@@ -39,9 +39,8 @@ jobs:
       - name: Run the lint chain
         run: npm run lint
 
-      # next build type-checks through tsconfig.build.json, which excludes every
-      # test, so this is the only CI check of the application's types and the
-      # tests colocated under lib/, components/ and app/.
+      # No build type-checks the server: this is the only CI check of its types
+      # and of the tests colocated under lib/ and server/.
       - name: Type-check the application and colocated tests
         run: npx tsc
 
@@ -70,27 +69,46 @@ jobs:
 
       - uses: ./.github/actions/setup
 
-      # --webpack to match what release.yml actually ships. Turbopack and
-      # webpack lay out .next/standalone differently, and the tarball's
-      # native-stripping only understands webpack's layout (bug 90) — so the
-      # release path is webpack-only, and CI has to validate that path rather
-      # than a bundler nothing publishes.
-      - name: Build Next.js application
-        run: npm run build:plugins && npx next build --webpack
-        env:
-          # Runtime vars aren't needed to prove the app compiles.
-          SKIP_ENV_VALIDATION: 'true'
-          BASE_URL: 'http://localhost:3000'
+      # `npm run build`, the command a person and release.yml run (the plugins,
+      # the server and the job child with Vite, the Angular app), then the tree that ships, its portability check and the release tarball.
+      - name: Build what ships
+        run: npm run build:standalone
 
-      # Nothing downstream consumes the build — this job exists to prove the
-      # application still compiles, so the output is checked and discarded.
-      - name: Verify build output
-        run: |
-          if [ ! -d ".next" ]; then
-            echo "❌ Build reported success but .next was never created"
-            exit 1
-          fi
-          echo "✅ Build directory created ($(du -sh .next/ | cut -f1))"
+      # For the Start check job. One day: nothing else reads it.
+      - name: Upload the tarball
+        uses: actions/upload-artifact@v7
+        with:
+          name: standalone-tarball
+          path: quilltap-standalone-*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  # The tarball started, not listed: scripts/check-standalone-start.mjs lays it
+  # in the npm launcher's cache, starts it with the launcher in a folder with no
+  # node_modules above it, and uses it (setup, a page, a job, plugins, both
+  # WebSockets, a locked restart, a clean stop). Its own runner, with the root's
+  # dependencies not installed, so nothing the tarball lacks can be found there.
+  start-check:
+    name: Start check
+    runs-on: ubuntu-latest
+    needs: [scope, build]
+    if: needs.scope.outputs.docs_only != 'true'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - uses: ./.github/actions/setup
+        with:
+          install: 'false'
+
+      - name: Download the tarball
+        uses: actions/download-artifact@v8
+        with:
+          name: standalone-tarball
+          path: .
+
+      - name: Start the tarball
+        run: node scripts/check-standalone-start.mjs
 
   # A pull request that changes only docs (files under docs/, or .md files
   # outside help/ and plugins/) skips the suites. scripts/docs-only.sh is the
@@ -228,6 +246,80 @@ jobs:
 
       - name: Run integration tests
         run: npm run test:integration
+
+  # The Angular app (the 5.0 port's web/): its production build, which is also
+  # its type-check (templates included), then its unit specs under Vitest.
+  # Neither is covered by `npx tsc` or Jest, which leave web/ alone. Skipped
+  # with the other suites on a docs-only pull request.
+  web:
+    name: Web (Angular)
+    runs-on: ubuntu-latest
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - uses: ./.github/actions/setup
+
+      - name: Build the Angular app
+        run: npm run build:web
+
+      - name: Verify build output
+        run: |
+          if [ ! -f "dist/web/index.html" ]; then
+            echo "❌ Build reported success but dist/web/index.html was never written"
+            exit 1
+          fi
+          echo "✅ Angular build written ($(du -sh dist/web/ | cut -f1))"
+
+      - name: Run the Angular app's unit tests
+        run: npm run test:web
+
+  # The end-to-end harness (web/e2e/): the specs and the axe audits against a
+  # built server on a fresh data folder, one Playwright worker a runner. Nothing
+  # leaves the runner at test time: the model provider is the harness's own
+  # stand-in. On a failure the screenshots, traces, the page's console and the
+  # server's output are uploaded. Skipped with the other suites on a docs-only
+  # pull request.
+  e2e:
+    name: End to end (${{ matrix.shard }}/5)
+    runs-on: ubuntu-latest
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      # Five shards: one worker runs the whole suite in about half an hour.
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - uses: ./.github/actions/setup
+
+      - name: Build the server and the Angular app
+        run: npm run build:server && npm run build:web
+
+      # The one download: the browser Playwright's pinned version drives.
+      - name: Install Playwright's Chromium
+        run: npx playwright install --with-deps --only-shell chromium
+
+      # One run, so a failing spec's output is still there after the audits.
+      - name: Run the specs and the axe audits
+        run: npx playwright test --project=angular --project=a11y-angular --shard=${{ matrix.shard }}/5
+
+      - name: Upload what the failures left
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-${{ matrix.shard }}
+          path: |
+            test-results/e2e/
+            test-results/e2e-report/
+          if-no-files-found: ignore
+          retention-days: 7
 
   # One report from the shards' coverage, on pushes only.
   coverage:
@@ -461,7 +553,7 @@ jobs:
   report:
     name: CI Summary
     runs-on: ubuntu-latest
-    needs: [lint, build, scope, test, integration, coverage, sample-plugin]
+    needs: [lint, build, start-check, scope, test, integration, web, e2e, coverage, sample-plugin]
     if: always()
     steps:
       - name: Check all jobs status
@@ -470,15 +562,19 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           LINT: ${{ needs.lint.result }}
           BUILD: ${{ needs.build.result }}
+          START: ${{ needs.start-check.result }}
           SCOPE: ${{ needs.scope.result }}
           UNIT: ${{ needs.test.result }}
           INTEGRATION: ${{ needs.integration.result }}
+          WEB: ${{ needs.web.result }}
+          E2E: ${{ needs.e2e.result }}
           COVERAGE: ${{ needs.coverage.result }}
           SAMPLE: ${{ needs.sample-plugin.result }}
         run: |
           # A job may be skipped only for the reason it is built to skip for:
-          # the suites on a docs-only pull request, coverage on any pull
-          # request. Anything else that is not "success" fails the run.
+          # the suites and the start check on a docs-only pull request,
+          # coverage on any pull request. Anything else that is not "success"
+          # fails the run.
           suites_may_skip=false
           if [ "$DOCS_ONLY" = "true" ]; then suites_may_skip=true; fi
           coverage_may_skip=false
@@ -506,9 +602,12 @@ jobs:
           # row() sets `failed`, so it must not run in a subshell.
           row "Lint" "$LINT" false >> "$GITHUB_STEP_SUMMARY"
           row "Build" "$BUILD" false >> "$GITHUB_STEP_SUMMARY"
+          row "Start check" "$START" "$suites_may_skip" >> "$GITHUB_STEP_SUMMARY"
           row "Scope" "$SCOPE" false >> "$GITHUB_STEP_SUMMARY"
           row "Unit tests (all shards)" "$UNIT" "$suites_may_skip" >> "$GITHUB_STEP_SUMMARY"
           row "Integration tests" "$INTEGRATION" "$suites_may_skip" >> "$GITHUB_STEP_SUMMARY"
+          row "Web (Angular)" "$WEB" "$suites_may_skip" >> "$GITHUB_STEP_SUMMARY"
+          row "End to end" "$E2E" "$suites_may_skip" >> "$GITHUB_STEP_SUMMARY"
           row "Coverage" "$COVERAGE" "$coverage_may_skip" >> "$GITHUB_STEP_SUMMARY"
           row "Sample plugin" "$SAMPLE" false >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"

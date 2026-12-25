@@ -1,7 +1,8 @@
 /**
- * Which keys of a plugin's stored config are secrets, and the one redactor
- * that removes them before a config leaves the instance (a `.qtap` export or a
- * backup).
+ * Which keys of a plugin's stored config are secrets, and the two doors a
+ * config leaves by: the redactor that removes them before a config leaves the
+ * instance (a `.qtap` export or a backup), and the mask that stands in for
+ * them when the API answers a config (`maskPluginConfigSecrets`).
  *
  * A config field is secret when its manifest declares `type: 'password'` or
  * `secret: true`. `secret` is read loosely from the field object, so a
@@ -12,8 +13,11 @@
  * @module plugins/config-secrets
  */
 
+import { isDeepStrictEqual } from 'node:util';
+
 import { logger } from '@/lib/logger';
 import { getPlugin } from '@/lib/plugins/registry';
+import { STORED_SECRET_PLACEHOLDER } from '@/lib/plugins/stored-secret';
 
 const secretsLogger = logger.child({ module: 'plugins:config-secrets' });
 
@@ -65,4 +69,53 @@ export function redactPluginConfigSecrets(
     config: Object.fromEntries(entries.filter(([key]) => !secretKeys.has(key))),
     redactedKeys,
   };
+}
+
+/** Nothing is stored in a blank value, so there is nothing in it to hide. */
+function isBlankConfigValue(value: unknown): boolean {
+  return value === undefined || value === null || value === '';
+}
+
+/** Every key a config schema declares, secret or not. */
+function declaredKeysOfConfigSchema(configSchema: unknown): Set<string> {
+  if (!Array.isArray(configSchema)) return new Set();
+  return new Set(
+    configSchema
+      .map((field) => (field as { key?: unknown } | null)?.key)
+      .filter((key): key is string => typeof key === 'string')
+  );
+}
+
+/**
+ * A plugin config as the API may answer it: every secret key that holds a
+ * value of the operator's is answered as `STORED_SECRET_PLACEHOLDER`. So is a
+ * key the schema does not declare at all: nothing is known about it (it may be
+ * a secret field an earlier version of the plugin declared), so it is treated
+ * as one. A blank value is answered as it is, and so is one equal to the
+ * plugin's own default (`defaults`: the config with nothing saved), which the
+ * manifest or the plugin's code already publishes. `maskedKeys` names what
+ * was replaced.
+ *
+ * `set-config` reads the placeholder back as "keep what is stored".
+ */
+export function maskPluginConfigSecrets(
+  configSchema: unknown,
+  config: Record<string, unknown>,
+  defaults: Record<string, unknown> = {}
+): { config: Record<string, unknown>; maskedKeys: string[] } {
+  const secretKeys = secretKeysOfConfigSchema(configSchema);
+  const declaredKeys = declaredKeysOfConfigSchema(configSchema);
+  const maskedKeys: string[] = [];
+  const masked = Object.fromEntries(
+    Object.entries(config ?? {}).map(([key, value]) => {
+      const mayBeShown = declaredKeys.has(key) && !secretKeys.has(key);
+      if (mayBeShown || isBlankConfigValue(value) || isDeepStrictEqual(value, defaults[key])) {
+        return [key, value];
+      }
+      maskedKeys.push(key);
+      return [key, STORED_SECRET_PLACEHOLDER];
+    })
+  );
+  secretsLogger.debug('Masked plugin config secrets for an API answer', { maskedKeys });
+  return { config: masked, maskedKeys };
 }

@@ -2,7 +2,7 @@
  * Secrets Encryption Utilities for Upgrade Plugin
  *
  * Self-contained AES-256-GCM encryption for mount point secrets.
- * Does NOT depend on @/lib imports to avoid pulling in next/server during startup.
+ * Does NOT depend on @/lib imports to avoid pulling the app's modules into start-up.
  */
 
 import {

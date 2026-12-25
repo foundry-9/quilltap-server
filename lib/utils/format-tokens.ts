@@ -1,8 +1,8 @@
 /**
  * Token formatting utilities
  *
- * Client-safe utilities for formatting token counts and costs.
- * These functions have no server dependencies and can be used in React components.
+ * Client-safe utilities for formatting token counts and costs. These functions
+ * have no server dependencies and can be used in the browser.
  */
 
 /**

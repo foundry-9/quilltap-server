@@ -26,6 +26,9 @@ import { isLosslessWebP } from '@/lib/mount-index/blob-transcode';
 import { listBundleFiles } from './theme-bundle';
 import { mapUrlTargets, ThemeTokensDocumentSchema } from './engine';
 import { normaliseBundlePath } from './engine/css-text';
+import type { ThemeImageConversion } from './conversion.types';
+
+export type { ThemeImageConversion };
 
 const logger = createServiceLogger('ThemeImageConversion');
 
@@ -33,17 +36,6 @@ const logger = createServiceLogger('ThemeImageConversion');
 const WEBP_OPTIONS = { quality: 85, effort: 4 } as const;
 
 const CONVERTIBLE = /\.(png|jpe?g|gif)$/i;
-
-export interface ThemeImageConversion {
-  /** Original path → new path, for each file renamed. */
-  converted: Record<string, string>;
-  /** Lossless WebP files re-encoded under their own name. */
-  reencoded: string[];
-  /** Animated images left as they are. */
-  skippedAnimated: string[];
-  /** Problems that stopped the conversion; when non-empty nothing was changed. */
-  errors: string[];
-}
 
 async function isAnimated(data: Buffer): Promise<boolean> {
   const meta = await sharp(data, { animated: true }).metadata();

@@ -10,7 +10,7 @@
  * and the Document Mode chrome spent months painting with shadcn-style names
  * (`hsl(var(--primary))`, `var(--qt-border)`) that this app has never defined.
  *
- * The rule this script enforces, for every `var()` in `app/**\/*.css`:
+ * The rule this script enforces, for every `var()` in `web/src/**\/*.css`:
  *
  *  - the property is defined somewhere we can see — a `--name:` declaration in
  *    the app's CSS or a bundled theme's CSS, a key the theme loader maps tokens
@@ -21,10 +21,12 @@
  *    resolves by the same rule (recursively — a fallback of `hsl(var(--x))`
  *    with `--x` undefined is still nothing).
  *
- * The same rule holds for `var()` written in TS/TSX under `app/`, `components/`
- * and `lib/` (inline `style={{}}` values and Tailwind arbitrary values such as
- * `accent-[var(--x)]`), which is how `var(--muted)` and `var(--primary)` left
- * swatches blank and checkboxes unthemed (#270).
+ * The same rule holds for `var()` written in TypeScript under `web/src/`: a
+ * template's `style` or `[style.x]`, and Tailwind arbitrary values such as
+ * `accent-[var(--x)]`, which is how `var(--muted)` and `var(--primary)` left
+ * swatches blank and checkboxes unthemed (#270). `--also <file>` (repeatable)
+ * reads one more file as if it were one of those; the gate's self-test plants a
+ * violation with it.
  *
  * Fallbacks are checked even when the property is defined: a fallback that
  * names nothing is a safety net with a hole in it.
@@ -81,7 +83,7 @@ function definedProperties() {
   const defined = new Set(TAILWIND_BUILTINS)
 
   const cssSources = tracked(['*.css']).filter(
-    (f) => f.startsWith('app/') || f.startsWith('themes/'),
+    (f) => f.startsWith('web/src/') || f.startsWith('themes/'),
   )
   for (const file of cssSources) {
     const css = stripComments(readFileSync(path.join(REPO_ROOT, file), 'utf8'))
@@ -89,15 +91,15 @@ function definedProperties() {
   }
 
   // Properties named as string literals in TypeScript: the theme loader's
-  // token map, the injector, and inline `style={{ '--x': … }}` / setProperty.
-  const tsSources = tracked(['*.ts', '*.tsx']).filter(
+  // token map, the injector, and inline styles / setProperty.
+  const tsSources = tracked(['*.ts']).filter(
     (f) => !/^(packages|plugins|node_modules|scripts)\//.test(f) && !f.includes('__tests__'),
   )
   for (const file of tsSources) {
     const src = readFileSync(path.join(REPO_ROOT, file), 'utf8')
     for (const m of src.matchAll(/['"`](--[A-Za-z0-9_-]+)['"`]/g)) defined.add(m[1])
     // Template-built names (`--theme-${key}`) are covered by the CSS side:
-    // every such family is also declared with defaults in globals.css.
+    // every such family is also declared with defaults in web/src/styles/.
   }
 
   return defined
@@ -181,7 +183,7 @@ function main() {
   const defined = definedProperties()
   const problems = []
 
-  for (const file of tracked(['app/*.css', 'app/**/*.css'])) {
+  for (const file of tracked(['web/src/*.css'])) {
     const raw = readFileSync(path.join(REPO_ROOT, file), 'utf8')
     const rawLines = raw.split('\n')
     const css = stripComments(raw)
@@ -201,15 +203,17 @@ function main() {
     })
   }
 
-  // Inline styles and Tailwind arbitrary values in TS/TSX (`style={{ color:
-  // 'var(--x)' }}`, `accent-[var(--x)]`) are just as invisible when they name
+  // Inline styles and Tailwind arbitrary values in templates
+  // (`[style.color]="'var(--x)'"`, `accent-[var(--x)]`) are just as invisible when they name
   // nothing (#270). Comments are blanked; a template-built name
   // (`var(--theme-${key})`) cannot be checked and is skipped.
-  const tsxSources = tracked(['app/*.ts', 'app/*.tsx', 'components/*.ts', 'components/*.tsx', 'lib/*.tsx']).filter(
-    (f) => !f.includes('__tests__'),
-  )
-  for (const file of tsxSources) {
-    const raw = readFileSync(path.join(REPO_ROOT, file), 'utf8')
+  const tsSources = tracked(['web/src/*.ts']).filter((f) => !/\.spec\.ts$/.test(f))
+  const also = []
+  for (let i = 2; i < process.argv.length; i++) {
+    if (process.argv[i] === '--also' && process.argv[i + 1]) also.push(path.resolve(process.argv[++i]))
+  }
+  for (const file of [...tsSources, ...also]) {
+    const raw = readFileSync(path.isAbsolute(file) ? file : path.join(REPO_ROOT, file), 'utf8')
     if (!raw.includes('var(')) continue
     const rawLines = raw.split('\n')
     const src = stripTsComments(raw)
@@ -230,6 +234,7 @@ function main() {
     console.error('')
     process.exit(1)
   }
+  console.log(`check-css-vars: every var() in the app's CSS and in the markup resolves (${defined.size} properties defined).`)
 }
 
 main()

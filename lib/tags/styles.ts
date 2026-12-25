@@ -1,4 +1,4 @@
-import type { TagVisualStyle } from '@/lib/schemas/types';
+import type { TagStyleMap, TagVisualStyle } from '@/lib/schemas/types';
 
 export const DEFAULT_TAG_STYLE: TagVisualStyle = {
   emoji: null,
@@ -26,4 +26,18 @@ export function mergeWithDefaultTagStyle(style?: Partial<TagVisualStyle> | null)
     italic: style.italic ?? DEFAULT_TAG_STYLE.italic,
     strikethrough: style.strikethrough ?? DEFAULT_TAG_STYLE.strikethrough,
   };
+}
+
+/** A tag as far as its badge's style is concerned. */
+export type StyledTag = { id: string; visualStyle?: TagVisualStyle | null };
+
+/** The style map: every tag that has a visual style of its own. */
+export function toStyleMap(tags: StyledTag[]): TagStyleMap {
+  const styleMap: TagStyleMap = {};
+  for (const tag of tags) {
+    if (tag.visualStyle) {
+      styleMap[tag.id] = tag.visualStyle;
+    }
+  }
+  return styleMap;
 }
