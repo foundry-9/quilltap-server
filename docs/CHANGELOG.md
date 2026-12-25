@@ -6,6 +6,8 @@
 
 #### Fixes
 
+- Writing a text file without `force` (`quilltap stores write`, or the file API) over an uploaded text file in a database store replaced the upload. It is now refused because the destination already exists, as the dry run says.
+- Two pictures saved to the same album at the same moment under the same file name could end up as one, dropping the other from the album. Both are now kept, and the second gets a numbered name.
 - Running the same storyteller round from two windows at nearly the same moment could, in rare cases, play the round twice or reopen a round that had just been closed. A round now runs only if it is still open; otherwise the request is refused and no character speaks. "Let it lie" can no longer close a round that has just started running.
 - In long chats with a slow cheap model, two history compression passes could overlap, and the older summary could be filed as if it covered the newer messages. Some messages were then missing from both the summary and the recent messages sent to the model. Each summary now stays with the messages it was made from, and an older pass that finishes late no longer replaces a newer summary.
 - On macOS, zsh terminals opened in a chat started with no command history and lost their own when they closed. They now use your normal zsh history file, so the up arrow finds earlier commands and new ones are saved.

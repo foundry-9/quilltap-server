@@ -36,7 +36,7 @@ import {
   basenameOfRelativePath,
 } from './keep-image-markdown';
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
-import { albumPictureFor, findPhotoLinkerByHashes, freeAlbumPath } from './album-picture';
+import { albumPictureFor, findPhotoLinkerByHashes, runAlbumSave, withAlbumPath } from './album-picture';
 import {
   PHOTOS_FOLDER,
   isPhotosRelativePath,
@@ -135,19 +135,6 @@ export async function saveToCharacterGallery(
 
   const picture = await albumPictureFor(vault.mountPointId, data, mimeType);
 
-  // Re-upload guard: refuse a second copy of the same picture in this
-  // character's photos/ folder.
-  const existingInVault = await findPhotoLinkerByHashes(
-    picture.knownHashes,
-    l => l.mountPointId === vault.mountPointId && isPhotosRelativePath(l.relativePath),
-    repos
-  );
-  if (existingInVault) {
-    throw new Error(
-      `Image already in ${character.name}'s photo album at ${existingInVault.relativePath}`
-    );
-  }
-
   const keptAt = new Date().toISOString();
   const markdown = buildKeptImageMarkdown({
     generationPrompt: null,
@@ -171,29 +158,40 @@ export async function saveToCharacterGallery(
   });
   // Prefer the uploader's filename when it carries the right extension;
   // otherwise fall back to the timestamped slug.
-  // The free name is the stored picture's: `linkBlobContent` re-points
-  // whatever link holds the name it files under.
-  const requestedPath = await freeAlbumPath(
-    vault.mountPointId,
-    filename && filename.includes('.') ? sanitizeLeafName(filename) : slugFilename,
-    picture
-  );
-  const folderId = await ensureFolderPath(vault.mountPointId, PHOTOS_FOLDER);
+  const albumFilename = filename && filename.includes('.') ? sanitizeLeafName(filename) : slugFilename;
 
-  const { link } = await repos.docMountFileLinks.linkBlobContent({
-    mountPointId: vault.mountPointId,
-    relativePath: requestedPath,
-    fileName: basenameOfRelativePath(requestedPath),
-    folderId,
-    originalFileName: filename || basenameOfRelativePath(requestedPath),
-    originalMimeType: mimeType,
-    storedMimeType: picture.storedMimeType,
-    sha256: picture.sha256,
-    data: picture.data,
-    description: caption ?? '',
-    extractedText: markdown,
-    extractedTextSha256,
-    extractionStatus: 'converted',
+  const { link } = await runAlbumSave(vault.mountPointId, async () => {
+    // Re-upload guard: refuse a second copy of the same picture in this
+    // character's photos/ folder.
+    const existingInVault = await findPhotoLinkerByHashes(
+      picture.knownHashes,
+      l => l.mountPointId === vault.mountPointId && isPhotosRelativePath(l.relativePath),
+      repos
+    );
+    if (existingInVault) {
+      throw new Error(
+        `Image already in ${character.name}'s photo album at ${existingInVault.relativePath}`
+      );
+    }
+
+    return withAlbumPath(vault.mountPointId, albumFilename, picture, async (requestedPath) => {
+      const folderId = await ensureFolderPath(vault.mountPointId, PHOTOS_FOLDER);
+      return repos.docMountFileLinks.linkBlobContent({
+        mountPointId: vault.mountPointId,
+        relativePath: requestedPath,
+        fileName: basenameOfRelativePath(requestedPath),
+        folderId,
+        originalFileName: filename || basenameOfRelativePath(requestedPath),
+        originalMimeType: mimeType,
+        storedMimeType: picture.storedMimeType,
+        sha256: picture.sha256,
+        data: picture.data,
+        description: caption ?? '',
+        extractedText: markdown,
+        extractedTextSha256,
+        extractionStatus: 'converted',
+      });
+    });
   });
   // Where the picture really is, and the hash of the bytes really stored.
   const { relativePath, sha256 } = link;
