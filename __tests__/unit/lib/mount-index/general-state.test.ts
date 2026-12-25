@@ -58,12 +58,14 @@ const getRepositoriesMock = jest.requireMock('@/lib/repositories/factory').getRe
 
 const MOUNT_ID = 'general-mount-1';
 
-function repos(existingStateDoc: boolean) {
+/** What sits at `state.json`: nothing, a document, or an upload kept as a blob. */
+function repos(held: 'nothing' | 'document' | 'upload') {
   return {
+    docMountFileLinks: {
+      findByMountPointAndPath: jest.fn(async () => (held === 'nothing' ? null : { id: 'link-state' })),
+    },
     docMountDocuments: {
-      findByMountPointAndPath: jest.fn(() =>
-        Promise.resolve(existingStateDoc ? { id: 'doc-state' } : null),
-      ),
+      findByMountPointAndPath: jest.fn(async () => (held === 'document' ? { id: 'doc-state' } : null)),
     },
   };
 }
@@ -82,14 +84,21 @@ describe('ensureGeneralStateFile', () => {
 
   it('seeds {} when state.json is absent', async () => {
     getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
-    getRepositoriesMock.mockReturnValue(repos(false));
+    getRepositoriesMock.mockReturnValue(repos('nothing'));
     expect(await ensureGeneralStateFile()).toBe(true);
     expect(writeDatabaseDocumentMock).toHaveBeenCalledWith(MOUNT_ID, 'state.json', '{}');
   });
 
   it('never heals existing content', async () => {
     getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
-    getRepositoriesMock.mockReturnValue(repos(true));
+    getRepositoriesMock.mockReturnValue(repos('document'));
+    expect(await ensureGeneralStateFile()).toBe(false);
+    expect(writeDatabaseDocumentMock).not.toHaveBeenCalled();
+  });
+
+  it('leaves an upload that is not a document where it is (#1033)', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
+    getRepositoriesMock.mockReturnValue(repos('upload'));
     expect(await ensureGeneralStateFile()).toBe(false);
     expect(writeDatabaseDocumentMock).not.toHaveBeenCalled();
   });
@@ -181,11 +190,22 @@ describe('writeGeneralState', () => {
 
   it('writes pretty-printed JSON when provisioned', async () => {
     getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
+    getRepositoriesMock.mockReturnValue(repos('document'));
     await writeGeneralState({ a: 1 });
     expect(writeDatabaseDocumentMock).toHaveBeenCalledWith(
       MOUNT_ID,
       'state.json',
       JSON.stringify({ a: 1 }, null, 2),
     );
+  });
+
+  it('refuses to write over an upload that is not a document (#1033)', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
+    getRepositoriesMock.mockReturnValue(repos('upload'));
+    await expect(writeGeneralState({ a: 1 })).rejects.toMatchObject({
+      name: 'FixedPathOccupiedError',
+      relativePath: 'state.json',
+    });
+    expect(writeDatabaseDocumentMock).not.toHaveBeenCalled();
   });
 });

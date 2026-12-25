@@ -17,6 +17,7 @@ import { ProjectStoreUnavailableError } from '@/lib/projects/project-store/schem
 import { GroupStoreUnavailableError } from '@/lib/groups/group-store/schema';
 import { CharacterVaultUnavailableError } from '@/lib/characters/vault/layout';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
+import { FixedPathOccupiedError, FIXED_PATH_OCCUPIED_CODE } from '@/lib/mount-index/fixed-path-occupied-error';
 import { refuseUndeclaredAction } from './actions';
 import { toError } from '@/lib/error-utils';
 import { runStoppable, RunStoppedError, wasCurrentRunInterrupted } from '@/lib/process/stoppable-runs';
@@ -380,6 +381,16 @@ async function handleRouteError(
     if (error instanceof CharacterArchivedError) {
       contextLogger.warn(`[${method} ${url}] Write refused: character is archived`, { error: error.message });
       return errorResponse('This character is archived; rehydrate it to make changes.', 409);
+    }
+    // A save or a clear of a file Quilltap keeps at a fixed path, where an
+    // upload that is not a document sits: the message names the file, so the
+    // user can rename it (#1033).
+    if (error instanceof FixedPathOccupiedError) {
+      contextLogger.warn(`[${method} ${url}] Write refused: an upload holds the file's path`, {
+        mountPointId: error.mountPointId,
+        relativePath: error.relativePath,
+      });
+      return errorResponse(error.message, 409, { code: FIXED_PATH_OCCUPIED_CODE });
     }
     contextLogger.error(`[${method} ${url}] Unhandled route error`, {}, toError(error));
     return serverError('Internal server error');

@@ -304,6 +304,7 @@ Write the page to the character in the second person: "You prefer practical twee
 - It is read only when an outfit is chosen for a character dressing themselves: **Let character choose** at the start of a chat, or a character joining a chat that way. It is not read later.
 - It is optional. Clearing the panel and saving removes the page.
 - It is stored as `instructions.md` in the wardrobe's folder and travels with exports and backups. It is never treated as a garment.
+- If you upload an `instructions.md` that Quilltap cannot read as text (for example, one an older editor saved in an encoding other than UTF-8), the panel looks empty. Saving the panel is then refused with a message that names the file, and the upload is left as it is. Rename or move the file in [the Scriptorium](mount-points.md), then save again.
 
 ### An outfit that comes with a disguise
 

@@ -23,6 +23,7 @@ jest.mock('@/lib/mount-index/general-state', () => ({
 }));
 
 import { GET, PUT, DELETE } from '@/server/routes/v1/settings/general-state/route';
+import { FixedPathOccupiedError } from '@/lib/mount-index/fixed-path-occupied-error';
 import { readGeneralState, readGeneralStateUnreadable, writeGeneralState } from '@/lib/mount-index/general-state';
 
 const readGeneralStateMock = readGeneralState as jest.MockedFunction<typeof readGeneralState>;
@@ -82,5 +83,15 @@ describe('DELETE', () => {
     expect(body.success).toBe(true);
     expect(body.previousState).toEqual({ era: 'roaring' });
     expect(writeGeneralStateMock).toHaveBeenCalledWith({});
+  });
+});
+
+describe('an upload that is not a document at state.json (#1033)', () => {
+  it('leaves the refusal of a save and of a reset to the middleware, which answers the 409', async () => {
+    const refusal = new FixedPathOccupiedError('general', 'state.json');
+    readGeneralStateMock.mockResolvedValue({});
+    writeGeneralStateMock.mockRejectedValue(refusal);
+    await expect(PUT(req({ state: { era: 'gilded' } }))).rejects.toBe(refusal);
+    await expect(DELETE(req())).rejects.toBe(refusal);
   });
 });

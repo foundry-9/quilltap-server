@@ -77,7 +77,7 @@ Some characters have firm rules about how they should be shown, such as "always 
 2. Find the **Depiction guidelines** card in the **Appearance** section. The field inside it is labeled **Depiction Guidelines (the Ariel Clause)**.
 3. Write the rules. They save as you type and when you click away.
 
-Behind the scenes this is a file named `depiction-guidelines.md` in the character's vault (the character's own document store). You can also place the file there directly.
+Behind the scenes this is a file named `depiction-guidelines.md` in the character's vault (the character's own document store). You can also place the file there directly. It must be plain text in UTF-8. If a file with this name cannot be read as text, the field looks empty and saving it is refused until you rename or move that file in the Scriptorium. The two aesthetics files work the same way.
 
 How they are used:
 

@@ -22,10 +22,16 @@ jest.mock('@/lib/logging/create-logger', () => ({
 jest.mock('@/lib/repositories/factory');
 
 const vault = new Map<string, string>();
+/** Paths held by an upload that is not a document. */
+const uploads = new Set<string>();
 jest.mock('@/lib/mount-index/database-store', () => ({
   writeDatabaseDocument: jest.fn(async (_mp: string, p: string, content: string) => {
     vault.set(p, content);
     return { mtime: 0 };
+  }),
+  moveDatabaseFile: jest.fn(async (from: { relativePath: string }, to: { relativePath: string }) => {
+    uploads.delete(from.relativePath);
+    uploads.add(to.relativePath);
   }),
 }));
 jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn() }));
@@ -46,11 +52,15 @@ const IDENTITY = 'A keeper of the light.';
 beforeEach(() => {
   jest.clearAllMocks();
   vault.clear();
+  uploads.clear();
   vault.set('identity.md', IDENTITY);
   getRepositoriesMock.mockReturnValue({
     docMountPoints: { findById: jest.fn(async (id: string) => (id === 'mp-1' ? { id, name: 'Tess Character Vault' } : null)) },
     docMountDocuments: {
       findByMountPointAndPath: jest.fn(async (_mp: string, p: string) => (vault.has(p) ? { relativePath: p, content: vault.get(p) } : null)),
+    },
+    docMountFileLinks: {
+      findByMountPointAndPath: jest.fn(async (_mp: string, p: string) => (vault.has(p) || uploads.has(p) ? { relativePath: p } : null)),
     },
   });
 });
@@ -74,6 +84,26 @@ describe('inspectCharacterVault', () => {
     expect(health.readable).toBe(false);
     expect(health.repairable).toEqual(['properties.json', 'metadata.json']);
     expect(health.needsAttention).toEqual([]);
+  });
+
+  it('reports an upload that is not a document as present and unreadable (#1033)', async () => {
+    uploads.add('properties.json');
+    uploads.add('metadata.json');
+
+    const health = await inspectCharacterVault(ROW);
+
+    expect(health.readable).toBe(false);
+    for (const path of ['properties.json', 'metadata.json']) {
+      expect(health.files.find((f) => f.path === path)).toMatchObject({
+        present: true,
+        parses: false,
+        error: expect.stringMatching(/uploaded file/),
+      });
+    }
+    // The repair renames the one the character cannot open without; the other
+    // is the operator's.
+    expect(health.repairable).toEqual(['properties.json']);
+    expect(health.needsAttention).toEqual(['metadata.json']);
   });
 
   it('reports a vault that does not exist', async () => {
@@ -101,6 +131,18 @@ describe('repairCharacterVault', () => {
     expect(writeMock).not.toHaveBeenCalled();
     expect(vault.get('properties.json')).toBe(invalid);
     expect(health.needsAttention).toEqual(['properties.json']);
+  });
+
+  it('renames an upload aside for properties.json, and leaves one at metadata.json (#1033)', async () => {
+    uploads.add('properties.json');
+    uploads.add('metadata.json');
+
+    const { seeded, health } = await repairCharacterVault(ROW);
+
+    expect(seeded).toEqual(['properties.json']);
+    expect([...uploads].sort()).toEqual(['metadata.json', 'properties-1.json']);
+    expect(health.readable).toBe(true);
+    expect(health.needsAttention).toEqual(['metadata.json']);
   });
 
   it('scaffolds a vault for a character that has none', async () => {

@@ -54,6 +54,11 @@ jest.mock('@/lib/mount-index/folder-paths', () => ({
   ensureFolderPath: (...args: unknown[]) => ensureFolderPathMock(...args),
 }));
 
+const assertFixedPathsFreeMock = jest.fn();
+jest.mock('@/lib/mount-index/vault-projection', () => ({
+  assertFixedPathsFree: (...args: unknown[]) => assertFixedPathsFreeMock(...args),
+}));
+
 import {
   resolveWardrobeInstructions,
   readWardrobeInstructionsFile,
@@ -76,6 +81,7 @@ beforeEach(() => {
   getGeneralMountPointIdMock.mockReset().mockResolvedValue('m-general');
   writeDatabaseDocumentMock.mockReset().mockResolvedValue({ mtime: 1 });
   deleteDatabaseDocumentIfExistsMock.mockReset().mockResolvedValue(true);
+  assertFixedPathsFreeMock.mockReset().mockResolvedValue(undefined);
   ensureFolderPathMock.mockReset().mockResolvedValue('folder-id');
 });
 
@@ -181,6 +187,16 @@ describe('writeWardrobeInstructionsFile', () => {
     expect(deleteDatabaseDocumentIfExistsMock).toHaveBeenCalledTimes(2);
     expect(deleteDatabaseDocumentIfExistsMock).toHaveBeenCalledWith('m-1', PATH);
     expect(writeDatabaseDocumentMock).not.toHaveBeenCalled();
+  });
+
+  it('neither writes, clears nor makes a folder when an upload holds the path (#1033)', async () => {
+    assertFixedPathsFreeMock.mockRejectedValue(new Error('held by an upload'));
+    await expect(writeWardrobeInstructionsFile('m-1', 'You prefer wool.')).rejects.toThrow('held by an upload');
+    await expect(writeWardrobeInstructionsFile('m-1', '  ')).rejects.toThrow('held by an upload');
+    expect(assertFixedPathsFreeMock).toHaveBeenCalledWith('m-1', [PATH]);
+    expect(ensureFolderPathMock).not.toHaveBeenCalled();
+    expect(writeDatabaseDocumentMock).not.toHaveBeenCalled();
+    expect(deleteDatabaseDocumentIfExistsMock).not.toHaveBeenCalled();
   });
 
   it('rethrows delete failures', async () => {

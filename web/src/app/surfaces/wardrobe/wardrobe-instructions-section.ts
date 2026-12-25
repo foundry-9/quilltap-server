@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 
+import { apiErrorMessage } from '@/lib/query/fetcher';
 import { PROMPT_FIELD_HINTS } from '@/lib/ui/prompt-fields/field-hints';
 import { encodeWardrobeContainer, type WardrobeContainer } from '@/lib/wardrobe/wardrobe-container';
 
@@ -91,10 +92,12 @@ export class WardrobeInstructionsSection {
 
   protected async save(): Promise<void> {
     const text = this.draft().trim() ? this.draft() : null;
-    if (await this.file.save(text)) {
+    try {
+      await this.file.save(text);
       this.toasts.success(text ? 'Dressing instructions saved' : 'Dressing instructions cleared');
-    } else {
-      this.toasts.error('Failed to save dressing instructions');
+    } catch (error) {
+      // The server's own words when it has any: a refusal names the file in the way.
+      this.toasts.error(apiErrorMessage(error, 'Failed to save dressing instructions'));
     }
   }
 }

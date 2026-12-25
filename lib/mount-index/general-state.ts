@@ -19,11 +19,14 @@
 
 import { logger } from '@/lib/logger';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
-import { getRepositories } from '@/lib/repositories/factory';
+// The store modules below reach the repositories through the locator, which
+// needs the factory loaded wherever this module is.
+import '@/lib/repositories/factory';
 import {
   readDatabaseDocumentIfExists,
   writeDatabaseDocument,
 } from '@/lib/mount-index/database-store';
+import { assertFixedPathsFree, isPathLinked } from '@/lib/mount-index/vault-projection';
 import { getErrorMessage } from '@/lib/error-utils';
 import { readStateJsonBody, findUnreadableStateJson, type UnreadableStateJson } from '@/lib/utils/state-json';
 
@@ -38,7 +41,8 @@ export const GENERAL_STATE_JSON_PATH = 'state.json';
  * or the mount is not yet provisioned. Existence is checked directly rather
  * than by parsing: a body the user has hand-edited into invalid JSON is still
  * their state and must never be "healed" into an empty one — mirroring
- * `ensureCharacterMetadataFile`.
+ * `ensureCharacterMetadataFile`. Any file at the path counts, an upload that is
+ * not a document included: seeding would replace it (#1033).
  */
 export async function ensureGeneralStateFile(): Promise<boolean> {
   const mountPointId = await getGeneralMountPointId();
@@ -46,12 +50,10 @@ export async function ensureGeneralStateFile(): Promise<boolean> {
     return false;
   }
 
-  const repos = getRepositories();
-  const existing = await repos.docMountDocuments.findByMountPointAndPath(
-    mountPointId,
-    GENERAL_STATE_JSON_PATH,
-  );
-  if (existing) return false;
+  if (await isPathLinked(mountPointId, GENERAL_STATE_JSON_PATH)) {
+    logger.debug('[GeneralState] state.json already present; not seeded', { mountPointId });
+    return false;
+  }
 
   await writeDatabaseDocument(mountPointId, GENERAL_STATE_JSON_PATH, '{}');
   return true;
@@ -122,13 +124,16 @@ export async function readGeneralStateUnreadable(): Promise<UnreadableStateJson 
 /**
  * Overwrite general state wholesale. Throws when the mount has not yet been
  * provisioned, since this only fires from authenticated write paths where the
- * mount should already exist (matching `setGeneralScenarioDefault`).
+ * mount should already exist (matching `setGeneralScenarioDefault`), and with
+ * `FixedPathOccupiedError` when an upload that is not a document holds the
+ * path (#1033).
  */
 export async function writeGeneralState(state: Record<string, unknown>): Promise<void> {
   const mountPointId = await getGeneralMountPointId();
   if (!mountPointId) {
     throw new Error('Quilltap General mount has not been provisioned yet');
   }
+  await assertFixedPathsFree(mountPointId, [GENERAL_STATE_JSON_PATH]);
   await writeDatabaseDocument(
     mountPointId,
     GENERAL_STATE_JSON_PATH,

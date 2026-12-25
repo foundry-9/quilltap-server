@@ -73,6 +73,7 @@ const SHEET = {
 
 function wireCharacterWithVault() {
   getRepositoriesMock.mockReturnValue({
+    docMountFileLinks: { findByMountPointAndPath: async () => null },
     characters: {
       findByIdRaw: jest.fn().mockResolvedValue({
         id: CHARACTER_ID,

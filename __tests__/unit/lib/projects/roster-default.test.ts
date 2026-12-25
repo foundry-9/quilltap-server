@@ -82,6 +82,7 @@ function mockWorld(properties: Record<string, unknown>): ProjectsRepository {
       id === PROJECT_ID ? applyProjectStoreOverlayOne(rawRow()) : null,
     );
   mockGetRepositories.mockReturnValue({
+    docMountFileLinks: { findByMountPointAndPath: async () => null },
     docMountDocuments: { findManyByMountPointsAndPath: findMany },
     projects,
   } as unknown as ReturnType<typeof getRepositories>);

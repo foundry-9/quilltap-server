@@ -362,8 +362,8 @@ export interface WardrobeInstructions {
   /** True once a read has settled for the current container. */
   readonly fetched: Signal<boolean>;
   readonly saving: Signal<boolean>;
-  /** Write (non-blank) or clear (null) the file. Resolves true on success. */
-  save: (value: string | null) => Promise<boolean>;
+  /** Write (non-blank) or clear (null) the file. Rejects when it could not, with the server's reason. */
+  save: (value: string | null) => Promise<void>;
 }
 
 /**
@@ -404,7 +404,7 @@ export function injectWardrobeInstructions(container: () => WardrobeContainer | 
     saving: saving.asReadonly(),
     save: async (value) => {
       const at = container();
-      if (!at) return false;
+      if (!at) throw new Error('No wardrobe is open');
       saving.set(true);
       try {
         const data = await apiFetch<{ instructions?: string | null }>(wardrobeCollectionActionUrl(at, 'instructions'), {
@@ -416,10 +416,9 @@ export function injectWardrobeInstructions(container: () => WardrobeContainer | 
           queryKeys.wardrobe.instructions(encodeWardrobeContainer(at)),
           data.instructions ?? null,
         );
-        return true;
       } catch (error) {
         console.warn('[injectWardrobeInstructions] Failed to save dressing instructions', error);
-        return false;
+        throw error;
       } finally {
         saving.set(false);
       }

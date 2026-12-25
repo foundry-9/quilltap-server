@@ -11,6 +11,7 @@
 
 import { getRepositories } from '@/lib/repositories/locator';
 import { createDocumentStoreOverlay } from '@/lib/database/document-store-overlay';
+import { assertFixedPathsFree, setAsideUpload } from '@/lib/mount-index/vault-projection';
 import type { Project, ProjectProperties } from '@/lib/schemas/project.types';
 import {
   ProjectPropertiesSchema,
@@ -42,6 +43,7 @@ const overlay = createDocumentStoreOverlay<Project, ProjectProperties>({
     state: PROJECT_STATE_JSON_PATH,
     all: PROJECT_SINGLE_FILE_OVERLAY_PATHS,
   },
+  fixedPaths: { assertFree: assertFixedPathsFree, setAside: setAsideUpload },
   createUnavailableError: (id, mountPointId, detail) =>
     new ProjectStoreUnavailableError(id, mountPointId, detail),
   isUnavailableError: (err) => err instanceof ProjectStoreUnavailableError,

@@ -7,7 +7,9 @@
  * repair seeds an ABSENT `properties.json` / `metadata.json` (or scaffolds a
  * vault the character lacks entirely) and nothing else: a present file that
  * fails to parse is reported and left for the operator, because the settings
- * and the content it holds live nowhere else (#148).
+ * and the content it holds live nowhere else (#148). An upload that is not a
+ * document at a layout path is reported as present and unreadable; the repair
+ * renames one at `properties.json` aside, and leaves any other alone (#1033).
  *
  * @module characters/vault/health
  */
@@ -16,6 +18,7 @@ import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { CharacterRow } from '@/lib/schemas/character.types';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
+import { isPathLinked } from '@/lib/mount-index/vault-projection';
 import {
   CHARACTER_METADATA_JSON_PATH,
   CHARACTER_PHYSICAL_PROMPTS_JSON_PATH,
@@ -34,6 +37,9 @@ export type { CharacterVaultHealth, VaultFileHealth } from './health.types';
 
 /** The files the repair may seed when they are absent (D1). Never a present file. */
 const SEEDABLE = [CHARACTER_PROPERTIES_JSON_PATH, CHARACTER_METADATA_JSON_PATH] as const;
+
+/** Why a layout path held by an upload that is not a document cannot be read. */
+const HELD_BY_UPLOAD = 'an uploaded file that is not readable as text holds this name';
 
 function parseError(path: string, raw: string, ctx: { characterId: string; mountPointId: string }): string | null {
   try {
@@ -67,9 +73,15 @@ export async function inspectCharacterVault(row: CharacterRow): Promise<Characte
   const ctx = { characterId: row.id, mountPointId: mountPointId ?? '' };
 
   const files: VaultFileHealth[] = [];
+  const heldByUpload = new Set<string>();
   for (const path of CHARACTER_VAULT_FILE_PATHS) {
     const keystone = CHARACTER_VAULT_KEYSTONES.includes(path);
     const doc = linked ? await repos.docMountDocuments.findByMountPointAndPath(mountPointId as string, path) : null;
+    if (!doc && linked && (await isPathLinked(mountPointId as string, path))) {
+      heldByUpload.add(path);
+      files.push({ path, keystone, present: true, parses: false, error: HELD_BY_UPLOAD });
+      continue;
+    }
     if (!doc) {
       files.push({ path, keystone, present: false, parses: null });
       continue;
@@ -78,6 +90,17 @@ export async function inspectCharacterVault(row: CharacterRow): Promise<Characte
     files.push(error === null ? { path, keystone, present: true, parses: true } : { path, keystone, present: true, parses: false, error });
   }
 
+  // What the repair can put right: an absent seedable file, and an upload over
+  // `properties.json`, which it renames aside before it seeds.
+  const repairable = linked
+    ? files
+        .filter((f) =>
+          f.present
+            ? f.path === CHARACTER_PROPERTIES_JSON_PATH && heldByUpload.has(f.path)
+            : (SEEDABLE as readonly string[]).includes(f.path))
+        .map((f) => f.path)
+    : [...SEEDABLE];
+
   const anchor = files.find((f) => f.path === CHARACTER_VAULT_ANCHOR_PATH)!;
   const health: CharacterVaultHealth = {
     characterId: row.id,
@@ -85,10 +108,8 @@ export async function inspectCharacterVault(row: CharacterRow): Promise<Characte
     linked,
     readable: linked && anchor.present && anchor.parses === true,
     files,
-    repairable: linked
-      ? files.filter((f) => !f.present && (SEEDABLE as readonly string[]).includes(f.path)).map((f) => f.path)
-      : [...SEEDABLE],
-    needsAttention: files.filter((f) => f.parses === false).map((f) => f.path),
+    repairable,
+    needsAttention: files.filter((f) => f.parses === false && !repairable.includes(f.path)).map((f) => f.path),
   };
   logger.debug('[CharacterVault] Vault health inspected', {
     characterId: row.id,
@@ -97,6 +118,7 @@ export async function inspectCharacterVault(row: CharacterRow): Promise<Characte
     readable: health.readable,
     repairable: health.repairable,
     needsAttention: health.needsAttention,
+    heldByUpload: [...heldByUpload],
   });
   return health;
 }

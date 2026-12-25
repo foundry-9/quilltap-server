@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Saving or clearing dressing instructions, an aesthetics or depiction guidelines file, a character's vault files, or a project, group or general state file no longer replaces or deletes an uploaded file at that path that is not readable as text. The save is refused with a message that names the file. When a record cannot open without the file (such as `properties.json`), the upload is renamed instead
 - Editing a line or regenerating a reply while another memory job for the same turn was waiting or running no longer loses the line's memories: the turn is read whole again, after any running job, and nothing is counted twice.
 - Rebuild Summary no longer waits behind all other queued work when the danger scan had already queued the chat's summary: a waiting job is raised to the lane of the newer request it absorbs, and is never lowered.
 - The Character Optimizer, AI Wizard and Summon From Lore no longer cut off and resend a long answer after five minutes; a call now fails only when the model goes silent, the connection closes early, or the answer runs far past its size limit

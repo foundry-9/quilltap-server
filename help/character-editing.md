@@ -185,8 +185,8 @@ A composite item is an outfit that bundles other items. It adds a `componentItem
 
 If a character's `properties.json` is missing, is not valid JSON, or holds a value Quilltap will not accept, the character's page shows a vault inventory instead of the character. It lists each main file, whether it exists and reads correctly, and the reason when it does not.
 
-- **Missing files** (`properties.json` or `metadata.json`) can be recreated with the **Restore** button. It writes fresh default copies and touches nothing else.
-- **Files that exist but cannot be read** are never overwritten automatically, because they hold the only copy of the character's data. Open the vault in the [Scriptorium](mount-points.md), fix the file by hand using the reason shown, and click **Look again**.
+- **Missing files** (`properties.json` or `metadata.json`) can be recreated with the **Restore** button. It writes fresh default copies and touches nothing else. If an uploaded file that is not readable as text holds the name `properties.json`, **Restore** first renames the upload to `properties-1.json`.
+- **Files that exist but cannot be read** are never overwritten automatically, because they hold the only copy of the character's data. Open the vault in the [Scriptorium](mount-points.md), fix the file by hand using the reason shown, and click **Look again**. If an uploaded file that is not readable as text holds one of the other names, rename or move the upload there instead. Until you do, saving the matching field is refused with a message that names the file.
 
 The character still appears in the Aurora list while the vault is damaged, so you can always reach the inventory. At startup, Quilltap creates a missing `properties.json` or `metadata.json` but only reports a file it cannot read, in the log and in the [Almanack](the-almanack.md), and leaves it as it was.
 

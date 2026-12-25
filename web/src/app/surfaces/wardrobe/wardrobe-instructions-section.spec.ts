@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import type { ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 
+import { FIXED_PATH_OCCUPIED_CODE, FixedPathOccupiedError } from '@/lib/mount-index/fixed-path-occupied-error';
 import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container';
 
 import '../../editor/spec-harness';
@@ -88,6 +89,25 @@ describe('dressing instructions', () => {
     await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith('Failed to save dressing instructions'));
     await settle(fixture);
     expect(button('Save Instructions', element).disabled).toBe(false);
+  });
+
+  it('says why a save or a clear was refused, in the words that name the file', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const refusal = new FixedPathOccupiedError('store-1', 'Wardrobe/instructions.md').message;
+    await show({
+      'POST /api/v1/characters/c1/wardrobe?action=instructions': () =>
+        jsonResponse({ error: refusal, code: FIXED_PATH_OCCUPIED_CODE }, 409),
+    });
+    await click(header());
+    for (const words of ['You favour slippers.', '']) {
+      toasts.error.mockClear();
+      await write(words);
+      await click(button('Save Instructions', element));
+      await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining('"Wardrobe/instructions.md"')));
+      await settle(fixture);
+    }
+    expect(server.writes().map(({ body }) => body)).toEqual([{ instructions: 'You favour slippers.' }, { instructions: null }]);
+    expect(toasts.success).not.toHaveBeenCalled();
   });
 
   it('shows each wardrobe its own', async () => {

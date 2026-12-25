@@ -97,6 +97,12 @@ beforeEach(() => {
         vault.has(relativePath) ? { relativePath, content: vault.get(relativePath) } : null,
       ),
     },
+    // Every file in this vault is a document, so its link is there too.
+    docMountFileLinks: {
+      findByMountPointAndPath: jest.fn(async (_mp: string, relativePath: string) =>
+        vault.has(relativePath) ? { relativePath } : null,
+      ),
+    },
   });
 });
 

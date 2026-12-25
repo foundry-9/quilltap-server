@@ -14,6 +14,7 @@ import { logger } from '@/lib/logger';
 import { exists } from '@/lib/api/middleware';
 import { notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
+import { FixedPathOccupiedError } from '@/lib/mount-index/fixed-path-occupied-error';
 import { toError } from '@/lib/error-utils';
 
 interface StatefulEntity {
@@ -100,6 +101,8 @@ export function createResetStateHandler(cfg: StateHandlerConfig) {
 
       return successResponse({ success: true, previousState });
     } catch (error) {
+      // An upload holds state.json's path: the middleware answers the 409.
+      if (error instanceof FixedPathOccupiedError) throw error;
       logger.error(
         `[${cfg.entityName}s v1] Error resetting state`,
         { [cfg.idLogKey]: entityId },

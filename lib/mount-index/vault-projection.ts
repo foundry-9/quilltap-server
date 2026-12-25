@@ -10,8 +10,10 @@ import { getRepositories } from '@/lib/repositories/locator';
 import {
   writeDatabaseDocument,
   deleteDatabaseDocument,
+  moveDatabaseFile,
 } from '@/lib/mount-index/database-store';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
+import { FixedPathOccupiedError } from '@/lib/mount-index/fixed-path-occupied-error';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -87,6 +89,60 @@ function isCandidateName(fileName: string, name: string): boolean {
  */
 export async function isPathLinked(mountPointId: string, relativePath: string): Promise<boolean> {
   return !!(await getRepositories().docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath));
+}
+
+/**
+ * Whether a store path holds a file that is not a document: an upload kept
+ * whole as a blob (a text file that is not valid UTF-8, say). The readers of a
+ * fixed path see documents only, so to them such a path looks empty.
+ */
+export async function isHeldByNonDocument(mountPointId: string, relativePath: string): Promise<boolean> {
+  if (!(await isPathLinked(mountPointId, relativePath))) return false;
+  return !(await getRepositories().docMountDocuments.findByMountPointAndPath(mountPointId, relativePath));
+}
+
+/**
+ * The check before a person's or a tool's save (or clear) of a file whose path
+ * Quilltap fixes. A write there would replace an upload its reader never
+ * showed, and a delete would remove it, so the first path held by one is
+ * refused with a {@link FixedPathOccupiedError} (#1033). Pass every path the
+ * save will touch, before anything is written, so a refusal leaves nothing
+ * half saved. A writer that picks an item's name takes the next free one
+ * instead ({@link projectArrayIntoVaultFolder}).
+ */
+export async function assertFixedPathsFree(mountPointId: string, relativePaths: readonly string[]): Promise<void> {
+  for (const relativePath of relativePaths) {
+    if (await isHeldByNonDocument(mountPointId, relativePath)) {
+      logger.warn('Refused to write or clear a fixed store file: an upload that is not a document holds its path', {
+        mountPointId,
+        relativePath,
+      });
+      throw new FixedPathOccupiedError(mountPointId, relativePath);
+    }
+  }
+  logger.debug('Fixed store paths are free of uploads', { mountPointId, relativePaths });
+}
+
+/**
+ * For the writers that lay down a whole record (create, restore, the start-up
+ * heal, the vault repair), which cannot be refused without leaving the record
+ * unreadable: when an upload that is not a document holds the path, rename the
+ * upload to the first free `-N` name beside it, bytes and link intact, and
+ * return that name. Null when there was nothing to move. Ordinary saves refuse
+ * instead ({@link assertFixedPathsFree}).
+ */
+export async function setAsideUpload(mountPointId: string, relativePath: string): Promise<string | null> {
+  if (!(await isHeldByNonDocument(mountPointId, relativePath))) return null;
+  let n = 1;
+  let target = suffixedName(relativePath, n);
+  while (await isPathLinked(mountPointId, target)) target = suffixedName(relativePath, ++n);
+  await moveDatabaseFile({ mountPointId, relativePath }, { mountPointId, relativePath: target });
+  logger.warn('Renamed an upload that held a path a record cannot do without', {
+    mountPointId,
+    relativePath,
+    renamedTo: target,
+  });
+  return target;
 }
 
 /**
