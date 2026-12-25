@@ -45,6 +45,7 @@ export interface MockChatsRepository {
   findAll: jest.Mock<() => Promise<ChatMetadata[]>>;
   findByProjectId: jest.Mock<(projectId: string) => Promise<ChatMetadata[]>>;
   create: jest.Mock<(data: Partial<ChatMetadata>) => Promise<ChatMetadata>>;
+  assertCreatable: jest.Mock<(data: Partial<ChatMetadata>) => void>;
   update: jest.Mock<(id: string, data: Partial<ChatMetadata>) => Promise<ChatMetadata | null>>;
   delete: jest.Mock<(id: string) => Promise<boolean>>;
   getMessages: jest.Mock<(chatId: string) => Promise<ChatEvent[]>>;
@@ -251,6 +252,7 @@ export function createMockChatsRepository(): MockChatsRepository {
     findAll: jest.fn<() => Promise<ChatMetadata[]>>().mockResolvedValue([]),
     findByProjectId: jest.fn<(projectId: string) => Promise<ChatMetadata[]>>().mockResolvedValue([]),
     create: jest.fn<(data: Partial<ChatMetadata>) => Promise<ChatMetadata>>(),
+    assertCreatable: jest.fn<(data: Partial<ChatMetadata>) => void>(),
     update: jest.fn<(id: string, data: Partial<ChatMetadata>) => Promise<ChatMetadata | null>>().mockResolvedValue(null),
     delete: jest.fn<(id: string) => Promise<boolean>>().mockResolvedValue(true),
     getMessages: jest.fn<(chatId: string) => Promise<ChatEvent[]>>().mockResolvedValue([]),

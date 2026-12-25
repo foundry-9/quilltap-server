@@ -304,6 +304,39 @@ async function addImportedMessages(
   return added;
 }
 
+/**
+ * A bundle's chat as the row to create, and the extraction cursors it carried
+ * (written once the chat exists).
+ *
+ * - A pre-bug-158 export carries the chat's scenario in `contextSummary` as
+ *   well as `scenarioText`; the migration that cleared those rows has long
+ *   since run in this instance, so the import is the only thing standing
+ *   between a stale bundle and the bug coming back.
+ * - A pre-phase-3 bundle carries only the legacy Concierge pair, so the chat's
+ *   three-state posture is derived from it here.
+ * - The fold passes' cursors travel on the chat under their legacy names
+ *   (already remapped to the new message ids when the chat is reminted).
+ */
+function chatRowToCreate<T extends Partial<ChatMetadata>>(chatData: T) {
+  const { chat, cursors } = takeBundleCursors(chatData);
+  return { row: withConciergeModeFromLegacy(stripScenarioSeededSummary(chat)), cursors };
+}
+
+/**
+ * The chat without the transcript rows that hold nothing (a bundle record that
+ * lost its body). Each is dropped with a warning, like a message the schema
+ * refuses: read as a row it would throw, and by then an overwrite has already
+ * removed the existing chat.
+ */
+function withoutEmptyRows<T extends ChatMetadata & { messages: ChatEvent[] }>(chat: T, warnings: string[]): T {
+  const messages = chat.messages.filter((row) => Boolean(row) && typeof row === 'object');
+  const dropped = chat.messages.length - messages.length;
+  if (dropped === 0) return chat;
+  warnings.push(`Dropped ${dropped} damaged message(s) in chat "${chat.title}": nothing in the file to import`);
+  moduleLogger.warn('Dropped empty transcript rows from an imported chat', { sourceChatId: chat.id, dropped });
+  return { ...chat, messages };
+}
+
 export async function importChats(
   chats: (ChatMetadata & { messages: ChatEvent[] })[],
   options: ImportOptions,
@@ -324,6 +357,10 @@ export async function importChats(
       strategy: options.conflictStrategy,
       preserveIds: options.preserveIds,
       findExisting: () => repos.chats.findById(chat.id),
+      // Asked before the overwrite's `remove`, of the row as it will be created,
+      // after the legacy conversions. Fresh message ids do not change the
+      // answer, so they are not minted here.
+      assertCreatable: () => repos.chats.assertCreatable(chatRowToCreate(chatData).row),
       // An overwrite replaces the transcript, so the chat is removed (its
       // messages, annotations, informs and timelines with it) and created
       // again under its own id. Document Mode pane state has no cascade.
@@ -332,31 +369,22 @@ export async function importChats(
         await getRepositories().chatDocuments.deleteByChatId(existing.id);
       },
       create: async ({ id, duplicate }) => {
+        const source = withoutEmptyRows(chat, warnings);
         // Only a chat created under its source id keeps its message ids. Any
         // other gets fresh message ids too: `chat_messages.id` is global, so
         // the duplicate's original — or an earlier import of the same bundle —
         // already holds them (bug 228).
         const keepsSourceIds = id === chat.id;
-        const reminted = keepsSourceIds ? null : remintChatMessageIds(chatData, chat.messages);
-        // A pre-bug-158 export carries the chat's scenario in `contextSummary` as
-        // well as `scenarioText`; the migration that cleared those rows has long
-        // since run in this instance, so the import is the only thing standing
-        // between a stale bundle and the bug coming back.
-        // …and a pre-phase-3 bundle carries only the legacy Concierge pair, so
-        // the chat's three-state posture is derived from it here.
-        // The fold passes' cursors travel on the chat under their legacy names
-        // (already remapped to the new message ids); they are written once the
-        // chat exists.
-        const { chat: bundledChat, cursors } = takeBundleCursors(
+        const reminted = keepsSourceIds ? null : remintChatMessageIds(chatData, source.messages);
+        const { row, cursors } = chatRowToCreate(
           reminted ? { ...chatData, ...reminted.chatPatch } : chatData
         );
-        const cleaned = withConciergeModeFromLegacy(stripScenarioSeededSummary(bundledChat));
         const newChat = await repos.chats.create(
-          duplicate ? { ...cleaned, title: `${chatData.title} (imported)` } : cleaned,
+          duplicate ? { ...row, title: `${chatData.title} (imported)` } : row,
           id ? { id } : undefined
         );
         await restoreBundleCursors(newChat.id, cursors);
-        messages += await addImportedMessages(newChat.id, chat, reminted, idMaps, repos, warnings);
+        messages += await addImportedMessages(newChat.id, source, reminted, idMaps, repos, warnings);
         // The replay struck every past speaker from the turn queue and the
         // cycle's order. A chat that keeps an emptied queue is still a chat,
         // so a failure here is a warning, not a failed import.

@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Importing a `.qtap` file with **Overwrite existing entities** no longer deletes a chat when the file's copy of it is damaged. Before, the existing chat and its messages were removed first, then the bad copy was refused, and neither was left. Now the copy is checked first: a refused chat leaves the existing one untouched, and the import warning says why. An empty message record in the file no longer stops the rest of that chat's messages from being imported; it is skipped with a warning.
 - Search could keep finding the old text of a message after you edited, regenerated, deleted or re-attributed it, until the chat's next turn. The conversation's search record is now refreshed in the background right after each of these changes, and deleting a chat's last message clears its record.
 - Regenerating a character's earlier message in a chat with several characters no longer uses up that character's turn. Before, a character still due to speak in the current round was passed over for that round. Now the round's order stays as it was.
 - Spin the bottle and conversation annotations no longer give away a disguised character's real name. The bottle result and any new annotation use the disguise's name, and a character can still edit an earlier annotation after putting on, changing or taking off a disguise. One character that cannot be read no longer makes the whole spin fail.
