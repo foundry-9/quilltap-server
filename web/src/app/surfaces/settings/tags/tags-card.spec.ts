@@ -1,4 +1,7 @@
 import { TestBed } from '@angular/core/testing';
+import { QueryObserver } from '@tanstack/angular-query';
+
+import { queryKeys } from '@/lib/query/keys';
 
 import { clearBody } from '../../../testing/dom';
 import type { RecordedRequest } from '../../../testing/query-harness';
@@ -15,9 +18,11 @@ describe('qt-tags-card', () => {
   async function render({ put, tags }: { put?: (request: RecordedRequest) => unknown; tags?: object[] } = {}) {
     const list = tags ?? [{ id: 'tag-1', name: 'Villains', quickHide: false, visualStyle: STYLE, totalUsage: 0 }, PLAIN];
     const answer = (id: string) => put ?? ((request: RecordedRequest) => ({ tag: { ...(list.find((tag) => (tag as { id: string }).id === id) ?? {}), ...(request.body as object) } }));
+    // Read at each request, so a spec may change an answer part-way.
+    const routes: { 'GET /api/v1/tags': () => unknown } = { 'GET /api/v1/tags': () => ({ tags: list }) };
     const bed = await mountSettings(TagsCard, {
       routes: {
-        'GET /api/v1/tags': () => ({ tags: list }),
+        'GET /api/v1/tags': () => routes['GET /api/v1/tags'](),
         'PUT /api/v1/tags/tag-1': answer('tag-1'),
         'PUT /api/v1/tags/tag-2': answer('tag-2'),
         'DELETE /api/v1/tags/tag-2': { success: true },
@@ -28,7 +33,10 @@ describe('qt-tags-card', () => {
     const said = vi.spyOn(toasts, 'success');
     const complained = vi.spyOn(toasts, 'error');
     const puts = () => bed.requests.filter((request) => request.method === 'PUT').map((request) => request.body as { visualStyle?: Record<string, unknown> });
-    return { ...bed, puts, said, complained };
+    /** The style every badge reads, as the shared list holds it. */
+    const styleOf = (id: string) =>
+      bed.client.getQueryData<{ tags: { id: string; visualStyle: unknown }[] }>(queryKeys.tags.list())?.tags.find((tag) => tag.id === id)?.visualStyle;
+    return { ...bed, routes, puts, said, complained, styleOf };
   }
 
   afterEach(() => {
@@ -55,6 +63,99 @@ describe('qt-tags-card', () => {
     expect(puts()).toHaveLength(0);
     await until(() => expect(puts()).toHaveLength(1));
     expect(puts()[0]!.visualStyle).toMatchObject({ backgroundColor: '#0000ff', foregroundColor: '#111111' });
+  });
+
+  describe('a style that could not be saved (#897)', () => {
+    const refuse = () => new Response('{"error":"The dye vat has run dry."}', { status: 500 });
+
+    it('goes back to the saved one, whether or not the list can be read again', async () => {
+      const bed = await render({ put: refuse });
+      const reads = () => bed.requests.filter((request) => request.method === 'GET' && request.url === '/api/v1/tags').length;
+      const before = reads();
+      bed.routes['GET /api/v1/tags'] = refuse;
+      field('Bold').click();
+      await bed.until(() => expect(bed.complained).toHaveBeenCalledWith('The dye vat has run dry.'));
+      await bed.until(() => expect(reads()).toBe(before + 1));
+      expect(bed.puts()[0]!.visualStyle).toMatchObject({ bold: true });
+      expect(bed.styleOf('tag-1')).toEqual(STYLE);
+      await bed.until(() => expect(field<HTMLInputElement>('Bold').checked).toBe(false));
+      expect(bed.said).not.toHaveBeenCalled();
+    });
+
+    it('takes a refused colour back too', async () => {
+      const bed = await render({ put: refuse });
+      bed.routes['GET /api/v1/tags'] = refuse;
+      type(field<HTMLInputElement>('Border + Font Color'), '#ff0000');
+      expect(bed.styleOf('tag-1')).toMatchObject({ foregroundColor: '#ff0000' });
+      await bed.until(() => expect(bed.complained).toHaveBeenCalled());
+      expect(bed.styleOf('tag-1')).toEqual(STYLE);
+      await bed.until(() => expect(field<HTMLInputElement>('Border + Font Color').value).toBe('#111111'));
+    });
+
+    it('goes back to the last style that did save, not the first one shown', async () => {
+      let refusing = false;
+      const bed = await render({
+        put: (request) => (refusing ? refuse() : { tag: { id: 'tag-1', name: 'Villains', ...(request.body as object) } }),
+      });
+      field('Bold').click();
+      await bed.until(() => expect(bed.said).toHaveBeenCalledTimes(1));
+      bed.routes['GET /api/v1/tags'] = refuse;
+      refusing = true;
+      await bed.until(() => expect(field<HTMLInputElement>('Italic').disabled).toBe(false));
+      field('Italic').click();
+      await bed.until(() => expect(bed.complained).toHaveBeenCalled());
+      expect(bed.styleOf('tag-1')).toEqual({ ...STYLE, bold: true });
+    });
+
+    it('leaves a newer change that is still being saved alone', async () => {
+      const answers: ((answer: unknown) => void)[] = [];
+      const bed = await render({ put: () => new Promise((resolve) => answers.push(resolve)) });
+      // The emoji field is never disabled, so it can save while Bold is still out.
+      field('Bold').click();
+      const emoji = field<HTMLInputElement>('Emoji');
+      type(emoji, 'A');
+      emoji.dispatchEvent(new Event('blur'));
+      // Not `until`: the page is not settled while a save is held.
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      answers[0]!(refuse());
+      await vi.waitFor(() => expect(bed.complained).toHaveBeenCalledTimes(1));
+      expect(bed.styleOf('tag-1')).toEqual({ ...STYLE, bold: true, emoji: 'A' });
+      answers[1]!(refuse());
+      await bed.until(() => expect(bed.complained).toHaveBeenCalledTimes(2));
+      expect(bed.styleOf('tag-1')).toEqual(STYLE);
+    });
+  });
+
+  describe('leaving with a colour still waiting (#897)', () => {
+    it('sends it at once, over the rest of the style, and only once', async () => {
+      const bed = await render();
+      const sent = vi.spyOn(globalThis, 'fetch');
+      type(field<HTMLInputElement>('Border + Font Color'), '#ff0000');
+      expect(bed.puts()).toHaveLength(0);
+      TestBed.resetTestingModule();
+      expect(bed.puts()).toEqual([{ visualStyle: { ...STYLE, foregroundColor: '#ff0000' } }]);
+      expect(sent.mock.calls[0]![1]).toMatchObject({ method: 'PUT', keepalive: true });
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(bed.puts()).toHaveLength(1);
+      expect(bed.said).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing when no colour is waiting', async () => {
+      const bed = await render();
+      TestBed.resetTestingModule();
+      expect(bed.puts()).toHaveLength(0);
+    });
+
+    it('takes the colour back and says so when that save is refused', async () => {
+      const bed = await render({ put: () => new Response('{"error":"The dye vat has run dry."}', { status: 500 }) });
+      // Another reader of the list (a badge elsewhere) outlives the card.
+      const stop = new QueryObserver(bed.client, { queryKey: queryKeys.tags.list(), enabled: false }).subscribe(() => undefined);
+      type(field<HTMLInputElement>('Border + Font Color'), '#ff0000');
+      TestBed.resetTestingModule();
+      await vi.waitFor(() => expect(bed.complained).toHaveBeenCalledWith('The dye vat has run dry.'));
+      expect(bed.styleOf('tag-1')).toEqual(STYLE);
+      stop();
+    });
   });
 
   it('saves a pasted SVG once, on blur, and an SVG alone allows Show icon only', async () => {
@@ -104,6 +205,17 @@ describe('qt-tags-card', () => {
     button('Delete tag', element.querySelector('[role="alertdialog"]')!).click();
     await until(() => expect(said).toHaveBeenCalledWith('Tag deleted'));
     expect(requests.some((request) => request.method === 'DELETE')).toBe(true);
+  });
+
+  it('does not send a waiting colour to a tag that has been deleted', async () => {
+    const { element, puts, said, until } = await render({ tags: [{ ...PLAIN, visualStyle: STYLE }] });
+    button('Delete tag Barometers').click();
+    await until(() => expect(element.querySelector('[role="alertdialog"]')).not.toBeNull());
+    type(field<HTMLInputElement>('Border + Font Color'), '#ff0000');
+    button('Delete tag', element.querySelector('[role="alertdialog"]')!).click();
+    await until(() => expect(said).toHaveBeenCalledWith('Tag deleted'));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(puts()).toHaveLength(0);
   });
 
   it('says so where there are no tags', async () => {
