@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- With several tabs open after an auto-lock, unlocking in one tab made the others refuse the correct passphrase and count it as a wrong attempt until they were reloaded. Entering a passphrase in another tab now takes that tab back into the app. The unlock page also no longer counts server errors or "try again later" answers as wrong passphrases.
 - `GET /api/health` no longer answers `200` "healthy" when the database cannot be read, when start-up has failed, or just after an unlock while start-up is still running. It answers `503` in each case, and after a failed start-up the body gives the reason.
 - Saving a default aesthetic, a project aesthetic or a character's depiction guidelines through the API with a truncated or invalid request body no longer deletes the saved file and reports success. The request is now refused with a 400 and the file is left alone; sending `content` as an empty string still clears it.
 - The Import Image dialog now says why it refused a picture. A web page's address, a dead link, a file of the wrong type or a picture over 10 MB used to show only "Internal server error". Picture uploads when creating a character or an NPC give the reason too.

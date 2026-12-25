@@ -195,6 +195,69 @@ describe('qt-unlock-page', () => {
     expect(go).not.toHaveBeenCalled();
   });
 
+  it('moves on to the app when another tab has unlocked it, without counting a wrong attempt', async () => {
+    sessionStorage.setItem(RETURN_KEY, '/salon?chat=c9');
+    let state = LOCKED;
+    const { fixture, element, form, alert, posts } = render({
+      [STATE]: () => state,
+      [UNLOCK]: jsonResponse({ error: 'Quilltap is already unlocked.', code: 'ALREADY_UNLOCKED' }, 409),
+    });
+    type(await form(), 'copper-kettle');
+    fixture.detectChanges();
+    state = { state: 'resolved' };
+
+    byText('Unlock', element).click();
+
+    await vi.waitFor(() => expect(go).toHaveBeenCalledWith('/salon?chat=c9'));
+    fixture.detectChanges();
+    expect(alert()).toBeUndefined();
+    expect(posts()).toHaveLength(1);
+    expect(sessionStorage.getItem(RETURN_KEY)).toBeNull();
+  });
+
+  it('moves on when it is told to wait but another tab has unlocked it', async () => {
+    let state = LOCKED;
+    const { fixture, element, form } = render({
+      [STATE]: () => state,
+      [UNLOCK]: jsonResponse({ error: 'Too many failed passphrase attempts. Try again later.' }, 429),
+    });
+    type(await form(), 'copper-kettle');
+    fixture.detectChanges();
+    state = { state: 'resolved' };
+
+    byText('Unlock', element).click();
+
+    await vi.waitFor(() => expect(go).toHaveBeenCalledWith('/'));
+  });
+
+  for (const [status, sentence, stateAnswer] of [
+    [429, 'Too many failed passphrase attempts. Try again later.', LOCKED],
+    [500, 'The database could not be reopened.', LOCKED],
+    [409, 'Quilltap is already unlocked.', jsonResponse({ error: 'Compiling' }, 503)],
+  ] as const) {
+    it(`shows the sentence of a ${status} that leaves it locked, and never counts it as a wrong passphrase`, async () => {
+      let state: RouteAnswer = LOCKED;
+      const { fixture, element, form, alert, posts } = render({
+        [STATE]: () => state,
+        [UNLOCK]: jsonResponse({ error: sentence }, status),
+      });
+      type(await form(), 'copper-kettle');
+      fixture.detectChanges();
+      state = stateAnswer;
+
+      for (let attempt = 1; attempt <= 4; attempt++) {
+        byText('Unlock', element).click();
+        await vi.waitFor(() => {
+          fixture.detectChanges();
+          expect(posts()).toHaveLength(attempt);
+          expect(alert()).toBe(sentence);
+          expect((byText('Unlock', element) as HTMLButtonElement).disabled).toBe(false);
+        });
+      }
+      expect(go).not.toHaveBeenCalled();
+    });
+  }
+
   it('says the server may be away when the request never arrives, and does not count it as an attempt', async () => {
     const { fixture, element, form, alert } = render({
       [STATE]: LOCKED,

@@ -324,6 +324,14 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
   let success: boolean;
   const dbKeyState = getDbKeyState();
 
+  // Another tab got here first (after an auto-lock, every open tab shows the
+  // unlock page). The passphrase is not tested, so this is neither a success
+  // nor a wrong attempt: a 409 leaves the count in `throttled` as it was.
+  if (dbKeyState === 'resolved' || dbKeyState === 'needs-vault-storage') {
+    unlockLogger.info('Unlock not needed: the key is already in hand', { dbKeyState });
+    return errorResponse('Quilltap is already unlocked.', 409, { code: 'ALREADY_UNLOCKED' });
+  }
+
   // Legacy migration: startupState says needs-passphrase but dbkey module
   // is in needs-setup (no .dbkey file). This means the pepper is in the old
   // pepper_vault SQLite table and must be unlocked via the legacy system.
