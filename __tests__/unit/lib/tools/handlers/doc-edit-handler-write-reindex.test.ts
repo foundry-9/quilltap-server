@@ -78,7 +78,11 @@ jest.mock('@/lib/doc-edit', () => {
   }
   return {
     resolveDocEditPath: jest.fn(),
-    readFileWithMtime: jest.fn(),
+    // Every write here makes a new file: nothing to read, nothing on disk.
+    readFileWithMtime: jest.fn(async () => {
+      throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    }),
+    statResolvedFile: jest.fn(async () => null),
     writeFileWithMtimeCheck: jest.fn().mockResolvedValue({ mtime: 1700000000000 }),
     getAccessibleMountPoints: jest.fn(),
     isTextFile: jest.fn().mockReturnValue(true),
@@ -223,7 +227,7 @@ describe('doc_write_file → afterDocumentWrite', () => {
     await flushMicrotasks();
 
     // The store's writer chunks what it writes; the core does not chunk again.
-    expect(mockWriteFileWithMtimeCheck).toHaveBeenCalledWith(resolved, expect.any(String), undefined);
+    expect(mockWriteFileWithMtimeCheck).toHaveBeenCalledWith(resolved, expect.any(String), undefined, { createOnly: true });
     expect(mockReindexSingleFile).not.toHaveBeenCalled();
     expect(mockEnqueueEmbeddingJobsForMountPoint).toHaveBeenCalledTimes(1);
     expect(mockEnqueueEmbeddingJobsForMountPoint).toHaveBeenCalledWith('mp-project-official-1');
@@ -255,7 +259,7 @@ describe('doc_write_file → afterDocumentWrite', () => {
 
     await flushMicrotasks();
 
-    expect(mockWriteFileWithMtimeCheck).toHaveBeenCalledWith(resolved, expect.any(String), undefined);
+    expect(mockWriteFileWithMtimeCheck).toHaveBeenCalledWith(resolved, expect.any(String), undefined, { createOnly: true });
     expect(mockReindexSingleFile).not.toHaveBeenCalled();
     expect(mockEnqueueEmbeddingJobsForMountPoint).toHaveBeenCalledWith('mp-vault-1');
   });

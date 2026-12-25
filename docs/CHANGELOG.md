@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- When `doc_write_file` creates a new file and something else takes the same path before it is saved, the other file is kept and the write is refused. In an autonomous room, the Librarian posts a note that the new file was not saved.
 - An API key added, changed, imported or deleted in one window now updates the key list and the connection, image and embedding profile lists in every other open window, without a reload.
 - End-to-end audits: removed the known-finding row for the Character Optimizer's proposal caption, which has passed the contrast check since #1042.
 - A character added to a chat without its history no longer gets the summary of earlier events in its vault or in later chats' recaps, and `read_conversation`, `search` and researched custom tools show it the chat only from when it joined. Interchange numbers in `read_conversation` now match the ones `search` reports

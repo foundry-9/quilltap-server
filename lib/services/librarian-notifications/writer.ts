@@ -19,7 +19,8 @@
  *   - 'edited-by-*'          → an in-place content edit (`doc_write_file` overwrite, `doc_str_replace`,
  *                              `doc_insert_text`, `doc_update_frontmatter`, `doc_update_heading`) — includes a diff
  *   - 'edit-refused'         → an edit announced earlier in a background turn that was not saved, because the
- *                              document had changed by the time the turn's writes were applied
+ *                              document had changed by the time the turn's writes were applied, or a new
+ *                              file's path had been taken
  *   - 'moved-by-*'           → `doc_move_file` / `doc_move_folder` (move or rename)
  *   - 'copied-by-*'          → `doc_copy_file` (cross-store copy)
  *   - 'blob-written-by-*'    → `doc_write_blob` (a binary asset filed)
@@ -673,9 +674,10 @@ export function buildWriteOpaqueContent(params: LibrarianWriteAnnouncement): str
  * An edit made in a background turn that could not be saved: before the turn's
  * writes were applied, the document had been changed by someone else and the
  * edit could not be put onto the new text, or it had been deleted, renamed or
- * moved (`applyDocumentWrite`, job dispatcher).
- * The turn's own `edited-by-character` note is already in the chat, so this
- * one takes it back.
+ * moved, or something else had been filed where the turn made a new document
+ * (`applyDocumentWrite`, job dispatcher).
+ * The turn's own `edited-by-character` or `created-by-character` note is
+ * already in the chat, so this one takes it back.
  */
 export interface LibrarianEditRefusedAnnouncement {
   chatId: string;
@@ -683,8 +685,11 @@ export interface LibrarianEditRefusedAnnouncement {
   filePath: string;
   /** The store's id or name; printed by its current name. */
   mountPoint: string;
-  /** Whether the document changed (the default) or is no longer at its address. */
-  reason?: 'changed' | 'gone';
+  /**
+   * Whether the document changed (the default), is no longer at its address, or
+   * was a new one whose address something else had taken.
+   */
+  reason?: 'changed' | 'gone' | 'taken';
   /** When true, suppress the announcement (the document is character_read:false). */
   hiddenFromCharacters?: boolean;
 }
@@ -695,6 +700,9 @@ export function buildEditRefusedContent(params: LibrarianEditRefusedAnnouncement
   if (params.reason === 'gone') {
     return `The Librarian regrets to report that an alteration lately announced to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} was never, in the event, bound into the volume, for the volume itself had quitted its shelf in the interval: struck from the catalogue, rechristened, or carried off to another alcove. A librarian does not conjure a departed book back into being merely to scribble in it, and so nothing has been set down at the old address (${pathDetails}). Pray discover where it has gone, if indeed it has gone anywhere at all, before attempting the change again.`;
   }
+  if (params.reason === 'taken') {
+    return `The Librarian regrets to report that the new volume lately announced as "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} was never, in the event, shelved. Another hand had set a volume of its own in that very place in the interval, and a librarian does not evict a sitting tenant. The book now on the shelf stands precisely as that other hand left it; pray read it before deciding whether to amend it, or choose the newcomer a different address (${pathDetails}).`;
+  }
   return `The Librarian regrets to report that an alteration lately announced to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} was never, in the event, bound into the volume. Another hand had been at work upon it in the interval, and a librarian does not scribble over fresh ink. The text on the shelf stands as that other hand left it; pray read it afresh before attempting the change again (${pathDetails}).`;
 }
 
@@ -703,6 +711,9 @@ export function buildEditRefusedOpaqueContent(params: LibrarianEditRefusedAnnoun
   const pathDetails = librarianUri('document_store', mountPoint, filePath);
   if (params.reason === 'gone') {
     return `Edit not saved: an edit to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not saved, because the document had been deleted, renamed or moved in the meantime. Nothing was written at the old address (${pathDetails}). Find out whether the document still exists, and where, before editing it again.`;
+  }
+  if (params.reason === 'taken') {
+    return `File not saved: the new file "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not saved, because someone else had put a file at the same path in the meantime. The file there was kept as it was. Read it before changing it, or write to a different path (${pathDetails}).`;
   }
   return `Edit not saved: an edit to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not saved, because the document had been changed by someone else in the meantime. The text on file was kept as it was. Read the document again before editing it (${pathDetails}).`;
 }

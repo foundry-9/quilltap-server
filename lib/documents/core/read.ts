@@ -203,8 +203,9 @@ export async function statDocument(resolved: ResolvedPath): Promise<'file' | 'fo
  * uploaded files, not its folders; on disk, anything at the path counts (a
  * directory too). An uploaded file has a link row and no document, in a
  * database store and in a filesystem-backed one alike, so the link row answers
- * for it. A caller about to create, copy or move a file to the path asks
- * {@link pathTaken} instead.
+ * for it. A caller about to copy or move a file to the path asks
+ * {@link pathTaken} instead; `createDocument` asks this of a folder-backed
+ * store, where a document's link row with no file on disk holds nothing.
  */
 export async function documentExists(resolved: ResolvedPath): Promise<boolean> {
   const occupant = await statDocument(resolved);

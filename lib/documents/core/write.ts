@@ -11,7 +11,7 @@ import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-s
 import { getRepositories } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
 import { DocumentConflictError } from './errors';
-import { encodingRefusal, heldInAnotherEncoding, pathTaken } from './read';
+import { documentExists, encodingRefusal, heldInAnotherEncoding, pathTaken } from './read';
 import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
 import { runDetached } from '@/lib/process/stoppable-runs';
 
@@ -176,12 +176,13 @@ async function writeThroughStore(
  * writer as {@link writeDocument} (never raw `fs`), so a database store gets a
  * document row and every store its refresh.
  * `created: false` means something was already there (a document, a folder or
- * an uploaded blob, {@link pathTaken}) and was left untouched. The write is
- * create-only: a file that takes the path after the {@link pathTaken} check
+ * an uploaded blob, {@link heldAgainstCreate}) and was left untouched. The write is
+ * create-only: a file that takes the path after the {@link heldAgainstCreate} check
  * is kept, never written over, and the answer is `created: false`. In the job
  * child a database store's write is only buffered, so the answer there can be
  * `created: true` for a path taken meanwhile; the parent still leaves that
- * file alone. Refused outright when the store is being converted or is
+ * file alone, and says so in the job's chat when the new document had any
+ * content to lose (#1090). Refused outright when the store is being converted or is
  * disabled ({@link guardDocumentWrite}).
  */
 export async function createDocument(
@@ -202,6 +203,22 @@ export async function ensureDocument(
   return createThroughStore(resolved, '', 'ensureDocument');
 }
 
+/**
+ * Whether something is at the path that a new document must not replace.
+ *
+ * In a database store that is {@link pathTaken}. In a folder-backed store the
+ * disk holds the documents, and a document's link row with no file behind it is
+ * only the index being behind: the file was deleted outside Quilltap, or this
+ * job moved it, which renames it on disk at once while the job child only
+ * buffers the link's move. Such a row does not hold the path (#1090). An
+ * upload's does, since its bytes are in the database ({@link documentExists}).
+ * A move or a copy still asks {@link pathTaken}: a moved link needs a path no
+ * other row has.
+ */
+async function heldAgainstCreate(resolved: ResolvedPath): Promise<boolean> {
+  return resolved.mountType === 'database' ? pathTaken(resolved) : documentExists(resolved);
+}
+
 /** The creation itself, after the guard. */
 async function createThroughStore(
   resolved: ResolvedPath,
@@ -209,7 +226,7 @@ async function createThroughStore(
   door: 'createDocument' | 'ensureDocument',
 ): Promise<{ created: true; mtime: number } | { created: false }> {
   const where = { relativePath: resolved.relativePath, mountPointId: resolved.mountPointId };
-  if (await pathTaken(resolved)) {
+  if (await heldAgainstCreate(resolved)) {
     logger.debug(`${door}: the path is taken; nothing created`, where);
     return { created: false };
   }

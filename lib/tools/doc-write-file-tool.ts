@@ -1,7 +1,8 @@
 /**
  * @fileoverview Tool definition for writing file contents to document stores, projects, and the Quilltap General store.
  * Replaces entire file contents. A file that changed since the handler read it (or, with
- * expected_mtime, since the model did) is not overwritten. Refuses an overwrite that would
+ * expected_mtime, since the model did) is not overwritten, nor is one that appeared at a path
+ * where the handler found nothing. Refuses an overwrite that would
  * silently truncate an existing file unless `allow_shrink` is set (#655).
  */
 

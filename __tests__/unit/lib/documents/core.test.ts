@@ -367,6 +367,26 @@ describe('createDocument', () => {
   )
 })
 
+describe('createDocument where only a link row is left (#1090)', () => {
+  const row = (fileType: string) => ({ ...BLOB_LINK, fileType, relativePath: 'Plan.md' })
+
+  it('writes in a filesystem store when the row is a document with no file on disk', async () => {
+    mockFindLink.mockResolvedValue(row('markdown'))
+    jest.mocked(writeFileWithMtimeCheck).mockResolvedValue({ mtime: 9 })
+    await expect(createDocument(disk('Plan.md'), 'Mine.')).resolves.toEqual({ created: true, mtime: 9 })
+    expect(writeFileWithMtimeCheck).toHaveBeenCalledWith(disk('Plan.md'), 'Mine.', undefined, { createOnly: true })
+  })
+
+  it.each([
+    ['an upload in a filesystem store', disk('Plan.md'), 'blob'],
+    ['a document in a database store', db('Plan.md'), 'markdown'],
+  ])('writes nothing over %s', async (_what, resolved, fileType) => {
+    mockFindLink.mockResolvedValue(row(fileType))
+    await expect(createDocument(resolved, 'Mine.')).resolves.toEqual({ created: false })
+    expect(writeFileWithMtimeCheck).not.toHaveBeenCalled()
+  })
+})
+
 describe('ensureDocument', () => {
   it.each([['database', db('new.md')], ['filesystem', disk('new.md')]])(
     'creates a blank document in a %s store through the writer',

@@ -214,14 +214,27 @@ describe('doc_write_file with no expected_mtime (#1005)', () => {
     expect(postLibrarianWriteAnnouncement).not.toHaveBeenCalled();
   });
 
-  it('creates a new file with no precondition, and never says a file was there', async () => {
+  it('creates a new file only while its path is free, and never says a file was there (#1090)', async () => {
     nothingThere();
-    await rewrite();
-    await rewrite({ expected_mtime: 99 });
-    expect(mockWrite.mock.calls).toEqual([
-      [expect.anything(), `${TEXT}More.\n`, undefined],
-      [expect.anything(), `${TEXT}More.\n`, 99],
-    ]);
+    expect((await rewrite()).success).toBe(true);
+    expect((await rewrite({ expected_mtime: 99 })).success).toBe(true);
+    const create = [expect.anything(), `${TEXT}More.\n`, undefined, { createOnly: true }];
+    expect(mockWrite.mock.calls).toEqual([create, create]);
+  });
+
+  it('refuses, and announces nothing, when a file takes the path before the new one is written (#1090)', async () => {
+    nothingThere();
+    mockWrite.mockRejectedValue(Object.assign(new Error('Something is already at Plan.md; nothing was written.'), { code: 'PATH_TAKEN' }));
+    const res = await rewrite();
+    expect(res).toMatchObject({ success: false, error: expect.stringMatching(/something is there now.*Read it with doc_read_file/) });
+    expect(postLibrarianWriteAnnouncement).not.toHaveBeenCalled();
+  });
+
+  it('refuses to write where something it could not read already is (#1090)', async () => {
+    nothingThere();
+    (repos.docMountFileLinks.findByMountPointAndPath as jest.Mock).mockResolvedValue({ id: 'link-1', fileType: 'blob' });
+    expect((await rewrite()).success).toBe(false);
+    expect(mockWrite).not.toHaveBeenCalled();
   });
 
   it('asks for its refusal to be told when a file it cannot read as text is there', async () => {

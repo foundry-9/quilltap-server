@@ -48,7 +48,7 @@ Details that matter:
 
 | Tool | What it does |
 |---|---|
-| `doc_write_file` | Creates a file, or replaces a file's entire contents. The write fails if someone changed the file after the tool started. `expected_mtime` (the modification time from an earlier read) also makes it fail if someone changed the file since that read. A write that would delete most of an existing file is refused unless it sets `allow_shrink: true` (see Troubleshooting) |
+| `doc_write_file` | Creates a file, or replaces a file's entire contents. The write fails if someone changed the file after the tool started, or if a new file's path was taken in the meantime. `expected_mtime` (the modification time from an earlier read) also makes it fail if someone changed the file since that read. A write that would delete most of an existing file is refused unless it sets `allow_shrink: true` (see Troubleshooting) |
 | `doc_str_replace` | Replaces exact text. The text to find must occur exactly once. The character is expected to read the file first and include enough surrounding text to be unique |
 | `doc_insert_text` | Inserts text before or after a unique anchor string, or at the start or end of the file |
 | `doc_update_frontmatter` | Sets, changes or removes front matter keys. By default it merges with what is there. A value of `null` deletes a key. Set `replace_all` to replace the whole block instead. It creates a front matter block if none exists |
@@ -180,6 +180,8 @@ In an autonomous room, the changes a character makes to a document in a database
 
 `doc_write_file` replaces a whole file, so its text is never combined with yours. If you changed, deleted, renamed or moved the document after the character wrote it, the character's version is not saved, and the Librarian posts the same kind of note. If you changed it earlier, between the character's last read and its write, the write is stopped only if the character gave `expected_mtime`.
 
+The same goes for a new file. If `doc_write_file` finds nothing at a path, but another character, a background task or you put a file there before the new one is saved, the file already there is kept and the character's version is not saved. Usually the character is told at once. In an autonomous room, the Librarian posts a note in the chat instead.
+
 ## What Characters Cannot Change
 
 - A Markdown file whose front matter says `character_read: false` is invisible to characters. One with `character_write: false` cannot be changed, moved, renamed or deleted by them, and neither can its folder. Only front matter in Markdown files works this way. These flags never limit you. See [The Scriptorium](mount-points.md).
@@ -199,6 +201,10 @@ The text must match exactly once. Ask the character to read the file again and i
 ### A write was rejected for an out-of-date modification time
 
 The file changed after the character read it, or while the character was writing it, perhaps because you edited it. Ask it to read the file again and repeat the change.
+
+### A write was refused because something is now at the path
+
+The character was creating a new file, and another file appeared at the same path first. Nothing was overwritten. Ask the character to read the file that is there, then change it or save its own text under a different name.
 
 ### A write was refused because it would delete most of the file
 

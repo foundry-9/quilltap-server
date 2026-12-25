@@ -42,7 +42,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { findStoreByRef } from '@/lib/mount-index/store-ref';
 import { projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import { listDatabaseFiles, listDatabaseBlobTexts } from '@/lib/mount-index/database-store';
-import { pathTaken, pictureWithoutText, readDocument, readDocumentForEdit, writeDocument, type DocumentRead } from '@/lib/documents/core';
+import { createDocument, pathTaken, pictureWithoutText, readDocument, readDocumentForEdit, writeDocument, type DocumentRead } from '@/lib/documents/core';
 import { svgFitsAsTextDocument } from '@/lib/mount-index/path-utils';
 import { compilePathGlob } from '@/lib/doc-edit/path-glob';
 // Imported from the module, not the barrel: the canonical-path rule is the
@@ -419,8 +419,10 @@ export async function handleWriteFile(
   // earlier read, or the one read above. Without it a write only buffered here
   // replaced whatever was saved before the parent applied it (#1005). A
   // whole-file replacement is never merged into a changed document;
-  // `mergeBase: null` has the refusal told instead. It also means "a file was
-  // here", so a new file goes without it.
+  // `mergeBase: null` has the refusal told instead.
+  // Where nothing was found there is no time to carry, nor any earlier file for
+  // the model's own to describe: the write is a create, and lands only if the
+  // path is still free (#1090).
   const ownRead = existing ?? unreadPicture;
   const expectedMtime = input.expected_mtime ?? ownRead?.mtime;
   const replacesFile = ownRead !== null
@@ -429,13 +431,25 @@ export async function handleWriteFile(
     path: input.path,
     scope,
     replacesFile,
-    precondition: input.expected_mtime !== undefined ? 'model' : ownRead ? 'own-read' : 'none',
+    precondition: !replacesFile ? 'create-only' : input.expected_mtime !== undefined ? 'model' : 'own-read',
   });
-  const { mtime } = expectedMtime === undefined
-    ? await writeDocument(resolved, contentToWrite)
-    : replacesFile
-      ? await writeDocument(resolved, contentToWrite, expectedMtime, { mergeBase: null })
-      : await writeDocument(resolved, contentToWrite, expectedMtime);
+  let mtime: number;
+  if (replacesFile) {
+    ({ mtime } = await writeDocument(resolved, contentToWrite, expectedMtime, { mergeBase: null }));
+  } else {
+    const made = await createDocument(resolved, contentToWrite);
+    if (!made.created) {
+      logger.info('doc_write_file refused to create a file where one now exists', { path: input.path, scope });
+      return {
+        success: false,
+        error:
+          `Refused: ${input.path} did not exist when this call began, but something is there now. ` +
+          `Nothing was written, and what is there was not changed. Read it with doc_read_file before ` +
+          `deciding whether to change it, or write to a different path.`,
+      };
+    }
+    mtime = made.mtime;
+  }
 
   const writtenUri = await uriForResolvedPath(resolved);
 
