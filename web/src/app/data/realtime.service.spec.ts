@@ -62,11 +62,11 @@ describe('RealtimeService', () => {
       expect(FakeWebSocket.sockets).toHaveLength(1);
     });
 
-    it('reports connected only while the socket is open', () => {
+    it('reports connected only while the server holds an accepted socket', () => {
       const { service, socket } = setup();
       expect(service.connected()).toBe(false);
 
-      socket.open();
+      socket.accept();
       expect(service.connected()).toBe(true);
 
       socket.drop();
@@ -75,7 +75,7 @@ describe('RealtimeService', () => {
 
     it('closes the socket when the app is torn down', () => {
       const { socket } = setup();
-      socket.open();
+      socket.accept();
       TestBed.resetTestingModule();
       expect(socket.readyState).toBe(FakeWebSocket.CLOSED);
       expect(getRealtimeStatus()).toBe('idle');
@@ -85,7 +85,7 @@ describe('RealtimeService', () => {
   describe('the hint to invalidation path', () => {
     it('maps a topic onto its query keys', () => {
       const { invalidate, socket } = setup();
-      socket.open();
+      socket.accept();
       invalidate.mockClear();
 
       socket.receive(hint('jobs'));
@@ -94,7 +94,7 @@ describe('RealtimeService', () => {
 
     it('sweeps the namespace for a collection-wide hint', () => {
       const { invalidate, socket } = setup();
-      socket.open();
+      socket.accept();
       invalidate.mockClear();
 
       socket.receive(hint('characters'));
@@ -103,7 +103,7 @@ describe('RealtimeService', () => {
 
     it('narrows a row-scoped hint to that row and the lists that show it', () => {
       const { invalidate, socket } = setup();
-      socket.open();
+      socket.accept();
       invalidate.mockClear();
 
       socket.receive(hint('characters', 'c1'));
@@ -119,7 +119,7 @@ describe('RealtimeService', () => {
 
     it('ignores an unknown topic without touching the cache', () => {
       const { invalidate, socket } = setup();
-      socket.open();
+      socket.accept();
       invalidate.mockClear();
 
       socket.receive(hint('a-topic-from-a-newer-server'));
@@ -128,7 +128,7 @@ describe('RealtimeService', () => {
 
     it('ignores a frame that is not a hint, and a frame that is not JSON', () => {
       const { invalidate, socket } = setup();
-      socket.open();
+      socket.accept();
       invalidate.mockClear();
 
       socket.receive({ type: 'pong' });
@@ -138,7 +138,7 @@ describe('RealtimeService', () => {
 
     it('is idempotent under duplicate hints', () => {
       const { invalidate, socket } = setup();
-      socket.open();
+      socket.accept();
       invalidate.mockClear();
 
       socket.receive(hint('autonomousRooms'));
@@ -152,14 +152,14 @@ describe('RealtimeService', () => {
       const { invalidate, socket } = setup();
       expect(invalidate).not.toHaveBeenCalled();
 
-      socket.open();
+      socket.accept();
       expect(keysFrom(invalidate)).toEqual([...ALL_REALTIME_PREFIXES]);
     });
 
     it('sweeps again when a dropped socket reconnects, and not while it is down', () => {
       vi.useFakeTimers();
       const { invalidate, socket } = setup();
-      socket.open();
+      socket.accept();
       invalidate.mockClear();
 
       socket.drop();
@@ -170,8 +170,17 @@ describe('RealtimeService', () => {
       expect(FakeWebSocket.sockets).toHaveLength(2);
       expect(invalidate).not.toHaveBeenCalled();
 
-      FakeWebSocket.last.open();
+      FakeWebSocket.last.accept();
       expect(keysFrom(invalidate)).toEqual([...ALL_REALTIME_PREFIXES]);
+    });
+
+    it('does not sweep, or report connected, for a socket the server opens and refuses', () => {
+      const { service, invalidate, socket } = setup();
+
+      socket.open();
+      expect(service.connected()).toBe(false);
+      socket.drop();
+      expect(invalidate).not.toHaveBeenCalled();
     });
   });
 
@@ -179,14 +188,14 @@ describe('RealtimeService', () => {
     it('returns the cadence while down and false while connected', () => {
       const { service, socket } = setup();
       expect(service.refetchInterval(5_000)).toBe(5_000);
-      socket.open();
+      socket.accept();
       expect(service.refetchInterval(5_000)).toBe(false);
     });
 
     it('passes false straight through, connected or not', () => {
       const { service, socket } = setup();
       expect(service.refetchInterval(false)).toBe(false);
-      socket.open();
+      socket.accept();
       expect(service.refetchInterval(false)).toBe(false);
     });
   });
@@ -201,7 +210,7 @@ describe('RealtimeService', () => {
 
     it('fires on a matching topic and stays silent on others', () => {
       const { service, socket } = setup();
-      socket.open();
+      socket.accept();
       const { calls } = listen(service, 'jobs');
 
       socket.receive(hint('chats'));
@@ -212,7 +221,7 @@ describe('RealtimeService', () => {
 
     it('with an id: fires for that row and for collection-wide hints, never for another row', () => {
       const { service, socket } = setup();
-      socket.open();
+      socket.accept();
       const { calls } = listen(service, 'chats', () => 'chat-1');
 
       socket.receive(hint('chats', 'chat-2'));
@@ -224,7 +233,7 @@ describe('RealtimeService', () => {
 
     it('reads the id at each event, so it follows a signal', () => {
       const { service, socket } = setup();
-      socket.open();
+      socket.accept();
       const chatId = signal('chat-1');
       const { calls } = listen(service, 'chats', chatId);
 
@@ -239,13 +248,13 @@ describe('RealtimeService', () => {
       const { service, socket } = setup();
       const { calls } = listen(service, 'jobs');
 
-      socket.open();
+      socket.accept();
       expect(calls).toHaveBeenCalledTimes(1);
     });
 
     it('releases the subscription when the caller is destroyed', () => {
       const { service, socket } = setup();
-      socket.open();
+      socket.accept();
       const { calls, scope } = listen(service, 'jobs');
 
       scope.destroy();
@@ -267,7 +276,7 @@ describe('RealtimeService', () => {
       vi.advanceTimersByTime(2_000);
       expect(tick).toHaveBeenCalledTimes(2);
 
-      socket.open();
+      socket.accept();
       TestBed.tick();
       vi.advanceTimersByTime(5_000);
       expect(tick).toHaveBeenCalledTimes(2);
@@ -298,7 +307,7 @@ describe('RealtimeService', () => {
       await service.refreshUnlessConnected(keys);
       expect(keysFrom(invalidate)).toEqual(keys);
 
-      socket.open();
+      socket.accept();
       invalidate.mockClear();
       await service.refreshUnlessConnected(keys);
       expect(invalidate).not.toHaveBeenCalled();

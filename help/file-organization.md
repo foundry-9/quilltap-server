@@ -81,6 +81,8 @@ A linked file shows a **Hard-linked** badge. Choose **Where else this appears…
 
 Choose **Delete** from the **⋮** menu. A confirmation asks first. Deleting a folder deletes everything inside it, and the confirmation says so. Deleting is permanent and there is no trash. Keep a backup if the files matter. See [Backup and Restore](system-backup-restore.md).
 
+If the file is in use, for example as a character's portrait or as an attachment on a chat message, Quilltap asks a second time and lists each use. The same happens when you delete a folder and any file inside it is in use. Nothing is deleted until you confirm. If you do, the files are removed from those uses too.
+
 If a file is hard-linked, deleting one address leaves the file at its other addresses. Only the address you deleted goes away.
 
 ## Advice for Keeping Order

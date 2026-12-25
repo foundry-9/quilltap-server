@@ -12,13 +12,13 @@ import {
   signal,
   untracked,
   viewChild,
+  type Signal,
 } from '@angular/core';
 import { QueryClient } from '@tanstack/angular-query';
 
 import { ApiFetchError, apiErrorMessage } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import type { DraftDetail, DraftExportForm, DraftInstallResult } from '@/lib/themes/drafts/types';
-import type { ThemeTokensDocument } from '@/lib/themes/engine/client';
 import {
   EDITOR_GROUPS,
   buildPreview,
@@ -63,12 +63,10 @@ import { ProposalActions } from './calliope/proposal-actions';
 import { DRAFT_RESOURCES } from './controls/control';
 import { checkedOf, mintId, openOf, valueOf } from './dom';
 import { DraftHeader, DraftIssueList } from './draft-header';
-import { DraftOperations, DraftSaver, UNSAVED } from './draft-saver';
+import { DraftOperations, DraftSaver, UNSAVED, cssOf, descriptionOf, nameOf, tokensOf, type DraftField } from './draft-saver';
 import { DraftEditing } from './editing';
 import { PrimitivesPanel } from './primitives-panel';
 import { ChoicesCard, TokenSection, tokenRowSlotId } from './section-cards';
-
-const EMPTY_TOKENS: ThemeTokensDocument = { primitives: {}, tokens: {}, choices: {} };
 
 /** The section open when a draft is first shown: the first with essentials. */
 const FIRST_SECTION = EDITOR_GROUPS.find((group) => group.essential.length > 0)?.id;
@@ -105,10 +103,6 @@ function withMembership(set: ReadonlySet<string>, id: string, member: boolean): 
 
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
-const nameOf = (detail: DraftDetail): string => (typeof detail.manifest?.['name'] === 'string' ? detail.manifest['name'] : detail.id);
-const descriptionOf = (detail: DraftDetail): string =>
-  typeof detail.manifest?.['description'] === 'string' ? detail.manifest['description'] : '';
-
 /** What an install did, in a sentence. */
 function installedText(result: DraftInstallResult): string {
   const images = Object.keys(result.conversion.converted).length;
@@ -127,7 +121,9 @@ function installedText(result: DraftInstallResult): string {
  * Holds the draft's tokens (`DraftEditing`), previews them app-wide through
  * the theme service's preview slot (the worn theme and the stored preference
  * untouched), and saves them (`DraftSaver`) with debounced PUTs carrying the
- * revision they were read at. A stale revision reloads the draft and says so.
+ * revision they were edited on. A stale revision reloads the draft, sets the
+ * unsaved edits aside and says so. While an edit is unsaved, what the server
+ * holds of that field is not shown over it.
  * A save that fails keeps the edit and is tried again; install, export and
  * every operation wait for it. Leaving (the back button, a draft switch or the
  * tab closing) sends what is unsaved and clears the preview; the back button
@@ -205,7 +201,7 @@ function installedText(result: DraftInstallResult): string {
         <div class="qt-card p-4 space-y-3">
           <div>
             <label [attr.for]="uid + '-name'" class="qt-label">Name</label>
-            <input [id]="uid + '-name'" class="qt-input w-full" maxlength="120" [value]="name.value()" (input)="name.set(valueOf($event))" (blur)="commitName()" />
+            <input [id]="uid + '-name'" class="qt-input w-full" maxlength="120" [value]="name.value()" (input)="typeName(valueOf($event))" (blur)="commitName()" />
           </div>
           <div>
             <label [attr.for]="uid + '-description'" class="qt-label">Description</label>
@@ -215,7 +211,7 @@ function installedText(result: DraftInstallResult): string {
               rows="2"
               maxlength="2000"
               [value]="description.value()"
-              (input)="description.set(valueOf($event))"
+              (input)="typeDescription(valueOf($event))"
               (blur)="commitDescription()"
             ></textarea>
           </div>
@@ -434,18 +430,18 @@ export class DraftEditor implements CalliopeHandOff {
   protected readonly installErrors = signal<string[] | null>(null);
   protected readonly installed = signal<DraftInstallResult | null>(null);
 
-  protected readonly manifestName = computed(() => nameOf(this.detail()));
-  private readonly manifestDescription = computed(() => descriptionOf(this.detail()));
-  protected readonly name = draftOf(() => this.manifestName());
-  protected readonly description = draftOf(() => this.manifestDescription());
+  /** The draft as the server last gave it: the saver has a save's answer before `detail` does. */
+  private readonly server = computed(() => this.saver.newest() ?? this.detail());
+  protected readonly manifestName = computed(() => nameOf(this.server()));
+  protected readonly name = draftOf(this.unlessHeld('name', nameOf));
+  protected readonly description = draftOf(this.unlessHeld('description', descriptionOf));
   /** The stylesheet as edited: the code editor owns the keystrokes and hands its text up after a pause. */
-  private readonly serverCss = computed(() => this.detail().styles?.text ?? '');
-  protected readonly css = draftOf(() => this.serverCss(), Object.is);
+  protected readonly css = draftOf(this.unlessHeld('css', cssOf), Object.is);
   private readonly cssConflict = signal(false);
   protected readonly cssStatus = computed<StylesStatus>(() => {
     if (this.saver.saving()) return 'saving';
     if (this.cssConflict()) return 'conflict';
-    return this.css.value() !== this.serverCss() ? 'unsaved' : 'saved';
+    return this.css.value() !== cssOf(this.server()) ? 'unsaved' : 'saved';
   });
 
   protected readonly level = signal<EditorLevel>('essentials');
@@ -505,28 +501,21 @@ export class DraftEditor implements CalliopeHandOff {
       : buildPreview({ id, version, compiled, subsystems }, this.editing.tokens());
   });
 
-  /** The tokens' JSON last queued or adopted, so an adopted server value is never sent back. */
-  private lastTokensJson: string | null = null;
-
   constructor() {
-    const serverTokens = computed(() => this.detail().tokens ?? EMPTY_TOKENS);
-    this.editing.follow(serverTokens, this.mode);
+    this.editing.follow(this.unlessHeld('tokens', tokensOf), this.mode, (tokens) => this.saver.change('tokens', tokens));
     this.operations.flush = () => this.flushAll();
     this.saver.onConflict = (fresh) => this.takeFresh(fresh);
 
-    effect(() => this.saver.see(this.detail()));
-
-    // Queue a save when the tokens differ from both the server's and what was last queued.
     effect(() => {
-      const tokens = this.editing.tokens();
-      const server = this.detail().tokens;
-      if (!server) return;
-      const json = JSON.stringify(tokens);
-      this.lastTokensJson ??= JSON.stringify(server);
-      if (json === this.lastTokensJson) return;
-      this.lastTokensJson = json;
-      if (json !== JSON.stringify(server)) this.saver.queue({ tokens });
-      else this.saver.unqueue('tokens');
+      const detail = this.detail();
+      untracked(() => this.saver.see(detail));
+    });
+
+    // A draft takes the server's value when it is read, and nothing reads the stylesheet's while its
+    // section is shut, nor the tokens' while no section shows them.
+    effect(() => {
+      this.css.value();
+      this.editing.tokens();
     });
 
     effect(() => {
@@ -644,23 +633,37 @@ export class DraftEditor implements CalliopeHandOff {
     }
   }
 
+  protected typeName(text: string): void {
+    this.saver.begin('name');
+    this.name.set(text);
+  }
+
+  protected typeDescription(text: string): void {
+    this.saver.begin('description');
+    this.description.set(text);
+  }
+
+  /** The name and description are kept trimmed, as the server keeps them. An emptied name goes back to what it was. */
   protected commitName(): void {
-    const next = this.name.value().trim();
-    if (!next) this.name.set(this.manifestName());
-    else if (next !== this.manifestName()) this.saver.queue({ name: next });
-    else this.saver.unqueue('name');
+    const given = this.saver.given('name');
+    const typed = this.name.value();
+    const name = typed === given ? given : typed.trim() || given;
+    this.name.set(name);
+    this.saver.change('name', name);
   }
 
   protected commitDescription(): void {
-    const description = this.description.value();
-    if (description !== this.manifestDescription()) this.saver.queue({ description });
-    else this.saver.unqueue('description');
+    const given = this.saver.given('description');
+    const typed = this.description.value();
+    const description = typed === given ? given : typed.trim();
+    this.description.set(description);
+    this.saver.change('description', description);
   }
 
   protected setCss(text: string): void {
     this.css.set(text);
     this.cssConflict.set(false);
-    this.saver.queue({ css: text });
+    this.saver.change('css', text);
   }
 
   protected togglePreview(): void {
@@ -741,16 +744,25 @@ export class DraftEditor implements CalliopeHandOff {
     return false;
   }
 
-  /** The draft was changed elsewhere: take it as it is now. */
+  /** The draft was changed elsewhere: take it as it is now. The saver has it already, and holds no edit. */
   private takeFresh(fresh: DraftDetail): void {
-    const tokens = fresh.tokens ?? EMPTY_TOKENS;
-    this.lastTokensJson = JSON.stringify(tokens);
-    this.editing.replace(tokens);
-    this.name.set(nameOf(fresh));
-    this.description.set(descriptionOf(fresh));
-    const css = fresh.styles?.text ?? '';
-    if (css !== this.css.value()) this.cssConflict.set(true);
-    this.css.set(css);
+    if (cssOf(fresh) !== this.css.value()) this.cssConflict.set(true);
+    this.editing.reset();
+    this.name.reset();
+    this.description.reset();
+    this.css.reset();
+  }
+
+  /**
+   * What the server holds of `field`, for the field's draft to follow. It stands
+   * still while the saver holds an edit of the field: a draft put back as it was
+   * looks untouched, and would take the undone value when the save of it lands.
+   */
+  private unlessHeld<T>(field: DraftField, read: (detail: DraftDetail) => T): Signal<T> {
+    return linkedSignal<{ value: T; held: boolean }, T>({
+      source: () => ({ value: read(this.server()), held: this.saver.holds(field) }),
+      computation: ({ value, held }, previous) => (held && previous ? previous.value : value),
+    });
   }
 
   private clearFilter(): void {

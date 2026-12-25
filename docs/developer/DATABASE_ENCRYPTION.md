@@ -202,7 +202,7 @@ All endpoints are at `/api/v1/system/unlock`. They are **unauthenticated** becau
 |--------|--------|------|-------------|
 | `GET` | — | — | Returns `{ state: DbKeyState }` |
 | `POST` | `?action=setup` | `{ passphrase?: string }` | First-run: generate pepper, write `.dbkey`, encrypt existing plaintext DBs |
-| `POST` | `?action=unlock` | `{ passphrase: string }` | Decrypt `.dbkey` with passphrase; triggers deferred startup if in locked mode |
+| `POST` | `?action=unlock` | `{ passphrase: string }` | Decrypt `.dbkey` with passphrase; triggers deferred startup if in locked mode. Answers `409` (`ALREADY_UNLOCKED`), without testing the passphrase, when the key is already in hand |
 | `POST` | `?action=store` | `{ passphrase?: string }` | Persist an env-var pepper into a new `.dbkey` file |
 | `POST` | `?action=change-passphrase` | `{ oldPassphrase: string, newPassphrase: string }` | Re-wrap the pepper with a new passphrase |
 

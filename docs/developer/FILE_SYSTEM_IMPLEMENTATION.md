@@ -13,7 +13,7 @@ From 4.18 (refactor 4.17 Phase 8 part 2) a stored file is its **document-store l
 | Where | What |
 |---|---|
 | A blob in a database-backed document store (the mount-index database) | Every stored file: uploads, generated images, avatars, wardrobe pictures, reports |
-| A path under the instance's `files/` directory | Derived data (`_thumbnails/<linkId>_<size>.webp`), archive bundles (`<archiveFileId>/character-archive.qtap` with its `bundle.json` sidecar, `lib/characters/archive-bundles.ts`), and strays (below) |
+| A path under the instance's `files/` directory | Derived data (`_thumbnails/<linkId>_<size>_<hash>.webp`), archive bundles (`<archiveFileId>/character-archive.qtap` with its `bundle.json` sidecar, `lib/characters/archive-bundles.ts`), and strays (below) |
 
 Nothing new is written to `files/` as a user's file. A project-less upload goes to the Quilltap Uploads store. A bridge's result still carries a `mount-blob:<mountPointId>:<blobId>` key (`StoredBlob.storageKey`, `lib/file-storage/mount-blob-key.ts`); nothing records or reads it back. A retired row's key is parsed only by `parseLegacyMountBlobKey` (`lib/files/legacy-file-row.ts`), for restoring an older backup.
 
@@ -29,6 +29,7 @@ Nothing new is written to `files/` as a user's file. A project-less upload goes 
 | `lib/files/delete-stored-file.ts` | `deleteStoredFile(linkId, { dissociate })`: the one delete door for a stored file |
 | `lib/file-storage/*-bridge.ts` | One per destination. Each finds its store and names the path; the write is `writeStoreBlob` |
 | `lib/file-storage/bridge-path-helpers.ts` | `sanitizeLeafName` and `resolveUniqueRelativePath` (the ` (2)` rule) |
+| `lib/mount-index/unique-path-reservation.ts` | `reserveUniquePath`: a free path from `resolveUniqueRelativePath`, claimed until the file is linked there |
 | `lib/file-storage/backends/local/` | `LocalFileStorageBackend`: read, write, list and delete under `files/` by key, with path containment and retry |
 | `lib/file-storage/scanner.ts` | `scanDirectory`: the walk over `files/` the stray survey reads (skips `_thumbnails/` and the migration archive directories) |
 | `lib/characters/archive-bundles.ts` | Archive bundles and their `bundle.json` sidecars: the one module that names their paths |
@@ -77,9 +78,9 @@ An archive bundle is not a stored file: its bytes and sidecar are read, rewritte
 
 ## The `files/` directory
 
-`_thumbnails/{fileId}_{size}.webp` and other derived data are written with `fileStorageManager.uploadRaw`, listed with `listRaw` and removed with `deleteRaw`. `LocalFileStorageBackend` resolves every key inside the directory and refuses one that escapes it.
+`_thumbnails/{linkId}_{size}_{hash}.webp` (`hash` is the first 16 hex digits of the content's sha256, so a file overwritten under the same link id gets a new thumbnail; `buildThumbnailStorageKey`, `lib/files/thumbnail-utils.ts`) and other derived data are written with `fileStorageManager.uploadRaw`, listed with `listRaw` and removed with `deleteRaw`. `LocalFileStorageBackend` resolves every key inside the directory and refuses one that escapes it.
 
-Nothing keeps a table in step with the directory any more: the `files/` watcher and the start-up reconciliation went with the `files` table (refactor 4.17 Phase 11). The thumbnail sweep (`sweep-orphaned-thumbnails.ts`, a maintenance job) removes a thumbnail whose link is gone, and does nothing when the links cannot be read.
+Nothing keeps a table in step with the directory any more: the `files/` watcher and the start-up reconciliation went with the `files` table (refactor 4.17 Phase 11). The thumbnail sweep (`sweep-orphaned-thumbnails.ts`, a maintenance job) removes a thumbnail whose link is gone, whose content hash is no longer the link's, or whose key has no hash (written before 5.0.1), and does nothing when the links cannot be read.
 
 **Stray files** (`lib/files/stray-files.ts`). A file under `files/` that is not a thumbnail, a migration archive directory, an archive bundle's directory or the old `files/<projectId>/` folder of a project that names no store is a stray. The survey reads the directory itself. A stray whose bytes a store already holds (as read, or as the store would keep a bitmap, WebP), or that repeats an earlier stray, is a copy; the rest are unique. The Files page shows a notice (`web/src/app/surfaces/files/stray-files-notice.ts`) offering to file the unique ones into the Uploads store under `recovered/` or discard them; copies are removed either way.
 

@@ -82,11 +82,28 @@ export const UNSUPPORTED_SCHEMA_FIELDS = [
   'readOnly',
   'writeOnly',
   'deprecated',
+  // The rest of JSON Schema and OpenAPI that Gemini's own Schema has no field
+  // for. An MCP tool's inlined definitions bring them in (#948).
+  'discriminator',
+  '$anchor',
+  '$dynamicRef',
+  '$dynamicAnchor',
+  'prefixItems',
+  'minContains',
+  'maxContains',
+  'unevaluatedItems',
+  'unevaluatedProperties',
+  'dependentSchemas',
+  'dependentRequired',
+  'contentSchema',
 ];
 
 /**
  * Recursively sanitize a JSON Schema object for Google's function calling API
  * Removes unsupported fields that would cause API errors
+ *
+ * Takes a schema. A bare `properties` map goes to `sanitizePropertiesForGoogle`:
+ * its keys are parameter names, which this would drop as keywords.
  */
 export function sanitizeSchemaForGoogle(schema: any): any {
   if (!schema || typeof schema !== 'object') {
@@ -115,6 +132,12 @@ export function sanitizeSchemaForGoogle(schema: any): any {
       }
     }
 
+    // The keys of a `properties` map are parameter names, not keywords
+    if (key === 'properties' && value && typeof value === 'object' && !Array.isArray(value)) {
+      sanitized[key] = sanitizePropertiesForGoogle(value as Record<string, unknown>);
+      continue;
+    }
+
     // Recursively sanitize nested objects
     if (value && typeof value === 'object') {
       sanitized[key] = sanitizeSchemaForGoogle(value);
@@ -124,6 +147,16 @@ export function sanitizeSchemaForGoogle(schema: any): any {
   }
 
   return sanitized;
+}
+
+/**
+ * Sanitize a schema's `properties` map: every parameter is kept, whatever its
+ * name (`default`, `const`, `not`…), and each one's schema is sanitized.
+ */
+export function sanitizePropertiesForGoogle(properties: Record<string, unknown>): Record<string, any> {
+  return Object.fromEntries(
+    Object.entries(properties).map(([name, schema]) => [name, sanitizeSchemaForGoogle(schema)])
+  );
 }
 
 // TODO(per-character-caching): Wire `params.cacheKey` to a managed
@@ -609,7 +642,7 @@ export class GoogleProvider implements TextProvider {
           parameters: {
             type: 'OBJECT',
             // Sanitize properties to remove unsupported JSON Schema fields
-            properties: sanitizeSchemaForGoogle(tool.parameters?.properties || {}),
+            properties: sanitizePropertiesForGoogle(tool.parameters?.properties || {}),
             required: tool.parameters?.required || [],
           },
         })),
@@ -772,7 +805,7 @@ export class GoogleProvider implements TextProvider {
           parameters: {
             type: 'OBJECT',
             // Sanitize properties to remove unsupported JSON Schema fields
-            properties: sanitizeSchemaForGoogle(tool.parameters?.properties || {}),
+            properties: sanitizePropertiesForGoogle(tool.parameters?.properties || {}),
             required: tool.parameters?.required || [],
           },
         })),

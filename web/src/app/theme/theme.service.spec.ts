@@ -340,6 +340,24 @@ describe('ThemeService', () => {
       expect(requests.at(-1)?.body).toEqual({ colorMode: 'dark' });
     });
 
+    it('leaves the worn theme’s CSS in place, unparsed again', async () => {
+      const { theme } = start({
+        [`GET ${PREFERENCE_URL}`]: { activeThemeId: 'gaslight', colorMode: 'light' },
+        [`GET ${tokensUrl('gaslight')}`]: GASLIGHT,
+        [`PUT ${PREFERENCE_URL}`]: { success: true },
+      });
+      await loaded(theme);
+      const text = styleElement()?.firstChild;
+      expect(text?.textContent).toBe(GASLIGHT.css);
+
+      await theme.setColorMode('dark');
+      TestBed.tick();
+
+      // Writing the text again, even the same text, makes a new node and a new stylesheet.
+      expect(styleElement()?.firstChild).toBe(text);
+      expect(styleElement()?.getAttribute('data-color-mode')).toBe('dark');
+    });
+
     it('follows the system while the preference is “system”, and not otherwise', async () => {
       const { theme } = start({
         [`GET ${PREFERENCE_URL}`]: { activeThemeId: null, colorMode: 'system' },

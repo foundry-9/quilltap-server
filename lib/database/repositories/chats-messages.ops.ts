@@ -233,6 +233,15 @@ export const ChatMessageRowSchema = z.object({
     sizeBytes: z.number(),
     downloadUrl: z.string(),
   })).nullable().optional(),
+  // What the parked bundle carried and has yet to be marked delivered (informs,
+  // mail alerts). Spent when the pasted reply is saved; dies with a cancel.
+  pendingExternalDelivery: z.object({
+    informRowIds: z.array(UUIDSchema),
+    mailAlertsOwed: z.object({
+      vaultId: UUIDSchema,
+      paths: z.array(z.string()),
+    }).nullable(),
+  }).nullable().optional(),
   // Phase 3c: anchor tying a Staff-authored whisper to the compaction
   // generation under which it was produced. Set on per-character Librarian
   // summary whispers; null on every other message.
@@ -317,8 +326,8 @@ export class ChatMessagesOps {
    *
    * @param chatId The chat whose transcript changed.
    * @param chat The chat row as already loaded by the caller, or null when it
-   *   no longer exists — in which case there is no bookkeeping to write, but
-   *   the change is still announced.
+   *   no longer exists or the write changes nothing on it — in which case
+   *   there is no bookkeeping to write, but the change is still announced.
    * @param updateData Any other chat-row bookkeeping this write computed
    *   (message count, cycle state, `lastMessageAt`).
    */
@@ -438,18 +447,21 @@ export class ChatMessagesOps {
       // posted — see `isCharacterAuthoredMessage`. A Staff announcement is a
       // message row but not conversational activity, and must not resurrect a
       // quiet chat at the top of the list.
-      const chat = await this.ctx.findById(chatId);
+      //
+      // Only a message row moves any of it. A system event changes neither the
+      // visible count nor whose turn it is, so neither the chat nor its
+      // transcript is read for one: a restore or an import adds events one at
+      // a time, and reading the transcript for each made it quadratic (#989).
+      const isActualMessage = validated.type === 'message';
+      const chat = isActualMessage ? await this.ctx.findById(chatId) : null;
       const updateData: Record<string, unknown> = {};
       if (chat) {
         const allMessages = await this.getMessages(chatId);
-        const isActualMessage = validated.type === 'message';
         updateData.messageCount = this.countVisibleMessages(allMessages);
         if (isCharacterAuthoredMessage(validated)) {
           updateData.lastMessageAt = now;
         }
-        if (isActualMessage) {
-          updateData.updatedAt = now;
-        }
+        updateData.updatedAt = now;
         const cycleUpdate = computeSpokenThisCycleAfterMessage(
           validated,
           chat.participants,

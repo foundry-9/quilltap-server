@@ -258,7 +258,7 @@ const staticModelInfo: readonly ModelInfo[] = [
 
 /**
  * Embedding models Ollama offers, as static information. The server's own
- * list (Fetch Installed Models) names whatever has been pulled.
+ * list (Fetch Installed Models) names the pulled models that can embed.
  */
 const embeddingModels: readonly EmbeddingModelInfo[] = [
   {
@@ -291,7 +291,7 @@ const embeddingModels: readonly EmbeddingModelInfo[] = [
  * The Ollama Provider Plugin.
  *
  * Ollama needs no key: the key check asks whether the server answers, and
- * the model list is whatever has been pulled. Tools go in the OpenAI format,
+ * the model list is the pulled models that can chat. Tools go in the OpenAI format,
  * and a model that writes a call out as XML is read too.
  */
 export const plugin = defineProvider({

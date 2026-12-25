@@ -44,6 +44,12 @@ export interface DissociateStoredFileInput {
    * no link holds, whose `linkedTo` is all there is.
    */
   subjects?: readonly string[];
+  /**
+   * The chats whose messages carry the file, when the caller already knows
+   * them (a folder delete asked once for all its files): only these are read.
+   * Left out, every chat is.
+   */
+  chatIds?: readonly string[];
 }
 
 export interface DissociateStoredFileResult {
@@ -71,6 +77,7 @@ export async function dissociateStoredFile(
     refIds,
     subjectCount: subjects.length,
     subjectsFrom: input.subjects ? 'row' : 'link',
+    chatsKnown: input.chatIds?.length ?? null,
   });
 
   const result: DissociateStoredFileResult = {
@@ -83,7 +90,7 @@ export async function dissociateStoredFile(
   // Messages: a subject is the message itself, or the chat holding it.
   if (subjects.length > 0) {
     const subjectSet = new Set(subjects);
-    const chats = await repos.chats.findAll();
+    const chats = input.chatIds ? input.chatIds.map((id) => ({ id })) : await repos.chats.findAll();
     for (const chat of chats) {
       try {
         const chatIsSubject = subjectSet.has(chat.id);

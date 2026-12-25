@@ -144,3 +144,71 @@ it('the replace within one character gives the server a turn for every chat', as
   expect(executed.result.messagesUpdated).toBe(CHATS * PER_CHAT);
   expect(executed.turns).toBeGreaterThanOrEqual(CHATS - 1);
 });
+
+describe('one very large chat (#976)', () => {
+  const MANY = 320;
+  // Long enough that the text is stored compressed, as a real line is.
+  const line = (n: number) => `Line ${n}: the lantern swung over the quay. ${'The tide turned and the gulls went quiet. '.repeat(12)}`;
+  let chatId: string;
+  let ids: string[];
+
+  beforeAll(async () => {
+    const repos = getRepositories();
+    const start = Date.now();
+    const now = new Date(start).toISOString();
+    chatId = (await repos.chats.create({
+      title: 'Quayside', contextSummary: null, tags: [],
+      participants: [{ id: crypto.randomUUID(), type: 'CHARACTER', characterId, controlledBy: 'user', displayOrder: 0, isActive: true, createdAt: now, updatedAt: now }],
+    } as any)).id;
+    ids = Array.from({ length: MANY }, () => crypto.randomUUID());
+    for (const [n, id] of ids.entries()) {
+      await repos.chats.addMessage(chatId, {
+        type: 'message', id, role: 'ASSISTANT', content: line(n), createdAt: new Date(start + n).toISOString(), attachments: [],
+      } as any);
+    }
+  }, 120_000);
+
+  it('gives the server turns while a preview reads it', async () => {
+    const { result, turns } = await countingTurns(() =>
+      messagesHandler.scan(run(() => false, 'lantern', 'lamp'), new Set(['messages'] as const)));
+    expect(result[0].records).toBe(MANY);
+    expect(turns).toBeGreaterThanOrEqual(5);
+  });
+
+  it('gives the server turns while its matches are counted', async () => {
+    const { result, turns } = await countingTurns(() => getRepositories().chats.countMessagesWithText(chatId, 'lantern'));
+    expect(result).toBe(MANY);
+    expect(turns).toBeGreaterThanOrEqual(5);
+  });
+
+  it('gives the server turns while it is rewritten, and keeps edits made at one', async () => {
+    const repos = getRepositories();
+    const text = async (id: string) =>
+      ((await repos.chats.getMessages(chatId)).find((m) => m.id === id) as { content: string } | undefined)?.content;
+    const [reworded, cleared, deleted] = ids.slice(-3);
+
+    let interrupted = false;
+    let finished = false;
+    const interrupt = async () => {
+      if (finished || interrupted) return;
+      // Wait for a turn that falls among the writes: some done, these not yet.
+      if (!(await text(ids[0]))?.includes('lamp ')) { setImmediate(() => void interrupt()); return; }
+      expect(await text(reworded)).toContain('lantern');
+      await repos.chats.updateMessage(chatId, reworded, { content: 'Someone dropped the lantern.' } as any);
+      await repos.chats.updateMessage(chatId, cleared, { content: 'All was dark.' } as any);
+      await repos.chats.deleteMessagesByIds(chatId, [deleted]);
+      interrupted = true;
+    };
+    setImmediate(() => void interrupt());
+
+    const counts = await repos.chats.replaceInMessages(chatId, 'lantern', 'lamp');
+    finished = true;
+
+    expect(interrupted).toBe(true);
+    expect(await text(reworded)).toBe('Someone dropped the lamp.');
+    expect(await text(cleared)).toBe('All was dark.');
+    expect(await text(deleted)).toBeUndefined();
+    expect(await text(ids[1])).toBe(line(1).replace('lantern', 'lamp'));
+    expect(counts.spoken).toEqual({ messages: MANY - 2, occurrences: MANY - 2 });
+  });
+});

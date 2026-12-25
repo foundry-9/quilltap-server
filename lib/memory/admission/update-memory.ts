@@ -12,7 +12,7 @@
  *   - a change to the embedded text (summary or content) embeds the
  *     edited text first and writes text and vector in one row update through
  *     `memoryIndex.upsert` (anchor line included, tier kept); a failed embed
- *     writes nothing;
+ *     writes nothing; the job child is told to drop its copy of the index;
  *   - an importance change recomputes `reinforcedImportance` from the row's
  *     reinforcement count;
  *   - `relatedMemoryIds` must name existing memories of the same character, and
@@ -40,6 +40,7 @@ import { invalidateFrozenArchive } from '../recall/archive'
 import { mirrorCommonplaceForSubjects } from '../commonplace-mirror'
 import { refreshMemoryTimeZone } from '../time/calendar-refresh'
 import { memoryIndex, embeddingTextFor, lexicalEmbeddingTextFor } from '../index-store'
+import { dropChildMemoryIndex } from '../index-store/child-cache'
 import { isJobChild } from '@/lib/process/runtime'
 import { getErrorMessage } from '@/lib/error-utils'
 
@@ -190,6 +191,8 @@ export async function updateMemory(
     }
     const [row] = await memoryIndex.upsert(characterId, [{ id: memoryId, embedding, alongside: update }])
     memory = row
+    // The job child keeps its own copy of the index, still holding the old vector.
+    if (row) dropChildMemoryIndex(characterId)
     log.debug('Edited memory re-embedded', { characterId, memoryId })
   } else {
     memory = await repos.memories.updateForCharacter(characterId, memoryId, update)

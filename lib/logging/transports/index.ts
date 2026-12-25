@@ -5,5 +5,5 @@
 
 export * from './base';
 export { ConsoleTransport } from './console';
-export { FileTransport, getFileTransport } from './file';
+export { FileTransport, flushFileTransportsSync, getFileTransport } from './file';
 export { ParentChannelTransport } from './parent-channel';

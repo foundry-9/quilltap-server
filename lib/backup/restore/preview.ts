@@ -11,6 +11,8 @@ import {
   parseBackupZip,
   cleanupDir,
 } from './archive';
+import { unreadPartsOf } from '../unread-parts';
+import { countChatMessages } from '../chat-rows';
 import { listNpmPluginsInExtractedBackup } from './archive-guard';
 
 /**
@@ -22,7 +24,7 @@ export async function previewRestore(zipPath: string): Promise<RestoreSummary> {
   const rootPath = rootFolder ? path.join(extractDir, rootFolder) : extractDir;
 
   try {
-    const totalMessages = data.chats.reduce((sum, chat) => sum + chat.messages.length, 0);
+    const totalMessages = data.chats.reduce((sum, chat) => sum + countChatMessages(chat.messages), 0);
     const npmPluginNames = await listNpmPluginsInExtractedBackup(rootPath);
     // Stored files: the links the backup carries meta for; a backup made
     // before 4.18 carries no meta, so its files.json rows (less archive
@@ -88,6 +90,8 @@ export async function previewRestore(zipPath: string): Promise<RestoreSummary> {
       logEntries: data.logEntries?.length || 0,
       // What the backup noted when it was made: worth reading before a replace.
       warnings: data.manifest?.warnings ?? [],
+      // …and what a replace is refused for until the operator accepts it.
+      unread: unreadPartsOf(data.manifest),
     };
   } finally {
     await cleanupDir(extractDir);

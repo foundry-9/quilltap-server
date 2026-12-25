@@ -297,6 +297,7 @@ describe('the Courier delta bundle', () => {
       participantCharacters: new Map(),
       resolvedIdentity: { name: 'Captain', description: '', characterId: null } as never,
       formattedMessages: [],
+      delivery: { informContent: null, informRowIds: [], mailAlertsOwed: null },
       streaming: {
         fullResponse: '',
         effectiveProfile: { provider: 'CUSTOM', modelName: 'm', transport: 'courier', courierDeltaMode: true },

@@ -158,7 +158,7 @@ Every file has a ⋮ menu. Which items appear depends on the store and the file:
 - **Open in Pascal's Workbench**: only for a custom tool definition in the `Tools` folder. See [Pascal's Workbench](pascals-workbench.md).
 - **Delete**.
 
-Each folder has a ⋮ menu with **Rename**, **Move to…**, **Copy to…** and **Delete**. Moving or copying a folder carries everything inside. Deleting a folder deletes what is inside it, after a confirmation whose button reads **Remove folder**. On a filesystem store, Quilltap refuses to delete a folder that holds files it does not index, so nothing on your disk disappears unseen. If you move a folder that holds a document open in a chat, the chat follows the document to its new address.
+Each folder has a ⋮ menu with **Rename**, **Move to…**, **Copy to…** and **Delete**. Moving or copying a folder carries everything inside. Deleting a folder deletes what is inside it, after a confirmation whose button reads **Remove folder**. If any file inside is in use, for example as a character's portrait, Quilltap lists the uses and asks a second time before it deletes anything. On a filesystem store, Quilltap refuses to delete a folder that holds files it does not index, so nothing on your disk disappears unseen. If you move a folder that holds a document open in a chat, the chat follows the document to its new address.
 
 A disabled store, or a store in the middle of a conversion, offers only viewing and downloading. This applies to everything that writes to the store, not only to this page. A save from Document Mode, a character's document tool and a `quilltap stores` command are all refused, with a message that says the store is disabled or is being converted.
 

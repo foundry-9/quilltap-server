@@ -200,19 +200,19 @@ describe('an instance', () => {
     origin: OWN,
   });
 
-  it('shows the archetype’s value greyed; unticking makes it an override, re-ticking clears one', async () => {
+  it('shows the archetype’s value in italics; unticking makes it an override, re-ticking clears one', async () => {
     await show((h) => h.item.set(instance));
     expect(title()).toBe('Edit Heartseeker');
     expect(document.body.textContent).toContain('an instance of magic bow');
     const description = field<HTMLTextAreaElement>('What the characters know about it');
     expect(description.value).toBe('Never misses.');
-    expect(description.classList).toContain('opacity-60');
+    expect(description.classList).toContain('italic');
     expect(inherit('description')!.checked).toBe(true);
     expect(inherit('title')!.checked).toBe(false);
     expect([...document.querySelectorAll('label')].some((l) => l.textContent!.trim().startsWith('Archetype'))).toBe(false);
 
     await click(inherit('description')!);
-    expect(description.classList).not.toContain('opacity-60');
+    expect(description.classList).not.toContain('italic');
     await type(description, 'Mine now.');
     await click(inherit('title')!);
     expect(field('Title').value).toBe('');

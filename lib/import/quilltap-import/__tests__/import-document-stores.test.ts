@@ -37,6 +37,12 @@ jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(() => globalRepos),
 }));
 
+const mockConvertWritten = jest.fn();
+jest.mock('@/lib/mount-index/svg-blob-conversion', () => ({
+  ...jest.requireActual('@/lib/mount-index/svg-blob-conversion'),
+  convertWrittenSvgBlobs: (...args: unknown[]) => mockConvertWritten(...args),
+}));
+
 import { importDocumentStores } from '../import-document-stores';
 import type { ExportedDocumentStore } from '@/lib/export/types';
 import type { ImportOptions, IdMappingState } from '../types';
@@ -85,6 +91,7 @@ beforeEach(() => {
     ...data,
   }));
   globalRepos.docMountFolders.deleteByMountPointId.mockResolvedValue(0);
+  mockConvertWritten.mockResolvedValue({ converted: 0, failed: 0 });
   mockEmptyStore.mockReturnValue({ chunks: 0, links: 0, files: 0, documents: 0, blobs: 0 });
   let folderSeq = 0;
   globalRepos.docMountFolders.create.mockImplementation(async (data: any, options?: { id?: string }) => ({
@@ -529,5 +536,35 @@ describe('host-path stores', () => {
     const [, patch] = globalRepos.docMountPoints.update.mock.calls[0];
     expect(patch.enabled).toBe(false);
     expect(patch).not.toHaveProperty('basePath');
+  });
+});
+
+describe('SVG blobs from before 5.0 (#1002)', () => {
+  const drawing = (n: number, over: Record<string, unknown> = {}) =>
+    blobRec({ relativePath: `art/map-${n}.SVG`, linkId: `link-svg-${n}`, fileId: `file-svg-${n}`, blobId: `blob-svg-${n}`, ...over });
+
+  it('hands over the .svg links it wrote, once their records are in, and no link that was here', async () => {
+    globalRepos.docMountPoints.findAll.mockResolvedValue([]);
+    const idMaps = makeIdMaps();
+    idMaps.preserveIdsSkips.add('link-svg-2');
+
+    const counts = await runFull(
+      { blobs: [drawing(1, { extractedText: 'A kept picture' }), drawing(2), blobRec()] },
+      { conflictStrategy: 'skip', preserveIds: true } as ImportOptions,
+      idMaps,
+    );
+
+    expect(mockConvertWritten.mock.calls).toEqual([[['link-svg-1']]]);
+    expect(globalRepos.docMountBlobs.updateExtractedText.mock.invocationCallOrder[0])
+      .toBeLessThan(mockConvertWritten.mock.invocationCallOrder[0]);
+    expect(counts.blobs).toBe(2);
+  });
+
+  it('says so when some could not be converted', async () => {
+    globalRepos.docMountPoints.findAll.mockResolvedValue([]);
+    mockConvertWritten.mockResolvedValue({ converted: 0, failed: 2 });
+    const warnings: string[] = [];
+    await importDocumentStores([store()], [], [], [drawing(1), drawing(3)] as never, [], opts('skip'), {} as never, makeIdMaps(), warnings);
+    expect(warnings).toEqual([expect.stringMatching(/^2 SVG files from an older version could not be made editable/)]);
   });
 });

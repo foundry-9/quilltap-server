@@ -76,7 +76,7 @@ The **Avatar Settings** card controls the pictures that appear next to messages 
 **Avatar Display Style** chooses the shape:
 
 - **Circular** is the default.
-- **Rectangular (5:4)** shows avatars as rectangles.
+- **Rectangular (4:5)** shows avatars as upright rectangles, a little taller than they are wide.
 
 ## Calliope
 

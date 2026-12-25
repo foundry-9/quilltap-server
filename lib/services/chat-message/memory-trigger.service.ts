@@ -12,8 +12,9 @@
  * error came after it). The trigger
  * resolves the turn opener (the most recent non-system USER message),
  * enqueues a single MEMORY_EXTRACTION job keyed on
- * (chatId, turnOpenerMessageId), and lets the queue dedupe handle any
- * accidental re-fires within the same turn.
+ * (chatId, turnOpenerMessageId), and lets the queue dedupe handle re-fires
+ * within the same turn: a waiting job covers them, and a line spoken while the
+ * job runs gets a follow-up that reads only the new lines.
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
@@ -250,6 +251,12 @@ export async function triggerSceneStateTracking(
  *
  * Enqueues a background job to deterministically render the conversation
  * to Markdown and update interchange chunks for embedding.
+ *
+ * Runs after a send's turns, and after the operator changes lines already
+ * stored (an edit, a regenerate, a delete, a re-attribution): without it the
+ * chunks keep the old wording until the chat's next turn. Never throws, so the
+ * change it follows stands even when the job cannot be queued. Search & Replace
+ * queues its own, in the backfill lane.
  */
 export async function triggerConversationRender(
   repos: ReturnType<typeof getRepositories>,
@@ -259,11 +266,16 @@ export async function triggerConversationRender(
   }
 ): Promise<void> {
   try {
-    await enqueueConversationRender({
+    const queued = await enqueueConversationRender({
       chatId: options.chatId,
     })
+    logger.debug('Conversation render queued', {
+      chatId: options.chatId,
+      jobId: queued?.jobId,
+      isNew: queued?.isNew,
+    })
   } catch (error) {
-    logger.error('Failed to trigger conversation render', {}, error as Error)
+    logger.error('Failed to trigger conversation render', { chatId: options.chatId }, error as Error)
   }
 }
 

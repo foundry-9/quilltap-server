@@ -74,8 +74,9 @@ function row(id: string, embedding: number[], tier: 'hot' | 'cold' = 'hot'): Ind
 /** A promise whose resolution the test controls. */
 function deferred<T>() {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>((r) => { resolve = r })
-  return { promise, resolve }
+  let reject!: (error: Error) => void
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
 }
 
 describe('CharacterVectorStore', () => {
@@ -132,18 +133,18 @@ describe('CharacterVectorStore', () => {
 
     it('starts empty when the character has no embedded memories', async () => {
       const store = new CharacterVectorStore('char-1')
-      await store.load()
+      await expect(store.load()).resolves.toBe(true)
 
       expect(store.size).toBe(0)
       expect(store.getDimensions()).toBeNull()
     })
 
-    it('starts empty (and does not throw) on a database error', async () => {
+    it('starts empty (and does not throw) on a database error, and says the load failed', async () => {
       mockFindIndexRows.mockRejectedValue(new Error('DB error'))
 
       const store = new CharacterVectorStore('char-1')
       await store.addVector('stale', f32([1, 0]), makeMetadata())
-      await expect(store.load()).resolves.toBeUndefined()
+      await expect(store.load()).resolves.toBe(false)
 
       expect(store.size).toBe(0)
       expect(store.getDimensions()).toBeNull()
@@ -430,6 +431,35 @@ describe('VectorStoreManager', () => {
       expect(storeA.size).toBe(1)
       expect(mockFindIndexRows).toHaveBeenCalledTimes(1)
       expect(await manager.getStore('char-1')).toBe(storeA)
+    })
+
+    it('does not keep a store whose read failed: the next use reads the rows again (#908)', async () => {
+      mockFindIndexRows.mockRejectedValueOnce(new Error('disk I/O error'))
+      mockFindIndexRows.mockResolvedValue([row('v1', [1, 0])])
+      const manager = new VectorStoreManager()
+
+      // The turn that hit the failure still gets a store, an empty one.
+      expect((await manager.getStore('char-1')).size).toBe(0)
+      expect(manager.getStats().loadedStores).toBe(0)
+
+      const second = await manager.getStore('char-1')
+      expect(second.hasVector('v1')).toBe(true)
+      expect(await manager.getStore('char-1')).toBe(second)
+      expect(mockFindIndexRows).toHaveBeenCalledTimes(2)
+    })
+
+    it('shares one failed read between concurrent first uses', async () => {
+      const gate = deferred<IndexRow[]>()
+      mockFindIndexRows.mockReturnValueOnce(gate.promise)
+      const manager = new VectorStoreManager()
+
+      const loads = Promise.all([manager.getStore('char-1'), manager.getStore('char-1')])
+      gate.reject(new Error('disk I/O error'))
+      const [storeA, storeB] = await loads
+
+      expect(storeA).toBe(storeB)
+      expect(mockFindIndexRows).toHaveBeenCalledTimes(1)
+      expect(manager.getStats().loadedStores).toBe(0)
     })
 
     it('creates separate stores for different characters', async () => {

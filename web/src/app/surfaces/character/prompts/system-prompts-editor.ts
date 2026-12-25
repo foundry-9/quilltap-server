@@ -42,7 +42,8 @@ interface OpenForm {
           </div>
         </div>
 
-        @if (data.error(); as message) {
+        <!-- The form's own failure is told in its dialog, which covers this (#878). -->
+        @if (pageError(); as message) {
           <div class="qt-alert-error">{{ message }}</div>
         }
         @if (data.success(); as message) {
@@ -65,7 +66,8 @@ interface OpenForm {
             [opening]="open.opening"
             [editing]="!!open.editing"
             [saving]="data.saving()"
-            (closed)="form.set(null)"
+            [error]="formError()"
+            (closed)="closeForm()"
             (submitted)="save($event)"
           />
         }
@@ -94,6 +96,10 @@ export class SystemPromptsEditor {
   private readonly list = viewChild(PromptList);
 
   protected readonly form = signal<OpenForm | null>(null);
+  /** The form last sent: a write's outcome belongs to it, not to one opened since. */
+  private readonly sent = signal<OpenForm | null>(null);
+  protected readonly formError = computed(() => (this.form() !== null && this.form() === this.sent() ? this.data.error() : null));
+  protected readonly pageError = computed(() => (this.formError() === null ? this.data.error() : null));
   protected readonly previewing = signal<CharacterSystemPrompt | null>(null);
   protected readonly importing = signal(false);
   // The templates are read once the import dialog has been asked for, and
@@ -105,6 +111,12 @@ export class SystemPromptsEditor {
   protected openCreate(): void {
     // The server makes a character's first prompt the default.
     this.form.set({ opening: INITIAL_FORM_DATA, editing: null });
+  }
+
+  /** The form's failure goes with it; one told on the page stays there. */
+  protected closeForm(): void {
+    if (this.formError() !== null) this.data.clearError();
+    this.form.set(null);
   }
 
   protected openEdit(prompt: CharacterSystemPrompt): void {
@@ -129,7 +141,12 @@ export class SystemPromptsEditor {
   }
 
   protected save(form: PromptFormData): void {
-    void this.data.save(form, this.form()?.editing ?? null, () => this.form.set(null));
+    const open = this.form();
+    this.sent.set(open);
+    void this.data.save(form, open?.editing ?? null, () => {
+      // Cancel works during a save, so another form may be open by now.
+      if (this.form() === open) this.form.set(null);
+    });
   }
 
   protected remove(promptId: string): void {

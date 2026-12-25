@@ -26,6 +26,17 @@ interface TagRow {
 
 type TagPatch = { visualStyle?: TagVisualStyle | null; quickHide?: boolean };
 
+/** A tag whose cached style is ahead of the server's: what to go back to, and the saves on their way. */
+interface StyleEdit {
+  /** The style as the server last had it. */
+  saved: TagVisualStyle | null;
+  /** The number of the save `saved` came from; 0 for the style before the first. */
+  savedBy: number;
+  /** The number of the newest save sent. */
+  latest: number;
+  inFlight: number;
+}
+
 const EMPTY_TAGS: TagRow[] = [];
 /** How long a colour rests before it is saved, so a drag across the picker is one save. */
 const COLOR_SAVE_DELAY_MS = 500;
@@ -276,6 +287,8 @@ export class TagsCard {
    * Bold ticked meanwhile is not overwritten by a stale copy (#251).
    */
   private readonly pendingColors = new Map<string, Partial<TagVisualStyle>>();
+  /** Tags with a style shown but not yet saved, so a refused save can be undone (#897). */
+  private readonly styleEdits = new Map<string, StyleEdit>();
 
   protected readonly query = injectTags<TagRow>();
   protected readonly tags = computed(() => this.query.data() ?? EMPTY_TAGS);
@@ -290,19 +303,23 @@ export class TagsCard {
   protected readonly sorted = computed(() => [...this.tags()].sort((a, b) => compareTitles(a.name, b.name)));
 
   private readonly updater = injectMutation(() => ({
-    mutationFn: ({ tagId, patch }: { tagId: string; patch: TagPatch }) =>
-      apiFetch<{ tag: TagRow }>(`/api/v1/tags/${tagId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      }),
+    mutationFn: ({ tagId, patch }: { tagId: string; patch: TagPatch }) => this.putTag(tagId, patch),
   }));
   protected readonly deleter = injectMutation(() => ({
     mutationFn: (tagId: string) => apiFetch(`/api/v1/tags/${tagId}`, { method: 'DELETE' }),
   }));
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.colorTimers.forEach((timer) => clearTimeout(timer)));
+    inject(DestroyRef).onDestroy(() => this.savePendingColors());
+  }
+
+  private putTag(tagId: string, patch: TagPatch, keepalive = false): Promise<{ tag: TagRow }> {
+    return apiFetch<{ tag: TagRow }>(`/api/v1/tags/${tagId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+      ...(keepalive && { keepalive }),
+    });
   }
 
   protected isChecked(event: Event): boolean {
@@ -339,6 +356,7 @@ export class TagsCard {
   protected changeStyle(id: string, updates: Partial<TagVisualStyle>): void {
     // An immediate save carries any colour still waiting on its delay, so the
     // delayed one cannot land afterwards and undo this change (#251).
+    this.beginStyleEdit(id);
     const pending = this.takePendingColors(id);
     const next: TagVisualStyle = { ...mergeWithDefaultTagStyle(this.cachedStyle(id)), ...pending, ...updates };
     this.patchCached(id, { visualStyle: next });
@@ -347,6 +365,7 @@ export class TagsCard {
 
   /** A colour from the picker: drawn at once, saved when it has rested. */
   protected changeColor(id: string, updates: Partial<TagVisualStyle>): void {
+    this.beginStyleEdit(id);
     const pending = { ...this.pendingColors.get(id), ...updates };
     this.pendingColors.set(id, pending);
     this.patchCached(id, { visualStyle: { ...mergeWithDefaultTagStyle(this.cachedStyle(id)), ...pending } });
@@ -354,35 +373,83 @@ export class TagsCard {
     clearTimeout(this.colorTimers.get(id));
     this.colorTimers.set(
       id,
-      setTimeout(() => {
-        const colors = this.takePendingColors(id);
-        void this.saveStyle(id, { ...mergeWithDefaultTagStyle(this.cachedStyle(id)), ...colors });
-      }, COLOR_SAVE_DELAY_MS),
+      setTimeout(() => this.savePendingColor(id), COLOR_SAVE_DELAY_MS),
     );
   }
 
-  private async saveStyle(id: string, visualStyle: TagVisualStyle | null): Promise<void> {
+  private savePendingColor(id: string, leaving = false): void {
+    const colors = this.takePendingColors(id);
+    void this.saveStyle(id, { ...mergeWithDefaultTagStyle(this.cachedStyle(id)), ...colors }, leaving);
+  }
+
+  /** The card is going: send every colour still waiting on its delay (#897). */
+  private savePendingColors(): void {
+    for (const id of [...this.pendingColors.keys()]) {
+      // With no cached style to lay the colour over, a save would put the defaults in place of the rest.
+      if (this.cachedStyle(id)) this.savePendingColor(id, true);
+      else this.takePendingColors(id);
+    }
+  }
+
+  /**
+   * Save a tag's style. A refused one goes back to what the server last had.
+   * `leaving` is for the card's destroy hook: the request goes out without the
+   * mutation, whose observer is being torn down, and a success goes unsaid.
+   */
+  private async saveStyle(id: string, visualStyle: TagVisualStyle | null, leaving = false): Promise<void> {
+    const edit = this.beginStyleEdit(id);
+    const save = ++edit.latest;
+    edit.inFlight++;
     this.savingId.set(id);
     try {
-      const { tag } = await this.updater.mutateAsync({ tagId: id, patch: { visualStyle } });
+      const patch: TagPatch = { visualStyle };
+      const { tag } = await (leaving ? this.putTag(id, patch, true) : this.updater.mutateAsync({ tagId: id, patch }));
 
-      // Keep the preview of any colour still waiting on its delay.
-      const pending = this.pendingColors.get(id);
-      const saved = tag.visualStyle ?? null;
-      this.patchCached(id, { visualStyle: saved && pending ? { ...saved, ...pending } : saved });
+      // An older save answered late does not replace a newer one's answer.
+      if (save > edit.savedBy) {
+        edit.saved = tag.visualStyle ?? null;
+        edit.savedBy = save;
+      }
+      this.settleStyleEdit(id, edit, save);
       this.svgErrors.update(({ [id]: _cleared, ...rest }) => rest);
-      this.toasts.success('Tag style saved');
+      if (!leaving) this.toasts.success('Tag style saved');
     } catch (error) {
       const refusal = glyphSvgRefusal(error);
-      if (refusal) {
-        this.svgErrors.update((errors) => ({ ...errors, [id]: refusal }));
-        // The refused SVG never landed: take the cached style back to the server's.
-        void this.query.refetch();
+      if (refusal) this.svgErrors.update((errors) => ({ ...errors, [id]: refusal }));
+      // The restore is made here, not left to the refetch, which may fail as the save did.
+      if (this.settleStyleEdit(id, edit, save)) {
+        void this.queryClient.invalidateQueries({ queryKey: queryKeys.tags.list() });
       }
       this.toasts.error(apiErrorMessage(error, 'An error occurred'));
     } finally {
       this.savingId.set(null);
     }
+  }
+
+  /** Note the saved style before the first unsaved change is drawn over it. */
+  private beginStyleEdit(id: string): StyleEdit {
+    let edit = this.styleEdits.get(id);
+    if (!edit) {
+      edit = { saved: this.cachedStyle(id) ?? null, savedBy: 0, latest: 0, inFlight: 0 };
+      this.styleEdits.set(id, edit);
+    }
+    return edit;
+  }
+
+  /**
+   * A save has its answer: show the server's style, keeping the preview of any
+   * colour still waiting on its delay. While a newer save is out, its style
+   * stays on screen instead. True when nothing of the tag's is left unsaved.
+   */
+  private settleStyleEdit(id: string, edit: StyleEdit, save: number): boolean {
+    edit.inFlight--;
+    const pending = this.pendingColors.get(id);
+    if (save === edit.latest || edit.inFlight === 0) {
+      this.patchCached(id, { visualStyle: edit.saved && pending ? { ...edit.saved, ...pending } : edit.saved });
+    }
+    const settled = edit.inFlight === 0 && !pending;
+    if (settled) this.styleEdits.delete(id);
+    return settled;
   }
 
   /** Take a tag's pending colour edits off the delay, to be sent now. */
@@ -419,6 +486,9 @@ export class TagsCard {
   protected async deleteTag(id: string): Promise<void> {
     try {
       await this.deleter.mutateAsync(id);
+      // Nothing is left to save a waiting colour to
+      this.takePendingColors(id);
+      this.styleEdits.delete(id);
       this.toasts.success('Tag deleted');
       this.confirmingId.set(null);
       // Every reader of the tag list refreshes from the one entry

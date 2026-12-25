@@ -44,9 +44,7 @@ const NO_FILES: readonly FileInfo[] = [];
           @if (markdown()) {
             <qt-markdown-document-view [content]="content()!" [files]="files()" [keptAt]="keptAt()" (navigated)="navigated.emit($event)" (drawn)="scrollToTarget()" />
           } @else if (lines(); as coloured) {
-            <pre
-              style="margin: 0; padding: 1em; overflow: auto; font-size: 0.875rem; line-height: 1.5; tab-size: 2; background: hsl(220, 13%, 18%); color: hsl(220, 14%, 71%); text-shadow: 0 1px rgba(0, 0, 0, 0.3); font-family: 'Fira Code', 'Fira Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace"
-            ><code>@for (line of coloured; track $index) {<span style="display: block"><span aria-hidden="true" style="display: inline-block; min-width: 3em; padding-right: 1em; text-align: right; user-select: none; opacity: 0.5">{{ $index + 1 }}</span>@for (piece of line; track $index) {<span [style.color]="piece.color" [style.font-style]="piece.italic ? 'italic' : null" [style.font-weight]="piece.bold ? 'bold' : null">{{ piece.text }}</span>}{{ newline }}</span>}</code></pre>
+            <pre class="qt-code-source qt-code-source-scroll"><code>@for (line of coloured; track $index) {<span class="qt-code-source-line"><span aria-hidden="true" class="qt-code-source-line-number">{{ $index + 1 }}</span>@for (piece of line; track $index) {<span [class]="piece.className" [style.font-style]="piece.italic ? 'italic' : null" [style.font-weight]="piece.bold ? 'bold' : null">{{ piece.text }}</span>}{{ newline }}</span>}</code></pre>
           } @else {
             <pre class="qt-file-preview-code"><code>{{ content() }}</code></pre>
           }

@@ -236,6 +236,17 @@ describe('classifyFallbackTrigger', () => {
     })
   })
 
+  describe('a spent account', () => {
+    it.each([
+      '400 You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC. (path: /v1/messages, type: invalid_request_error)',
+      '400 Your credit balance is too low to access the Anthropic API.',
+      '402 Insufficient Balance',
+    ])('goes to the chain, though it may come as a 400: %s', (message) => {
+      expect(classifyFallbackTrigger(new Error(message))).toBe('rate-limit')
+      expect(classifyFallbackTrigger(Object.assign(new Error(message), { status: 400, type: 'invalid_request_error' }))).toBe('rate-limit')
+    })
+  })
+
   describe('non-triggers', () => {
     it('refuses token and content limits — they fail identically anywhere', () => {
       expect(classifyFallbackTrigger(new TokenLimitError('ANTHROPIC', 210311, 200000))).toBeNull()

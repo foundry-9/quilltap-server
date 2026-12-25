@@ -22,7 +22,7 @@ export { resolveTheme, emitThemeCss, choicesInForce, type RegistryView, type Res
 export { deriveThemeFeatures, type CompiledThemeFeatures } from './compile';
 export { resolveLiteral } from './literal';
 export { checkContrast, contrastWarnings, type ContrastFinding, type ContrastMode } from './contrast';
-export { CONTRAST_PAIRS, CONTRAST_THRESHOLDS, TOKEN_GROUPS, THEME_TOKENS, THEME_CHOICES, type ContrastPair, type ContrastKind, type ChoiceDef, type TokenDef, type TokenGroupDef, type TokenType } from '../registry';
+export { CONTRAST_PAIRS, CONTRAST_THRESHOLDS, contrastPairText, TOKEN_GROUPS, THEME_TOKENS, THEME_CHOICES, type ContrastPair, type ContrastKind, type ChoiceDef, type TokenDef, type TokenGroupDef, type TokenType } from '../registry';
 export { parseColor, contrastRatio, type Rgba } from '../color';
 export { typeProblem, CSS_WIDE_KEYWORDS, LENGTH_KEYWORDS, LENGTH_UNITS } from './type-check';
 export * from './values';

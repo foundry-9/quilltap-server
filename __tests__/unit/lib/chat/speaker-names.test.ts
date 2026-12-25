@@ -11,7 +11,15 @@ jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }))
 
-import { loadSpeakerNames, nameOfSeatNow, seatIdForCharacter, speakerLabel } from '@/lib/chat/speaker-names'
+import {
+  isSignedBySeat,
+  loadSpeakerNames,
+  nameOfSeatNow,
+  namesOfSeat,
+  seatIdForCharacter,
+  speakerLabel,
+  SpeakerNameBook,
+} from '@/lib/chat/speaker-names'
 import { getRepositories } from '@/lib/repositories/factory'
 
 const mockRepos = getRepositories as jest.Mock
@@ -172,5 +180,31 @@ describe('nameOfSeatNow', () => {
     const c = { id: 'chat-1', participants: [{ id: 'p-friday', characterId: 'char-friday', type: 'CHARACTER' }] } as never
     expect(await nameOfSeatNow(c, 'p-friday')).toBe('Friday')
     expect(await nameOfSeatNow(c, null)).toBeUndefined()
+  })
+})
+
+describe('the names one seat has gone by', () => {
+  const own = new Map([['p-friday', 'Friday'], ['p-charlie', 'Charlie']])
+  const masked = { from: '2026-12-02T10:00:00.000Z', to: '2026-12-03T10:00:00.000Z', name: 'Count Orlov' }
+  const book = new SpeakerNameBook(own, own, new Map([['p-friday', [masked]]]))
+
+  it('lists its own name first, then the others, and no other seat\'s', () => {
+    expect(namesOfSeat(book, 'p-friday')).toEqual(['Friday', 'Count Orlov'])
+    expect(namesOfSeat(book, 'p-charlie')).toEqual(['Charlie'])
+    expect(namesOfSeat(book, 'p-nobody')).toEqual([])
+    expect(namesOfSeat(new Map([['p-friday', 'Friday']]), 'p-friday')).toEqual(['Friday'])
+  })
+
+  it('knows a signature by its time, or by the name being nobody else\'s', () => {
+    expect(isSignedBySeat(book, 'p-friday', 'Count Orlov', '2026-12-02T12:00:00.000Z')).toBe(true)
+    // Signed with the real name while disguised, as older notes were.
+    expect(isSignedBySeat(book, 'p-friday', 'Friday', '2026-12-02T12:00:00.000Z')).toBe(true)
+    expect(isSignedBySeat(book, 'p-charlie', 'Count Orlov', '2026-12-02T12:00:00.000Z')).toBe(false)
+    const shared = new SpeakerNameBook(own, own, new Map([
+      ['p-friday', [masked]],
+      ['p-charlie', [{ ...masked, from: '2026-12-04T10:00:00.000Z', to: null }]],
+    ]))
+    expect(isSignedBySeat(shared, 'p-friday', 'Count Orlov', '2026-12-05T12:00:00.000Z')).toBe(false)
+    expect(isSignedBySeat(shared, 'p-charlie', 'Count Orlov', '2026-12-05T12:00:00.000Z')).toBe(true)
   })
 })

@@ -1,7 +1,7 @@
 import { expectDiscardQuestion } from '../../../testing/discard-question';
 import { clearBody, settle } from '../../../testing/dom';
 import { button, buttons, dialog, mountAurora, text, type } from '../../aurora/spec-harness';
-import { DETAIL, blank, choose, writes } from '../spec-harness';
+import { DETAIL, blank, choose, refusal, server, writes } from '../spec-harness';
 import { ProgressionsSection } from './progressions-section';
 
 /** A span long finished, so its line reads the same on any clock. */
@@ -106,6 +106,53 @@ describe('qt-progressions-section', () => {
       expect(sent(bed)['broken']).toEqual(BROKEN);
       expect(sent(bed)['cannon']).toMatchObject({ name: 'Main gun recharge', updatedAt: expect.any(String) });
       expect(dialog()).toBeNull();
+    });
+
+    describe('after something else changed the row (#872)', () => {
+      const RESET = { ...CANNON, endTime: '2020-01-01T18:00:00Z' };
+      const HARVEST = { ...CANNON, name: 'Harvest' };
+
+      /** The page has read the first row; then a tool resets the cannon. */
+      async function stale() {
+        const held = server({ metadata: { progressions: { cannon: CANNON, harvest: HARVEST } } } as never, { [PATCH]: { success: true } });
+        const bed = await mountAurora(ProgressionsSection, { routes: held.routes, inputs: { characterId: 'c1', characterName: 'Ada' } });
+        await bed.until(() => expect(text(bed.element)).toContain('Harvest'));
+        held.rewrite({ metadata: { progressions: { cannon: RESET, harvest: HARVEST } } } as never);
+        return bed;
+      }
+
+      it('an edit sends the others as they are now', async () => {
+        const bed = await stale();
+        await press(bed, 'Edit progression Harvest');
+        type(placed('Cannon recharge'), 'Late harvest');
+        await settle(bed.fixture);
+        await press(bed, 'Save changes');
+        await bed.until(() => expect(bed.toasts()).toEqual(['Progression updated']));
+        expect(sent(bed)['cannon']).toEqual(RESET);
+        expect(sent(bed)['harvest']).toMatchObject({ name: 'Late harvest' });
+      });
+
+      it('a removal does too', async () => {
+        const bed = await stale();
+        document.querySelector<HTMLElement>('button[aria-label="Delete progression Harvest"]')!.click();
+        await settle(bed.fixture);
+        await press(bed, 'Delete progression');
+        await bed.until(() => expect(bed.toasts()).toEqual(['Progression removed']));
+        expect(sent(bed)).toEqual({ cannon: RESET });
+      });
+
+      it('writes nothing when the row cannot be read again, and the form stays', async () => {
+        const bed = await stale();
+        await press(bed, 'Edit progression Harvest');
+        const answer = globalThis.fetch;
+        vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
+          (init?.method ?? 'GET') === 'GET' ? Promise.resolve(refusal('The vault is shut', 500)) : answer(input, init),
+        );
+        await press(bed, 'Save changes');
+        await bed.until(() => expect(bed.toasts()).toHaveLength(1));
+        expect(writes(bed)).toEqual([]);
+        expect(dialog()).not.toBeNull();
+      });
     });
 
     it('is refused over a reserved key that is no object, and the form stays', async () => {

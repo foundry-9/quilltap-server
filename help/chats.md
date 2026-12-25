@@ -139,6 +139,8 @@ The panel shows what is happening now. As each character finishes choosing, it s
 
 Then the opening line streams in like any other reply, written with the character's memories.
 
+If the opening line cannot be written, for example because the provider is down or the API key is wrong, Quilltap tells you why in the Green Room's log and in an error message. The chat is still open and ready to use, but Quilltap does not try the opening line again. Fix the problem, then write the first message yourself, or ask a character to speak from the **Participants** drawer.
+
 - **Close the panel.** The **×** closes the pinned panel and leaves a compact record card in the conversation at the point where it began. Click the card to open or fold it. The record is only for you and is never sent to a model. It is not saved, so it disappears when you leave or reload the chat.
 - **Archived garments** are never offered to a character. See [Wardrobe](wardrobe.md).
 - **Stop works here too.** If you press **Stop** during the opening, what has been put on and packed stays, and the chat begins with your first message.
@@ -218,6 +220,8 @@ The Chat Sidebar on the right holds the controls for this one chat. Its drawers 
 
 If you press **Enter** while a reply is still coming in, Quilltap does not send your message. It shows "One moment — the room is still speaking. Your remark waits in the composer." Your text stays where it is. The **Nudge**, **Continue** and **Skip** controls give the same answer if used too early.
 
+Quilltap also holds your message while a file you attached is still uploading. Pressing **Enter** then shows "One moment — your attachment is still in transit. Send again once it arrives." Send again when the file appears in the composer.
+
 If a send fails before the message is saved, for example because a connection profile has no API key, a red notice appears. Your words go back into the composer, with any attachments, so you can fix the problem and send again. If the message was saved before the failure, it stays in the transcript and the composer is left empty, and a line under the message gives the reason, next to the **Resend** button. Use **Resend** on that message instead of typing it again. The line goes away when you resend, send another message or reload. Error notices stay in the corner until you close them.
 
 ## Messages and actions
@@ -257,7 +261,7 @@ The date on a card is the last time someone actually spoke in the chat. Messages
 
 Saving your own title turns off automatic naming for that chat, and the title stays as you set it.
 
-To go back to automatic naming, reopen **Rename** and tick **Use automatic naming**. This takes effect at once: Quilltap asks a model to write a new title from the conversation (a small paid call), replaces the title and closes the dialog without waiting for **Save**.
+To go back to automatic naming, reopen **Rename** and tick **Use automatic naming**. This takes effect at once: Quilltap asks a model to write a new title from the conversation (a small paid call), replaces the title and closes the dialog without waiting for **Save**. Whispers are left out of what the model reads, because everyone in the chat can see the title.
 
 ## Deleting a chat
 
@@ -270,7 +274,7 @@ Deleting a chat is permanent, and the confirmation does not ask about memories. 
 
 In the Chat Sidebar, expand **Organize**. There are two export buttons:
 
-- **Export** downloads the chat as a SillyTavern `.jsonl` file, named after the first character and the chat's creation time. SillyTavern is another chat application, and this file can be imported there. It needs at least one character in the chat, and it holds the messages only. To move whole chats between Quilltap installs as a `.qtap` file, use the Export feature described in [Import & Export Data](system-import-export.md).
+- **Export** downloads the chat as a SillyTavern `.jsonl` file, named after the first character and the chat's creation time. SillyTavern is another chat application, and this file can be imported there. It needs at least one character in the chat, and it holds the messages only. If a reply was regenerated, every version is in the file and the newest one is marked as the chosen version. To move whole chats between Quilltap installs as a `.qtap` file, use the Export feature described in [Import & Export Data](system-import-export.md).
 - **Export Markdown** downloads a readable Markdown transcript named after the chat.
 
 The Markdown transcript contains:
@@ -285,7 +289,7 @@ Timestamps use the chat's own clock: fictional time if the chat uses it, otherwi
 
 ## Importing a SillyTavern chat
 
-On the **Chats** page, press **Import SillyTavern Chat**. Choose a SillyTavern `.jsonl` file, match each speaker to a Quilltap character, and the chat is created. **Back** returns to the file step and keeps your matches unless you choose another file. Each message is credited to the character you matched its speaker to. If the message carries the model's reasoning or the model's name, those come across too. Two speakers matched to the same character share that character's place in the chat.
+On the **Chats** page, press **Import SillyTavern Chat**. Choose a SillyTavern `.jsonl` file, match each speaker to a Quilltap character, and the chat is created. **Back** returns to the file step and keeps your matches unless you choose another file. Each message is credited to the character you matched its speaker to. If the message carries the model's reasoning or the model's name, those come across too. If a message has several swipes (alternative versions), all of them are imported, and the one chosen in SillyTavern is the one shown. It becomes the last version of that message in Quilltap. Two speakers matched to the same character share that character's place in the chat. If the import creates a new character for your side of the conversation, that character is set to be played by you.
 
 If you tick **Analyze messages for memories**, a final dialog offers to read the whole conversation for the Commonplace Book, turn by turn, for every character in the chat. It uses whichever connection profile the chat would use. The dialog shows how many turns there are and how many were queued, and the work then runs in the background.
 

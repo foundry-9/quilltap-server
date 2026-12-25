@@ -18,7 +18,7 @@ import type { Provider, Memory } from '@/lib/schemas/types'
 import { estimateTokens } from '@/lib/tokens/token-counter'
 import { formatMemoryAge, memoryEventStamp } from '../time'
 import { salience } from '../scoring'
-import { CONTEXT_VALUES, SCOPE_VALUES, TEMPORAL_VALUES } from './tags'
+import { CONTEXT_VALUES, FOLD_MEMORY_KEYWORD, SCOPE_VALUES, TEMPORAL_VALUES } from './tags'
 import { innerCircleTrimOrder, type InnerCircleEntry, type RecallCandidate, type RenderedLine } from './types'
 
 /** Debug info for one rendered memory — never shown to a model. */
@@ -117,11 +117,11 @@ export function isTargetingKeyword(keyword: string): boolean {
   return TEMPORAL_VALUES.has(kw) || CONTEXT_VALUES.has(kw)
 }
 
-/** A row's keywords as a reader would want them: the targeting tags removed. */
+/** A row's keywords as a reader would want them: the targeting tags and the fold marker removed. */
 export function humanKeywords(keywords: readonly string[] | null | undefined): string[] {
   return (keywords ?? [])
     .map(k => (typeof k === 'string' ? k.trim() : ''))
-    .filter(k => k.length > 0 && !isTargetingKeyword(k))
+    .filter(k => k.length > 0 && k !== FOLD_MEMORY_KEYWORD && !isTargetingKeyword(k))
 }
 
 /** The trailing keywords tag: ` _(keywords: a, b)_`, or `''` when there are none. */

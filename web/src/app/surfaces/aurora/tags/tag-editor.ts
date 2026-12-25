@@ -18,6 +18,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 
+import { RealtimeService } from '../../../data/realtime.service';
 import { injectTags } from '../../../data/tags';
 import { clickOutside } from '../../../ui/click-outside';
 import { Icon } from '../../../ui/icon';
@@ -156,14 +157,15 @@ export class TagEditor {
   private readonly toasts = inject(ToastService);
 
   /** Connection profiles are served from `/api/v1/connection-profiles`; there is no `/api/v1/profiles` route (Bug 74). */
-  private readonly basePath = computed(() =>
-    this.entityType() === 'character'
-      ? `/api/v1/characters/${this.entityId()}`
-      : `/api/v1/connection-profiles/${this.entityId()}`,
-  );
+  private readonly entity = computed(() => {
+    const id = this.entityId();
+    return this.entityType() === 'character'
+      ? { basePath: `/api/v1/characters/${id}`, characterId: id }
+      : { basePath: `/api/v1/connection-profiles/${id}`, characterId: null };
+  });
 
   private readonly query = injectQuery(() => {
-    const basePath = this.basePath();
+    const { basePath } = this.entity();
     return {
       queryKey: queryKeys.tags.ofEntity(basePath),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
@@ -188,6 +190,15 @@ export class TagEditor {
       const data = this.query.data();
       if (data) this.tagsChange.emit(data.tags ?? []);
     });
+    // The hint for a character marks its lists and page stale, not this key: another window's change is read here (#874).
+    inject(RealtimeService).onTopic(
+      'characters',
+      () => {
+        const { basePath, characterId } = this.entity();
+        if (characterId !== null) void this.queryClient.invalidateQueries({ queryKey: queryKeys.tags.ofEntity(basePath) });
+      },
+      () => this.entity().characterId,
+    );
     clickOutside({
       element: () => this.menu()?.nativeElement,
       onClickOutside: () => this.suggesting.set(false),
@@ -219,7 +230,7 @@ export class TagEditor {
 
   protected async addTag(name: string): Promise<void> {
     if (!name.trim() || this.busy()) return;
-    const basePath = this.basePath();
+    const entity = this.entity();
     this.busy.set(true);
     try {
       // Make the tag, or find it by its name, then attach it.
@@ -229,8 +240,9 @@ export class TagEditor {
       });
       // It may be new: every reader of the tag list reads again.
       void this.queryClient.invalidateQueries({ queryKey: queryKeys.tags.list() });
-      await apiFetch(`${basePath}?action=add-tag`, { ...JSON_POST, body: JSON.stringify({ tagId: tag.id }) });
-      this.keep(basePath, [...this.tags(), tag]);
+      await apiFetch(`${entity.basePath}?action=add-tag`, { ...JSON_POST, body: JSON.stringify({ tagId: tag.id }) });
+      // A hint may have had the tags read again already, with this one among them.
+      this.keep(entity, (tags) => [...tags.filter((own) => own.id !== tag.id), tag]);
       this.cancelAdding();
     } catch (error) {
       console.error('Error adding tag:', { error: getErrorMessage(error) });
@@ -242,14 +254,11 @@ export class TagEditor {
 
   protected async removeTag(tagId: string): Promise<void> {
     if (this.busy()) return;
-    const basePath = this.basePath();
+    const entity = this.entity();
     this.busy.set(true);
     try {
-      await apiFetch(`${basePath}?action=remove-tag`, { ...JSON_POST, body: JSON.stringify({ tagId }) });
-      this.keep(
-        basePath,
-        this.tags().filter((tag) => tag.id !== tagId),
-      );
+      await apiFetch(`${entity.basePath}?action=remove-tag`, { ...JSON_POST, body: JSON.stringify({ tagId }) });
+      this.keep(entity, (tags) => tags.filter((tag) => tag.id !== tagId));
     } catch (error) {
       console.error('Error removing tag:', { error: getErrorMessage(error) });
       this.toasts.error('Failed to remove tag. Please try again.');
@@ -258,7 +267,13 @@ export class TagEditor {
     }
   }
 
-  private keep(basePath: string, tags: Tag[]): void {
-    this.queryClient.setQueryData<{ tags?: Tag[] }>(queryKeys.tags.ofEntity(basePath), { tags });
+  /** Makes the change in the tags held, and has whatever else shows a character's tags read again: the shelf behind its page is still mounted (#874). */
+  private keep({ basePath, characterId }: { basePath: string; characterId: string | null }, change: (tags: Tag[]) => Tag[]): void {
+    this.queryClient.setQueryData<{ tags?: Tag[] }>(queryKeys.tags.ofEntity(basePath), (previous) => ({
+      tags: change(previous?.tags ?? NO_TAGS),
+    }));
+    if (characterId === null) return;
+    void this.queryClient.invalidateQueries({ queryKey: queryKeys.characters.lists });
+    void this.queryClient.invalidateQueries({ queryKey: queryKeys.characters.detail(characterId) });
   }
 }

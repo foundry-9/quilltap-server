@@ -91,8 +91,10 @@ export const copyFileSchema = moveFileSchema.extend({
 
 export const deleteFolderSchema = z.object({
   path: z.string().min(1),
-  /** Delete everything inside too (each file through the per-file delete). */
+  /** Delete everything inside too (each file through the stored-file delete). */
   recursive: z.boolean().optional(),
+  /** Take the files inside out of whatever uses them; without it a folder holding a file in use is refused. */
+  dissociate: z.boolean().optional(),
 });
 
 export const moveFolderSchema = z.object({

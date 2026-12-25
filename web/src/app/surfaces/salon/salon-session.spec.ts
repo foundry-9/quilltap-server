@@ -1,5 +1,7 @@
+import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ToastService } from '../../ui/toast.service';
 import { clearBody } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
 import { BareSalon, CHAT_ID, HeldTurn, SalonServer, message, openSalon, seat } from './testing';
@@ -78,6 +80,24 @@ describe('opening a chat that was only cast', () => {
   });
 });
 
+describe('an opening whose greeting failed', () => {
+  it('says why, and reads the chat again, now opened', async () => {
+    const turn = new HeldTurn();
+    const server = new SalonServer([], { openingState: 'pending' } as object, { [`POST /api/v1/chats/${CHAT_ID}/messages`]: turn.response });
+    const { session, until } = await openSalon(BareSalon);
+    const said = vi.spyOn(TestBed.inject(ToastService), 'error');
+    await until(() => expect(server.asked('POST', `/api/v1/chats/${CHAT_ID}/messages`)).toHaveLength(1));
+    server.chat = { ...server.chat, openingState: 'done' } as typeof server.chat;
+    turn.frame({ kind: 'error', message: 'The opening line failed', errorType: 'Error', details: 'the key was refused' });
+    turn.end();
+    await until(() => expect(session.streams.inFlight()).toBe(false));
+    expect(said).toHaveBeenCalledWith('The opening line failed: the key was refused');
+    await until(() => expect(session.chat()?.openingState).toBe('done'));
+    // Opened: it is not raised a second time.
+    expect(server.asked('POST', `/api/v1/chats/${CHAT_ID}/messages`)).toHaveLength(1);
+  });
+});
+
 describe('who sees what', () => {
   it('leaves out a whisper between others until all are asked for', async () => {
     new SalonServer(
@@ -94,6 +114,27 @@ describe('who sees what', () => {
     expect(session.renderMessages().map((m) => m.id)).toEqual(['m-1', 'm-2', 'm-3']);
     expect(session.isOverheard(session.messages()[1])).toBe(true);
     expect(session.isOverheard(session.messages()[2])).toBe(false);
+  });
+
+  // Issue 881: "Speak as" leaves the seat an AI one, so its operator counted as nobody.
+  it('shows the whispers of a seat taken over while it is held, and those typed from it for good', async () => {
+    new SalonServer(
+      [
+        message('m-1', 'USER', 'Meet me at the mill.', { participantId: 'seat-percival', targetParticipantIds: ['seat-inez'] }),
+        message('m-2', 'ASSISTANT', 'At nine, then.', { participantId: 'seat-inez', targetParticipantIds: ['seat-percival'] }),
+        message('m-3', 'ASSISTANT', 'You recall the mill.', { participantId: null, systemSender: 'commonplaceBook', targetParticipantIds: ['seat-percival'] }),
+      ],
+      { participants: [seat('seat-ada', 'Ada Thimble', 'user'), seat('seat-percival', 'Percival Quoin'), seat('seat-inez', 'Inez Marrow')] },
+    );
+    const { session } = await openSalon(BareSalon);
+    const shown = () => session.renderMessages().map((m) => m.id);
+    const overheard = () => session.messages().filter((m) => session.isOverheard(m)).map((m) => m.id);
+    session.impersonatingParticipantIds.set(['seat-percival']);
+    expect(shown()).toEqual(['m-1', 'm-2']);
+    expect(overheard()).toEqual([]);
+    session.impersonatingParticipantIds.set([]);
+    expect(shown()).toEqual(['m-1']);
+    expect(overheard()).toEqual(['m-2']);
   });
 
   it('knows a chat where the operator plays nobody', async () => {
@@ -126,7 +167,50 @@ describe('a seat taken over here', () => {
   });
 });
 
+describe('the caret when a turn ends', () => {
+  // Issue 988: the drawer's edge lost the keyboard to the composer between two arrow presses.
+  it('is left with a control worked by the arrow keys, and taken from a button', async () => {
+    const server = new SalonServer();
+    const { session } = await openSalon(BareSalon);
+    const focus = vi.spyOn(session.composer, 'focus');
+    const turnEnds = async () => {
+      const turn = new HeldTurn();
+      server.answers[`POST /api/v1/messages?chatId=${CHAT_ID}`] = turn.response;
+      const asked = session.streams.continueAs('seat-percival');
+      turn.end();
+      await asked;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    };
+    const edge = document.createElement('div');
+    edge.setAttribute('role', 'separator');
+    edge.tabIndex = 0;
+    const nudge = document.createElement('button');
+    document.body.append(edge, nudge);
+
+    edge.focus();
+    await turnEnds();
+    expect(document.activeElement).toBe(edge);
+    expect(focus).not.toHaveBeenCalled();
+
+    nudge.focus();
+    await turnEnds();
+    expect(focus).toHaveBeenCalled();
+  });
+});
+
 describe('sending', () => {
+  it('sends nothing while a file is on its way up', async () => {
+    const server = new SalonServer([], {}, { [`POST /api/v1/chats/${CHAT_ID}/files`]: () => new Promise<Response>(() => undefined) });
+    const { session, toasts } = await openSalon(BareSalon);
+    session.composer.setText('Is this the bridge?');
+    void session.composer.attachPasted(new File(['x'], 'map.png', { type: 'image/png' }));
+    expect(session.sendComposer(false)).toBe(false);
+    expect(toasts.info).toHaveBeenCalledWith('One moment — your attachment is still in transit. Send again once it arrives.');
+    expect(session.composer.factArmed()).toBe(false);
+    expect(session.composer.text()).toBe('Is this the bridge?');
+    expect(server.asked('POST', '/api/v1/messages')).toEqual([]);
+  });
+
   it('will not establish a fact with no words in it', async () => {
     const server = new SalonServer();
     const { session, toasts } = await openSalon(BareSalon);

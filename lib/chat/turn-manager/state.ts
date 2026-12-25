@@ -118,6 +118,22 @@ export function updateTurnStateAfterMessage(
   return newState;
 }
 
+/**
+ * The seat whose turn a saved message takes, or `null` when it takes nobody's:
+ * not a USER or ASSISTANT line, no participant, a whisper, or a regenerated
+ * version of a line already said. The original of a swipe group (index 0) was a
+ * turn; the versions after it are not, whatever round they are made in. The
+ * spoken list, the rotation and the queue all ask here, so they cannot disagree.
+ */
+function turnTakenBy(message: ChatEvent): string | null {
+  if (message.type !== 'message') return null;
+  if (message.role !== 'USER' && message.role !== 'ASSISTANT') return null;
+  if (!message.participantId) return null;
+  if (hasWhisperTargets(message)) return null;
+  if (message.swipeGroupId && (message.swipeIndex ?? 0) > 0) return null;
+  return message.participantId;
+}
+
 function parseSpokenThisCycle(currentSpokenJson: string | null | undefined): string[] {
   if (!currentSpokenJson) return [];
   try {
@@ -192,8 +208,7 @@ export function turnClosesCycle(
 /**
  * Returns the next value for `chat.spokenThisCycleParticipantIds` after the
  * given message is persisted, or `null` if the field should not change (the
- * message doesn't affect turn order — wrong type, role, whisper, or missing
- * participantId).
+ * message is nobody's turn, see {@link turnTakenBy}).
  *
  * The list wraps (resets to just the new speaker) once every active CHARACTER
  * participant has spoken at least once this cycle. This mirrors the
@@ -210,12 +225,10 @@ export function computeSpokenThisCycleAfterMessage(
   participants: ChatParticipantBase[],
   currentSpokenJson: string | null | undefined,
 ): string | null {
-  if (message.type !== 'message') return null;
-  if (message.role !== 'USER' && message.role !== 'ASSISTANT') return null;
-  if (!message.participantId) return null;
-  if (hasWhisperTargets(message)) return null;
+  const speakerId = turnTakenBy(message);
+  if (!speakerId) return null;
 
-  return advanceSpokenThisCycle(message.participantId, participants, currentSpokenJson);
+  return advanceSpokenThisCycle(speakerId, participants, currentSpokenJson);
 }
 
 /**
@@ -238,7 +251,8 @@ export function computeSpokenThisCycleAfterSkip(
 
 /**
  * Returns the next value for `chat.cycleOrderParticipantIds` after the given
- * message is persisted, or `null` if the field should not change.
+ * message is persisted, or `null` if the field should not change (the message
+ * is nobody's turn, see {@link turnTakenBy}, or its speaker is not in the list).
  *
  * Consuming the rotation is pure bookkeeping — strike the speaker from the list
  * of who has yet to go — so it rides along at the same write chokepoints that
@@ -251,12 +265,10 @@ export function computeCycleOrderAfterMessage(
   message: ChatEvent,
   currentCycleOrderJson: string | null | undefined,
 ): string | null {
-  if (message.type !== 'message') return null;
-  if (message.role !== 'USER' && message.role !== 'ASSISTANT') return null;
-  if (!message.participantId) return null;
-  if (hasWhisperTargets(message)) return null;
+  const speakerId = turnTakenBy(message);
+  if (!speakerId) return null;
 
-  return removeFromCycleOrder(message.participantId, currentCycleOrderJson);
+  return removeFromCycleOrder(speakerId, currentCycleOrderJson);
 }
 
 /**
@@ -285,20 +297,16 @@ function removeFromCycleOrder(
  * Returns the next value for `chat.turnQueue` after the given message is
  * persisted, or `null` if it should not change. A queued seat leaves the queue
  * when it speaks, however it came to speak: called by the chain, by Next Round,
- * by a Skip, or in a paused room that grants one turn at a time. A regenerated
- * version of an old line is no turn.
+ * by a Skip, or in a paused room that grants one turn at a time.
  */
 export function computeTurnQueueAfterMessage(
   message: ChatEvent,
   currentQueueJson: string | null | undefined,
 ): string | null {
-  if (message.type !== 'message') return null;
-  if (message.role !== 'USER' && message.role !== 'ASSISTANT') return null;
-  if (!message.participantId) return null;
-  if (hasWhisperTargets(message)) return null;
-  if (message.swipeGroupId && (message.swipeIndex ?? 0) > 0) return null;
+  const speakerId = turnTakenBy(message);
+  if (!speakerId) return null;
 
-  return computeTurnQueueAfterSkip(message.participantId, currentQueueJson);
+  return computeTurnQueueAfterSkip(speakerId, currentQueueJson);
 }
 
 /** {@link computeTurnQueueAfterMessage} for a turn spent without a line: a pass, or tools and no words. */

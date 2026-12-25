@@ -21,6 +21,7 @@ jest.mock('@/lib/file-storage/commonplace-digest-vault-bridge', () => ({
 import {
   mirrorCommonplaceForRows,
   mirrorCommonplaceForSubjects,
+  rewriteCommonplaceMirror,
 } from '../commonplace-mirror'
 import { getRepositories } from '@/lib/repositories/factory'
 import { writeCommonplaceDigestsToVault } from '@/lib/file-storage/commonplace-digest-vault-bridge'
@@ -61,8 +62,8 @@ describe('mirrorCommonplaceForSubjects', () => {
   it('writes each bucket from the committed hot digests', async () => {
     const written = await mirrorCommonplaceForSubjects(HOLDER, [LAURA, HOLDER, GONE], '2026-10-12T00:00:00.000Z')
     expect(written).toBe(2)
-    expect(repos.memories.findHotDigests).toHaveBeenCalledWith(HOLDER, LAURA, expect.any(Number))
-    expect(repos.memories.findHotDigests).toHaveBeenCalledWith(HOLDER, 'self', expect.any(Number))
+    expect(repos.memories.findHotDigests).toHaveBeenCalledWith(HOLDER, LAURA, expect.any(Number), { strict: true })
+    expect(repos.memories.findHotDigests).toHaveBeenCalledWith(HOLDER, 'self', expect.any(Number), { strict: true })
     const input = (writeCommonplaceDigestsToVault as jest.Mock).mock.calls[0][0]
     expect(input.holderCharacterId).toBe(HOLDER)
     expect(input.updatedAt).toBe('2026-10-12T00:00:00.000Z')
@@ -86,6 +87,36 @@ describe('mirrorCommonplaceForSubjects', () => {
   it('never throws when the read fails', async () => {
     repos.memories.findHotDigests.mockRejectedValue(new Error('db gone'))
     await expect(mirrorCommonplaceForSubjects(HOLDER, [LAURA])).resolves.toBe(0)
+  })
+
+  it('leaves the file of a bucket it cannot read alone, and counts it as failed (#969)', async () => {
+    repos.memories.findHotDigests.mockRejectedValue(new Error('disk I/O error'))
+
+    expect(await rewriteCommonplaceMirror(HOLDER, [LAURA])).toEqual({ written: 0, failed: 1 })
+
+    // The bridge deletes the file of a bucket handed to it with no digests.
+    expect(writeCommonplaceDigestsToVault).not.toHaveBeenCalled()
+  })
+
+  it('still writes the other buckets when one cannot be read (#969)', async () => {
+    const answer = repos.memories.findHotDigests.getMockImplementation()
+    repos.memories.findHotDigests.mockImplementation(async (holder: string, subject: string) => {
+      if (subject === LAURA) throw new Error('disk I/O error')
+      return answer(holder, subject)
+    })
+    ;(writeCommonplaceDigestsToVault as jest.Mock).mockResolvedValue({ written: 1, unchanged: 0, skipped: 0, failed: 1 })
+
+    expect(await rewriteCommonplaceMirror(HOLDER, [LAURA, HOLDER])).toEqual({ written: 1, failed: 2 })
+
+    const input = (writeCommonplaceDigestsToVault as jest.Mock).mock.calls[0][0]
+    expect(input.files.map((f: any) => f.subjectCharacterId)).toEqual([HOLDER])
+  })
+
+  it('hands an empty bucket to the bridge, so its file is removed', async () => {
+    repos.memories.findHotDigests.mockResolvedValue([])
+    await rewriteCommonplaceMirror(HOLDER, [LAURA])
+    const input = (writeCommonplaceDigestsToVault as jest.Mock).mock.calls[0][0]
+    expect(input.files).toEqual([expect.objectContaining({ subjectCharacterId: LAURA, digests: [] })])
   })
 })
 

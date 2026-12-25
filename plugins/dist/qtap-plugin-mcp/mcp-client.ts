@@ -14,7 +14,7 @@
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
+import { SSEClientTransport, SseError } from '@modelcontextprotocol/sdk/client/sse.js';
 import { rewriteLocalhostUrl, createPluginLogger } from '@quilltap/plugin-sdk/runtime';
 import { sanitizeCustomHeaders } from './security';
 import * as http from 'node:http';
@@ -157,6 +157,32 @@ function createHostPreservingFetch(
   };
 }
 
+/** Seconds a server gets to connect, or to answer one tool call, when its entry names no `timeout`. */
+const DEFAULT_SERVER_TIMEOUT_SECONDS = 30;
+
+type MCPTransport = StreamableHTTPClientTransport | SSEClientTransport;
+
+/** One open connection: the SDK client and the transport under it. */
+interface Connection {
+  id: number;
+  client: Client;
+  transport: MCPTransport;
+  /** Tool calls still waiting for an answer on this connection */
+  callsInFlight: number;
+  /** Replaced by a newer connection; closes when its last call settles */
+  retired: boolean;
+  /** An SSE server's event stream dropped, and its session went with it */
+  streamLost: boolean;
+}
+
+/** The server did not finish connecting in the time its entry allows. */
+class ConnectTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`No connection within ${Math.round(timeoutMs / 1000)} seconds`);
+    this.name = 'ConnectTimeoutError';
+  }
+}
+
 /**
  * MCP Client for a single server
  *
@@ -164,18 +190,38 @@ function createHostPreservingFetch(
  */
 export class MCPClient {
   private config: MCPServerConfig;
-  private client: Client | null = null;
-  private transport: StreamableHTTPClientTransport | SSEClientTransport | null = null;
+  private discoveryTimeoutMs: number;
+  private connection: Connection | null = null;
+  private lastConnectionId = 0;
+  /** Moves on every `disconnect()`, so a connect it interrupted gives up instead of finishing. */
+  private epoch = 0;
   private state: MCPConnectionState;
 
-  constructor(config: MCPServerConfig) {
+  constructor(config: MCPServerConfig, options: { discoveryTimeoutMs: number }) {
     this.config = config;
+    this.discoveryTimeoutMs = options.discoveryTimeoutMs;
     this.state = {
       serverId: config.name,
       status: 'disconnected',
       tools: [],
       reconnectAttempts: 0,
     };
+  }
+
+  /** The server's own `timeout`: for connecting, and for each tool call. */
+  private get serverTimeoutMs(): number {
+    return (this.config.timeout ?? DEFAULT_SERVER_TIMEOUT_SECONDS) * 1000;
+  }
+
+  /** Change how long tool discovery may take, from the next discovery on. */
+  setDiscoveryTimeout(discoveryTimeoutMs: number): void {
+    this.discoveryTimeoutMs = discoveryTimeoutMs;
+  }
+
+  /** Forget earlier failures, so the next reconnection is due at once. */
+  resetAttempts(): void {
+    this.state.reconnectAttempts = 0;
+    this.state.lastFailureAt = undefined;
   }
 
   /**
@@ -236,7 +282,8 @@ export class MCPClient {
   /**
    * Connect to the MCP server
    *
-   * Tries Streamable HTTP first, then falls back to SSE if that fails.
+   * Tries Streamable HTTP first, then falls back to SSE if that fails. The
+   * server's `timeout` covers both tries together.
    *
    * In container environments, we provide a custom fetch function to the
    * MCP SDK transports that routes traffic to the host gateway while
@@ -247,6 +294,8 @@ export class MCPClient {
       return;
     }
 
+    const epoch = this.epoch;
+    const deadline = Date.now() + this.serverTimeoutMs;
     this.state.status = 'connecting';
     const originalUrl = this.config.url;
     const resolvedUrl = rewriteLocalhostUrl(originalUrl);
@@ -278,56 +327,29 @@ export class MCPClient {
       });
     }
 
+    const transportOptions = { requestInit: { headers }, fetch: customFetch };
+
     try {
       // Try Streamable HTTP first (newer protocol)
       try {
-        this.client = new Client(
-          { name: 'quilltap', version: '1.0.0' },
-          { capabilities: {} }
-        );
-
-        this.transport = new StreamableHTTPClientTransport(url, {
-          requestInit: {
-            headers,
-          },
-          fetch: customFetch,
-        });
-
-        await this.client.connect(this.transport);
+        await this.open(new StreamableHTTPClientTransport(url, transportOptions), epoch, deadline);
 
         clientLogger.debug('Connected via Streamable HTTP', {
           serverId: this.config.name,
         });
       } catch (streamableError) {
+        // A server that never answered will not answer SSE either
+        if (epoch !== this.epoch || streamableError instanceof ConnectTimeoutError) {
+          throw streamableError;
+        }
+
         // Fall back to SSE transport
         clientLogger.debug('Streamable HTTP failed, falling back to SSE', {
           serverId: this.config.name,
           error: streamableError instanceof Error ? streamableError.message : String(streamableError),
         });
 
-        // Close any partial connection
-        if (this.transport) {
-          try {
-            await this.transport.close();
-          } catch {
-            // Ignore close errors
-          }
-        }
-
-        this.client = new Client(
-          { name: 'quilltap', version: '1.0.0' },
-          { capabilities: {} }
-        );
-
-        // SSEClientTransport takes URL and optional options
-        this.transport = new SSEClientTransport(url, {
-          requestInit: {
-            headers,
-          },
-          fetch: customFetch,
-        });
-
-        await this.client.connect(this.transport);
+        await this.open(new SSEClientTransport(url, transportOptions), epoch, deadline);
 
         clientLogger.debug('Connected via SSE', {
           serverId: this.config.name,
@@ -336,18 +358,113 @@ export class MCPClient {
 
       this.state.status = 'connected';
       this.state.lastConnected = new Date();
-      this.state.reconnectAttempts = 0;
-
     } catch (error) {
-      this.state.status = 'error';
-      this.state.lastError = error instanceof Error ? error.message : 'Connection failed';
-
-      clientLogger.error('Failed to connect to MCP server', {
-        serverId: this.config.name,
-        error: this.state.lastError,
-      });
-
+      await this.recordFailure('Failed to connect to MCP server', error, epoch);
       throw error;
+    }
+  }
+
+  /**
+   * Open one connection over `transport` and make it the current one.
+   *
+   * The SDK's request timeout does not cover opening an SSE stream or the
+   * `initialized` notification, so the whole handshake has its own limit. A
+   * transport that did not make it is closed: an SSE one would otherwise go
+   * on dialling by itself.
+   */
+  private async open(transport: MCPTransport, epoch: number, deadline: number): Promise<void> {
+    const client = new Client({ name: 'quilltap', version: '1.0.0' }, { capabilities: {} });
+    const connection: Connection = {
+      id: ++this.lastConnectionId,
+      client,
+      transport,
+      callsInFlight: 0,
+      retired: false,
+      streamLost: false,
+    };
+    this.connection = connection;
+
+    const remainingMs = Math.max(1, deadline - Date.now());
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new ConnectTimeoutError(this.serverTimeoutMs)), remainingMs);
+    });
+
+    try {
+      // The SDK's own timer is left longer, so the limit above is the one that fires
+      await Promise.race([client.connect(transport, { timeout: remainingMs + 1000 }), timedOut]);
+      if (epoch !== this.epoch) {
+        throw new Error('Disconnected while connecting');
+      }
+    } catch (error) {
+      await this.closeConnection(connection);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+
+    client.onerror = (error) => {
+      if (error instanceof SseError && !connection.streamLost) {
+        connection.streamLost = true;
+        clientLogger.info('MCP server event stream dropped', {
+          serverId: this.config.name,
+          error: error.message,
+        });
+      }
+    };
+  }
+
+  /** Close a connection's transport, and forget it if it is the current one. */
+  private async closeConnection(connection: Connection): Promise<void> {
+    if (this.connection === connection) {
+      this.connection = null;
+    }
+    try {
+      await connection.transport.close();
+    } catch (error) {
+      clientLogger.warn('Error closing transport', {
+        serverId: this.config.name,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /**
+   * Let go of the current connection without cutting off the calls still
+   * waiting on it; it closes with the last of them. On a dropped event stream
+   * no answer can come, so that one closes now.
+   */
+  private async retireConnection(): Promise<void> {
+    const connection = this.connection;
+    if (!connection) return;
+    this.connection = null;
+    connection.retired = true;
+    if (connection.callsInFlight === 0 || connection.streamLost) {
+      await this.closeConnection(connection);
+    }
+  }
+
+  /**
+   * Note a failed connect or discovery and close what it left open. One that
+   * `disconnect()` interrupted is not the server's failure and is not counted.
+   */
+  private async recordFailure(message: string, error: unknown, epoch: number): Promise<void> {
+    if (epoch !== this.epoch) return;
+
+    this.state.status = 'error';
+    this.state.lastError = error instanceof Error ? error.message : String(error);
+    this.state.lastFailureAt = Date.now();
+    this.state.reconnectAttempts += 1;
+    this.state.tools = [];
+
+    clientLogger.error(message, {
+      serverId: this.config.name,
+      error: this.state.lastError,
+      failuresInARow: this.state.reconnectAttempts,
+    });
+
+    if (this.connection) {
+      await this.closeConnection(this.connection);
     }
   }
 
@@ -355,7 +472,9 @@ export class MCPClient {
    * Discover tools from the MCP server
    */
   async discoverTools(): Promise<MCPToolDefinition[]> {
-    if (!this.client) {
+    const epoch = this.epoch;
+    const connection = this.connection;
+    if (!connection) {
       throw new Error('Not connected');
     }
 
@@ -366,7 +485,10 @@ export class MCPClient {
     this.state.status = 'discovering';
 
     try {
-      const result = await this.client.listTools();
+      const result = await connection.client.listTools(undefined, { timeout: this.discoveryTimeoutMs });
+      if (epoch !== this.epoch) {
+        throw new Error('Disconnected during tool discovery');
+      }
 
       // Convert SDK tool format to our MCPToolDefinition format
       this.state.tools = (result.tools || []).map((tool) => ({
@@ -376,29 +498,27 @@ export class MCPClient {
       }));
 
       this.state.status = 'ready';
+      this.state.lastError = undefined;
+      this.resetAttempts();
 
       return this.state.tools;
     } catch (error) {
-      this.state.status = 'error';
-      this.state.lastError = error instanceof Error ? error.message : 'Tool discovery failed';
-
-      clientLogger.error('Tool discovery failed', {
-        serverId: this.config.name,
-        error: this.state.lastError,
-      });
-
+      await this.recordFailure('Tool discovery failed', error, epoch);
       throw error;
     }
   }
 
   /**
    * Call a tool on the MCP server
+   *
+   * The server's `timeout` limits how long one call may take.
    */
   async callTool(
     toolName: string,
     args: Record<string, unknown>
   ): Promise<MCPToolCallResult> {
-    if (!this.client) {
+    const connection = this.connection;
+    if (!connection) {
       throw new Error('Not connected');
     }
 
@@ -406,10 +526,18 @@ export class MCPClient {
       throw new Error(`Server not ready (status: ${this.state.status})`);
     }
 
-    const result = await this.client.callTool({
-      name: toolName,
-      arguments: args,
-    });
+    connection.callsInFlight += 1;
+    let result: Awaited<ReturnType<Client['callTool']>>;
+    try {
+      result = await connection.client.callTool({ name: toolName, arguments: args }, undefined, {
+        timeout: this.serverTimeoutMs,
+      });
+    } finally {
+      connection.callsInFlight -= 1;
+      if (connection.retired && connection.callsInFlight === 0) {
+        await this.closeConnection(connection);
+      }
+    }
 
     // Type definition for SDK content blocks
     interface SDKContentBlock {
@@ -450,47 +578,72 @@ export class MCPClient {
   }
 
   /**
-   * Reconnect to the MCP server
+   * Connect on a new session and discover the server's tools
    *
-   * Disconnects, reconnects, and rediscovers tools. Used when the server
-   * session has gone stale (e.g., "Server not initialized" error from
-   * Streamable HTTP after server restart or session expiry).
+   * Used for the first connection, and again when the session has gone stale
+   * or the server was away.
    */
   async reconnect(): Promise<void> {
-    clientLogger.info('Reconnecting to MCP server', {
+    clientLogger.info('Connecting to MCP server on a new session', {
       serverId: this.config.name,
       previousStatus: this.state.status,
     });
 
-    await this.disconnect();
+    const epoch = this.epoch;
+    await this.retireConnection();
+    if (epoch !== this.epoch) {
+      throw new Error('Disconnected while reconnecting');
+    }
+    this.state.status = 'disconnected';
     await this.connect();
     await this.discoverTools();
+  }
 
-    clientLogger.info('Successfully reconnected to MCP server', {
+  /**
+   * Which connection is current; a new one gets a new number. A caller whose
+   * call failed compares it to see whether another call already reconnected.
+   */
+  getConnectionId(): number | null {
+    return this.connection?.id ?? null;
+  }
+
+  /**
+   * Note that a call found connection `connectionId` broken, so the next use
+   * reconnects. Does nothing if that connection was already replaced.
+   */
+  async markDisconnected(error: unknown, connectionId: number | null): Promise<void> {
+    if (!this.connection || this.connection.id !== connectionId) return;
+    this.state.status = 'error';
+    this.state.lastError = error instanceof Error ? error.message : String(error);
+    clientLogger.debug('MCP connection marked as lost', {
       serverId: this.config.name,
-      toolCount: this.state.tools.length,
+      error: this.state.lastError,
     });
+    await this.retireConnection();
   }
 
   /**
    * Disconnect from the MCP server
    */
   async disconnect(): Promise<void> {
-    if (this.transport) {
-      try {
-        await this.transport.close();
-      } catch (error) {
-        clientLogger.warn('Error closing transport', {
-          serverId: this.config.name,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
-
-    this.client = null;
-    this.transport = null;
+    this.epoch += 1;
     this.state.status = 'disconnected';
     this.state.tools = [];
+    if (this.connection) {
+      await this.closeConnection(this.connection);
+    }
+  }
+
+  /**
+   * Whether the server needs a new connection: it failed or was lost, or its
+   * event stream dropped.
+   */
+  needsReconnect(): boolean {
+    return (
+      this.state.status === 'error' ||
+      this.state.status === 'disconnected' ||
+      this.connection?.streamLost === true
+    );
   }
 
   /**

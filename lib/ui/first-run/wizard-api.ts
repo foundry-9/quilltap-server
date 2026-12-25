@@ -149,15 +149,30 @@ export async function fetchModels(
   }
 }
 
+/** An embedding model as a list gives it; an installed one may be known by name alone. */
+export interface EmbeddingModelChoice {
+  id: string
+  name: string
+  /** The size of its vectors, where the provider's plugin knows it. */
+  dimensions?: number
+  description?: string
+}
+
 /**
- * Fetch a provider's declared embedding models.
+ * Fetch a provider's embedding models: the ones its plugin declares, or, given
+ * a `server` to ask, the ones installed there (the declared ones when it
+ * cannot be asked or has none).
  */
 export async function fetchEmbeddingModels(
-  provider: string
-): Promise<Array<{ id: string; name: string; dimensions: number; description: string }>> {
+  provider: string,
+  server?: { apiKeyId?: string; baseUrl?: string }
+): Promise<EmbeddingModelChoice[]> {
   try {
-    const data = await requestProviderModels('embedding', { provider, source: 'builtin' })
-    return (data.modelsWithInfo || []) as Array<{ id: string; name: string; dimensions: number; description: string }>
+    const data = await requestProviderModels('embedding', {
+      provider,
+      ...(server ? { ...server, source: 'auto' } : { source: 'builtin' }),
+    })
+    return (data.modelsWithInfo || []) as EmbeddingModelChoice[]
   } catch {
     throw new Error('Failed to fetch embedding models')
   }
@@ -413,7 +428,7 @@ export async function testMessage(params: {
 /**
  * Embed one short text with an unsaved embedding profile's settings, so Test
  * All can check the embedding step (the provider door's embedding probe).
- * Nothing is stored.
+ * Nothing is stored. `dimensions` is the size of the vector that came back.
  */
 export async function testEmbedding(params: {
   provider: string
@@ -421,10 +436,10 @@ export async function testEmbedding(params: {
   baseUrl?: string
   modelName: string
   dimensions?: number
-}): Promise<{ success: boolean; error?: string }> {
+}): Promise<{ success: boolean; dimensions?: number; error?: string }> {
   try {
     const result = await requestProviderProbe('embedding', params)
-    return { success: result.ok, error: result.error }
+    return { success: result.ok, dimensions: result.dimensions, error: result.error }
   } catch (err) {
     if (!(err instanceof ApiFetchError)) throw err
     return { success: false, error: apiErrorMessage(err, 'Embedding test failed') }

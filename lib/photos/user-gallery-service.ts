@@ -42,7 +42,7 @@ import {
   basenameOfRelativePath,
 } from './keep-image-markdown';
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
-import { albumPictureFor, findPhotoLinkerByHashes, freeAlbumPath } from './album-picture';
+import { albumPictureFor, findPhotoLinkerByHashes, runAlbumSave, withAlbumPath } from './album-picture';
 import { PHOTOS_FOLDER, isPhotosRelativePath } from './photos-paths';
 import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link-summary';
 import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
@@ -166,19 +166,6 @@ export async function saveToUserGallery(
   const source = await resolveGallerySource(input);
   const picture = await albumPictureFor(target.mountPointId, source.buffer, source.mimeType);
 
-  // Re-save guard: refuse a second save of the same picture in the user's
-  // photos/ folder. Use the link summary helper to find any existing entry.
-  const existingInGallery = await findPhotoLinkerByHashes(
-    picture.knownHashes,
-    l => l.mountPointId === target.mountPointId && isPhotosRelativePath(l.relativePath),
-    repos
-  );
-  if (existingInGallery) {
-    throw new Error(
-      `Image already saved to your gallery at ${existingInGallery.relativePath} on ${existingInGallery.linkedAt}`
-    );
-  }
-
   // Capture scene state (if chatId was supplied) for the same provenance
   // story the character vault tells.
   let parsedSceneState = null;
@@ -218,23 +205,39 @@ export async function saveToUserGallery(
     mimeType: source.mimeType,
     keptAt,
   });
-  const requestedPath = await freeAlbumPath(target.mountPointId, filename, picture);
-  const folderId = await ensureFolderPath(target.mountPointId, PHOTOS_FOLDER);
 
-  const { link } = await repos.docMountFileLinks.linkBlobContent({
-    mountPointId: target.mountPointId,
-    relativePath: requestedPath,
-    fileName: basenameOfRelativePath(requestedPath),
-    folderId,
-    originalFileName: source.originalFilename,
-    originalMimeType: source.mimeType,
-    storedMimeType: picture.storedMimeType,
-    sha256: picture.sha256,
-    data: picture.data,
-    description: caption ?? '',
-    extractedText: markdown,
-    extractedTextSha256,
-    extractionStatus: 'converted',
+  const { link } = await runAlbumSave(target.mountPointId, async () => {
+    // Re-save guard: refuse a second save of the same picture in the user's
+    // photos/ folder. Use the link summary helper to find any existing entry.
+    const existingInGallery = await findPhotoLinkerByHashes(
+      picture.knownHashes,
+      l => l.mountPointId === target.mountPointId && isPhotosRelativePath(l.relativePath),
+      repos
+    );
+    if (existingInGallery) {
+      throw new Error(
+        `Image already saved to your gallery at ${existingInGallery.relativePath} on ${existingInGallery.linkedAt}`
+      );
+    }
+
+    return withAlbumPath(target.mountPointId, filename, picture, async (requestedPath) => {
+      const folderId = await ensureFolderPath(target.mountPointId, PHOTOS_FOLDER);
+      return repos.docMountFileLinks.linkBlobContent({
+        mountPointId: target.mountPointId,
+        relativePath: requestedPath,
+        fileName: basenameOfRelativePath(requestedPath),
+        folderId,
+        originalFileName: source.originalFilename,
+        originalMimeType: source.mimeType,
+        storedMimeType: picture.storedMimeType,
+        sha256: picture.sha256,
+        data: picture.data,
+        description: caption ?? '',
+        extractedText: markdown,
+        extractedTextSha256,
+        extractionStatus: 'converted',
+      });
+    });
   });
   // Where the picture really is, and the hash of the bytes really stored.
   const { relativePath, sha256 } = link;

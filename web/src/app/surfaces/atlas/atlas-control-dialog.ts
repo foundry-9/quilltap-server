@@ -6,6 +6,7 @@ import { itemContainerForContext, type AtlasDialogContext } from '@/lib/folder-b
 import { queryKeys } from '@/lib/query/keys';
 import type { AtlasTabPayload } from '@/lib/workspace/types';
 
+import { PageTitle } from '../../ui/page-title';
 import { WorkspaceTabRef, onTabActivated } from '../../workspace/workspace-tab';
 import { ITEM_CONTROL_SLOTS, ItemControlShell, itemControlState } from '../item-browser/item-control-shell';
 import { injectItemDialog } from '../item-browser/item-dialog';
@@ -189,9 +190,12 @@ export class AtlasControlDialog {
 @Component({
   selector: 'qt-atlas-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AtlasControl],
+  imports: [AtlasControl, PageTitle],
   host: { class: 'contents' },
-  template: `<qt-atlas-control [asTab]="true" [initialContainer]="initialContainer" />`,
+  template: `
+    <qt-page-title kind="atlas" visuallyHidden />
+    <qt-atlas-control [asTab]="true" [initialContainer]="initialContainer" />
+  `,
 })
 export class AtlasView {
   // Read once: it opens on what the tab was opened with.

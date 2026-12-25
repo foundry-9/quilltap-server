@@ -169,6 +169,16 @@ Whenever a character creates, edits, moves, renames, copies or deletes a file or
 
 A very long new file or diff is cut to about 150 lines or 6,000 characters in the note, with a marker and a link to the full file. The file itself is never shortened. When a character moves a file that you have open in Document Mode, your open copy follows it to the new address.
 
+## When You and a Character Edit the Same Document
+
+In an autonomous room, the changes a character makes to a document in a database-backed store are saved when its turn ends. If you save the same document while the turn is still running, Quilltap does not write the character's version over yours. This applies to `doc_str_replace`, `doc_insert_text`, `doc_update_frontmatter` and `doc_update_heading`:
+
+- **You changed different parts of the text:** both changes are kept.
+- **You both changed the same place in the text:** your text is kept and the character's change is not saved. The Librarian posts a note in the chat saying so, because an earlier note may already have shown the change as made. Ask the character to read the document again and repeat the change if you still want it.
+- **The two cannot be combined safely:** the same happens when combining them would break a JSON file or the front matter, when the document is very large or was mostly rewritten, or when you have just closed it to characters with `character_write: false`.
+
+`doc_write_file` replaces a whole file, so its text is never combined with yours. If the character gave `expected_mtime` and the file has changed, nothing is written and the Librarian posts the same note. Without `expected_mtime`, the character's version replaces the file.
+
 ## What Characters Cannot Change
 
 - A Markdown file whose front matter says `character_read: false` is invisible to characters. One with `character_write: false` cannot be changed, moved, renamed or deleted by them, and neither can its folder. Only front matter in Markdown files works this way. These flags never limit you. See [The Scriptorium](mount-points.md).

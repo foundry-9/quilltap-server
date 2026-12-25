@@ -54,9 +54,12 @@ describe('DocumentViewer', () => {
       [`GET ${ITEM}/data.json?encoding=utf-8`]: { content: '{\n  "cogs": 3\n}' },
       [`GET ${ITEM}/plain.txt?encoding=utf-8`]: { content: 'one\ntwo' },
     });
-    await vi.waitFor(() =>
-      expect([...element.querySelectorAll('pre span')].find((s) => s.children.length === 0 && s.textContent === '"cogs"')?.getAttribute('style')).toContain('color'),
-    );
+    const key = () => [...element.querySelectorAll('pre span')].find((s) => s.children.length === 0 && s.textContent === '"cogs"');
+    await vi.waitFor(() => expect(key()?.className).toBe('qt-code-token-property'));
+    // The theme's colours: nothing inline, which no stylesheet could override (#986).
+    expect(element.querySelector('pre')!.className).toBe('qt-code-source qt-code-source-scroll');
+    expect(element.querySelector('pre')!.outerHTML).not.toContain('style=');
+    expect([...element.querySelectorAll('.qt-code-source-line-number')].map((n) => n.textContent)).toEqual(['1', '2', '3']);
     fixture.componentRef.setInput('entry', entry('plain.txt'));
     await vi.waitFor(() => expect(element.querySelector('pre')?.textContent).toBe('one\ntwo'));
   });

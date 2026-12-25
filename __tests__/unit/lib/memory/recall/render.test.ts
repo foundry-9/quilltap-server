@@ -21,6 +21,7 @@ import {
   isTargetingKeyword,
 } from '@/lib/memory/recall/render'
 import { DYNAMIC_HEAD_TOKEN_BUDGET, DYNAMIC_HEAD_DEFAULT_SIZE } from '@/lib/memory/recall/assemble'
+import { FOLD_MEMORY_KEYWORD } from '@/lib/memory/recall/tags'
 import type { InnerCircleEntry, RecallCandidate } from '@/lib/memory/recall/types'
 import type { Memory, Provider } from '@/lib/schemas/types'
 
@@ -432,6 +433,11 @@ describe('render: targeting tags and keywords', () => {
 
   it('keeps the human keywords only', () => {
     expect(humanKeywords(['ledger', 'past', 'scope: narrow', ' trust ', '', 'relationships'])).toEqual(['ledger', 'trust'])
+  })
+
+  it('drops the marker of a fold memory (#975)', () => {
+    expect(humanKeywords(['ledger', FOLD_MEMORY_KEYWORD, 'present'])).toEqual(['ledger'])
+    expect(formatKeywordsTag([FOLD_MEMORY_KEYWORD, 'present', 'scope: wide'])).toBe('')
   })
 
   it('renders a keywords tag, or nothing', () => {

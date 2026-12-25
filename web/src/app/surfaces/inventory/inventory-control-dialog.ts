@@ -10,6 +10,7 @@ import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
 import { compareTitles } from '@/lib/utils/title-sort';
 import type { InventoryTabPayload } from '@/lib/workspace/types';
 
+import { PageTitle } from '../../ui/page-title';
 import { ToastService } from '../../ui/toast.service';
 import { WorkspaceTabRef, onTabActivated } from '../../workspace/workspace-tab';
 import { injectItemDialog } from '../item-browser/item-dialog';
@@ -290,9 +291,12 @@ export class InventoryControlDialog {
 @Component({
   selector: 'qt-inventory-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [InventoryControl],
+  imports: [InventoryControl, PageTitle],
   host: { class: 'contents' },
-  template: `<qt-inventory-control [asTab]="true" [initialContainer]="initialContainer" [projectId]="projectId" />`,
+  template: `
+    <qt-page-title kind="inventory" visuallyHidden />
+    <qt-inventory-control [asTab]="true" [initialContainer]="initialContainer" [projectId]="projectId" />
+  `,
 })
 export class InventoryView {
   // Read once: it opens on what the tab was opened with.

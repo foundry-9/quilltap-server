@@ -26,7 +26,19 @@ export function resolveColorMode(
 }
 
 /**
- * Apply theme colors and mode to the DOM
+ * On `<html>` only while the colour mode is being changed. `_app-rules.css`
+ * switches every transition off under it. Not a theme hook: it never survives
+ * the call that sets it.
+ */
+export const THEME_SWITCHING_ATTRIBUTE = 'data-qt-theme-switching';
+
+/**
+ * Apply theme colors and mode to the DOM.
+ *
+ * A change of colour mode lands whole: transitions are off while the new
+ * colours are computed. `color` is inherited, so an element that transitions
+ * it starts again whenever its parent's own transition moves the value, and
+ * nested text would trail its background by more than one transition (#984).
  */
 export function applyThemeToDom(
   resolvedColorMode: 'light' | 'dark',
@@ -37,6 +49,11 @@ export function applyThemeToDom(
   if (typeof window === 'undefined') return;
 
   const root = document.documentElement;
+
+  // The first application has no earlier colours to change from.
+  const wornColorMode = root.getAttribute('data-color-mode');
+  const switchingMode = wornColorMode !== null && wornColorMode !== resolvedColorMode;
+  if (switchingMode) root.setAttribute(THEME_SWITCHING_ATTRIBUTE, '');
 
   // Apply dark/light class
   if (resolvedColorMode === 'dark') {
@@ -64,6 +81,14 @@ export function applyThemeToDom(
     const option = choices[choice.name];
     if (option && option !== choice.default && choice.options.includes(option)) root.setAttribute(attribute, option);
     else root.removeAttribute(attribute);
+  }
+
+  if (switchingMode) {
+    // Reading a layout property makes the browser compute the new colours now,
+    // while transitions are off. Layout, not getComputedStyle: a browser may
+    // leave what sits in a query container (a chat) unstyled until layout.
+    void document.body?.offsetHeight;
+    root.removeAttribute(THEME_SWITCHING_ATTRIBUTE);
   }
 }
 

@@ -130,9 +130,11 @@ export function entityTabTitle(kind: TabKind, name: string | null | undefined): 
 /**
  * Kinds whose view names its own tab (through `tabTitle`, or the Salon's
  * `setTabTitle` for its child tabs). A saved title for one of these is the only
- * title the tab has until its view mounts. `custom-tools` is mixed: the editor
- * names a tab that holds a tool, the library pushes the table's title. Held
- * against the `tabTitle` / `setTabTitle` callers by `tab-meta-labels.test.ts`.
+ * title the tab has until its view mounts or, for a chat and its terminal, until
+ * the workspace has read the chat's title (`keepChatTabTitles`). `custom-tools`
+ * is mixed: the editor names a tab that holds a tool, the library pushes the
+ * table's title. Held against the `tabTitle` / `setTabTitle` callers by
+ * `tab-meta-labels.test.ts`.
  */
 export const VIEW_TITLED_TAB_KINDS = ['salon', 'character', 'document', 'terminal', 'document-standalone'] as const
 

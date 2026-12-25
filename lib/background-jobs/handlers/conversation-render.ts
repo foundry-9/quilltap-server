@@ -41,6 +41,13 @@ async function findWhisperedMessageIds(
   return new Set(rows.filter(row => hasWhisperTargets(row)).map(row => row.id));
 }
 
+/** Delete chunks the chat no longer renders to, with their embedding status rows. */
+async function removeChunks(chatId: string, chunkIds: string[]): Promise<void> {
+  const repos = getRepositories();
+  await repos.conversationChunks.deleteByIdsForChat(chatId, chunkIds);
+  await repos.embeddingStatus.deleteByEntityIds('CONVERSATION_CHUNK', chunkIds);
+}
+
 export async function handleConversationRender(job: BackgroundJob): Promise<void> {
   const payload = job.payload as unknown as ConversationRenderPayload;
   const repos = getRepositories();
@@ -61,9 +68,17 @@ export async function handleConversationRender(job: BackgroundJob): Promise<void
   //    interchange chunks are stored, for embedding and search.
   const result = await renderChatConversation(chat);
   if (!result) {
+    // Its last message was deleted: what an earlier render stored must go too.
+    // `getMessages` also answers [] when the read fails, so the chat's own
+    // count has to agree before anything is removed.
+    const leftover = chat.messageCount === 0
+      ? (await repos.conversationChunks.findByChatId(payload.chatId)).map(chunk => chunk.id)
+      : [];
+    if (leftover.length > 0) await removeChunks(payload.chatId, leftover);
     logger.debug('[ConversationRender] Chat has no events, nothing to render', {
       jobId: job.id,
       chatId: payload.chatId,
+      staleRemoved: leftover.length,
     });
     return;
   }
@@ -119,8 +134,7 @@ export async function handleConversationRender(job: BackgroundJob): Promise<void
   }
 
   if (staleIds.length > 0) {
-    await repos.conversationChunks.deleteByIdsForChat(payload.chatId, staleIds);
-    await repos.embeddingStatus.deleteByEntityIds('CONVERSATION_CHUNK', staleIds);
+    await removeChunks(payload.chatId, staleIds);
   }
 
   logger.debug('[ConversationRender] Chunks upserted', {

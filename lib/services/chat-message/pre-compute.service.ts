@@ -31,6 +31,7 @@ import { extractMemorySearchKeywords, stripToolArtifacts } from '@/lib/memory/ch
 import { buildSeatConversation, establishedFactRowIds, normalizeWhisperRoles, seatReadableRows } from './context-builder.service'
 import { buildRecallQuery } from '@/lib/memory/recall/query'
 import { filterWhisperMessages, historyCutFor } from '@/lib/chat/context/message-attribution'
+import { withoutSummaryPastCut } from '@/lib/chat/context/running-summary'
 import { loadSpeakerNames } from '@/lib/chat/speaker-names'
 import { findActiveUserParticipant } from '@/lib/chat/turn-manager'
 import type { ChatMessage } from '@/lib/memory/cheap-llm-tasks/types'
@@ -139,7 +140,7 @@ async function compressionTask(
   opts: RunPreContextPreComputeOptions
 ): Promise<CachedCompressionResponse | undefined> {
   const {
-    chatId, character, characterParticipant, isMultiCharacter,
+    chatId, chat, character, characterParticipant, isMultiCharacter,
     existingMessages, compressionEnabled, bypassCompression,
     controller, encoder,
   } = opts
@@ -155,9 +156,15 @@ async function compressionTask(
     // Counted over the seat's own conversation, as the finalizer counts it for
     // triggerAsyncCompression: a count over other rows would put the start of
     // the word-for-word window in the wrong place.
-    const readable = seatReadableRows(existingMessages.filter((m): m is MessageEvent => m.type === 'message'), characterParticipant.id)
+    const historyCut = isMultiCharacter ? historyCutFor(characterParticipant, existingMessages) : null
+    const { rows: readable } = withoutSummaryPastCut(
+      seatReadableRows(existingMessages.filter((m): m is MessageEvent => m.type === 'message'), characterParticipant.id),
+      historyCut,
+      chat.summaryAnchorMessageIds,
+      { chatId, participantId: characterParticipant.id, via: 'compression-lookup' },
+    )
     const { messages: seatMessages, scope } = buildSeatConversation(normalizeWhisperRoles(readable, false), {
-      historyCut: isMultiCharacter ? historyCutFor(characterParticipant, existingMessages) : null,
+      historyCut,
       factRowIds: establishedFactRowIds(readable),
     })
     const actualMessageCount = seatMessages.length

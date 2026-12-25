@@ -341,8 +341,8 @@ export function rowContrast(
     .filter((f) => f.mode === mode && (f.pair.foreground === name || f.pair.background === name))
     .map((f) =>
       f.pair.foreground === name
-        ? { finding: f, against: labelFor(f.pair.background), role: 'foreground' as const }
-        : { finding: f, against: labelFor(f.pair.foreground), role: 'background' as const },
+        ? { finding: f, against: `${labelFor(f.pair.background)}${f.pair.over ? ` (over ${labelFor(f.pair.over)})` : ''}`, role: 'foreground' as const }
+        : { finding: f, against: `${labelFor(f.pair.foreground)}${f.pair.over ? ` (over ${labelFor(f.pair.over)})` : ''}`, role: 'background' as const },
     )
 }
 

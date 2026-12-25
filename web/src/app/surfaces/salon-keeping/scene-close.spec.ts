@@ -320,6 +320,120 @@ describe('closing a scene', () => {
       press('Close the scene');
       await until(() => expect(sent(CLOSE)[0]).toMatchObject({ standing: [] }));
     });
+
+    describe('gone back from while they are being drafted', () => {
+      const proposing = (proposed: string) => ({ proposals: [{ ...proposal, proposed }] });
+      const facts = () => field(dialog()!, 'Standing facts for Group: The Crew').value;
+      const drafting = () => expect(words(dialog())).toContain('Drafting the amended standing facts…');
+
+      /** At the standing facts with the first request held; `answers[n]` answers the nth. */
+      async function held() {
+        const answers: Array<(answer: unknown) => void> = [];
+        const salon = await open({
+          [DRAFT]: changed,
+          [STANDING]: () => new Promise((resolve) => answers.push(resolve)),
+          [CLOSE]: filed,
+        });
+        const { until } = salon;
+        const next = async () => {
+          await until(ready('Next: standing facts'));
+          press('Next: standing facts');
+          await until(drafting);
+        };
+        const back = async () => {
+          press('Back');
+          await until(ready('Next: standing facts'));
+        };
+        /** Answer the nth request, and give the page time to act on it. */
+        const release = async (n: number, answer: unknown) => {
+          answers[n](answer);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          await until(() => {});
+        };
+        const nowTrue = (fact: string) => type(field(dialog()!, 'The fact that is now true'), fact);
+        await until(ready());
+        press('Group: The Crew (suggested)');
+        await next();
+        await until(() => expect(answers).toHaveLength(1));
+        return { ...salon, answers, next, back, release, nowTrue };
+      }
+
+      async function takenBack() {
+        const salon = await held();
+        await salon.back();
+        dialog()!.querySelector<HTMLInputElement>('.qt-checkbox')!.click();
+        await salon.until(ready());
+        press('Next: confirm');
+        await salon.until(() => button(dialog()!, 'Close the scene'));
+        return salon;
+      }
+
+      it('are not filed once the change is taken back', async () => {
+        const { sent, until, release } = await takenBack();
+        await release(0, proposing('The mill burned.'));
+        expect(words(dialog())).not.toContain('are amended');
+        press('Close the scene');
+        await until(() => expect(sent(CLOSE)[0]).toMatchObject({ standing: [] }));
+      });
+
+      it('say nothing of a failure no longer waited for', async () => {
+        const { toasts, release } = await takenBack();
+        await release(0, jsonResponse({ error: 'The record-keeper has dozed off.' }, 502));
+        expect(toasts.error).not.toHaveBeenCalled();
+      });
+
+      it('are those of the items as they last stood, whichever answer comes last', async () => {
+        const { answers, sent, until, next, back, release, nowTrue } = await held();
+        await back();
+        nowTrue('The mill flooded.');
+        await next();
+        await until(() => expect(answers).toHaveLength(2));
+        await release(0, proposing('The mill burned.'));
+        drafting();
+        expect(button(dialog()!, 'Next: confirm').disabled).toBe(true);
+        await release(1, proposing('The mill flooded.'));
+        expect(facts()).toBe('The mill flooded.');
+
+        await back();
+        nowTrue('The mill was sold.');
+        await next();
+        await until(() => expect(answers).toHaveLength(3));
+        await back();
+        nowTrue('The mill flooded.');
+        await next();
+        // The items stand as they did for the second answer, but its proposals were let go.
+        await until(() => expect(answers).toHaveLength(4));
+        await release(3, proposing('The mill flooded again.'));
+        await release(2, proposing('The mill was sold.'));
+        expect(facts()).toBe('The mill flooded again.');
+        press('Next: confirm');
+        await until(() => button(dialog()!, 'Close the scene'));
+        press('Close the scene');
+        await until(() =>
+          expect(sent(CLOSE)[0]?.['standing']).toEqual([{ scope: proposal.scope, text: 'The mill flooded again.', baseMtime: 7 }]),
+        );
+      });
+
+      it('are waited for, not asked for again, when nothing was changed', async () => {
+        const { answers, next, back, release } = await held();
+        await back();
+        await next();
+        await release(0, proposing('The mill burned.'));
+        expect(facts()).toBe('The mill burned.');
+        expect(answers).toHaveLength(1);
+      });
+
+      it('are asked for again after a failure', async () => {
+        const { answers, toasts, until, next, back, release } = await held();
+        await release(0, jsonResponse({ error: 'The record-keeper has dozed off.' }, 502));
+        expect(toasts.error).toHaveBeenCalledWith('The record-keeper has dozed off.');
+        await back();
+        await next();
+        await until(() => expect(answers).toHaveLength(2));
+        await release(1, proposing('The mill burned.'));
+        expect(facts()).toBe('The mill burned.');
+      });
+    });
   });
 
   it('dismisses the stretch, filing nothing; and stays open when the server will not close it', async () => {

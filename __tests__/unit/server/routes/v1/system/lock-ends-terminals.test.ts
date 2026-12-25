@@ -40,11 +40,12 @@ jest.mock('@/lib/background-jobs', () => ({
   suspendIntervalSchedulers: jest.fn(async () => undefined),
   resumeIntervalSchedulers: jest.fn(),
 }));
+let mockKeyState = 'resolved';
 jest.mock('@/lib/startup/dbkey', () => ({
-  getDbKeyState: jest.fn(() => 'resolved'),
+  getDbKeyState: jest.fn(() => mockKeyState),
   getHasUserPassphrase: jest.fn(() => true),
-  lockDbKey: jest.fn(),
-  unlockDbKey: jest.fn(() => true),
+  lockDbKey: jest.fn(() => { mockKeyState = 'needs-passphrase'; }),
+  unlockDbKey: jest.fn(() => { mockKeyState = 'resolved'; return true; }),
 }));
 
 import { POST } from '@/server/routes/v1/system/unlock/route';
@@ -140,6 +141,8 @@ beforeEach(() => {
 
 afterEach(async () => {
   await post('unlock', { passphrase: 'a made-up passphrase' });
+  // Some cases suspend the manager with no lock, so no unlock undoes it.
+  ptyManager.resume();
 });
 
 afterAll(async () => {

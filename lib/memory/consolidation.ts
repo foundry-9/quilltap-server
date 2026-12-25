@@ -83,6 +83,7 @@ import {
 } from './consolidation-plan'
 import {
   consolidateMemoryCluster,
+  CONSOLIDATION_MAX_DIGEST_CHARS,
   type ConsolidationCallInput,
   type ConsolidationContradiction,
 } from './cheap-llm-tasks/consolidation-tasks'
@@ -640,6 +641,23 @@ export async function consolidate(
     clusterReports.push(report)
     stats.clustersAttempted++
 
+    // The answer would replace the whole digest, so one too long to rewrite
+    // safely is left alone, and its members with it (#904).
+    if (existingDigest && existingDigest.content.length > CONSOLIDATION_MAX_DIGEST_CHARS) {
+      report.status = 'failed'
+      report.error = `the existing digest is too long to revise (${existingDigest.content.length} characters; the limit is ${CONSOLIDATION_MAX_DIGEST_CHARS})`
+      stats.clustersFailed++
+      log.warn('Existing digest too long to revise; cluster skipped', {
+        characterId,
+        bucket: bucket.key,
+        digestId: existingDigest.id,
+        digestChars: existingDigest.content.length,
+        maxChars: CONSOLIDATION_MAX_DIGEST_CHARS,
+        members: members.length,
+      })
+      continue
+    }
+
     const routed = await routeForCluster(route, existingDigest ? [existingDigest, ...members] : members, chatCache)
     const result = await consolidateMemoryCluster(callInput, routed.selection, userId, {
       characterId,
@@ -680,6 +698,7 @@ export async function consolidate(
       aboutCharacterId: bucket.aboutCharacterId,
       clusterKind: cluster.kind,
       existingDigest,
+      revisesExisting: validated.revisesExisting,
       members,
       digests: validated.digests.map((d) => ({ ...d, memberIds: d.memberIds.map(toId) })),
       keepStandalone: validated.keepStandalone.map(toId),
@@ -698,6 +717,8 @@ export async function consolidate(
       bucket: bucket.key,
       clusterKind: cluster.kind,
       members: members.length,
+      hasExistingDigest: existingDigest !== null,
+      revisesExisting: existingDigest !== null && validated.revisesExisting,
       digests: outcome.digests.length,
       standalone: outcome.keepStandalone.length,
       unlisted: validated.unlisted.length,
@@ -763,14 +784,34 @@ export async function consolidate(
     plan = makePlan(finalOutcomes)
   }
 
+  for (const dropped of plan.droppedContradictions) {
+    log.debug('Contradiction left alone: acting on it would leave the fact with no active memory', {
+      characterId,
+      bucket: finalBucketKey[dropped.clusterIndex],
+      olderId: dropped.olderId,
+      newerId: dropped.newerId,
+      reason: dropped.reason,
+    })
+  }
+  /** Contradictions acted on in the clusters `counts` admits. */
+  const contradictionsActedOn = (counts: (clusterIndex: number) => boolean): number =>
+    finalOutcomes.reduce((sum, o, idx) => (counts(idx) ? sum + o.contradictions.length : sum), 0) -
+    plan.droppedContradictions.filter((d) => counts(d.clusterIndex)).length
+
   plan.digestsByCluster.forEach((digests, idx) => {
-    clusterReports[finalReportIndex[idx]].digests = digests.map(digestReport)
+    const report = clusterReports[finalReportIndex[idx]]
+    report.digests = digests.map(digestReport)
+    // The report reads "A superseded by B", so it lists only what the plan acts on.
+    const left = plan.droppedContradictions.filter((d) => d.clusterIndex === idx)
+    report.contradictions = finalOutcomes[idx].contradictions.filter(
+      (c) => !left.some((d) => d.olderId === c.olderId && d.newerId === c.newerId),
+    )
   })
   stats.clustersSucceeded = finalOutcomes.length
   stats.digestsCreated = plan.creates.length
   stats.digestsUpdated = plan.updates.length
   stats.membersSuperseded = plan.tierMoves.reduce((sum, m) => sum + m.ids.length, 0)
-  stats.contradictionsApplied = finalOutcomes.reduce((sum, o) => sum + o.contradictions.length, 0)
+  stats.contradictionsApplied = contradictionsActedOn(() => true)
   stats.linksRewired = plan.linkRewrites.length
   stats.rowsMarkedConsidered = new Set([...plan.considered, ...belowMinConsidered]).size
 
@@ -794,9 +835,7 @@ export async function consolidate(
       stats.membersSuperseded = plan.tierMoves
         .filter((m) => !stale.has(m.clusterIndex))
         .reduce((sum, m) => sum + m.ids.length, 0)
-      stats.contradictionsApplied = finalOutcomes
-        .filter((_, idx) => !stale.has(idx))
-        .reduce((sum, o) => sum + o.contradictions.length, 0)
+      stats.contradictionsApplied = contradictionsActedOn((idx) => !stale.has(idx))
       stats.rowsMarkedConsidered = new Set([
         ...plan.consideredByCluster.flatMap((ids, idx) => (stale.has(idx) ? [] : ids)),
         ...belowMinConsidered,

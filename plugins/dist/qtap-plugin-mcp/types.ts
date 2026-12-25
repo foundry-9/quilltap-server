@@ -44,7 +44,7 @@ export interface MCPServerConfig {
   /** Custom headers as JSON string (for authType: 'custom-header') */
   customHeaders?: string;
 
-  /** Connection timeout in seconds (default: 30) */
+  /** Seconds allowed for connecting, and for each tool call (5-120, default: 30) */
   timeout?: number;
 
   /** Whether this server is enabled */
@@ -68,10 +68,10 @@ export interface MCPPluginConfig {
   /** Global timeout for tool discovery (seconds) */
   discoveryTimeout: number;
 
-  /** Whether to auto-reconnect on connection loss */
+  /** Whether to reconnect a server that was down, restarted or lost */
   autoReconnect: boolean;
 
-  /** Maximum reconnection attempts */
+  /** Failures in a row before a server is retried only every few minutes (0 = never slow down) */
   maxReconnectAttempts: number;
 }
 
@@ -94,6 +94,9 @@ export interface MCPToolDefinition {
     type: 'object';
     properties?: Record<string, unknown>;
     required?: string[];
+    /** Definitions that `$ref`s in `properties` point at (`definitions` before JSON Schema 2019-09) */
+    $defs?: Record<string, unknown>;
+    definitions?: Record<string, unknown>;
   };
 }
 
@@ -193,8 +196,11 @@ export interface MCPConnectionState {
   /** When the connection was last established */
   lastConnected?: Date;
 
-  /** Number of reconnection attempts */
+  /** Failed connection attempts in a row; 0 once the server is ready */
   reconnectAttempts: number;
+
+  /** When the last of those attempts failed (epoch milliseconds) */
+  lastFailureAt?: number;
 }
 
 // ============================================================================

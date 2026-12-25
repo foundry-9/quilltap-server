@@ -1,5 +1,8 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { QueryClient } from '@tanstack/angular-query';
+
+import { queryKeys } from '@/lib/query/keys';
 
 import { clearBody, settle } from '../testing/dom';
 import { configureQueryTestBed, createTestQueryClient, jsonResponse, routedFetch, type RouteAnswer } from '../testing/query-harness';
@@ -51,19 +54,26 @@ describe('closeDeadChatTabs', () => {
   });
 
   it('closes the restored tabs of a chat that is gone, with its terminal and document tabs', async () => {
-    const { workspace, requests } = await render({ [EXISTING]: { ids: ['chat-kept'] } });
+    const { workspace, requests } = await render({ [EXISTING]: { ids: ['chat-kept'], titles: {} } });
     expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual([EXISTING]);
     expect(workspace.state().panes.left.order).toEqual(['home', 'salon-kept']);
   });
 
   it('closes nothing when every chat exists, or when the check fails', async () => {
-    let result = await render({ [EXISTING]: { ids: ['chat-kept', 'chat-gone'] } });
+    let result = await render({ [EXISTING]: { ids: ['chat-kept', 'chat-gone'], titles: {} } });
     expect(result.workspace.state().panes.left.order).toHaveLength(5);
     vi.unstubAllGlobals();
     clearBody();
 
     result = await render({ [EXISTING]: jsonResponse({ error: 'no' }, 500) });
     expect(result.workspace.state().panes.left.order).toHaveLength(5);
+  });
+
+  it('asks no more once it has its answer, though a retitle refreshes the chat lists', async () => {
+    const { workspace, requests } = await render({ [EXISTING]: { ids: ['chat-kept'], titles: {} } });
+    await TestBed.inject(QueryClient).invalidateQueries({ queryKey: queryKeys.chats.lists });
+    expect(requests).toHaveLength(1);
+    expect(workspace.state().panes.left.order).toEqual(['home', 'salon-kept']);
   });
 
   it('asks nothing when no restored tab belongs to a chat, and never checks a tab opened later', async () => {

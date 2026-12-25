@@ -80,10 +80,7 @@ type Stage = 'intro' | 'reviewing' | 'decide' | 'choose';
 
         <ul class="space-y-3">
           @for (cue of cues(); track cue.itemId) {
-            <li
-              class="border qt-border-default rounded-lg p-3 space-y-2 transition-opacity"
-              [class.opacity-60]="stage() === 'choose' && !cue.chosen"
-            >
+            <li class="border qt-border-default rounded-lg p-3 space-y-2">
               <div class="flex items-start gap-3">
                 @if (stage() === 'choose') {
                   <input

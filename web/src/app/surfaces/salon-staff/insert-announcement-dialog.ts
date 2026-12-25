@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 
 import { characterAvatarSrc } from '@/lib/characters/avatar-src';
-import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-prompt';
+import { resolveDefaultSystemPromptId } from '@/lib/schemas/default-system-prompt';
 import { resolveDefaultConnectionProfileId } from '@/lib/llm/profile-usage';
 import { apiErrorMessage } from '@/lib/query/fetcher';
 import { compareTitles } from '@/lib/utils/title-sort';

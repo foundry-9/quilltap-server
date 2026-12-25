@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 
 import { Modal, ModalTitle } from '../../ui/modal';
 
@@ -20,6 +20,7 @@ let nextImportDialogId = 0;
       bodyClass="p-6 overflow-y-auto"
       overlayClass="character-import-dialog"
       [headerless]="true"
+      [busy]="importing()"
       [dirty]="false"
       (closed)="closed.emit()"
     >
@@ -37,14 +38,18 @@ let nextImportDialogId = 0;
           />
         </div>
         <div class="flex gap-2 justify-end">
-          <button type="button" class="qt-button-secondary" (click)="closed.emit()">Cancel</button>
-          <button type="submit" class="qt-button qt-button-primary">Import</button>
+          <button type="button" class="qt-button-secondary" [disabled]="importing()" (click)="closed.emit()">Cancel</button>
+          <button type="submit" class="qt-button qt-button-primary" [disabled]="importing()">
+            {{ importing() ? 'Importing...' : 'Import' }}
+          </button>
         </div>
       </form>
     </qt-modal>
   `,
 })
 export class CharacterImportDialog {
+  /** The card is on its way: the buttons wait. */
+  readonly importing = input(false);
   /** The form as chosen, its file under `file`. */
   readonly submitted = output<FormData>();
   readonly closed = output<void>();
@@ -53,6 +58,7 @@ export class CharacterImportDialog {
 
   protected submit(event: Event, form: HTMLFormElement): void {
     event.preventDefault();
+    if (this.importing()) return;
     this.submitted.emit(new FormData(form));
   }
 }

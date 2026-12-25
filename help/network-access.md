@@ -27,6 +27,8 @@ quilltap --host 0.0.0.0
 
 or set `QUILLTAP_HOST=0.0.0.0` in the environment before starting it. Add `--port` and a number to change the port from the default, 3000.
 
+To listen on only one of your computer's network addresses, give that address, for example `quilltap --host 192.168.1.20`. Quilltap then does not answer at `localhost`, even on the same computer: open the address the command prints, such as `http://192.168.1.20:3000`. Other `quilltap` commands find the server at that address on their own.
+
 When Quilltap listens on anything other than this computer, it writes a warning to its log at startup, because everyone who can reach that address can use the whole instance.
 
 `QUILLTAP_HOST` is the setting that chooses the address. Quilltap also reads `HOSTNAME`, but only when it holds an IP address (such as `0.0.0.0` or `192.168.1.20`) or `localhost`. Many systems set `HOSTNAME` to the computer's name; Quilltap ignores that, stays on `127.0.0.1`, and writes a note to its log saying to use `QUILLTAP_HOST`.

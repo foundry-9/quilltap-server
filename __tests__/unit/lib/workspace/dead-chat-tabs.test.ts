@@ -1,6 +1,6 @@
-/** Which restored tabs name a chat, what is asked about them, and which close. */
+/** Which tabs name a chat, what is asked about them, which close and what the rest are called. */
 
-import { chatIdOfTab, deadChatTabIds, existingChatsUrl, restoredChatIds } from '@/lib/workspace/dead-chat-tabs'
+import { chatIdOfTab, chatTabTitles, deadChatTabIds, existingChatsUrl, restoredChatIds } from '@/lib/workspace/dead-chat-tabs'
 import type { WorkspaceTab } from '@/lib/workspace/types'
 
 const tab = (id: string, kind: string, chatId?: unknown, parentTabId?: string) =>
@@ -62,5 +62,23 @@ describe('deadChatTabIds', () => {
   it('closes nothing when every chat exists', () => {
     expect(deadChatTabIds(restored, ['live', 'gone', 'gone2'])).toEqual([])
     expect(deadChatTabIds(null, [])).toEqual([])
+  })
+})
+
+describe('chatTabTitles (#995)', () => {
+  it('names a chat and its terminal after the chat, and leaves a document to its own name', () => {
+    const tabs = [tab('s', 'salon', 'a'), tab('t', 'terminal', 'a', 's'), tab('d', 'document', 'a', 's'), tab('x', 'settings')]
+    expect(chatTabTitles(tabs, { a: 'Tea at Four' })).toEqual([
+      { tabId: 's', title: 'Tea at Four' },
+      { tabId: 't', title: 'Terminal: Tea at Four' },
+    ])
+  })
+
+  it('leaves alone a tab whose chat is not in the answer', () => {
+    expect(chatTabTitles([tab('s', 'salon', 'gone'), tab('p', 'salon', 'toString')], { a: 'Tea at Four' })).toEqual([])
+  })
+
+  it('gives a chat with a blank title its kind’s default', () => {
+    expect(chatTabTitles([tab('s', 'salon', 'a')], { a: ' ' })).toEqual([{ tabId: 's', title: 'Conversation' }])
   })
 })

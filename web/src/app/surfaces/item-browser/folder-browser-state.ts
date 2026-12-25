@@ -215,6 +215,8 @@ export interface ItemFolderHandlersOptions<T extends BrowserItem> {
   /** The writes; answers null while no container is chosen, and every handler is then a no-op. */
   ops: () => ItemFolderOps | null;
   wording: ItemFolderWording;
+  /** How many items a folder holds, for a view that lists only some of them; the listed ones by default. */
+  itemsIn?: (path: string) => number;
   /** Asks before a folder goes; the button reads "Remove folder". */
   confirm: ConfirmFn;
   /** A refusal's message for a toast. */
@@ -266,11 +268,16 @@ export function itemFolderHandlers<T extends BrowserItem>(options: ItemFolderHan
     const currentFolder = untracked(state.currentFolder);
     const currentTier = untracked(state.currentTier);
     const parent = parentFolder(path);
-    const count = untracked(state.tierItems).filter((item) => isUnderFolder(item.folder ?? '', path)).length;
+    const count = untracked(() =>
+      options.itemsIn
+        ? options.itemsIn(path)
+        : state.tierItems().filter((item) => isUnderFolder(item.folder ?? '', path)).length,
+    );
     const body = folderDeleteMessage(wording, path, parent, count);
     if (!(await confirm({ body, confirmLabel: 'Remove folder', tone: 'danger' }))) return;
     try {
       const result = await ops.remove(path);
+      if (!result) return;
       toasts.success(
         result.movedItems > 0 ? wording.movedUp(pluralize(result.movedItems, wording.noun)) : 'Folder removed',
       );

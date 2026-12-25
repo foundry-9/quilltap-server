@@ -67,7 +67,8 @@ export interface VectorSearchResult {
  * Interface for vector store implementations
  */
 export interface ICharacterVectorStore {
-  load(): Promise<void>
+  /** Read the character's vectors; false when the read failed and the store is empty for that reason. */
+  load(): Promise<boolean>
   /** Insert or replace an entry (in memory only). */
   addVector(id: string, embedding: Float32Array, metadata: VectorMetadata): Promise<void>
   /** Drop an entry (in memory only). */
@@ -111,9 +112,10 @@ export class CharacterVectorStore implements ICharacterVectorStore {
   /**
    * Load the character's vectors and tiers from `memories` (one query). A
    * failed read leaves the store empty — search then finds nothing and recall
-   * falls back to text search — rather than throwing into a turn.
+   * falls back to text search — rather than throwing into a turn, and answers
+   * false, so the manager does not keep that emptiness as the index (#908).
    */
-  async load(): Promise<void> {
+  async load(): Promise<boolean> {
     this.entries.clear()
     this.lengthCounts.clear()
     try {
@@ -136,6 +138,7 @@ export class CharacterVectorStore implements ICharacterVectorStore {
         cold,
         dimensions: this.getDimensions(),
       })
+      return true
     } catch (error) {
       logger.error('Error loading vector index from memory rows', {
         context: 'CharacterVectorStore.load',
@@ -144,6 +147,7 @@ export class CharacterVectorStore implements ICharacterVectorStore {
       })
       this.entries.clear()
       this.lengthCounts.clear()
+      return false
     }
   }
 
@@ -423,16 +427,22 @@ export class VectorStoreManager {
 
   /**
    * Load a store and keep it, unless an unload landed while the load was in
-   * flight (`current()` is no longer the pending load): that store is handed to
-   * the callers that asked for it, but not kept.
+   * flight (`current()` is no longer the pending load) or the read failed: that
+   * store is handed to the callers that asked for it, but not kept, so the next
+   * use reads the rows again.
    */
   private async loadAndKeep(
     characterId: string,
     current: () => Promise<ICharacterVectorStore>,
   ): Promise<ICharacterVectorStore> {
     const store = new CharacterVectorStore(characterId)
-    await store.load()
-    if (this.loading.get(characterId) === current()) {
+    const loaded = await store.load()
+    if (!loaded) {
+      logger.debug('Not keeping a vector index whose load failed; the next use reads the rows again', {
+        context: 'VectorStoreManager.loadAndKeep',
+        characterId,
+      })
+    } else if (this.loading.get(characterId) === current()) {
       this.stores.set(characterId, store)
     }
     return store

@@ -17,6 +17,7 @@
 
 import { assertFiniteEmbedding, callSignal, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-sdk/runtime';
 import type { EmbeddingProvider, EmbeddingResult, EmbeddingOptions } from '@quilltap/plugin-sdk';
+import { listInstalledModels } from './model-catalog';
 
 const logger = createPluginLogger('qtap-plugin-ollama');
 
@@ -327,34 +328,15 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
   }
 
   /**
-   * Get available embedding models from Ollama
+   * The installed models that can embed (#992). A model whose abilities the
+   * server does not report is listed too.
    *
    * @param apiKey Ignored for Ollama
-   * @returns Array of model names that support embeddings
+   * @returns Array of model names; empty when the server could not be asked
    */
   async getAvailableModels(apiKey?: string): Promise<string[]> {
     try {
-      const response = await fetch(`${this.baseUrl}/api/tags`, {
-        headers: {
-          'User-Agent': getQuilltapUserAgent(),
-        },
-        signal: callSignal('modelList'),
-      });
-
-      if (!response.ok) {
-        return [];
-      }
-
-      const data = await response.json();
-      // Return all models - Ollama doesn't distinguish embedding models in the API
-      // Users need to know which models support embeddings
-      const models = data.models?.map((m: { name: string }) => m.name) || [];
-      logger.debug('Listed Ollama models for embeddings', {
-        context: 'OllamaEmbeddingProvider.getAvailableModels',
-        baseUrl: this.baseUrl,
-        count: models.length,
-      });
-      return models;
+      return await listInstalledModels(this.baseUrl, 'embedding');
     } catch (error) {
       logger.error('Failed to fetch Ollama models', {
         context: 'OllamaEmbeddingProvider.getAvailableModels',

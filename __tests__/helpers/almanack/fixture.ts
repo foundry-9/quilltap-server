@@ -111,6 +111,12 @@ export function makeAlmanackFixture(
           reason: 'Built for an older plugin contract | its author must publish a new build',
         },
       ],
+      failedToLoad: [
+        {
+          plugin: 'qtap-plugin-anthropic',
+          reason: 'Failed to load plugin module: the mainspring | is wound too tight',
+        },
+      ],
     },
     apiKeyTypes: ['Anthropic API Key'],
     providers: [
@@ -431,7 +437,6 @@ export function makeAlmanackFixture(
         perMessageTokens: true,
         perMessageCost: false,
         chatTotals: true,
-        systemEvents: false,
       },
       defaultRoleplayTemplateSet: true,
       timezoneSet: true,
@@ -721,6 +726,7 @@ export function makeAlmanackFixture(
     },
 
     wireRecords: {
+      available: true,
       totalEntries: 48_000,
       logEntries: 1_250,
       tokenUsage: { promptTokens: 9_000_000, completionTokens: 1_200_000, totalTokens: 10_200_000 },

@@ -28,8 +28,16 @@ jest.mock('@/lib/backup/restore-service', () => ({
   previewRestore: jest.fn(),
 }));
 
+jest.mock('@/lib/backup/temporary-storage', () => ({
+  consumeRestoreUpload: jest.fn(),
+  findRestoreUpload: jest.fn(),
+  receiveRestoreUpload: jest.fn(),
+}));
+
 import { POST as routePOST } from '@/server/routes/v1/system/restore/route';
 import { restore, previewRestore } from '@/lib/backup/restore-service';
+import { consumeRestoreUpload } from '@/lib/backup/temporary-storage';
+import { IncompleteBackupError } from '@/lib/backup/unread-parts';
 
 /** The test mocks `@/lib/api/middleware`, so the exported handler takes the request context after the request. */
 const POST = routePOST as unknown as (req: Request, ctx: never) => Promise<Response>;
@@ -56,5 +64,42 @@ describe('POST /api/v1/system/restore', () => {
     const body = await res.json();
     expect(body.error).toBe('Unknown action: wipe-everything');
     expect(body.availableActions).toEqual(['upload', 'preview']);
+  });
+});
+
+describe('a backup that is missing parts (#1001)', () => {
+  const UNREAD = [{ kind: 'table', name: 'doc_mount_documents', contents: 'the text of the stored documents' }];
+  const send = (body: Record<string, unknown>) =>
+    POST(new Request('http://localhost/api/v1/system/restore', {
+      method: 'POST',
+      body: JSON.stringify({ uploadId: 'upload-1', mode: 'replace', ...body }),
+      headers: { 'content-type': 'application/json' },
+    }), CTX);
+
+  beforeEach(() => {
+    jest.mocked(consumeRestoreUpload).mockImplementation(async (_id, use) => ({ result: await use('/tmp/b.zip') }) as never);
+    jest.mocked(restore).mockResolvedValue({ warnings: [] } as never);
+  });
+
+  it('answers 409 naming the parts when the restore refuses', async () => {
+    jest.mocked(restore).mockRejectedValue(new IncompleteBackupError(UNREAD as never));
+    const res = await send({});
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body).toMatchObject({ code: 'BACKUP_INCOMPLETE', details: { unread: UNREAD } });
+    expect(body.error).toContain('the text of the stored documents');
+    expect(body.error).toContain('nothing has been deleted');
+  });
+
+  it('accepts no loss unless the request says so', async () => {
+    await send({});
+    expect(jest.mocked(restore).mock.calls[0][1]).toMatchObject({ mode: 'replace', acceptMissingData: false });
+    await send({ acceptMissingData: true });
+    expect(jest.mocked(restore).mock.calls[1][1]).toMatchObject({ mode: 'replace', acceptMissingData: true });
+  });
+
+  it('leaves any other failure to the middleware', async () => {
+    jest.mocked(restore).mockRejectedValue(new Error('disk full'));
+    await expect(send({})).rejects.toThrow('disk full');
   });
 });

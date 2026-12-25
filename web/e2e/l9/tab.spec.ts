@@ -9,7 +9,7 @@ import { makeChat } from './support';
 test("a terminal's address opens its tab beside its chat's, and Close closes it", async ({ page, instance }) => {
   const chatId = await makeChat(instance, 'A quiet hour');
   await page.goto(`/workspace?open=terminal&chatId=${chatId}`);
-  const tab = page.getByRole('tab', { name: 'Terminal', exact: true });
+  const tab = page.getByRole('tab', { name: 'Terminal: A quiet hour', exact: true });
   await expect(tab).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('tab')).toHaveCount(3);
   await expect(page.getByText(/kind "terminal"/)).toHaveCount(0);

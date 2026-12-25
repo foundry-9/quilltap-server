@@ -72,7 +72,13 @@ jest.mock('@/lib/memory/extraction', () => ({
   runFoldPass: jest.fn(async () => ({})),
 }))
 
-import { checkAndGenerateSummaryIfNeeded, generateContextSummary } from '@/lib/chat/context-summary'
+import {
+  checkAndGenerateSummaryIfNeeded,
+  generateContextSummary,
+  partitionMessagesIntoTurns,
+  turnsFolded,
+  withoutWhispers,
+} from '@/lib/chat/context-summary'
 import { runFoldPass } from '@/lib/memory/extraction'
 import { postLibrarianSummaryAnnouncement } from '@/lib/services/librarian-notifications/writer'
 import { writeConversationSummaryToVaults } from '@/lib/file-storage/conversation-summary-vault-bridge'
@@ -240,5 +246,53 @@ describe('the gate', () => {
       summaryAnchorMessageIds: [...turns(5).map(m => m.id), 'wu0', 'wa0'],
     })
     expect(foldedTurns()[0].content).toBe('user line 6')
+  })
+})
+
+/**
+ * #978: a summary made when whispers were turns too. Its count and its anchors
+ * were taken over turns that are divided differently now.
+ */
+describe('a summary folded while whispers were still turns', () => {
+  const covered = (messages: Row[], chat: { lastSummaryTurn: number; summaryAnchorMessageIds: string[] }) =>
+    turnsFolded(partitionMessagesIntoTurns(withoutWhispers(messages as never)), chat)
+
+  it('folds a public line that followed a whispered opener just past the old boundary', async () => {
+    // Turn 6 was opened by a whisper and answered aloud; turns 1-5 were folded.
+    const messages = turns(11)
+    messages.splice(10, 0, whisper('w-turn', 'USER', 'p-friday'), row('a-aloud', 'ASSISTANT', 'said aloud'))
+    const old = { lastSummaryTurn: 5, summaryAnchorMessageIds: turns(5).map(m => m.id) }
+    expect(covered(messages, old)).toBe(4)
+
+    const { update } = primeRepos(messages, { contextSummary: 'Earlier.', ...old })
+    expect((await generateContextSummary(options())).success).toBe(true)
+
+    expect(foldedTurns().map(t => t.content)).toEqual([
+      'user line 5', 'assistant line 5', 'said aloud', 'user line 6', 'assistant line 6',
+    ])
+    const stored = (update.mock.calls as unknown[][])[0][1] as { summaryAnchorMessageIds: string[]; lastSummaryTurn: number }
+    expect(stored.summaryAnchorMessageIds).toContain('a-aloud')
+    // Read to its end now, so the next fold goes on from there.
+    expect(covered(messages, stored)).toBe(6)
+  })
+
+  it('starts at the first public turn when everything folded was a whisper', async () => {
+    const whispered = Array.from({ length: 5 }, (_, i) => [
+      whisper(`wu${i}`, 'USER', 'p-friday'),
+      whisper(`wa${i}`, 'ASSISTANT', 'p-charlie'),
+    ]).flat()
+    const messages = [...whispered, ...turns(11)]
+    const old = { lastSummaryTurn: 5, summaryAnchorMessageIds: whispered.map(m => m.id) }
+    expect(covered(messages, old)).toBe(0)
+
+    primeRepos(messages, { contextSummary: 'Earlier.', ...old })
+    expect((await generateContextSummary(options())).success).toBe(true)
+    expect(foldedTurns()[0].content).toBe('user line 1')
+  })
+
+  it('is not sent back over the chat by one line without an anchor further back', () => {
+    // A covered reply regenerated in a version that kept the summary.
+    const anchors = turns(10).map(m => m.id).filter(id => id !== 'a2')
+    expect(covered(turns(16), { lastSummaryTurn: 10, summaryAnchorMessageIds: anchors })).toBe(10)
   })
 })

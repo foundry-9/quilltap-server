@@ -103,6 +103,9 @@ That is intended. They apply to backgrounds and `generate_image` pictures only.
 **The Depiction guidelines card is greyed out.**
 The character has no document vault yet. Save any change on the character to create one.
 
+**A field shows an error and a Retry button instead of the editor.**
+Quilltap could not read the saved text, for example because the server was restarting. Nothing has been lost: the saved text is unchanged, and the field cannot be edited until it has been read. Press **Retry**. This applies to the global fields, the project fields, and a character's depiction guidelines.
+
 **The text seems cut off.**
 Long fields are shortened before they are used: about 4,000 characters for story backgrounds and `generate_image` pictures, and 600 characters for avatars and item pictures. Character depiction guidelines are shortened to about 2,000 characters.
 

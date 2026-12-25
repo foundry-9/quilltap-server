@@ -131,6 +131,26 @@ describe('validateConsolidationOutput', () => {
     expect(CONSOLIDATION_SYSTEM_PROMPT).toMatch(/"resolvedIds"/)
   })
 
+  it('#905: carries revisesExisting, reading an omitted or null value as true', () => {
+    const read = (extra: Record<string, unknown>) => {
+      const result = validateConsolidationOutput({ digests: [digest(['m1'])], ...extra }, handles)
+      return result.ok ? result.value.revisesExisting : 'invalid'
+    }
+    expect(read({ revisesExisting: false })).toBe(false)
+    expect(read({ revisesExisting: true })).toBe(true)
+    expect(read({})).toBe(true)
+    expect(read({ revisesExisting: null })).toBe(true)
+    expect(read({ revisesExisting: 'no' })).toBe('invalid')
+  })
+
+  it('#905: the binder can say no note belongs with the existing digest, before it writes any digest', () => {
+    expect(CONSOLIDATION_SYSTEM_PROMPT).toMatch(/If NO note belongs with the EXISTING DIGEST, set "revisesExisting" to\s+false/)
+    // First in the output, so an answer cut off by the output budget cannot lose it.
+    const output = CONSOLIDATION_SYSTEM_PROMPT.slice(CONSOLIDATION_SYSTEM_PROMPT.indexOf('{\n'))
+    expect(output.indexOf('"revisesExisting"')).toBeGreaterThan(-1)
+    expect(output.indexOf('"revisesExisting"')).toBeLessThan(output.indexOf('"digests"'))
+  })
+
   it('drops contradictions that name unknown handles', () => {
     const result = validateConsolidationOutput(
       {
@@ -196,6 +216,21 @@ describe('buildConsolidationUserMessage', () => {
     const msg = buildConsolidationUserMessage({ ...base, bucket: 'self', existingDigest: 'I keep the Estate.' })
     expect(msg).toContain('VOICE: first person')
     expect(msg).toContain('EXISTING DIGEST\nI keep the Estate.')
+  })
+
+  it('#904: shows a long existing digest whole, on one line', () => {
+    const existingDigest = `${'Laura maps the coast. '.repeat(80)}\nShe promised the lighthouse chart to Edwin.`
+    expect(existingDigest.length).toBeGreaterThan(1200)
+    const msg = buildConsolidationUserMessage({ ...base, existingDigest })
+    expect(msg).toContain('Laura maps the coast. She promised the lighthouse chart to Edwin.\n')
+    expect(msg).toContain(`EXISTING DIGEST\n${existingDigest.replace(/\s*\n\s*/g, ' ')}\n`)
+  })
+
+  it('still caps a long member note, whose own row keeps the full text', () => {
+    const content = `${'x'.repeat(1300)} the end`
+    const msg = buildConsolidationUserMessage({ ...base, members: [{ ...base.members[0], content }] })
+    expect(msg).toContain('x'.repeat(1199) + '…')
+    expect(msg).not.toContain('the end')
   })
 
   it('marks episode clusters', () => {

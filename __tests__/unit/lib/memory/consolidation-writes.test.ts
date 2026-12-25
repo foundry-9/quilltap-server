@@ -32,12 +32,13 @@ jest.mock('@/lib/embedding/embedding-service', () => ({
 }))
 jest.mock('@/lib/background-jobs/activity-registry', () => ({ trackActivity: (_k: string, fn: () => unknown) => fn() }))
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }))
-jest.mock('@/lib/background-jobs/host/processor-host', () => ({ notifyChild: jest.fn(), patchChildMemoryIndex: jest.fn() }))
+jest.mock('@/lib/background-jobs/host/processor-host', () => ({ patchChildMemoryIndex: jest.fn() }))
 jest.mock('@/lib/memory/maintenance/triggers', () => ({ maybeEnqueueMaintenance: jest.fn(async () => []) }))
 jest.mock('@/lib/memory/time/calendar-refresh', () => ({ refreshMemoryTimeZone: jest.fn(async () => 'UTC') }))
 
 import type { Memory } from '@/lib/schemas/types'
 import { applyConsolidationPlan } from '@/lib/memory/admission/consolidation-writes'
+import { setMemoryIndexChildListener } from '@/lib/memory/index-store/child-cache'
 import { resetAdmissionStateForTests } from '@/lib/memory/admission/admit'
 import { planConsolidationWrites, type ResolvedClusterOutcome } from '@/lib/memory/consolidation-plan'
 import { createFakeMemoryStore, fakeMemoryIndex, fakeRepositories, seedMemory, type FakeMemoryStore } from '../../../helpers/memory-admission-fake'
@@ -195,6 +196,17 @@ describe('applyConsolidationPlan (A9)', () => {
       })
     }
 
+    it('tells the job child to drop its copy of the index', async () => {
+      const tellChild = jest.fn()
+      setMemoryIndexChildListener(tellChild)
+      try {
+        await applyConsolidationPlan({ characterId: CHAR, plan: plan(), extraConsidered: [], nowIso: NOW })
+        expect(tellChild.mock.calls).toEqual([[CHAR]])
+      } finally {
+        setMemoryIndexChildListener(null)
+      }
+    })
+
     it('counts its members as they stand at write time', async () => {
       const p = plan()
       await fakeRepositories(store).memories.incrementReinforcement(CHAR, 'a', NOW, 1)
@@ -214,6 +226,55 @@ describe('applyConsolidationPlan (A9)', () => {
       expect(store.rows.has('new-1')).toBe(false)
       expect(store.rows.get('a')!.tier).toBe('hot')
       expect(store.rows.get('c')!.consolidatedAt ?? null).toBeNull()
+    })
+  })
+
+  describe('a contradicted row whose superseder changed after the plan (#906)', () => {
+    beforeEach(() => {
+      seedMemory(store, { id: 'older', embedding: VEC, relatedMemoryIds: ['peer'] })
+      seedMemory(store, { id: 'newer', embedding: VEC })
+      seedMemory(store, { id: 'peer', embedding: VEC, relatedMemoryIds: ['older'] })
+    })
+
+    const planContradiction = (memberIds: string[], digested: string[] = []) =>
+      planFrom(snapshot(store), {
+        aboutCharacterId: null,
+        clusterKind: 'semantic',
+        memberIds,
+        digests: digested.length === 0 ? [] : [{ content: 'Bound.', summary: 's', keywords: [], importance: 0.5, kind: 'semantic', memberIds: digested }],
+        keepStandalone: memberIds.filter((id) => !digested.includes(id)),
+        contradictions: [{ olderId: 'older', newerId: 'newer', note: '' }],
+        embeddings: digested.length === 0 ? [] : [DIGEST_VEC],
+      })
+    const apply = (plan: ReturnType<typeof planContradiction>) =>
+      applyConsolidationPlan({ characterId: CHAR, plan, extraConsidered: [], nowIso: NOW })
+
+    it('goes cold while the superseder is hot', async () => {
+      await apply(planContradiction(['older', 'newer']))
+      expect(store.rows.get('older')).toMatchObject({ tier: 'cold', supersededById: 'newer' })
+      expect(store.rows.get('newer')!.tier).toBe('hot')
+    })
+
+    it.each([
+      ['went cold', () => { store.rows.get('newer')!.tier = 'cold' }],
+      ['is gone', () => { store.rows.delete('newer') }],
+    ])('stays hot, links and all, when the superseder %s', async (_label, change) => {
+      const plan = planContradiction(['older', 'newer'])
+      change()
+      const applied = await apply(plan)
+      expect(applied.landedClusters).toEqual([0])
+      expect(store.rows.get('older')!.tier ?? 'hot').toBe('hot')
+      expect(store.rows.get('older')!.supersededById ?? null).toBeNull()
+      expect(store.rows.get('peer')!.relatedMemoryIds).toEqual(['older'])
+    })
+
+    it('goes under the digest that folded it when the superseder went cold', async () => {
+      const plan = planContradiction(['older', 'peer', 'newer'], ['older', 'peer'])
+      store.rows.get('newer')!.tier = 'cold'
+      await apply(plan)
+      expect(store.rows.get('new-1')!.tier).toBe('hot')
+      expect(store.rows.get('older')).toMatchObject({ tier: 'cold', supersededById: 'new-1' })
+      expect(store.rows.get('peer')).toMatchObject({ tier: 'cold', supersededById: 'new-1' })
     })
   })
 

@@ -42,7 +42,7 @@ jest.mock('@/lib/database/backends/sqlite/mount-index-guard', () => ({
 import { handleEmbeddingGenerate } from '@/lib/background-jobs/handlers/embedding-generate'
 import { getRepositories } from '@/lib/repositories/factory'
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service'
-import { embeddedTextHash } from '@/lib/embedding/embedded-text-hash'
+import { embeddedTextHash } from '@/lib/database/embedded-text-hash'
 import { renderConversationMarkdown } from '@/lib/scriptorium/markdown-renderer'
 import type { BackgroundJob } from '@/lib/schemas/types'
 

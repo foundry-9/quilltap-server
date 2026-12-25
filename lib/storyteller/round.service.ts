@@ -242,7 +242,17 @@ export async function letStorytellerRoundLie(params: { chatId: string; roundId: 
     throw new StorytellerRoundError('That round is no longer open', 409);
   }
   const selection: StorytellerSelection = { participantIds: [], order: null, chosenAt: nowIso(), names: [] };
-  await withRoundLock(round.id, () => repos.storytellerRounds.markClosed(round.id, 'let-lie', selection));
+  // Asked again under the lock: a run may have claimed the round since the read above.
+  const closed = await withRoundLock(round.id, async () => {
+    const current = await repos.storytellerRounds.findById(round.id);
+    if (current?.status !== 'open') return false;
+    await repos.storytellerRounds.markClosed(round.id, 'let-lie', selection);
+    return true;
+  });
+  if (!closed) {
+    logger.info('Storyteller round not let lie — it is no longer open', { context: CONTEXT, chatId: params.chatId, roundId: round.id });
+    throw new StorytellerRoundError('That round is no longer open', 409);
+  }
   publishRealtime('storytellerRounds', params.chatId);
   logger.info('Storyteller round let lie', { context: CONTEXT, chatId: params.chatId, roundId: round.id });
 }
@@ -385,6 +395,10 @@ export interface StorytellerTurnOutcome {
  * continue-mode turn); `onTurnStart` / `onTurnEnd` let the caller stream.
  * Returns how the round ended. The concurrent group runs at most
  * {@link STORYTELLER_CONCURRENCY_PER_PROFILE} at a time.
+ *
+ * The round is claimed first, and only an open one can be: it may have been
+ * run or closed since it was planned. Throws {@link StorytellerRoundError}
+ * (409) with no turn run and the round untouched when the claim is refused.
  */
 export async function runStorytellerRound(params: {
   chatId: string;
@@ -403,7 +417,11 @@ export async function runStorytellerRound(params: {
     chosenAt: nowIso(),
     names: turns.map((t) => t.characterName),
   };
-  await withRoundLock(round.id, () => repos.storytellerRounds.markRunning(round.id, selection));
+  const claimed = await withRoundLock(round.id, () => repos.storytellerRounds.markRunning(round.id, selection));
+  if (!claimed) {
+    logger.info('Storyteller run refused — the round is no longer open', { context: CONTEXT, chatId, roundId: round.id });
+    throw new StorytellerRoundError('That round is no longer open', 409);
+  }
   publishRealtime('storytellerRounds', chatId);
   logger.info('Storyteller round running', { context: CONTEXT, chatId, roundId: round.id, order, speakers: selection.names });
 

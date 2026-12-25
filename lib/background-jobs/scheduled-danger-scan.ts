@@ -13,7 +13,7 @@
  *
  * Decision tree per unclassified chat:
  * - Has contextSummary or scenarioText → enqueue CHAT_DANGER_CLASSIFICATION directly
- * - Neither, messageCount > 50 → enqueue CONTEXT_SUMMARY (chaining handles classification)
+ * - Neither, messageCount > 50 → enqueue CONTEXT_SUMMARY (chains the classification, summary made or not)
  * - Neither, messageCount <= 50 → enqueue CHAT_DANGER_CLASSIFICATION (handler uses raw messages)
  */
 
@@ -194,7 +194,9 @@ async function sweepUnclassifiedChats(): Promise<{ totalChats: number; chatsEnqu
         );
         chatsEnqueued++;
       } else if ((chat.messageCount ?? 0) > 50) {
-        // No summary and no scenario, long chat → summarize first (chaining handles classification)
+        // No summary and no scenario, long chat → summarize first. The summary
+        // job chains the classification whether or not it made a summary, so a
+        // chat with too few turns to fold is classified from its messages.
         await enqueueContextSummary(
           { chatId: chat.id, connectionProfileId, forceRegenerate: false },
           { lane: 'backfill' }

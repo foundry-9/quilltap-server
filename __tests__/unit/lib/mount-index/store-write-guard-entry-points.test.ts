@@ -432,6 +432,34 @@ describe('a store that is enabled and idle', () => {
     expect(await fs.readFile(path.join(stores[F].basePath, 'new.md'), 'utf-8')).toBe('# New\n');
   });
 
+  it('refuses a recursive folder delete over a file in use, then deletes it with dissociate', async () => {
+    const portrait = (await links.findByMountPointAndPath(T, 'notes/a.md'))!.id;
+    const ottoline = { id: 'char-1', name: 'Ottoline', defaultImageId: portrait as string | null, avatarOverrides: [] };
+    jest.mocked(getRepositories).mockReturnValue({
+      ...getRepositories(),
+      docMountLinkMeta: { findSubjectsByLinkIds: async () => new Map() },
+      chats: { findAll: async () => [] },
+      characters: {
+        findByDefaultImageId: async (id: string) => (ottoline.defaultImageId === id ? [ottoline] : []),
+        findByAvatarOverrideImageId: async () => [],
+        update: async (_id: string, patch: object) => Object.assign(ottoline, patch),
+      },
+    } as never);
+    const before = await snapshot();
+
+    await expect(deleteFolder({ mountPointId: T, relativePath: 'notes', recursive: true })).rejects.toMatchObject({
+      name: 'FolderInUseError',
+      associations: { characters: [{ id: 'char-1', name: 'Ottoline', usage: 'default' }], messages: [] },
+    });
+    expect(await snapshot()).toBe(before);
+
+    const done = await deleteFolder({ mountPointId: T, relativePath: 'notes', recursive: true, dissociate: true });
+    expect(done.deletedFiles).toBe(2);
+    expect(ottoline.defaultImageId).toBeNull();
+    expect(await links.findByMountPointAndPath(T, 'notes/a.md')).toBeNull();
+    expect(db.prepare('SELECT COUNT(*) AS c FROM doc_mount_folders WHERE mountPointId = ? AND path = ?').get(T, 'notes').c).toBe(0);
+  });
+
   it('a conversion that ended in an error is not a conversion in progress', async () => {
     stores[T] = { ...stores[T], conversionStatus: 'error' };
     await writeFile({ mountPointId: T, relativePath: 'new.md', data: DATA });

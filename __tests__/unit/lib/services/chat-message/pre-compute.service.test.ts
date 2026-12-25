@@ -112,7 +112,7 @@ describe('pre-compute.service', () => {
         existingMessages: [line('x', 'USER', 'p-user'), line('y', 'ASSISTANT', 'p-char')],
       }))
 
-      expect(mockGetCachedCompression).toHaveBeenCalledWith('chat-1', 2, '1:all', undefined)
+      expect(mockGetCachedCompression).toHaveBeenCalledWith('chat-1', 2, '2:all', undefined)
       expect(result.cachedCompressionResponse).toBe(cached)
     })
 
@@ -124,7 +124,7 @@ describe('pre-compute.service', () => {
         isMultiCharacter: true,
       }))
 
-      expect(mockGetCachedCompression).toHaveBeenCalledWith('chat-1', 0, '1:all', 'p-char')
+      expect(mockGetCachedCompression).toHaveBeenCalledWith('chat-1', 0, '2:all', 'p-char')
     })
 
     it('invalidates the cache and returns undefined when bypassCompression is true', async () => {

@@ -1,8 +1,10 @@
-import { DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, inject, signal, untracked } from '@angular/core';
 import { QueryClient } from '@tanstack/angular-query';
 
+import { jsonEqual } from '@/lib/query/draft';
 import { ApiFetchError, apiErrorMessage } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
+import type { ThemeTokensDocument } from '@/lib/themes/engine/client';
 import { fetchThemeDraft, saveThemeDraft, type DraftDetail, type ThemeDraftSave } from '@/lib/ui/theme-editor/drafts-client';
 import { toastIdFor } from '@/lib/ui/toast-store';
 import { CHANGED_ELSEWHERE, describeFailure, isStale, type OperationResult } from '@/lib/ui/theme-editor/operations';
@@ -18,43 +20,82 @@ const SAVE_TOAST = toastIdFor('atelier-save');
 
 type Revision = 'revision' | 'manifestRevision' | 'stylesRevision';
 type Pending = Omit<ThemeDraftSave, Revision>;
+/** One of the things a draft is edited in. */
+export type DraftField = keyof Pending;
 
 /** What is saved together, in the order it is sent, and the revision each part answers to. */
-const PARTS: ReadonlyArray<{ fields: ReadonlyArray<keyof Pending>; revision: Revision }> = [
+const PARTS: ReadonlyArray<{ fields: ReadonlyArray<DraftField>; revision: Revision }> = [
   { fields: ['name', 'description'], revision: 'manifestRevision' },
   { fields: ['tokens'], revision: 'revision' },
   { fields: ['css'], revision: 'stylesRevision' },
 ];
 
-const pick = (body: Pending, fields: ReadonlyArray<keyof Pending>): Pending =>
+const pick = (body: Pending, fields: ReadonlyArray<DraftField>): Pending =>
   Object.fromEntries(fields.filter((field) => body[field] !== undefined).map((field) => [field, body[field]]));
+
+const without = (body: Pending, fields: ReadonlyArray<DraftField>): Pending =>
+  Object.fromEntries(Object.entries(body).filter(([field]) => !fields.includes(field as DraftField)));
+
+const isEmpty = (body: Pending): boolean => Object.keys(body).length === 0;
+
+const partOf = (field: DraftField) => PARTS.find(({ fields }) => fields.includes(field))!;
+
+const EMPTY_TOKENS: ThemeTokensDocument = { primitives: {}, tokens: {}, choices: {} };
+
+/** Each field as a read of the draft holds it. */
+export const nameOf = (detail: DraftDetail): string => (typeof detail.manifest?.['name'] === 'string' ? detail.manifest['name'] : detail.id);
+export const descriptionOf = (detail: DraftDetail): string =>
+  typeof detail.manifest?.['description'] === 'string' ? detail.manifest['description'] : '';
+export const tokensOf = (detail: DraftDetail): ThemeTokensDocument => detail.tokens ?? EMPTY_TOKENS;
+export const cssOf = (detail: DraftDetail): string => detail.styles?.text ?? '';
+
+const FIELD_OF: { [F in DraftField]: (detail: DraftDetail) => NonNullable<Pending[F]> } = {
+  name: nameOf,
+  description: descriptionOf,
+  tokens: tokensOf,
+  css: cssOf,
+};
 
 /**
  * The save queue for one draft: edits merge into one pending body, a timer sends it,
- * one save is in flight at a time, and each part carries the newest revision seen. A
- * stale revision reads the draft again and hands it to the editor.
+ * and one save is in flight at a time.
+ *
+ * Each part is saved under the revision of the draft its edit was *begun* on
+ * (`basedOn`), never merely the newest seen, so a change made elsewhere in the
+ * meantime is found out and not written over. A stale revision reads the draft
+ * again, sets aside every edit not yet saved, and hands the draft to the editor.
+ *
+ * An edit is measured against what the server will hold without it (`given`): the
+ * value in flight, or else the one the edit began from. Putting a field back to that
+ * drops what waits of it; undoing a value already on its way queues the old one.
  *
  * A part whose save fails goes back in the queue, under whatever was edited since, and
  * is sent again: by itself after a pause that grows, with the next edit, or on
- * `flush()`. It keeps the revision it was first sent with, so a change made elsewhere
- * in the meantime is found out and not written over.
+ * `flush()`.
  */
 @Injectable()
 export class DraftSaver {
   private readonly queryClient = inject(QueryClient);
   private readonly toast = inject(ToastService);
 
-  private latest: DraftDetail | null = null;
-  private pending: Pending = {};
+  private readonly latest = signal<DraftDetail | null>(null);
+  /** Edited, and waiting to be sent. */
+  private readonly pending = signal<Pending>({});
+  /** On its way to the server: a part leaves as it is answered for. */
+  private readonly sending = signal<Pending>({});
+  /** Being typed, and not handed over yet. */
+  private readonly begun = signal<ReadonlySet<DraftField>>(new Set());
+  /** The draft each part's unsaved edits were made on. */
+  private readonly basedOn = new Map<Revision, DraftDetail>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlight: Promise<boolean> | null = null;
   private retryDelay = RETRY_DELAY_MS;
-  /** The revisions the parts now waiting on a retry were first sent with. */
-  private readonly sentAt = new Map<Revision, string | undefined>();
   private gone = false;
   private readonly savingState = signal(false);
   private readonly failedState = signal(false);
 
+  /** The newest draft seen, ahead of the query's own delivery of it. Null before the first. */
+  readonly newest = this.latest.asReadonly();
   readonly saving = this.savingState.asReadonly();
   /** The last save failed, and what it held is still waiting. */
   readonly failed = this.failedState.asReadonly();
@@ -67,41 +108,75 @@ export class DraftSaver {
 
   /** A read of the draft arrived: a newer one (a realtime refresh, our own save) carries the newer revision. */
   see(detail: DraftDetail): void {
-    const latest = this.latest;
-    if (
-      !latest ||
-      detail.revision !== latest.revision ||
-      detail.manifestRevision !== latest.manifestRevision ||
-      detail.updatedAt !== latest.updatedAt
-    ) {
-      this.latest = detail;
-    }
+    this.latest.set(detail);
+    // A manifest save writes only its own fields, so a manifest changed in others (a font
+    // added, a version raised by an install) is still the one the name was edited on.
+    const base = this.basedOn.get('manifestRevision');
+    if (base && nameOf(base) === nameOf(detail) && descriptionOf(base) === descriptionOf(detail)) this.basedOn.set('manifestRevision', detail);
   }
 
   /** The newest draft seen: what an operation reads its manifest revision from. */
   current(): DraftDetail {
-    if (!this.latest) throw new Error('DraftSaver is asked for a draft before it has seen one');
-    return this.latest;
+    const latest = untracked(this.latest);
+    if (!latest) throw new Error('DraftSaver is asked for a draft before it has seen one');
+    return latest;
   }
 
   /** Take a draft a save or an operation returned as the newest, ahead of the render that shows it. */
   adopt(fresh: DraftDetail): void {
-    this.latest = fresh;
+    this.see(fresh);
     this.queryClient.setQueryData(queryKeys.themeDrafts.detail(fresh.id), fresh);
     void this.queryClient.invalidateQueries({ queryKey: queryKeys.themeDrafts.list });
   }
 
-  /** Save `part` after a pause, with whatever else is waiting. */
-  queue(part: Pending): void {
-    this.pending = { ...this.pending, ...part };
+  /** Whether `field` holds an edit the server has not answered for, so what the server holds is not to be shown over it. */
+  holds(field: DraftField): boolean {
+    return this.pending()[field] !== undefined || this.sending()[field] !== undefined || this.begun().has(field);
+  }
+
+  /** What the server will hold of `field` if nothing more is sent. */
+  given<F extends DraftField>(field: F): NonNullable<Pending[F]> {
+    const sent = untracked(this.sending)[field];
+    if (sent !== undefined) return sent as NonNullable<Pending[F]>;
+    return FIELD_OF[field](this.basedOn.get(partOf(field).revision) ?? this.current());
+  }
+
+  /** `field` is being typed in, to be handed to `change` later: the draft it is typed over is the one shown now. */
+  begin(field: DraftField): void {
+    this.base(field);
+    this.begun.update((begun) => (begun.has(field) ? begun : new Set(begun).add(field)));
+  }
+
+  /** The person made `field` this: save it after a pause, with whatever else is waiting, or drop what waits of it when it is back as it was. */
+  change<F extends DraftField>(field: F, value: NonNullable<Pending[F]>): void {
+    this.begun.update((begun) => (begun.has(field) ? new Set([...begun].filter((other) => other !== field)) : begun));
+    if (jsonEqual(value, this.given(field))) {
+      this.drop(field);
+      return;
+    }
+    this.base(field);
+    this.pending.update((pending) => ({ ...pending, [field]: value }));
     this.sendAfter(SAVE_DELAY_MS);
   }
 
-  /** The person put `field` back as the server has it: what waits to be saved of it is not wanted. */
-  unqueue(field: keyof Pending): void {
-    if (this.pending[field] === undefined) return;
-    delete this.pending[field];
-    if (Object.keys(this.pending).length > 0) return;
+  /** Record the draft an edit of `field` begins on, unless its part already has one. */
+  private base(field: DraftField): void {
+    const { revision } = partOf(field);
+    if (!this.basedOn.has(revision)) this.basedOn.set(revision, this.current());
+  }
+
+  /** Forget the draft `field`'s part was edited on, once nothing of the part is unsaved. */
+  private unbase(field: DraftField): void {
+    const { fields, revision } = partOf(field);
+    if (!untracked(() => fields.some((each) => this.holds(each)))) this.basedOn.delete(revision);
+  }
+
+  /** What waits to be saved of `field` is not wanted. */
+  private drop(field: DraftField): void {
+    const waiting = untracked(this.pending)[field] !== undefined;
+    if (waiting) this.pending.update((pending) => without(pending, [field]));
+    this.unbase(field);
+    if (!waiting || !isEmpty(untracked(this.pending))) return;
     this.cancelTimer();
     this.settled();
   }
@@ -117,12 +192,19 @@ export class DraftSaver {
   }
 
   /**
-   * On a stale revision: read the draft again, take it as the newest, hand it to
-   * the editor, and say so. False when it could not be read.
+   * On a stale revision: read the draft again, take it as the newest, set aside
+   * every edit made on the old one, hand it to the editor, and say so. False when
+   * it could not be read, and then the edits still wait on the old revision.
    */
   async reloadAfterConflict(id: string): Promise<boolean> {
     try {
       const fresh = await fetchThemeDraft(id);
+      // In one step, so no edit of the old draft is left to go out under the new revision.
+      this.cancelTimer();
+      this.pending.set({});
+      this.sending.set({});
+      this.begun.set(new Set());
+      this.basedOn.clear();
       this.adopt(fresh);
       this.onConflict(fresh);
     } catch (error) {
@@ -148,9 +230,8 @@ export class DraftSaver {
 
   /** Nothing waits on a retry any more. */
   private settled(): void {
-    this.sentAt.clear();
     this.retryDelay = RETRY_DELAY_MS;
-    if (!this.failedState()) return;
+    if (!untracked(this.failedState)) return;
     this.failedState.set(false);
     this.toast.dismiss(SAVE_TOAST);
   }
@@ -158,15 +239,17 @@ export class DraftSaver {
   private async send(keepalive: boolean): Promise<boolean> {
     let landed = true;
     while (this.inFlight) landed = await this.inFlight;
-    const body = { ...this.pending };
-    this.pending = {};
+    let body = this.pending();
     // A stylesheet removed since the edit was queued has nothing to save it to.
-    if (body.css !== undefined && !this.latest?.styles) delete body.css;
-    if (Object.keys(body).length === 0) {
+    if (body.css !== undefined && !this.current().styles) body = without(body, ['css']);
+    this.pending.set({});
+    this.sending.set(body);
+    this.unbase('css');
+    if (isEmpty(body)) {
       this.settled();
       return landed;
     }
-    const run = this.put(body, keepalive);
+    const run = this.put(keepalive);
     this.inFlight = run;
     try {
       return await run;
@@ -175,40 +258,49 @@ export class DraftSaver {
     }
   }
 
-  /** Save each part of `body` by itself, so one that fails holds back no other and is all that is sent again. */
-  private async put(body: Pending, keepalive: boolean): Promise<boolean> {
-    let kept: Pending = {};
+  /** Save each part of what is being sent by itself, so one that fails holds back no other and is all that is sent again. */
+  private async put(keepalive: boolean): Promise<boolean> {
+    const failed: DraftField[] = [];
     let failure: unknown = null;
     this.savingState.set(true);
     try {
       for (const { fields, revision } of PARTS) {
-        const part = pick(body, fields);
-        if (Object.keys(part).length === 0) continue;
-        const latest = this.current();
-        const revisions = { revision: latest.revision, manifestRevision: latest.manifestRevision, stylesRevision: latest.styles?.revision };
-        const readAt = this.sentAt.has(revision) ? this.sentAt.get(revision) : revisions[revision];
+        const part = pick(this.sending(), fields);
+        if (isEmpty(part)) continue;
+        const base = this.basedOn.get(revision) ?? this.current();
+        const revisions = { revision: base.revision, manifestRevision: base.manifestRevision, stylesRevision: base.styles?.revision };
+        // An operation that met a change made elsewhere may set the part aside while it is on its way.
+        const wanted = () => !isEmpty(pick(this.sending(), fields));
         try {
-          this.adopt(await saveThemeDraft(latest.id, { ...part, ...revisions, [revision]: readAt }, { keepalive }));
-          this.sentAt.delete(revision);
+          const fresh = await saveThemeDraft(base.id, { ...part, ...revisions }, { keepalive });
+          if (wanted()) {
+            this.sending.update((sending) => without(sending, fields));
+            // What was edited since was edited over what has just been saved.
+            if (fields.some((field) => this.holds(field))) this.basedOn.set(revision, fresh);
+            else this.basedOn.delete(revision);
+          }
+          this.adopt(fresh);
         } catch (error) {
-          if (error instanceof ApiFetchError && error.status === 409 && (await this.reloadAfterConflict(latest.id))) {
+          if (error instanceof ApiFetchError && error.status === 409 && (await this.reloadAfterConflict(base.id))) {
             // The editor holds the newer draft now, and none of what this save was for.
             this.settled();
             return false;
           }
-          this.sentAt.set(revision, readAt);
-          kept = { ...kept, ...part };
+          if (!wanted()) continue;
+          this.pending.update((pending) => ({ ...part, ...pending }));
+          this.sending.update((sending) => without(sending, fields));
+          failed.push(...fields);
           failure ??= error;
         }
       }
     } finally {
       this.savingState.set(false);
     }
-    if (failure === null) {
+    // A part undone since it failed waits on nothing.
+    if (isEmpty(pick(this.pending(), failed))) {
       this.settled();
       return true;
     }
-    this.pending = { ...kept, ...this.pending };
     if (!this.failedState()) this.toast.error(apiErrorMessage(failure, 'The atelier could not save the draft.'), { id: SAVE_TOAST });
     this.failedState.set(true);
     if (!this.gone) {

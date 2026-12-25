@@ -74,13 +74,13 @@ describe('GET /api/v1/chats', () => {
   })
 
   describe('?action=existing (#663)', () => {
-    it('answers which of the asked chats exist', async () => {
+    it('answers which of the asked chats exist, and their titles (#995)', async () => {
       ;(mockRepos.chats as any).findById = jest.fn().mockImplementation((id: string) =>
-        Promise.resolve(id === 'chat-1' ? { id } : null),
+        Promise.resolve(id === 'chat-1' ? { id, title: 'Tea at Four' } : null),
       )
       const res = await GET(createMockRequest('?action=existing&ids=chat-1,chat-gone,chat-1'))
       expect(res.status).toBe(200)
-      expect(await res.json()).toEqual({ ids: ['chat-1'] })
+      expect(await res.json()).toEqual({ ids: ['chat-1'], titles: { 'chat-1': 'Tea at Four' } })
       expect(mockRepos.chats.findById).toHaveBeenCalledTimes(2)
       expect(mockRepos.chats.findAll).not.toHaveBeenCalled()
     })

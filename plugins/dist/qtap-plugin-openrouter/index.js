@@ -589,7 +589,7 @@ var OpenRouterProvider = class {
         if (done) break;
       }
       const finalToolCalls = withoutNamelessToolCalls(toolCalls.filter(Boolean), "streamViaChatCompletions");
-      const finalFinishReason = finalToolCalls.length > 0 ? "tool_calls" : refusalText ? "refusal" : streamFinishReason ?? "stop";
+      const finalFinishReason = finalToolCalls.length > 0 ? streamFinishReason === "length" ? "length" : "tool_calls" : refusalText ? "refusal" : streamFinishReason ?? "stop";
       logger2.debug("OpenRouter stream finished", {
         context: "OpenRouterProvider.streamViaChatCompletions",
         finishReason: finalFinishReason,

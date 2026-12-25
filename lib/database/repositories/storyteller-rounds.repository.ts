@@ -82,8 +82,23 @@ export class StorytellerRoundsRepository extends AbstractBaseRepository<Storytel
     return this._update(roundId, { bids });
   }
 
-  /** Mark a round running with the operator's selection. */
+  /**
+   * Claim an open round for a run, with the operator's selection. Returns the
+   * running round, or null when the round is gone or no longer open: another
+   * run holds it, or it has closed. On null nothing is written and the caller
+   * must not run the round (#939). Call it under the round service's lock,
+   * which makes the read and the write one step.
+   */
   async markRunning(roundId: string, selection: StorytellerSelection): Promise<StorytellerRound | null> {
+    const round = await this.findById(roundId);
+    if (!round || round.status !== 'open') {
+      logger.debug('Storyteller run refused — round not open', {
+        context: 'storyteller-rounds.repository',
+        roundId,
+        status: round?.status ?? 'missing',
+      });
+      return null;
+    }
     return this._update(roundId, { status: 'running', selection });
   }
 

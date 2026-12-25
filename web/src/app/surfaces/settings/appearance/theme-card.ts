@@ -9,9 +9,10 @@ import { BrandName } from '../../../ui/brand-name';
 import { Icon } from '../../../ui/icon';
 
 /**
- * One theme in the picker, dressed in its own colours and heading font. The whole
- * card chooses the theme; its Preview button asks the picker for the full-page
- * preview. `theme` is null for the default theme.
+ * One theme in the picker, dressed in its own colours, its name in its heading
+ * font. Only the name: the picker loads a single cut of that font, which may be
+ * too light for small text. The whole card chooses the theme; its Preview button
+ * asks the picker for the full-page preview. `theme` is null for the default theme.
  */
 @Component({
   selector: 'qt-theme-card',
@@ -24,7 +25,6 @@ import { Icon } from '../../../ui/icon';
       [class]="stateClasses()"
       [style.background-color]="background()"
       [style.color]="ink()"
-      [style.font-family]="summary()?.headingFont?.family"
     >
       <!-- The clickable area that chooses the theme -->
       <button
@@ -35,7 +35,7 @@ import { Icon } from '../../../ui/icon';
         (click)="selected.emit()"
       ></button>
 
-      <div class="font-semibold text-base" [style.color]="ink()">{{ name() }}</div>
+      <div class="font-semibold text-base" [style.color]="ink()" [style.font-family]="summary()?.headingFont?.family || null">{{ name() }}</div>
 
       @if (theme(); as worn) {
         @if (worn.description) {

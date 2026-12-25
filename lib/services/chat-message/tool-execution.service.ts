@@ -236,6 +236,7 @@ export async function processToolCalls(
         arguments: toolCall.arguments,
         callId: toolCall.callId,
         metadata: toolResult.metadata,
+        ...(images.length > 0 ? { imageIds: images.map(img => img.id) } : {}),
       },
       images,
     }
@@ -293,7 +294,8 @@ export async function processToolCalls(
 }
 
 /**
- * Save tool messages to the chat and link generated images
+ * Save tool messages to the chat and link generated images. Each row carries,
+ * and each picture is filed under, only its own call (`ToolMessage.imageIds`).
  */
 export async function saveToolMessages(
   repos: ReturnType<typeof getRepositories>,
@@ -311,15 +313,14 @@ export async function saveToolMessages(
 ): Promise<{ firstToolMessageId: string | null; generatedImageIds: string[] }> {
   let firstToolMessageId: string | null = null
   const generatedImageIds: string[] = generatedImagePaths.map(img => img.id)
+  // The rows each picture belongs to. More than one when several calls attach
+  // the same picture (`show_image`).
+  const rowsByImageId = new Map<string, string[]>()
 
   for (const toolMsg of toolMessages) {
     const toolMessageId = crypto.randomUUID()
-    // Include image IDs as attachments on the tool message. show_image
-    // resurfaces previously-kept images via the same generatedImagePaths
-    // pipeline as generate_image, so its descriptors get attached too.
-    const toolAttachments = (toolMsg.toolName === 'generate_image' || toolMsg.toolName === 'show_image')
-      ? generatedImageIds
-      : []
+    // The row shows its own call's pictures, never the rest of the turn's.
+    const toolAttachments = [...new Set(toolMsg.imageIds ?? [])]
 
     const targetParticipantIds = computeToolMessageTargets(toolMsg.toolName, whisperContext, participantId)
 
@@ -371,22 +372,28 @@ export async function saveToolMessages(
     if (!firstToolMessageId) {
       firstToolMessageId = toolMessageId
     }
+    for (const imageId of toolAttachments) {
+      rowsByImageId.set(imageId, [...(rowsByImageId.get(imageId) ?? []), toolMessageId])
+    }
   }
 
-  // Link generated images to the tool message and add character tag
-  for (const imageId of generatedImageIds) {
+  // Link each picture to its own call's row and add character tag
+  for (const imageId of new Set(generatedImageIds)) {
+    const messageIds = rowsByImageId.get(imageId) ?? []
+    if (messageIds.length === 0) {
+      logger.warn('Generated picture belongs to no tool message; it is filed under none', { chatId, imageId })
+    }
     try {
-      // Link to the tool message
       // The picture's link meta and subjects are its only record (refactor
       // 4.17 Phase 8 part 2): no `files` row edit.
-      if (firstToolMessageId) {
-        await repos.docMountLinkMeta.addSubject(imageId, firstToolMessageId)
+      for (const messageId of messageIds) {
+        await repos.docMountLinkMeta.addSubject(imageId, messageId)
       }
       // Add character tag so it shows up in character's gallery
       if (characterId) {
         await repos.docMountLinkMeta.addTag(imageId, characterId)
       }
-      logger.debug('Filed a generated picture for its tool message', { imageId, messageId: firstToolMessageId ?? null, characterId: characterId ?? null })
+      logger.debug('Filed a generated picture for its tool message', { imageId, messageIds, characterId: characterId ?? null })
     } catch (error) {
       logger.warn('Failed to link/tag generated image', {
         imageId,

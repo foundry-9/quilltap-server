@@ -1,7 +1,14 @@
+import { TestBed } from '@angular/core/testing';
+import type { QueryClient } from '@tanstack/angular-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { clearBody } from '../../testing/dom';
-import { jsonResponse } from '../../testing/query-harness';
+import { queryKeys } from '@/lib/query/keys';
+
+import { clearBody, settle } from '../../testing/dom';
+import { configureQueryTestBed, createTestQueryClient, jsonResponse } from '../../testing/query-harness';
+import { ChatSettingsState } from '../settings/chat-settings-state';
+import { choose, control, SPOKEN } from '../settings-cards/card-spec-harness';
+import { AgentModeCard } from '../settings-cards/chat/agent-mode-card';
 import { ImportDialog } from './import-dialog';
 import { answers, box, button, dialog, drag, later, openDialog, pick, words, type Asked } from './spec-harness';
 
@@ -22,7 +29,10 @@ const HELD = {
 };
 const legacy = (name: string) => new File([JSON.stringify({ manifest: { format: 'quilltap-export' }, data: {} })], name);
 
+let client: QueryClient;
 beforeEach(() => {
+  client = createTestQueryClient();
+  configureQueryTestBed(client, [ChatSettingsState, SPOKEN]);
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 afterEach(() => {
@@ -224,5 +234,74 @@ describe('ImportDialog', () => {
     pick(legacy('better.qtap'));
     await bed.until(() => expect(words()).toContain('better.qtap'));
     expect(words()).not.toContain('bad.qtap');
+  });
+});
+
+describe('what the app had read, after an import (#899)', () => {
+  const SETTINGS = '/api/v1/settings/chat';
+  const isStale = () => client.getQueryState(queryKeys.tags.all)?.isInvalidated;
+  /** Something read before the import that nothing on screen is watching. */
+  const readEarlier = () => {
+    client.setQueryDefaults(queryKeys.tags.all, { gcTime: Infinity });
+    client.setQueryData(queryKeys.tags.all, []);
+  };
+
+  it('is read again, so a later change on a card carries the imported values', async () => {
+    let stored: Record<string, unknown> = { agentModeSettings: { maxTurns: 10, defaultEnabled: false } };
+    const asked: Asked[] = answers({
+      [PREVIEW]: () => HELD,
+      [EXECUTE]: () => {
+        stored = { agentModeSettings: { maxTurns: 25, defaultEnabled: true } };
+        return { success: true, imported: { instanceSettings: 1 }, skipped: {}, warnings: [] };
+      },
+      [`GET ${SETTINGS}`]: () => stored,
+      [`PUT ${SETTINGS}`]: () => (stored = { ...stored, ...(JSON.parse(String(asked.at(-1)!.body)) as object) }),
+      'GET /api/v1/connection-profiles': () => ({ profiles: [] }),
+      'GET /api/v1/image-profiles': () => ({ profiles: [] }),
+    });
+    const card = TestBed.createComponent(AgentModeCard);
+    const root = card.nativeElement as HTMLElement;
+    const turns = () => control<HTMLSelectElement>('Maximum Agent Turns', root);
+    const untilCard = (check: () => void) =>
+      vi.waitFor(async () => {
+        await settle(card);
+        check();
+      });
+    await untilCard(() => expect(turns().value).toBe('10'));
+
+    const bed = openDialog(ImportDialog);
+    await toOptions(bed);
+    button('Import').click();
+    await bed.until(() => expect(words()).toContain('Import Complete'));
+    await untilCard(() => expect(turns().value).toBe('25'));
+
+    choose(turns(), '5');
+    const saves = () => asked.filter((one) => one.method === 'PUT').map((one) => JSON.parse(String(one.body)) as unknown);
+    await untilCard(() => expect(saves()).toEqual([{ agentModeSettings: { maxTurns: 5, defaultEnabled: true } }]));
+  });
+
+  it.each<[string, () => unknown]>([
+    ['stopped partway', () => ({ success: false, imported: { tags: 3 }, skipped: {}, warnings: ['Import failed: The ink ran out'] })],
+    ['was answered with an error', () => jsonResponse({ error: 'The crate split' }, 500)],
+    ['lost its answer', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('is out of date when the import %s', async (_how, answer) => {
+    answers({ [PREVIEW]: () => HELD, [EXECUTE]: answer });
+    readEarlier();
+    const bed = openDialog(ImportDialog);
+    await toOptions(bed);
+    expect(isStale()).toBe(false);
+    button('Import').click();
+    await bed.until(() => expect(words()).toContain('Import Failed'));
+    expect(isStale()).toBe(true);
+  });
+
+  it('stands when the file was only looked at', async () => {
+    answers({ [PREVIEW]: () => HELD });
+    readEarlier();
+    const bed = openDialog(ImportDialog);
+    await toOptions(bed);
+    button('Cancel').click();
+    expect(bed.closed).toHaveBeenCalledTimes(1);
+    expect(isStale()).toBe(false);
   });
 });

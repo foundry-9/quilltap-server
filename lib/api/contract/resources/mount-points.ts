@@ -61,7 +61,7 @@ export const mountPoints = defineResource({
           'unlink-file': write('Take a file out of its hard-link group; it keeps its content', { input: filePathSchema }),
           'write-file': write('Write a file from a multipart upload; `force` replaces a file already there'),
           'delete-file': destructive('Delete a file', { input: filePathSchema }),
-          'delete-folder': destructive('Delete a folder; `recursive` deletes everything inside it too', { input: deleteFolderSchema }),
+          'delete-folder': destructive('Delete a folder; `recursive` deletes everything inside it too, refused with `FILE_HAS_ASSOCIATIONS` when a file is in use unless `dissociate`', { input: deleteFolderSchema }),
           'move-folder': write('Move a folder within this store or into another', { input: moveFolderSchema }),
           'copy-folder': write('Copy a folder within this store or into another', { input: moveFolderSchema }),
           reindex: write('Re-extract and re-chunk the store\'s files, optionally under one path; `force` redoes files already current', { input: scopedWorkSchema }),

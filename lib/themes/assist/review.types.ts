@@ -22,6 +22,8 @@ export interface JudgedIssue {
 export interface ContrastChange {
   foreground: string;
   background: string;
+  /** The surface a translucent background was measured over, when the pair names one. */
+  over?: string;
   kind: string;
   mode: 'light' | 'dark';
   threshold: number;

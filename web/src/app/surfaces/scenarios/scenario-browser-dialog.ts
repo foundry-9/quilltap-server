@@ -243,7 +243,7 @@ export class ScenarioBrowserDialog {
             count,
             name: source.name,
             inChat: isInHierarchy(source, hierarchy),
-            look: `${chosen === key ? 'qt-bg-surface-hover font-medium' : ''} ${count === 0 ? 'qt-text-secondary opacity-60' : ''}`,
+            look: `${chosen === key ? 'qt-bg-surface-hover font-medium' : ''} ${count === 0 ? 'qt-text-secondary' : ''}`,
           };
         }),
     })).filter((section) => section.owners.length > 0);

@@ -30,7 +30,7 @@ import {
 } from '@/lib/ui/document-mode/document-mode';
 import { DocumentSaver, documentWriteOutcome, refusalMessage } from '@/lib/ui/document-mode/document-saver';
 
-import { ToastService } from '../../ui/toast.service';
+import { ToastService, toastIdFor } from '../../ui/toast.service';
 import type { DocumentEdit } from './document-pane';
 
 /** What Document Mode reads of a chat's row. */
@@ -248,15 +248,21 @@ export class ChatDocuments {
       this.toasts.error(this.heldMessage([docId]));
       return;
     }
+    const errorToastId = toastIdFor('document-rename', docId);
     const rename = renameDocumentForChat(this.chatId(), title, docId).then(
       ({ document, librarianMessage }) => {
         this.update(docId, (e) => ({
           ...e,
           document: { ...e.document, filePath: document.filePath, displayTitle: document.displayTitle || document.filePath },
         }));
+        this.toasts.dismiss(errorToastId);
         this.announce(librarianMessage);
       },
-      (error: unknown) => console.error('[DocumentMode] Failed to rename document', { docId, error: getErrorMessage(error) }),
+      // Handled here, so that a write waiting on the rename still goes, to the old path.
+      (error: unknown) => {
+        console.error('[DocumentMode] Failed to rename document', { docId, error: getErrorMessage(error) });
+        this.toasts.error(apiErrorMessage(error, 'The document could not be renamed. Please try again.'), { id: errorToastId });
+      },
     );
     this.renames.set(docId, rename);
     await rename;
@@ -265,14 +271,21 @@ export class ChatDocuments {
 
   async deleteDocument(docId: string): Promise<void> {
     if (!this.entry(docId)) return;
+    const errorToastId = toastIdFor('document-delete', docId);
     this.savers.get(docId)?.cancelAutosave();
     try {
       const { librarianMessage } = await this.changing(deleteDocumentForChat(this.chatId(), docId));
       this.remove(docId);
       if (this.entries().length === 0) this.mode.set('normal');
+      this.toasts.dismiss(errorToastId);
       this.announce(librarianMessage);
     } catch (error) {
       console.error('[DocumentMode] Failed to delete document', { docId, error: getErrorMessage(error) });
+      this.toasts.error(apiErrorMessage(error, 'The document could not be deleted. Please try again.'), { id: errorToastId });
+      // The document stays, so its unsaved text is due its autosave again. No
+      // write at once: a locked file would refuse that too, with a second toast.
+      const kept = this.entry(docId);
+      if (kept?.isDirty) this.savers.get(docId)?.change(kept.document.content, 'source');
     }
   }
 

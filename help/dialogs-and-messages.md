@@ -64,8 +64,12 @@ These dialogs work this way:
 - **Whisper to** a character, in a chat.
 - **Create Ad-hoc NPC**, in a chat.
 - **Create Project**.
+- **Create Group**, on the Characters page.
+- **Describe**, which opens from **Edit description…** in a file's **⋮** menu.
+- **Create Template** and **Edit Template** on the **Roleplay Templates** card in Settings.
+- **Import from Image** and **Import from Instructions**, in the Wardrobe. A picture you have chosen counts as a change, and so does a design you have not imported yet.
 
-Other dialogs close on Escape and on an outside click as described above. A few, such as the roleplay template form in Settings, ignore outside clicks but close on Escape without asking.
+Other dialogs close on Escape and on an outside click as described above. A few, such as **New Chat**, never close on an outside click, even when you have not changed anything.
 
 ## The Discard changes question
 

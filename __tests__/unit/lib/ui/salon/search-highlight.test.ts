@@ -48,6 +48,16 @@ describe('paintSearchHighlight', () => {
     expect(painted()).toEqual(['Tea', 'tea', 'TEA'])
   })
 
+  it.each([
+    ['config_path', '<p>Set <code>config_path</code> or config_path</p>', ['config_path', 'config_path']],
+    ['__init__', '<p>Call <code>__init__</code></p>', ['__init__']],
+    ['a*b', '<p>So a*b is c</p>', ['a*b']],
+    ['*fine*', '<p>a <em>fine</em> morning</p>', ['fine']],
+  ])('paints %j over the page as it is shown', (query, html, expected) => {
+    paintSearchHighlight(container(html), query)
+    expect(painted()).toEqual(expected)
+  })
+
   it('paints under a name the stylesheet styles', () => {
     const css = readFileSync(join(process.cwd(), 'web/src/styles/_app-rules.css'), 'utf8')
     expect(css).toContain(`::highlight(${CONVERSATION_SEARCH_HIGHLIGHT})`)

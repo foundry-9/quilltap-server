@@ -1195,5 +1195,13 @@ module.exports = [
   {
     "id": "add-profile-capability-fields-v1",
     "description": "Connection profiles: capability and modelClassSource, and derived classes re-derived (#776)"
+  },
+  {
+    "id": "add-courier-pending-delivery-field-v1",
+    "description": "The Courier: chat_messages.pendingExternalDelivery, the informs and mail alerts a parked turn owes (#870)"
+  },
+  {
+    "id": "add-wardrobe-wear-stats-created-at-index-v1",
+    "description": "wardrobe_wear_stats: the createdAt index an upgraded instance could lack (#987)"
   }
 ];

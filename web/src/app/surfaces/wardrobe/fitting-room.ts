@@ -35,6 +35,10 @@ export interface FittingRoomOptions {
   wornSlots: () => EquippedSlots | undefined;
   /** The character's wearable pool (defaults are picked from it). */
   items: () => readonly WardrobeItem[];
+  /** Everything they can reach, archived included: only to tell which of a default outfit's pieces are archived. */
+  reachable: () => readonly WardrobeItem[];
+  /** True once that read has settled, successfully or not. The defaults are not seeded before. */
+  reachableReady: () => boolean;
   requestConfirmation: ConfirmFn;
 }
 
@@ -51,7 +55,15 @@ export interface FittingRoom {
 }
 
 /** Call it in an injection context. */
-export function fittingRoom({ chatId, characterId, wornSlots, items, requestConfirmation }: FittingRoomOptions): FittingRoom {
+export function fittingRoom({
+  chatId,
+  characterId,
+  wornSlots,
+  items,
+  reachable,
+  reachableReady,
+  requestConfirmation,
+}: FittingRoomOptions): FittingRoom {
   const queryClient = inject(QueryClient);
   const toasts = inject(ToastService);
   const slots = signal<EquippedSlots>(makeEmptyEquippedSlots());
@@ -59,22 +71,25 @@ export function fittingRoom({ chatId, characterId, wornSlots, items, requestConf
   let seededFor: string | null = null;
 
   // Seed once per character. In a chat wait for the worn snapshot; out of one
-  // wait for the items, so the defaults can be picked out.
+  // wait for the items and the archived ones beside them, so the defaults can
+  // be picked out.
   effect(() => {
     const character = characterId();
     const chat = chatId();
     const worn = chat !== null ? wornSlots() : undefined;
     const pool = items();
+    const lookup = reachable();
+    const lookupReady = reachableReady();
     if (!character) return;
     if (chat !== null && !worn) return;
-    if (pool.length === 0 && !worn) return;
+    if (!worn && (pool.length === 0 || !lookupReady)) return;
 
     const key = `${character}|${chat ?? 'no-chat'}`;
     if (seededFor === key) return;
     seededFor = key;
     const seed = worn
       ? { slots: cloneEquippedSlots(worn), wornBundles: [] as WardrobeItem[] }
-      : buildDefaultOutfitWithCredit([...pool]);
+      : buildDefaultOutfitWithCredit([...pool], lookup);
     untracked(() => {
       slots.set(seed.slots);
       wornBundleIds.set(seed.wornBundles.map((bundle) => bundle.id));
@@ -111,7 +126,7 @@ export function fittingRoom({ chatId, characterId, wornSlots, items, requestConf
       );
     },
     resetToDefaults: async () => {
-      const { slots: target, wornBundles } = buildDefaultOutfitWithCredit([...items()]);
+      const { slots: target, wornBundles } = buildDefaultOutfitWithCredit([...items()], reachable());
       await replaceWith(
         target,
         wornBundles.map((bundle) => bundle.id),

@@ -26,7 +26,7 @@
 import { tallyTokens } from '@/lib/llm/profile-usage';
 import { formatBytes } from '@/lib/utils/format-bytes';
 import { ALMANACK_TITLE } from './phases';
-import type { AlmanackReportData, CacheRow, ContentProblemKind, ProfileWindowRow } from './types';
+import type { AlmanackReportData, CacheRow, ContentProblemKind, ProfileLifetimeRow, ProfileWindowRow } from './types';
 
 /** Appends lines to the document under construction. */
 type Push = (...values: string[]) => void;
@@ -225,6 +225,7 @@ function renderMachinery(push: Push, data: AlmanackReportData): void {
   push(`- **Installed from npm**: ${data.plugins.npmInstalled}`);
   push(`- **Bundled with the app**: ${data.plugins.bundled}`);
   push(`- **Refused at the last scan**: ${data.plugins.refused.length}`);
+  push(`- **Failed to load**: ${data.plugins.failedToLoad.length}`);
   push(
     `- **Plugin contract**: ${data.plugins.hostContract} (@quilltap/plugin-sdk ${data.plugins.sdkVersion})`,
   );
@@ -273,6 +274,21 @@ function renderMachinery(push: Push, data: AlmanackReportData): void {
       push,
       ['Plugin', 'Reason'],
       data.plugins.refused.map(row => [cell(row.plugin), cell(row.reason)]),
+    );
+    push('');
+  }
+
+  if (data.plugins.failedToLoad.length > 0) {
+    push('#### Plugins That Failed to Load', '');
+    push(
+      'Switched on, and so listed under Enabled Plugins, but their code did not load.',
+      'Nothing they provide is available.',
+      '',
+    );
+    table(
+      push,
+      ['Plugin', 'Reason'],
+      data.plugins.failedToLoad.map(row => [cell(row.plugin), cell(row.reason)]),
     );
     push('');
   }
@@ -1055,8 +1071,7 @@ function renderFeatureConfig(push: Push, data: AlmanackReportData): void {
   push(
     `- **Token Display**: per-message tokens ${onOff(fc.tokenDisplay.perMessageTokens)}, ` +
       `per-message cost ${onOff(fc.tokenDisplay.perMessageCost)}, ` +
-      `chat totals ${onOff(fc.tokenDisplay.chatTotals)}, ` +
-      `system events ${onOff(fc.tokenDisplay.systemEvents)}`,
+      `chat totals ${onOff(fc.tokenDisplay.chatTotals)}`,
   );
   push(`- **Impersonated Lines in Character Voice**: ${IMPERSONATION_VOICE_MODE_LABELS[fc.impersonationVoiceMode] ?? fc.impersonationVoiceMode}`);
   push(`- **Auto-Scroll on Response Complete**: ${yesNo(fc.autoScrollOnResponseComplete)}`);
@@ -1514,8 +1529,50 @@ function renderCache(push: Push, heading: string, rows: CacheRow[], empty: strin
   push('');
 }
 
+/** The usage ledgers the profile rows carry. They live in the main database, not in the logs. */
+function renderProfileLifetime(push: Push, rows: ProfileLifetimeRow[]): void {
+  push('### Connection Profiles — Lifetime Counters', '');
+  if (rows.length === 0) {
+    push('*No connection profiles*', '');
+  } else {
+    table(
+      push,
+      ['Profile', 'Provider / Model', 'Chat Calls', 'Chat Tokens', 'Automatic Calls', 'Automatic Tokens', 'Cache Read', 'Cache Written'],
+      rows.map(row => [
+        cell(row.name),
+        cell(`${row.provider} / ${row.modelName}`),
+        row.chat.calls.toLocaleString(),
+        tallyTokens(row.chat).toLocaleString(),
+        row.automatic.calls.toLocaleString(),
+        tallyTokens(row.automatic).toLocaleString(),
+        (row.chat.cacheReadTokens + row.automatic.cacheReadTokens).toLocaleString(),
+        (row.chat.cacheWriteTokens + row.automatic.cacheWriteTokens).toLocaleString(),
+      ]),
+    );
+    push('');
+    push(
+      'These counters live on the profile rows and cover the profile\'s whole life (counted per provider',
+      'call since 4.14.2), not the log retention window. Chat is a conversation\'s own replies and their',
+      'tool round-trips; Automatic is every background task. Tokens include cache reads and writes.',
+      '',
+    );
+  }
+}
+
 function renderWireRecords(push: Push, data: AlmanackReportData): void {
   push('## The Wire Records', '');
+  if (!data.wireRecords.available) {
+    push(
+      '*The LLM-logs database could not be read, so its totals, requests, latencies and cache figures are',
+      'not given. This does not mean that nothing was logged. It is itself worth reporting: the server log',
+      'gives the reason, and so does `/api/health` when the damage was found at start-up.*',
+      '',
+    );
+    if (data.wireRecords.connectionProfileLifetime.length > 0) {
+      renderProfileLifetime(push, data.wireRecords.connectionProfileLifetime);
+    }
+    return;
+  }
   push(
     `> These figures are drawn from the LLM logs. Logging is currently **${data.wireRecords.loggingEnabled ? 'on' : 'off'}**`,
     `> with a retention window of **${data.wireRecords.retentionDays === 0 ? 'forever' : `${data.wireRecords.retentionDays} days`}**.`,
@@ -1568,32 +1625,7 @@ function renderWireRecords(push: Push, data: AlmanackReportData): void {
     );
   }
 
-  push('### Connection Profiles — Lifetime Counters', '');
-  if (data.wireRecords.connectionProfileLifetime.length === 0) {
-    push('*No connection profiles*', '');
-  } else {
-    table(
-      push,
-      ['Profile', 'Provider / Model', 'Chat Calls', 'Chat Tokens', 'Automatic Calls', 'Automatic Tokens', 'Cache Read', 'Cache Written'],
-      data.wireRecords.connectionProfileLifetime.map(row => [
-        cell(row.name),
-        cell(`${row.provider} / ${row.modelName}`),
-        row.chat.calls.toLocaleString(),
-        tallyTokens(row.chat).toLocaleString(),
-        row.automatic.calls.toLocaleString(),
-        tallyTokens(row.automatic).toLocaleString(),
-        (row.chat.cacheReadTokens + row.automatic.cacheReadTokens).toLocaleString(),
-        (row.chat.cacheWriteTokens + row.automatic.cacheWriteTokens).toLocaleString(),
-      ]),
-    );
-    push('');
-    push(
-      'These counters live on the profile rows and cover the profile\'s whole life (counted per provider',
-      'call since 4.14.2), not the log retention window. Chat is a conversation\'s own replies and their',
-      'tool round-trips; Automatic is every background task. Tokens include cache reads and writes.',
-      '',
-    );
-  }
+  renderProfileLifetime(push, data.wireRecords.connectionProfileLifetime);
 
   renderWindow(
     push,

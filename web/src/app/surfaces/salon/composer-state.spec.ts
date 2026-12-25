@@ -125,6 +125,33 @@ describe('a file', () => {
     expect(session.composer.attachedFiles()).toEqual([]);
   });
 
+  // Issue 880: Send waits for this, and a paste never set it.
+  it('counts as on its way until the last upload ends, pasted or chosen', async () => {
+    const held: Array<(answer: Response) => void> = [];
+    new SalonServer([], {}, { [FILES]: () => new Promise<Response>((answer) => held.push(answer)) });
+    const { session } = await openSalon(BareSalon);
+    const state = session.composer;
+    const pasted = state.attachPasted(file);
+    expect(state.uploading()).toBe(true);
+    const chosen = state.attachChosen(file);
+    await vi.waitFor(() => expect(held).toHaveLength(2));
+    held[0](jsonResponse({ file: stored }));
+    await pasted;
+    expect(state.uploading()).toBe(true);
+    held[1](jsonResponse({ file: { ...stored, id: 'f-2' } }));
+    await chosen;
+    expect(state.uploading()).toBe(false);
+    expect(state.attachedFiles().map((f) => f.id)).toEqual(['f-1', 'f-2']);
+  });
+
+  it('is no longer on its way when a paste is refused', async () => {
+    new SalonServer([], {}, { [FILES]: () => jsonResponse({ error: 'Too large by half.' }, 413) });
+    const { session, toasts } = await openSalon(BareSalon);
+    await session.composer.attachPasted(file);
+    expect(toasts.error).toHaveBeenCalledWith('Too large by half.');
+    expect(session.composer.uploading()).toBe(false);
+  });
+
   it('asks about one the server already has, and sends the answer with it', async () => {
     const server = new SalonServer([], {}, {
       [FILES]: { duplicate: true, conflictType: 'filename', existingFile: { id: 'old', filename: 'map.png', size: 1, createdAt: '', sha256: '' }, newFile: { filename: 'map.png', size: 1, sha256: '' } },

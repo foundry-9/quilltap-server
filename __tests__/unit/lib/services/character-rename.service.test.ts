@@ -44,6 +44,8 @@ const replaceInMessagesMock = jest.fn()
 
 /** Build a mock repos surface exposing only what the service touches. */
 function buildRepos(over: {
+  /** The character as a fresh read finds it; every executed run reads it again. */
+  character?: unknown
   memories?: unknown[]
   chats?: unknown[]
   messagesByChat?: Record<string, unknown[]>
@@ -54,13 +56,16 @@ function buildRepos(over: {
   const messageUpdate = jest.fn().mockResolvedValue(null)
 
   const repos = {
-    characters: { update: characterUpdate },
+    characters: { update: characterUpdate, findById: jest.fn().mockResolvedValue(over.character ?? null) },
     memories: {
       findByCharacterId: jest.fn().mockResolvedValue(over.memories ?? []),
       update: memoryUpdate,
     },
     chats: {
       findByCharacterId: jest.fn().mockResolvedValue(over.chats ?? []),
+      findById: jest.fn().mockImplementation(async (chatId: string) =>
+        (over.chats as Array<{ id: string }> | undefined)?.find((chat) => chat.id === chatId) ?? null
+      ),
       getMessages: jest.fn().mockImplementation(async (chatId: string) =>
         over.messagesByChat?.[chatId] ?? []
       ),
@@ -68,6 +73,15 @@ function buildRepos(over: {
       updateMessage: messageUpdate,
     },
   }
+
+  // `rewriteMemories` and `replaceInChatMessages` reach the repositories themselves.
+  jest.mocked(getRepositories).mockReturnValue({
+    chats: { replaceInMessages: replaceInMessagesMock },
+    memories: {
+      findByIdForCharacter: async (_characterId: string, id: string) =>
+        (over.memories as Array<{ id: string }> | undefined)?.find((memory) => memory.id === id) ?? null,
+    },
+  } as never)
 
   return { repos: repos as unknown as RenameRepos, characterUpdate, memoryUpdate, chatUpdate, messageUpdate }
 }
@@ -87,7 +101,6 @@ beforeEach(() => {
   enqueueRenderMock.mockResolvedValue({ jobId: 'job-1', isNew: true })
   updateMemoryMock.mockResolvedValue({ ok: true } as never)
   replaceInMessagesMock.mockResolvedValue({ spoken: { messages: 1, occurrences: 1 }, staff: { messages: 0, occurrences: 0 } })
-  jest.mocked(getRepositories).mockReturnValue({ chats: { replaceInMessages: replaceInMessagesMock } } as never)
 })
 
 describe('runCharacterRename — preview (dry run)', () => {
@@ -163,6 +176,7 @@ describe('runCharacterRename — execute', () => {
     const memory = createMockMemory({ id: 'mem-1', characterId: 'char-1', content: 'Daciana is kind', summary: 'note', keywords: [] })
 
     const { repos, characterUpdate, memoryUpdate, chatUpdate, messageUpdate } = buildRepos({
+      character,
       memories: [memory],
       chats: [chat],
       messagesByChat: { 'chat-1': [userMsg, staffMsg] },
@@ -193,15 +207,18 @@ describe('runCharacterRename — execute', () => {
     const character = createMockCharacter({ id: 'char-1', name: 'Daciana' })
     const chat = createMockChat({ id: 'chat-1', title: 'Untitled' })
     const before = createMockMemory({ id: 'mem-1', characterId: 'char-1', content: 'Daciana, called Dac', summary: 'x', keywords: [] })
-    const afterFirst = { ...before, content: 'Morgan, called Dac' }
+    const memories = [before]
     const { repos } = buildRepos({
+      character,
+      memories,
       chats: [chat],
       messagesByChat: { 'chat-1': [createMockMessage({ id: 'm1', content: 'Daciana and Dac' })] },
     })
-    jest.mocked(repos.memories.findByCharacterId)
-      .mockResolvedValueOnce([before] as never)
-      .mockResolvedValueOnce([before] as never)
-      .mockResolvedValueOnce([afterFirst] as never)
+    // Each write lands in the stored row, so the next pass reads what the last one wrote.
+    updateMemoryMock.mockImplementation(async (_characterId, _id, patch) => {
+      memories[0] = { ...memories[0], ...patch } as typeof before
+      return { ok: true } as never
+    })
 
     await runCharacterRename(
       character,
@@ -218,7 +235,7 @@ describe('runCharacterRename — execute', () => {
   it('reports a memory whose new text could not be embedded', async () => {
     const character = createMockCharacter({ id: 'char-1', name: 'Daciana' })
     const memory = createMockMemory({ id: 'mem-1', characterId: 'char-1', content: 'Daciana', summary: 'x', keywords: [] })
-    const { repos } = buildRepos({ memories: [memory] })
+    const { repos } = buildRepos({ character, memories: [memory] })
     updateMemoryMock.mockResolvedValue({ ok: false, reason: 'embedding-failed', message: 'down' } as never)
 
     const result = await runCharacterRename(character, renameDaciana({ dryRun: false }), 'user-1', repos)
@@ -257,6 +274,105 @@ describe('runCharacterRename — execute', () => {
     expect(result.summary.total).toBe(0)
     expect(characterUpdate).not.toHaveBeenCalled()
     expect(enqueueRenderMock).not.toHaveBeenCalled()
+  })
+})
+
+// #966: every read and write is a synchronous SQLite call, so without a yield
+// the whole run resolves in microtasks and the server answers nothing else.
+describe('runCharacterRename — giving the server a turn', () => {
+  const character = createMockCharacter({ id: 'char-1', name: 'Daciana', description: 'Daciana the brave' })
+  const chats = ['chat-1', 'chat-2', 'chat-3'].map((id) => createMockChat({ id, title: `Daciana in ${id}` }))
+  const messagesByChat = Object.fromEntries(
+    chats.map((chat) => [chat.id, [createMockMessage({ id: `m-${chat.id}`, content: 'Hi Daciana' })]])
+  )
+
+  it('lets waiting work in between the chats of a preview', async () => {
+    const { repos } = buildRepos({ character, chats, messagesByChat })
+    let chatsReadWhenServed = -1
+    setImmediate(() => {
+      chatsReadWhenServed = jest.mocked(repos.chats.getMessages).mock.calls.length
+    })
+
+    await runCharacterRename(character, renameDaciana(), 'user-1', repos)
+
+    expect(chatsReadWhenServed).toBeGreaterThanOrEqual(0)
+    expect(chatsReadWhenServed).toBeLessThan(chats.length)
+  })
+
+  it('lets waiting work in between the chats of an executed run', async () => {
+    const { repos, chatUpdate } = buildRepos({ character, chats, messagesByChat })
+    let titlesWrittenWhenServed = -1
+    // Queued as the first title is written, so only a yield in the commit loop serves it in time.
+    chatUpdate.mockImplementationOnce(async () => {
+      setImmediate(() => { titlesWrittenWhenServed = chatUpdate.mock.calls.length })
+      return null
+    })
+
+    await runCharacterRename(character, renameDaciana({ dryRun: false }), 'user-1', repos)
+
+    expect(chatUpdate).toHaveBeenCalledTimes(3)
+    expect(titlesWrittenWhenServed).toBe(1)
+  })
+
+  it('lets waiting work in while it scans the memories', async () => {
+    const memories = Array.from({ length: 450 }, (_unused, i) => createMockMemory({ id: `mem-${i}`, content: 'Daciana' }))
+    const { repos } = buildRepos({ memories })
+    let served = false
+    setImmediate(() => { served = true })
+
+    await runCharacterRename(character, renameDaciana(), 'user-1', repos)
+
+    expect(served).toBe(true)
+  })
+
+  it('keeps an edit made to a memory while the run was going', async () => {
+    const memories = [createMockMemory({ id: 'mem-1', characterId: 'char-1', content: 'Daciana sings', summary: 'x', keywords: [] })]
+    const { repos, characterUpdate } = buildRepos({ character, memories })
+    // Edited once the pass has listed its memories and yielded before the first.
+    characterUpdate.mockImplementationOnce(async () => {
+      setImmediate(() => { memories[0] = { ...memories[0], content: 'Daciana sings alto' } })
+      return null
+    })
+
+    await runCharacterRename(character, renameDaciana({ dryRun: false }), 'user-1', repos)
+
+    expect(updateMemoryMock.mock.calls.map((call) => call[2])).toEqual([{ content: 'Morgan sings alto' }])
+  })
+
+  it('rewrites a title as it stands when written, and leaves one that no longer matches or is gone', async () => {
+    const { repos, chatUpdate } = buildRepos({ character, chats, messagesByChat: {} })
+    jest.mocked(repos.chats.findById).mockImplementation(async (id: string) => {
+      if (id === 'chat-1') return createMockChat({ id, title: 'Supper with Daciana' })
+      if (id === 'chat-2') return createMockChat({ id, title: 'Renamed by hand' })
+      return null
+    })
+
+    const result = await runCharacterRename(character, renameDaciana({ dryRun: false }), 'user-1', repos)
+
+    expect(chatUpdate.mock.calls).toEqual([['chat-1', { title: 'Supper with Morgan' }]])
+    expect(result.errors).toEqual([])
+  })
+
+  it('keeps an edit made to the character while the chats were scanned', async () => {
+    const edited = { ...character, description: 'Daciana the bold' }
+    const { repos, characterUpdate } = buildRepos({ character: edited, chats, messagesByChat })
+
+    await runCharacterRename(character, renameDaciana({ dryRun: false }), 'user-1', repos)
+
+    expect(characterUpdate).toHaveBeenCalledWith('char-1', expect.objectContaining({
+      name: 'Morgan',
+      description: 'Morgan the bold',
+    }))
+  })
+
+  it('reports a character that cannot be read again and still rewrites its chats', async () => {
+    const { repos, characterUpdate, chatUpdate } = buildRepos({ chats, messagesByChat })
+
+    const result = await runCharacterRename(character, renameDaciana({ dryRun: false }), 'user-1', repos)
+
+    expect(characterUpdate).not.toHaveBeenCalled()
+    expect(chatUpdate).toHaveBeenCalledTimes(3)
+    expect(result.errors).toEqual([expect.stringContaining('could not be read again')])
   })
 })
 

@@ -159,6 +159,17 @@ describe('the dry-run book: deciding as a regenerate would (review of PR 94)', (
     expect(store.writes).toEqual([])
   })
 
+  it('finds another chat\'s match behind twenty nearer rows the wipe would retire (#909)', async () => {
+    const doomed = Array.from({ length: 20 }, (_, i) => `doomed-${i}`)
+    for (const id of doomed) seedMemory(store, { id, content: 'Friday keeps the ledger.', embedding: LEDGER })
+    seedMemory(store, { id: 'other-chat', content: 'Friday minds the ledger.', embedding: NEAR_LEDGER })
+    vectors.set('Friday keeps the ledger', LEDGER)
+    const book = createDryRunBook(doomed)
+    const outcome = await admitCandidate(candidate('Friday keeps the ledger'), NO_TIME, { ...OPTS, dryRun: true, dryRunBook: book })
+    expect(outcome.action).toEqual({ kind: 'reinforce', into: 'other-chat' })
+    expect(store.writes).toEqual([])
+  })
+
   it('lets a later candidate fold into an earlier would-be insert', async () => {
     vectors.set('Friday keeps the ledger for Marguerite', NEAR_LEDGER)
     vectors.set('Friday keeps the ledger', LEDGER)

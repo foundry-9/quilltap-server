@@ -57,6 +57,12 @@ jest.mock('@/lib/services/chat-message/message-edit-impact', () => ({
   regenerateEditedMessageMemories: (...args: unknown[]) => regenerateEditedMessageMemories(...args),
 }))
 
+const enqueueConversationRender = jest.fn(async (..._args: unknown[]) => ({ jobId: 'render-1', isNew: true }))
+jest.mock('@/lib/background-jobs/queue-service', () => ({
+  ...jest.requireActual('@/lib/background-jobs/queue-service'),
+  enqueueConversationRender: (...args: unknown[]) => enqueueConversationRender(...args),
+}))
+
 const retireMemories = jest.fn(async (..._args: unknown[]) => ({ retired: 1 }))
 jest.mock('@/lib/instance-settings', () => ({
   ...jest.requireActual('@/lib/instance-settings'),
@@ -132,6 +138,7 @@ describe('a regeneration cut short', () => {
     const error = await run.then(() => null, (e: Error) => e)
     expect(addMessage).not.toHaveBeenCalled()
     expect(retireMemories).not.toHaveBeenCalled()
+    expect(enqueueConversationRender).not.toHaveBeenCalled()
     return error
   }
 
@@ -373,6 +380,30 @@ describe('regenerateMessageAsSwipe', () => {
     expect((repos as any).chats.addMessage).not.toHaveBeenCalled()
     expect((repos as any).chats.updateMessage).not.toHaveBeenCalled()
     expect(findBySourceMessageId).not.toHaveBeenCalled()
+    expect(enqueueConversationRender).not.toHaveBeenCalled()
+  })
+
+  // #954: the search chunks held the replaced line until the chat's next turn.
+  describe('the conversation render', () => {
+    const target = makeMessage('msg-abigail', 'ASSISTANT', now + 100, 'p-abigail')
+    const run = (repos: never) => regenerateMessageAsSwipe({
+      repos, userId: 'user-1', chat, targetMessage: target,
+      allMessages: [makeMessage('msg-user', 'USER', now, 'p-revenant'), target],
+    })
+
+    it('is queued once the new line is stored', async () => {
+      const repos = buildRepos()
+      await run(repos)
+      expect(enqueueConversationRender).toHaveBeenCalledTimes(1)
+      expect(enqueueConversationRender).toHaveBeenCalledWith({ chatId: 'chat-1' })
+      expect(enqueueConversationRender.mock.invocationCallOrder[0])
+        .toBeGreaterThan((repos as any).chats.addMessage.mock.invocationCallOrder[0])
+    })
+
+    it('does not cost the swipe when it cannot be queued', async () => {
+      enqueueConversationRender.mockRejectedValueOnce(new Error('queue is shut'))
+      expect((await run(buildRepos())).content).toBe('A freshly regenerated line.')
+    })
   })
 
   // #236: a swipe retired the replaced line's memories and formed none for

@@ -463,6 +463,9 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
    * given (the value the dispatcher claimed), still on that attempt. A stale
    * attempt's completion — the row was swept and re-claimed meanwhile — finds
    * no match and changes nothing.
+   *
+   * An earlier attempt's `lastError` is cleared: the job succeeded, so it has
+   * no current error (#994). The failure itself stays in the log.
    */
   async markCompleted(id: string, attempts?: number): Promise<BackgroundJob | null> {
     return this.safeQuery(
@@ -472,7 +475,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
 
         const updated = await collection.findOneAndUpdate(
           claimedFilter(id, attempts),
-          { $set: { status: 'COMPLETED', completedAt: now, updatedAt: now } },
+          { $set: { status: 'COMPLETED', lastError: null, completedAt: now, updatedAt: now } },
           { returnDocument: 'after' }
         );
 
@@ -817,6 +820,38 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
       'Error cancelling background job',
       { jobId: id },
       false
+    );
+  }
+
+  /**
+   * Replace the payload of a job that has not started, for an enqueue whose
+   * newer request supersedes the waiting one (`DedupeRule.replaces`). A
+   * compare-and-set on the status the caller read, so a job claimed, released
+   * or cancelled since is left as it is. Returns whether the row changed; a
+   * failed write throws, and in the job child the write is buffered and the
+   * return is `undefined`.
+   */
+  async updateQueuedPayload(
+    id: string,
+    status: 'PENDING' | 'HELD',
+    payload: Record<string, unknown>,
+  ): Promise<boolean> {
+    return this.safeQuery(
+      async () => {
+        const collection = await this.getCollection();
+        const result = await collection.updateOne(
+          { id, status } as TypedQueryFilter<BackgroundJob>,
+          { $set: { payload, updatedAt: this.getCurrentTimestamp() } }
+        );
+        const updated = result.modifiedCount > 0;
+        logger.debug(updated ? 'Replaced a waiting job\'s payload' : 'Job not found or no longer waiting; payload kept', {
+          jobId: id,
+          status,
+        });
+        return updated;
+      },
+      'Error replacing a waiting background job\'s payload',
+      { jobId: id, status }
     );
   }
 

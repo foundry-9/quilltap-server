@@ -22,6 +22,8 @@ import { RestoreProgress } from './restore-progress';
  *   (the wizard's `guarded` action), never by the press that led to it;
  * - replacing needs its box ticked, and choosing the mode or a file again
  *   unticks it: what was agreed to for one backup is not agreed to for another;
+ * - replacing with a backup that says it is missing parts needs a second box
+ *   ticked, by the same rule: those parts would be deleted and not come back;
  * - what is restored is the upload whose contents were shown. A file chosen
  *   while one is being sent is not taken, and an answer that arrives after the
  *   dialog was closed is dropped, so neither can put another backup there.
@@ -64,10 +66,13 @@ import { RestoreProgress } from './restore-progress';
           <qt-restore-mode-step
             [mode]="state().restoreMode"
             [confirmed]="state().confirmReplace"
+            [missing]="missing()"
+            [missingAccepted]="state().confirmMissing"
             [keepBundles]="state().keepArchiveBundles"
             [error]="state().error"
             (modeChange)="setMode($event)"
             (confirmedChange)="dialog.setField('confirmReplace', $event)"
+            (missingAcceptedChange)="dialog.setField('confirmMissing', $event)"
             (keepBundlesChange)="dialog.setField('keepArchiveBundles', $event)"
           />
         }
@@ -98,12 +103,20 @@ export class RestoreDialog {
   protected readonly state = this.dialog.state;
   protected readonly step = computed(() => wizardStep(RESTORE_STEPS, this.state().step));
 
+  /** The parts the backup says it could not read. */
+  protected readonly missing = computed(() => this.state().preview?.unread ?? []);
+  /** Whether everything the chosen mode asks to be agreed to has been. */
+  private readonly agreed = computed(() => {
+    const { restoreMode, confirmReplace, confirmMissing } = this.state();
+    return restoreMode !== 'replace' || (confirmReplace && (confirmMissing || this.missing().length === 0));
+  });
+
   protected readonly primary = computed<WizardPrimaryAction>(() => {
     const state = this.state();
     if (state.step === 'mode') {
       return {
         label: 'Start Restore',
-        disabled: state.restoring || (state.restoreMode === 'replace' && !state.confirmReplace),
+        disabled: state.restoring || !this.agreed(),
         guarded: true,
       };
     }
@@ -132,12 +145,13 @@ export class RestoreDialog {
       uploadProgress: 0,
       restoreMode: INITIAL_RESTORE_STATE.restoreMode,
       confirmReplace: INITIAL_RESTORE_STATE.confirmReplace,
+      confirmMissing: INITIAL_RESTORE_STATE.confirmMissing,
       keepArchiveBundles: INITIAL_RESTORE_STATE.keepArchiveBundles,
     });
   }
 
   protected setMode(restoreMode: RestoreMode): void {
-    this.dialog.setFields({ restoreMode, confirmReplace: false });
+    this.dialog.setFields({ restoreMode, confirmReplace: false, confirmMissing: false });
   }
 
   // ---- moving -------------------------------------------------------------
@@ -209,15 +223,16 @@ export class RestoreDialog {
   }
 
   private async startRestore(): Promise<void> {
-    const { step, uploadId, restoring, restoreMode, confirmReplace, keepArchiveBundles } = this.state();
+    const { step, uploadId, restoring, restoreMode, confirmMissing, keepArchiveBundles } = this.state();
     if (step !== 'mode' || restoring || !uploadId) return;
-    if (restoreMode === 'replace' && !confirmReplace) return;
+    if (!this.agreed()) return;
+    const acceptMissing = restoreMode === 'replace' && this.missing().length > 0 && confirmMissing;
     const session = this.session;
     const mine = () => session === this.session;
 
     this.dialog.setFields({ restoring: true, error: null, step: 'progress' });
     try {
-      const restoreSummary = await restoreUploadedBackup(uploadId, restoreMode, keepArchiveBundles);
+      const restoreSummary = await restoreUploadedBackup(uploadId, restoreMode, keepArchiveBundles, acceptMissing);
       this.outOfDate = true;
       if (mine()) this.dialog.setField('restoreSummary', restoreSummary);
       this.toasts.success('Backup restored successfully');

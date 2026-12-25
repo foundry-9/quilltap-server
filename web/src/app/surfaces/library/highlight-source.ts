@@ -1,6 +1,8 @@
 /**
- * A code file's text as coloured pieces, a line at a time, by Prism, in the One
- * Dark style. Loaded only when a code file is previewed, with its grammars.
+ * A code file's text as coloured pieces, a line at a time, by Prism. A piece
+ * carries the `qt-code-token-*` class of its token (`CODE_TOKEN_CLASSES`, which
+ * the code editor draws with too), so its colour is the theme's. Loaded only
+ * when code is shown, with its grammars.
  *
  * Prism comes through the code editor's door (`editor/code/prism.ts`), which
  * loads it in manual mode; the grammars below only add to it. Their order is
@@ -8,6 +10,8 @@
  */
 
 import type { Token, TokenStream } from 'prismjs';
+
+import { CODE_TOKEN_CLASSES } from '@/lib/editor/code-token-classes';
 
 import { Prism } from '../../editor/code/prism';
 import 'prismjs/components/prism-typescript';
@@ -50,38 +54,18 @@ import 'prismjs/components/prism-makefile';
 
 export interface ColouredPiece {
   text: string;
-  color?: string;
+  /** The class that colours it; none for the plain code colour. */
+  className?: string;
   italic?: boolean;
   bold?: boolean;
 }
-
-const GREY = 'hsl(220, 14%, 71%)';
-const FAINT = 'hsl(220, 10%, 40%)';
-const ORANGE = 'hsl(29, 54%, 61%)';
-const PURPLE = 'hsl(286, 60%, 67%)';
-const RED = 'hsl(355, 65%, 65%)';
-const GREEN = 'hsl(95, 38%, 62%)';
-const BLUE = 'hsl(207, 82%, 66%)';
-const CYAN = 'hsl(187, 47%, 55%)';
-
-/** One Dark's colour for each kind of token. */
-const COLOURS: Readonly<Record<string, string>> = {
-  comment: FAINT, prolog: FAINT, cdata: FAINT,
-  doctype: GREY, punctuation: GREY, entity: GREY,
-  'attr-name': ORANGE, 'class-name': ORANGE, boolean: ORANGE, constant: ORANGE, number: ORANGE, atrule: ORANGE,
-  keyword: PURPLE,
-  property: RED, tag: RED, symbol: RED, deleted: RED, important: RED,
-  selector: GREEN, string: GREEN, char: GREEN, builtin: GREEN, inserted: GREEN, regex: GREEN, 'attr-value': GREEN,
-  variable: BLUE, operator: BLUE, function: BLUE,
-  url: CYAN,
-};
 
 function pieceStyle(token: Token, around: ColouredPiece): ColouredPiece {
   const kinds = [token.type, ...(Array.isArray(token.alias) ? token.alias : token.alias ? [token.alias] : [])];
   const style = { ...around };
   for (const kind of kinds) {
-    if (COLOURS[kind]) style.color = COLOURS[kind];
-    if (kind === 'comment' || kind === 'italic') style.italic = true;
+    if (Object.hasOwn(CODE_TOKEN_CLASSES, kind)) style.className = CODE_TOKEN_CLASSES[kind];
+    if (kind === 'italic') style.italic = true;
     if (kind === 'bold') style.bold = true;
   }
   return style;

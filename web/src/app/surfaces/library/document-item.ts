@@ -43,21 +43,27 @@ export function documentItem(options: {
   const { entry } = options;
   const renaming = signal(false);
   const name = signal('');
+  let submitting = false;
 
   return {
     kind: computed(() => documentPreviewKind(entry())),
     renaming: renaming.asReadonly(),
     name,
     submit: async () => {
-      // Taking the box away blurs it: without this a finished rename would be
-      // sent again.
-      if (!renaming()) return;
+      // Enter and blur both submit. The box can lose focus while the answer is
+      // pending, and taking it away blurs it: either would send the rename again.
+      if (!renaming() || submitting) return;
       const next = name().trim();
       if (!next || next === entry().fileName) {
         renaming.set(false);
         return;
       }
-      if (await options.rename()(entry(), next)) renaming.set(false);
+      submitting = true;
+      try {
+        if (await options.rename()(entry(), next)) renaming.set(false);
+      } finally {
+        submitting = false;
+      }
     },
     cancel: () => {
       name.set(entry().fileName);

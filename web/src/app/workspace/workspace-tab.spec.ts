@@ -1,7 +1,7 @@
-import { ChangeDetectionStrategy, Component, signal, type Provider, type Signal, type Type } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal, type Provider, type Signal, type Type } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 
-import type { WorkspaceTab } from '@/lib/workspace/types';
+import type { ProsperoTabPayload, WorkspaceTab } from '@/lib/workspace/types';
 import { portalKey as libPortalKey } from '@/lib/workspace/workspace-store';
 
 import { clearBody } from '../testing/dom';
@@ -32,6 +32,8 @@ const TAB_ID = 'tab-chat';
 // What the views below read; reset after each test.
 const visible = signal(true);
 const title = signal<string | null | undefined>(null);
+/** Something else the title function reads, as a Salon's reads its whole chat. */
+const otherwise = signal(0);
 const payloadId = signal<string | undefined>(undefined);
 const guardAnswer = signal(true);
 const activations = { count: 0 };
@@ -58,7 +60,10 @@ class View {
   readonly drilldown: InTabDrilldown = inTabDrilldown(() => payloadId());
 
   constructor() {
-    tabTitle(() => title());
+    tabTitle(() => {
+      otherwise();
+      return title();
+    });
     onTabActivated(() => {
       activations.count += 1;
     });
@@ -67,6 +72,13 @@ class View {
       return guardAnswer();
     });
   }
+}
+
+/** A list view that drills into the entry its own tab's payload names, as Projects does. */
+@Component({ selector: 'qt-test-list-view', changeDetection: ChangeDetectionStrategy.OnPush, template: '{{ drilldown.selectedId() }}' })
+class ListView {
+  private readonly tab = inject(WorkspaceTabRef);
+  readonly drilldown = inTabDrilldown(() => (this.tab.tab().payload as ProsperoTabPayload | undefined)?.projectId);
 }
 
 /** A view whose close guard throws. */
@@ -155,6 +167,15 @@ describe('what a view asks of its workspace tab', () => {
       title.set(undefined);
       render();
       expect(tabNow()?.title).toBe('The Glasshouse Affair');
+    });
+
+    it('does not put its title back over a newer one when only something else changes (#995)', () => {
+      title.set('The Glasshouse Affair');
+      start(View);
+      workspace.setTabTitle(TAB_ID, 'The Orangery Affair');
+      otherwise.update((n) => n + 1);
+      render();
+      expect(tabNow()?.title).toBe('The Orangery Affair');
     });
 
     it('does nothing outside the workspace', () => {
@@ -316,6 +337,57 @@ describe('what a view asks of its workspace tab', () => {
       expect(drilldown.selectedId()).toBe('project-7');
       payloadId.set(undefined);
       expect(drilldown.selectedId()).toBe('project-7');
+    });
+
+    describe('when the same link is followed twice (#891)', () => {
+      const LIST_TAB = 'tab-projects';
+      const follow = (projectId: string) =>
+        workspace.dispatch({ type: 'OPEN_TAB', id: LIST_TAB, kind: 'prospero', payload: { projectId } });
+
+      /** Follow a link to `project-7`, with the view reading the live tab. */
+      function startAtProject(): InTabDrilldown {
+        TestBed.configureTestingModule({
+          providers: [
+            SESSION,
+            {
+              provide: WorkspaceTabRef,
+              useFactory: (): WorkspaceTabRef => {
+                const service = inject(WorkspaceService);
+                return { id: LIST_TAB, tab: computed(() => service.tabs()[LIST_TAB]!), visible };
+              },
+            },
+          ],
+        });
+        workspace = TestBed.inject(WorkspaceService);
+        follow('project-7');
+        const created = TestBed.createComponent(ListView);
+        fixture = created;
+        render();
+        expect(created.componentInstance.drilldown.selectedId()).toBe('project-7');
+        return created.componentInstance.drilldown;
+      }
+
+      it('shows the entry again after a step back to the list', () => {
+        const drilldown = startAtProject();
+        drilldown.selectedId.set(null);
+        render();
+        expect(drilldown.selectedId()).toBeNull();
+
+        follow('project-7');
+        render();
+        expect(drilldown.selectedId()).toBe('project-7');
+      });
+
+      it('shows the entry again after another was picked from the list', () => {
+        const drilldown = startAtProject();
+        drilldown.selectedId.set('project-9');
+        render();
+        expect(drilldown.selectedId()).toBe('project-9');
+
+        follow('project-7');
+        render();
+        expect(drilldown.selectedId()).toBe('project-7');
+      });
     });
   });
 });

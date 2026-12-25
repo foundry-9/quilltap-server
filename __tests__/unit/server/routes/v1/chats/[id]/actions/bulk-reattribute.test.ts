@@ -22,8 +22,19 @@ jest.mock('@/lib/memory/retire', () => ({
   retireMemories: jest.fn(async (ids: string[]) => ({ retired: ids.length })),
 }));
 
+jest.mock('@/lib/chat/context-summary', () => ({
+  invalidateContextSummaryIfMessageCovered: jest.fn(async () => true),
+}));
+
+jest.mock('@/lib/services/chat-message/memory-trigger.service', () => ({
+  triggerConversationRender: jest.fn(async () => undefined),
+}));
+
 import { handleBulkReattribute } from '@/server/routes/v1/chats/[id]/actions/bulk';
 import { retireMemories } from '@/lib/memory/retire';
+import { FOLD_MEMORY_KEYWORD } from '@/lib/memory/recall/tags';
+import { invalidateContextSummaryIfMessageCovered } from '@/lib/chat/context-summary';
+import { triggerConversationRender } from '@/lib/services/chat-message/memory-trigger.service';
 
 const CHAT_ID = '11111111-1111-4111-8111-111111111111';
 const SOURCE = '22222222-2222-4222-8222-222222222222';
@@ -57,11 +68,15 @@ function makeCtx(messages: unknown[], failIds: string[] = []) {
   const memories = {
     findBySourceMessageId: jest.fn(async (id: string) => (id === 'm1' ? [{ id: 'mem-1' }, ...SETTLED] : [])),
   };
-  return { ctx: { repos: { chats, memories } } as never, chats, memories };
+  return { ctx: { user: { id: 'user-1' }, repos: { chats, memories } } as never, chats, memories };
 }
 
 /** Stamped with the line, not formed from it alone: they stay. */
-const SETTLED = [{ id: 'from-a-close', sceneCloseId: 'close-1' }, { id: 'keystone', keystone: true }];
+const SETTLED = [
+  { id: 'from-a-close', sceneCloseId: 'close-1' },
+  { id: 'keystone', keystone: true },
+  { id: 'fold', source: 'AUTO', keywords: [FOLD_MEMORY_KEYWORD] },
+];
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -104,6 +119,68 @@ describe('handleBulkReattribute', () => {
     expect(chats.updateMessage).toHaveBeenCalledTimes(3);
     expect(body.messagesUpdated).toBe(2);
     expect(chats.clearMessages).not.toHaveBeenCalled();
+  });
+
+  describe('the running summary (#918)', () => {
+    const invalidate = invalidateContextSummaryIfMessageCovered as jest.Mock;
+    const run = (ctx: never) => handleBulkReattribute(
+      makeReq({ sourceParticipantId: SOURCE, targetParticipantId: TARGET, roleFilter: 'both' }),
+      CHAT_ID,
+      makeChat(),
+      ctx
+    );
+
+    it('is checked once for every line that moved, after the rows are written', async () => {
+      const { ctx, chats } = makeCtx(
+        [msg('m1', SOURCE), msg('m2', TARGET), msg('m3', SOURCE), msg('m4', SOURCE)],
+        ['m4']
+      );
+
+      await run(ctx);
+
+      expect(invalidate).toHaveBeenCalledTimes(1);
+      expect(invalidate).toHaveBeenCalledWith(CHAT_ID, ['m1', 'm3']);
+      expect(invalidate.mock.invocationCallOrder[0]).toBeGreaterThan(
+        Math.max(...chats.updateMessage.mock.invocationCallOrder)
+      );
+    });
+
+    it('is left alone when no line matched', async () => {
+      const { ctx } = makeCtx([msg('m2', TARGET)]);
+
+      await run(ctx);
+
+      expect(invalidate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the conversation render (#954)', () => {
+    const render = triggerConversationRender as jest.Mock;
+    const run = (ctx: never) => handleBulkReattribute(
+      makeReq({ sourceParticipantId: SOURCE, targetParticipantId: TARGET, roleFilter: 'both' }),
+      CHAT_ID,
+      makeChat(),
+      ctx
+    );
+
+    it('is queued once, after every row is written', async () => {
+      const { ctx, chats } = makeCtx([msg('m1', SOURCE), msg('m2', SOURCE)]);
+
+      await run(ctx);
+
+      expect(render).toHaveBeenCalledTimes(1);
+      expect(render).toHaveBeenCalledWith(expect.anything(), { chatId: CHAT_ID, userId: 'user-1' });
+      expect(render.mock.invocationCallOrder[0]).toBeGreaterThan(
+        Math.max(...chats.updateMessage.mock.invocationCallOrder)
+      );
+    });
+
+    it('is not queued when no row moved', async () => {
+      await run(makeCtx([msg('m2', TARGET)]).ctx);
+      await run(makeCtx([msg('m1', SOURCE)], ['m1']).ctx);
+
+      expect(render).not.toHaveBeenCalled();
+    });
   });
 
   describe('from "Unassigned (You)"', () => {

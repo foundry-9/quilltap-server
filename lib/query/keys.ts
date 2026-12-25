@@ -65,8 +65,12 @@ export const queryKeys = {
     lists: ['chats', 'list'] as const,
     list: (filters?: Filters) => ['chats', 'list', filters ?? {}] as const,
     detail: (id: string) => ['chats', 'detail', id] as const,
-    /** Which of these chat ids exist (`?action=existing`), asked once after the workspace restores its tabs (#663). */
-    existing: (ids: readonly string[]) => ['chats', 'existing', [...ids].sort()] as const,
+    /**
+     * Which of these chat ids exist, and their titles (`?action=existing`): the
+     * workspace's dead tabs (#663) and tab titles (#995). Under `lists`, so the
+     * `chatLists` topic refreshes it when a chat is retitled.
+     */
+    existing: (ids: readonly string[]) => ['chats', 'list', 'existing', [...ids].sort()] as const,
     state: (id: string) => ['chats', id, 'state'] as const,
     photoAlbums: (id: string) => ['chats', id, 'photo-albums'] as const,
     /** Document stores this chat can reach (`?action=accessible-stores`); `all` = "Look everywhere". */

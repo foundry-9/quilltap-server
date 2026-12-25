@@ -8,11 +8,18 @@
  * wardrobe tools' `operations` — survived the recursive sanitizer and 400'd
  * every tool-enabled turn whose slate carried them. The pin feeds the real
  * wardrobe schemas through the sanitizer and holds the strip list against them.
+ *
+ * #948: the keys of a `properties` map are parameter names. One named like a
+ * stripped keyword (`default`, `const`) used to be dropped while `required`
+ * still listed it.
  */
 import {
+  GoogleProvider,
   UNSUPPORTED_SCHEMA_FIELDS,
+  sanitizePropertiesForGoogle,
   sanitizeSchemaForGoogle,
 } from '@/plugins/dist/qtap-plugin-google/provider'
+import { inlineSchemaRefs } from '@/plugins/dist/qtap-plugin-mcp/inline-schema-refs'
 import { wardrobeWearToolInputSchema } from '@/lib/tools/wardrobe-wear-tool'
 import { wardrobeTakeOffToolInputSchema } from '@/lib/tools/wardrobe-take-off-tool'
 import { wardrobeHistoryToolInputSchema } from '@/lib/tools/wardrobe-history-tool'
@@ -47,7 +54,7 @@ describe('sanitizeSchemaForGoogle', () => {
     expect(parameters.properties.operations.items).toHaveProperty('additionalProperties', false)
 
     // What the declaration builder forwards (provider.ts wraps `properties` only).
-    const sanitized = sanitizeSchemaForGoogle(parameters.properties)
+    const sanitized = sanitizePropertiesForGoogle(parameters.properties)
 
     expect(collectKeys(sanitized).has('additionalProperties')).toBe(false)
     // The rest of the item schema is intact.
@@ -89,11 +96,96 @@ describe('sanitizeSchemaForGoogle', () => {
     // The premise: .positive() really does reach the schema as exclusiveMinimum.
     expect(collectKeys(parameters.properties).has('exclusiveMinimum')).toBe(true)
 
-    const sanitized = sanitizeSchemaForGoogle(parameters.properties)
+    const sanitized = sanitizePropertiesForGoogle(parameters.properties)
 
     const keys = collectKeys(sanitized)
     expect(keys.has('exclusiveMinimum')).toBe(false)
     expect(keys.has('exclusiveMaximum')).toBe(false)
     expect(sanitized.limit.type).toBe('INTEGER')
+  })
+})
+
+describe('an MCP tool with inlined definitions (#948)', () => {
+  it('keeps the shape and strips keywords Gemini has no field for', () => {
+    const { properties } = inlineSchemaRefs({
+      type: 'object',
+      properties: { zoo: { $ref: '#/$defs/Zoo' } },
+      $defs: {
+        Cat: { type: 'object', properties: { kind: { const: 'cat', type: 'string' } } },
+        Zoo: {
+          type: 'object',
+          unevaluatedProperties: false,
+          properties: {
+            name: { type: 'string' },
+            pet: { description: 'A pet', oneOf: [{ $ref: '#/$defs/Cat' }], discriminator: { propertyName: 'kind' } },
+            spot: { type: 'array', prefixItems: [{ type: 'number' }], minItems: 1 },
+          },
+          required: ['name'],
+        },
+      },
+    })
+    expect(sanitizePropertiesForGoogle(properties)).toEqual({
+      zoo: {
+        type: 'OBJECT',
+        properties: { name: { type: 'STRING' }, pet: { description: 'A pet' }, spot: { type: 'ARRAY', minItems: 1 } },
+        required: ['name'],
+      },
+    })
+  })
+})
+
+describe('parameters named like schema keywords (#948)', () => {
+  const NAMES = ['key', 'type', 'properties', ...UNSUPPORTED_SCHEMA_FIELDS]
+  /** One string parameter per name, each with a keyword Google refuses. */
+  const named = () =>
+    Object.fromEntries(NAMES.map((name) => [name, { type: 'string', description: `the ${name}`, default: 'x', examples: ['y'] }]))
+  const cleaned = Object.fromEntries(NAMES.map((name) => [name, { type: 'STRING', description: `the ${name}` }]))
+
+  it('keeps every parameter at the top level, and still strips the keywords inside each', () => {
+    expect(sanitizePropertiesForGoogle(named())).toEqual(cleaned)
+  })
+
+  it('keeps them in nested objects and in array items', () => {
+    const nested = { type: 'object', properties: named(), required: NAMES, additionalProperties: false }
+    const sanitized = sanitizePropertiesForGoogle({ one: nested, many: { type: 'array', items: nested } })
+    const expected = { type: 'OBJECT', properties: cleaned, required: NAMES }
+    expect(sanitized).toEqual({ one: expected, many: { type: 'ARRAY', items: expected } })
+  })
+
+  describe('in the request', () => {
+    const realFetch = global.fetch
+    afterEach(() => {
+      global.fetch = realFetch
+    })
+
+    it.each(['send', 'stream'] as const)('a %s declares every parameter it requires', async (mode) => {
+      const bodies: string[] = []
+      global.fetch = jest.fn(async (_url: unknown, init?: RequestInit) => {
+        bodies.push(String(init?.body))
+        // Enough to end the call; only the request is under test.
+        return new Response('{"error":{"code":400,"message":"stop here"}}', {
+          status: 400,
+          headers: { 'content-type': 'application/json' },
+        })
+      }) as unknown as typeof fetch
+
+      const required = ['key', 'default', 'const', 'not']
+      const properties = Object.fromEntries(required.map((name) => [name, { type: 'string', default: 'x' }]))
+      const params = {
+        model: 'gemini-2.0-flash',
+        messages: [{ role: 'user' as const, content: 'Set the lamp.' }],
+        tools: [{ name: 'set_lamp', description: 'Set the lamp', parameters: { type: 'object', properties, required } }],
+      }
+      const provider = new GoogleProvider()
+      const run = async () => {
+        if (mode === 'send') await provider.sendMessage(params, 'test-key')
+        else for await (const _chunk of provider.streamMessage(params, 'test-key')) void _chunk
+      }
+      await expect(run()).rejects.toThrow()
+
+      const { parameters } = JSON.parse(bodies[0]).tools[0].functionDeclarations[0]
+      expect(parameters.required).toEqual(required)
+      expect(parameters.properties).toEqual(Object.fromEntries(required.map((name) => [name, { type: 'STRING' }])))
+    })
   })
 })

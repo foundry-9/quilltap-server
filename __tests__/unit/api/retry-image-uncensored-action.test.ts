@@ -143,6 +143,8 @@ it('redraws on the understudy and posts a new TOOL message beside the original, 
   const [, chatId, toolMessages, images, characterId, participantId, , options] = mockSave.mock.calls[0]
   expect(chatId).toBe('chat-1')
   expect(images.map(i => i.id)).toEqual(['img-9'])
+  // The row names its own picture; without this it would be saved bare (#931).
+  expect(toolMessages[0].imageIds).toEqual(['img-9'])
   expect(characterId).toBe('char-1')
   expect(participantId).toBe('seat-1')
   expect(options?.createdAt).toBe('2026-09-25T12:00:00.001Z')

@@ -159,6 +159,28 @@ describe('an upload that is not valid UTF-8, in a database store', () => {
   });
 });
 
+describe('an uploaded text file kept as a blob, in a database store (#940)', () => {
+  it('is not replaced by a text write without force, and is with it', async () => {
+    const attached = Buffer.from('# Shopping\n\nas attached\n');
+    const typed = Buffer.from('# Shopping\n\nas typed\n');
+    const upload = await storeMountFile({
+      mountPointId: databaseStore, relativePath: 'notes.md', data: attached, treatNativeTextAsDocument: false, enqueueEmbedding: false,
+    });
+    expect(upload.kind).toBe('blob');
+    const write = (relativePath: string, force?: boolean) =>
+      storeMountFile({ mountPointId: databaseStore, relativePath, data: typed, force, enqueueEmbedding: false });
+
+    await expect(write('notes.md')).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+    await expect(write('Notes.md')).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+    expect(await blobBytes('notes.md')).toEqual(attached);
+    const link = await getRepositories().docMountFileLinks.findByMountPointAndPath(databaseStore, 'notes.md');
+    expect(link).toMatchObject({ id: upload.linkId, sha256: upload.sha256 });
+
+    expect(await write('notes.md', true)).toMatchObject({ kind: 'document' });
+    expect((await readDocument(await at(databaseStore, 'notes.md'))).content).toBe(typed.toString());
+  });
+});
+
 it('a UTF-8 file with accents, and one with a byte-order mark, are edited as before', async () => {
   for (const [name, content] of [['menu.txt', 'crème brûlée\n'], ['bom.txt', '\uFEFFcrème\n']]) {
     const absolute = await put(name, content);

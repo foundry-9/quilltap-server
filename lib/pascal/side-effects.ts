@@ -42,13 +42,14 @@
  *
  * ## Job-child safety
  *
- * Every write goes through the buffered `getRepositories()` proxy, and the
- * cascade and metadata snapshot are read once at run start and never re-read —
- * no read-your-writes anywhere (the BACKGROUND_JOBS_CHILD contract). State
- * tiers and character metadata are whole-object replaces, so an effect racing
- * a same-turn `state` call can lose one side; that is the pre-existing
- * accepted risk from state-cascade.md, and re-reading just before the write is
- * deliberately rejected because the job child forbids it.
+ * Every write goes through the buffered `getRepositories()` proxy, and nothing
+ * here re-reads a store: the cascade and the metadata snapshot are the bases
+ * the caller hands over. State tiers and character metadata are whole-object
+ * replaces, so a stale base puts old values back. The run service therefore
+ * reads the bases again just before calling here in the parent
+ * (`freshEffectBases`, #929). In the job child it does not: there an earlier
+ * buffered state write is seen through the child proxy's state overlay
+ * (#967), and the fact sheet is carried forward by `onMetadataWritten`.
  *
  * ## Wardrobe gestures go after the writes, inventory gestures after those
  *
@@ -85,6 +86,7 @@ import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { writeGeneralState } from '@/lib/mount-index/general-state';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publishRealtime } from '@/lib/realtime/bus';
 import { getAtPath, setAtPath } from '@/lib/state/state-paths';
 import type { StateCascadeResult } from '@/lib/state/state-cascade';
 import { writeLogEntry } from '@/lib/log-entries/write';
@@ -142,13 +144,14 @@ export interface ApplyCustomToolEffectsParams {
   /** The core's resolved effects; skipped entries are ignored here. */
   effects: ResolvedEffect[];
   /**
-   * The whole cascade, read once at run start — the RMW base for every state
-   * tier. null (the cascade could not be read) → state effects skip fail-soft.
+   * The whole cascade — the RMW base for every state tier, as current as the
+   * process allows (see the module header). null (the cascade could not be
+   * read) → state effects skip fail-soft.
    */
   cascade: StateCascadeResult | null;
   /** The rolling character. null → metadata effects skip fail-soft. */
   characterId: string | null;
-  /** The character's fact sheet, hydrated at run start — the metadata RMW base. */
+  /** The character's hydrated fact sheet — the metadata RMW base (see the module header). */
   metadataSnapshot: Record<string, unknown>;
   /**
    * Handed the whole fact sheet after it was written, so an entrance that runs
@@ -483,7 +486,13 @@ async function applyWriteEffects(
   await commit('group', () => repos.groups.update(cascade!.groupTier.appliedGroupId!, { state: tiers!.group }));
   await commit('general', () => writeGeneralState(tiers!.general));
   await commit('metadata', () => repos.characters.update(characterId!, { metadata: metadataNext! }));
-  if (touched.has('metadata') && !failed.has('metadata')) params.onMetadataWritten?.(metadataNext!);
+  if (touched.has('metadata') && !failed.has('metadata')) {
+    params.onMetadataWritten?.(metadataNext!);
+    // The repository announces only creates and deletes, so an open character
+    // page would keep the old sheet (#872). A no-op in the job child, whose
+    // committed batch is announced by the parent.
+    publishRealtime('characters', characterId!);
+  }
 
   const applied = pending.filter((p) => !failed.has(p.store) && survived(p.entry));
 

@@ -36,6 +36,8 @@ let nextFieldId = 0;
  *
  * After an auto-lock the page says so and returns to the address the lock
  * left for it (`lib/ui/startup/auto-lock.ts`). Three wrong passphrases stop the form.
+ * Any other refusal is not a wrong passphrase: the page asks the key's state
+ * again, and returns to the app if another tab has unlocked it meanwhile.
  */
 @Component({
   selector: 'qt-unlock-page',
@@ -168,6 +170,15 @@ export class UnlockPage {
     }
   }
 
+  /** Whether the key is in hand after all. A state that cannot be read is a no. */
+  private async unlockedElsewhere(): Promise<boolean> {
+    try {
+      return isInstanceReadyState((await this.readUnlockState())?.state);
+    } catch {
+      return false;
+    }
+  }
+
   protected async handleUnlock(): Promise<void> {
     this.error.set('');
 
@@ -185,6 +196,15 @@ export class UnlockPage {
       });
 
       const data: unknown = await res.json();
+
+      if (!res.ok && res.status !== 401) {
+        if (await this.unlockedElsewhere()) {
+          if (!this.cancelled) this.returnToApp();
+          return;
+        }
+        this.error.set(errorSentence(data) ?? 'Failed to unlock. The server may have gone on holiday.');
+        return;
+      }
 
       if (!res.ok) {
         const attempts = this.attempts() + 1;

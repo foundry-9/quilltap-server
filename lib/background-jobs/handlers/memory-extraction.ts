@@ -7,6 +7,8 @@
  *
  *  - `'turn'` (the default) — the turn the payload's opener (and, in
  *    autonomous rooms, anchor) locate, through `self-turn` and `other-turn`.
+ *    A live turn's jobs run one at a time: one that finds another ahead of it
+ *    queues itself again for later and ends (#956).
  *  - `'other-fold'` / `'episode-fold'` — a fold pass's catch-up over the
  *    chat's backlog past that pass's cursor. A job that leaves slices unread
  *    enqueues its successor, keyed on the cursor it advanced to.
@@ -39,8 +41,12 @@ import { withRecallLines } from '@/lib/memory/recall/deliver';
 import {
   enqueueMemoryExtraction,
   memoryExtractionPassOf,
+  recordTurnReadThrough,
+  turnExtractionWaitUntil,
+  turnReadThrough,
   type MemoryExtractionPayload,
 } from '../queue-service';
+import { laneOfJob } from '../job-lanes';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -138,6 +144,20 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
     logger.info('[MemoryExtraction] Scene-close pass processed', { jobId: job.id, chatId: payload.chatId, ...result });
     return;
   }
+  // The job ahead commits the `turn` cursor as it completes; reading before
+  // that would extract its lines a second time.
+  const waitUntil = pass === 'turn' ? await turnExtractionWaitUntil(job) : null;
+  if (waitUntil) {
+    const followUpJobId = await enqueueMemoryExtraction(payload, { scheduledAt: waitUntil, lane: laneOfJob(job) });
+    logger.debug('[MemoryExtraction] Another job of this turn is ahead; deferred to a follow-up', {
+      jobId: job.id,
+      chatId: payload.chatId,
+      turnOpenerMessageId: payload.turnOpenerMessageId,
+      followUpJobId,
+      scheduledAt: waitUntil.toISOString(),
+    });
+    return;
+  }
   const ctx = await extractionContextForJob(job, payload.chatId, payload.connectionProfileId, {
     backfill: payload.backfill === true,
   });
@@ -193,6 +213,7 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
     turnOpenerMessageId: payload.turnOpenerMessageId,
     extractionAnchorMessageId: payload.extractionAnchorMessageId ?? null,
     extractAfterMessageId: payload.extractAfterMessageId ?? null,
+    earlierReadThrough: () => turnReadThrough(job),
   });
   if (!result.hadContributions) {
     logger.info('[MemoryExtraction] Turn has no character contributions; skipping', {
@@ -214,6 +235,7 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
   // The debug lines go on the turn's latest assistant message, where the
   // debug panel shows what the turn's extraction did.
   await finishExtractionJob(job, ctx, result, { taskLabel: 'memory-extraction', debugMessageId: result.sourceMessageId });
+  await recordTurnReadThrough(job, result.sourceMessageId);
 }
 
 /**

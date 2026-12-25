@@ -58,6 +58,50 @@ describe('TestConfirmStep', () => {
     ]);
   });
 
+  it('names a chat provider that was set up and will get no profile, and still saves (#991)', async () => {
+    const GADGETRY_READY = {
+      apiKeys: { ...CHOSEN.apiKeys, GADGETRY: { label: '', key: '', validated: true } },
+    };
+    const NOTE = 'no connection profile';
+    const { element, press, says, sent } = mountWizard(TestConfirmStep, {
+      routes: { ...EMPTY_CONFIG, 'POST /api/v1/connection-profiles': { profile: { id: 'p-1' } } },
+      state: { ...CHOSEN, ...GADGETRY_READY },
+    });
+    expect(words(element)).toContain(`${NOTE}: Gadgetry Local — its address is not kept`);
+    expect(words(element)).toContain('on the Providers card under Connections');
+    await press('Save & Complete');
+    await says('Configuration saved successfully.');
+    expect(sent('POST /api/v1/connection-profiles')).toHaveLength(1);
+    // The way to add one is still wanted after the save.
+    expect(words(element)).toContain(NOTE);
+    clearBody();
+
+    for (const state of [
+      { ...CHOSEN, ...GADGETRY_READY, ...MANUAL },
+      { ...CHOSEN, selectedProviders: ['WIDGETWORKS'] },
+      { ...CHOSEN, ...GADGETRY_READY, connectionProfileProviders: ['GADGETRY'] },
+    ]) {
+      expect(words(mountWizard(TestConfirmStep, { state }).element)).not.toContain(NOTE);
+      clearBody();
+    }
+  });
+
+  it('does not name a provider an earlier save in the same run gave a profile (#991)', async () => {
+    const { fixture, element, press, says, wizard } = mountWizard(TestConfirmStep, {
+      routes: { ...EMPTY_CONFIG, 'POST /api/v1/connection-profiles': { profile: { id: 'p-1' } } },
+      state: {
+        ...CHOSEN,
+        apiKeys: { ...CHOSEN.apiKeys, GADGETRY: { label: '', key: '', validated: true } },
+      },
+    });
+    await press('Save & Complete');
+    await says('Configuration saved successfully.');
+    wizard.dispatch({ type: 'SET_CHAT_CONFIG', config: { provider: 'GADGETRY', model: 'gadget-7b' } });
+    await settle(fixture);
+    expect(words(element)).toContain('Chat Gadgetry Local — gadget-7b');
+    expect(words(element)).not.toContain('no connection profile');
+  });
+
   it('makes one call for Auto', async () => {
     const { press, says, sent } = mountWizard(TestConfirmStep, {
       routes: { 'POST /api/v1/models?action=probe': { ok: true } },

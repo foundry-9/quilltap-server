@@ -447,6 +447,71 @@ describe('runRecallReplay — query derivation and rows', () => {
   })
 })
 
+describe('runRecallReplay — regenerated replies', () => {
+  const recallLog = (ids: string) => ['[Recall] deliver: head 1', `[Recall:ring] ${ids}`]
+  const reply = (id: string, content: string, createdAt: string, over: AnyRecord = {}) =>
+    ({ ...message(id, 'ASSISTANT', content, createdAt), participantId: 'p-ai', ...over })
+
+  it('distills from the newest version of a reply only', async () => {
+    primeRepos({
+      messages: [
+        message('m1', 'USER', 'Where is the lamp?', '2026-07-20T09:00:00.000Z'),
+        reply('m2', 'In the attic.', '2026-07-20T09:01:00.000Z', { swipeGroupId: 'swipe-m2', swipeIndex: 0 }),
+        reply('m2b', 'In the boathouse.', '2026-07-20T09:01:00.000Z', { swipeGroupId: 'swipe-m2', swipeIndex: 1 }),
+        message('m3', 'USER', 'Is it lit?', '2026-07-20T09:02:00.000Z'),
+        // Stored newest first: the version index decides, not the order.
+        reply('m4b', 'It burns blue.', '2026-07-20T09:03:00.000Z', { swipeGroupId: 'swipe-m4', swipeIndex: 1 }),
+        reply('m4', 'It went out.', '2026-07-20T09:03:00.000Z', { swipeGroupId: 'swipe-m4', swipeIndex: 0 }),
+      ],
+    })
+    mockDistill.mockResolvedValue({ success: false, error: 'no model' })
+
+    const result = await runRecallReplay(baseInput())
+
+    const [distilled] = mockDistill.mock.calls[0]
+    expect((distilled as AnyRecord[]).map((m) => m.content)).toEqual([
+      'Where is the lamp?', 'In the boathouse.', 'Is it lit?', 'It burns blue.',
+    ])
+    expect(result.query).toBe('It burns blue.')
+  })
+
+  it('still reads the recall record a replaced version carries', async () => {
+    primeRepos({
+      messages: [
+        message('m1', 'USER', 'First.', '2026-07-20T09:00:00.000Z'),
+        reply('m2', 'One.', '2026-07-20T09:01:00.000Z', { swipeGroupId: 'swipe-m2', swipeIndex: 0, debugMemoryLogs: recallLog('old-a') }),
+        reply('m2b', 'One, again.', '2026-07-20T09:01:00.000Z', { swipeGroupId: 'swipe-m2', swipeIndex: 1 }),
+        message('m3', 'USER', 'Second.', '2026-07-20T09:02:00.000Z'),
+        reply('m4', 'Two.', '2026-07-20T09:03:00.000Z'),
+      ],
+    })
+
+    const result = await runRecallReplay(baseInput())
+
+    expect(result.ringSource).toBe('debug-log')
+    expect(result.ring).toEqual(['old-a'])
+  })
+
+  it("keeps a regenerated opening line's own record out of its ring", async () => {
+    primeRepos({
+      chat: {
+        id: 'chat-1',
+        chatType: 'autonomous',
+        participants: [{ id: 'p-ai', characterId: 'char-1', controlledBy: 'llm', status: 'active' }],
+      },
+      messages: [
+        reply('m1', 'One.', '2026-07-20T09:00:00.000Z', { debugMemoryLogs: recallLog('old-a') }),
+        reply('m2', 'Two.', '2026-07-20T09:01:00.000Z', { swipeGroupId: 'swipe-m2', swipeIndex: 0, debugMemoryLogs: recallLog('own') }),
+        reply('m2b', 'Two, again.', '2026-07-20T09:01:00.000Z', { swipeGroupId: 'swipe-m2', swipeIndex: 1 }),
+      ],
+    })
+
+    const result = await runRecallReplay(baseInput())
+
+    expect(result.ring).toEqual(['old-a'])
+  })
+})
+
 describe('runRecallReplay — harness knobs (R7)', () => {
   const pinned = { paraphrase: 'the pinned fair', keywords: ['fair'], retrospective: false, entities: ['Wheel'] }
 

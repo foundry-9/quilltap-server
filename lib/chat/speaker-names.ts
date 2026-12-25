@@ -28,13 +28,15 @@ import {
   SpeakerNameBook,
   nameInForce,
   everySpeakerName,
+  namesOfSeat,
+  isSignedBySeat,
   type NameSpan,
   type SpeakerNames,
 } from './speaker-name-book'
 import { ESTABLISHED_FACT_SPEAKER_LABEL, isEstablishedFactAnnouncement } from '@/lib/chat/established-fact'
 import { truncateText } from '@/lib/utils/truncate-text'
 
-export { SpeakerNameBook, nameInForce, everySpeakerName, type NameSpan, type SpeakerNames }
+export { SpeakerNameBook, nameInForce, everySpeakerName, namesOfSeat, isSignedBySeat, type NameSpan, type SpeakerNames }
 
 /** The fixed label of a machine-delivered established fact: it has no speaker to name. */
 export { ESTABLISHED_FACT_SPEAKER_LABEL }

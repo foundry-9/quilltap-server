@@ -24,6 +24,10 @@ The backup creates a ZIP file containing:
 - Chat history, messages, impersonation state, and each chat's turn rotation
   (the turn queue, who has spoken this cycle, and the order still to come),
   which a restore writes back after it has replayed the messages
+- Each chat's `system` event rows (one per background model call, such as a
+  title or a memory extraction), from 5.0.1. No screen shows them; they are the
+  per-event list of `GET /api/v1/chats/[id]?action=cost&detailed=true`. They are
+  not counted as messages. A backup made earlier does not hold them
 - Conversation annotations (per-message annotations added during roleplay)
 - Tags
 - Memories (including inter-character relationships)
@@ -111,11 +115,6 @@ a restore queues a full re-index)
   app and rebuilt from disk at startup whenever a document's content hash
   changes, so restoring a copy would only pin stale text
 - The background job queue and terminal sessions — transient runtime state
-- A chat's `system` event rows (one per background model call, such as a title or
-  a memory extraction, and one per change of a participant's status). No screen
-  shows them. The chat's own token and cost totals are columns of the chat and
-  come back; only the per-event list of `GET /api/v1/chats/[id]?action=cost&detailed=true`,
-  and the totals it adds up from the rows, are smaller after a restore
 - `migrations_state` / `migrations_metadata` — the receiving instance keeps its
   own migration history
 
@@ -146,6 +145,16 @@ curl -X POST http://localhost:3000/api/v1/system/restore \
   -H "Content-Type: application/json" \
   -d '{"uploadId": "<uploadId>", "mode": "replace"}'
 ```
+
+When part of the instance could not be read as a backup was made, the manifest
+says so twice: in `warnings`, for people, and in `unread`, a list naming each
+missing part (5.0.1). A `replace` restore of such a backup would delete those
+parts with nothing to put back, so it is refused with status 409, code
+`BACKUP_INCOMPLETE` and the list in `details.unread`, before anything is
+deleted. The upload is kept: send the same `uploadId` again with
+`"acceptMissingData": true` to go ahead, or with `"mode": "new-account"`, which
+deletes nothing and is never refused. The preview returns the same `unread`
+list. Backups without the field restore as before.
 
 ---
 

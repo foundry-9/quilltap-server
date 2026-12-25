@@ -127,6 +127,22 @@ const REPOSITORY_TOPICS: Record<string, RealtimeTopic> = {
 };
 
 /**
+ * The namespaces whose rows live *inside* a store. Their positional first
+ * argument — `docMountFileLinks.deleteWithGC(linkId)`, `moveLink(linkId, dest)`,
+ * `docMountFolders.delete(folderId)` — is the row's own id, and so is an
+ * object's `id`; a `mountPoints` hint carrying either names no store and
+ * refreshes nothing. Only an object's `mountPointId` scopes these, and every
+ * other shape announces the bare topic. A move's destination store is not read
+ * either: the store the row left changed too.
+ */
+const STORE_CONTENT_NAMESPACES: ReadonlySet<string> = new Set([
+  'docMountFiles',
+  'docMountFileLinks',
+  'docMountFolders',
+  'docMountDocuments',
+]);
+
+/**
  * Which argument on a write carries the id the topic is scoped by. A write
  * whose first argument is the id string (`chats.update(chatId, patch)`) is the
  * common shape; object-shaped payloads name it instead.
@@ -253,7 +269,14 @@ export function firstIdArg(args: readonly unknown[] | undefined, ...fields: stri
   return undefined;
 }
 
-function extractTopicId(topic: RealtimeTopic, args: readonly unknown[] | undefined): string | undefined {
+function extractTopicId(
+  namespace: string,
+  topic: RealtimeTopic,
+  args: readonly unknown[] | undefined,
+): string | undefined {
+  if (STORE_CONTENT_NAMESPACES.has(namespace)) {
+    return typeof args?.[0] === 'string' ? undefined : firstIdArg(args, 'mountPointId');
+  }
   return firstIdArg(args, ...TOPIC_ID_FIELDS[topic]);
 }
 
@@ -283,7 +306,7 @@ export function topicsForWriteBatch(
     const topic = REPOSITORY_TOPICS[namespace];
     if (!topic) continue;
 
-    const id = extractTopicId(topic, write.args);
+    const id = extractTopicId(namespace, topic, write.args);
     const key = id ? `${topic}:${id}` : topic;
     if (seen.has(key)) continue;
     seen.add(key);

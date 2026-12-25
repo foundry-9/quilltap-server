@@ -144,7 +144,8 @@ async function readDatabaseBlobText(
  * stored as a blob rather than a document, read as the editor reads a
  * document: its own bytes as UTF-8. Null for any other kind of file, or when
  * no blob is there. Saving it writes a document at the same path, which
- * repoints the link and collects the blob (`linkDocumentContent`).
+ * repoints the link and collects the blob (`linkDocumentContent`); an `.svg`
+ * kept in an album stays a blob, with its record, and takes the new bytes.
  */
 async function readDatabaseBlobAsDocument(
   mountPointId: string,
@@ -297,13 +298,16 @@ export interface DocumentLinkFacts {
  * `linkFacts` is what a document that is also a picture (a standalone SVG)
  * records on its link beside its text: a caption, the name and type it was
  * handed as. Omitted, or a field omitted, keeps what the link holds.
+ *
+ * `mergeBase` (`DocumentWriteOptions.mergeBase`) travels with a write that has
+ * an `expectedMtime`, for the parent's replay of one buffered in the job child.
  */
 export async function writeDatabaseDocument(
   mountPointId: string,
   relativePath: string,
   content: string,
   expectedMtime?: number,
-  opts: { createOnly?: boolean; linkFacts?: DocumentLinkFacts } = {}
+  opts: { createOnly?: boolean; linkFacts?: DocumentLinkFacts; mergeBase?: string | null } = {}
 ): Promise<{ mtime: number }> {
   const repos = getRepositories();
   const rel = normaliseRelativePath(relativePath);
@@ -367,9 +371,13 @@ export async function writeDatabaseDocument(
     // The check above read committed state and the awaits since leave room
     // for another writer, so the store checks again inside the write's own
     // transaction (#443). In the job child the write is only buffered; the
-    // parent makes the check when it applies it and leaves a changed
-    // document alone.
-    const linked = await repos.docMountFileLinks.linkDocumentContent({ ...documentInput, expectedMtime });
+    // parent makes the check when it applies it, and merges the edit into a
+    // changed document or leaves that document alone (#869).
+    const linked = await repos.docMountFileLinks.linkDocumentContent({
+      ...documentInput,
+      expectedMtime,
+      ...(opts.mergeBase !== undefined ? { mergeBase: opts.mergeBase } : {}),
+    });
     if (linked && 'mtimeConflict' in linked) {
       logger.debug('writeDatabaseDocument: the document changed between the read and the write', {
         mountPointId,

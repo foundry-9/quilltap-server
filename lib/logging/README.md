@@ -118,6 +118,10 @@ Writes logs to files with automatic rotation:
 - Each file (`combined`, `error`) has one serial write queue, so lines keep
   their order and a burst cannot start several rotations. Before rotating,
   the queue checks the file's real size and appends instead if the line fits.
+- The queue is asynchronous, so the last step before `process.exit`
+  (`lib/process-lifecycle.ts`) is `flushFileTransportsSync()`, which writes
+  every queued line synchronously. A new way out goes through that module, or
+  its last lines are lost (#943). The flush does not rotate.
 - The background-job child builds no file transport: its only transport is
   the parent channel, and the parent writes its records.
 

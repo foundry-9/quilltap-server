@@ -191,13 +191,39 @@ describe.each(MODES)('restore (%s) — post-restore embedding repair', (mode) =>
     expect(summary.warnings.some((w) => w.includes('no-profile'))).toBe(true)
   })
 
-  it('warns when the reconcile had to queue a repair', async () => {
+  it.each([
+    ['memories', { memories: 3 }],
+    ['conversation chunks', { conversationChunks: 2 }],
+    ['document-store chunks', { mountChunks: 1 }],
+    ['memories beside the help pages', { memories: 3, helpDocs: 40 }],
+  ])('says restored embeddings did not match when %s did not', async (_what, mismatched) => {
     primeArchive({ backupFormat: 4 })
-    mockedReconcile.mockResolvedValue({ ...CLEAN_RECONCILE, reindexEnqueued: true } as never)
+    mockedReconcile.mockResolvedValue({
+      ...CLEAN_RECONCILE,
+      mismatched: { ...CLEAN_RECONCILE.mismatched, ...mismatched },
+      reindexEnqueued: true,
+    } as never)
+
+    const { warnings } = await restore('/tmp/backup.zip', { mode })
+
+    expect(warnings.filter((w) => w.includes('Some restored embeddings did not match'))).toHaveLength(1)
+    expect(warnings.some((w) => w.includes('help pages'))).toBe(false)
+  })
+
+  // The help pages are the instance's own; no backup carries them (#990).
+  it('does not blame the backup when only this instance\'s help pages did not match', async () => {
+    primeArchive({ backupFormat: 4 })
+    mockedReconcile.mockResolvedValue({
+      ...CLEAN_RECONCILE,
+      mismatched: { ...CLEAN_RECONCILE.mismatched, helpDocs: 40 },
+      reindexEnqueued: true,
+    } as never)
 
     const summary = await restore('/tmp/backup.zip', { mode })
 
-    expect(summary.warnings.some((w) => w.includes('re-indexing has been queued'))).toBe(true)
+    expect(summary.warnings.some((w) => w.includes('restored embeddings'))).toBe(false)
+    expect(summary.warnings.filter((w) => w.includes('own help pages are being re-indexed'))).toHaveLength(1)
+    expect(summary.embeddingReconcile?.reindexEnqueued).toBe(true)
   })
 
   it('does not queue a full re-index for an ordinary archive', async () => {

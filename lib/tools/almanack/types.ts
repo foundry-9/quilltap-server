@@ -110,6 +110,11 @@ export interface PluginBreakdown {
   sdkVersion: string;
   /** Plugins the last scan found and would not load, with the reason (truncated). */
   refused: Array<{ plugin: string; reason: string }>;
+  /**
+   * Plugins that are switched on but whose module the last load could not take,
+   * with the reason (truncated). They are in `enabled` as well.
+   */
+  failedToLoad: Array<{ plugin: string; reason: string }>;
 }
 
 export interface ProviderInfo {
@@ -442,7 +447,6 @@ export interface FeatureConfigInfo {
     perMessageTokens: boolean;
     perMessageCost: boolean;
     chatTotals: boolean;
-    systemEvents: boolean;
   };
   defaultRoleplayTemplateSet: boolean;
   timezoneSet: boolean;
@@ -796,6 +800,11 @@ export interface CacheRow {
 }
 
 export interface WireRecordsInfo {
+  /**
+   * False when the LLM-logs database could not be read. Every figure here but
+   * `connectionProfileLifetime` (kept in the main database) then means nothing.
+   */
+  available: boolean;
   totalEntries: number;
   /** Lines in The Log (`log_entries`), which shares this database and its retention. */
   logEntries: number;

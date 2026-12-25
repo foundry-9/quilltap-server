@@ -69,7 +69,9 @@ Which memories are counted depends on the message:
 - For an established fact, it counts the memories each character was given of it.
 - Other staff messages are never turned into memories, so they have none.
 
-Some memories are not counted and always stay, because re-reading the exchange would not write them again: memories from a scene you closed (see [Closing a Scene](scene-closing.md)), episodes (see [Memories With Dates and Places](episodic-memory.md)), keystones, and memories you wrote by hand. If one of these repeats the words you changed, edit it in the character's memory list.
+Some memories are not counted and always stay, because re-reading the exchange would not write them again: memories from a scene you closed (see [Closing a Scene](scene-closing.md)), episodes (see [Memories With Dates and Places](episodic-memory.md)), memories of other characters that Quilltap drew from a longer stretch of the chat rather than from one turn, keystones, and memories you wrote by hand. If one of these repeats the words you changed, edit it in the character's memory list.
+
+There is one exception. Memories drawn from a longer stretch and saved before version 5.0.1 look the same as the turn's own memories, so Quilltap counts and replaces them too.
 
 If no connection profile is available to draw new memories with, the notice says so and the old memories stay as written.
 
@@ -118,6 +120,7 @@ Details:
 - The same character writes the new version, with their full personality, memories and the scene's context. In a multi-character chat the new version is still attributed to that character.
 - The new version is tidied the same way as any reply. A leading name tag such as "[Name]" is removed, and if the model starts writing another character's lines, the new version ends there.
 - The original is kept, one swipe away. There is no limit on the number of swipes.
+- In a chat with several characters, regenerating a message does not use up that character's turn. If they are still due to speak in the current round, they still will.
 - The newest version is the one that counts. Later replies, the chat's running summary and the transcript that characters can search all use it, also while an older version is on screen. Moving back to an older version changes only what you see.
 - The memories of the old version follow your **When regenerating a response (swipe)** setting. By default the old memories are removed, except the ones that also stay when you edit a message (see "The notice about memories" above). With **Delete and regenerate** or **Always delete memories**, the exchange is re-read with the new version in place. With **Always keep memories**, the old memories stay and none are taken from the new version. Swiping back to an older version shows it, but does not bring back memories it produced.
 - If the provider returns nothing at all, for example because a content filter blocked it, no blank swipe is saved. The original stays as it was, and you are told the reply was empty.
@@ -148,7 +151,9 @@ Re-attributing changes which character a message belongs to. Use it when the wro
 2. In the **Re-attribute Message** window, pick another participant.
 3. Confirm.
 
-The avatar and name change, and later replies treat the message as that character's. The window warns that memories associated with the message will be deleted. Keystones, episodes and the memories of a closed scene are kept. The icon appears only when the chat has another participant to choose.
+The avatar and name change, and later replies treat the message as that character's. The window warns that memories associated with the message will be deleted. Keystones, episodes, memories drawn from a longer stretch of the chat (if saved by version 5.0.1 or later) and the memories of a closed scene are kept. The icon appears only when the chat has another participant to choose.
+
+If the chat's running summary (the short account of earlier messages that long chats rely on) already covered the message, the summary is discarded, because it credits the old speaker. Quilltap writes a new one as the chat goes on.
 
 To move many messages at once, use **Bulk Replace** (see below).
 
@@ -188,7 +193,9 @@ To change a term in every chat, and in memories, characters and documents too, u
 3. Under **Which messages?**, choose **AI responses only**, **User messages only** or **All messages**. The **Re-attribute from:** menu also offers **Unassigned (You)** when the chat holds messages you wrote as yourself rather than as a character. It covers only those: Staff messages, announcements and tool results are never moved.
 4. Confirm.
 
-Memories linked to the changed messages are deleted, except keystones, episodes and the memories of a closed scene. A message tells you how many were deleted.
+Memories linked to the changed messages are deleted, except keystones, episodes, memories drawn from a longer stretch of the chat (if saved by version 5.0.1 or later) and the memories of a closed scene. A message tells you how many were deleted.
+
+If the chat's running summary (the short account of earlier messages that long chats rely on) already covered any of the changed messages, the summary is discarded, because it credits the old speaker. Quilltap writes a new one as the chat goes on.
 
 ### Export
 

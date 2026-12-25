@@ -86,6 +86,7 @@ Your own shell configuration loads first. These additions come after it and neve
 
 - **Instance setting.** Every terminal has the environment variable `QUILLTAP_DATA_DIR` set to the instance the server is using. A plain `quilltap` command (to query the database, browse document stores or tail logs) therefore targets this instance, with no need for `--data-dir`. In Docker this is `/app/quilltap`.
 - **A matching `quilltap` command.** If a `quilltap` already on your PATH is a different version from the server, Ariel makes the name `quilltap` run the version bundled with this installation. This works in bash and zsh. If the versions match, or no bundled command is found, your PATH is left alone.
+- **Your usual history (zsh).** A zsh terminal uses your normal zsh history file, so the up arrow finds commands from earlier sessions, and commands you run here are saved for later ones. If your `.zshrc` names a different history file, that one is used.
 - **Tab completion (bash only).** Pressing Tab completes `quilltap` subcommands and options.
 - **Prompt with folder (bash only).** The prompt shows your current folder before the `$`.
 

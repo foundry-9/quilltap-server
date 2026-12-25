@@ -662,7 +662,7 @@ export const castingDefaultsQuery = z.object({
   chatType: z.string().optional(),
 });
 
-/** `GET /api/v1/chats?action=existing`: which of these chat ids (comma-separated, at most 200) exist (#663). */
+/** `GET /api/v1/chats?action=existing`: which of these chat ids (comma-separated, at most 200) exist (#663), and their titles (#995). */
 export const existingChatsQuery = z.object({
   ids: z.string(),
 });

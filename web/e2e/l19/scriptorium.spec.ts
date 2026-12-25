@@ -13,7 +13,8 @@ import { DEFAULT_SUBSYSTEM_DEFINITIONS } from '../../../lib/foundry/subsystem-de
 
 import { expect, test } from '../support/harness';
 import { uploadHere } from '../l18/library';
-import { cardOf, makeStore, markdownFile, openScriptorium, openStore, pdfFile, stores, wordFile } from './scriptorium';
+import { cardOf, makeStore, markdownFile, openScriptorium, openStore, pdfFile, stores } from './scriptorium';
+import { wordFile } from './word-file';
 
 const exact = (name: string) => ({ name, exact: true }) as const;
 
@@ -39,7 +40,7 @@ test('a store is made, its files are read, and it is renamed', async ({ page, in
     await uploadHere(page).setInputFiles([
       markdownFile('keeper.md', '# The Keeper\n\nTrims the **wick** at dusk.\n'),
       pdfFile('tides.pdf', ['High water at six', 'Low water at noon']),
-      await wordFile('stores.docx', 'Oil, rope and biscuit.'),
+      wordFile('stores.docx', 'Oil, rope and biscuit.'),
     ]);
     await expect(page.getByText('3 files filed')).toBeVisible();
   });

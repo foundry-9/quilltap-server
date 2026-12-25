@@ -22,7 +22,7 @@
 import { describeChangeSet, changeLineText, type ChangeSet, type ChangeTarget } from './change-set';
 import { compileKeptCustomCss, judgeChangeSet, type ContrastChange, type JudgeInput, type JudgedIssue } from './judge';
 import { applyChangeSet } from './change-set';
-import type { ThemeTokensDocument } from '../engine/client';
+import { contrastPairText, type ThemeTokensDocument } from '../engine/client';
 import type { ProposalReview } from './review.types';
 
 export type { ProposalReview };
@@ -113,7 +113,7 @@ function issueText(issue: JudgedIssue): string {
 
 function contrastText(change: ContrastChange): string {
   const ratio = (r?: number) => (r === undefined ? 'not checkable' : `${r}:1`);
-  return `${change.foreground} on ${change.background} (${change.mode}, needs ${change.threshold}:1): ${ratio(change.before.ratio)} → ${ratio(change.after.ratio)}${change.after.reason ? ` — ${change.after.reason}` : ''}`;
+  return `${contrastPairText(change)} (${change.mode}, needs ${change.threshold}:1): ${ratio(change.before.ratio)} → ${ratio(change.after.ratio)}${change.after.reason ? ` — ${change.after.reason}` : ''}`;
 }
 
 /** What Calliope hears back from `theme_propose`. */

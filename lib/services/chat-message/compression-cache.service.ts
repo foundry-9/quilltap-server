@@ -70,6 +70,11 @@ interface CompressionCacheEntry {
   systemPromptHash: string
   /** What the seat could read when this was made (`SeatConversation.scope`) */
   scope: string
+  /**
+   * The later pass that took this one's place because the chat had grown.
+   * Unset when the entry was dropped or found invalid instead.
+   */
+  supersededBy?: CompressionCacheEntry
 }
 
 /**
@@ -314,6 +319,23 @@ async function clearFromDatabase(chatId: string, participantId?: string): Promis
 }
 
 /**
+ * May a pass that has just finished store its summary? Yes while its entry is
+ * the cached one. A pass overtaken by later ones may too, under its own message
+ * count, until one of them has a summary: otherwise a model slower than one
+ * window of chat would never store any. Never once the entry was invalidated.
+ */
+function mayPersist(key: string, entry: CompressionCacheEntry): boolean {
+  const current = compressionCache.get(key)
+  let latest = entry
+  while (latest !== current) {
+    const next = latest.supersededBy
+    if (!next || next.result?.compressionApplied) return false
+    latest = next
+  }
+  return true
+}
+
+/**
  * Trigger async pre-compression for the next message
  * Called after an LLM response is received and saved
  */
@@ -330,7 +352,8 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
 
   // Check if we already have a valid cache entry
   const existingEntry = compressionCache.get(key)
-  if (existingEntry && isCacheValid(existingEntry, messages.length, scope, systemPromptHash)) {
+  const existingIsValid = !!existingEntry && isCacheValid(existingEntry, messages.length, scope, systemPromptHash)
+  if (existingIsValid) {
     // Even if cache structure is valid, re-compress when enough new messages
     // have accumulated. Without this, the "dynamic window" grows unbounded
     // (effective window = windowSize + messagesSinceCache), defeating compression.
@@ -355,6 +378,22 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
     windowSize: compressionOptions.windowSize,
   })
 
+  // The pass writes its outcome only to this entry, never to whatever is under
+  // the key when it finishes: by then a later pass may have taken its place, and
+  // a summary must stay with the message count it was made from (#935).
+  const entry: CompressionCacheEntry = {
+    messageCount: messages.length,
+    createdAt: Date.now(),
+    systemPromptHash,
+    scope,
+  }
+  if (existingIsValid) {
+    // Set on a finished pass too: a failed one must not hide this pass from an
+    // even older one that is still running
+    existingEntry.supersededBy = entry
+  }
+  compressionCache.set(key, entry)
+
   // Create the compression promise using an async helper function
   // This avoids unhandled promise rejections by catching all errors
   const runCompression = async (): Promise<ContextCompressionResult> => {
@@ -369,12 +408,8 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
         { ...compressionOptions, latency: 'background' }
       )
 
-      // Update in-memory cache entry with result
-      const entry = compressionCache.get(key)
-      if (entry) {
-        entry.result = result
-        delete entry.promise
-      }
+      entry.result = result
+      delete entry.promise
 
       logger.info('[CompressionCache] Async pre-compression completed', {
         chatId,
@@ -383,8 +418,18 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
         savings: result.compressionDetails?.totalSavings,
       })
 
+      if (compressionCache.get(key) !== entry) {
+        logger.debug('[CompressionCache] Pass was superseded or invalidated while it ran', {
+          chatId,
+          participantId,
+          messageCount: entry.messageCount,
+          currentMessageCount: compressionCache.get(key)?.messageCount ?? null,
+          willPersist: result.compressionApplied && mayPersist(key, entry),
+        })
+      }
+
       // Persist to database; a failure does not fail the compression
-      if (result.compressionApplied) {
+      if (result.compressionApplied && mayPersist(key, entry)) {
         const persistedEntry: PersistedCompressionCache = {
           result,
           messageCount: messages.length,
@@ -411,12 +456,9 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
         warnings: [`Compression failed: ${publicErrorMessage(error)}`],
       }
 
-      // Update cache with failure result instead of deleting
-      const entry = compressionCache.get(key)
-      if (entry) {
-        entry.result = failureResult
-        delete entry.promise
-      }
+      // Update the entry with the failure result instead of deleting it
+      entry.result = failureResult
+      delete entry.promise
 
       return failureResult
     }
@@ -424,20 +466,13 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
 
   // A run of its own, so a lock stops its model call and waits for its write.
   // One refused by a lock reads as any other pass that did not apply.
-  const compressionPromise = runStoppable('chat-compression', runCompression)
+  entry.promise = runStoppable('chat-compression', runCompression)
     .catch((error: unknown): ContextCompressionResult => {
-      compressionCache.delete(key)
+      if (compressionCache.get(key) === entry) {
+        compressionCache.delete(key)
+      }
       return { compressionApplied: false, warnings: [`Compression failed: ${publicErrorMessage(error)}`] }
     })
-
-  // Store the cache entry with the promise
-  compressionCache.set(key, {
-    promise: compressionPromise,
-    messageCount: messages.length,
-    createdAt: Date.now(),
-    systemPromptHash,
-    scope,
-  })
 }
 
 /**
@@ -528,9 +563,9 @@ export async function getCachedCompression(
         isFallback,
       })
 
-      // Only populate in-memory cache if there's no in-flight compression
-      // (don't overwrite the pending promise entry)
-      if (!memoryEntry?.promise) {
+      // Only populate the in-memory cache if nothing is there: a pass may have
+      // been in flight already, or have started during the database read
+      if (!compressionCache.has(key)) {
         compressionCache.set(key, {
           result: dbEntry.result,
           messageCount: dbEntry.messageCount,

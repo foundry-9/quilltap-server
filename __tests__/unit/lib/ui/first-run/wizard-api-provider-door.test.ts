@@ -68,6 +68,21 @@ describe('wizard-api over the provider door', () => {
     expect(sent().body).toEqual({ capability: 'embedding', provider: 'OPENAI', apiKeyId: 'k1', modelName: 'e', dimensions: 256 })
   })
 
+  it('gives the size of the vector a passed embedding probe made (#992)', async () => {
+    fetchMock.mockResolvedValue(answer(200, { ok: true, capability: 'embedding', provider: 'OLLAMA', dimensions: 640 }))
+    await expect(testEmbedding({ provider: 'OLLAMA', modelName: 'filing-clerk:latest' })).resolves.toEqual({
+      success: true,
+      dimensions: 640,
+      error: undefined,
+    })
+  })
+
+  it('asks a server for its installed embedding models when given one (#992)', async () => {
+    fetchMock.mockResolvedValue(answer(200, { provider: 'OLLAMA', models: ['f'], modelsWithInfo: [{ id: 'f', name: 'f' }], count: 1, source: 'provider' }))
+    await expect(fetchEmbeddingModels('OLLAMA', { baseUrl: 'http://attic.local:11434' })).resolves.toEqual([{ id: 'f', name: 'f' }])
+    expect(sent().body).toEqual({ capability: 'embedding', provider: 'OLLAMA', baseUrl: 'http://attic.local:11434', source: 'auto' })
+  })
+
   it('lists models for each capability', async () => {
     fetchMock.mockResolvedValue(answer(200, { provider: 'OPENAI', models: ['a', 'b'], modelsWithInfo: [], count: 2 }))
     await expect(fetchModels('OPENAI', 'k1')).resolves.toEqual(['a', 'b'])

@@ -39,7 +39,7 @@ Copying a built-in is the easiest way to start your own. Novel is built entirely
 
 ## Creating a template
 
-1. In **My Templates**, click **Create Template**. The form opens in a window. Clicking outside the window does not close it, so a stray click will not lose your work. Pressing Escape closes the form without asking and discards what you typed. See Dialogs, Confirmations and Messages for how dialogs treat unsaved work.
+1. In **My Templates**, click **Create Template**. The form opens in a window. Once you have changed something in it, clicking outside the window does nothing, and pressing Escape asks before discarding your changes. See Dialogs, Confirmations and Messages for how dialogs treat unsaved work.
 2. Fill in the fields described below.
 3. Click **Create Template**.
 

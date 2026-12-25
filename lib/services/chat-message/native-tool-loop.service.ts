@@ -5,7 +5,9 @@
  * re-stream" loop that runs after the primary stream completes. Behavior:
  *
  *   1. Each iteration inspects `currentRawResponse` for provider-native tool
- *      calls (function-calling tool-use blocks, etc.). Zero calls → exit.
+ *      calls (function-calling tool-use blocks, etc.). Zero calls → exit. In
+ *      a reply cut off at the output limit, a half-written call counts too:
+ *      no call from such a reply is run, and the model is told to try again.
  *   2. In research-flavoured agent mode (an assistant character), the only
  *      flavour offered it, `submit_final_response` is special: it terminates the
  *      loop and stamps `streaming.fullResponse` with the model's structured
@@ -21,8 +23,9 @@
  *      otherwise), re-stream with the same tool slate, accumulate into
  *      `streaming.fullResponse`.
  *   4. After the loop, if iterations hit `effectiveMaxTurns` without
- *      `submit_final_response` succeeding, agent mode runs a single
- *      force-final pass. For research it may overwrite
+ *      `submit_final_response` succeeding, and the last reply is not already
+ *      a finished turn (prose that asks for no tool), agent mode runs a
+ *      single force-final pass. For research it may overwrite
  *      `streaming.fullResponse` from a submit_final_response in the
  *      force-final response; for in-character (a roleplay character) it
  *      asks for the turn in prose with no further tools. Non-agent mode
@@ -51,6 +54,7 @@ import { detectToolCallsInResponse, processToolCalls } from './tool-execution.se
 import { buildAssistantToolCallMessage, buildToolResultMessages } from './tool-call-threading'
 import { buildForceFinalMessage, generateIterationSummary, type ResolvedAgentMode } from './agent-mode-resolver.service'
 import { extractFinishReason, isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason'
+import { findIncompleteToolCalls } from '@/lib/llm/incomplete-tool-calls'
 
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { Character } from '@/lib/schemas/types'
@@ -95,6 +99,26 @@ const GHOST_WRAP_REJECTION_MESSAGE =
  */
 function buildToolTruncationMessage(toolName: string): string {
   return `Rejected: this ${toolName} call was cut off because the response reached the output token limit before the tool arguments finished generating. The arguments are incomplete, so the call was NOT executed. Retry with a smaller call — for file writes, write less content at once or use doc_str_replace for a targeted edit instead of rewriting the whole file — or ask the user to raise the output token limit (max_tokens) on this connection profile.`
+}
+
+/**
+ * The tool calls a response asks for, and whether the response was cut off at
+ * the output-token limit. The provider's parser skips a call whose arguments
+ * are not whole JSON, so in a cut-off response the skipped ones are added
+ * back: the model did ask for them, and must be told they did not run.
+ */
+function readRequestedToolCalls(rawResponse: unknown, provider: string) {
+  const toolCalls = detectToolCallsInResponse(rawResponse, provider)
+  const truncated = isTruncatedFinishReason(extractFinishReason(rawResponse))
+  if (!truncated) return { toolCalls, truncated }
+
+  const incomplete = findIncompleteToolCalls(rawResponse)
+  logger.debug('Response was cut off at the output-token limit', {
+    provider,
+    wholeToolCalls: toolCalls.length,
+    incompleteToolCalls: incomplete.map(tc => tc.name),
+  })
+  return { toolCalls: [...toolCalls, ...incomplete], truncated }
 }
 
 /**
@@ -177,7 +201,12 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
       logger.info('Native tool loop halted: the operator stopped the turn', { chatId, toolIterations })
       break
     }
-    const toolCalls = detectToolCallsInResponse(currentRawResponse, streaming.effectiveProfile.provider)
+    // Truncation guard: if the response hit the output-token ceiling, the tool
+    // call it emitted was cut off mid-arguments and cannot be trusted —
+    // executing a half-parsed call crashes path resolution (undefined `path`)
+    // or silently writes truncated content. Reject the whole batch below and
+    // re-prompt the model to make a smaller call.
+    const { toolCalls, truncated } = readRequestedToolCalls(currentRawResponse, streaming.effectiveProfile.provider)
     if (toolCalls.length === 0) break
 
     // Prose offset where the model paused to call this batch's tools: the length
@@ -186,13 +215,6 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
     // between the prose that preceded it and the prose that follows. Stamped onto
     // each resulting tool message so the Salon UI can splice the block back in.
     const batchAnchor = streaming.fullResponse.length
-
-    // Truncation guard: if the response hit the output-token ceiling, the tool
-    // call it emitted was cut off mid-arguments and cannot be trusted —
-    // executing a half-parsed call crashes path resolution (undefined `path`)
-    // or silently writes truncated content. Reject the whole batch below and
-    // re-prompt the model to make a smaller call.
-    const truncated = isTruncatedFinishReason(extractFinishReason(currentRawResponse))
 
     const submitFinalCall = submitOffered
       ? toolCalls.find(tc => tc.name === 'submit_final_response')
@@ -438,7 +460,24 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
     }
   }
 
-  if (toolIterations >= effectiveMaxTurns && !agentModeCompleted) {
+  // The loop can end on the count with the last reply unread. Prose that asks
+  // for no tool is the finished turn, already in `streaming.fullResponse`:
+  // asking again would write the turn twice.
+  const answeredOnLastRound =
+    toolIterations >= effectiveMaxTurns &&
+    !agentModeCompleted &&
+    currentResponse.trim().length > 0 &&
+    (!currentRawResponse ||
+      readRequestedToolCalls(currentRawResponse, streaming.effectiveProfile.provider).toolCalls.length === 0)
+
+  if (answeredOnLastRound) {
+    logger.debug('The last allowed tool round already gave the reply; no final pass needed', {
+      chatId,
+      iterations: toolIterations,
+      maxTurns: effectiveMaxTurns,
+      responseLength: currentResponse.length,
+    })
+  } else if (toolIterations >= effectiveMaxTurns && !agentModeCompleted) {
     if (agentMode.enabled) {
       logger.info('Agent mode max turns reached, forcing final response', {
         chatId,

@@ -496,6 +496,16 @@ describe('embedding fetch-models', () => {
     expect(mockRepos.providerModels.upsertModelsForProvider).not.toHaveBeenCalled()
   })
 
+  it('knows an installed `:latest` model by its declared name, and no other tag or publisher (#992)', async () => {
+    mockEmbeddingGetAvailableModels.mockResolvedValue(['ollama-embed:latest', 'ollama-embed:22m', 'someone/ollama-embed'])
+    const { body } = await call('&provider=OLLAMA')
+    expect(JSON.parse(body).models).toEqual([
+      { id: 'ollama-embed:latest', name: 'OLLAMA Embed', dimensions: 768, description: 'Invented', installed: true },
+      { id: 'ollama-embed:22m', name: 'ollama-embed:22m', installed: true },
+      { id: 'someone/ollama-embed', name: 'someone/ollama-embed', installed: true },
+    ])
+  })
+
   it('asks at the default address with no key when the provider needs neither', async () => {
     expect((await call('&provider=OLLAMA')).status).toBe(200)
     expect(mockEmbeddingGetAvailableModels).toHaveBeenCalledWith('')
@@ -521,6 +531,31 @@ describe('embedding fetch-models', () => {
       body: `{"error":"${MISMATCH}"}`,
     })
     expect(mockEmbeddingGetAvailableModels).not.toHaveBeenCalled()
+  })
+})
+
+// ============================================================================
+// POST /api/v1/models, the embedding list with its fallback
+// ============================================================================
+
+describe('embedding list, source auto', () => {
+  const call = async (body: Record<string, unknown>) => {
+    const { status, body: text } = await modelsPOST(
+      req('http://localhost/api/v1/models', 'POST', { capability: 'embedding', provider: 'OLLAMA', ...body }),
+    ).then(answer)
+    expect(status).toBe(200)
+    return JSON.parse(text)
+  }
+
+  it('gives what is installed', async () => {
+    mockEmbeddingGetAvailableModels.mockResolvedValue(['filing-clerk:latest'])
+    expect(await call({ source: 'auto' })).toMatchObject({ source: 'provider', models: ['filing-clerk:latest'] })
+  })
+
+  it('gives the declared list when the provider lists nothing, and the empty list when asked of the provider alone (#992)', async () => {
+    mockEmbeddingGetAvailableModels.mockResolvedValue([])
+    expect(await call({ source: 'auto' })).toMatchObject({ source: 'builtin', models: ['ollama-embed'] })
+    expect(await call({ source: 'provider' })).toMatchObject({ source: 'provider', models: [] })
   })
 })
 

@@ -17,6 +17,7 @@ import { createMockRepositoryContainer, setupAuthMocks } from '@/__tests__/unit/
 jest.mock('@/lib/images', () => ({
   uploadImage: jest.fn(),
   importImageFromUrl: jest.fn(),
+  ImageRefusedError: class ImageRefusedError extends Error {},
 }))
 
 const mockRepos = createMockRepositoryContainer()

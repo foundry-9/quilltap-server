@@ -21,6 +21,8 @@ jest.mock('@/lib/startup/plugin-initialization', () => ({
 }));
 
 import { GET } from '@/server/routes/themes/assets/[...path]/route';
+import { createRouter } from '@/server/http/router';
+import { compileRoutePattern } from '@/lib/api/contract/route-pattern';
 import { loadInstalledBundles } from '@/lib/themes/bundle-loader';
 import { themeRegistry } from '@/lib/themes/theme-registry';
 
@@ -29,6 +31,21 @@ const FIXTURE = path.resolve(__dirname, '../../../../fixtures/themes/v2-sample')
 async function get(...segments: string[]) {
   const req = new Request(`http://localhost:3000/api/themes/assets/${segments.join('/')}`);
   return GET(req, { params: Promise.resolve({ path: segments }) });
+}
+
+const PATTERN = '/api/themes/assets/[...path]';
+const router = createRouter([
+  {
+    pattern: PATTERN,
+    file: 'server/routes/themes/assets/[...path]/route.ts',
+    segments: compileRoutePattern(PATTERN),
+    load: async () => ({ GET }),
+  },
+]);
+
+/** Requests an address as the browser sends it, through the router that decodes it. */
+async function request(address: string) {
+  return router.handle(new Request(`http://localhost:3000/api/themes/assets/${address}`));
 }
 
 beforeAll(async () => {
@@ -66,5 +83,18 @@ describe('GET /api/themes/assets', () => {
   it('refuses an unknown theme and a non-bundle prefix', async () => {
     expect((await get('bundle:nope', 'textures', 'paper.webp')).status).toBe(404);
     expect((await get('plugin-x', 'textures', 'paper.webp')).status).toBe(404);
+  });
+
+  it.each(['bundle:v2-sample', 'bundle%3Av2-sample', 'bundle/v2-sample'])('serves an asset addressed by %s', async (name) => {
+    const res = await request(`${name}/textures/paper.webp`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/webp');
+  });
+
+  it.each([
+    ['a literal percent sign', 'bundle:50%25'],
+    ['an escape sequence in the name itself', 'bundle:v2%252Dsample'],
+  ])('decodes the theme name once: %s is an unknown theme', async (_label, name) => {
+    expect((await request(`${name}/textures/paper.webp`)).status).toBe(404);
   });
 });

@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
 
 import { getErrorMessage } from '@/lib/error-utils';
-import { apiErrorMessage } from '@/lib/query/fetcher';
+import { ApiFetchError, apiErrorMessage } from '@/lib/query/fetcher';
 
 import { DialogService } from '../../ui/dialog.service';
 import { Icon } from '../../ui/icon';
@@ -125,12 +125,19 @@ export class DeletedImagePlaceholder {
       tone: 'danger',
     });
     if (!confirmed) return;
+    const remove = this.remove();
     try {
-      const remove = this.remove();
       // What still uses the picture is listed in a second question before it is let go of.
       const outcome = await (remove ? remove() : this.deletes.request(`/api/v1/images/${this.imageId()}`, this.filename()));
       if (outcome !== 'kept') this.cleanedUp.emit();
     } catch (error) {
+      // The server holds nothing under this id, so there is no reference left to remove (#973).
+      // Only the generic delete says so by a 404: a record's own route may mean the record.
+      if (!remove && error instanceof ApiFetchError && error.status === 404) {
+        console.debug('[DeletedImagePlaceholder] The reference was already gone', { imageId: this.imageId() });
+        this.cleanedUp.emit();
+        return;
+      }
       this.toasts.error(apiErrorMessage(error, getErrorMessage(error, 'Failed to remove image reference')));
     }
   }

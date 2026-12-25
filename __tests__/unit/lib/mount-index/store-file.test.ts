@@ -34,9 +34,8 @@ jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn()
 jest.mock('@/lib/mount-index/db-store-events', () => ({ emitDocumentWritten: jest.fn() }));
 jest.mock('@/lib/mount-index/database-store', () => ({
   writeDatabaseDocument: jest.fn(),
-  databaseDocumentExists: jest.fn().mockResolvedValue(false),
   // file-op-status.ts (transitively imported nowhere here) would need this, but
-  // store-file only imports the two functions above.
+  // store-file only imports the function above.
   DatabaseStoreError: class DatabaseStoreError extends Error {},
 }));
 jest.mock('@/lib/doc-edit/reindex-file', () => ({ reindexSingleFile: jest.fn().mockResolvedValue(undefined) }));
@@ -56,7 +55,7 @@ import { storeMountFile } from '@/lib/mount-index/store-file';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { transcodeToWebP } from '@/lib/mount-index/blob-transcode';
 import { convertBufferToPlainText } from '@/lib/mount-index/converters';
-import { writeDatabaseDocument, databaseDocumentExists } from '@/lib/mount-index/database-store';
+import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import { resolveUniqueRelativePath } from '@/lib/file-storage/bridge-path-helpers';
 import { destExists, deleteAtDest, writeFsFileBytes } from '@/lib/mount-index/file-ops';
 import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
@@ -65,7 +64,6 @@ const MOUNT_ID = 'mount-1';
 const transcodeMock = transcodeToWebP as jest.Mock;
 const convertMock = convertBufferToPlainText as jest.Mock;
 const writeDocMock = writeDatabaseDocument as jest.Mock;
-const dbDocExistsMock = databaseDocumentExists as jest.Mock;
 const uniquePathMock = resolveUniqueRelativePath as jest.Mock;
 const destExistsMock = destExists as jest.Mock;
 const deleteAtDestMock = deleteAtDest as jest.Mock;
@@ -80,7 +78,6 @@ function makeMount(mountType: 'database' | 'filesystem') {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  dbDocExistsMock.mockResolvedValue(false);
   destExistsMock.mockResolvedValue(false);
 
   repos = {
@@ -140,12 +137,22 @@ describe('storeMountFile — native-text documents', () => {
     expect(writeDocMock).toHaveBeenCalledWith(MOUNT_ID, 'a.txt', 'x', 999);
   });
 
-  it('throws DEST_EXISTS (error-if-exists) when the document already exists and no force', async () => {
-    dbDocExistsMock.mockResolvedValue(true);
+  it('throws DEST_EXISTS (error-if-exists) when any file already holds the path and no force (#940)', async () => {
+    destExistsMock.mockResolvedValue(true);
     await expect(
       storeMountFile({ mountPointId: MOUNT_ID, relativePath: 'a.md', data: Buffer.from('x') })
     ).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+    expect(destExistsMock).toHaveBeenCalledWith(expect.objectContaining({ id: MOUNT_ID }), 'a.md');
     expect(writeDocMock).not.toHaveBeenCalled();
+  });
+
+  it('with force, writes over the file at the path', async () => {
+    destExistsMock.mockResolvedValue(true);
+    writeDocMock.mockResolvedValue({ mtime: 3 });
+    await storeMountFile({
+      mountPointId: MOUNT_ID, relativePath: 'a.md', data: Buffer.from('x'), force: true, enqueueEmbedding: false,
+    });
+    expect(writeDocMock).toHaveBeenCalledWith(MOUNT_ID, 'a.md', 'x', undefined);
   });
 
   it('with treatNativeTextAsDocument=false stores native text as a blob', async () => {

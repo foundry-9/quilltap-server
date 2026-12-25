@@ -170,6 +170,26 @@ describe('createBackup — compact mode', () => {
     return { manifest, staged, memories };
   }
 
+  // npm sets `npm_package_version` only in a process it started; `node
+  // server.js` (Docker, the CLI) is not one (#923).
+  it('names the version that made it, npm or no npm', async () => {
+    const before = process.env.npm_package_version;
+    delete process.env.npm_package_version;
+    try {
+      let isolated: typeof import('@/lib/backup/backup-service') | undefined;
+      jest.isolateModules(() => {
+        // The isolated copy asks its own copy of the factory.
+        (require('@/lib/repositories/factory').getRepositories as jest.Mock).mockReturnValue(getRepositories());
+        isolated = require('@/lib/backup/backup-service');
+      });
+      const { zipPath, manifest } = await isolated!.createBackup(testUserId);
+      await fs.promises.rm(path.dirname(zipPath), { recursive: true, force: true });
+      expect(manifest.appVersion).toBe(require('@/package.json').version);
+    } finally {
+      if (before !== undefined) process.env.npm_package_version = before;
+    }
+  });
+
   it('writes every derived embedding collection by default', async () => {
     const { manifest, staged } = await runBackup();
 

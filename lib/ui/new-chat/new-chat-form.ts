@@ -12,7 +12,7 @@
  * @module lib/ui/new-chat/new-chat-form
  */
 
-import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-prompt'
+import { resolveDefaultSystemPromptId } from '@/lib/schemas/default-system-prompt'
 import type { CastingDefaults } from '@/lib/chat/opening/defaults.types'
 import type { ConciergeState } from '@/lib/concierge/chat-override'
 import { resolveDefaultConnectionProfileId } from '@/lib/llm/profile-usage'

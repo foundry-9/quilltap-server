@@ -38,6 +38,7 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   'characters.assertCreatable': 'read',
   'projects.assertCreatable': 'read',
   'groups.assertCreatable': 'read',
+  'chats.assertCreatable': 'read',
 
   // ---- Writes with non-conforming names ------------------------------------
   // Document Mode's open-document rows. Each of these reads the chat's rows

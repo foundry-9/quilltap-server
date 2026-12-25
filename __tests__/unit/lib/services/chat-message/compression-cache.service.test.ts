@@ -556,6 +556,158 @@ describe('Compression Cache Service', () => {
     })
   })
 
+  describe('overlapping passes on one chat (#935)', () => {
+    type Stored = { messageCount: number; result: ContextCompressionResult }
+    const tick = () => new Promise(resolve => setTimeout(resolve, 10))
+    const summary = (text: string) => makeCompressionResult({ compressedHistory: text })
+
+    let row: { compressionCache: Stored | null }
+    let update: jest.Mock
+    let findById: jest.Mock
+
+    beforeEach(() => {
+      row = { compressionCache: null }
+      update = jest.fn(async (_id: unknown, patch: unknown) => { Object.assign(row, patch) })
+      findById = jest.fn(async () => ({ ...row }))
+      const { getRepositories } = require('@/lib/repositories/factory') as { getRepositories: jest.Mock }
+      getRepositories.mockReturnValue({ chats: { findById, update } })
+    })
+
+    /** Start a pass over `count` messages, to be finished by hand. */
+    const startPass = (count: number, overrides: Partial<AsyncCompressionOptions> = {}) => {
+      let resolve!: (result: ContextCompressionResult) => void
+      let reject!: (error: Error) => void
+      mockApplyContextCompression.mockReturnValueOnce(new Promise((res, rej) => { resolve = res; reject = rej }))
+      triggerAsyncCompression(makeAsyncOptions({
+        messages: Array.from({ length: count }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `Line ${i}` })),
+        ...overrides,
+      }))
+      return {
+        finish: async (text: string) => { resolve(summary(text)); await tick() },
+        fail: async () => { reject(new Error('Too slow')); await tick() },
+      }
+    }
+
+    const expectCached = async (text: string, count: number) => {
+      const cached = await getCachedCompression('chat-123', 12, SCOPE)
+      expect(cached?.result.compressedHistory).toBe(text)
+      expect(cached?.cachedMessageCount).toBe(count)
+    }
+    const expectStored = (text: string, count: number) => {
+      expect(row.compressionCache?.result.compressedHistory).toBe(text)
+      expect(row.compressionCache?.messageCount).toBe(count)
+    }
+
+    it('keeps each summary with its own message count when the older pass finishes first', async () => {
+      const older = startPass(6)
+      const newer = startPass(8)
+
+      await older.finish('first six')
+      expect(getCompressionCacheStats().entries[0]).toMatchObject({ messageCount: 8, hasResult: false, hasPromise: true })
+      expectStored('first six', 6)
+      await expectCached('first six', 6)
+
+      await newer.finish('first eight')
+      expectStored('first eight', 8)
+      await expectCached('first eight', 8)
+    })
+
+    it('keeps the newer summary, in memory and in the database, when the older pass finishes last', async () => {
+      const older = startPass(6)
+      const newer = startPass(8)
+
+      await newer.finish('first eight')
+      await older.finish('first six')
+
+      await expectCached('first eight', 8)
+      expectStored('first eight', 8)
+      expect(update).toHaveBeenCalledTimes(1)
+    })
+
+    it('stores the summary of a pass overtaken twice, but not over a later one', async () => {
+      const first = startPass(6)
+      const second = startPass(8)
+      const third = startPass(10)
+
+      await second.finish('first eight')
+      expectStored('first eight', 8)
+      await first.finish('first six')
+      expectStored('first eight', 8)
+      await third.finish('first ten')
+      expectStored('first ten', 10)
+      await expectCached('first ten', 10)
+    })
+
+    it('stores a pass overtaken twice while no later one has finished', async () => {
+      const first = startPass(6)
+      startPass(8)
+      startPass(10)
+
+      await first.finish('first six')
+      expectStored('first six', 6)
+      await expectCached('first six', 6)
+    })
+
+    it('stores a pass overtaken by one that failed and was itself overtaken', async () => {
+      const first = startPass(6)
+      const second = startPass(8)
+      await second.fail()
+      const third = startPass(10)
+
+      await first.finish('first six')
+      expectStored('first six', 6)
+      await third.finish('first ten')
+      expectStored('first ten', 10)
+    })
+
+    it('does not let an older failure touch the newer pass', async () => {
+      const older = startPass(6)
+      const newer = startPass(8)
+
+      await older.fail()
+      expect(getCompressionCacheStats().entries[0]).toMatchObject({ messageCount: 8, hasResult: false, hasPromise: true })
+
+      await newer.finish('first eight')
+      await expectCached('first eight', 8)
+    })
+
+    it('drops a pass that finishes after its cache was invalidated', async () => {
+      const pass = startPass(6)
+      invalidateCompressionCache('chat-123')
+      await pass.finish('first six')
+
+      expect(getCompressionCacheStats().size).toBe(0)
+      expect(row.compressionCache).toBeNull()
+    })
+
+    it('drops a pass whose place was taken because the system prompt changed', async () => {
+      const older = startPass(6)
+      startPass(8, { systemPrompt: 'You are a lighthouse keeper.' })
+      await older.finish('first six')
+
+      expect(update).not.toHaveBeenCalled()
+      expect(getCompressionCacheStats().entries[0]).toMatchObject({ messageCount: 8, hasResult: false })
+    })
+
+    it('does not put a stored summary in place of a pass started during the database read', async () => {
+      const first = startPass(6)
+      await first.finish('first six')
+      clearCompressionCache()
+
+      let release!: () => void
+      const held = new Promise<void>(resolve => { release = resolve })
+      findById.mockImplementationOnce(async () => { await held; return { ...row } })
+      const reading = getCachedCompression('chat-123', 8, SCOPE)
+      const newer = startPass(8)
+      release()
+      expect((await reading)?.cachedMessageCount).toBe(6)
+
+      await newer.finish('first eight')
+      await expectCached('first eight', 8)
+      expectStored('first eight', 8)
+    })
+  })
+
   describe('withPersistLock', () => {
     /**
      * Regression test: two concurrent finalizers (e.g. Amy and Ariadne) used to

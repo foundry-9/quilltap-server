@@ -91,14 +91,13 @@ export class DocumentLinksDialog {
   imports: [Modal],
   host: { class: 'contents' },
   template: `
-    <!-- Not guarded: Escape and the backdrop close it. -->
-    <qt-modal [title]="'Describe ' + file().fileName" maxWidth="lg" [dirty]="false" (closed)="closed.emit()">
+    <qt-modal [title]="'Describe ' + file().fileName" maxWidth="lg" [busy]="saving()" [dirty]="dirty()" (closed)="closed.emit()">
       <div class="flex flex-col gap-3">
         <label [attr.for]="fieldId" class="qt-label">Description or transcript (searchable)</label>
         <textarea #field [id]="fieldId" class="qt-input text-sm" rows="6" [value]="text()" (input)="text.set(field.value)"></textarea>
         <div class="flex justify-end gap-2">
           <button type="button" class="qt-button-secondary qt-button-sm" [disabled]="saving()" (click)="closed.emit()">Cancel</button>
-          <button type="button" class="qt-button-primary qt-button-sm" [disabled]="saving() || text() === file().description" (click)="submit()">{{ saving() ? 'Saving…' : 'Save' }}</button>
+          <button type="button" class="qt-button-primary qt-button-sm" [disabled]="saving() || !dirty()" (click)="submit()">{{ saving() ? 'Saving…' : 'Save' }}</button>
         </div>
       </div>
     </qt-modal>
@@ -115,6 +114,7 @@ export class DocumentDescriptionDialog {
     source: () => this.file().relativePath,
     computation: () => this.file().description,
   });
+  protected readonly dirty = computed(() => this.text() !== this.file().description);
   protected readonly saving = signal(false);
 
   protected async submit(): Promise<void> {

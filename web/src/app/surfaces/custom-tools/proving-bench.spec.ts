@@ -60,6 +60,18 @@ describe('a roll', () => {
     ]);
   });
 
+  it('labels every roll but the newest as an earlier one, and dims none', async () => {
+    const { until } = await open();
+    const bubbles = () => [...document.querySelectorAll('.qt-pascal-result')];
+    press('Roll');
+    await until(() => expect(bubbles()).toHaveLength(1));
+    expect(bubbles()[0].textContent).not.toContain('An earlier roll');
+    press('Roll');
+    await until(() => expect(bubbles()).toHaveLength(2));
+    expect(bubbles().map((bubble) => bubble.textContent!.includes('An earlier roll'))).toEqual([false, true]);
+    for (const bubble of bubbles()) expect(bubble.className).not.toContain('opacity');
+  });
+
   it('leaves the fields open while it is out, and is asked for once', async () => {
     let answer = (_: unknown) => {};
     const { sent, until, redraw } = await open(tool({ parameters: { bonus: { type: 'number', default: 2 } } }), {

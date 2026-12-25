@@ -3890,7 +3890,9 @@
   }
 
   /**
-   * Inactive participant card styling - dimmed/greyed
+   * Inactive participant card - the picture is dimmed and greyed, the card is
+   * not: its buttons and selects still work, and opacity on the card would
+   * take their labels below 4.5:1 (WCAG 1.4.3). The Absent badge says it in words.
    */
   .qt-participant-card-inactive {
     @apply relative p-3;
@@ -3898,6 +3900,11 @@
     border-radius: var(--qt-participant-card-radius);
     background: var(--qt-participant-card-bg);
     border: 1px solid var(--qt-participant-card-border);
+  }
+
+  .qt-participant-card-inactive .qt-avatar-image,
+  .qt-participant-card-inactive .qt-disguise-portrait,
+  .qt-participant-card-inactive .qt-disguise-placeholder {
     opacity: 0.5;
     filter: grayscale(0.3);
   }

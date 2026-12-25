@@ -263,6 +263,49 @@ describe('restoring', () => {
     expect(restores(bed.asked)).toEqual([{ uploadId: 'upload-1', mode: 'replace', keepArchivedCharacterBundles: false }]);
   });
 
+  it('a backup missing parts replaces only once their loss is accepted too, for that backup and that choice (#1001)', async () => {
+    const LOSS = 'I accept that these will be deleted and that this backup cannot bring them back';
+    const unread = [{ kind: 'table', name: 'doc_mount_documents', contents: 'the text of the stored documents' }];
+    const bed = start({ [LOOK]: () => ({ preview: { ...PREVIEW, unread } }) });
+    await toMode(bed);
+    expect(words()).not.toContain('the text of the stored documents');
+    const replace = async () => {
+      box('Replace Existing Data').click();
+      await bed.until(() => expect(words()).toContain('the text of the stored documents'));
+      expect(box(LOSS).checked).toBe(false);
+      box('I understand this action cannot be undone').click();
+      await bed.until(() => expect(box('I understand this action cannot be undone').checked).toBe(true));
+      expect(button('Start Restore').disabled).toBe(true);
+    };
+    await replace();
+    box(LOSS).click();
+    await bed.until(() => expect(button('Start Restore').disabled).toBe(false));
+
+    // Another choice, then another file: each asks again.
+    box('Import as New Data').click();
+    await bed.until(() => expect(words()).not.toContain('Warning'));
+    expect(button('Start Restore').disabled).toBe(false);
+    await replace();
+    box(LOSS).click();
+    await bed.until(() => expect(button('Start Restore').disabled).toBe(false));
+    button('Back').click();
+    await bed.until(() => expect(words()).toContain('Step 2 of 4'));
+    button('Back').click();
+    await bed.until(() => expect(words()).toContain('Step 1 of 4'));
+    await toMode(bed, 'upload-2');
+    await replace();
+    button('Start Restore').click();
+    expect(restores(bed.asked)).toEqual([]);
+
+    box(LOSS).click();
+    await bed.until(() => expect(button('Start Restore').disabled).toBe(false));
+    button('Start Restore').click();
+    await bed.until(() => expect(words()).toContain('Backup restored successfully!'));
+    expect(restores(bed.asked)).toEqual([
+      { uploadId: 'upload-2', mode: 'replace', keepArchivedCharacterBundles: true, acceptMissingData: true },
+    ]);
+  });
+
   it('two presses of Next before the page is redrawn do not restore', async () => {
     const bed = start();
     await toMode(bed);

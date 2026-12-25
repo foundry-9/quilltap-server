@@ -245,6 +245,120 @@ describe('planConsolidationWrites — existing digest updated in place', () => {
   })
 })
 
+describe('planConsolidationWrites — an existing digest no note belongs with (#905)', () => {
+  const digest = mem('d1', { source: 'CONSOLIDATED', consolidatedFrom: ['old-1'], reinforcementCount: 6, relatedMemoryIds: ['m1'] })
+  const m1 = mem('m1')
+  const m2 = mem('m2')
+  const planWith = (revisesExisting: boolean | undefined) =>
+    planConsolidationWrites({
+      characterId: HOLDER,
+      clusters: [
+        outcome({
+          existingDigest: digest,
+          revisesExisting,
+          members: [m1, m2],
+          digests: [digestOut(['m1', 'm2'])],
+          embeddings: [null],
+        }),
+      ],
+      rowIndex: index([digest, m1, m2]),
+      nowIso: NOW,
+      newId: ids(),
+    })
+
+  it('leaves the digest untouched and binds the new notes into a row of their own', () => {
+    const plan = planWith(false)
+    expect(plan.updates).toEqual([])
+    expect(plan.creates).toHaveLength(1)
+    expect(plan.creates[0].id).toBe('new-1')
+    expect(plan.creates[0].data.consolidatedFrom).toEqual(['m1', 'm2'])
+    expect(plan.creates[0].data.reinforcementCount).toBe(2)
+    expect(plan.tierMoves).toEqual([{ supersededById: 'new-1', ids: ['m1', 'm2'], clusterIndex: 0 }])
+    // Only its link to a row that went cold is re-aimed, as for any other row.
+    expect(plan.linkRewrites).toEqual([{ id: 'd1', relatedMemoryIds: ['new-1'] }])
+  })
+
+  it.each([true, undefined])('revises the digest when revisesExisting is %s', (value) => {
+    const plan = planWith(value)
+    expect(plan.creates).toEqual([])
+    expect(plan.updates.map((u) => u.id)).toEqual(['d1'])
+  })
+})
+
+describe('planConsolidationWrites — a contradiction never leaves a fact with no hot row (#906)', () => {
+  const planOf = (
+    members: Memory[],
+    pairs: Array<[older: string, newer: string]>,
+    digests: ResolvedClusterOutcome['digests'] = [],
+  ) => {
+    const folded = new Set(digests.flatMap((d) => d.memberIds))
+    return planConsolidationWrites({
+      characterId: HOLDER,
+      clusters: [
+        outcome({
+          members,
+          digests,
+          keepStandalone: members.map((m) => m.id).filter((id) => !folded.has(id)),
+          contradictions: pairs.map(([olderId, newerId]) => ({ olderId, newerId, note: '' })),
+          embeddings: digests.map(() => null),
+        }),
+      ],
+      rowIndex: index(members),
+      nowIso: NOW,
+      newId: ids(),
+    })
+  }
+
+  it('drops two contradictions that name each other', () => {
+    const plan = planOf([mem('a'), mem('b')], [['a', 'b'], ['b', 'a']])
+    expect(plan.tierMoves).toEqual([])
+    expect(plan.considered).toEqual(['a', 'b'])
+    expect(plan.droppedContradictions).toEqual([
+      { clusterIndex: 0, olderId: 'a', newerId: 'b', reason: 'cycle' },
+      { clusterIndex: 0, olderId: 'b', newerId: 'a', reason: 'cycle' },
+    ])
+  })
+
+  it('drops a longer cycle, and keeps a row that only leads into it under a hot one', () => {
+    const plan = planOf([mem('a'), mem('b'), mem('c'), mem('z')], [['a', 'b'], ['b', 'c'], ['c', 'a'], ['z', 'a']])
+    expect(plan.tierMoves).toEqual([{ supersededById: 'a', ids: ['z'], clusterIndex: 0 }])
+    expect(plan.droppedContradictions).toHaveLength(3)
+  })
+
+  it('leaves the older row hot when the newer one is already cold', () => {
+    const plan = planOf([mem('older'), mem('newer', { tier: 'cold' })], [['older', 'newer']])
+    expect(plan.tierMoves).toEqual([])
+    expect(plan.droppedContradictions).toEqual([{ clusterIndex: 0, olderId: 'older', newerId: 'newer', reason: 'superseder-cold' }])
+  })
+
+  it('stops a chain at its last hot row', () => {
+    const plan = planOf([mem('a'), mem('b'), mem('c', { tier: 'cold' })], [['a', 'b'], ['b', 'c']])
+    expect(plan.tierMoves).toEqual([{ supersededById: 'b', ids: ['a'], clusterIndex: 0 }])
+  })
+
+  it('keeps a hot superseder when the answer also names a cold one', () => {
+    const plan = planOf([mem('a'), mem('hot'), mem('cold', { tier: 'cold' })], [['a', 'hot'], ['a', 'cold']])
+    expect(plan.tierMoves).toEqual([{ supersededById: 'hot', ids: ['a'], clusterIndex: 0 }])
+  })
+
+  it('follows a chain of any length to the row that stands', () => {
+    const names = ['c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7']
+    const plan = planOf(names.map((n) => mem(n)), names.slice(1).map((n, i) => [names[i], n]))
+    expect(plan.tierMoves).toEqual([{ supersededById: 'c7', ids: names.slice(0, -1), clusterIndex: 0 }])
+  })
+
+  it('still supersedes under a digest that folded a cold newer row', () => {
+    const plan = planOf([mem('older'), mem('newer', { tier: 'cold' }), mem('other')], [['older', 'newer']], [digestOut(['newer', 'other'])])
+    expect(plan.supersededBy.get('older')).toBe('new-1')
+    expect(plan.droppedContradictions).toEqual([])
+  })
+
+  it('leaves a folded row under its digest when its contradiction is dropped', () => {
+    const plan = planOf([mem('a'), mem('b'), mem('cold', { tier: 'cold' })], [['a', 'cold']], [digestOut(['a', 'b'])])
+    expect(plan.tierMoves).toEqual([{ supersededById: 'new-1', ids: ['a', 'b'], clusterIndex: 0 }])
+  })
+})
+
 describe('planConsolidationWrites — contradictions and cross-cluster links', () => {
   it('sends the older side of a contradiction cold under the digest carrying the newer fact', () => {
     const older = mem('old', { content: 'Laura prefers coffee.' })

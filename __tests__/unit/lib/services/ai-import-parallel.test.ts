@@ -155,4 +155,13 @@ describe('runAIImportStreaming — parallel content steps', () => {
       .filter((e) => e.type === 'step_start' && CONTENT_STEPS.includes(e.step as string));
     expect(startedBefore).toHaveLength(4);
   });
+
+  it('marks the example chat failed when the model wrote no usable line of it', async () => {
+    const events = await run(4);
+    expect(indexOfEvent(events, 'step_complete', 'chats')).toBe(-1);
+    expect(indexOfEvent(events, 'step_error', 'chats')).toBeGreaterThan(-1);
+    const done = events.find((e) => e.type === 'done')!;
+    expect(done.errors).toHaveProperty('chats');
+    expect(done.stepResults?.chats).toBeUndefined();
+  });
 });

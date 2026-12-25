@@ -122,7 +122,7 @@ function evaluate(input: { manifest: unknown; tokens: ThemeTokensDocument; css: 
   return issues;
 }
 
-const pairKey = (f: ContrastFinding) => `${f.pair.foreground}\u0000${f.pair.background}\u0000${f.mode}`;
+const pairKey = (f: ContrastFinding) => `${f.pair.id}\u0000${f.mode}`;
 
 function contrastOf(tokens: ThemeTokensDocument): Map<string, ContrastFinding> {
   return new Map(checkContrast(resolveTheme(tokens, THEME_REGISTRY_VIEW)).map((f) => [pairKey(f), f]));
@@ -151,6 +151,7 @@ export function judgeChangeSet(input: JudgeInput, changeSet: Pick<ChangeSet, 'op
     const change: ContrastChange = {
       foreground: a.pair.foreground,
       background: a.pair.background,
+      ...(a.pair.over ? { over: a.pair.over } : {}),
       kind: a.pair.kind,
       mode: a.mode,
       threshold: a.threshold,

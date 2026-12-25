@@ -104,6 +104,10 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
 
   // ── Plugins (install, load, registry) ────────────────────────────────────
   'lib/plugins/installer.ts',
+  // The one plugin loader: a fresh load drops what Node cached from a plugin's
+  // folder, and Node caches by real path. Synchronous, and bundled into the CLI's
+  // plugin kit, so it takes realpathSync itself (#951).
+  'lib/cli-core/plugins/load-module.ts',
   'lib/plugins/manifest-loader.ts',
   'lib/plugins/registry-client.ts',
   'lib/plugins/route-loader.ts',

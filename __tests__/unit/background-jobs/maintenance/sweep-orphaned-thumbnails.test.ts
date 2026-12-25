@@ -1,20 +1,25 @@
 /**
  * Bug 43 — orphaned-thumbnail sweep.
  *
- * `_thumbnails/{linkId}_{size}.webp` is a derived cache that only ever grew:
+ * `_thumbnails/{linkId}_{size}_{hash}.webp` is a derived cache that only ever grew:
  * nothing reaped a thumbnail whose stored file left by a route other than an
  * in-app delete (restore, delete-all, out-of-app edit). The sweep deletes every
  * cache entry whose stored file is gone — no document-store link by that id
- * (refactor 4.17 Phase 11: no `files` row is asked) — skips (never deletes)
+ * (refactor 4.17 Phase 11: no `files` row is asked) — or whose content has
+ * since changed (#902), skips (never deletes)
  * names that don't match the canonical shape, leaves live thumbnails alone,
  * and deletes nothing when the links cannot be read.
  */
+
+/** The content every live link holds, and the part of its hash a key carries. */
+const SHA = 'a'.repeat(64);
+const HASH = 'a'.repeat(16);
 
 /** Repositories where these ids are links. */
 function repos(linkIds: string[]) {
   return {
     docMountFileLinks: {
-      findByIdsWithContentOrThrow: jest.fn(async (_ids: string[]) => linkIds.map((id) => ({ id }))),
+      findByIdsWithContentOrThrow: jest.fn(async (_ids: string[]) => linkIds.map((id) => ({ id, sha256: SHA }))),
     },
   };
 }
@@ -55,9 +60,9 @@ beforeEach(() => {
 describe('sweepOrphanedThumbnails', () => {
   it('deletes only the orphan, keeps live thumbnails, and skips garbage names', async () => {
     fileStorageManager.listRaw.mockResolvedValue([
-      `_thumbnails/${LIVE}_150.webp`,
-      `_thumbnails/${LIVE}_300.webp`,
-      `_thumbnails/${ORPHAN}_150.webp`,
+      `_thumbnails/${LIVE}_150_${HASH}.webp`,
+      `_thumbnails/${LIVE}_300_${HASH}.webp`,
+      `_thumbnails/${ORPHAN}_150_${HASH}.webp`,
       `_thumbnails/not-a-uuid.webp`,
     ]);
     // Only the LIVE link still exists.
@@ -67,7 +72,19 @@ describe('sweepOrphanedThumbnails', () => {
 
     expect(result).toEqual({ scanned: 4, deleted: 1, unparseable: 1 });
     expect(fileStorageManager.deleteRaw).toHaveBeenCalledTimes(1);
-    expect(fileStorageManager.deleteRaw).toHaveBeenCalledWith(`_thumbnails/${ORPHAN}_150.webp`);
+    expect(fileStorageManager.deleteRaw).toHaveBeenCalledWith(`_thumbnails/${ORPHAN}_150_${HASH}.webp`);
+  });
+
+  it('deletes a live link\'s thumbnail when it pictures earlier bytes, or its key has no hash', async () => {
+    const stale = `_thumbnails/${LIVE}_150_${'b'.repeat(16)}.webp`;
+    const oldShape = `_thumbnails/${LIVE}_150.webp`;
+    fileStorageManager.listRaw.mockResolvedValue([`_thumbnails/${LIVE}_150_${HASH}.webp`, stale, oldShape]);
+    getRepositories.mockReturnValue(repos([LIVE]));
+
+    const result = await sweepOrphanedThumbnails();
+
+    expect(result).toEqual({ scanned: 3, deleted: 2, unparseable: 0 });
+    expect(fileStorageManager.deleteRaw.mock.calls.map(([key]) => key)).toEqual([stale, oldShape]);
   });
 
   it('does nothing on an empty cache', async () => {
@@ -82,9 +99,9 @@ describe('sweepOrphanedThumbnails', () => {
 
   it('queries the links once for the batch of unique ids', async () => {
     fileStorageManager.listRaw.mockResolvedValue([
-      `_thumbnails/${LIVE}_150.webp`,
-      `_thumbnails/${LIVE}_300.webp`,
-      `_thumbnails/${ORPHAN}_150.webp`,
+      `_thumbnails/${LIVE}_150_${HASH}.webp`,
+      `_thumbnails/${LIVE}_300_${HASH}.webp`,
+      `_thumbnails/${ORPHAN}_150_${HASH}.webp`,
     ]);
     const r = repos([LIVE]);
     getRepositories.mockReturnValue(r);
@@ -99,8 +116,8 @@ describe('sweepOrphanedThumbnails', () => {
 
   it('deletes nothing when the links cannot be read', async () => {
     fileStorageManager.listRaw.mockResolvedValue([
-      `_thumbnails/${LIVE}_150.webp`,
-      `_thumbnails/${ORPHAN}_150.webp`,
+      `_thumbnails/${LIVE}_150_${HASH}.webp`,
+      `_thumbnails/${ORPHAN}_150_${HASH}.webp`,
     ]);
     const r = repos([]);
     r.docMountFileLinks.findByIdsWithContentOrThrow.mockRejectedValue(new Error('database is locked'));
@@ -115,8 +132,8 @@ describe('sweepOrphanedThumbnails', () => {
   it('keeps sweeping when one delete throws', async () => {
     const ORPHAN2 = '33333333-3333-4333-8333-333333333333';
     fileStorageManager.listRaw.mockResolvedValue([
-      `_thumbnails/${ORPHAN}_150.webp`,
-      `_thumbnails/${ORPHAN2}_150.webp`,
+      `_thumbnails/${ORPHAN}_150_${HASH}.webp`,
+      `_thumbnails/${ORPHAN2}_150_${HASH}.webp`,
     ]);
     getRepositories.mockReturnValue(repos([]));
     fileStorageManager.deleteRaw

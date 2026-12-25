@@ -9,6 +9,7 @@ import { connect, type AddressInfo } from 'node:net'
 
 import { WebSocket, WebSocketServer } from 'ws'
 
+import { resolveListeningPort } from '@/lib/net/listening-port'
 import { handleRealtimeUpgrade } from '@/lib/realtime/ws'
 import { createDevProxyUpgrade } from '@/server/http/dev-proxy'
 import {
@@ -101,6 +102,14 @@ describe('taking the port', () => {
     const attempt = provePortFree({ port: Number('abc'), hostname: HOST, portSetting: 'abc' })
 
     await expect(attempt).rejects.toThrow('PORT is set to "abc", which is not a port number')
+  })
+
+  it.each(['0', 'banana', '70000'])('refuses PORT=%s before start-up, as server/main.ts reads it', async (portSetting) => {
+    const port = resolveListeningPort(portSetting) ?? Number.NaN
+
+    await expect(provePortFree({ port, hostname: HOST, portSetting })).rejects.toThrow(
+      `PORT is set to "${portSetting}", which is not a port number. Use a number from 1 to 65535.`,
+    )
   })
 })
 

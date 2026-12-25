@@ -200,6 +200,50 @@ describe('canCopy and filing', () => {
     expect(copy.id).not.toBe(potion.id)
   })
 
+  describe('the picture of a copy', () => {
+    const ARCHETYPE_PICTURE = '11111111-1111-4111-8111-111111111111'
+    const OWN_PICTURE = '22222222-2222-4222-8222-222222222222'
+    const pool = () => loadInventoryPool(repos(), { characterId: 'c-vivienne', projectId: 'project-1' })
+
+    async function instanceOfPicturedArchetype() {
+      const project = await loc('project', 'project-1')
+      const lantern = await createInventoryItem(repos(), project, body({ name: 'brass lantern', isArchetype: true, canCopy: true }))
+      await updateInventoryItem(repos(), project, lantern, { imageFileId: ARCHETYPE_PICTURE })
+      const viv = await loc('character', 'c-vivienne')
+      const { record } = await instantiate(repos(), viv, lantern.id, { pool: await pool() })
+      return { viv, record }
+    }
+
+    it.each([
+      ['no picture of its own', null],
+      ['a picture of its own', OWN_PICTURE],
+    ])("an instance with %s copies to one that shows its archetype's picture", async (_label, own) => {
+      const { viv, record } = await instanceOfPicturedArchetype()
+      if (own) await updateInventoryItem(repos(), viv, record, { imageFileId: own })
+      const source = (await viv.findItem(record.id))!
+
+      const duplicate = await duplicateInventoryItem(repos(), viv, source)
+      const [filed] = await copyInventoryItemsToFolder(repos(), viv, [source.id], 'Lamps')
+
+      const after = await pool()
+      for (const copy of [duplicate, filed]) {
+        const stored = objectsIn('mp-c-vivienne').find((o) => o.id === copy.id)!
+        expect(stored).not.toHaveProperty('imageFileId')
+        expect(after.resolveId(copy.id)?.imageFileId).toBe(ARCHETYPE_PICTURE)
+      }
+      // The source keeps its own.
+      expect(after.resolveId(source.id)?.imageFileId).toBe(own ?? ARCHETYPE_PICTURE)
+    })
+
+    it("a standalone object's copy has no picture", async () => {
+      const viv = await loc('character', 'c-vivienne')
+      const potion = await createInventoryItem(repos(), viv, body({ name: 'potion', canCopy: true }))
+      await updateInventoryItem(repos(), viv, potion, { imageFileId: OWN_PICTURE })
+      const copy = await duplicateInventoryItem(repos(), viv, (await viv.findItem(potion.id))!)
+      expect(copy.imageFileId).toBeNull()
+    })
+  })
+
   it('a note dropped beside the objects survives every write', async () => {
     putDoc('mp-c-vivienne', 'Inventory/Weapons/readme.md', '# notes')
     putDoc('mp-c-vivienne', 'Inventory/Weapons/broken.json', '{ nope')

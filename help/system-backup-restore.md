@@ -15,7 +15,7 @@ To find it, go to **Settings**, open the **Data & Maintenance** group, and use t
 A full backup includes:
 
 - Characters and everything attached to them, including character vaults (the document store Quilltap keeps for each character), wardrobe items, per-character plugin data and character groups with their members.
-- All chats and messages, annotations, Informs and Document Mode panes.
+- All chats and messages, annotations, Informs and Document Mode panes, and each chat's records of what its background tasks (such as scene tracking or titles) used in tokens and cost. Those records are not messages and are not counted as such.
 - Memories (a character's long-term memory) with their search data.
 - Running histories (their settings, how far each has read and what it has filed) and the scene closes of your chats.
 - Every uploaded file and folder.
@@ -69,7 +69,7 @@ Restoring changes your data, so make a fresh backup of the current state first i
 2. Click **Restore from Backup**. The **Restore Backup** dialog opens.
 3. Click the file box and choose your `.zip` backup, or drag the file onto it. Only `.zip` files are accepted.
 4. Click **Next**. Quilltap uploads the file (the button shows the progress) and then analyzes it.
-5. Check the preview. It shows counts of characters, chats, messages, tags and memories, and lists any plugins the backup carries. If anything was left out when the backup was made, the preview lists that too. Read it before you choose **Replace Existing Data**, which removes what the backup does not contain.
+5. Check the preview. It shows counts of characters, chats, messages, tags and memories, and lists any plugins the backup carries. If anything was left out when the backup was made, the preview lists that too. Read it before you choose **Replace Existing Data**, which removes what the backup does not contain. If the backup could not read part of the data it was made from, **Replace Existing Data** also asks you to accept that loss.
 6. Click **Next**, then choose a restore mode (see below).
 7. Click **Start Restore**. The dialog shows **Restoring...**. Keep the browser tab open until it finishes.
 8. When the summary appears, read any warnings, then click **Done** (or close the dialog). The page reloads with the restored data.
@@ -82,6 +82,7 @@ Archives that contain symbolic links, or an unreasonable number of entries or am
 
 - Use it to recover from corruption or to move to a new computer.
 - It cannot be undone. You must tick **I understand this action cannot be undone** before **Start Restore** becomes available.
+- If Quilltap could not read some of your data when the backup was made, the backup does not hold it, and replacing would delete it with nothing to put back. In that case the dialog lists what is missing and shows a second box, **I accept that these will be deleted and that this backup cannot bring them back**. **Start Restore** stays unavailable until you tick that box too. To keep the data, use **Import as New Data** instead. Backups made before Quilltap 5.0.1 do not record this in a form Quilltap can check, so for those, read the preview yourself.
 - Anything you created after the backup was made is lost.
 - Default profiles are restored as they were in the backup.
 - A backup made before Quilltap 4.17 can hold two profiles of the same kind whose names differ only in capital letters or spaces. The later one arrives with a number added, for example "Flux (2)", because names are now unique within each kind.
@@ -107,7 +108,7 @@ Only the bundle files (each with the small `bundle.json` note that describes it)
 - **Embedding profiles without a key.** An embedding profile turns text into search data, and most embedding providers need a key. After a restore into another computer or a fresh installation, the summary lists the embedding profiles that need a key under **Embedding profiles awaiting their keys**. Until you add a key, their search-data tasks wait in the Tasks Queue marked **Waiting for an API key**. They do not run, fail or use up their retries, and they do not show on the toolbar's indexing count. When you save a key for that provider, on the **API Keys** page or by choosing it in the embedding profile, the waiting tasks start on their own. Built-in (TF-IDF) and other providers that need no key never wait.
 - **Search data.** At the end of every restore, Quilltap checks the search data against this instance's embedding profile. The summary reports one of three results:
   - **Nothing to do.** The data matches. This is the normal result when you restore onto the computer that made the backup.
-  - **Re-indexing queued.** Some data did not match, for example because the backup came from a computer with a different embedding profile, or you imported it as new data. Everything is readable at once and search catches up as the Tasks Queue drains.
+  - **Re-indexing queued.** Some data did not match, for example because the backup came from a computer with a different embedding profile, or you imported it as new data. Everything is readable at once and search catches up as the Tasks Queue drains. If only this computer's own help pages need indexing again, the summary says that instead. Help pages are not part of a backup.
   - **Inspection skipped.** No embedding profile is set up yet, or the built-in one is in use. Quilltap checks again at the next start.
 - **Dates.** Characters, chats, memories, projects and other restored items keep the dates they had when the backup was made, so "3 days ago" still means 3 days ago and memory recall still knows which memories are recent. Backups made before Quilltap 4.16 already contain these dates.
 - **Warnings.** The summary lists anything it could not restore or had to adjust, such as a store it had to recreate. Lines that begin "The backup noted" were written when the backup was made. For example, a damaged disguise record or held letter that could not be saved is named there; restoring with **Replace** removes it from this instance. Read the list.
@@ -121,6 +122,7 @@ Backups from older Quilltap versions generally restore on a current version, and
 - Backups made before Quilltap 4.17 point to pictures and attachments in an older way. At the end of the restore, Quilltap matches each restored file to its copy in a document store and updates every portrait, chat attachment, story background and item picture to use that copy, so they keep showing the same picture. A file that the backup did not contain still shows as missing, as it did before.
 - Backups made before Quilltap 4.19 also carry an older list of files. Quilltap folds that list into the files it restores: each file keeps its caption, the project it was filed for, and the folder it was filed under. Some entries on that list cannot come back: a file whose contents are neither in the backup nor already on this computer, and a file that had already been deleted from its document store when the backup was made. Those are left out, and the summary gives one warning with the number of each. A file filed for a project that is not in the backup or on this computer is put in Quilltap Uploads, under `restored/`, and the summary says how many.
 - Backups made before Quilltap 5.0 can contain outdated copies of the memory digests that Quilltap keeps in each character's vault, in the `Commonplace` folder. Quilltap writes these files again in the background, shortly after the restore finishes. You do not need to restart it. The memories themselves are not affected.
+- Backups made before Quilltap 5.0 keep every `.svg` file as a picture. The restore turns the ones that are plain text into diagram files you can edit, with the same names, places and dates. An `.svg` kept in a photo album stays a picture. See [Diagrams](diagrams.md).
 - A backup made by Quilltap 4.19 or later does not contain that older list (`data/files.json`). An earlier Quilltap version cannot restore it. Restore it on 4.19 or later.
 
 ## When to make backups
@@ -138,7 +140,7 @@ Good habits: keep two or three recent backups, put the date in the file name, ke
 Check that the computer has free disk space, wait for running tasks to finish and try again. The server log has details.
 
 **The dialog says something could not be packed.**
-Quilltap could not read part of its own database, so the file you saved does not contain what the list names, such as the text of your stored documents or some of your pictures. Keep your older backups. Do not restore this file with **Replace Existing Data**, because the missing items would be deleted. Restart Quilltap and make another backup. If the list appears again, a database file may be damaged. See the [Database Protection](database-protection.md) page.
+Quilltap could not read part of its own database, so the file you saved does not contain what the list names, such as the text of your stored documents or some of your pictures. Keep your older backups. Do not restore this file with **Replace Existing Data**, because the missing items would be deleted. If you try, Quilltap lists them and does not start until you accept the loss. Restart Quilltap and make another backup. If the list appears again, a database file may be damaged. See the [Database Protection](database-protection.md) page.
 
 **The backup is very large.**
 Images and uploaded files make up most of the size. Try a compact backup, or delete files you no longer need.

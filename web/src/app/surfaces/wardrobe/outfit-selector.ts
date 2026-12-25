@@ -97,7 +97,7 @@ const MODE_CHOICES: { value: OutfitSelectionMode; label: string; description: st
 
         @if (mode() === 'manual') {
           <div class="mt-3 pl-6">
-            @if (wardrobe.loading()) {
+            @if (wardrobe.loading() || reachable.loading()) {
               <p class="text-xs qt-text-secondary">Loading wardrobe…</p>
             } @else {
               <div class="flex items-center justify-end gap-3 mb-2">
@@ -155,17 +155,28 @@ export class CharacterOutfitSection {
   // Display only: the mode is not sent until something is changed, and
   // defaults with nothing marked dress the seat as an empty composer would.
   private readonly mayShowAsCompose = computed(() => !this.touched() && this.selection().mode === 'default');
-  // Archived garments are never asked for: this composes an opening outfit,
-  // and a retired one must not audition.
-  protected readonly wardrobe = injectCharacterWardrobe(
-    () => (this.selection().mode === 'manual' || this.mayShowAsCompose() ? this.character().id : null),
-    () => ({ projectId: this.projectId(), chatId: this.chatId() }),
+  private readonly wardrobeOf = computed(() =>
+    this.selection().mode === 'manual' || this.mayShowAsCompose() ? this.character().id : null,
   );
+  // Without the archived garments: this composes an opening outfit, and a
+  // retired one must not audition.
+  protected readonly wardrobe = injectCharacterWardrobe(this.wardrobeOf, () => ({
+    projectId: this.projectId(),
+    chatId: this.chatId(),
+  }));
+  // With them, never to be offered: a default outfit's pieces must be found to
+  // be known as archived, and left off as the server leaves them off.
+  protected readonly reachable = injectCharacterWardrobe(this.wardrobeOf, () => ({
+    projectId: this.projectId(),
+    chatId: this.chatId(),
+    includeArchived: true,
+  }));
   private readonly showsAsCompose = computed(
     () =>
       this.mayShowAsCompose() &&
       this.wardrobe.fetched() &&
-      allEquippedItemIds(buildDefaultOutfit(this.wardrobe.items())).length === 0,
+      this.reachable.fetched() &&
+      allEquippedItemIds(buildDefaultOutfit(this.wardrobe.items(), this.reachable.items())).length === 0,
   );
   protected readonly mode = computed(() => (this.showsAsCompose() ? 'manual' : this.selection().mode));
   protected readonly summary = computed(() => MODE_SUMMARY[this.mode()]);
@@ -224,10 +235,11 @@ export class CharacterOutfitSection {
     effect(() => {
       const { mode, slots } = this.selection();
       const items = this.wardrobe.items();
-      if (seeded || !this.touched() || mode !== 'manual' || items.length === 0) return;
+      const reachable = this.reachable.items();
+      if (seeded || !this.touched() || mode !== 'manual' || items.length === 0 || !this.reachable.fetched()) return;
       seeded = true;
       if (slots && allEquippedItemIds(slots).length > 0) return;
-      const defaults = buildDefaultOutfitWithCredit(items);
+      const defaults = buildDefaultOutfitWithCredit(items, reachable);
       untracked(() =>
         this.changed.emit({
           characterId: this.character().id,

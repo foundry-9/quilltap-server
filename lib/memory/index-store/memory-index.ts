@@ -66,6 +66,13 @@ export interface MemoryIndexUpsert extends MemoryIndexEntry {
    * revision). Never `embedding` or `tier`.
    */
   alongside?: Partial<Omit<Memory, 'embedding' | 'tier' | 'id' | 'characterId'>>
+  /**
+   * `embeddedMemoryHash` of the row the vector was made from. Set by a writer
+   * that read the row, embedded it and only then writes (an embedding job, the
+   * backfill): if the memory changed in between, neither the row nor the cache
+   * takes the vector, and the result is null (#907).
+   */
+  expectedTextHash?: string
 }
 
 export interface MemoryIndexSearchOptions {
@@ -175,7 +182,13 @@ class ProcessMemoryIndex implements MemoryIndex {
     const rows: Array<Memory | null> = []
     for (const entry of entries) {
       const patch: Partial<Memory> = { ...(entry.alongside ?? {}), embedding: entry.embedding }
-      rows.push(await repos.memories.updateForCharacter(characterId, entry.id, patch))
+      rows.push(
+        entry.expectedTextHash === undefined
+          ? await repos.memories.updateForCharacter(characterId, entry.id, patch)
+          : await repos.memories.updateForCharacter(characterId, entry.id, patch, {
+              expectedTextHash: entry.expectedTextHash,
+            }),
+      )
     }
 
     const cached = await withLoadedStore(characterId, 'upsert', async (store) => {
@@ -184,10 +197,12 @@ class ProcessMemoryIndex implements MemoryIndex {
         const entry = entries[i]
         // An explicit null is the repository saying the row is gone (retired
         // between the caller's read and this write): caching its vector would
-        // be the orphan-at-rank-1 of bug 200. A buffered write in the job
+        // be the orphan-at-rank-1 of bug 200. It also says the row no longer
+        // holds the text that was embedded (`expectedTextHash`), and then the
+        // cache keeps the vector it has for the new text. A buffered write in the job
         // child returns undefined, not null, and is cached.
         if (rows[i] === null) {
-          log.debug('Upsert found no row; vector not cached', { characterId, memoryId: entry.id })
+          log.debug('Upsert wrote no row (gone, or changed since it was embedded); vector not cached', { characterId, memoryId: entry.id })
           continue
         }
         // The tier the caller states, else the row's as written, else the

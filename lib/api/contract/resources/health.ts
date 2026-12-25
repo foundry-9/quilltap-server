@@ -9,7 +9,7 @@ export const health = defineResource({
   summary: 'The health check for monitoring (outside /api/v1, unwrapped, takes no actions)',
   routes: {
     '/api/health': {
-      GET: { default: read('Check the database, file storage and table structure; 200 when healthy, 503 otherwise') },
+      GET: { default: read('Check the database, file storage and table structure; 200 when start-up has finished and all are healthy, 423 while locked, 409 for an instance-lock conflict or a version block, 503 otherwise') },
     },
   },
 });

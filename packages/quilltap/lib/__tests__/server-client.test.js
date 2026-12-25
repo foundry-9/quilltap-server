@@ -18,7 +18,7 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 
-const { locateServer, httpError, STATUS_PATH } = require('../cli/server-client');
+const { locateServer, localBaseUrl, httpError, STATUS_PATH } = require('../cli/server-client');
 const { writeServerLock, statusBody } = require('./helpers/server-stub');
 
 const RUNNER = path.join(__dirname, 'helpers', 'server-client-runner.js');
@@ -146,8 +146,57 @@ describe('locateServer: the lookup order', () => {
     expect(r.reason).toContain(reason);
   });
 
+  // What a lock that records the server's bind address adds (#950).
+  describe('the address a lock records', () => {
+    /** A live lock with `host` beside its port. */
+    function writeLiveLockAt(port, host) {
+      writeLiveLock(port);
+      const file = path.join(root, 'data', 'quilltap.lock');
+      fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), host }));
+    }
+
+    it.each([
+      ['192.168.1.20', 'http://192.168.1.20:3005'],
+      ['fd12::20', 'http://[fd12::20]:3005'],
+      ['0.0.0.0', 'http://localhost:3005'],
+      ['127.0.0.1', 'http://localhost:3005'],
+      [42, 'http://localhost:3005'],
+    ])('a server bound to %p is called at %s', (host, baseUrl) => {
+      writeLiveLockAt(3005, host);
+      expect(locateServer({}, instance(), {})).toMatchObject({ baseUrl, source: 'lock' });
+    });
+
+    it('--port uses it when it is that server\'s port, and localhost for any other', () => {
+      writeLiveLockAt(3005, '192.168.1.20');
+      expect(locateServer({ port: 3005 }, instance(), {})).toMatchObject({ baseUrl: 'http://192.168.1.20:3005', source: 'port' });
+      expect(locateServer({ port: 4000 }, instance(), {})).toMatchObject({ baseUrl: 'http://localhost:4000', source: 'port' });
+    });
+
+    it('--port ignores the address of a stale lock', () => {
+      writeServerLock(root, { pid: 2 ** 22 + 4321, port: 3005 });
+      const file = path.join(root, 'data', 'quilltap.lock');
+      fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), host: '192.168.1.20' }));
+      expect(locateServer({ port: 3005 }, instance(), {})).toMatchObject({ baseUrl: 'http://localhost:3005', source: 'port' });
+    });
+  });
+
   it.each([['not a url'], ['ftp://example.net'], ['http://localhost:3005/?x=1']])('refuses %p as --server-url (BAD_VALUE, exit 2)', (bad) => {
     expect(() => locateServer({ serverUrl: bad }, instance(), {})).toThrow(expect.objectContaining({ code: 'BAD_VALUE', exitCode: 2 }));
+  });
+});
+
+describe('localBaseUrl: the address a server is bound to, as a URL', () => {
+  it.each([
+    [undefined, 'localhost'], [null, 'localhost'], ['', 'localhost'], ['  ', 'localhost'],
+    ['localhost', 'localhost'], ['LOCALHOST', 'localhost'], ['127.0.0.1', 'localhost'], ['0.0.0.0', 'localhost'], ['0', 'localhost'],
+    ['::', 'localhost'], ['[::]', 'localhost'], ['0:0:0:0:0:0:0:0', 'localhost'], ['::1', 'localhost'],
+    ['192.168.1.20', '192.168.1.20'], [' 192.168.1.20 ', '192.168.1.20'], ['127.0.0.2', '127.0.0.2'],
+    ['fd12::20', '[fd12::20]'], ['[fd12::20]', '[fd12::20]'], ['nas.local', 'nas.local'],
+    // Not an address a URL (or the browser's command line) can carry.
+    ['fe80::1%en0', 'localhost'], ['a b', 'localhost'], ['me@example.net', 'localhost'], ['example.net/x', 'localhost'],
+    ['$(id)', 'localhost'], ['a"b', 'localhost'], ['999.1.1.1', 'localhost'],
+  ])('%p -> %s', (bind, host) => {
+    expect(localBaseUrl(3005, bind)).toBe(`http://${host}:3005`);
   });
 });
 

@@ -645,7 +645,21 @@ var UNSUPPORTED_SCHEMA_FIELDS = [
   "uniqueItems",
   "readOnly",
   "writeOnly",
-  "deprecated"
+  "deprecated",
+  // The rest of JSON Schema and OpenAPI that Gemini's own Schema has no field
+  // for. An MCP tool's inlined definitions bring them in (#948).
+  "discriminator",
+  "$anchor",
+  "$dynamicRef",
+  "$dynamicAnchor",
+  "prefixItems",
+  "minContains",
+  "maxContains",
+  "unevaluatedItems",
+  "unevaluatedProperties",
+  "dependentSchemas",
+  "dependentRequired",
+  "contentSchema"
 ];
 function sanitizeSchemaForGoogle(schema) {
   if (!schema || typeof schema !== "object") {
@@ -668,6 +682,10 @@ function sanitizeSchemaForGoogle(schema) {
         continue;
       }
     }
+    if (key === "properties" && value && typeof value === "object" && !Array.isArray(value)) {
+      sanitized[key] = sanitizePropertiesForGoogle(value);
+      continue;
+    }
     if (value && typeof value === "object") {
       sanitized[key] = sanitizeSchemaForGoogle(value);
     } else {
@@ -675,6 +693,11 @@ function sanitizeSchemaForGoogle(schema) {
     }
   }
   return sanitized;
+}
+function sanitizePropertiesForGoogle(properties) {
+  return Object.fromEntries(
+    Object.entries(properties).map(([name, schema]) => [name, sanitizeSchemaForGoogle(schema)])
+  );
 }
 var GoogleProvider = class {
   constructor() {
@@ -1052,7 +1075,7 @@ var GoogleProvider = class {
           parameters: {
             type: "OBJECT",
             // Sanitize properties to remove unsupported JSON Schema fields
-            properties: sanitizeSchemaForGoogle(tool.parameters?.properties || {}),
+            properties: sanitizePropertiesForGoogle(tool.parameters?.properties || {}),
             required: tool.parameters?.required || []
           }
         }))
@@ -1169,7 +1192,7 @@ var GoogleProvider = class {
           parameters: {
             type: "OBJECT",
             // Sanitize properties to remove unsupported JSON Schema fields
-            properties: sanitizeSchemaForGoogle(tool.parameters?.properties || {}),
+            properties: sanitizePropertiesForGoogle(tool.parameters?.properties || {}),
             required: tool.parameters?.required || []
           }
         }))

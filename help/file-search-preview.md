@@ -62,7 +62,7 @@ To send the file to another app instead, choose **Share…** in the same two pla
 
 ## Descriptions
 
-Images, PDFs, Word documents and other binary files in a database-backed store (including Quilltap Uploads) have a **description**. This is the text that search uses to find the file. For a picture, the description is written by a vision-capable model when you attach the picture to a chat, and is also what a model that cannot see images receives in place of the picture. See [Uploading Files](file-uploads.md). A picture uploaded straight to a store has no description until you write one.
+Images, PDFs, Word documents and other binary files in a database-backed store (including Quilltap Uploads) have a **description**. This is the text that search uses to find the file. For a picture, the description is written by a vision-capable model when you attach the picture to a chat, and is also what a model that cannot see images receives in place of the picture. See [Uploading Files](file-uploads.md). A picture uploaded straight to a store has no description until you attach it to a chat or write one yourself. A picture Quilltap generated is different: attaching it from a store uses the prompt that made it, without asking a model, and leaves the description empty.
 
 To read or change a description, open the file's **⋮** menu and choose **Edit description…**. A window titled **Describe** and the file's name opens, with a box labeled **Description or transcript (searchable)**. Edit the text and click **Save** (it stays greyed out until you change something). Because search finds the file by its description, a correction improves every later search.
 
@@ -86,7 +86,7 @@ The viewer shows a reading copy that keeps structure but not page layout. Downlo
 
 ### A picture's description is wrong or missing
 
-Choose **Edit description…** and write a better one. A missing description usually means the picture was never attached to a chat, or no vision-capable model was available when it was. Open **Settings**, go to the **Images** group and check the **Image Description** card (see [Chat Settings: AI Services](chat-settings-ai-services.md)).
+Choose **Edit description…** and write a better one. A missing description usually means the picture was never attached to a chat, or no vision-capable model was available when it was. It is also normal for a picture Quilltap generated, because the prompt that made it is used instead. Otherwise, open **Settings**, go to the **Images** group and check the **Image Description** card (see [Chat Settings: AI Services](chat-settings-ai-services.md)).
 
 ### Edit description… is missing
 

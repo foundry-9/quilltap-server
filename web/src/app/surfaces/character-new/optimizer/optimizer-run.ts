@@ -23,6 +23,12 @@ export interface OptimizerPassProgress {
   total: number;
 }
 
+/** A suggestion pass that did not finish, and the reason given. */
+export interface OptimizerFailedPass {
+  label: string;
+  error: string;
+}
+
 /** What a run is asked for. */
 export interface OptimizerRequest {
   connectionProfileId: string;
@@ -43,6 +49,10 @@ interface OptimizerEvent {
   filteredCount?: number;
   analysis?: OptimizerAnalysis;
   error?: string;
+  /** On `substep_complete`: why the pass failed. */
+  failure?: string;
+  /** On `done`: every pass that failed. */
+  failedPasses?: OptimizerFailedPass[];
 }
 
 const NO_REFINEMENTS =
@@ -50,6 +60,15 @@ const NO_REFINEMENTS =
 const CANNOT_REFINE = 'The refinement endeavour encountered an unexpected impediment.';
 const BROKE_OFF = 'The refinement broke off before it was finished — do try again.';
 const BROKE_OFF_REVIEWABLE = 'The refinement broke off before it was finished. What had arrived by then awaits your judgement.';
+
+/** The passes that came to grief, by name. */
+const named = (failed: readonly OptimizerFailedPass[]): string => failed.map(({ label }) => label).join(' · ');
+const partlyReviewed = (failed: readonly OptimizerFailedPass[]): string =>
+  `Some of the automata laid down their pens before finishing: ${named(failed)}. The other proposals await your judgement.`;
+const nothingAndUnfinished = (failed: readonly OptimizerFailedPass[]): string =>
+  `The passes that finished had nothing to propose, but others came to grief before they were done — ${failed
+    .map(({ label, error }) => `${label}: ${error}`)
+    .join('; ')}. Do try again, perhaps with a more capacious model.`;
 
 /**
  * One run of the character optimizer: the stream, the review of what it
@@ -79,6 +98,7 @@ export function injectOptimizerRun(characterId: () => string) {
   const applying = signal(false);
   const startedAt = signal<number | null>(null);
   const filePath = signal<string | null>(null);
+  const failedPasses = signal<readonly OptimizerFailedPass[]>([]);
 
   /** The suggestions whose new prompt or wardrobe item has been made. */
   let created = new Set<string>();
@@ -108,6 +128,7 @@ export function injectOptimizerRun(characterId: () => string) {
     passes.set(null);
     noSuggestions.set(null);
     filePath.set(null);
+    failedPasses.set([]);
     created = new Set();
   };
 
@@ -136,6 +157,10 @@ export function injectOptimizerRun(characterId: () => string) {
             total: finished.total,
           }));
         }
+        if (finished && event.failure) {
+          const failed = { label: finished.label, error: event.failure };
+          failedPasses.update((now) => now.concat(failed));
+        }
         // They come as each pass ends, so the count climbs.
         const partial = event.partialSuggestions ?? [];
         if (partial.length > 0) suggestions.update((now) => now.concat(partial));
@@ -158,11 +183,15 @@ export function injectOptimizerRun(characterId: () => string) {
       case 'done':
         if (event.suggestions?.length) suggestions.set(event.suggestions);
         if (event.suggestionsFilePath) filePath.set(event.suggestionsFilePath);
+        if (event.failedPasses) failedPasses.set(event.failedPasses);
         loading.set(false);
         step.set(null);
         passes.set(null);
         if (outputMode === 'suggestions-file' && event.suggestionsFilePath) phase.set('suggestions-file-written');
-        else if (suggestions().length > 0) phase.set('review');
+        else if (suggestions().length > 0) {
+          phase.set('review');
+          if (failedPasses().length > 0) toasts.warning(partlyReviewed(failedPasses()));
+        } else if (failedPasses().length > 0) error.set(nothingAndUnfinished(failedPasses()));
         else noSuggestions.set(NO_REFINEMENTS);
         break;
       case 'error':
@@ -236,6 +265,8 @@ export function injectOptimizerRun(characterId: () => string) {
     applying: applying.asReadonly(),
     startedAt: startedAt.asReadonly(),
     filePath: filePath.asReadonly(),
+    /** The passes that did not finish, so the review is short of them. */
+    failedPasses: failedPasses.asReadonly(),
     accepted,
     current: computed(() => suggestions()[index()] ?? null),
     start,

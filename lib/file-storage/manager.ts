@@ -7,10 +7,10 @@
  * A stored file is a document-store link (refactor 4.17); its bytes are read
  * and deleted by link id (`lib/files/stored-file-ref.ts`, `deleteStoredFile`),
  * never here. What is left under `files/` is derived or outside any store:
- * cached thumbnails (`_thumbnails/{linkId}_{size}.webp`), archived characters'
- * bundles, and stray files somebody left in the directory. The `*Raw` methods
- * read, write, list and delete there at an explicit key (a path relative to
- * `files/`).
+ * cached thumbnails (`_thumbnails/{linkId}_{size}_{hash}.webp`), archived
+ * characters' bundles, and stray files somebody left in the directory. The
+ * `*Raw` methods read, write, list and delete there at an explicit key (a path
+ * relative to `files/`).
  *
  * `uploadFile` writes only into a project's document store; a project-less
  * upload goes through one of the dedicated bridges beside this module.
@@ -413,8 +413,8 @@ class FileStorageManager {
  * });
  *
  * // Read and delete derived data at a key under files/
- * const thumbnail = await fileStorageManager.readRaw('_thumbnails/<linkId>_150.webp');
- * await fileStorageManager.deleteRaw('_thumbnails/<linkId>_150.webp');
+ * const thumbnail = await fileStorageManager.readRaw('_thumbnails/<linkId>_150_<hash>.webp');
+ * await fileStorageManager.deleteRaw('_thumbnails/<linkId>_150_<hash>.webp');
  * ```
  */
 export const fileStorageManager = new FileStorageManager();

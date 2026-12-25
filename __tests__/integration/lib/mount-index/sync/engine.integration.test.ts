@@ -180,6 +180,7 @@ beforeEach(async () => {
 
   links = new DocMountFileLinksRepository();
   const repos = {
+    docMountPoints: { findById: async () => store() }, // the writers' guard reads the store's own row
     docMountFileLinks: links,
     docMountFiles: new DocMountFilesRepository(),
     docMountFolders: new DocMountFoldersRepository(),
@@ -626,6 +627,122 @@ describe('deletions', () => {
 
     expect(report.actions[0].kind).toBe('skip');
     expect(await links.findByMountPointAndPath(MOUNT_ID, 'gone.md')).not.toBeNull();
+  });
+
+  describe('one a run did not carry over is remembered, and a later run carries it', () => {
+    const inStore = async (relativePath: string) => (await links.findByMountPointAndPath(MOUNT_ID, relativePath)) !== null;
+    const run = async (over: Partial<SyncOptions> = {}) => shape((await syncMountPoint(store(), options(over))).actions);
+
+    it('--no-delete, deleted on disk', async () => {
+      await seedDoc('gone.md', 'body');
+      await run();
+      await fs.rm(path.join(dir, 'gone.md'));
+
+      for (let i = 0; i < 2; i++) {
+        expect(await run({ propagateDeletes: false })).toEqual(['skip — gone.md']);
+        expect(await inStore('gone.md')).toBe(true);
+        expect(await exists('gone.md')).toBe(false);
+      }
+
+      expect(await run()).toEqual(['delete store gone.md']);
+      expect(await inStore('gone.md')).toBe(false);
+      expect(await exists('gone.md')).toBe(false);
+      expect(await run()).toEqual([]);
+    });
+
+    it('--no-delete, deleted in the store', async () => {
+      const link = await seedDoc('gone.md', 'body');
+      await run();
+      await links.deleteWithGC(link.id);
+
+      for (let i = 0; i < 2; i++) {
+        expect(await run({ propagateDeletes: false })).toEqual(['skip — gone.md']);
+        expect(await exists('gone.md')).toBe(true);
+        expect(await inStore('gone.md')).toBe(false);
+      }
+
+      expect(await run()).toEqual(['delete disk gone.md']);
+      expect(await exists('gone.md')).toBe(false);
+      expect(await run()).toEqual([]);
+    });
+
+    it('--no-delete, a folder and the file in it', async () => {
+      const { ensureFolderPath } = await import('@/lib/mount-index/folder-paths');
+      await ensureFolderPath(MOUNT_ID, 'drafts');
+      await seedDoc('drafts/old.md', 'body');
+      await run();
+      await fs.rm(path.join(dir, 'drafts'), { recursive: true });
+
+      expect(await run({ propagateDeletes: false })).toEqual(['skip — drafts', 'skip — drafts/old.md']);
+      expect(await run()).toEqual(['delete store drafts/old.md', 'rmdir store drafts']);
+      expect(await exists('drafts')).toBe(false);
+      expect(await run()).toEqual([]);
+    });
+
+    it('--direction', async () => {
+      await seedDoc('gone.md', 'body');
+      await run();
+      await fs.rm(path.join(dir, 'gone.md'));
+
+      expect(await run({ direction: 'to-disk' })).toEqual(['skip — gone.md']);
+      expect(await run()).toEqual(['delete store gone.md']);
+      expect(await exists('gone.md')).toBe(false);
+    });
+
+    it('--direction, a folder with a new file in it: nothing fails, however often it runs', async () => {
+      const { ensureFolderPath } = await import('@/lib/mount-index/folder-paths');
+      await ensureFolderPath(MOUNT_ID, 'drafts');
+      await run();
+      const { deleteDatabaseFolder } = await import('@/lib/mount-index/database-store');
+      await deleteDatabaseFolder(MOUNT_ID, 'drafts');
+      await writeDisk('drafts/new.md', 'body');
+
+      for (let i = 0; i < 2; i++) {
+        const report = await syncMountPoint(store(), options({ direction: 'to-disk' }));
+        expect(report.summary.failed).toBe(0);
+        expect(await readDisk('drafts/new.md')).toBe('body');
+      }
+
+      await run();
+      expect(await inStore('drafts/new.md')).toBe(true);
+      expect(await run()).toEqual([]);
+    });
+
+    it('a deletion that failed', async () => {
+      await seedDoc('gone.md', 'body');
+      await run();
+      await fs.rm(path.join(dir, 'gone.md'));
+      const failing = jest.spyOn(links, 'deleteWithGC').mockRejectedValueOnce(new Error('the store is busy'));
+      const report = await syncMountPoint(store(), options());
+      failing.mockRestore();
+      expect(report.summary.failed).toBe(1);
+
+      expect(await run()).toEqual(['delete store gone.md']);
+      expect(await inStore('gone.md')).toBe(false);
+    });
+
+    it('but an edit to the copy that is left makes it a conflict, not a deletion', async () => {
+      await seedDoc('gone.md', 'body');
+      await run();
+      await fs.rm(path.join(dir, 'gone.md'));
+      await run({ propagateDeletes: false });
+      await seedDoc('gone.md', 'body, revised');
+
+      expect(await run()).toEqual(['conflict — gone.md']);
+      expect(await inStore('gone.md')).toBe(true);
+    });
+
+    it('and copying it back by hand forgets the deletion', async () => {
+      await seedDoc('gone.md', 'body');
+      await run();
+      await fs.rm(path.join(dir, 'gone.md'));
+      await run({ propagateDeletes: false });
+      await writeDisk('gone.md', 'body');
+
+      await run();
+      expect(await inStore('gone.md')).toBe(true);
+      expect(await readDisk('gone.md')).toBe('body');
+    });
   });
 
   it('takes a binary’s sidecar with it', async () => {

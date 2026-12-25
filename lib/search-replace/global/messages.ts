@@ -13,7 +13,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { yieldToEventLoop } from '@/lib/utils/sleep';
-import { planMessageReplacement, type MessageReplaceClass } from '../message-plan';
+import { MESSAGES_PER_TURN, planMessageReplacement, type MessageReplaceClass } from '../message-plan';
 import { replaceInChatMessages } from '../replace-chat-messages';
 import type { ReplaceTargetId } from '../targets';
 import type { TargetOutcome, TargetPreview } from '../types';
@@ -77,7 +77,10 @@ export const messagesHandler: ReplaceTargetHandler<MessageTargetId> = {
       // Every read here is a synchronous SQLite call: let the server answer others between chats.
       await yieldToEventLoop();
       const location = chatLabel(chat);
-      for (const event of await repos.chats.getMessages(chat.id)) {
+      const events = await repos.chats.getMessages(chat.id);
+      for (const [i, event] of events.entries()) {
+        // And within a very large one.
+        if (i > 0 && i % MESSAGES_PER_TURN === 0) await yieldToEventLoop();
         const plan = planMessageReplacement(event, run.matcher, classes, 1);
         if (!plan) continue;
         const tally = tallies.get(TARGET_OF[plan.class]);

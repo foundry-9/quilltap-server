@@ -16,6 +16,7 @@ import { buildOtherFoldMessages } from '../prompts/other'
 import { clockAt, type CastMember, type ExtractionContext } from '../context'
 import type { ExtractionPass, PassCall } from '../run'
 import { firstValidIso, stretchHeardBy, type TranscriptWindow } from '../window'
+import { FOLD_MEMORY_KEYWORD } from '@/lib/memory/recall/tags'
 import { logger } from '@/lib/logger'
 import { subjectInputsFor, subjectPool } from './subjects'
 
@@ -85,7 +86,11 @@ export function otherFoldPass(): ExtractionPass {
             return subjects.map(s => ({
               holders: [observer],
               about: s.member,
-              drafts: bySubject.get(s.member.characterId) ?? [],
+              // Marked, so an edit of the line it is stamped with leaves it be.
+              drafts: (bySubject.get(s.member.characterId) ?? []).map(draft => ({
+                ...draft,
+                keywords: [...(draft.keywords ?? []).filter(k => k !== FOLD_MEMORY_KEYWORD), FOLD_MEMORY_KEYWORD],
+              })),
               source: { messageId: last?.id ?? null, createdAt: sourceTime },
               // An undated draft happened by the observer's last line here, the
               // time its row is stamped with — not the stretch's end (bug 238).

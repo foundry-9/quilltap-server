@@ -31,6 +31,7 @@ import type { EquipSource } from '@/lib/database/repositories/wardrobe-wear.repo
 import {
   CLOTHING_SLOT_TYPES,
   WARDROBE_SLOT_TYPES,
+  allEquippedItemIds,
   isComposite,
   makeEmptyEquippedSlots,
 } from '@/lib/schemas/wardrobe.types';
@@ -206,6 +207,30 @@ export async function applyOutfitSelections(
     return pending;
   };
 
+  /**
+   * The character's default outfit. The whole pool goes along as the lookup, so
+   * a default outfit whose pieces are all archived is known for one and left off.
+   */
+  const defaultOutfitFor = (pool: WearablePool): ResolvedOutfit => {
+    const wearable = pool.wearable();
+    const outfit = buildDefaultOutfitWithCredit(wearable, pool.byId.values());
+    const putOn = new Set([
+      ...allEquippedItemIds(outfit.slots),
+      ...outfit.wornBundles.map((bundle) => bundle.id),
+    ]);
+    const leftOff = wearable.filter(
+      (item) => item.isDefault && isComposite(item) && item.types.length > 0 && !putOn.has(item.id),
+    );
+    if (leftOff.length > 0) {
+      logger.debug('[applyOutfitSelections] Default outfits left off: every piece is archived', {
+        chatId,
+        characterId: pool.characterId,
+        bundleIds: leftOff.map((item) => item.id),
+      });
+    }
+    return outfit;
+  };
+
   /** Publish a resolved outfit to the Green Room. Never throws. */
   const publishPreview = async (
     characterId: string,
@@ -245,7 +270,7 @@ export async function applyOutfitSelections(
 
     switch (mode) {
       case 'default':
-        return buildDefaultOutfitWithCredit((await getPool(characterId)).wearable());
+        return defaultOutfitFor(await getPool(characterId));
 
       case 'manual': {
         // The composer dissolves client-side and sends leaves; an outfit
@@ -282,7 +307,7 @@ export async function applyOutfitSelections(
             characterId,
           });
         }
-        return buildDefaultOutfitWithCredit((await getPool(characterId)).wearable());
+        return defaultOutfitFor(await getPool(characterId));
       }
 
       case 'llm_choose': {
@@ -466,7 +491,7 @@ export async function applyOutfitSelections(
           return chosen;
         }
 
-        const fallback = buildDefaultOutfitWithCredit((await getPool(characterId)).wearable());
+        const fallback = defaultOutfitFor(await getPool(characterId));
         // If we already told the dialog we were consulting this character,
         // resolve their panel with the default we fell back to (and note it).
         if (consulted && context?.narrator) {

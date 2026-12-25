@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
+import { QueryClient } from '@tanstack/angular-query';
 
 import { getErrorMessage } from '@/lib/error-utils';
 import { apiErrorMessage } from '@/lib/query/fetcher';
@@ -39,6 +40,10 @@ const INITIAL_STATE: ImportState = {
  * contents could not be shown goes no further (to the server, an empty choice
  * means everything in the file). The server answers an import it refused, or
  * that stopped partway, as a result too: that is a failure, and says so.
+ *
+ * However an import ends, everything the app has read is read again: a settings
+ * card saves its whole object, so one still holding the values from before the
+ * import would write them back over what was brought in (#899).
  */
 @Component({
   selector: 'qt-import-dialog',
@@ -101,6 +106,8 @@ const INITIAL_STATE: ImportState = {
 export class ImportDialog {
   readonly open = input.required<boolean>();
   readonly closed = output<void>();
+
+  private readonly queryClient = inject(QueryClient);
 
   /** The newest file read and the newest preview asked for; an answer to an older one is dropped. */
   private fileRead = 0;
@@ -221,6 +228,11 @@ export class ImportDialog {
       const message = apiErrorMessage(error, 'Failed to import data');
       console.error('Failed to import data', { context: 'import-dialog', error: message });
       this.dialog.setFields({ step: 'error', importing: false, error: message });
+    } finally {
+      // No key: an import can write any kind of thing. A failed one counts too,
+      // since it may have written before it stopped or its answer was lost. Not
+      // awaited: a slow read must not hold the wizard at "Importing...".
+      void this.queryClient.invalidateQueries();
     }
   }
 }

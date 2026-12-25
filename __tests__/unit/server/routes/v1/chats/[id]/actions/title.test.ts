@@ -59,3 +59,23 @@ it('changes nothing when there is nothing to read, no connection, or no answer',
   expect((await ask()).status).toBe(500)
   expect(applyAutoTitle).not.toHaveBeenCalled()
 })
+
+describe('whispers stay out of the title, which everyone sees', () => {
+  const WHISPER = { type: 'message', id: 'm-2', role: 'ASSISTANT', content: 'The strongbox is under the ferry’s third bench.', targetParticipantIds: ['seat-1'] }
+
+  it.each([
+    ['a chat', titleChat, {}],
+    ['a help chat', titleHelpChat, { chatType: 'help' }],
+  ])('sends the title model only what the whole room heard, in %s', async (_name, model, chat) => {
+    repos.chats.getMessages.mockResolvedValueOnce([...LINES, WHISPER])
+    expect((await ask(chat)).status).toBe(200)
+    expect(jest.mocked(model).mock.calls[0][0].map((line) => line.content)).toEqual(['The ferry leaves at nine.'])
+  })
+
+  it('leaves the title alone when there is nothing but whispers', async () => {
+    repos.chats.getMessages.mockResolvedValueOnce([WHISPER])
+    expect((await ask()).status).toBe(400)
+    expect(titleChat).not.toHaveBeenCalled()
+    expect(applyAutoTitle).not.toHaveBeenCalled()
+  })
+})

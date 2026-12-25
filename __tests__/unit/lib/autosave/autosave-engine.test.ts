@@ -85,6 +85,51 @@ describe('AutosaveEngine', () => {
     expect(engine.hasDraft('description')).toBe(false)
   })
 
+  it('never clears a draft typed after a discard, however the keystrokes count up', async () => {
+    let release!: () => void
+    const save = jest
+      .fn()
+      .mockImplementationOnce(() => new Promise<void>((r) => (release = r)))
+      .mockResolvedValue(undefined)
+    const { engine } = setup(save)
+    engine.setDraft('description', 'one')
+    const first = engine.flush()
+    engine.discard('description')
+    engine.setDraft('description', 'two') // one keystroke, as the sent draft had
+    release()
+    await first
+    expect(engine.draftOf('description')).toBe('two')
+    await engine.flush()
+    expect(save).toHaveBeenLastCalledWith({ description: 'two' }, { keepalive: false })
+  })
+
+  it('says which fields the request in flight carries, until it lands or fails', async () => {
+    let land!: () => void
+    let fail!: (error: Error) => void
+    const save = jest
+      .fn()
+      .mockImplementationOnce(() => new Promise<void>((r) => (land = r)))
+      .mockImplementationOnce(() => new Promise<void>((_, reject) => (fail = reject)))
+    const { engine } = setup(save)
+    engine.setDraft('title', 'T')
+    engine.setDraft('name', '') // held back, so not sent
+    expect(engine.isSending('title')).toBe(false)
+    const first = engine.flush()
+    engine.setDraft('identity', 'I') // drafted after the request left
+    expect(engine.isSending('title')).toBe(true)
+    expect(engine.isSending('name')).toBe(false)
+    expect(engine.isSending('identity')).toBe(false)
+    land()
+    await first
+    expect(engine.isSending('title')).toBe(false)
+
+    const second = engine.flush()
+    expect(engine.isSending('identity')).toBe(true)
+    fail(new Error('boom'))
+    await second
+    expect(engine.isSending('identity')).toBe(false)
+  })
+
   it('keeps the text on failure, names the field, and retries', async () => {
     const save = jest.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValue(undefined)
     const { engine } = setup(save)

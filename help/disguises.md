@@ -131,7 +131,7 @@ If a character says out loud who they are, or another character guesses, Quillta
 
 A character who is not in on the disguise meets only the disguise, everywhere: in the transcript they read, in the Host's notices, in the chat's summary and title, in the scene state, in story backgrounds and `generate_image` pictures, in memories, and in letters. Nothing tells them a disguise exists. If the wearer's real name comes up, the wearer is treated as someone who is not in the room.
 
-Each message keeps the name it was written under. Lines spoken before the disguise went on keep the wearer's name, and lines spoken while it was worn keep the disguise's name, even after it comes off.
+Each message keeps the name it was written under. Lines spoken before the disguise went on keep the wearer's name, and lines spoken while it was worn keep the disguise's name, even after it comes off. The notes a character attaches to messages with `upsert_annotation` work the same way. If you or a character [spins the bottle](rng-tool.md), the result names a disguised character by the disguise.
 
 **The wearer** keeps their own personality, prompts, memories, wardrobe and inventory. Each turn they are told that they are disguised, who they appear to be, who knows, and your notes for the wearer. Their own lines appear to them under the disguise's name.
 

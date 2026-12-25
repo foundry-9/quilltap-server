@@ -94,6 +94,14 @@ describe('qt-conversation-matches', () => {
     expect(first.querySelector('p')?.textContent?.trim()).toBe(MATCHES[0].snippet);
   });
 
+  it('marks a query typed with its emphasis marks, which the snippet has not', async () => {
+    const { fixture, element } = mount(Host);
+    fixture.componentInstance.query.set('*lantern*');
+    await settle(fixture);
+    const first = element.querySelector('[role="option"]') as HTMLElement;
+    expect([...first.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(['lantern', 'lantern']);
+  });
+
   it('shows the shown matches against the whole count when there are more', async () => {
     const { fixture, element } = mount(Host);
     fixture.componentInstance.total.set(7);

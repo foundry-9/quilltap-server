@@ -72,7 +72,7 @@ let nextGlyphEditorId = 0;
           [value]="emoji()"
           [placeholder]="emojiPlaceholder()"
           [disabled]="disabled()"
-          [inputClass]="emojiDimmed() ? 'qt-input qt-input-sm w-full opacity-60' : 'qt-input qt-input-sm w-full'"
+          [inputClass]="emojiInherited() ? 'qt-input qt-input-sm w-full italic' : 'qt-input qt-input-sm w-full'"
           (committed)="changed.emit({ patch: { emoji: $event ?? '' }, final: true })"
         />
         <p class="qt-text-xs qt-text-secondary">
@@ -89,7 +89,7 @@ let nextGlyphEditorId = 0;
           [id]="svgId"
           rows="4"
           class="qt-textarea w-full font-mono text-xs"
-          [class.opacity-60]="svgDimmed()"
+          [class.italic]="svgInherited()"
           [value]="svg()"
           placeholder="<svg viewBox='0 0 24 24'>…</svg>"
           [disabled]="disabled()"
@@ -162,9 +162,9 @@ export class GlyphEditor {
   readonly emoji = input.required<string>();
   readonly svg = input.required<string>();
   readonly disabled = input(false);
-  /** Draw a field faded: it shows a value inherited from elsewhere. */
-  readonly emojiDimmed = input(false);
-  readonly svgDimmed = input(false);
+  /** Set a field in italics: it shows a value inherited from elsewhere. Never dimmed, since it stays editable text. */
+  readonly emojiInherited = input(false);
+  readonly svgInherited = input(false);
   /** The server's refusal of the SVG, shown under the box. */
   readonly svgError = input<string | null>();
   /** The size the surface draws the glyph at, for the preview. */

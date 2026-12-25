@@ -2,7 +2,10 @@
  * Health check endpoint for monitoring
  * Checks connectivity for JSON store and file storage, and reports any
  * damaged table found by the boot-time structural check (bug 176)
- * Returns 200 OK if healthy, 503 if degraded or unhealthy
+ * Returns 200 OK if start-up has finished and everything is healthy; 423 while
+ * locked; 409 for an instance-lock conflict or a version block; 503 otherwise
+ * (start-up running, or run again after an unlock; start-up failed; a check
+ * degraded or unhealthy)
  *
  * IMPORTANT: This route uses dynamic imports for database and file storage
  * modules to avoid crashing the route handler if native modules (e.g.,
@@ -11,7 +14,7 @@
  */
 
 import { getErrorMessage } from '@/lib/error-utils';
-import { publicErrorMessage } from '@/lib/public-error-text';
+import { publicErrorMessage, withoutDiskPaths } from '@/lib/public-error-text';
 
 type HealthStatus = 'healthy' | 'degraded' | 'unhealthy';
 
@@ -45,7 +48,9 @@ async function checkJsonStoreHealth(
   try {
     const { getRepositories } = await import('@/lib/repositories/factory');
     const repos = getRepositories();
-    await repos.users.getCurrentUser();
+    // The strict read: `getCurrentUser()` and `count()` answer null and 0 when
+    // the database fails, which reads as healthy (#921).
+    await repos.users.countOrThrow();
 
     services.json = {
       status: 'healthy',
@@ -193,11 +198,21 @@ export async function GET() {
       }, { status: 409 });
     }
 
-    // If startup hasn't completed yet (still in pending/migrations phase),
-    // return a minimal response so the health checker gets valid JSON
-    const phase = startupState.getPhase();
-    if (phase === 'pending' || phase === 'migrations' || phase === 'seeding' ||
-        phase === 'plugin-updates' || phase === 'plugins' || phase === 'file-storage') {
+    // Until start-up has finished, return a minimal response so the health
+    // checker gets valid JSON. `isReady()` rather than a list of phases: it
+    // also covers `failed`, and the time after an unlock, when the phase stays
+    // `locked` until the migrations begin (#921). It stays true when a running
+    // instance locks itself and is unlocked again.
+    if (!startupState.isReady()) {
+      const phase = startupState.getPhase();
+      const stop = startupState.getStartupStop();
+      try {
+        const { logger } = await import('@/lib/logger');
+        logger.child({ module: 'health' }).debug('Health check: start-up has not finished', {
+          phase,
+          stopReason: stop?.reason ?? null,
+        });
+      } catch { /* logger unavailable */ }
       return Response.json({
         status: 'unhealthy',
         timestamp: new Date().toISOString(),
@@ -205,6 +220,7 @@ export async function GET() {
         environment: process.env.NODE_ENV,
         services: {},
         startupPhase: phase,
+        ...(stop?.errorMessage ? { errorMessage: withoutDiskPaths(stop.errorMessage) } : {}),
       }, { status: 503 });
     }
   } catch {

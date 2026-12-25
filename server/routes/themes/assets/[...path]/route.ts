@@ -66,14 +66,15 @@ export async function GET(
       return errorResponse('Invalid asset path', 400);
     }
 
-    // First segment is "bundle:<themeId>" (URL encoding may split it), rest is the asset path
+    // First segment is "bundle:<themeId>", rest is the asset path. The router has
+    // already percent-decoded each segment. "bundle/<themeId>/…" is also accepted.
     let pluginName: string;
     let assetPathSegments: string[];
     if (pathSegments[0] === 'bundle' && pathSegments.length >= 3) {
       pluginName = `bundle:${pathSegments[1]}`;
       assetPathSegments = pathSegments.slice(2);
-    } else if (pathSegments[0].startsWith('bundle:') || pathSegments[0].startsWith('bundle%3A')) {
-      pluginName = decodeURIComponent(pathSegments[0]);
+    } else if (pathSegments[0].startsWith('bundle:')) {
+      pluginName = pathSegments[0];
       assetPathSegments = pathSegments.slice(1);
     } else {
       logger.debug('Theme asset request outside a bundle', { context: 'GET /api/themes/assets', first: pathSegments[0] });

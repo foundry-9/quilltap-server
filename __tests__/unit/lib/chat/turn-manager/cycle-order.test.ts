@@ -304,6 +304,15 @@ describe('cycle order consumption', () => {
     expect(computeCycleOrderAfterMessage(makeMessage('m2', 'ASSISTANT', null) as unknown as ChatEvent, stored)).toBeNull()
   })
 
+  it('leaves the rotation alone for a regenerated version of an old line, but not for the original', () => {
+    const stored = JSON.stringify(['p2', 'p3'])
+    const version = (swipeIndex: number) =>
+      ({ ...makeMessage('m1', 'ASSISTANT', 'p2'), swipeGroupId: 'g1', swipeIndex }) as unknown as ChatEvent
+
+    expect(computeCycleOrderAfterMessage(version(1), stored)).toBeNull()
+    expect(computeCycleOrderAfterMessage(version(0), stored)).toBe(JSON.stringify(['p3']))
+  })
+
   it('reports no change for someone already out of the rotation', () => {
     const message = makeMessage('m1', 'ASSISTANT', 'p9') as unknown as ChatEvent
 

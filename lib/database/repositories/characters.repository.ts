@@ -25,6 +25,7 @@ import { logger } from '@/lib/logger';
 import { TypedQueryFilter, UpdateSpec } from '../interfaces';
 import { characterVaultBinding } from '@/lib/characters/vault/binding';
 import { CHARACTER_VAULT_LAYOUT, type VaultContext } from '@/lib/characters/vault/layout';
+import { resolveDefaultSystemPromptId } from '@/lib/schemas/default-system-prompt';
 import {
   addFolderItem,
   listFolderItems,
@@ -34,6 +35,7 @@ import {
 } from '@/lib/characters/vault/items';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
+import { parseJsonOr } from '@/lib/utils/safe-json';
 import { readVaultFileStrict } from '@/lib/characters/vault/readers';
 import { parseVaultMetadata } from '@/lib/characters/vault/parsers';
 
@@ -81,6 +83,12 @@ export class CharacterMetadataUnreadableError extends Error {
     super(`Character ${characterId}'s metadata.json is not a JSON object; repair it before patching keys`);
     this.name = 'CharacterMetadataUnreadableError';
   }
+}
+
+/** A row's `avatarOverrides` as a list, whether the column arrived parsed or as JSON text. */
+function parseAvatarOverrides(stored: unknown): CharacterRow['avatarOverrides'] {
+  const value = typeof stored === 'string' ? parseJsonOr<unknown>(stored, []) : stored;
+  return Array.isArray(value) ? (value as CharacterRow['avatarOverrides']) : [];
 }
 
 /**
@@ -296,6 +304,94 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
     return this.update(characterId, { tags: row.tags.filter((id) => id !== tagId) });
   }
 
+  /**
+   * Take a tag that is being deleted off every character that carries it.
+   * Returns how many rows changed.
+   *
+   * The one tag write an archived character accepts (#911): it drops a
+   * reference to a tag that is about to stop existing, writes no vault file,
+   * and is not an edit of the character. So it reads slim rows (archived ones,
+   * and ones whose vault cannot be read, included) and writes the one column,
+   * going round `update()`, its archive guard and its hydration. Everything
+   * else about a character's tags goes through {@link addTag} and
+   * {@link removeTag}, which still refuse an archived one.
+   *
+   * @throws when the characters cannot be read, rather than answering 0
+   */
+  async removeTagFromAll(tagId: string): Promise<number> {
+    return this.safeQuery(
+      async () => {
+        const tagged = (await this.findAllRawOrThrow()).filter((row) => row.tags.includes(tagId));
+        const collection = await this.getCollection();
+        for (const row of tagged) {
+          await collection.updateOne(
+            { id: row.id } as TypedQueryFilter<CharacterRow>,
+            {
+              $set: { tags: row.tags.filter((id) => id !== tagId), updatedAt: this.getCurrentTimestamp() },
+            } as UpdateSpec<CharacterRow>,
+          );
+        }
+        logger.debug('Removed a tag from every character', {
+          tagId,
+          characters: tagged.length,
+          archived: tagged.filter((row) => row.archivedAt).length,
+        });
+        return tagged.length;
+      },
+      'Error removing a tag from every character',
+      { tagId },
+    );
+  }
+
+  // ============================================================================
+  // PER-CHAT AVATARS
+  // ============================================================================
+
+  /**
+   * Set (or with `null` remove) a character's avatar in one chat: read the
+   * row's `avatarOverrides` and replace that chat's entry, leaving every other
+   * chat's as stored. An avatar job holds its character for as long as the
+   * image call takes, so a whole-list `update` from its copy put back the face
+   * another chat had before (#900). Returns whether a row was written; a list
+   * that already says this is left alone.
+   *
+   * In the forked job child this is a buffered write (`set*` prefix),
+   * replayed in the parent against the live row.
+   *
+   * @throws CharacterArchivedError when the write would change an archived
+   *   character, as `update()` does
+   */
+  async setChatAvatarOverride(characterId: string, chatId: string, imageId: string | null): Promise<boolean> {
+    const written = await this.safeQuery(
+      async () => {
+        const collection = await this.getCollection();
+        const row = await collection.findOne({ id: characterId } as TypedQueryFilter<CharacterRow>);
+        if (!row) {
+          logger.warn('Character not found for a chat avatar', { characterId, chatId });
+          return false;
+        }
+        const current = parseAvatarOverrides(row.avatarOverrides);
+        const next = current.filter((entry) => entry.chatId !== chatId);
+        if (imageId !== null) next.push({ chatId, imageId });
+
+        const own = current.filter((entry) => entry.chatId === chatId);
+        const unchanged = imageId === null ? own.length === 0 : own.length === 1 && own[0].imageId === imageId;
+        if (unchanged) return false;
+        this.guardUpdate(row, { avatarOverrides: next });
+
+        const result = await collection.updateOne(
+          { id: characterId } as TypedQueryFilter<CharacterRow>,
+          { $set: { avatarOverrides: next, updatedAt: this.getCurrentTimestamp() } } as UpdateSpec<CharacterRow>,
+        );
+        return result.matchedCount > 0;
+      },
+      'Error setting a chat avatar',
+      { characterId, chatId },
+    );
+    logger.debug('Chat avatar override set', { characterId, chatId, imageId, written });
+    return written;
+  }
+
   // ============================================================================
   // FAVORITE OPERATIONS
   // ============================================================================
@@ -427,6 +523,29 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
     }
   }
 
+  /**
+   * The prompts on disk with `item.isDefault` settled the way every reader
+   * settles it: the row's column first, then the flag, then the first prompt
+   * (`resolveDefaultSystemPromptId`). A hand-edited file can flag a prompt the
+   * column does not name; judged by the flags alone, a write to any other
+   * prompt moved the column to the flagged one (#913). `onDisk` stays as the
+   * file says, so {@link writeDefaultFlags} still sees a stale flag.
+   */
+  private async listSettledPrompts(
+    row: CharacterRow,
+    ctx: VaultContext,
+  ): Promise<{ located: LocatedItem<CharacterSystemPrompt>[]; defaultId: string | null }> {
+    const located = await listFolderItems(CHARACTER_VAULT_LAYOUT.prompts, ctx);
+    const defaultId = resolveDefaultSystemPromptId({
+      systemPrompts: located.map((l) => l.item),
+      defaultSystemPromptId: row.defaultSystemPromptId,
+    });
+    return {
+      defaultId,
+      located: located.map((l) => ({ ...l, item: { ...l.item, isDefault: l.item.id === defaultId } })),
+    };
+  }
+
   /** Rewrite every prompt whose on-disk `isDefault` flag disagrees with `defaultId`. */
   private async writeDefaultFlags(
     ctx: VaultContext,
@@ -455,7 +574,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
         if (!target) return null;
         const { row, ctx } = target;
         const prompts = CHARACTER_VAULT_LAYOUT.prompts;
-        const located = await listFolderItems(prompts, ctx);
+        const { located } = await this.listSettledPrompts(row, ctx);
         const now = this.getCurrentTimestamp();
         const added: CharacterSystemPrompt = {
           ...data,
@@ -489,7 +608,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
         if (!target) return null;
         const { row, ctx } = target;
         const prompts = CHARACTER_VAULT_LAYOUT.prompts;
-        const located = await listFolderItems(prompts, ctx);
+        const { located } = await this.listSettledPrompts(row, ctx);
         const current = located.find((l) => l.item.id === promptId);
         if (!current) {
           logger.warn('System prompt not found for update', { characterId, promptId });
@@ -515,7 +634,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
     );
   }
 
-  /** Delete a system prompt; if it was the default, the first remaining prompt takes over. */
+  /** Delete a system prompt; if it was the default, a remaining flagged prompt takes over, else the first. */
   async deleteSystemPrompt(characterId: string, promptId: string): Promise<boolean> {
     return this.safeQuery(
       async () => {
@@ -523,7 +642,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
         if (!target) return false;
         const { row, ctx } = target;
         const prompts = CHARACTER_VAULT_LAYOUT.prompts;
-        const located = await listFolderItems(prompts, ctx);
+        const { located, defaultId } = await this.listSettledPrompts(row, ctx);
         const doomed = located.find((l) => l.item.id === promptId);
         if (!doomed) {
           logger.warn('System prompt not found for removal', { characterId, promptId });
@@ -531,10 +650,16 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
         }
         await removeFolderItem(prompts, ctx, doomed);
         const remaining = located.filter((l) => l !== doomed);
-        if (doomed.item.isDefault && remaining.length > 0 && !remaining.some((l) => l.onDisk.isDefault)) {
-          await this.writeDefaultFlags(ctx, remaining, remaining[0].item.id);
+        let nextDefaultId = defaultId;
+        if (doomed.item.id === defaultId) {
+          const flagged = remaining.find((l) => l.onDisk.isDefault);
+          nextDefaultId = (flagged ?? remaining[0])?.item.id ?? null;
+          if (!flagged) await this.writeDefaultFlags(ctx, remaining, nextDefaultId);
         }
-        await this.syncDefaultPromptColumn(row, prompts.normalize(remaining.map((l) => l.onDisk)));
+        await this.syncDefaultPromptColumn(
+          row,
+          remaining.map((l) => ({ ...l.item, isDefault: l.item.id === nextDefaultId })),
+        );
         return true;
       },
       'Error deleting system prompt',

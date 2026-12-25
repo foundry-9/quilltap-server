@@ -23,6 +23,12 @@ export interface FileConflict {
 
 export type FileConflictResolution = 'replace' | 'keepBoth' | 'skip';
 
+/** What the person said to do about a {@link FileConflict}. */
+interface UploadResolution {
+  resolution: FileConflictResolution;
+  conflictingFileId: string;
+}
+
 type UploadAnswer =
   | { file: AttachedFile & { url: string } }
   | ({ duplicate: true } & FileConflict)
@@ -72,7 +78,10 @@ export class ComposerState {
    * reload stands it down.
    */
   readonly factArmed = signal(false);
-  readonly uploading = signal(false);
+  /** Uploads on their way: chosen, pasted, or sent again with an answer. Several may overlap. */
+  private readonly pendingUploads = signal(0);
+  /** Something is still on its way up. A send waits for it, or it would join the next line (#880). */
+  readonly uploading = computed(() => this.pendingUploads() > 0);
   /** A file the server will not take without being told what to do with the one it has. */
   readonly conflict = signal<FileConflict | null>(null);
   readonly resolvingConflict = signal(false);
@@ -250,14 +259,11 @@ export class ComposerState {
 
   /** Upload the file chosen in the picker. */
   async attachChosen(file: File): Promise<void> {
-    this.uploading.set(true);
     try {
       if (await this.upload(file)) this.toasts.success('File attached');
     } catch (err) {
       console.error('Error uploading file:', { error: getErrorMessage(err) });
       this.toasts.error(getErrorMessage(err, 'Failed to upload file'));
-    } finally {
-      this.uploading.set(false);
     }
   }
 
@@ -298,11 +304,20 @@ export class ComposerState {
     this.conflictFile = null;
   }
 
-  /** Upload a file and attach it. False when the server asks about a file it already has. */
-  private async upload(
-    file: File,
-    answer?: { resolution: FileConflictResolution; conflictingFileId: string },
-  ): Promise<boolean> {
+  /**
+   * Upload a file and attach it. False when the server asks about a file it
+   * already has. Every upload comes through here, and is counted while it runs.
+   */
+  private async upload(file: File, answer?: UploadResolution): Promise<boolean> {
+    this.pendingUploads.update((count) => count + 1);
+    try {
+      return await this.uploadAndAttach(file, answer);
+    } finally {
+      this.pendingUploads.update((count) => count - 1);
+    }
+  }
+
+  private async uploadAndAttach(file: File, answer?: UploadResolution): Promise<boolean> {
     const form = new FormData();
     form.append('file', file);
     if (answer) {

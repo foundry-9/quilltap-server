@@ -101,13 +101,9 @@ export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { r
   }
 
   // Remove this tag from all entities that reference it
-  const allCharacters = await repos.characters.findAll();
-  for (const character of allCharacters) {
-    if (character.tags.includes(id)) {
-      const updatedTags = character.tags.filter((t: string) => t !== id);
-      await repos.characters.update(character.id, { tags: updatedTags });
-    }
-  }
+  // Archived characters and ones whose vault cannot be read included (#911).
+  const characters = await repos.characters.removeTagFromAll(id);
+  logger.debug('[Tags v1] Removed a deleted tag from characters', { tagId: id, characters });
 
   const allChats = await repos.chats.findAll();
   for (const chat of allChats) {

@@ -28,6 +28,7 @@ const MOUNT_ID = 'vault-mount-1';
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
+    docMountFileLinks: { findByMountPointAndPath: jest.fn(async (_mp: string, p: string) => (store.has(p) ? { relativePath: p } : null)) },
     docMountDocuments: {
       findManyByMountPointsInFolder: jest.fn(async (mountIds: string[], folder: string, ext: string) =>
         Array.from(store.entries())

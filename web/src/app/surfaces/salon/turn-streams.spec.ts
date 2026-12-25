@@ -313,6 +313,25 @@ describe('a paused room', () => {
   });
 });
 
+describe('a chain stopped by a failed turn', () => {
+  it('says whose turn failed and why', async () => {
+    const server = new SalonServer([], { participants: [seat('seat-ada', 'Ada Thimble', 'user'), seat('seat-percival', 'Percival Quoin'), seat('seat-inez', 'Inez Marrow')] });
+    const { session, toasts } = await openSalon(BareSalon);
+    const turn = await speaking(server);
+    const sent = session.streams.send(line('Go on.'));
+    server.chat = { ...server.chat, isPaused: true };
+    turn.frame({
+      kind: 'chainComplete', reason: 'error', nextSpeakerId: null, chainDepth: 1, paused: true,
+      failure: { characterName: 'Inez Marrow', reason: 'You have reached your usage limits.' },
+    });
+    turn.end();
+    await sent;
+    expect(toasts.warning.mock.calls.map(([said]) => said)).toEqual([
+      "Inez Marrow's turn failed, so auto-responses are paused. The reason given: You have reached your usage limits. Press Resume in the sidebar to carry on.",
+    ]);
+  });
+});
+
 describe('a line sent while the last turn is closing', () => {
   /** A finished reply, whose reading back the server is slow about. */
   async function closing() {

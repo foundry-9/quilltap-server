@@ -31,7 +31,7 @@ Each tab is named after what it shows, so you can tell open chats apart at a gla
 - Other screens are named like the menu row that opens them, with the feature's name after a dot where it has one: **Chats · The Salon**, **Projects · Prospero**, **Settings · The Foundry**, **Files**. See [The Rail and Its Menus](navigation.md).
 - Long names are cut short on the tab. Point at a tab to see its full name.
 
-Tab names are saved with your layout. After a reload, a chat, character or document tab shows the name it had, and a tab you have not opened since the reload keeps that saved name until you click it, and then it is brought up to date. Other screens, such as Settings or the Inventory, always show their current name.
+Tab names are saved with your layout. After a reload, a chat's tab and its terminal tab show the chat's current title, even if you have not opened them yet. A character or document tab shows the name it had until you click it, and then it is brought up to date. Other screens, such as Settings or the Inventory, always show their current name.
 
 The browser's own title (shown on the browser tab, in the window list and in your history) follows the tab in front: the tab's name followed by **— Quilltap**, for example "Tea at the Observatory — Quilltap". On the Home tab it is just **Quilltap**. When the workspace is split, the title follows the tab in front in the pane you used last. A chat that keeps running in a hidden tab does not change it.
 
@@ -181,7 +181,7 @@ The workspace follows your theme. Tabs, dividers and drop areas use the active t
 
 **A keyboard shortcut does nothing.** Shortcuts are turned off while the cursor is in a text field or a dialog is open. Click outside the field first. Also check that you are holding Ctrl and Alt together (Cmd and Option on a Mac). To step through tabs, use ] and [, not the arrow keys, in a web browser. See [Keyboard Shortcuts](keyboard-shortcuts.md).
 
-**Every chat tab says "Conversation".** The tab takes the chat's title when the chat loads. A tab restored after a reload keeps its saved name until you click it. If a chat has no title yet, its tab stays **Conversation** until Quilltap or you give it one.
+**Every chat tab says "Conversation".** The tabs take their chats' titles when the workspace loads, whether or not you have opened them. If the titles cannot be read from the server, a tab keeps its saved name until you click it. If a chat has no title yet, its tab stays **Conversation** until Quilltap or you give it one.
 
 **The browser's title or address names the wrong page.** Both follow the tab in front of the pane you used last. Click in the other pane to make it the one in front.
 

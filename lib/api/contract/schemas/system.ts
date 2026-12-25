@@ -20,6 +20,8 @@ export const RestorePreviewSchema = z.object({
 export const RestoreSchema = RestorePreviewSchema.extend({
   mode: z.enum(['replace', 'new-account'], { error: 'mode must be "replace" or "new-account"' }),
   keepArchivedCharacterBundles: z.boolean().default(true),
+  /** Replace although the backup says it could not read part of what this deletes (else a 409, `BACKUP_INCOMPLETE`). */
+  acceptMissingData: z.boolean().default(false),
 });
 
 // ---------------------------------------------------------------------------

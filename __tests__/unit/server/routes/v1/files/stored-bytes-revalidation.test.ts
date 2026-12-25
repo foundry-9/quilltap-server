@@ -148,12 +148,12 @@ describe('GET /api/v1/files/[id]?action=thumbnail', () => {
     const response = await handleGetThumbnail(req(url), ctxFor(row(SHA_A, 3)), 'file-1');
     expect(response.status).toBe(200);
     expect(response.headers.get('Cache-Control')).toBe('private, no-cache');
-    expect(response.headers.get('ETag')).toBe(storedBytesETag(SHA_A, 3, 't200'));
+    expect(response.headers.get('ETag')).toBe(storedBytesETag(SHA_A, 3, 't200v2'));
   });
 
   it('answers 304 without generating when the tag still matches', async () => {
     const response = await handleGetThumbnail(
-      req(url, storedBytesETag(SHA_A, 3, 't200')),
+      req(url, storedBytesETag(SHA_A, 3, 't200v2')),
       ctxFor(row(SHA_A, 3)),
       'file-1',
     );
@@ -161,13 +161,24 @@ describe('GET /api/v1/files/[id]?action=thumbnail', () => {
     expect(mockGenerateThumbnail).not.toHaveBeenCalled();
   });
 
-  it('regenerates after the file changed', async () => {
+  it('does not answer 304 to a tag from before 5.0.1, which may have come with the old picture (#902)', async () => {
     const response = await handleGetThumbnail(
       req(url, storedBytesETag(SHA_A, 3, 't200')),
-      ctxFor(row(SHA_B, 4)),
+      ctxFor(row(SHA_A, 3)),
       'file-1',
     );
     expect(response.status).toBe(200);
     expect(mockGenerateThumbnail).toHaveBeenCalled();
+  });
+
+  it('regenerates after the file changed', async () => {
+    const response = await handleGetThumbnail(
+      req(url, storedBytesETag(SHA_A, 3, 't200v2')),
+      ctxFor(row(SHA_B, 4)),
+      'file-1',
+    );
+    expect(response.status).toBe(200);
+    // The server's own cache is keyed by the content too, or it would answer with the old picture.
+    expect(mockGenerateThumbnail).toHaveBeenCalledWith(expect.objectContaining({ id: 'file-1', sha256: SHA_B }), 200);
   });
 });

@@ -61,7 +61,9 @@ export type ContextWindowInForceSource =
   | 'max-context'
   /** Learned from the Ollama server: a Modelfile `num_ctx`, the window it loads the model with, or the 8,192 floor. */
   | 'server-modelfile' | 'server-loaded' | 'server-floor'
-  /** An Ollama profile whose server has not been asked yet. */
+  /** Reported by another local server (llama.cpp), which fixes the window when it is started. */
+  | 'server-reported'
+  /** A local server that has not been asked yet, could not be, or did not say. */
   | 'server-unasked'
   /** A model table (the plugin's or the host's). */
   | 'model-table'

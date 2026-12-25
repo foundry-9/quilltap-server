@@ -108,6 +108,21 @@ async function pauseIfLocked(chatId: string): Promise<void> {
   }
 }
 
+/** What an error frame says of the error behind it. */
+export function describeStreamError(error: unknown): { errorType: string; errorMessage: string } {
+  if (error instanceof z.ZodError) {
+    const firstError = error.issues[0]
+    return {
+      errorType: 'validation',
+      errorMessage: firstError
+        ? `Validation error: ${firstError.message} at ${firstError.path.join('.')}`
+        : 'Response validation failed',
+    }
+  }
+  if (error instanceof Error) return { errorType: error.name, errorMessage: error.message }
+  return { errorType: 'unknown', errorMessage: 'Unknown error' }
+}
+
 /**
  * Emit the error frame for a turn that threw, then close the stream.
  */
@@ -124,19 +139,7 @@ export function handleStreamError(
     pendingToolResultsPersisted: ledger.pendingToolResultsPersisted,
   }, error as Error)
 
-  let errorMessage = 'Unknown error'
-  let errorType = 'unknown'
-
-  if (error instanceof z.ZodError) {
-    const firstError = error.issues[0]
-    errorMessage = firstError
-      ? `Validation error: ${firstError.message} at ${firstError.path.join('.')}`
-      : 'Response validation failed'
-    errorType = 'validation'
-  } else if (error instanceof Error) {
-    errorMessage = error.message
-    errorType = error.name
-  }
+  const { errorType, errorMessage } = describeStreamError(error)
 
   logger.debug('[TurnStream] Emitting error frame', {
     chatId,

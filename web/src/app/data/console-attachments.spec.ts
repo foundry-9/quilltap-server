@@ -11,6 +11,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** A server that holds each upload until it is answered, and records what is discarded. */
+function heldUploads() {
+  const discarded: unknown[] = [];
+  const answers: Array<(response: Response) => void> = [];
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (!url.endsWith('?action=discard-upload')) return new Promise<Response>((resolve) => answers.push(resolve));
+    discarded.push(JSON.parse(String(init?.body)));
+    return jsonResponse({ outcome: 'deleted' });
+  });
+  return { discarded, answers };
+}
+
+const storedFile = (id: string) => jsonResponse({ id, filename: `${id}.txt`, mimeType: 'text/plain', size: 1 });
+/** Long enough for an answered request to be read and acted on. */
+const answered = () => new Promise((resolve) => setTimeout(resolve, 20));
+
 describe('a console composer’s attachments', () => {
   it('uploads at once, discards what is removed, and clears after a send without discarding', async () => {
     const asked: string[] = [];
@@ -60,5 +76,42 @@ describe('a console composer’s attachments', () => {
     expect(abort).toHaveBeenCalledTimes(1);
     expect(files.pending()).toEqual([]);
     abort.mockRestore();
+  });
+
+  it('discards an upload whose chip was removed before it finished, and only that one (#893)', async () => {
+    const { discarded, answers } = heldUploads();
+    const files = inContext(() => injectConsoleAttachments('/x'));
+    files.addFiles([new File(['a'], 'a.txt'), new File(['b'], 'b.txt')]);
+    files.remove(files.pending()[0].key);
+    expect(files.pending()).toHaveLength(1);
+    expect(discarded).toEqual([]);
+    answers[0](storedFile('f1'));
+    answers[1](storedFile('f2'));
+    await vi.waitFor(() => expect(discarded).toEqual([{ fileId: 'f1' }]));
+    await vi.waitFor(() => expect(files.readyIds()).toEqual(['f2']));
+    await answered();
+    expect(discarded).toHaveLength(1);
+  });
+
+  it('does not discard an upload that finishes after a send cleared the list', async () => {
+    const { discarded, answers } = heldUploads();
+    const files = inContext(() => injectConsoleAttachments('/x'));
+    files.addFiles([new File(['a'], 'a.txt')]);
+    files.clearAfterSend();
+    answers[0](storedFile('f1'));
+    await answered();
+    expect(discarded).toEqual([]);
+    expect(files.pending()).toEqual([]);
+  });
+
+  it('has nothing to discard when a removed upload fails', async () => {
+    const { discarded, answers } = heldUploads();
+    const files = inContext(() => injectConsoleAttachments('/x'));
+    files.addFiles([new File(['a'], 'a.txt')]);
+    files.remove(files.pending()[0].key);
+    answers[0](jsonResponse({ error: 'Out of space' }, 500));
+    await answered();
+    expect(discarded).toEqual([]);
+    expect(files.pending()).toEqual([]);
   });
 });

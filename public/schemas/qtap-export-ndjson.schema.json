@@ -148,7 +148,7 @@
 
     "ChatChildRecord": {
       "type": "object",
-      "description": "A message, Inform row, annotation, or Document-Mode pane record belonging to the most recent `chat` record. Messages are split out so a chat with tens of thousands of them still streams; informs, annotations, chat documents and the chat's wardrobe, avatar and disguise timelines follow the messages so a reader can resolve recordMessageId / consumedByMessageId / sourceMessageId against IDs it has already seen.",
+      "description": "A message, Inform row, annotation, or Document-Mode pane record belonging to the most recent `chat` record. Messages are split out so a chat with tens of thousands of them still streams. A chat_message record's data is one row of the transcript: a MessageEvent or, from 5.0.1, a SystemEvent (type 'system': what one background task spent; not counted in counts.messages), both defined in qtap-export.schema.json; informs, annotations, chat documents and the chat's wardrobe, avatar and disguise timelines follow the messages so a reader can resolve recordMessageId / consumedByMessageId / sourceMessageId against IDs it has already seen.",
       "required": ["kind", "chatId", "data"],
       "additionalProperties": false,
       "properties": {

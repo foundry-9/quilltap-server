@@ -543,16 +543,22 @@ export function assertCopyable(items: readonly Pick<ResolvedInventoryItem, 'id' 
   if (blocked.length > 0) refuse(new InventoryNotCopyableError(blocked), meta);
 }
 
-/** The record a copy writes: a new id and timestamps, nothing archived, no picture. */
+/**
+ * The record a copy writes: a new id and timestamps, nothing archived, and none
+ * of the source's own pictures. An instance's copy leaves `imageFileId` off, so
+ * it shows its archetype's picture (a stored `null` is an override that says
+ * "no picture"); a standalone copy stores `null`.
+ */
 function copyRecord(source: InventoryRecord, folder: string, title?: string | null): InventoryRecord {
   const now = new Date().toISOString();
+  const { imageFileId: _sourcePicture, ...rest } = source;
   return {
-    ...source,
+    ...rest,
     id: randomUUID(),
     folder,
     ...(title !== undefined && { title }),
     archivedAt: null,
-    imageFileId: null,
+    ...(!source.parentId && { imageFileId: null }),
     createdAt: now,
     updatedAt: now,
   };
@@ -570,7 +576,7 @@ export async function duplicateInventoryItem(
   const titles = (await location.readItems(true)).map((r) => r.title || r.name || '').filter(Boolean);
   const copy = copyRecord(current, current.folder ?? '', nextCopyTitle(resolved.title || resolved.name, titles));
   const stored = await lintedWrite(repos, location, { door: 'create', before: null, after: copy }, () => location.create(copy), { pool });
-  logOp('Duplicated object', location, { itemId: current.id, copyId: stored.id });
+  logOp('Duplicated object', location, { itemId: current.id, copyId: stored.id, inheritsPicture: !!stored.parentId });
   return stored;
 }
 
@@ -604,7 +610,7 @@ export async function copyInventoryItemsToFolder(
     const copy = copyRecord(source, target);
     copies.push(await lintedWrite(repos, location, { door: 'create', before: null, after: copy }, () => location.create(copy), { pool }));
   }
-  logOp('Copied objects to folder', location, { folder: target, count: copies.length });
+  logOp('Copied objects to folder', location, { folder: target, count: copies.length, inheritingPicture: copies.filter((copy) => copy.parentId).length });
   return copies;
 }
 

@@ -11,6 +11,9 @@
  * The caller asks its own first question ("Delete this file?"); this one is
  * the second, asked only when there is something to say.
  *
+ * `requestStoredFolderDelete` is the same exchange for a folder deleted with
+ * everything in it, which the server refuses as one.
+ *
  * Used by the app: each hands in its own confirmation dialog.
  *
  * @module lib/library/stored-file-delete
@@ -33,8 +36,8 @@ export function storedFileUsesOf(error: unknown): StoredFileUses | null {
   return details.associations
 }
 
-/** The confirmation's text: the file, each use on its own line, and what a yes does. */
-export function describeStoredFileUses(fileName: string, uses: StoredFileUses): string {
+/** Each use on a line of its own. */
+function useLines(uses: StoredFileUses): string[] {
   const lines: string[] = []
   for (const character of uses.characters) {
     lines.push(character.usage === 'default' ? `• ${character.name}’s portrait` : `• ${character.name}’s avatar in a chat`)
@@ -48,11 +51,26 @@ export function describeStoredFileUses(fileName: string, uses: StoredFileUses): 
   for (const { name, count } of byChat.values()) {
     lines.push(count === 1 ? `• attached to a message in “${name}”` : `• attached to ${count} messages in “${name}”`)
   }
+  return lines
+}
+
+/** The confirmation's text: the file, each use on its own line, and what a yes does. */
+export function describeStoredFileUses(fileName: string, uses: StoredFileUses): string {
   return [
     `“${fileName}” is still in use:`,
-    ...lines,
+    ...useLines(uses),
     '',
     'Delete it anyway? Each of these loses it, and a message that carried it gets a note that its attachment was deleted.',
+  ].join('\n')
+}
+
+/** The same for a folder: what uses the files inside it. */
+export function describeStoredFolderUses(name: string, uses: StoredFileUses): string {
+  return [
+    `Files in the folder “${name}” are still in use:`,
+    ...useLines(uses),
+    '',
+    'Delete them anyway? Each of these loses its file, and a message that carried one gets a note that its attachment was deleted.',
   ].join('\n')
 }
 
@@ -104,6 +122,33 @@ export async function requestStoredFileDelete(
     })
     if (!confirmed) return 'kept'
     await apiFetch(withDissociate(url), { method: 'DELETE' })
+    return 'deleted'
+  }
+}
+
+/**
+ * Delete a folder with everything in it through `send`; if it is refused for
+ * what uses the files inside, show the uses and, on a yes, send it again with
+ * `dissociate`. Answers as {@link requestStoredFileDelete} does.
+ */
+export async function requestStoredFolderDelete(
+  confirm: ConfirmFn,
+  send: (opts: { dissociate: boolean }) => Promise<unknown>,
+  name: string,
+): Promise<'deleted' | 'kept'> {
+  try {
+    await send({ dissociate: false })
+    return 'deleted'
+  } catch (error) {
+    const uses = storedFileUsesOf(error)
+    if (!uses) throw error
+    const confirmed = await confirm({
+      body: describeStoredFolderUses(name, uses),
+      confirmLabel: 'Delete folder',
+      tone: 'danger',
+    })
+    if (!confirmed) return 'kept'
+    await send({ dissociate: true })
     return 'deleted'
   }
 }

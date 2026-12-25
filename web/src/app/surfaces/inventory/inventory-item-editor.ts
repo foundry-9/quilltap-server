@@ -63,7 +63,7 @@ const INVENTORY_PICTURES: ItemPicturesSpec = {
  * existing object has a Pictures section.
  *
  * **An instance inherits.** Each inheritable field shows the archetype's
- * value greyed with an *Inherit* toggle; turning it on clears the override on
+ * value in italics with an *Inherit* toggle; turning it on clears the override on
  * save, editing the field sets one.
  */
 @Component({
@@ -107,7 +107,7 @@ const INVENTORY_PICTURES: ItemPicturesSpec = {
           [id]="'inventory-' + key"
           type="text"
           class="qt-input qt-input-sm w-full"
-          [class.opacity-60]="inherited(key)"
+          [class.italic]="inherited(key)"
           [attr.aria-label]="label"
           [value]="text(key)"
           [placeholder]="placeholder"
@@ -127,7 +127,7 @@ const INVENTORY_PICTURES: ItemPicturesSpec = {
           [id]="'inventory-' + key"
           [rows]="rows"
           class="qt-textarea w-full"
-          [class.opacity-60]="inherited(key)"
+          [class.italic]="inherited(key)"
           [attr.aria-label]="label"
           [value]="text(key)"
           (input)="set(key, $any($event.target).value)"
@@ -226,7 +226,7 @@ const INVENTORY_PICTURES: ItemPicturesSpec = {
                 min="1"
                 max="999"
                 class="qt-input qt-input-sm w-20"
-                [class.opacity-60]="inherited('maxEquipped')"
+                [class.italic]="inherited('maxEquipped')"
                 [value]="maxEquipped()"
                 (input)="set('maxEquipped', +$any($event.target).value)"
               />
@@ -254,8 +254,8 @@ const INVENTORY_PICTURES: ItemPicturesSpec = {
           <qt-glyph-editor
             [emoji]="glyph('emoji')"
             [svg]="glyph('svg')"
-            [emojiDimmed]="inherited('emoji')"
-            [svgDimmed]="inherited('svg')"
+            [emojiInherited]="inherited('emoji')"
+            [svgInherited]="inherited('svg')"
             [emojiPlaceholder]="isKit() ? '🎒' : '🗡️'"
             [svgError]="svgError()"
             (changed)="changeGlyph($event)"
@@ -416,7 +416,7 @@ export class InventoryItemEditor {
     return (this.isInstance() && INVENTORY_DRAFT_FIELD[key]) || null;
   }
 
-  /** The field shows the archetype's value, greyed. */
+  /** The field shows the archetype's value, set in italics. */
   protected inherited(key: keyof InventoryDraft): boolean {
     const field = this.inheritable(key);
     return field !== null && this.inherit().has(field);

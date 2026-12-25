@@ -18,7 +18,8 @@
  * once and kept for {@link LEARNED_LIMITS_TTL_MS} — only
  * {@link LOCAL_LEARNED_LIMITS_TTL_MS} for a local server, whose window changes
  * when it is restarted with a different `-c` (#444); a catalog that could not
- * be read is retried after {@link FAILED_LOOKUP_RETRY_MS}, never on every
+ * be read is retried after {@link FAILED_LOOKUP_RETRY_MS}
+ * ({@link LOCAL_FAILED_LOOKUP_RETRY_MS} for a local server), never on every
  * call. The catalog read is bounded by {@link CATALOG_LOOKUP_TIMEOUT_MS}, and
  * a plugin reload forgets everything learned ({@link clearOutputCeilingCache}).
  *
@@ -51,6 +52,8 @@ import { getErrorMessage } from '@/lib/error-utils'
 
 /** How long a failed catalog read is remembered before trying again. */
 export const FAILED_LOOKUP_RETRY_MS = 10 * 60 * 1000
+/** The same for a local server, which is often started after Quilltap and is cheap to ask (#993). */
+export const LOCAL_FAILED_LOOKUP_RETRY_MS = 60 * 1000
 /** How long learned limits are kept for a hosted provider (the catalog's own cache). */
 export const LEARNED_LIMITS_TTL_MS = 60 * 60 * 1000
 /** How long learned limits are kept for a local server, which may be restarted with another window. */
@@ -124,7 +127,8 @@ async function lookUp(
   baseUrl: string | undefined,
 ): Promise<CeilingEntry> {
   const declared = providerOutputCeiling(provider)
-  const ttl = isLocalProvider(provider) ? LOCAL_LEARNED_LIMITS_TTL_MS : LEARNED_LIMITS_TTL_MS
+  const isLocal = isLocalProvider(provider)
+  const ttl = isLocal ? LOCAL_LEARNED_LIMITS_TTL_MS : LEARNED_LIMITS_TTL_MS
   try {
     const { lookupLiveModelEntry } = await import('./model-catalog')
     const entry = await lookupLiveModelEntry(
@@ -144,7 +148,7 @@ async function lookUp(
       model,
       error: getErrorMessage(error),
     })
-    return { ceiling: declared, contextWindow: null, retryAfter: Date.now() + FAILED_LOOKUP_RETRY_MS }
+    return { ceiling: declared, contextWindow: null, retryAfter: Date.now() + (isLocal ? LOCAL_FAILED_LOOKUP_RETRY_MS : FAILED_LOOKUP_RETRY_MS) }
   }
 }
 

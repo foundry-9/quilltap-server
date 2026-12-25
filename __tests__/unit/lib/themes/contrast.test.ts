@@ -7,7 +7,7 @@ import { compositeOver, contrastRatio, parseColor, relativeLuminance } from '@/l
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { checkContrast, contrastWarnings, resolveTheme, ThemeTokensDocumentSchema } from '@/lib/themes/engine';
-import { CONTRAST_PAIRS, isThemeToken } from '@/lib/themes/registry';
+import { CONTRAST_PAIRS, isThemeToken, type ContrastPair } from '@/lib/themes/registry';
 import { THEME_REGISTRY_VIEW } from '@/lib/themes/theme-bundle';
 
 const c = (s: string) => parseColor(s)!;
@@ -46,6 +46,7 @@ describe('the registry pairs', () => {
   it.each(CONTRAST_PAIRS.map((p) => [p.id, p] as const))('%s names registry tokens', (_id, pair) => {
     expect(isThemeToken(pair.foreground)).toBe(true);
     expect(isThemeToken(pair.background)).toBe(true);
+    if (pair.over) expect(isThemeToken(pair.over)).toBe(true);
   });
 
   it('ids are unique', () => {
@@ -92,6 +93,54 @@ describe('checkContrast', () => {
   });
 });
 
+describe('a pair laid on a named surface (#979)', () => {
+  const FG = '--qt-badge-wardrobe-shared-fg';
+  const BG = '--qt-badge-wardrobe-shared-bg';
+  const PAGE_ID = 'qt-badge-wardrobe-shared-fg/qt-badge-wardrobe-shared-bg';
+  const CARD_ID = `${PAGE_ID}@qt-card-bg`;
+  // A faint tint under white text: legible on the black page, not on the white card.
+  const doc = {
+    ...EMPTY,
+    tokens: {
+      '--theme-background': '#000000',
+      '--qt-card-bg': '#ffffff',
+      '--theme-category-wardrobe-shared': '#000000',
+      '--theme-category-tint': '10%',
+      '--theme-category-wardrobe-shared-foreground': '#ffffff',
+    },
+  };
+  const find = (tokens: Parameters<typeof resolveTheme>[0], id: string) =>
+    checkContrast(resolveTheme(tokens, THEME_REGISTRY_VIEW)).find((f) => f.pair.id === id && f.mode === 'dark')!;
+
+  it('composites the tint over the surface, not over the page', () => {
+    expect(find(doc, PAGE_ID).status).toBe('pass');
+    const card = find(doc, CARD_ID);
+    expect(card.status).toBe('fail');
+    expect(card.ratio).toBeLessThan(1.5);
+  });
+
+  it('composites a translucent surface over the page first', () => {
+    const glass = { ...doc, tokens: { ...doc.tokens, '--qt-card-bg': 'rgb(255 255 255 / 0)' } };
+    expect(find(glass, CARD_ID).ratio).toBe(find(glass, PAGE_ID).ratio);
+  });
+
+  it('names the surface in the warning', () => {
+    const lines = contrastWarnings([find(doc, CARD_ID)]);
+    expect(lines[0]).toMatch(new RegExp(`^contrast \\(dark\\): ${FG} on ${BG} over --qt-card-bg is `));
+  });
+
+  it('is not checked when the surface is not one colour, unless the background hides it', () => {
+    const gradient = { ...doc, tokens: { ...doc.tokens, '--qt-card-bg': 'linear-gradient(red, blue)' } };
+    const finding = find(gradient, CARD_ID);
+    expect(finding.status).toBe('unchecked');
+    expect(finding.reason).toMatch(/--qt-card-bg is not a single colour/);
+    expect(find(gradient, PAGE_ID).status).toBe('pass');
+
+    const opaque: ContrastPair = { id: 'x', foreground: '--theme-foreground', background: '--theme-background', kind: 'text', over: '--qt-card-bg' };
+    expect(checkContrast(resolveTheme({ ...gradient, tokens: { '--qt-card-bg': gradient.tokens['--qt-card-bg'] } }, THEME_REGISTRY_VIEW), [opaque]).every((f) => f.status === 'pass')).toBe(true);
+  });
+});
+
 describe('the default and bundled themes (#694)', () => {
   const bundledDir = path.join(process.cwd(), 'themes/bundled');
   const exceptions: Array<{ theme: string; pair: string; mode: string }> = JSON.parse(
@@ -117,6 +166,8 @@ describe('the default and bundled themes (#694)', () => {
       'qt-rp-button-ooc-fg/qt-rp-button-ooc-bg',
       'theme-category-project-foreground/theme-background',
       'theme-category-project-foreground/theme-card',
+      'qt-button-secondary-fg/qt-button-secondary-bg',
+      ...['top', 'bottom', 'footwear', 'accessories', 'hair', 'shared'].map((s) => `qt-badge-wardrobe-${s}-fg/qt-badge-wardrobe-${s}-bg@qt-card-bg`),
     ]) {
       expect(ids.has(id)).toBe(true);
     }

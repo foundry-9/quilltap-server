@@ -43,51 +43,16 @@ import { transcodeBlobForStore } from './normalize-blob-image';
 import { convertBufferToPlainText } from './converters';
 import { ensureFolderPath } from './folder-paths';
 import { emitDocumentWritten } from './db-store-events';
-import { writeDatabaseDocument, databaseDocumentExists } from './database-store';
+import { writeDatabaseDocument } from './database-store';
 import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
-import { resolveUniqueRelativePath } from '@/lib/file-storage/bridge-path-helpers';
+import { reserveUniquePath, type PathReservation } from './unique-path-reservation';
 import { guardStoreWrite } from './store-write-guard';
 import { isJobChild } from '@/lib/process/runtime';
-import { processSingleton } from '@/lib/utils/process-singleton';
 import { getErrorMessage } from '@/lib/error-utils';
 import { runDetached } from '@/lib/process/stoppable-runs';
 
 const logger = createServiceLogger('MountIndex:StoreFile');
-
-/**
- * `unique-suffix` paths picked but not yet linked, as `<mountPointId>:<path>`.
- * `resolveUniqueRelativePath` only checks; without this, two concurrent writes
- * aiming at the same free path (two pictures of one item in the same second)
- * would both pick it, and the second `linkBlobContent` would re-point the
- * first's link. Parent-process only, like every caller of this module; one
- * set per process, since the routes and the bridges may each hold a bundle
- * copy of this module.
- */
-const reservedBlobPaths = processSingleton('mount-index.storeFile.reservedBlobPaths', () => new Set<string>());
-
-function reservationKey(mountPointId: string, relativePath: string): string {
-  return `${mountPointId}:${relativePath}`;
-}
-
-/**
- * Pick a free path and claim it before any further await. The final
- * check-and-add is synchronous, so no other write can slip between them.
- */
-async function reserveUniqueBlobPath(mountPointId: string, desired: string): Promise<string> {
-  const isReserved = (candidate: string) => reservedBlobPaths.has(reservationKey(mountPointId, candidate));
-  for (;;) {
-    const candidate = await resolveUniqueRelativePath(mountPointId, desired, isReserved);
-    if (!isReserved(candidate)) {
-      reservedBlobPaths.add(reservationKey(mountPointId, candidate));
-      return candidate;
-    }
-    logger.debug('storeMountFile: unique path claimed while resolving; trying again', {
-      mountPointId,
-      candidate,
-    });
-  }
-}
 
 /**
  * Collision policy when the destination path is already occupied.
@@ -362,7 +327,10 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     });
   }
   if (treatNativeTextAsDocument && nativeText && mp.mountType === 'database') {
-    if (strategy === 'error-if-exists' && (await databaseDocumentExists(mp.id, rel)) && !input.force) {
+    // Any file at the path counts, not only a document: an uploaded text file
+    // is kept as a blob, and the document would replace it.
+    if (strategy === 'error-if-exists' && !input.force && (await destExists(mp, rel))) {
+      logger.debug('storeMountFile: refused a text write over an existing file', { mountPointId: mp.id, relativePath: rel });
       throw new FileOpError(`Destination already exists: ${rel}. Use force to overwrite.`, 'DEST_EXISTS');
     }
     const text = input.data.toString('utf-8');
@@ -435,10 +403,10 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
 
   let finalPath = normaliseBlobRelativePath(rel, transcoded.storedMimeType);
 
-  let reservedPath: string | null = null;
+  let reservation: PathReservation | null = null;
   if (strategy === 'unique-suffix') {
-    finalPath = await reserveUniqueBlobPath(mp.id, finalPath);
-    reservedPath = reservationKey(mp.id, finalPath);
+    reservation = await reserveUniquePath(mp.id, finalPath);
+    finalPath = reservation.relativePath;
   } else if (strategy === 'error-if-exists' && (await destExists(mp, finalPath))) {
     if (!input.force) {
       throw new FileOpError(`Destination already exists: ${finalPath}. Use force to overwrite.`, 'DEST_EXISTS');
@@ -481,7 +449,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       data: transcoded.data,
     });
   } finally {
-    if (reservedPath) reservedBlobPaths.delete(reservedPath);
+    reservation?.release();
   }
   const { link, file, blobId } = linked;
 

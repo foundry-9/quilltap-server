@@ -1,8 +1,8 @@
 /**
  * The `wardrobe_wear_stats` DDL — single source of truth.
  *
- * The table-creation migration and the repository tests share these
- * statements; nothing else spells them.
+ * The table-creation migration, the createdAt-index migration and the
+ * repository tests share these statements; nothing else spells them.
  *
  * Why the unique index is on `COALESCE("wearerCharacterId", '')`: SQLite
  * treats NULLs as distinct in a plain unique index, so two "unattributed"
@@ -14,6 +14,18 @@
  */
 
 export const WARDROBE_WEAR_STATS_TABLE = 'wardrobe_wear_stats';
+
+export const WARDROBE_WEAR_STATS_CREATED_AT_INDEX = 'idx_wardrobe_wear_stats_createdAt';
+
+/**
+ * The index `generateDDL` (`lib/database/schema-translator.ts`) gives every
+ * table with a `createdAt`, spelled as it spells it (one line), so the
+ * statement SQLite stores is the same whichever of them creates it. The wear
+ * repository mostly runs raw SQL and may never open its collection, so the
+ * generic rule alone left upgraded instances without it (#987).
+ */
+export const WARDROBE_WEAR_STATS_CREATED_AT_INDEX_DDL =
+  `CREATE INDEX IF NOT EXISTS "${WARDROBE_WEAR_STATS_CREATED_AT_INDEX}" ON "${WARDROBE_WEAR_STATS_TABLE}" ("createdAt" DESC)`;
 
 export const WARDROBE_WEAR_STATS_DDL: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS "wardrobe_wear_stats" (
@@ -31,6 +43,7 @@ export const WARDROBE_WEAR_STATS_DDL: readonly string[] = [
     ON "wardrobe_wear_stats" ("itemId", COALESCE("wearerCharacterId", ''))`,
   `CREATE INDEX IF NOT EXISTS "idx_wardrobe_wear_stats_wearer"
     ON "wardrobe_wear_stats" ("wearerCharacterId")`,
+  WARDROBE_WEAR_STATS_CREATED_AT_INDEX_DDL,
 ];
 
 /**

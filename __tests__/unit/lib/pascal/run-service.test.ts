@@ -96,6 +96,13 @@ describe('runCustomTool', () => {
     expect(applyMock.mock.calls[0][0]).toMatchObject({ cascade: null });
   });
 
+  it('a cascade unreadable at the start stays so, though it could be read by the time the effects apply', async () => {
+    getRepositoriesMock.mockReturnValue({ chats: { findById: jest.fn().mockResolvedValue({ id: CHAT_ID }) } });
+    cascadeMock.mockRejectedValueOnce(new Error('store gone'));
+    await runCustomTool(params());
+    expect(applyMock.mock.calls[0][0]).toMatchObject({ cascade: null });
+  });
+
   it('reads the chat itself when the entrance did not hand one over', async () => {
     const findById = jest.fn().mockResolvedValue({ id: CHAT_ID });
     getRepositoriesMock.mockReturnValue({ chats: { findById } });
@@ -105,10 +112,14 @@ describe('runCustomTool', () => {
   });
 
   it('scopes the group tier to the rolling character, or to none', async () => {
+    // Read twice: for the run, and again as the base its effects are written over.
+    getRepositoriesMock.mockReturnValue({ chats: { findById: jest.fn().mockResolvedValue({ id: CHAT_ID }) } });
+    const scopes = () => cascadeMock.mock.calls.map(([args]) => args.groupScope);
     await runCustomTool(params({ characterId: 'char-1' }));
-    expect(cascadeMock.mock.calls[0][0].groupScope).toEqual({ kind: 'character', characterId: 'char-1' });
+    expect(scopes()).toEqual(Array(2).fill({ kind: 'character', characterId: 'char-1' }));
+    cascadeMock.mockClear();
     await runCustomTool(params());
-    expect(cascadeMock.mock.calls[1][0].groupScope).toEqual({ kind: 'none' });
+    expect(scopes()).toEqual(Array(2).fill({ kind: 'none' }));
   });
 
   it('applies effects before posting', async () => {

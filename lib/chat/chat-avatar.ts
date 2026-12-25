@@ -41,8 +41,7 @@ export async function setChatAvatar(
   const character = await repos.characters.findById(characterId)
   if (!character) return { ok: false, reason: 'character-not-found' }
 
-  const existing = character.avatarOverrides || []
-  const prior = existing.find(o => o.chatId === chatId)
+  const prior = (character.avatarOverrides || []).find(o => o.chatId === chatId)
 
   // From now on this chat's bubbles for the character carry this face;
   // earlier bubbles keep theirs.
@@ -54,11 +53,8 @@ export async function setChatAvatar(
     priorImageId: prior?.imageId ?? null,
   })
 
-  const others = existing.filter(o => o.chatId !== chatId)
-  const updated = imageId ? [...others, { chatId, imageId }] : others
-  if (updated.length !== existing.length || prior?.imageId !== (imageId ?? undefined)) {
-    await repos.characters.update(characterId, { avatarOverrides: updated })
-  }
+  // This chat's entry only, against the live row (#900).
+  await repos.characters.setChatAvatarOverride(characterId, chatId, imageId)
   log.debug('Chat avatar bound', { chatId, characterId, imageId, source, previousImageId: prior?.imageId ?? null })
   return { ok: true, previousImageId: prior?.imageId ?? null }
 }
@@ -77,8 +73,7 @@ export async function clearChatAvatar(
   const character = await repos.characters.findById(characterId)
   if (!character) return { ok: false, reason: 'character-not-found' }
 
-  const existing = character.avatarOverrides || []
-  const removed = existing.find(o => o.chatId === chatId)
+  const removed = (character.avatarOverrides || []).find(o => o.chatId === chatId)
   if (removed) {
     await repos.avatarTimeline.record({
       chatId,
@@ -87,7 +82,7 @@ export async function clearChatAvatar(
       source,
       priorImageId: removed.imageId ?? null,
     })
-    await repos.characters.update(characterId, { avatarOverrides: existing.filter(o => o.chatId !== chatId) })
+    await repos.characters.setChatAvatarOverride(characterId, chatId, null)
   }
   log.debug('Chat avatar cleared', { chatId, characterId, source, removedImageId: removed?.imageId ?? null })
   return { ok: true, previousImageId: removed?.imageId ?? null }

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 
 import { Modal, ModalTitle } from '../../../ui/modal';
 
@@ -19,15 +19,13 @@ let nextCreateGroupId = 0;
   imports: [Modal, ModalTitle],
   host: { class: 'contents' },
   template: `
-    <!-- The words are not guarded: Escape closes the dialog unasked. -->
     <qt-modal
       maxWidth="md"
       dialogClass="rounded-2xl border qt-border-default qt-bg-card shadow-2xl"
       bodyClass="p-6 overflow-y-auto"
       [headerless]="true"
       [busy]="creating()"
-      [dirty]="false"
-      [closeOnClickOutside]="false"
+      [dirty]="dirty()"
       (closed)="closed.emit()"
     >
       <qt-modal-title titleClass="mb-4 qt-dialog-title qt-text">Create Group</qt-modal-title>
@@ -77,6 +75,8 @@ export class CreateGroupDialog {
   protected readonly id = `qt-create-group-${++nextCreateGroupId}`;
   protected readonly name = signal('');
   protected readonly description = signal('');
+  /** Something is typed, and closing would throw it away. */
+  protected readonly dirty = computed(() => this.name() !== '' || this.description() !== '');
 
   protected submit(event: Event): void {
     event.preventDefault();

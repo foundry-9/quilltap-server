@@ -41,6 +41,7 @@ import { handleEmbeddingGenerate } from '@/lib/background-jobs/handlers/embeddin
 import { handleEmbeddingRefit } from '@/lib/background-jobs/handlers/embedding-refit'
 import { getRepositories } from '@/lib/repositories/factory'
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service'
+import { embeddedMemoryHash } from '@/lib/database/embedded-text-hash'
 import { embeddingTextFor, memoryIndex, LEXICAL_TEXT_SHAPE_VERSION } from '@/lib/memory/index-store'
 import type { BackgroundJob } from '@/lib/schemas/types'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
@@ -102,7 +103,13 @@ describe('bug 204 — background memory embeds carry the anchor line', () => {
     })
     // The vector lands through the index (row + cache), hot by default.
     expect(memoryIndex.upsert).toHaveBeenCalledWith('char-1', [
-      { id: 'mem-1', embedding: new Float32Array([1, 0]), tier: 'hot' },
+      {
+        id: 'mem-1',
+        embedding: new Float32Array([1, 0]),
+        tier: 'hot',
+        // Only onto the row as it was read (#907).
+        expectedTextHash: embeddedMemoryHash(anchoredMemory),
+      },
     ])
   })
 

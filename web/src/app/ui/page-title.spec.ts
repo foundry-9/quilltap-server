@@ -11,7 +11,7 @@ import { PageTitle, PageTitleLeading } from './page-title';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [PageTitle, PageTitleLeading],
   template: `
-    <qt-page-title [kind]="kind()" [headingClass]="headingClass()">
+    <qt-page-title [kind]="kind()" [headingClass]="headingClass()" [visuallyHidden]="hidden()">
       @if (leading()) {
         <span qtPageTitleLeading data-testid="leading"></span>
       }
@@ -22,6 +22,7 @@ class Host {
   readonly kind = signal<TabKind>('settings');
   readonly headingClass = signal('qt-heading-1');
   readonly leading = signal(false);
+  readonly hidden = signal(false);
 }
 
 /** S13.P6: the help button sits beside the `<h1>`, never inside it. */
@@ -75,6 +76,18 @@ describe('qt-page-title', () => {
     await settle(fixture);
 
     expect(element.querySelector('h1')?.textContent).toBe('Characters · Aurora');
+    expect(element.querySelector('button')).toBeNull();
+  });
+
+  it('draws the heading alone, for a screen reader, when visually hidden', async () => {
+    const { fixture, element } = mount(Host, help);
+    fixture.componentInstance.hidden.set(true);
+    await settle(fixture);
+
+    const headings = element.querySelectorAll('h1');
+    expect(headings).toHaveLength(1);
+    expect(headings[0].className).toBe('sr-only');
+    expect(headings[0].textContent).toBe('Settings · The Foundry');
     expect(element.querySelector('button')).toBeNull();
   });
 

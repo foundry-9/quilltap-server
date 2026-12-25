@@ -40,6 +40,14 @@ async function ask(question: string) {
   buttonNamed('Send').click();
 }
 
+describe('the heading', () => {
+  it('names the tab once, for a screen reader', async () => {
+    await openTab();
+    await ready();
+    expect([...document.querySelectorAll('h1')].map((heading) => heading.textContent)).toEqual(['Console · Brahma']);
+  });
+});
+
 describe('the launcher', () => {
   it('says what the Console wants when no engine may use tools, once it is known', async () => {
     await openTab({ 'GET /api/v1/connection-profiles': { profiles: [{ ...ENGINE, allowToolUse: false }] } });

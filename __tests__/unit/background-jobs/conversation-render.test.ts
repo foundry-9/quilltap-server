@@ -106,6 +106,36 @@ describe('conversation-render handler', () => {
     expect(mockUpdateChat).not.toHaveBeenCalled()
   })
 
+  // #954: deleting a chat's last message left its text in the search chunks.
+  describe('a chat with no messages left', () => {
+    const leftWith = async (messageCount: number) => {
+      mockFindChatById.mockResolvedValue({
+        id: 'chat-1',
+        title: 'Emptied conversation',
+        createdAt: '2026-04-01T00:00:00.000Z',
+        updatedAt: '2026-04-02T00:00:00.000Z',
+        messageCount,
+        participants: [],
+      })
+      mockGetMessages.mockResolvedValue([])
+      mockFindChunksByChatId.mockResolvedValue([
+        { id: 'chunk-0', interchangeIndex: 0, content: 'The deleted line', embedding: [0.1] },
+      ])
+      await handleConversationRender(job as any)
+    }
+
+    it('loses the chunks an earlier render stored, with their status rows', async () => {
+      await leftWith(0)
+      expect(mockDeleteChunksForChat).toHaveBeenCalledWith('chat-1', ['chunk-0'])
+      expect(mockDeleteStatusByEntityIds).toHaveBeenCalledWith('CONVERSATION_CHUNK', ['chunk-0'])
+    })
+
+    it('keeps them when the chat still counts messages: the read failed', async () => {
+      await leftWith(4)
+      expect(mockDeleteChunksForChat).not.toHaveBeenCalled()
+    })
+  })
+
   it('renders, stores chunks (not the Markdown), and only enqueues missing embeddings by default', async () => {
     mockFindChatById.mockResolvedValue({
       id: 'chat-1',

@@ -196,6 +196,83 @@ describe('an album holds a picture once, whatever form it is handed in', () => {
   })
 })
 
+describe('two album saves at once (#963)', () => {
+  const paths = () => albumRows().map((r) => r.relativePath)
+  const blobCount = () => (db.prepare('SELECT COUNT(*) n FROM doc_mount_blobs').get() as { n: number }).n
+  const upload = (data: Buffer) =>
+    saveToCharacterGallery({ characterId: 'c', data, filename: 'cover.png', mimeType: 'image/png', repos })
+
+  /**
+   * Hold each link write a while. The conversion before it takes a varying
+   * time, and both saves must have asked their questions before either writes.
+   */
+  const slowLinkWrites = () => {
+    const link = repos.docMountFileLinks.linkBlobContent.bind(repos.docMountFileLinks)
+    jest.spyOn(repos.docMountFileLinks, 'linkBlobContent').mockImplementation(async (input) => {
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      return link(input)
+    })
+  }
+
+  beforeEach(() => {
+    jest.mocked(getUserUploadsStore).mockResolvedValue({ mountPointId: VAULT } as never)
+  })
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  it('keeps both of two uploads with one name', async () => {
+    const [a, b] = [await png(200), await png(10)]
+    slowLinkWrites()
+
+    const saved = await Promise.all([upload(a), upload(b)])
+
+    expect(paths()).toEqual(['photos/cover (2).webp', 'photos/cover.webp'])
+    expect(new Set(saved.map((s) => s.linkId)).size).toBe(2)
+    expect(new Set(albumRows().map((r) => r.sha256))).toEqual(new Set(saved.map((s) => s.sha256)))
+    expect(blobCount()).toBe(2)
+  })
+
+  it.each<[string, (linkId: string) => Promise<{ linkId: string; relativePath: string }>]>([
+    ['any store album', (fileId) =>
+      saveImageToAlbum({ mountPointId: VAULT, fileId, caption: 'Harbour', attribution: { name: 'Olive', id: 'c', role: 'character' } })],
+    ['the user gallery', (linkId) => saveToUserGallery({ linkId, caption: 'Harbour', userId: 'u', repos } as never)],
+  ])('keeps both pictures saved to %s in one millisecond', async (_name, save) => {
+    const one = await putPng(STORE_A, await png(200))
+    const two = await putPng(STORE_B, await png(10))
+    slowLinkWrites()
+    // These saves are named from the time.
+    jest.spyOn(Date.prototype, 'toISOString').mockReturnValue('2026-03-04T05:06:07.008Z')
+
+    const saved = await Promise.all([save(one.link.id), save(two.link.id)])
+
+    expect(albumRows()).toHaveLength(2)
+    expect(new Set(saved.map((s) => s.linkId)).size).toBe(2)
+    expect(paths()).toEqual(expect.arrayContaining(saved.map((s) => s.relativePath)))
+    expect(paths().filter((p) => p.endsWith(' (2).webp'))).toHaveLength(1)
+  })
+
+  it('files one picture once, and refuses the other save', async () => {
+    const data = await png(200)
+    slowLinkWrites()
+
+    const results = await Promise.allSettled([upload(data), upload(data)])
+
+    expect(paths()).toEqual(['photos/cover.webp'])
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+    const refused = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')
+    expect(refused?.reason.message).toBe("Image already in Olive's photo album at photos/cover.webp")
+  })
+
+  it('gives the name back when a save fails', async () => {
+    const data = await png(200)
+    jest.spyOn(repos.docMountFileLinks, 'linkBlobContent').mockRejectedValueOnce(new Error('disk full'))
+
+    await expect(upload(data)).rejects.toThrow('disk full')
+    await expect(upload(data)).resolves.toMatchObject({ relativePath: 'photos/cover.webp' })
+  })
+})
+
 describe('describing an upload', () => {
   const describeUpload = (linkId: string) => {
     jest.mocked(generateImageDescription).mockResolvedValue({

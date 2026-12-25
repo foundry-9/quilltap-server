@@ -90,11 +90,44 @@ export function resolveWhisperTargetLabel(
   return participantNames?.[targetId] || 'unknown'
 }
 
-interface WhisperAudience {
+/** The seats through which the human is party to a whisper. */
+export interface OperatorSeats {
+  /** Participant ids the human owns — they see their own whispers either way. */
+  userParticipantIds: ReadonlySet<string>
+  /**
+   * Participant ids the human has taken over for now ("Speak as"). An overlay:
+   * those seats stay AI-controlled, so they are never in `userParticipantIds`.
+   */
+  takenOverParticipantIds?: ReadonlySet<string>
+}
+
+interface WhisperAudience extends OperatorSeats {
   /** The "All Whispers" toggle: when on, nothing is filtered. */
   showAllWhispers: boolean
-  /** Participant ids the human controls — they see their own whispers either way. */
-  userParticipantIds: ReadonlySet<string>
+}
+
+/**
+ * Whether the human is the author or a target of a whisper.
+ *
+ * - A line they typed (`role: 'USER'`, filed under whichever seat they spoke
+ *   from) is theirs for good, also after a taken-over seat is released (#881).
+ * - Anything from or to a seat they own is theirs.
+ * - A character's whisper from or to a seat they have taken over is theirs
+ *   while they hold it. Staff whispers to that seat are not: the seat was the
+ *   model's until now, and its whole backlog of recall whispers would appear.
+ */
+export function isOperatorPartyToWhisper(
+  msg: Pick<Message, 'role' | 'systemSender' | 'participantId' | 'targetParticipantIds'>,
+  { userParticipantIds, takenOverParticipantIds }: OperatorSeats,
+): boolean {
+  if (msg.role === 'USER' && !msg.systemSender) return true
+
+  const isPartyThrough = (seats: ReadonlySet<string>): boolean =>
+    (!!msg.participantId && seats.has(msg.participantId)) ||
+    !!msg.targetParticipantIds?.some(id => seats.has(id))
+
+  if (isPartyThrough(userParticipantIds)) return true
+  return !msg.systemSender && !!takenOverParticipantIds && isPartyThrough(takenOverParticipantIds)
 }
 
 /**
@@ -105,8 +138,8 @@ interface WhisperAudience {
  * message shown here was never added to anyone's context by being shown.
  */
 export function isMessageVisibleToOperator(
-  msg: Pick<Message, 'systemSender' | 'systemKind' | 'participantId' | 'targetParticipantIds'>,
-  { showAllWhispers, userParticipantIds }: WhisperAudience,
+  msg: Pick<Message, 'role' | 'systemSender' | 'systemKind' | 'participantId' | 'targetParticipantIds'>,
+  { showAllWhispers, ...seats }: WhisperAudience,
 ): boolean {
   // Not a whisper at all — public scene content.
   if (!msg.targetParticipantIds || msg.targetParticipantIds.length === 0) return true
@@ -118,9 +151,5 @@ export function isMessageVisibleToOperator(
 
   if (isOperatorFacingStaffWhisper(msg)) return true
 
-  // The human is the whisper's author or one of its targets.
-  if (msg.participantId && userParticipantIds.has(msg.participantId)) return true
-  if (msg.targetParticipantIds.some(id => userParticipantIds.has(id))) return true
-
-  return false
+  return isOperatorPartyToWhisper(msg, seats)
 }

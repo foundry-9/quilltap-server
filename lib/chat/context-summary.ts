@@ -369,9 +369,18 @@ export function withoutWhispers(messages: readonly ChatEvent[]): ChatEvent[] {
 /**
  * How many of `turns` the running summary has absorbed. That is the chat's
  * `lastSummaryTurn`, unless the messages the summary covers end sooner: a count
- * kept from when every version of a regenerated line was a turn of its own (an
- * autonomous room) overshoots, and would step the next fold over turns nobody
- * has read. Exported for tests.
+ * kept from when every version of a regenerated line, or every whisper, was a
+ * turn of its own overshoots, and would step the next fold over turns nobody
+ * has read.
+ *
+ * The last turn the summary reaches counts only if it was read to its end. A
+ * line nobody has folded can join it later, when the whisper that used to open
+ * its own turn is left out; that turn is then folded again, since reading a
+ * line twice does less harm than never reading it. Only the last turn is
+ * opened again: a line without an anchor further back (a covered reply
+ * regenerated before that cleared the summary) must not send the fold back
+ * over everything after it. A summary whose anchors are all outside `turns`
+ * was made of whispers alone, so it covers none of them. Exported for tests.
  */
 export function turnsFolded(
   turns: readonly FoldedTurn[],
@@ -382,7 +391,9 @@ export function turnsFolded(
   if (counted === 0 || anchors.size === 0) return counted
   let covered = 0
   turns.forEach((turn, i) => { if (turn.ids.some((id) => anchors.has(id))) covered = i + 1 })
-  return covered === 0 ? counted : Math.min(counted, covered)
+  const lastLine = turns[covered - 1]?.ids.at(-1)
+  if (lastLine !== undefined && !anchors.has(lastLine)) covered -= 1
+  return Math.min(counted, covered)
 }
 
 /**
@@ -516,6 +527,14 @@ async function runContextSummaryFold(
     }
 
     const lastFoldedTurn = turnsFolded(allTurns, chat)
+    if (lastFoldedTurn !== (chat.lastSummaryTurn ?? 0)) {
+      logger.debug('[Context Summary] Stored turn count corrected to what the summary covers', {
+        chatId,
+        storedTurn: chat.lastSummaryTurn ?? 0,
+        lastFoldedTurn,
+        anchorCount: chat.summaryAnchorMessageIds?.length ?? 0,
+      })
+    }
 
     // Decide what range of turns to fold. T_hard absorbs everything up to the
     // tail floor in a single from-scratch call; the regular fold path takes
@@ -908,16 +927,18 @@ async function sweepSummaryWhispers(chatId: string, generation: number): Promise
 }
 
 /**
- * Edit/delete/regenerate invalidation hook. When a conversation message is
- * edited, deleted or regenerated, clear the running summary if the changed
- * message ID was part of the set that fed it, and take its whisper out of the
- * chat so the next turn does not read the old summary from there. Resets `lastSummaryTurn` (the fold anchor) and
+ * Edit/delete/regenerate/re-attribute invalidation hook. When a conversation
+ * message is edited, deleted, regenerated or moved to another speaker, clear
+ * the running summary if the changed message ID was part of the set that fed
+ * it, and take its whisper out of the chat so the next turn does not read the
+ * old summary from there. Resets `lastSummaryTurn` (the fold anchor) and
  * `lastFullRebuildTurn` so the next fold rebuilds from scratch. Bumps
  * `compactionGeneration` so downstream caches and Librarian-whisper sweeps
  * refresh in step.
  *
- * Called with one or more message IDs (a single edit, or the swipe-group
- * IDs the delete and regenerate paths collect). Returns true when the summary was
+ * Called with one or more message IDs (a single edit, the swipe-group IDs the
+ * delete and regenerate paths collect, or every line a bulk re-attribution
+ * moved, in one call). Returns true when the summary was
  * invalidated; false when none of the IDs were covered.
  */
 export async function invalidateContextSummaryIfMessageCovered(

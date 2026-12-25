@@ -12,7 +12,7 @@ You do not need to set anything up. Quilltap records and indexes conversations a
 
 ## How a conversation is recorded
 
-After each turn, Quilltap renders the conversation as a clean Markdown document and files it for searching. Rendering is deterministic: the same conversation always produces the same document. Quilltap does not keep a second copy of the text. Whenever a full document is needed, it writes one out fresh from the conversation.
+After each turn, Quilltap renders the conversation as a clean Markdown document and files it for searching. It does the same after you edit, regenerate, delete or re-attribute a message, so a search finds the current text. This happens in the background and may take a moment. Rendering is deterministic: the same conversation always produces the same document. Quilltap does not keep a second copy of the text. Whenever a full document is needed, it writes one out fresh from the conversation.
 
 The rendered document begins with a header listing the conversation's title, creation date, participants and basic statistics.
 
@@ -55,6 +55,8 @@ A character reads a conversation the way it heard it. Whispers (private messages
 ### upsert_annotation
 
 A character can attach a short note (up to 2,000 characters) to a message, identified by its message number. Each character has at most one annotation per message. Calling `upsert_annotation` again on the same message replaces the earlier note. A character cannot remove a note, only replace it. Annotations appear in the rendered document as fenced blocks that name the character who wrote them.
+
+A note carries the name its writer was using at the time. If the character was wearing a [disguise](disguises.md), that is the disguise's name. The writer can still replace the note after putting on, changing or taking off a disguise, and the note keeps the name it was first written under. If two characters wear the same disguise in turn, the second cannot replace a note the first left under its name.
 
 ### search
 

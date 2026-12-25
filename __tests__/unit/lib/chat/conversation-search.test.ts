@@ -6,6 +6,7 @@
 import {
   conversationQueryPattern,
   findConversationMatches,
+  searchableQuery,
   toSearchableText,
   type SearchableMessage,
 } from '@/lib/chat/conversation-search'
@@ -23,6 +24,24 @@ describe('toSearchableText', () => {
   it('collapses whitespace and drops code fences', () => {
     expect(toSearchableText('```js\nconst  a = 1\n```')).toBe('const a = 1')
   })
+
+  it.each([
+    ['Set config_path first', 'Set config_path first'],
+    ['2 * 3 and 2 ** 3', '2 * 3 and 2 ** 3'],
+    ['_fine_ __bold__ ***both*** _**mixed**_ ~~gone~~', 'fine bold both mixed gone'],
+    ['(_fine_), *so*.', '(fine), so.'],
+    ['Use `config_path` and `*`', 'Use config_path and *'],
+    ['```py\nmy_var = a_b * 2\n```', 'my_var = a_b * 2'],
+    ['config\\_path is 2 \\* 3, \\*not emphasis\\*', 'config_path is 2 * 3, *not emphasis*'],
+    ['for _ in list, and ____ too', 'for _ in list, and ____ too'],
+    ['cre\u0300_me', 'cre\u0300_me'],
+  ])('keeps marks that are text and drops those that are emphasis: %j', (source, expected) => {
+    expect(toSearchableText(source)).toBe(expected)
+  })
+
+  it.each(['***', '* * *', '___', '_ _ _', '*****', '> ***'])('drops the scene break %j', (rule) => {
+    expect(toSearchableText(`Dusk.\n\n${rule}\n\nDawn.`)).toBe('Dusk. Dawn.')
+  })
 })
 
 describe('conversationQueryPattern', () => {
@@ -34,6 +53,24 @@ describe('conversationQueryPattern', () => {
   it('treats regex metacharacters literally', () => {
     const pattern = conversationQueryPattern('(a+b)')!
     expect(pattern.test('x (a+b) y')).toBe(true)
+  })
+
+  it.each(['**', '__', '``', '~~', '*_'])('makes of %j neither an error nor a match for everything', (query) => {
+    expect('plain words'.match(conversationQueryPattern(query)!)).toBeNull()
+  })
+})
+
+describe('searchableQuery', () => {
+  it.each([
+    [' *fine* ', 'fine'],
+    ['*fi', 'fi'],
+    ['`config_path`', 'config_path'],
+    ['2 * 3', '2 * 3'],
+    ['a _ b', 'a _ b'],
+    ['a*', 'a*'],
+    ['**', '**'],
+  ])('reduces %j to %j', (query, expected) => {
+    expect(searchableQuery(query)).toBe(expected)
   })
 })
 
@@ -60,6 +97,29 @@ describe('findConversationMatches', () => {
   it('matches across markdown emphasis', () => {
     const { matches } = findConversationMatches(messages, 'fine morning', { limit: 10 })
     expect(matches.map(m => m.messageId)).toEqual(['1'])
+  })
+
+  it.each([
+    ['config_path', 'Set config_path first'],
+    ['config_', 'Set config_path first'],
+    ['config_path', 'Set `config_path` first'],
+    ['config_path', '```\nconfig_path = 1\n```'],
+    ['config_path', 'Set config\\_path first'],
+    ['`config_path`', 'Set `config_path` first'],
+    ['2 * 3', 'So 2 * 3 is six'],
+    ['a*b', 'So a*b is c'],
+    ['for _ in list', 'Write `for _ in list` here'],
+    ['a ` b', 'So a ` b is odd'],
+    ['__init__', 'Call `__init__` first'],
+    ['*fine*', 'a *fine* morning'],
+    ['*fine*', 'a fine morning'],
+    ['*fi', 'a *fine* morning'],
+    ['_fine_', 'a _fine_ morning'],
+    ['**fine** morning', 'a **fine** morning'],
+    ['fine morning', 'a _fine_ morning'],
+  ])('finds %j once in %j', (query, content) => {
+    const { matches } = findConversationMatches([msg('1', content)], query, { limit: 10 })
+    expect(matches.map(m => m.occurrences)).toEqual([1])
   })
 
   it('caps the list at the limit but reports the full total', () => {

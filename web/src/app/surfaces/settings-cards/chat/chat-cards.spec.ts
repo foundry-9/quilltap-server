@@ -84,6 +84,12 @@ describe('the chat cards', () => {
     expect(saves()[0]).toMatchObject({ tokenDisplaySettings: { showPerMessageTokens: true, showPerMessageCost: false, showChatTotals: true } });
   });
 
+  it('offer only the token switches that change something', async () => {
+    const { element, until } = await mountChatCard(TokenDisplayCard, {});
+    await until(() => expect(element.querySelectorAll('input[type="checkbox"]')).toHaveLength(3));
+    expect(element.textContent).not.toContain('System Events');
+  });
+
   it('save whether thinking is shown, filling in the rest', async () => {
     const { saves, until } = await mountChatCard(ThinkingDisplayCard, {});
     await until(() => expect(document.querySelectorAll('input')).toHaveLength(2));

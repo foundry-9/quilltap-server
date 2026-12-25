@@ -6,6 +6,7 @@ import { DataFeedback } from './data/feedback';
 import { QuickHideState } from './data/quick-hide';
 import { provideQueryClient } from './data/query-client';
 import { provideRealtime } from './data/realtime.service';
+import { provideResizeObserverNoticeFilter } from './resize-observer-notice';
 import { FloatingConsole } from './surfaces/brahma/floating-console';
 import { provideNavPanels } from './surfaces/home/nav-panels';
 import { provideDiagrams } from './surfaces/document/diagrams/provide-diagrams';
@@ -31,6 +32,9 @@ import { provideSubsystemBackdropReporter } from './workspace/workspace-backdrop
 /** Zoneless, standalone, signals: `zone.js` is not installed. */
 export const appConfig: ApplicationConfig = {
   providers: [
+    // Drops the browser's harmless ResizeObserver notice. Before the listeners
+    // below, which report every uncaught error they are left.
+    provideResizeObserverNoticeFilter(),
     provideBrowserGlobalErrorListeners(),
     provideZonelessChangeDetection(),
     // The routes (spec 2 §5.5). The workspace writes its own address as tabs

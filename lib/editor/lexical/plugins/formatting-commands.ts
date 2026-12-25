@@ -73,6 +73,7 @@ export const INSERT_BLOCKQUOTE_COMMAND: LexicalCommand<void> =
  *  - `wrap` → toggle `open`…`close` around the selection (insert + cursor when empty).
  *  - `linePrefix` → toggle a line-start marker on the current block.
  *  - `tagPrefix` → insert `open`+`close` at the block start, cursor between.
+ * For both prefix kinds the block is the caret's list item when it is in a list.
  *
  * Delimiters are inserted as literal text (not Lexical formatting) so they
  * survive the markdown roundtrip as plain markers — the same string transforms
@@ -217,11 +218,13 @@ export function registerFormattingCommands(editor: LexicalEditor): () => void {
       }
 
       // linePrefix / tagPrefix style the WHOLE line, so they operate on the
-      // current block's text. We replace the block's inline content with the
+      // current block's text. In a list the line is the caret's own item (the
+      // top-level element there is the whole list); elsewhere it is the
+      // top-level block. We replace the block's inline content with the
       // transformed plain text (preserving the block type), then place the
       // cursor. Skip code blocks.
       const anchorNode = selection.anchor.getNode()
-      const block = anchorNode.getTopLevelElement()
+      const block = $findMatchingParent(anchorNode, $isListItemNode) ?? anchorNode.getTopLevelElement()
       if (!block || !$isElementNode(block) || $isCodeNode(block)) return false
 
       const blockText = block.getTextContent()

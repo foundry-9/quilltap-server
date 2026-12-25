@@ -388,6 +388,36 @@ describe('OpenRouterProvider.streamMessage — one Chat Completions path (#145)'
       { id: 'call_1', type: 'function', function: { name: 'roll', arguments: '{"sides":6}' } },
     ])
   })
+
+  it('reports length, not tool_calls, when the reply was cut off in its second call (#949)', async () => {
+    const params = {
+      model: 'openai/gpt-4o',
+      messages: [{ role: 'user', content: 'roll' }],
+      tools: [{ type: 'function', function: { name: 'roll', parameters: { type: 'object' } } }],
+    } as unknown as LLMParams
+    const calls = [
+      { index: 0, id: 'call_1', type: 'function', function: { name: 'roll', arguments: '{"sides":6}' } },
+      { index: 1, id: 'call_2', type: 'function', function: { name: 'roll', arguments: '{"si' } },
+    ]
+
+    fetchMock.mockResolvedValue(sseResponse([
+      { choices: [{ delta: { tool_calls: calls } }] },
+      { choices: [{ delta: {}, finish_reason: 'length' }] },
+    ]))
+    const chunks = await collect(provider.streamMessage(params, 'sk-test'))
+    const raw = chunks[chunks.length - 1].rawResponse
+    expect(raw.choices[0].finish_reason).toBe('length')
+    expect(raw.choices[0].finishReason).toBe('length')
+    expect(raw.choices[0].delta.toolCalls).toHaveLength(2)
+
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [{ message: { content: null, tool_calls: calls }, finish_reason: 'length' }] }),
+      text: async () => '',
+    })
+    expect((await provider.sendMessage(params, 'sk-test')).finishReason).toBe('length')
+  })
 })
 
 // ---------------------------------------------------------------------------

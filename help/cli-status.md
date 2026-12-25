@@ -15,8 +15,8 @@ Use them when a command says it cannot reach the server, when Quilltap will not 
 Some commands need the running Quilltap server: anything that changes a document store, the semantic searches, memory maintenance, archiving a character, and the developer tools. The tool looks for the server in this order:
 
 1. `--server-url <url>`, the full address of the server, such as `http://localhost:3005`. If you do not give it, the `QUILLTAP_URL` environment variable is used.
-2. `--port <n>` (or `-p`): a server on this computer at that port.
-3. The instance's lock. A running server records its port in the lock when it starts, so naming the instance with `--instance` or `--data-dir` is usually enough.
+2. `--port <n>` (or `-p`): a server on this computer at that port. The tool calls it at `localhost`, unless the instance's lock says its server uses that port on another address.
+3. The instance's lock. A running server records its port, and the address it listens on, in the lock when it starts, so naming the instance with `--instance` or `--data-dir` is usually enough.
 
 If none of these names a server, there is no server. The tool never guesses a port. Port 3000 is only the port `quilltap start` listens on when you do not choose one.
 
@@ -78,7 +78,7 @@ quilltap lock override --dry-run --instance Sandbox
 
 **"No Quilltap server is running for instance …" (`SERVER_NOT_RUNNING`, exit status 6).** No flag named a server and the instance's lock does not name a live one. Start it with the command the message gives, or the desktop app. A server that is waiting for its passphrase holds no lock until you unlock it, so the tool cannot find it that way; pass `--port`.
 
-**"… is held by a running server …, but nothing answered" (`SERVER_UNREACHABLE`).** The server may still be starting. Wait a moment and run `quilltap status`. If it never answers, look at its log with `quilltap logs`.
+**"… is held by a running server …, but nothing answered" (`SERVER_UNREACHABLE`).** The server may still be starting. Wait a moment and run `quilltap status`. If it never answers, look at its log with `quilltap logs`. A server older than 5.0.1 that was started with `--host` and one network address does not record that address, so give it yourself, for example `--server-url http://192.168.1.20:3000`.
 
 **"The server at … is not the one holding instance …" (`WRONG_INSTANCE`).** The port you gave belongs to another instance's server. Run `quilltap status` for each instance to see its port, then pass the right `--port`, or leave `--port` out and let the lock choose.
 

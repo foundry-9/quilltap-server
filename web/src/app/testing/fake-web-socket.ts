@@ -1,3 +1,5 @@
+import { REALTIME_READY_FRAME } from '@/lib/schemas/realtime.types';
+
 /**
  * A stand-in for the browser's `WebSocket`, for specs of code that rides the
  * realtime client (`lib/realtime/client.ts`). Install it with
@@ -42,10 +44,16 @@ export class FakeWebSocket {
     this.readyState = FakeWebSocket.CLOSED;
   }
 
-  /** The server accepts the connection. */
+  /** The handshake completes. The server may still refuse the socket. */
   open(): void {
     this.readyState = FakeWebSocket.OPEN;
     this.onopen?.();
+  }
+
+  /** The handshake completes and the realtime server accepts the socket. */
+  accept(): void {
+    this.open();
+    this.receive(REALTIME_READY_FRAME);
   }
 
   /** The server sends a frame. */

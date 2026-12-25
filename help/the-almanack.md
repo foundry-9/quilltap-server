@@ -48,7 +48,7 @@ The section then lists the three databases and their sizes: the main database, t
 
 ### The machinery
 
-Every installed plugin, enabled or not, and what each can do. If Quilltap found a plugin and refused it, the plugin is listed under **Refused Plugins** with the reason, for example that it was built for an older version of the plugin interface. These are the plugins the Plugins settings card shows with a **Not loaded** badge (see [Plugins](plugins.md)). A plugin with a **Failed to load** badge, one that is turned on but whose code did not load, is not listed there: the report shows it among the enabled plugins, and its card in Settings gives the reason. Then the LLM providers and their capabilities, the models each offers, and how recently the model list was refreshed. A model list that has not changed in months can mean the provider's model lookup is silently broken. API keys are counted per provider, with never-used keys called out. Keys themselves are never printed. The section also covers your background-work settings (cheap LLM, image prompt LLM, embedding provider), image and embedding providers, the web search plugins (which are ready to use, and which one a search would run on), MCP servers by name only, and themes, including how many icon overrides each theme has and how many of those point at an icon that does not exist.
+Every installed plugin, enabled or not, and what each can do. If Quilltap found a plugin and refused it, the plugin is listed under **Refused Plugins** with the reason, for example that it was built for an older version of the plugin interface. These are the plugins the Plugins settings card shows with a **Not loaded** badge (see [Plugins](plugins.md)). A plugin that is turned on but whose code did not load (a **Failed to load** badge in Settings) appears among the enabled plugins and again under **Plugins That Failed to Load**, with the reason. Then the LLM providers and their capabilities, the models each offers, and how recently the model list was refreshed. A model list that has not changed in months can mean the provider's model lookup is silently broken. API keys are counted per provider, with never-used keys called out. Keys themselves are never printed. The section also covers your background-work settings (cheap LLM, image prompt LLM, embedding provider), image and embedding providers, the web search plugins (which are ready to use, and which one a search would run on), MCP servers by name only, and themes, including how many icon overrides each theme has and how many of those point at an icon that does not exist.
 
 ### The ledgers
 
@@ -96,6 +96,8 @@ This section is only as rich as your logging settings. If the numbers look thin,
 
 The report also notes two caveats beside the figures. Average latency always shows how many requests it averages, because many older log rows carry no timing. If your database predates per-row profile tracking, usage is grouped by provider and model, which cannot tell apart two profiles that share a pair.
 
+If the LLM logs database is damaged and cannot be read, the section says so and gives none of these figures, because zeros would look as if nothing had been logged. The lifetime usage of each connection profile is still shown, because it is kept in the main database.
+
 ## View, download and delete reports
 
 The **Previous Editions** list shows each report's file name (`almanack-` and the time it was compiled, ending in `.md`), the date and the size. The list scrolls.
@@ -134,6 +136,7 @@ The Almanack is built to be safe to share, but read it first. It includes counts
 - Version, platform and configuration
 - The address and port the server listens on
 - The names of refused plugins and the reason each was refused, which can include a folder path on your computer
+- The names of plugins that failed to load and the reason, with folder paths taken out
 - Database sizes, backup status and migration state
 - Provider settings and capabilities
 - Every feature setting and its value
@@ -150,7 +153,7 @@ If a character, project or profile has a name you would not want public, check t
 Check that you have free disk space, wait a moment and try again. If it keeps failing, look in the logs (the `logs` folder in your data directory; see [Data Directory](data-directory.md)).
 
 **A section is thin or says it is unavailable.**
-Sections for features you have not set up are naturally short. The wire records are limited by your LLM logging settings, as described above. If the Scriptorium section says it could not be reached, the mount index database could not be opened. That is a real problem worth reporting, since most of your data lives there.
+Sections for features you have not set up are naturally short. The wire records are limited by your LLM logging settings, as described above. If the Scriptorium section says it could not be reached, the mount index database could not be opened. That is a real problem worth reporting, since most of your data lives there. If the wire records section says the LLM logs database could not be read, that file is damaged or would not open. Your chats, characters and memories are in other files and are not affected. See [Database Protection](database-protection.md) for how to restore the logs file from a backup or let Quilltap make a new one.
 
 **Compile the Almanack is greyed out.**
 A report is already being compiled. Wait for the bar to finish.

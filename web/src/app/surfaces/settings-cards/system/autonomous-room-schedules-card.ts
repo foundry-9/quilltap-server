@@ -4,7 +4,7 @@ import type { AutonomousRoomListResponse, AutonomousRoomRow } from '@/lib/api/co
 import { ROOM_VERB_LABEL, badgeClass, formatTimestamp, primaryRoomVerb, summarizeBudget } from '@/lib/chat/autonomous-room-readout';
 import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
-import { describeRunStateMessage } from '@/lib/ui/salon/room-run-state';
+import { STATE_LABEL, describeRunStateMessage } from '@/lib/ui/salon/room-run-state';
 
 import { RealtimeService } from '../../../data/realtime.service';
 import { injectAutonomousRoomAction } from '../../../workspace/autonomous-room-badges';
@@ -25,6 +25,7 @@ function asRow(room: AutonomousRoomRow) {
   return {
     room,
     state,
+    label: STATE_LABEL[state] ?? state,
     verb,
     verbLabel: ROOM_VERB_LABEL[verb ?? 'start'],
     badge: badgeClass(state),
@@ -63,7 +64,7 @@ function asRow(room: AutonomousRoomRow) {
                   <a [href]="'/salon/' + room.id" class="font-medium qt-text hover:underline truncate">{{
                     room.title || '(untitled autonomous room)'
                   }}</a>
-                  <span class="qt-badge text-xs" [class]="row.badge">{{ row.state }}</span>
+                  <span class="qt-badge text-xs" [class]="row.badge">{{ row.label }}</span>
                   @if (room.scheduleCron) {
                     <span class="qt-badge qt-badge-auto text-xs">cron: {{ room.scheduleCron }}</span>
                   } @else {

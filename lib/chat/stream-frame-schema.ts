@@ -246,6 +246,8 @@ export const StreamFrameSchema = z.discriminatedUnion('kind', [
      * every character there is to answer (#672, without).
      */
     heldUserTurn: z.boolean().optional(),
+    /** Whose turn failed and what the provider said, when a failed turn is why the chain stopped. */
+    failure: z.object({ characterName: z.string().nullable(), reason: z.string() }).optional(),
     ...seat,
   }),
   /** The turn failed after the stream opened. */

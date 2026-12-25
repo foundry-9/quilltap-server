@@ -28,6 +28,7 @@ import {
   isRateLimitError,
   isTokenLimitError,
   isToolUnsupportedError,
+  isUsageLimitError,
 } from '@/lib/llm/errors'
 import { profileCanReceiveAttachment } from '@/lib/llm/image-transport'
 import { classifyRefusal } from '@/lib/services/dangerous-content/refusal'
@@ -166,6 +167,13 @@ export function classifyFallbackTrigger(error: unknown): FallbackTrigger | null 
   // A rate limit by its status, its kind or its words, before its wording can
   // be read as a prompt too long: "tokens per minute" is still a rate limit.
   if (isRateLimitError(error)) return 'rate-limit'
+
+  // A spent account: a limit of the same kind, only longer. Read before the
+  // generic 4xx check, because Anthropic sends it as a 400.
+  if (isUsageLimitError(error)) {
+    logger.debug('Classified a provider failure as a usage limit', { trigger: 'rate-limit' })
+    return 'rate-limit'
+  }
 
   // Non-triggers next: these are checked before the message patterns
   // because several of them arrive *as* LLMProviderError subclasses.

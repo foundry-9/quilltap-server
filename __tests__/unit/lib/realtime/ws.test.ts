@@ -55,6 +55,7 @@ function fakeSocket() {
 }
 
 const req = {} as never
+const READY = JSON.stringify({ type: 'ready' })
 
 describe('handleRealtimeUpgrade', () => {
   let detach: jest.Mock
@@ -78,6 +79,14 @@ describe('handleRealtimeUpgrade', () => {
 
       expect(ws.closed).toEqual([[WS_CLOSE_POLICY_VIOLATION, 'Unauthorized']])
       expect(mockAttach).not.toHaveBeenCalled()
+    })
+
+    it('never tells the refused socket it is ready', async () => {
+      const ws = fakeSocket()
+
+      await handleRealtimeUpgrade(ws as never, req)
+
+      expect(ws.sent).toEqual([])
     })
 
     it('registers no listeners on the refused socket', async () => {
@@ -104,13 +113,37 @@ describe('handleRealtimeUpgrade', () => {
       expect(ws.closed).toEqual([])
     })
 
+    it('sends the ready frame once, after attaching and registering its listeners', async () => {
+      const ws = fakeSocket()
+      const send = jest.fn(() => {
+        expect(mockAttach).toHaveBeenCalledTimes(1)
+        expect(ws.has('message') && ws.has('close') && ws.has('error')).toBe(true)
+      })
+      ws.send = send
+
+      await handleRealtimeUpgrade(ws as never, req)
+
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(send).toHaveBeenCalledWith(READY)
+    })
+
+    it('does not let a failed ready send escape, and still detaches on close', async () => {
+      const ws = fakeSocket()
+      ws.send = () => { throw new Error('socket already closing') }
+
+      await expect(handleRealtimeUpgrade(ws as never, req)).resolves.toBeUndefined()
+
+      ws.fire('close')
+      expect(detach).toHaveBeenCalledTimes(1)
+    })
+
     it('answers a ping with a pong', async () => {
       const ws = fakeSocket()
       await handleRealtimeUpgrade(ws as never, req)
 
       ws.fire('message', Buffer.from(JSON.stringify({ type: 'ping' })))
 
-      expect(ws.sent).toEqual([JSON.stringify({ type: 'pong' })])
+      expect(ws.sent).toEqual([READY, JSON.stringify({ type: 'pong' })])
     })
 
     it('ignores a message the protocol does not define', async () => {
@@ -119,7 +152,7 @@ describe('handleRealtimeUpgrade', () => {
 
       ws.fire('message', Buffer.from(JSON.stringify({ type: 'subscribe', topic: 'chats' })))
 
-      expect(ws.sent).toEqual([])
+      expect(ws.sent).toEqual([READY])
     })
 
     it('survives malformed JSON instead of taking the connection down', async () => {
@@ -127,7 +160,7 @@ describe('handleRealtimeUpgrade', () => {
       await handleRealtimeUpgrade(ws as never, req)
 
       expect(() => ws.fire('message', Buffer.from('not json at all'))).not.toThrow()
-      expect(ws.sent).toEqual([])
+      expect(ws.sent).toEqual([READY])
     })
 
     it('does not let a failed pong send escape the message handler', async () => {

@@ -70,28 +70,22 @@ export interface UnmovedLegacyHomeData {
  * Detects Docker by checking:
  * 1. DOCKER_CONTAINER environment variable
  * 2. Existence of /.dockerenv file
- * 3. Existence of /app directory (Quilltap Docker convention)
+ *
+ * An `/app` folder is not a marker: an ordinary Linux host may have one, and
+ * taking it for a container makes the server ignore QUILLTAP_DATA_DIR and
+ * --data-dir (#944). Every Quilltap image sets DOCKER_CONTAINER=true. The CLI's
+ * test (`isDockerContainer`, packages/quilltap/lib/db-helpers.js) is the same.
  */
 export function isDockerEnvironment(): boolean {
   if (process.env.DOCKER_CONTAINER === 'true') {
     return true;
   }
 
-  // Check for Docker-specific markers
   try {
-    if (fs.existsSync('/.dockerenv')) {
-      return true;
-    }
-    // Check for /app as a directory (Quilltap Docker convention)
-    const appStat = fs.statSync('/app');
-    if (appStat.isDirectory()) {
-      return true;
-    }
+    return fs.existsSync('/.dockerenv');
   } catch {
-    // Not in Docker
+    return false;
   }
-
-  return false;
 }
 
 /**

@@ -32,10 +32,11 @@ jest.mock('@/lib/mount-index/ensure-owner-store', () => ({
 }))
 
 const mockWrite = jest.fn()
+const mockMove = jest.fn()
 jest.mock('@/lib/mount-index/database-store', () => ({
   writeDatabaseDocument: (...args: unknown[]) => mockWrite(...args),
   deleteDatabaseDocument: jest.fn(async () => true),
-  moveDatabaseDocument: jest.fn(),
+  moveDatabaseDocument: (...args: unknown[]) => mockMove(...args),
   readDatabaseDocument: jest.fn(),
 }))
 
@@ -71,6 +72,12 @@ beforeEach(() => {
   mockEnsureOwnerOfficialStore.mockImplementation(async () => ({ mountPointId: 'fresh-mount', created: true }))
   mockWrite.mockImplementation(async (mountPointId: string, path: string, content: string) => {
     stores.put(mountPointId, path, content)
+  })
+  mockMove.mockImplementation(async (mountPointId: string, from: string, to: string) => {
+    const content = stores.files.get(`${mountPointId}|${from}`)
+    if (content === undefined) throw new Error(`Source document not found: ${from}`)
+    stores.files.delete(`${mountPointId}|${from}`)
+    stores.put(mountPointId, to, content)
   })
   stores = makeScenarioStores({
     characters: [
@@ -206,6 +213,47 @@ describe('the store tiers', () => {
     stores.put(GROUP_MOUNT, 'Scenarios/tea.md', 'Tea.')
     const location = await resolveScenarioLocation('group', 'group-1', stores.repos)
     await expect(location!.create({ filename: 'tea', body: 'More tea.' })).rejects.toBeInstanceOf(ScenarioConflictError)
+  })
+
+  describe('rename', () => {
+    it.each([
+      ['general', null, GENERAL_MOUNT],
+      ['project', 'proj-1', PROJECT_MOUNT],
+      ['group', 'group-1', GROUP_MOUNT],
+    ] as const)('changes only the case of a %s scenario’s name (#938)', async (scope, id, mountPointId) => {
+      stores.put(mountPointId, 'Scenarios/beach.md', 'Sand.')
+      const location = await resolveScenarioLocation(scope, id, stores.repos)
+      const renamed = await location!.rename('Scenarios/beach.md', 'Beach')
+      expect(mockMove).toHaveBeenCalledWith(mountPointId, 'Scenarios/beach.md', 'Scenarios/Beach.md')
+      expect(renamed).toMatchObject({ path: 'Scenarios/Beach.md', filename: 'Beach', body: 'Sand.' })
+      expect([...stores.files.keys()]).toEqual([`${mountPointId}|Scenarios/Beach.md`])
+    })
+
+    it.each([
+      ['the same case', 'harbor'],
+      ['another case', 'HARBOR'],
+    ])('refuses the name of a different scenario, given in %s', async (_label, filename) => {
+      stores.put(GENERAL_MOUNT, 'Scenarios/beach.md', 'Sand.')
+      stores.put(GENERAL_MOUNT, 'Scenarios/harbor.md', 'Boats.')
+      const location = await resolveScenarioLocation('general', null, stores.repos)
+      await expect(location!.rename('Scenarios/beach.md', filename)).rejects.toBeInstanceOf(ScenarioConflictError)
+      expect(mockMove).not.toHaveBeenCalled()
+    })
+
+    it('refuses a name that differs beyond ASCII case, which the store keeps as two files', async () => {
+      stores.put(GENERAL_MOUNT, 'Scenarios/Café.md', 'Coffee.')
+      stores.put(GENERAL_MOUNT, 'Scenarios/CAFÉ.md', 'More coffee.')
+      const location = await resolveScenarioLocation('general', null, stores.repos)
+      await expect(location!.rename('Scenarios/Café.md', 'CAFÉ')).rejects.toBeInstanceOf(ScenarioConflictError)
+      expect(mockMove).not.toHaveBeenCalled()
+    })
+
+    it('moves nothing when the name is unchanged', async () => {
+      stores.put(GENERAL_MOUNT, 'Scenarios/beach.md', 'Sand.')
+      const location = await resolveScenarioLocation('general', null, stores.repos)
+      await expect(location!.rename('Scenarios/beach.md', 'beach')).resolves.toMatchObject({ path: 'Scenarios/beach.md' })
+      expect(mockMove).not.toHaveBeenCalled()
+    })
   })
 
   it('keeps an archived flag an update never mentions', async () => {

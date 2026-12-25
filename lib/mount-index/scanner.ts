@@ -227,6 +227,78 @@ function isAtOrUnder(relativePath: string, dir: string): boolean {
   return dir === '' || relativePath === dir || relativePath.startsWith(dir + path.sep);
 }
 
+/** True for the errors that mean a path is not there, rather than unreadable. */
+function isNotThereError(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException).code;
+  return code === 'ENOENT' || code === 'ENOTDIR';
+}
+
+/**
+ * Whether a walk of the store made now would list this indexed path.
+ *
+ * The scan lists the index after it has walked the disk, so a file written
+ * and indexed (or moved) in between is in the index and not in the walk
+ * (#941). This looks again, for that one path, by the walk's own rules: the
+ * patterns must still admit it, no part of it may be a symlink, and the disk
+ * must list it under the spelling the index has. The last is why a bare stat
+ * will not do: a disk that ignores case or Unicode normalization answers for
+ * the old spelling of a file the walk has just indexed under its new one.
+ *
+ * A look that fails for any reason but "not there" answers true: a read that
+ * failed is no evidence that the file is gone.
+ */
+async function isListedOnDiskNow(mountPoint: DocMountPoint, relativePath: string): Promise<boolean> {
+  if (
+    excludedByPatterns(relativePath, mountPoint.excludePatterns) ||
+    !includedByPatterns(relativePath, mountPoint.includePatterns)
+  ) {
+    return false;
+  }
+
+  try {
+    // The usual answer, without listing a directory: it is gone.
+    await fs.lstat(await resolveInside(mountPoint.basePath, relativePath, { realpath: true }));
+  } catch (err) {
+    // Out of the store, or round in a circle: only by a symlink, which no walk follows.
+    const throughSymlink = err instanceof PathOutsideBaseError || (err as NodeJS.ErrnoException).code === 'ELOOP';
+    if (throughSymlink) return false;
+    // Nothing is there when the store's own folder has gone (a drive unplugged
+    // since the walk), and that says nothing about the file.
+    if (isNotThereError(err) && (await checkBasePathAvailability(mountPoint.basePath)).available) return false;
+    logger.warn('Could not check an indexed file on disk; its index entry is kept', {
+      mountPointId: mountPoint.id,
+      relativePath,
+      error: getErrorMessage(err),
+    });
+    return true;
+  }
+
+  const wanted = foldStorePath(pathSegments(relativePath).join('/'));
+  let listed = false;
+  await walkTree(
+    mountPoint.basePath,
+    ({ relativePath: walked, dirent }) => {
+      const found = foldStorePath(walked);
+      if (found === wanted) listed ||= dirent.isFile();
+      return dirent.isDirectory() && wanted.startsWith(`${found}/`);
+    },
+    {
+      separator: 'posix',
+      onReadError: (relativeDir, err) => {
+        if (isNotThereError(err)) return;
+        listed = true;
+        logger.warn('Could not list a folder to check an indexed file; its index entry is kept', {
+          mountPointId: mountPoint.id,
+          relativePath,
+          folder: relativeDir,
+          error: getErrorMessage(err),
+        });
+      },
+    },
+  );
+  return listed;
+}
+
 /**
  * Remove the folder rows of a folder-backed store whose directory has gone.
  *
@@ -261,8 +333,7 @@ async function pruneFolderRowsWithoutDirectory(
       const stat = await fs.stat(await resolveInside(mountPoint.basePath, row.path));
       if (!stat.isDirectory()) gone.add(row.id);
     } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code === 'ENOENT' || code === 'ENOTDIR') gone.add(row.id);
+      if (isNotThereError(err)) gone.add(row.id);
     }
   }
   if (gone.size === 0) return 0;
@@ -547,11 +618,14 @@ async function indexFileOnDisk(
  *
  * @param mountPointId - The mount point containing the file
  * @param relativePath - Path relative to the mount point's basePath
- * @returns true if a record was removed, false if none existed
+ * @param options.unless - Asked behind the file's indexing lock, just before
+ *                         the removal: true leaves the record where it is
+ * @returns true if a record was removed, false if none existed or it was kept
  */
 export async function removeMountFile(
   mountPointId: string,
-  relativePath: string
+  relativePath: string,
+  options: { unless?: () => Promise<boolean> } = {},
 ): Promise<boolean> {
   return withIndexPathLock(mountPointId, relativePath, async () => {
     const repos = getRepositories();
@@ -561,6 +635,10 @@ export async function removeMountFile(
       relativePath
     );
     if (!existing) return false;
+    if (await options.unless?.()) {
+      logger.debug('Kept a file in the index: its removal no longer applies', { mountPointId, relativePath });
+      return false;
+    }
 
     await repos.docMountFileLinks.deleteWithGC(existing.id);
     logger.debug('Removed a file from the index', { mountPointId, relativePath });
@@ -747,9 +825,12 @@ export async function scanMountPoint(
     //    file whose bytes the store keeps in the database (a blob written with
     //    `assetStorage: 'database'`, e.g. a Console attachment in Quilltap
     //    General after a Deconvert): it was never on disk, and removing its
-    //    link would garbage-collect the only copy of the bytes.
+    //    link would garbage-collect the only copy of the bytes. And the walk
+    //    is older than the index it is held against: a file written or moved
+    //    since is looked for again before its entry goes (#941).
     let keptUnderUnreadable = 0;
     let keptDatabaseHeld = 0;
+    let keptOnDisk = 0;
     for (const [foldedPath, existing] of existingByPath) {
       if (seenPaths.has(foldedPath)) continue;
       if (existing.source === 'database') {
@@ -760,9 +841,20 @@ export async function scanMountPoint(
         keptUnderUnreadable++;
         continue;
       }
-      if (await removeMountFile(mountPoint.id, existing.relativePath)) {
-        result.filesDeleted++;
-      }
+      const removed = await removeMountFile(mountPoint.id, existing.relativePath, {
+        unless: async () => {
+          const onDisk = await isListedOnDiskNow(mountPoint, existing.relativePath);
+          if (onDisk) keptOnDisk++;
+          return onDisk;
+        },
+      });
+      if (removed) result.filesDeleted++;
+    }
+    if (keptOnDisk > 0) {
+      logger.debug('Scan kept indexed files its walk had missed', {
+        mountPointId: mountPoint.id,
+        filesKept: keptOnDisk,
+      });
     }
     if (keptDatabaseHeld > 0) {
       logger.debug('Scan kept database-held files that have no copy on disk', {

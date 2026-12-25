@@ -37,6 +37,7 @@ import {
   writeDatabaseDocument,
 } from '@/lib/mount-index/database-store';
 import { sanitizeFileName } from '@/lib/mount-index/character-vault';
+import { sameStorePath } from '@/lib/mount-index/store-path-fold';
 import {
   SCENARIOS_FOLDER,
   buildScenarioFileContent,
@@ -209,6 +210,13 @@ function storeLocation(
   repos: RepositoryContainer,
 ): StoreScenarioLocation {
   const findDoc = (path: string) => repos.docMountDocuments.findByMountPointAndPath(mountPointId, path);
+  // Any file holds its name, whatever its content: an upload kept whole as a
+  // blob is no document, and a write to its path would replace it (#960).
+  const isNameTaken = async (path: string): Promise<boolean> => {
+    const taken = !!(await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, path));
+    if (taken) logger.debug('[ScenarioLocation] Scenario name is taken', { scope, id, mountPointId, path });
+    return taken;
+  };
 
   const list: ScenarioLocation['list'] = async (opts = {}) => {
     const docs = await repos.docMountDocuments.findManyByMountPointsInFolder(
@@ -234,7 +242,7 @@ function storeLocation(
     async create(input) {
       const cleaned = cleanFilename(input.filename, 'Filename cannot be empty after sanitisation');
       const path = `${SCENARIOS_FOLDER}/${cleaned}.md`;
-      if (await findDoc(path)) throw new ScenarioConflictError(cleaned);
+      if (await isNameTaken(path)) throw new ScenarioConflictError(cleaned);
       await writeDatabaseDocument(
         mountPointId,
         path,
@@ -286,9 +294,19 @@ function storeLocation(
       const newPath = `${SCENARIOS_FOLDER}/${cleaned}.md`;
       if (newPath !== resolved) {
         if (!(await findDoc(resolved))) throw new ScenarioNotFoundError(resolved);
-        if (await findDoc(newPath)) throw new ScenarioConflictError(cleaned);
+        // The store looks paths up NOCASE, so on a case-only rename the probe
+        // would find the very file being renamed and call it a conflict (#938).
+        const caseOnly = sameStorePath(resolved, newPath);
+        if (!caseOnly && (await isNameTaken(newPath))) throw new ScenarioConflictError(cleaned);
         await moveDatabaseDocument(mountPointId, resolved, newPath);
-        logger.debug('[ScenarioLocation] Renamed scenario', { scope, id, mountPointId, from: resolved, to: newPath });
+        logger.debug('[ScenarioLocation] Renamed scenario', {
+          scope,
+          id,
+          mountPointId,
+          from: resolved,
+          to: newPath,
+          caseOnly,
+        });
       }
       const renamed = await read(newPath);
       if (!renamed) throw new ScenarioNotFoundError(newPath);

@@ -24,8 +24,8 @@ const ROWS = [
 const NAMES = new Map([['ada', 'Ada'], ['percival', 'Percival']])
 
 const READERS: Array<[string, () => string | null]> = [
-  ['the title, by request', () => extractVisibleConversation(ROWS).map((m) => m.content).join('|')],
-  ['the title check, the scene and the pictures', () => extractRoomConversation(ROWS).map((m) => m.content).join('|')],
+  ['the compression of a turn', () => extractVisibleConversation(ROWS).map((m) => m.content).join('|')],
+  ['the title (checked or by request), the scene and the pictures', () => extractRoomConversation(ROWS).map((m) => m.content).join('|')],
   ['a researched consult', () => buildResearchTranscript({ events: ROWS, callerParticipantId: null, opaqueAnywhere: false, speakerNames: NAMES }).text],
   ['the answer confirmation', () => buildRecentConversationContext(ROWS, NAMES)],
 ]

@@ -62,6 +62,8 @@ Tests are configured in [jest.config.ts](../../jest.config.ts):
 
 These mocks apply to every test file. A suite whose subject is one of these modules must take the real one back first (`jest.unmock('@/lib/encryption')`, or `jest.requireActual`): without that it asserts on the mock. See [What a test must do](#what-a-test-must-do).
 
+`jest.setup.ts` replaces `global.fetch` with a mock. A test that talks to a real server on 127.0.0.1 imports `__tests__/helpers/native-fetch` first, before any module that reads the fetch globals when it loads (example: `__tests__/unit/plugins/mcp-plugin-reconnect.test.ts`).
+
 ### Test Fixtures
 
 Two critical fixture files power most tests:

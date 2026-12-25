@@ -240,6 +240,11 @@ export const ID_FIELDS: readonly IdField[] = [
   { entity: 'message', path: 'carinaMeta.answererId', target: 'character', onMissing: 'keep' },
   { entity: 'message', path: 'pascalMeta.callerParticipantId', target: 'participant', onMissing: 'keep' },
   { entity: 'message', path: 'pendingExternalAttachments[].fileId', target: 'docMountFileLink', onMissing: 'keep' },
+  // Inform rows have no target of their own; restore issues them new ids, which
+  // `any` finds. Import leaves them: resolving the turn spends only informs of
+  // its own chat, so one that names no row there is a no-op.
+  { entity: 'message', path: 'pendingExternalDelivery.informRowIds[]', target: 'any', onMissing: 'keep' },
+  { entity: 'message', path: 'pendingExternalDelivery.mailAlertsOwed.vaultId', target: 'mountPoint', onMissing: 'keep' },
 
   // ── profiles, tags, templates ─────────────────────────────────────────
   { entity: 'connectionProfile', path: 'fallbackProfileId', target: 'connectionProfile', onMissing: 'keep' },

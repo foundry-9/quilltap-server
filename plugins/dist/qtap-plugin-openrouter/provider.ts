@@ -685,8 +685,11 @@ export class OpenRouterProvider implements TextProvider {
       }
 
       const finalToolCalls = withoutNamelessToolCalls(toolCalls.filter(Boolean), 'streamViaChatCompletions');
+      // A reply that reached the output limit says so even when it carries tool
+      // calls: the last one was cut off, and the host must know that before it
+      // runs any of them.
       const finalFinishReason = finalToolCalls.length > 0
-        ? 'tool_calls'
+        ? (streamFinishReason === 'length' ? 'length' : 'tool_calls')
         : refusalText
           ? 'refusal'
           : (streamFinishReason ?? 'stop');

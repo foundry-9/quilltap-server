@@ -19,8 +19,8 @@ const COLOUR = '<svg viewBox="0 0 24 24"><circle r="4" fill="#c0ffee"/></svg>';
       [svg]="value().svg"
       [svgError]="svgError()"
       [disabled]="disabled()"
-      [emojiDimmed]="dimmed()"
-      [svgDimmed]="dimmed()"
+      [emojiInherited]="inherited()"
+      [svgInherited]="inherited()"
       [emojiPlaceholder]="emojiPlaceholder()"
       (changed)="apply($event)"
     >
@@ -37,7 +37,7 @@ class Host {
   readonly value = signal<GlyphEditorValue>({ emoji: '', svg: '' });
   readonly svgError = signal<string | null | undefined>(undefined);
   readonly disabled = signal(false);
-  readonly dimmed = signal(false);
+  readonly inherited = signal(false);
   readonly emojiPlaceholder = signal<string | undefined>(undefined);
   readonly withHeaders = signal(false);
   readonly changes: GlyphEditorChange[] = [];
@@ -257,19 +257,19 @@ describe('qt-glyph-editor', () => {
     expect(last()).toEqual({ patch: { emoji: '' }, final: true });
   });
 
-  it('disables and fades its fields when told', async () => {
+  it('disables its fields when told, and sets inherited ones in italics', async () => {
     const { el, box } = await start((host) => {
       host.value.set({ emoji: '🗝️', svg: MONO });
       host.disabled.set(true);
-      host.dimmed.set(true);
+      host.inherited.set(true);
       host.emojiPlaceholder.set('🏷️');
     });
     const emojiInput = el.querySelector<HTMLInputElement>('input[role="combobox"]')!;
     expect(emojiInput.disabled).toBe(true);
-    expect(emojiInput.classList.contains('opacity-60')).toBe(true);
+    expect(emojiInput.classList.contains('italic')).toBe(true);
     expect(emojiInput.placeholder).toBe('🏷️');
     expect(box().disabled).toBe(true);
-    expect(box().classList.contains('opacity-60')).toBe(true);
+    expect(box().classList.contains('italic')).toBe(true);
     expect((byText('Choose file…', el) as HTMLButtonElement).disabled).toBe(true);
     expect((byText('Clear', el) as HTMLButtonElement).disabled).toBe(true);
   });

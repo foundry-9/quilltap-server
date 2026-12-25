@@ -5,7 +5,8 @@
  * throwaway temp dir to confirm argv/env wiring and artifact cleanup.
  */
 
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'fs';
+import { execFileSync } from 'child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import os from 'os';
 import path from 'path';
 import {
@@ -102,6 +103,117 @@ describe('buildZshInitFiles', () => {
   it('.zshrc carries no bash-only prompt or completions (alias-only scope)', () => {
     expect(zshrc).not.toContain('PS1=');
     expect(zshrc).not.toContain('completion bash');
+  });
+
+  it('.zshrc repoints HISTFILE after restoring ZDOTDIR and before the user config', () => {
+    const restoreIdx = zshrc.indexOf('export ZDOTDIR=');
+    const histIdx = zshrc.indexOf('HISTFILE="$ZDOTDIR/.zsh_history"');
+    const sourceIdx = zshrc.indexOf('source "$ZDOTDIR/.zshrc"');
+    expect(restoreIdx).toBeGreaterThan(-1);
+    expect(histIdx).toBeGreaterThan(restoreIdx);
+    expect(sourceIdx).toBeGreaterThan(histIdx);
+  });
+});
+
+describe('zsh history file (run in a real shell)', () => {
+  let root: string;
+  let home: string;
+  let zdotdir: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(path.join(os.tmpdir(), 'qt-shellhist-'));
+    home = path.join(root, 'home');
+    // Brackets and a space: the folder name must be compared literally, not as a pattern.
+    zdotdir = path.join(root, 'zdot [dir] 1');
+    mkdirSync(home);
+    mkdirSync(zdotdir);
+    const files = buildZshInitFiles({ serverVersion: VER, cliScriptPath: '', dataDir: root });
+    writeFileSync(path.join(zdotdir, '.zshenv'), files.zshenv);
+    writeFileSync(path.join(zdotdir, '.zshrc'), files.zshrc);
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  /** The generated `.zshrc` is also valid bash, which every CI machine has. */
+  function histfileAfterRc(env: Record<string, string>): string {
+    return execFileSync(
+      'bash',
+      ['--noprofile', '--norc', '-c', 'source "$ZDOTDIR/.zshrc"; printf %s "${HISTFILE-<unset>}"'],
+      {
+        env: { PATH: process.env.PATH ?? '', HOME: home, ZDOTDIR: zdotdir, QT_ORIG_ZDOTDIR: '', ...env } as unknown as NodeJS.ProcessEnv,
+        encoding: 'utf-8',
+      }
+    );
+  }
+
+  it('moves a HISTFILE out of the per-session folder', () => {
+    expect(histfileAfterRc({ HISTFILE: `${zdotdir}/.zsh_history` })).toBe(`${home}/.zsh_history`);
+  });
+
+  it("uses the user's original ZDOTDIR when they have one", () => {
+    const original = path.join(root, 'config');
+    mkdirSync(original);
+    expect(histfileAfterRc({ HISTFILE: `${zdotdir}/.zsh_history`, QT_ORIG_ZDOTDIR: original })).toBe(
+      `${original}/.zsh_history`
+    );
+  });
+
+  it('leaves a HISTFILE elsewhere, or none at all, alone', () => {
+    expect(histfileAfterRc({ HISTFILE: '/elsewhere/history' })).toBe('/elsewhere/history');
+    expect(histfileAfterRc({})).toBe('<unset>');
+  });
+
+  it("lets the user's .zshrc have the last word", () => {
+    writeFileSync(path.join(home, '.zshrc'), 'HISTFILE="$HOME/my_history"\n');
+    expect(histfileAfterRc({ HISTFILE: `${zdotdir}/.zsh_history` })).toBe(`${home}/my_history`);
+  });
+
+  it('survives a .zshrc that sets HISTFILE only when it is empty', () => {
+    writeFileSync(path.join(home, '.zshrc'), ': "${HISTFILE:=$HOME/fallback}"\n');
+    expect(histfileAfterRc({ HISTFILE: `${zdotdir}/.zsh_history` })).toBe(`${home}/.zsh_history`);
+  });
+
+  it("turns off Terminal.app's per-session history, whatever the user's .zshenv says", () => {
+    writeFileSync(path.join(home, '.zshenv'), 'SHELL_SESSIONS_DISABLE=0\n');
+    const out = execFileSync(
+      'bash',
+      ['--noprofile', '--norc', '-c', 'source "$ZDOTDIR/.zshenv"; printf %s "$SHELL_SESSIONS_DISABLE"'],
+      {
+        env: { PATH: process.env.PATH ?? '', HOME: home, ZDOTDIR: zdotdir, QT_ORIG_ZDOTDIR: '' } as unknown as NodeJS.ProcessEnv,
+        encoding: 'utf-8',
+      }
+    );
+    expect(out).toBe('1');
+  });
+
+  // Only macOS ships the /etc/zshrc that puts HISTFILE in ZDOTDIR.
+  const itOnMac = process.platform === 'darwin' && existsSync('/bin/zsh') ? it : it.skip;
+
+  itOnMac.each([
+    ['plain', {}],
+    ['started from Terminal.app', { TERM_PROGRAM: 'Apple_Terminal', TERM_SESSION_ID: 'test-session' }],
+  ])('keeps history in the home folder under the real macOS zsh (%s)', (_label, extraEnv) => {
+    const out = execFileSync(
+      '/bin/zsh',
+      ['-i', '-c', 'print -r -- "HIST=$HISTFILE"; print -r -- "SHARED=${SHELL_SESSION_HISTFILE_SHARED-none}"'],
+      {
+        env: {
+          PATH: process.env.PATH ?? '',
+          TERM: 'xterm-256color',
+          HOME: home,
+          ZDOTDIR: zdotdir,
+          QT_ORIG_ZDOTDIR: '',
+          ...extraEnv,
+        } as unknown as NodeJS.ProcessEnv,
+        encoding: 'utf-8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }
+    );
+    expect(out).toContain(`HIST=${home}/.zsh_history\n`);
+    expect(out).toContain('SHARED=none');
+    expect(existsSync(path.join(zdotdir, '.zsh_sessions'))).toBe(false);
   });
 });
 

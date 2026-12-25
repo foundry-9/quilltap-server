@@ -109,6 +109,7 @@ function makeJob() {
 const avatarTimelineRecord = jest.fn().mockResolvedValue({ kind: 'appended', baseline: true })
 const chatsUpdate = jest.fn().mockResolvedValue(undefined)
 const setCharacterAvatar = jest.fn().mockResolvedValue(true)
+const setChatAvatarOverride = jest.fn().mockResolvedValue(true)
 const mockLookupCachedAvatar = jest.mocked(lookupCachedAvatar)
 
 beforeEach(() => {
@@ -146,6 +147,7 @@ beforeEach(() => {
         { id: CHARACTER_ID, name: 'Tess', pronouns: null, avatarOverrides: [] },
       ]),
       update: jest.fn().mockResolvedValue(undefined),
+      setChatAvatarOverride,
     },
     imageProfiles: {
       findById: jest.fn().mockResolvedValue({
@@ -383,10 +385,37 @@ describe('character-avatar handler — binding the chat avatar', () => {
 
     expect(filesCreate).not.toHaveBeenCalled()
     expect(avatarTimelineRecord).toHaveBeenCalledWith(expect.objectContaining({ imageId: 'link-1' }))
-    expect(repos.characters.update).toHaveBeenCalledWith(CHARACTER_ID, {
-      avatarOverrides: [{ chatId: CHAT_ID, imageId: 'link-1' }],
-    })
+    expect(setChatAvatarOverride).toHaveBeenCalledWith(CHARACTER_ID, CHAT_ID, 'link-1')
+    expect(repos.characters.update).not.toHaveBeenCalled()
     expect(jest.mocked(postLanternImageNotification)).toHaveBeenCalledWith(expect.objectContaining({ linkId: 'link-1' }))
+  })
+
+  it('leaves a face another chat was given during the image call (#900)', async () => {
+    const repos = mockGetRepositories() as any
+    let live = [{ chatId: 'chat-2', imageId: 'old-face' }]
+    repos.characters.findById.mockImplementation(async () => (
+      { id: CHARACTER_ID, name: 'Tess', pronouns: null, avatarOverrides: live }
+    ))
+    repos.characters.update.mockImplementation(async (_id: string, patch: { avatarOverrides?: typeof live }) => {
+      if (patch.avatarOverrides) live = patch.avatarOverrides
+    })
+    setChatAvatarOverride.mockImplementationOnce(async (_id: string, chatId: string, imageId: string) => {
+      live = [...live.filter((o) => o.chatId !== chatId), { chatId, imageId }]
+      return true
+    })
+    mockCreateImageProvider.mockReturnValue({
+      generateImage: jest.fn(async () => {
+        live = [{ chatId: 'chat-2', imageId: 'new-face' }]
+        return { images: [{ b64Json: RAW_PROVIDER_BYTES.toString('base64'), mimeType: 'image/png', revisedPrompt: null }] }
+      }),
+    } as any)
+
+    await handleCharacterAvatarGeneration(makeJob())
+
+    expect(live).toEqual([
+      { chatId: 'chat-2', imageId: 'new-face' },
+      { chatId: CHAT_ID, imageId: 'link-1' },
+    ])
   })
 
   it('binds a cached avatar through the same one-key write, by the roll\'s own link', async () => {
@@ -400,6 +429,7 @@ describe('character-avatar handler — binding the chat avatar', () => {
 
     expect(mockCreateImageProvider).not.toHaveBeenCalled()
     expect(setCharacterAvatar).toHaveBeenCalledWith(CHAT_ID, CHARACTER_ID, expect.objectContaining({ imageId: 'cached-link' }))
+    expect(setChatAvatarOverride).toHaveBeenCalledWith(CHARACTER_ID, CHAT_ID, 'cached-link')
     expect(avatarTimelineRecord).toHaveBeenCalledWith(expect.objectContaining({ imageId: 'cached-link', source: 'cache' }))
     expect(chatsUpdate).not.toHaveBeenCalled()
   })

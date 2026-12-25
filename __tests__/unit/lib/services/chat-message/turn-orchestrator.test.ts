@@ -786,6 +786,7 @@ describe('turn-orchestrator.service', () => {
         reason: 'error',
         nextSpeakerId: null,
         paused: true,
+        failure: { characterName: 'Alice', reason: 'boom' },
       }));
     });
 

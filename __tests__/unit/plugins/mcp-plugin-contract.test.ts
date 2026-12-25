@@ -68,6 +68,29 @@ describe('MCP tool names and the reserved list', () => {
     expect(tools.map((t) => t.function.name)).toEqual(['a_lookup', 'b_lookup'])
   })
 
+  it('gives a tool whose schema uses definitions a self-contained one, and leaves the server\'s alone (#948)', () => {
+    const definition: MCPToolDefinition = {
+      name: 'file_book',
+      inputSchema: {
+        type: 'object',
+        properties: { book: { $ref: '#/$defs/Book' } },
+        required: ['book'],
+        $defs: { Book: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] } },
+      },
+    }
+    const before = structuredClone(definition)
+    const { tools, mappings } = convertToolsWithCollisionHandling(
+      new Map([['library', { displayName: 'Library', tools: [definition] }]]),
+    )
+    expect(tools[0].function.parameters).toEqual({
+      type: 'object',
+      properties: { book: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] } },
+      required: ['book'],
+    })
+    expect(definition).toEqual(before)
+    expect(mappings[0].definition).toBe(definition)
+  })
+
   describe('through the host service', () => {
     let host: TestHost
     beforeEach(() => {
