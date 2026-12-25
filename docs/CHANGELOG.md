@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Renaming a file or folder in the Library, or a folder in the Wardrobe, Inventory, Disguises or Atlas browsers, no longer silently drops a second name typed while the first rename is still being saved. The box is read-only, and Rename is not offered again, until the rename is answered.
 - A refused save in the Settings prompt dialog now shows its error beside the buttons, where a long prompt cannot scroll it out of sight, and screen readers announce it
 - Closing the "Close the scene" dialog while the amended standing facts are being drafted now cancels that request, so a late failure no longer shows an error message
 - Importing a `.qtap` with Overwrite no longer replaces a chat's transcript with an empty one when every message in the file is damaged. The existing chat is kept and one warning says why

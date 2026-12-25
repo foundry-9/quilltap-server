@@ -24,6 +24,8 @@ export type RenameDocument = (entry: LibraryEntry, name: string) => Promise<bool
 export interface DocumentItem {
   kind: Signal<PreviewKind>;
   renaming: Signal<boolean>;
+  /** A rename has been sent and not yet answered: the box is read-only and Rename is not offered. */
+  pending: Signal<boolean>;
   name: WritableSignal<string>;
   submit: () => Promise<void>;
   cancel: () => void;
@@ -43,26 +45,27 @@ export function documentItem(options: {
   const { entry } = options;
   const renaming = signal(false);
   const name = signal('');
-  let submitting = false;
+  const submitting = signal(false);
 
   return {
     kind: computed(() => documentPreviewKind(entry())),
     renaming: renaming.asReadonly(),
+    pending: submitting.asReadonly(),
     name,
     submit: async () => {
       // Enter and blur both submit. The box can lose focus while the answer is
       // pending, and taking it away blurs it: either would send the rename again.
-      if (!renaming() || submitting) return;
+      if (!renaming() || submitting()) return;
       const next = name().trim();
       if (!next || next === entry().fileName) {
         renaming.set(false);
         return;
       }
-      submitting = true;
+      submitting.set(true);
       try {
         if (await options.rename()(entry(), next)) renaming.set(false);
       } finally {
-        submitting = false;
+        submitting.set(false);
       }
     },
     cancel: () => {
@@ -70,19 +73,23 @@ export function documentItem(options: {
       renaming.set(false);
     },
     menuEntries: computed(() =>
-      options.actions().map((action) => ({
-        key: action,
-        label: ACTION_LABELS[action],
-        destructive: action === 'delete',
-        onSelect: () => {
-          if (action === 'rename') {
-            name.set(entry().fileName);
-            renaming.set(true);
-          } else {
-            options.act(action);
-          }
-        },
-      })),
+      options.actions().map(
+        (action): MenuEntryLike =>
+          // A box reopened during a rename would be closed by its answer.
+          !(action === 'rename' && submitting()) && {
+            key: action,
+            label: ACTION_LABELS[action],
+            destructive: action === 'delete',
+            onSelect: () => {
+              if (action === 'rename') {
+                name.set(entry().fileName);
+                renaming.set(true);
+              } else {
+                options.act(action);
+              }
+            },
+          },
+      ),
     ),
   };
 }
@@ -101,6 +108,7 @@ export function documentItem(options: {
       class="qt-input qt-input-sm w-full"
       [attr.aria-label]="'Rename ' + fileName()"
       [value]="name()"
+      [readOnly]="pending()"
       (input)="named.emit(box.value)"
       (keydown)="onKeydown($event)"
       (blur)="submitted.emit()"
@@ -110,6 +118,8 @@ export function documentItem(options: {
 export class DocumentRenameInput {
   readonly fileName = input.required<string>();
   readonly name = input.required<string>();
+  /** The rename is being saved. Read-only, not disabled: a disabled box loses its focus. */
+  readonly pending = input(false);
   readonly named = output<string>();
   /** Enter, or the box lost focus. */
   readonly submitted = output<void>();
