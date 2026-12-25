@@ -261,7 +261,7 @@ The date on a card is the last time someone actually spoke in the chat. Messages
 
 Saving your own title turns off automatic naming for that chat, and the title stays as you set it.
 
-To go back to automatic naming, reopen **Rename** and tick **Use automatic naming**. This takes effect at once: Quilltap asks a model to write a new title from the conversation (a small paid call), replaces the title and closes the dialog without waiting for **Save**.
+To go back to automatic naming, reopen **Rename** and tick **Use automatic naming**. This takes effect at once: Quilltap asks a model to write a new title from the conversation (a small paid call), replaces the title and closes the dialog without waiting for **Save**. Whispers are left out of what the model reads, because everyone in the chat can see the title.
 
 ## Deleting a chat
 
@@ -274,7 +274,7 @@ Deleting a chat is permanent, and the confirmation does not ask about memories. 
 
 In the Chat Sidebar, expand **Organize**. There are two export buttons:
 
-- **Export** downloads the chat as a SillyTavern `.jsonl` file, named after the first character and the chat's creation time. SillyTavern is another chat application, and this file can be imported there. It needs at least one character in the chat, and it holds the messages only. To move whole chats between Quilltap installs as a `.qtap` file, use the Export feature described in [Import & Export Data](system-import-export.md).
+- **Export** downloads the chat as a SillyTavern `.jsonl` file, named after the first character and the chat's creation time. SillyTavern is another chat application, and this file can be imported there. It needs at least one character in the chat, and it holds the messages only. If a reply was regenerated, every version is in the file and the newest one is marked as the chosen version. To move whole chats between Quilltap installs as a `.qtap` file, use the Export feature described in [Import & Export Data](system-import-export.md).
 - **Export Markdown** downloads a readable Markdown transcript named after the chat.
 
 The Markdown transcript contains:
@@ -289,7 +289,7 @@ Timestamps use the chat's own clock: fictional time if the chat uses it, otherwi
 
 ## Importing a SillyTavern chat
 
-On the **Chats** page, press **Import SillyTavern Chat**. Choose a SillyTavern `.jsonl` file, match each speaker to a Quilltap character, and the chat is created. **Back** returns to the file step and keeps your matches unless you choose another file. Each message is credited to the character you matched its speaker to. If the message carries the model's reasoning or the model's name, those come across too. Two speakers matched to the same character share that character's place in the chat.
+On the **Chats** page, press **Import SillyTavern Chat**. Choose a SillyTavern `.jsonl` file, match each speaker to a Quilltap character, and the chat is created. **Back** returns to the file step and keeps your matches unless you choose another file. Each message is credited to the character you matched its speaker to. If the message carries the model's reasoning or the model's name, those come across too. If a message has several swipes (alternative versions), all of them are imported, and the one chosen in SillyTavern is the one shown. It becomes the last version of that message in Quilltap. Two speakers matched to the same character share that character's place in the chat. If the import creates a new character for your side of the conversation, that character is set to be played by you.
 
 If you tick **Analyze messages for memories**, a final dialog offers to read the whole conversation for the Commonplace Book, turn by turn, for every character in the chat. It uses whichever connection profile the chat would use. The dialog shows how many turns there are and how many were queued, and the work then runs in the background.
 

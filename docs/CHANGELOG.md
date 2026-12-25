@@ -6,6 +6,8 @@
 
 #### Fixes
 
+- SillyTavern chat import and export now keep the chosen swipe. An imported message with several swipes opened on the last one in the file, and an exported reply that had been regenerated named the replaced version as the current one. Import now shows the swipe chosen in SillyTavern, and export marks the newest version as chosen.
+- Importing a SillyTavern chat now saves a new character created for your side as played by you. It was saved as an AI character, so it could not be chosen as a default partner and new chats seated it as an AI. Characters imported earlier are not changed; you can switch them on the character's page.
 - Sending a message while a pasted or attached file was still uploading sent the message without the file, and the file went with the next message. Send now waits: the button is dimmed until the upload ends, and pressing Enter shows a notice and keeps your text in the composer.
 - Whispers sent from a character you had taken over with "Speak as", and whispered replies to that character, were hidden from you or marked "(overheard)". They are now shown while you speak as the character, and the whispers you typed stay visible after you stop.
 - When a reply finished while you were resizing the chat sidebar with the arrow keys, or using a menu, list or set of options, the keyboard focus jumped to the message box. It now stays where it is.
