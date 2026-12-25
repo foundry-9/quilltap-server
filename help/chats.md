@@ -220,7 +220,7 @@ The Chat Sidebar on the right holds the controls for this one chat. Its drawers 
 
 If you press **Enter** while a reply is still coming in, Quilltap does not send your message. It shows "One moment — the room is still speaking. Your remark waits in the composer." Your text stays where it is. The **Nudge**, **Continue** and **Skip** controls give the same answer if used too early.
 
-Quilltap also holds your message while a file you attached is still uploading. Pressing **Enter** then shows "One moment — your attachment is still in transit. Send again once it arrives." Send again when the file appears in the composer.
+Quilltap also holds your message while a file you attached is still uploading. Pressing **Enter** then shows "One moment — your attachment is still in transit. Send again once it arrives." Send again when the upload ends. To send without the file, click the **×** beside its name above the message box to cancel the upload. See [Using Files with AI](files-with-ai.md).
 
 If a send fails before the message is saved, for example because a connection profile has no API key, a red notice appears. Your words go back into the composer, with any attachments, so you can fix the problem and send again. If the message was saved before the failure, it stays in the transcript and the composer is left empty, and a line under the message gives the reason, next to the **Resend** button. Use **Resend** on that message instead of typing it again. The line goes away when you resend, send another message or reload. Error notices stay in the corner until you close them.
 

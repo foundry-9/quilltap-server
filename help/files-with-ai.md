@@ -17,7 +17,7 @@ There are two separate things to keep in mind:
 
 Use the paperclip (**Attach file**) in the composer to upload from your computer. Use **Attach file from library** to pick a file Quilltap already holds. Both are buttons in the composer's button column. You can also paste or drop a picture.
 
-Quilltap does not send your message while a file is still uploading. The **Attach file** icon spins and **Send** is dimmed until the upload ends. If you press **Enter** before then, you see "One moment — your attachment is still in transit. Send again once it arrives." and your text stays in the composer. When the file appears above the message box, send again.
+Quilltap does not send your message while a file is still uploading. The **Attach file** icon spins and **Send** is dimmed until the upload ends. If you press **Enter** before then, you see "One moment — your attachment is still in transit. Send again once it arrives." and your text stays in the composer. When the upload ends, send again.
 
 What the model receives depends on the file and on the model:
 
@@ -27,6 +27,12 @@ What the model receives depends on the file and on the model:
 - In a chat with several characters, the attachment is shown to each character, not only the first one to reply.
 
 An attachment can be up to 10 MB. In a project chat the file is saved into the project's store. In a chat with no project it is saved in Quilltap Uploads, in the `chat/` folder. Either way it is an ordinary stored file, so you can find, move or delete it from the file browser afterward. See [Uploading Files](file-uploads.md).
+
+### Cancel an upload
+
+While a file uploads, its name appears above the message box with the words "In transit…" and an **×** button. Click the **×** to cancel the upload. You can then send your message without the file. Do this if you picked the wrong file, or if the upload is stuck because the connection dropped. Quilltap sets no time limit on an upload, so a stuck one can hold your message until you cancel it.
+
+If you cancel at the last moment, the file may already have been saved. It is not attached to your message, but you may find it in the file browser, where you can delete it.
 
 ## Where Characters Can Look
 

@@ -26,7 +26,15 @@ export type FileConflictResolution = 'replace' | 'keepBoth' | 'skip';
 /** What the person said to do about a {@link FileConflict}. */
 interface UploadResolution {
   resolution: FileConflictResolution;
-  conflictingFileId: string;
+  conflict: FileConflict;
+}
+
+/** A file on its way up, as the composer shows it. */
+export interface PendingUpload {
+  key: string;
+  filename: string;
+  /** The question this upload is the answer to; null for a file sent for the first time. */
+  answers: FileConflict | null;
 }
 
 type UploadAnswer =
@@ -79,9 +87,12 @@ export class ComposerState {
    */
   readonly factArmed = signal(false);
   /** Uploads on their way: chosen, pasted, or sent again with an answer. Several may overlap. */
-  private readonly pendingUploads = signal(0);
+  private readonly pending = signal<readonly PendingUpload[]>([]);
+  readonly pendingUploads = this.pending.asReadonly();
+  /** What ends each upload in {@link pendingUploads}, by its key. */
+  private readonly uploadControllers = new Map<string, AbortController>();
   /** Something is still on its way up. A send waits for it, or it would join the next line (#880). */
-  readonly uploading = computed(() => this.pendingUploads() > 0);
+  readonly uploading = computed(() => this.pending().length > 0);
   /** A file the server will not take without being told what to do with the one it has. */
   readonly conflict = signal<FileConflict | null>(null);
   readonly resolvingConflict = signal(false);
@@ -281,7 +292,7 @@ export class ComposerState {
     if (!file || !conflict) return;
     this.resolvingConflict.set(true);
     try {
-      if (await this.upload(file, { resolution, conflictingFileId: conflict.existingFile.id })) {
+      if (await this.upload(file, { resolution, conflict })) {
         this.toasts.success(
           resolution === 'skip'
             ? 'Upload skipped'
@@ -290,7 +301,8 @@ export class ComposerState {
               : 'File replaced',
         );
       }
-      this.cancelConflict();
+      // Not a question another upload has asked meanwhile.
+      if (this.conflict() === conflict) this.cancelConflict();
     } catch (err) {
       console.error('[FileAttachments] Error resolving conflict:', { error: getErrorMessage(err) });
       this.toasts.error(getErrorMessage(err, 'Failed to resolve conflict'));
@@ -299,35 +311,71 @@ export class ComposerState {
     }
   }
 
+  /** Close the question, and give up its answer if that is already on its way. */
   cancelConflict(): void {
+    const conflict = this.conflict();
+    const answer = conflict && this.pending().find((upload) => upload.answers === conflict);
     this.conflict.set(null);
     this.conflictFile = null;
+    if (answer) this.cancelUpload(answer.key);
+  }
+
+  /**
+   * Give up an upload that has not finished (#1026). It stops counting at once,
+   * whatever the connection does, and nothing it still brings is attached.
+   *
+   * A file the server had already taken stays stored, as one does whose chip is
+   * removed. It is not deleted from here: the server may have answered with a
+   * file it already had, which other chats use.
+   */
+  cancelUpload(key: string): void {
+    const controller = this.uploadControllers.get(key);
+    this.settled(key);
+    controller?.abort();
+  }
+
+  private settled(key: string): void {
+    this.uploadControllers.delete(key);
+    this.pending.update((all) => all.filter((upload) => upload.key !== key));
   }
 
   /**
    * Upload a file and attach it. False when the server asks about a file it
-   * already has. Every upload comes through here, and is counted while it runs.
+   * already has, or when the upload was cancelled, which is no error. Every
+   * upload comes through here, and is counted while it runs. It has no time
+   * limit: a slow one that still moves may finish.
    */
   private async upload(file: File, answer?: UploadResolution): Promise<boolean> {
-    this.pendingUploads.update((count) => count + 1);
+    const key = clientUuid();
+    const controller = new AbortController();
+    const { signal } = controller;
+    this.uploadControllers.set(key, controller);
+    this.pending.update((all) => [
+      ...all,
+      { key, filename: file.name || 'pasted image', answers: answer?.conflict ?? null },
+    ]);
+    // A cancel settles this at once, whether or not the request ever does.
+    const cancelled = new Promise<false>((settle) => signal.addEventListener('abort', () => settle(false), { once: true }));
     try {
-      return await this.uploadAndAttach(file, answer);
+      return await Promise.race([cancelled, this.uploadAndAttach(file, signal, answer)]);
     } finally {
-      this.pendingUploads.update((count) => count - 1);
+      this.settled(key);
     }
   }
 
-  private async uploadAndAttach(file: File, answer?: UploadResolution): Promise<boolean> {
+  private async uploadAndAttach(file: File, signal: AbortSignal, answer?: UploadResolution): Promise<boolean> {
     const form = new FormData();
     form.append('file', file);
     if (answer) {
       form.append('resolution', answer.resolution);
-      form.append('conflictingFileId', answer.conflictingFileId);
+      form.append('conflictingFileId', answer.conflict.existingFile.id);
     }
-    const res = await fetch(`/api/v1/chats/${this.chatId}/files`, { method: 'POST', body: form });
+    const res = await fetch(`/api/v1/chats/${this.chatId}/files`, { method: 'POST', body: form, signal });
     const data = (await res.json().catch(() => {
       throw new Error('Failed to upload file');
     })) as UploadAnswer;
+    // The answer to a cancelled upload can still arrive: it asks nothing and attaches nothing.
+    if (signal.aborted) return false;
     if ('duplicate' in data && data.duplicate) {
       this.conflictFile = file;
       this.conflict.set({ conflictType: data.conflictType, existingFile: data.existingFile, newFile: data.newFile });

@@ -74,6 +74,8 @@ async function handleUploadFile(
   try {
       // Get the file from form data
       const formData = await req.formData();
+      // Cancelled in the composer, or the page went: nobody waits for the file, so it is not stored (#1026).
+      if (req.signal.aborted) return uploadCancelled(chatId);
       const file = formData.get('file') as File | null;
 
       if (!file) {
@@ -123,8 +125,11 @@ async function handleUploadFile(
         }),
       });
   } catch (error) {
-    // A body that is not multipart form data is the caller's mistake (#221).
     if (error instanceof RequestBodyParseError) {
+      // A cancel partway through the body breaks its parsing. Any other error
+      // is a real one, whether or not the client is still there.
+      if (req.signal.aborted) return uploadCancelled(chatId, error);
+      // A body that is not multipart form data is the caller's mistake (#221).
       logger.debug('[Chats v1 Files] Upload body is not multipart form data', { chatId });
       return badRequest(error.message);
     }
@@ -142,6 +147,15 @@ async function handleUploadFile(
 
     return serverError('Failed to upload file');
   }
+}
+
+/** The end of an upload whose client has gone. No one reads the answer. */
+function uploadCancelled(chatId: string, error?: unknown): ApiResponse {
+  logger.debug('[Chats v1 Files] Upload cancelled by the client', {
+    chatId,
+    ...(error === undefined ? {} : { error: getErrorMessage(error) }),
+  });
+  return badRequest('Upload cancelled');
 }
 
 /**

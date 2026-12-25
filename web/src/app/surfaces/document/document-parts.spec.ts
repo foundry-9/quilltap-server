@@ -58,5 +58,10 @@ describe('the file-conflict dialog', () => {
     expect(chosen).toEqual(['skip']);
     expect((byText('Skipping...') as HTMLButtonElement).disabled).toBe(true);
     expect((byText('Keep Both') as HTMLButtonElement).disabled).toBe(true);
+    // The upload may hang (#1026).
+    let closed = 0;
+    fixture.componentInstance.closed.subscribe(() => closed++);
+    byText('Cancel').click();
+    expect(closed).toBe(1);
   });
 });

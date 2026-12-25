@@ -53,6 +53,8 @@ When you attach a file to a project chat and the project already holds one with 
 - **Keep Both** uploads the new file under a changed name, such as `file (1).pdf`.
 - **Skip Upload** cancels and keeps the old file.
 
+If the upload that follows gets stuck, click **Cancel** to give it up and close the dialog.
+
 ### Several Characters in One Chat
 
 When a chat has several characters, Quilltap shows the attachment to each character in turn, once per character.
