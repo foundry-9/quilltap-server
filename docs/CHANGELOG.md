@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- The error for a document that would not close now goes away once the document closes, and repeated failures show one error instead of several
 - The image viewer no longer shows the wrong photo albums for a picture when you save it to an album, or remove it from one, and page away and back before that finishes.
 - Clicking **Try on** or **Done** twice in the Wardrobe no longer sends the outfit, or changes staged for other characters, to the chat twice. **Try on** is disabled while its request runs.
 - Returning a character field to its original text just after its save lands is now saved, even if more was typed while the save was in flight
