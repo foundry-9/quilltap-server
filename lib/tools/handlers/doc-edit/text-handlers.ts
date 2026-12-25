@@ -92,12 +92,13 @@ function getLineNumber(content: string, offset: number): number {
  * The answer for a file read by its derived text (`source: 'blob-text'`): a
  * PDF's or a Word file's extracted text, or the record or description of an
  * `.svg` kept as a picture. Labeled, so it is not taken for the file's own
- * content.
+ * content; `pictureText` says which of the two a picture's text is, when known.
  */
 function derivedTextResult(
   input: { path?: string; offset?: number; limit?: number },
   uri: string,
   blob: DocumentRead,
+  pictureText = 'record or description',
 ): { success: true; result: DocReadFileOutput; formattedText: string } {
   const filePath = input.path as string;
   const lines = blob.content.split('\n');
@@ -120,7 +121,7 @@ function derivedTextResult(
   // A text name with derived text is an SVG kept as a picture (#1006).
   const keptAsPicture = isTextFile(filePath);
   const header = keptAsPicture
-    ? `File: ${filePath} (kept as a picture, ${storedMimeType}, ${blob.size} original bytes). The ${totalLines} lines below are the picture's record or description, not its SVG code. This file cannot be edited as text.`
+    ? `File: ${filePath} (kept as a picture, ${storedMimeType}, ${blob.size} original bytes). The ${totalLines} lines below are the picture's ${pictureText}, not its SVG code. This file cannot be edited as text.`
     : `File: ${filePath} (extracted text from ${storedMimeType}, ${totalLines} lines, ${blob.size} original bytes)`;
   logger.debug('doc_read_file answered with derived text', { path: filePath, storedMimeType, keptAsPicture });
   const truncMsg = truncated
@@ -178,7 +179,27 @@ export async function handleReadFile(
   // A path with no document may hold an upload — every chat upload is a
   // blob, .md and .txt included; the core reads it as the editor does (bug
   // 260, #134).
-  const read = await readDocument(resolved);
+  let read: DocumentRead;
+  try {
+    read = await readDocument(resolved);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    // "Nothing to read" is not "nothing there": an .svg kept as a picture may
+    // have only a typed caption, or no text at all (#1096).
+    const picture = await pictureWithoutText(resolved);
+    if (!picture) throw error;
+    const { description, ...facts } = picture;
+    if (description !== null) {
+      return derivedTextResult(input, uri, { ...facts, content: description, source: 'blob-text' }, 'description');
+    }
+    logger.info('doc_read_file: the file is kept as a picture and has no text to read', { path: input.path, scope });
+    return {
+      success: false,
+      error:
+        `${input.path} exists, but it is kept as a picture (${picture.storedMimeType}, ${picture.size} bytes) ` +
+        `and has no text to read: no SVG code, record or description can be shown for it. It cannot be edited as text.`,
+    };
+  }
   // An .svg kept as a picture has no readable code, only its record.
   if (read.source === 'blob-text') return derivedTextResult(input, uri, read);
   const { mtime, size } = read;
@@ -356,8 +377,8 @@ export async function handleWriteFile(
 
   // An .svg kept as a picture reads as its record, not its code (#1006). Only
   // new SVG code may replace it: anything else is most likely that record,
-  // written back over the picture. A picture with no record or description
-  // reads as nothing at all, and is no more a free path than one with.
+  // written back over the picture. A picture with no record or automatic
+  // description fails that read, and is no more a free path than one with.
   const unreadPicture = existing === null ? await pictureWithoutText(resolved) : null;
   const replacesPicture = existing?.source === 'blob-text' || unreadPicture !== null;
   if (replacesPicture && !svgFitsAsTextDocument(Buffer.from(contentToWrite, 'utf-8'))) {

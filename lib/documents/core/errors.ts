@@ -38,13 +38,17 @@ export class DocumentEncodingError extends DocumentReadOnlyError {
  * Thrown for an edit of a file whose readable text is not its content: an
  * `.svg` too large to be a document, or not text, which is kept as a picture
  * and read by its album record or description. An edit of that text would be
- * written as the picture's bytes (#1006).
+ * written as the picture's bytes (#1006). `hasText` is false for a picture with
+ * neither, whose refusal must not speak of a text nobody was shown (#1096).
  */
 export class DocumentKeptAsPictureError extends DocumentReadOnlyError {
-  constructor(relativePath: string) {
+  constructor(relativePath: string, hasText = true) {
     super(
       `${relativePath} is kept as a picture, so it cannot be edited as text. ` +
-      'The text shown for it is its record or description, not the file itself. Nothing was changed.',
+      (hasText
+        ? 'The text shown for it is its record or description, not the file itself. '
+        : 'It has no record or description to read either. ') +
+      'Nothing was changed.',
     );
   }
 }

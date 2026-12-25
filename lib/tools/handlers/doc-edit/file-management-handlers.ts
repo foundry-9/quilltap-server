@@ -45,6 +45,7 @@ import {
   writeDocument,
   statDocument,
   pathTaken,
+  pictureWithoutText,
   renameDocument,
   deleteDocument,
   sweepChatDocumentsAfterMove,
@@ -315,6 +316,11 @@ export async function handleCopyFile(
     content = source.content;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      // A picture with nothing to read is there all the same (#1096).
+      if (await pictureWithoutText(resolvedSource)) {
+        logger.info('doc_copy_file: refused to copy a file kept as a picture, which has no text', { path: sourcePath });
+        return { success: false, error: `Source file is kept as a picture, so it cannot be copied as text: ${sourcePath}.` };
+      }
       return { success: false, error: `Source file not found: ${sourcePath}` };
     }
     throw error;

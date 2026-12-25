@@ -153,7 +153,7 @@ A diagram file is not split into pieces for search, and no embedding is made of 
 
 ### SVG Files
 
-Every `.svg` file of up to 1 MB that is ordinary text is kept as a diagram file, whether it is a diagram, an icon or an illustration. A larger `.svg`, or one that is not text, is kept as a picture and cannot be edited as text. A character that reads such a file gets the picture's record or description, if it has one, with a note saying that it is not the SVG code. The character can replace the picture only with complete new SVG code of up to 1 MB.
+Every `.svg` file of up to 1 MB that is ordinary text is kept as a diagram file, whether it is a diagram, an icon or an illustration. A larger `.svg`, or one that is not text, is kept as a picture and cannot be edited as text. A character that reads such a file gets the picture's record or description, with a note saying that it is not the SVG code. If the picture has neither, the character is told that the file exists, is kept as a picture and has no text to read. The character can replace the picture only with complete new SVG code of up to 1 MB.
 
 This is true wherever the file comes in: when you upload it to a store in the Scriptorium, attach it to a chat or to a question in the Brahma Console, attach it to a message to Calliope (the theme editor's assistant), add it to a project's files, or import a **Files** export that contains it. The chat still shows it as a picture. Whoever you attach it for (a character, the Console's model or Calliope) receives its code as text, not as an image.
 

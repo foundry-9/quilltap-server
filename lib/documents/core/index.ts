@@ -17,7 +17,7 @@
  */
 
 export { DocumentConflictError, DocumentEncodingError, DocumentKeptAsPictureError, DocumentMissingError, DocumentReadOnlyError } from './errors';
-export { readDocument, readDocumentForEdit, readDocumentBytes, statDocument, documentExists, pathTaken, pictureWithoutText, type DocumentRead, type DocumentBytes } from './read';
+export { readDocument, readDocumentForEdit, readDocumentBytes, statDocument, documentExists, pathTaken, pictureWithoutText, type DocumentRead, type DocumentBytes, type PictureWithoutText } from './read';
 export { writeDocument, afterDocumentWrite, createDocument, ensureDocument } from './write';
 export {
   renameDocument,

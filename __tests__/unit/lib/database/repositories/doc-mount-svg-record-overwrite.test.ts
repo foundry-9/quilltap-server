@@ -265,9 +265,69 @@ describe('an SVG too large to be a document, kept with a record (#1006)', () => 
     expect(row(link.id)).toMatchObject({ bytes: SVG_2.replace('"9"', '"8"'), extractedText: RECORD });
   });
 
-  describe('or with no record or description, so that nothing can be read from it', () => {
+  describe('or with no record or automatic description, so that the document read finds nothing', () => {
     let link: { id: string };
     beforeEach(async () => { link = await putBlob(VAULT, ALBUM_PATH, BIG, null); });
+    const clearCaption = () =>
+      db.prepare('UPDATE doc_mount_file_links SET description = ? WHERE id = ?').run('', link.id);
+
+    it('is read as its typed caption, labeled as the description (#1096)', async () => {
+      const read = await tool('doc_read_file');
+      expect(read).toMatchObject({
+        success: true,
+        result: {
+          content: CAPTION, derivedFromBlob: true, mimeType: 'image/svg+xml',
+          mtime: Date.parse('2026-05-01T10:00:00.000Z'),
+        },
+      });
+      expect(read.formattedText).toMatch(/kept as a picture.*the picture's description, not its SVG code/);
+      expect(read.formattedText).toContain(CAPTION);
+      expect(read.formattedText).toContain(`${Buffer.byteLength(BIG)} original bytes`);
+      expect(read.formattedText).not.toMatch(/ENOENT|not found/i);
+    });
+
+    it('is said to exist and to have no text when it has no caption either (#1096)', async () => {
+      clearCaption();
+      const read = await tool('doc_read_file');
+      expect(read).toMatchObject({ success: false, error: expect.stringMatching(/exists.*kept as a picture.*no text to read/) });
+      expect(read.error).not.toMatch(/ENOENT|not found/i);
+    });
+
+    it.each([['with a caption', true], ['without one', false]])(
+      'is not edited or copied as text, %s, and the reason given is the picture (#1096)', async (_what, captioned) => {
+        if (!captioned) clearCaption();
+        const before = row(link.id);
+        const edits = [
+          await tool('doc_str_replace', { find: 'harbor', replace: 'port' }),
+          await tool('doc_insert_text', { position: { at: 'end' }, content: 'More.' }),
+        ];
+        const copied = await tool('doc_copy_file', {
+          source_mount_point: 'Vault', source_path: ALBUM_PATH, dest_mount_point: 'Shelf', dest_path: 'art/copy.svg',
+        });
+        for (const res of [...edits, copied]) {
+          expect(res).toMatchObject({ success: false, error: expect.stringMatching(REFUSAL) });
+          expect(res.error).not.toMatch(/ENOENT|not found/i);
+        }
+        for (const res of edits) {
+          expect(/The text shown for it/.test(res.error!)).toBe(captioned);
+        }
+        expect(row(link.id)).toEqual(before);
+        expect(db.prepare('SELECT COUNT(*) AS n FROM doc_mount_file_links').get().n).toBe(1);
+      });
+
+    it('is still not found by a character who may not read it (#1096)', async () => {
+      db.prepare('UPDATE doc_mount_file_links SET allowCharacterRead = 0 WHERE id = ?').run(link.id);
+      for (const res of [
+        await tool('doc_read_file'),
+        await tool('doc_str_replace', { find: 'harbor', replace: 'port' }),
+        await tool('doc_copy_file', {
+          source_mount_point: 'Vault', source_path: ALBUM_PATH, dest_mount_point: 'Shelf', dest_path: 'art/copy.svg',
+        }),
+      ]) {
+        expect(res).toMatchObject({ success: false, error: expect.stringContaining('not found') });
+        expect(res.error).not.toMatch(REFUSAL);
+      }
+    });
 
     it.each([['no expected_mtime', {}], ['an expected_mtime', { expected_mtime: Date.parse('2026-05-01T10:00:00.000Z') }]])(
       'is not replaced by text that is not SVG code, with %s', async (_what, extra) => {
@@ -299,6 +359,20 @@ describe('an SVG too large to be a document, kept with a record (#1006)', () => 
       expect(row(link.id)).toMatchObject({ bytes: BIG, document: null });
       expect(postLibrarianWriteAnnouncement).not.toHaveBeenCalled();
     });
+  });
+
+  it('a path with nothing at it is still not found (#1096)', async () => {
+    const nothing = 'photos/nothing.svg';
+    for (const res of [
+      await tool('doc_read_file', { path: nothing }),
+      await tool('doc_str_replace', { path: nothing, find: 'a', replace: 'b' }),
+      await tool('doc_copy_file', {
+        source_mount_point: 'Vault', source_path: nothing, dest_mount_point: 'Shelf', dest_path: 'art/copy.svg',
+      }),
+    ]) {
+      expect(res).toMatchObject({ success: false, error: expect.stringContaining('not found') });
+      expect(res.error).not.toMatch(REFUSAL);
+    }
   });
 
   it('a new SVG file is still a creation', async () => {
