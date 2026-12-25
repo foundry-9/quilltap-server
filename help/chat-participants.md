@@ -140,7 +140,7 @@ The status dropdown on each card has three choices.
 
 - **Active.** The character takes part normally.
 - **Silent.** The character still gets turns, but their instructions tell them to observe without speaking aloud. They may show thoughts, reactions and actions. Their messages appear with a dotted border and muted colors.
-- **Absent.** The character is away from the scene. Turns skip them, and their card is dimmed.
+- **Absent.** The character is away from the scene. Turns skip them, and their picture is dimmed. Being absent does not hide the conversation from them: when you set them back to **Active**, they can read what was said while they were away, except whispers meant for others.
 
 Removing a character is a separate action (the X button). A removed character leaves the chat. They cannot be whispered to, and they know nothing of events after they left. Their earlier messages stay visible, and you can add them back later. See **Bringing a character back** below.
 

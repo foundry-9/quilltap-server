@@ -98,7 +98,7 @@ What compression changes and does not change:
 
 - It applies only to the conversation history. Tool definitions are never compressed.
 - Once a summary exists, it replaces the older messages. Each character is given the summary plus the recent window, not both the summary and the full transcript it summarizes.
-- Each character in a group chat has its own summary, because characters can see different parts of a conversation. A character who joined late, a whisper, or a character who was absent each see a different history. The summary is made only from what that character can read.
+- Each character in a group chat has its own summary, because characters can see different parts of a conversation. A character who was added without the earlier chat history does not see what was said before they joined (or, if you removed them and added them back, before they returned), and a whisper is seen only by its sender and the characters it was sent to. Setting a character to **Absent** does not change what they can read. The summary is made only from what that character can read.
 - A character can call the `request_full_context` tool to reload the full conversation when it needs details that the summary dropped.
 
 Each summary is a call to the cheap model, so compression costs a little to save more on later turns. Compression normally happens in the quiet after a turn, so the summary is ready for your next message. If it is not ready (for example you sent two messages quickly), Quilltap compresses on the spot with a shorter time limit. If that runs out, the turn is sent uncompressed and a warning is shown. That costs more tokens but does not stop the reply.
