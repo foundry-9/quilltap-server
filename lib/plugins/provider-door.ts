@@ -25,7 +25,10 @@
  * Writes to `provider_models`, by capability and source: a chat list always
  * (`modelType: 'chat'`, with the base URL); an image list only when the
  * provider answered (`'image'`); an embedding list only when it is the
- * plugin's declared list (`'embedding'`). Probes write nothing.
+ * plugin's declared list (`'embedding'`). Each list is saved as the whole of
+ * what is offered: saved rows for the same provider, type and base URL that it
+ * does not name are removed, and an empty list removes nothing (#1086). Probes
+ * write nothing.
  *
  * Server-only: it reads the plugin registries and the key store. Browser code
  * reaches it through `POST /api/v1/models`. Design:

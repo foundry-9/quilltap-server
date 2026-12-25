@@ -85,17 +85,19 @@
                         "type": "INTEGER"
                       },
                       "when": {
-                        "description": "A time"
-                      },
-                      "note": {
+                        "description": "A time",
                         "anyOf": [
                           {
                             "type": "STRING"
                           },
                           {
-                            "type": "NULL"
+                            "type": "NUMBER"
                           }
                         ]
+                      },
+                      "note": {
+                        "nullable": true,
+                        "type": "STRING"
                       },
                       "entries": {
                         "type": "ARRAY",
@@ -109,7 +111,10 @@
                             "flags": {
                               "type": "ARRAY",
                               "items": {
-                                "type": "STRING"
+                                "type": "STRING",
+                                "enum": [
+                                  "a"
+                                ]
                               }
                             }
                           },
@@ -298,17 +303,19 @@
                         "type": "INTEGER"
                       },
                       "when": {
-                        "description": "A time"
-                      },
-                      "note": {
+                        "description": "A time",
                         "anyOf": [
                           {
                             "type": "STRING"
                           },
                           {
-                            "type": "NULL"
+                            "type": "NUMBER"
                           }
                         ]
+                      },
+                      "note": {
+                        "nullable": true,
+                        "type": "STRING"
                       },
                       "entries": {
                         "type": "ARRAY",
@@ -322,7 +329,10 @@
                             "flags": {
                               "type": "ARRAY",
                               "items": {
-                                "type": "STRING"
+                                "type": "STRING",
+                                "enum": [
+                                  "a"
+                                ]
                               }
                             }
                           },

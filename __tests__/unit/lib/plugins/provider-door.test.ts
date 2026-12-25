@@ -133,6 +133,13 @@ describe('listProviderModels', () => {
     expect(repos.providerModels.upsertModelsForProvider).toHaveBeenCalledWith('OPENAI', expect.any(Array), 'chat', undefined)
   })
 
+  it('chat: an empty list from the provider is an answer, not a failure', async () => {
+    mockLlmModels.mockResolvedValue([])
+    await expect(
+      listProviderModels(repos, { capability: 'chat', provider: 'OPENAI', apiKeyId: OPENAI_KEY }),
+    ).resolves.toMatchObject({ ok: true, list: { models: [], count: 0, source: 'provider' } })
+  })
+
   it('image: gives the built-in list without a key, and asks live with one', async () => {
     await expect(listProviderModels(repos, { capability: 'image', provider: 'OPENAI' })).resolves.toMatchObject({
       ok: true,

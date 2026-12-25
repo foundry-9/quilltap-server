@@ -527,6 +527,10 @@ Open the provider's card, find the key and click **Test**. Check with the provid
 
 The provider may have retired the model. Click **Fetch Models** and choose one from the current list, then click **Update Profile**.
 
+### Fetch Models finds 0 models
+
+The provider could not be reached, refused the key, or has no chat models to offer. Click **Connect** to check the key and address, then click **Fetch Models** again. You can still type the model name yourself.
+
 ### The Provider field shows an error and a Retry button
 
 Quilltap could not load the list of installed providers, so the form has nothing to offer in the **Provider** list. This can happen while Quilltap is still starting up or if the server stopped answering for a moment. Click **Retry**. If the error comes back, reload the page, and check that Quilltap is still running.

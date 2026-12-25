@@ -6,6 +6,8 @@
 
 #### Fixes
 
+- Gemini is now told the type, properties and allowed values of a tool parameter that is optional, takes one of several shapes, or is wrapped in `allOf`; these used to arrive with a description and no type. Values Gemini refuses (non-string enums, unknown formats, arrays that do not say what they hold) are left out or rewritten so that one parameter cannot fail the whole turn.
+- The Almanack and `GET /api/v1/models` no longer keep listing models a provider has stopped offering: a newly fetched list removes the saved models it does not name, for the same provider, model type and base URL. An empty list removes nothing. When Google or Z.AI cannot be reached or refuses the key, Fetch Models now finds 0 models instead of showing a built-in list, so an outage does not remove saved models.
 - Reloading a plugin after its development link is pointed at another folder now runs the new folder's code, and a plugin whose changed files Node cannot reload (ES modules and the files they import, native addons, nested package.json entry points) now says that a restart is needed
 - A roleplay template's line prefix and tag prefix buttons keep bold, links and other formatting in the rich editor, and a line prefix marks every selected line instead of only the first, skipping code blocks and tables. Lines made with Shift+Enter are now treated as separate lines, as in the source view.
 - Editing a hard-linked file in another program now updates the search index for all of its names, in every store they are in. Making a new link to a file that was edited outside Quilltap also updates the names it already had.

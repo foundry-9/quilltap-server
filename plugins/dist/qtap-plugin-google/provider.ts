@@ -20,6 +20,7 @@ import {
   streamGenerateContent,
   type GenerateContentConfig,
 } from './gemini-api';
+import { fitValuesToGemini, resolveSchemaShape } from './schema-shape';
 
 const logger = createPluginLogger('qtap-plugin-google');
 
@@ -41,6 +42,8 @@ const SAFETY_CATEGORIES = [
 
 // Fields that Google's function calling API doesn't support
 // These are valid JSON Schema fields but not accepted by Google.
+// `allOf`, `oneOf`, `const` and `prefixItems` are not simply dropped: they say what
+// shape a value takes, so `schema-shape.ts` rewrites them first (#1081).
 // Exported so the unit pin can hold the list against the schemas we send.
 export const UNSUPPORTED_SCHEMA_FIELDS = [
   // Bug 125: Google refuses `additionalProperties` anywhere inside a
@@ -57,9 +60,6 @@ export const UNSUPPORTED_SCHEMA_FIELDS = [
   'if',
   'then',
   'else',
-  'allOf',
-  'anyOf',
-  'oneOf',
   'not',
   '$schema',
   '$id',
@@ -100,7 +100,11 @@ export const UNSUPPORTED_SCHEMA_FIELDS = [
 
 /**
  * Recursively sanitize a JSON Schema object for Google's function calling API
- * Removes unsupported fields that would cause API errors
+ * Removes unsupported fields that would cause API errors, after rewriting the
+ * ones that carry a parameter's shape (`resolveSchemaShape`) and dropping the
+ * values Gemini refuses (`fitValuesToGemini`). The result never
+ * has a `null` branch, or a `type` beside an `anyOf`, which `toGeminiSchema`
+ * cannot take.
  *
  * Takes a schema. A bare `properties` map goes to `sanitizePropertiesForGoogle`:
  * its keys are parameter names, which this would drop as keywords.
@@ -115,7 +119,8 @@ export function sanitizeSchemaForGoogle(schema: any): any {
   }
 
   const sanitized: any = {};
-  for (const [key, value] of Object.entries(schema)) {
+  const shape = fitValuesToGemini(resolveSchemaShape(schema));
+  for (const [key, value] of Object.entries(shape)) {
     // Skip unsupported fields
     if (UNSUPPORTED_SCHEMA_FIELDS.includes(key)) {
       continue;
@@ -135,6 +140,20 @@ export function sanitizeSchemaForGoogle(schema: any): any {
     // The keys of a `properties` map are parameter names, not keywords
     if (key === 'properties' && value && typeof value === 'object' && !Array.isArray(value)) {
       sanitized[key] = sanitizePropertiesForGoogle(value as Record<string, unknown>);
+      continue;
+    }
+
+    // Gemini refuses a required name the same schema does not declare, which
+    // merging the parts of a composed schema can leave behind
+    if (key === 'required' && Array.isArray(value)) {
+      const declared = value.filter((name) => Object.hasOwn(shape.properties ?? {}, name));
+      if (declared.length < value.length) {
+        logger.debug('Tool schema requires undeclared properties; leaving their names out for Gemini', {
+          context: 'sanitizeSchemaForGoogle',
+          undeclared: value.length - declared.length,
+        });
+      }
+      if (declared.length > 0) sanitized[key] = declared;
       continue;
     }
 
@@ -1024,6 +1043,11 @@ export class GoogleProvider implements TextProvider {
     }
   }
 
+  /**
+   * The key's chat models, or `[]` when the list cannot be fetched whole.
+   * Never a built-in list in its place: the host saves what this answers as
+   * all that Google offers (#1086).
+   */
   async getAvailableModels(apiKey: string): Promise<string[]> {
     try {
       // Every page of the models.list API, each within the model-list budget
@@ -1045,33 +1069,10 @@ export class GoogleProvider implements TextProvider {
         count: modelList.length,
       });
 
-      // If API returns empty list, fall back to known models
-      if (modelList.length === 0) {
-        logger.warn('No models returned from API, using fallback list', {
-          context: 'GoogleProvider.getAvailableModels',
-        });
-        return [
-          'gemini-3-flash-preview',
-          'gemini-3-pro-preview',
-          'gemini-3-pro-image-preview',
-          'gemini-2.5-flash',
-          'gemini-2.5-pro',
-          'gemini-2.5-flash-image',
-        ];
-      }
-
       return modelList;
     } catch (error) {
       logger.error('Failed to fetch Google models', { context: 'GoogleProvider.getAvailableModels' }, error instanceof Error ? error : undefined);
-      // Return fallback list on error
-      return [
-        'gemini-3-flash-preview',
-        'gemini-3-pro-preview',
-        'gemini-3-pro-image-preview',
-        'gemini-2.5-flash',
-        'gemini-2.5-pro',
-        'gemini-2.5-flash-image',
-      ];
+      return [];
     }
   }
 
