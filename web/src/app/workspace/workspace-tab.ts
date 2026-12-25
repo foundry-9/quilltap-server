@@ -132,7 +132,8 @@ export interface InTabDrilldown {
 /**
  * In-place drill-down for a list view (Characters' groups, Projects, the
  * Scriptorium's stores). `initialId` is the entry the tab's payload asks for;
- * when a deep link re-opens the tab with another, the view follows into it.
+ * when a deep link re-opens the tab, with another or with the same one again
+ * (#891), the view follows into it.
  */
 export function inTabDrilldown(initialId: () => string | undefined): InTabDrilldown {
   const inTab = injectWorkspaceTabId() !== null;
