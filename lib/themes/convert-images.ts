@@ -10,8 +10,10 @@
  * and primitive values, and in the custom CSS — through the engine's own
  * `url()` parser (`mapUrlTargets`), never a string replace. A lossless
  * `.webp` is re-encoded in place, keeping its name. SVG is left alone, and so
- * is an animated image, which is reported. A converted name that would land
- * on a file already in the bundle is an error, and nothing is converted.
+ * is an animated image, which is reported. A photo that relies on its EXIF
+ * orientation is stored upright, since the WebP carries no such tag. A
+ * converted name that would land on a file already in the bundle is an error,
+ * and nothing is converted.
  *
  * Encoder settings are the store's (`transcodeToWebP`): quality 85, effort 4.
  *
@@ -21,6 +23,7 @@
 import fs from 'node:fs/promises';
 import sharp from 'sharp';
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { openForReencode } from '@/lib/files/reencode-source';
 import { resolveInside } from '@/lib/paths/resolve-inside';
 import { isLosslessWebP } from '@/lib/mount-index/blob-transcode';
 import { listBundleFiles } from './theme-bundle';
@@ -42,7 +45,7 @@ async function isAnimated(data: Buffer): Promise<boolean> {
   return (meta.pages ?? 1) > 1;
 }
 
-const encode = (data: Buffer) => sharp(data).webp(WEBP_OPTIONS).toBuffer();
+const encode = async (data: Buffer) => (await openForReencode(data)).webp(WEBP_OPTIONS).toBuffer();
 
 /**
  * Convert the raster images in the bundle directory `dir` and rewrite their
