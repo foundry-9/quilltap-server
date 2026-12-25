@@ -901,6 +901,18 @@ describe('computeSpokenThisCycleAfterMessage', () => {
     expect(computeSpokenThisCycleAfterMessage(whisper, participants, '[]')).toBeNull()
   })
 
+  it('returns null for a regenerated version of an old line, but counts the original', () => {
+    const version = (swipeIndex: number): MessageEvent => ({
+      ...makeMessage('m', 'ASSISTANT', 'p1'),
+      swipeGroupId: 'g1',
+      swipeIndex,
+    })
+    expect(computeSpokenThisCycleAfterMessage(version(1), participants, JSON.stringify(['p2']))).toBeNull()
+    // Nor does it close the round when its speaker is the last one owed a turn.
+    expect(computeSpokenThisCycleAfterMessage(version(2), participants, JSON.stringify(['p2', 'p3']))).toBeNull()
+    expect(computeSpokenThisCycleAfterMessage(version(0), participants, JSON.stringify(['p2']))).toBe(JSON.stringify(['p2', 'p1']))
+  })
+
   it('appends a new speaker to the cycle', () => {
     const msg = makeMessage('m', 'ASSISTANT', 'p1')
     const result = computeSpokenThisCycleAfterMessage(msg, participants, '[]')
