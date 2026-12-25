@@ -44,6 +44,7 @@ import { profileKindBase } from '@/lib/profiles/kind-descriptors';
 import { restoreProfilesOfKind } from '@/lib/profiles/transfer';
 import type { DefaultableProfile } from '@/lib/database/repositories/defaultable-profile.repository';
 import { memoryIndex } from '@/lib/memory/index-store';
+import { dropChildMemoryIndex } from '@/lib/memory/index-store/child-cache';
 import { reconcileEmbeddingDimensions } from '@/lib/startup/reconcile-embedding-dimensions';
 import {
   requireCommonplaceMirrorRewrite,
@@ -445,6 +446,7 @@ export async function restore(
     // a memory that arrived without an embedding takes the mirror's.
     const legacyVectors = new Map((data.vectorEntries || []).map((e) => [e.id, e.embedding]));
     let legacyVectorsAdopted = 0;
+    const charactersWithRestoredMemories = new Set<string>();
     for (const memory of data.memories) {
       await restoreRow(memoryTally, 'memory', memory.id, memory.id, async () => {
         const { id, createdAt, updatedAt, ...memoryData } = memory;
@@ -470,15 +472,22 @@ export async function restore(
           throw new Error('Character not found or access denied');
         }
         await globalRepos.memories.create(cleanMemoryData as Parameters<typeof globalRepos.memories.create>[0], { id, ...archivedTimestamps(memory) });
+        charactersWithRestoredMemories.add(memory.characterId);
         if (adoptsLegacyVector) legacyVectorsAdopted++;
       });
     }
     // The index is the rows just written; drop any cached copy so the next
-    // search reads them.
+    // search reads them. The job child keeps its own copies, and jobs go on
+    // running during a restore: one that searched while the rows were being
+    // written cached a partial index, so the child is told as well (#1012).
     memoryIndex.reloadAll();
+    for (const characterId of charactersWithRestoredMemories) {
+      dropChildMemoryIndex(characterId);
+    }
     moduleLogger.debug('Restored memories', {
       total: data.memories.length,
       restored: memoryTally.written,
+      characters: charactersWithRestoredMemories.size,
       legacyVectorsAdopted,
     });
 
