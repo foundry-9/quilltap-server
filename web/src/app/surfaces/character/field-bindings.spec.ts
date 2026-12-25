@@ -164,6 +164,68 @@ describe('undoing an edit around its save', () => {
     land();
   });
 
+  it('sends the old text when more was typed during the save and its row is not drawn yet', async () => {
+    const { autosave, cached, row, draw, land, sent } = setup();
+    const field = textBinding(autosave, 'title', () => row().title);
+    field.change('the ally');
+    const saving = autosave.flush();
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    field.change('the stranger');
+    land();
+    await saving;
+
+    field.change('the rival');
+    draw();
+    expect(field.value()).toBe('the rival');
+    void autosave.flush();
+    await vi.waitFor(() => expect(sent()).toEqual([{ title: 'the ally' }, { title: 'the rival' }]));
+    land();
+    await vi.waitFor(() => expect(autosave.status()).toEqual({ state: 'saved' }));
+    draw();
+    expect(cached().title).toBe('the rival');
+    expect(field.value()).toBe('the rival');
+  });
+
+  it('sends a return to the first of two saves when only the second is not drawn yet', async () => {
+    const { autosave, row, draw, land, sent } = setup();
+    const field = textBinding(autosave, 'title', () => row().title);
+    field.change('the ally');
+    const saving = autosave.flush();
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    field.change('the stranger');
+    void autosave.flush();
+    land();
+    await vi.waitFor(() => expect(sent()).toHaveLength(2));
+    draw();
+    // The page reads the field as it draws the row.
+    expect(field.value()).toBe('the stranger');
+    land();
+    await saving;
+
+    field.change('the ally');
+    void autosave.flush();
+    await vi.waitFor(() => expect(sent()).toEqual([{ title: 'the ally' }, { title: 'the stranger' }, { title: 'the ally' }]));
+    land();
+  });
+
+  it('sends nothing for a return to the saved text once its row is drawn', async () => {
+    const { autosave, row, draw, land, sent } = setup();
+    const field = textBinding(autosave, 'title', () => row().title);
+    field.change('the ally');
+    const saving = autosave.flush();
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    field.change('the stranger');
+    land();
+    await saving;
+    draw();
+
+    field.change('the ally');
+    expect(autosave.status()).toEqual({ state: 'saved' });
+    expect(field.value()).toBe('the ally');
+    await autosave.flush();
+    expect(sent()).toEqual([{ title: 'the ally' }]);
+  });
+
   it('keeps the old text to be sent again when the save it undoes fails', async () => {
     const { autosave, row, refuse, land, sent } = setup();
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);

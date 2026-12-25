@@ -130,6 +130,34 @@ describe('AutosaveEngine', () => {
     expect(engine.isSending('identity')).toBe(false)
   })
 
+  it('remembers what last landed for a field, anew for each landing', async () => {
+    let land!: () => void
+    const save = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockImplementationOnce(() => new Promise<void>((r) => (land = r)))
+      .mockResolvedValue(undefined)
+    const { engine } = setup(save)
+    engine.setDraft('title', 'one')
+    expect(engine.lastLanded('title')).toBeUndefined()
+    await engine.flush()
+    expect(engine.lastLanded('title')).toBeUndefined() // it failed
+
+    const second = engine.flush()
+    engine.setDraft('title', 'two') // typed during the round trip
+    expect(engine.lastLanded('title')).toBeUndefined()
+    land()
+    await second
+    const first = engine.lastLanded('title')
+    expect(first).toEqual({ value: 'one' })
+    expect(engine.lastLanded('identity')).toBeUndefined()
+
+    engine.setDraft('title', 'one')
+    await engine.flush()
+    expect(engine.lastLanded('title')).toEqual({ value: 'one' })
+    expect(engine.lastLanded('title')).not.toBe(first)
+  })
+
   it('keeps the text on failure, names the field, and retries', async () => {
     const save = jest.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValue(undefined)
     const { engine } = setup(save)
