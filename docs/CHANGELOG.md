@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Saving a picture to a character's photo album in the image viewer and moving to another picture before the save finished showed the second picture as being in that album, and its × button deleted the first picture's album copy. The second picture now shows only its own albums. Removing a picture from an album and moving on no longer hides the next picture's membership in the same album.
 - A terminal that lost its connection and reconnected printed everything already on screen a second time, and again after each further drop. It now redraws its contents once after reconnecting.
 - Closing a scene no longer amends standing facts from a world change you took back. If you went back and changed the items while the standing-facts proposal was still being drafted, the late proposal could still be filed. Now only the proposal for the items as they last stood is shown and filed.
 - When a character's system prompt could not be saved, the error appeared on the page behind the open dialog, so the dialog seemed to do nothing. The error now appears inside the dialog, above the buttons, and your text stays in place. The name field also stops at the 100-character limit. If you cancel a save that is still running and open another prompt, the first save finishing no longer closes the second dialog.
