@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Search & Replace, and a character's Rename / Replace, no longer hold up the server for the whole time they are rewriting a chat with a very large number of messages. Other requests are answered during the rewrite, and a message edited while it runs keeps the edit, with the term replaced in the new text.
 - A generated picture that failed to load in a tool card became a bare picture icon with nothing to click. The card now offers Try again, or Remove if the picture's file is gone.
 - Clicking Remove on an "Image Deleted" placeholder no longer shows an error and leaves the placeholder in place when the picture's record is already gone. The placeholder is now cleared, both in the photo gallery and in the full-screen picture view of a chat.
 - If your browser lost and regained its network connection while the server restarted, the open page could be replaced by the start-up screen and then reloaded, losing any unsaved text. The open page now stays in place while the server finishes starting.

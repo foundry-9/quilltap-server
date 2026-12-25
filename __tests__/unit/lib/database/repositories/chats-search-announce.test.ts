@@ -26,15 +26,22 @@ const CHAT_ID = '00000000-0000-4000-8000-00000000c0a7'
 
 let chatRowWrites: Array<Record<string, unknown>>
 
-function makeOps(messages: Array<Record<string, unknown>>) {
+type Row = Record<string, unknown>
+
+/**
+ * @param messages The rows the chat's first read returns.
+ * @param stored The rows as they stand when each comes to be written: the same
+ *   ones, unless the test has another request change them meanwhile.
+ */
+function makeOps(messages: Row[], stored: Row[] = messages) {
   chatRowWrites = []
   publishRealtime.mockClear()
 
   const messagesCollection = {
     insertOne: jest.fn(async () => ({})),
     find: jest.fn(async () => messages),
-    findOne: jest.fn(async () => null),
-    updateOne: jest.fn(async () => ({})),
+    findOne: jest.fn(async (filter: Row) => stored.find((row) => row.id === filter.id) ?? null),
+    updateOne: jest.fn(async (_filter: Row, _update: Row) => ({ matchedCount: 1, modifiedCount: 1 })),
     deleteOne: jest.fn(async () => 1),
     deleteMany: jest.fn(async () => 1),
   }
@@ -85,6 +92,16 @@ describe('replaceInMessages announces the transcript change', () => {
   })
 })
 
+async function collectionOf(ops: ChatSearchReplaceOps) {
+  const collection = await (ops as unknown as { ctx: ChatOpsContext }).ctx.getMessagesCollection()
+  return collection as unknown as { updateOne: jest.Mock }
+}
+
+async function writesOf(ops: ChatSearchReplaceOps, run: () => Promise<unknown>) {
+  await run()
+  return (await collectionOf(ops)).updateOne.mock.calls.map(([filter, update]) => [filter.id, update.$set])
+}
+
 describe('which rows a replace rewrites', () => {
   const STAFF_ID = '00000000-0000-4000-8000-000000000002'
   const TOOL_ID = '00000000-0000-4000-8000-000000000003'
@@ -95,12 +112,6 @@ describe('which rows a replace rewrites', () => {
       { ...msg('The orchard is open!', STAFF_ID), systemSender: 'host', opaqueContent: 'Location open: orchard' },
       { ...msg('{"tool":"doc_read","result":"orchard"}', TOOL_ID), role: 'TOOL' },
     ]
-  }
-
-  async function writesOf(ops: ChatSearchReplaceOps, run: () => Promise<unknown>) {
-    await run()
-    const collection = await (ops as unknown as { ctx: ChatOpsContext }).ctx.getMessagesCollection()
-    return (collection.updateOne as jest.Mock).mock.calls.map(([filter, update]) => [filter.id, update.$set])
   }
 
   it('rewrites a staff line with its persona-free twin, and never a tool record', async () => {
@@ -137,5 +148,54 @@ describe('which rows a replace rewrites', () => {
     const ops = makeOps(rows())
     expect(await ops.countMessagesWithText(CHAT_ID, 'orchard')).toBe(2)
     expect(await ops.countMessagesWithText(CHAT_ID, 'orchard', { classes: ['spoken'] })).toBe(1)
+  })
+})
+
+describe('a message changed by another request while the replace runs (#976)', () => {
+  const FIRST = '00000000-0000-4000-8000-000000000001'
+  const SECOND = '00000000-0000-4000-8000-000000000002'
+  const read = () => [msg('the orchard was quiet', FIRST), msg('an orchard, an orchard', SECOND)]
+
+  it('has the term replaced in its new words', async () => {
+    const ops = makeOps(read(), [msg('the orchard was loud', FIRST), read()[1]])
+    let counts: unknown
+
+    const writes = await writesOf(ops, async () => {
+      counts = await ops.replaceInMessages(CHAT_ID, 'orchard', 'arbour')
+    })
+
+    expect(writes).toEqual([
+      [FIRST, { content: 'the arbour was loud' }],
+      [SECOND, { content: 'an arbour, an arbour' }],
+    ])
+    expect(counts).toMatchObject({ spoken: { messages: 2, occurrences: 3 } })
+  })
+
+  it.each<[string, Row[]]>([
+    ['no longer holds the term', [msg('the meadow was quiet', FIRST), read()[1]]],
+    ['was deleted', [read()[1]]],
+    ['no longer validates', [{ ...msg('the orchard', FIRST), role: 'NOBODY' }, read()[1]]],
+  ])('is left alone and not counted when it %s', async (_what, stored) => {
+    const ops = makeOps(read(), stored)
+    let counts: unknown
+
+    const writes = await writesOf(ops, async () => {
+      counts = await ops.replaceInMessages(CHAT_ID, 'orchard', 'arbour')
+    })
+
+    expect(writes).toEqual([[SECOND, { content: 'an arbour, an arbour' }]])
+    expect(counts).toMatchObject({ spoken: { messages: 1, occurrences: 2 } })
+  })
+
+  it('announces the rows already written when a later write fails', async () => {
+    const ops = makeOps(read())
+    const { updateOne } = await collectionOf(ops)
+    updateOne
+      .mockResolvedValueOnce({ matchedCount: 1, modifiedCount: 1 })
+      .mockRejectedValueOnce(new Error('disk full'))
+
+    await expect(ops.replaceInMessages(CHAT_ID, 'orchard', 'arbour')).rejects.toThrow('disk full')
+
+    expect(publishRealtime).toHaveBeenCalledWith('chats', CHAT_ID)
   })
 })

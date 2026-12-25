@@ -5,7 +5,7 @@
  * count matches, search across chats, and bulk replace.
  */
 
-import { ChatEventSchema } from '@/lib/schemas/types';
+import { ChatEventSchema, type ChatEvent } from '@/lib/schemas/types';
 import { QueryFilter } from '../interfaces';
 import { logger } from '@/lib/logger';
 import { rawQuery } from '../manager';
@@ -21,10 +21,13 @@ import {
   emptyMessageReplaceCounts,
   planMessageReplacement,
   MESSAGE_REPLACE_CLASSES,
+  MESSAGES_PER_TURN,
   type MessageReplaceClass,
   type MessageReplaceCounts,
+  type MessageReplacement,
 } from '@/lib/search-replace/message-plan';
 import { getErrorMessage } from '@/lib/error-utils';
+import { yieldToEventLoop } from '@/lib/utils/sleep';
 
 /** Maximum allowed search query length to prevent excessive memory usage */
 export const MAX_SEARCH_QUERY_LENGTH = 1000;
@@ -223,7 +226,8 @@ export class ChatSearchReplaceOps {
       const messages = await this.messagesOps.getMessages(chatId);
       let count = 0;
 
-      for (const msg of messages) {
+      for (const [i, msg] of messages.entries()) {
+        if (i > 0 && i % MESSAGES_PER_TURN === 0) await yieldToEventLoop();
         if (planMessageReplacement(msg, matcher, classes)) count++;
       }
       return count;
@@ -418,6 +422,12 @@ export class ChatSearchReplaceOps {
    * ASSISTANT, with a staff line's `opaqueContent` twin rewritten beside its
    * `content`. TOOL rows hold JSON records and are never touched.
    *
+   * The event loop gets a turn every {@link MESSAGES_PER_TURN} messages, so
+   * another request can edit or delete a message while this runs. Each row is
+   * therefore read again and re-planned immediately before it is written: an
+   * edit made meanwhile keeps its words, with the term replaced in them. (The
+   * first read of the chat is still one synchronous query and parse.)
+   *
    * @param chatId The chat ID
    * @param searchText Text to find
    * @param replaceText Text to replace with
@@ -435,44 +445,91 @@ export class ChatSearchReplaceOps {
       const messages = await this.messagesOps.getMessages(chatId);
       const counts = emptyMessageReplaceCounts();
       let updatedCount = 0;
+      let skippedCount = 0;
 
       // Every rewrite is checked before any is written: a row that would not
       // validate fails the chat whole, rather than leaving it half rewritten
-      // with no transcript announcement and no archive render.
-      const planned = [];
-      for (const msg of messages) {
+      // with no archive render.
+      const plannedIds: string[] = [];
+      for (const [i, msg] of messages.entries()) {
+        if (i > 0 && i % MESSAGES_PER_TURN === 0) await yieldToEventLoop();
         const plan = planMessageReplacement(msg, matcher, classes);
         if (!plan) continue;
         ChatEventSchema.parse({ ...msg, ...plan.patch });
-        planned.push({ msg, plan });
+        plannedIds.push(plan.messageId);
       }
 
       const messagesCollection = await this.ctx.getMessagesCollection();
-      for (const { msg, plan } of planned) {
-        await messagesCollection.updateOne(
-          { id: msg.id } as QueryFilter,
-          { $set: plan.patch }
-        );
-        counts[plan.class].messages++;
-        counts[plan.class].occurrences += plan.occurrences;
-        updatedCount++;
+      try {
+        for (const [i, messageId] of plannedIds.entries()) {
+          if (i > 0 && i % MESSAGES_PER_TURN === 0) await yieldToEventLoop();
+          // Nothing may yield between this read and the write below it. The
+          // old text cannot be the write's filter instead: the text columns
+          // are compressed, and a filter does not read through the codec.
+          const plan = this.planStoredRow(
+            chatId,
+            messageId,
+            await messagesCollection.findOne({ id: messageId, chatId } as QueryFilter),
+            (row) => planMessageReplacement(row, matcher, classes)
+          );
+          if (!plan) {
+            skippedCount++;
+            continue;
+          }
+          const written = await messagesCollection.updateOne(
+            { id: messageId, chatId } as QueryFilter,
+            { $set: plan.patch }
+          );
+          if (written.matchedCount === 0) {
+            skippedCount++;
+            continue;
+          }
+          counts[plan.class].messages++;
+          counts[plan.class].occurrences += plan.occurrences;
+          updatedCount++;
+        }
+      } finally {
+        // Note: We intentionally don't update chat.updatedAt here since message edits
+        // are not considered "new messages" for sorting purposes
+
+        // But it IS a transcript change, and this is the one message-writing path
+        // that doesn't go through the add/update/delete funnel. Without this, an
+        // open Salon tab would go on being told "unchanged" while every line it
+        // is displaying had its text rewritten underneath it. A write that fails
+        // partway has still changed the rows before it, so it announces too.
+        if (updatedCount > 0) await this.messagesOps.announceTranscriptChange(chatId);
       }
 
+      if (skippedCount > 0) {
+        logger.debug('Left messages alone that changed while text was being replaced', { chatId, skippedCount });
+      }
       if (updatedCount === 0) {
         return counts;
       }
 
-      // Note: We intentionally don't update chat.updatedAt here since message edits
-      // are not considered "new messages" for sorting purposes
-
-      // But it IS a transcript change, and this is the one message-writing path
-      // that doesn't go through the add/update/delete funnel. Without this, an
-      // open Salon tab would go on being told "unchanged" while every line it
-      // is displaying had its text rewritten underneath it.
-      await this.messagesOps.announceTranscriptChange(chatId);
-
       logger.info('Replaced text in messages', { chatId, updatedCount, counts });
       return counts;
     }, 'Failed to replace text in messages', { chatId });
+  }
+
+  /**
+   * The rewrite of one message as it is stored now, or null when there is
+   * nothing to write any more: it was deleted or edited since the chat was
+   * read, or what is stored would not validate.
+   */
+  private planStoredRow(
+    chatId: string,
+    messageId: string,
+    stored: unknown,
+    planRow: (row: ChatEvent) => MessageReplacement | null
+  ): MessageReplacement | null {
+    if (!stored) return null;
+    const row = ChatEventSchema.safeParse(stored);
+    if (row.success) {
+      const plan = planRow(row.data);
+      if (!plan || ChatEventSchema.safeParse({ ...row.data, ...plan.patch }).success) return plan;
+    }
+    logger.warn('Skipping a message that no longer validates while replacing text', { chatId, messageId });
+    return null;
   }
 }
