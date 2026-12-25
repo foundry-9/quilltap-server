@@ -416,6 +416,80 @@ describe('qt-profile-editor-host', () => {
       await until(() => expect(dialog()).toBeNull());
       expect(announced()).toHaveLength(0);
     });
+
+    describe('with a server that calls `x` by the name `x:latest` (#1087)', () => {
+      const MODELS = 'POST /api/v1/models';
+      const NOMIC = { id: 'nomic-embed-text', name: 'Nomic Embed Text', dimensions: 768 };
+      const MXBAI = { id: 'mxbai-embed-large', name: 'MxBai Embed Large', dimensions: 1024 };
+      const LOCAL = { ...EXISTING, provider: 'OLLAMA', baseUrl: 'http://localhost:11434', modelName: 'nomic-embed-text', dimensions: 768, isDefault: true };
+      const offered = () => [...field<HTMLSelectElement>('Model *').options].map((one) => one.value).filter(Boolean);
+      const chosen = () => field<HTMLSelectElement>('Model *').value;
+
+      /** The plugin declares two models; the server has `installed`. */
+      const ollama = (...installed: { id: string; name: string; dimensions?: number }[]): Record<string, RouteAnswer> => ({
+        'GET /api/v1/providers': { providers: PROVIDERS.map((row) => (row.name === 'OLLAMA' ? { ...row, kinds: ['chat', 'embedding'] } : row)) },
+        [MODELS]: ({ body }) => ({ modelsWithInfo: (body as { source?: string }).source === 'provider' ? installed : [NOMIC, MXBAI] }),
+        [PUT]: { id: 'emb-1', reembeddingTriggered: false },
+      });
+      type Bed = Awaited<ReturnType<typeof mountHost>>;
+      async function listed(bed: Bed) {
+        await bed.until(() => expect(field('Model *').tagName).toBe('SELECT'));
+      }
+      async function fetchInstalled(bed: Bed) {
+        await listed(bed);
+        button('Fetch Installed Models').click();
+        await bed.until(() => expect(sent(bed.requests, MODELS).some((one) => one['source'] === 'provider')).toBe(true));
+        await bed.until(() => expect(button('Fetch Installed Models').disabled).toBe(false));
+      }
+
+      it('offers the installed model once, and still a declared one that is not installed', async () => {
+        const bed = await openNew('embedding', 'OLLAMA', ollama({ ...NOMIC, id: 'nomic-embed-text:latest' }));
+        await fetchInstalled(bed);
+        expect(offered()).toEqual(['mxbai-embed-large', 'nomic-embed-text:latest']);
+        choose('Model *', 'nomic-embed-text:latest');
+        await bed.until(() => expect(field<HTMLInputElement>('Dimensions (optional)').value).toBe('768'));
+      });
+
+      it('keeps the name a profile was saved under, chosen and sent as it was', async () => {
+        const bed = await openEdit('embedding', LOCAL, ollama({ ...NOMIC, id: 'nomic-embed-text:latest' }));
+        await fetchInstalled(bed);
+        expect(offered()).toEqual(['mxbai-embed-large', 'nomic-embed-text']);
+        expect(chosen()).toBe('nomic-embed-text');
+        // A look at another model does not lose the saved name.
+        choose('Model *', 'mxbai-embed-large');
+        await bed.until(() => expect(chosen()).toBe('mxbai-embed-large'));
+        expect(offered()).toEqual(['mxbai-embed-large', 'nomic-embed-text']);
+        choose('Model *', 'nomic-embed-text');
+        await bed.until(() => expect(chosen()).toBe('nomic-embed-text'));
+        button('Update Profile').click();
+        await bed.until(() => expect(dialog()).toBeNull());
+        expect(sent(bed.requests, PUT)[0]).toMatchObject({ modelName: 'nomic-embed-text', dimensions: 768 });
+      });
+
+      it('shows a profile saved as `x:latest` as chosen before anything is fetched', async () => {
+        const bed = await openEdit('embedding', { ...LOCAL, modelName: 'nomic-embed-text:latest' }, ollama());
+        await listed(bed);
+        expect(chosen()).toBe('nomic-embed-text:latest');
+        expect(offered()).toEqual(['mxbai-embed-large', 'nomic-embed-text:latest']);
+        expect(words()).toContain('Nomic Embed Text — 768 dimensions');
+      });
+
+      it('keeps a declared model chosen on a new profile when the fetch names it otherwise', async () => {
+        const bed = await openNew('embedding', 'OLLAMA', ollama({ ...NOMIC, id: 'nomic-embed-text:latest' }));
+        await listed(bed);
+        choose('Model *', 'nomic-embed-text');
+        await fetchInstalled(bed);
+        expect(chosen()).toBe('nomic-embed-text');
+        expect(offered()).toEqual(['mxbai-embed-large', 'nomic-embed-text']);
+      });
+
+      it('offers a model under any other tag as one of its own', async () => {
+        const bed = await openEdit('embedding', LOCAL, ollama({ id: 'nomic-embed-text:v1.5', name: 'nomic-embed-text:v1.5' }));
+        await fetchInstalled(bed);
+        expect(offered()).toEqual(['mxbai-embed-large', 'nomic-embed-text', 'nomic-embed-text:v1.5']);
+        expect(chosen()).toBe('nomic-embed-text');
+      });
+    });
   });
 
   it('draws a provider’s own options, and one of them may turn the model into free text', async () => {

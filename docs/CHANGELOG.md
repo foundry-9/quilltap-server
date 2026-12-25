@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- The embedding profile editor no longer lists the same Ollama model twice (`name` and `name:latest`) after Fetch Installed Models, and a saved profile keeps the model name it was saved under, so saving it does not start a needless re-embedding.
 - With `LOG_OUTPUT=file` or `both`, key provisioning, database encryption conversion and migration lines are now written to `combined.log` and `error.log`, including the reason the server stops on a wrong `ENCRYPTION_MASTER_PEPPER`. They used to go only to the console; with `LOG_OUTPUT=file` they no longer appear there unless the log folder cannot be written.
 - A llama.cpp profile with no Max Context no longer keeps the old context window after the server is restarted with a different model. Quilltap uses the window of the model the server has loaded, or forgets the old figure when the server no longer lists the model.
 - `quilltap stores sync` no longer fails on every run when a deleted folder still holds a file the sync ignores (such as `.DS_Store`, or a `.description.md` file with no partner). The report shows a `skip` line that names the file, on either side, and the folder is removed once the file is gone.

@@ -22,6 +22,11 @@ export function withoutLatestTag(id: string): string {
   return id.endsWith(':latest') ? id.slice(0, -':latest'.length) : id
 }
 
+/** One model under two names: Ollama lists the model `name` as `name:latest`. */
+export function sameModel(a: string, b: string): boolean {
+  return withoutLatestTag(a) === withoutLatestTag(b)
+}
+
 /**
  * Find a model in a list by the id a profile names: exact, then
  * case-insensitive, then case-insensitive with `:latest` read as no tag
