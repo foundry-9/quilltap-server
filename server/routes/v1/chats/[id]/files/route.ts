@@ -190,10 +190,26 @@ interface AttachedStoreFile extends CaptionTarget {
   readBytes: () => Promise<Buffer | null>;
 }
 
+/** Where the description in an attach announcement came from (it is logged). */
+type AttachDescriptionSource =
+  | 'kept-image-markdown'
+  | 'stored-caption'
+  | 'persisted'
+  | 'vision-llm-generated'
+  | 'empty';
+
+interface AttachDescription {
+  description: string;
+  source: AttachDescriptionSource;
+}
+
+const NO_DESCRIPTION: AttachDescription = { description: '', source: 'empty' };
+
 /**
- * Ensure an attached image has a description on its link, generating one via the configured imageDescriptionProfile if the field is
- * empty. Returns whatever description ends up associated with the file —
- * cached, freshly generated, or empty string on failure.
+ * The description to announce an attached image with: the caption on its link;
+ * else one already on file (the prompt that generated it), used as it is and
+ * not saved as a caption; else a fresh one from the configured
+ * imageDescriptionProfile, saved as the caption. Empty on failure.
  *
  * Reused at every attach so vision providers and non-vision providers can
  * both find the description in the announcement message body.
@@ -203,14 +219,14 @@ async function ensureImageDescription(
   userId: string,
   chatId: string,
   attached: AttachedStoreFile,
-): Promise<string> {
+): Promise<AttachDescription> {
   if (!attached.storedMimeType.toLowerCase().startsWith('image/')) {
-    return '';
+    return NO_DESCRIPTION;
   }
   const existing = attached.description?.trim();
   const logIds = { linkId: attached.linkId, blobId: attached.blobId };
   if (existing) {
-    return existing;
+    return { description: existing, source: 'stored-caption' };
   }
 
   let bytes: Buffer | null = null;
@@ -221,14 +237,15 @@ async function ensureImageDescription(
       ...logIds,
       error: getErrorMessage(err),
     });
-    return '';
+    return NO_DESCRIPTION;
   }
   if (!bytes) {
-    return '';
+    return NO_DESCRIPTION;
   }
 
   const fileAttachment: FileAttachment = {
-    id: attached.blobId ?? attached.linkId,
+    // A link id: the lookup of a description already on file goes by it (#903).
+    id: attached.linkId,
     filename: attached.filename,
     mimeType: attached.storedMimeType,
     size: attached.sizeBytes,
@@ -242,10 +259,18 @@ async function ensureImageDescription(
       resultType: result.type,
       error: result.error,
     });
-    return '';
+    return NO_DESCRIPTION;
   }
 
   const description = result.imageDescription.trim();
+  if (result.processingMetadata?.reusedPersistedDescription) {
+    logger.debug('[Chats v1 Files] Using the description already on file; no vision call', {
+      ...logIds,
+      descriptionLength: description.length,
+    });
+    return { description, source: 'persisted' };
+  }
+
   try {
     await writeCaption(attached, description, repos);
     logger.info('[Chats v1 Files] Cached generated image description on the file', {
@@ -259,7 +284,7 @@ async function ensureImageDescription(
       error: getErrorMessage(err),
     });
   }
-  return description;
+  return { description, source: 'vision-llm-generated' };
 }
 
 /**
@@ -393,21 +418,17 @@ async function handleAttachMountFile(
   // saver caption — built by keep_image / save-image-to-album. Surface that
   // verbatim instead of running the vision LLM on top of what is, by
   // construction, a richer description than vision could produce.
-  let description = '';
-  let descriptionSource: 'kept-image-markdown' | 'vision-llm-cached' | 'vision-llm-generated' | 'empty' = 'empty';
+  let described = NO_DESCRIPTION;
   if (isPhotosRelativePath(relativePath)) {
     const fromMarkdown = buildAttachDescriptionFromKeptImage(mountFile.extractedText);
     if (fromMarkdown) {
-      description = fromMarkdown;
-      descriptionSource = 'kept-image-markdown';
+      described = { description: fromMarkdown, source: 'kept-image-markdown' };
     }
   }
-  if (!description) {
-    description = await ensureImageDescription(repos, userId, chatId, attached);
-    if (description) {
-      descriptionSource = attached.description?.trim() ? 'vision-llm-cached' : 'vision-llm-generated';
-    }
+  if (!described.description) {
+    described = await ensureImageDescription(repos, userId, chatId, attached);
   }
+  const { description, source: descriptionSource } = described;
 
   const announcement = await postLibrarianAttachAnnouncement({
     chatId,
