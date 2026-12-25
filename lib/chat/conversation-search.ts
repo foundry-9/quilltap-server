@@ -57,21 +57,41 @@ export interface SearchableMessage {
 }
 
 /**
- * Markdown, reduced to roughly what the reader sees: emphasis and code fences
- * gone, links and images down to their text, whitespace collapsed. Matching on
- * this rather than the source is what lets "a fine morning" find
+ * Text without its Markdown emphasis marks and backticks, keeping the same
+ * characters where they are part of what was written, as Markdown does: a mark
+ * standing between spaces (`2 * 3`, `for _ in list`), an underscore inside a
+ * word (`config_path`), and any mark escaped with a backslash.
+ *
+ * The message and the query both go through this one rule, so whatever is lost
+ * from one is lost from the other.
+ */
+export function stripEmphasis(text: string): string {
+  const unlessAlone = (run: string, at: number, whole: string) => {
+    const standsAlone = !/\S/.test(whole.charAt(at - 1)) && !/\S/.test(whole.charAt(at + run.length))
+    return standsAlone ? run : ''
+  }
+  return text
+    .replace(/`/g, '')
+    .replace(/(?<![\\*])\*+|~~/g, unlessAlone)
+    .replace(/(?<![\p{L}\p{M}\p{N}_\\])_+|(?<![_\\])_+(?![\p{L}\p{M}\p{N}_])/gu, unlessAlone)
+    .replace(/\\([*_~])/g, '$1')
+}
+
+/**
+ * Markdown, reduced to roughly what the reader sees: emphasis, code fences and
+ * scene breaks gone, links and images down to their text, whitespace collapsed.
+ * Matching on this rather than the source is what lets "a fine morning" find
  * `a *fine* morning`.
  */
 export function toSearchableText(markdown: string): string {
-  return markdown
+  const unformatted = markdown
     .replace(/```[^\n]*\n?/g, '')
+    .replace(/^[ \t>]*(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/gm, '')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/<[^>]+>/g, ' ')
     .replace(/^\s{0,3}(#{1,6}|>+|[-*+]|\d+\.)\s+/gm, '')
-    .replace(/(\*\*|__|\*|_|~~|`)/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
+  return stripEmphasis(unformatted).replace(/\s+/g, ' ').trim()
 }
 
 /** Escape a string for use as a literal inside a RegExp. */
@@ -79,11 +99,26 @@ export function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-/** A case-insensitive, global matcher for the query, or null when it is too short. */
+/**
+ * The query as {@link toSearchableText} would leave it: `*fine*` is `fine`. The
+ * trimmed query itself when too little would remain to search for.
+ */
+export function searchableQuery(query: string): string {
+  const trimmed = query.trim()
+  const reduced = stripEmphasis(trimmed).replace(/\s+/g, ' ').trim()
+  return reduced.length < CONVERSATION_SEARCH_MIN_QUERY ? trimmed : reduced
+}
+
+/**
+ * A case-insensitive, global matcher for the query, or null when it is too short.
+ * It takes the query as typed, for text shown with its marks (`__init__` in a
+ * code span on the page), or else as {@link searchableQuery} gives it.
+ */
 export function conversationQueryPattern(query: string): RegExp | null {
   const trimmed = query.trim()
   if (trimmed.length < CONVERSATION_SEARCH_MIN_QUERY) return null
-  return new RegExp(escapeRegExp(trimmed), 'giu')
+  const forms = [...new Set([trimmed, searchableQuery(trimmed)])]
+  return new RegExp(forms.map(escapeRegExp).join('|'), 'giu')
 }
 
 const SNIPPET_LEAD = 40

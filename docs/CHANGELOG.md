@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Searching the open chat ("This conversation") now finds text that contains underscores, asterisks or backticks, such as `config_path` or `2 * 3`, and a query typed with its formatting marks, such as `*fine*`. Before, these searches found nothing.
 - Search results for chats and messages now name the characters in the chat. The line was always missing before. Characters who have been removed from the chat are not named.
 - The Scheduled Autonomous Rooms card in Settings showed a room's internal state name on its badge, such as `budgetExhausted`. It now shows the same words as the room's own panel: Idle, Running, Paused, Stopped, Out of budget or Error.
 - Clearing certain number fields in Settings and clicking elsewhere no longer saves 0. The Log retention, the number of recent entries shown from histories, and the per-turn importance floor for memories now return to their stored value when left blank. Typing 0 still saves 0.
