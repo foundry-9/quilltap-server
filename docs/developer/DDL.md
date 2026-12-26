@@ -813,13 +813,21 @@ CREATE INDEX "idx_cpd_plugin" ON "character_plugin_data"("pluginName");
 dropped in 4.17.0 by `drop-chat-show-system-events-override-v1`; import and
 restore ignore it in older files.
 
+**The running-summary columns** are `contextSummary`, `compactionGeneration`,
+`lastSummaryTurn`, `summaryAnchorMessageIds` and `lastFullRebuildTurn`. They are
+patch-only (`RUNNING_SUMMARY_FIELDS`, `chats.repository.ts`): a whole-row update
+that does not name them leaves them as they are, so one that read the row before
+a summary was withdrawn cannot put it back (#1102). Apart from import and
+restore, only `lib/chat/context-summary.ts` writes them once a chat exists,
+under a per-chat lock in the parent process.
+
 ```sql
 CREATE TABLE "chats" (
   "id" TEXT PRIMARY KEY,
   "userId" TEXT NOT NULL,  -- legacy: filled with the single user's id at insert, never read
   "participants" TEXT DEFAULT '[]',  -- JSON array of ChatParticipantBase (lib/schemas/chat.types.ts); per-seat prompt choice in selectedSystemPromptId, subprompts in play in selectedSubpromptIds (each file's frontmatter id, else its file name sans .md; the frontmatter id since 4.17) since 4.10; archivedFromStatus (the seat's status before its character was archived, restored on rehydrate) since 4.16
   "title" TEXT NOT NULL,
-  "contextSummary" TEXT,             -- the folded summary of what was SAID; written only by lib/chat/context-summary.ts. Not the scenario: creation seeded this with scenarioText until 4.10 (bug 158), cleared by clear-scenario-seeded-chat-summaries-v1 and stripped on import/restore
+  "contextSummary" TEXT,             -- the folded summary of what was SAID; a running-summary column (see above the table). Not the scenario: creation seeded this with scenarioText until 4.10 (bug 158), cleared by clear-scenario-seeded-chat-summaries-v1 and stripped on import/restore
   "sillyTavernMetadata" TEXT,
   "tags" TEXT DEFAULT '[]',
   "roleplayTemplateId" TEXT,
@@ -829,11 +837,11 @@ CREATE TABLE "chats" (
   "transcriptVersion" INTEGER DEFAULT 0,      -- Monotonic transcript counter. Bumped by ChatMessagesOps.announceTranscriptChange (lib/database/repositories/chats-messages.ops.ts) on every add, add-batch, edit, delete, clear and search-and-replace, beside the publishRealtime('chats', id) hint an open Salon tab listens for. One bump per write, not per row. It is what makes the hinted transcript re-read conditional: the tab hands its last-seen value to GET /api/v1/messages?chatId=&action=transcript&knownVersion=N and the server answers {unchanged:true} without serializing the conversation. Exact under appends, edits AND deletions, which a since=<timestamp> cursor is not. **Deliberately absent from ChatMetadataSchema.** Every repository update rewrites the whole validated row from a snapshot it read moments earlier, so a counter inside the schema could be rewound by any concurrent chat-row write — leaving the counter where a tab that read in between already thinks it is, and that tab never shown the second message. Zod strips what it does not declare, so no update() can touch this column and `SET v = v + 1` is its only writer; read it with ChatsRepository.getTranscriptVersion. Being outside the schema also keeps it out of .qtap exports and backups for free. Added by add-transcript-version-column-v1.
   "lastMessageAt" TEXT,                       -- When a CHARACTER last posted content: type='message', role IN ('USER','ASSISTANT'), systemSender IS NULL, customAnnouncer IS NULL. Whispers count; Staff announcements (Lantern/Host/Prospero/…), announcement bubbles, and raw TOOL rows do NOT — they are message rows but not conversational activity. THE definition lives in `isCharacterAuthoredMessage` (lib/chat/chat-activity.ts); this column is its mirror. NULL when no character has ever posted, where readers fall back to `createdAt` via `chatActivityAt` — NOT to `updatedAt`. Every chat list, sort, and card dates a chat by this, not by `updatedAt`. Recomputed for existing rows by recompute-chat-last-message-at-v1.
   "lastRenameCheckInterchange" INTEGER DEFAULT 0,
-  "compactionGeneration" INTEGER DEFAULT 0,
-  "lastSummaryTurn" INTEGER DEFAULT 0,
+  "compactionGeneration" INTEGER DEFAULT 0,  -- running-summary column
+  "lastSummaryTurn" INTEGER DEFAULT 0,       -- running-summary column
   "lastSummaryTokens" INTEGER DEFAULT 0,
-  "lastFullRebuildTurn" INTEGER DEFAULT 0,
-  "summaryAnchorMessageIds" TEXT DEFAULT '[]',
+  "lastFullRebuildTurn" INTEGER DEFAULT 0,   -- running-summary column
+  "summaryAnchorMessageIds" TEXT DEFAULT '[]', -- running-summary column
   "isPaused" INTEGER DEFAULT 0,
   "turnMode" TEXT DEFAULT NULL,               -- Turn mode: 'rotation' (NULL), 'turns' (one full cycle, then stop) or 'storyteller'. Patch-only: written only by ChatsRepository.setTurnMode. Independent of isPaused. Added by add-storyteller-mode-v1.
   "storytellerInviteFilter" INTEGER DEFAULT 0, -- Storyteller mode: 1 = invite each seat to bid with probability 0.25 + 0.75 × talkativeness; 0 = invite everyone. Added by add-storyteller-mode-v1.

@@ -236,7 +236,7 @@ Routes: [`brahma-console`](#brahma-console). Engine: `lib/services/brahma-consol
 
 #### Streaming
 
-The messages POST streams Salon stream frames (see [Streaming](#streaming)); its `done` frame carries `systemKind`.
+The messages POST streams Salon stream frames (see [Streaming](#streaming)); its `done` frame carries `systemKind`, and may carry `endedWithoutReason` (#1107), as Calliope's may; a stopped or salvaged reply never does.
 
 ### Notes: calliope
 
@@ -776,7 +776,7 @@ A character is eligible for help chats when it has help tools enabled (`defaultH
 
 #### Streaming
 
-`POST /api/v1/help-chats/[id]/messages` streams stream frames (`lib/chat/stream-frames.ts`): `content`, `status`, `toolsDetected` / `toolResult`, and `done` per character; with more than one character, `turnStart`, `turnComplete` and a closing `chainComplete`.
+`POST /api/v1/help-chats/[id]/messages` streams stream frames (`lib/chat/stream-frames.ts`): `content`, `status`, `toolsDetected` / `toolResult`, and `done` per character; with more than one character, `turnStart`, `turnComplete` and a closing `chainComplete`. A `done` may carry `endedWithoutReason`, as in the Salon (#1107), but not for a stopped reply.
 
 ### Notes: image-profiles
 
@@ -928,7 +928,7 @@ data: {"kind":"done","outcome":"finished","messageId":"msg-uuid","participantId"
 data: {"kind":"chainComplete","reason":"user_turn","nextSpeakerId":null,"chainDepth":0}
 ```
 
-- `content` is a delta (append); `reasoning` is cumulative (replace) and display-only. `done` closes one turn with `outcome` `finished`, `skipped` (a pass), `yielded` (to the raised hand), `stopped` (hard stop before prose) or `empty` (with `emptyResponseReason`). `endedWithoutReason: true` on a `finished` one means the reply is saved but may have been cut off: its provider always gives a finish reason (OpenRouter, llama.cpp) and gave none (#1091). `chainComplete` ends the stream; when a failed chained turn is why (`reason: 'error'`, `paused: true`), its `failure` holds `characterName` and `reason`. `error` means the turn failed after the stream opened (`userMessagePersisted`, `pendingToolResultsPersisted` say what was kept). On an opening (`opening: true`), `error` may also report a greeting that failed; it is sent after the chat is recorded as opened and is followed by `chainComplete`. `posted` delivers a message the server already saved mid-turn (`what`: `carinaAnswer`, `hostAnnouncement` or `pascalResult`). Other kinds: `status`, `fileProcessing`, `toolsDetected`, `toolResult`, `turnComplete`, `pendingExternalTurn` (Courier placeholder), `storytellerRound` / `storytellerBid` / `roundOpen`, `handAsked` / `handAnswered`, `confirmationResult`, `greenRoom` (a chat's opening narration), `swipeDone` (swipe streams only) and `agentResult` (one-shot agent runs, never a Salon turn). Any frame may carry `seat: { participantId, concurrent: true }` for a Storyteller all-at-once turn.
+- `content` is a delta (append); `reasoning` is cumulative (replace) and display-only. `done` closes one turn with `outcome` `finished`, `skipped` (a pass), `yielded` (to the raised hand), `stopped` (hard stop before prose) or `empty` (with `emptyResponseReason`). `endedWithoutReason: true` on a `finished` one means the reply is saved but may have been cut off: its provider always gives a finish reason (OpenRouter, llama.cpp) and gave none (#1091). `chainComplete` ends the stream; when a failed chained turn is why (`reason: 'error'`, `paused: true`), its `failure` holds `characterName` and `reason`. `error` means the turn failed after the stream opened (`userMessagePersisted`, `pendingToolResultsPersisted` say what was kept). On an opening (`opening: true`), `error` may also report a greeting that failed; it is sent after the chat is recorded as opened and is followed by `chainComplete`. `posted` delivers a message the server already saved mid-turn (`what`: `carinaAnswer`, `hostAnnouncement` or `pascalResult`); a `carinaAnswer` may carry `endedWithoutReason: true`, as on `done` (#1107). Other kinds: `status`, `fileProcessing`, `toolsDetected`, `toolResult`, `turnComplete`, `pendingExternalTurn` (Courier placeholder), `storytellerRound` / `storytellerBid` / `roundOpen`, `handAsked` / `handAnswered`, `confirmationResult`, `greenRoom` (a chat's opening narration), `swipeDone` (swipe streams only) and `agentResult` (one-shot agent runs, never a Salon turn). Any frame may carry `seat: { participantId, concurrent: true }` for a Storyteller all-at-once turn.
 
 #### Swipes
 
