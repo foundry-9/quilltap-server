@@ -23,10 +23,11 @@
  * A pass lost to a cheap-LLM timeout is work that never happened, and nothing
  * else re-queues it, so the job fails for a retry rather than reporting a
  * clean finish over the hole (bug 107). Admission commits in the parent at
- * once while the job's cursor writes are dropped when it fails, so a job fails
- * only when it admitted nothing (#1113): a window that lost a call is not
- * admitted, and a fold job that read a slice before the lost one completes and
- * leaves the rest to its successor. The exception is a turn job's last
+ * once while the job's own writes are dropped when it fails (the `turn` cursor
+ * among them; a fold pass's cursor commits with its memories, #1119), so a job
+ * fails only when it admitted nothing (#1113): a window that lost a call is
+ * not admitted, and a fold job that read a slice before the lost one completes
+ * and leaves the rest to its successor. The exception is a turn job's last
  * attempt, which keeps what was answered because no retry follows.
  */
 
@@ -199,9 +200,9 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
       slicesDeferred: result.slicesDeferred,
       timedOut: result.timedOut,
     });
-    // Failing would drop the cursor's advance past slices whose memories are
-    // already committed, and the retry would read them again (#1113). So once
-    // a slice was read, one lost to a timeout is the successor's.
+    // The slices read stand, memories and cursor alike (#1119), so once a
+    // slice was read the job has done its work: one lost to a timeout is the
+    // successor's, not a reason to fail (#1113).
     const readThrough = result.cursorAdvancedTo;
     await finishExtractionJob(job, ctx, readThrough ? { ...result, timedOut: 0 } : result, { taskLabel: `${pass}-catchup` });
     // The rest of a long backlog is the next job's, keyed on the cursor this

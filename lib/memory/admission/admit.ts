@@ -205,6 +205,20 @@ export async function admitCandidate(
   return admitRow(toAdmissionRow(candidate, resolved), opts)
 }
 
+/**
+ * From the job child, have the parent do the part of a pass's work that must
+ * commit at once: an admission, and what stands or falls with it (the fold
+ * cursor past the slice, an episode's fragment links). Outside admission only
+ * the extraction modules use it (`cursors.ts`, `fragments.ts`).
+ */
+export async function askMemoryHost<T>(
+  method: 'admitMemory' | 'advanceFoldCursor' | 'linkFragments',
+  request: object,
+): Promise<T> {
+  const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client')
+  return callHost<T>(method, request)
+}
+
 /** {@link admitCandidate} for a row already built from a candidate. */
 export async function admitRow(row: AdmissionRow, opts: AdmitOptions): Promise<AdmissionOutcome> {
   // Memories formed outside a job (a tool call, the API) have no job row to
@@ -243,8 +257,7 @@ export async function admitRow(row: AdmissionRow, opts: AdmitOptions): Promise<A
         const { nextAdmissionKey } = await import('@/lib/background-jobs/child/child-repositories-proxy')
         request.idempotencyKey = nextAdmissionKey(admissionContentKey(prepared))
       }
-      const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client')
-      outcome = await callHost<AdmissionOutcome>('admitMemory', request)
+      outcome = await askMemoryHost<AdmissionOutcome>('admitMemory', request)
     } else {
       outcome = await admitPrepared(request)
     }

@@ -16,6 +16,8 @@ export {
   admitRow,
   admitPrepared,
   admissionContentKey,
+  askMemoryHost,
+  withAdmissionLock,
   type AdmitOptions,
   type AdmitPreparedRequest,
 } from './admit'

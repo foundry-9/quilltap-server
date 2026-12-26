@@ -15,8 +15,10 @@
  *
  * Method names follow the job child's proxy rules: reads start with `find`,
  * writes with `set` / `clear` (see
- * `lib/background-jobs/child/child-repositories-proxy.ts`), so a cursor moved
- * inside a job is buffered and committed with the job's other writes.
+ * `lib/background-jobs/child/child-repositories-proxy.ts`), so a cursor written
+ * here inside a job is buffered and committed with the job's other writes. A
+ * fold pass's advance must not wait for that, and goes to the parent instead
+ * (`advanceFoldCursor` in `cursors.ts`, #1119).
  */
 
 import { requireMainDb } from './main-db'

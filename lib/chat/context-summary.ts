@@ -1431,11 +1431,12 @@ export async function checkAndGenerateSummaryIfNeeded(
     if (options.awaitFold) {
       // Autonomous rooms call this from the forked job child, where a
       // fire-and-forget fold settles *after* the job's write-buffer flush and
-      // what it buffers (the memory passes' cursors, the title) is silently
-      // dropped. The summary itself is stored through the parent at once, but
-      // the room's next turn should find it there. The caller invokes this
-      // OUTSIDE the autonomous-run-id scope, so the fold's cheap-LLM tokens are
-      // not billed against the per-run budget.
+      // what it buffers (the title, the cost events) is silently dropped. The
+      // summary, and the memory passes' memories and cursors, are stored
+      // through the parent at once (#1119), but the room's next turn should
+      // find them there. The caller invokes this OUTSIDE the
+      // autonomous-run-id scope, so the fold's cheap-LLM tokens are not billed
+      // against the per-run budget.
       await generateContextSummary(summaryOptions)
     } else {
       generateContextSummaryAsync(summaryOptions)
