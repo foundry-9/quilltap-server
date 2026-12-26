@@ -202,15 +202,19 @@ describe('a rename on disk that changes only letter case', () => {
     await fs.writeFile(path.join(dir, 'kept/quay.md'), 'kept');
     await fs.symlink('../kept/quay.md', path.join(dir, 'drafts/quay.md'));
 
-    const result = await rename('drafts/quay.md', 'drafts/Quay.md');
+    // Where the disk keeps `quay.md` and `Quay.md` apart (Linux, CI), this is
+    // no respelling but an ordinary move to a free name, and not this rule's
+    // business.
     const diskFoldsCase = await fs.access(path.join(dir, 'kept/QUAY.md')).then(() => true, () => false);
+    if (!diskFoldsCase) return;
 
-    if (diskFoldsCase) expect(result).toMatchObject({ success: false, error: expect.stringContaining('Destination already exists') });
+    const result = await rename('drafts/quay.md', 'drafts/Quay.md');
 
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining('Destination already exists') });
     expect(await fs.readdir(path.join(dir, 'kept'))).toEqual(['quay.md']);
 
     // Asked for by another name than the link's, it is still not the file to rename.
-    if (diskFoldsCase) expect(await rename('drafts/quay.md', 'kept/Quay.md')).toMatchObject({ success: false });
+    expect(await rename('drafts/quay.md', 'kept/Quay.md')).toMatchObject({ success: false });
     expect(await fs.readdir(path.join(dir, 'kept'))).toEqual(['quay.md']);
   });
 });
