@@ -48,6 +48,7 @@
 
 #### Documentation
 
+- The Enhancement issue form has a new section, "The five questions", to be answered before a design is called ready. The Bug issue form has an optional Class field for the kind of fault, so a later tally of bugs does not need every issue read again. Both point to `docs/developer/rules/fault-classes.md`.
 - Added `docs/developer/rules/fault-classes.md`: five questions to ask of every change (what can change while it runs, what a failed step leaves behind, who else writes and reads the data, where else the code runs, and the empty, doubled, very large and slow cases), how to fix a bug as a class and not as one report, and when a chokepoint is finished. CLAUDE.md carries the short form. `workflow.md`, `/commit` and the release checklist's `bugs` and `bug-hunt` briefs now ask for them.
 - `docs/developer/BUG_ORIGINS_5_0.md` now also sorts the 270 issues by kind of fault and counts the reasons they were not caught sooner.
 - Added `docs/developer/BUG_ORIGINS_5_0.md`: for each of the 270 bug issues fixed in 5.0.1 to 5.0.3 or filed since 5.0.0, the commit that introduced the fault, its age when found, and how it was dated.

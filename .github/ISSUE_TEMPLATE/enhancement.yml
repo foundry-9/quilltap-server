@@ -129,6 +129,29 @@ body:
         The shape of the change: the rules it must keep, the existing door it goes through (one door
         per decision; never a second copy beside one), and what it does to data, the API, the prompt
         and the UI. Name the rules file under docs/developer/rules/ that you read for each area.
+  - type: textarea
+    id: five-questions
+    attributes:
+      label: The five questions
+      description: |
+        The sections above describe the usual path. Answer each of these for the rest, in a line or a
+        short list. "None" is an answer when it comes with its reason. Fill this in before the status
+        is Designed. The questions are explained, with the door for each, in
+        [fault-classes.md](https://github.com/foundry-9/quilltap-server/blob/main/docs/developer/rules/fault-classes.md).
+
+        1. What can change while this runs? An edit, a delete, a second click, a job, another window.
+        2. What does each step do when it fails? Can it tell "could not read" from "nothing there"?
+        3. Who else writes this data, and who else reads it or keeps a copy (a cache, an index, a
+           mirror, a title)? For a rule about who may see something, list every reader.
+        4. Where else will this code run (the job child, no chat, a second window), and on what data
+           (rows an older version wrote, a restore, an import)?
+        5. What about the empty, doubled, very large and slow cases?
+      placeholder: |
+        1. While it runs:
+        2. When a step fails:
+        3. Other writers, readers and copies:
+        4. Other places it runs, and older data:
+        5. Empty, doubled, very large, slow:
   - type: checkboxes
     id: touches
     attributes:
@@ -156,8 +179,9 @@ body:
     attributes:
       label: Tests and verification
       description: |
-        Tests that show it works, written first where they can fail on today's code; a grep-test for
-        any new door; and what to check by hand in a running scratch instance (V4test).
+        Tests that show it works, written first where they can fail on today's code; a test for each
+        answer under "The five questions" that is not "none"; a grep-test for any new door; and what
+        to check by hand in a running scratch instance (V4test).
   - type: textarea
     id: open-questions
     attributes:
